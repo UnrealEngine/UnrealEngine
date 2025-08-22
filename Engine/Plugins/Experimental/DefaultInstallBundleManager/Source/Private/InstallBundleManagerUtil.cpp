@@ -752,7 +752,7 @@ namespace InstallBundleManagerAnalytics
 
 		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.BundleRequestStartedDetailed"), MakeAnalyticsEventAttributeArray(
 			TEXT("BundleName"), BundleName,
-			TEXT("PreviousManfest"), PreviousManifest,
+			TEXT("PreviousManifest"), PreviousManifest,
 			TEXT("CurrentManifest"), CurrentManifest,
 			TEXT("CurrentVersion"), CurrentVersion));
 	}
