@@ -31,6 +31,8 @@ namespace UE::Audio::Insights
 		void HandleOnRemoveAudioMeter(const uint32 InEntryId);
 		void HandleOnUpdateAudioMeterInfo(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName);
 
+		void AddAudioMeterView(const TSharedRef<SAudioMeterView>& InAudioMeterView);
+
 		TSharedPtr<SScrollBox> AudioMeterWidgetsScrollBox;
 		TSharedPtr<SHorizontalBox> AudioMeterWidgetsContainer;
 		TMap<uint32, TSharedRef<SAudioMeterView>> AudioMeterViews;
