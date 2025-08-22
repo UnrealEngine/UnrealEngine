@@ -341,6 +341,20 @@ FStateTreeReadOnlyExecutionContext::FStateTreeReadOnlyExecutionContext(TNotNull<
 	, Storage(InStorage)
 {
 	Storage.AcquireReadAccess();
+     
+    const UStateTree* PrevRootStateTree = nullptr;
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+	if (Exec.ActiveFrames.Num())
+	{
+		PrevRootStateTree = Exec.ActiveFrames[0].StateTree;
+	}
+
+	if (!ensureMsgf(!PrevRootStateTree || PrevRootStateTree == &RootStateTree, 
+		TEXT("Tree Instance Storage will run on a different State Tree '%s' than before '%s'! Resetting the Tree Instance Storage"),
+		*GetFullNameSafe(&RootStateTree), *GetFullNameSafe(PrevRootStateTree)))
+	{		
+		Storage.Reset();
+	}
 }
 
 FStateTreeReadOnlyExecutionContext::~FStateTreeReadOnlyExecutionContext()

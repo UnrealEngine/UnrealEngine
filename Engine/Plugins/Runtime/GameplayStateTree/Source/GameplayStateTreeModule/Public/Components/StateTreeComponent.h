@@ -185,13 +185,16 @@ protected:
 	/** If true, the StateTree logic is started on begin play. Otherwise, StartLogic() needs to be called. */
 	UPROPERTY(EditAnywhere, Category = AI)
 	bool bStartLogicAutomatically = true;
-
+	
 	/** if set, state tree execution is allowed */
 	uint8 bIsRunning : 1;
-
+	
 	/** if set, execution requests will be postponed */
 	uint8 bIsPaused : 1;
 
+private:
+	FStateTreeExecutionContext* CurrentlyRunningExecContext = nullptr;
+	
 	friend FStateTreeComponentExecutionExtension;
 };
 

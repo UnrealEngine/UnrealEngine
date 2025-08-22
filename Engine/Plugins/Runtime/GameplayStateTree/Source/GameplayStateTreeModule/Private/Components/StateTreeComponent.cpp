@@ -127,10 +127,17 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 		return;
 	}
 
+	if (CurrentlyRunningExecContext)
+	{
+		STATETREE_LOG(Error, TEXT("Reentrant call to %hs is not allowed."), __FUNCTION__);
+		return;
+	}
+
 	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	TGuardValue<FStateTreeExecutionContext*> ReentrantExecutionContextGuard(CurrentlyRunningExecContext, &Context);
+
 	const bool bValidContextRequirements = SetContextRequirements(Context);
-	ensureMsgf(bValidContextRequirements, TEXT("The tree started with a valid context and it's now invalid."));
-	if (bValidContextRequirements)
+	if (ensureMsgf(bValidContextRequirements, TEXT("The tree started with a valid context and it's now invalid.")))
 	{
 		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
 		const EStateTreeRunStatus CurrentRunStatus = Context.Tick(DeltaTime);
@@ -170,7 +177,14 @@ void UStateTreeComponent::StartTree()
 		return;
 	}
 
+	if (CurrentlyRunningExecContext)
+	{
+		STATETREE_LOG(Error, TEXT("Reentrant call to %hs is not allowed."), __FUNCTION__);
+		return;
+	}
+
 	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	TGuardValue<FStateTreeExecutionContext*> ReentrantExecutionContextGuard(CurrentlyRunningExecContext, &Context);
 	if (SetContextRequirements(Context, /*bLogErrors*/true))
 	{
 		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
@@ -200,6 +214,18 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 {
 	STATETREE_LOG(Log, TEXT("%hs: Stopping, reason: \'%s\'"), __FUNCTION__, *Reason);
 
+	auto StopTree = [this](FStateTreeExecutionContext& Context)
+	{
+		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
+		const EStateTreeRunStatus CurrentRunStatus = Context.Stop();
+
+		// Note OnStateTreeRunStatusChanged can enable tick again.
+		if (CurrentRunStatus != PreviousRunStatus)
+		{
+			OnStateTreeRunStatusChanged.Broadcast(CurrentRunStatus);
+		}
+	};
+
 	if (!bIsRunning)
 	{
 		return;
@@ -214,16 +240,17 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 		return;
 	}
 
+	if (CurrentlyRunningExecContext)
+	{
+		// Tree Stop will be delayed to the end of the frame in a reentrant call, but we need to use the existing execution context
+		StopTree(*CurrentlyRunningExecContext);
+	}
+	else
+	{
 	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 	if (SetContextRequirements(Context))
 	{
-		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
-		const EStateTreeRunStatus CurrentRunStatus = Context.Stop();
-
-		// Note OnStateTreeRunStatusChanged can enable tick again.
-		if (CurrentRunStatus != PreviousRunStatus)
-		{
-			OnStateTreeRunStatusChanged.Broadcast(CurrentRunStatus);
+			StopTree(Context);
 		}
 	}
 }

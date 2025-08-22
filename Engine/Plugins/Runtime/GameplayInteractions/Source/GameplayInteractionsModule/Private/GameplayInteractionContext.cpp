@@ -12,12 +12,23 @@
 
 bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObjectBehaviorDefinition& InDefinition)
 {
-	Definition = &InDefinition;
-	check(Definition);
-	
-	const FStateTreeReference& StateTreeReference = Definition->StateTreeReference;
+	const FStateTreeReference& StateTreeReference = InDefinition.StateTreeReference;
 	const UStateTree* StateTree = StateTreeReference.GetStateTree();
 
+	if (Definition)
+	{
+		if (const UStateTree* PrevTree = Definition->GetStateTree())
+		{
+			if (PrevTree != StateTree)
+			{
+				UE_LOG(LogGameplayInteractions, Error, TEXT("Trying to activate interaction with different root State Tree!"));
+				return false;
+			}
+		}
+	}
+
+	Definition = &InDefinition;
+	
 	if (!IsValid())
 	{
 		UE_LOG(LogGameplayInteractions, Error, TEXT("Failed to activate interaction. Context is not properly setup."));
@@ -33,7 +44,14 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 		return false;
 	}
 
+	if (CurrentlyRunningExecContext)
+	{
+		UE_LOG(LogGameplayInteractions, Error, TEXT("Reentrant call to %hs is not allowed!"), __FUNCTION__);
+		return false;
+	}
+
 	FStateTreeExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
+	TGuardValue<FStateTreeExecutionContext*> ReentrantExecContextGuard(CurrentlyRunningExecContext, &StateTreeContext);
 
 	if (!StateTreeContext.IsValid())
 	{
@@ -92,8 +110,15 @@ bool FGameplayInteractionContext::Tick(const float DeltaTime)
 	{
 		return false;
 	}
-	
+
+	if (CurrentlyRunningExecContext)
+	{
+		UE_LOG(LogGameplayInteractions, Error, TEXT("Reentrant call to %hs is not allowed!"), __FUNCTION__);
+		return false;
+	}
+
 	FStateTreeExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
+	TGuardValue<FStateTreeExecutionContext*> ReentrantExecContextGuard(CurrentlyRunningExecContext, &StateTreeContext);
 
 	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
 	if (SetContextRequirements(StateTreeContext))
@@ -108,6 +133,11 @@ bool FGameplayInteractionContext::Tick(const float DeltaTime)
 
 void FGameplayInteractionContext::Deactivate()
 {
+	auto StopTree = [this](FStateTreeExecutionContext& Context)
+	{
+		Context.Stop();
+	};
+
 	if (Definition == nullptr || ContextActor == nullptr)
 	{
 		return;
@@ -124,11 +154,19 @@ void FGameplayInteractionContext::Deactivate()
 		
 		return;
 	}
-	
-	FStateTreeExecutionContext StateTreeContext(ContextActor, StateTree, StateTreeInstanceData);
-	if (SetContextRequirements(StateTreeContext))
+
+	if (CurrentlyRunningExecContext)
 	{
-		StateTreeContext.Stop();
+		// Tree Stop will be delayed to the end of the frame in a reentrant call, but we need to use the existing execution context
+		StopTree(*CurrentlyRunningExecContext);
+	}
+	else
+	{
+		FStateTreeExecutionContext StateTreeContext(ContextActor, StateTree, StateTreeInstanceData);
+		if (SetContextRequirements(StateTreeContext))
+		{
+			StopTree(StateTreeContext);
+		}
 	}
 
 	// Remove user

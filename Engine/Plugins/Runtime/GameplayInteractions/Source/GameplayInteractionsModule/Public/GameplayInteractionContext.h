@@ -10,6 +10,7 @@
 
 struct FGameplayTag;
 struct FStateTreeEvent;
+struct FStateTreeExecutionContext;
 
 class UGameplayInteractionSmartObjectBehaviorDefinition;
 
@@ -115,4 +116,7 @@ protected:
 	TObjectPtr<const UGameplayInteractionSmartObjectBehaviorDefinition> Definition = nullptr;
 
 	EStateTreeRunStatus LastRunStatus = EStateTreeRunStatus::Unset;
+	
+private:
+	FStateTreeExecutionContext* CurrentlyRunningExecContext = nullptr;
 };
