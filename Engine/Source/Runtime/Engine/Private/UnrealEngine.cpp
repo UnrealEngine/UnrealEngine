@@ -10152,7 +10152,68 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		LogHashMemoryOverheadStatistics(Ar, Options);
 		return true;
 	}
-#endif
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	else if (FParse::Command(&Cmd, TEXT("REMOTE")))
+	{
+		using namespace UE::RemoteObject::Handle;
+
+		FRemoteObjectId RemoteId;
+		FString IdText;
+
+		if (FParse::Value(Cmd, TEXT("ID="), IdText))
+		{
+			RemoteId = FRemoteObjectId::FromString(IdText);
+		}
+
+		if (RemoteId.IsValid())
+		{
+			FString PathName;
+			FString ClassName;
+			bool bStubOnly = false;
+
+			if (UObject* ExistingObject = StaticFindObjectFastInternal(RemoteId))
+			{
+				PathName = ExistingObject->GetPathName();
+				ClassName = ExistingObject->GetClass()->GetName();
+			}
+			else if (UClass* Class = UE::RemoteObject::Handle::GetClass(RemoteId, ERemoteObjectGetClassBehavior::ReturnNullIfNeverLocal))
+			{
+				FRemoteObjectPathName RemotePathName(RemoteId);
+				PathName = RemotePathName.ToString();
+				ClassName = Class->GetName();
+				bStubOnly = true;
+			}
+
+			if (PathName.Len())
+			{
+				FString Attributes;
+				if (IsRemote(RemoteId))
+				{
+					Attributes += TEXT(" (remote)");
+				}
+				if (IsOwned(RemoteId))
+				{
+					Attributes += TEXT(" (owned)");
+				}
+				if (bStubOnly)
+				{
+					Attributes += TEXT(" (stub)");
+				}
+				Ar.Logf(TEXT("%s%s %s %s"), *RemoteId.ToString(), *Attributes, *ClassName, *PathName);
+			}
+			else
+			{
+				Ar.Logf(TEXT("No object found matching remote id '%s'"), *RemoteId.ToString());
+			}
+		}
+		else
+		{
+			Ar.Logf(TEXT("Unable to parse remote object id '%s'"), *IdText);
+		}
+
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+#endif // !UE_BUILD_SHIPPING
 	else
 	{
 		// OBJ command but not supported here

@@ -72,7 +72,7 @@ struct FRemoteServerId
 	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromString(const FString&) instead.")
 	explicit COREUOBJECT_API FRemoteServerId(const FString& InText);
 
-	static COREUOBJECT_API FRemoteServerId FromString(const FString& InText);
+	static COREUOBJECT_API FRemoteServerId FromString(const FStringView& InText);
 	COREUOBJECT_API FString ToString() const;
 
 	uint32 GetIdNumber() const
@@ -315,6 +315,7 @@ public:
 	}
 
 	COREUOBJECT_API FString ToString() const;
+	static COREUOBJECT_API FRemoteObjectId FromString(const FStringView& InText);
 
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
 

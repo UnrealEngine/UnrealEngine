@@ -951,6 +951,34 @@ FString FRemoteObjectId::ToString() const
 	return FString::Printf(TEXT("%s-%llu"), *GetServerId().ToString(), SerialNumber);
 }
 
+FRemoteObjectId FRemoteObjectId::FromString(const FStringView& InText)
+{
+	int32 ServerDelimiterIndex = -1;
+	if (InText.FindChar('-', ServerDelimiterIndex))
+	{
+		// Parse formatted id (as returned from FRemoteObjectId::ToString()): 'ServerId-SerialNumber', e.g. 'Asset-12345'
+		FStringView ServerIdText(InText.GetData(), ServerDelimiterIndex);
+		const int32 ObjectSerialStartIndex = ServerDelimiterIndex + 1;
+		FStringView ObjectSerialText(InText.GetData() + ObjectSerialStartIndex, InText.Len() - ObjectSerialStartIndex);
+		FRemoteServerId ObjectServerId = FRemoteServerId::FromString(ServerIdText);
+		uint64 ObjectSerial = 0;
+		LexFromString(ObjectSerial, ObjectSerialText);
+
+		return FRemoteObjectId(ObjectServerId, ObjectSerial);
+	}
+	else
+	{
+		// Parse the string as a number as if it was the memory image of an id
+		FRemoteObjectId RemoteId;
+		LexFromString(RemoteId.Id, InText);
+		if (RemoteId.ServerId != (uint32)ERemoteServerIdConstants::Invalid)
+		{
+			return RemoteId;
+		}
+	}		
+	return FRemoteObjectId();
+}
+
 FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)
 	: FRemoteObjectId(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object))
 {
@@ -1009,7 +1037,7 @@ FRemoteServerId::FRemoteServerId(const FString& InText)
 	*this = FromString(InText);
 }
 
-FRemoteServerId FRemoteServerId::FromString(const FString& InText)
+FRemoteServerId FRemoteServerId::FromString(const FStringView& InText)
 {
 	FRemoteServerId Result;
 
