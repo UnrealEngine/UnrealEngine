@@ -390,7 +390,7 @@ namespace EpicGames.Horde.Devices
 		/// <summary>
 		/// Device response constructor
 		/// </summary>
-		public GetDeviceResponse(string id, string platformId, string poolId, string name, bool enabled, string? address, string? modelId, string? modifiedByUser, string? notes, DateTime? problemTime, DateTime? maintenanceTime, List<GetDeviceUtilizationResponse>? utilization, string? checkedOutByUser = null, DateTime? checkOutTime = null, DateTime? checkOutExpirationTime = null, bool? cleanRequired = null, DateTime? cleanStartTime = null, DateTime? cleanFinishTime = null, List<string>? tags = null)
+		public GetDeviceResponse(string id, string platformId, string poolId, string name, bool enabled, string? address, string? modelId, string? modifiedByUser, string? notes, DateTime? problemTime, DateTime? maintenanceTime, List<GetDeviceUtilizationResponse>? utilization, string? checkedOutByUserId = null, DateTime? checkOutTime = null, DateTime? checkOutExpirationTime = null, bool? cleanRequired = null, DateTime? cleanStartTime = null, DateTime? cleanFinishTime = null, List<string>? tags = null)
 		{
 			Id = id;
 			Name = name;
@@ -404,7 +404,7 @@ namespace EpicGames.Horde.Devices
 			ProblemTime = problemTime;
 			MaintenanceTime = maintenanceTime;
 			Utilization = utilization;
-			CheckedOutByUserId = checkedOutByUser;
+			CheckedOutByUserId = checkedOutByUserId;
 			CheckOutTime = checkOutTime;
 			CheckOutExpirationTime = checkOutExpirationTime;
 			CleanRequired = cleanRequired;

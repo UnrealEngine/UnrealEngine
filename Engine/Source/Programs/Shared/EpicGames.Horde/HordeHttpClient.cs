@@ -603,6 +603,28 @@ namespace EpicGames.Horde
 		#endregion
 
 		#region Devices
+
+		/// <summary>
+		/// Retrieves information about all devices
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Collection of GetDeviceResponse containing information about all devices</returns>
+		public Task<List<GetDeviceResponse>> GetDevicesAsync(CancellationToken cancellationToken = default)
+		{
+			return GetAsync<List<GetDeviceResponse>>(_httpClient, $"/api/v2/devices", cancellationToken);
+		}
+
+		/// <summary>
+		/// Retrieves information about the specified device
+		/// </summary>
+		/// <param name="deviceId">Id of the device to query</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>GetDeviceResponse containing information about the device</returns>
+		public Task<GetDeviceResponse> GetDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+		{
+			return GetAsync<GetDeviceResponse>(_httpClient, $"/api/v2/devices/{deviceId}", cancellationToken);
+		}
+
 		/// <summary>
 		/// Updates an individual device with the requested fields
 		/// </summary>
