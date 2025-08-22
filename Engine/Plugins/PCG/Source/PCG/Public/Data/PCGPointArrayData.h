@@ -74,7 +74,7 @@ private:
 	{
 		if (bWithInheritance)
 		{
-			if (EnumHasAnyFlags(InheritedProperties, TPCGPointNativeProperty<Property>::EnumValue))
+			if (EnumHasAnyFlags(static_cast<EPCGPointNativeProperties>(InheritedProperties), TPCGPointNativeProperty<Property>::EnumValue))
 			{
 				check(ParentData);
 				return ParentData->GetProperty<Property>(bWithInheritance);
@@ -125,7 +125,7 @@ private:
 	{
 		if (bWithInheritance)
 		{
-			if (EnumHasAnyFlags(InheritedProperties, TPCGPointNativeProperty<Property>::EnumValue))
+			if (EnumHasAnyFlags(static_cast<EPCGPointNativeProperties>(InheritedProperties), TPCGPointNativeProperty<Property>::EnumValue))
 			{
 				check(ParentData);
 				return ParentData->GetProperty<Property>(bWithInheritance);
@@ -176,8 +176,9 @@ private:
 	{
 		using PropertyType = typename TPCGPointNativeProperty<NativeProperty>::Type;
 		EPCGPointNativeProperties EnumValue = TPCGPointNativeProperty<NativeProperty>::EnumValue;
+		EPCGPointNativeProperties InheritedPropertiesEnum = static_cast<EPCGPointNativeProperties>(InheritedProperties);
 
-		if (!EnumHasAnyFlags(InheritedProperties, EnumValue))
+		if (!EnumHasAnyFlags(InheritedPropertiesEnum, EnumValue))
 		{
 			return false;
 		}
@@ -197,9 +198,10 @@ private:
 			InheritedProperty->CopyTo(*Property, 0, 0, Property->Num());
 		}
 
-		EnumRemoveFlags(InheritedProperties, EnumValue);
+		EnumRemoveFlags(InheritedPropertiesEnum, EnumValue);
+		InheritedProperties = static_cast<uint32>(InheritedPropertiesEnum);
 
-		if (InheritedProperties == EPCGPointNativeProperties::None)
+		if (InheritedPropertiesEnum == EPCGPointNativeProperties::None)
 		{
 			ParentData = nullptr;
 		}
@@ -213,8 +215,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = ParentData)
 	TObjectPtr<UPCGPointArrayData> ParentData = nullptr;
 
-	UPROPERTY(VisibleAnywhere, Category = ParentData)
-	EPCGPointNativeProperties InheritedProperties = EPCGPointNativeProperties::None;
+	UPROPERTY(VisibleAnywhere, Category = ParentData, meta = (BitMask, BitmaskEnum = "/Script/PCG.EPCGPointNativeProperties"))
+	uint32 InheritedProperties = 0;
 };
 
 #undef UE_API

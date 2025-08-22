@@ -121,7 +121,7 @@ void UPCGPointArrayData::InitializeSpatialDataInternal(const FPCGInitializeFromD
 		if (ParentData != InParams.Source)
 		{
 			SetNumPoints(SourceParentData->GetNumPoints());
-			InheritedProperties = EPCGPointNativeProperties::All;
+			InheritedProperties = static_cast<uint32>(EPCGPointNativeProperties::All);
 			ParentData = const_cast<UPCGPointArrayData*>(SourceParentData);
 		}
 	}

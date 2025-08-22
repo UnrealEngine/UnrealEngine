@@ -7,7 +7,7 @@
 #include "PCGPointPropertiesTraits.generated.h"
 
 // Value names need to match EPCGPointProperties
-UENUM(meta = (Bitflags))
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EPCGPointNativeProperties : uint32
 {
 	None = 0 UMETA(Hidden),
