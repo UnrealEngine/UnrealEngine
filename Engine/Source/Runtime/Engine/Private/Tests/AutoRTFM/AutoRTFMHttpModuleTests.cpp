@@ -72,7 +72,8 @@ private:
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoRTFMHttpModuleNetworking, "AutoRTFM + HttpModuleNetworking", \
 								 EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ClientContext | \
-								 EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext)
+								 EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | \
+								 EAutomationTestFlags::RequiresUser /* to disable testing on CI */)
 
 bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 {
