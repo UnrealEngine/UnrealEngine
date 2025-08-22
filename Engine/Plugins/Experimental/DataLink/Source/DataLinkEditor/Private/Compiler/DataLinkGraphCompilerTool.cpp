@@ -2,6 +2,7 @@
 
 #include "DataLinkGraphCompilerTool.h"
 #include "DataLinkEditorStyle.h"
+#include "DataLinkEnums.h"
 #include "DataLinkGraphAssetEditor.h"
 #include "DataLinkGraphAssetToolkit.h"
 #include "DataLinkGraphCommands.h"
@@ -12,22 +13,22 @@
 
 #define LOCTEXT_NAMESPACE "DataLinkGraphCompilerToolkit"
 
-namespace UE::DataLinkEditor::Private
+namespace UE::DataLink::Editor::Private
 {
-	const TMap<EDataLinkGraphCompileStatus, FLazyName> CompileStatusBackgrounds =
+	const TMap<EGraphCompileStatus, FLazyName> CompileStatusBackgrounds =
 	{
-		{ EDataLinkGraphCompileStatus::Unknown , TEXT("CompileStatus.Background.Unknown") },
-		{ EDataLinkGraphCompileStatus::Warning , TEXT("CompileStatus.Background.Warning") },
-		{ EDataLinkGraphCompileStatus::Error   , TEXT("CompileStatus.Background.Error")  },
-		{ EDataLinkGraphCompileStatus::Good    , TEXT("CompileStatus.Background.Good")   },
+		{ EGraphCompileStatus::Unknown , TEXT("CompileStatus.Background.Unknown") },
+		{ EGraphCompileStatus::Warning , TEXT("CompileStatus.Background.Warning") },
+		{ EGraphCompileStatus::Error   , TEXT("CompileStatus.Background.Error")  },
+		{ EGraphCompileStatus::UpToDate, TEXT("CompileStatus.Background.Good")   },
 	};
 
-	const TMap<EDataLinkGraphCompileStatus, FLazyName> CompileStatusOverlays =
+	const TMap<EGraphCompileStatus, FLazyName> CompileStatusOverlays =
 	{
-		{ EDataLinkGraphCompileStatus::Unknown , TEXT("CompileStatus.Overlay.Unknown") },
-		{ EDataLinkGraphCompileStatus::Warning , TEXT("CompileStatus.Overlay.Warning") },
-		{ EDataLinkGraphCompileStatus::Error   , TEXT("CompileStatus.Overlay.Error")  },
-		{ EDataLinkGraphCompileStatus::Good    , TEXT("CompileStatus.Overlay.Good")   },
+		{ EGraphCompileStatus::Unknown , TEXT("CompileStatus.Overlay.Unknown") },
+		{ EGraphCompileStatus::Warning , TEXT("CompileStatus.Overlay.Warning") },
+		{ EGraphCompileStatus::Error   , TEXT("CompileStatus.Overlay.Error")  },
+		{ EGraphCompileStatus::UpToDate, TEXT("CompileStatus.Overlay.Good")   },
 	};
 }
 
@@ -43,12 +44,12 @@ void FDataLinkGraphCompilerTool::ExtendMenu(UToolMenu* InMenu)
 
 FDataLinkGraphCompilerTool::FDataLinkGraphCompilerTool(UDataLinkGraphAssetEditor* InAssetEditor)
 	: AssetEditor(InAssetEditor)
-	, LastCompiledStatus(EDataLinkGraphCompileStatus::Unknown)
+	, LastCompiledStatus(UE::DataLink::EGraphCompileStatus::Unknown)
 {
 	UDataLinkEdGraph* EdGraph = AssetEditor->GetDataLinkEdGraph();
 	if (EdGraph && EdGraph->IsCompiledGraphUpToDate())
 	{
-		LastCompiledStatus = EDataLinkGraphCompileStatus::Good;
+		LastCompiledStatus = UE::DataLink::EGraphCompileStatus::UpToDate;
 	}
 }
 
@@ -88,16 +89,18 @@ void FDataLinkGraphCompilerTool::ExtendDynamicCompilerSection(FToolMenuSection& 
 
 FSlateIcon FDataLinkGraphCompilerTool::GetCompileIcon() const
 {
-	EDataLinkGraphCompileStatus CompileStatus = LastCompiledStatus;
+	using namespace UE::DataLink;
+
+	EGraphCompileStatus CompileStatus = LastCompiledStatus;
 
 	UDataLinkEdGraph* EdGraph = AssetEditor->GetDataLinkEdGraph();
 	if (EdGraph && !EdGraph->IsCompiledGraphUpToDate())
 	{
-		CompileStatus = EDataLinkGraphCompileStatus::Unknown;
+		CompileStatus = EGraphCompileStatus::Unknown;
 	}
 
-	const FName Background = UE::DataLinkEditor::Private::CompileStatusBackgrounds[CompileStatus]; 
-	const FName Overlay = UE::DataLinkEditor::Private::CompileStatusOverlays[CompileStatus]; 
+	const FName Background = Editor::Private::CompileStatusBackgrounds[CompileStatus]; 
+	const FName Overlay = Editor::Private::CompileStatusOverlays[CompileStatus]; 
 
 	return FSlateIcon(FDataLinkEditorStyle::Get().GetStyleSetName(), Background, Background, Overlay);
 }

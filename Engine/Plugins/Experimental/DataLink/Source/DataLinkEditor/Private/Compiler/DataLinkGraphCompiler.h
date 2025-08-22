@@ -4,17 +4,23 @@
 
 #include "DataLinkEdGraph.h"
 
+namespace UE::DataLink
+{
+	enum class EGraphCompileStatus : uint8;
+}
+
 class UDataLinkEdNode;
 class UDataLinkGraph;
 class UDataLinkNode;
 enum class EDataLinkGraphCompileStatus : uint8;
 
+/** Compiles a data link graph's ed graph and writes its results to the runtime data of the data link graph */
 class FDataLinkGraphCompiler
 {
 public:
 	explicit FDataLinkGraphCompiler(UDataLinkGraph* InDataLinkGraph);
 
-	EDataLinkGraphCompileStatus Compile();
+	UE::DataLink::EGraphCompileStatus Compile();
 
 private:
 	void CleanExistingGraph();

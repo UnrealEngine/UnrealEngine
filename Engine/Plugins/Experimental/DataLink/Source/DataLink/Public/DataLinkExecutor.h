@@ -91,6 +91,9 @@ private:
 	/** Called when running to ensure all the parameters are properly set. Returns true if run can be done, false otherwise */
 	bool ValidateRun();
 
+	/** Called to ensure the graph's output node is in a valid state. Returns true if run can be done, false otherwise */
+	bool ValidateGraphOutputNode();
+
 	/** Called in Pin execution to make sure the pins and data views match in compatibility */
 	bool ValidateInputPins(TConstArrayView<FDataLinkPinReference> InInputPins, TConstArrayView<FConstStructView> InInputDataViews) const;
 

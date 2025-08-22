@@ -3,7 +3,6 @@
 #include "DataLinkGraphCompiler.h"
 #include "DataLinkEditorLog.h"
 #include "DataLinkGraph.h"
-#include "DataLinkGraphCompileStatus.h"
 #include "DataLinkNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Nodes/DataLinkEdNode.h"
@@ -14,19 +13,21 @@ FDataLinkGraphCompiler::FDataLinkGraphCompiler(UDataLinkGraph* InDataLinkGraph)
 {
 }
 
-EDataLinkGraphCompileStatus FDataLinkGraphCompiler::Compile()
+UE::DataLink::EGraphCompileStatus FDataLinkGraphCompiler::Compile()
 {
+	using namespace UE::DataLink;
+
 	if (!DataLinkGraph)
 	{
 		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Data Link Graph is invalid."));
-		return EDataLinkGraphCompileStatus::Error;
+		return EGraphCompileStatus::Error;
 	}
 
 	DataLinkEdGraph = Cast<UDataLinkEdGraph>(DataLinkGraph->GetEdGraph());
 	if (!DataLinkEdGraph)
 	{
 		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Data Link Ed Graph is invalid in graph '%s'"), *DataLinkGraph->GetName());
-		return EDataLinkGraphCompileStatus::Error;
+		return EGraphCompileStatus::Error;
 	}
 
 	CleanExistingGraph();
@@ -35,11 +36,11 @@ EDataLinkGraphCompileStatus FDataLinkGraphCompiler::Compile()
 	{
 		// Compilation failed. Clean graph again from what had started compiling
     	CleanExistingGraph();
-    	return EDataLinkGraphCompileStatus::Error;
+    	return EGraphCompileStatus::Error;
 	}
 
 	UDataLinkGraph::OnGraphCompiledDelegate.Broadcast(DataLinkGraph);
-	return EDataLinkGraphCompileStatus::Good;
+	return EGraphCompileStatus::UpToDate;
 }
 
 void FDataLinkGraphCompiler::CleanExistingGraph()
@@ -54,6 +55,7 @@ bool FDataLinkGraphCompiler::CompileNodes()
 	if (DataLinkEdGraph->Nodes.IsEmpty())
 	{
 		// Nothing further to compile. Unknown Data Link Graph
+		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. No graph node were found! Graph: %s"), *DataLinkGraph->GetName());
 		return false;
 	}
 

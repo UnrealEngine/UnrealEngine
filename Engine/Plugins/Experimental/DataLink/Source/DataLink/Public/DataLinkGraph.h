@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "DataLinkGraph.generated.h"
 
+#define UE_API DATALINK_API
+
 class UDataLinkNode;
 struct FConstStructView;
 struct FDataLinkPinReference;
@@ -24,13 +26,13 @@ class UDataLinkGraph : public UObject
 
 public:
 	/** Counts the number of input pins within the input node list that are not linked to other nodes */
-	DATALINK_API int32 GetInputPinCount() const;
+	UE_API int32 GetInputPinCount() const;
 
 	/** Retrieves the Input Pins from the input nodes that are not linked to other nodes */
-	DATALINK_API TArray<FDataLinkPinReference> GetInputPins() const;
+	UE_API TArray<FDataLinkPinReference> GetInputPins() const;
 
 	/** Iterates the input pins from the input nodes that are not linked to other nodes. These serve as the 'input pin' for the graph */
-	DATALINK_API bool ForEachInputPin(TFunctionRef<bool(FDataLinkPinReference)> InFunction) const;
+	UE_API bool ForEachInputPin(TFunctionRef<bool(FDataLinkPinReference)> InFunction) const;
 
 	TConstArrayView<const UDataLinkNode*> GetInputNodes() const
 	{
@@ -61,7 +63,7 @@ public:
 
 private:
 #if WITH_EDITOR
-	DATALINK_API static TMulticastDelegate<void(UDataLinkGraph*)> OnGraphCompiledDelegate;
+	UE_API static TMulticastDelegate<void(UDataLinkGraph*)> OnGraphCompiledDelegate;
 #endif
 
 	/** All the compiled nodes present in this graph */
@@ -86,3 +88,5 @@ private:
 	TObjectPtr<UEdGraph> EdGraph;
 #endif
 };
+
+#undef UE_API

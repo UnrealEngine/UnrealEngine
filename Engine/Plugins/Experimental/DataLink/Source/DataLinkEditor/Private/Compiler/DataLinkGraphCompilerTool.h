@@ -2,9 +2,13 @@
 
 #pragma once
 
-#include "DataLinkGraphCompileStatus.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
+
+namespace UE::DataLink
+{
+	enum class EGraphCompileStatus : uint8;
+}
 
 class FUICommandList;
 class UDataLinkGraphAssetEditor;
@@ -30,6 +34,6 @@ private:
 
 	TObjectPtr<UDataLinkGraphAssetEditor> AssetEditor;
 
-	EDataLinkGraphCompileStatus LastCompiledStatus;
+	UE::DataLink::EGraphCompileStatus LastCompiledStatus;
 };
 

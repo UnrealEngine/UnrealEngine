@@ -240,7 +240,14 @@ bool FDataLinkExecutor::ValidateRun()
 {
 	if (!Instance.DataLinkGraph)
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%s] Invalid Data Link specified!"), GetContextName().GetData());
+		UE_LOG(LogDataLink, Error, TEXT("[%.*s] Invalid Data Link specified!")
+			, GetContextName().Len()
+			, GetContextName().GetData());
+		return false;
+	}
+
+	if (!ValidateGraphOutputNode())
+	{
 		return false;
 	}
 
@@ -248,7 +255,8 @@ bool FDataLinkExecutor::ValidateRun()
 
 	if (Instance.InputData.Num() != InputPinCount)
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%s] DataLink Graph '%s' requires %d inputs but %d were provided")
+		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLink Graph '%s' requires %d inputs but %d were provided")
+			, GetContextName().Len()
 			, GetContextName().GetData()
 			, *Instance.DataLinkGraph->GetName()
 			, InputPinCount
@@ -266,7 +274,8 @@ bool FDataLinkExecutor::ValidateRun()
 
 			if (InPinReference.Pin->Struct && InPinReference.Pin->Struct != Instance.InputData[CurrentPinIndex].Data.GetScriptStruct())
 			{
-				UE_LOG(LogDataLink, Error, TEXT("[%s] Input pin (%s': input struct '%s', owner '%s') is not compatible with input data view '%s'")
+				UE_LOG(LogDataLink, Error, TEXT("[%.*s] Input pin (%s': input struct '%s', owner '%s') is not compatible with input data view '%s'")
+					, GetContextName().Len()
 					, GetContextName().GetData()
 					, *InPinReference.Pin->Name.ToString()
 					, *InPinReference.Pin->Struct->GetName()
@@ -279,6 +288,63 @@ bool FDataLinkExecutor::ValidateRun()
 		});
 
 	return bResult;
+}
+
+bool FDataLinkExecutor::ValidateGraphOutputNode()
+{
+	using namespace UE::DataLink;
+
+	// Already verified to be valid
+	check(Instance.DataLinkGraph);
+
+	const UDataLinkNode* OutputNode = Instance.DataLinkGraph->GetOutputNode();
+	if (!OutputNode)
+	{
+		UE_LOG(LogDataLink, Error, TEXT("[%.*s] Invalid Data Link output node! Graph: %s")
+			, GetContextName().Len()
+			, GetContextName().GetData()
+			, *Instance.DataLinkGraph->GetName());
+		return false;
+	}
+
+	// If there's no valid output pin with the stored name then try to compile graph or use the first output pin name.
+	// This should only happen for old graphs before output pin name was introduced
+	const FName OutputPinName = Instance.DataLinkGraph->GetOutputPinName();
+	if (!OutputNode->GetOutputPins().Contains(OutputPinName))
+	{
+		// Todo: consider possible option in executor arguments to not do any compilation even if the graph is in a bad state and just fail execution 
+		if (UE::DataLink::OnRequestCompilation.IsBound())
+		{
+			UE_LOG(LogDataLink, Warning, TEXT("[%.*s] Output pin name '%s' was not found as a valid pin name in output node '%s' in Data Link Graph '%s'. Recompiling graph...")
+				, GetContextName().Len()
+				, GetContextName().GetData()
+				, *OutputPinName.ToString()
+				, *OutputNode->GetName()
+				, *Instance.DataLinkGraph->GetName());
+
+			const EGraphCompileStatus Result = UE::DataLink::OnRequestCompilation.Execute(Instance.DataLinkGraph);
+			if (Result != EGraphCompileStatus::UpToDate)
+			{
+				UE_LOG(LogDataLink, Error, TEXT("[%.*s] Graph '%s' failed to compile. Recompile graph manually.")
+					, GetContextName().Len()
+					, GetContextName().GetData()
+					, *Instance.DataLinkGraph->GetName());
+				return false;
+			}
+		}
+		else
+		{
+			UE_LOG(LogDataLink, Error, TEXT("[%.*s] Output pin name '%s' was not found as a valid pin name in output node '%s' in Data Link Graph '%s'. Recompile Graph manually.")
+				, GetContextName().Len()
+				, GetContextName().GetData()
+				, *OutputPinName.ToString()
+				, *OutputNode->GetName()
+				, *Instance.DataLinkGraph->GetName());
+			return false;
+		}
+	}
+
+	return true;
 }
 
 bool FDataLinkExecutor::ValidateInputPins(TConstArrayView<FDataLinkPinReference> InInputPins, TConstArrayView<FConstStructView> InInputDataViews) const

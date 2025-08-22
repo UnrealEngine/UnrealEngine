@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataLinkEditorModule.h"
+#include "Compiler/DataLinkGraphCompiler.h"
+#include "DataLinkDelegates.h"
 #include "DataLinkEditorLog.h"
 #include "DataLinkGraphCommands.h"
 #include "DataLinkInstance.h"
@@ -17,12 +19,21 @@ void FDataLinkEditorModule::StartupModule()
 {
 	FDataLinkGraphCommands::Register();
 	RegisterDetailCustomizations();
+
+	UE::DataLink::OnRequestCompilation.BindLambda(
+		[](UDataLinkGraph* InGraphToCompile)->UE::DataLink::EGraphCompileStatus
+		{
+			FDataLinkGraphCompiler GraphCompiler(InGraphToCompile);
+			return GraphCompiler.Compile();
+		});
 }
 
 void FDataLinkEditorModule::ShutdownModule()
 {
 	FDataLinkGraphCommands::Unregister();
 	UnregisterDetailCustomizations();
+
+	UE::DataLink::OnRequestCompilation.Unbind();
 }
 
 void FDataLinkEditorModule::RegisterDetailCustomizations()
