@@ -48,12 +48,12 @@ public:
 	/** The width of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
-	int32 BoardPatternWidth_DEPRECATED = 15;
+	int32 BoardPatternWidth_DEPRECATED = 10;
 
 	/** The width of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
-	int32 BoardPatternHeight_DEPRECATED = 10;
+	int32 BoardPatternHeight_DEPRECATED = 15;
 
 	/** The square size of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")

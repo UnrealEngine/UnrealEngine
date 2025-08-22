@@ -21,11 +21,11 @@ public:
 
 	/** The width of the chessboard used to record the calibration footage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
-	int32 BoardPatternWidth = 16;
+	int32 BoardPatternWidth = 11;
 
 	/** The height of the chessboard used to record the calibration footage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
-	int32 BoardPatternHeight = 11;
+	int32 BoardPatternHeight = 16;
 
 	/** The square size of the chessboard used to record the calibration footage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (Units = "Centimeters"))
