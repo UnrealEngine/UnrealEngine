@@ -23,9 +23,12 @@ TSharedRef<FExtender> FEaseCurveLibraryMenu::OnExtendContentBrowserAssetSelectio
 
 	for (const FAssetData& SelectedAsset : InSelectedAssets)
 	{
-		if (UEaseCurveLibrary* const LibraryAsset = Cast<UEaseCurveLibrary>(SelectedAsset.GetAsset()))
+		if(SelectedAsset.GetClass() == UEaseCurveLibrary::StaticClass())
 		{
-			WeakLibraryAssets.Add(LibraryAsset);
+			if (UEaseCurveLibrary* const LibraryAsset = Cast<UEaseCurveLibrary>(SelectedAsset.GetAsset()))
+			{
+				WeakLibraryAssets.Add(LibraryAsset);
+			}
 		}
 	}
 
