@@ -88,7 +88,10 @@ void FNiagaraSystemGpuComputeProxy::AddToRenderThread(FNiagaraGpuComputeDispatch
 	ENQUEUE_RENDER_COMMAND(AddProxyToComputeDispatchInterface)(
 		[this, ComputeDispatchInterface](FRHICommandListImmediate& RHICmdList)
 		{
-			ComputeDispatchInterface->AddGpuComputeProxy(this);
+			if (ComputeDispatchInterface)
+			{
+				ComputeDispatchInterface->AddGpuComputeProxy(this);
+			}
 
 			for (FNiagaraComputeExecutionContext* ComputeContext : ComputeContexts)
 			{
@@ -114,12 +117,6 @@ void FNiagaraSystemGpuComputeProxy::RemoveFromRenderThread(FNiagaraGpuComputeDis
 	check(IsInGameThread());
 	check(DebugOwnerComputeDispatchInterface == ComputeDispatchInterface);
 	DebugOwnerComputeDispatchInterface = nullptr;
-
-	// If the interface is pending kill we can't use it in the render command
-	if (ComputeDispatchInterface->IsPendingKill())
-	{
-		ComputeDispatchInterface = nullptr;
-	}
 
 	ENQUEUE_RENDER_COMMAND(RemoveFromRenderThread)(
 		[this, ComputeDispatchInterface, bDeleteProxy](FRHICommandListImmediate& RHICmdList)
@@ -158,7 +155,7 @@ void FNiagaraSystemGpuComputeProxy::ClearTicksFromRenderThread(FNiagaraGpuComput
 	check(DebugOwnerComputeDispatchInterface == ComputeDispatchInterface);
 
 	ENQUEUE_RENDER_COMMAND(ClearTicksFromProxy)(
-		[this, ComputeDispatchInterface](FRHICommandListImmediate& RHICmdList)
+		[this](FRHICommandListImmediate& RHICmdList)
 		{
 			ReleaseTicks(TNumericLimits<int32>::Max(), true);
 		}

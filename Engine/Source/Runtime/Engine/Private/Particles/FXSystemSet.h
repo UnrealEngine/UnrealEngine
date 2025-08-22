@@ -22,7 +22,7 @@ public:
 
 	FFXSystemSet(FGPUSortManager* InGPUSortManager);
 
-	TArray<FFXSystemInterface*> FXSystems;
+	TArray<TSharedRef<FFXSystemInterface>> FXSystems;
 
 	virtual FFXSystemInterface* GetInterface(const FName& InName) override;
 	virtual void Tick(UWorld* World, float DeltaSeconds) override;
@@ -48,7 +48,7 @@ public:
 	virtual void PreRender(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, FSceneUniformBuffer &SceneUniformBuffer, bool bAllowGPUParticleSceneUpdate) override;
 	virtual void PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, FSceneUniformBuffer &SceneUniformBuffer, bool bAllowGPUParticleSceneUpdate) override;
 
-	virtual void OnDestroy() override;
+	virtual void OnMarkPendingKill() override;
 	virtual void DestroyGPUSimulation() override;
 
 	/** Get the shared SortManager, used in the rendering loop to call FGPUSortManager::OnPreRender() and FGPUSortManager::OnPostRenderOpaque() */

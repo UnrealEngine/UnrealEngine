@@ -1547,7 +1547,7 @@ void UWorld::FinishDestroy()
 
 		if (FXSystem)
 		{
-			FFXSystemInterface::Destroy( FXSystem );
+			FFXSystemInterface::MarkPendingKill( FXSystem );
 			FXSystem = NULL;
 		}
 
@@ -6353,7 +6353,7 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 
 	if(FXSystem && bWorldChanged)
 	{
-		FFXSystemInterface::Destroy( FXSystem );
+		FFXSystemInterface::MarkPendingKill( FXSystem );
 		Scene->SetFXSystem(NULL);
 		FXSystem = NULL;
 	}
@@ -9982,7 +9982,7 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 		if (FXSystem)
 		{
 			bCreateFXSystem = true;
-			FFXSystemInterface::Destroy(FXSystem);
+			FFXSystemInterface::MarkPendingKill(FXSystem);
 			FXSystem = nullptr;
 			Scene->SetFXSystem(nullptr);
 		}

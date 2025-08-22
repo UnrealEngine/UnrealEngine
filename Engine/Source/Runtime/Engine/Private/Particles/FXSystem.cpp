@@ -39,6 +39,17 @@ bool IsParticleCollisionModeSupported(EShaderPlatform InPlatform, EParticleColli
 	return IsFeatureLevelSupported(InPlatform, ERHIFeatureLevel::SM5);
 }
 
+void FFXSystemInterface::FFXInterfaceDeletor::operator()(FFXSystemInterface* ObjectToDelete) const
+{
+	ENQUEUE_RENDER_COMMAND(FFXInterfaceDeletor)
+	(
+		[ObjectToDelete](FRHICommandListImmediate&)
+		{
+			delete ObjectToDelete;
+		}
+	);
+}
+
 /*-----------------------------------------------------------------------------
 	External FX system interface.
 -----------------------------------------------------------------------------*/
@@ -59,7 +70,7 @@ FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureL
 		Set->SetSceneInterface(Scene);
 		Set->SetScene((FScene*)Scene);
 
-		Set->FXSystems.Add(new FFXSystem(InFeatureLevel, InShaderPlatform, GPUSortManager));
+		Set->FXSystems.Emplace(MakeShareable(new FFXSystem(InFeatureLevel, InShaderPlatform, GPUSortManager), FFXInterfaceDeletor()));
 
 		for (TMap<FName, FCreateCustomFXSystemDelegate>::TConstIterator Ite(CreateCustomFXDelegates); Ite; ++Ite)
 		{
@@ -68,7 +79,7 @@ FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureL
 			{
 				CustomFX->SetSceneInterface(Scene);
 				CustomFX->SetScene((FScene*)Scene);
-				Set->FXSystems.Add(CustomFX);
+				Set->FXSystems.Emplace(MakeShareable(CustomFX, FFXInterfaceDeletor()));
 			}
 		}
 		return Set;
@@ -93,16 +104,15 @@ void FFXSystemInterface::QueueDestroyGPUSimulation(FFXSystemInterface* FXSystem)
 	});
 }
 
-void FFXSystemInterface::Destroy( FFXSystemInterface* FXSystem )
+void FFXSystemInterface::MarkPendingKill(FFXSystemInterface* FXSystem)
 {
 	check(FXSystem);
-	FXSystem->OnDestroy();
+	FXSystem->OnMarkPendingKill();
+}
 
-	ENQUEUE_RENDER_COMMAND(FDestroyFXSystemCommand)(
-		[FXSystem](FRHICommandList& RHICmdList)
-		{
-			delete FXSystem;
-		});
+void FFXSystemInterface::Destroy( FFXSystemInterface* FXSystem )
+{
+	MarkPendingKill(FXSystem);
 }
 
 void FFXSystemInterface::RegisterCustomFXSystem(const FName& InterfaceName, const FCreateCustomFXSystemDelegate& InCreateDelegate)

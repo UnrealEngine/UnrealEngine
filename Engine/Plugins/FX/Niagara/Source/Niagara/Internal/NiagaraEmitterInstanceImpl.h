@@ -138,7 +138,7 @@ private:
 
 	TUniquePtr<FEventInstanceData> EventInstanceData;
 
-	FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = nullptr;
+	TSharedPtr<FNiagaraGpuComputeDispatchInterface> ComputeDispatchInterfacePtr;
 
 	/** Raw pointer to the emitter that we're instanced from. Raw ptr should be safe here as we check for the validity of the system and it's emitters higher up before any ticking. */
 	//FVersionedNiagaraEmitter CachedEmitter;

@@ -1187,7 +1187,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	if (World->FXSystem)
 	{
-		FFXSystemInterface::Destroy(World->FXSystem);
+		FFXSystemInterface::MarkPendingKill(World->FXSystem);
 	}
 
 	if (bCreateFXSystem)

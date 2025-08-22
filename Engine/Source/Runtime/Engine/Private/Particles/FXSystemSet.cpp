@@ -16,13 +16,11 @@ FFXSystemSet::FFXSystemSet(FGPUSortManager* InGPUSortManager)
 
 FFXSystemInterface* FFXSystemSet::GetInterface(const FName& InName)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
-		FXSystem = FXSystem->GetInterface(InName);
-		if (FXSystem)
+		if (FFXSystemInterface* FXSystemInterface = FXSystem->GetInterface(InName))
 		{
-			return FXSystem;
+			return FXSystemInterface;
 		}
 	}
 	return nullptr;
@@ -30,9 +28,8 @@ FFXSystemInterface* FFXSystemSet::GetInterface(const FName& InName)
 
 void FFXSystemSet::Tick(UWorld* World, float DeltaSeconds)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->Tick(World, DeltaSeconds);
 	}
 }
@@ -41,18 +38,16 @@ void FFXSystemSet::Tick(UWorld* World, float DeltaSeconds)
 
 void FFXSystemSet::Suspend()
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->Suspend();
 	}
 }
 
 void FFXSystemSet::Resume()
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->Resume();
 	}
 }
@@ -61,18 +56,16 @@ void FFXSystemSet::Resume()
 
 void FFXSystemSet::DrawDebug(FCanvas* Canvas)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->DrawDebug(Canvas);
 	}
 }
 
 bool FFXSystemSet::ShouldDebugDraw_RenderThread() const
 {
-	for (const FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		if (FXSystem->ShouldDebugDraw_RenderThread())
 		{
 			return true;
@@ -83,72 +76,64 @@ bool FFXSystemSet::ShouldDebugDraw_RenderThread() const
 
 void FFXSystemSet::DrawDebug_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->DrawDebug_RenderThread(GraphBuilder, View, Output);
 	}
 }
 
 void FFXSystemSet::DrawSceneDebug_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->DrawSceneDebug_RenderThread(GraphBuilder, View, SceneColor, SceneDepth);
 	}
 }
 
 void FFXSystemSet::AddVectorField(UVectorFieldComponent* VectorFieldComponent)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->AddVectorField(VectorFieldComponent);
 	}
 }
 
 void FFXSystemSet::RemoveVectorField(UVectorFieldComponent* VectorFieldComponent)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->RemoveVectorField(VectorFieldComponent);
 	}
 }
 
 void FFXSystemSet::UpdateVectorField(UVectorFieldComponent* VectorFieldComponent)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->UpdateVectorField(VectorFieldComponent);
 	}
 }
 
 void FFXSystemSet::PreInitViews(FRDGBuilder& GraphBuilder, bool bAllowGPUParticleUpdate, const TArrayView<const FSceneViewFamily*>& ViewFamilies, const FSceneViewFamily* CurrentFamily)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->PreInitViews(GraphBuilder, bAllowGPUParticleUpdate, ViewFamilies, CurrentFamily);
 	}
 }
 
 void FFXSystemSet::PostInitViews(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, bool bAllowGPUParticleUpdate)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->PostInitViews(GraphBuilder, Views, bAllowGPUParticleUpdate);
 	}
 }
 
 bool FFXSystemSet::UsesGlobalDistanceField() const
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		if (FXSystem->UsesGlobalDistanceField())
 		{
 			return true;
@@ -159,9 +144,8 @@ bool FFXSystemSet::UsesGlobalDistanceField() const
 
 bool FFXSystemSet::UsesDepthBuffer() const
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		if (FXSystem->UsesDepthBuffer())
 		{
 			return true;
@@ -172,9 +156,8 @@ bool FFXSystemSet::UsesDepthBuffer() const
 
 bool FFXSystemSet::RequiresEarlyViewUniformBuffer() const
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		if (FXSystem->RequiresEarlyViewUniformBuffer())
 		{
 			return true;
@@ -185,9 +168,8 @@ bool FFXSystemSet::RequiresEarlyViewUniformBuffer() const
 
 bool FFXSystemSet::RequiresRayTracingScene() const
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		if (FXSystem->RequiresRayTracingScene())
 		{
 			return true;
@@ -198,59 +180,50 @@ bool FFXSystemSet::RequiresRayTracingScene() const
 
 void FFXSystemSet::PreRender(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, FSceneUniformBuffer &SceneUniformBuffer, bool bAllowGPUParticleSceneUpdate)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->PreRender(GraphBuilder, Views, SceneUniformBuffer, bAllowGPUParticleSceneUpdate);
 	}
 }
 
 void FFXSystemSet::SetSceneTexturesUniformBuffer(const TUniformBufferRef<FSceneTextureUniformParameters>& InSceneTexturesUniformParams)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->SetSceneTexturesUniformBuffer(InSceneTexturesUniformParams);
 	}
 }
 
 void FFXSystemSet::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, FSceneUniformBuffer &SceneUniformBuffer, bool bAllowGPUParticleSceneUpdate)
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->PostRenderOpaque(GraphBuilder, Views, SceneUniformBuffer, bAllowGPUParticleSceneUpdate);
 	}
 }
 
-void FFXSystemSet::OnDestroy()
+void FFXSystemSet::OnMarkPendingKill()
 {
-	for (FFXSystemInterface*& FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
-		FXSystem->OnDestroy();
+		FXSystem->OnMarkPendingKill();
 	}
+	FXSystems.Empty();
 
-	FFXSystemInterface::OnDestroy();
+	FFXSystemInterface::OnMarkPendingKill();
 }
-
 
 void FFXSystemSet::DestroyGPUSimulation()
 {
-	for (FFXSystemInterface*& FXSystem : FXSystems)
+	for (const TSharedRef<FFXSystemInterface>& FXSystem : FXSystems)
 	{
-		check(FXSystem);
 		FXSystem->DestroyGPUSimulation();
 	}
 }
 
 FFXSystemSet::~FFXSystemSet()
 {
-	for (FFXSystemInterface* FXSystem : FXSystems)
-	{
-		check(FXSystem);
-		delete FXSystem;
-	}
+	FXSystems.Empty();
 }
 
 FGPUSortManager* FFXSystemSet::GetGPUSortManager() const

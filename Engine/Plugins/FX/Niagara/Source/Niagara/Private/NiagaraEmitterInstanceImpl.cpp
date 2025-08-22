@@ -116,8 +116,10 @@ FNiagaraEmitterInstanceImpl::FNiagaraEmitterInstanceImpl(FNiagaraSystemInstance*
 {
 	ParticleDataSet = new FNiagaraDataSet();
 
-	ComputeDispatchInterface = ParentSystemInstance ? ParentSystemInstance->GetComputeDispatchInterface() : nullptr;
-	check(ComputeDispatchInterface != nullptr);
+	if (FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = ParentSystemInstance->GetComputeDispatchInterface())
+	{
+		ComputeDispatchInterfacePtr = StaticCastSharedRef<FNiagaraGpuComputeDispatchInterface>(ComputeDispatchInterface->AsShared());
+	}
 }
 
 FNiagaraEmitterInstanceImpl::~FNiagaraEmitterInstanceImpl()
@@ -876,7 +878,7 @@ void FNiagaraEmitterInstanceImpl::CalculateFixedBounds(const FTransform& ToWorld
 			return;
 		}
 
-		ScopedGPUReadback.ReadbackData(ComputeDispatchInterface, GPUExecContext->MainDataSet);
+		ScopedGPUReadback.ReadbackData(ComputeDispatchInterfacePtr.Get(), GPUExecContext->MainDataSet);
 		NumInstances = ScopedGPUReadback.GetNumInstances();
 	}
 	else
@@ -1002,7 +1004,7 @@ bool FNiagaraEmitterInstanceImpl::HandleCompletion(bool bForce)
 	{
 		if( GPUExecContext )
 		{
-			GPUExecContext->Reset(ComputeDispatchInterface);
+			GPUExecContext->Reset(ComputeDispatchInterfacePtr.Get());
 		}
 		ParticleDataSet->ResetBuffers();
 		if (EventInstanceData.IsValid())
@@ -1175,7 +1177,15 @@ bool FNiagaraEmitterInstanceImpl::WaitForDebugInfo()
 	FNiagaraComputeExecutionContext* DebugContext = GPUExecContext;
 	if (VersionedEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::GPUComputeSim && DebugContext)
 	{
-		ENQUEUE_RENDER_COMMAND(CaptureCommand)([this](FRHICommandListImmediate& RHICmdList) { ComputeDispatchInterface->ProcessDebugReadbacks(RHICmdList, true); });
+		FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = ComputeDispatchInterfacePtr.Get();
+		if (ComputeDispatchInterface)
+		{
+			ENQUEUE_RENDER_COMMAND(CaptureCommand)([ComputeDispatchInterface](FRHICommandListImmediate& RHICmdList) { ComputeDispatchInterface->ProcessDebugReadbacks(RHICmdList, true); });
+		}
+		else
+		{
+			UE_LOG(LogNiagara, Fatal, TEXT("Compute interface is invalid and we have a GPU simulation, this may result in a softlock."));
+		}
 		FlushRenderingCommands(); 
 		return true;
 	}
@@ -1231,7 +1241,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	{
 		if (GPUExecContext)
 		{
-			GPUExecContext->Reset(ComputeDispatchInterface);
+			GPUExecContext->Reset(ComputeDispatchInterfacePtr.Get());
 		}
 		Data.ResetBuffers();
 		ExecutionState = ENiagaraExecutionState::Inactive;
@@ -1360,7 +1370,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 		if (ParentSystemInstance->ShouldCaptureThisFrame())
 		{
 			TSharedPtr<FNiagaraScriptDebuggerInfo, ESPMode::ThreadSafe> DebugInfo = ParentSystemInstance->GetActiveCaptureWrite(CachedIDName, ENiagaraScriptUsage::ParticleGPUComputeScript, FGuid());
-			if (DebugInfo && ComputeDispatchInterface != nullptr)
+			if (DebugInfo && ComputeDispatchInterfacePtr.IsValid())
 			{
 				//Data.Dump(DebugInfo->Frame, true, 0, OrigNumParticles);
 				//DebugInfo->Frame.Dump(true, 0, OrigNumParticles);
@@ -1371,7 +1381,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 
 				// Execute a readback
 				ENQUEUE_RENDER_COMMAND(NiagaraReadbackGpuSim)(
-					[RT_ComputeDispatchInterface = ComputeDispatchInterface, RT_InstanceID=ParentSystemInstance->GetId(), RT_DebugInfo=DebugInfo, RT_Context=GPUExecContext](FRHICommandListImmediate& RHICmdList)
+					[RT_ComputeDispatchInterface = ComputeDispatchInterfacePtr.Get(), RT_InstanceID = ParentSystemInstance->GetId(), RT_DebugInfo = DebugInfo, RT_Context = GPUExecContext](FRHICommandListImmediate& RHICmdList)
 					{
 						RT_ComputeDispatchInterface->AddDebugReadback(RT_InstanceID, RT_DebugInfo, RT_Context);
 					}

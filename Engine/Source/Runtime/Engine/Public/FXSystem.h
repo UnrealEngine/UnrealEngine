@@ -127,19 +127,25 @@ DECLARE_DELEGATE_RetVal_ThreeParams(FFXSystemInterface*, FCreateCustomFXSystemDe
 /**
  * The interface to an effects system.
  */
-class FFXSystemInterface
+class FFXSystemInterface : public TSharedFromThis<FFXSystemInterface>
 {
-public:
+	struct FFXInterfaceDeletor
+	{
+		void operator()(FFXSystemInterface* ObjectToDelete) const;
+	};
 
+public:
 	/**
 	 * Create an effects system instance.
 	 */
 	ENGINE_API static FFXSystemInterface* Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene);
 
 	/**
-	 * Destroy an effects system instance.
+	 * Notify the effect system instance that it should release resources in preperation for destruction.
+	 * Once the interface is marked pending kill using the interface is undefined, as the scene (for example) may be invalid.
+	 * The destruction of the instance will happen later on the render thread, and may be much later due to shared references to the interface.
 	 */
-	ENGINE_API static void Destroy(FFXSystemInterface* FXSystem);
+	ENGINE_API static void MarkPendingKill(FFXSystemInterface* FXSystem);
 
 	/**
 	 * Queue Destroy the gpu simulation on the render thread
@@ -162,21 +168,29 @@ public:
 	virtual FFXSystemInterface* GetInterface(const FName& InName) { return nullptr; };
 
 	/**
-	 * Gamethread callback when destroy gets called, allows to clean up references.
+	 * Gamethread callback when MarkPendingKill is called, allows to clean up references.
+	 * Once marked pending kill the interface can release resources and is in an undefined state.
 	 */
-	virtual void OnDestroy() { bIsPendingKill = true; }
+	virtual void OnMarkPendingKill() { bIsPendingKill = true; }
 
 	/**
 	 * Gamethread callback when destroy gets called, allows to clean up references.
 	 */
 	virtual void DestroyGPUSimulation() { }
 
-
 	/**
 	 * Tick the effects system.
 	 * @param DeltaSeconds The number of seconds by which to step simulations forward.
 	 */
 	virtual void Tick(UWorld* World, float DeltaSeconds) = 0;
+
+	UE_DEPRECATED(5.7, "Destroy is no longer supported, please update your code call MarkPendingKill")
+	ENGINE_API static void Destroy(FFXSystemInterface* FXSystem);
+
+protected:
+	UE_DEPRECATED(5.7, "OnDestroy is no longer supported, please update your code call/implement OnMarkPendingKill")
+	virtual void OnDestroy() final {}
+public:
 
 #if WITH_EDITOR
 	/**

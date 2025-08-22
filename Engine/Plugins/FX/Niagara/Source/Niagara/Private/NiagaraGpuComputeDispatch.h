@@ -121,7 +121,7 @@ public:
 	virtual bool RequiresEarlyViewUniformBuffer() const override;
 	virtual bool RequiresRayTracingScene() const override;
 	virtual void PreRender(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, FSceneUniformBuffer &SceneUniformBuffer, bool bAllowGPUParticleUpdate) override;
-	virtual void OnDestroy() override; // Called on the gamethread to delete the batcher on the renderthread.
+	virtual void OnMarkPendingKill() override;
 
 	virtual void Tick(UWorld* World, float DeltaTime) override;
 

@@ -157,7 +157,10 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 		InstanceParameters.SetOwner(InAttachComponent);
 	}
 
-	ComputeDispatchInterface = FNiagaraGpuComputeDispatchInterface::Get(World);
+	if (FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = FNiagaraGpuComputeDispatchInterface::Get(World))
+	{
+		ComputeDispatchInterfacePtr = StaticCastSharedRef<FNiagaraGpuComputeDispatchInterface>(ComputeDispatchInterface->AsShared());
+	}
 	FeatureLevel = World->GetFeatureLevel();
 
 	// In some cases the system may have already stated that you should ignore dependencies and tick as early as possible.
@@ -508,7 +511,7 @@ void FNiagaraSystemInstance::SetSolo(bool bInSolo)
 void FNiagaraSystemInstance::SetGpuComputeDebug(bool bEnableDebug)
 {
 #if NIAGARA_COMPUTEDEBUG_ENABLED
-	if (ComputeDispatchInterface == nullptr || !::IsValid(System))
+	if (!ComputeDispatchInterfacePtr.IsValid() || !::IsValid(System))
 	{
 		return;
 	}
@@ -531,7 +534,7 @@ void FNiagaraSystemInstance::SetGpuComputeDebug(bool bEnableDebug)
 
 		ENQUEUE_RENDER_COMMAND(NiagaraAddGPUSystemDebug)
 		(
-			[RT_ComputeDispatchInterface=ComputeDispatchInterface, RT_InstanceID=GetId(), RT_SystemName=SystemName](FRHICommandListImmediate& RHICmdList)
+			[RT_ComputeDispatchInterface=ComputeDispatchInterfacePtr.Get(), RT_InstanceID = GetId(), RT_SystemName = SystemName](FRHICommandListImmediate& RHICmdList)
 			{
 				if (FNiagaraGpuComputeDebug* GpuComputeDebug = RT_ComputeDispatchInterface->GetGpuComputeDebugPrivate())
 				{
@@ -544,7 +547,7 @@ void FNiagaraSystemInstance::SetGpuComputeDebug(bool bEnableDebug)
 	{
 		ENQUEUE_RENDER_COMMAND(NiagaraRemoveGPUSystemDebug)
 		(
-			[RT_ComputeDispatchInterface=ComputeDispatchInterface, RT_InstanceID=GetId()](FRHICommandListImmediate& RHICmdList)
+			[RT_ComputeDispatchInterface=ComputeDispatchInterfacePtr.Get(), RT_InstanceID = GetId()](FRHICommandListImmediate& RHICmdList)
 			{
 				if (FNiagaraGpuComputeDebug* GpuComputeDebug = RT_ComputeDispatchInterface->GetGpuComputeDebugPrivate())
 				{
@@ -1358,7 +1361,7 @@ void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraD
 
 	// Rebase data sets
 	NiagaraLWCHelper::RebaseDataSet(TileShift, EmitterDataSet, SystemInstanceIndex);
-	NiagaraLWCHelper::RebaseEmitters(TileShift, Emitters, ComputeDispatchInterface);
+	NiagaraLWCHelper::RebaseEmitters(TileShift, Emitters, ComputeDispatchInterfacePtr.Get());
 
 	//-TODO: Rebase data interface data
 

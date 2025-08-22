@@ -2323,10 +2323,10 @@ void FNiagaraGpuComputeDispatch::PreRender(FRDGBuilder& GraphBuilder, TConstStri
 	LLM_SCOPE(ELLMTag::Niagara);
 }
 
-void FNiagaraGpuComputeDispatch::OnDestroy()
+void FNiagaraGpuComputeDispatch::OnMarkPendingKill()
 {
 	FNiagaraWorldManager::OnComputeDispatchInterfaceDestroyed(this);
-	FFXSystemInterface::OnDestroy();
+	FFXSystemInterface::OnMarkPendingKill();
 }
 
 bool FNiagaraGpuComputeDispatch::AddSortedGPUSimulation(FRHICommandListBase& RHICmdList, FNiagaraGPUSortInfo& SortInfo)
