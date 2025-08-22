@@ -131,8 +131,8 @@ void FRigVMDispatch_SwitchInt32::Execute(FRigVMExtendedExecuteContext& InContext
 	check(Handles[1].IsName());
 #endif
 
-	const int32 Index = *(const int32*)Handles[0].GetInputData();
-	FName& BlockToRun = *(FName*)Handles[1].GetOutputData();
+	const int32 Index = *reinterpret_cast<const int32*>(Handles[0].GetInputData());
+	FName& BlockToRun = *reinterpret_cast<FName*>(Handles[1].GetOutputData());
 
 	if(BlockToRun.IsNone())
 	{
@@ -146,7 +146,7 @@ void FRigVMDispatch_SwitchInt32::Execute(FRigVMExtendedExecuteContext& InContext
 
 FName FRigVMDispatch_SwitchInt32::GetCaseName(int32 InIndex)
 {
-	static TMap<int32, FName> NamesFromInt;
+	thread_local TMap<int32, FName> NamesFromInt;
 	if (FName* Found = NamesFromInt.Find(InIndex))
 	{
 		return *Found;
@@ -159,7 +159,7 @@ FName FRigVMDispatch_SwitchInt32::GetCaseName(int32 InIndex)
 
 FName FRigVMDispatch_SwitchInt32::GetCaseDisplayName(int32 InIndex)
 {
-	static TMap<int32, FName> NamesFromInt;
+	thread_local TMap<int32, FName> NamesFromInt;
     if (FName* Found = NamesFromInt.Find(InIndex))
     {
     	return *Found;

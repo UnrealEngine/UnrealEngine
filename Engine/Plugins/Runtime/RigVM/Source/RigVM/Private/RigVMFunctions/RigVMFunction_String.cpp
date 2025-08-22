@@ -152,104 +152,13 @@ FRigVMFunction_StringJoin_Execute()
 
 FRigVMFunction_StringPadInteger_Execute()
 {
-	static constexpr TCHAR Format02Digits[] = TEXT("%02d");
-	static constexpr TCHAR Format03Digits[] = TEXT("%03d");
-	static constexpr TCHAR Format04Digits[] = TEXT("%04d");
-	static constexpr TCHAR Format05Digits[] = TEXT("%05d");
-	static constexpr TCHAR Format06Digits[] = TEXT("%06d");
-	static constexpr TCHAR Format07Digits[] = TEXT("%07d");
-	static constexpr TCHAR Format08Digits[] = TEXT("%08d");
-	static constexpr TCHAR Format09Digits[] = TEXT("%09d");
-	static constexpr TCHAR Format10Digits[] = TEXT("%10d");
-	static constexpr TCHAR Format11Digits[] = TEXT("%11d");
-	static constexpr TCHAR Format12Digits[] = TEXT("%12d");
-	static constexpr TCHAR Format13Digits[] = TEXT("%13d");
-	static constexpr TCHAR Format14Digits[] = TEXT("%14d");
-	static constexpr TCHAR Format15Digits[] = TEXT("%15d");
-	static constexpr TCHAR Format16Digits[] = TEXT("%16d");
-
-	switch(Digits)
+	if (Digits >= 2 && Digits <= 16)
 	{
-		case 2:
-		{
-			Result = FString::Printf(Format02Digits, Value); 
-			break;
-		}
-		case 3:
-		{
-			Result = FString::Printf(Format03Digits, Value); 
-			break;
-		}
-		case 4:
-		{
-			Result = FString::Printf(Format04Digits, Value); 
-			break;
-		}
-		case 5:
-		{
-			Result = FString::Printf(Format05Digits, Value); 
-			break;
-		}
-		case 6:
-		{
-			Result = FString::Printf(Format06Digits, Value); 
-			break;
-		}
-		case 7:
-		{
-			Result = FString::Printf(Format07Digits, Value); 
-			break;
-		}
-		case 8:
-		{
-			Result = FString::Printf(Format08Digits, Value); 
-			break;
-		}
-		case 9:
-		{
-			Result = FString::Printf(Format09Digits, Value); 
-			break;
-		}
-		case 10:
-		{
-			Result = FString::Printf(Format10Digits, Value); 
-			break;
-		}
-		case 11:
-		{
-			Result = FString::Printf(Format11Digits, Value); 
-			break;
-		}
-		case 12:
-		{
-			Result = FString::Printf(Format12Digits, Value); 
-			break;
-		}
-		case 13:
-		{
-			Result = FString::Printf(Format13Digits, Value); 
-			break;
-		}
-		case 14:
-		{
-			Result = FString::Printf(Format14Digits, Value); 
-			break;
-		}
-		case 15:
-		{
-			Result = FString::Printf(Format15Digits, Value); 
-			break;
-		}
-		case 16:
-		{
-			Result = FString::Printf(Format16Digits, Value); 
-			break;
-		}
-		default:
-		{
-			Result = FString::FormatAsNumber(Value);
-			break;
-		}
+		Result = FString::Printf(TEXT("%0*d"), Digits, Value); 
+	}
+	else
+	{
+		Result = FString::FormatAsNumber(Value);
 	}
 }
 
