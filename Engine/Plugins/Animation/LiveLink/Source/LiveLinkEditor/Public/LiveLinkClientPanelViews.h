@@ -147,6 +147,22 @@ namespace UE::LiveLink
 						Item->RemoveFromClient();
 					}
 				}
+
+				return FReply::Handled();
+			}
+			else if (InKeyEvent.GetModifierKeys().IsControlDown() && InKeyEvent.GetKey() == EKeys::A)
+			{
+				// Use SListView<ListElementType>::GetItems to select all items while avoiding the deprecation warning in STreeView.
+				for (const ListElementType& Element: SListView<ListElementType>::GetItems())
+				{
+					ListType::SetItemSelection(Element, true);
+				}
+
+				return FReply::Handled();
+			}
+			else if (InKeyEvent.GetKey() == EKeys::Escape)
+			{
+				ListType::ClearSelection();
 				return FReply::Handled();
 			}
 

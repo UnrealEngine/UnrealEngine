@@ -252,10 +252,5 @@ bool FLiveLinkPanelController::CanPauseSubject() const
 
 void FLiveLinkPanelController::HandlePauseSubject()
 {
-	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
-	SubjectsView->SubjectsTreeView->GetSelectedItems(Selected);
-	if (Selected.Num() > 0 && Selected[0])
-	{
-		Selected[0]->PauseSubject();
-	}
+	SubjectsView->HandlePauseSubject();
 }
