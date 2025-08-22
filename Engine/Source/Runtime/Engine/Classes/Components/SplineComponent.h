@@ -303,7 +303,7 @@ private:
 	
 public:
 	/** Default up vector in local space to be used when calculating transforms along the spline */
-	UPROPERTY(EditAnywhere, Replicated, BlueprintReadWrite, Category = Spline)
+	UPROPERTY(EditAnywhere, Replicated, BlueprintReadWrite, Category = Spline, meta=(Spatial))
 	FVector DefaultUpVector;
 
 #if WITH_EDITORONLY_DATA
