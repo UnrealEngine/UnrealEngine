@@ -973,9 +973,12 @@ bool FControlRigTrait::GetControlSizeAndAlignment(ERigControlType ControlType, u
 		case ERigControlType::Position:
 		case ERigControlType::Scale:
 		{
-			PropertySize = sizeof(FVector3f);
-			PropertyAlignment = PropertySize;
-			return true;
+			if (const UScriptStruct* Struct = TBaseStructure<FVector>::Get())
+			{
+				PropertySize = Struct->GetStructureSize();
+				PropertyAlignment = Struct->GetMinAlignment();
+				return true;
+			}
 		}
 		case ERigControlType::Rotator:
 		{
