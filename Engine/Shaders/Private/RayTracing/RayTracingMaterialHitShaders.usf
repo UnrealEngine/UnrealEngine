@@ -147,9 +147,9 @@ void GetSkyLighting(
 // TODO: Consolidate this definition with similar one in PathTracing Material
 float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs)
 {
-#if MATERIALBLENDING_TRANSLUCENT && REFRACTION_USE_INDEX_OF_REFRACTION
+#if MATERIALBLENDING_TRANSLUCENT && (REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0)
 	// Is the material using refraction at all?
-#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT
+#if REFRACTION_USE_INDEX_OF_REFRACTION
 	// Did the user plug something into the Refraction port?
 	// Return the user's IOR value, or 0 (ensure we don't get anything negative)
 	return max(GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs)), 0.0);
@@ -386,8 +386,8 @@ void GetMaterialPayload(
 	Payload.Radiance += EmissiveLuminance;
 	Payload.TranslatedWorldPos = DFFastToTranslatedWorld(MaterialParameters.AbsoluteWorldPosition, ResolvedView.PreViewTranslation);
 
-#if MATERIALBLENDING_ANY_TRANSLUCENT && REFRACTION_USE_INDEX_OF_REFRACTION
-	#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT
+#if MATERIALBLENDING_ANY_TRANSLUCENT && (REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0)
+	#if REFRACTION_USE_INDEX_OF_REFRACTION
 	Payload.IorOverride = max(GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs)), 0);
 	#else
 	// IOR will be derived from specular color

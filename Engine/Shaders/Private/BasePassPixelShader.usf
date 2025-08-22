@@ -2498,11 +2498,11 @@ void FPixelShaderInOut_MainPS(
 #if SUPPORT_MATERIAL_PRIMITIVE_ALPHA_HOLDOUT
 		
 	//Calculate IoR for translucent material with ior and update holdout property
-	#if (MATERIALBLENDING_TRANSLUCENT || SUBSTRATE_TRANSLUCENT_MATERIAL) && REFRACTION_USE_INDEX_OF_REFRACTION
-		#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT
+	#if (MATERIALBLENDING_TRANSLUCENT || SUBSTRATE_TRANSLUCENT_MATERIAL) && (REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0)
+		#if REFRACTION_USE_INDEX_OF_REFRACTION
 			FMaterialRefractionData RefractionData = GetMaterialRefraction(PixelMaterialInputs);
 			float MaterialIOR = GetMaterialRefractionIOR(RefractionData);
-		#else
+		#else // REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
 			float MaterialIOR = DielectricF0RGBToIor(ComputeF0(Specular, BaseColor, Metallic));
 		#endif
 		

@@ -772,12 +772,6 @@ public:
 	uint8 bUsesDistortion : 1;
 
 	/** 
-	 * Indicates that the material do not use the material physically based refraction (e.g. IOR from reflectivity F0), but overrides it for artistic purposes.
-	 */
-	 UPROPERTY()
-	uint8 bRootNodeOverridesDefaultDistortion : 1;
-
-	/** 
 	 * Indicates that the material and its instances can be used with clothing
 	 * This will result in the shaders required to support clothing being compiled which will increase shader compile time and memory usage.
 	 */
