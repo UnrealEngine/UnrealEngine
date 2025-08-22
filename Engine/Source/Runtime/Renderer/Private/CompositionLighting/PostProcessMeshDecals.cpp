@@ -30,6 +30,13 @@ static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
 	ECVF_RenderThreadSafe
 );
 
+static int32 GDeferredDecalMeshMaterialPSOPrecache = 1;
+static FAutoConsoleVariableRef CVarGDeferredDecalMeshMaterialPSOPrecache(
+	TEXT("r.PSOPrecache.DeferredDecalMeshMaterial"), 
+	GDeferredDecalMeshMaterialPSOPrecache, 
+	TEXT("Precache all possible required PSOs for loaded DeferredDecalMesh Materials."),
+	ECVF_ReadOnly);
+
 class FMeshDecalsVS : public FMeshMaterialShader
 {
 public:
@@ -441,8 +448,7 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 		// Collect decal pass PSOs
 		CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);
 
-		// TODO: need to pass a correct vertex declaration for non-MVF platforms
-		if (RHISupportsManualVertexFetch(ShaderPlatform))
+		if (GDeferredDecalMeshMaterialPSOPrecache)
 		{
 			// Collect decal mesh PSOs
 			CollectDeferredDecalMeshPSOInitializers(SceneTexturesConfig, VertexFactoryData, PreCacheParams, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);

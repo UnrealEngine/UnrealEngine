@@ -3659,9 +3659,7 @@ void UMaterialInstance::PostLoad()
 			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIShaderPlatform), Unused);
 		}
 	}
-	else if (IsUIMaterial() || IsPostProcessMaterial() ||
-		// TODO: need to pass a correct vertex declaration for non-MVF platforms
-		(IsDeferredDecal() && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform)))
+	else if (IsDeferredDecal() || IsUIMaterial() || IsPostProcessMaterial())
 	{
 		FPSOPrecacheParams PSOPrecacheParams;
 		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
