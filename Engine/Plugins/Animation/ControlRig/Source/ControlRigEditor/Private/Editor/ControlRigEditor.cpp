@@ -3471,7 +3471,7 @@ void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeleta
 						UModularRigController* ModularRigController = ControlRigBP->GetModularRigController();
 						const bool bAutoResolve = ControlRigBP->ModularRigSettings.bAutoResolve;
 						Model->ForEachModule(
-							[Model, Hierarchy, ModularRigController, PreviousConnections, bAutoResolve]
+							[&Model, Hierarchy, ModularRigController, &PreviousConnections, bAutoResolve]
 							(const FRigModuleReference* Module) -> bool
 							{
 								bool bContinueResolval;

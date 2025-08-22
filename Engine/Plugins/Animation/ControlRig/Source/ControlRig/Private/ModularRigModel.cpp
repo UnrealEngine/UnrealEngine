@@ -449,7 +449,7 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 	TArray<const FRigModuleReference*> Result;
 	FString ModuleClassPath = InModuleClassPath;
 	ModuleClassPath.RemoveFromEnd(TEXT("_C"));
-	ForEachModule([&Result, ModuleClassPath](const FRigModuleReference* Module) -> bool
+	ForEachModule([&Result, &ModuleClassPath](const FRigModuleReference* Module) -> bool
 	{
 		FString PackageName = Module->Class.ToSoftObjectPath().GetAssetPathString();
 		PackageName.RemoveFromEnd(TEXT("_C"));
@@ -517,7 +517,7 @@ bool FModularRigModel::TraverseModules(const FRigModuleReference* InModuleRefere
 TArray<FName> FModularRigModel::SortModuleNames(const TArray<FName>& InModuleNames) const
 {
 	TArray<FName> SortedModuleNames;
-	ForEachModule([InModuleNames, &SortedModuleNames](const FRigModuleReference* Module) -> bool
+	ForEachModule([&InModuleNames, &SortedModuleNames](const FRigModuleReference* Module) -> bool
 	{
 		if(InModuleNames.Contains(Module->GetFName()))
 		{

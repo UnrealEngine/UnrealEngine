@@ -1109,7 +1109,7 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 	}
 
 	// Add possible module variables
-	Model->ForEachModule([this, &PossibleBindings, InModuleName, InVariableName](const FRigModuleReference* InModule) -> bool
+	Model->ForEachModule([this, &PossibleBindings, &InModuleName, &InVariableName](const FRigModuleReference* InModule) -> bool
 	{
 		const FName CurModuleName = InModule->Name;
 		if (InModuleName != CurModuleName)
@@ -1950,7 +1950,7 @@ bool UModularRigController::SwapModulesOfClass(TSubclassOf<UControlRig> InOldCla
 	}
 #endif
 	
-	Model->ForEachModule([this, InOldClass, InNewClass, bSetupUndo](const FRigModuleReference* Module) -> bool
+	Model->ForEachModule([this, &InOldClass, &InNewClass, bSetupUndo](const FRigModuleReference* Module) -> bool
 	{
 		if (Module->Class.Get() == InOldClass)
 		{
@@ -2173,7 +2173,7 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	}
 
 	// If the module is the source of another module's binding, make sure it is still a valid binding
-	Model->ForEachModule([this, InModule, ModuleName, ModuleClass](const FRigModuleReference* OtherModule) -> bool
+	Model->ForEachModule([this, InModule, &ModuleName, ModuleClass](const FRigModuleReference* OtherModule) -> bool
 	{
 		if (InModule == OtherModule)
 		{

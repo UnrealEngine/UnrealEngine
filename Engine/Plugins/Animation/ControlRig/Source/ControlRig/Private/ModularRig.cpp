@@ -338,7 +338,7 @@ bool UModularRig::InitializeVMs(const FName& InEventName)
 	URigVMHost::InitializeVM(InEventName);
 	UpdateModuleHierarchyFromCDO();
 
-	ForEachModule([InEventName](const FRigModuleInstance* Module) -> bool
+	ForEachModule([&InEventName](const FRigModuleInstance* Module) -> bool
 	{
 		if (UControlRig* ModuleRig = Module->GetRig())
 		{
@@ -380,7 +380,7 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 		// for each module (data only) reference in the model.
 		// Note: The CDO does not contain any UObject module instances itself.
 		const FModularRigModel& Model = GetModularRigModel();
-		Model.ForEachModule([this, Model](const FRigModuleReference* InModuleReference) -> bool
+		Model.ForEachModule([this, &Model](const FRigModuleReference* InModuleReference) -> bool
 		{
 			check(InModuleReference);
 			if (IsInGameThread() && !InModuleReference->Class.IsValid())
@@ -410,7 +410,7 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 
 		// update the module variable bindings now - since for this all
 		// modules have to exist first
-		ForEachModule([this, Model](const FRigModuleInstance* Module) -> bool
+		ForEachModule([this, &Model](const FRigModuleInstance* Module) -> bool
 		{
 			if(const FRigModuleReference* ModuleReference = Model.FindModule(Module->Name))
 			{
@@ -437,7 +437,7 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		const FRigUnitContext& UnitContext = PublicContext.UnitContext;
 		const URigHierarchy* Hierarchy = GetHierarchy();
 
-		ForEachModule([&InEventName, this, Hierarchy, UnitContext](FRigModuleInstance* Module) -> bool
+		ForEachModule([this, &InEventName, Hierarchy, &UnitContext](FRigModuleInstance* Module) -> bool
 		{
 			if (const UControlRig* ModuleRig = Module->GetRig())
 			{
@@ -536,7 +536,7 @@ void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls
 		bContinue = true;
 	});
 
-	ForEachModule([ControlsByModule, &SortedControls](const FRigModuleInstance* Module) -> bool
+	ForEachModule([&ControlsByModule, &SortedControls](const FRigModuleInstance* Module) -> bool
 	{
 		if (const TArray<FRigControlElement*>* Controls = ControlsByModule.Find(Module->Name))
 		{
@@ -1293,7 +1293,7 @@ void UModularRig::ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModul
 
 void UModularRig::ForEachModule(TFunctionRef<bool(const FRigModuleInstance*)> PerModuleFunction, bool bDepthFirst) const
 {
-	const_cast<UModularRig*>(this)->ForEachModule([PerModuleFunction](FRigModuleInstance* InModuleInstance) -> bool
+	const_cast<UModularRig*>(this)->ForEachModule([&PerModuleFunction](FRigModuleInstance* InModuleInstance) -> bool
 	{
 		return PerModuleFunction(InModuleInstance);
 	}, bDepthFirst);
@@ -1396,7 +1396,7 @@ TArray<FName> UModularRig::ExecuteEventOnAllModules(FName InEvent)
 {
 	TArray<FRigModuleExecutionElement> QueueForEvent;
 
-	ForEachModule([&QueueForEvent, InEvent](FRigModuleInstance* Module) -> bool
+	ForEachModule([&QueueForEvent, &InEvent](FRigModuleInstance* Module) -> bool
 	{
 		if(const UControlRig* ModuleRig = Module->GetRig())
 		{
