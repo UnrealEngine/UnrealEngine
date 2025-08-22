@@ -13,8 +13,8 @@
 UENUM(BlueprintType)
 enum class ECompositeDistortion : uint8
 {
+	Undistort,
 	Distort,
-	Undistort
 };
 
 /** Pass to apply an Distortion transform. */
