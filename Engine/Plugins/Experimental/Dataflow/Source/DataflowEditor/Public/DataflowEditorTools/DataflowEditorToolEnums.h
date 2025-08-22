@@ -42,3 +42,11 @@ enum class EDataflowEditorToolVisibilityType : uint8
 	None,
 	Unoccluded,
 };
+
+// mirror direction mode
+UENUM()
+enum class EDataflowEditorToolMirrorDirection : uint8
+{
+	PositiveToNegative,
+	NegativeToPositive,
+};

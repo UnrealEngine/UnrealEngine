@@ -189,6 +189,18 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 	FDataflowColorCurveOwner WhiteColorRamp;
 };
 
+USTRUCT()
+struct FDataflowEditorVertexAttributePaintToolMirrorProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
+
+	UPROPERTY()
+	EDataflowEditorToolMirrorDirection MirrorDirection = EDataflowEditorToolMirrorDirection::PositiveToNegative;
+};
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 UCLASS(MinimalAPI, config = EditorSettings)
@@ -215,6 +227,9 @@ public:
 
 	UPROPERTY(config)
 	FDataflowEditorVertexAttributePaintToolDisplayProperties DisplayProperties;
+
+	UPROPERTY(config)
+	FDataflowEditorVertexAttributePaintToolMirrorProperties MirrorProperties;
 
 	const FDataflowEditorVertexAttributePaintToolBrushConfig& GetBrushConfig(EDataflowEditorToolEditOperation BrushMode) const;
 	void SetBrushConfig(EDataflowEditorToolEditOperation BrushMode, const FDataflowEditorVertexAttributePaintToolBrushConfig& BrushConfig);
@@ -375,6 +390,7 @@ public:
 
 	// selection operations
 	UE_API void ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue);
+	UE_API void MirrorValues();
 
 	UE_API TArray<int32> GetSelectedVertices() const;
 
@@ -500,7 +516,28 @@ protected:
 
 	static constexpr int32 PaintBrushId = 0;
 	static constexpr int32 SmoothBrushId = 1;
+
+private:
+	// this structure holds information for mirroring 
+	struct FMirrorData
+	{
+	public:
+		// lazily updates the mirror data tables for the current skeleton/mesh/mirror plane
+		void EnsureMirrorDataIsUpdated(const FDynamicMesh3& Mesh, EAxis::Type InMirrorAxis, EDataflowEditorToolMirrorDirection InMirrorDirection);
+
+		void FindMirroredIndices(const FDynamicMesh3& Mesh, const TArray<int32>& SelectedVertices, TArray<int32>& OutVerticesToUpdate);
+
+	private:
+		// return true if the point lies on the TARGET side of the mirror plane
+		bool IsPointOnTargetMirrorSide(const FVector& InPoint) const;
+
+		EAxis::Type Axis = EAxis::X;
+		EDataflowEditorToolMirrorDirection Direction = EDataflowEditorToolMirrorDirection::PositiveToNegative;
+		TMap<int32, int32> VertexMap; // <Target, Source>
+	};
+	FMirrorData MirrorData;
 };
+
 
 
 

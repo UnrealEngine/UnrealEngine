@@ -1063,6 +1063,115 @@ namespace UE::Dataflow::Editor
 		];
 	}
 
+	void FVertexAttributePaintToolDetailCustomization::MakeSelectionMirrorOperationRow(IDetailCategoryBuilder& EditValuesCategory) const
+	{
+		TSharedRef<SSegmentedControl<EAxis::Type>> XYZButtonsWidget =
+			SNew(SSegmentedControl<EAxis::Type>)
+			.ToolTipText(LOCTEXT("MirrorAxisTooltip",
+				"X: copies weights across the YZ plane.\n"
+				"Y: copies weights across the XZ plane.\n"
+				"Z: copies weights across the XY plane."))
+			.Value_Lambda([this]()
+				{
+					return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorAxis : TEnumAsByte<EAxis::Type>(EAxis::X);
+				})
+			.OnValueChanged_Lambda([this](EAxis::Type Mode)
+				{
+					if (ToolProperties.IsValid())
+					{
+						ToolProperties->MirrorProperties.MirrorAxis = Mode;
+					}
+				})
+			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::X)
+			.Text(LOCTEXT("MirrorXLabel", "X"))
+			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::Y)
+			.Text(LOCTEXT("MirrorYLabel", "Y"))
+			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::Z)
+			.Text(LOCTEXT("MirrorZLabel", "Z"));
+
+			TSharedRef<SSegmentedControl<EDataflowEditorToolMirrorDirection>> MirrortSideButtonsWidget =
+				SNew(SSegmentedControl<EDataflowEditorToolMirrorDirection>)
+				.ToolTipText(LOCTEXT("MirrorDirectionTooltip", "The direction that determines what side of the plane to copy weights from."))
+				.Value_Lambda([this]()
+					{
+						return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorDirection : EDataflowEditorToolMirrorDirection::PositiveToNegative;
+					})
+				.OnValueChanged_Lambda([this](EDataflowEditorToolMirrorDirection Mode)
+					{
+						if (ToolProperties.IsValid())
+						{
+							ToolProperties->MirrorProperties.MirrorDirection = Mode;
+						}
+					})
+				+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::PositiveToNegative)
+				.Text(LOCTEXT("MirrorPosToNegLabel", "+ to -"))
+				+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::NegativeToPositive)
+				.Text(LOCTEXT("MirrorNegToPosLabel", "- to +"));
+
+		TSharedRef<SButton> MirrorButtonWidget = 
+			SNew(SButton)
+			.HAlign(HAlign_Center)
+			.Text(LOCTEXT("MirrorWeightsButtonLabel", "Mirror"))
+			.ToolTipText(LOCTEXT("MirrorButtonTooltip",
+				"Values are copied across the given plane in the given direction.\n"
+				"This command operates on the selected vertices."))
+			.OnClicked_Lambda([this]()
+				{
+					if (Tool.IsValid())
+					{
+						Tool->MirrorValues();
+					}
+					return FReply::Handled();
+				});
+
+		// MIRROR WEIGHTS category
+		EditValuesCategory.AddCustomRow(LOCTEXT("MirrorWeightsRow", "Mirror"), false)
+			.WholeRowContent()
+			[
+				SNew(SVerticalBox)
+					.IsEnabled_Lambda([this] 
+						{ 
+							return Tool.IsValid() ? Tool->HasSelection() : false; 
+						})
+					+ SVerticalBox::Slot()
+					.Padding(WeightEditHorizontalPadding, WeightEditVerticalPadding)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.FillWidth(WeightEditingLabelsPercent)
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("MirrorPlaneLabel", "Mirror Plane"))
+								.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+								.ToolTipText(LOCTEXT("MirrorPlaneTooltip", "The plane to copy weights across."))
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							[
+								XYZButtonsWidget
+							]
+
+							+ SHorizontalBox::Slot()
+							[
+								MirrortSideButtonsWidget
+							]
+						]
+					]
+					+ SVerticalBox::Slot()
+					.Padding(0.f, WeightEditVerticalPadding)
+					[
+						SNew(SBox)
+						[
+							MirrorButtonWidget
+						]
+					]
+			];
+	}
+
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void FVertexAttributePaintToolDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const
@@ -1089,6 +1198,8 @@ namespace UE::Dataflow::Editor
 			MakeSelectionInvertOperationRow(EditValuesCategory);
 
 			MakeSelectionRelaxOperationRow(EditValuesCategory);
+
+			MakeSelectionMirrorOperationRow(EditValuesCategory);
 
 			MakeSelectionPruneOperationRow(EditValuesCategory);
 

@@ -52,6 +52,7 @@ namespace UE::Dataflow::Editor
 		void MakeSelectionReplaceOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		void MakeSelectionInvertOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		void MakeSelectionRelaxOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;
+		void MakeSelectionMirrorOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		void MakeSelectionPruneOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		void MakeSelectionCopyAndPasteRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		

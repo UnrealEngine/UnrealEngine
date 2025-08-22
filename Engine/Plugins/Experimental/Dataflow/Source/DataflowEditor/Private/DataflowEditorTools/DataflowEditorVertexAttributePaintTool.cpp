@@ -35,9 +35,11 @@
 #include "StaticMeshAttributes.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Selections/MeshVertexSelection.h"
+#include "Spatial/PointHashGrid3.h"
 #include "ToolSetupUtil.h"
 #include "Util/BufferUtil.h"
 #include "Widgets/Notifications/SNotificationList.h"
+
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorVertexAttributePaintTool)
@@ -1152,13 +1154,16 @@ bool UDataflowEditorVertexAttributePaintTool::SyncMeshWithWeightBuffer(FDynamicM
 		for (int32 VertexROIIndex = 0; VertexROIIndex < NumVertexROI; ++VertexROIIndex)
 		{
 			const int VertIdx = VertexROI[VertexROIIndex];
-			const float NewValue = ROIWeightValueBuffer[VertexROIIndex];
-			VertexData.SetValue(VertIdx, 
-				[NewValue](UE::Geometry::FDynamicMeshWeightAttribute& AttributeMap, int32 AttributeIndex)
-				{
-					return NewValue;
-				});
-			NumModified++;
+			if (VertIdx != INDEX_NONE)
+			{
+				const float NewValue = ROIWeightValueBuffer[VertexROIIndex];
+				VertexData.SetValue(VertIdx,
+					[NewValue](UE::Geometry::FDynamicMeshWeightAttribute& AttributeMap, int32 AttributeIndex)
+					{
+						return NewValue;
+					});
+				NumModified++;
+			}
 		}
 	}
 	return (NumModified > 0);
@@ -2325,6 +2330,49 @@ void UDataflowEditorVertexAttributePaintTool::UpdateVertexColorOverlay(const TSe
 	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::VertexColors, false);
 }
 
+void UDataflowEditorVertexAttributePaintTool::MirrorValues()
+{
+	if (ToolProperties)
+	{
+		if (!VertexData.IsValid())
+		{
+			return;
+		}
+
+		VertexROI = UDataflowEditorVertexAttributePaintTool::GetSelectedVertices();
+		if (VertexROI.IsEmpty())
+		{
+			return;
+		}
+
+		BeginChange();
+
+		if (FDynamicMesh3* Mesh = GetSculptMesh())
+		{
+			MirrorData.EnsureMirrorDataIsUpdated(*Mesh, ToolProperties->MirrorProperties.MirrorAxis, ToolProperties->MirrorProperties.MirrorDirection);
+
+			TArray<int32> VerticesToUpdate;
+			MirrorData.FindMirroredIndices(*Mesh, VertexROI, VerticesToUpdate);
+
+			// get the selected vertices values
+			ROIWeightValueBuffer.SetNum(VertexROI.Num(), EAllowShrinking::No);
+			SyncWeightBufferWithMesh(Mesh);
+
+			// now swap VertexROI with VerticesToUpdate ( ROIWeightValueBuffer map 1:1 to VerticesToUpdate)
+			Swap(VertexROI, VerticesToUpdate);
+
+			// apply the values back to the mesh with the mirrored indices
+			SyncMeshWithWeightBuffer(Mesh);
+		}
+
+		// update colors
+		UpdateVertexColorOverlay();
+		GetToolManager()->PostInvalidation();
+		EndChange();
+
+	}
+}
+
 void UDataflowEditorVertexAttributePaintTool::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	UDataflowEditorVertexAttributePaintTool* This = CastChecked<UDataflowEditorVertexAttributePaintTool>(InThis);
@@ -2334,6 +2382,127 @@ void UDataflowEditorVertexAttributePaintTool::AddReferencedObjects(UObject* InTh
 	Collector.AddReferencedObject(This->DataflowEditorContextObject);
 	Super::AddReferencedObjects(InThis, Collector);
 }
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// 
+// MirrorData
+// 
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool UDataflowEditorVertexAttributePaintTool::FMirrorData::IsPointOnTargetMirrorSide(const FVector& InPoint) const
+{
+	if (Axis == EAxis::None)
+	{
+		return false;
+	}
+	if (Direction == EDataflowEditorToolMirrorDirection::PositiveToNegative && InPoint[Axis - 1] >= 0.f)
+	{
+		return false; // target is negative side, but point is on positive side
+	}
+	if (Direction == EDataflowEditorToolMirrorDirection::NegativeToPositive && InPoint[Axis - 1] <= 0.f)
+	{
+		return false; // target is positive side, but vertex is on negative side
+	}
+	return true;
+}
+
+void UDataflowEditorVertexAttributePaintTool::FMirrorData::EnsureMirrorDataIsUpdated(const FDynamicMesh3& Mesh, EAxis::Type InMirrorAxis, EDataflowEditorToolMirrorDirection InMirrorDirection)
+{
+	if (VertexMap.Num() > 0 && InMirrorAxis == Axis && InMirrorDirection == Direction)
+	{
+		// already initialized, just re-use cached data
+		return;
+	}
+
+	// need to re-initialize
+	Axis = InMirrorAxis;
+	Direction = InMirrorDirection;
+	VertexMap.Reset();
+
+	const int32 NumVertices = Mesh.VertexCount();
+
+	// build a spatial hash grid
+	constexpr float HashGridCellSize = 2.0f; // the length of the cell size in the point hash grid
+	UE::Geometry::TPointHashGrid3f<int32> VertHash(HashGridCellSize, INDEX_NONE);
+	VertHash.Reserve(NumVertices);
+
+	for (int32 VertexID : Mesh.VertexIndicesItr())
+	{
+		const FVector VertexPos = Mesh.GetVertex(VertexID);
+		VertHash.InsertPointUnsafe(VertexID, static_cast<FVector3f>(VertexPos));
+	}
+
+	// generate a map of point IDs on the target side, to their equivalent vertex ID on the source side 
+	for (int32 TargetVertexID : Mesh.VertexIndicesItr())
+	{
+		const FVector SourcePosition = Mesh.GetVertex(TargetVertexID);
+
+		// flip position across the mirror axis
+		FVector3f MirroredPosition = FVector3f(SourcePosition);
+		MirroredPosition[Axis - 1] *= -1.f;
+
+		// Query spatial hash near mirrored position, gradually increasing search radius until at least 1 point is found
+		TPair<int32, double> ClosestMirroredPoint = { INDEX_NONE, TNumericLimits<double>::Max() };
+		float SearchRadius = HashGridCellSize;
+		while (ClosestMirroredPoint.Key == INDEX_NONE)
+		{
+			ClosestMirroredPoint = VertHash.FindNearestInRadius(
+				MirroredPosition,
+				SearchRadius,
+				[&Mesh, MirroredPosition](int32 VID)
+				{
+					return FVector3f::DistSquared(FVector3f(Mesh.GetVertex(VID)), MirroredPosition);
+				});
+
+			SearchRadius += HashGridCellSize;
+
+			// forcibly break out if search radius gets bigger than the maximum search radius
+			static float MaxSearchRadius = 15.f; // TODO we may want to expose this value to the user...
+			if (SearchRadius >= MaxSearchRadius)
+			{
+				break;
+			}
+		}
+
+		if (ClosestMirroredPoint.Key != INDEX_NONE)
+		{
+			VertexMap.FindOrAdd(TargetVertexID, ClosestMirroredPoint.Key);
+		}
+	}
+}
+
+void UDataflowEditorVertexAttributePaintTool::FMirrorData::FindMirroredIndices(const FDynamicMesh3& Mesh, const TArray<int32>& SelectedVertices, TArray<int32>& OutVerticesToUpdate)
+{
+	check(Axis != EAxis::None);
+
+	// results have a 1:1 mapping to the input vertices
+	OutVerticesToUpdate.SetNum(SelectedVertices.Num());
+
+	// we need to convert selection to the equivalent target vertex indices (on the target side of the mirror plane)
+	// if a vertex is already on the target side, great
+	// if the user selected vertices on the source side, we convert them to the mirrored equivalent on the target side
+	TSet<VertexIndex> TargetVertices;
+	TArray<VertexIndex> MissingVertices;
+	for (int32 Index = 0; Index < SelectedVertices.Num(); ++Index)
+	{
+		const int32 SelectedVertexID = SelectedVertices[Index];
+		int32& TargetVertexID = OutVerticesToUpdate[Index];
+
+		// get the mirrored index or the invaliod index if not found
+		OutVerticesToUpdate[Index] = VertexMap.FindRef(SelectedVertexID, INDEX_NONE);
+
+		// if the selected vertex is on the wrong side, reset to an invalid index
+		if (Mesh.IsVertex(TargetVertexID))
+		{
+			const FVector TargetPosition = Mesh.GetVertex(TargetVertexID);
+			if (IsPointOnTargetMirrorSide(TargetPosition))
+			{
+				OutVerticesToUpdate[Index] = INDEX_NONE;
+			}
+		}
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE
 
