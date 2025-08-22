@@ -2,19 +2,18 @@
 
 #include "Component/AnimNextWorldSubsystem.h"
 
+#include "AnimNextDebugDraw.h"
+#include "AnimNextRigVMAsset.h"
 #include "Engine/World.h"
 #include "Logging/StructuredLog.h"
-#include "Module/AnimNextModule.h"
-#include "Module/ModuleHandle.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
-#include "AnimNextDebugDraw.h"
-#include "Variables/AnimNextVariableReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorldSubsystem)
 
 UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 {
-	if(!HasAnyFlags(RF_ClassDefaultObject))
+	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
 		OnCompileJobFinishedHandle = UAnimNextRigVMAsset::OnCompileJobFinished().AddUObject(this, &UAnimNextWorldSubsystem::OnCompileJobFinished);
@@ -47,6 +46,8 @@ void UAnimNextWorldSubsystem::BeginDestroy()
 
 		{
 			FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
+			UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
+
 			for (FAnimNextModuleInstance& Instance : Instances)
 			{
 				Instance.RemoveAllTickDependencies();
@@ -59,13 +60,13 @@ void UAnimNextWorldSubsystem::BeginDestroy()
 
 UAnimNextWorldSubsystem* UAnimNextWorldSubsystem::Get(UObject* InObject)
 {
-	if(InObject == nullptr)
+	if (InObject == nullptr)
 	{
 		return nullptr;
 	}
 
 	UWorld* World = InObject->GetWorld();
-	if(World == nullptr)
+	if (World == nullptr)
 	{
 		return nullptr;
 	}
@@ -78,7 +79,9 @@ void UAnimNextWorldSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCo
 	Super::AddReferencedObjects(InThis, Collector);
 
 	UAnimNextWorldSubsystem* This = CastChecked<UAnimNextWorldSubsystem>(InThis);
-	for(FAnimNextModuleInstance& Instance : This->Instances)
+	UE_MT_SCOPED_READ_ACCESS(This->InstancesAccessDetector);
+
+	for (FAnimNextModuleInstance& Instance : This->Instances)
 	{
 		Collector.AddPropertyReferencesWithStructARO(FAnimNextModuleInstance::StaticStruct(), &Instance, InThis);
 	}
@@ -101,6 +104,7 @@ bool UAnimNextWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldT
 
 bool UAnimNextWorldSubsystem::IsValidHandle(UE::UAF::FModuleHandle InHandle) const
 {
+	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
 	return Instances.IsValidHandle(InHandle);
 }
 
@@ -109,11 +113,10 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 	using namespace UE::UAF;
 
 	FRWScopeLock PendingLockScope(PendingLock, SLT_Write);
+	UE_MT_SCOPED_WRITE_ACCESS(PendingActionsAccessDetector);
 
 	if (PendingActions.Num() > 0)
 	{
-		FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
-
 		for (FModulePendingAction& PendingAction : PendingActions)
 		{
 			switch (PendingAction.Type)
@@ -121,12 +124,15 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 			case FModulePendingAction::EType::ReleaseHandle:
 				if (IsValidHandle(PendingAction.Handle))
 				{
+					FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
+					UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
 					Instances.Release(PendingAction.Handle);
 				}
 				break;
 			case FModulePendingAction::EType::EnableHandle:
 				if (IsValidHandle(PendingAction.Handle))
 				{
+					UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
 					FAnimNextModuleInstance& Instance = Instances.Get(PendingAction.Handle);
 					Instance.Enable(PendingAction.Payload.Get<bool>());
 				}
@@ -135,6 +141,7 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 #if UE_ENABLE_DEBUG_DRAWING
 				if (IsValidHandle(PendingAction.Handle))
 				{
+					UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
 					FAnimNextModuleInstance& Instance = Instances.Get(PendingAction.Handle);
 					Instance.ShowDebugDrawing(PendingAction.Payload.Get<bool>());
 				}
@@ -154,12 +161,19 @@ void UAnimNextWorldSubsystem::RegisterHandle(UE::UAF::FModuleHandle& InOutHandle
 {
 	using namespace UE::UAF;
 	check(IsInGameThread());
-	FWriteScopeLock InstancesLockScope(InstancesLock);
+	{
+		FWriteScopeLock InstancesLockScope(InstancesLock);
+		UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
 
-	InOutHandle = Instances.Emplace(InModule, InObject, &Instances, InitMethod);
-	FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
-	Instance.Handle = InOutHandle;
-	Instance.Initialize();
+		InOutHandle = Instances.Emplace(InModule, InObject, &Instances, InitMethod);
+	}
+
+	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
+		Instance.Handle = InOutHandle;
+		Instance.Initialize();
+	}
 }
 
 void UAnimNextWorldSubsystem::UnregisterHandle(UE::UAF::FModuleHandle& InOutHandle)
@@ -167,9 +181,9 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::UAF::FModuleHandle& InOutHand
 	using namespace UE::UAF;
 	check(IsInGameThread());
 
-	if(IsValidHandle(InOutHandle))
+	if (IsValidHandle(InOutHandle))
 	{
-		FWriteScopeLock InstancesLockScope(InstancesLock);
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
 		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -180,7 +194,11 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::UAF::FModuleHandle& InOutHand
 		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
 		Instance.RemoveAllTickDependencies();
 
-		PendingActions.Emplace(InOutHandle, FModulePendingAction::EType::ReleaseHandle);
+		{
+			FRWScopeLock PendingLockScope(PendingLock, SLT_Write);
+			UE_MT_SCOPED_WRITE_ACCESS(PendingActionsAccessDetector);
+			PendingActions.Emplace(InOutHandle, FModulePendingAction::EType::ReleaseHandle);
+		}
 		InOutHandle.Reset();
 	}
 }
@@ -192,16 +210,22 @@ bool UAnimNextWorldSubsystem::IsHandleEnabled(UE::UAF::FModuleHandle InHandle) c
 	if (IsValidHandle(InHandle))
 	{
 		// The last pending action takes precedent here if present
-		int32 PendingActionIndex = PendingActions.FindLastByPredicate([&InHandle](const FModulePendingAction& PendingAction) { return PendingAction.Handle == InHandle && PendingAction.Type == FModulePendingAction::EType::EnableHandle;});
-
-		if (PendingActionIndex != INDEX_NONE)
 		{
-			return PendingActions[PendingActionIndex].Payload.Get<bool>();
+			UE_MT_SCOPED_READ_ACCESS(PendingActionsAccessDetector);
+			int32 PendingActionIndex = PendingActions.FindLastByPredicate([&InHandle](const FModulePendingAction& PendingAction) { return PendingAction.Handle == InHandle && PendingAction.Type == FModulePendingAction::EType::EnableHandle;});
+
+			if (PendingActionIndex != INDEX_NONE)
+			{
+				return PendingActions[PendingActionIndex].Payload.Get<bool>();
+			}
 		}
 
 		// Otherwise return the current value on the instance
-		const FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
-		return Instance.IsEnabled();
+		{
+			UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+			const FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+			return Instance.IsEnabled();
+		}
 	}
 	return false;
 }
@@ -212,6 +236,7 @@ void UAnimNextWorldSubsystem::EnableHandle(UE::UAF::FModuleHandle InHandle, bool
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_WRITE_ACCESS(PendingActionsAccessDetector);
 		PendingActions.Emplace(InHandle, FModulePendingAction::EType::EnableHandle, bInEnabled);
 	}
 }
@@ -223,6 +248,7 @@ void UAnimNextWorldSubsystem::ShowDebugDrawingHandle(UE::UAF::FModuleHandle InHa
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(PendingActionsAccessDetector);
 		PendingActions.Emplace(InHandle, FModulePendingAction::EType::EnableDebugDrawing, bInShowDebugDrawing);
 	}
 }
@@ -234,6 +260,7 @@ void UAnimNextWorldSubsystem::QueueTaskHandle(UE::UAF::FModuleHandle InOutHandle
 	check(IsInGameThread());
 	if (IsValidHandle(InOutHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
 		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
 		Instance.QueueTask(InModuleEventName, MoveTemp(InTaskFunction), InLocation);
 	}
@@ -244,11 +271,12 @@ void UAnimNextWorldSubsystem::QueueTaskHandle(UE::UAF::FModuleHandle InOutHandle
 void UAnimNextWorldSubsystem::OnCompileJobFinished(UAnimNextRigVMAsset* InAsset)
 {
 	// Cant do this while we are running in a world tick
-	check(!GetWorld()->bInTick); 
+	check(!GetWorld()->bInTick);
+	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
 
-	for(FAnimNextModuleInstance& Instance : Instances)
+	for (FAnimNextModuleInstance& Instance : Instances)
 	{
-		if(Instance.GetModule() == InAsset)
+		if (Instance.GetModule() == InAsset)
 		{
 			Instance.OnCompileJobFinished();
 		}
@@ -274,15 +302,17 @@ const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::UAF::FM
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		const FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		const FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
-		if(TickFunction == nullptr)
+		if (TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "FindTickFunctionHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetAssetName());
 			return nullptr;
 		}
-		
-		if(TickFunction->bUserEvent)
+
+		if (TickFunction->bUserEvent)
 		{
 			return TickFunction;
 		}
@@ -298,15 +328,17 @@ void UAnimNextWorldSubsystem::AddDependencyHandle(UE::UAF::FModuleHandle InHandl
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
-		if(TickFunction == nullptr)
+		if (TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetAssetName());
 			return;
 		}
 
-		if(InDependency == EDependency::Prerequisite)
+		if (InDependency == EDependency::Prerequisite)
 		{
 			TickFunction->AddPrerequisite(InObject, InTickFunction);
 		}
@@ -323,15 +355,17 @@ void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::UAF::FModuleHandle InHa
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
-		if(TickFunction == nullptr)
+		if (TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetAssetName());
 			return;
 		}
 
-		if(InDependency == EDependency::Prerequisite)
+		if (InDependency == EDependency::Prerequisite)
 		{
 			TickFunction->RemovePrerequisite(InObject, InTickFunction);
 		}
@@ -349,9 +383,11 @@ void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::UAF::FModuleHan
 	check(InHandle != OtherHandle);
 	if (IsValidHandle(OtherHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		FAnimNextModuleInstance& Instance = Instances.Get(OtherHandle);
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(OtherEventName);
-		if(TickFunction == nullptr)
+		if (TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetAssetName());
 			return;
@@ -368,9 +404,11 @@ void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::UAF::FModule
 	check(InHandle != OtherHandle);
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
-		if(TickFunction == nullptr)
+		if (TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetAssetName());
 			return;
@@ -385,6 +423,8 @@ EPropertyBagResult UAnimNextWorldSubsystem::SetVariableHandle(UE::UAF::FModuleHa
 	using namespace UE::UAF;
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		return Instance.SetProxyVariable(InVariable, InType, InData);
 	}
@@ -396,6 +436,8 @@ EPropertyBagResult UAnimNextWorldSubsystem::WriteVariableHandle(UE::UAF::FModule
 	using namespace UE::UAF;
 	if (IsValidHandle(InHandle))
 	{
+		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		return Instance.WriteProxyVariable(InVariable, InType, InFunction);
 	}

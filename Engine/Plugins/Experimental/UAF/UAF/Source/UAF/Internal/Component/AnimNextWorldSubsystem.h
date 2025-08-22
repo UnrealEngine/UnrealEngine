@@ -2,29 +2,31 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "AnimNextPool.h"
-#include "Subsystems/WorldSubsystem.h"
+#include "EngineDefines.h"
+#include "Misc/TVariant.h"
 #include "Module/ModuleHandle.h"
-#include "Module/ModuleTickFunction.h"
-#include "Module/AnimNextModuleInstance.h"
-#include "Module/ModuleTaskContext.h"
+#include "Module/ModuleInstanceUtils.h"
 #include "Module/TaskRunLocation.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "AnimNextWorldSubsystem.generated.h"
 
 #define UE_API UAF_API
 
-class UAnimNextComponent;
-struct FRigUnit_AnimNextInitializeEvent;
+class UAnimNextModule;
+class UAnimNextRigVMAsset;
+enum class EAnimNextModuleInitMethod : uint8;
+enum class EPropertyBagResult : uint8;
+struct FAnimNextParamType;
+struct FAnimNextTraitEvent;
+struct FAnimNextVariableReference;
 
 namespace UE::UAF
 {
-	struct FModuleEventTickFunction;
-	struct FInjectionRequest;
-}
-
-namespace UE::UAF
-{
+struct FInjectionRequest;
+struct FModuleContext;
+struct FModuleEventTickFunction;
+struct FModuleTaskContext;
 
 // A queued action to complete next frame
 struct FModulePendingAction
@@ -81,7 +83,7 @@ public:
 
 	// Get the subsystem for the specified object's world
 	static UE_API UAnimNextWorldSubsystem* Get(UObject* InObject);
-	
+
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// Dependency type passed to AddDependencyHandle etc.
@@ -135,7 +137,7 @@ protected:
 	UE_API void QueueTaskHandle(UE::UAF::FModuleHandle InHandle, FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
 
 	// Queue an input trait event on the supplied handle
-	UE_API void QueueInputTraitEventHandle(UE::UAF::FModuleHandle InHandle, FAnimNextTraitEventPtr Event);
+	UE_API void QueueInputTraitEventHandle(UE::UAF::FModuleHandle InHandle, TSharedPtr<FAnimNextTraitEvent> Event);
 
 	// Find the const tick function for the specified event. Useful to analyze/log prerequisites. Use AddDependencyHandle, RemoveDependencyHandle to actually modify dependencies
 	// @param	InHandle			The handle of the module
@@ -149,7 +151,7 @@ protected:
 	// @param	InEventName			The event to add the dependency to
 	// @param	InDependency		The kind of dependency to add
 	UE_API void AddDependencyHandle(UE::UAF::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
-	
+
 	// Remove a dependency on a tick function from the specified event
 	// @param	InHandle			The handle of the module whose dependencies are being modified
 	// @param	InObject			The object that owns the tick function
@@ -184,7 +186,7 @@ protected:
 
 	// Accesses the variable of the specified name for writing.
 	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
-	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access. 
+	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access.
 	// @param	InHandle			The handle of the module whose variable we are setting
 	// @param	InVariable			The variable we want to access
 	// @param	InType				The type of the variable we want to access
@@ -196,6 +198,8 @@ protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;
 	friend struct UE::UAF::FModuleEventTickFunction;
 	friend struct UE::UAF::FInjectionRequest;
+	friend EPropertyBagResult UE::UAF::SetModuleVariable(UE::UAF::FModuleContext&&, const FAnimNextVariableReference&, const FAnimNextParamType&, TConstArrayView<uint8>);
+	friend EPropertyBagResult UE::UAF::WriteModuleVariable(UE::UAF::FModuleContext&&, const FAnimNextVariableReference&, const FAnimNextParamType&, TFunctionRef<void(TArrayView<uint8>)>);
 
 	// Currently running instances, pooled
 	UE::UAF::TPool<FAnimNextModuleInstance> Instances;
@@ -203,9 +207,11 @@ protected:
 	// Queued actions
 	TArray<UE::UAF::FModulePendingAction> PendingActions;
 
-	// Locks for concurrent modifications
+	// Locks and validators for concurrent modifications
 	FRWLock InstancesLock;
 	FRWLock PendingLock;
+	UE_MT_DECLARE_RW_FULLY_RECURSIVE_ACCESS_DETECTOR(InstancesAccessDetector);
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(PendingActionsAccessDetector);
 
 #if WITH_EDITOR
 	// Handle used to hook asset compilation
