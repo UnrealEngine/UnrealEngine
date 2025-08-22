@@ -1078,14 +1078,6 @@ namespace UnrealBuildTool
 		public bool bCompileIoStoreOnDemand { get; set; } = false;
 
 		/// <summary>
-		/// Whether to use Iris.
-		/// </summary>
-		[RequiresUniqueBuildEnvironment]
-		[CommandLine("-NoUseIris", Value = "false")]
-		[CommandLine("-UseIris", Value = "true")]
-		public bool bUseIris { get; set; } = true;
-
-		/// <summary>
 		/// Whether to track owner (asset name) of RHI resource for Test configuration.
 		/// Useful for ListShaderMaps and ListShaderLibraries commands.
 		/// </summary>

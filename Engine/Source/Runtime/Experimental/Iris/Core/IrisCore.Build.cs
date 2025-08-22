@@ -16,20 +16,8 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			if (Target.bUseIris == true)
-			{
-				PublicDefinitions.Add("UE_WITH_IRIS=1");
-			}
-			else
-			{
-				PublicDefinitions.Add("UE_WITH_IRIS=0");
-
-				// This module should not be precompiled if Iris is disabled
-				if (Target.bBuildAllModules == true)
-				{
-					PrecompileForTargets = PrecompileTargetsType.None;
-				}
-			}
+			// To be removed once UE_WITH_IRIS has been removed in code.
+			PublicDefinitions.Add("UE_WITH_IRIS=1");
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}

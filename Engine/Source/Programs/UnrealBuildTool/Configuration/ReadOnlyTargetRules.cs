@@ -157,8 +157,6 @@ namespace UnrealBuildTool
 
 		public bool bCompileIoStoreOnDemand => Inner.bCompileIoStoreOnDemand;
 
-		public bool bUseIris => Inner.bUseIris;
-
 		public bool bTrackRHIResourceInfoForTest => Inner.bTrackRHIResourceInfoForTest;
 
 		public bool bCompilePython => Inner.bCompilePython;

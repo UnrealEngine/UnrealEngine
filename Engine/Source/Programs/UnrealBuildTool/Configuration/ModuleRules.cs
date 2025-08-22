@@ -1619,33 +1619,18 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void SetupIrisSupport(ReadOnlyTargetRules target, bool bAddAsPublicDependency = false)
 		{
-			if (target.bUseIris == true)
-			{
-				PublicDefinitions.Add("UE_WITH_IRIS=1");
-				PrivateDefinitions.Add("UE_NET_HAS_IRIS_FASTARRAY_BINDING=1");
+			PrivateDefinitions.Add("UE_NET_HAS_IRIS_FASTARRAY_BINDING=1");
 
-				if (bAddAsPublicDependency)
-				{
-					PublicDependencyModuleNames.Add("IrisCore");
-				}
-				else
-				{
-					PrivateDependencyModuleNames.Add("IrisCore");
-				}
+			// To be removed once UE_WITH_IRIS has been removed in code.
+			PublicDefinitions.Add("UE_WITH_IRIS=1");
+
+			if (bAddAsPublicDependency)
+			{
+				PublicDependencyModuleNames.Add("IrisCore");
 			}
 			else
 			{
-				PublicDefinitions.Add("UE_WITH_IRIS=0");
-
-				// If we compile without Iris we have a stub Iris module for UHT dependencies
-				if (bAddAsPublicDependency)
-				{
-					PublicDependencyModuleNames.Add("IrisStub");
-				}
-				else
-				{
-					PrivateDependencyModuleNames.Add("IrisStub");
-				}
+				PrivateDependencyModuleNames.Add("IrisCore");
 			}
 		}
 

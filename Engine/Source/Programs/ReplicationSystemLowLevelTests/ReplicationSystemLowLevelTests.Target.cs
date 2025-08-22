@@ -18,7 +18,6 @@ public class ReplicationSystemLowLevelTestsTarget : TestTargetRules
 
 		// Network config
 		bWithPushModel = true;
-		bUseIris = true;
 
 		bEnableTrace = true;
 		GlobalDefinitions.Add("UE_NET_TEST_FAKE_REP_TAGS=1");

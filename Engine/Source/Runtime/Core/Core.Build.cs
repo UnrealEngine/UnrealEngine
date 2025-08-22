@@ -269,14 +269,8 @@ public class Core : ModuleRules
 		}
 
 		// Setup definitions to include / exclude Iris modifications to UObject Note: Only the definition is required as we do not depend on Iris in any way.
-		if (Target.bUseIris == true)
-		{
-			PublicDefinitions.Add("UE_WITH_IRIS=1");
-		}
-		else
-		{
-			PublicDefinitions.Add("UE_WITH_IRIS=0");
-		}
+		// To be removed once UE_WITH_IRIS has been removed in code.
+		PublicDefinitions.Add("UE_WITH_IRIS=1");
 		
 		if (Target.Platform == UnrealTargetPlatform.Win64
 			&& Target.Configuration != UnrealTargetConfiguration.Shipping)
