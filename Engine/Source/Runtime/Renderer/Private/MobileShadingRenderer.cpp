@@ -2424,7 +2424,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		RenderMobileShadowProjections(GraphBuilder);
 	}
 
-	if (bRequiresAmbientOcclusionPass)
+	if (bRequiresAmbientOcclusionPass && !bIsFullDepthPrepassEnabled)
 	{
 		RenderAmbientOcclusion(GraphBuilder, SceneTextures.Depth.Resolve, SceneTextures.ScreenSpaceAO);
 	}
