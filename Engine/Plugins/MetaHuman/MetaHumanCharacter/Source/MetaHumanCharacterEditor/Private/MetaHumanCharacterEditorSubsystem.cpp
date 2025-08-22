@@ -2598,6 +2598,8 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			}
 
 			RunCharacterEditorPipelineForPreview(Character);
+
+			bDnaApplied = true;
 		}
 		else
 		{
