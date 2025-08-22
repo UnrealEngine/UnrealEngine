@@ -17,6 +17,7 @@ class UTextureRenderTarget2D;
 
 struct FRenderTarget2DRWInstanceData_GameThread
 {
+	bool bReleaseResources = false;
 	FIntPoint Size = FIntPoint(EForceInit::ForceInitToZero);
 	ETextureRenderTargetFormat Format = RTF_RGBA16f;
 	TextureFilter Filter = TextureFilter::TF_Default;
@@ -135,6 +136,7 @@ public:
 
 	NIAGARA_API void VMGetSize(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void VMSetSize(FVectorVMExternalFunctionContext& Context);
+	NIAGARA_API void VMReleaseResources(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void VMGetNumMipLevels(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void VMSetFormat(FVectorVMExternalFunctionContext& Context);
 

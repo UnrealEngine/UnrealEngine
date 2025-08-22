@@ -568,13 +568,17 @@ void FNiagaraRenderer::ProcessMaterialParameterBindings(const FNiagaraRendererMa
 						{
 							UObject* Var = nullptr;
 							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							if (Var)
+							UTexture* Tex = Cast<UTexture>(Var);
+							if (Tex && Tex->GetResource())
 							{
-								UTexture* Tex = Cast<UTexture>(Var);
-								if (Tex && Tex->GetResource() != nullptr)
-								{
-									MatDyn->SetTextureParameterValue(Binding.MaterialParameterName, Tex);
-								}
+								MatDyn->SetTextureParameterValue(Binding.MaterialParameterName, Tex);
+							}
+							// Not a valid texture?  Setting nullptr will not remove the override and set to default.
+							// We have to do this manually getting the parent material default.
+							else if ( const UMaterial* ParentMaterial = MatDyn->GetMaterial() )
+							{
+								ParentMaterial->GetTextureParameterValue(Binding.MaterialParameterName, Tex, false);
+								MatDyn->SetTextureParameterValue(Binding.MaterialParameterName, Tex);
 							}
 						}
 					}
