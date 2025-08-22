@@ -167,6 +167,7 @@ public:
 			SLATE_EVENT( FOnSortModeChanged, OnSort )
 
 			SLATE_ATTRIBUTE(bool, ShouldGenerateWidget)
+			SLATE_ATTRIBUTE(bool, ShouldGenerateEmptyWidgetForSpacing)
 			SLATE_ARGUMENT(ETextOverflowPolicy, OverflowPolicy)
 		SLATE_END_ARGS()
 
@@ -198,6 +199,7 @@ public:
 			, CanManuallySort(InArgs._CanManuallySort)
 			, OnSortModeChanged( InArgs._OnSort )
 			, ShouldGenerateWidget(InArgs._ShouldGenerateWidget)
+			, ShouldGenerateEmptyWidgetForSpacing(InArgs._ShouldGenerateEmptyWidgetForSpacing)
 			, bIsVisible(true)
 			{
 			if ( InArgs._FixedWidth.IsSet() )
@@ -292,6 +294,7 @@ public:
 		FOnSortModeChanged OnSortModeChanged;
 
 		TAttribute<bool> ShouldGenerateWidget;
+		TAttribute<bool> ShouldGenerateEmptyWidgetForSpacing;
 		bool bIsVisible;
 	};
 
@@ -371,6 +374,9 @@ public:
 
 	/** @return is the header widget should be generated */
 	SLATE_API bool ShouldGeneratedColumn( const FName& InColumnId ) const;
+
+	/** @return if we should generate this column even if empty, some users want to skip this to allow for large headers */
+	SLATE_API bool ShouldGenerateEmptyColumnForSpacing( const FName& InColumnId ) const;
 
 	/** @return is the header widget with the column id is generated */
 	SLATE_API bool IsColumnGenerated( const FName& InColumnId ) const;

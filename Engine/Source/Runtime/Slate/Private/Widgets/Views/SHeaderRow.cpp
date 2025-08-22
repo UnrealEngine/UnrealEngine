@@ -732,6 +732,18 @@ bool SHeaderRow::ShouldGeneratedColumn(const FName& InColumnId) const
 	return false;
 }
 
+bool SHeaderRow::ShouldGenerateEmptyColumnForSpacing(const FName& InColumnId) const
+{
+	for (const FColumn& SomeColumn : Columns)
+	{
+		if (SomeColumn.ColumnId == InColumnId)
+		{
+			return SomeColumn.ShouldGenerateWidget.Get(true) && SomeColumn.ShouldGenerateEmptyWidgetForSpacing.Get(true) && SomeColumn.bIsVisible;
+		}
+	}
+	return false;
+}
+
 bool SHeaderRow::IsColumnGenerated(const FName& InColumnId) const
 {
 	for (const TSharedPtr<STableColumnHeader>& ColumnHeader : HeaderWidgets)

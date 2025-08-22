@@ -50,6 +50,7 @@ SHeaderRow::FColumn::FArguments FVariablesOutlinerTypeColumn::ConstructHeaderRow
 		.HAlignCell(HAlign_Left)
 		.VAlignCell(VAlign_Center)
 		.SortMode(EColumnSortMode::None)
+		.ShouldGenerateEmptyWidgetForSpacing(false)
 		.HeaderComboVisibility(EHeaderComboVisibility::Ghosted)
 		[
 			SNew(SBox)
@@ -211,6 +212,7 @@ SHeaderRow::FColumn::FArguments FVariablesOutlinerValueColumn::ConstructHeaderRo
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Fill)
 		.VAlignCell(VAlign_Center)
+		.ShouldGenerateEmptyWidgetForSpacing(false)
 		[
 			SNew(SBox) 
 			.VAlign(VAlign_Center)

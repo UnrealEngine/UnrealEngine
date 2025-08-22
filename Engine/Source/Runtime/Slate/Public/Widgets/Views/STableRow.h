@@ -1386,6 +1386,11 @@ protected:
 				{
 					CellContents->SetClipping(EWidgetClipping::OnDemand);
 				}
+				else if ( !InColumnHeaders->ShouldGenerateEmptyColumnForSpacing(Column.ColumnId) )
+				{
+					NewColumnIdToSlotContents.Add(Column.ColumnId, CellContents);
+					continue;
+				}
 
 				switch (Column.SizeRule)
 				{
