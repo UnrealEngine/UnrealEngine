@@ -810,7 +810,6 @@ namespace AutomatedPerfTest
 		{
 			TConfigClass Config = base.GetConfiguration();
 			Config.MaxDuration = Context.TestParams.ParseValue("MaxDuration", 60 * 60);  // 1 hour max
-			//Config.NoMCP = true;  
 
 			if (string.IsNullOrEmpty(Config.PerfOutputPath))
 			{
@@ -908,6 +907,10 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("WaitForDebugger");
 			}
 
+			// Setting default to true as tests which do not require
+			// server role do not need MCP.
+			Config.NoMCP = true;
+
 			// Get config bridge if specified. This is useful if we want project
 			// specific configuration which can be injected via params 
 			if (!string.IsNullOrEmpty(Config.ConfigBridges))
@@ -920,6 +923,8 @@ namespace AutomatedPerfTest
 
 			if (AutoTestBridge.IsServerRoleRequired())
 			{
+				// Override default if server role is required. 
+				Config.NoMCP = Context.TestParams.ParseParam("NoMCP");
 				string DefaultClientSenderId = $"{Context.BuildInfo.ProjectName}Client";
 				ConfigureServerRole(Config);
 
@@ -939,9 +944,17 @@ namespace AutomatedPerfTest
 				OverrideManagedAccountPool(Config.ManagedAcountPool);
 			}
 
-			UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
-			string ArtifactOutputPath = GetPerformanceReportArtifactOutputPath(Platform, Config);
-			ClientRole.CommandLineParams.AddUnique("AutomatedPerfTest.ArtifactOutputPath", ArtifactOutputPath);
+			if(!IsBuildMachine)
+			{
+				// If we are on a build machine, artifacts are stored and handled as expected. On build machines, reports
+				// are eventually copied to this location before being processed. When generating local reports, it is
+				// possible artifacts are being output to a place not expected by APT, so we let the runtime know to 
+				// output the artifacts to this location directly. 
+
+				UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+				string ArtifactOutputPath = GetPerformanceReportArtifactOutputPath(Platform, Config);
+				ClientRole.CommandLineParams.AddUnique("AutomatedPerfTest.ArtifactOutputPath", ArtifactOutputPath);
+			}
 
 			return Config;
 		}
