@@ -1248,6 +1248,11 @@ const FGuid& UAnimBankData::GetTransformProviderID() const
 	}
 }
 
+bool UAnimBankData::UsesSkeletonBatching() const
+{
+	return false;
+}
+
 const uint32 UAnimBankData::GetUniqueAnimationCount() const
 {
 	return AnimBankItems.Num();

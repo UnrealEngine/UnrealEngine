@@ -98,16 +98,26 @@ public:
 		// ISKM doesn't currently support skinning in ray tracing geometry
 		bDynamicRayTracingGeometry = false;
 
-		UniqueAnimationCount = 1; // Ref Pose
-		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-		TransformProviderId = RefPoseProviderId;
-
 		const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
 		if (!bForceRefPose && GetSkinnedAsset() && TransformProviderData != nullptr && TransformProviderData->IsEnabled())
 		{
-			TransformProviderId = TransformProviderData->GetTransformProviderID();
+			TransformProviderId  = TransformProviderData->GetTransformProviderID();
 			UniqueAnimationCount = TransformProviderData->GetUniqueAnimationCount();
+			bUseSkeletonBatching = TransformProviderData->UsesSkeletonBatching();
 		}
+		else
+		{
+			SetRefPoseTransformProvider();
+		}
+	}
+
+	void SetRefPoseTransformProvider()
+	{
+		UniqueAnimationCount = 1;
+		bUseSkeletonBatching = false;
+
+		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+		TransformProviderId = RefPoseProviderId;
 	}
 
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override

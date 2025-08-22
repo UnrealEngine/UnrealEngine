@@ -41,8 +41,6 @@ class UAnimBankDataFactory : public UTransformProviderDataFactory
 {
 	GENERATED_UCLASS_BODY()
 
-	// UFactory interface
 	virtual bool ConfigureProperties() override;
 	virtual bool ShouldShowInNewMenu() const override { return false; }
-	// End of UFactory interface
 };

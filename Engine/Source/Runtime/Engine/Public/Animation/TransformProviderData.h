@@ -54,6 +54,11 @@ public:
 		return 1u;
 	}
 
+	virtual bool UsesSkeletonBatching() const
+	{
+		return false;
+	}
+
 	virtual bool HasAnimationBounds() const
 	{
 		return false;

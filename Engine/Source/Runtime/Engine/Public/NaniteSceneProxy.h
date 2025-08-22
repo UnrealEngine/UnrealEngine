@@ -844,7 +844,6 @@ struct ENGINE_API FSkinnedSceneProxyDelegates
 {
 	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
 	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
-	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*, FGuid&, bool&)> OnGetTransformProviderId{};
 };
 
 } // namespace Nanite

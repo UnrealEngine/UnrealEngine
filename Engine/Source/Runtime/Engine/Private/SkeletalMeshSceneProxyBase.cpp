@@ -16,6 +16,7 @@ FSkeletalMeshSceneProxyBase::FSkeletalMeshSceneProxyBase(
 	: SkinnedAsset(InSkinnedAsset)
 	, MeshObject(InMeshObject)
 	, TransformProviderId(AnimRuntimeId)
+	, bUseSkeletonBatching(false)
 {
 	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
 	const TArray<FTransform>& RefBonePose = RefSkeleton.GetRawRefBonePose();

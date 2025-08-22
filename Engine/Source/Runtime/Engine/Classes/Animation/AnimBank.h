@@ -618,6 +618,7 @@ class UAnimBankData : public UTransformProviderData
 public:
 	virtual bool IsEnabled() const override;
 	virtual const FGuid& GetTransformProviderID() const override;
+	virtual bool UsesSkeletonBatching() const override;
 	virtual const uint32 GetUniqueAnimationCount() const override;
 	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
