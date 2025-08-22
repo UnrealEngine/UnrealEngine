@@ -145,7 +145,7 @@ void UWorldPartitionHLODModifierMeshDestruction::BeginHLODBuild(const FHLODBuild
 {
 	CachedWorldPosition = InHLODBuildContext.WorldPosition;
 
-	DestructionMeshMergeExtension = new FDestructionMeshMergeExtension();
+	DestructionMeshMergeExtension = MakeUnique<FDestructionMeshMergeExtension>();
 }
 
 void UWorldPartitionHLODModifierMeshDestruction::EndHLODBuild(TArray<UActorComponent*>& InOutComponents)
@@ -285,5 +285,5 @@ void UWorldPartitionHLODModifierMeshDestruction::EndHLODBuild(TArray<UActorCompo
 		InOutComponents.Add(DestructibleHLODComponent);
 	}
 
-	delete DestructionMeshMergeExtension;
+	DestructionMeshMergeExtension.Reset();
 }

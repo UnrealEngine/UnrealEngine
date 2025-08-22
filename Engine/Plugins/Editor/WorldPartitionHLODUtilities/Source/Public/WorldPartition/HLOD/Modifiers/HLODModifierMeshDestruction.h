@@ -3,6 +3,7 @@
 #pragma once
 
 #include "WorldPartition/HLOD/HLODModifier.h"
+#include "Templates/UniquePtr.h"
 #include "HLODModifierMeshDestruction.generated.h"
 
 #define UE_API WORLDPARTITIONHLODUTILITIES_API
@@ -22,7 +23,7 @@ class UWorldPartitionHLODModifierMeshDestruction : public UWorldPartitionHLODMod
 
 private:
 	// Gathers a list of actors included in the merged mesh
-	FDestructionMeshMergeExtension* DestructionMeshMergeExtension;
+	TUniquePtr<FDestructionMeshMergeExtension> DestructionMeshMergeExtension;
 
 	// Cached from the HLOD Build Context provided to BeginHLODBuild()
 	FVector CachedWorldPosition;
