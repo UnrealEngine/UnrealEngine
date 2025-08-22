@@ -206,10 +206,10 @@ const FTextureRHIRef& FRenderTarget::GetShaderResourceTexture() const
 void FScreenshotRequest::RequestScreenshot(bool bInShowUI)
 {
 	// empty string means we'll later pick the name
-	RequestScreenshot(TEXT(""), bInShowUI, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false);
+	RequestScreenshot(TEXT(""), bInShowUI, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, FIntRect());
 }
 
-void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddUniqueSuffix, bool bHdrScreenshot)
+void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddUniqueSuffix, bool bHdrScreenshot, const FIntRect& InViewRect)
 {
 	FString GeneratedFilename = InFilename;
 	CreateViewportScreenShotFilename(GeneratedFilename);
@@ -243,6 +243,7 @@ void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInSh
 	if (!Filename.IsEmpty())
 	{
 		bShowUI = bInShowUI;
+		ViewRect = InViewRect;
 		bIsScreenshotRequested = true;
 	}
 
@@ -261,6 +262,7 @@ void FScreenshotRequest::Reset()
 	bIsScreenshotRequested = false;
 	Filename.Empty();
 	bShowUI = false;
+	ViewRect = FIntRect();
 }
 
 void FScreenshotRequest::CreateViewportScreenShotFilename(FString& InOutFilename)
@@ -337,6 +339,7 @@ FString FScreenshotRequest::NextScreenshotName;
 bool FScreenshotRequest::bShowUI = false;
 TArray<FColor> FScreenshotRequest::HighresScreenshotMaskColorArray;
 FIntPoint FScreenshotRequest::HighresScreenshotMaskExtents;
+FIntRect FScreenshotRequest::ViewRect = FIntRect();
 
 static TAutoConsoleVariable<int32> CVarFullSizeUnitGraph(
 	TEXT("FullSizeUnitGraph"),

@@ -2280,6 +2280,8 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 
 		if( bShowUI && FSlateApplication::IsInitialized() )
 		{
+			ensureMsgf(FScreenshotRequest::GetViewRect().IsEmpty(), TEXT("Specifying a screenshot view rect is not supported for slate widget screenshots (bShowUI=true). Using the full window size."));
+
 			TSharedRef<SWidget> WindowRef = WindowPtr.ToSharedRef();
 			if (bHdrEnabled)
 			{
@@ -2294,101 +2296,125 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 			GScreenshotResolutionY = Size.Y;
 			bIsUI = true;
 		}
-		else if (bHdrEnabled)
-		{
-			bScreenshotSuccessful = GetViewportScreenShotHDR(InViewport, BitmapHDR, FIntRect(0, 0, Size.X, Size.Y));
-			ConvertPixelDataToSCRGB(BitmapHDR, ViewportOutputFormat);
-		}
-		else if (InViewport->GetShaderResourceTexture() && InViewport->GetShaderResourceTexture()->GetDesc().Dimension == ETextureDimension::Texture2DArray)
-		{
-			// Handle Texture2DArray, we need to determine which array slices to include
-			FReadSurfaceDataFlags ReadSurfaceFlags = FReadSurfaceDataFlags();
-			const int32 ScreenshotTextureArrayMode = CVarScreenshotTextureArrayMode.GetValueOnAnyThread();
-			const int32 ArraySize = InViewport->GetShaderResourceTexture()->GetDesc().ArraySize;
-
-			ensureAlwaysMsgf(ScreenshotTextureArrayMode >= 0 && ScreenshotTextureArrayMode < 3, TEXT("r.Screenshot.TextureArrayMode %d is not a valid mode, defaulting to mode 0"), ScreenshotTextureArrayMode);
-
-			// Screenshot all slices, then collate horizontally or vertically
-			if (ScreenshotTextureArrayMode == 1 || ScreenshotTextureArrayMode == 2)
-			{
-				TArray<TArray<FColor>> BitmapArray;
-				BitmapArray.SetNum(ArraySize);
-
-				for (int CurrentArrayIndex = 0; CurrentArrayIndex < ArraySize; CurrentArrayIndex++)
-				{
-					ReadSurfaceFlags.SetArrayIndex(CurrentArrayIndex);
-					bScreenshotSuccessful = GetViewportScreenShot(InViewport, BitmapArray[CurrentArrayIndex], FIntRect(0, 0, Size.X, Size.Y), ReadSurfaceFlags);
-
-					if (!bScreenshotSuccessful)
-					{
-						break;
-					}
-				}
-
-				if (bScreenshotSuccessful)
-				{
-					const int32 NumPixelsPerSlice = Size.X * Size.Y;
-					const int32 NumPixelsTotal = NumPixelsPerSlice * ArraySize;
-
-					Bitmap.Reset();
-					Bitmap.SetNumUninitialized(NumPixelsTotal);
-
-					// Horizontal collation
-					if (ScreenshotTextureArrayMode == 1)
-					{
-						for (int CurrentPixel = 0; CurrentPixel < NumPixelsTotal; CurrentPixel++)
-						{
-							// Complex case, need to alternate between array entries for each horizontal line
-							const int32 CurrentRow = CurrentPixel / (ArraySize * Size.X);
-							const int32 CurrentColumn = CurrentPixel % Size.X;
-								 
-							const int32 ArrayIndex = (CurrentPixel / Size.X) % ArraySize;
-							const int32 PixelIndex = CurrentColumn + CurrentRow * Size.X;
-							Bitmap[CurrentPixel] = BitmapArray[ArrayIndex][PixelIndex];
-						}
-
-						Size.X *= ArraySize;
-						GScreenshotResolutionX = Size.X;
-					}
-
-					// Vertical collation
-					else
-					{
-						for (int CurrentPixel = 0; CurrentPixel < NumPixelsTotal; CurrentPixel++)
-						{
-							// Simple case, just concatenate all bitmaps
-							const int32 ArrayIndex = CurrentPixel / NumPixelsPerSlice;
-							const int32 PixelIndex = CurrentPixel % NumPixelsPerSlice;
-							Bitmap[CurrentPixel] = BitmapArray[ArrayIndex][PixelIndex];
-						}
-
-						Size.Y *= ArraySize;
-						GScreenshotResolutionY = Size.Y;
-					}
-				}
-			}
-
-			// Screenshot a specific array slice (ScreenshotTextureArrayMode == 0 or other invalid values)
-			else
-			{
-				int32 ArrayIndex = CVarScreenshotTextureArrayIndex.GetValueOnAnyThread();
-				const int32 ClampedArrayIndex = FMath::Clamp(ArrayIndex, 0, ArraySize - 1);
-
-				if (ArrayIndex != ClampedArrayIndex)
-				{
-					ensureAlwaysMsgf(false, TEXT("r.Screenshot.TextureArrayIndex %d is out of range for the current viewport, which has %d texture array slices, defaulting to slice %d"), ArrayIndex, ArraySize, ClampedArrayIndex);
-					ArrayIndex = ClampedArrayIndex;
-				}
-
-				ReadSurfaceFlags.SetArrayIndex(ArrayIndex);
-				bScreenshotSuccessful = GetViewportScreenShot(InViewport, Bitmap, FIntRect(0, 0, Size.X, Size.Y), ReadSurfaceFlags);
-			}
-		}
 		else
 		{
-			bScreenshotSuccessful = GetViewportScreenShot(InViewport, Bitmap, FIntRect(0, 0, Size.X, Size.Y));
+			// Set up view rect
+			FIntRect ViewRect = FScreenshotRequest::GetViewRect();
+			if (ViewRect.IsEmpty())
+			{
+				// If an empty view rect was provided (default), screenshot the entire render target
+				ViewRect = FIntRect(0, 0, Size.X, Size.Y);
+			}
+			else if (!FIntRect(0, 0, Size.X, Size.Y).Contains(ViewRect))
+			{
+				ensureMsgf(false, TEXT("Requested a screenshot with view rect %s, which does not fit within the viewport size of %dx%d. Using the full viewport size."), *ViewRect.ToString(), Size.X, Size.Y);
+				ViewRect = FIntRect(0, 0, Size.X, Size.Y);
+			}
+			else
+			{
+				// If a valid view rect was provided, update the output size to match the view rect size
+				Size.X = ViewRect.Width();
+				Size.Y = ViewRect.Height();
+			}
+
+			check(FIntPoint(Size.X, Size.Y) == ViewRect.Size());
+
+			// Take screenshot
+			if (bHdrEnabled)
+			{
+				bScreenshotSuccessful = GetViewportScreenShotHDR(InViewport, BitmapHDR, ViewRect);
+				ConvertPixelDataToSCRGB(BitmapHDR, ViewportOutputFormat);
+			}
+			else if (InViewport->GetShaderResourceTexture() && InViewport->GetShaderResourceTexture()->GetDesc().Dimension == ETextureDimension::Texture2DArray)
+			{
+				// Handle Texture2DArray, we need to determine which array slices to include
+				FReadSurfaceDataFlags ReadSurfaceFlags = FReadSurfaceDataFlags();
+				const int32 ScreenshotTextureArrayMode = CVarScreenshotTextureArrayMode.GetValueOnAnyThread();
+				const int32 ArraySize = InViewport->GetShaderResourceTexture()->GetDesc().ArraySize;
+
+				ensureAlwaysMsgf(ScreenshotTextureArrayMode >= 0 && ScreenshotTextureArrayMode < 3, TEXT("r.Screenshot.TextureArrayMode %d is not a valid mode. Defaulting to mode 0."), ScreenshotTextureArrayMode);
+
+				// Screenshot all slices, then collate horizontally or vertically
+				if (ScreenshotTextureArrayMode == 1 || ScreenshotTextureArrayMode == 2)
+				{
+					TArray<TArray<FColor>> BitmapArray;
+					BitmapArray.SetNum(ArraySize);
+
+					for (int CurrentArrayIndex = 0; CurrentArrayIndex < ArraySize; CurrentArrayIndex++)
+					{
+						ReadSurfaceFlags.SetArrayIndex(CurrentArrayIndex);
+						bScreenshotSuccessful = GetViewportScreenShot(InViewport, BitmapArray[CurrentArrayIndex], ViewRect, ReadSurfaceFlags);
+
+						if (!bScreenshotSuccessful)
+						{
+							break;
+						}
+					}
+
+					if (bScreenshotSuccessful)
+					{
+						const int32 NumPixelsPerSlice = Size.X * Size.Y;
+						const int32 NumPixelsTotal = NumPixelsPerSlice * ArraySize;
+
+						Bitmap.Reset();
+						Bitmap.SetNumUninitialized(NumPixelsTotal);
+
+						// Horizontal collation
+						if (ScreenshotTextureArrayMode == 1)
+						{
+							for (int CurrentPixel = 0; CurrentPixel < NumPixelsTotal; CurrentPixel++)
+							{
+								// Complex case, need to alternate between array entries for each horizontal line
+								const int32 CurrentRow = CurrentPixel / (ArraySize * Size.X);
+								const int32 CurrentColumn = CurrentPixel % Size.X;
+								 
+								const int32 ArrayIndex = (CurrentPixel / Size.X) % ArraySize;
+								const int32 PixelIndex = CurrentColumn + CurrentRow * Size.X;
+								Bitmap[CurrentPixel] = BitmapArray[ArrayIndex][PixelIndex];
+							}
+
+							Size.X *= ArraySize;
+							GScreenshotResolutionX = Size.X;
+						}
+
+						// Vertical collation
+						else
+						{
+							for (int CurrentPixel = 0; CurrentPixel < NumPixelsTotal; CurrentPixel++)
+							{
+								// Simple case, just concatenate all bitmaps
+								const int32 ArrayIndex = CurrentPixel / NumPixelsPerSlice;
+								const int32 PixelIndex = CurrentPixel % NumPixelsPerSlice;
+								Bitmap[CurrentPixel] = BitmapArray[ArrayIndex][PixelIndex];
+							}
+
+							Size.Y *= ArraySize;
+							GScreenshotResolutionY = Size.Y;
+						}
+					}
+				}
+
+				// Screenshot a specific array slice (ScreenshotTextureArrayMode == 0 or other invalid values)
+				else
+				{
+					int32 ArrayIndex = CVarScreenshotTextureArrayIndex.GetValueOnAnyThread();
+					const int32 ClampedArrayIndex = FMath::Clamp(ArrayIndex, 0, ArraySize - 1);
+
+					if (ArrayIndex != ClampedArrayIndex)
+					{
+						ensureAlwaysMsgf(false, TEXT("r.Screenshot.TextureArrayIndex %d is out of range for the current viewport, which has %d texture array slices. Defaulting to slice %d."), ArrayIndex, ArraySize, ClampedArrayIndex);
+						ArrayIndex = ClampedArrayIndex;
+					}
+
+					ReadSurfaceFlags.SetArrayIndex(ArrayIndex);
+					bScreenshotSuccessful = GetViewportScreenShot(InViewport, Bitmap, ViewRect, ReadSurfaceFlags);
+				}
+			}
+			else
+			{
+				bScreenshotSuccessful = GetViewportScreenShot(InViewport, Bitmap, ViewRect);
+			}
 		}
-		
 
 		if (bScreenshotSuccessful)
 		{
