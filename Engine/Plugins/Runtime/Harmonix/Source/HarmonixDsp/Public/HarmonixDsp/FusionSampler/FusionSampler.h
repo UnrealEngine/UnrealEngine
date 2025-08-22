@@ -7,7 +7,6 @@
 #include "HarmonixDsp/Effects/BiquadFilter.h"
 
 #include "HarmonixDsp/Modulators/Settings/AdsrSettings.h"
-#include "HarmonixDsp/Modulators/Modulator.h"
 #include "HarmonixDsp/Modulators/Lfo.h"
 
 #include "HarmonixDsp/FusionSampler/FusionPatch.h"
@@ -294,8 +293,8 @@ private:
 	FLfoSettings LfoSettings[kNumLfos];
 	Harmonix::Dsp::Modulators::FLfo Lfos[kNumLfos];
 	static constexpr int32 kNumModulators = 2;
-	Harmonix::Dsp::Modulators::FModulator Randomizers[kNumModulators];
-	Harmonix::Dsp::Modulators::FModulator VelocityModulators[kNumModulators];
+	FModulatorSettings RandomizerSettings[kNumModulators];
+	FModulatorSettings VelocityModulatorSettings[kNumModulators];
 
 	// soft limit, may be over max if some voices are in release stage
 	uint32 MaxNumVoices = 100;

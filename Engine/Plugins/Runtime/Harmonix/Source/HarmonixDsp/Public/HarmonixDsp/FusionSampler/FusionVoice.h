@@ -210,7 +210,8 @@ private:
 	double ResampleRate = 0.0;
 
 	double PitchOffsetCents = 0.0;
-
+	double PitchModulation = 0.0;
+	
 	double EndOfSampleData = 0.0;
 	
 	FFusionVoicePool* VoicePool = nullptr;

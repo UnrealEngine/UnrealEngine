@@ -298,7 +298,7 @@ void FFusionVoice::SetPitchShiftForMidiNote(uint8 InNote)
 	{
 		SemitoneOffset = 0;
 	}
-	double NewPitchOffsetCents = (double)SemitoneOffset * 100.0 + PitchOffsetCents;
+	double NewPitchOffsetCents = (double)SemitoneOffset * 100.0 + PitchModulation * 100 + PitchOffsetCents;
 
 	PitchShift = FMath::Pow(2.0, NewPitchOffsetCents * HarmonixDsp::kOctavesPerCent);
 }
@@ -340,6 +340,23 @@ void FFusionVoice::AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, in
 		SemitoneOffset = 0;
 	}
 
+	PitchModulation = 0.0;
+	float StartPointMsModulation = 0.0f;
+	for (int32 Idx = 0; Idx < FFusionPatchSettings::kNumModulators; ++Idx)
+	{
+		const FModulatorSettings& Settings = MySampler->RandomizerSettings[Idx];
+		if (Settings.Target == EModulatorTarget::Pitch)
+		{
+			float X = FMath::FRand();
+			PitchModulation += FMath::Clamp(FMath::Lerp(-Settings.Range, Settings.Range, X * Settings.Depth), -Settings.Range, Settings.Range);
+		}
+		else if (Settings.Target == EModulatorTarget::StartPoint)
+		{
+			float X = FMath::FRand();
+			StartPointMsModulation += FMath::Clamp(FMath::Lerp(0, Settings.Range, X * Settings.Depth), 0, Settings.Range);
+		}
+	}
+	
 	// this is the note (pitch) we are supposedly playing
 	// although the exact pitch will vary depending on various modulations
 	TargetMidiNote = (float)InMidiNoteNumber;
@@ -373,10 +390,9 @@ void FFusionVoice::AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, in
 		StartQuarterNote = (float)InEventTick / Harmonix::Midi::Constants::GTicksPerQuarterNote;
 	}
 
-	// multiply by 100.0?
-	PrepareWithPitchOffsetAndGain(SemitoneOffset * 100.0 + PitchOffsetCents, InGain);
+	PrepareWithPitchOffsetAndGain(SemitoneOffset * 100.0 + PitchModulation * 100.0 + PitchOffsetCents, InGain);
 
-	double OutputSampleOffset = 0.001 * InStartPointMs * MySampler->GetSamplesPerSecond();
+	double OutputSampleOffset = 0.001 * (InStartPointMs + StartPointMsModulation) * MySampler->GetSamplesPerSecond();
 	double KeyzoneStartOffset = (KeyZone->SampleStartOffset == -1) ?
 		0 :
 		KeyZone->SampleStartOffset;

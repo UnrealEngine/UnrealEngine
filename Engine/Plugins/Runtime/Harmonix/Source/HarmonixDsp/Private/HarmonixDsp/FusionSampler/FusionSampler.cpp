@@ -557,18 +557,8 @@ bool FFusionSampler::TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote,
 	ActiveVoices.AddTail(Voice);
 
 	// From here on out we use the transposed note to that the correct pitch is played...
-
-	for (int32 ModulatorIdx = 0; ModulatorIdx < kNumModulators; ++ModulatorIdx)
-	{
-		Randomizers[ModulatorIdx].Modulate(FMath::FRand());
-	}
-
-
+	
 	float VelocityNorm = (float)InVelocity * sVelocityNormalizer;
-	for (int32 ModulatorIdx = 0; ModulatorIdx < kNumModulators; ++ModulatorIdx)
-	{
-		VelocityModulators[ModulatorIdx].Modulate(VelocityNorm);
-	}
 
 	float AttackGain = VelocityNorm; // should this really just be linear?
 	if (!InKeyzone->bVelocityToGain)
@@ -739,6 +729,16 @@ void FFusionSampler::ApplyPatchSettings()
 		LfoSettings[Idx].CopySettings(Settings.Lfo[Idx]);
 	}
 
+	for (int32 Idx = 0; Idx < kNumModulators; ++Idx)
+	{
+		RandomizerSettings[Idx] = Settings.Randomizer[Idx];
+	}
+
+	for (int32 Idx = 0; Idx < kNumModulators; ++Idx)
+	{
+		VelocityModulatorSettings[Idx] = Settings.VelocityModulator[Idx];
+	}
+
 	//------------------------------------
 	// Read in portamento settings
 	//------------------------------------
@@ -859,16 +859,13 @@ void FFusionSampler::ResetPatchRelatedState()
 	// set up the default randomizer settings
 	for (uint8 ModulatorIdx = 0; ModulatorIdx < (uint8)EModulatorTarget::Num; ++ModulatorIdx)
 	{
-		Randomizers[ModulatorIdx].Reset();
-		Randomizers[ModulatorIdx].SetTarget(&Harmonix::Dsp::Modulators::FModulatorTarget::kDummyTarget);
+		RandomizerSettings[ModulatorIdx] = {};
 	}
-
-
+	
 	// set up the default randomizer settings
 	for (int32 ModulatorIdx = 0; ModulatorIdx < kNumModulators; ++ModulatorIdx)
 	{
-		VelocityModulators[ModulatorIdx].Reset();
-		VelocityModulators[ModulatorIdx].SetTarget(&Harmonix::Dsp::Modulators::FModulatorTarget::kDummyTarget);
+		VelocityModulatorSettings[ModulatorIdx] = {};
 	}
 
 
