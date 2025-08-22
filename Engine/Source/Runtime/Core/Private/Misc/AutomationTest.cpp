@@ -974,6 +974,8 @@ void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath, bool
 
 void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths, const FBeforeTagMappingConfigSaved& BeforeConfigSaved, const FAfterTagMappingConfigSaved& AfterConfigSaved) const
 {
+	check(TestFullNames.Num() == TestFilePaths.Num());
+
 	const FString ProjectDirPath = FPaths::ConvertRelativePathToFull(*FPaths::ProjectDir());
 	const FString EngineDirPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 

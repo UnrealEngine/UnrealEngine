@@ -35,6 +35,8 @@
 
 #define LOCTEXT_NAMESPACE "SAutomationTestTagEditor"
 
+DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestTagEditor, Log, All);
+
 namespace TestNameAndTagTableConstants
 {
 	const FName Name(TEXT("Name"));
@@ -366,7 +368,6 @@ private:
 				TArray<FString> TestFilePaths;
 				for (IAutomationReportPtr Report : TestReports)
 				{
-					TestNames.Add(Report->GetFullTestPath());
 					if (!Report->GetAssetPath().IsEmpty())
 					{
 						FString PackageLocalPath;
@@ -374,11 +375,18 @@ private:
 						{
 							TestFilePaths.Add(PackageLocalPath);
 						}
+						else
+						{
+							UE_LOG(LogAutomationTestTagEditor, Error, TEXT("Could not resolve asset path for test %s, skipping from tag mapping"), *Report->GetFullTestPath());
+							continue;
+						}
 					}
 					else
 					{
 						TestFilePaths.Add(Report->GetSourceFile());
 					}
+					TestNames.Add(Report->GetFullTestPath());
+
 					Tags = Report->GetTagsArray();
 					for (FString DeleteTag : MarkedForDeleteTags)
 					{
