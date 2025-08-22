@@ -13,13 +13,9 @@
 
 namespace UE::Online {
 
-const int EOS_STRING_BUFFER_LENGTH = 256;
-const int EOS_MAX_TOKEN_SIZE = 4096;
-
 class FOnlineServicesEOSGS;
 struct FAccountInfoEOS;
 class FAccountInfoRegistryEOS;
-
 
 struct FAuthLoginEASImpl
 {
