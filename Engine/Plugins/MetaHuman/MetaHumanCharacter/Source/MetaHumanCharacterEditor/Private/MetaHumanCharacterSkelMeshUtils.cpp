@@ -895,8 +895,6 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 
 	if (bIsFaceMesh)
 	{
-		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(InSkelMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
-		
 		// Assign the physics asset to the newly create skeletal mesh
 		InSkelMesh->SetPhysicsAsset(GetFaceArchetypePhysicsAsset(TemplateType));
 
@@ -927,7 +925,6 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	}
 	else
 	{
-		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(InSkelMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
 		InSkelMesh->SetLODSettings(GetBodyArchetypeLODSettings(TemplateType));
 		InSkelMesh->SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(TemplateType));
 	}

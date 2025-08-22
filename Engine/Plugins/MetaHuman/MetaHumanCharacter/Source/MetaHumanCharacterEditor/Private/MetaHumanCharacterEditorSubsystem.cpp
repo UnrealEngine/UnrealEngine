@@ -1463,6 +1463,9 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		Metadata.Object->ClearFlags(RF_Transient);
 	}
 
+	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
+	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
+
 	// Set preview mesh on physics asset after it has been moved
 	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
 	OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
