@@ -135,6 +135,11 @@ namespace
 	{
 		TUniquePtr<FISMComponentDescriptor>		ISMComponentDescriptor;
 		FISMComponentBatcher					ISMComponentBatcher;
+
+		FInstancedStaticMeshBatch()
+			: ISMComponentBatcher(/*bBuildMappingInfo=*/true)
+		{
+		}
 	};
 
 	struct FInstancedSkinnedMeshBatch
@@ -226,11 +231,14 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 		// Create an ISMC for each SM asset we found		
 		for (auto& Entry : InstancesData)
 		{
-			const FInstancedStaticMeshBatch& InstanceBatch = Entry.Value;
+			FInstancedStaticMeshBatch& InstanceBatch = Entry.Value;
 			if (InstanceBatch.ISMComponentBatcher.GetNumInstances() > 0)
 			{
-				UInstancedStaticMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
+				UHLODInstancedStaticMeshComponent* ISMComponent = CastChecked<UHLODInstancedStaticMeshComponent>(InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage()));
 				InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
+
+				ISMComponent->SetSourceComponentsToInstancesMap(InstanceBatch.ISMComponentBatcher.GetComponentsToInstancesMap());
+
 				HLODComponents.Add(ISMComponent);
 			}
 		};

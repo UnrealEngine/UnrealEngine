@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "ISMPartition/ISMComponentBatcher.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "HLODInstancedStaticMeshComponent.generated.h"
 
@@ -16,6 +17,15 @@ class UHLODInstancedStaticMeshComponent : public UInstancedStaticMeshComponent
 public:
 #if WITH_EDITOR
 	ENGINE_API virtual TUniquePtr<FISMComponentDescriptor> AllocateISMComponentDescriptor() const;
+
+	typedef TArray<FISMComponentBatcher::FComponentToInstancesMapping> FSourceComponentsToInstancesMap;
+
+	ENGINE_API void SetSourceComponentsToInstancesMap(FSourceComponentsToInstancesMap&& InSourceComponentsToInstances);
+	ENGINE_API const FSourceComponentsToInstancesMap& GetSourceComponentsToInstancesMap() const;
+
+private:
+	// Transient data, only available during HLOD builds
+	FSourceComponentsToInstancesMap SourceComponentsToInstances;
 #endif
 };
 

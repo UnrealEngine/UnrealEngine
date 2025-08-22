@@ -32,6 +32,7 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 	Hash = 0; // Invalidate
 	int32 NewNumCustomDataFloats = 0;
 	int32 NewNumInstances = 0;
+	int32 InitialInstanceCount = NumInstances;
 
 	// Compute number of instances & custom data float to add
 	if (const UInstancedStaticMeshComponent* ISMC = Cast<UInstancedStaticMeshComponent>(InComponent))
@@ -197,6 +198,12 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 			}
 		}
 	}
+
+	const uint32 NumInstancesAdded = NumInstances - InitialInstanceCount;
+	if (bBuildMappingInfo && NumInstancesAdded != 0)
+	{
+		ComponentsToInstancesMap.Emplace(InComponent, InitialInstanceCount, NumInstancesAdded);
+	}
 }
 
 void FISMComponentBatcher::InitComponent(UInstancedStaticMeshComponent* ISMComponent) const
@@ -241,4 +248,9 @@ void FISMComponentBatcher::ComputeHash() const
 	Ar << This.AnimationIndices;
 
 	Hash = Ar.GetCrc();
+}
+
+TArray<FISMComponentBatcher::FComponentToInstancesMapping> FISMComponentBatcher::GetComponentsToInstancesMap()
+{
+	return MoveTemp(ComponentsToInstancesMap);
 }

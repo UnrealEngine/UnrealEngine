@@ -20,6 +20,16 @@ TUniquePtr<FISMComponentDescriptor> UHLODInstancedStaticMeshComponent::AllocateI
 	return MakeUnique<FHLODISMComponentDescriptor>();
 }
 
+void UHLODInstancedStaticMeshComponent::SetSourceComponentsToInstancesMap(UHLODInstancedStaticMeshComponent::FSourceComponentsToInstancesMap&& InSourceComponentsToInstances)
+{
+	SourceComponentsToInstances = MoveTemp(InSourceComponentsToInstances);
+}
+
+const UHLODInstancedStaticMeshComponent::FSourceComponentsToInstancesMap& UHLODInstancedStaticMeshComponent::GetSourceComponentsToInstancesMap() const
+{
+	return SourceComponentsToInstances;
+}
+
 FHLODISMComponentDescriptor::FHLODISMComponentDescriptor()
 {
 	ComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();

@@ -16,12 +16,16 @@ class UWorldPartitionHLODModifierMeshDestruction : public UWorldPartitionHLODMod
 {
 	GENERATED_UCLASS_BODY()
 
-	UE_API virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const;
-	UE_API virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext);
-	UE_API virtual void EndHLODBuild(TArray<UActorComponent*>&InOutComponents);
+	UE_API virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const override;
+	UE_API virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext) override;
+	UE_API virtual void EndHLODBuild(TArray<UActorComponent*>&InOutComponents) override;
 
 private:
+	// Gathers a list of actors included in the merged mesh
 	FDestructionMeshMergeExtension* DestructionMeshMergeExtension;
+
+	// Cached from the HLOD Build Context provided to BeginHLODBuild()
+	FVector CachedWorldPosition;
 };
 
 #undef UE_API

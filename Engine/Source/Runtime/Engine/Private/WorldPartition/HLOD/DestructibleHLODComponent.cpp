@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/DestructibleHLODComponent.h"
-
+#include "WorldPartition/HLOD/HLODInstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture2DDynamic.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -26,11 +26,6 @@ const TArray<FName>& UWorldPartitionDestructibleHLODComponent::GetDestructibleAc
 	return DestructibleActors;
 }
 
-void UWorldPartitionDestructibleHLODComponent::SetDestructibleActors(const TArray<FName>& InDestructibleActors)
-{
-	DestructibleActors = InDestructibleActors;
-}
-
 void FWorldPartitionDestructibleHLODState::Initialize(UWorldPartitionDestructibleHLODComponent* InDestructibleHLODComponent)
 {
 	OwnerComponent = InDestructibleHLODComponent;
@@ -53,9 +48,6 @@ void FWorldPartitionDestructibleHLODState::Initialize(UWorldPartitionDestructibl
 	
 	if (bIsClient)
 	{
-		VisibilityBuffer.SetNumUninitialized(FMath::RoundUpToPowerOfTwo(NumDestructibleActors));
-		FMemory::Memset(VisibilityBuffer.GetData(), FWorldPartitionDestructibleHLODDamagedActorState::MAX_HEALTH, VisibilityBuffer.Num());
-
 		// In case replication occured before this initialization, process all entries in the DamagedActors array
 		if (!DamagedActors.IsEmpty())
 		{
@@ -115,12 +107,6 @@ void FWorldPartitionDestructibleHLODState::SetActorHealth(int32 InActorIndex, ui
 			MarkItemDirty(DamagedActor);
 		}
 	}
-
-	// If we are the client, directly update the visibility buffer
-	if (IsClient())
-	{
-		VisibilityBuffer[InActorIndex] = InActorHealth;
-	}
 }
 
 void FWorldPartitionDestructibleHLODState::PostReplicatedAdd(const TArrayView<int32>& AddedIndices, int32 FinalSize)
@@ -130,7 +116,7 @@ void FWorldPartitionDestructibleHLODState::PostReplicatedAdd(const TArrayView<in
 
 void FWorldPartitionDestructibleHLODState::PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize)
 {
-	check(!IsServer());
+	check(IsClient());
 
 	// Component may still be null if replication occurs before the component BeginPlay() is called, 
 	// in which case FWorldPartitionDestructibleHLODState::Initialize() will not have been called.
@@ -151,18 +137,7 @@ void FWorldPartitionDestructibleHLODState::ApplyDamagedActorState(int32 DamagedA
 	if (DamagedActors.IsValidIndex(DamagedActorIndex))
 	{
 		const FWorldPartitionDestructibleHLODDamagedActorState& DamagedActorState = DamagedActors[DamagedActorIndex];
-		if (VisibilityBuffer.IsValidIndex(DamagedActorState.ActorIndex))
-		{
-			VisibilityBuffer[DamagedActorState.ActorIndex] = DamagedActorState.ActorHealth;
-		}
-		else
-		{
-			// !! This should never occur !!
-			// Investigating FORT-546969, where default constructed (invalid) DamagedActors seems to be found in the replicated fast array
-			// We're never adding invalid entries in the DamagedActors array, see SetActorHealth() above
-
-			UE_LOG(LogHLODDestruction, Error, TEXT("Invalid ActorIndex %d found in DamagedActors array at index %d"), DamagedActorState.ActorIndex, DamagedActorIndex);
-		}
+		OwnerComponent->ApplyDamagedActorState(DamagedActorState.ActorIndex, DamagedActorState.ActorHealth);
 	}
 	else
 	{
@@ -170,12 +145,7 @@ void FWorldPartitionDestructibleHLODState::ApplyDamagedActorState(int32 DamagedA
 	}
 }
 
-UWorldPartitionDestructibleHLODMeshComponent::UWorldPartitionDestructibleHLODMeshComponent(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-void UWorldPartitionDestructibleHLODMeshComponent::GetLifetimeReplicatedProps(TArray< class FLifetimeProperty >& OutLifetimeProps) const
+void UWorldPartitionDestructibleHLODComponent::GetLifetimeReplicatedProps(TArray< class FLifetimeProperty >& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
@@ -183,37 +153,70 @@ void UWorldPartitionDestructibleHLODMeshComponent::GetLifetimeReplicatedProps(TA
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
 
-	DOREPLIFETIME_WITH_PARAMS_FAST(UWorldPartitionDestructibleHLODMeshComponent, DestructibleHLODState, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UWorldPartitionDestructibleHLODComponent, DestructibleHLODState, Params);
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::BeginPlay()
+void UWorldPartitionDestructibleHLODComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	const bool bIsClient = GetNetMode() != ENetMode::NM_DedicatedServer;
+	if (bIsClient)
+	{
+		VisibilityBuffer.SetNumUninitialized(FMath::RoundUpToPowerOfTwo(GetDestructibleActors().Num()));
+		FMemory::Memset(VisibilityBuffer.GetData(), FWorldPartitionDestructibleHLODDamagedActorState::MAX_HEALTH, VisibilityBuffer.Num());
+	}
 
 	DestructibleHLODState.Initialize(this);
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::OnDestructionStateUpdated()
+void UWorldPartitionDestructibleHLODComponent::OnDestructionStateUpdated()
 {
 	UpdateVisibilityTexture();
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::DestroyActor(int32 ActorIndex)
+void UWorldPartitionDestructibleHLODComponent::DestroyActor(int32 ActorIndex)
 {
 	DamageActor(ActorIndex, 0.0f);
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::DamageActor(int32 ActorIndex, float RemainingHealthPercent)
+void UWorldPartitionDestructibleHLODComponent::DamageActor(int32 ActorIndex, float RemainingHealthPercent)
 {
 	// Set percentage health as uint8 in the visibility texture
-	const uint8 HealthInt = FMath::Clamp(RemainingHealthPercent, 0, 1) * FWorldPartitionDestructibleHLODDamagedActorState::MAX_HEALTH;
+	const uint8 ActorHealth = FMath::Clamp(RemainingHealthPercent, 0, 1) * FWorldPartitionDestructibleHLODDamagedActorState::MAX_HEALTH;
 
-	DestructibleHLODState.SetActorHealth(ActorIndex, HealthInt);
+	DestructibleHLODState.SetActorHealth(ActorIndex, ActorHealth);
 
-	UpdateVisibilityTexture();
+	// If we are the client, directly update the visibility buffer
+	const bool bIsClient = GetNetMode() != ENetMode::NM_DedicatedServer;
+	if (bIsClient && FApp::CanEverRender())
+	{
+		ApplyDamagedActorState(ActorIndex, ActorHealth);
+		OnDestructionStateUpdated();
+	}
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::SetupVisibilityTexture()
+void UWorldPartitionDestructibleHLODComponent::ApplyDamagedActorState(int32 ActorIndex, const uint8 ActorHealth)
+{
+	if (VisibilityBuffer.IsValidIndex(ActorIndex))
+	{
+		VisibilityBuffer[ActorIndex] = ActorHealth;
+	}
+
+	if (ActorHealth == 0)
+	{
+		static const FTransform ZeroedTransform = FTransform::Identity.GetScaled(0);
+
+		// For each HLOD ISM component in which the destroyed actor has instances
+		DestructibleHLODInstancesMappingData.ForEachActorInstancingMapping(ActorIndex, [](UHLODInstancedStaticMeshComponent* HLODComponent, uint32 InstancesStart, uint32 InstancesCount)
+		{
+			// Clear all instances associated with the actor
+			HLODComponent->BatchUpdateInstancesTransform(InstancesStart, InstancesCount, ZeroedTransform, false, true, false);
+		});
+	}
+}
+
+void UWorldPartitionDestructibleHLODComponent::SetupVisibilityTexture()
 {
 	if (!VisibilityTexture && DestructibleHLODMaterial)
 	{
@@ -262,7 +265,7 @@ void UWorldPartitionDestructibleHLODMeshComponent::SetupVisibilityTexture()
 	}
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::UpdateVisibilityTexture()
+void UWorldPartitionDestructibleHLODComponent::UpdateVisibilityTexture()
 {
 	if (!DestructibleHLODState.IsClient() || !FApp::CanEverRender())
 	{
@@ -278,7 +281,7 @@ void UWorldPartitionDestructibleHLODMeshComponent::UpdateVisibilityTexture()
 		if (FApp::CanEverRender() && ensure(TextureResource))
 		{
 			ENQUEUE_RENDER_COMMAND(FUpdateHLODVisibilityTexture)(
-				[TextureResource, VisibilityBuffer = DestructibleHLODState.GetVisibilityBuffer()](FRHICommandListImmediate& RHICmdList)
+				[TextureResource, VisibilityBuffer = VisibilityBuffer](FRHICommandListImmediate& RHICmdList)
 			{
 					UpdateVisibilityTexture_RenderThread(TextureResource, VisibilityBuffer);
 			});
@@ -286,12 +289,7 @@ void UWorldPartitionDestructibleHLODMeshComponent::UpdateVisibilityTexture()
 	}
 }
 
-void UWorldPartitionDestructibleHLODMeshComponent::SetDestructibleHLODMaterial(UMaterialInterface* InDestructibleMaterial)
-{
-	DestructibleHLODMaterial = InDestructibleMaterial;
-}
-
-void UWorldPartitionDestructibleHLODMeshComponent::UpdateVisibilityTexture_RenderThread(FTexture2DDynamicResource* TextureResource, const TArray<uint8>& VisibilityBuffer)
+void UWorldPartitionDestructibleHLODComponent::UpdateVisibilityTexture_RenderThread(FTexture2DDynamicResource* TextureResource, const TArray<uint8>& VisibilityBuffer)
 {
 	check(IsInRenderingThread());
 
@@ -310,6 +308,28 @@ void UWorldPartitionDestructibleHLODMeshComponent::UpdateVisibilityTexture_Rende
 	FMemory::Memcpy(DestData, VisibilityBuffer.GetData(), FMath::Min((uint32)VisibilityBuffer.Num(), DestStride));
 
 	RHIUnlockTexture2D(TextureRHI, 0, false, false);
+}
+
+#if WITH_EDITOR
+void UWorldPartitionDestructibleHLODComponent::SetDestructibleActors(const TArray<FName>& InDestructibleActors)
+{
+	DestructibleActors = InDestructibleActors;
+}
+
+void UWorldPartitionDestructibleHLODComponent::SetDestructibleHLODMaterial(UMaterialInterface* InDestructibleMaterial)
+{
+	DestructibleHLODMaterial = InDestructibleMaterial;
+}
+
+void UWorldPartitionDestructibleHLODComponent::SetHLODInstancingPackedMappingData(FHLODInstancingPackedMappingData&& InHLODInstancingPackedMappingData)
+{
+	DestructibleHLODInstancesMappingData = MoveTemp(InHLODInstancingPackedMappingData);
+}
+#endif
+
+UDEPRECATED_UWorldPartitionDestructibleHLODMeshComponent::UDEPRECATED_UWorldPartitionDestructibleHLODMeshComponent(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
 }
 
 #undef LOCTEXT_NAMESPACE

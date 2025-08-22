@@ -14,6 +14,15 @@ class UInstancedSkinnedMeshComponent;
 struct FISMComponentBatcher
 {
 public:
+	FISMComponentBatcher()
+	{
+	}
+
+	FISMComponentBatcher(bool bInBuildMappingInfo)
+		: bBuildMappingInfo(bInBuildMappingInfo)
+	{
+	}
+
 	/**
 	 * Add a single component to be batched
 	 * @param	InActorComponent	Component to be batched
@@ -124,6 +133,22 @@ public:
 		return Hash;
 	}
 
+	/**
+     * For a given batched component, store the range of the instances associated to it
+     */
+	struct FComponentToInstancesMapping
+	{
+		const UActorComponent* Component;
+		uint32 InstancesStart;
+		uint32 InstancesCount;
+	};
+
+	/**
+	 * Retrieve the component to instances mapping.
+	 * Will only be populated if bBuildMappingInfo=true is provided to the batcher's constructor.
+	 */
+	ENGINE_API TArray<FComponentToInstancesMapping> GetComponentsToInstancesMap();
+	
 protected:
 	void ENGINE_API AddInternal(const UActorComponent* InComponent, TOptional<TFunctionRef<FTransform(const FTransform&)>> InTransformFunc, TOptional<TFunctionRef<bool(const FBox&)>> InFilterFunc);
 	void ENGINE_API ComputeHash() const;
@@ -141,4 +166,8 @@ protected:
 
 	// For ISKMC only
 	TArray<int32> AnimationIndices;
+
+	// Mapping info to be able to use GetComponentsToInstancesMap() to retrieve the range of instances associated with a component added to the ISM batcher.
+	bool bBuildMappingInfo = false;
+	TArray<FComponentToInstancesMapping> ComponentsToInstancesMap;
 };
