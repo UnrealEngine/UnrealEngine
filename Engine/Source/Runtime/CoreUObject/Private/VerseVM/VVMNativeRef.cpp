@@ -101,8 +101,12 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	}
 	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property); ObjectProperty && ObjectProperty->HasAllPropertyFlags(CPF_NonNullable))
 	{
-		const TNonNullPtr<UObject>* NativeValue = ObjectProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, NativeValue->Get()));
+		if (UObject* const* NativeValue = ObjectProperty->ContainerPtrToValuePtr<UObject*>(Container); *NativeValue)
+		{
+			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		}
+		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
+		return {FOpResult::Error};
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
@@ -117,11 +121,23 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
 		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
-		VArray& Array = VArray::New(Context, NativeValue.Num(), [Context, ArrayProperty, &NativeValue](uint32 Index) {
+		int NumElements = NativeValue.Num();
+		VArray& Array = VArray::New(Context, NumElements, [Context, ArrayProperty, &NativeValue](uint32 Index) {
 			FOpResult ArrayElem = VNativeRef::Get(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
-			V_DIE_UNLESS(ArrayElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			if (!ArrayElem.IsReturn())
+			{
+				// When a runtime error occurs, we can immediately halt VArray construction by returning an
+				// uninitialized VValue.
+				V_DIE_UNLESS(ArrayElem.IsError());
+				return VValue();
+			}
 			return ArrayElem.Value;
 		});
+		if (NumElements > 0 && Array.GetArrayType() == EArrayType::None)
+		{
+			// If the array should have elements but has no backing store, a runtime error occurred mid-construction.
+			return {FOpResult::Error};
+		}
 		V_RETURN(Array);
 	}
 	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
@@ -139,9 +155,17 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 		{
 			void* Data = NativeValue.GetPairPtr(Pair);
 			FOpResult EntryKey = VNativeRef::Get(Context, Data, MapProperty->KeyProp);
-			V_DIE_UNLESS(EntryKey.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			if (!EntryKey.IsReturn())
+			{
+				V_DIE_UNLESS(EntryKey.IsError());
+				return EntryKey;
+			}
 			FOpResult EntryValue = VNativeRef::Get(Context, Data, MapProperty->ValueProp);
-			V_DIE_UNLESS(EntryValue.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			if (!EntryValue.IsReturn())
+			{
+				V_DIE_UNLESS(EntryValue.IsError());
+				return EntryValue;
+			}
 			Pairs.Push({EntryKey.Value, EntryValue.Value});
 		}
 
@@ -153,7 +177,11 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 		if (OptionProperty->IsSet(NativeValue))
 		{
 			FOpResult Inner = VNativeRef::Get(Context, NativeValue, OptionProperty->GetValueProperty());
-			V_DIE_UNLESS(Inner.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			if (!Inner.IsReturn())
+			{
+				V_DIE_UNLESS(Inner.IsError());
+				return Inner;
+			}
 			V_RETURN(VOption::New(Context, Inner.Value));
 		}
 		else
@@ -207,9 +235,9 @@ FOpResult VNativeRef::GetStruct(FAllocationContext Context, const void* Data, US
 				}
 				return TupleElem.Value;
 			});
-			if (Array.GetArrayType() == EArrayType::None)
+			if (NumElements > 0 && Array.GetArrayType() == EArrayType::None)
 			{
-				// If the array has no backing store, that means a runtime error occurred mid-construction.
+				// If the array should have elements but has no backing store, a runtime error occurred mid-construction.
 				return {FOpResult::Error};
 			}
 			V_RETURN(Array);
