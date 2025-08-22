@@ -167,8 +167,8 @@ bool UPCGExecutePythonScriptSettings::CreateInitialDefaultValueAttribute(const F
 
 bool UPCGExecutePythonScriptSettings::IsInputPinRequiredByExecution(const UPCGPin* InPin) const
 {
-	// If the default value is not activated, or the pin is connected, it becomes required.
-	return InPin && (!IsPinDefaultValueActivated(InPin->Properties.Label) || InPin->IsConnected());
+	// The pin maintains 'required' status unless the default value is both enabled and activated.
+	return InPin && (InPin->IsConnected() || !IsPinDefaultValueEnabled(InPin->Properties.Label) || !IsPinDefaultValueActivated(InPin->Properties.Label));
 }
 
 void UPCGExecutePythonScriptSettings::ResetDefaultValues()
