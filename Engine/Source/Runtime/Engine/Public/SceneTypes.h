@@ -181,7 +181,7 @@ enum EMaterialProperty : int
 	MP_Displacement UMETA(Hidden),
 
 	//^^^ New material properties go above here ^^^^
-	MP_MaterialAttributes UMETA(Hidden),
+	MP_MaterialAttributes,
 	MP_CustomOutput UMETA(Hidden),
 	MP_MAX UMETA(DisplayName = "None"),
 };
