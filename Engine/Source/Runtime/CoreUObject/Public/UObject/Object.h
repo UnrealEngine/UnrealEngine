@@ -1439,7 +1439,7 @@ public:
 	 * @param LinkerLoad				New LinkerLoad object to set
 	 * @param LinkerIndex				New LinkerIndex to set
 	 * @param bShouldDetachExisting		If true, detach existing linker and call PostLinkerChange
-	 * @param bSilenceLogs				If true, this function will not output log messages
+	 * @param bSilenceLogs				If true, this function will not output non-fatal log messages
 	 */
 	COREUOBJECT_API void SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShouldDetachExisting = true, bool bSilenceLogs = false);
 
