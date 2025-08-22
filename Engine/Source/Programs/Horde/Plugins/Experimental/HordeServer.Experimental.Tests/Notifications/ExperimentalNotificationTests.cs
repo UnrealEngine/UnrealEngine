@@ -224,6 +224,8 @@ namespace HordeServer.Experimental.Tests.Notifications
 		StreamConfig CreateStream(StreamId streamId, string streamName)
 		{
 			StreamConfig streamConfig = new StreamConfig { Id = streamId, Name = streamName };
+			streamConfig.StreamTags.Add(new StreamTag { Name = "NotificationEnabledTag", Enabled = true });
+			streamConfig.StreamTags.Add(new StreamTag { Name = "DisabledTag", Enabled = false });
 			streamConfig.Tabs.Add(new TabConfig { Title = "General", Templates = new List<TemplateId> { _buildAndTestTemplateId, _buildTemplateId, _spawnedTestTemplateId } });
 			streamConfig.Templates.Add(_testBuildTestJobTemplate);
 			streamConfig.Templates.Add(_testBuildJobTemplate);
@@ -1285,6 +1287,64 @@ namespace HordeServer.Experimental.Tests.Notifications
 			consolidatedJobStepNotificationQueryBuilder.AddJobAndParentJobFilter(parentJob.Id);
 			consolidatedJobStepNotificationStates = await jobNotificationCollection.GetJobStepNotificationStatesAsync(consolidatedJobStepNotificationQueryBuilder);
 			Assert.IsNull(consolidatedJobStepNotificationStates);
+		}
+
+		[TestMethod]
+		public async Task NotificationConfigurationsByStreamTag()
+		{
+			// Scenario: Job matched with the configuration using associated StreamTags enabled in the StreamConfig
+			// Expected: Single record should exist in both the JobNotificationCollection and JobStepNotificationCollection
+
+			int commitId = 50;
+			NotificationFormatConfig spawnNotificationFormatConfig = CreateNotificationFormatConfig(SpawnJobTestGroup, "^Spawn\\s");
+
+			JobNotificationConfig jobNotificationConfig = new JobNotificationConfig();
+			jobNotificationConfig.Enabled = true;
+			jobNotificationConfig.Template = _buildTemplateId;
+			jobNotificationConfig.NamePattern = "Platform1";
+			jobNotificationConfig.NotificationFormats.Add(spawnNotificationFormatConfig);
+			jobNotificationConfig.Channels.Add(ChannelId);
+
+			NotificationStreamConfig notificationStreamConfig = new NotificationStreamConfig();
+			notificationStreamConfig.EnabledStreamTags.Add("NotificationEnabledTag");
+			notificationStreamConfig.JobNotifications.Add(jobNotificationConfig);
+
+			NotificationConfig notificationConfig = new NotificationConfig();
+			notificationConfig.Id = new NotificationConfigId("test-notification");
+			notificationConfig.NotificationStreams.Add(notificationStreamConfig);
+
+			ExperimentalConfig experimentalConfig = new ExperimentalConfig();
+			experimentalConfig.Notifications.Add(notificationConfig);
+
+			UpdateGlobalConfig(experimentalConfig);
+
+			JobNotificationCollection jobNotificationCollection = ServiceProvider.GetRequiredService<JobNotificationCollection>();
+
+			FakeExperimentalNotificationSink fakeSink = ServiceProvider.GetRequiredService<FakeExperimentalNotificationSink>();
+
+			NotificationService service = (NotificationService)ServiceProvider.GetRequiredService<INotificationService>();
+			await service.StartAsync(cancellationToken: default);
+
+			IJob job = await CreateNightlyBuildJobAsync(_mainStreamConfig, commitId);
+			_testJobNotifications.Add(new JobNotificationState(job.Id, job.TemplateId, ChannelId));
+
+			job = await RunBatchAsync(_mainStreamConfig, job, 0);
+			job = await RunStepAsync(_mainStreamConfig, job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			await WaitForNotificationAsync(fakeSink, job, job.Batches[0].Steps[0]);
+
+			// There should be items in the collections if we successfully picked up the job from the tag
+			IJobNotificationStateQueryBuilder jobNotificationQueryBuilder = JobNotificationCollection.CreateJobNotificationStateQueryBuilder();
+			jobNotificationQueryBuilder.AddJobFilter(job.Id);
+			IReadOnlyList<IJobNotificationStateRef>? jobNotificationStates = await jobNotificationCollection.GetJobNotificationStatesAsync(jobNotificationQueryBuilder);
+			Assert.IsNotNull(jobNotificationStates);
+			Assert.IsTrue(jobNotificationStates.Count == 1);
+
+			IJobStepNotificationStateQueryBuilder jobStepNotificationQueryBuilder = JobNotificationCollection.CreateJobStepNotificationStateQueryBuilder();
+			jobStepNotificationQueryBuilder.AddJobFilter(job.Id);
+			IReadOnlyList<IJobStepNotificationStateRef>? jobStepNotificationStates = await jobNotificationCollection.GetJobStepNotificationStatesAsync(jobStepNotificationQueryBuilder);
+			Assert.IsNotNull(jobStepNotificationStates);
+			Assert.IsTrue(jobStepNotificationStates.Count == 1);
 		}
 	}
 }
