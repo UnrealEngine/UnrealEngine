@@ -1487,6 +1487,8 @@ void BodyShapeEditor::Private::SetMinMaxMeasurements(const State& State)
 			minVals[i] *= 1.5f;
 			maxVals[i] *= 1.5f;
 		}
+		minMeasurementInput[i] = minVals[i];
+		maxMeasurementInput[i] = maxVals[i];
 		variableMinMeasurementInput[i] = {minVals[i], minVals[i]};
 		variableMaxMeasurementInput[i] = {maxVals[i], maxVals[i]};
 	}
@@ -1528,7 +1530,13 @@ void BodyShapeEditor::EvaluateConstraintRange(const State& State, av::ArrayView<
 		// Get height constraint range and height measurement. Calculate height ratio to lerp ranges with.
 		const auto& measurements = State.GetNamedConstraintMeasurements();
 
-		float height = measurements[m->heightConstraintIndex];
+		float height = 177.5f;
+		// Get height from constraint target if available, otherwise from measurement 
+		if (!State.GetConstraintTarget(m->heightConstraintIndex, height)) 
+		{
+			height = measurements[m->heightConstraintIndex];
+		}
+		
 		float min = m->variableMinMeasurementInput[m->heightConstraintIndex].first;
 		float max = m->variableMaxMeasurementInput[m->heightConstraintIndex].second;
 		if (max <= min)
