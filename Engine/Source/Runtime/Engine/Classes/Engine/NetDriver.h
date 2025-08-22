@@ -1502,6 +1502,9 @@ private:
 	bool bCallPreReplication = true;
 	bool bReplicatingAutonomousAsSimulated = false;
 
+	/** A set of replicators that have queued RPCs for transactions (server only) */
+	TSet< FObjectReplicator* > ReplicatorsWithPendingTransactions;
+
 public:
 
 	ENGINE_API ENetMode	GetNetMode() const;
@@ -2362,11 +2365,19 @@ public:
 		bReplicateTransactionally = bInReplicateTransactionally;
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	/** Returns true if this driver should run certain operations via UE::RemoteExecutor::ExecuteTransactional */
 	bool ShouldReplicateTransactionally() const
 	{
 		return bReplicateTransactionally;
 	}
+#else
+	/** This function is not valid unless UE_WITH_REMOTE_OBJECT_HANDLE is set */ 
+	constexpr bool ShouldReplicateTransactionally() const
+	{
+		return false;
+	}
+#endif
 
 	void SetDeferTransactionalSend(bool bInDeferTransactionalSend)
 	{

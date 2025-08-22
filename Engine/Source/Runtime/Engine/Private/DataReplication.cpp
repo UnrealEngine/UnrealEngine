@@ -84,6 +84,12 @@ FAutoConsoleVariableRef CVarPushModelSkipUndirtiedFastArrays(
 	GbPushModelSkipUndirtiedFastArrays,
 	TEXT("When true, include fast arrays when skipping objects that we can safely see aren't dirty."));
 
+static TAutoConsoleVariable<int32> CVarQueueRpcsForTransactions(
+	TEXT("net.QueueRpcsForTransactions"),
+	1,
+	TEXT("When set to 1, any transactional connection will queue RPCs and execute them in transactions allowing for rescheduling"));
+
+
 extern int32 GNumSkippedObjectEmptyUpdates;
 
 class FNetSerializeCB : public INetSerializeCB
@@ -603,6 +609,7 @@ void FObjectReplicator::CleanUp()
 		}
 
 		Connection->Driver->UnmappedReplicators.Remove( this );
+		Connection->Driver->ReplicatorsWithPendingTransactions.Remove( this );
 
 		Connection->Driver->TotalTrackedGuidMemoryBytes -= TrackedGuidMemoryBytes;
 
@@ -983,6 +990,12 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 	const bool bCanDelayRPCs = (CVarDelayUnmappedRPCs.GetValueOnGameThread() > 0) && !bIsServer;
     const uint32 DriverReplicationFrame = ConnectionNetDriver->ReplicationFrame;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const bool bQueueRpcForTransactions = ConnectionNetDriver->ShouldReplicateTransactionally() && (CVarQueueRpcsForTransactions.GetValueOnGameThread() > 0);
+#else
+	constexpr bool bQueueRpcForTransactions = false;
+#endif
+
 	const FClassNetCache* const ClassCache = ConnectionNetDriver->NetCache->GetClassNetCache(ObjectClass);
 
 	if (!ClassCache)
@@ -1173,21 +1186,43 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 		// Handle function call
 		else if ( Cast< UFunction >( FieldCache->Field.ToUObject() ) )
 		{
-			bool bDelayFunction = false;
+			ESkipRpcBehavior SkipRpcBehavior = bCanDelayRPCs ? ESkipRpcBehavior::SkipIfNotReady : ESkipRpcBehavior::NeverSkip;
+			if (bQueueRpcForTransactions)
+			{
+				SkipRpcBehavior = ESkipRpcBehavior::AlwaysSkip;
+
+				// To debug why RPC property deserialization is aborting:
+				//UE_AUTORTFM_ONABORT()
+				//{
+				//	ensureMsgf(false, TEXT("Expecting that we never abort when we are using queued transactional RPCs"));
+				//};
+			}
+
+			bool bSkippedRpcExec = false;
 			TSet<FNetworkGUID> UnmappedGuids;
-			bool bSuccess = ReceivedRPC(Reader, RepFlags, FieldCache, bCanDelayRPCs, bDelayFunction, UnmappedGuids);
+			bool bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkippedRpcExec, RepFlags, FieldCache, SkipRpcBehavior);
 
 			if (!bSuccess)
 			{
 				return false;
 			}
-			else if (bDelayFunction)
+			else if (bSkippedRpcExec)
 			{
-				// This invalidates Reader's buffer
-				PendingLocalRPCs.Emplace(FieldCache, RepFlags, Reader, DriverReplicationFrame, UnmappedGuids);
-				bOutHasUnmapped = true;
-				bGuidsChanged = true;
-				bForceUpdateUnmapped = true;
+				if (bQueueRpcForTransactions && UnmappedGuids.IsEmpty())
+				{
+					// We are skipping now and executing later (PostTickDispatch)
+					PendingTransactionalRPCs.Emplace(FieldCache, RepFlags, Reader, DriverReplicationFrame, UnmappedGuids);
+					ConnectionNetDriver->ReplicatorsWithPendingTransactions.Add(this);
+				}
+				else
+				{
+					// Unmapped GUIDs: Either due to not receiving a GUID yet from replication (client only),
+					// or this can also happen on the client & server due to async loading.
+					PendingLocalRPCs.Emplace(FieldCache, RepFlags, Reader, DriverReplicationFrame, UnmappedGuids);
+					bOutHasUnmapped = true;
+					bGuidsChanged = true;
+					bForceUpdateUnmapped = true;
+				}
 			}
 			else if (!IsValid(Object))
 			{
@@ -1275,8 +1310,11 @@ ENGINE_API TArray<UFunction*> FindScopedRPCTrackers(UNetConnection* Connection =
 	return FuncList;
 }
 
-bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFlags& RepFlags, const FFieldNetCache* FieldCache, const bool bCanDelayRPC, bool& bOutDelayRPC, TSet<FNetworkGUID>& UnmappedGuids)
+bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& UnmappedGuids, bool& bOutSkippedRpcExec, const FReplicationFlags& RepFlags, const FFieldNetCache* FieldCache, ESkipRpcBehavior SkipRpcBehavior)
 {
+	check(FieldCache);
+	bOutSkippedRpcExec = false;
+
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(HandleRPC);
 	const bool bIsServer = Connection->Driver->IsServer();
 	UObject* Object = GetObject();
@@ -1346,9 +1384,6 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(EvaluateCanExecute);
 
-		// Only delay if reliable and CVar is enabled
-		bool bCanDelayUnmapped = bCanDelayRPC && Function->FunctionFlags & FUNC_NetReliable;
-
 		// Get the parameters.
 		FMemMark Mark(FMemStack::Get());
 		uint8* Parms = new(FMemStack::Get(), MEM_Zeroed, Function->ParmsSize)uint8;
@@ -1383,12 +1418,12 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 
 		RPC_ResetLastFailedReason();
 
-		if (bCanDelayUnmapped && (UnmappedGuids.Num() > 0 || PendingLocalRPCs.Num() > 0))
-		{
-			// If this has unmapped guids or there are already some queued, add to queue
-			bOutDelayRPC = true;	
-		}
-		else
+		// See if the caller wants us to potentially skip the execution of this RPC
+		const bool bCanDelayUnmapped = (SkipRpcBehavior == ESkipRpcBehavior::SkipIfNotReady) && (Function->FunctionFlags & FUNC_NetReliable);
+		const bool bDelayUnmappedRPCs = bCanDelayUnmapped && (UnmappedGuids.Num() > 0 || PendingLocalRPCs.Num() > 0);
+		bOutSkippedRpcExec = (bDelayUnmappedRPCs || SkipRpcBehavior == ESkipRpcBehavior::AlwaysSkip);
+
+		if (!bOutSkippedRpcExec)
 		{
 			AActor* OwningActor = OwningChannel->Actor;
 			UObject* const SubObject = Object != OwningChannel->Actor ? Object : nullptr;
@@ -2500,7 +2535,6 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 			}
 
 			TSet<FNetworkGUID> UnmappedGuids;
-			bool bCanDelayRPCs = bIsGuidPending; // Force execute if none of our RPC guids are pending, even if other guids are. This is more consistent behavior as it is less dependent on unrelated actors
 			bool bFunctionWasUnmapped = false;
 			bool bSuccess = true;
 			FString FunctionName = TEXT("(Unknown)");
@@ -2512,8 +2546,11 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 			}
 			else
 			{
+				// Force execute if none of our RPC guids are pending, even if other guids are. This is more consistent behavior as it is less dependent on unrelated actors
+				ESkipRpcBehavior AllowDelay = bIsGuidPending ? ESkipRpcBehavior::SkipIfNotReady : ESkipRpcBehavior::NeverSkip;
+
 				FunctionName = FieldCache->Field.GetName();
-				bSuccess = ReceivedRPC(Reader, Pending.RepFlags, FieldCache, bCanDelayRPCs, bFunctionWasUnmapped, UnmappedGuids);
+				bSuccess = ReceivedRPC(Reader, UnmappedGuids, bFunctionWasUnmapped, Pending.RepFlags, FieldCache, AllowDelay);
 			}
 
 			if (!bSuccess)
@@ -2561,6 +2598,89 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 				// We executed, remove this one and continue
 				PendingLocalRPCs.RemoveAt(RPCIndex);
 				RPCIndex--;
+			}
+		}
+	}
+}
+
+void FObjectReplicator::ExecutePendingTransactionalRPCs()
+{
+	ensureMsgf(AutoRTFM::IsClosed(), TEXT("%hs is meant to be executed inside of a transaction"), __func__);
+	if (!ensure(Connection) || !ensure(Connection->Driver) || !ensure(Connection->Driver->NetCache))
+	{
+		return;
+	}
+
+	const bool bIsServer = Connection->Driver->IsServer();
+	if (!ensureMsgf(bIsServer, TEXT("%hs: Expected to only be executed on the server"), __func__))
+	{
+		return;
+	}
+
+	UPackageMapClient* PackageMapClient = Cast<UPackageMapClient>(Connection->PackageMap);
+	if (!PackageMapClient || !OwningChannel)
+	{
+		return;
+	}
+
+	const UObject* Object = GetObject();
+	const FClassNetCache* ClassCache = Connection->Driver->NetCache->GetClassNetCache(ObjectClass);
+
+	// Handle pending RPCs, in order
+	TArray<FRPCPendingLocalCall> ServiceTheseRPCs;
+	Swap(PendingTransactionalRPCs, ServiceTheseRPCs);
+
+	for (const FRPCPendingLocalCall& Pending : ServiceTheseRPCs)
+	{
+		ensureMsgf(Pending.UnmappedGuids.IsEmpty(), TEXT("PendingTransactionalRPCs are never expected to have UnmappedGuids (UnmappedGuids are in PendingLocalRPCs)"));
+
+		bool bSuccess;
+		const FFieldNetCache* FieldCache = ClassCache->GetFromIndex(Pending.RPCFieldIndex);			
+		if (FieldCache == nullptr)
+		{
+			UE_LOG(LogNet, Warning, TEXT("%hs: FieldCache not found. Object: %s"), __func__, *Object->GetFullName());
+			bSuccess = false;
+		}
+		else
+		{
+			// Help us keep track of this function's execution time
+			FName FunctionName = FieldCache->Field.GetFName();
+			UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FunctionName);
+			AutoRTFM::PushOnAbortHandler(&Pending, []()
+			{
+				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+			});
+
+			FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
+			Connection->SetNetVersionsOnArchive(Reader);
+
+			TSet<FNetworkGUID> UnmappedGuids;
+			bool bSkipped = false;
+			bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
+
+			ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
+			ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
+
+			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
+			AutoRTFM::PopOnAbortHandler(&Pending);
+		}
+
+		if (!bSuccess)
+		{
+			FString FunctionName = FieldCache ? FieldCache->Field.GetName() : TEXT("Unknown");
+
+			const bool bDemoMode = Connection->IsInternalAck();
+			if (!bDemoMode)
+			{
+				// Close our connection and abort rpcs as things are invalid
+				UE_LOG(LogNet, Error, TEXT("%hs: Failed executing delayed RPC %s on Object %s, closing connection!"), __func__, *FunctionName, *Object->GetFullName());
+
+				Connection->Close();
+				return;
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("%hs: Failed executing delayed RPC %s on Object %s, skipping RPC!"), __func__, *FunctionName, *Object->GetFullName());
 			}
 		}
 	}

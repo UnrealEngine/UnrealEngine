@@ -1221,7 +1221,18 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 	if (!IsUsingIrisReplication())
 	{
-		UpdateUnmappedObjects();
+		if (ShouldReplicateTransactionally())
+		{
+			static const FName NAME_UpdateUnmappedObjects { "UpdateUnmappedObjects" };
+			UE::RemoteExecutor::ExecuteTransactional(NAME_UpdateUnmappedObjects, [this]()
+			{
+				UpdateUnmappedObjects();
+			});
+		}
+		else
+		{
+			UpdateUnmappedObjects();
+		}
 
 		CleanupStaleDormantReplicators();
 	}
@@ -2766,6 +2777,48 @@ void UNetDriver::TickDispatch( float DeltaTime )
 void UNetDriver::PostTickDispatch()
 {
 	TGuardValue<bool> GuardInNetTick(bInTick, true);
+
+	if (ShouldReplicateTransactionally())
+	{
+		ensureMsgf(IsServer(), TEXT("We are not expecting Clients to replicate transactionally"));
+		if (ReplicatorsWithPendingTransactions.Num() > 0)
+		{
+			TSet<FObjectReplicator*> TransactingReplicators; 
+			Swap(TransactingReplicators, ReplicatorsWithPendingTransactions);
+
+			for (FObjectReplicator* Replicator : TransactingReplicators)
+			{
+				static const FName WorkName { __func__ };
+				constexpr bool bIsTransactional = true;
+				UE::RemoteExecutor::EnqueueWork(WorkName, bIsTransactional, [Replicator, &TransactingReplicators]()
+				{
+					if (const UObject* ReplicatorObject = Replicator->GetObject())
+					{
+						// Help us keep track of this object's execution time
+						UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(ReplicatorObject->GetFName());
+						UE_AUTORTFM_ONABORT()
+						{
+							UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+						};
+						UE_AUTORTFM_ONCOMMIT()
+						{
+							UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Commit"));
+						};
+
+						Replicator->ExecutePendingTransactionalRPCs();
+					}
+
+					TransactingReplicators.Remove(Replicator);
+				});
+			}
+
+			// Actually do all of the work
+			UE::RemoteExecutor::ExecutePendingWork();
+
+			ensureMsgf(TransactingReplicators.IsEmpty(), TEXT("We expected all TransactingReplicators to be serviced by now!"));
+			ensureMsgf(ReplicatorsWithPendingTransactions.IsEmpty(), TEXT("Execution of RPCs or pending work caused more RPCs to be enqueued -- those will be delayed another frame"));
+		}
+	}
 
 	// Flush out of order packet caches for connections that did not receive the missing packets during TickDispatch
 	if (ServerConnection != nullptr)
@@ -6119,6 +6172,10 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 		// Start the region here and end it when we're done ExecutePendingWork
 		static const FName FuncName { __func__ };
 		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FuncName);
+		AutoRTFM::PushOnAbortHandler(&ServerTickTime, []()
+		{
+			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Aborted"));
+		});
 
 		static const FName TransactionalWorkName("ServerReplicateActors_BuildConsiderList");
 		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &ConsiderList, ServerTickTime]()
@@ -6203,8 +6260,9 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 			if (bUseGranularTransactions)
 			{
 				const FName TransactionalWorkName = Connection->ViewTarget.GetFName();
-				UE::RemoteExecutor::EnqueueWork(TransactionalWorkName, true, [this, &Params]()
+				UE::RemoteExecutor::EnqueueWork(TransactionalWorkName, true, [this, ConstParams = Params]()
 					{
+						UE::Net::FServerReplicateActors_ForConnectionParams Params = ConstParams;
 						ServerReplicateActors_ForConnection(Params);
 					});
 			}
@@ -6223,7 +6281,9 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 	if (bUseGranularTransactions)
 	{
 		UE::RemoteExecutor::ExecutePendingWork();
+
 		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
+		AutoRTFM::PopOnAbortHandler(&ServerTickTime);
 	}
 
 	if (OnPostConsiderListUpdateOverride.IsBound())
