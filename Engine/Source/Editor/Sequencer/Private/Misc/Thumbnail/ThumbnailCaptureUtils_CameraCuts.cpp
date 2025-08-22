@@ -50,6 +50,8 @@ namespace UE::Sequencer::Private
 		// Important to get camera view after PreDrawThumbnailSetupSequencer since it may have set its transform!
 		FMinimalViewInfo ViewInfo;
 		Component->GetCameraView(FApp::GetDeltaTime(), ViewInfo);
+		// We're rendering square, so lets make sure we set the aspect ratio here.
+		ViewInfo.AspectRatio = 1.0f;
 		// It's important to capture with sRGB so the thumbnail has the right brightness
 		UTextureRenderTarget2D* RenderTarget2D = UKismetRenderingLibrary::CreateRenderTarget2D(
 			Component, ThumbnailSize, ThumbnailSize, RTF_RGBA8_SRGB

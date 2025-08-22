@@ -103,11 +103,17 @@ namespace UE::MoveSceneTools
 			// Auto-exposure is a temporal effect.
 			// Manual causes the AutoExposureBias to be used which will prevent the thumbnail from being mostly white in very bright scenes.
 			// This will not work in all cases but should in most cases (since it depends on what value is set for AutoExposureBias).
-			ProcessSettings.AutoExposureMethod = AEM_Manual;
+			ProcessSettings.AutoExposureMethod = AEM_Basic;
 			ProcessSettings.bOverride_AutoExposureMethod = true;
+			ProcessSettings.AutoExposureBias = 1.0f;
+			ProcessSettings.bOverride_AutoExposureBias = true;
 			
 			NewView->OverridePostProcessSettings(ProcessSettings, 1.f);
 		}
+
+		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
+		ViewFamily.EngineShowFlags.MotionBlur = 0;
+		ViewFamily.EngineShowFlags.AntiAliasing = 0;
 
 		const float GlobalResolutionFraction = 1.f;
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, GlobalResolutionFraction));
