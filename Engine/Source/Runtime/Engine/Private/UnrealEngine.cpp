@@ -10210,7 +10210,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		{
 			Ar.Logf(TEXT("Unable to parse remote object id '%s'"), *IdText);
 		}
-
+		return true;
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 #endif // !UE_BUILD_SHIPPING

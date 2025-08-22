@@ -69,7 +69,7 @@ struct FRemoteServerId
 		*this = FromIdNumber(InId);
 	}
 
-	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromString(const FString&) instead.")
+	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromString(const FStringView&) instead.")
 	explicit COREUOBJECT_API FRemoteServerId(const FString& InText);
 
 	static COREUOBJECT_API FRemoteServerId FromString(const FStringView& InText);
