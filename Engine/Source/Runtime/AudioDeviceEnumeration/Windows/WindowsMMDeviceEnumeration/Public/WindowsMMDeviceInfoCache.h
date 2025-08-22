@@ -110,6 +110,8 @@ struct FWindowsMMDeviceCache : IAudioMixerDeviceChangedListener, IAudioPlatformD
 
 	UE_API virtual void Refresh() override;
 	
+	UE_API virtual FName GetDefaultOutputDevice(EAudioDeviceRole InRole) const override;
+
 	UE_API FName GetDefaultOutputDevice_NoLock() const;
 
 	UE_API TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const override;

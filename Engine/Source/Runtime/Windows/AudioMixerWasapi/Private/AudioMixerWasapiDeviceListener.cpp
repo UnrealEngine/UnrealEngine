@@ -178,7 +178,17 @@ namespace Audio
 			// to use and is not interested in following the current system default device.
 			if (GetIsListeningForDeviceEvents())
 			{
-				RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceStateChanged"));
+				FString DefaultDeviceId;
+				if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+				{
+					const FName DeviceIdName = Cache->GetDefaultOutputDevice(GetDefaultDeviceRole());
+					if (DeviceIdName != NAME_None)
+					{
+						DefaultDeviceId = DeviceIdName.ToString();
+					}
+				}
+
+				RequestDeviceSwap(DefaultDeviceId, /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceStateChanged"));
 			}
 		}
 		

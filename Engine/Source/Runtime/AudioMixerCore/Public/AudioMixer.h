@@ -227,6 +227,25 @@ namespace Audio
 
 	enum class EDeviceEndpointType { Unknown, Render, Capture };
 
+	enum class EAudioDeviceRole
+	{
+		Console,
+		Multimedia,
+		Communications,
+
+		COUNT,
+	};
+
+	enum class EAudioDeviceState
+	{
+		Active,
+		Disabled,
+		NotPresent,
+		Unplugged,
+
+		COUNT,
+	};
+
 	// Interface for Caching Device Info.
 	class IAudioPlatformDeviceInfoCache
 	{
@@ -234,6 +253,7 @@ namespace Audio
 		// Pure Interface. 
 		virtual ~IAudioPlatformDeviceInfoCache() = default;
 			
+		virtual FName GetDefaultOutputDevice(EAudioDeviceRole InRole) const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const = 0;
 		virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const = 0;
@@ -328,25 +348,6 @@ namespace Audio
 			NumBuffers = 2;
 			NumOutputFrames = 0;
 		}
-	};
-
-	enum class EAudioDeviceRole
-	{
-		Console,
-		Multimedia,
-		Communications,
-
-		COUNT,
-	};
-
-	enum class EAudioDeviceState
-	{
-		Active,
-		Disabled,
-		NotPresent,
-		Unplugged,
-
-		COUNT,
 	};
 
 	/** Struct used to store render time analysis data. */

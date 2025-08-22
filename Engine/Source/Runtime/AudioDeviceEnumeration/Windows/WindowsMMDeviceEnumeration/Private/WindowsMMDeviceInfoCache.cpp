@@ -897,6 +897,17 @@ namespace Audio
 		return 0;
 	}
 
+	FName FWindowsMMDeviceCache::GetDefaultOutputDevice(EAudioDeviceRole InRole) const
+	{
+		FReadScopeLock MapReadLock(CacheMutationLock);
+
+		if (ensure(InRole >= EAudioDeviceRole::Console && InRole < EAudioDeviceRole::COUNT))
+		{
+			return DefaultRenderId[(int32)InRole];
+		}
+		return NAME_None;
+	}
+
 	FName FWindowsMMDeviceCache::GetDefaultOutputDevice_NoLock() const
 	{
 		if (!DefaultRenderId[(int32)EAudioDeviceRole::Console].IsNone())
