@@ -35,7 +35,7 @@ bool UCaptureManagerUnrealEndpointManager::WaitForEndpointByHostName(const FStri
 {
 	using namespace UE::CaptureManager;
 
-	TSharedPtr<FUnrealEndpoint> NativeEndpoint = Impl->EndpointManager->WaitForEndpoint(
+	TOptional<TWeakPtr<FUnrealEndpoint>> NativeEndpoint = Impl->EndpointManager->WaitForEndpoint(
 		[&InHostName](const FUnrealEndpoint& InEndpoint)
 		{
 			return InEndpoint.GetInfo().HostName == InHostName;
@@ -43,7 +43,7 @@ bool UCaptureManagerUnrealEndpointManager::WaitForEndpointByHostName(const FStri
 		InTimeoutMS
 	);
 
-	return NativeEndpoint != nullptr;
+	return NativeEndpoint.IsSet();
 }
 
 UCaptureManagerUnrealEndpointManager::FImpl::FImpl() :

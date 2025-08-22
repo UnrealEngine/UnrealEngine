@@ -35,26 +35,26 @@ public:
 	/**
 	* @brief Blocks until an endpoint matching the given predicate is discovered or the timeout (in milliseconds) is reached.
 	*
-	* @returns The endpoint (if discovered) else nullptr.
+	* @returns An optional containing a weak pointer to the endpoint if it was discovered else the optional will be empty.
 	*/
-	TSharedPtr<FUnrealEndpoint> WaitForEndpoint(TFunction<bool(const FUnrealEndpoint&)> InPredicate, int32 InTimeoutMS);
+	TOptional<TWeakPtr<FUnrealEndpoint>> WaitForEndpoint(TFunction<bool(const FUnrealEndpoint&)> InPredicate, int32 InTimeoutMS);
 
 	/**
 	* @brief Finds a discovered endpoint matching the given predicate.
 	*
-	* @returns The endpoint (if found) else nullptr.
+	* @returns An optional containing a weak pointer to the endpoint if it is found else the optional will be empty.
 	*/
-	TSharedPtr<FUnrealEndpoint> FindEndpointByPredicate(TFunction<bool(const FUnrealEndpoint&)> InPredicate);
+	TOptional<TWeakPtr<FUnrealEndpoint>> FindEndpointByPredicate(TFunction<bool(const FUnrealEndpoint&)> InPredicate);
 
 	/**
-	* @returns A list of all discovered endpoints matching the given predicate.
+	* @returns A list of weak pointers to the discovered endpoints which match the predicate.
 	*/
-	TArray<TSharedRef<FUnrealEndpoint>> FindEndpointsByPredicate(TFunction<bool(const FUnrealEndpoint&)> InPredicate);
+	TArray<TWeakPtr<FUnrealEndpoint>> FindEndpointsByPredicate(TFunction<bool(const FUnrealEndpoint&)> InPredicate);
 
 	/**
-	* @returns A list of all discovered endpoints.
+	* @returns A list of weak pointers to the discovered endpoints.
 	*/
-	TArray<TSharedRef<FUnrealEndpoint>> GetEndpoints();
+	TArray<TWeakPtr<FUnrealEndpoint>> GetEndpoints();
 
 	/**
 	* @returns The number of discovered endpoints

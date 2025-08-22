@@ -203,19 +203,31 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 
 		TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager();
 
-		TSharedPtr<FUnrealEndpoint> UnrealEndpoint = UnrealEndpointManager->FindEndpointByPredicate(
+		TOptional<TWeakPtr<FUnrealEndpoint>> WeakUnrealEndpoint = UnrealEndpointManager->FindEndpointByPredicate(
 			[&IngestOptions](const FUnrealEndpoint& InEndpoint)
 			{
 				return InEndpoint.GetInfo().HostName == IngestOptions->UploadHostName;
 			}
 		);
 
-		// We can't upload without an unreal endpoint, so there's no point in proceeding any further
-		if (!UnrealEndpoint)
+		// The endpoint was not found at all
+		if (!WeakUnrealEndpoint)
 		{
 			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
 
 			FString Message = FString::Printf(TEXT("Upload failed because the requested endpoint was not found: %s"), *IngestOptions->UploadHostName);
+			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
+			return;
+		}
+
+		TSharedPtr<FUnrealEndpoint> UnrealEndpoint = WeakUnrealEndpoint->Pin();
+
+		// The endpoint was found but has since expired
+		if (!UnrealEndpoint)
+		{
+			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
+
+			FString Message = FString::Printf(TEXT("Upload failed because the requested endpoint has expired: %s"), *IngestOptions->UploadHostName);
 			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
 			return;
 		}
@@ -324,20 +336,22 @@ void UBaseIngestLiveLinkDevice::FImpl::CancelIngest(int32 InTakeId)
 		// Find the endpoint responsible for uploading this task
 		TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager();
 
-		TSharedPtr<FUnrealEndpoint> Endpoint = UnrealEndpointManager->FindEndpointByPredicate(
+		TOptional<TWeakPtr<FUnrealEndpoint>> WeakUnrealEndpoint = UnrealEndpointManager->FindEndpointByPredicate(
 			[TakeUploadInfo](const FUnrealEndpoint& InEndpoint) -> bool
 			{
 				return InEndpoint.GetInfo().EndpointID == TakeUploadInfo->EndpointID;
 			}
 		);
 
-		if (Endpoint)
+		if (WeakUnrealEndpoint)
 		{
-			Endpoint->CancelTakeUploadTask(TakeUploadInfo->TaskId);
+			if (const TSharedPtr<FUnrealEndpoint> UnrealEndpoint = WeakUnrealEndpoint->Pin())
+			{
+				UnrealEndpoint->CancelTakeUploadTask(TakeUploadInfo->TaskId);
+			}
 		}
 	}
 }
-
 
 FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversion(int32 InTakeId,
 																				  TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions,

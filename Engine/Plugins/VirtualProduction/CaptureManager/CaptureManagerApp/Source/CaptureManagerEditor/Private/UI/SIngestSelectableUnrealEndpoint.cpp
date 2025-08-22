@@ -199,15 +199,18 @@ TArray<TSharedRef<UE::CaptureManager::FUnrealEndpointInfo>> SIngestSelectableUnr
 	using namespace UE::CaptureManager;
 	using namespace UE::CaptureManager::Private;
 
-	TArray<TSharedRef<FUnrealEndpoint>> LatestEndpoints = UnrealEndpointManager->GetEndpoints();
+	TArray<TWeakPtr<FUnrealEndpoint>> WeakEndpoints = UnrealEndpointManager->GetEndpoints();
 
 	TArray<FUnrealEndpointInfo> SortedEndpointInfos;
-	SortedEndpointInfos.Reserve(LatestEndpoints.Num());
+	SortedEndpointInfos.Reserve(WeakEndpoints.Num());
 
-	for (const TSharedRef<FUnrealEndpoint>& Endpoint : LatestEndpoints)
+	for (const TWeakPtr<FUnrealEndpoint>& WeakEndpoint : WeakEndpoints)
 	{
-		FUnrealEndpointInfo EndpointInfo = Endpoint->GetInfo();
-		SortedEndpointInfos.Emplace(EndpointInfo);
+		if (const TSharedPtr<FUnrealEndpoint> Endpoint = WeakEndpoint.Pin())
+		{
+			FUnrealEndpointInfo EndpointInfo = Endpoint->GetInfo();
+			SortedEndpointInfos.Emplace(EndpointInfo);
+		}
 	}
 
 	// Keep the order deterministic
