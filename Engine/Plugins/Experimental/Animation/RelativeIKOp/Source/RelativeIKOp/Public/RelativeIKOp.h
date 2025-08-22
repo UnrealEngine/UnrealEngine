@@ -14,6 +14,8 @@ struct FKShapeElem;
 struct FResolvedBoneChain;
 struct FAnimMontageInstance;
 struct FIKRetargetRunIKRigOp;
+class UAnimInstance;
+class UAnimSequence;
 class UPhysicsAsset;
 class URelativeBodyBakeAnimNotify;
 
@@ -208,8 +210,11 @@ private:
 	void UpdateAllBoneMaps(FName SourceBoneName);
 	void UpdateTargetBoneMap(FName TargetBoneName);
 	void UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
-	void PreUpdateRelativeIKNotifyInfo();
-	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo, float AnimStart, float AnimEnd);
+	void PreUpdateMontagePlayhead();
+	void SetupRelativeIKNotifyInfoMontage();
+	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
+	void ResetCacheNotifyInfo();
+	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
 
 	FName ApplyBodyMap(FName BodyName);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
@@ -261,9 +266,9 @@ private:
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;
 
 	// Cache notify-related data for faster weighted goal computations
+	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
 	TObjectPtr<const URelativeBodyBakeAnimNotify> CachedNotifyInfo;
-	float NotifyAnimStart;
-	float NotifyAnimEnd;
+	float AnimSeqPlayHead;
 	float SampleRate;
 
 	// Cache source/target bone-names
@@ -285,8 +290,11 @@ private:
 	// Additional per-frame ik cache maps for length lookup
 	TMap<FName,double> CacheChainLengthMap;
 	TMap<FName,FVector> CacheChainStartMap;
-	
-	FAnimMontageInstance* MontageInstance = nullptr;
+
+	// Cached montage instance/segment info for early-out matching in preupdate
+	const FAnimMontageInstance* MontageInstance;
+	float SegmentStartTime;
+	float SegmentEndTime;
 };
 
 /* The blueprint/python API for editing a Stride Warping Op */
