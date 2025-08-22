@@ -4059,11 +4059,6 @@ struct FMaterialRefractionData
 	float  RefractionDepthBias;
 };
 
-float GetUnlitMaterialRefractionIOR(in FMaterialRefractionData RefractionData)
-{
-	return RefractionData.Data.x;
-}
-
 float GetMaterialRefractionIOR(in FMaterialRefractionData RefractionData)
 {
 #if REFRACTION_USE_INDEX_OF_REFRACTION

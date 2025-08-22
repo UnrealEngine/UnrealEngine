@@ -21,18 +21,8 @@ float2 ComputeBufferUVDistortion(
 #elif REFRACTION_USE_INDEX_OF_REFRACTION
 	// we assume the camera is in air
 	float AirIOR = 1.0f;
-#if SUBSTRATE_OPTIMIZED_UNLIT
-	float MaterialIOR = GetUnlitMaterialRefractionIOR(RefractionData);
-#else
+#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT || SUBSTRATE_OPTIMIZED_UNLIT
 	float MaterialIOR = GetMaterialRefractionIOR(RefractionData);
-#endif
-	float2 ViewportUVDistortion = ViewNormal.xy * (MaterialIOR - AirIOR);
-
-#elif REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
-	// we assume the camera is in air
-	float AirIOR = 1.0f;
-#if SUBSTRATE_OPTIMIZED_UNLIT
-	float MaterialIOR = GetUnlitMaterialRefractionIOR(RefractionData);
 #else
 	float MaterialIOR = InMaterialIOR;
 #endif

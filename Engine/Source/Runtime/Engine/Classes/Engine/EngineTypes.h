@@ -358,6 +358,7 @@ UENUM()
 enum ERefractionMode : int
 {
 	/** 
+	 * By default, when the root node refraction pin is unplugged, relies on the material IOR evaluated from F0.
 	 * Refraction is computed based on the camera vector entering a medium whose index of refraction is defined by the Refraction material input.  
 	 * The new medium's surface is defined by the material's normal.  With this mode, a flat plane seen from the side will have a constant refraction offset.
 	 * This is a physical model of refraction but causes reading outside the scene color texture so is a poor fit for large refractive surfaces like water.
@@ -383,13 +384,6 @@ enum ERefractionMode : int
 	 * Refraction is disabled.
 	 */
 	RM_None UMETA(DisplayName = "None"),
-
-	/**
-	 * Refraction is computed based on the camera vector entering a medium whose index of refraction is defined by the material IOR evaluated from F0.
-	 * The new medium's surface is defined by the material's normal.  With this mode, a flat plane seen from the side will have a constant refraction offset.
-	 * This is a physical model of refraction but causes reading outside the scene color texture so is a poor fit for large refractive surfaces like water.
-	 */
-	RM_IndexOfRefractionFromF0 UMETA(DisplayName = "Index Of Refraction From F0"),
 };
 
 /** Determines how the refraction account for the coverage with Substrate. It can only be used when Substrate is enabled. */

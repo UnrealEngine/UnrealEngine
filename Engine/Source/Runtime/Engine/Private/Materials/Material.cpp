@@ -4690,12 +4690,17 @@ void UMaterial::PostLoad()
 			// The root node refraction pin was not plugged in so set refraction mode as none.
 			// We do this for all domains and blending modes (translucent, opaque, etc).
 			RefractionMethod = RM_None;
+			bRootNodeOverridesDefaultDistortion = false;
 
 			// Need to mutate since UPROPERTY like bUsesDistortion is changed and shaders need to recompile.
 			static FGuid MaterialRefractionModeOFFConversionGuid(TEXT("094C0316-EA95-4B39-A3FA-CA126A92989B"));
 			ReleaseResourcesAndMutateDDCKey(MaterialRefractionModeOFFConversionGuid);
 		}
-		// else keep the current refraction mode.
+		else
+		{
+			// Keep the current refraction mode and notify that it is overriden on the root node.
+			bRootNodeOverridesDefaultDistortion = true;
+		}
 	}
 #endif // WITH_EDITOR
 
@@ -5306,6 +5311,7 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 
 	// Check for distortion in material 
 	bUsesDistortion = RefractionMethod != RM_None;
+	bRootNodeOverridesDefaultDistortion = bUsesDistortion ? IsRefractionPinPluggedIn(EditorOnly) : false;
 
 	//If we can be sure this material would be the same opaque as it is masked then allow it to be assumed opaque.
 	bCanMaskedBeAssumedOpaque = !EditorOnly->OpacityMask.Expression && !(EditorOnly->OpacityMask.UseConstant && EditorOnly->OpacityMask.Constant < 0.999f) && !bUseMaterialAttributes;

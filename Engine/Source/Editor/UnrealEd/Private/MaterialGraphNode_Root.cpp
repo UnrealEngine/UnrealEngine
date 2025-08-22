@@ -238,16 +238,13 @@ void UMaterialGraphNode_Root::CreateInputPins()
 					TempStr = TEXT("Disabled");
 					break;
 				case ERefractionMode::RM_IndexOfRefraction:
-					TempStr = TEXT("IOR");
+					TempStr = TEXT("IOR, from Material F0 if Unplugged");
 					break;
 				case ERefractionMode::RM_PixelNormalOffset:
 					TempStr = TEXT("Pixel Normal Offset");
 					break;
 				case ERefractionMode::RM_2DOffset:
 					TempStr = TEXT("2D Offset");
-					break;
-				case ERefractionMode::RM_IndexOfRefractionFromF0:
-					TempStr = TEXT("IOR from F0");
 					break;
 				default:
 					TempStr = TEXT("UNKNOWN ERefractionMode");
