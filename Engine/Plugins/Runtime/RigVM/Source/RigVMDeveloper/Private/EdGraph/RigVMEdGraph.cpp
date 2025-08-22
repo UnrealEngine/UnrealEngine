@@ -903,7 +903,7 @@ int32 URigVMEdGraph::GetInstructionIndex(const URigVMEdGraphNode* InNode, bool b
 		}
 	};
 
-	if (URigVMController* Controller = GetController())
+	if (const URigVMController* Controller = GetController())
 	{
 		if (const FRigVMByteCode* ByteCode = Controller->GetCurrentByteCode())
 		{
