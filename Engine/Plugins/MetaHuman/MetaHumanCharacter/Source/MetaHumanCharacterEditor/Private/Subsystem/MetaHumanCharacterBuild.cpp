@@ -17,6 +17,7 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "Verification/MetaHumanCharacterValidation.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "DNACalibDNAReader.h"
@@ -1032,6 +1033,19 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		ShowNotification(LOCTEXT("ErrorCharacterNotInCollection", "The generated MetaHuman Collection has no Character with the expected item key"), SNotificationItem::ECompletionState::CS_Fail);
 		return;
 	}
+	
+	TUniquePtr<UMetaHumanCharacterValidationContext::FScopedReport> ScopedValidationReport;
+
+	if (InParams.bEnableWardrobeItemValidation)
+	{
+		UMetaHumanCharacterValidationContext::FBeginReportParams ReportParams;
+		ReportParams.ObjectToValidate = InMetaHumanCharacter;
+
+		ScopedValidationReport = MakeUnique<UMetaHumanCharacterValidationContext::FScopedReport>(ReportParams);
+
+		// Set the validation context in the pipeline
+		Collection->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport->Context.Get());
+	}	
 
 	// Use absolute path for every pipeline other than the default
 	if (!bGenerateCollectionAndInstanceAssets)

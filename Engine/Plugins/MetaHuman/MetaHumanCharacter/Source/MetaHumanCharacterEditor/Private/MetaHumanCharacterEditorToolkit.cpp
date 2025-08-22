@@ -51,6 +51,7 @@
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanWardrobeItem.h"
+#include "Verification/MetaHumanCharacterValidation.h"
 #include "Misc/FileHelper.h"
 #include "PackageTools.h"
 #include "PreviewScene.h"
@@ -62,10 +63,7 @@
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
-#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
-#include "MetaHumanCharacterAnimInstance.h"
 #include "MetaHumanCharacterViewport.h"
-#include "ScopedTransaction.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "GroomComponent.h"
 #include "Dialogs/Dialogs.h"
@@ -186,9 +184,6 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 	PreviewScene = MakeUnique<FPreviewScene>(FPreviewScene::ConstructionValues()
 											 .SetCreateDefaultLighting(false));
 
-	/*	PreviewScene = MakeUnique<FMetaHumanCharacterEditorPreviewScene>(FMetaHumanCharacterEditorPreviewScene::ConstructionValues()
-				.SetCreateDefaultLighting(false));*/
-	
 	UWorld* PreviewWorld = PreviewScene->GetWorld();
 	
 	// Creating Character Actor 
@@ -207,6 +202,14 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 
 	// Create the invisible driving actor used for animation preview. This will act as the retargeting source for the preview actor.
 	MetaHumanCharacterSubsystem->CreateMetaHumanInvisibleDrivingActor(MetaHumanCharacter, PreviewActor, PreviewWorld);
+
+	// Start a validation report in case there are invalid items in the collection
+	UMetaHumanCharacterValidationContext::FBeginReportParams ReportParams;
+	ReportParams.ObjectToValidate = MetaHumanCharacter;
+
+	UMetaHumanCharacterValidationContext::FScopedReport ScopedValidationReport{ ReportParams };
+
+	MetaHumanCharacter->GetMutableInternalCollection()->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
 
 	// Build the collection and assemble the character wardrobe items
 	MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
@@ -1569,6 +1572,15 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 {
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
+
+	// Start a validation report in case there are invalid items in the collection
+	UMetaHumanCharacterValidationContext::FBeginReportParams ReportParams;
+	ReportParams.ObjectToValidate = MetaHumanCharacter;
+	
+	UMetaHumanCharacterValidationContext::FScopedReport ScopedValidationReport{ ReportParams };
+
+	MetaHumanCharacter->GetMutableInternalCollection()->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
+
 	UMetaHumanCharacterEditorSubsystem::Get()->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
 }
 

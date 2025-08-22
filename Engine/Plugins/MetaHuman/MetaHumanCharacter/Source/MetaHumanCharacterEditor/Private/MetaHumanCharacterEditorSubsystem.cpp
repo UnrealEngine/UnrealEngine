@@ -29,8 +29,10 @@
 #include "MetaHumanCharacterTextureUtils.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
+#include "MetaHumanCommonDataUtils.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
+#include "Verification/MetaHumanCharacterValidation.h"
 #include "Interfaces/IPluginManager.h"
 #include "HttpModule.h"
 #include "HttpManager.h"
@@ -75,7 +77,6 @@
 #include "DNAReaderAdapter.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "AnimationRuntime.h"
-#include "MetaHumanCommonDataUtils.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 

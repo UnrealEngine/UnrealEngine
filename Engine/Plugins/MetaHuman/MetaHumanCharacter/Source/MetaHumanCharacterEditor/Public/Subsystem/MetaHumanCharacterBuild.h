@@ -81,6 +81,14 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	bool bExportZipFile = false;
 
 	/**
+	 * If disabled, won't run validation of wardrobe items, allowing potentially incompatible items
+	 * to be present in the assembled MetaHuman. Setting this to false bEnableWardrobeItemValidation
+	 * defined in the Project Settings.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build|Validation")
+	bool bEnableWardrobeItemValidation = true;
+
+	/**
 	 * Specifies the pipeline override to use to build the character.
 	 *
 	 * If none, build will fallback on using the pipeline defined on the MetaHumanCharacter,
