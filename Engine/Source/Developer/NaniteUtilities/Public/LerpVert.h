@@ -17,7 +17,14 @@ struct FLerpVert
 	FLinearColor	Color;
 	FVector2f		UVs[MAX_STATIC_TEXCOORDS];
 
-	FLerpVert() {}
+	FLerpVert() 
+	{
+		for (uint32 i = 0; i < MAX_STATIC_TEXCOORDS; i++)
+		{
+			UVs[i] = FVector2f(0.f);
+		}
+	}
+
 	FLerpVert( FStaticMeshBuildVertex In )
 		: Position( In.Position )
 		, TangentX( In.TangentX )
@@ -73,4 +80,21 @@ struct FLerpVert
 
 		return Vert;
 	}
+
+	friend bool operator==(const FLerpVert&, const FLerpVert&) = default;
+	friend bool operator!=(const FLerpVert&, const FLerpVert&) = default;
 };
+
+inline FArchive& operator<<(FArchive& Ar, FLerpVert& LerpVert)
+{
+	Ar << LerpVert.Position;
+	Ar << LerpVert.TangentX;
+	Ar << LerpVert.TangentY;
+	Ar << LerpVert.TangentZ;
+	Ar << LerpVert.Color;
+	for (int C = 0; C < MAX_STATIC_TEXCOORDS; ++C)
+	{
+		Ar << LerpVert.UVs[C];
+	}
+	return Ar;
+}

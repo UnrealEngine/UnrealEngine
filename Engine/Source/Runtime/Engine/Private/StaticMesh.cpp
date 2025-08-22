@@ -3743,6 +3743,20 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		{
 			KeySuffix += TEXT("_SMUVD_");
 		}
+
+		{
+			// Value of this CVar may effect adaptive tessellation
+			static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AdaptiveTessellation.Mode"));
+			if (CVar)
+			{
+				const int32 Mode = CVar->GetValueOnAnyThread();
+				if (Mode != 0)
+				{
+					// no invalidation needed for mode 0, which corresponds to behavior before CVar was introduced
+					KeySuffix += FString::Printf(TEXT("_AT%d"), CVar->GetValueOnAnyThread());
+				}
+			}
+		}
 	}
 
 	int32 NumLODs = Mesh->GetNumSourceModels();

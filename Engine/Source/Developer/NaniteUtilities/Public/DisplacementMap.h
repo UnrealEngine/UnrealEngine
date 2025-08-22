@@ -3,14 +3,20 @@
 #pragma once
 
 #include "Engine/Texture.h"
+#include "Serialization/Archive.h"
 
-
+class FArchive;
 namespace Nanite
 {
 
 class FDisplacementMap
 {
+private:
+	static constexpr size_t MAX_NUM_MIP_LEVELS = 13;
+
 public:
+	virtual ~FDisplacementMap() {}
+
 	ETextureSourceFormat	SourceFormat;
 
 	int32		BytesPerPixel;
@@ -39,7 +45,7 @@ public:
 	// but significantly more expensive for large numbers of refinements)
 	NANITEUTILITIES_API FVector2f	SampleHierarchical( FVector2f MinUV, FVector2f MaxUV, uint32 MaxRefinements ) const;
 
-	// hierarchical sample warping for perfect importance sampling according to probability density representated by image (not required to be normalized).
+	// hierarchical sample warping for perfect importance sampling according to probability density represented by image (not required to be normalized).
 	// [ Clarberg, et al., "Wavelet importance sampling: efficiently evaluating products of complex functions" ]
 	NANITEUTILITIES_API FVector2f   WarpSample(const FVector2f& UV) const;
 
@@ -59,14 +65,16 @@ public:
 
 	float       LoadFiltered( int32 x, int32 y, uint32 Level ) const;
 
+	NANITEUTILITIES_API virtual void Serialize(FArchive& Ar);
+
 private:
 
 	// per-level EWA
 	float       EWA( uint32 Level, FVector2f UV, FVector2f Axis0, FVector2f Axis1 ) const;
 
 	TArray64< uint8 >	SourceData;
-	TArray< FVector2f >	MipData[13];
-	TArray< float >     MipDataFiltered[13];
+	TArray< FVector2f >	MipData[ MAX_NUM_MIP_LEVELS ];
+	TArray< float >     MipDataFiltered[ MAX_NUM_MIP_LEVELS ];
 
 	void		Address( int32& x, int32& y ) const;
 };
@@ -176,6 +184,12 @@ FORCEINLINE void FDisplacementMap::Address( int32& x, int32& y ) const
 		y  = y % SizeY;
 		y += y < 0 ? SizeY : 0;
 	}
+}
+
+inline FArchive& operator<<(FArchive& Ar, FDisplacementMap& DisplacementMap)
+{
+    DisplacementMap.Serialize(Ar);
+    return Ar;
 }
 
 } // namespace Nanite

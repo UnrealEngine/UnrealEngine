@@ -23,7 +23,7 @@
 
 namespace UE {
 namespace Geometry {
-	
+
 // Info struct returned by edge split operation
 struct FEdgeSplitInfo
 {
@@ -54,7 +54,7 @@ struct FFlipEdgeInfo
 // See MinimalMeshTopology for an example topology implementation.
 // 
 template <typename MeshT, typename DisplacementPolicyT>
-class FAdaptiveTessellator
+class TAdaptiveTessellator
 {
 private:
 
@@ -181,10 +181,12 @@ private:
 		uint32 MaxTriangles { 10'000'000u };
 
 		ERefinementMethod RefinementMethod { ERefinementMethod::HierarchicalSplit };
+
+		bool bSingleThreaded { false };
 	};
 
     // Initialize and run adaptive tessellation
-	FAdaptiveTessellator(
+	TAdaptiveTessellator(
 		MeshT& InMesh,                                //< mesh interface
 		DisplacementPolicyT& InDisplacementPolicy,    //< displacement and error interface
 		const FOptions& InOptions)                   
@@ -192,6 +194,8 @@ private:
 		, DisplacementPolicy(InDisplacementPolicy)
 		, Options(InOptions)
 	{
+		const EParallelForFlags ParallelForFlags = Options.bSingleThreaded ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
+
 		TriSplitRecords.AddUninitialized( Mesh.MaxTriID() );
 		Displacements.Init( VecType( std::numeric_limits<RealType>::signaling_NaN(), 
 		                             std::numeric_limits<RealType>::signaling_NaN(), 
@@ -228,18 +232,18 @@ private:
 			return;
 		}
 		
-		ParallelFor( TEXT("FAdaptiveTessellator.FindSplitBVH.PF"), TriSplitRecords.Num(), 32,
+		ParallelFor( TEXT("TAdaptiveTessellator.FindSplitBVH.PF"), TriSplitRecords.Num(), 32,
 		[&]( uint32 TriIndex )
 		{
 			CheckSplitAndEnqueue( TriIndex, 0 );
-		} );
+		}, ParallelForFlags );
 	
 		int32 Iter = 0;
 		while( NumSplits )
 		{
 			// Size to atomic count and sort for deterministic order
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("FAdaptiveTessellator.SortSplits.SF");
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("TAdaptiveTessellator.SortSplits.SF");
 				SplitRequests.SetNum( NumSplits, EAllowShrinking::No );
 				SplitRequests.Sort();
 			}
@@ -250,7 +254,7 @@ private:
 			}
 	
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("FAdaptiveTessellator.SplitTriangles.SF");
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("TAdaptiveTessellator.SplitTriangles.SF");
 				while( SplitRequests.Num() ) 
 				{
 					SplitTriangle( SplitRequests.Pop() );
@@ -267,11 +271,11 @@ private:
 
 			NumNewTriangles.store(0);
 
-			ParallelFor( TEXT("FAdaptiveTessellator.FindSplitBVH.PF"), FindRequests.Num(), 32,
+			ParallelFor( TEXT("TAdaptiveTessellator.FindSplitBVH.PF"), FindRequests.Num(), 32,
 				[&]( uint32 i )
 				{
 					CheckSplitAndEnqueue( FindRequests[i], Iter );
-				} );
+				}, ParallelForFlags);
 				
 			FindRequests.Reset();
 
@@ -285,7 +289,7 @@ private:
 			Swap( Displacements, OldDisplacements );
 
 			FHashTable HashTable( 1 << FMath::FloorLog2( Mesh.MaxVertexID() ), Mesh.MaxVertexID() );
-			ParallelFor( TEXT("FAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
+			ParallelFor( TEXT("TAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
 				[&]( int32 i )
 				{
 					if (Mesh.IsValidVertex(i))
@@ -293,9 +297,9 @@ private:
 						// HashTable expects 32bit
 						HashTable.Add_Concurrent( static_cast<uint32>(HashPosition(Mesh.GetVertexPosition(i))), i );
 					}
-				} );
+				}, ParallelForFlags );
 
-			ParallelFor( TEXT("FAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
+			ParallelFor( TEXT("TAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
 				[&]( int32 VID )
 				{
 					if (!Mesh.IsValidVertex(VID))
@@ -317,12 +321,12 @@ private:
 					}
 
 					Displacements[VID] = Average / Count;
-				} );
+				}, ParallelForFlags );
 		}
 
 		if (Options.bFinalDisplace)
 		{
-			ParallelFor(TEXT("FAdaptiveTessellator.Displace.PF"), Mesh.MaxVertexID(), 4096,
+			ParallelFor(TEXT("TAdaptiveTessellator.Displace.PF"), Mesh.MaxVertexID(), 4096,
 				[&](int32 VID)
 				{
 					if (Mesh.IsValidVertex(VID))
@@ -332,7 +336,7 @@ private:
 							Mesh.SetVertexPosition(VID, Mesh.GetVertexPosition(VID) + Displacements[VID]);
 						}
 					}
-				});
+				}, ParallelForFlags);
 		}
 
 		// Free memory
@@ -422,7 +426,7 @@ private:
 };
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint32 TriIndex )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint32 TriIndex )
 {
 	const VecType P0 = Mesh.GetVertexPosition(TriIndex, 0);
 	const VecType P1 = Mesh.GetVertexPosition(TriIndex, 1);
@@ -681,7 +685,7 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uint32 TriIndex )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uint32 TriIndex )
 {
 	const VecType Barycentrics = TriSplitRecords[ TriIndex ].SplitBarycentrics;
 	TriSplitRecords[ TriIndex ].RequestIndex = -1;
@@ -750,30 +754,29 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uin
 	}
 
 	// regular interior point split (poke)
+	const VecType NewDisplacement = DisplacementPolicy.GetDisplacement(Barycentrics, TriIndex);
 	const FPokeInfo pokeInfo = Mesh.PokeTriangle(TriIndex, Barycentrics);
 
 	if (pokeInfo.NewTriIndex[0] != IndexConstants::InvalidID)
 	{
-		const VecType NewDisplacement = DisplacementPolicy.GetDisplacement(Barycentrics, TriIndex);
-
 		check(pokeInfo.NewTriIndex[0] == TriIndex);
 
 		GrowTriRecords(FMath::Max(pokeInfo.NewTriIndex[1], pokeInfo.NewTriIndex[2]) + 1);
 		check(pokeInfo.NewTriIndex[1] < Mesh.MaxTriID());
 		check(pokeInfo.NewTriIndex[2] < Mesh.MaxTriID());
 
+		SetDisplacementAt(pokeInfo.NewVertIndex, NewDisplacement);
+
 		for (uint32 LocalTriIndex = 0; LocalTriIndex < 3; ++LocalTriIndex)
 		{
 			AddFindRequest(pokeInfo.NewTriIndex[LocalTriIndex]);
 			TryDelaunayFlip(pokeInfo.NewTriIndex[LocalTriIndex], pokeInfo.EdgeIndex[LocalTriIndex]);
 		}
-
-		SetDisplacementAt(pokeInfo.NewVertIndex, NewDisplacement);
 	}
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::AddFindRequest( int32 TriIndex )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::AddFindRequest( int32 TriIndex )
 {
 	check(TriIndex < TriSplitRecords.Num());
 	int32& RequestIndex = TriSplitRecords[ TriIndex ].RequestIndex;
@@ -786,7 +789,7 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::AddFindRequest( in
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnqueue( const int32 TriIndex, const int32 Level )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnqueue( const int32 TriIndex, const int32 Level )
 {
 	TriSplitRecords[ TriIndex ].RequestIndex = -1;
 
@@ -811,7 +814,7 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnque
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics )
 {
 	uint32 AddTrianglesPerRefine = 3;
 	if (Barycentrics[0] == RealType(0) || Barycentrics[1] == RealType(0) || Barycentrics[2] == RealType(0) )
@@ -828,7 +831,7 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitReques
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::RemoveSplitRequest( int32 TriIndex )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::RemoveSplitRequest( int32 TriIndex )
 {
 	int32& RequestIndex = TriSplitRecords[ TriIndex ].RequestIndex;
 	if( RequestIndex >= 0 )
@@ -840,7 +843,7 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::RemoveSplitRequest
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::TryDelaunayFlip( int32 TriIndex, int32 TriEdgeIndex )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::TryDelaunayFlip( int32 TriIndex, int32 TriEdgeIndex )
 {
 	if( !CouldFlipEdge( TriIndex, TriEdgeIndex ) ) 
 		return;

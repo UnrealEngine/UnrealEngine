@@ -28,7 +28,7 @@ class FMinimalMesh
 	enum class EEdgeSplitMode
 	{
 		AlwaysCrack,          //< when splitting edges, always duplicate vertex
-		CrackOnMaterialSeam,  //< only split vertex if there is a material seam
+		PreserveSeams,        //< only split vertex if there is a material or UV seam
 		CrackFree             //< never split, always average
 	};
 	
@@ -251,9 +251,14 @@ class FMinimalMesh
 	// Policy-interface implementation end
 	////////////////////////////////////////////////////////////////////////////////////////////
 	
-	const FLerpVert& GetLerpVert(const size_t Idx) const
+	const FLerpVert& GetLerpVert(const int32 Idx) const
 	{
 		return Verts[Idx];
+	}
+
+	int32 GetMaterialIndex(const int32 TriIndex) const
+	{
+		return MaterialIndexes[TriIndex];
 	}
   private:
   
@@ -313,6 +318,25 @@ class FMinimalMesh
 		}
 	}
 
+	bool HasIdenticalUVs( uint32 VID0, uint32 VID1 )
+	{
+		if (VID0 == VID1) 
+		{
+			return true;
+		}
+		const FLerpVert Vert0 = Verts[VID0];
+		const FLerpVert Vert1 = Verts[VID1];
+
+		for (uint32 I = 0; I < MAX_STATIC_TEXCOORDS; ++I)
+		{
+			if (Vert0.UVs[I] != Vert1.UVs[I])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
   private:
 
 	friend class DisplacementPolicyFunctor;
@@ -350,6 +374,7 @@ inline UE::Geometry::FEdgeSplitInfo FMinimalMesh::SplitEdge(const int32 TriIndex
 	SplitInfo.NewTriIndex[0] = MaxTriID();
 	SplitInfo.NewTriIndex[1] = SplitInfo.NewTriIndex[0] + 1;
 
+	bool bIsSeam = false;
 	if( Edge[1] < 0 )
 	{
 		SplitInfo.OldTriIndex[1] = -1;
@@ -360,6 +385,19 @@ inline UE::Geometry::FEdgeSplitInfo FMinimalMesh::SplitEdge(const int32 TriIndex
 	{
 		check( Verts[ Indexes[ Edge[0] ] ].Position == Verts[ Indexes[ Cycle3( Edge[1] ) ] ].Position );
 		check( Verts[ Indexes[ Edge[1] ] ].Position == Verts[ Indexes[ Cycle3( Edge[0] ) ] ].Position );
+		if (EdgeSplitMode == EEdgeSplitMode::PreserveSeams)
+		{
+			// material seam
+			if (MaterialIndexes[SplitInfo.OldTriIndex[0]] != MaterialIndexes[SplitInfo.OldTriIndex[1]])
+			{
+				bIsSeam = true;
+			}
+			else if (!HasIdenticalUVs(Indexes[Edge[0]], Indexes[Cycle3(Edge[1])]) ||
+				     !HasIdenticalUVs(Indexes[Edge[1]], Indexes[Cycle3(Edge[0])]))
+			{
+				bIsSeam = true;
+			}
+		}
 	}
 
 	/*
@@ -392,9 +430,9 @@ inline UE::Geometry::FEdgeSplitInfo FMinimalMesh::SplitEdge(const int32 TriIndex
 		{
 			// only introduce seem when material indices are different. 
 			if (EdgeSplitMode == EEdgeSplitMode::CrackFree || 
-				(EdgeSplitMode == EEdgeSplitMode::CrackOnMaterialSeam && MaterialIndexes[SplitInfo.OldTriIndex[0]] == MaterialIndexes[SplitInfo.OldTriIndex[1]]))
+				(EdgeSplitMode == EEdgeSplitMode::PreserveSeams && !bIsSeam))
 			{	
-				SplitInfo.NewVertIndex[1] = SplitInfo.NewVertIndex[0];
+				SplitInfo.NewVertIndex[j] = SplitInfo.NewVertIndex[0];
 			}
 			else
 			{

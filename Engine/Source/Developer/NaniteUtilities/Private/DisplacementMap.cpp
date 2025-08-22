@@ -7,6 +7,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Serialization/Archive.h"
 
 namespace Nanite
 {
@@ -489,6 +490,42 @@ FVector2f FDisplacementMap::WarpSample(const FVector2f& UV) const
 
 	return FVector2f( (static_cast<float>(X) + U) / static_cast<float>(SizeX),
                 	  (static_cast<float>(Y) + V) / static_cast<float>(SizeY) );
+}
+
+void FDisplacementMap::Serialize(FArchive& Ar)
+{
+	int SourceFormatRaw = static_cast<int>(SourceFormat);
+	Ar << SourceFormatRaw;
+	if (Ar.IsLoading())
+	{
+		SourceFormat = static_cast<ETextureSourceFormat>(SourceFormatRaw);
+	}
+	Ar << BytesPerPixel;
+	Ar << SizeX;
+	Ar << SizeY;
+	Ar << NumLevels;
+	Ar << Magnitude;
+	Ar << Center;
+
+	int AddressXRaw = static_cast<int>(AddressX);
+	int AddressYRaw = static_cast<int>(AddressY);
+	Ar << AddressXRaw;
+	Ar << AddressYRaw;
+	if (Ar.IsLoading())
+	{
+		AddressX = static_cast<TextureAddress>(AddressXRaw);
+		AddressY = static_cast<TextureAddress>(AddressYRaw);
+	}
+
+	Ar << SourceData;
+	for (int Level = 0; Level < MAX_NUM_MIP_LEVELS; ++Level)
+	{
+		Ar << MipData[Level];
+	}
+	for (int Level = 0; Level < MAX_NUM_MIP_LEVELS; ++Level)
+	{
+		Ar << MipDataFiltered[Level];
+	}
 }
 
 } // namespace Nanite
