@@ -314,7 +314,7 @@ public:
 private:
 	TRefCountPtr<ID3D12DescriptorHeap> AcquirePooledHeap(ERHIDescriptorHeapType InType, uint32 InNumDescriptors, ED3D12DescriptorHeapFlags InFlags);
 
-	TArray<FD3D12DescriptorManager> GlobalHeaps;
+	TArray<FD3D12DescriptorManager, TFixedAllocator<2>> GlobalHeaps; // Use TFixedAllocator to prevent move of CRITICAL_SECTION
 
 	struct FPooledHeap
 	{
