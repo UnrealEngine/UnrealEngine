@@ -96,7 +96,7 @@ const FRpcConfig& UExternalRpcRegistry::GetRpcConfig()
 		// put it into Default, just in case
 		Config.PortMapping.Add(TEXT("Default"), Config.ActiveHostPort);
 	}
-	// if we don't have -rpcconfig, look for a -rpcconfig=FooRpc string 
+	// if we don't have -rpcport, look for a -rpcconfig=FooRpc string 
 	else if (ConfigName.Len() > 0)
 	{
 		const FConfigSection* Section = GConfig->GetSection(*ConfigName, false, GEngineIni);
