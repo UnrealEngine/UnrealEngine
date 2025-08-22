@@ -187,6 +187,8 @@ using FOnGetWorkspaceDetailCustomizationInstance = TDelegate<TSharedRef<IDetailC
 
 using FOnNodeDoubleClicked = TDelegate<void(const FWorkspaceEditorContext&, const UEdGraphNode* InNode)>;
 
+using FOnGraphDocumentCreated = TDelegate<void(const FWorkspaceEditorContext&, TSharedPtr<SWidget> InGraphWidget)>;
+
 // Arguments used to make document widgets for graphs
 struct FGraphDocumentWidgetArgs
 {
@@ -218,6 +220,8 @@ struct FGraphDocumentWidgetArgs
 	FOnGraphSelectionChanged OnGraphSelectionChanged;
 
 	FOnNodeDoubleClicked OnNodeDoubleClicked;
+
+	FOnGraphDocumentCreated OnGraphDocumentCreated;
 };
 
 // Enum describing how to open a workspace

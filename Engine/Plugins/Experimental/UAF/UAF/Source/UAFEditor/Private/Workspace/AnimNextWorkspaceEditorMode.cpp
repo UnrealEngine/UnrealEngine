@@ -66,6 +66,17 @@ void UAnimNextWorkspaceEditorMode::Enter()
 
 void UAnimNextWorkspaceEditorMode::Exit()
 {
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
+	if(WorkspaceEditor.IsValid())
+	{
+		const TSharedRef<FUICommandList>& CommandList = WorkspaceEditor->GetToolkitCommands();
+		const UE::UAF::FRigVMCommands& RigVMCommands = UE::UAF::FRigVMCommands::Get();
+		CommandList->UnmapAction(RigVMCommands.Compile);
+		CommandList->UnmapAction(RigVMCommands.AutoCompile);
+		CommandList->UnmapAction(RigVMCommands.CompileWholeWorkspace);
+		CommandList->UnmapAction(RigVMCommands.CompileDirtyFiles);
+	}
+
 	Super::Exit();
 
 	for (TPair<FObjectKey, TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>>& AssetCompiler : AssetCompilers)
@@ -107,21 +118,22 @@ void UAnimNextWorkspaceEditorMode::BindCommands()
 
 	const UE::UAF::FRigVMCommands& RigVMCommands = UE::UAF::FRigVMCommands::Get();
 	ToolkitCommands->MapAction(RigVMCommands.Compile,
-		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompile));
+		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompile),
+		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile));
 
 	ToolkitCommands->MapAction(RigVMCommands.AutoCompile,
 		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleAutoCompile),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
 		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsAutoCompileChecked));
 
 	ToolkitCommands->MapAction(RigVMCommands.CompileWholeWorkspace,
 		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompileWholeWorkspace),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
 		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsCompileWholeWorkspaceChecked));
 
 	ToolkitCommands->MapAction(RigVMCommands.CompileDirtyFiles,
 		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompileDirtyFiles),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
 		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsCompileDirtyFilesChecked));
 }
 
@@ -202,6 +214,12 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 			FoundCompiler->Compile(WorkspaceEditor.ToSharedRef(), AssetToCompile);
 		}
 	}
+}
+
+bool UAnimNextWorkspaceEditorMode::CanCompile() const
+{
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
+	return WorkspaceEditor.IsValid();
 }
 
 void UAnimNextWorkspaceEditorMode::HandleAutoCompile()

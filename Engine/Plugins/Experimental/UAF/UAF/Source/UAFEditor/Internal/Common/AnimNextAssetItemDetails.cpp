@@ -287,7 +287,6 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 			FUIAction(
 				FExecuteAction::CreateWeakLambda(WorkspaceItemContext, [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(WorkspaceEditor), EditorData]()
 				{
-					FScopedTransaction Transaction(LOCTEXT("AddFunctionTransaction", "Add Function"));
 					URigVMLibraryNode* NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true);
 
 					// Open the new function's graph

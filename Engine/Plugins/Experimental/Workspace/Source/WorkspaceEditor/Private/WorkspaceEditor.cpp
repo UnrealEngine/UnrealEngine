@@ -776,11 +776,24 @@ void FWorkspaceEditor::SaveAsset_Execute()
 void FWorkspaceEditor::CloseDocumentTab(const UObject* DocumentID) const
 {
 	UWorkspaceState* State = Workspace->GetState();
-	FWorkspaceOutlinerItemExport Export;
-	State->DocumentStates.Remove(TInstancedStruct<FWorkspaceDocumentState>::Make(DocumentID, Export));
 
-	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(DocumentID);
-	DocumentManager->CloseTab(Payload);
+	// Close all exports that reference the document's object
+	FSoftObjectPath ObjectPath(DocumentID);
+	for (const TInstancedStruct<FWorkspaceDocumentState>& InstancedStruct : State->DocumentStates)
+	{
+		const FWorkspaceDocumentState& DocumentState = InstancedStruct.Get<FWorkspaceDocumentState>();
+		if (DocumentState.Object == ObjectPath)
+		{
+			const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(DocumentID, DocumentState.Export);
+			DocumentManager->CloseTab(Payload);
+		}
+	}
+
+	// Clean up document states
+	State->DocumentStates.RemoveAll([&ObjectPath](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+	{
+		return InDocumentState.Get<FWorkspaceDocumentState>().Object == ObjectPath;
+	});
 }
 
 bool FWorkspaceEditor::InEditingMode() const 

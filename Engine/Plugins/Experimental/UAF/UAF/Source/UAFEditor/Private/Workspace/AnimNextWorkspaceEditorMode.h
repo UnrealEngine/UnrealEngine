@@ -48,6 +48,7 @@ private:
 	virtual void BindCommands() override;
 	virtual bool UsesToolkits() const override { return false; }
 	void HandleCompile();
+	bool CanCompile() const;
 	void HandleAutoCompile();
 	bool IsAutoCompileChecked() const;
 	void HandleCompileWholeWorkspace();

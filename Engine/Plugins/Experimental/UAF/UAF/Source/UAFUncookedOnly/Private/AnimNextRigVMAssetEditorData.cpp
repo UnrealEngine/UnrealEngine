@@ -1363,7 +1363,7 @@ void UAnimNextRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InN
 	{
 		if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 		{
-			RemoveEdGraphForCollapseNode(CollapseNode, false);
+			bNotifForOthersPending = !RemoveEdGraphForCollapseNode(CollapseNode, true);
 			break;
 		}
 		RequestAutoVMRecompilation();
@@ -1985,7 +1985,7 @@ void UAnimNextRigVMAssetEditorData::CreateEdGraphForCollapseNode(URigVMCollapseN
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify)
+bool UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify)
 {
 	check(InNode);
 
@@ -2012,7 +2012,7 @@ void UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseN
 						FunctionEdGraphs.Remove(RigFunctionGraph);
 						RigFunctionGraph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DontCreateRedirectors);
 						RigFunctionGraph->MarkAsGarbage();
-						break;
+						return bNotify;
 					}
 				}
 			}
@@ -2041,12 +2041,14 @@ void UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseN
 						RigGraph->SubGraphs.Remove(SubRigGraph);
 						SubRigGraph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DontCreateRedirectors);
 						SubRigGraph->MarkAsGarbage();
-						break;
+						return bNotify;
 					}
 				}
 			}
 		}
 	}
+
+	return false;
 }
 
 UEdGraph* UAnimNextRigVMAssetEditorData::CreateEdGraph(URigVMGraph* InRigVMGraph, bool bForce)
@@ -2534,11 +2536,6 @@ bool UAnimNextRigVMAssetLibrary::RenameCategory(UAnimNextRigVMAsset* InAsset, co
 
 URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
-	if (bInSetupUndoRedo)
-	{
-		Modify();
-	}
-
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
 	URigVMLibraryNode* Node = Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, false);
 

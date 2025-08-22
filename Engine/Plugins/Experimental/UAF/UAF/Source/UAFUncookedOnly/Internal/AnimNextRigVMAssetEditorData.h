@@ -340,7 +340,7 @@ protected:
 	UE_API virtual void CreateEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bForce);
 
 	// Destroy a UEdGraph that corresponds to a URigVMCollapseNode
-	UE_API virtual void RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify);
+	UE_API virtual bool RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify);
 
 	// Remove the UEdGraph that corresponds to a URigVMGraph
 	UE_API virtual bool RemoveEdGraph(URigVMGraph* InModel);
