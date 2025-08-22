@@ -121,9 +121,7 @@ SAccessibilityScope GetAccessibilityScope(const CDefinition& Definition, const S
         {
             if (AccessLevel._Kind == SAccessLevel::EKind::Protected)
             {
-                ULANG_ASSERT(!Result._SuperType);
                 Result._SuperType = EnclosingScope.ScopeAsType();
-                ULANG_ASSERT(Result._SuperType);
             }
 
             // Use the inner-most definition in the path to the root scope that is internal or private

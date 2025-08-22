@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/SemanticAnalyzer/DigestGenerator.h"
+
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/Attributable.h"
+#include "uLang/Semantics/AccessibilityScope.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/ModuleAlias.h"
 #include "uLang/Semantics/ScopedAccessLevelType.h"
@@ -14,6 +16,7 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Syntax/vsyntax_types.h"
 
@@ -262,6 +265,7 @@ private:
         {
             const CExprIdentifierClass& SuperClassIdentifier = static_cast<const CExprIdentifierClass&>(SuperType);
             const CClass* SuperClass = SuperClassIdentifier.GetClass(_Program);
+            // TODO: (yiliang.siew) This has to take `scoped` into account. See: https://jira.it.epicgames.com/browse/FORT-941451
             TArray<const CNominalType*> PublicSuperTypes = PublifyType(SuperClass, VisitedPublicSuperInterfaces);
 
             if (PublicSuperTypes.Num())
@@ -285,6 +289,7 @@ private:
         {
             const CExprInterfaceType& SuperInterfaceIdentifier = static_cast<const CExprInterfaceType&>(SuperType);
             const CInterface* SuperInterface = SuperInterfaceIdentifier.GetInterface(_Program);
+            // TODO: (yiliang.siew) This has to take `scoped` into account. https://jira.it.epicgames.com/browse/FORT-941451
             TArray<const CNominalType*> PublicSuperTypes = PublifyType(SuperInterface, VisitedPublicSuperInterfaces);
 
             if (PublicSuperTypes.Num())
@@ -719,7 +724,8 @@ private:
             TypedCall->SetNumNewLinesAfter(NumNewLinesForSpacing);
             GenerateForAttributes(Function, FunctionName, TypedCall);
             Parent->AppendChild(TypedCall);
-	        GenerateForEffectAttributes(Function._Signature.GetFunctionType()->GetEffects(), EffectSets::FunctionDefault, *Call);
+            GenerateForEffectAttributes(
+                Function._Signature.GetFunctionType()->GetEffects(), EffectSets::FunctionDefault, *Call);
         }
 
         return true;
@@ -2001,71 +2007,32 @@ private:
         return false;
     }
 
-    bool ShouldGenerate(const CDefinition& Definition, bool bCheckPackage = true) const
+    bool ShouldGenerate(const CDefinition& Definition, const bool bCheckPackage = true) const
     {
-        /*
-         * We have this check here because if we have the code:
-         * ```
-         * foothis<epic_internal> := interface:
-         *     bar<public>():string
-         *
-         * baz<public> := class(foothis):
-         *     bar<override>():string=
-         *     return "test"
-         * ```
-         *
-         * We still want to generate the following in the digest:
-         *
-         * ```
-         * foothis<epic_internal> := interface:
-         *    bar<public>():[]char
+        // We generate the digest for the current user access context - for a "general" public digest, this would be
+        // equivalent to stripping out anything that isn't universally accessible.
 
-         * baz<public> := class:
-         *     bar<override>():[]char = external {}
-         * ```
-         *
-         * Since `baz.bar` is public and marked as `<override>`, digest compilation would fail otherwise if `foothis.bar` was not present.
-         */
-        auto IsOrHasPubliclyOverriddenAbstractMethod = [](const CDefinition& Definition, auto&& IsPubliclyOverriddenAbstractMethod) -> bool
+        // NOTE: (yiliang.siew) Don't generate for definitions that are auto-generated and are not meant to be
+        // user-visible.  E.g. the special data definitions we create in the IR for interface fields with default values
+        // (members that get a special `_def` suffix appended to their names).
+        if (Definition.GetName().IsGenerated())
         {
-            if (Definition.IsA<CInterface>())
-            {
-                for (const auto& ChildDefinition : Definition.AsChecked<CInterface>().GetDefinitions())
-                {
-                    if (IsPubliclyOverriddenAbstractMethod(*ChildDefinition, IsPubliclyOverriddenAbstractMethod))
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            const CDefinition* EnclosingDefinition = Definition._EnclosingScope.ScopeAsDefinition();
-            if (EnclosingDefinition && EnclosingDefinition->IsA<CInterface>())
-            {
-                const SQualifier Qualifier{Definition._Qualifier};
-                const SResolvedDefinitionArray OtherDefinitions = Definition._EnclosingScope.ResolveDefinition(Definition.GetName(), Qualifier);
-                // The other definitions being looked up would include the original one within the current enclosing scope in the first place.
-                for (const SResolvedDefinition& ResolvedDefn : OtherDefinitions)
-                {
-                    if (ResolvedDefn._Definition != &Definition && ResolvedDefn._Definition->DerivedAccessLevel()._Kind == SAccessLevel::EKind::Public)
-                    {
-                        // Also walk up enclosing scopes to ensure that this is actually a public-ly accessible symbol.
-                        const CScope* CurrentScope = &ResolvedDefn._Definition->_EnclosingScope;
-                        while (CurrentScope)
-                        {
-                            if (CurrentScope->IsAuthoredByEpic())
-                            {
-                                return false;
-                            }
-                            CurrentScope = CurrentScope->GetParentScope();
-                        }
-                        return true;
-                    }
-                }
-            }
-
             return false;
-        };
+        }
+
+        // Don't generate field overrides if their base field wouldn't be generated due to being in an inaccessible
+        // class/interface.
+        if (&Definition.GetBaseOverriddenDefinition() != &Definition)
+        {
+            if (const CDefinition* BaseOverrideEnclosingDefinition =
+                    Definition.GetBaseClassOverriddenDefinition().GetEnclosingDefinition())
+            {
+                if (!ShouldGenerate(*BaseOverrideEnclosingDefinition, false))
+                {
+                    return false;
+                }
+            }
+        }
 
         if (Definition._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
@@ -2090,29 +2057,29 @@ private:
         // is epic_internal and needs to be visible to user code
         bSpecialException |= IsEpicInternalLocalizationDefinition(Definition);
 
-		// @HACK: https://jira.it.epicgames.com/browse/SOL-820 These fields were accidentally marked <public> in 36.00 but should have been <private>.
-		if (Definition._EnclosingScope.GetScopePath('/', EPathMode::Default) == "Verse.org/SceneGraph/transform_component")
-		{
-			const CUTF8String DefString = Definition.GetName().AsString();
-			if (DefString == "GlobalTransformInternal" || DefString == "LocalTransformInternal" || DefString == "OriginInternal")
-			{
-				bSpecialException = true;
-			}
-		}
+        // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 These fields were accidentally marked <public> in 36.00 but should have been <private>.
+        if (VerseFN::UploadedAtFNVersion::ForcePublicInternalTransformsOnTransformComponent(_Package._UploadedAtFNVersion))
+        {
+            if (Definition._EnclosingScope.GetScopePath('/', EPathMode::Default) == "Verse.org/SceneGraph/transform_component")
+            {
+                const CUTF8StringView DefString = Definition.GetName().AsStringView();
+                if (DefString == "GlobalTransformInternal" || DefString == "LocalTransformInternal" || DefString == "OriginInternal")
+                {
+                    bSpecialException = true;
+                }
+            }
+        }
 
         // If this definition is living under a scoped access level, then we can't be sure it's not being accessed from elsewhere
-        bool bWithinAScopedScope = DefinitionSubjectToScopedAccess(Definition);
+        // TODO: (yiliang.siew) This is not-quite correct; we should be emitting only these definitions based on the actual accessibility context.
+        const bool bWithinAScopedScope = DefinitionSubjectToScopedAccess(Definition);
 
-        const SAccessLevel& AccessLevel = Definition.DerivedAccessLevel();
-
-        return AccessLevel._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>
-            || (_bIncludeInternalDefinitions && AccessLevel._Kind == SAccessLevel::EKind::Internal)
-            || (_bIncludeEpicInternalDefinitions && AccessLevel._Kind == SAccessLevel::EKind::EpicInternal)
+        const SAccessLevel& DefinitionAccessLevel = Definition.DerivedAccessLevel();
+        return DefinitionAccessLevel._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>
+            || (_bIncludeInternalDefinitions && DefinitionAccessLevel._Kind == SAccessLevel::EKind::Internal)
+            || (_bIncludeEpicInternalDefinitions && DefinitionAccessLevel._Kind == SAccessLevel::EKind::EpicInternal)
             || bSpecialException
-            || (bWithinAScopedScope && AccessLevel._Kind != SAccessLevel::EKind::EpicInternal)
-            // If the definition is an abstract method that is being overriden by something that is public,
-            // the abstract method itself must be visible in the digest too regardless of its access level.
-            || IsOrHasPubliclyOverriddenAbstractMethod(Definition, IsOrHasPubliclyOverriddenAbstractMethod);
+            || (bWithinAScopedScope && DefinitionAccessLevel._Kind != SAccessLevel::EKind::EpicInternal);
     }
 
     void DeclareDependencyOnScope(const CScope& Scope) const
