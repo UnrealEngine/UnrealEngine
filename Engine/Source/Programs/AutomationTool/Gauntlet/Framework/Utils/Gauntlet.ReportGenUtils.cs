@@ -18,7 +18,7 @@ namespace Gauntlet
 		public string DeviceProfile { get; set; }
 		public Dictionary<string, double> CsvStatAverage { get; set; }
 		public Dictionary<string, string> CsvMetadata { get; set; }
-		public Dictionary<string, double> SummaryTableMetrics { get; set; }
+		public Dictionary<string, double> SummaryTableMetric { get; set; }
 		public Dictionary<string, string> ToolMetadata { get; set; }
 	}
 
@@ -505,7 +505,7 @@ namespace Gauntlet
 						DeviceProfile = DeviceProfile,
 						CsvStatAverage = IdElement.GetProperty("CsvStatAverage").Deserialize<Dictionary<string, double>>(),
 						CsvMetadata = IdElement.GetProperty("CsvMetadata").Deserialize<Dictionary<string, JsonElement>>().ToDictionary(KVP => KVP.Key, KVP => KVP.Value.ToString()),
-						SummaryTableMetrics = IdElement.GetProperty("SummaryTableMetric").Deserialize<Dictionary<string, double>>(),
+						SummaryTableMetric = IdElement.GetProperty("SummaryTableMetric").Deserialize<Dictionary<string, double>>(),
 						ToolMetadata = IdElement.GetProperty("ToolMetadata").Deserialize<Dictionary<string, JsonElement>>().ToDictionary(KVP => KVP.Key, KVP => KVP.Value.ToString())
 					};
 					
