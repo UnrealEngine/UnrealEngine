@@ -139,7 +139,7 @@ FIoStatusBuilder::~FIoStatusBuilder()
 
 FIoStatusBuilder::operator FIoStatus()
 {
-	return FIoStatus(StatusCode, SystemErrorCode);
+	return FIoStatus(StatusCode, SystemErrorCode, Message);
 }
 
 FIoStatusBuilder& FIoStatusBuilder::operator<<(FStringView String)

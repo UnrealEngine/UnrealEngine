@@ -158,7 +158,7 @@ public:
 	template<typename T>
 	operator TIoStatusOr<T>()
 	{
-		return FIoStatus(StatusCode, Message);
+		return FIoStatus(StatusCode, SystemErrorCode, Message);
 	}
 
 	CORE_API FIoStatusBuilder& operator<<(FStringView String);
