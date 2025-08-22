@@ -27,7 +27,7 @@ template<typename TTask> class FAsyncTask;
 /**
  * Streaming manager dealing with textures/meshes.
  */
-struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager, FGCObject
+struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 {
 	/** Constructor, initializing all members */
 	FRenderAssetStreamingManager();
@@ -456,9 +456,4 @@ private:
 	TArray<FStreamingRenderAsset>& GetStreamingRenderAssetsAsyncSafe();
 
 	friend bool TrackRenderAssetEvent( FStreamingRenderAsset* StreamingRenderAsset, UStreamableRenderAsset* RenderAsset, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager);
-
-	/** FGCObject interface begin **/
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
-	/** FGCObject interface end **/
 };

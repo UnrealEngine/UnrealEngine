@@ -608,7 +608,7 @@ void FRenderAssetStreamingManager::ProcessAddedRenderAssets()
 			Asset->StreamingIndex = StreamingRenderAssets.Num();
 			const int32* NumStreamedMips = nullptr;
 			const int32 NumLODGroups = GetNumStreamedMipsArray(Asset->GetRenderAssetType(), NumStreamedMips);
-			new (StreamingRenderAssets) FStreamingRenderAsset(Asset, NumStreamedMips, NumLODGroups, Settings);
+			new (StreamingRenderAssets) FStreamingRenderAsset(Asset, Asset->SimpleStreamableAssetManagerIndex, NumStreamedMips, NumLODGroups, Settings);
 		}
 	}
 	PendingStreamingRenderAssets.Reset();
@@ -3194,26 +3194,4 @@ bool FRenderAssetStreamingManager::Exec( UWorld* InWorld, const TCHAR* Cmd, FOut
 #endif // !UE_BUILD_SHIPPING
 
 	return false;
-}
-
-void FRenderAssetStreamingManager::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	/* [Note] UStreamableRenderAsset is registering/unregistering from manager
-	 * during the creation/destruction - providing reference to GC will prevent
-	 * Asset destruction -> unregistration but in rare case of background task
-	 * FRenderAssetStreamingMipCalcTask::DoWork when in spans for more than one frame
-	 * it might try touch Asset that just has been removed so to prevent this
-	 * we provide GC with referenced assets only if there is a background task running
-	 */
-	if(!AsyncWork->IsDone())
-	{
-		for (TObjectPtr<UStreamableRenderAsset>& ReferencedRenderAsset : ReferencedRenderAssets)
-		{
-			Collector.AddReferencedObject(ReferencedRenderAsset);
-		}
-	}
-}
-FString FRenderAssetStreamingManager::GetReferencerName() const
-{
-	return FString(TEXT("FRenderAssetStreamingManager"));
 }

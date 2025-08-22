@@ -29,10 +29,12 @@ static FAutoConsoleVariableRef CVarDefaultNoRefBias(
 
 FStreamingRenderAsset::FStreamingRenderAsset(
 	UStreamableRenderAsset* InRenderAsset,
+	TSharedPtr<int32, ESPMode::ThreadSafe>& InSimpleStreamableAssetManagerIndex,
 	const int32* NumStreamedMips,
 	int32 NumLODGroups,
 	const FRenderAssetStreamingSettings& Settings)
 	: RenderAsset(InRenderAsset)
+	, SimpleStreamableAssetManagerIndex(InSimpleStreamableAssetManagerIndex)
 	, RenderAssetType(InRenderAsset->GetRenderAssetType())
 {
 	UpdateStaticData(Settings);

@@ -30,6 +30,7 @@ struct FStreamingRenderAsset
 
 	FStreamingRenderAsset(
 		UStreamableRenderAsset* InRenderAsset,
+		TSharedPtr<int32, ESPMode::ThreadSafe>& InSimpleStreamableAssetManagerIndex,
 		const int32* NumStreamedMips,
 		int32 NumLODGroups,
 		const FRenderAssetStreamingSettings& Settings);
@@ -196,6 +197,10 @@ struct FStreamingRenderAsset
 
 	/** (1) Texture/mesh to manage. Note that this becomes null when the texture/mesh is removed. */
 	UStreamableRenderAsset*		RenderAsset;
+
+	/** (1) Index in SSAM. Note that this becomes INDEX_NONE when the texture/mesh is removed. */
+	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex;
+	
 	/** (1) The optional mip filename hash, see FRenderAssetStreamingManager::OnPakFileChanged() */
 	FIoFilenameHash OptionalFileHash = INVALID_IO_FILENAME_HASH;
 	/** (1) Cached texture/mesh LOD group. */

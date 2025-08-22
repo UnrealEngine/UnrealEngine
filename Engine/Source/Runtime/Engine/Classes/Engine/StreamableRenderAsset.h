@@ -293,7 +293,7 @@ protected:
 	
 	friend class FAsyncRenderAssetStreamingData;
 	friend class FSimpleStreamableAssetManager;
-	int32 SimpleStreamableAssetManagerIndex = INDEX_NONE;
+	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LevelOfDetail, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 NeverStream : 1;

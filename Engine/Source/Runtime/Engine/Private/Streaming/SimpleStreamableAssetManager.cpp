@@ -80,13 +80,15 @@ void FSimpleStreamableAssetManager::UnregisterAsset(UStreamableRenderAsset* InAs
 	if (IsEnabled())
 	{
 		check(Instance != nullptr);
-		Instance->RemovedAssetsRecords.Push(FAssetRecord{
-			.AssetRegistrationIndex = InAsset->SimpleStreamableAssetManagerIndex
+		// Lock here since TSharedPtr SimpleStreamableAssetManagerIndex is modified while it could be accessed by other threads
+		FScopedLock ScopedLock(GetCriticalSection(), IsEnabled());
+		Instance->RemovedAssetsRecords.Push(FRemovedAssetRecord{
+			.SimpleStreamableAssetManagerIndex = MoveTemp(InAsset->SimpleStreamableAssetManagerIndex)
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
 			, .StreamableRenderAsset_ForDebug = InAsset
 #endif
 		});
-		InAsset->SimpleStreamableAssetManagerIndex = INDEX_NONE;
+		InAsset->SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
 	}
 }
 
@@ -120,7 +122,7 @@ void FSimpleStreamableAssetManager::UpdateBoundSizes(
 
 void FSimpleStreamableAssetManager::GetRenderAssetScreenSize(
 		EStreamableRenderAssetType AssetType,
-		const UStreamableRenderAsset* InAsset,
+		const int32 InAssetIndex,
 		float& MaxSize,
 		float& MaxSize_VisibleOnly,
 		int32& MaxNumForcedLODs,
@@ -129,7 +131,7 @@ void FSimpleStreamableAssetManager::GetRenderAssetScreenSize(
 		const TCHAR* LogPrefix)
 {
 	check(Instance != nullptr);
-	Instance->GetRenderAssetScreenSize_Impl(AssetType, InAsset, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs, MaxAssetSize, MaxAllowedMip, LogPrefix);
+	Instance->GetRenderAssetScreenSize_Impl(AssetType, InAssetIndex, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs, MaxAssetSize, MaxAllowedMip, LogPrefix);
 }
 
 void FSimpleStreamableAssetManager::GetDistanceAndRange(const FUpdate& Record, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq)
@@ -163,7 +165,8 @@ void FSimpleStreamableAssetManager::Update(FUpdate&& Record)
 
 void FSimpleStreamableAssetManager::GetAssetReferenceBounds_Impl(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes) const
 {
-	const int32 AssetIndex = Asset->SimpleStreamableAssetManagerIndex;
+	check(Asset->SimpleStreamableAssetManagerIndex.IsValid());
+	const int32 AssetIndex = *Asset->SimpleStreamableAssetManagerIndex;
 
 	if (AssetIndex != INDEX_NONE)
 	{
@@ -218,7 +221,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 	TArray<TLocklessGrowingStorage<FUpdate>::FStorageShard*> Pending_UpdateRecords{};
 	TArray<TLocklessGrowingStorage<FRegister>::FStorageShard*> Pending_RegisterRecords{};
 	TArray<TLocklessGrowingStorage<FUnregister>::FStorageShard*> Pending_UnregisterRecords{};
-	TArray<TLocklessGrowingStorage<FAssetRecord>::FStorageShard*> Pending_RemovedAssetRecords{};
+	TArray<TLocklessGrowingStorage<FRemovedAssetRecord>::FStorageShard*> Pending_RemovedAssetRecords{};
 
 	{
 		/** It is important to extract Shards in this order
@@ -315,19 +318,19 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 
 		{
 			SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_RemoveAssets, FColor::Silver);
-			for (TLocklessGrowingStorage<FAssetRecord>::FStorageShard* Shard : Pending_RemovedAssetRecords)
+			for (TLocklessGrowingStorage<FRemovedAssetRecord>::FStorageShard* Shard : Pending_RemovedAssetRecords)
 			{
-				TArrayView<FAssetRecord> View = Shard->GetData();
-				for (const FAssetRecord& Record : View)
+				TArrayView<FRemovedAssetRecord> View = Shard->GetData();
+				for (const FRemovedAssetRecord& Record : View)
 				{
-					const int32 AssetIndex = Record.AssetRegistrationIndex;
+					const int32 AssetIndex = *Record.SimpleStreamableAssetManagerIndex;
 					if (AssetIndex != INDEX_NONE)
 					{
 						AssetUsedIndices[AssetIndex] = false;
 						--UsedAssetIndices;
 						FreeAssetIndexHint = FMath::Min(FreeAssetIndexHint, AssetIndex);
-						
 						AssetIndexToBounds4Index[AssetIndex].Empty();
+						*Record.SimpleStreamableAssetManagerIndex = INDEX_NONE;
 					}
 				}
 			}
@@ -381,7 +384,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 		}
 		TRACE_COUNTER_SET(RemovedObjects, Removed);
 
-		for (TLocklessGrowingStorage<FAssetRecord>::FStorageShard* Shard : Pending_RemovedAssetRecords)
+		for (TLocklessGrowingStorage<FRemovedAssetRecord>::FStorageShard* Shard : Pending_RemovedAssetRecords)
 		{
 			delete Shard;
 		}
@@ -549,9 +552,10 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FStr
 		
 		const int32 AssetIndex = [&]
 		{
-			if (RenderAsset->SimpleStreamableAssetManagerIndex != INDEX_NONE)
+			int32& SimpleStreamableAssetManagerIndex = *RenderAsset->SimpleStreamableAssetManagerIndex;
+			if (SimpleStreamableAssetManagerIndex != INDEX_NONE)
 			{
-				return RenderAsset->SimpleStreamableAssetManagerIndex;
+				return SimpleStreamableAssetManagerIndex;
 			}
 			else
 			{
@@ -564,7 +568,7 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FStr
 				check(NewAssetIndex != INDEX_NONE);
 				FreeAssetIndexHint = NewAssetIndex + 1;
 				++UsedAssetIndices;
-				RenderAsset->SimpleStreamableAssetManagerIndex = NewAssetIndex;
+				SimpleStreamableAssetManagerIndex = NewAssetIndex;
 				
 				return NewAssetIndex;
 			}
@@ -618,7 +622,7 @@ void FSimpleStreamableAssetManager::RemoveRenderAssetElements(int32 ObjectRegist
 
 void FSimpleStreamableAssetManager::GetRenderAssetScreenSize_Impl(
 		EStreamableRenderAssetType AssetType,
-		const UStreamableRenderAsset* InAsset,
+		const int32 InAssetIndex,
 		float& MaxSize,
 		float& MaxSize_VisibleOnly,
 		int32& MaxNumForcedLODs,
@@ -628,11 +632,10 @@ void FSimpleStreamableAssetManager::GetRenderAssetScreenSize_Impl(
 {
 	if (AssetType != EStreamableRenderAssetType::Texture || MaxSize_VisibleOnly < MaxAssetSize || LogPrefix)
 	{
-		const int32 AssetIndex = InAsset->SimpleStreamableAssetManagerIndex;
 		// Asset might be registered, but it might not be yet used by any proxy
-		if (AssetIndex != INDEX_NONE)
+		if (InAssetIndex != INDEX_NONE)
 		{
-			const TSimpleSparseArray<FAssetBoundElement>& AssetBoundElements = AssetIndexToBounds4Index[AssetIndex];
+			const TSimpleSparseArray<FAssetBoundElement>& AssetBoundElements = AssetIndexToBounds4Index[InAssetIndex];
 						
 			for (const FAssetBoundElement& AssetBoundElement : AssetBoundElements.GetSparseView())	
 			{

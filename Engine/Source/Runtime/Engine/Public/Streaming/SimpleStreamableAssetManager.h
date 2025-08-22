@@ -251,6 +251,16 @@ public:
 		friend bool operator==(const FAssetRecord& A, const FAssetRecord& B) { return A.AssetRegistrationIndex == B.AssetRegistrationIndex; }
 	};
 
+	struct FRemovedAssetRecord
+	{
+		TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex  = nullptr;
+		int32 AssetElementIndex = INDEX_NONE; 
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+		const UStreamableRenderAsset* StreamableRenderAsset_ForDebug = nullptr;
+#endif
+		friend bool operator==(const FRemovedAssetRecord& A, const FRemovedAssetRecord& B) { return A.SimpleStreamableAssetManagerIndex == B.SimpleStreamableAssetManagerIndex; }
+	};
+
 	struct FObjectBoundsRecord
 	{
 		int32 BoundsIndex = INDEX_NONE;
@@ -326,7 +336,7 @@ private:
 	static FSimpleStreamableAssetManager* Instance;
 	FCriticalSection CriticalSection;
 
-	TLocklessGrowingStorage<FAssetRecord> RemovedAssetsRecords;
+	TLocklessGrowingStorage<FRemovedAssetRecord> RemovedAssetsRecords;
 	TLocklessGrowingStorage<FRegister> RegisterRecords;
 	TLocklessGrowingStorage<FUnregister> UnregisterRecords;
 	TLocklessGrowingStorage<FUpdate> UpdateRecords;
@@ -361,7 +371,7 @@ private:
 	
 	void GetRenderAssetScreenSize_Impl(
 		EStreamableRenderAssetType AssetType,
-		const UStreamableRenderAsset* InAsset,
+		const int32 InAssetIndex,
 		float& MaxSize,
 		float& MaxSize_VisibleOnly,
 		int32& MaxNumForcedLODs,
@@ -407,7 +417,7 @@ public:
 
 	static void GetRenderAssetScreenSize(
 		EStreamableRenderAssetType AssetType,
-		const UStreamableRenderAsset* InAsset,
+		const int32 InAssetIndex,
 		float& MaxSize,
 		float& MaxSize_VisibleOnly,
 		int32& MaxNumForcedLODs,
