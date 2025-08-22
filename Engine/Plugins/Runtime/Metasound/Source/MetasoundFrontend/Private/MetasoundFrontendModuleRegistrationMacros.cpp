@@ -5,6 +5,14 @@
 
 namespace Metasound::Frontend::RegistrationPrivate
 {
+	FModuleInfo FGlobalRegistrationList::ModuleInfo = 
+	{
+#if WITH_EDITORONLY_DATA
+		"UnknownPlugin",
+		"UnknownModule"
+#endif // if WITH_EDITORONLY_DATA
+	};
+
 	FRegistrationAction::FRegistrationAction(FRegistrationAction*& InOutHead, FRegistrationFunction InRegister, FRegistrationFunction InUnregister)
 	: Register(InRegister)
 	, Unregister(InUnregister)

@@ -5,6 +5,16 @@
 #include "UObject/NameTypes.h"
 
 #define UE_API METASOUNDFRONTEND_API
+#define METASOUND_ENABLE_PER_MODULE_REGISTRATION 0 // Disabling per module registration while fixing cook issues. 
+
+// These macros are required in order to create module local registration actions.
+#ifndef METASOUND_ENABLE_PER_MODULE_REGISTRATION
+#if defined(METASOUND_MODULE) && defined(METASOUND_PLUGIN)
+#define METASOUND_ENABLE_PER_MODULE_REGISTRATION 1
+#else
+#define METASOUND_ENABLE_PER_MODULE_REGISTRATION 0
+#endif // if defined(METASOUND_MODULE) && defined(METASOUND_PLUGIN)
+#endif // ifndef METASOUND_ENABLE_PER_MODULE_REGISTRATION
 
 /** MetaSound Frontend Registration Actions
  *
@@ -119,7 +129,7 @@ namespace Metasound::Frontend
 		class FGlobalRegistrationList 
 		{
 		public: 
-			static FModuleInfo ModuleInfo;
+			UE_API static FModuleInfo ModuleInfo;
 
 			/* If you've hit this deprecation warning it is because you are using
 			 * a backwards compatible MetaSound node registration code path for your 
@@ -149,8 +159,12 @@ namespace Metasound::Frontend
 			 *   }
 			 *
 			 */
+#if METASOUND_ENABLE_PER_MODULE_REGISTRATION 
 			UE_DEPRECATED(5.7, "Macro based registration has been updated. See MetasoundFrontendModuleRegistrationMacros.h for a guide on defining module level registration.")
 			UE_API static FRegistrationAction*& GetHeadAction();
+#else
+			UE_API static FRegistrationAction*& GetHeadAction();
+#endif
 
 			// Used internally to do incremental registration on a global list. 
 			static FRegistrationAction*& GetRegisterTailAction();
@@ -161,8 +175,9 @@ namespace Metasound::Frontend
 	} // namespace RegistrationPrivate
 } // namespace Metasound::Frontend
 
-// These macros are required in order to create module local registration actions.
-#if defined(METASOUND_MODULE) && defined(METASOUND_PLUGIN)
+
+
+#if METASOUND_ENABLE_PER_MODULE_REGISTRATION
 
 // By default, always unregister on module shutdown. The only time we do not unregister
 // is when things cannot be associated with a module. This currently only happens
@@ -221,7 +236,7 @@ namespace Metasound::Frontend::RegistrationPrivate \
 	} \
 }
 
-#else // if defined(METASOUND_MODULE) && defined(METASOUND_PLUGIN)
+#else // if METASOUND_ENABLE_PER_MODULE_REGISTRATION
 
 // If METASOUND_MODULE and METASOUND_PLUGIN are not both defined, we rely on the
 // global registration list class as a fallback for ensuring the registration 
