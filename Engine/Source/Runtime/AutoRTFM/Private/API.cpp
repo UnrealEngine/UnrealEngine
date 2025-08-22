@@ -1049,7 +1049,6 @@ ETransactionResult ForTheRuntime::CommitTransaction()
 
 void ForTheRuntime::ClearTransactionStatus()
 {
-	AUTORTFM_ASSERT(FContext::Get()->IsAborting());
 	FContext::Get()->ClearTransactionStatus();
 }
 

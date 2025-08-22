@@ -1359,7 +1359,6 @@ namespace ForTheRuntime
 	AUTORTFM_DISABLE UE_AUTORTFM_API ETransactionResult CommitTransaction();
 
 	// Manually clear the status of a user abort from the top transaction in a nest.
-	// Can only be called when the current status is one of the aborting statuses.
 	AUTORTFM_DISABLE UE_AUTORTFM_API void ClearTransactionStatus();
 
 	// Returns the current transaction status.

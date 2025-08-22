@@ -997,7 +997,16 @@ class FInterpreter
 
 	FOpResult::EKind Fail(VFailureContext& FailureContext)
 	{
-		V_DIE_IF(FailureContext.bFailed);
+		if (FailureContext.bFailed)
+		{
+			// Fail() can be called more than once when CallNativeFunction()
+			// calls back into the VM, which then triggers a failure using the
+			// same FailureContext.
+			// FailureContext.bFailed is set to true by VFailureContext::Fail(),
+			// so we early out here if it is already set.
+			return FOpResult::Return;
+		}
+
 		V_DIE_UNLESS(Task == FailureContext.Task.Get());
 
 		FailureContext.Fail(Context);
@@ -1019,6 +1028,8 @@ class FInterpreter
 	// the outermost frame of this Interpreter instance.
 	bool UnwindIfNeeded()
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		if (NumUnescapedFailureContexts)
 		{
 			// When we suspend in a failure context, we escape that failure context.
@@ -1070,6 +1081,10 @@ class FInterpreter
 			}
 			FailedContext = Parent;
 		}
+
+		// Clear the AutoRTFM transaction status to end the chain of throws at
+		// open -> closed boundaries, when hitting an AutoRTFM abort.
+		AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 		State = FExecutionState(FailedContext->FailurePC, FailedContext->Frame.Get());
 		_FailureContext = FailedContext->Parent.Get();
