@@ -18078,7 +18078,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 				// The reason is that it implements container removal operations and might remove wrong items during the subsequent copies.
 				// So for that reason the object that enabled Overridable serialization, we are just checking if the archetype 
 				// of the subobject is a CDO which is partially what IsDefaultSubobject() does.
-				return SubObject->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject);
+				return SubObject->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject) && !SubObject->HasAnyFlags(RF_DefaultSubObject);
 			}
 			:
 			[](UObject* SubObject)
