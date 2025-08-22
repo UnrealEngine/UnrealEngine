@@ -9,7 +9,6 @@
 
 class UDataTable;
 enum class EDataTableExportFlags : uint8;
-enum class EPropertyVisitorControlFlow : uint8;
 
 template <class CharType> struct TPrettyJsonPrintPolicy;
 
@@ -53,16 +52,9 @@ public:
 	bool WriteStruct(const UScriptStruct* InStruct, const void* InStructData, const FString* FieldToSkip = nullptr);
 
 protected:
-	//~ Field iterator based methods BEGIN
-	bool WriteStructUsingFieldIterator(const UScriptStruct* InStruct, const void* InStructData, const FString* FieldToSkip = nullptr);
 	bool WriteStructEntry(const void* InRowData, const FProperty* InProperty, const void* InPropertyData);
-	bool WriteContainerEntry(const FProperty* InProperty, const void* InPropertyData, const FString* InIdentifier = nullptr);
-	//~ Field iterator based methods END
 
-	//~ PropertyVisitor based methods BEGIN
-	bool WriteStructUsingVisitor(TNotNull<const UScriptStruct*> InStruct, const void* InStructData, const FString* FieldToSkip = nullptr);
-	EPropertyVisitorControlFlow WriteVisitedEntry(TNotNull<const FProperty*> InProperty, const void* InPropertyData, const FString* InIdentifier = nullptr);
-	//~ PropertyVisitor based methods END
+	bool WriteContainerEntry(const FProperty* InProperty, const void* InPropertyData, const FString* InIdentifier = nullptr);
 
 	EDataTableExportFlags DTExportFlags;
 	TSharedRef<FDataTableJsonWriter> JsonWriter;

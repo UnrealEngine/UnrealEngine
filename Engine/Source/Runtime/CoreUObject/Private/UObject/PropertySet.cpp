@@ -1135,10 +1135,12 @@ EPropertyVisitorControlFlow FSetProperty::Visit(FPropertyVisitorContext& Context
 	{
 		checkf(ElementProp, TEXT("Expecting a valid inner property type"));
 
+		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(ElementProp));
 		for (FScriptSetHelper::FIterator It(SetHelper); It; ++It)
 		{
 			// visit element
-			FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(ElementProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::ContainerIndex));
+			Context.Path.Top().SetIndex(It.GetLogicalIndex(), EPropertyVisitorInfoType::ContainerIndex);
+
 			FPropertyVisitorContext SubContext = Context.VisitPropertyData(SetHelper.GetElementPtr(It));
 
 			RetVal = ElementProp->Visit(SubContext, InFunc);
