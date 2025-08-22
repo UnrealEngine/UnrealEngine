@@ -160,8 +160,13 @@ const UE::Trace::FStoreClient::FSessionInfo* FChaosVDTraceManager::GetTraceSessi
 FString FChaosVDTraceManager::GetTraceFileNameFromStoreForSession(FStringView InSessionHost, uint32 SessionID)
 {
 	using namespace UE::Trace;
-	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
 
+	if (InSessionHost.IsEmpty())
+	{
+		return FString();
+	}
+	
+	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
 	if (!StoreClient)
 	{
 		return FString();
@@ -308,13 +313,7 @@ FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, ui
 	}
 
 	using namespace UE::Trace;
-
-	FString TraceName = GetTraceFileNameFromStoreForSession(InSessionHost, SessionID);
-	if (TraceName.IsEmpty())
-	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to get the trace file name from the trace store | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
-		return FString();
-	}
+	FString LiveSessionName = FString::Printf(TEXT("LiveSession[%.*s - %u]"), InSessionHost.Len(), InSessionHost.GetData(), SessionID);
 
 	FStoreClient::FTraceData TraceData = GetTraceDataStreamFromStore(InSessionHost, SessionID);
 	if (!TraceData.IsValid())
@@ -323,9 +322,9 @@ FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, ui
 		return FString();
 	}
 
-	if (ConnectToLiveSession_Internal(SessionID, ExistingRecordingPtr, TraceName, MoveTemp(TraceData)))
+	if (ConnectToLiveSession_Internal(SessionID, ExistingRecordingPtr, LiveSessionName, MoveTemp(TraceData)))
 	{
-		 return TraceName;
+		 return LiveSessionName;
 	}
 
 	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed connect to session | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
