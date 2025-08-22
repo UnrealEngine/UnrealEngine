@@ -135,6 +135,20 @@ public:
 	}
 };
 
+
+USTRUCT()
+struct FRpcConfig
+{
+	GENERATED_BODY()
+	FRpcConfig() = default;
+
+	TMap<FString, int> PortMapping;
+
+	// it is valid to have mappings, but no active port, in the case of a client with multiple endpoint hosts
+	int ActiveHostPort = 0;
+};
+
+
 /**
  * This class is designed to be a singleton that handles registry, maintenance, and cleanup of any REST endpoints exposed on the process 
  * for use in communicating with the process externally. 
@@ -152,6 +166,7 @@ protected:
 public:
 	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry * GetInstance();
 	static EXTERNALRPCREGISTRY_API bool IsEnabled();
+	static EXTERNALRPCREGISTRY_API const FRpcConfig& GetRpcConfig();
 	EXTERNALRPCREGISTRY_API ~UExternalRpcRegistry();
 
 	int PortToUse = 11223;
