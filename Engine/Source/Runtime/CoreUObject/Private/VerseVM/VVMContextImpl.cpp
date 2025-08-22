@@ -1025,7 +1025,7 @@ FOpResult FRunningContext::HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status
 			{
 				// Clear the status so we can rollback the parent transactions.
 				// The status will be restored to AbortedByCascadingRetry by
-				// CascadingAbortRollbackTransaction().
+				// CascadingRetryRollbackTransaction().
 				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 				// Rollback all the transactions owned by the VVM.
