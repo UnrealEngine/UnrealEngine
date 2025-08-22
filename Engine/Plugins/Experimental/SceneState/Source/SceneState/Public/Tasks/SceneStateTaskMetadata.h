@@ -11,6 +11,7 @@ struct FSceneStateTaskMetadata
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
+	/** Id used for the Property Binding System to identify a Task */
 	UPROPERTY()
 	FGuid TaskId;
 #endif

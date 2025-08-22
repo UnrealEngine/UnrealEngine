@@ -11,6 +11,10 @@ struct FSceneStateConduitInstance
 {
 	GENERATED_BODY()
 
+	/**
+	 * Flag to determine if the conduit instance has already been initialized.
+	 * Used as a way to avoid re-setting up all the exit transitions of a conduit.
+	 */
 	UPROPERTY()
 	bool bInitialized = false;
 };

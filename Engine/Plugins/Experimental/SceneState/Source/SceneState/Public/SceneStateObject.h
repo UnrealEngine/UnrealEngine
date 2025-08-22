@@ -23,6 +23,11 @@ namespace UE::SceneState
 	class FExecutionContextRegistry;
 }
 
+/**
+ * Object instanced by USceneStateGeneratedClass.
+ * Holds the execution context (and instance data) that will be used to run the Scene State the USceneStateGeneratedClass holds.
+ * @see USceneStateGeneratedClass
+ */
 UCLASS(MinimalAPI, Blueprintable)
 class USceneStateObject : public UObject
 {
@@ -33,8 +38,10 @@ class USceneStateObject : public UObject
 public:
 	SCENESTATE_API USceneStateObject();
 
+	/** Gets the context name of the scene state player */
 	SCENESTATE_API FString GetContextName() const;
 
+	/** Gets the context object of the scene state player */
 	UFUNCTION(BlueprintCallable, Category="State")
 	SCENESTATE_API UObject* GetContextObject() const;
 
@@ -48,12 +55,16 @@ public:
 	UFUNCTION(BlueprintPure, Category="State")
 	SCENESTATE_API bool IsActive() const;
 
+	/** Called by the scene state player to setup this object and the root execution context */
 	void Setup();
 
+	/** Called by the scene state player to start execution of the root state  */
 	void Enter();
 
+	/** Called by the scene state player to start ticking the root state */
 	void Tick(float InDeltaSeconds);
 
+	/** Called by the scene state player to stop the execution of the root state */
 	void Exit();
 
 	UFUNCTION(BlueprintImplementableEvent, DisplayName = "Enter", Category = "State Events")
@@ -73,6 +84,7 @@ public:
 	//~ End UObject
 
 private:
+	/** The class of this scene state object */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonTransactional, meta=(NoBinding))
 	TObjectPtr<USceneStateGeneratedClass> GeneratedClass;
 

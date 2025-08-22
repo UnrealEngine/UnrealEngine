@@ -33,6 +33,10 @@ namespace UE::SceneState
 	}
 }
 
+/**
+ * Holds the exit transition conditions and information from its owner state to a target.
+ * @see FSceneStateTransitionTarget
+ */
 USTRUCT()
 struct FSceneStateTransition
 {

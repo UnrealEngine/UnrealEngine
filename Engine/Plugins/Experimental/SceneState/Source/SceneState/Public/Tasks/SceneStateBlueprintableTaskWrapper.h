@@ -14,10 +14,17 @@ struct FSceneStateBlueprintableTaskInstance : public FSceneStateTaskInstance
 {
 	GENERATED_BODY()
 
+	/** Task Blueprint Instance allocated everytime the Blueprintable Task Wrapper task starts */
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Scene State")
 	TObjectPtr<USceneStateBlueprintableTask> Task;
 };
 
+/**
+ * Task Wrapper for Blueprint Tasks.
+ * Forwards the task start, tick and stop to the Blueprint Task held in its Task Instance struct
+ * @see FSceneStateBlueprintableTaskInstance
+ * @see USceneStateBlueprintableTask
+ */
 USTRUCT(meta=(Hidden))
 struct FSceneStateBlueprintableTaskWrapper : public FSceneStateTask
 {

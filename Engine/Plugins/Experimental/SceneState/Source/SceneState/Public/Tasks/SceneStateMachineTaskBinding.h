@@ -7,6 +7,10 @@
 
 struct FSceneStateMachineTaskInstance;
 
+/**
+ * Binding Extension for the State Machine Task.
+ * Allows the State Machine Parameters to be discoverable as a binding desc
+ */
 USTRUCT()
 struct FSceneStateMachineTaskBinding : public FSceneStateTaskBindingExtension
 {
@@ -29,6 +33,7 @@ protected:
 	//~ End FSceneStateTaskBindingExtension
 
 private:
+	/** Index to the binding batch for the parameters property bag */
 	UPROPERTY()
 	uint16 ParametersBatchIndex = std::numeric_limits<uint16>::max();
 };

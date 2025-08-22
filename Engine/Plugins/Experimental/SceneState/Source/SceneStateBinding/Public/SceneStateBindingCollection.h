@@ -15,6 +15,7 @@ namespace UE::SceneState::Editor
 	class FBindingCompiler;
 }
 
+/** Holds all the property bindings to use in execution */
 USTRUCT()
 struct FSceneStateBindingCollection : public FPropertyBindingBindingCollection
 {

@@ -24,6 +24,11 @@ namespace UE::SceneState
 	}
 }
 
+/**
+ * Runtime-immutable information of a state machine.
+ * Holds the range of states it will run, as well as the conduits found in the state machine, and other template data like template state machine parameters.
+ * These state machines are stored in the Scene State Generated Class.
+ */
 USTRUCT()
 struct FSceneStateMachine
 {

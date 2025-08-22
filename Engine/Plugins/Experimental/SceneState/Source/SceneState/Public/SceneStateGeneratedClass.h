@@ -44,6 +44,7 @@ class USceneStateGeneratedClass : public UBlueprintGeneratedClass
 public:
 	SCENESTATE_API USceneStateGeneratedClass();
 
+	/** Gets the state that owns all the "top-level" state machines */
 	const FSceneState* GetRootState() const;
 
 	/** Finds the Top-Level State Machine that is linked to the given Guid */
@@ -89,6 +90,7 @@ public:
 		return Transitions;
 	}
 
+	/** Gets a copy of the transition parameters at the given transition absolute index. */
 	FInstancedPropertyBag GetTransitionParameters(uint16 InAbsoluteIndex) const;
 
 	TConstArrayView<FSceneStateMachine> GetStateMachines() const
@@ -169,9 +171,11 @@ private:
 	UPROPERTY()
 	uint16 RootStateIndex = FSceneStateRange::InvalidIndex;
 
+	/** Holds all the compiled states including nested states */
 	UPROPERTY()
 	TArray<FSceneState> States;
 
+	/** Holds all the compiled tasks (including tasks from nested states) in a contiguous block of memory */
 	UPROPERTY()
 	FInstancedStructContainer Tasks;
 
@@ -183,9 +187,11 @@ private:
 	UPROPERTY()
 	FInstancedStructContainer TaskInstances;
 
+	/** Holds all the compiled event handlers (including from nested sources) contiguously */
 	UPROPERTY()
 	TArray<FSceneStateEventHandler> EventHandlers;
 
+	/** Holds all the exit transitions (including nested sources) contiguously */
 	UPROPERTY()
 	TArray<FSceneStateTransition> Transitions;
 
@@ -213,12 +219,15 @@ private:
 	TMap<FGuid, uint16> StateMachineIdToIndex;
 
 #if WITH_EDITORONLY_DATA
+	/** Holds all the state editor-only metadata. This array matches in index with the states array. */
 	UPROPERTY()
 	TArray<FSceneStateMetadata> StateMetadata;
 
+	/** Holds all the task editor-only metadata. This array matches in index with the tasks array. */
 	UPROPERTY()
 	TArray<FSceneStateTaskMetadata> TaskMetadata;
 
+	/** Holds all the transition editor-only metadata. This array matches in index with the transitions array. */
 	UPROPERTY()
 	TArray<FSceneStateTransitionMetadata> TransitionMetadata;
 

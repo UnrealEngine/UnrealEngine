@@ -5,6 +5,7 @@
 #include <limits>
 #include "SceneStateTransitionTarget.generated.h"
 
+/** Types of object a transition can lead to */
 UENUM()
 enum class ESceneStateTransitionTargetType : uint8
 {

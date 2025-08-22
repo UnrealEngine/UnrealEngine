@@ -32,7 +32,7 @@ struct FSceneStateMetadata
 };
 
 /**
- * Runtime information of a given State.
+ * Runtime-immutable information of a state.
  * Holds the range of tasks, state machines and transitions belonging to the state.
  * These states are stored in the Scene State Generated Class.
  */
@@ -41,10 +41,13 @@ struct FSceneState
 {
 	GENERATED_BODY()
 
+	/** Called the state becomes the active state in its parent state machine */
 	SCENESTATE_API void Enter(const FSceneStateExecutionContext& InContext) const;
 
+	/** Called on every tick while the state is active */
 	SCENESTATE_API void Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const;
 
+	/** Called when the state is no longer active in its parent state machine */
 	SCENESTATE_API void Exit(const FSceneStateExecutionContext& InContext) const;
 
 	FSceneStateRange GetTaskRange() const

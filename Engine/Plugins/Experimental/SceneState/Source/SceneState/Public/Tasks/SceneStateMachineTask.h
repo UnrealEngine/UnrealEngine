@@ -35,7 +35,8 @@ struct FSceneStateMachineTaskInstance : public FSceneStateTaskInstance
 	FInstancedPropertyBag Parameters;
 };
 
-USTRUCT(DisplayName="Run State Machine", Category="Core", meta=(ToolTip="Runs a local state machine"))
+/** Task that runs a local state machine */
+USTRUCT(DisplayName="Run State Machine", Category="Core")
 struct FSceneStateMachineTask : public FSceneStateTask
 {
 	GENERATED_BODY()

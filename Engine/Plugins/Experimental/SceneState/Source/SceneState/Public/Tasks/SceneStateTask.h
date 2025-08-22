@@ -25,6 +25,12 @@ namespace UE::SceneState
 	}
 }
 
+/**
+ * Base class for Tasks.
+ * Tasks are immutable in execution time, and so are meant to only hold logic and template read-only data.
+ * Each Task has a Task Instance Type that is allocated and used for instance data that the task can then mutate.
+ * @see FSceneStateTaskInstance
+ */
 USTRUCT(meta=(Hidden))
 struct FSceneStateTask
 {
@@ -60,14 +66,31 @@ struct FSceneStateTask
 	/** Finds the Task Instance for the given Execution Instance */
 	SCENESTATE_API FStructView FindTaskInstance(const FSceneStateExecutionContext& InContext) const;
 
+	/**
+	 * Called when the State holding the Task first starts.
+	 * This is called for all tasks held by the state even if these tasks end up not running, or run at a later time.
+	 */
 	SCENESTATE_API void Setup(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 
+	/**
+	 * Called once the State processes that the Task has all its prerequisites met.
+	 * Applies and property bindings to the task and calls OnStart().
+	 */
 	SCENESTATE_API void Start(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 
+	/**
+	 * Called by the State each Tick.
+	 * OnTick() gets called if the Task is running and set to Tickable (see TaskFlags)
+	 */
 	SCENESTATE_API void Tick(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, float InDeltaSeconds) const;
 
+	/**
+	 * Called to Stop the Task, because it either finished or was forcibly stopped by the state
+	 * @see ESceneStateTaskStopReason
+	 */
 	SCENESTATE_API void Stop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const;
 
+	/** Calls Stop with stop reason being that the task has finished */
 	SCENESTATE_API void Finish(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 
 	uint16 GetParentStateIndex() const
@@ -127,18 +150,28 @@ protected:
 		return nullptr;
 	}
 
+	/**
+	 * Called when the State holding the Task first starts.
+	 * This is called for all tasks held by the state even if these tasks end up not running, or run at a later time.
+	 */
 	virtual void OnSetup(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 	{
 	}
 
+	/** Called once the State processes that the Task has all its prerequisites met. */
 	virtual void OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 	{
 	}
 
+	/** Called by the State each Tick if the Task is set to Tick via its TaskFlags */
 	virtual void OnTick(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, float InDeltaSeconds) const
 	{
 	}
 
+	/**
+	 * Called when the Task has finished or forcibly stopped by the state
+	 * @see ESceneStateTaskStopReason
+	 */
 	virtual void OnStop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const
 	{
 	}

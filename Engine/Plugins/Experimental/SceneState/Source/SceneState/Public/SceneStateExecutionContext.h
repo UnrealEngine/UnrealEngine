@@ -71,6 +71,7 @@ struct FSceneStateExecutionContext
 	/** Gets the registry that this context is registered to */
 	TWeakPtr<const UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
 
+	/** Gets the binding collection owned by the generated class */
 	const FSceneStateBindingCollection* GetBindingCollection() const;
 
 	/** Returns the Player Debug Name for logging purposes */
