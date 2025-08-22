@@ -293,14 +293,6 @@ private:
 	UPROPERTY(EditAnywhere, Replicated, Category = Spline, meta=(EditCondition="bLoopPositionOverride"))
 	float LoopPosition;
 
-	/** Material used for rendering spline segments. */
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> LineMaterial = nullptr;
-
-	/** Material used for rendering spline points. */
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PointMaterial = nullptr;
-	
 public:
 	/** Default up vector in local space to be used when calculating transforms along the spline */
 	UPROPERTY(EditAnywhere, Replicated, BlueprintReadWrite, Category = Spline, meta=(Spatial))
@@ -356,7 +348,6 @@ public:
 
 #if UE_ENABLE_DEBUG_DRAWING
 	//~ Begin UPrimitiveComponent Interface.
-	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	ENGINE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 #endif
 	
