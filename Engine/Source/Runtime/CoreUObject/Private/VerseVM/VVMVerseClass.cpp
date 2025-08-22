@@ -55,7 +55,6 @@ const FName UVerseClass::PackageRelativeVersePathTagName("PackageRelativeVersePa
 const FName UVerseClass::InitCDOFunctionName(TEXT("$InitCDO"));
 const FName UVerseClass::StructPaddingDummyName(TEXT("$StructPaddingDummy"));
 const FTopLevelAssetPath UVerseClass::VerseClassTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseClass"));
-UVerseClass::FOnPropertyRemoved UVerseClass::OnPropertyRemoved;
 
 UVerseClass::UVerseClass(
 	EStaticConstructor,
@@ -284,12 +283,6 @@ void UVerseClass::PreloadChildren(FArchive& Ar)
 		}
 	}
 #endif
-}
-
-FProperty* UVerseClass::CustomFindProperty(const FName InName) const
-{
-	OnPropertyRemoved.Broadcast(this, InName);
-	return nullptr;
 }
 
 FString UVerseClass::GetAuthoredNameForField(const FField* Field) const

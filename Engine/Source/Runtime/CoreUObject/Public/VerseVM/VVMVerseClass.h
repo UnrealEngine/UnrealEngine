@@ -173,7 +173,6 @@ private:
 	//~ Begin UStruct interface
 	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
-	COREUOBJECT_API virtual FProperty* CustomFindProperty(const FName InName) const override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
 	//~ End UStruct interface
 
@@ -302,10 +301,6 @@ public:
 	 * @param  InArchetype The archetype of InObject
 	 */
 	COREUOBJECT_API static bool ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype);
-
-	// Delegate for detecting unresolved properties during reinstancing
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPropertyRemoved, const UVerseClass* Class, FName PropertyName);
-	COREUOBJECT_API static FOnPropertyRemoved OnPropertyRemoved;
 
 	void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
 	{
