@@ -31,8 +31,8 @@ public:
 	FLiveLinkHubPlaybackController();
 	virtual ~FLiveLinkHubPlaybackController() override;
 
-	/** Create the playback widget. */
-	TSharedRef<SWidget> MakePlaybackWidget();
+	/** Get the playback widget and create it if it doesn't exists. */
+	TSharedRef<SWidget> GetPlaybackWidget();
 
 	/** Apply the recording's preset then prepare the data needed to playback. */
 	void PreparePlayback(ULiveLinkRecording* InLiveLinkRecording);
@@ -78,6 +78,9 @@ public:
 	 */
 	void UnloadRecordingPackage(const TWeakObjectPtr<UPackage>& InPackage, bool bUnloadNextTick = false);
 	
+	/** Create a pop up window that shows available recordings to play. */
+	void OnSelectRecording();
+
 	/** Go to a specific time. */
 	void GoToTime(FQualifiedFrameTime InTime);
 	
@@ -104,7 +107,6 @@ public:
 
 	/** Retrieve the current framerate. */
 	FFrameRate GetFrameRate() const;
-
 
 	/** Retrieve buffered frame range. */
 	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> GetBufferedFrameRanges() const;
@@ -164,6 +166,12 @@ public:
 	FTSSimpleMulticastDelegate& OnPlaybackReady()
 	{
 		return PlaybackReadyDelegate;
+	}
+
+	/** Set whether the playback tab should be closed when the eject button is pressed. */
+	void SetClosePlaybackTabOnEject(bool bCloseOnEject)
+	{
+		bClosePlaybackTabOnEject = bCloseOnEject;
 	}
 	
 	/** Create the playback thread. */
@@ -227,6 +235,8 @@ private:
 	void UnpausePlaybackSubjects() const;
 
 private:
+	/** Cached pointer to the playback widget. */
+	TWeakPtr<SWidget> PlaybackWidget;
 	/** If the system has established a connection with the client. */
 	bool bIsReady = false;
 	/** Flag for terminating the thread loop */
@@ -284,6 +294,12 @@ private:
 	/** The last sent static frame index. Used to ensure we only send static data when necessary. */
 	TMap<FLiveLinkSubjectKey, int32> LastStaticFrameIndex;
 
+	/** Window that displays the list of recordings that can be played back. */
+	TSharedPtr<class SWindow> RecordingPickerWindow;
+
 	/** Keeps track of whether the recording was paused when starting to scrub to ensure we don't pause if we scrub while playing. */
 	bool bStartedScrubbingPaused = false;
+
+	/** Whether to close the playback tab when ejecting a recording. */
+	bool bClosePlaybackTabOnEject = false;
 };

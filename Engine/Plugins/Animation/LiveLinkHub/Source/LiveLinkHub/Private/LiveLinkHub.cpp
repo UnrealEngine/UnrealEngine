@@ -19,6 +19,7 @@
 #include "LiveLinkHubCommands.h"
 #include "LiveLinkHubCrashRecovery.h"
 #include "LiveLinkHubCreatorAppMode.h"
+#include "LiveLinkHubPlaybackAppMode.h"
 #include "LiveLinkHubMessageBusSourceSettings.h"
 #include "LiveLinkHubModule.h"
 #include "LiveLinkHubSubjectSettings.h"
@@ -176,6 +177,7 @@ void FLiveLinkHub::InitializePostEngineInit()
 	// Note: Registering modes *must* happen after the layout was restored, since RestoreLayout will initiate the asset editor. 
 	// Otherwise, the mode tabs will get registered with the global tab manager instead of the host app's tab manager.
 	AddLiveLinkHubApplicationMode("CreatorMode", MakeShared<FLiveLinkHubCreatorAppMode>(SharedThis<FLiveLinkHubApplicationBase>(this)));
+	AddLiveLinkHubApplicationMode("PlaybackMode", MakeShared<FLiveLinkHubPlaybackAppMode>(SharedThis<FLiveLinkHubApplicationBase>(this)));
 
 	for (ILiveLinkHubApplicationModeFactory* Factory : IModularFeatures::Get().GetModularFeatureImplementations<ILiveLinkHubApplicationModeFactory>(ILiveLinkHubApplicationModeFactory::ModularFeatureName))
 	{

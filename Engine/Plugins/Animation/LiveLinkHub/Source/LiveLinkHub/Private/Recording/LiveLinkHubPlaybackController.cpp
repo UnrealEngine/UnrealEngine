@@ -25,6 +25,8 @@
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 
+#define LOCTEXT_NAMESPACE "LiveLinkHubPlayback"
+
 /**
  * Thread safe way to load and store a FQualifiedFrameTime. This is necessary because atomic<FQualifiedFrameTime> isn't
  * necessarily cross platform compatible when performing copy operations.
@@ -93,10 +95,15 @@ FLiveLinkHubPlaybackController::~FLiveLinkHubPlaybackController()
 	}
 }
 
-TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
+TSharedRef<SWidget> FLiveLinkHubPlaybackController::GetPlaybackWidget()
 {
-	return SNew(SLiveLinkHubPlaybackWidget)
-		.Visibility_Lambda([this]() { return IsInPlayback() ? EVisibility::Visible : EVisibility::Collapsed; })
+	if (TSharedPtr<SWidget> WidgetPtr = PlaybackWidget.Pin())
+	{
+		return WidgetPtr.ToSharedRef();
+	}
+
+	return SAssignNew(PlaybackWidget, SLiveLinkHubPlaybackWidget)
+		.Visibility_Lambda([this]() { return IsInPlayback() || !bClosePlaybackTabOnEject ? EVisibility::Visible : EVisibility::Collapsed; })
 		.IsPlaybackEnabled_Raw(this, &FLiveLinkHubPlaybackController::IsReady)
 		.IsUpgrading_Lambda([this]()
 		{
@@ -139,16 +146,35 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 		})
 		.OnPreviousFrame_Lambda([this]()
 		{
-			GoToTime(FQualifiedFrameTime(FFrameTime(GetCurrentFrame() - 1), GetFrameRate()));
+			FQualifiedFrameTime CurrentTimeCopy = GetCurrentTime();
+			CurrentTimeCopy.Time -= 1;
+
+			// Clamp to selection start/end.
+			if (CurrentTimeCopy.AsSeconds() < GetSelectionStartTime().AsSeconds())
+			{
+				CurrentTimeCopy = IsLooping() ? GetSelectionEndTime() : GetSelectionStartTime();
+			}
+
+			GoToTime(CurrentTimeCopy);
 		})
 		.OnNextFrame_Lambda([this]()
 		{
-			GoToTime(FQualifiedFrameTime(FFrameTime(GetCurrentFrame() + 1), GetFrameRate()));
+			FQualifiedFrameTime CurrentTimeCopy = GetCurrentTime();
+			CurrentTimeCopy.Time += 1;
+
+			// Clamp to selection start/end.
+			if (CurrentTimeCopy.AsSeconds() >= GetSelectionEndTime().AsSeconds())
+			{
+				CurrentTimeCopy = IsLooping() ? GetSelectionStartTime() : GetSelectionEndTime();
+			}
+
+			GoToTime(CurrentTimeCopy);
 		})
 		.OnExitPlayback_Lambda([this]()
 		{
-			EjectAndUnload();
+			EjectAndUnload([]() {}, nullptr, bClosePlaybackTabOnEject);
 		})
+		.OnSelectRecording_Raw(this, &FLiveLinkHubPlaybackController::OnSelectRecording)
 		.SetCurrentTime_Raw(this, &FLiveLinkHubPlaybackController::GoToTime)
 		.GetViewRange_Lambda([this]()
 		{
@@ -211,6 +237,18 @@ void FLiveLinkHubPlaybackController::ResumePlayback()
 
 void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveLinkRecording)
 {
+	if (RecordingPickerWindow)
+	{
+		// If we spawned a recording picker window, let's close it.
+		RecordingPickerWindow->RequestDestroyWindow();
+
+		// Set focus on playback widget so player can press spacebar to play right away.
+		if (TSharedPtr<SWidget> WidgetPtr = PlaybackWidget.Pin())
+		{
+			FSlateApplication::Get().SetUserFocus(0, WidgetPtr);
+		}
+	}
+
 	if (InLiveLinkRecording == nullptr)
 	{
 		UE_LOG(LogLiveLinkHub, Warning, TEXT("Started a recording playback with an invalid recording."));
@@ -482,6 +520,22 @@ void FLiveLinkHubPlaybackController::UnloadRecordingPackage(const TWeakObjectPtr
 	else
 	{
 		UnloadPackage();
+	}
+}
+
+void FLiveLinkHubPlaybackController::OnSelectRecording()
+{
+	SAssignNew(RecordingPickerWindow, SWindow)
+		.Title(LOCTEXT("PickRecordingTitle", "Pick a recording."))
+		.ClientSize(FVector2D(750, 440))
+		.SizingRule(ESizingRule::UserSized)
+		[
+			FLiveLinkHub::Get()->GetRecordingListController()->MakeRecordingList()
+		];
+
+	if (GEditor)
+	{
+		GEditor->EditorAddModalWindow(RecordingPickerWindow.ToSharedRef());
 	}
 }
 
@@ -789,3 +843,5 @@ void FLiveLinkHubPlaybackController::UnpausePlaybackSubjects() const
 		Client->UnpauseSubject_AnyThread(Subject.SubjectName);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

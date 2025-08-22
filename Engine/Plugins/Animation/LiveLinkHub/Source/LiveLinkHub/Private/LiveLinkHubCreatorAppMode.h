@@ -228,7 +228,7 @@ public:
 
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override
 	{
-		return FLiveLinkHub::Get()->GetPlaybackController()->MakePlaybackWidget();
+		return FLiveLinkHub::Get()->GetPlaybackController()->GetPlaybackWidget();
 	}
 
 	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override

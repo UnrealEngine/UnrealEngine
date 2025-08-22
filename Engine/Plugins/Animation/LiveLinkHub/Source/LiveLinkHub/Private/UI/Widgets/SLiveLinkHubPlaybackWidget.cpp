@@ -13,7 +13,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSpinBox.h"
-
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #define LOCTEXT_NAMESPACE "SLiveLinkHubPlaybackWidget"
 
@@ -29,6 +29,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 	OnNextFrameDelegate = InArgs._OnNextFrame;
 
 	OnExitPlaybackDelegate = InArgs._OnExitPlayback;
+	OnSelectRecordingDelegate = InArgs._OnSelectRecording;
 
 	OnGetPausedDelegate = InArgs._IsPaused;
 	OnGetIsInReverseDelegate = InArgs._IsInReverse;
@@ -86,7 +87,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 				SNew(SBox)
 				.IsEnabled(IsPlaybackEnabled)
 				[
-					SNew(SLiveLinkHubTimeSlider)
+					SAssignNew(TimeSlider, SLiveLinkHubTimeSlider)
 					.IsEnabled(IsPlaybackEnabled)
 					.BaseArgs(SSimpleTimeSlider::FArguments()
 					.ClampRangeHighlightSize(0.35f)
@@ -235,17 +236,37 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 				.Padding(FMargin(12.0, 0.0, 0.0, 0.0))
 				.AutoWidth()
 				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-					.ContentPadding(FMargin(2.0f))
-					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed)
-					.ToolTipText(LOCTEXT("EjectButtonToolTip", "Exit Playback"))
+					SNew(SWidgetSwitcher)
+					.WidgetIndex_Lambda([IsPlaybackEnabled]() { return IsPlaybackEnabled.Get() ? 0 : 1; })
+					+ SWidgetSwitcher::Slot()
 					[
-						SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("LevelViewport.EjectActorPilot.Small"))
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+						.ContentPadding(FMargin(2.0f))
+						.IsEnabled(IsPlaybackEnabled)
+						.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed)
+						.ToolTipText(LOCTEXT("EjectButtonToolTip", "Exit Playback"))
+						[
+							SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("LevelViewport.EjectActorPilot.Small"))
+								.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						]
+					]
+					+ SWidgetSwitcher::Slot()
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+						.ContentPadding(FMargin(2.0f))
+						.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnSelectRecordingPressed)
+						.ToolTipText(LOCTEXT("SelectRecordingToolTip", "Select a recording."))
+						[
+							SNew(SImage)
+							.Image(LiveLinkStyle->GetBrush(TEXT("LiveLinkHub.Playback.Icon")))
 							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						]
 					]
 				]
+
 				+SHorizontalBox::Slot()
 				.Padding(12.f, 0.f, 0.f, 0.f)
 				[
@@ -330,53 +351,155 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 	];
 }
 
+void SLiveLinkHubPlaybackWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (!IsPlaybackEnabled())
+	{
+		return;
+	}
+
+	if (KeyDown[(uint8)EScrubDirection::Left])
+	{
+		KeyDownCounter[(uint8)EScrubDirection::Left]++;
+	}
+
+	if (KeyDown[(uint8)EScrubDirection::Right])
+	{
+		KeyDownCounter[(uint8)EScrubDirection::Right]++;
+	}
+
+	if (KeyDownCounter[(uint8)EScrubDirection::Left] > MinFramesToBeginScrubbing)
+	{
+		// This controls the rate of play when scrubbing.
+		if (KeyDownScrubCounter++ >= FramesBetweenKeyDownScrub)
+		{
+			OnPreviousFramePressed();
+			KeyDownScrubCounter = 0;
+		}
+	}
+	else if (KeyDownCounter[(uint8)EScrubDirection::Right] > MinFramesToBeginScrubbing)
+	{
+		// This controls the rate of play when scrubbing.
+		if (KeyDownScrubCounter++ >= FramesBetweenKeyDownScrub)
+		{
+			OnNextFramePressed();
+			KeyDownScrubCounter = 0;
+		}
+	}
+}
+
+FReply SLiveLinkHubPlaybackWidget::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	// Forward focus to the time slider widget to allow 
+	if (InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+	{
+		FSlateApplication::Get().SetUserFocus(0, TimeSlider);
+	}
+
+	return FReply::Handled();
+}
+
+void SLiveLinkHubPlaybackWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	KeyDown[(uint8)EScrubDirection::Left] = false;
+	KeyDown[(uint8)EScrubDirection::Right] = false;
+
+	KeyDownCounter[(uint8)EScrubDirection::Left] = 0;
+	KeyDownCounter[(uint8)EScrubDirection::Right] = 0;
+	KeyDownScrubCounter = 0;
+}
+
+FReply SLiveLinkHubPlaybackWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::Left || InKeyEvent.GetKey() == EKeys::BackSpace)
+	{
+		KeyDown[(uint8)EScrubDirection::Left] = true;
+	}
+	else if (InKeyEvent.GetKey() == EKeys::Right)
+	{
+		KeyDown[(uint8)EScrubDirection::Right] = true;
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SLiveLinkHubPlaybackWidget::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::Left || InKeyEvent.GetKey() == EKeys::BackSpace)
+	{
+		KeyDown[(uint8)EScrubDirection::Left] = false;
+		KeyDownCounter[(uint8)EScrubDirection::Left] = 0;
+		KeyDownScrubCounter = 0;
+		return OnPreviousFramePressed().SetUserFocus(AsShared()); // Set focus to prevent navigating on buttons
+	}
+	else if (InKeyEvent.GetKey() == EKeys::Right)
+	{
+		KeyDown[(uint8)EScrubDirection::Right] = false;
+		KeyDownCounter[(uint8)EScrubDirection::Right] = 0;
+		KeyDownScrubCounter = 0;
+		return OnNextFramePressed().SetUserFocus(AsShared()); // Set focus to prevent navigating on buttons
+	}
+	else if (InKeyEvent.GetKey() == EKeys::SpaceBar || InKeyEvent.GetKey() == EKeys::Enter)
+	{
+		OnPlayForwardPressed();
+	}
+
+	return FReply::Unhandled();
+}
+
 FReply SLiveLinkHubPlaybackWidget::OnPlayForwardPressed()
 {
 	OnPlayForwardDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnPlayReversePressed()
 {
 	OnPlayReverseDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnFirstFramePressed()
 {
 	OnFirstFrameDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnLastFramePressed()
 {
 	OnLastFrameDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnPreviousFramePressed()
 {
 	OnPreviousFrameDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnNextFramePressed()
 {
 	OnNextFrameDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnLoopPressed()
 {
 	check(OnSetLoopingDelegate.IsBound() && OnGetLoopingDelegate.IsBound());
 	OnSetLoopingDelegate.Execute(!OnGetLoopingDelegate.Execute());
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
 }
 
 FReply SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed()
 {
 	OnExitPlaybackDelegate.ExecuteIfBound();
-	return FReply::Handled();
+	return HandleAndFocusTimeSlider();
+}
+
+FReply SLiveLinkHubPlaybackWidget::OnSelectRecordingPressed()
+{
+	OnSelectRecordingDelegate.ExecuteIfBound();
+	return HandleAndFocusTimeSlider();
 }
 
 void SLiveLinkHubPlaybackWidget::SetCurrentTime(double InTime)
@@ -670,6 +793,11 @@ float SLiveLinkHubPlaybackWidget::GetUpgradePercent() const
 bool SLiveLinkHubPlaybackWidget::IsPlaybackEnabled() const
 {
 	return IsPlaybackEnabledDelegate.Execute();
+}
+
+FReply SLiveLinkHubPlaybackWidget::HandleAndFocusTimeSlider() const
+{
+	return FReply::Handled().SetUserFocus(TimeSlider.ToSharedRef());
 }
 
 #undef LOCTEXT_NAMESPACE

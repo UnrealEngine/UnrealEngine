@@ -45,6 +45,8 @@ public:
 	SLATE_EVENT(FOnButtonPressed, OnNextFrame)
 	/** When the eject button is pressed. */
 	SLATE_EVENT(FOnButtonPressed, OnExitPlayback)
+	/** When the select recording button is pressed. */
+	SLATE_EVENT(FOnButtonPressed, OnSelectRecording)
 	/** Is the recording looping? */
 	SLATE_EVENT(FOnGetChecked, IsLooping)
 	/** Set the loop state of the recording. */
@@ -95,6 +97,16 @@ public:
 	 */
 	void Construct(const FArguments& InArgs);
 
+protected:
+	//~ Begin SWidget interface
+	virtual bool SupportsKeyboardFocus() const { return true; }
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget interface
+
 private:
 	/** When play forward is pressed. */
 	FReply OnPlayForwardPressed();
@@ -110,6 +122,8 @@ private:
 	FReply OnNextFramePressed();
 	/** When loop recording is pressed. */
 	FReply OnLoopPressed();
+	/** When using wishes to select a recording to play. */
+	FReply OnSelectRecordingPressed();
 	/** When recording is exited. */
 	FReply OnExitPlaybackPressed();
 
@@ -191,6 +205,9 @@ private:
 
 	/** Returns whether the playback widgets should be enabled or not by calling the IsPlaybackEnabledDelegate delegate. */
 	bool IsPlaybackEnabled() const;
+
+	/** Returns a FReply::Handled() and focuses the time slider. Useful so the user can click the play button but scrub using left and right keys. */
+	FReply HandleAndFocusTimeSlider() const;
 private:
 	/** Delegate for pressing play forward. */
 	FOnButtonPressed OnPlayForwardDelegate;
@@ -212,6 +229,9 @@ private:
 
 	/** Delegate for exiting the current recording. */
 	FOnButtonPressed OnExitPlaybackDelegate;
+
+	/** Delegate for selecting a recording to play. */
+	FOnButtonPressed OnSelectRecordingDelegate;
 
 	/** Delegate checking if the recording playback is enabled */
 	FOnGetChecked IsPlaybackEnabledDelegate;
@@ -278,4 +298,29 @@ private:
 
 	/** The format to display/edit values in. */
 	EFrameNumberDisplayFormats DisplayFormat = EFrameNumberDisplayFormats::NonDropFrameTimecode;
+
+	/** Holds the LiveLinkHubTimeSlider widget. */
+	TSharedPtr<SWidget> TimeSlider;
+
+	/** Helper enum to track KeyDown state. */
+	enum class EScrubDirection : uint8
+	{
+		Left,
+		Right
+	};
+
+	/** Keeps track of how many frames since the left and right key have been pressed. */
+	uint32 KeyDownCounter[2] = { 0, 0 };
+
+	/** Keeps track of whether the left or right key is being pressed. */
+	bool KeyDown[2] = { 0, 0 };
+
+	/** Counter used to advance the recording while holding down left or right key. */
+	uint8 KeyDownScrubCounter = 0;
+
+	/** Number of frames to wait between advancing the frame while a key is held down.*/
+	static constexpr uint8 FramesBetweenKeyDownScrub = 3;
+
+	/** Minimum number of frames to consider a frame pressed as being held down for scrubbing (vs. tapping it for a single frame jump). */
+	static constexpr uint8 MinFramesToBeginScrubbing = 30;
 };
