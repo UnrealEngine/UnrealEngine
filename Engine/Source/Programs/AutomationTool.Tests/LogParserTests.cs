@@ -864,7 +864,7 @@ namespace AutomationTool.Tests
 			// Summary
 			const int SummaryIndex = 2;
 			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer"));
-			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/../../../../../Engine/Binaries/ThirdParty/FreeImage/Linux/libfreeimage-3.18.0.so+0x3e5ad5", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
+			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/../../../../../Engine/Binaries/ThirdParty/FreeImage/Linux/libfreeimage-3.18.0.so", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
 			Assert.AreEqual("std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>::find(char, unsigned long) const", logEvents[SummaryIndex].GetProperty("Symbol").ToString());
 			Assert.AreEqual("data race", logEvents[SummaryIndex].GetProperty("SummaryReason").ToString());
 		}
@@ -887,7 +887,7 @@ namespace AutomationTool.Tests
 			// Summary
 			const int SummaryIndex = 2;
 			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer"));
-			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so+0x192eee5", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
+			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
 			Assert.AreEqual("", logEvents[SummaryIndex].GetProperty("Symbol").ToString());
 			Assert.AreEqual("data race", logEvents[SummaryIndex].GetProperty("SummaryReason").ToString());
 		}
@@ -1183,7 +1183,7 @@ namespace AutomationTool.Tests
 			CheckEventGroup(logEvents, 0, 183, LogLevel.Error, KnownLogEvents.Sanitizer_Address);
 
 			// Summary
-			Assert.AreEqual("eboot.bin+0x4c55d3", logEvents[58].GetProperty("SummarySourceFile").ToString());
+			Assert.AreEqual("eboot.bin", logEvents[58].GetProperty("SummarySourceFile").ToString());
 			Assert.AreEqual("eboot.bin+0x4c55d3", logEvents[58].GetProperty("Symbol").ToString());
 			Assert.AreEqual("use-after-poison", logEvents[58].GetProperty("SummaryReason").ToString());
 		}

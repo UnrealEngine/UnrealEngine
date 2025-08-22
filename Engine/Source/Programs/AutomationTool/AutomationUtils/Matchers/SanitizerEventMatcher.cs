@@ -65,11 +65,11 @@ namespace AutomationUtils.Matchers
 		public static readonly Regex SummaryPattern = new Regex(
 			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
 			@"(?<SummaryReason>[\w\s\-\(\)]+)\s" +
-			@"\(?(?<SourceFile>(\/|\w:).+?)\)?" +
+			@"\(?(?<SourceFile>(\/|\w:)?.+?)(\+0[x|X][a-fA-F0-9]+)?\)?" +
 			@"(:(?<Line>\d+?))?" +
 			@"(:(?<Column>\d+?))?" +
 			@"(\s+\(BuildId:\s+[0-9a-f]+\))?" +
-			@"(\s+in\s+(?<Symbol>.+))?$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);	
+			@"(\s+(in|at)\s+(\((?<Symbol>.+)\)|(?<Symbol>.+)))?$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);	
 
 		/// <summary>
 		/// Convert SanitizerName to EventId
