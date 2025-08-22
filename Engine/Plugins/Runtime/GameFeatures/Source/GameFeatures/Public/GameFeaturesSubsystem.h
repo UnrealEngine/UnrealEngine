@@ -588,6 +588,9 @@ public:
 	/** Determines if a plugin is in the Active state.*/
 	UE_API bool IsGameFeaturePluginActive(const FString& PluginURL, bool bCheckForActivating = false) const;
 
+	/** Determines if a plugin is in the Active state.*/
+	UE_API bool IsGameFeaturePluginActiveByName(FStringView PluginName, bool bCheckForActivating = false) const;
+
 	/** Determines if a plugin is up to date or needs an update. Returns true if an update is available.*/
 	UE_API bool DoesGameFeaturePluginNeedUpdate(const FString& PluginURL) const;
 
