@@ -3413,6 +3413,15 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 	}
 }
 
+void UMaterialInstance::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+#if WITH_EDITOR
+	ValidateStaticPermutationAllowed();
+#endif
+}
+
 void UMaterialInstance::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
@@ -3687,7 +3696,10 @@ bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialIn
 	UMaterialInstance* ParentAsInstance = Cast<UMaterialInstance>(CandidateParent);
 	if (ParentAsInstance && !IsStaticPermutationAllowedForCandidateParent(ParentAsInstance->Parent))
 	{
-		return false;
+		UE_LOG(LogMaterial, Warning,
+			   TEXT("MaterialInstance '%s' cannot allow static parameter permutations because its parent '%s' ultimately derives from a restricted material."),
+			   *this->GetName(),
+			   *CandidateParent->GetName());
 	}
 
 	// Allow candidate material if it is included in base game.
@@ -3732,6 +3744,13 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 
 		SetParentInternal(nullptr, true);
 		bDisallowStaticParameterPermutations = false;
+	}
+
+	// If static switches are disabled, clear any latent existing switche
+	if (bDisallowStaticParameterPermutations)
+	{
+		StaticParametersRuntime.Empty();
+		bHasStaticPermutationResource = false;
 	}
 }
 
