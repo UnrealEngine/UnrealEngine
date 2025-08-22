@@ -457,7 +457,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Context->ComputeGraph->UpdateResources);
 
-			Context->ComputeGraph->UpdateResources();
+			Context->ComputeGraph->UpdateResources(/*bSync=*/!ComputeFramework::IsDeferredCompilation());
 
 			SleepUntilNextFrame();
 			return false;

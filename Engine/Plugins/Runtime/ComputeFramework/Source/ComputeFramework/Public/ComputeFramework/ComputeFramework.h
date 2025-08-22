@@ -18,7 +18,7 @@ namespace ComputeFramework
 	COMPUTEFRAMEWORK_API bool IsEnabled();
 
 	/** Returns true if compute graphs are compiled on first use instead of on PostLoad(). */
-	bool IsDeferredCompilation();
+	COMPUTEFRAMEWORK_API bool IsDeferredCompilation();
 
 	/** Rebuild all compute graphs. */
 	COMPUTEFRAMEWORK_API void RebuildComputeGraphs();

@@ -19,6 +19,7 @@
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
 
+#include "ComputeFramework/ComputeFramework.h"
 #include "ComputeFramework/ComputeKernel.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -884,7 +885,7 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateResources);
 
 		// Compile shader resources and create render proxies.
-		ComputeGraph->UpdateResources();
+		ComputeGraph->UpdateResources(/*bSync=*/!ComputeFramework::IsDeferredCompilation());
 	}
 }
 
