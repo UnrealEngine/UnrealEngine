@@ -111165,6 +111165,7 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCalibrationProcessing/Content/Python/calibration_auto_frame_selection_example.py" Hash="0281fb6836bd5d10303377f17fd3ad25c7a1cb19" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCalibrationProcessing/Content/Python/calibration_example.py" Hash="0c7c4639a917d18ecccf6ee691901399513df5ff" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCalibrationProcessing/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/5_7/stub.txt" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Animation/ABP_AnimationPreview.uasset" Hash="64d44cfa08be0f8f11e66aef69e7cada337b5275" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Animation/ABP_Clothing_PostProcess.uasset" Hash="cb0e31948efb22dc2a48a99c2728c57584ac32e3" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Animation/ABP_MH_LiveLink.uasset" Hash="3b2047581bcafd45b20279d2086a884b06dd5286" />
