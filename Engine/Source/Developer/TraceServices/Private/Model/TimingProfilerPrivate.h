@@ -3,7 +3,7 @@
 #pragma once
 
 #include "TraceServices/Model/TimingProfiler.h"
-#include "Common/SlabAllocator.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 #include "Model/MonotonicTimeline.h"
 #include "Model/Tables.h"
 

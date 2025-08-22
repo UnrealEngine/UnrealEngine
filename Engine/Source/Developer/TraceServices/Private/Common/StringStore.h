@@ -4,11 +4,11 @@
 
 #include "CoreTypes.h"
 
-#include "Common/SlabAllocator.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "HAL/CriticalSection.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 
 namespace TraceServices
 {

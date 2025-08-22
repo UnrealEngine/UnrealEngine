@@ -6,7 +6,7 @@
 #include "TraceServices/Containers/Tables.h"
 #include "Templates/Function.h"
 #include "Common/PagedArray.h"
-#include "Common/SlabAllocator.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 
 namespace TraceServices
 {

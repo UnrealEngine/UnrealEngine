@@ -3,7 +3,7 @@
 #pragma once
 
 #include "TraceServices/Model/NetProfiler.h"
-#include "Common/SlabAllocator.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 #include "Model/Tables.h"
 
 namespace TraceServices

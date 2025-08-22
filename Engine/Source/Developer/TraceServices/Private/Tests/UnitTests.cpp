@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CoreMinimal.h"
-#include "Common/SlabAllocator.h"
 #include "Common/PagedArray.h"
 #include "Misc/AutomationTest.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, "System.Insights.Analysis.PagedArrayFiltering", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 

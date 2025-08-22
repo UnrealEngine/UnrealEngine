@@ -4,7 +4,7 @@
 
 #include "TraceServices/Model/Counters.h"
 #include "TraceServices/Model/LoadTimeProfiler.h"
-#include "Common/SlabAllocator.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 #include "Common/PagedArray.h"
 #include "Common/StringStore.h"
 #include "Model/MonotonicTimeline.h"

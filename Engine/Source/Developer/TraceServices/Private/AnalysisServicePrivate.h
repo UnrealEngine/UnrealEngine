@@ -4,8 +4,8 @@
 
 #include "AnalysisCache.h"
 #include "Containers/HashTable.h"
-#include "Common/SlabAllocator.h"
 #include "Common/StringStore.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 
 // TraceAnalysis
 #include "Trace/Analysis.h"
