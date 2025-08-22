@@ -73,7 +73,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					issue.Keys.AddSourceFiles(issueEvent);
 					issue.Metadata.Add(CompileTypeAnnotation, compileType);
 					_issues.Add(issue);
-					issueEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", fingerprintType, issueEvent.Render());
+					issueEvent.AuditLogger?.LogDebug("{IssueType} issue added for event: '{Event}'", fingerprintType, issueEvent.Render());
 
 					return true;
 				}

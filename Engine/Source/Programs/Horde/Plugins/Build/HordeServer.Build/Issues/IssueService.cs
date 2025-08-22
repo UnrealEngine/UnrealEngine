@@ -814,7 +814,7 @@ namespace HordeServer.Issues
 					issue.Type = $"{issue.Type}:{group}";
 					foreach (IssueEvent e in issue.Events)
 					{
-						e.AuditLogger?.LogDebug("Fingerprint: '{Type}' modified by node annotation: '{Group}'", issue.Type, group);
+						e.AuditLogger?.LogDebug("Fingerprint: '{IssueType}' modified by node annotation: '{Group}'", issue.Type, group);
 					}
 				}
 			}

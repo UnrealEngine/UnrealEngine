@@ -44,7 +44,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					group.Events.Add(issueEvent);
 
 					_issues.Add(group);
-					issueEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", group.Type, issueEvent.Render());
+					issueEvent.AuditLogger?.LogDebug("{IssueType} issue added for event: '{Event}'", group.Type, issueEvent.Render());
 					return true;
 				}
 			}
