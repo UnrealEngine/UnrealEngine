@@ -493,8 +493,14 @@ namespace AutomatedPerfTest
 				AddLinkToReport(Report, PRSReportName, PRSReportLink);
 			}
 
+			Report.SetMetadata("PerfType", GetSubtestName(Config));
+			Report.SetMetadata("PerfTest", string.IsNullOrEmpty(Config.TestID)? "Default" : Config.TestID);
+
 			return Report;
 		}
+
+		/// <inheritdoc/>
+		protected override string HordeReportTestKey => base.HordeReportTestKey + (string.IsNullOrEmpty(GetCachedConfiguration().TestID) ? "" : $".{GetCachedConfiguration().TestID}");
 
 		/// <summary>
 		/// Get report type for current configuration

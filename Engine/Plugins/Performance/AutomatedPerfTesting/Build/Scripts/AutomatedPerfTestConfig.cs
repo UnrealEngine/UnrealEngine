@@ -235,6 +235,10 @@ namespace AutomatedPerfTest
 
 		public override void ApplyToConfig(UnrealAppConfig AppConfig, UnrealSessionRole ConfigRole, IEnumerable<UnrealSessionRole> OtherRoles)
 		{
+			// disable MCP login
+			NoMCP = true;
+			RequiresLogin = false;
+
 			base.ApplyToConfig(AppConfig, ConfigRole, OtherRoles);
 
 			// Let the app know if we need to use extra debug memory before we 
