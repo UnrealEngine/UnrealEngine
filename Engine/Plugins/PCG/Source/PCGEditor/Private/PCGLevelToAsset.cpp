@@ -70,6 +70,12 @@ UPackage* UPCGLevelToAsset::CreateOrUpdatePCGAsset(UWorld* World, const FPCGAsse
 		return nullptr;
 	}
 
+	if (ULevelStreaming::FindStreamingLevel(World->PersistentLevel) != nullptr)
+	{
+		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create asset from sub-level. If level is currently loaded as a sub-level, unload it first and try exporting again."));
+		return nullptr;
+	}
+
 	UPCGLevelToAsset* Exporter = nullptr;
 	if (ExporterSubclass)
 	{
