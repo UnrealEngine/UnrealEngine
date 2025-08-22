@@ -11,11 +11,25 @@
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #endif // WITH_EDITOR
 
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPointFromMeshElement)
 
 #define LOCTEXT_NAMESPACE "PCGPointFromMeshElement"
+
+void UPCGPointFromMeshSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (!StaticMesh.IsNull())
+	{
+		Mesh = StaticMesh;
+		StaticMesh.Reset();
+	}
+#endif // WITH_EDITOR
+}
 
 #if WITH_EDITOR
 FText UPCGPointFromMeshSettings::GetDefaultNodeTitle() const
@@ -25,17 +39,17 @@ FText UPCGPointFromMeshSettings::GetDefaultNodeTitle() const
 
 FText UPCGPointFromMeshSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("PointFromMeshNodeTooltip", "Creates a single point at the origin with an attribute named MeshPathAttributeName containing a SoftObjectPath to the StaticMesh.");
+	return LOCTEXT("PointFromMeshNodeTooltip", "Creates a single point at the origin with an attribute named MeshPathAttributeName containing a SoftObjectPath to the StaticMesh/SkeletalMesh.");
 }
 
 void UPCGPointFromMeshSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	if (StaticMesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGPointFromMeshSettings, StaticMesh)))
+	if (Mesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGPointFromMeshSettings, Mesh)))
 	{
 		return;
 	}
 
-	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Mesh.ToSoftObjectPath());
 
 	OutKeysToSettings.FindOrAdd(MoveTemp(Key)).Emplace(this, /*bCulling=*/false);
 }
@@ -55,7 +69,7 @@ bool FPCGPointFromMeshElement::PrepareDataInternal(FPCGContext* Context) const
 	const UPCGPointFromMeshSettings* Settings = Context->GetInputSettings<UPCGPointFromMeshSettings>();
 	check(Settings);
 
-	if (Settings->StaticMesh.IsNull())
+	if (Settings->Mesh.IsNull())
 	{
 		return true;
 	}
@@ -64,7 +78,7 @@ bool FPCGPointFromMeshElement::PrepareDataInternal(FPCGContext* Context) const
 
 	if (!ThisContext->WasLoadRequested())
 	{
-		return ThisContext->RequestResourceLoad(ThisContext, { Settings->StaticMesh.ToSoftObjectPath() }, !Settings->bSynchronousLoad);
+		return ThisContext->RequestResourceLoad(ThisContext, { Settings->Mesh.ToSoftObjectPath() }, !Settings->bSynchronousLoad);
 	}
 
 	return true;
@@ -79,21 +93,23 @@ bool FPCGPointFromMeshElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGPointFromMeshSettings* Settings = Context->GetInputSettings<UPCGPointFromMeshSettings>();
 	check(Settings);
 
-	if (Settings->StaticMesh.IsNull())
+	if (Settings->Mesh.IsNull())
 	{
 		return true;
 	}
 
-	if (!Settings->StaticMesh.Get())
+	const UObject* MeshObject = Settings->Mesh.Get();
+
+	if (!MeshObject || (!MeshObject->IsA<UStaticMesh>() && !MeshObject->IsA<USkeletalMesh>()))
 	{
-		PCGE_LOG(Error, GraphAndLog, LOCTEXT("LoadStaticMeshFailed", "Failed to load StaticMesh"));
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("LoadStaticMeshFailed", "Failed to load StaticMesh/SkeletalMesh"));
 		return true;
 	}
 
 #if WITH_EDITOR
-	if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGPointFromMeshSettings, StaticMesh)))
+	if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGPointFromMeshSettings, Mesh)))
 	{
-		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->StaticMesh.ToSoftObjectPath()), /*bIsCulled=*/false);
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->Mesh.ToSoftObjectPath()), /*bIsCulled=*/false);
 	}
 #endif // WITH_EDITOR
 
@@ -103,15 +119,26 @@ bool FPCGPointFromMeshElement::ExecuteInternal(FPCGContext* Context) const
 	
 	OutPointData->SetNumPoints(1);
 
-	// Capture StaticMesh bounds
-	const FBox StaticMeshBounds = Settings->StaticMesh->GetBoundingBox();
+	FBox MeshBounds{};
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshObject))
+	{
+		MeshBounds = StaticMesh->GetBoundingBox();
+	}
+	else if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshObject))
+	{
+		MeshBounds = SkeletalMesh->GetBounds().GetBox();
+	}
+	else
+	{
+		checkNoEntry();
+	}
 
-	OutPointData->SetBoundsMin(StaticMeshBounds.Min);
-	OutPointData->SetBoundsMax(StaticMeshBounds.Max);
+	OutPointData->SetBoundsMin(MeshBounds.Min);
+	OutPointData->SetBoundsMax(MeshBounds.Max);
 
 	// Write StaticMesh path to MeshPathAttribute
 	check(OutPointData->Metadata);
-	OutPointData->Metadata->CreateSoftObjectPathAttribute(Settings->MeshPathAttributeName, Settings->StaticMesh.ToSoftObjectPath(), /*bAllowsInterpolation=*/false);
+	OutPointData->Metadata->CreateSoftObjectPathAttribute(Settings->MeshPathAttributeName, Settings->Mesh.ToSoftObjectPath(), /*bAllowsInterpolation=*/false);
 
 	return true;
 }

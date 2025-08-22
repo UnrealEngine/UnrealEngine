@@ -11,7 +11,7 @@
 class UStaticMesh;
 
 /**
-* Sets the bounds on the points according to the mesh(es) provided in the mesh pin.
+* Sets the bounds according to the static or skeletal mesh(es) provided in the mesh pin.
 */
 UCLASS(MinimalAPI, BlueprintType)
 class UPCGBoundsFromMeshSettings : public UPCGSettings

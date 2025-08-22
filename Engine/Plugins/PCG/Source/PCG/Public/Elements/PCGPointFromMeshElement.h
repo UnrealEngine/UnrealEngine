@@ -12,13 +12,17 @@
 
 class UStaticMesh;
 
-// PointFromMesh creates a single point at the origin with an attribute containing a SoftObjectPath to the selected UStaticMesh
+// PointFromMesh creates a single point at the origin with an attribute containing a SoftObjectPath to the selected UStaticMesh/USkeletalMesh
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGPointFromMeshSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
 public:
+	//~Begin UPCGSettings interface
+	void PostLoad();
+	//~End UPCGSettings interface
+	
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("PointFromMesh")); }
@@ -36,10 +40,15 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverrideAliases="StaticMesh", AllowedClasses="/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
+	TSoftObjectPtr<UObject> Mesh;
 
-	/** Name of the string attribute to be created and hold a SoftObjectPath to the StaticMesh */
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Mesh property instead"))
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
+#endif // WITH_EDITORONLY_DATA
+
+	/** Name of the string attribute to be created and hold a SoftObjectPath to the Mesh */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	FName MeshPathAttributeName = NAME_None;
 

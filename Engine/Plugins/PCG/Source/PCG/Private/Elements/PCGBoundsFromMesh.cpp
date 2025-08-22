@@ -15,6 +15,7 @@
 #endif // WITH_EDITOR
 
 #include "Algo/Transform.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBoundsFromMesh)
@@ -40,7 +41,7 @@ FText UPCGBoundsFromMeshSettings::GetDefaultNodeTitle() const
 
 FText UPCGBoundsFromMeshSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "Sets bounds min/max from mesh(es).");
+	return LOCTEXT("NodeTooltip", "Sets the bounds according to the static or skeletal mesh(es) provided in the mesh pin.");
 }
 
 bool UPCGBoundsFromMeshSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
@@ -224,6 +225,24 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
+	auto BoundsFromMesh = [](const UObject* MeshObject, FBox& OutBounds) -> bool
+	{
+		if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshObject))
+		{
+			OutBounds = StaticMesh->GetBoundingBox();
+			return true;
+		}
+		else if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshObject))
+		{
+			OutBounds = SkeletalMesh->GetBounds().GetBox();
+			return true;
+		}
+		else
+		{
+			return false;
+		}
+	};
+
 	if (!Context->bBoundsQueried)
 	{
 #if WITH_EDITOR
@@ -235,12 +254,13 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		for (int MeshIndex = 0; MeshIndex < Context->MeshesToLoad.Num(); ++MeshIndex)
 		{
 			const FSoftObjectPath& MeshPath = Context->MeshesToLoad[MeshIndex];
-			TSoftObjectPtr<UStaticMesh> Mesh(MeshPath);
+			const UObject* MeshObject = MeshPath.ResolveObject();
 
-			if (Mesh.IsValid() && Mesh.Get())
+			FBox Bounds{};
+
+			if (BoundsFromMesh(MeshObject, Bounds))
 			{
-				Context->MeshToBoundsMap.Add(MeshIndex, Mesh->GetBoundingBox());
-
+				Context->MeshToBoundsMap.Add(MeshIndex, MoveTemp(Bounds));
 #if WITH_EDITOR
 				DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(MeshPath), /*bIsCulled=*/ false);
 #endif // WITH_EDITOR
@@ -272,15 +292,14 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		// or we need to compare against our list of meshes
 		if (Context->SingleMesh.IsValid())
 		{
-			TSoftObjectPtr<UStaticMesh> SingleMesh(Context->SingleMesh);
+			const UObject* MeshObject = Context->SingleMesh.ResolveObject();
+			FBox MeshBounds{};
 
-			if (!SingleMesh)
+			if (!BoundsFromMesh(MeshObject, MeshBounds))
 			{
-				PCGE_LOG(Error, GraphAndLog, LOCTEXT("LoadStaticMeshFailed", "Failed to load StaticMesh"));
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("LoadStaticMeshFailed", "Failed to load StaticMesh or SkeletalMesh"));
 				continue;
 			}
-
-			const FBox StaticMeshBounds = SingleMesh->GetBoundingBox();
 			
 			UPCGBasePointData* OutputData = FPCGContext::NewPointData_AnyThread(Context);
 
@@ -290,15 +309,15 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 
 			if (OutputData->HasSpatialDataParent())
 			{
-				OutputData->SetBoundsMin(StaticMeshBounds.Min);
-				OutputData->SetBoundsMax(StaticMeshBounds.Max);
+				OutputData->SetBoundsMin(MeshBounds.Min);
+				OutputData->SetBoundsMax(MeshBounds.Max);
 			}
 			else
 			{
 				OutputData->AllocateProperties(PointData->GetAllocatedProperties() | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax);
 				OutputData->CopyUnallocatedPropertiesFrom(PointData);
 
-				auto CopyAndSetBounds = [OutputData, PointData, &StaticMeshBounds](const int32 StartReadIndex, const int32 StartWriteIndex, const int32 Count)
+				auto CopyAndSetBounds = [OutputData, PointData, &MeshBounds](const int32 StartReadIndex, const int32 StartWriteIndex, const int32 Count)
 				{
 					int32 NumWritten = 0;
 
@@ -310,8 +329,8 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 						const int32 WriteIndex = StartWriteIndex + NumWritten;
 						OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
 
-						OutRanges.BoundsMinRange[WriteIndex] = StaticMeshBounds.Min;
-						OutRanges.BoundsMaxRange[WriteIndex] = StaticMeshBounds.Max;
+						OutRanges.BoundsMinRange[WriteIndex] = MeshBounds.Min;
+						OutRanges.BoundsMaxRange[WriteIndex] = MeshBounds.Max;
 						++NumWritten;
 					}
 
