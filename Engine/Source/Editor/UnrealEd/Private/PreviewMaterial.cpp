@@ -315,28 +315,18 @@ void UMaterialEditorPreviewParameters::AssignParameterToGroup(UDEditorParameterV
 	{
 		ParameterGroupName = TEXT("None");
 	}
-	IMaterialEditorModule* MaterialEditorModule = &FModuleManager::LoadModuleChecked<IMaterialEditorModule>("MaterialEditor");
 	
-	// Material layers
-	UDEditorMaterialLayersParameterValue* MaterialLayerParam = Cast<UDEditorMaterialLayersParameterValue>(ParameterValue);
 	if (ParameterValue->ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter)
 	{
-		if (MaterialLayerParam)
+		FString AppendedGroupName = GlobalGroupPrefix.ToString();
+		if (ParameterGroupName != TEXT("None"))
 		{
-			ParameterGroupName = FMaterialPropertyHelpers::LayerParamName;
+			ParameterGroupName.AppendString(AppendedGroupName);
+			ParameterGroupName = FName(*AppendedGroupName);
 		}
 		else
 		{
-			FString AppendedGroupName = GlobalGroupPrefix.ToString();
-			if (ParameterGroupName != TEXT("None"))
-			{
-				ParameterGroupName.AppendString(AppendedGroupName);
-				ParameterGroupName = FName(*AppendedGroupName);
-			}
-			else
-			{
-				ParameterGroupName = TEXT("Global");
-			}
+			ParameterGroupName = TEXT("Global");
 		}
 	}
 
@@ -369,18 +359,6 @@ void UMaterialEditorPreviewParameters::RegenerateArrays()
 				UDEditorParameterValue* Parameter = UDEditorParameterValue::Create(this, ParameterType, It.Key, It.Value);
 				Parameter->bOverride = true;
 				AssignParameterToGroup(Parameter, It.Value.Group);
-			}
-		}
-
-		// Static Material Layers
-		{
-			FMaterialLayersFunctions MaterialLayers;
-			if (ParentMaterial->GetMaterialLayers(MaterialLayers))
-			{
-				UDEditorMaterialLayersParameterValue* ParameterValue = NewObject<UDEditorMaterialLayersParameterValue>(this);
-				ParameterValue->bOverride = true;
-				ParameterValue->ParameterValue = MoveTemp(MaterialLayers);
-				AssignParameterToGroup(ParameterValue, FName());
 			}
 		}
 	}

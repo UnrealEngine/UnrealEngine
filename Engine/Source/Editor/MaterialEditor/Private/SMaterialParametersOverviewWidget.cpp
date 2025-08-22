@@ -312,12 +312,6 @@ void SMaterialParametersOverviewTree::CreateGroupsWidget()
 			}
 
 			const FEditorParameterGroup& ParameterGroup = *ParameterGroupPtr;
-			if (ParameterGroup.GroupName == FMaterialPropertyHelpers::LayerParamName)
-			{
-				// Don't create or show the material layer parameter info in this UI
-				continue;
-			}
-
 			for (int32 ParamIdx = 0; ParamIdx < ParameterGroup.Parameters.Num(); ParamIdx++)
 			{
 				UDEditorParameterValue* Parameter = ParameterGroup.Parameters[ParamIdx];
