@@ -9,8 +9,6 @@
 
 #include "PCGCustomHLSLKernel.generated.h"
 
-enum class EPCGPointNativeProperties : uint32;
-
 USTRUCT()
 struct FPCGParsedAttributeFunction
 {
@@ -175,7 +173,7 @@ protected:
 	UPROPERTY()
 	FPCGPinDataLabels PinDataLabels;
 
-	/** Properties that need to be fully allocated per pin. */
+	/** Properties that need to be fully allocated per pin. Note, we use an integer instead of EPCGPointNativeProperties directly because bitflag enums don't serialize correctly. */
 	UPROPERTY()
-	TMap<FName, EPCGPointNativeProperties> PinAllocatedProperties;
+	TMap<FName, /*EPCGPointNativeProperties*/int32> PinAllocatedProperties;
 };
