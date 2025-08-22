@@ -656,9 +656,6 @@ void AddNeuralPostProcessPass(
 
 	const uint32 MaterialStencilRef = Material->GetStencilRefValue();
 
-	const bool bMobilePlatform = IsMobilePlatform(View.GetShaderPlatform());
-
-
 	EScreenPassDrawFlags ScreenPassFlags = EScreenPassDrawFlags::AllowHMDHiddenAreaMask;
 
 	// check if we can skip that draw call in case if all pixels will fail the stencil test of the material
@@ -775,7 +772,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 	FRHIBlendState* DefaultBlendState = FScreenPassPipelineState::FDefaultBlendState::GetRHI();
 	FRHIBlendState* BlendState = DefaultBlendState;
-	
+
 	if (IsMaterialBlendEnabled(Material))
 	{
 		BlendState = GetMaterialBlendState(Material);
@@ -884,8 +881,6 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 	const uint32 MaterialStencilRef = Material->GetStencilRefValue();
 
-	const bool bMobilePlatform = IsMobilePlatform(View.GetShaderPlatform());
-
 	EScreenPassDrawFlags ScreenPassFlags = EScreenPassDrawFlags::AllowHMDHiddenAreaMask;
 
 	// check if we can skip that draw call in case if all pixels will fail the stencil test of the material
@@ -900,7 +895,6 @@ FScreenPassTexture AddPostProcessMaterialPass(
 		// Always check against clear value, since a material might want to perform operations against that value
 		const uint32 StencilClearValue = Inputs.CustomDepthTexture ? Inputs.CustomDepthTexture->Desc.ClearValue.Value.DSValue.Stencil : 0;
 		bFailStencil &= PostProcessStencilTest(StencilClearValue, StencilComp, MaterialStencilRef);
-
 
 		for (const uint32& Value : View.CustomDepthStencilValues)
 		{
@@ -917,7 +911,6 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 	if (!bSkipPostProcess)
 	{
-
 		FNeuralPostProcessResource NeuralPostProcessResource;
 		const bool bShouldApplyNeuralPostProcessing = ShouldApplyNeuralPostProcessForMaterial(Material);
 
@@ -1540,8 +1533,7 @@ class FPostProcessMaterialPSOCollector : public IPSOCollector
 {
 public:
 	FPostProcessMaterialPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : 
-	IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), PostProcessMaterialPSOCollectorName)),
-	FeatureLevel(InFeatureLevel)
+	IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), PostProcessMaterialPSOCollectorName))
 	{
 	}
 
@@ -1552,10 +1544,6 @@ public:
 		const FPSOPrecacheParams& PreCacheParams,
 		TArray<FPSOPrecacheData>& PSOInitializers
 	) override final;
-
-private:
-
-	ERHIFeatureLevel::Type FeatureLevel;
 };
 
 void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
@@ -1633,3 +1621,4 @@ IPSOCollector* CreatePostProcessMaterialPSOCollector(ERHIFeatureLevel::Type Feat
 	return new FPostProcessMaterialPSOCollector(FeatureLevel);
 }
 FRegisterPSOCollectorCreateFunction RegisterPostProcessMaterialPSOCollector(&CreatePostProcessMaterialPSOCollector, EShadingPath::Deferred, PostProcessMaterialPSOCollectorName);
+FRegisterPSOCollectorCreateFunction RegisterMobilePostProcessMaterialPSOCollector(&CreatePostProcessMaterialPSOCollector, EShadingPath::Mobile, PostProcessMaterialPSOCollectorName);
