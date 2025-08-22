@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Containers/Array.h"
 #include "Misc/Guid.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -25,30 +26,19 @@ namespace UE::Dataflow
 	struct FContextEvaluator
 	{
 	public:
-		struct FNodeOutputId
-		{
-			FGuid NodeId;
-			FGuid OutputId;
-			bool operator == (const FNodeOutputId& Other) const
-			{
-				return NodeId == Other.NodeId && OutputId == Other.OutputId;
-			}
-			friend inline uint32 GetTypeHash(const FNodeOutputId& Id)
-			{
-				return HashCombine(GetTypeHash(Id.NodeId), GetTypeHash(Id.OutputId));
-			}
-		};
+		using FNodeId = FGuid;
+
 		struct FEvaluationEntry
 		{
+			FNodeId Id;
 			TWeakPtr<const FDataflowNode> WeakNode;
-			FNodeOutputId Id;
 			FOnPostEvaluationFunction OnPostEvaluation;
 
 			bool operator == (const FEvaluationEntry& Other) const
 			{
 				return Id == Other.Id;
 			}
-			bool operator == (const FNodeOutputId& Other) const
+			bool operator == (const FNodeId& Other) const
 			{
 				return (Id == Other);
 			}
@@ -72,10 +62,10 @@ namespace UE::Dataflow
 		int32 GetNumCompletedTasks() const { return CompletedTasks.Num(); }
 
 	private:
-		void FindInvalidUpstreamOutputs(const FDataflowNode& Node, TArray<const FDataflowOutput*>& OutInvalidUpstreamOutputs);
-		bool ShouldRunOnGameThread(const FDataflowNode& Node);
+		bool IsScheduledOrRunning(const FNodeId& Id) const;
 
-		void ScheduleEvaluation(const FDataflowOutput& Output, FOnPostEvaluationFunction OnPostEvaluation);
+		void FindInvalidUpstreamNodes(const FDataflowNode& Node, TArray<const FDataflowNode*>& OutInvalidUpstreamNodes);
+		bool ShouldRunOnGameThread(const FDataflowNode& Node);
 		void ScheduleEvaluation(const FEvaluationEntry& Entry);
 
 		bool TryScheduleTask(const FEvaluationEntry& Entry);
@@ -83,9 +73,9 @@ namespace UE::Dataflow
 		void ClearCompletedTasks();
 
 		FContext& OwningContext;
-		TMap<FNodeOutputId, FEvaluationEntry> PendingEvaluationEntries;
-		TMap<FNodeOutputId, FGraphEventRef> RunningTasks;
-		TSet<FNodeOutputId> CompletedTasks;
+		TMap<FNodeId, FEvaluationEntry> PendingEvaluationEntries;
+		TMap<FNodeId, FGraphEventRef> RunningTasks;
+		TSet<FNodeId> CompletedTasks;
 	};
 }
 
