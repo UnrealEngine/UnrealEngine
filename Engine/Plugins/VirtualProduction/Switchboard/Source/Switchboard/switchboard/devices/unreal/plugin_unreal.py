@@ -3947,8 +3947,8 @@ class DeviceWidgetUnreal(DeviceWidget):
         self.sync_button.setDisabled(False)
         self.build_button.setDisabled(self.exclude_from_build)
 
-    def update_status(self, status, previous_status):
-        super().update_status(status, previous_status)
+    def update_status(self, status, previous_status, device=None):
+        super().update_status(status, previous_status, device)
 
         if status <= DeviceStatus.CONNECTING:
             self._update_disconnected_ui()

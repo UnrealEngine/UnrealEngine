@@ -1984,7 +1984,7 @@ class SwitchboardDialog(QtCore.QObject):
     @QtCore.Slot(object)
     def device_status_changed(self, device, previous_status):
         # Update the device widget
-        device.widget.update_status(device.status, previous_status)
+        device.widget.update_status(device.status, previous_status, device)
 
         devices = self.device_manager.devices_of_type(device.device_type)
         self.device_list_widget.update_category_status(device.category_name, devices)

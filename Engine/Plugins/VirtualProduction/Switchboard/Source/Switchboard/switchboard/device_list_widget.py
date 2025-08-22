@@ -206,7 +206,7 @@ class DeviceListWidget(QtWidgets.QListWidget):
 
         self.signal_register_device_widget.emit(device.widget)
         # force the widget to update, to make sure status is correct
-        device.widget.update_status(device.status, device.status)
+        device.widget.update_status(device.status, device.status, device)
 
         self.connect_to_device_autojoin(device, category)
 

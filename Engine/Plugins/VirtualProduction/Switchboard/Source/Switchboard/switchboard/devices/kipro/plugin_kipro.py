@@ -290,8 +290,8 @@ class DeviceWidgetKiPro(DeviceWidget):
 
         self.connect_button.clicked.connect(self.connect_button_clicked)
 
-    def update_status(self, status, previous_status):
-        super().update_status(status, previous_status)
+    def update_status(self, status, previous_status, device=None):
+        super().update_status(status, previous_status, device)
 
         if status in {DeviceStatus.DISCONNECTED, DeviceStatus.CONNECTING}:
             self.play_button.setDisabled(True)
