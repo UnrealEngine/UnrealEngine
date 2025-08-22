@@ -1970,25 +1970,6 @@ bool UGameFeaturesSubsystem::IsGameFeaturePluginActive(const FString& PluginURL,
 	return false;
 }
 
-bool UGameFeaturesSubsystem::IsGameFeaturePluginActiveByName(FStringView PluginName, bool bCheckForActivating /*= false*/) const
-{
-	FString PluginURLName;
-	if (GetPluginURLByName(PluginName, PluginURLName))
-	{
-		if (!IsGameFeaturePluginActive(PluginURLName, bCheckForActivating))
-		{
-			return false;
-		}
-	}
-	else
-	{
-		UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not get the plugin URL from the plugin name. Name:%.*s"), PluginName.Len(), PluginName.GetData());
-		return false;
-	}
-
-	return true;
-}
-
 void UGameFeaturesSubsystem::DeactivateGameFeaturePlugin(const FString& PluginURL)
 {
 	DeactivateGameFeaturePlugin(PluginURL, FGameFeaturePluginDeactivateComplete());
