@@ -66,6 +66,9 @@ public:
 	UPROPERTY()
 	FName Name;
 
+	UPROPERTY()
+	TSubclassOf<UControlRig> RigClass;
+
 private:
 
 	UPROPERTY(transient)

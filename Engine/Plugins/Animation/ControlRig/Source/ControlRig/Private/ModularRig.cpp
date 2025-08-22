@@ -94,6 +94,7 @@ void FRigModuleInstance::SetRig(UControlRig* InRig)
 
 	// update the cache
 	RigPtr = InRig;
+	RigClass = InRig->GetClass();
 }
 
 bool FRigModuleInstance::ContainsRig(const UControlRig* InRig) const
