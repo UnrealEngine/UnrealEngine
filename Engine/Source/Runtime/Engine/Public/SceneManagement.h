@@ -1521,47 +1521,6 @@ struct FRayTracingDynamicGeometryUpdateParams
 	FBufferRHIRef IndexBuffer = nullptr;
 };
 
-struct UE_DEPRECATED(5.5, "Use FRayTracingInstanceCollector instead.") FRayTracingMaterialGatheringContext
-{
-	const class FScene* Scene;
-	const FSceneView* ReferenceView;
-	const FSceneViewFamily& ReferenceViewFamily;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRDGBuilder& GraphBuilder;
-	FRHICommandList& RHICmdList;
-	FRayTracingMeshResourceCollector& RayTracingMeshResourceCollector;
-	TArray<FRayTracingDynamicGeometryUpdateParams> DynamicRayTracingGeometriesToUpdate;
-	FGlobalDynamicVertexBuffer DynamicVertexBuffer;
-	FGlobalDynamicIndexBuffer DynamicIndexBuffer;
-	FGlobalDynamicReadBuffer& DynamicReadBuffer;
-
-	ENGINE_API FRayTracingMaterialGatheringContext(
-		const FScene* InScene,
-		const FSceneView* InReferenceView,
-		const FSceneViewFamily& InReferenceViewFamily,
-		FRDGBuilder& InGraphBuilder,
-		FRayTracingMeshResourceCollector& InRayTracingMeshResourceCollector,
-		FGPUScenePrimitiveCollector& InDynamicPrimitiveCollector,
-		FGlobalDynamicReadBuffer& InGlobalDynamicReadBuffer);
-
-	ENGINE_API virtual ~FRayTracingMaterialGatheringContext();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	ENGINE_API void SetPrimitive(const FPrimitiveSceneProxy* InPrimitiveSceneProxy);
-
-	ENGINE_API void Reset();
-
-	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
-
-	ENGINE_API const TSet<RayTracing::FGeometryGroupHandle>& GetReferencedGeometryGroups() const;
-
-private:
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
-
-	const bool bUsingReferenceBasedResidency;
-};
-
 namespace RayTracing
 {
 	class FDynamicRayTracingInstancesContext;

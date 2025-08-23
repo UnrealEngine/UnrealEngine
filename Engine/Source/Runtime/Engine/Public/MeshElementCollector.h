@@ -229,7 +229,6 @@ protected:
 	friend class FViewFamilyInfo;
 	friend class FShadowMeshCollector;
 	friend class FDynamicMeshElementContext;
-	friend struct FRayTracingMaterialGatheringContext;
 	friend class RuntimeVirtualTexture::FDynamicMeshCollector;
 	friend FSceneRenderingBulkObjectAllocator;
 };

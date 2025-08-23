@@ -26,7 +26,6 @@ class FNiagaraGPURendererCount;
 class FNiagaraSystemInstanceController;
 class FRayTracingInstanceCollector;
 struct FRayTracingInstance;
-struct FRayTracingMaterialGatheringContext;
 
 /** Struct used to pass dynamic data from game thread to render thread */
 struct FNiagaraDynamicDataBase
@@ -108,10 +107,6 @@ public:
 	inline bool IsMotionBlurEnabled() const { return bMotionBlurEnabled; }
 
 #if RHI_RAYTRACING
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "Use FRayTracingInstanceCollector instead.")
-	virtual void GetDynamicRayTracingInstances(FRayTracingMaterialGatheringContext& Context, TArray<FRayTracingInstance>& OutRayTracingInstances, const FNiagaraSceneProxy* Proxy) {}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector, const FNiagaraSceneProxy* Proxy) {}
 #endif
 
