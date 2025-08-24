@@ -66,6 +66,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bEvaluateSubSequencesInIsolation = false;
 	bRerunConstructionScripts = true;
 	bScrubTimeStartFromCursor = true;
+	bStopPlayingWhenJumpingToStartOrEnd = false;
 	bVisualizePreAndPostRoll = true;
 	TrajectoryPathCap = 250;
 	FrameNumberDisplayFormat = EFrameNumberDisplayFormats::Seconds;
@@ -439,6 +440,20 @@ void USequencerSettings::SetScrubTimeStartFromCursor(bool bInValue)
 	if (bScrubTimeStartFromCursor != bInValue)
 	{
 		bScrubTimeStartFromCursor = bInValue;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetStopPlayingWhenJumpingToStartOrEnd() const
+{
+	return bStopPlayingWhenJumpingToStartOrEnd;
+}
+
+void USequencerSettings::SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue)
+{
+	if (bStopPlayingWhenJumpingToStartOrEnd != bInValue)
+	{
+		bStopPlayingWhenJumpingToStartOrEnd = bInValue;
 		SaveConfig();
 	}
 }

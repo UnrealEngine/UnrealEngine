@@ -267,6 +267,12 @@ public:
 	/** Sets whether or not scrubing time hot key starts from cursor. */
 	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
 
+	/** Gets whether or not we stop playing when jumping to start or end. */
+	bool GetStopPlayingWhenJumpingToStartOrEnd() const;
+
+	/** Sets whether or not we stop playing when jumping to start or end. */
+	void SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue);
+
 	/** Gets whether or not to link the curve editor time range. */
 	UE_API bool GetLinkCurveEditorTimeRange() const;
 	/** Sets whether or not to link the curve editor time range. */
@@ -670,6 +676,10 @@ protected:
 	/** Enable or disable auto scroll in the timeline when playing. */
 	UPROPERTY( config, EditAnywhere, Category=Timeline )
 	bool bAutoScrollEnabled;
+
+	/** When enabled, playing will stop when you jump to  start or end of range*/
+	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	bool bStopPlayingWhenJumpingToStartOrEnd;
 
 	/** When enabled, scrubbing time hotkey will move time from initial cursor position  */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
