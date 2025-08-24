@@ -50,6 +50,12 @@ void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraA
 	DistortionStateMap.Add(CameraActor->GetUniqueID(), MoveTemp(CamProxy));
 }
 
+bool FLensDistortionSceneViewExtension::HasDistortionState_AnyThread() const
+{
+	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
+	return DistortionStateMap.Num() > 0;
+}
+
 void FLensDistortionSceneViewExtension::ClearDistortionState_AnyThread(ACameraActor* CameraActor)
 {
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);

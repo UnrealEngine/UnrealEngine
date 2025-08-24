@@ -46,6 +46,9 @@ public:
 	/** Update the distortion state and blending params for the input camera */
 	void UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler = nullptr);
 
+	/** Returns true if any distortion state has been registered. */
+	CAMERACALIBRATIONCORE_API bool HasDistortionState_AnyThread() const;
+
 	/** Remove the distortion state and blending params for the input camera */
 	void ClearDistortionState_AnyThread(ACameraActor* CameraActor);
 
