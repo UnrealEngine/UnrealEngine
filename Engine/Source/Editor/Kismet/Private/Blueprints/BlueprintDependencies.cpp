@@ -11,6 +11,7 @@
 #include "JsonObjectConverter.h"
 #include "JsonObjectGraph/Stringify.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeExit.h"
@@ -18,6 +19,8 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/StructOnScope.h"
+
+DEFINE_LOG_CATEGORY(LogCookBlueprint);
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintDependencies)
 
@@ -446,6 +449,19 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	FUtf8String StringifiedClass = UE::JsonObjectGraph::Stringify(
 		RootObjects,
 		FJsonStringifyOptions(EJsonStringifyFlags::FilterEditorOnlyData));
+
+	static FString ClassToDump;
+	static bool bDumpNativeClass = FParse::Value(FCommandLine::Get(), TEXT("-DumpBPNativeClassSerialization="), ClassToDump);
+	static FName ClassNameToDump(ClassToDump);
+
+	if (bDumpNativeClass && NativeClass->GetFName() == ClassNameToDump)
+	{
+		UE_LOG(LogCookBlueprint, Display, TEXT("---Start Blueprint native class serialization---"));
+		UE_LOG(LogCookBlueprint, Display, TEXT("%s"), *ClassToDump);
+		UE_LOG(LogCookBlueprint, Display, TEXT("%hs"), *StringifiedClass);
+		UE_LOG(LogCookBlueprint, Display, TEXT("---End---"));
+	}
+
 	FBlake3 Hash;
 	Hash.Update(StringifiedClass.GetCharArray().GetData(), StringifiedClass.GetCharArray().Num());
 	CachedValue->Hash = LexToString(Hash.Finalize());

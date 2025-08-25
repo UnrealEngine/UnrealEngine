@@ -6,6 +6,8 @@
 
 #include "BlueprintDependencies.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogCookBlueprint, Display, All);
+
 UENUM()
 enum class EBPDependencyType
 {
