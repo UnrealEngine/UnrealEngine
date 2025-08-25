@@ -88,23 +88,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstratePublicGlobalUniformParameters, RE
 	SHADER_PARAMETER_STRUCT_INCLUDE(FSubstratePublicParameters, Public)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-// This must map to the SUBSTRATE_TILE_TYPE defines.
-enum ESubstrateTileType : uint32
-{
-	ESimple								= SUBSTRATE_TILE_TYPE_SIMPLE,
-	ESingle								= SUBSTRATE_TILE_TYPE_SINGLE,
-	EComplex							= SUBSTRATE_TILE_TYPE_COMPLEX,
-	EComplexSpecial						= SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL,
-	EOpaqueRoughRefraction				= SUBSTRATE_TILE_TYPE_ROUGH_REFRACT,
-	EOpaqueRoughRefractionSSSWithout	= SUBSTRATE_TILE_TYPE_ROUGH_REFRACT_SSS_WITHOUT,
-	EDecalSimple						= SUBSTRATE_TILE_TYPE_DECAL_SIMPLE,
-	EDecalSingle						= SUBSTRATE_TILE_TYPE_DECAL_SINGLE,
-	EDecalComplex						= SUBSTRATE_TILE_TYPE_DECAL_COMPLEX,
-	ECount
-};
-
-const TCHAR* ToString(ESubstrateTileType Type);
-
 struct FSubstrateSceneData
 {
 	// Track max BytesPerPixel / ClosurePerPixel amoung all views
@@ -114,7 +97,7 @@ struct FSubstrateSceneData
 	// Track max BytesPerPixel / ClosurePerPixel ever encountered since the scene was created
 	uint32 PersistentMaxBytesPerPixel = 0;
 	uint32 PersistentMaxClosurePerPixel = 0;
-	bool bUsesComplexSpecialRenderPath = false;
+	uint8 UsesTileTypeMask = 0;
 	bool bUsesAnisotropy = false;
 
 	// Current max BytesPerPixel / ClosurePerPixel
@@ -165,7 +148,7 @@ struct FSubstrateViewData
 	uint32 MaxBytesPerPixel = 0;
 
 	// True if any material requires the complex special path (e.g. glints or SpecularLUT)
-	bool bUsesComplexSpecialRenderPath = false;
+	uint8 UsesTileTypeMask = 0;
 	bool bUsesAnisotropy = false;
 
 	FIntPoint TileCount  = FIntPoint(0, 0);
@@ -233,9 +216,11 @@ constexpr uint32 StencilBit_ComplexSpecial	= 0x80; // In sync with SceneRenderTa
 
 FIntPoint GetSubstrateTextureResolution(const FViewInfo& View, const FIntPoint& InResolution);
 uint32 GetSubstrateMaxClosureCount(const FViewInfo& View);
+UE_DEPRECATED(5.7, "Please, use the GetSubstrateUsesTileType() function instead")	
 bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View);
 bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
+bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
 
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer);
 

@@ -62,6 +62,45 @@ enum class ESubstrateBsdfFeature : uint16
 ENUM_CLASS_FLAGS(ESubstrateBsdfFeature)
 DECLARE_INTRINSIC_TYPE_LAYOUT(ESubstrateBsdfFeature);
 
+// This must map to the SUBSTRATE_TILE_TYPE defines.
+enum ESubstrateTileType : uint32
+{
+	ESimple								= SUBSTRATE_TILE_TYPE_SIMPLE,
+	ESingle								= SUBSTRATE_TILE_TYPE_SINGLE,
+	EComplex							= SUBSTRATE_TILE_TYPE_COMPLEX,
+	EComplexSpecial						= SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL,
+	//ECount, 
+	EOpaqueRoughRefraction				= SUBSTRATE_TILE_TYPE_ROUGH_REFRACT,
+	EOpaqueRoughRefractionSSSWithout	= SUBSTRATE_TILE_TYPE_ROUGH_REFRACT_SSS_WITHOUT,
+	EDecalSimple						= SUBSTRATE_TILE_TYPE_DECAL_SIMPLE,
+	EDecalSingle						= SUBSTRATE_TILE_TYPE_DECAL_SINGLE,
+	EDecalComplex						= SUBSTRATE_TILE_TYPE_DECAL_COMPLEX,
+	ECount  //ETotalCount
+};
+
+ENGINE_API const TCHAR* ToString(ESubstrateTileType Type);
+
+FORCEINLINE ESubstrateTileType GetSubstrateTileTypeFromMaterialType(uint32 InMaterialType)
+{
+	// InMaterialType should be one of these
+	//  * SUBSTRATE_MATERIAL_TYPE_SIMPLE
+	//  * SUBSTRATE_MATERIAL_TYPE_SINGLE
+	//  * SUBSTRATE_MATERIAL_TYPE_COMPLEX
+	//  * SUBSTRATE_MATERIAL_TYPE_COMPLEX_SPECIAL
+	checkSlow(InMaterialType < SUBSTRATE_MATERIAL_TYPE_COUNT);
+	return ESubstrateTileType(InMaterialType);
+}
+
+FORCEINLINE uint32 GetSubstrateTileTypeAsUint8(ESubstrateTileType In)
+{
+	return 1u << uint32(In);
+}
+
+FORCEINLINE bool UsesSubstrateTileType(uint8 InTypes, ESubstrateTileType In)
+{
+	return uint32(InTypes) & (1u << uint32(In));
+}
+
 struct FSubstrateOperator
 {
 	DECLARE_TYPE_LAYOUT(FSubstrateOperator, NonVirtual);

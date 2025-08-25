@@ -1592,13 +1592,10 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		{
 			if (Substrate::IsSubstrateEnabled())
 			{
-				if (Substrate::GetSubstrateUsesComplexSpecialPath(View))
-				{
-					ApplyDiffuseIndirect(ESubstrateTileType::EComplexSpecial);
-				}
-				ApplyDiffuseIndirect(ESubstrateTileType::EComplex);
-				ApplyDiffuseIndirect(ESubstrateTileType::ESingle);
-				ApplyDiffuseIndirect(ESubstrateTileType::ESimple);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial)) 	{ ApplyDiffuseIndirect(ESubstrateTileType::EComplexSpecial);}
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex)) 			{ ApplyDiffuseIndirect(ESubstrateTileType::EComplex);       }
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle)) 			{ ApplyDiffuseIndirect(ESubstrateTileType::ESingle);        }
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple)) 			{ ApplyDiffuseIndirect(ESubstrateTileType::ESimple);        }
 			}
 			else
 			{
@@ -1706,13 +1703,10 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 			if (Substrate::IsSubstrateEnabled())
 			{
-				if (Substrate::GetSubstrateUsesComplexSpecialPath(View))
-				{
-					ApplyAmbientCubemapComposite(ESubstrateTileType::EComplexSpecial);
-				}
-				ApplyAmbientCubemapComposite(ESubstrateTileType::EComplex);
-				ApplyAmbientCubemapComposite(ESubstrateTileType::ESingle);
-				ApplyAmbientCubemapComposite(ESubstrateTileType::ESimple);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial)) 	{ ApplyAmbientCubemapComposite(ESubstrateTileType::EComplexSpecial); }
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))			{ ApplyAmbientCubemapComposite(ESubstrateTileType::EComplex); }
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle)) 			{ ApplyAmbientCubemapComposite(ESubstrateTileType::ESingle); }
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple)) 			{ ApplyAmbientCubemapComposite(ESubstrateTileType::ESimple); }
 			}
 			else
 			{
@@ -2142,69 +2136,81 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 			if (Substrate::IsSubstrateEnabled())
 			{
-				AddSkyReflectionPass(
-					GraphBuilder,
-					View,
-					Scene,
-					SceneTextures,
-					DynamicBentNormalAOTexture,
-					ReflectionsColor,
-					SceneTextureParameters,
-					ScreenSpaceReflectionTileClassification,
-					ViewPipelineState.ReflectionsMethod,
-					bSkyLight,
-					bDynamicSkyLight,
-					bApplySkyShadowing,
-					bLumenStandaloneReflections,
-					ESubstrateTileType::EComplexSpecial);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
+				{
+					AddSkyReflectionPass(
+						GraphBuilder,
+						View,
+						Scene,
+						SceneTextures,
+						DynamicBentNormalAOTexture,
+						ReflectionsColor,
+						SceneTextureParameters,
+						ScreenSpaceReflectionTileClassification,
+						ViewPipelineState.ReflectionsMethod,
+						bSkyLight,
+						bDynamicSkyLight,
+						bApplySkyShadowing,
+						bLumenStandaloneReflections,
+						ESubstrateTileType::EComplexSpecial);
+				}
 
-				AddSkyReflectionPass(
-					GraphBuilder,
-					View,
-					Scene,
-					SceneTextures,
-					DynamicBentNormalAOTexture,
-					ReflectionsColor,
-					SceneTextureParameters,
-					ScreenSpaceReflectionTileClassification,
-					ViewPipelineState.ReflectionsMethod,
-					bSkyLight,
-					bDynamicSkyLight,
-					bApplySkyShadowing,
-					bLumenStandaloneReflections,
-					ESubstrateTileType::EComplex);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
+				{
+					AddSkyReflectionPass(
+						GraphBuilder,
+						View,
+						Scene,
+						SceneTextures,
+						DynamicBentNormalAOTexture,
+						ReflectionsColor,
+						SceneTextureParameters,
+						ScreenSpaceReflectionTileClassification,
+						ViewPipelineState.ReflectionsMethod,
+						bSkyLight,
+						bDynamicSkyLight,
+						bApplySkyShadowing,
+						bLumenStandaloneReflections,
+						ESubstrateTileType::EComplex);
+				}
 
-				AddSkyReflectionPass(
-					GraphBuilder,
-					View,
-					Scene,
-					SceneTextures,
-					DynamicBentNormalAOTexture,
-					ReflectionsColor,
-					SceneTextureParameters,
-					ScreenSpaceReflectionTileClassification,
-					ViewPipelineState.ReflectionsMethod,
-					bSkyLight,
-					bDynamicSkyLight,
-					bApplySkyShadowing,
-					bLumenStandaloneReflections,
-					ESubstrateTileType::ESingle);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle))
+				{
+					AddSkyReflectionPass(
+						GraphBuilder,
+						View,
+						Scene,
+						SceneTextures,
+						DynamicBentNormalAOTexture,
+						ReflectionsColor,
+						SceneTextureParameters,
+						ScreenSpaceReflectionTileClassification,
+						ViewPipelineState.ReflectionsMethod,
+						bSkyLight,
+						bDynamicSkyLight,
+						bApplySkyShadowing,
+						bLumenStandaloneReflections,
+						ESubstrateTileType::ESingle);
+				}
 
-				AddSkyReflectionPass(
-					GraphBuilder,
-					View,
-					Scene,
-					SceneTextures,
-					DynamicBentNormalAOTexture,
-					ReflectionsColor,
-					SceneTextureParameters,
-					ScreenSpaceReflectionTileClassification,
-					ViewPipelineState.ReflectionsMethod,
-					bSkyLight,
-					bDynamicSkyLight,
-					bApplySkyShadowing,
-					bLumenStandaloneReflections,
-					ESubstrateTileType::ESimple);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple))
+				{
+					AddSkyReflectionPass(
+						GraphBuilder,
+						View,
+						Scene,
+						SceneTextures,
+						DynamicBentNormalAOTexture,
+						ReflectionsColor,
+						SceneTextureParameters,
+						ScreenSpaceReflectionTileClassification,
+						ViewPipelineState.ReflectionsMethod,
+						bSkyLight,
+						bDynamicSkyLight,
+						bApplySkyShadowing,
+						bLumenStandaloneReflections,
+						ESubstrateTileType::ESimple);
+				}
 			}
 			else
 			{

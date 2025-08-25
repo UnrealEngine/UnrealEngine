@@ -2884,8 +2884,7 @@ static void RenderLight(
 		//   so that the geometry get correctly stencil culled on complex/simple part of the screen
 		if (Substrate::IsSubstrateEnabled())
 		{
-			// Complex Special tiles
-			if (Substrate::GetSubstrateUsesComplexSpecialPath(View) && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::EComplexSpecial;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
@@ -2893,7 +2892,7 @@ static void RenderLight(
 				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(ComplexSpecial)"));
 			}
-			// Complex tiles
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::EComplex;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
@@ -2901,7 +2900,7 @@ static void RenderLight(
 				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Complex)"));
 			}
-			// Single tiles
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle))
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::ESingle;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
@@ -2909,7 +2908,7 @@ static void RenderLight(
 				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Single)"));
 			}
-			// Simple tiles
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple))
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::ESimple;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
@@ -3452,13 +3451,22 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 
 		if (Substrate::IsSubstrateEnabled())
 		{
-			if (Substrate::GetSubstrateUsesComplexSpecialPath(View))
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
 			{
 				InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::EComplexSpecial);
 			}
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::EComplex);
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ESingle);
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ESimple);
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
+			{
+				InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::EComplex);
+			}
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle))
+			{
+				InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ESingle);
+			}
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple))
+			{
+				InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ESimple);
+			}
 		}
 		else
 		{

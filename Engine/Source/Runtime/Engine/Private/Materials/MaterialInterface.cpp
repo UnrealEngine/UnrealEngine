@@ -560,7 +560,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bUsesVertexInterpolator = MaterialResource->HasVertexInterpolator();
 	MaterialRelevance.SubstrateClosureCountMask = SubstrateBSDFCountMask;
 	MaterialRelevance.SubstrateUintPerPixel = SubstrateUintPerPixel;
-	MaterialRelevance.bUsesComplexSpecialRenderPath = MaterialResource->MaterialGetSubstrateUsesComplexSpecialRenderPath_GameThread();
+	MaterialRelevance.SubstrateTileTypeMask = GetSubstrateTileTypeAsUint8(MaterialResource->MaterialGetSubstrateTileType_GameThread());
 	MaterialRelevance.bIsLightFunctionAtlasCompatible = MaterialResource->MaterialIsLightFunctionAtlasCompatible_GameThread();
 	MaterialRelevance.bSamplesMaterialCache = MaterialResource->SamplesMaterialCache();
 	MaterialRelevance.bHasMaterialCacheOutput = MaterialResource->HasMaterialCacheOutput();

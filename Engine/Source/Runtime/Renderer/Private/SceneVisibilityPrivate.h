@@ -776,7 +776,7 @@ private:
 	uint16 CombinedShadingModelMask = 0;
 	uint8 SubstrateUintPerPixel = 0;
 	uint8 SubstrateClosureCountMask = 0;
-	bool bUsesComplexSpecialRenderPath = false;
+	uint8 SubstrateTileTypeMask = 0;
 	bool bUsesAnisotropy = false;
 	bool bHasDistortionPrimitives = false;
 	bool bHasCustomDepthPrimitives = false;

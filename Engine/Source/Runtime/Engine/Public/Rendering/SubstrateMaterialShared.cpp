@@ -104,3 +104,21 @@ FSubstrateRegisteredSharedLocalBasis::FSubstrateRegisteredSharedLocalBasis()
 	GraphSharedLocalBasisIndex = 0;
 #endif
 }
+
+const TCHAR* ToString(ESubstrateTileType Type)
+{
+	switch (Type)
+	{
+		case ESubstrateTileType::ESimple:							return TEXT("Simple");
+		case ESubstrateTileType::ESingle:							return TEXT("Single");
+		case ESubstrateTileType::EComplex:							return TEXT("Complex");
+		case ESubstrateTileType::EComplexSpecial:					return TEXT("ComplexSpecial");
+		case ESubstrateTileType::EOpaqueRoughRefraction:			return TEXT("Opaque/RoughRefraction");
+		case ESubstrateTileType::EOpaqueRoughRefractionSSSWithout:	return TEXT("Opaque/RoughRefraction/SSSWithout");
+		case ESubstrateTileType::EDecalSimple:						return TEXT("Decal/Simple");
+		case ESubstrateTileType::EDecalSingle:						return TEXT("Decal/Single");
+		case ESubstrateTileType::EDecalComplex:						return TEXT("Decal/Complex");
+
+	}
+	return TEXT("Unknown");
+}

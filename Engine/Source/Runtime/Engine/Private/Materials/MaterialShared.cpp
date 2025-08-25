@@ -1191,15 +1191,15 @@ uint8 FMaterial::MaterialGetSubstrateUintPerPixel_RenderThread() const
 	return RenderingThreadShaderMap ? RenderingThreadShaderMap->GetSubstrateUintPerPixel() : false;
 }
 
-bool FMaterial::MaterialGetSubstrateUsesComplexSpecialRenderPath_GameThread() const
+ESubstrateTileType FMaterial::MaterialGetSubstrateTileType_GameThread() const
 {
-	return GameThreadShaderMap ? GameThreadShaderMap->GetSubstrateUsesComplexSpecialRenderPath() : false;
+	return GameThreadShaderMap ? GameThreadShaderMap->GetSubstrateTileType() : ESubstrateTileType::ECount;
 }
 
-bool FMaterial::MaterialGetSubstrateUsesComplexSpecialRenderPath_RenderThread() const
+ESubstrateTileType FMaterial::MaterialGetSubstrateTileType_RenderThread() const
 {
 	check(IsInParallelRenderingThread());
-	return RenderingThreadShaderMap ? RenderingThreadShaderMap->GetSubstrateUsesComplexSpecialRenderPath() : false;
+	return RenderingThreadShaderMap ? RenderingThreadShaderMap->GetSubstrateTileType() : ESubstrateTileType::ECount;
 }
 
 ESubstrateBsdfFeature FMaterial::MaterialGetSubstrateMaterialBsdfFeatures_GameThread() const

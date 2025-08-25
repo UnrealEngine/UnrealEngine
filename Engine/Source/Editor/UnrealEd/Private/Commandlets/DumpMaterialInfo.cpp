@@ -348,7 +348,7 @@ TArray<MaterialInfo::FPropertySet> GetMaterialInfoProperties()
 				TEXT("ShadingModelMask"),
 				TEXT("SubstrateUintPerPixel"),
 				TEXT("SubstrateClosureCountMask"),
-				TEXT("bUsesComplexSpecialRenderPath"),
+				TEXT("SubstrateTileTypeMask"),
 				TEXT("bOpaque"),
 				TEXT("bMasked"),
 				TEXT("bDistortion"),
@@ -381,7 +381,7 @@ TArray<MaterialInfo::FPropertySet> GetMaterialInfoProperties()
 				Output.Write(Input.MaterialRelevance.ShadingModelMask);
 				Output.Write(Input.MaterialRelevance.SubstrateUintPerPixel);
 				Output.Write(Input.MaterialRelevance.SubstrateClosureCountMask);
-				Output.Write(Input.MaterialRelevance.bUsesComplexSpecialRenderPath);
+				Output.Write(Input.MaterialRelevance.SubstrateTileTypeMask);
 				Output.Write(Input.MaterialRelevance.bOpaque);
 				Output.Write(Input.MaterialRelevance.bMasked);
 				Output.Write(Input.MaterialRelevance.bDistortion);

@@ -329,61 +329,73 @@ void FDeferredShadingSceneRenderer::AddClusteredDeferredShadingPass(
 			{
 				SubstrateSceneData = &Scene->SubstrateSceneData;
 
-				InternalAddClusteredDeferredShadingPass(
-					GraphBuilder,
-					ViewIndex,
-					View,
-					SceneTextures,
-					SortedLightsSet,
-					EClusterPassInputType::Substrate,
-					ESubstrateTileType::EComplexSpecial,
-					LightingChannelsTexture,
-					ShadowMaskBits,
-					VirtualShadowMapArray,
-					nullptr,
-					SubstrateSceneData);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
+				{
+					InternalAddClusteredDeferredShadingPass(
+						GraphBuilder,
+						ViewIndex,
+						View,
+						SceneTextures,
+						SortedLightsSet,
+						EClusterPassInputType::Substrate,
+						ESubstrateTileType::EComplexSpecial,
+						LightingChannelsTexture,
+						ShadowMaskBits,
+						VirtualShadowMapArray,
+						nullptr,
+						SubstrateSceneData);
+				}
 
-				InternalAddClusteredDeferredShadingPass(
-					GraphBuilder,
-					ViewIndex,
-					View,
-					SceneTextures,
-					SortedLightsSet,
-					EClusterPassInputType::Substrate,
-					ESubstrateTileType::EComplex,
-					LightingChannelsTexture,
-					ShadowMaskBits,
-					VirtualShadowMapArray,
-					nullptr,
-					SubstrateSceneData);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
+				{
+					InternalAddClusteredDeferredShadingPass(
+						GraphBuilder,
+						ViewIndex,
+						View,
+						SceneTextures,
+						SortedLightsSet,
+						EClusterPassInputType::Substrate,
+						ESubstrateTileType::EComplex,
+						LightingChannelsTexture,
+						ShadowMaskBits,
+						VirtualShadowMapArray,
+						nullptr,
+						SubstrateSceneData);
+				}
 
-				InternalAddClusteredDeferredShadingPass(
-					GraphBuilder,
-					ViewIndex,
-					View,
-					SceneTextures,
-					SortedLightsSet,
-					EClusterPassInputType::Substrate,
-					ESubstrateTileType::ESingle,
-					LightingChannelsTexture,
-					ShadowMaskBits,
-					VirtualShadowMapArray,
-					nullptr,
-					SubstrateSceneData);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle))
+				{
+					InternalAddClusteredDeferredShadingPass(
+						GraphBuilder,
+						ViewIndex,
+						View,
+						SceneTextures,
+						SortedLightsSet,
+						EClusterPassInputType::Substrate,
+						ESubstrateTileType::ESingle,
+						LightingChannelsTexture,
+						ShadowMaskBits,
+						VirtualShadowMapArray,
+						nullptr,
+						SubstrateSceneData);
+				}
 
-				InternalAddClusteredDeferredShadingPass(
-					GraphBuilder,
-					ViewIndex,
-					View,
-					SceneTextures,
-					SortedLightsSet,
-					EClusterPassInputType::Substrate,
-					ESubstrateTileType::ESimple,
-					LightingChannelsTexture,
-					ShadowMaskBits,
-					VirtualShadowMapArray,
-					nullptr, 
-					SubstrateSceneData);
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple))
+				{
+					InternalAddClusteredDeferredShadingPass(
+						GraphBuilder,
+						ViewIndex,
+						View,
+						SceneTextures,
+						SortedLightsSet,
+						EClusterPassInputType::Substrate,
+						ESubstrateTileType::ESimple,
+						LightingChannelsTexture,
+						ShadowMaskBits,
+						VirtualShadowMapArray,
+						nullptr, 
+						SubstrateSceneData);
+				}
 			}
 			else
 			{

@@ -1334,7 +1334,7 @@ void FRelevancePacket::Finalize()
 	WriteView.bUsesCustomStencil |= bUsesCustomStencil;
 	WriteView.SubstrateViewData.MaxClosurePerPixel = FMath::Max(WriteView.SubstrateViewData.MaxClosurePerPixel, 8u - FMath::CountLeadingZeros8(SubstrateClosureCountMask));
 	WriteView.SubstrateViewData.MaxBytesPerPixel = FMath::Max(WriteView.SubstrateViewData.MaxBytesPerPixel, SubstrateUintPerPixel * 4u);
-	WriteView.SubstrateViewData.bUsesComplexSpecialRenderPath |= bUsesComplexSpecialRenderPath;
+	WriteView.SubstrateViewData.UsesTileTypeMask |= SubstrateTileTypeMask;
 	WriteView.SubstrateViewData.bUsesAnisotropy |= bUsesAnisotropy;
 	DirtyIndirectLightingCacheBufferPrimitives.AppendTo(WriteView.DirtyIndirectLightingCacheBufferPrimitives);
 
@@ -1406,7 +1406,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 	CombinedShadingModelMask = 0;
 	SubstrateUintPerPixel = 0;
-	bUsesComplexSpecialRenderPath = false;
+	SubstrateTileTypeMask = 0;
 	bUsesAnisotropy = false;
 	SubstrateClosureCountMask = 0;
 	bSceneHasSkyMaterial = 0;
@@ -2050,8 +2050,8 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		}
 
 		CombinedShadingModelMask |= ViewRelevance.ShadingModelMask;
-		SubstrateUintPerPixel = FMath::Max(SubstrateUintPerPixel, ViewRelevance.SubstrateUintPerPixel);
-		bUsesComplexSpecialRenderPath |= ViewRelevance.bUsesComplexSpecialRenderPath;
+		SubstrateUintPerPixel = FMath::Max(SubstrateUintPerPixel, uint8(ViewRelevance.SubstrateUintPerPixel));
+		SubstrateTileTypeMask |= ViewRelevance.SubstrateTileTypeMask;
 		bUsesAnisotropy |= ViewRelevance.bUsesAnisotropy;
 		SubstrateClosureCountMask |= ViewRelevance.SubstrateClosureCountMask;
 		bUsesGlobalDistanceField |= ViewRelevance.bUsesGlobalDistanceField;
@@ -2269,7 +2269,7 @@ void FComputeAndMarkRelevance::Finalize()
 				WriteView.bUsesCustomStencil |= (CombinedRelevance.CustomDepthStencilUsageMask & (1 << 1)) > 0;
 				WriteView.SubstrateViewData.MaxClosurePerPixel = FMath::Max(WriteView.SubstrateViewData.MaxClosurePerPixel, 8u - FMath::CountLeadingZeros8(CombinedRelevance.SubstrateClosureCountMask));
 				WriteView.SubstrateViewData.MaxBytesPerPixel = FMath::Max(WriteView.SubstrateViewData.MaxBytesPerPixel, CombinedRelevance.SubstrateUintPerPixel * 4u);
-				WriteView.SubstrateViewData.bUsesComplexSpecialRenderPath |= CombinedRelevance.bUsesComplexSpecialRenderPath;
+				WriteView.SubstrateViewData.UsesTileTypeMask |= CombinedRelevance.SubstrateTileTypeMask;
 				WriteView.SubstrateViewData.bUsesAnisotropy |= CombinedRelevance.bUsesAnisotropy;
 			}
 		}
@@ -2355,7 +2355,7 @@ void FComputeAndMarkRelevance::Finalize()
 			SecondaryView->bUsesCustomStencil = View.bUsesCustomStencil;
 			SecondaryView->SubstrateViewData.MaxClosurePerPixel = View.SubstrateViewData.MaxClosurePerPixel;
 			SecondaryView->SubstrateViewData.MaxBytesPerPixel = View.SubstrateViewData.MaxClosurePerPixel;
-			SecondaryView->SubstrateViewData.bUsesComplexSpecialRenderPath = View.SubstrateViewData.bUsesComplexSpecialRenderPath;
+			SecondaryView->SubstrateViewData.UsesTileTypeMask = View.SubstrateViewData.UsesTileTypeMask;
 			SecondaryView->SubstrateViewData.bUsesAnisotropy = View.SubstrateViewData.bUsesAnisotropy;
 		}
 	}

@@ -1711,8 +1711,8 @@ public:
 	uint8 GetSubstrateMaterialType() const { return GetSubstrateMaterialCompilationOutput().SubstrateMaterialType; }
 	uint8 GetSubstrateClosureCount() const { return GetSubstrateMaterialCompilationOutput().SubstrateClosureCount; }
 	uint8 GetSubstrateUintPerPixel() const { return GetSubstrateMaterialCompilationOutput().SubstrateUintPerPixel; }
-	bool GetSubstrateUsesComplexSpecialRenderPath() const { return GetSubstrateMaterialCompilationOutput().SubstrateMaterialType == SUBSTRATE_MATERIAL_TYPE_COMPLEX_SPECIAL; }
 	ESubstrateBsdfFeature GetSubstrateMaterialBsdfFeatures() const { return ESubstrateBsdfFeature(GetSubstrateMaterialCompilationOutput().SubstrateMaterialBsdfFeatures); }
+	ESubstrateTileType GetSubstrateTileType() const { return GetSubstrateTileTypeFromMaterialType(GetSubstrateMaterialCompilationOutput().SubstrateMaterialType); }
 
 #if WITH_EDITOR
 	uint32 GetNumUsedUVScalars() const { return GetContent()->MaterialCompilationOutput.NumUsedUVScalars; }
@@ -2610,9 +2610,9 @@ public:
 	ENGINE_API uint8 MaterialGetSubstrateUintPerPixel_GameThread() const;
 	ENGINE_API uint8 MaterialGetSubstrateUintPerPixel_RenderThread() const;
 
-	/** Get Substrate material special path requirement (for more expenssive features such as Glints or SpecularLUT). */
-	ENGINE_API bool MaterialGetSubstrateUsesComplexSpecialRenderPath_GameThread() const;
-	ENGINE_API bool MaterialGetSubstrateUsesComplexSpecialRenderPath_RenderThread() const;
+	/** Get Substrate tile type requirement. */
+	ENGINE_API ESubstrateTileType MaterialGetSubstrateTileType_GameThread() const;
+	ENGINE_API ESubstrateTileType MaterialGetSubstrateTileType_RenderThread() const;
 
 	/** Get Substrate material BSDFs features. */
 	ENGINE_API ESubstrateBsdfFeature MaterialGetSubstrateMaterialBsdfFeatures_GameThread() const;

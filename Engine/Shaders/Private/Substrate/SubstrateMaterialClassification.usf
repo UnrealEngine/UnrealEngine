@@ -139,7 +139,7 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 		{
 			bool bHasAnisotropy = abs(GBufferData.Anisotropy) > 0;
 
-			bContainsComplexMaterial = bHasAnisotropy;
+			bContainsComplexMaterial = bHasAnisotropy || GBufferData.ShadingModelID == SHADINGMODELID_EYE || GBufferData.ShadingModelID == SHADINGMODELID_HAIR;
 			bContainsSimpleMaterial = !bContainsComplexMaterial && GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
 			bContainsSingleMaterial = !bContainsComplexMaterial && !bContainsSimpleMaterial;
 			bContainsScreenSpaceSubsurfaceScattering = GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE || GBufferData.ShadingModelID == SHADINGMODELID_EYE;

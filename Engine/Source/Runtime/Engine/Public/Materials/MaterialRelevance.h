@@ -16,10 +16,13 @@ struct FMaterialRelevance
 	{
 		struct
 		{
-			uint16 ShadingModelMask;
-			uint8 SubstrateUintPerPixel;
-			uint8 SubstrateClosureCountMask;
-			uint8 bUsesComplexSpecialRenderPath : 1;
+			// 32 bits
+			uint32 ShadingModelMask : 14;
+			uint32 SubstrateTileTypeMask : 4;
+			uint32 SubstrateUintPerPixel : 6;
+			uint32 SubstrateClosureCountMask : 8;
+
+			// 32 bits
 			uint8 bOpaque : 1;
 			uint8 bMasked : 1;
 			uint8 bDistortion : 1;
@@ -50,6 +53,7 @@ struct FMaterialRelevance
 			uint8 bIsLightFunctionAtlasCompatible : 1;
 			uint8 bSamplesMaterialCache : 1;
 			uint8 bHasMaterialCacheOutput : 1;
+			// 1bit free
 		};
 		uint64 Raw;
 	};
@@ -63,7 +67,7 @@ struct FMaterialRelevance
 	/** Bitwise OR operator.  Sets any relevance bits which are present in either. */
 	FMaterialRelevance& operator|=(const FMaterialRelevance& B)
 	{
-		const uint8 LocalSubstrateUintPerPixel = SubstrateUintPerPixel;
+		const uint32 LocalSubstrateUintPerPixel = SubstrateUintPerPixel;
 		Raw |= B.Raw;
 		SubstrateUintPerPixel = FMath::Max(LocalSubstrateUintPerPixel, B.SubstrateUintPerPixel);
 		return *this;

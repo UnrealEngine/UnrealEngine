@@ -1160,7 +1160,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 				DrawPosY += 17;
 			};
 
-			Canvas.DrawTile(DrawPosX - 10.0f, DrawPosY - 10.0f, 350.0f, 700.0f, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
+			Canvas.DrawTile(DrawPosX - 10.0f, DrawPosY - 10.0f, 350.0f, 800.0f, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
 
 			const FLinearColor White = FLinearColor::White;
 			const FLinearColor Yellow = FLinearColor(1, 1, 0, 1);
@@ -1274,7 +1274,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 			}
 			NewLine();
 
-			PrintS(DrawPosX, DrawPosY, TEXT("Material Tiles"), Yellow);
+			PrintS(DrawPosX, DrawPosY, TEXT("Material Tiles (GPU)"), Yellow);
 			NewLine();
 			{
 				PrintS(DrawPosX, DrawPosY, TEXT("  # Simple tiles"), White);
@@ -1325,12 +1325,18 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 			}
 			NewLine();
 
-			PrintS(DrawPosX, DrawPosY, TEXT("In View"), Yellow);
+			PrintS(DrawPosX, DrawPosY, TEXT("In View (CPU)"), Yellow);
 			NewLine();
 			{
-				PrintS(DrawPosX, DrawPosY, TEXT("  Special Complex"), White);
-				PrintBool(DrawPosX + 150, DrawPosY, Substrate::GetSubstrateUsesComplexSpecialPath(View));
-				NewLine();
+				for (uint32 TileTypeIndex = 0; TileTypeIndex <= ESubstrateTileType::EComplexSpecial; ++TileTypeIndex)
+				{
+					const ESubstrateTileType TileType = ESubstrateTileType(TileTypeIndex);
+					const FString TileTypeName = ToString(ESubstrateTileType(TileType));
+					const FString FormattedTypeType = FString::Format(TEXT("  {0}"), {*TileTypeName});
+					PrintS(DrawPosX, DrawPosY, FormattedTypeType, White);
+					PrintBool(DrawPosX + 150, DrawPosY, Substrate::GetSubstrateUsesTileType(View, TileType));
+					NewLine();
+				}
 				PrintS(DrawPosX, DrawPosY, TEXT("  Anisotropy"), White);
 				PrintBool(DrawPosX + 150, DrawPosY, Substrate::GetSubstrateUsesAnisotropy(View));
 				NewLine();
@@ -1486,13 +1492,22 @@ FScreenPassTexture AddSubstrateDebugPasses(FRDGBuilder& GraphBuilder, const FVie
 		}
 		else if (DebugMode == FSubstrateViewMode::MaterialClassification)
 		{
-			if (GetSubstrateUsesComplexSpecialPath(View))
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
 			{
 				AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::EComplexSpecial, bDebugPass);
 			}
-			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::EComplex, bDebugPass);
-			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::ESingle, bDebugPass);
-			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::ESimple, bDebugPass);
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
+			{
+				AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::EComplex, bDebugPass);
+			}
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle))
+			{
+				AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::ESingle, bDebugPass);
+			}
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple))
+			{
+				AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::ESimple, bDebugPass);
+			}
 		}
 	}
 

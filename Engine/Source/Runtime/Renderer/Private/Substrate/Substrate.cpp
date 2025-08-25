@@ -94,31 +94,13 @@ void FSubstrateViewData::Reset()
 	// * SubstrateClosureCountMask
 	static_assert(SUBSTRATE_MAX_CLOSURE_COUNT <= 8u);
 
-	// Propagate bUsesComplexSpecialRenderPath after reset as we use the per-view (vs. the per-scene) 
+	// Propagate values after reset as we use the per-view (vs. the per-scene) 
 	// value to know if a view needs special complex path or not
-	const bool OldUsesComplexSpecialRenderPath = bUsesComplexSpecialRenderPath;
+	const uint8 OldUsesTileTypeMask = UsesTileTypeMask;
 	const bool OldUsesAnistropy = bUsesAnisotropy;
 	*this = FSubstrateViewData();
-	bUsesComplexSpecialRenderPath = OldUsesComplexSpecialRenderPath;
+	UsesTileTypeMask = OldUsesTileTypeMask;
 	bUsesAnisotropy = OldUsesAnistropy;
-}
-
-const TCHAR* ToString(ESubstrateTileType Type)
-{
-	switch (Type)
-	{
-	case ESubstrateTileType::ESimple:							return TEXT("Simple");
-	case ESubstrateTileType::ESingle:							return TEXT("Single");
-	case ESubstrateTileType::EComplex:							return TEXT("Complex");
-	case ESubstrateTileType::EComplexSpecial:					return TEXT("ComplexSpecial");
-	case ESubstrateTileType::EOpaqueRoughRefraction:			return TEXT("Opaque/RoughRefraction");
-	case ESubstrateTileType::EOpaqueRoughRefractionSSSWithout:	return TEXT("Opaque/RoughRefraction/SSSWithout");
-	case ESubstrateTileType::EDecalSimple:						return TEXT("Decal/Simple");
-	case ESubstrateTileType::EDecalSingle:						return TEXT("Decal/Single");
-	case ESubstrateTileType::EDecalComplex:						return TEXT("Decal/Complex");
-
-	}
-	return TEXT("Unknown");
 }
 
 namespace MegaLights
@@ -208,13 +190,27 @@ bool Is8bitTileCoordEnabled()
 	return CVarSubstrateTileCoord8Bits.GetValueOnAnyThread() > 0 ? 1 : 0;
 }
 
+bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType)
+{
+	if (Substrate::IsSubstrateEnabled())
+	{
+		static_assert(uint32(ESubstrateTileType::EComplexSpecial) < sizeof(uint8)*8u);
+		check(TileType <= ESubstrateTileType::EComplexSpecial);		
+
+		const bool bCompatible = TileType == ESubstrateTileType::EComplexSpecial ? !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()) : true;
+		const uint8 Mask = GetSubstrateTileTypeAsUint8(TileType);
+		return bCompatible && UsesSubstrateTileType(View.SubstrateViewData.UsesTileTypeMask, TileType);
+	}
+	return false;
+}	
+
 bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View)
 {
 	if (Substrate::IsSubstrateEnabled())
 	{
 		// Use the per-view value rather than the per-scene data to have more accurate dispatching of special complex tiles 
 		// and avoid unecessary empty-dispatch
-		return View.SubstrateViewData.bUsesComplexSpecialRenderPath;
+		return UsesSubstrateTileType(View.SubstrateViewData.UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
 	}
 	return false;
 }
@@ -285,13 +281,11 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 			const bool bRequest8bit = Substrate::Is8bitTileCoordEnabled() && (TileResolution.X <= 256 && TileResolution.Y <= 256);
 			Out.TileEncoding = bRequest8bit ? SUBSTRATE_TILE_ENCODING_8BITS : SUBSTRATE_TILE_ENCODING_16BITS;
 
-			bool bUsesComplexSpecialRenderPath = SceneData.bUsesComplexSpecialRenderPath; // Use the Scene temporally stable bUsesComplexSpecialRenderPath to reduce buffer reallocation.
-
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESimple]							= 0;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESingle]							= Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESimple]							+ RegularTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplex]						= Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESingle]							+ RegularTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplexSpecial]					= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplex]							+ RegularTileCount;
-			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefraction]			= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplexSpecial]					+ (bUsesComplexSpecialRenderPath ? RegularTileCount : 4);
+			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefraction]			= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplexSpecial]					+ (UsesSubstrateTileType(SceneData.UsesTileTypeMask, ESubstrateTileType::EComplexSpecial) ? RegularTileCount : 4);
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefractionSSSWithout]= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefraction]			+ RoughTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EDecalSimple]					= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefractionSSSWithout]	+ RoughTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EDecalSingle]					= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EDecalSimple]						+ DecalTileCount;
@@ -340,6 +334,17 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 
 			BindSubstrateGlobalUniformParameters(GraphBuilder, &Out, bNeedsMaterialBuffer, bBlendableGBufferEnabled, *SubstrateUniformParameters);
 			Out.SubstrateGlobalUniformParameters = GraphBuilder.CreateUniformBuffer(SubstrateUniformParameters);
+		}
+
+		// Detect the complexity and mark less-compled tile types as available.
+		// The CPU complexity is conservative, and indicate the max complexity that an material can have. However in order to dispatch all relevant 
+		// tile types, we need to dispatch tile type with lower complexity as some part of the object might have lower complexity. 
+		{
+			const uint32 FirstSetBit = 8u - FMath::CountLeadingZeros8(View.SubstrateViewData.UsesTileTypeMask);
+			for (uint32 Bit = 0; Bit < FirstSetBit; ++Bit)
+			{
+				View.SubstrateViewData.UsesTileTypeMask |= 1u<<Bit;
+			}
 		}
 	}
 }
@@ -416,15 +421,15 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 
 	// Reset Substrate scene data
 	{
-		const uint32 MinBytesPerPixel = Out.PersistentMaxBytesPerPixel;
-		const uint32 MaxClosureCount  = Out.PersistentMaxClosurePerPixel;
-		const bool bUsesComplexSpecialRenderPath = Out.bUsesComplexSpecialRenderPath;
-		const bool bUsesAnisotropy = Out.bUsesAnisotropy;
+		const uint32 MinBytesPerPixel	= Out.PersistentMaxBytesPerPixel;
+		const uint32 MaxClosureCount	= Out.PersistentMaxClosurePerPixel;
+		const uint8 UsesTileTypeMask	= Out.UsesTileTypeMask;
+		const bool bUsesAnisotropy		= Out.bUsesAnisotropy;
 		Out = FSubstrateSceneData();
-		Out.PersistentMaxBytesPerPixel    = MinBytesPerPixel;
-		Out.PersistentMaxClosurePerPixel  = MaxClosureCount;
-		Out.bUsesComplexSpecialRenderPath = bUsesComplexSpecialRenderPath;
-		Out.bUsesAnisotropy 			  = bUsesAnisotropy;
+		Out.PersistentMaxBytesPerPixel	= MinBytesPerPixel;
+		Out.PersistentMaxClosurePerPixel= MaxClosureCount;
+		Out.UsesTileTypeMask 			= UsesTileTypeMask;
+		Out.bUsesAnisotropy				= bUsesAnisotropy;
 	}
 
 	auto UpdateMaterialBufferToTiledResolution = [](FIntPoint InBufferSizeXY, FIntPoint& OutMaterialBufferSizeXY)
@@ -475,7 +480,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 			{
 				Out.PersistentMaxBytesPerPixel = FMath::Max(Out.PersistentMaxBytesPerPixel, View.SubstrateViewData.MaxBytesPerPixel);
 				Out.PersistentMaxClosurePerPixel = FMath::Max(Out.PersistentMaxClosurePerPixel, View.SubstrateViewData.MaxClosurePerPixel);
-				Out.bUsesComplexSpecialRenderPath |= View.SubstrateViewData.bUsesComplexSpecialRenderPath;
+				Out.UsesTileTypeMask |= View.SubstrateViewData.UsesTileTypeMask;
 				Out.bUsesAnisotropy |= View.SubstrateViewData.bUsesAnisotropy;
 			}
 		}
@@ -1437,13 +1442,22 @@ void AddSubstrateStencilPass(
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", i);
 
 		const FViewInfo& View = Views[i];
-		if (GetSubstrateUsesComplexSpecialPath(View))
+		if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
 		{
 			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::EComplexSpecial);
 		}
-		AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::EComplex);
-		AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::ESingle);
-		AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::ESimple);
+		if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
+		{
+			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::EComplex);
+		}
+		if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESingle))
+		{
+			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::ESingle);
+		}
+		if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::ESimple))
+		{
+			AddSubstrateInternalClassificationTilePass(GraphBuilder, View, &SceneTextures.Depth.Target, nullptr, ESubstrateTileType::ESimple);
+		}
 	}
 }
 
@@ -1720,11 +1734,15 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 					PassParameters->TileIndirectBuffer,
 					TileTypeDispatchIndirectArgOffset(TileType));
 			};
-			if (GetSubstrateUsesComplexSpecialPath(View))
+
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
 			{
 				MarkClosureTilePass(ESubstrateTileType::EComplexSpecial);
 			}
-			MarkClosureTilePass(ESubstrateTileType::EComplex);
+			if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex))
+			{
+				MarkClosureTilePass(ESubstrateTileType::EComplex);
+			}
 		}
 
 		// Tile indirect dispatch args conversion
