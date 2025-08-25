@@ -1756,6 +1756,7 @@ namespace RayTracing
 		check(!FMaterialRenderProxy::HasDeferredUniformExpressionCacheRequests());
 
 		RayTracingSBT.ResetDynamicAllocationData();
+		RayTracingScene.LockCachedInstances();
 
 		INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, TaskData.StaticPrimitives.Num() + TaskData.CachedStaticPrimitives.Num() + TaskData.DynamicPrimitivesIndices.Num());
 
@@ -1776,8 +1777,6 @@ namespace RayTracing
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-				Scene.RayTracingScene.LockCachedInstances();
-
 				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT, SharedBufferGenerationID);
 
 				RayTracingScene.bUsesLightingChannels |= TaskData.bUsesLightingChannels && TaskData.SceneOptions.bLightingChannelsUsingAHS;
@@ -1792,13 +1791,10 @@ namespace RayTracing
 					View.VisibleRayTracingShaderBindings);
 
 				AddVisibleCachedInstances(
-					Scene.RayTracingScene,
-					Scene.RayTracingSBT,
+					RayTracingScene,
+					RayTracingSBT,
 					TaskData.CachedStaticPrimitives,
 					View.VisibleRayTracingShaderBindings);
-
-				Scene.RayTracingScene.UnlockCachedInstances();
-
 			}, TaskData.GatherRelevantStaticPrimitivesTask);
 
 		// Scene init task can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)

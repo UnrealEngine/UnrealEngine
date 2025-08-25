@@ -123,17 +123,11 @@ public:
 
 	void EndFrame();
 
-	// Prevent cached instances being added/freed (via validation checks).
+	// Prevent cached instances being added/freed (via validation checks) until Reset() or EndFrame()
 	// Must be done before adding transient instances.
 	void LockCachedInstances()
 	{
 		bCachedInstancesLocked = true;
-	}
-
-	// Must be done after all transient instances are added.
-	void UnlockCachedInstances()
-	{
-		bCachedInstancesLocked = false;
 	}
 
 	bool SetInstanceExtraDataBufferEnabled(bool bEnabled);

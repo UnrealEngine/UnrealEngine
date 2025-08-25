@@ -966,6 +966,8 @@ void FRayTracingScene::Reset()
 	Allocator.Flush();
 
 	bUsesLightingChannels = false;
+
+	bCachedInstancesLocked = false;
 }
 
 void FRayTracingScene::EndFrame()
