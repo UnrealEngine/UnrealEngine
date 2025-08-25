@@ -155,6 +155,8 @@ void SUVColorPicker::Construct(const FArguments& InArgs)
 	UV = InArgs._UV;
 	ColorPickerTexture = TStrongObjectPtr<UTexture2D>{ InArgs._ColorPickerTexture };
 	ColorPickerLabel = InArgs._ColorPickerLabel;
+	ULabelOverride = InArgs._ULabelOverride;
+	VLabelOverride = InArgs._VLabelOverride;
 	OnUVChangedDelegate = InArgs._OnUVChanged;
 
 	check(ColorPickerTexture);
@@ -236,7 +238,7 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						.Text_Lambda([this]
 						{
-							if (ULabelOverride.IsBound() && !ULabelOverride.Get().IsEmptyOrWhitespace())
+							if (ULabelOverride.IsSet() && !ULabelOverride.Get().IsEmptyOrWhitespace())
 							{
 								return ULabelOverride.Get();
 							}
@@ -301,7 +303,7 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						.Text_Lambda([this]
 						{
-							if (VLabelOverride.IsBound() && !VLabelOverride.Get().IsEmptyOrWhitespace())
+							if (VLabelOverride.IsSet() && !VLabelOverride.Get().IsEmptyOrWhitespace())
 							{
 								return VLabelOverride.Get();
 							}
@@ -360,7 +362,7 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 
 FLinearColor SUVColorPicker::SampleTexture() const
 {
-	const FVector2f UVValue = UV.Get();
+	const FVector2f UVValue =  FVector2f(FMath::Clamp(UV.Get().X, 0.f, 1.f), FMath::Clamp(UV.Get().Y, 0.f, 1.f));
 
 	const FInt64Vector2 PixelCoords =
 	{

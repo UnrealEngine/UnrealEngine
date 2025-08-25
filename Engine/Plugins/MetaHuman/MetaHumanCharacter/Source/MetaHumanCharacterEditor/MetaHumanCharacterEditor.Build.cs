@@ -107,6 +107,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MeshConversion",
 			"LevelSequence",
 			"LevelSequenceEditor",
+			"StructUtils",     
+			"StructUtilsEditor"   
 		});
 	}
 }

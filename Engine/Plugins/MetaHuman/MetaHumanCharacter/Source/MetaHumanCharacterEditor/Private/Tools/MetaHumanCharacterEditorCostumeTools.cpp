@@ -90,7 +90,7 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 		return;
 	}
 
-	TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = PropertyObject->CostumeItems;
+	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>>& CostumeItems = PropertyObject->CostumeItems;
 	CostumeItems.Reset();
 
 	TNotNull<const UMetaHumanCharacterInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
@@ -110,11 +110,15 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 			continue;
 		}
 
-		FMetaHumanCharacterEditorCostumeItem& NewItem = CostumeItems.AddDefaulted_GetRef();
-		NewItem.SlotName = SlotSelection.Selection.SlotName;
-		NewItem.ItemPath = SlotSelection.Selection.GetSelectedItemPath();
-		NewItem.WardrobeItem = Item.WardrobeItem;
-		NewItem.InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
+		UMetaHumanCharacterEditorCostumeItem* NewItem = NewObject<UMetaHumanCharacterEditorCostumeItem>();
+		if (NewItem)
+		{
+			NewItem->SlotName = SlotSelection.Selection.SlotName;
+			NewItem->ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+			NewItem->WardrobeItem = Item.WardrobeItem;
+			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
+			CostumeItems.Add(NewItem);
+		}
 	}
 }
 
