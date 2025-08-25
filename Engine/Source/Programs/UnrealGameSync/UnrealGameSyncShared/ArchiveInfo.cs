@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -486,31 +487,33 @@ namespace UnrealGameSync
 		{
 			CbWriter queryWriter = new CbWriter();
 			queryWriter.BeginObject();
-			queryWriter.BeginObject("query");
 			queryWriter.BeginObject("ugs-project");
 			queryWriter.WriteString("$eq", projectIdentifier);
 			queryWriter.EndObject(); // ugs-project
-			queryWriter.EndObject(); // query
+			queryWriter.BeginObject("branch");
+			queryWriter.WriteString("$eq", SanitizeBucketComponent(_streamName));
+			queryWriter.EndObject(); // branch
+			queryWriter.BeginObject("platform");
+			queryWriter.WriteString("$eq", "windows");
+			queryWriter.EndObject(); // platform
 			queryWriter.EndObject();
-
-			CbObject query = queryWriter.ToObject();
 
 			string SanitizeBucketComponent(string s)
 			{
 				// . is reserved for bucket component separation
-				return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase);
+				return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
 			}
 			string projectName = Path.GetFileNameWithoutExtension(projectIdentifier);
-			string platform = "windows";
-			string bucketId = $"{SanitizeBucketComponent(projectName)}.{SanitizeBucketComponent(_archiveType)}.{SanitizeBucketComponent(_streamName)}.{SanitizeBucketComponent(platform)}";
-			bucketId = bucketId.ToLower();
+			Regex bucketRegex = new Regex($"{SanitizeBucketComponent(projectName)}.{SanitizeBucketComponent(_archiveType)}\\..*");
 
-			IAsyncEnumerable<FoundBuildResponse> artifactResponses = cloudStorage.FindBuildAsync(host, namespaceId, bucketId, query, cancellationToken: cancellationToken);
+			CbObject query = queryWriter.ToObject();
+
+			IAsyncEnumerable<FoundBuildResponse> artifactResponses = cloudStorage.FindBuildAsync(host, namespaceId, bucketRegex, query, cancellationToken: cancellationToken);
 			await foreach (FoundBuildResponse response in artifactResponses)
 			{
 				if (Int32.TryParse(response.Commit, out int commit))
 				{
-					CloudArchive archive = new CloudArchive(cloudStorage, host, namespaceId, bucketId, response.BuildId);
+					CloudArchive archive = new CloudArchive(cloudStorage, host, namespaceId, response.BucketId, response.BuildId);
 					ChangeNumberToArchive[commit] = archive;
 				}
 				// not a integer commit, unable to map to perforce
