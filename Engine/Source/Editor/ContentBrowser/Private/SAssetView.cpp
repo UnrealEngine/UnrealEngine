@@ -2215,7 +2215,9 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 
 	CalculateThumbnailHintColorAndOpacity();
 
-	if (bPendingUpdateThumbnails)
+	// Wait for any pending refresh to complete, otherwise VisibleItems will be out of date.
+	// If we sorted a long list that can cause us to update thousands of thumbnails.
+	if (bPendingUpdateThumbnails && !IsPendingRefresh())
 	{
 		UpdateThumbnails();
 		bPendingUpdateThumbnails = false;
@@ -5011,6 +5013,21 @@ void SAssetView::FocusList() const
 		case EAssetViewType::List: FSlateApplication::Get().SetKeyboardFocus(ListView, EFocusCause::SetDirectly); break;
 		case EAssetViewType::Tile: FSlateApplication::Get().SetKeyboardFocus(TileView, EFocusCause::SetDirectly); break;
 		case EAssetViewType::Column: FSlateApplication::Get().SetKeyboardFocus(ColumnView, EFocusCause::SetDirectly); break;
+	}
+}
+
+bool SAssetView::IsPendingRefresh()
+{
+	switch (GetCurrentViewType())
+	{
+	case EAssetViewType::List:
+		return ListView->IsPendingRefresh();
+	case EAssetViewType::Tile:
+		return TileView->IsPendingRefresh();
+	case EAssetViewType::Column:
+		return ColumnView->IsPendingRefresh();
+	default:
+		return false;
 	}
 }
 

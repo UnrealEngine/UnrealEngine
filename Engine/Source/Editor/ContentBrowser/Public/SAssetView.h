@@ -761,6 +761,9 @@ private:
 	/** Set the keyboard focus to the correct list view that should be active */
 	UE_API void FocusList() const;
 
+	/** Return true if there is currently a refresh pending, false otherwise */
+	UE_API bool IsPendingRefresh();
+
 	/** Refreshes the list view to display any changes made to the non-filtered assets */
 	UE_API void RefreshList();
 
