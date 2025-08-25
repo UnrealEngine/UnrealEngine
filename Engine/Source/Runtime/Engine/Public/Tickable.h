@@ -69,7 +69,7 @@ protected:
 
 
 		/** Call from anywhere to lock and add to the new objects list */
-		ENGINE_API void QueueTickableObjectForAdd(FTickableObjectBase* InTickable);
+		ENGINE_API void QueueTickableObjectForAdd(FTickableObjectBase* InTickable, ETickableTickType NewTickType = ETickableTickType::NewObject);
 
 		/** Call from anywhere to lock critical sections and set the tick type for an object which could modify both arrays */
 		ENGINE_API void SetTickTypeForTickableObject(FTickableObjectBase* TickableObject, ETickableTickType NewTickType);
@@ -141,9 +141,14 @@ public:
 	UE_NONCOPYABLE(FTickableGameObject);
 
 	/**
-	 * Registers this instance with the static array of tickable objects.	
+	 * Registers this instance with the static array of tickable objects, if it can ever tick.
+	 * By default this function can only be called on the game thread, to make sure it doesn't call functions before initialization is complete.
+	 * With the default NewObject tick type, it will call GetTickableTickType at the start of the next tick to determine the desired type.
+	 * If this is something like a UObject that could be created on a different thread (like for async loading), construct with a Never tick type and enable tick later.
+	 * 
+	 * @param StartingTickType The initial ticking state of this object, override it to start disabled or skip the call to GetTickableTickType
 	 */
-	ENGINE_API FTickableGameObject();
+	ENGINE_API FTickableGameObject(ETickableTickType StartingTickType = ETickableTickType::NewObject);
 
 	/**
 	 * Removes this instance from the static array of tickable objects.
@@ -187,6 +192,7 @@ public:
 	/**
 	 * Call to modify the tickable type of this instance. 
 	 * This can be used to enable or disable tick even if GetTickableTickType has already been called.
+	 * If this is a UObject that could be destroyed on a different thread, call this with Never during BeginDestroy (or earlier).
 	 * 
 	 * @param NewTickType	The new tick type of this instance
 	 */

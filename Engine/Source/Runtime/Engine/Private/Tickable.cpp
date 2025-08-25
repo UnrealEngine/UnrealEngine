@@ -6,11 +6,14 @@
 
 DECLARE_CYCLE_STAT(TEXT("TickableGameObjects Time"), STAT_TickableGameObjectsTime, STATGROUP_Game);
 
-void FTickableObjectBase::FTickableStatics::QueueTickableObjectForAdd(FTickableObjectBase* InTickable)
+void FTickableObjectBase::FTickableStatics::QueueTickableObjectForAdd(FTickableObjectBase* InTickable, ETickableTickType NewTickType)
 {
+	// Objects set to never tick at creation will not be registered
+	check(NewTickType != ETickableTickType::Never);
+
 	// This only needs to lock the new object queue
 	UE::TScopeLock NewTickableObjectsLock(NewTickableObjectsCritical);
-	NewTickableObjects.Add(InTickable, ETickableTickType::NewObject);
+	NewTickableObjects.Add(InTickable, NewTickType);
 }
 
 void FTickableObjectBase::FTickableStatics::SetTickTypeForTickableObject(FTickableObjectBase* InTickable, ETickableTickType NewTickType)
@@ -18,9 +21,6 @@ void FTickableObjectBase::FTickableStatics::SetTickTypeForTickableObject(FTickab
 	UE::TScopeLock TickableObjectsLock(TickableObjectsCritical);
 	UE::TScopeLock NewTickableObjectsLock(NewTickableObjectsCritical);
 	
-	// Existing entries should never be set to new object
-	check(NewTickType != ETickableTickType::NewObject);
-
 	const int32 Pos = TickableObjects.IndexOfByKey(InTickable);
 	if (NewTickType == ETickableTickType::Never)
 	{
@@ -49,8 +49,12 @@ void FTickableObjectBase::FTickableStatics::SetTickTypeForTickableObject(FTickab
 			// If this is registered, it was removed from the new list in BeginTicking
 			check(!NewTickableObjects.Contains(InTickable));
 
-			// This will modify behavior for the current frame if it has not ticked yet
-			TickableObjects[Pos].TickType = NewTickType;
+			// Existing entries should never be set to new object
+			if (ensure(NewTickType != ETickableTickType::NewObject))
+			{
+				// This will modify behavior for the current frame if it has not ticked yet
+				TickableObjects[Pos].TickType = NewTickType;
+			}
 		}
 		else
 		{
@@ -126,31 +130,31 @@ void FTickableObjectBase::SimpleTickObjects(FTickableStatics& Statics, TFunction
 
 
 // FTickableGameObject implementation
-
-FTickableGameObject::FTickableGameObject()
+FTickableGameObject::FTickableGameObject(ETickableTickType StartingTickType)
 {
-	FTickableStatics& Statics = GetStatics();
+	if (StartingTickType != ETickableTickType::Never)
+	{
+		// It is only safe to create tickable game objects on the game thread, as otherwise there is a race condition between object initialize and the game thread tick
+		// If you hit this ensure, change the constructor to use FTickableGameObject(ETickableTickType::Never) and call SetTickableTickType after initialization
+		ensure(IsInGameThread());
 
-	// Queue for creation, this can get called very early in startup
-	Statics.QueueTickableObjectForAdd(this);
+		// Queue for creation, this can get called very early in startup
+		FTickableStatics& Statics = GetStatics();
+		Statics.QueueTickableObjectForAdd(this, StartingTickType);
+	}
 }
 
 FTickableGameObject::~FTickableGameObject()
 {
+	// This won't do anything if it was already set to never tick
 	// Depending on destruction order this could create a new statics object during shutdown, but the removal request will be ignored
-	FTickableStatics& Statics = GetStatics();
-	
-	// This won't do anything if it was already set to Never
-	Statics.SetTickTypeForTickableObject(this, ETickableTickType::Never);
+	SetTickableTickType(ETickableTickType::Never);
 }
 
 void FTickableGameObject::SetTickableTickType(ETickableTickType NewTickType)
 {
-	if (ensure(NewTickType != ETickableTickType::NewObject))
-	{
-		FTickableStatics& Statics = GetStatics();
-		Statics.SetTickTypeForTickableObject(this, NewTickType);
-	}
+	FTickableStatics& Statics = GetStatics();
+	Statics.SetTickTypeForTickableObject(this, NewTickType);
 }
 
 FTickableObjectBase::FTickableStatics& FTickableGameObject::GetStatics()

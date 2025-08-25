@@ -54,6 +54,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 // ----------------------------------------------------------------------------------
 
 UTickableWorldSubsystem::UTickableWorldSubsystem()
+	: FTickableGameObject(ETickableTickType::Never)
 {
 
 }
@@ -111,5 +112,5 @@ void UTickableWorldSubsystem::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	ensureMsgf(!bInitialized, TEXT("Tickable subsystem %s was destroyed while still initialized! Check for missing Super call"), *GetFullName());
+	ensureMsgf(!bInitialized, TEXT("Tickable subsystem %s was destroyed while still initialized! Check for missing Super::Deinitialize call"), *GetFullName());
 }
