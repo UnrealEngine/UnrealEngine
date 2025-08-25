@@ -123526,7 +123526,6 @@
     <File Name="Engine/Source/Runtime/CoreUObject/Public/VerseVM/.clang-format" Hash="08078e8ad754a7e01efafa335feeaf5fc88e50a8" />
     <File Name="Engine/Source/Runtime/Engine/Classes/Intrinsic/.ubtignore" Hash="adc83b19e793491b1c6ea0fd8b46cd9f32e592fc" />
     <File Name="Engine/Source/Runtime/Engine/Private/Materials/MaterialIR.natvis" Hash="64cb9f0fa3b6b7bf2f8bdc12e89609b8f0ac87ec" />
-    <File Name="Engine/Source/Runtime/Experimental/Iris/Core/IrisCore.natvis" Hash="72c0330ef12b9360a86dd940066bd988a6bfcaa2" />
     <File Name="Engine/Source/Runtime/Experimental/Voronoi/Private/voro++/NEWS" Hash="8776b2ac63db3acc3f93f46bb6ecd6e76caaacc5" />
     <File Name="Engine/Source/Runtime/Experimental/Voronoi/Private/voro++/src/c_loops.hh" Hash="6f22aa2501697ff68b148f441e0d582260f8e3df" />
     <File Name="Engine/Source/Runtime/Experimental/Voronoi/Private/voro++/src/cell.hh" Hash="9a4d990eda3e49885b13e7a8767b041ab14119ca" />
@@ -123558,6 +123557,7 @@
     <File Name="Engine/Source/Runtime/Navmesh/RecastDemo/Bin/SDL.dll" Hash="2f49dc36198c2db24293ec5b677340a159962438" />
     <File Name="Engine/Source/Runtime/Navmesh/RecastDemo/Bin/test.chf" Hash="ddcb6768ae00c12ce9d9420cc9c24295a94fbf47" />
     <File Name="Engine/Source/Runtime/Navmesh/RecastDemo/Source.zip" Hash="8dc18f56bbec960f68469c18597fbb9aaaf05881" />
+    <File Name="Engine/Source/Runtime/Net/Iris/IrisCore.natvis" Hash="72c0330ef12b9360a86dd940066bd988a6bfcaa2" />
     <File Name="Engine/Source/Runtime/OodleDataCompression/Sdks/2.9.13/lib/Android/arm64-v8a/liboo2coreandroid.a" Hash="8f42cce987f8cf9900b9fec3c3070fe225ac5a53" />
     <File Name="Engine/Source/Runtime/OodleDataCompression/Sdks/2.9.13/lib/Android/arm64-v8a/liboo2coreandroid_dbg.a" Hash="686b7fe7c9f94506c9a8b05326394cc35d3de9a4" />
     <File Name="Engine/Source/Runtime/OodleDataCompression/Sdks/2.9.13/lib/Android/armeabi-v7a/liboo2coreandroid.a" Hash="c4210d8434043eb513c6a0b110b7bab54e969fd9" />
