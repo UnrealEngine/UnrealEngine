@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 
+#define MAC_SEPARATE_GAME_THREAD 1 // Separate the main & game threads so that we better handle the interaction between the Cocoa's event delegates and UE's event polling.
+
 /* Custom run-loop modes for Unreal that process only certain kinds of events to simulate Windows event ordering. */
 CORE_API extern NSString* UnrealNilEventMode; /* Process only mandatory events */
 CORE_API extern NSString* UnrealShowEventMode; /* Process only show window events */
@@ -10,6 +12,11 @@ CORE_API extern NSString* UnrealResizeEventMode; /* Process only resize/move win
 CORE_API extern NSString* UnrealFullscreenEventMode; /* Process only fullscreen mode events */
 CORE_API extern NSString* UnrealCloseEventMode; /* Process only close window events */
 CORE_API extern NSString* UnrealIMEEventMode; /* Process only input method events */
+
+#if MAC_SEPARATE_GAME_THREAD
+/** Thread ID of the Mac MainThread */
+extern CORE_API uint32 GMacMainThreadId;
+#endif
 
 @interface NSThread (FCocoaThread)
 + (NSThread*) gameThread; // Returns the main game thread, or nil if has yet to be constructed.

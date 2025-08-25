@@ -21,6 +21,10 @@
 #include "Windows/WindowsHWrapper.h"
 #endif
 
+#if PLATFORM_MAC
+#include "Mac/CocoaThread.h"
+#endif
+
 #include <atomic>
 
 #ifndef IS_RUNNING_GAMETHREAD_ON_EXTERNAL_THREAD
@@ -608,6 +612,9 @@ void FThreadManager::GetAllThreadStackBackTraces(TArray<FThreadStackBackTrace>& 
 	const int32 NumThreads = Threads.Num() + 1;
 
 	StackTraces.Empty(NumThreads);
+#if PLATFORM_MAC && MAC_SEPARATE_GAME_THREAD
+	GetAllThreadStackBackTraces_ProcessSingle(CurThreadId, GMacMainThreadId, TEXT("MacMainThread"), StackTraces.AddDefaulted_GetRef());
+#endif
 	GetAllThreadStackBackTraces_ProcessSingle(CurThreadId, GGameThreadId, TEXT("GameThread"), StackTraces.AddDefaulted_GetRef());
 
 	ForEachThread(
@@ -627,6 +634,17 @@ void FThreadManager::ForEachThreadStackBackTrace(TFunctionRef<bool(uint32 Thread
 
 	FScopeLock Lock(&ThreadsCritical);
 	bIsThreadListDirty = false;
+	
+#if PLATFORM_MAC && MAC_SEPARATE_GAME_THREAD
+	{
+		const TConstArrayView<uint64> ProgramCounterOutputArrayView = ThreadStackBackTraces_PerformStackWalk(CurThreadId, GMacMainThreadId, ProgramCounterBuffer);
+		const bool bContinue = Func(GMacMainThreadId, TEXT("MacMainThread"), ProgramCounterOutputArrayView);
+		if (!CheckThreadListSafeToContinueIteration() || !bContinue)
+		{
+			return;
+		}
+	}
+#endif
 
 	{
 		const TConstArrayView<uint64> ProgramCounterOutputArrayView = ThreadStackBackTraces_PerformStackWalk(CurThreadId, GGameThreadId, ProgramCounterBuffer);

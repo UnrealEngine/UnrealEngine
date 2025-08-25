@@ -6,8 +6,6 @@
 #include "Templates/RefCounting.h"
 #include "Misc/OutputDeviceRedirector.h"
 
-#define MAC_SEPARATE_GAME_THREAD 1 // Separate the main & game threads so that we better handle the interaction between the Cocoa's event delegates and UE's event polling.
-
 // this is the size of the game thread stack, it must be a multiple of 4k
 #if (UE_BUILD_DEBUG)
 	#define GAME_THREAD_STACK_SIZE 64 * 1024 * 1024
@@ -23,7 +21,7 @@ NSString* UnrealCloseEventMode = @"UnrealCloseEventMode";
 NSString* UnrealIMEEventMode = @"UnrealIMEEventMode";
 
 static FCocoaGameThread* GCocoaGameThread = nil;
-static uint32 GMainThreadId = 0;
+uint32 GMacMainThreadId = 0;
 
 static TAutoConsoleVariable<bool> CVarMacCocoaThreadIgnoreWaitMode(
 	TEXT("Mac.IgnoreCocoaThreadWaitMode"),
@@ -382,7 +380,7 @@ FCocoaRunLoopSource* FCocoaRunLoopSource::GameRunLoopSource = nullptr;
 	
 	// We have exited the game thread, so any UE code running now should treat the Main thread
 	// as the game thread, so we don't crash in static destructors.
-	GGameThreadId = GMainThreadId;
+	GGameThreadId = GMacMainThreadId;
 	GCocoaGameThread = nil;
 	
 	// Tell the main thread we are OK to quit, but don't wait for it.
@@ -493,7 +491,7 @@ void RunGameThread(id Target, SEL Selector)
 	// @todo: Proper support for sudden termination (OS termination of application without any events, notifications or signals) - which presently can assert, crash or corrupt. At present we can't deal with this and we need to ensure that we don't permit the system to kill us without warning by disabling & enabling support around operations which must be committed to disk atomically.
 	[[NSProcessInfo processInfo] disableSuddenTermination];
 	
-	GMainThreadId = FPlatformTLS::GetCurrentThreadId();
+	GMacMainThreadId = FPlatformTLS::GetCurrentThreadId();
 	
 #if MAC_SEPARATE_GAME_THREAD
 	// Register main run loop source
