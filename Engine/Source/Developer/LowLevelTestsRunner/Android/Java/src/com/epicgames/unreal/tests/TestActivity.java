@@ -23,7 +23,7 @@ public class TestActivity extends Activity {
 	public TestActivity() {
 	}
 
-	public String readCmdLineFrom(String path) {
+	private String readCmdLineFrom(String path) {
 		// request permissions for read and write to external storage if needed
 		int permission = ActivityCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
 		String[] externalPermissions = {
@@ -73,7 +73,9 @@ public class TestActivity extends Activity {
 		{
 			String[] PackageNameParts = PackageName.split("\\.");
 			String PackageNameLastPart = PackageNameParts[PackageNameParts.length - 1];
-			String cmdLinePath = "/sdcard/UnrealGame/" + PackageNameLastPart + "/UECommandLine.txt";
+
+			String GamePath = getExternalFilesDir(null).getAbsolutePath() + "/UnrealGame/" + PackageNameLastPart;
+			String cmdLinePath = GamePath + "/UECommandLine.txt";
 
 			String TestCommandLine = readCmdLineFrom(cmdLinePath);
 			String AbsolutePath = getFilesDir().getAbsolutePath() + "/";

@@ -7,14 +7,11 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using Microsoft.Build.Execution;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	using IncludeChainMap = Dictionary<UEBuildModule, List<string>>;
-
 	/// <summary>
 	/// Builds low level tests on one or more targets.
 	/// </summary>
