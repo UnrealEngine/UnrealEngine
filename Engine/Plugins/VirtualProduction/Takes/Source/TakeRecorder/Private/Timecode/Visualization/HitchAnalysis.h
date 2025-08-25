@@ -4,6 +4,7 @@
 
 #include "Misc/FrameTime.h"
 #include "Misc/Optional.h"
+#include "Misc/Timecode.h"
 
 class ISequencer;
 
@@ -13,9 +14,9 @@ namespace UE::TakeRecorder
 struct FCatchupTimeRange
 {
 	/** The first frame at which the timecode started being behind */
-	FFrameTime StartTime;
+	FFrameNumber StartTime;
 	/** The last frame at which the timecode was still behind */
-	FFrameTime EndTime;
+	FFrameNumber EndTime;
 
 	/**
 	 * The frame at which the timecode has caught up again.
@@ -23,24 +24,41 @@ struct FCatchupTimeRange
 	 *
 	 * Unset if the recording ended with a frame at which timecode was behind.
 	 */
-	TOptional<FFrameTime> FirstOkFrame;
+	TOptional<FFrameNumber> FirstOkFrame;
+
+	explicit FCatchupTimeRange(const FFrameNumber& InStartTime, const FFrameNumber& InEndTime, const TOptional<FFrameNumber>& InFirstOkFrame = {})
+		: StartTime(InStartTime)
+		, EndTime(InEndTime)
+		, FirstOkFrame(InFirstOkFrame)
+	{}
 };
 
 /** Data about a frame at which timecode was skipped */
-struct FSkippedTimecodeMarker
+struct FUnexpectedTimecodeMarker
 {
 	/** The frame at which the timecode did not match. */
-	FFrameTime Frame;
+	FFrameNumber Frame;
+
+	/** The actual timecode the frame had. */
+	FTimecode ActualTimecode;
+	/** The timecode that was expected at this frame. */
+	FTimecode ExpectedFrame;
+
+	explicit FUnexpectedTimecodeMarker(const FFrameNumber& InFrame, const FTimecode& InActualTimecode, const FTimecode& InExpectedFrame)
+		: Frame(InFrame)
+		, ActualTimecode(InActualTimecode)
+		, ExpectedFrame(InExpectedFrame)
+	{}
 };
 
 /** All data required to draw */
 struct FTimecodeHitchData
 {
 	/** Frames at which the timecode was skipped (previous frame was not current frame - 1). */
-	TArray<FSkippedTimecodeMarker> SkippedTimecodeMarkers;
+	TArray<FUnexpectedTimecodeMarker> SkippedTimecodeMarkers;
 
 	/** Frames at which timecode was repeated (previous frame had the same timecode). */
-	TArray<FSkippedTimecodeMarker> RepeatedTimecodeMarkers;
+	TArray<FUnexpectedTimecodeMarker> RepeatedTimecodeMarkers;
 
 	/** Sections at which the engine fell behind timecode. */
 	TArray<FCatchupTimeRange> CatchupTimes;

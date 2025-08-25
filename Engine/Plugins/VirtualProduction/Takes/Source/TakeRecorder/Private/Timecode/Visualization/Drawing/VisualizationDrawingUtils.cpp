@@ -2,24 +2,28 @@
 
 #include "VisualizationDrawingUtils.h"
 
+#include "HitchHoverInfo.h"
+#include "HitchVisualizationStyle.h"
 #include "Misc/FrameTime.h"
 #include "Rendering/DrawElementTypes.h"
 #include "ScrubRangeToScreen.h"
-#include "TakeRecorderStyle.h"
 #include "Timecode/Visualization/HitchAnalysis.h"
 
 namespace UE::TakeRecorder
 {
 namespace Private
 {
-const FVector2f MarkerBrushOffset{ 4.f, 4.f };
-	
+/** Packs args that are used together for drawing geometry in Sequencer's widget overlay areas. */
 struct FDrawArgs
 {
+	/** Converts FFrameTime to Sequencer's widget area. */
 	const FScrubRangeToScreen& RangeToScreen;
+	/** The geometry area allocated to the overlay */
 	const FGeometry& AllottedGeometry;
+	/** The base layer ID to draw onto */
 	int32 LayerId;
-	
+
+	/** The list to append draw elements to */
 	FSlateWindowElementList& OutDrawElements;
 
 	explicit FDrawArgs(const FScrubRangeToScreen& RangeToScreen, const FGeometry& AllottedGeometry, int32 LayerId, FSlateWindowElementList& OutDrawElements)
@@ -31,13 +35,12 @@ struct FDrawArgs
 };
 
 static FGeometry MakeMarkerIconGeometry(
-	const FFrameTime& InTime, const FScrubRangeToScreen& InRangeToScreen, const FGeometry& InAllottedGeometry
+	const FFrameTime& InTime, const FScrubRangeToScreen& InRangeToScreen, const FGeometry& InAllottedGeometry, const FMarkerStyle& InStyle
 	)
 {
 	const float MarkerPos = InRangeToScreen.FrameToLocalX(InTime);
-	const FVector2f Position = FVector2f(MarkerPos, 0) + MarkerBrushOffset;
-	const FSlateBrush* Brush = FTakeRecorderStyle::Get().GetBrush("Hitching.MarkerWarningBrush");
-	const FVector2f Size = Brush->GetImageSize();
+	const FVector2f Position = FVector2f(MarkerPos, 0) + InStyle.MarkerBrushOffset;
+	const FVector2f Size = InStyle.IconBrush->GetImageSize();
 	return InAllottedGeometry.MakeChild(Size, FSlateLayoutTransform(Position));
 }
 
@@ -64,8 +67,7 @@ static FGeometry MakeCatchupZoneGeometry(
 }
 	
 static void DrawVerticalLine(
-	const FFrameTime& InFrameTime, const FDrawArgs& InDrawArgs,
-	const FLinearColor& InColor
+	const FFrameTime& InFrameTime, const FDrawArgs& InDrawArgs, const FLinearColor& InColor
 	)
 {
 	const float LinePos = InDrawArgs.RangeToScreen.FrameToLocalX(InFrameTime);
@@ -94,111 +96,270 @@ static void DrawVerticalLine(
 	);
 }
 	
-static void DrawVerticalLines(TConstArrayView<FSkippedTimecodeMarker> InMarkers, const FDrawArgs& InDrawArgs)
+static void DrawMarkerVerticalLines(
+	TConstArrayView<FUnexpectedTimecodeMarker> InMarkers, const TOptional<int32>& InHoveredIndex, const FMarkerStyle& InStyle,
+	const FDrawArgs& InDrawArgs
+	)
 {
-	const FLinearColor& Color = FTakeRecorderStyle::Get().GetColor("Hitching.ErrorColor");
-	for (const FSkippedTimecodeMarker& Marker : InMarkers)
+	for (int32 Index = 0; Index < InMarkers.Num(); ++Index)
 	{
-		DrawVerticalLine(Marker.Frame, InDrawArgs, Color);
+		const FUnexpectedTimecodeMarker& Marker = InMarkers[Index];
+		const bool bIsHovered = InHoveredIndex && *InHoveredIndex == Index;
+		DrawVerticalLine(Marker.Frame, InDrawArgs, bIsHovered ? InStyle.HoveredTint : InStyle.NormalTint);
 	}
 }
 
-static void DrawVerticalLines(TConstArrayView<FCatchupTimeRange> InTimes, const FDrawArgs& InDrawArgs)
+static void DrawCatchupVerticalLines(
+	TConstArrayView<FCatchupTimeRange> InTimes, const TOptional<int32>& InHoveredIndex, const FCatchupZoneStyle& InStyle,
+	const FDrawArgs& InDrawArgs
+	)
 {
-	const FLinearColor& Color = FTakeRecorderStyle::Get().GetColor("Hitching.WarningColor");
-	for (const FCatchupTimeRange& CatchupRange : InTimes)
+	for (int32 Index = 0; Index < InTimes.Num(); ++Index)
 	{
-		DrawVerticalLine(CatchupRange.StartTime, InDrawArgs, Color);
-		DrawVerticalLine(GetCatchupRangeLastVerticalLineFrame(CatchupRange), InDrawArgs, Color);
+		const FCatchupTimeRange& CatchupRange = InTimes[Index];
+		const bool bIsHovered = InHoveredIndex && *InHoveredIndex == Index;
+		const FLinearColor& InColor = bIsHovered ? InStyle.CatchupZone_Hovered : InStyle.CatchupZone_Normal;
+		
+		DrawVerticalLine(CatchupRange.StartTime, InDrawArgs, InColor);
+		DrawVerticalLine(GetCatchupRangeLastVerticalLineFrame(CatchupRange), InDrawArgs, InColor);
 	}
 }
 	
-static void DrawMarkerWarningIcons(TConstArrayView<FSkippedTimecodeMarker> InMarkers, const FDrawArgs& InDrawArgs)
+static void DrawMarkerWarningIcons(
+	TConstArrayView<FUnexpectedTimecodeMarker> InMarkers, const TOptional<int32>& InHoveredIndex, const FMarkerStyle& InStyle,
+	const FDrawArgs& InDrawArgs
+	)
 {
-	for (const FSkippedTimecodeMarker& Marker : InMarkers)
+	for (int32 Index = 0; Index < InMarkers.Num(); ++Index)
 	{
-		const FSlateBrush* Brush = FTakeRecorderStyle::Get().GetBrush("Hitching.MarkerWarningBrush");
+		const FUnexpectedTimecodeMarker& Marker = InMarkers[Index];
+		const bool bIsHovered = InHoveredIndex && *InHoveredIndex == Index;
 		FSlateDrawElement::MakeBox(
 			InDrawArgs.OutDrawElements,
 			InDrawArgs.LayerId,
-			MakeMarkerIconGeometry(Marker.Frame, InDrawArgs.RangeToScreen, InDrawArgs.AllottedGeometry).ToPaintGeometry(),
-			Brush,
+			MakeMarkerIconGeometry(Marker.Frame, InDrawArgs.RangeToScreen, InDrawArgs.AllottedGeometry, InStyle).ToPaintGeometry(),
+			InStyle.IconBrush,
 			ESlateDrawEffect::None,
-			FTakeRecorderStyle::Get().GetColor("Hitching.ErrorColor")
+			bIsHovered ? InStyle.HoveredTint : InStyle.NormalTint
 			);
 	}
 }
 
-static void DrawCatchupZones(TConstArrayView<FCatchupTimeRange> InTimes, const FDrawArgs& InDrawArgs)
+static void DrawCatchupZones(
+	TConstArrayView<FCatchupTimeRange> InTimes,  const TOptional<int32>& InHoveredIndex, const FCatchupZoneStyle& InStyle,
+	const FDrawArgs& InDrawArgs
+	)
 {
-	for (const FCatchupTimeRange& CatchupRange : InTimes)
+	for (int32 Index = 0; Index < InTimes.Num(); ++Index)
 	{
+		const FCatchupTimeRange& CatchupRange = InTimes[Index];
+		const bool bIsHovered = InHoveredIndex && *InHoveredIndex == Index;
 		FSlateDrawElement::MakeBox(
 			InDrawArgs.OutDrawElements,
 			InDrawArgs.LayerId,
 			MakeCatchupZoneGeometry(CatchupRange, InDrawArgs.RangeToScreen, InDrawArgs.AllottedGeometry).ToPaintGeometry(),
-			FTakeRecorderStyle::Get().GetBrush("Hitching.CatchUpZoneBrush"),
+			InStyle.CatchupZoneBrush,
 			ESlateDrawEffect::None,
-			FTakeRecorderStyle::Get().GetColor("Hitching.WarningColor")
+			bIsHovered ? InStyle.CatchupZone_Hovered : InStyle.CatchupZone_Normal
 			);
 	}
 }
 }
 	
 int32 DrawTimeSliderArea(
-	const FTimecodeHitchData& InData, const FScrubRangeToScreen& InRangeToScreen,
+	const FTimecodeHitchData& InData, const FHitchHoverInfo& InHoverInfo, const FScrubRangeToScreen& InRangeToScreen,
 	const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId,
 	EHitchDrawFlags InFlags
 	)
 {
 	using namespace Private;
 	const FDrawArgs InDrawArgs(InRangeToScreen, InAllottedGeometry, InLayerId, OutDrawElements);
+	const FHitchVisualizationStyle Style;
 	
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawCatchupRanges))
 	{
-		DrawVerticalLines(InData.CatchupTimes, InDrawArgs);
-		DrawCatchupZones(InData.CatchupTimes, InDrawArgs);
+		DrawCatchupVerticalLines(InData.CatchupTimes, InHoverInfo.CatchupTimeIndex, Style.CatchupZoneStyle, InDrawArgs);
+		DrawCatchupZones(InData.CatchupTimes, InHoverInfo.CatchupTimeIndex, Style.CatchupZoneStyle, InDrawArgs);
 	}
 
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawSkippedTimecodeMarkers))
 	{
-		DrawVerticalLines(InData.SkippedTimecodeMarkers, InDrawArgs);
-		DrawMarkerWarningIcons(InData.SkippedTimecodeMarkers, InDrawArgs);
+		DrawMarkerVerticalLines(InData.SkippedTimecodeMarkers, InHoverInfo.SkippedMarkerIndex, Style.SkipMarkerStyle, InDrawArgs);
+		DrawMarkerWarningIcons(InData.SkippedTimecodeMarkers, InHoverInfo.SkippedMarkerIndex, Style.SkipMarkerStyle, InDrawArgs);
 	}
 	
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawRepeatedTimecodeMarkers))
 	{
-		DrawVerticalLines(InData.RepeatedTimecodeMarkers, InDrawArgs);
-		DrawMarkerWarningIcons(InData.RepeatedTimecodeMarkers, InDrawArgs);
+		DrawMarkerVerticalLines(InData.RepeatedTimecodeMarkers, InHoverInfo.RepeatedMarkerIndex, Style.RepeatMarkerStyle, InDrawArgs);
+		DrawMarkerWarningIcons(InData.RepeatedTimecodeMarkers, InHoverInfo.RepeatedMarkerIndex, Style.RepeatMarkerStyle, InDrawArgs);
 	}
 	
 	return InLayerId + 1;
 }
 
 int32 DrawTrackArea(
-	const FTimecodeHitchData& InData, const FScrubRangeToScreen& InRangeToScreen,
+	const FTimecodeHitchData& InData, const FHitchHoverInfo& InHoverInfo, const FScrubRangeToScreen& InRangeToScreen,
 	const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId,
 	EHitchDrawFlags InFlags
 	)
 {
 	using namespace Private;
 	const FDrawArgs InDrawArgs(InRangeToScreen, InAllottedGeometry, InLayerId, OutDrawElements);
+	const FHitchVisualizationStyle Style;
 	
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawCatchupRanges))
 	{
-		DrawVerticalLines(InData.CatchupTimes, InDrawArgs);
+		DrawCatchupVerticalLines(InData.CatchupTimes, InHoverInfo.CatchupTimeIndex, Style.CatchupZoneStyle, InDrawArgs);
 	}
 	
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawSkippedTimecodeMarkers))
 	{
-		DrawVerticalLines(InData.SkippedTimecodeMarkers, InDrawArgs);
+		DrawMarkerVerticalLines(InData.SkippedTimecodeMarkers, InHoverInfo.SkippedMarkerIndex, Style.SkipMarkerStyle, InDrawArgs);
 	}
 
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawRepeatedTimecodeMarkers))
 	{
-		DrawVerticalLines(InData.RepeatedTimecodeMarkers, InDrawArgs);
+		DrawMarkerVerticalLines(InData.RepeatedTimecodeMarkers, InHoverInfo.RepeatedMarkerIndex, Style.RepeatMarkerStyle, InDrawArgs);
 	}
 	
 	return InLayerId + 1;
+}
+
+namespace Private
+{
+enum class EHoverCheckFlags : uint8
+{
+	None,
+	Icon = 1 << 0,
+	Lines = 1 << 1,
+	All = Icon | Lines
+};
+ENUM_CLASS_FLAGS(EHoverCheckFlags);
+
+static bool IsLineHovered(
+	const FFrameTime InTime, const FVector2f& InAbsoluteCursorPos,
+	const FScrubRangeToScreen& InRangeToScreen, const FGeometry& InAllottedGeometry
+	)
+{
+	const float LinePosition = InRangeToScreen.FrameToLocalX(InTime);
+	
+	constexpr float HoverWidth = 2.f;
+	const float Left = LinePosition - HoverWidth;
+	const float Right = LinePosition + HoverWidth;
+	
+	const FVector2f Position(Left, 0);
+	const FVector2f Size(Right - Left, InAllottedGeometry.GetLocalSize().Y);
+	const FGeometry LineGeometry =  InAllottedGeometry.MakeChild(Size, FSlateLayoutTransform(Position));
+
+	return LineGeometry.IsUnderLocation(InAbsoluteCursorPos);
+}
+	
+static TOptional<int32> ComputeHoverState_Markers(
+	const TArray<FUnexpectedTimecodeMarker>& InMarkers, const FVector2f& InAbsoluteCursorPos,
+	const FScrubRangeToScreen& InRangeToScreen, const FGeometry& InAllottedGeometry, const FMarkerStyle& InStyle,
+	EHoverCheckFlags InFlags
+	)
+{
+	for (int32 Index = 0; Index < InMarkers.Num(); ++Index)
+	{
+		const FFrameTime& FrameTime = InMarkers[Index].Frame;
+		
+		if (EnumHasAnyFlags(InFlags, EHoverCheckFlags::Icon))
+		{
+			const FGeometry Geometry = MakeMarkerIconGeometry(FrameTime, InRangeToScreen, InAllottedGeometry, InStyle);
+			if (Geometry.IsUnderLocation(InAbsoluteCursorPos))
+			{
+				return Index;
+			}
+		}
+		
+		if (EnumHasAnyFlags(InFlags, EHoverCheckFlags::Lines)
+			&& IsLineHovered(FrameTime, InAbsoluteCursorPos, InRangeToScreen, InAllottedGeometry))
+		{
+			return Index;
+		}
+	}
+	return {};
+}
+
+static TOptional<int32> ComputeHoverState_Catchup(
+	const TArray<FCatchupTimeRange>& InTimes, const FVector2f& InAbsoluteCursorPos,
+	const FScrubRangeToScreen& InRangeToScreen, const FGeometry& InAllottedGeometry,
+	EHoverCheckFlags InFlags
+)
+{
+	for (int32 Index = 0; Index < InTimes.Num(); ++Index)
+	{
+		const FCatchupTimeRange& Zone = InTimes[Index];
+		
+		if (EnumHasAnyFlags(InFlags, EHoverCheckFlags::Icon))
+		{
+			const FGeometry Geometry = MakeCatchupZoneGeometry(Zone, InRangeToScreen, InAllottedGeometry);
+			if (Geometry.IsUnderLocation(InAbsoluteCursorPos))
+			{
+				return Index;
+			}
+		}
+		
+		if (EnumHasAnyFlags(InFlags, EHoverCheckFlags::Lines)
+			&& (IsLineHovered(Zone.StartTime, InAbsoluteCursorPos, InRangeToScreen, InAllottedGeometry)
+				|| IsLineHovered(GetCatchupRangeLastVerticalLineFrame(Zone), InAbsoluteCursorPos, InRangeToScreen, InAllottedGeometry)))
+		{
+			return Index;
+		}
+	}
+	return {};
+}
+
+static FHitchHoverInfo ComputeHoverState(
+	const FVector2f& InAbsoluteCursorPos, const FTimecodeHitchData& InData, const FScrubRangeToScreen& InRangeToScreen,
+	const FGeometry& InAllottedGeometry,
+	EHitchDrawFlags InFlags, EHoverCheckFlags InAreas
+	)
+{
+	using namespace Private;
+	
+	FHitchHoverInfo HoverInfo;
+	const FHitchVisualizationStyle Style;
+
+	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawSkippedTimecodeMarkers))
+	{
+		HoverInfo.SkippedMarkerIndex = ComputeHoverState_Markers(
+			InData.SkippedTimecodeMarkers, InAbsoluteCursorPos, InRangeToScreen, InAllottedGeometry, Style.SkipMarkerStyle, InAreas
+			);
+	}
+	
+	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawRepeatedTimecodeMarkers)
+		// Prefer hovering above items
+		&& !HoverInfo.IsHovered())
+	{
+		HoverInfo.RepeatedMarkerIndex = ComputeHoverState_Markers(
+			InData.RepeatedTimecodeMarkers, InAbsoluteCursorPos, InRangeToScreen, InAllottedGeometry, Style.RepeatMarkerStyle, InAreas
+			);
+	}
+	
+	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawCatchupRanges)
+		// Prefer hovering above items
+		&& !HoverInfo.IsHovered())
+	{
+		HoverInfo.CatchupTimeIndex = ComputeHoverState_Catchup(
+			InData.CatchupTimes, InAbsoluteCursorPos, InRangeToScreen, InAllottedGeometry, InAreas
+			);
+	}
+
+	return HoverInfo;
+}
+}
+
+FHitchHoverInfo ComputeHoverStateForTimeSliderArea(
+	const FVector2f& InAbsoluteCursorPos,
+	const FTimecodeHitchData& InData, const FScrubRangeToScreen& InRangeToScreen,
+	const FGeometry& InAllottedGeometry, EHitchDrawFlags InFlags
+)
+{
+	const FHitchHoverInfo Info = ComputeHoverState(InAbsoluteCursorPos, InData, InRangeToScreen, InAllottedGeometry, InFlags,
+		Private::EHoverCheckFlags::All
+		);
+	return Info;
 }
 }

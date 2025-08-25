@@ -77,8 +77,8 @@ static FTimecode GetNextTimecode(const FTimecode& InCurrent, int32 InNumTimecode
 
 struct FAnalyzedMarkers
 {
-	TArray<FSkippedTimecodeMarker> Skipped;
-	TArray<FSkippedTimecodeMarker> Repeated;
+	TArray<FUnexpectedTimecodeMarker> Skipped;
+	TArray<FUnexpectedTimecodeMarker> Repeated;
 };
 	
 static FAnalyzedMarkers AnalyzeSkippedTimecodes(
@@ -100,11 +100,11 @@ static FAnalyzedMarkers AnalyzeSkippedTimecodes(
 			}
 
 			const bool bIsRepeat = LastTimecode && InActual == *LastTimecode;
-			TArray<FSkippedTimecodeMarker>& Markers = bIsRepeat ? Result.Repeated : Result.Skipped;
-			Markers.Add(FSkippedTimecodeMarker{ InCurrent });
+			TArray<FUnexpectedTimecodeMarker>& Markers = bIsRepeat ? Result.Repeated : Result.Skipped;
+			Markers.Add(FUnexpectedTimecodeMarker(InCurrent, InActual, *ExpectedTimecode));
 				
 			UE_CLOG(CVarLogFrameMarkers.GetValueOnAnyThread(), LogTemp, Warning, TEXT("%s timecode at %d. Actual: %s \tExpected: %s \tLast: %s"),
-				bIsRepeat ? TEXT("Repeated") : TEXT("Skipped"),InCurrent.Value, *InActual.ToString(), *ExpectedTimecode->ToString(),
+				bIsRepeat ? TEXT("Repeated") : TEXT("Skipped"), InCurrent.Value, *InActual.ToString(), *ExpectedTimecode->ToString(),
 				LastTimecode ? *LastTimecode->ToString() : TEXT("unset")
 				);
 		});
@@ -133,8 +133,8 @@ static void DumpCatchupRanges(UFrameHitchSceneDecoration& InDecoration, const TA
 		
 		UE_CLOG(CVarLogFrameCatchupRanges.GetValueOnAnyThread(), LogTemp, Warning,
 			TEXT("Catch-up range:\n\tStart at %d\tTarget TC: %s \tActual TC: %s\n\tEnd at %d   \tTarget TC: %s \tActual TC: %s"),
-			Range.StartTime.FrameNumber.Value, *Start_TargetFrameNumber->ToString(), *Start_ActualFrameNumber->ToString(),
-			Range.EndTime.FrameNumber.Value, *End_TargetFrameNumber->ToString(), *End_ActualFrameNumber->ToString()
+			Range.StartTime.Value, *Start_TargetFrameNumber->ToString(), *Start_ActualFrameNumber->ToString(),
+			Range.EndTime.Value, *End_TargetFrameNumber->ToString(), *End_ActualFrameNumber->ToString()
 		);
 	}
 }
@@ -153,7 +153,7 @@ static TArray<FCatchupTimeRange> AnalyzeCatchupZones(
 			const FFrameNumber ActualFrameNumber = InActual.ToFrameNumber(InSequencerRate);
 			if (!OpenCatchupBracket && ActualFrameNumber < TargetFrameNumber)
 			{
-				OpenCatchupBracket = FCatchupTimeRange{ InCurrent, InCurrent };
+				OpenCatchupBracket = FCatchupTimeRange(InCurrent, InCurrent);
 			}
 			else if (OpenCatchupBracket && ActualFrameNumber < TargetFrameNumber)
 			{
