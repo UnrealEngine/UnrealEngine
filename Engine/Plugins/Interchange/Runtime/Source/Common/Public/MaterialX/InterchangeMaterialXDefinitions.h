@@ -389,6 +389,7 @@ MATERIALX_NAMESPACE_BEGIN
 			static constexpr const char* GeometryNormal = "geometry_normal";
 			static constexpr const char* GeometryCoatNormal = "geometry_coat_normal";
 			static constexpr const char* GeometryTangent = "geometry_tangent";
+			static constexpr const char* GeometryCoatTangent = "geometry_coat_tangent";
 		}
 
 		namespace DefaultValue
@@ -433,6 +434,7 @@ MATERIALX_NAMESPACE_BEGIN
 			static const FVector GeometryNormal{ 0, 0, 1 };
 			static const FVector GeometryCoatNormal{ 0, 0, 1 };
 			static const FVector GeometryTangent{ 0, 1, 0 };
+			static const FVector GeometryCoatTangent{ 0, 1, 0 };
 		}
 	}
 
