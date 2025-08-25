@@ -651,6 +651,7 @@ void ULandscapeNaniteComponent::UpdateMaterials()
 
 void ULandscapeNaniteComponent::SetSourceLandscapeComponents(const TArray<ULandscapeComponent*>& InSourceLandscapeComponents)
 {
+	UE_LOG(LogLandscape, Display, TEXT("SetSourceLandscapeComponents for '%s' package:'%s'"), *GetLandscapeProxy()->GetActorNameOrLabel(), *GetLandscapeProxy()->GetPackage()->GetName());
 	SourceLandscapeComponents.Reset();
 	Algo::Transform(InSourceLandscapeComponents, SourceLandscapeComponents, [](ULandscapeComponent* Component){return TObjectPtr<ULandscapeComponent>(Component);});
 	UpdateMaterials();

@@ -1074,8 +1074,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static constexpr int32 NaniteComponentMaxSide = 8;
 	static constexpr int32 NaniteMaxComponents = NaniteComponentMaxSide * NaniteComponentMaxSide;
 	int32 NumNaniteRequiredComponents() const { return FMath::DivideAndRoundUp(LandscapeComponents.Num(), NaniteMaxComponents); }
-
-	TArray<ULandscapeComponent*> GatherSourceComponentsForNaniteComponent(int32 NaniteComponentIndex) const;
 #endif	//WITH_EDITOR
 
 	bool AreNaniteComponentsValid(const FGuid& InProxyContentId) const;
@@ -1679,6 +1677,11 @@ private:
 	/** Create Blank Nanite Component */
 	void CreateNaniteComponents(int32 NumComponents);
 
+	/**
+	* Sets the source landscape components for each nanite component in this proxy
+	* @param bSetEmptyComponentsOnly When true, only update nanite components with no source landscape components
+	*/
+	void SetSourceComponentsForNaniteComponents(bool bSetEmptyComponentsOnly = false) const;
 #endif
 
 	void PostLoadFixupLandscapeGuidsIfInstanced();
