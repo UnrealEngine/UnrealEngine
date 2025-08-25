@@ -25,6 +25,7 @@ UMovieGraphDeferredRenderPassNode::UMovieGraphDeferredRenderPassNode()
 	, bAllocateHistoryPerTile(false)
 	, bPageToSystemMemory(false)
 {
+	RendererName = TEXT("Deferred");
 
 	// To help user knowledge we pre-seed the additional post processing materials with an array of potentially common passes.
 	TArray<FString> DefaultPostProcessMaterials;
@@ -34,6 +35,7 @@ UMovieGraphDeferredRenderPassNode::UMovieGraphDeferredRenderPassNode()
 	for (FString& MaterialPath : DefaultPostProcessMaterials)
 	{
 		FMoviePipelinePostProcessPass& NewPass = AdditionalPostProcessMaterials.AddDefaulted_GetRef();
+		NewPass.Name = (MaterialPath == DefaultDepthAsset) ? FString(TEXT("depth")) : FString(TEXT("motion"));
 		NewPass.Material = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MaterialPath));
 		NewPass.bEnabled = false;
 		NewPass.bHighPrecisionOutput = MaterialPath.Equals(DefaultDepthAsset);
@@ -82,12 +84,6 @@ FSlateIcon UMovieGraphDeferredRenderPassNode::GetIconAndTint(FLinearColor& OutCo
 	return DeferredRendererIcon;
 }
 #endif
-
-FString UMovieGraphDeferredRenderPassNode::GetRendererNameImpl() const
-{
-	static const FString RendererNameImpl(TEXT("Deferred"));
-	return RendererNameImpl;
-}
 
 EViewModeIndex UMovieGraphDeferredRenderPassNode::GetViewModeIndex() const
 {

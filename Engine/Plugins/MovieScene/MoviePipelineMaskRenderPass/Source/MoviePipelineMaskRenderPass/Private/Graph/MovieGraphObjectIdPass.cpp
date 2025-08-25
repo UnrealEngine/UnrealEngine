@@ -198,7 +198,7 @@ void FMovieGraphObjectIdPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 
 		NewIdentifier.RootBranchName = LayerData.BranchName;
 		NewIdentifier.LayerName = LayerData.LayerName;
-		NewIdentifier.RendererName = InRenderPassNode->GetRendererName();
+		NewIdentifier.RendererName = InLayer.RenderPassNode->GetRendererName();
 		NewIdentifier.CameraName = LayerData.CameraName;
 		NewIdentifier.SubResourceName = UE::MovieGraph::GetCryptomatteTypename(NewIdentifier, InLayer.NumCameras > 1) + FString::Printf(TEXT("%02d"), Index);
 		

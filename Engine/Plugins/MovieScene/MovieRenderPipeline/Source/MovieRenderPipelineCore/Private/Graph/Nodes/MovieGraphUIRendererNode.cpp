@@ -11,7 +11,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphUIRendererNode)
 
-const FString UMovieGraphUIRendererNode::RendererName = FString("UI Renderer");
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+const FString UMovieGraphUIRendererNode::RendererName = FString("UIRenderer");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UMovieGraphUIRendererNode::UMovieGraphUIRendererNode()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Super::RendererName = RendererName;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	RendererSubName = TEXT("ui");
+}
 
 #if WITH_EDITOR
 FText UMovieGraphUIRendererNode::GetNodeTitle(const bool bGetDescriptive) const
@@ -37,7 +48,7 @@ void UMovieGraphUIRendererNode::FMovieGraphUIPass::Setup(TWeakObjectPtr<UMovieGr
 {
 	FMovieGraphWidgetPass::Setup(InRenderer, InLayer);
 
-	RenderDataIdentifier.SubResourceName = TEXT("ui");
+	RenderDataIdentifier.SubResourceName = InLayer.RenderPassNode->GetRendererSubName();
 }
 
 TSharedPtr<SWidget> UMovieGraphUIRendererNode::FMovieGraphUIPass::GetWidget(UMovieGraphWidgetRendererBaseNode* InNodeThisFrame)

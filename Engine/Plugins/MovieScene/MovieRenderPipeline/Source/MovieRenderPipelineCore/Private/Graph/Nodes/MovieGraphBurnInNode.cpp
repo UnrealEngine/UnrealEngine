@@ -15,12 +15,20 @@
 
 #define LOCTEXT_NAMESPACE "MovieGraphNodes"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString UMovieGraphBurnInNode::RendererName = FString("BurnIn");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 const FString UMovieGraphBurnInNode::DefaultBurnInWidgetAsset = TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C");
 
 UMovieGraphBurnInNode::UMovieGraphBurnInNode()
 	: BurnInClass(DefaultBurnInWidgetAsset)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Super::RendererName = RendererName;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	RendererSubName = TEXT("burnin");
 }
 
 #if WITH_EDITOR
@@ -149,7 +157,7 @@ void UMovieGraphBurnInNode::FMovieGraphBurnInPass::Setup(TWeakObjectPtr<UMovieGr
 {
 	FMovieGraphWidgetPass::Setup(InRenderer, InLayer);
 	
-	RenderDataIdentifier.SubResourceName = TEXT("burnin");
+	RenderDataIdentifier.SubResourceName = InLayer.RenderPassNode->GetRendererSubName();
 
 	UMovieGraphBurnInNode* ParentNodeOnInitialization = Cast<UMovieGraphBurnInNode>(InLayer.RenderPassNode);
 	if (!ensureMsgf(ParentNodeOnInitialization, TEXT("FMovieGraphBurnInPass shouldn't exist without a parent node in the graph.")))

@@ -19,7 +19,6 @@ public:
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual FEngineShowFlags GetShowFlags() const override;
 	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
-	UE_API virtual FString GetRendererNameImpl() const override;
 	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	UE_API virtual bool GetWriteAllSamples() const override;
 	UE_API virtual int32 GetNumSpatialSamples() const override;

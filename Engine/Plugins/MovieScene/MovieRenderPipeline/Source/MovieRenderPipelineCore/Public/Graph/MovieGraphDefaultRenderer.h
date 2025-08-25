@@ -90,6 +90,7 @@ namespace UE::MovieGraph::DefaultRenderer
 			, TargetGamma(0.f)
 			, bForceLinearGamma(false)
 			, PixelFormat(EPixelFormat::PF_Unknown)
+			, bIncludeInPreviewWindow(true)
 		{
 		}
 
@@ -98,12 +99,16 @@ namespace UE::MovieGraph::DefaultRenderer
 		bool bForceLinearGamma;
 		EPixelFormat PixelFormat;
 
+		/** Whether this render target is shown in the "preview" window that displays during a render. */
+		bool bIncludeInPreviewWindow;
+
 		bool operator == (const FRenderTargetInitParams& InRHS) const
 		{
 			return Size == InRHS.Size
 				&& TargetGamma == InRHS.TargetGamma
 				&& bForceLinearGamma == InRHS.bForceLinearGamma
-				&& PixelFormat == InRHS.PixelFormat;
+				&& PixelFormat == InRHS.PixelFormat
+				&& bIncludeInPreviewWindow == InRHS.bIncludeInPreviewWindow;
 		}
 
 		bool operator != (const FRenderTargetInitParams& InRHS) const
@@ -113,7 +118,11 @@ namespace UE::MovieGraph::DefaultRenderer
 
 		friend uint32 GetTypeHash(FRenderTargetInitParams Params)
 		{
-			return HashCombineFast(GetTypeHash(Params.Size), HashCombineFast(GetTypeHash(Params.TargetGamma), HashCombineFast(GetTypeHash(Params.bForceLinearGamma), GetTypeHash(Params.PixelFormat))));
+			return HashCombineFast(GetTypeHash(Params.Size),
+				HashCombineFast(GetTypeHash(Params.TargetGamma),
+				HashCombineFast(GetTypeHash(Params.bForceLinearGamma),
+				HashCombineFast(GetTypeHash(Params.PixelFormat),
+				GetTypeHash(Params.bIncludeInPreviewWindow)))));
 		}
 	};
 

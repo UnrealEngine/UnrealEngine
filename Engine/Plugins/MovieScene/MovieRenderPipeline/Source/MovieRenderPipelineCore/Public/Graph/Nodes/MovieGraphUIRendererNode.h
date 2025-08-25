@@ -21,6 +21,8 @@ class UMovieGraphUIRendererNode : public UMovieGraphWidgetRendererBaseNode
 	GENERATED_BODY()
 
 public:
+	UMovieGraphUIRendererNode();
+
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
@@ -28,6 +30,7 @@ public:
 #endif
 
 public:
+	UE_DEPRECATED(5.7, "RendererName usage is deprecated, please use GetRendererName() instead.")
 	static UE_API const FString RendererName;
 
 protected:
@@ -42,10 +45,6 @@ protected:
 	// UMovieGraphWidgetRendererBaseNode Interface
 	UE_API virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() override;
 	// ~UMovieGraphWidgetRendererBaseNode Interface
-	
-	// UMovieGraphRenderPassNode Interface
-	virtual FString GetRendererNameImpl() const override { return RendererName; }
-	// ~UMovieGraphRenderPassNode Interface
 };
 
 #undef UE_API

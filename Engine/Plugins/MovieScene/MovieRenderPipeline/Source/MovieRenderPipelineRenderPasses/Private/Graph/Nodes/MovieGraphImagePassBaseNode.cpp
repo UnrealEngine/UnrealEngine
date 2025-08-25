@@ -21,6 +21,7 @@ FString UMovieGraphImagePassBaseNode::DefaultMotionVectorsAsset = TEXT("/MovieRe
 
 UMovieGraphImagePassBaseNode::UMovieGraphImagePassBaseNode()
 {
+	RendererName = TEXT("UnnamedImageRenderPass");
 	ShowFlags = CreateDefaultSubobject<UMovieGraphShowFlags>(TEXT("ShowFlags"));
 }
 

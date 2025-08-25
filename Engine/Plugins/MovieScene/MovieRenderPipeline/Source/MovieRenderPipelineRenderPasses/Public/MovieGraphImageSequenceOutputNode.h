@@ -197,7 +197,7 @@ public:
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
-	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 
 protected:
 
@@ -349,7 +349,7 @@ public:
 
 	/** The layer name used for this burn-in inside of multi-layer EXRs. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (DisplayAfter = "BurnInClass", EditCondition = "bOverride_BurnInLayerNameFormat"))
-	FString BurnInLayerNameFormat;
+	FString BurnInLayerNameFormat = TEXT("BurnIn");
 };
 
 /**
@@ -434,7 +434,7 @@ public:
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
-	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 };
 
 
@@ -520,7 +520,7 @@ public:
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
-	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 };
 
 /**
@@ -607,7 +607,7 @@ public:
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
-	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 };
 
 #undef UE_API

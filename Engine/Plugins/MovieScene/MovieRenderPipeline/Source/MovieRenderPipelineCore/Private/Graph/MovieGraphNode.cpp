@@ -454,6 +454,12 @@ FSlateIcon UMovieGraphNode::GetIconAndTint(FLinearColor& OutColor) const
 	OutColor = FLinearColor::White;
 	return FSlateIcon();
 }
+
+TArray<TPair<FName, UClass*>> UMovieGraphNode::GetHiddenProperties() const
+{
+	// By default, no properties are hidden.
+	return {};
+}
 #endif // WITH_EDITOR
 
 void UMovieGraphNode::PostLoad()

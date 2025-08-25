@@ -18,7 +18,7 @@ class UMovieGraphObjectIdNode final : public UMovieGraphImagePassBaseNode
 	GENERATED_BODY()
 
 public:
-	UMovieGraphObjectIdNode() = default;
+	UMovieGraphObjectIdNode();
 
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual FEngineShowFlags GetShowFlags() const override;
@@ -37,6 +37,7 @@ public:
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual TArray<TPair<FName, UClass*>> GetHiddenProperties() const override;
 #endif
 	// ~UMovieGraphNode Interface
 
@@ -48,7 +49,6 @@ protected:
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphRenderPassNode Interface
-	UE_API virtual FString GetRendererNameImpl() const override;
 	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
 	UE_API virtual void TeardownImpl() override;
 	// ~UMovieGraphRenderPassNode Interface

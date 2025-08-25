@@ -350,6 +350,15 @@ public:
 	bool IsCommentBubbleVisible() const { return bIsCommentBubbleVisible; }
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	void SetIsCommentBubbleVisible(uint8 bIsVisible) { bIsCommentBubbleVisible = bIsVisible; }
+
+	/**
+	 * Gets the properties on this node that should be hidden by the base UMovieGraphNode customization. The FName in the pair is the property
+	 * name, and the UClass* is the class that the property is defined on (may be a base class).
+	 *
+	 * Note that other customizations can easily override this behavior, but it's useful in cases where (for example) an inherited
+	 * property should be hidden, and there aren't any other customizations needed.
+	 */
+	MOVIERENDERPIPELINECORE_API virtual TArray<TPair<FName, UClass*>> GetHiddenProperties() const;
 #endif
 
 	//~ Begin UObject Interface

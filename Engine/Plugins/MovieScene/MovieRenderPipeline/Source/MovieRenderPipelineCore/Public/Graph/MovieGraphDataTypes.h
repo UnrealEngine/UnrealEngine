@@ -334,7 +334,11 @@ struct FMovieGraphRenderPassLayerData
 
 	// The number of cameras that are being rendered.
 	uint32 NumCameras = 1;
-	
+
+	/**
+	 * The render pass node that's associated with this layer data. WARNING: this node will ONLY be valid during initial pass setup! Post-setup, if
+	 * a non-CDO node is needed, it needs to be fetched from the evaluated config.
+	 */
 	TWeakObjectPtr<class UMovieGraphRenderPassNode> RenderPassNode;
 };
 // ToDo: Both of these can probably go into the Default Renderer implementation.

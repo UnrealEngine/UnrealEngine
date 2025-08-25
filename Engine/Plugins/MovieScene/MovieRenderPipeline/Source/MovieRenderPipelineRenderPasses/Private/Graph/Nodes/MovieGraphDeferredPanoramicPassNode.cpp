@@ -19,7 +19,9 @@ UMovieGraphDeferredPanoramicNode::UMovieGraphDeferredPanoramicNode()
 	, bDisableToneCurve(false)
 	, bAllowOCIO(true)
 	, ViewModeIndex(VMI_Lit)
-{}
+{
+	RendererName = TEXT("DeferredPanoramic");
+}
 
 FEngineShowFlags UMovieGraphDeferredPanoramicNode::GetShowFlags() const
 {
@@ -55,11 +57,6 @@ void UMovieGraphDeferredPanoramicNode::UpdateTelemetry(FMoviePipelineShotRenderT
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphDeferredPanoramicNode::CreateInstance() const
 {
 	return MakeUnique<UE::MovieGraph::Rendering::FMovieGraphDeferredPanoramicPass>();
-}
-
-FString UMovieGraphDeferredPanoramicNode::GetRendererNameImpl() const
-{
-	return TEXT("DeferredPanoramic");
 }
 
 EViewModeIndex UMovieGraphDeferredPanoramicNode::GetViewModeIndex() const

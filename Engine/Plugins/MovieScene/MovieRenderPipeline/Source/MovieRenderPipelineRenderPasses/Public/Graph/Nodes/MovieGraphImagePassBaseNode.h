@@ -111,7 +111,6 @@ protected:
 
 protected:
 	// UMovieGraphRenderPassNode Interface
-	virtual FString GetRendererNameImpl() const { return TEXT("UnnamedImageRenderPass"); }
 	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
 	UE_API virtual void TeardownImpl() override;
 	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;

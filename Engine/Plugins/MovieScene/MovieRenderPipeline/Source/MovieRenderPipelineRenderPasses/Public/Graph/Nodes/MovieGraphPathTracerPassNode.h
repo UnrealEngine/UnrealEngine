@@ -74,7 +74,6 @@ public:
 
 protected:
 	// UMovieGraphRenderPassNode Interface
-	UE_API virtual FString GetRendererNameImpl() const override;
 	UE_API virtual int32 GetCoolingDownFrameCount() const override;
 	// ~UMovieGraphRenderPassNode Interface
 

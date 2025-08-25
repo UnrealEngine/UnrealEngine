@@ -19,7 +19,7 @@ struct FMovieGraphRenderPassLayerData;
  *
  * DEPRECATED. Use the burn-in settings on output nodes instead to generate burn-ins.
  */
-UCLASS(MinimalAPI, Hidden, HideDropdown)
+UCLASS(MinimalAPI, Hidden, HideDropdown, HideCategories = (Naming))
 class UMovieGraphBurnInNode : public UMovieGraphWidgetRendererBaseNode
 {
 	GENERATED_BODY()
@@ -40,6 +40,7 @@ public:
 	UE_API TObjectPtr<UMovieGraphBurnInWidget> GetOrCreateBurnInWidget(UClass* WidgetClass, UWorld* InOwner);
 
 public:
+	UE_DEPRECATED(5.7, "RendererName usage is deprecated, please use GetRendererName() instead.")
 	static UE_API const FString RendererName;
 
 	/** The path to the default widget class that will be used for the burn-in. */
@@ -89,7 +90,6 @@ protected:
 	
 	// UMovieGraphRenderPassNode Interface
 	UE_API virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
-	virtual FString GetRendererNameImpl() const override { return RendererName; }
 	UE_API virtual void TeardownImpl() override;
 	// ~UMovieGraphRenderPassNode Interface
 };

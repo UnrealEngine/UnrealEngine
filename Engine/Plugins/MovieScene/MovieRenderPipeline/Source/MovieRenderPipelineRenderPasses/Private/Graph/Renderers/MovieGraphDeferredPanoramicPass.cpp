@@ -266,8 +266,8 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 
 	RenderDataIdentifier.RootBranchName = InLayer.BranchName;
 	RenderDataIdentifier.LayerName = InLayer.LayerName;
-	RenderDataIdentifier.RendererName = InRenderPassNode->GetRendererName();
-	RenderDataIdentifier.SubResourceName = TEXT("beauty");
+	RenderDataIdentifier.RendererName = InLayer.RenderPassNode->GetRendererName();
+	RenderDataIdentifier.SubResourceName = InLayer.RenderPassNode->GetRendererSubName();
 	RenderDataIdentifier.CameraName = InLayer.CameraName;
 	LayerData = InLayer;
 

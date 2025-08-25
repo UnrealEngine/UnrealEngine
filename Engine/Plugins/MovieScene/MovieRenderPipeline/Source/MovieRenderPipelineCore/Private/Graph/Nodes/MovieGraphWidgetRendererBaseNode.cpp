@@ -91,7 +91,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Setup(TWeakObject
 
 	RenderDataIdentifier.RootBranchName = LayerData.BranchName;
 	RenderDataIdentifier.LayerName = LayerData.LayerName;
-	RenderDataIdentifier.RendererName = CastChecked<UMovieGraphWidgetRendererBaseNode>(InLayer.RenderPassNode)->GetRendererName();
+	RenderDataIdentifier.RendererName = InLayer.RenderPassNode->GetRendererName();
 
 	// NOTE: Subclasses should specify the SubResourceName
 
@@ -153,6 +153,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 	RenderTargetInitParams.Size = OutputResolution;
 	RenderTargetInitParams.TargetGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 	RenderTargetInitParams.PixelFormat = PF_B8G8R8A8;
+	RenderTargetInitParams.bIncludeInPreviewWindow = false;
 	UTextureRenderTarget2D* RenderTarget = Renderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
 
 	if (InFrameTraversalContext.Time.bIsFirstTemporalSampleForFrame)

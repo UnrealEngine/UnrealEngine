@@ -23,13 +23,22 @@ UCLASS(MinimalAPI, Abstract)
 class UMovieGraphRenderPassNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
+
 public:
 	UMovieGraphRenderPassNode()
 	{
+		RendererName = TEXT("UnnamedRenderPass");
+		RendererSubName = TEXT("beauty");
 	}
 
-	/** Get the name of this renderer. Deferred, Path Tracer, Panoramic, etc. Called on the CDO. */
+	/** Get the name of this renderer. Deferred, Path Tracer, Panoramic, etc. */
 	FString GetRendererName() const { return GetRendererNameImpl(); }
+
+	/**
+	 * Get the sub-name of this renderer, which identifies a specific pass that this renderer generates. Each type of pass that this
+	 * renderer generates should have a unique sub-name.
+	 */
+	FString GetRendererSubName() const { return GetRendererSubNameImpl(); }
 	
 	/** Called when this should set up for rendering a new shot. Called on the CDO. */
 	void Setup(const FMovieGraphRenderPassSetupData& InSetupData) { SetupImpl(InSetupData); }
@@ -80,10 +89,26 @@ public:
 		OutColor = FLinearColor::White;
 		return DeferredRendererIcon;
 	}
-#endif
+#endif	// WITH_EDITOR
 
 protected:
-	virtual FString GetRendererNameImpl() const { return TEXT("UnnamedRenderPass"); }
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_RendererName : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_RendererSubName : 1;
+
+	/** The value that will be used in the {renderer_name} token. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererName"))
+	FString RendererName;
+
+	/** The value that will be used in the {renderer_sub_name} token. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererSubName"))
+	FString RendererSubName;
+
+protected:
+	virtual FString GetRendererNameImpl() const { return RendererName; }
+	virtual FString GetRendererSubNameImpl() const { return RendererSubName; }
 	virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) {}
 	virtual void TeardownImpl() {}
 	virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}

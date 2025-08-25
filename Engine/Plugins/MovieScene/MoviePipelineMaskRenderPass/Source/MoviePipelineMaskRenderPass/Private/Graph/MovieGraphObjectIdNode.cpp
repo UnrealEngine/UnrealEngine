@@ -8,6 +8,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphObjectIdNode)
 
+UMovieGraphObjectIdNode::UMovieGraphObjectIdNode()
+{
+	RendererName = TEXT("ObjectID");
+	
+	// The Object ID pass dynamically generates the renderer sub name. This value won't be used.
+	RendererSubName = TEXT("DYNAMIC");
+}
+
 FEngineShowFlags UMovieGraphObjectIdNode::GetShowFlags() const
 {
 	FEngineShowFlags Flags(ESFIM_Game);
@@ -59,6 +67,13 @@ FSlateIcon UMovieGraphObjectIdNode::GetIconAndTint(FLinearColor& OutColor) const
 	
 	return DeferredRendererIcon;
 }
+
+TArray<TPair<FName, UClass*>> UMovieGraphObjectIdNode::GetHiddenProperties() const
+{
+	return {
+		{ TEXT("RendererSubName"), UMovieGraphRenderPassNode::StaticClass() }
+	};
+}
 #endif	// WITH_EDITOR
 
 void UMovieGraphObjectIdNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
@@ -69,11 +84,6 @@ void UMovieGraphObjectIdNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry*
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphObjectIdNode::CreateInstance() const
 {
 	return MakeUnique<FMovieGraphObjectIdPass>();
-}
-
-FString UMovieGraphObjectIdNode::GetRendererNameImpl() const
-{
-	return TEXT("ObjectID");
 }
 
 void UMovieGraphObjectIdNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)

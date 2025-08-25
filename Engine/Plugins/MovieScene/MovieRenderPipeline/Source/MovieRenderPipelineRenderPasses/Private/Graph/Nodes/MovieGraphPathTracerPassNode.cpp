@@ -28,6 +28,8 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 	, bAllowOCIO(true)
 	, TileCount(1)
 {
+	RendererName = TEXT("PathTraced");
+
 	ShowFlags->ApplyDefaultShowFlagValue(VMI_PathTracing, true);
 	// TODO: Showflag for SetMotionBlur()?
 
@@ -39,6 +41,7 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 	for (FString& MaterialPath : DefaultPostProcessMaterials)
 	{
 		FMoviePipelinePostProcessPass& NewPass = AdditionalPostProcessMaterials.AddDefaulted_GetRef();
+		NewPass.Name = (MaterialPath == DefaultDepthAsset) ? FString(TEXT("depth")) : FString(TEXT("motion"));
 		NewPass.Material = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MaterialPath));
 		NewPass.bEnabled = false;
 		NewPass.bHighPrecisionOutput = MaterialPath.Equals(DefaultDepthAsset);
@@ -176,12 +179,6 @@ void UMovieGraphPathTracerRenderPassNode::TeardownImpl()
 	{
 		DenoiserTypeCvar->Set(OriginalDenoiserType);
 	}
-}
-
-FString UMovieGraphPathTracerRenderPassNode::GetRendererNameImpl() const
-{
-	static const FString RendererNameImpl(TEXT("PathTraced"));
-	return RendererNameImpl;
 }
 
 int32 UMovieGraphPathTracerRenderPassNode::GetCoolingDownFrameCount() const

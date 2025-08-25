@@ -33,6 +33,8 @@ protected:
 
 		// Hide the "Properties" category, which houses the dynamic properties, if there are no dynamic properties
 		// on the node. An empty category in the details panel is messy/confusing.
+		//
+		// Some nodes may also request that specific properties (most likely inherited) are hidden.
 		for (const TWeakObjectPtr<UObject>& CustomizedObject : ObjectsBeingCustomized)
 		{
 			if (const UMovieGraphNode* Node = Cast<UMovieGraphNode>(CustomizedObject))
@@ -40,7 +42,11 @@ protected:
 				if (Node->GetDynamicPropertyDescriptions().IsEmpty())
 				{
 					DetailBuilder.HideCategory("Properties");
-					break;
+				}
+
+				for (const TPair<FName, UClass*>& HiddenProperty : Node->GetHiddenProperties())
+				{
+					DetailBuilder.HideProperty(HiddenProperty.Key, HiddenProperty.Value);
 				}
 			}
 		}
@@ -55,7 +61,11 @@ protected:
 		// Collapse the Tags category by default because it's not used by most users. Set the sort order to make Tags appear last in the list of
 		// categories (1000 * Uncommon == starting index for all categories with "Uncommon" sort order, and the +1000 is to move the category past all
 		// other categories with "Uncommon" sort order).
-		DetailBuilder.EditCategory("Tags").InitiallyCollapsed(true).SetSortOrder(1000 * ECategoryPriority::Uncommon + 1000);
+		IDetailCategoryBuilder& TagsCategory = DetailBuilder.EditCategory("Tags");
+		TagsCategory.InitiallyCollapsed(true).SetSortOrder(1000 * ECategoryPriority::Uncommon + 1000);
+
+		// Show the "Naming" category, which is on renderer nodes, right before the "Tags" category.
+		DetailBuilder.EditCategory("Naming").SetSortOrder(TagsCategory.GetSortOrder() - 1);
 
 		// The File Output category should be shown first in all output nodes that have this category.
 		DetailBuilder.EditCategory("File Output").SetSortOrder(ECategoryPriority::Important);
