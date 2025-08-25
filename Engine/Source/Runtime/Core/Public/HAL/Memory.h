@@ -13,6 +13,7 @@
 #endif
 
 #if !defined(FMEMORY_INLINE_GMalloc)
+#	include "CoreGlobals.h"
 #	define FMEMORY_INLINE_GMalloc UE::Private::GMalloc
 #endif
 
