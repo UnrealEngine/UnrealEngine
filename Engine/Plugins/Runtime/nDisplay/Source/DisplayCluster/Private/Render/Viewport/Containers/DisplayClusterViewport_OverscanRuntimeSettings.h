@@ -40,20 +40,6 @@ struct FDisplayClusterViewport_OverscanRuntimeSettings
 	*    |        +-------+         |
 	*    |         Bottom           |
 	*    +--------------------------+
-	* 
-	* Logic:
-	*   OverscanPixels = OverscanPixels.MaxPerSideIfDefined(ExtraPixels)
-	* 
-	* This ensures each overscan side is at least as large as the corresponding
-	* ExtraPixels value, but only if ExtraPixels is positive.
-	* 
-	* Example (horizontal layout):
-	* 
-	*  Current OverscanPixels:   |<---- 8 px ---->|
-	*  ExtraPixels:              |<-------- 12 px -------->|
-	* 
-	* Since ExtraPixels (12) > OverscanPixels (8) and ExtraPixels > 0,
-	* OverscanPixels will be increased to 12 px on this side.
 	*/
 	struct FOverscanPixels
 		: public FIntMarginSet
@@ -88,17 +74,9 @@ public:
 	// See bOversize for details on how resolution adjustments are applied.
 	FOverscanPixels OverscanPixels;
 
-	// Runtime overscan values for FDisplayClusterViewport_OverscanSettings::ExtraPixels.
-	// Used for blending between adjacent tiles in the viewport.
-	FOverscanPixels ExtraPixels;
-
-public:
 	// The tile viewport may render at a lower resolution but will be stretched to its final size in the original viewport.
 	// Stores the original values before any size adjustments, serving as the reference for overscan size modifiers.
 
 	// Original overscan size per side (in pixels) before any resolution adjustments.
 	FOverscanPixels BaseOverscanPixels;
-
-	// Original (pre–resolution-adjustment) overscan values for FDisplayClusterViewport_OverscanSettings::ExtraPixels.
-	FOverscanPixels BaseExtraPixels;
 };

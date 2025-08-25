@@ -61,6 +61,13 @@ void FDisplayClusterViewport_OverscanRuntimeSettings::UpdateOverscanSettings(
 	}
 
 	const FIntPoint Size = InOutRenderTargetRect.Size();
+	if(Size.X <=0 || Size.Y <=0)
+	{
+		// If the Size is invalid (zero or negative), overscan is disabled.
+		InOutOverscanRuntimeSettings = FDisplayClusterViewport_OverscanRuntimeSettings();
+
+		return;
+	}
 
 	/**
 	* We can't use negative overscan values.
@@ -95,19 +102,12 @@ void FDisplayClusterViewport_OverscanRuntimeSettings::UpdateOverscanSettings(
 	// Update RTT size for overscan
 	if (InOutOverscanRuntimeSettings.bIsEnabled)
 	{
-		// Store extra pixels
-		InOutOverscanRuntimeSettings.ExtraPixels.AssignMargins(InOverscanSettings.ExtraPixels);
-		InOutOverscanRuntimeSettings.BaseExtraPixels.AssignMargins(InOverscanSettings.ExtraPixels);
-
 		// Calc pixels from percent
 		const FIntMarginSet OverscanPixels = (InOutOverscanRuntimeSettings.OverscanPercent * Size).GetRoundToInt();
 
-		// Sets each margin to at least the value in the ExtraPixels.
-		const FIntMarginSet ExpandedOverscanPixels = OverscanPixels.GetMaxPerSideIfDefined(InOverscanSettings.ExtraPixels);
-
 		// Update values
-		InOutOverscanRuntimeSettings.OverscanPixels.AssignMargins(ExpandedOverscanPixels);
-		InOutOverscanRuntimeSettings.BaseOverscanPixels.AssignMargins(ExpandedOverscanPixels);
+		InOutOverscanRuntimeSettings.OverscanPixels.AssignMargins(OverscanPixels);
+		InOutOverscanRuntimeSettings.BaseOverscanPixels.AssignMargins(OverscanPixels);
 
 		// Quantize the overscan percentage to exactly fit the number of pixels.
 		// This will avoid a mismatch between the overscanned frustum calculated in UpdateProjectionAngles and the pixel crop in GetFinalContextRect.
@@ -136,17 +136,49 @@ void FDisplayClusterViewport_OverscanRuntimeSettings::UpdateOverscanSettings(
 		}
 
 		// Configure overcan rendering within the existing RTT size.
+		{
+			// Calculate the effective overscan margins relative to the original texture size.
+			//
+			// Definitions:
+			//   Size                  = <W, H> (original texture resolution)
+			//   OverscanPixels        = {L, R, T, B} (absolute overscan in pixels)
+			//   OverscanPixels.Size() = <L + R, T + B>
+			//
+			// Steps:
+			//   1. OverscanSize = Size + OverscanPixels.Size()
+			//        "overscan-adjusted" total size, used only as a math reference
+			//
+			//   2. AdjustedOverscanPercent = OverscanPixels / OverscanSize
+			//        fraction of each margin relative to overscan-adjusted size
+			//
+			//   3. AdjustedOverscanPixels = Size * AdjustedOverscanPercent
+			//        overscan margins rescaled to match the original Size (in pixels)
+			//
+			//   4. InnerRegionSize = Size - AdjustedOverscanPixels.Size()
+			//        the effective inner region after overscan is applied
+			// 
+			//   5. Final OverscanPercent = AdjustedOverscanPixels / InnerRegionSize
+			//        overscan margins expressed as a fraction of the final usable region
+			//
+			const FMarginSet AdjustedOverscanPercent = FMarginSet(InOutOverscanRuntimeSettings.OverscanPixels) / OverscanSize;
+			const FOverscanPixels AdjustedOverscanPixels((AdjustedOverscanPercent * Size).GetRoundToInt());
 
-		// 1. Update value of overscan pixels
-		const FMarginSet NewOverscanPixelsPercent = FMarginSet(InOutOverscanRuntimeSettings.OverscanPixels) / OverscanSize;
-		InOutOverscanRuntimeSettings.OverscanPixels.AssignMargins((NewOverscanPixelsPercent * Size).GetRoundToInt());
+			// Compute the scaled inner region size based on overscan margins.
+			// Mathematically, InnerRegionSize > 0 as long as Size > 0.
+			const FIntPoint InnerRegionSize = Size - AdjustedOverscanPixels.Size();
+			if (InnerRegionSize.X <= 0 || InnerRegionSize.Y <= 0)
+			{
+				// If the InnerRegionSize is invalid (zero or negative), overscan is disabled.
+				InOutOverscanRuntimeSettings = FDisplayClusterViewport_OverscanRuntimeSettings();
 
-		// 2. Update value of extra pixels
-		const FMarginSet NewExtraPixelsPercent = FMarginSet(InOutOverscanRuntimeSettings.ExtraPixels) / OverscanSize;
-		InOutOverscanRuntimeSettings.ExtraPixels.AssignMargins((NewExtraPixelsPercent * Size).GetRoundToInt());
+				return;
+			}
 
-		// 3. Quantize the overscan percentage to exactly fit the number of pixels.
-		const FIntPoint ScaledSize = Size - InOutOverscanRuntimeSettings.OverscanPixels.Size();
-		InOutOverscanRuntimeSettings.OverscanPercent = FMarginSet(InOutOverscanRuntimeSettings.OverscanPixels) / ScaledSize;
+			// Quantize the overscan percentage to exactly fit the number of pixels.
+			InOutOverscanRuntimeSettings.OverscanPercent = FMarginSet(AdjustedOverscanPixels) / InnerRegionSize;
+
+			// Update OverscanPixels with new value
+			InOutOverscanRuntimeSettings.OverscanPixels = AdjustedOverscanPixels;
+		}
 	}
 }

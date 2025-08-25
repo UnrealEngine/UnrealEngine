@@ -61,17 +61,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tile Overscan", meta = (DisplayName = "Overscan Value", EditCondition = "bEnabled == true"))
 	float AllSides = 10;
 
-	/** If true, blend across the entire overscan edge region instead of using OverscanBlendWidth.
-	 *  This applies the full overscan width/height for blending at tile edges.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tile Overscan", meta = (DisplayName = "Blend Entire Overscan", EditCondition = "bEnabled == true"))
-	bool bBlendEntireOverscan = false;
-
-	/** Width of the blended edge region, in pixels.
-	 * Used to smooth seams by blending the overscan areas where adjacent tiles meet.
-	 * 
-	 * Note: Values exceeding the actual overscan size (in pixels) will be used as the new overscan size.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tile Overscan", meta = (DisplayName = "Blend Width", EditCondition = "bBlendEntireOverscan == false && bEnabled == true", ClampMin = "0", ClampMax = "512", UIMin = "0", UIMax = "512"))
-	int32 OverscanBlendWidth = 16;
+	 /**
+	  * Defines how the overscan blend width is interpreted.
+	  * Allows blending between tiles to be specified in
+	  * a percentage of the overscan size, or disabled entirely.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tile Overscan", meta = (DisplayName = "Blend Mode", EditCondition = "bEnabled == true"))
+	EDisplayClusterConfigurationViewportOverscanBlendMode OverscanBlendMode = EDisplayClusterConfigurationViewportOverscanBlendMode::Percent50;
 };

@@ -24,14 +24,9 @@ struct FDisplayClusterViewport_OverscanSettings
 	// ensuring a smooth transition with no visible seams.
 	uint8 bApplyTileEdgeBlend : 1 = 0;
 
-	// When enabled, uses the full overscan width/height for tile edge blending,
-	// ignoring the OverscanBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
-	uint8 bUseEntireOverscanForEdgeBlend : 1 = 0;
+	// Percentage of the overscan (0.0–1.0) to use for edge blending.
+	float TileEdgeBlendPercentage = 0.0f;
 
 	// Units type of overscan values
 	EDisplayClusterViewport_FrustumUnit Unit = EDisplayClusterViewport_FrustumUnit::Pixels;
-	
-	// Additional margins in pixels that are guaranteed to be rendered.
-	// Note: this parameter is used to blend the viewport tiles.
-	FIntMarginSet ExtraPixels;
 };

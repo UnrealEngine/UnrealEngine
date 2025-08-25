@@ -62,15 +62,6 @@ enum class EDisplayClusterViewportTileFlags : uint8
 	//  | Tile0_1  ++|++ Tile1_1 |
 	//  +------------+-----------+
 	OptimizeTileOverscan = 1 << 1,
-
-	// Blends the overlapping (overscan) regions between adjacent tiles.
-	// The size (in pixels) must be less than or equal to the overscan size,
-	// ensuring a smooth transition with no visible seams.
-	ApplyTileEdgeBlend = 1 << 2,
-
-	// When enabled, uses the full overscan width/height for tile edge blending,
-	// ignoring the OverscanBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
-	UseEntireOverscanForEdgeBlend = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportTileFlags);
 

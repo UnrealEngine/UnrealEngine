@@ -38,16 +38,6 @@ void FDisplayClusterViewportConfigurationHelpers_Tile::UpdateICVFXCameraViewport
 		TileFlags |= EDisplayClusterViewportTileFlags::OptimizeTileOverscan;
 	}
 
-	if (OverscanSettings.bApplyTileEdgeBlend)
-	{
-		TileFlags |= EDisplayClusterViewportTileFlags::ApplyTileEdgeBlend;
-
-		if (OverscanSettings.bUseEntireOverscanForEdgeBlend)
-		{
-			TileFlags |= EDisplayClusterViewportTileFlags::UseEntireOverscanForEdgeBlend;
-		}
-	}
-
 	// Set this viewport as a source for tile rendering.
 	FDisplayClusterViewport_TileSettings& OutTileSettings = InSourceViewport.GetRenderSettingsImpl().TileSettings;
 	OutTileSettings = FDisplayClusterViewport_TileSettings(InCameraMediaSettings.TiledSplitLayout, OverscanSettings, TileFlags);
@@ -197,9 +187,6 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_Tile::GetOr
 					{
 						InOutRenderSettings.OverscanSettings[InSideIndex] = 0;
 					}
-
-					// Always optimize ExtraPixels
-					InOutRenderSettings.OverscanSettings.ExtraPixels[InSideIndex] = 0;
 				};
 
 			if (InTilePos.X == 0)
@@ -297,26 +284,29 @@ FDisplayClusterViewport_OverscanSettings FDisplayClusterViewportConfigurationHel
 		return OutOverscanSettings;
 	}
 
-	// Configure tile edge blending feature
-	if (InTileOverscan.bBlendEntireOverscan)
+	switch (InTileOverscan.OverscanBlendMode)
 	{
+	case EDisplayClusterConfigurationViewportOverscanBlendMode::Percent25:
 		OutOverscanSettings.bApplyTileEdgeBlend = true;
-		OutOverscanSettings.bUseEntireOverscanForEdgeBlend = true;
-	}
-	// Set the minimum overscan values in pixels for tile blending
-	else if (InTileOverscan.OverscanBlendWidth > 0)
-	{
-		// Get width of the blended edge region, in pixels.
-		const int32 PixelsToBlend = FMath::Max(0, InTileOverscan.OverscanBlendWidth);
+		OutOverscanSettings.TileEdgeBlendPercentage = 0.25f;
+		break;
 
-		// Apply tile edge blending only when OverscanBlendWidth > 0.
-		if(PixelsToBlend > 0)
-		{
-			OutOverscanSettings.bApplyTileEdgeBlend = true;
+	case EDisplayClusterConfigurationViewportOverscanBlendMode::Percent50:
+		OutOverscanSettings.bApplyTileEdgeBlend = true;
+		OutOverscanSettings.TileEdgeBlendPercentage = 0.50f;
+		break;
 
-			// Set ExtraPixels 
-			OutOverscanSettings.ExtraPixels = FIntMarginSet(PixelsToBlend);
-		}
+	case EDisplayClusterConfigurationViewportOverscanBlendMode::Percent75:
+		OutOverscanSettings.bApplyTileEdgeBlend = true;
+		OutOverscanSettings.TileEdgeBlendPercentage = 0.75f;
+		break;
+
+	case EDisplayClusterConfigurationViewportOverscanBlendMode::Disable:
+	default:
+		OutOverscanSettings.bApplyTileEdgeBlend = false;
+		OutOverscanSettings.TileEdgeBlendPercentage = 0.0f;
+		break;
+
 	}
 
 	return OutOverscanSettings;
