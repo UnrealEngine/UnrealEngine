@@ -139,6 +139,14 @@ public:
 	UE_API virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo) override;
 	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
+	// Note: This method is on both the IMeshDescriptionCommitter and IMeshDescriptionProvider interface.
+	// The UStaticMeshReadOnlyToolTarget base class only implements the Provider; we lift it to here
+	// so that the IMeshDescriptionCommitter interface will also find/call it.
+	virtual TArray<int32> GetPolygonGroupToMaterialIndexMap() const override
+	{
+		return UStaticMeshReadOnlyToolTarget::GetPolygonGroupToMaterialIndexMap();
+	}
+
 protected:
 	friend class UStaticMeshComponentToolTarget;
 
