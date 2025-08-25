@@ -115,6 +115,11 @@ void FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(UMoviePipelineExecuto
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesAvid"), ShotRenderTelemetry.bUsesAvid));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesProRes"), ShotRenderTelemetry.bUsesProRes));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMP4"), ShotRenderTelemetry.bUsesMP4));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesJPG"), ShotRenderTelemetry.bUsesJPG));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesPNG"), ShotRenderTelemetry.bUsesPNG));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesBMP"), ShotRenderTelemetry.bUsesBMP));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesEXR"), ShotRenderTelemetry.bUsesEXR));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMultiEXR"), ShotRenderTelemetry.bUsesMultiEXR));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionX"), ShotRenderTelemetry.ResolutionX));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionY"), ShotRenderTelemetry.ResolutionY));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HandleFrameCount"), ShotRenderTelemetry.HandleFrameCount));

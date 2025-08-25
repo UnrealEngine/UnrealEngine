@@ -76,6 +76,8 @@ public:
 	{
 		OutputFormat = EImageFormat::BMP;
 	}
+
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 };
 
 UCLASS(MinimalAPI)
@@ -95,6 +97,8 @@ public:
 		bWriteAlpha = true;
 	}
 
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PNG")
 	bool bWriteAlpha;
 };
@@ -112,6 +116,8 @@ public:
 	{
 		OutputFormat = EImageFormat::JPEG;
 	}
+
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 };
 
 #undef UE_API

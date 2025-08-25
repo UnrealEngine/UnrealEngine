@@ -31,6 +31,11 @@ struct FMoviePipelineShotRenderTelemetry
 	bool bUsesAvid = false;
 	bool bUsesProRes = false;
 	bool bUsesMP4 = false;
+	bool bUsesJPG = false;
+	bool bUsesPNG = false;
+	bool bUsesBMP = false;
+	bool bUsesEXR = false;
+	bool bUsesMultiEXR = false;
 	int32 ResolutionX = 0;
 	int32 ResolutionY = 0;
 	int32 HandleFrameCount = 0;
@@ -42,7 +47,7 @@ struct FMoviePipelineShotRenderTelemetry
 	bool bUsesPageToSystemMemory = false;
 
 	// Note: If adding an entry here, make sure to also update FMoviePipelineTelemetry::SendBeginShotRenderTelemetry()
-	// Also remember to track the telemetry in both the graph and legacy.
+	// Also remember to track the telemetry in both the graph and legacy, and perform schematization.
 };
 
 /** Responsible for sending out telemetry for Movie Render Queue, Movie Render Graph, and Quick Render. */

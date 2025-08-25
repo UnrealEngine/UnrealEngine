@@ -146,6 +146,10 @@ public:
 	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
 	//~ End IMovieGraphEvaluationNodeInjector interface
 	
+	//~ Begin UMovieGraphSettingNode interface
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	//~ End UMovieGraphSettingNode interface
+	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_Compression : 1;
@@ -290,6 +294,10 @@ public:
 	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
 	//~ End IMovieGraphEvaluationNodeInjector interface
 
+	//~ Begin UMovieGraphSettingNode interface
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	//~ End UMovieGraphSettingNode interface
+
 private:
 	/** Stores the EXR output config to use for a specific file name */
 	struct FEXROutputConfigForFilename
@@ -395,6 +403,10 @@ public:
 	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
 	//~ End IMovieGraphEvaluationNodeInjector interface
 
+	//~ Begin UMovieGraphSettingNode interface
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	//~ End UMovieGraphSettingNode interface
+
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bEnableBurnIn : 1;
@@ -476,6 +488,10 @@ public:
 	//~ Begin IMovieGraphEvaluationNodeInjector interface
 	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
 	//~ End IMovieGraphEvaluationNodeInjector interface
+
+	//~ Begin UMovieGraphSettingNode interface
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	//~ End UMovieGraphSettingNode interface
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -559,6 +575,10 @@ public:
 	//~ Begin IMovieGraphEvaluationNodeInjector interface
 	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
 	//~ End IMovieGraphEvaluationNodeInjector interface
+
+	//~ Begin UMovieGraphSettingNode interface
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	//~ End UMovieGraphSettingNode interface
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))

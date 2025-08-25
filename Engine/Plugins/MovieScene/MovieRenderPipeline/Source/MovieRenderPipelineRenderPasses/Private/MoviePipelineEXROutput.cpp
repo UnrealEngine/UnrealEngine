@@ -15,6 +15,7 @@
 #include "MoviePipeline.h"
 #include "MoviePipelineImageQuantization.h"
 #include "MoviePipelinePrimaryConfig.h"
+#include "MoviePipelineTelemetry.h"
 #include "IOpenExrRTTIModule.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePipelineUtils.h"
@@ -845,3 +846,15 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 }
 
 #endif // WITH_UNREALEXR
+
+void UMoviePipelineImageSequenceOutput_EXR::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	if (bMultilayer)
+	{
+		InTelemetry->bUsesMultiEXR = true;
+	}
+	else
+	{
+		InTelemetry->bUsesEXR = true;
+	}
+}

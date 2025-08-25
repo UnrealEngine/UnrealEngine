@@ -217,6 +217,8 @@ public:
 	virtual bool IsAlphaAllowed() const override { return true; }
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+
 public:
 	/**
 	* Which compression method should the resulting EXR file be compressed with

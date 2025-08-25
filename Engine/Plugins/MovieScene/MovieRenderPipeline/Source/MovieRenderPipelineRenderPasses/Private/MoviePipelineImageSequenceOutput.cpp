@@ -18,6 +18,7 @@
 #include "Misc/StringFormatArg.h"
 #include "MoviePipelineOutputBase.h"
 #include "MoviePipelineImageQuantization.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineWidgetRenderSetting.h"
 #include "MoviePipelineUtils.h"
 #include "HAL/PlatformTime.h"
@@ -334,4 +335,17 @@ void UMoviePipelineImageSequenceOutputBase::GetFormatArguments(FMoviePipelineFor
 	InOutFormatArgs.FilenameArguments.Add(TEXT("render_pass"), TEXT("RenderPassName"));
 }
 
+void UMoviePipelineImageSequenceOutput_BMP::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesBMP = true;
+}
 
+void UMoviePipelineImageSequenceOutput_PNG::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesPNG = true;
+}
+
+void UMoviePipelineImageSequenceOutput_JPG::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesJPG = true;
+}

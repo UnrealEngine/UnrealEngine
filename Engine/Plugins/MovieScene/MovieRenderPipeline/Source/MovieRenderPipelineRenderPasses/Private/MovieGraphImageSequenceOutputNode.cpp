@@ -12,6 +12,7 @@
 #include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieRenderGraphEditorSettings.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "MoviePipelineImageSequenceOutput.h" // for FAsyncImageQuantization
 #include "MoviePipelineEXROutput.h"
@@ -580,6 +581,11 @@ void UMovieGraphImageSequenceOutputNode_EXR::InjectNodesPostEvaluation(const FNa
 	INJECT_BURN_IN_NODE(TEXT("EXR"))
 }
 
+void UMovieGraphImageSequenceOutputNode_EXR::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesEXR = true;
+}
+
 #if WITH_UNREALEXR
 void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask)
 {
@@ -776,6 +782,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::InjectNodesPostEvaluation
 	INJECT_BURN_IN_MULTILAYER_NODE(TEXT("MULTI_EXR"))
 }
 
+void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesMultiEXR = true;
+}
+
 void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::GetFilenameToEXROutputConfigMappings(
 	const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode, UMovieGraphPipeline* InPipeline,
 	UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, TMap<FString, FEXROutputConfigForFilename>& OutFilenameToOutputConfigs) const
@@ -895,12 +906,27 @@ void UMovieGraphImageSequenceOutputNode_BMP::InjectNodesPostEvaluation(const FNa
 	INJECT_BURN_IN_NODE(TEXT("BMP"))
 }
 
+void UMovieGraphImageSequenceOutputNode_BMP::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesBMP = true;
+}
+
 void UMovieGraphImageSequenceOutputNode_JPG::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)
 {
 	INJECT_BURN_IN_NODE(TEXT("JPG"))
 }
 
+void UMovieGraphImageSequenceOutputNode_JPG::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesJPG = true;
+}
+
 void UMovieGraphImageSequenceOutputNode_PNG::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)
 {
 	INJECT_BURN_IN_NODE(TEXT("PNG"))
+}
+
+void UMovieGraphImageSequenceOutputNode_PNG::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesPNG = true;
 }
