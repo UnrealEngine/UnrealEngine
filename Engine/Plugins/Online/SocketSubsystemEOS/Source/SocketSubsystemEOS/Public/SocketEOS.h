@@ -106,5 +106,8 @@ private:
 
 	/** Default packet reliability type used in EOS_P2P_SendPacketOptions */
 	EOS_EPacketReliability PacketReliability = EOS_EPacketReliability::EOS_PR_UnreliableUnordered;
+
+	/** Delegate fired when the EOS SDK network status changes */
+	FDelegateHandle NetworkStatusChangedDelegateHandle;
 #endif
 };
