@@ -286,6 +286,7 @@ FDynamicMesh3 UE::ToolTarget::GetDynamicMeshCopy(UToolTarget* Target, const FGet
 	{
 		FMeshDescriptionToDynamicMesh Converter;
 		Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
+		Converter.bUseCompactedPolygonGroupIDValues = true;
 		Converter.SetPolygonGroupToMaterialIndexMap(MeshDescriptionProvider->GetPolygonGroupToMaterialIndexMap());
 		if (InGetMeshParams.bWantMeshTangents)
 		{

@@ -217,6 +217,24 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		MeshOut.EnableTriangleGroups(0);
 	}
 
+	// If needed, compute mapping to 'compacted' versions of the Polygon Group IDs
+	TArray<int32> CompactedPolygonGroupMap;
+	if (bUseCompactedPolygonGroupIDValues && MeshIn->PolygonGroups().Num() != MeshIn->PolygonGroups().GetArraySize())
+	{
+		const FPolygonGroupArray& PolygonGroups = MeshIn->PolygonGroups();
+		CompactedPolygonGroupMap.Init(INDEX_NONE, PolygonGroups.GetArraySize());
+		int32 SectionIndex = 0;
+		for (FPolygonGroupID GroupID : PolygonGroups.GetElementIDs())
+		{
+			CompactedPolygonGroupMap[GroupID.GetValue()] = SectionIndex;
+			++SectionIndex;
+		}
+	}
+	auto MapPolygonGroupID = [&CompactedPolygonGroupMap](FPolygonGroupID GroupID) -> int32
+	{
+		return CompactedPolygonGroupMap.IsEmpty() ? GroupID.GetValue() : CompactedPolygonGroupMap[GroupID.GetValue()];
+	};
+
 	bCopyTangents = bCopyTangents && InstanceTangents.IsValid() && InstanceBiTangentSign.IsValid();
 	
 	// base triangle groups will track polygons
@@ -255,7 +273,7 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		// Get the PolygonID, PolygonGroupID and general GroupID
 		//---
 		FPolygonID PolygonID = MeshIn->GetTrianglePolygon(TriangleID);
-		FPolygonGroupID PolygonGroupID = MeshIn->GetTrianglePolygonGroup(TriangleID);
+		int32 MappedPolygonGroupID = MapPolygonGroupID(MeshIn->GetTrianglePolygonGroup(TriangleID));
 
 		int GroupID = 0;
 		switch (GroupMode)
@@ -270,7 +288,7 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				GroupID = PolygonID.GetValue() + 1; // Shift IDs up by 1 to leave ID 0 as a default/unassigned group
 				break;
 			case EPrimaryGroupMode::SetToPolygonGroupID:
-				GroupID = PolygonGroupID.GetValue() + 1; // Shift IDs up by 1 to leave ID 0 as a default/unassigned group
+				GroupID = MappedPolygonGroupID + 1; // Shift IDs up by 1 to leave ID 0 as a default/unassigned group
 				break;
 			case EPrimaryGroupMode::SetToZero:
 				break; // keep at 0
@@ -278,7 +296,7 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		
 		FTriData TriData;
 		TriData.PolygonID = PolygonID;
-		TriData.PolygonGroupID = PolygonGroupID;
+		TriData.PolygonGroupID = MappedPolygonGroupID;
 		
 
 		// stash the vertex instance IDs for this triangle.  potentially needed for per-instance attribute welding

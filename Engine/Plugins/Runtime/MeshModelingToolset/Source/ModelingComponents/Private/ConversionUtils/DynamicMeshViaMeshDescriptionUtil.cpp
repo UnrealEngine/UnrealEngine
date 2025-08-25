@@ -23,6 +23,7 @@ FDynamicMesh3 UE::Geometry::GetDynamicMeshViaMeshDescription(
 	FDynamicMesh3 DynamicMesh;
 	FMeshDescriptionToDynamicMesh Converter;
 	Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
+	Converter.bUseCompactedPolygonGroupIDValues = true;
 	Converter.SetPolygonGroupToMaterialIndexMap(MeshDescriptionProvider.GetPolygonGroupToMaterialIndexMap());
 	if (InGetMeshParams.bWantMeshTangents)
 	{
