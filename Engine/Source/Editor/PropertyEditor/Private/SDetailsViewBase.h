@@ -178,7 +178,7 @@ public:
 	 * @param bExpand			The new expansion state
 	 * @param bRecurse			Whether or not to apply the expansion change to any children
 	 */
-	void SetRootExpansionStates(const bool bExpand, const bool bRecurse);
+	virtual void SetRootExpansionStates(const bool bExpand, const bool bRecurse) override;
 
 	/**
 	 * Adds an action to execute next tick

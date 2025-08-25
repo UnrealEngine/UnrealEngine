@@ -236,6 +236,14 @@ public:
 	 * Forces all advanced property sections to be in expanded state:
 	 */
 	virtual void ShowAllAdvancedProperties() = 0;
+
+	/**
+	 * Sets the expansion state all root nodes and optionally all of their children
+	 *
+	 * @param bExpand			The new expansion state
+	 * @param bRecurse			Whether or not to apply the expansion change to any children
+	 */
+	virtual void SetRootExpansionStates(const bool bExpand, const bool bRecurse) = 0;
 	
 	/**
 	 * Refreshes the visibility of root objects in this details view. 
