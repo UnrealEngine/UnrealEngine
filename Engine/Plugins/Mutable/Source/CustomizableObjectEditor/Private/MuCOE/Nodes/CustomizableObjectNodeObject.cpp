@@ -619,6 +619,24 @@ bool UCustomizableObjectNodeObject::IsNodeSupportedInMacros() const
 }
 
 
+bool UCustomizableObjectNodeObject::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeObject::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return FText::FromString(GetObjectName());
+}
+
+
+void UCustomizableObjectNodeObject::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	SetObjectName(InValue.ToString());
+}
+
+
 FText UCustomizableObjectNodeObject::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	if (bIsBase)
@@ -634,8 +652,7 @@ FText UCustomizableObjectNodeObject::GetNodeTitle(ENodeTitleType::Type TitleType
 
 FLinearColor UCustomizableObjectNodeObject::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Object);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Object);
 }
 
 
@@ -712,15 +729,6 @@ FText UCustomizableObjectNodeObject::GetTooltipText() const
 bool UCustomizableObjectNodeObject::IsSingleOutputNode() const
 {
 	return true;
-}
-
-
-void UCustomizableObjectNodeObject::OnRenameNode(const FString& NewName)
-{
-	if (!NewName.IsEmpty())
-	{
-		SetObjectName(NewName);
-	}
 }
 
 

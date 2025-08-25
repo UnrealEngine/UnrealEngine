@@ -96,7 +96,7 @@ FText UCustomizableObjectNodeAnimationPose::GetNodeTitle(ENodeTitleType::Type Ti
 
 FLinearColor UCustomizableObjectNodeAnimationPose::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 

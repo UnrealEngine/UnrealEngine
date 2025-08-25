@@ -33,6 +33,8 @@ void UCONodeSchema::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapP
 		UCONodeSchemaPinData* PinData = NewObject<UCONodeSchemaPinData>(this);
 		PinData->Color = PinSchema.Color;
 		PinData->bIsPassthrough = PinSchema.bIsPassthrough;
+		PinData->bIsEditable = PinSchema.bIsEditable;
+		PinData->Name = Pin->PinFriendlyName;
 		
 		AddPinData(*Pin, *PinData);
 	}
@@ -48,6 +50,24 @@ FLinearColor UCONodeSchema::GetPinColor(const UEdGraphPin& Pin) const
 bool UCONodeSchema::IsPassthrough(const UEdGraphPin& Pin) const
 {
 	return GetPinData<UCONodeSchemaPinData>(Pin).bIsPassthrough;
+}
+
+
+bool UCONodeSchema::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return GetPinData<UCONodeSchemaPinData>(Pin).bIsEditable;
+}
+
+
+FText UCONodeSchema::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return GetPinData<UCONodeSchemaPinData>(Pin).Name;
+}
+
+
+void UCONodeSchema::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+{
+	GetPinData<UCONodeSchemaPinData>(Pin).Name = Value;
 }
 
 

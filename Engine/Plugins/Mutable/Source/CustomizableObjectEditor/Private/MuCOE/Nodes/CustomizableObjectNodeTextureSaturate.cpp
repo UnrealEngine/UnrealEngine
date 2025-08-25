@@ -66,7 +66,7 @@ FText UCustomizableObjectNodeTextureSaturate::GetNodeTitle(ENodeTitleType::Type 
 
 FLinearColor UCustomizableObjectNodeTextureSaturate::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Texture);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Texture);
 }
 
 

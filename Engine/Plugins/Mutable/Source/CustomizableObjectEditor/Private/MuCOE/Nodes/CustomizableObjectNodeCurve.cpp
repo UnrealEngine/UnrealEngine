@@ -138,8 +138,7 @@ FText UCustomizableObjectNodeCurve::GetNodeTitle(ENodeTitleType::Type TitleType)
 
 FLinearColor UCustomizableObjectNodeCurve::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Float);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Float);
 }
 
 

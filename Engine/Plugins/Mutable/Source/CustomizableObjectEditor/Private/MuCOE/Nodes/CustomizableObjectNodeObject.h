@@ -165,8 +165,6 @@ public:
 	UE_API virtual void PrepareForCopying() override;
 	UE_API virtual void PostPasteNode() override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual bool GetCanRenameNode() const override { return true; }
-	UE_API virtual void OnRenameNode(const FString& NewName) override;
 	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
@@ -174,6 +172,9 @@ public:
 	UE_API virtual void PostBackwardsCompatibleFixup() override;
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual bool IsNodeSupportedInMacros() const override;
+	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	UE_API virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
 	
 	// Own Interface
 	UE_API void SetParentObject(UCustomizableObject* CustomizableParentObject);

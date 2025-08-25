@@ -48,8 +48,7 @@ FText UCustomizableObjectNodeMeshMorphStackDefinition::GetNodeTitle(ENodeTitleTy
 
 FLinearColor UCustomizableObjectNodeMeshMorphStackDefinition::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Stack);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Stack);
 }
 
 

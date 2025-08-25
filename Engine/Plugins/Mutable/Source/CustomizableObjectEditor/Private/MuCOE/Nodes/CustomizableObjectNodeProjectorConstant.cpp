@@ -151,8 +151,7 @@ FText UCustomizableObjectNodeProjectorConstant::GetNodeTitle(ENodeTitleType::Typ
 
 FLinearColor UCustomizableObjectNodeProjectorConstant::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Projector);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Projector);
 }
 
 

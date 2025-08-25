@@ -113,7 +113,7 @@ FText UCustomizableObjectNodeSwitchBase::GetNodeTitle(ENodeTitleType::Type Title
 
 FLinearColor UCustomizableObjectNodeSwitchBase::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(GetCategory());
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(GetCategory());
 }
 
 

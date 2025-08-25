@@ -16,12 +16,9 @@ class UCustomizableObjectNodeComponentMeshAddTo : public UCustomizableObjectNode
 	GENERATED_BODY()
 
 public:
-
 	// UEdGraphNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool GetCanRenameNode() const override { return true; }
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual void OnRenameNode(const FString& NewName) override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
@@ -30,16 +27,19 @@ public:
 
 	//UCustomizableObjectNode interface
 	UE_API virtual bool IsAffectedByLOD() const override;
-	UE_API bool IsSingleOutputNode() const;
+	UE_API virtual bool IsSingleOutputNode() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-
+	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	UE_API virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+	
 	// ComponentMesh Interface
 	UE_API virtual int32 GetNumLODs() override;
 	UE_API virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
 	UE_API virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
-	UE_API virtual UEdGraphPin* GetOutputPin() const;
-	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin);
-	UE_API virtual const UCustomizableObjectNode* GetOwningNode() const;
+	UE_API virtual UEdGraphPin* GetOutputPin() const override;
+	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin) override;
+	UE_API virtual const UCustomizableObjectNode* GetOwningNode() const override;
 
 	// Own interface
 	UE_API FName GetParentComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
@@ -47,12 +47,10 @@ public:
 	UE_API UEdGraphPin* GetParentComponentNamePin() const;
 
 private:
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	UPROPERTY()
 	FName ParentComponentName;
 
 public:
-
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	int32 NumLODs = 1;
 
@@ -66,10 +64,8 @@ public:
 	FEdGraphPinReference OutputPin;
 
 private:
-	
 	UPROPERTY()
 	FEdGraphPinReference ParentComponentNamePin;
-
 };
 
 #undef UE_API

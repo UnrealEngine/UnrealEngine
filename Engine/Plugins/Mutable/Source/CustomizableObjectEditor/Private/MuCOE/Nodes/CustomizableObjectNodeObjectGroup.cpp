@@ -96,7 +96,7 @@ FText UCustomizableObjectNodeObjectGroup::GetNodeTitle(ENodeTitleType::Type Titl
 
 FLinearColor UCustomizableObjectNodeObjectGroup::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Object);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Object);
 }
 
 
@@ -156,6 +156,24 @@ void UCustomizableObjectNodeObjectGroup::BackwardsCompatibleFixup(int32 Customiz
 			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 		}
 	}
+}
+
+
+bool UCustomizableObjectNodeObjectGroup::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeObjectGroup::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return FText::FromString(GetGroupName());
+}
+
+
+void UCustomizableObjectNodeObjectGroup::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	SetGroupName(InValue.ToString());
 }
 
 

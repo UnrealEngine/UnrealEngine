@@ -754,10 +754,26 @@ bool UCustomizableObjectNode::CanPinBeHidden(const UEdGraphPin& Pin) const
 }
 
 
+bool UCustomizableObjectNode::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return false;
+}
+
+
+FText UCustomizableObjectNode::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return {};
+}
+
+
+void UCustomizableObjectNode::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+{
+}
+
+
 FLinearColor UCustomizableObjectNode::GetPinColor(const UEdGraphPin& Pin) const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Pin.PinType);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(Pin.PinType.PinCategory);
 }
 
 
@@ -827,12 +843,6 @@ bool UCustomizableObjectNode::IsInMacro() const
 	}
 	
 	return false;
-}
-
-
-bool UCustomizableObjectNode::CreateStaticStringPinWidget() const
-{
-	return true;
 }
 
 

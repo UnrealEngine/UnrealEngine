@@ -21,6 +21,12 @@ public:
 
 	UPROPERTY()
 	bool bIsPassthrough = false;
+
+	UPROPERTY()
+	bool bIsEditable = false;
+	
+	UPROPERTY()
+	FText Name;
 };
 
 
@@ -40,6 +46,9 @@ struct FPinSchema
 	
 	UPROPERTY(EditAnywhere, Category = Schema)
 	bool bIsPassthrough = false;
+
+	UPROPERTY(EditAnywhere, Category = Schema)
+	bool bIsEditable = false;
 	
 	UPROPERTY(EditAnywhere, Category = Schema)
 	FLinearColor Color = FLinearColor::White;
@@ -63,6 +72,9 @@ public:
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FLinearColor GetPinColor(const UEdGraphPin &Pin) const override;
 	virtual bool IsPassthrough(const UEdGraphPin& Pin) const override;
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
 
 protected:
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;

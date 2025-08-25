@@ -42,8 +42,11 @@ public:
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsAffectedByLOD() const override { return false; }
+	UE_API virtual bool IsAffectedByLOD() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	UE_API virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
 
 	// Own interface
 	/** Return the pin category of this node. */

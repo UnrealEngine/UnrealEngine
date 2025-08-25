@@ -73,7 +73,7 @@ FText UCustomizableObjectNodeTextureBinarise::GetNodeTitle(ENodeTitleType::Type 
 
 FLinearColor UCustomizableObjectNodeTextureBinarise::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Texture);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Texture);
 }
 
 

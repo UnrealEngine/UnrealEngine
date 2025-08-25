@@ -62,21 +62,19 @@ public:
 	UE_API virtual FText GetTooltipText() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual bool CanUserDeleteNode() const override;
-	UE_API UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
 	UE_API virtual bool CanJumpToDefinition() const override;
 	UE_API virtual void JumpToDefinition() const override;
 
 	// UCustomizableObjectNode interface
-	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual bool CreateStaticStringPinWidget() const override;
 	UE_API virtual bool IsExperimental() const override;
 
 	// Node MacroInstance Interface
 	/** Returns the pin of the Macro's input/output node with the same name */
 	UE_API UEdGraphPin* GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const;
-
 };
 
 #undef UE_API

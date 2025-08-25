@@ -269,6 +269,12 @@ public:
 	/** Return true if a pin can be hidden. Override it to have a custom behaviour. */
 	UE_API virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const;
 
+	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const;
+
+	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const;
+
+	UE_API virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value);
+	
 	UE_API virtual FLinearColor GetPinColor(const UEdGraphPin &Pin) const;
 	
 	UE_API virtual bool IsPassthrough(const UEdGraphPin &Pin) const;
@@ -304,9 +310,6 @@ public:
 
 	/** Returns true if this node is inside a Macro Graph */
 	UE_API bool IsInMacro() const;
-
-	/** If a node has a static string pin, this function determines if it should construct an input text widget next to the pin or not. */
-	UE_API virtual bool CreateStaticStringPinWidget() const;
 
 	// Returns an array with all the PC_Types that can be created from the pin viewer
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const;

@@ -20,7 +20,7 @@ void UCustomizableObjectNodeComponent::AllocateDefaultPins(UCustomizableObjectNo
 
 FLinearColor UCustomizableObjectNodeComponent::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
 }
 
 
@@ -41,6 +41,24 @@ void UCustomizableObjectNodeComponent::BackwardsCompatibleFixup(int32 Customizab
 			ComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 		}
 	}
+}
+
+
+bool UCustomizableObjectNodeComponent::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeComponent::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return FText::FromName(GetComponentName());
+}
+
+
+void UCustomizableObjectNodeComponent::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	SetComponentName(FName(*InValue.ToString()));
 }
 
 

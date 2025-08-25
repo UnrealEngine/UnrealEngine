@@ -22,9 +22,9 @@ class ICustomizableObjectEditor;
 UCLASS(MinimalAPI)
 class UEdGraphSchema_CustomizableObject : public UEdGraphSchema
 {
-public:
 	GENERATED_BODY()
 
+public:
 	// Allowable PinType.PinCategory values
 	static UE_API const FName PC_Object;
 	static UE_API const FName PC_Component;
@@ -54,8 +54,6 @@ public:
 	static UE_API const FText NC_Experimental;
 	static UE_API const FText NC_Material;
 
-	mutable TMap<FName, FLinearColor> PinCategoryColors;
-	
 	// EdGraphSchema interface
 	UE_API virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
 	UE_API virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
@@ -73,9 +71,7 @@ public:
 	UE_API virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj) const override;
 
 	// Own interface
-	UE_API FLinearColor GetPinTypeColor(const FName& PinType) const;
-	
-	/** Given a pin category name, get its friendly name (user readable). */
+	static UE_API FLinearColor GetPinTypeColor(const FName& PinType);
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);
 	static UE_API FText GetPinCategoryFriendlyName(const FName& PinCategory);
 	static UE_API bool IsPassthrough(const FName& PinCategory);

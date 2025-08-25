@@ -68,12 +68,6 @@ UEdGraphPin* UCustomizableObjectNodeModifierMorphMeshSection::MorphTargetNamePin
 }
 
 
-bool UCustomizableObjectNodeModifierMorphMeshSection::CreateStaticStringPinWidget() const
-{
-	return false;
-}
-
-
 void UCustomizableObjectNodeModifierMorphMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);

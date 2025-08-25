@@ -35,7 +35,6 @@ public:
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual FString GetRefreshMessage() const override;
 	UE_API virtual bool IsSingleOutputNode() const override;
-	UE_API virtual bool CreateStaticStringPinWidget() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	UEdGraphPin* FactorPin() const

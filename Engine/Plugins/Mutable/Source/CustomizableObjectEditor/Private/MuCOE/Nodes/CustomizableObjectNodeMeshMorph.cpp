@@ -55,8 +55,7 @@ FText UCustomizableObjectNodeMeshMorph::GetNodeTitle(ENodeTitleType::Type TitleT
 
 FLinearColor UCustomizableObjectNodeMeshMorph::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Mesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 
@@ -162,12 +161,6 @@ void UCustomizableObjectNodeMeshMorph::Serialize(FArchive& Ar)
 			BonesToDeform.Empty();
 		}
 	}
-}
-
-
-bool UCustomizableObjectNodeMeshMorph::CreateStaticStringPinWidget() const
-{
-	return false;
 }
 
 

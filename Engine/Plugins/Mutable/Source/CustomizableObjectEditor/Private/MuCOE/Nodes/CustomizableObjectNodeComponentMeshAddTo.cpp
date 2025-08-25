@@ -77,24 +77,33 @@ void UCustomizableObjectNodeComponentMeshAddTo::BackwardsCompatibleFixup(int32 C
 }
 
 
+bool UCustomizableObjectNodeComponentMeshAddTo::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeComponentMeshAddTo::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return FText::FromName(GetParentComponentName());
+}
+
+
+void UCustomizableObjectNodeComponentMeshAddTo::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	SetParentComponentName(FName(*InValue.ToString()));
+}
+
+
 FText UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("ComponentMeshAdd", "Add To Skeletal Mesh Component");
 }
 
 
-void UCustomizableObjectNodeComponentMeshAddTo::OnRenameNode(const FString& NewName)
-{
-	if (!NewName.IsEmpty())
-	{
-		ParentComponentName = FName(*NewName);
-	}
-}
-
-
 FLinearColor UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
 }
 
 

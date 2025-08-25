@@ -105,9 +105,4 @@ void UCustomizableObjectNodeTunnel::AllocateDefaultPins(UCustomizableObjectNodeR
 }
 
 
-bool UCustomizableObjectNodeTunnel::CreateStaticStringPinWidget() const
-{
-	return false;
-}
-
 #undef LOCTEXT_NAMESPACE

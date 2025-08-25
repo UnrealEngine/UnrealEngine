@@ -31,7 +31,7 @@ FText UCONodeMaterialConstant::GetNodeTitle(ENodeTitleType::Type TitleType) cons
 
 FLinearColor UCONodeMaterialConstant::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Material);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Material);
 }
 
 

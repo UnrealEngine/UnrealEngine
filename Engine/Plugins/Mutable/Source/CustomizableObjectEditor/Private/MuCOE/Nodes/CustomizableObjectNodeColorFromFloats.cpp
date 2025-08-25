@@ -54,8 +54,7 @@ FText UCustomizableObjectNodeColorFromFloats::GetNodeTitle(ENodeTitleType::Type 
 
 FLinearColor UCustomizableObjectNodeColorFromFloats::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Color);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Color);
 }
 
 

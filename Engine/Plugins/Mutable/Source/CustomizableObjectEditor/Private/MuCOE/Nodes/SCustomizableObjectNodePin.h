@@ -19,11 +19,18 @@ public:
 	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 	
 	// SGraphPin interface
-protected:
+	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	virtual const FSlateBrush* GetPinIcon() const override;
 	virtual FSlateColor GetPinColor() const override;
 
 private:
+	FText GetNodeStringValue() const;
+	
+	void OnTextCommited(const FText& InValue, ETextCommit::Type InCommitInfo);
+	
+	EVisibility GetWidgetVisibility() const;
+
+
 	const FSlateBrush* PassThroughImageConnected = nullptr;
-	const FSlateBrush* PassThroughImageDisconnected = nullptr;
-};
+		const FSlateBrush* PassThroughImageDisconnected = nullptr;
+	};

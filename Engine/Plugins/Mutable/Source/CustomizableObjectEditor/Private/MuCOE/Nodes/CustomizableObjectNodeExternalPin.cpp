@@ -264,8 +264,7 @@ FText UCustomizableObjectNodeExternalPin::GetNodeTitle(ENodeTitleType::Type Titl
 
 FLinearColor UCustomizableObjectNodeExternalPin::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(PinType);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(PinType);
 }
 
 

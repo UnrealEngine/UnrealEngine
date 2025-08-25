@@ -24,7 +24,7 @@ FText UCustomizableObjectNodeStaticString::GetTooltipText() const
 
 FLinearColor UCustomizableObjectNodeStaticString::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_String);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_String);
 }
 
 
@@ -32,9 +32,28 @@ void UCustomizableObjectNodeStaticString::AllocateDefaultPins(UCustomizableObjec
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Schema->PC_String, FName("Value"));
+	CustomCreatePin(EGPD_Output, Schema->PC_String, FName("Value"));
+
 	UEdGraphPin* StringPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("String"));
 	StringPin->bNotConnectable = true;
+}
+
+
+bool UCustomizableObjectNodeStaticString::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeStaticString::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return FText::FromString(Value);
+}
+
+
+void UCustomizableObjectNodeStaticString::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	Value = InValue.ToString();
 }
 
 

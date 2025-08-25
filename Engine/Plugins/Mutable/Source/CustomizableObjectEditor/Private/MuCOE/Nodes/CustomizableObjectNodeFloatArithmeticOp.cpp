@@ -60,8 +60,7 @@ FText UCustomizableObjectNodeFloatArithmeticOp::GetNodeTitle(ENodeTitleType::Typ
 
 FLinearColor UCustomizableObjectNodeFloatArithmeticOp::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Float);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Float);
 }
 
 

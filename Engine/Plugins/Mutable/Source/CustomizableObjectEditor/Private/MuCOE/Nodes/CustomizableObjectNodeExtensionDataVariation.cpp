@@ -23,8 +23,7 @@ void UCustomizableObjectNodeExtensionDataVariation::PostEditChangeProperty(FProp
 
 FLinearColor UCustomizableObjectNodeExtensionDataVariation::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(GetCategory());
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(GetCategory());
 }
 
 bool UCustomizableObjectNodeExtensionDataVariation::IsAffectedByLOD() const

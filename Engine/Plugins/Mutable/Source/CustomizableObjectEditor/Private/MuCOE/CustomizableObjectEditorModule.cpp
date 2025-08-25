@@ -247,10 +247,6 @@ void FCustomizableObjectEditorModule::StartupModule()
 {
 	// Delete unused local compiled data
 	DeleteUnusedMutableStreamedDataEditorFiles();
-
-	// Register the thumbnail renderers
-	//UThumbnailManager::Get().RegisterCustomRenderer(UCustomizableObject::StaticClass(), UCustomizableObjectThumbnailRenderer::StaticClass());
-	//UThumbnailManager::Get().RegisterCustomRenderer(UCustomizableObjectInstance::StaticClass(), UCustomizableObjectInstanceThumbnailRenderer::StaticClass());
 	
 	// Property views
 	// Nodes

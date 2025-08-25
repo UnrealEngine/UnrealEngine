@@ -67,7 +67,7 @@ FText UCONodeMaterialBreak::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 FLinearColor UCONodeMaterialBreak::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Material);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Material);
 }
 
 

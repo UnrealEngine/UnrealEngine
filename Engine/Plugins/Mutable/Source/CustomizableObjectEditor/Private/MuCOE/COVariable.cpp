@@ -137,7 +137,7 @@ TSharedRef<SWidget> FCOVariableCustomzation::OnGenerateVariableTypeRow(FName Typ
 		[
 			SNew(SImage)
 				.Image(IconBrush)
-				.ColorAndOpacity(GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(Type))
+				.ColorAndOpacity(UEdGraphSchema_CustomizableObject::GetPinTypeColor(Type))
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()

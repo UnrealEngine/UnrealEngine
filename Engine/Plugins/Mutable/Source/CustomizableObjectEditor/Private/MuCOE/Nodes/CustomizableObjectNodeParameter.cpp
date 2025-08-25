@@ -30,6 +30,12 @@ void UCustomizableObjectNodeParameter::AllocateDefaultPins(UCustomizableObjectNo
 }
 
 
+bool UCustomizableObjectNodeParameter::IsAffectedByLOD() const
+{
+	return false;
+}
+
+
 void UCustomizableObjectNodeParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
@@ -44,6 +50,24 @@ void UCustomizableObjectNodeParameter::BackwardsCompatibleFixup(int32 Customizab
 }
 
 
+bool UCustomizableObjectNodeParameter::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeParameter::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return FText::FromString(GetParameterName());
+}
+
+
+void UCustomizableObjectNodeParameter::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	SetParameterName(InValue.ToString());
+}
+
+
 FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	FFormatNamedArguments Args;
@@ -55,7 +79,7 @@ FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleT
 
 FLinearColor UCustomizableObjectNodeParameter::GetNodeTitleColor() const
 {
-	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(GetCategory());
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(GetCategory());
 }
 
 

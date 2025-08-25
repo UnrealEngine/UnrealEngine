@@ -8,27 +8,29 @@
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-
 UCLASS(MinimalAPI)
 class UCustomizableObjectNodeStaticString : public UCustomizableObjectNode
 {
-public:
 	GENERATED_BODY()
 
-	/** Macro Library where the macro to instantiate belongs. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	FString Value;
-
 public:
-
 	// EdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FText GetTooltipText() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	
 	// UCustomizableObjectNode interface
-	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	UE_API virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+	
+	/** Macro Library where the macro to instantiate belongs. */
+	UPROPERTY()
+	FString Value;
+	
+	UPROPERTY()
+	FEdGraphPinReference ValuePin;
 };
 
 #undef UE_API

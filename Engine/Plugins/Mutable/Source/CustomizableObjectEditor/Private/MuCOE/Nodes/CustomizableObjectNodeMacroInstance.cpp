@@ -157,12 +157,6 @@ void UCustomizableObjectNodeMacroInstance::PostEditChangeProperty(FPropertyChang
 }
 
 
-bool UCustomizableObjectNodeMacroInstance::CreateStaticStringPinWidget() const
-{
-	return false;
-}
-
-
 bool UCustomizableObjectNodeMacroInstance::IsExperimental() const
 {
 	return true;

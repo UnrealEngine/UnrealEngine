@@ -69,8 +69,6 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual UCustomizableObjectNodeTunnelRemapPins* CreateRemapPinsDefault() const override;
-	UE_API virtual bool CreateStaticStringPinWidget() const override;
-
 };
 
 #undef UE_API

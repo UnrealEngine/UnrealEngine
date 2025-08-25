@@ -5,6 +5,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 
 void SCustomizableObjectNodePin::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
@@ -14,6 +15,32 @@ void SCustomizableObjectNodePin::Construct(const FArguments& InArgs, UEdGraphPin
 	// Cache pin icons.
 	PassThroughImageConnected = UE_MUTABLE_GET_BRUSH(TEXT("Graph.ExecPin.Connected"));
 	PassThroughImageDisconnected = UE_MUTABLE_GET_BRUSH(TEXT("Graph.ExecPin.Disconnected"));
+
+	// Hide pin Icon and Label
+	if (InGraphPinObj->bNotConnectable)
+	{
+		SetShowLabel(false);
+		PinImage->SetVisibility(EVisibility::Collapsed);
+	}
+}
+
+
+TSharedRef<SWidget> SCustomizableObjectNodePin::GetDefaultValueWidget()
+{
+	UEdGraphPin* GraphPin = GetPinObj();
+	if (GraphPin && !GraphPin->IsPendingKill())
+	{
+		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
+		if (Node && Node->CanRenamePin(*GraphPin))
+		{
+			return SNew(SEditableTextBox)
+				.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
+				.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
+				.Visibility(this, &SCustomizableObjectNodePin::GetWidgetVisibility);
+		}	
+	}
+
+	return SGraphPin::GetDefaultValueWidget();
 }
 
 
@@ -72,4 +99,40 @@ FSlateColor SCustomizableObjectNodePin::GetPinColor() const
 	}
 
 	return FLinearColor::White;
+}
+
+
+FText SCustomizableObjectNodePin::GetNodeStringValue() const
+{
+	UEdGraphPin* GraphPin = GetPinObj();
+	if (GraphPin && !GraphPin->IsPendingKill())
+	{
+		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
+		if (Node)
+		{
+			return Node->GetPinEditableName(*GraphPin);
+		}
+	}
+
+	return {};
+}
+
+
+void SCustomizableObjectNodePin::OnTextCommited(const FText& InValue, ETextCommit::Type InCommitInfo)
+{
+	UEdGraphPin* GraphPin = GetPinObj();
+	if (GraphPin && !GraphPin->IsPendingKill())
+	{
+		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
+		if (Node)
+		{
+			Node->SetPinEditableName(*GraphPin, InValue);
+		}
+	}
+}
+
+
+EVisibility SCustomizableObjectNodePin::GetWidgetVisibility() const
+{
+	return GraphPinObj->LinkedTo.Num() ? EVisibility::Collapsed : EVisibility::Visible;
 }

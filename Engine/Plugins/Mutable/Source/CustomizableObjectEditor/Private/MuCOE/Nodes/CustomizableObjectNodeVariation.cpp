@@ -62,6 +62,40 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 }
 
 
+bool UCustomizableObjectNodeVariation::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+}
+
+
+FText UCustomizableObjectNodeVariation::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	for (int32 VariationIndex = 0; VariationIndex < GetNumVariations(); ++VariationIndex)
+	{
+		if (VariationTagPin(VariationIndex) == &Pin)
+		{
+			return FText::FromString(GetVariationTag(VariationIndex));
+		}
+	}
+
+	return {};
+}
+
+
+void UCustomizableObjectNodeVariation::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+{
+	for (int32 VariationIndex = 0; VariationIndex < GetNumVariations(); ++VariationIndex)
+	{
+		if (VariationTagPin(VariationIndex) == &Pin && VariationsData.IsValidIndex(VariationIndex))
+		{
+			VariationsData[VariationIndex].Tag = InValue.ToString();
+
+			break;
+		}
+	}
+}
+
+
 bool UCustomizableObjectNodeVariation::IsInputPinArray() const
 {
 	return false;
@@ -138,8 +172,7 @@ FText UCustomizableObjectNodeVariation::GetNodeTitle(ENodeTitleType::Type TitleT
 
 FLinearColor UCustomizableObjectNodeVariation::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(GetCategory());
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(GetCategory());
 }
 
 

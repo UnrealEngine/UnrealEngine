@@ -49,17 +49,10 @@ private:
 UCLASS(MinimalAPI)
 class UCustomizableObjectNodeSkeletalMeshParameter : public UCustomizableObjectNodeParameter, public ICustomizableObjectNodeMeshInterface
 {
-public:
 	GENERATED_BODY()
-
-	/** Default value of the parameter. */
-	UPROPERTY(EditAnywhere, Category=CustomizableObject)
-	TSoftObjectPtr<USkeletalMesh> DefaultValue;
-
-	UPROPERTY(EditAnywhere, Category=CustomizableObject)
-	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
 	
-	// UObject interface.
+public:
+	// UObject interface
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// EdGraphNode interface
@@ -70,11 +63,10 @@ public:
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsAffectedByLOD() const override { return false; }
 	UE_API virtual bool IsExperimental() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-
-	// UCustomizableObjectNodeParameter iterface
+	
+	// UCustomizableObjectNodeParameter interface
 	virtual FName GetCategory() const override;
 	
 	// ICustomizableObjectNodeMeshInterface interface
@@ -90,6 +82,13 @@ public:
 	UE_API FSkeletalMaterial* GetSkeletalMaterialFor(const int32 SectionIndex) const;
 	UE_API int32 GetSkeletalMaterialIndexFor(const UEdGraphPin& Pin) const;
 	UE_API int32 GetSkeletalMaterialIndexFor(const int32 SectionIndex) const;
+
+	/** Default value of the parameter. */
+	UPROPERTY(EditAnywhere, Category=CustomizableObject)
+	TSoftObjectPtr<USkeletalMesh> DefaultValue;
+
+	UPROPERTY(EditAnywhere, Category=CustomizableObject)
+	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
 };
 
 #undef UE_API
