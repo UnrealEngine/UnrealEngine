@@ -214,12 +214,11 @@ void UAbilitySystemComponent::OnRegister()
 	UpdateActiveGameplayEffectsReplicationCondition();
 	UpdateMinimalReplicationGameplayCuesCondition();
 
+	GameplayTagCountContainer.SetOwner(this);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// This field is not replicated (MinimalReplicationTags has a custom serializer),
-	// so we don't need to mark it dirty.
 	MinimalReplicationTags.Owner = this;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ReplicatedLooseTags.Owner = this;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Allocate an AbilityActorInfo. Note: this goes through a global function and is a SharedPtr so projects can make their own AbilityActorInfo */
 	if(!AbilityActorInfo.IsValid())
@@ -638,7 +637,7 @@ FOnGivenActiveGameplayEffectRemoved& UAbilitySystemComponent::OnAnyGameplayEffec
 	return ActiveGameplayEffects.OnActiveGameplayEffectRemovedDelegate;
 }
 
-void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta)
+void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
 	// For removal, reorder calls so that FillParentTags is only called once
 	if (CountDelta > 0)
@@ -646,7 +645,7 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 		{
 			const FGameplayTag& Tag = *TagIt;
-			if (GameplayTagCountContainer.UpdateTagCount(Tag, CountDelta))
+			if (GameplayTagCountContainer.UpdateTagCount(Tag, CountDelta, TagRepState))
 			{
 				OnTagUpdated(Tag, true);
 			}
@@ -1650,6 +1649,7 @@ void UAbilitySystemComponent::GetLifetimeReplicatedProps(TArray< FLifetimeProper
 	DOREPLIFETIME_WITH_PARAMS_FAST(UAbilitySystemComponent, RepAnimMontageInfo, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UAbilitySystemComponent, OwnerActor, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UAbilitySystemComponent, AvatarActor, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UAbilitySystemComponent, GameplayTagCountContainer, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UAbilitySystemComponent, ReplicatedLooseTags, Params);
 
 	Params.Condition = COND_ReplayOrOwner;
