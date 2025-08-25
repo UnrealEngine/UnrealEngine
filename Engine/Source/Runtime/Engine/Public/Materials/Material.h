@@ -775,7 +775,7 @@ public:
 	 * Indicates that the material do not use the material physically based refraction (e.g. IOR from reflectivity F0), but overrides it for artistic purposes.
 	 */
 	 UPROPERTY()
-	uint8 bRootNodeOverridesDefaultDistortion : 1;
+	uint8 bRootNodeOverridesDefaultDistortion_DEPRECATED : 1;
 
 	/** 
 	 * Indicates that the material and its instances can be used with clothing

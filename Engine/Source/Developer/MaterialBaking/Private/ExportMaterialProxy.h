@@ -594,7 +594,7 @@ public:
 	virtual bool IsMasked() const override { return ProxyBlendMode == BLEND_Masked; }
 	virtual enum EBlendMode GetBlendMode() const override { return ProxyBlendMode; }
 	virtual enum ERefractionMode GetRefractionMode() const override { return Material ? (ERefractionMode)Material->RefractionMethod : RM_None; }
-	virtual bool GetRootNodeOverridesDefaultRefraction()const override { return Material ? Material->bRootNodeOverridesDefaultDistortion : false; }
+	virtual bool GetRootNodeOverridesDefaultRefraction()const override { return false; }
 
 	virtual FMaterialShadingModelField GetShadingModels() const override
 	{
