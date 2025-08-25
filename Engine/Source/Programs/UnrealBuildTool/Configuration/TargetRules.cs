@@ -3572,5 +3572,13 @@ namespace UnrealBuildTool
 			GetBuildSettingsInfo(diagnostics);
 			diagnostics.ForEach(x => Logger.LogWarning("Warning: {Message}", x));
 		}
+
+		/// <summary>
+		/// Determines whether a given platform, and its sdk, is available
+		/// </summary>
+		public bool IsPlatformAvailable(UnrealTargetPlatform TargetPlatform)
+		{
+			return UEBuildPlatform.IsPlatformAvailable(TargetPlatform);
+		}
 	}
 }
