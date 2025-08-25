@@ -907,8 +907,11 @@ public:
 
         SExprCtx WithOuterIsDefaultInitializer() const
         {
+            // Really, this should be <converges> (or <converges><dictates>?). However, we also use
+            // <reads> for things like floating point math, and do not have a way to separate that
+            // from things like reading a var.
             SExprCtx Temp = *this;
-            Temp.AllowedEffects.AllowedEffects = EffectSets::Converges;
+            Temp.AllowedEffects.AllowedEffects = EffectSets::Reads;
             return Temp;
         }
 
