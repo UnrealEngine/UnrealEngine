@@ -1104,13 +1104,24 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	}
 }
 
-static UPackage* GetScriptPackageFromModuleName (FName InModuleName )
+static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames)
 {
-	const FName PackagePath = *(TEXT("/Script/") + InModuleName .ToString());
+	TArray<UPackage*> Packages;
 
-	UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, PackagePath);
+	for (const FName ModuleName : InModuleNames)
+	{
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/Script/"), ModuleName).ToString()))
+		{
+			Packages.Add(Package);
+		}
 
-	return Package;
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/_Verse/VNI/"), ModuleName).ToString()))
+		{
+			Packages.Add(Package);
+		}
+	}
+
+	return Packages;
 }
 
 static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
@@ -1121,28 +1132,36 @@ static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
 
 	FPermanentObjectPoolExtents PermanentPool;
 
-	for (const FName PackageName : InModuleNames)
+	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames);
+	for (UPackage* Package : Packages)
 	{
-		UPackage* Package = GetScriptPackageFromModuleName(PackageName);
-		if (Package)
+		UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
+
+		ForEachObjectWithPackage(Package, [&PermanentPool](UObject* InObject) mutable -> bool
 		{
-			UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
-
-			ForEachObjectWithPackage(Package, [&PermanentPool](UObject* InObject) mutable -> bool
+			if (!PermanentPool.Contains(InObject) && !GUObjectArray.IsDisregardForGC(InObject))
 			{
-				check(!PermanentPool.Contains(InObject));
+				if (InObject->IsA<UClass>())
+				{
+					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject](UObject* InClassObject) -> bool
+					{
+						InClassObject->ClearInternalFlags(EInternalObjectFlags::RootSet | EInternalObjectFlags::Native);
+						InClassObject->ClearFlags(RF_Standalone);
+						InClassObject->MarkAsGarbage();
 
-				UE_LOG(LogUObjectBase, Verbose, TEXT("RemoveObjectsInModules: marking %s as garbage"), *InObject->GetName());
+						return true;
+					}, true);
+				}
 
-				InObject->ClearInternalFlags(EInternalObjectFlags_RootFlags);
+				InObject->ClearInternalFlags(EInternalObjectFlags::RootSet | EInternalObjectFlags::Native);
 				InObject->ClearFlags(RF_Standalone);
 				InObject->MarkAsGarbage();
+			}
 
-				return true;
-			}, true);
+			return true;
+		}, true);
 
-			UScriptStruct::RemoveAllDeferredCppStructOps(PackageName);
-		}
+		UScriptStruct::RemoveAllDeferredCppStructOps(*Package->GetName());
 	}
 }
 
@@ -1150,41 +1169,45 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("CheckLiveObjectsInModules"), STAT_CheckLiveObjectsInModules, STATGROUP_ObjectVerbose);
 
-	bool bObjectsToRemoveStillLive = false;
+	TArray<UObject*> ObjectsToRemoveStillLive;
 
-	for (const FName PackageName : InModuleNames)
+	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames);
+	for (UPackage* Package : Packages)
 	{
-		UPackage* Package = GetScriptPackageFromModuleName (PackageName);
-		if (Package)
+		ForEachObjectWithPackage(Package, [&Package, &ObjectsToRemoveStillLive](UObject* InObject) -> bool
 		{
-			ForEachObjectWithPackage(Package, [&bObjectsToRemoveStillLive](UObject* InObject) -> bool
+			UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: object %s in %s should have been removed (0x%0lX 0x%0lX)"),
+				*InObject->GetName(), *Package->GetName(), InObject->GetFlags(), InObject->GetInternalFlags());
+
+			if (InObject->IsA<UClass>())
 			{
-				UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: object %s should have been removed (0x%0lX 0x%0lX)"),
-					*InObject->GetName(), InObject->GetFlags(), InObject->GetInternalFlags());
-
-				if (InObject->IsA<UClass>())
+				ForEachObjectOfClass(Cast<UClass>(InObject), [InObject, &Package, &ObjectsToRemoveStillLive](UObject* InClassObject) -> bool
 				{
-					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject](UObject* InClassObject) -> bool
-					{
-						UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: %s has live instance %s"),
-							*InObject->GetName(), *InClassObject->GetName());
+					UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: instance %s in %s should have been removed (0x%0lX 0x%0lX)"),
+						*InClassObject->GetName(), *Package->GetName(), InClassObject->GetFlags(), InClassObject->GetInternalFlags());
+					ObjectsToRemoveStillLive.Add(InClassObject);
 
-						FReferenceChainSearch::FindAndPrintStaleReferencesToObject(InClassObject, EPrintStaleReferencesOptions::Log);
-						return true;
-					});
-				}
-				else
-				{
-					FReferenceChainSearch::FindAndPrintStaleReferencesToObject(InObject, EPrintStaleReferencesOptions::Log);
-				}
+					return true;
+				}, true);
+			}
 
-				bObjectsToRemoveStillLive = true;
-				return true;
-			}, true);
-		}
+			ObjectsToRemoveStillLive.Add(InObject);
+			return true;
+		}, true);
 	}
 
-	return bObjectsToRemoveStillLive;
+	if (ObjectsToRemoveStillLive.Num() > 0)
+	{
+#if !UE_BUILD_SHIPPING
+		FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(ObjectsToRemoveStillLive, EPrintStaleReferencesOptions::Log);
+#endif // !UE_BUILD_SHIPPING
+		return true;
+	}
+	else
+	{
+		UE_LOG(LogUObjectBase, Log, TEXT("CheckLiveObjectsInModules: all objects were correctly removed"));
+		return false;
+	}
 }
 
 static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames)
@@ -1195,7 +1218,6 @@ static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames)
 
 	FlushAsyncLoading();
 	RemoveObjectsInModules(InModuleNames);
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 }
 
 static int32 GVarMaxObjectsNotConsideredByGC;

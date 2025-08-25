@@ -2160,7 +2160,7 @@ public:
 
 	/**
 	 * On module unload, remove all entries in a package from the stash
-	 * The package name should be the name component itself, e.g. "Engine" rather than "/Script/Engine"
+	 * The package name should be the full package name, such as "/Script/Engine"
 	 * @param PackageName Name of the package
 	 */
 	static COREUOBJECT_API void RemoveAllDeferredCppStructOps(FName PackageName);

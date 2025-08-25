@@ -3107,7 +3107,7 @@ void UScriptStruct::RemoveDeferredCppStructOps(FTopLevelAssetPath Target)
 
 /**
  * On module unload, remove all entries in a package from the stash
- * The package name should be the name component itself, e.g. "Engine" rather than "/Script/Engine"
+ * The package name should be the full package name, such as "/Script/Engine"
  * @param PackageName Name of the package
  */
 void UScriptStruct::RemoveAllDeferredCppStructOps(FName PackageName)
@@ -3116,12 +3116,9 @@ void UScriptStruct::RemoveAllDeferredCppStructOps(FName PackageName)
 
 	TMap<FTopLevelAssetPath, UScriptStruct::ICppStructOps*>& DeferredStructOps = GetDeferredCppStructOps();
 
-	// We're looking for paths that match "/PackageName" - possible full names include "/Script/PackageName" and "/Plugin/_Verse/VNI/PackageName"
-	const FString PackageNamePattern = TEXT("/") + PackageName.ToString();
-
 	for (auto DeferredStructOpsIt = DeferredStructOps.CreateIterator(); DeferredStructOpsIt; ++DeferredStructOpsIt)
 	{
-		if (WriteToString<FName::StringBufferSize>(DeferredStructOpsIt->Key.GetPackageName()).ToView().EndsWith(PackageNamePattern))
+		if (DeferredStructOpsIt->Key.GetPackageName() == PackageName)
 		{
 			UScriptStruct::ICppStructOps* ExistingOps = DeferredStructOpsIt->Value;
 			check(ExistingOps);

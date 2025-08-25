@@ -645,18 +645,22 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 		OnModulesUnloadCallback.Broadcast(UnloadedModules);
 	}
 
-	// Identify if any library is now useless
-	for (const TPair<FString, void*>& LibraryNameAndHandle : LibraryHandles)
+	// Some merged libraries are shared, meaning they are potentially depended on by multiple merged libraries; unload any that's unused.
+	// This is NOT done when ModuleName isn't set to avoid recursion; only non-shared, merged, dynamic libraries can have dependencies.
+	if (ModuleName != NAME_None)
 	{
-		const FString LibraryName = FPaths::ConvertRelativePathToFull(LibraryNameAndHandle.Key);
-		const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
-		const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
-
-		if (LoadedModules.IsEmpty() && LoadedLibraries.IsEmpty())
+		for (const TPair<FString, void*>& LibraryNameAndHandle : LibraryHandles)
 		{
-			UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: '%s' is now unused"), *LibraryName);
+			const FString LibraryName = FPaths::ConvertRelativePathToFull(LibraryNameAndHandle.Key);
+			const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
+			const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
 
-			InternalFreeLibrary(NAME_None, LibraryNameAndHandle.Value);
+			if (LoadedModules.IsEmpty() && LoadedLibraries.IsEmpty())
+			{
+				UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: '%s' is now unused"), *LibraryName);
+
+				InternalFreeLibrary(NAME_None, LibraryNameAndHandle.Value);
+			}
 		}
 	}
 
