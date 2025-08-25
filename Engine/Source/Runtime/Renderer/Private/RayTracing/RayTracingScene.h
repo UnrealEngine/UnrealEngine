@@ -313,8 +313,8 @@ private:
 
 	struct FFeedbackReadbackData
 	{
-		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer;
-		FRHIGPUBufferReadback* GeometryCountReadbackBuffer;		
+		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer = nullptr;
+		FRHIGPUBufferReadback* GeometryCountReadbackBuffer = nullptr;
 	};
 
 	const uint32 MaxReadbackBuffers = 4;
@@ -325,9 +325,15 @@ private:
 	uint32 FeedbackReadbackWriteIndex = 0;
 	uint32 FeedbackReadbackNumPending = 0;
 
-	TArray<FRHIGPUBufferReadback*> StatsReadbackBuffers;
-	uint32 StatsReadbackBuffersWriteIndex = 0;
-	uint32 StatsReadbackBuffersNumPending = 0;
+	struct FStatsReadbackData
+	{
+		FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+		uint32 MaxNumViews = 0;
+	};
+
+	TArray<FStatsReadbackData> StatsReadback;
+	uint32 StatsReadbackWriteIndex = 0;
+	uint32 StatsReadbackNumPending = 0;
 };
 
 #endif // RHI_RAYTRACING
