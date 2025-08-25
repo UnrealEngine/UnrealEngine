@@ -73,7 +73,11 @@ FCurveStructCustomization::~FCurveStructCustomization()
 	}
 
 	DestroyPopOutWindow();
-	GEditor->UnregisterForUndo(this);
+
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
 }
 
 FCurveStructCustomization::FCurveStructCustomization()
