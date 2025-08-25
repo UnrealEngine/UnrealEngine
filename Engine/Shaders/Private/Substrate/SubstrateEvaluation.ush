@@ -797,7 +797,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 			// Specular to Diffuse energy preservation
 			{
-				#if MATERIAL_ROUGHDIFFUSE && SUBSTRATE_SHADING_QUALITY == 1	
+				#if DIFFUSE_CHAN_VERSION == 1 && MATERIAL_ROUGHDIFFUSE && SUBSTRATE_SHADING_QUALITY == 1	
 				// We remove the Chan model baked transmittance specular directional albedo assuming F=0.04.
 				// Then we apply the transmittance according to the current surface setup.
 				// To make this a safe operation:
