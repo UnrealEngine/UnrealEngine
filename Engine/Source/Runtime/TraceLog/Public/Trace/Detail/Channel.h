@@ -81,7 +81,7 @@ public:
 	 * @param OutReason Optional string pointer. Will contain deny reason on failure.
 	 * @return New channel state
 	 */
-	TRACELOG_API bool	Toggle(bool bEnabled, const TCHAR** OutReason);
+	TRACELOG_API bool	Toggle(bool bEnabled, const TCHAR** OutReason = nullptr);
 
 	static void Initialize();
 	static Iter	ReadNew();
