@@ -178,10 +178,13 @@ void UpdateOccludedBitmaskForStep(
 	{
 		float3 SampleViewNormal = ViewNormal;
 
-		#if SUBSTRATE_GBUFFER_FORMAT==0
-			float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenPosUV, 0).xyz);
-			SampleViewNormal = mul(float4(SampleWorldNormal, 0), View.TranslatedWorldToView).xyz;  
+		#if SUBSTRATE_GBUFFER_FORMAT==1
+		const uint2 PixelPos = SampleScreenPosUV.xy * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
+		float3 SampleWorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelPos, 0))).WorldNormal;
+		#elif SUBSTRATE_GBUFFER_FORMAT==0 || SUBSTRATE_ENABLED==0
+		float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenPosUV, 0).xyz);
 		#endif
+		SampleViewNormal = mul(float4(SampleWorldNormal, 0), View.TranslatedWorldToView).xyz;  
 
 		float NormalCos = saturate(dot(SampleViewNormal, -ToSample));
 		
@@ -241,10 +244,13 @@ void UpdateOccludedHorizonForStep(
 		{
 			float3 SampleViewNormal = ViewNormal;
 
-		#if SUBSTRATE_GBUFFER_FORMAT==0
+			#if SUBSTRATE_GBUFFER_FORMAT==1
+			const uint2 PixelPos = SampleScreenPosUV.xy * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
+			float3 SampleWorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelPos, 0))).WorldNormal;
+			#elif SUBSTRATE_GBUFFER_FORMAT==0 || SUBSTRATE_ENABLED==0
 			float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenPosUV, 0).xyz);
+			#endif
 			SampleViewNormal = mul(float4(SampleWorldNormal, 0), View.TranslatedWorldToView).xyz;  
-		#endif
 
 			float NormalCos = saturate(dot(SampleViewNormal, -ToSample));
 		

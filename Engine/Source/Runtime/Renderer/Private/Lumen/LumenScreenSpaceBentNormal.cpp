@@ -277,14 +277,9 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	class FUseDistanceFieldRepresentationBit : SHADER_PERMUTATION_BOOL("USE_DISTANCE_FIELD_REPRESENTATION_BIT");
 	using FPermutationDomain = TShaderPermutationDomain<FHorizonSearch, FHorizonSearchVisibilityBitmask, FHorizonSearchHZB, FShortRangeGI, FNumPixelRays, FOverflow, FHairStrandsScreen, FHairStrandsVoxel, FOutputBentNormal, FDownsampleFactor, FUseDistanceFieldRepresentationBit>;
 
-	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, const EShaderPlatform Platform)
 	{
-		if (Substrate::IsSubstrateEnabled())
-		{
-			// ShortRangeGI accesses the normal from the GBuffer directly
-			PermutationVector.Set<FShortRangeGI>(false);
-		}
-		else
+		if (!Substrate::IsSubstrateEnabled() || Substrate::IsSubstrateBlendableGBufferEnabled(Platform))
 		{
 			PermutationVector.Set<FOverflow>(false);
 		}
@@ -308,7 +303,7 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (RemapPermutation(PermutationVector) != PermutationVector)
+		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
 		{
 			return false;
 		}
@@ -362,9 +357,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 		FRDGTextureDesc::Create2DArray(ShortRangeAOBufferSize, LumenShortRangeAO::GetTextureFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 		TEXT("Lumen.ScreenProbeGather.ShortRangeAO"));
 
-	const bool bShortRangeGI = GLumenShortRangeGlobalIllumination != 0 
-		// ShortRangeGI accesses the normal from the GBuffer directly
-		&& !Substrate::IsSubstrateEnabled();
+	const bool bShortRangeGI = GLumenShortRangeGlobalIllumination != 0;
 	FRDGTextureRef ShortRangeGI = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2DArray(ShortRangeAOBufferSize, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 		TEXT("Lumen.ScreenProbeGather.ShortRangeGI"));
@@ -463,7 +456,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FOutputBentNormal>(LumenShortRangeAO::UseBentNormal() ? 1 : 0);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FDownsampleFactor>(DownsampleFactor);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FUseDistanceFieldRepresentationBit>(Lumen::IsUsingDistanceFieldRepresentationBit(View));
-			PermutationVector = FScreenSpaceShortRangeAOCS::RemapPermutation(PermutationVector);
+			PermutationVector = FScreenSpaceShortRangeAOCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenSpaceShortRangeAOCS>(PermutationVector);
 
 			if (bOverflow)
