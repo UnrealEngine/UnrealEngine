@@ -3,16 +3,12 @@
         {
             "Info": {
                 "Types": {
-                    "SdrDiscoveryPlugin": {
-                        "bases": ["NdrDiscoveryPlugin"]
-                    },
+                    "SdrDiscoveryPlugin": {},
                     "_SdrFilesystemDiscoveryPlugin" : {
                         "bases": ["SdrDiscoveryPlugin"],
                         "displayName": "Filesystem Discovery"
                     },
-                    "SdrParserPlugin": {
-                        "bases": ["NdrParserPlugin"]
-                    }
+                    "SdrParserPlugin": {}
                 }
             },
             "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_sdr.dylib", 
