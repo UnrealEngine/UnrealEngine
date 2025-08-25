@@ -578,6 +578,8 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsInlineRayTracing);
 				PREVIEW_USE_RUNTIME_VALUE(bInlineRayTracingRequiresBindless);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingShaders);
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsBindless);
+				PREVIEW_USE_RUNTIME_VALUE(StaticShaderBindingLayoutSupport);
 
 				// Settings that will never be supported in preview
 				PREVIEW_FORCE_DISABLE(bSupportsShaderRootConstants);

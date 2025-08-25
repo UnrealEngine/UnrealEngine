@@ -1128,7 +1128,21 @@ bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Co
 bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
 {
 	FStringBuilderBase CategoryName;
-	FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
+
+#if WITH_EDITOR
+	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
+	{
+		// Get the runtime shader platform's category name via the format->platform conversion
+		// This is used to simulate "PREVIEW_USE_RUNTIME_VALUE" from DDSPI. A "ShaderPlatformConfig" system would provide this for us.
+		const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform);
+		const EShaderPlatform RuntimePlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
+		FDataDrivenShaderPlatformInfo::GetName(RuntimePlatform).ToString(CategoryName);
+	}
+	else
+#endif
+	{
+		FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
+	}
 
 	if (CategoryName.Len() > 0)
 	{
