@@ -1975,8 +1975,9 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperties(const TConstAr
 		{
 			if (bOverwrite)
 			{
-				ExistingProperty->ValueType = NewDesc.ValueType;
-				ExistingProperty->ValueTypeObject = NewDesc.ValueTypeObject;
+				const FGuid ExistingID = ExistingProperty->ID;
+				*ExistingProperty = NewDesc;
+				ExistingProperty->ID = ExistingID;
 			}
 			else
 			{
