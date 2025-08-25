@@ -216,15 +216,11 @@ namespace UE::PixelStreaming2
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForServerOrTimeout(SignallingServer));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForStreamConnected(5.0f, Streamer1, stream1Connected, stream1Disconnected));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForStreamConnected(5.0f, Streamer2, stream2Connected, stream2Disconnected));
-		// TOOD (Eden.Harris) Re-enable FCheckNumConnected
-		// The number of connected streamers is currently broken when streamers disconnect
-		// This is because the client disconnect does not fire from libwebsockets when lws_service timeout is not 0.
-		// ADD_LATENT_AUTOMATION_COMMAND(FCheckNumConnected(5.0f, SignallingServer, 2));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckNumConnected(5.0f, SignallingServer, 2));
 
 		ADD_LATENT_AUTOMATION_COMMAND(FDisconnectStreamer(Streamer1));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForStreamDisconnected(5.0f, Streamer1, stream1Disconnected));
-		// TOOD (Eden.Harris) Re-enable FCheckNumConnected. See comment above.
-		// ADD_LATENT_AUTOMATION_COMMAND(FCheckNumConnected(5.0f, SignallingServer, 1));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckNumConnected(5.0f, SignallingServer, 1));
 
 		ADD_LATENT_AUTOMATION_COMMAND(FDisconnectStreamer(Streamer2));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForStreamDisconnected(5.0f, Streamer2, stream2Disconnected));
