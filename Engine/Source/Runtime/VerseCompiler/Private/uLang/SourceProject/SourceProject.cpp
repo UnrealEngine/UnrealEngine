@@ -257,7 +257,6 @@ void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePa
         SortedDeps.Reserve(TransitiveDependencies.Num());
         for (const CSourcePackage* Dependency : TransitiveDependencies)
         {
-            TransitiveDependencies.Insert(Dependency);
             SortedDeps.Add(Dependency);
         }
         SortedDeps.StableSort([](const CSourcePackage& A, const CSourcePackage& B) -> bool 
