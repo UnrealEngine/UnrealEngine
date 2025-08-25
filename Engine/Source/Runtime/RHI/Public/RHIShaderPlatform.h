@@ -58,7 +58,7 @@ enum EShaderPlatform : uint16
 static_assert(SP_NumPlatforms <= (1 << SP_NumBits), "SP_NumPlatforms will not fit on SP_NumBits");
 
 #if USE_STATIC_SHADER_PLATFORM_ENUMS
-#include PREPROCESSOR_TO_STRING(PREPROCESSOR_JOIN(PLATFORM_HEADER_NAME, RHIShaderPlatform.h))
+#include COMPILED_PLATFORM_HEADER_GENERATED(RHIShaderPlatform.h)
 #include COMPILED_PLATFORM_HEADER(StaticShaderPlatform.inl)
 #else
 struct FStaticShaderPlatform final

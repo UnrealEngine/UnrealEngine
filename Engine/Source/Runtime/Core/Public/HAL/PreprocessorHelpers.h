@@ -84,6 +84,10 @@
 #define COMPILED_PLATFORM_HEADER(Suffix) PREPROCESSOR_TO_STRING(PREPROCESSOR_JOIN(PLATFORM_HEADER_NAME/PLATFORM_HEADER_NAME, Suffix))
 #endif
 
+// Creates a string that can be used to include a header in the platform extension form "PlatformHeader.h", but will
+// not include a directory like COMPILED_PLATFORM_HEADER does, generally for UBT generated headers.
+#define COMPILED_PLATFORM_HEADER_GENERATED(Suffix) PREPROCESSOR_TO_STRING(PREPROCESSOR_JOIN(PLATFORM_HEADER_NAME, Suffix))
+
 #if PLATFORM_IS_EXTENSION
 // Creates a string that can be used to include a header with the platform in its name, like
 // "Prefix/PlatformNameSuffix.h". When using this you should add "// IWYU pragma: export" at the end of the line.
