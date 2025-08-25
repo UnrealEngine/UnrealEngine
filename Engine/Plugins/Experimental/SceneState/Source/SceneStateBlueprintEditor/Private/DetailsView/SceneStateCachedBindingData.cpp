@@ -38,7 +38,7 @@ void FSceneStateCachedBindingData::UpdatePropertyReferenceTooltip(const FPropert
 	}
 }
 
-bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const
+bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, FName& OutIconName) const
 {
 	if (UE::SceneState::IsPropertyReference(&InProperty) && InTargetDataView.IsValid())
 	{
@@ -48,7 +48,7 @@ bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty&
 		{
 			OutPinType = GetPropertyReferencePinType(&InProperty, TargetIndirections.Last().GetPropertyAddress());
 		}
-		OutIconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
+		OutIconName = TEXT("Kismet.Tabs.Variables");
 		return true;
 	}
 	return false;
