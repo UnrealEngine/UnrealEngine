@@ -235,7 +235,7 @@ namespace UnrealGameSync
 				writer.EndObject();
 
 				await File.WriteAllBytesAsync(tempInputFile, writer.ToByteArray(), cancellationToken);
-				string cmdline = $"builds list --host {host} --namespace {namespaceId} --query-path {tempInputFile} --result-path {tempOutputFile}";
+				string cmdline = $"builds list --host {host} --namespace {namespaceId} --query-path \"{tempInputFile}\" --result-path \"{tempOutputFile}\"";
 
 				Progress<string> progress = new Progress<string>();
 				bool failed = await RunZenCli(cmdline, accessToken, progress, cancellationToken);
