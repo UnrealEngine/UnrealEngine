@@ -441,6 +441,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 					if (UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayers[Index]))
 					{
 						// For user convenience when dragging layers, we disable the composite mesh pipeline if the plate layer runs after the main render.
+						// TODO: Invert condition if/when traversal is done in the regular indexed order in the new UI.
 						PlateLayer->SetPlateMode(Index > MainRenderIndex ? ECompositePlateMode::CompositeMesh : ECompositePlateMode::Texture);
 					}
 				}

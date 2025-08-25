@@ -27,8 +27,8 @@ enum class ECompositePlateMode : uint8
 /**
 * Convenience layer for media texture integration, with additional processing options.
 * 
-* Note that when "Holdout Composite" is active, the media texture is projected onto composite meshes & rendered separately as a custom render pass.
-* The result is dilated and combined with other layers such as the main render (with composite meshes rendered as holdouts).
+* With composite meshes and default plugin materials, the media texture is projected into the scene & rendered separately as a custom render pass.
+* The result is dilated and combined with other layers such as the main render (where the same composite meshes are rendered as holdouts).
 */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
 class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject
