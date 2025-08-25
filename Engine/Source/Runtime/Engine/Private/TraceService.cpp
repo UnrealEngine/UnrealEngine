@@ -88,8 +88,15 @@ void FTraceService::FillTraceStatusMessage(FTraceControlStatus* Message)
 
 void FTraceService::OnChannelSet(const FTraceControlChannelsSet& Message, const TSharedRef<IMessageContext>& Context)
 {
-	FTraceAuxiliary::EnableChannels(Message.ChannelIdsToEnable);
-	FTraceAuxiliary::DisableChannels(Message.ChannelIdsToDisable);
+	TMap<uint32, FString> Errors;
+	FTraceAuxiliary::EnableChannels(Message.ChannelIdsToEnable, &Errors);
+	FTraceAuxiliary::DisableChannels(Message.ChannelIdsToDisable, &Errors);
+	if (!Errors.IsEmpty())
+	{
+		auto Response = MessageEndpoint->MakeMessage<FTraceControlChannelsSetError>();
+		Response->Errors = MoveTemp(Errors);
+		MessageEndpoint->Send(Response, Context->GetSender());
+	}
 }
 
 void FTraceService::OnStop(const FTraceControlStop& Message, const TSharedRef<IMessageContext>& Context)

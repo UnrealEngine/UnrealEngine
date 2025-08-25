@@ -173,9 +173,9 @@ public:
 	void ResetCommandlineChannels();
 	bool HasCommandlineChannels() const { return !CommandlineChannels.IsEmpty(); }
 	void EnableChannels(const TCHAR* ChannelList, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
-	void EnableChannels(TConstArrayView<uint32> ChannelIds);
+	void EnableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutReason);
 	void DisableChannels(const TCHAR* ChannelList, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
-	void DisableChannels(TConstArrayView<uint32> ChannelIds);
+	void DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutReason);
 	bool Connect(FTraceAuxiliary::EConnectionType Type, const TCHAR* Parameter, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint16 SendFlags);
 	bool ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, uint16 SendFlags);
 	bool Stop();
@@ -208,16 +208,16 @@ private:
 	};
 
 	void AddCommandlineChannel(const TCHAR* Name, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
-	template <class T> void ForEachChannel(const TCHAR* ChannelList, bool bResolvePresets, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, T Callable);
+	template<typename T, typename... Ts> void ForEachChannel(const TCHAR* ChannelList, bool bResolvePresets, T&& Callable, Ts&&... Args);
 	static uint32 HashChannelName(const TCHAR* Name);
 	bool SendToHost(const TCHAR* Host, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint16 SendFlags);
 	bool WriteToFile(const TCHAR* Path, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint16 SendFlags);
 	bool FinalizeFilePath(const TCHAR* InPath, FString& OutPath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
 
 	template<typename ChannelType>
-	bool EnableChannel(ChannelType Channel, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
+	bool EnableChannel(ChannelType Channel, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, FString* OutReason = nullptr);
 	template<typename ChannelType>
-	bool DisableChannel(ChannelType Channel, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
+	bool DisableChannel(ChannelType Channel, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, FString* OutReason = nullptr);
 
 	typedef TMap<uint32, FChannelEntry, TInlineSetAllocator<128>> ChannelSet;
 	ChannelSet CommandlineChannels;
@@ -271,7 +271,7 @@ void FTraceAuxiliaryImpl::AddCommandlineChannel(const TCHAR* Name, const FTraceA
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliaryImpl::AddCommandlineChannels(const TCHAR* ChannelList)
 {
-	ForEachChannel(ChannelList, true, LogTrace, &FTraceAuxiliaryImpl::AddCommandlineChannel);
+	ForEachChannel(ChannelList, true, &FTraceAuxiliaryImpl::AddCommandlineChannel, LogTrace);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -285,16 +285,21 @@ void FTraceAuxiliaryImpl::EnableChannels(const TCHAR* ChannelList, const FTraceA
 {
 	if (ChannelList)
 	{
-		ForEachChannel(ChannelList, true, LogCategory, &FTraceAuxiliaryImpl::EnableChannel<const TCHAR*>);
+		ForEachChannel(ChannelList, true, &FTraceAuxiliaryImpl::EnableChannel<const TCHAR*>, LogCategory, nullptr);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FTraceAuxiliaryImpl::EnableChannels(TConstArrayView<uint32> ChannelIds)
+void FTraceAuxiliaryImpl::EnableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutReason)
 {
 	for (const auto ChannelId : ChannelIds)
 	{
-		EnableChannel(ChannelId, LogTrace);
+		FString DenyReason;
+		EnableChannel(ChannelId, LogTrace, &DenyReason);
+		if (OutReason && !DenyReason.IsEmpty())
+		{
+			OutReason->Add(ChannelId, DenyReason);
+		}
 	}
 }
 
@@ -304,32 +309,43 @@ void FTraceAuxiliaryImpl::DisableChannels(const TCHAR* ChannelList, const FTrace
 {
 	if (ChannelList)
 	{
-		ForEachChannel(ChannelList, true, LogCategory, &FTraceAuxiliaryImpl::DisableChannel<const TCHAR*>);
+		ForEachChannel(ChannelList, true, &FTraceAuxiliaryImpl::DisableChannel<const TCHAR*>, LogCategory, nullptr);
 	}
 	else
 	{
 		// Disable all channels.
 		TStringBuilder<128> EnabledChannels;
 		GetActiveChannelsString(EnabledChannels);
-		ForEachChannel(EnabledChannels.ToString(), true, LogCategory, &FTraceAuxiliaryImpl::DisableChannel<const TCHAR*>);
+		ForEachChannel(EnabledChannels.ToString(), true, &FTraceAuxiliaryImpl::DisableChannel<const TCHAR*>, LogCategory, nullptr);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FTraceAuxiliaryImpl::DisableChannels(TConstArrayView<uint32> ChannelIds)
+void FTraceAuxiliaryImpl::DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutReason)
 {
 	for (const auto ChannelId : ChannelIds)
 	{
-		DisableChannel(ChannelId, LogTrace);
+		FString DenyReason;
+		DisableChannel(ChannelId, LogTrace, &DenyReason);
+		if (OutReason && !DenyReason.IsEmpty())
+		{
+			OutReason->Add(ChannelId, DenyReason);
+		}
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-template<typename T>
-void FTraceAuxiliaryImpl::ForEachChannel(const TCHAR* ChannelList, bool bResolvePresets, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, T Callable)
+
+/**
+ * Parses channel tokens from a "chan1, chan2, ...." string and expands presets
+ * to an output array.
+ * @param ChannelList Input string
+ * @param bResolvePreset If presets should be resolved further
+ * @param OutTokens Output tokens. Lifetime of view are the same as the input views.
+ */
+void ParseTokens(FStringView ChannelList, bool bResolvePresets, TArray<FStringView>& OutTokens, bool bToOwnedStrings, TArray<FString>& OutOwnedTokens)
 {
-	check(ChannelList);
-	UE::String::ParseTokens(ChannelList, TEXT(","), [this, bResolvePresets, Callable, &LogCategory] (const FStringView& Token)
+	UE::String::ParseTokens(ChannelList, TEXT(","), [&] (const FStringView& Token)
 	{
 		TCHAR Name[80];
 		const size_t ChannelNameSize = Token.CopyString(Name, UE_ARRAY_COUNT(Name) - 1);
@@ -337,35 +353,61 @@ void FTraceAuxiliaryImpl::ForEachChannel(const TCHAR* ChannelList, bool bResolve
 
 		if (bResolvePresets)
 		{
-			FString Value;
+			FString ConfigChannelPreset;
 			// Check against hard coded presets
 			if (FCString::Stricmp(Name, GDefaultChannels.Name) == 0)
 			{
-				ForEachChannel(GDefaultChannels.ChannelList, false, LogCategory, Callable);
+				ParseTokens(GDefaultChannels.ChannelList, false, OutTokens, false, OutOwnedTokens);
+				return;
 			}
 			else if (FCString::Stricmp(Name,GMemoryChannels.Name) == 0)
 			{
-				ForEachChannel(GMemoryChannels.ChannelList, false, LogCategory, Callable);
+				ParseTokens(GMemoryChannels.ChannelList, false, OutTokens, false, OutOwnedTokens);
+				return;
 			}
 			else if (FCString::Stricmp(Name, GMemoryLightChannels.Name) == 0)
 			{
-				ForEachChannel(GMemoryLightChannels.ChannelList, false, LogCategory, Callable);
+				ParseTokens(GMemoryLightChannels.ChannelList, false, OutTokens, false, OutOwnedTokens);
+				return;
 			}
 			// Check against data driven presets (if available)
-			else if (GConfig && GConfig->GetString(TEXT("Trace.ChannelPresets"), Name, Value, GEngineIni))
+			else if (GConfig && GConfig->GetString(TEXT("Trace.ChannelPresets"), Name, ConfigChannelPreset, GEngineIni))
 			{
-				ForEachChannel(*Value, false, LogCategory, Callable);
+				// Since ConfigChannelPreset is temporary string we need to output
+				// those to the owned tokens
+				ParseTokens(*ConfigChannelPreset, false, OutTokens, true, OutOwnedTokens);
 				return;
 			}
 		}
-
-		Invoke(Callable, this, Name, LogCategory);
+		bToOwnedStrings ? OutOwnedTokens.Emplace(Token) : OutTokens.Add(Token);
 	});
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+template<typename T, typename... Ts>
+void FTraceAuxiliaryImpl::ForEachChannel(const TCHAR* ChannelList, bool bResolvePresets, T&& Callable, Ts&&... Args)
+{
+	check(ChannelList);
+	TArray<FStringView> ExpandedChannels;
+	TArray<FString> ExpandedChannelStrings;
+	ParseTokens(ChannelList, bResolvePresets, ExpandedChannels, false, ExpandedChannelStrings);
+	for (const FStringView& Channel : ExpandedChannels)
+	{
+		TCHAR Name[80];
+		const size_t ChannelNameSize = Channel.CopyString(Name, UE_ARRAY_COUNT(Name) - 1);
+		Name[ChannelNameSize] = '\0';
+
+		Invoke(Callable, this, Name, std::forward<Ts>(Args)...);
+	}
+	for (const FString& Channel : ExpandedChannelStrings)
+	{
+		Invoke(Callable, this, *Channel, std::forward<Ts>(Args)...);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 template <typename ChannelType>
-bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
+bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, FString* OutReason)
 {
 	// Channel names have been provided by the user and may not exist yet. As
 	// we want to maintain bActive accurately (channels toggles are reference
@@ -373,6 +415,11 @@ bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTr
 	UE::Trace::FChannel* Channel = UE::Trace::FindChannel(ChannelIdentifier);
 	if (!Channel)
 	{
+		if (OutReason)
+		{
+			FString ChannelStr = LexToString(ChannelIdentifier);
+			OutReason->Appendf(TEXT("Unknown channel %s"), *ChannelStr);
+		}
 		return false;
 	}
 
@@ -398,21 +445,44 @@ bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTr
 		return Channel->IsEnabled();
 	}
 
-	const bool bIsEnabled = Channel->Toggle(true);
-	FPlatformEventsTrace::OnTraceChannelUpdated(ChannelName.ToString(), bIsEnabled);
-
+	const TCHAR* DenyReason = nullptr;
+	const bool bIsEnabled = Channel->Toggle(true, &DenyReason);
+	if (DenyReason)
+	{
+		if (OutReason)
+		{
+			OutReason->Append(DenyReason);
+		}
+		else
+		{
+			UE_LOG_REF(
+				LogCategory, 
+				Warning, 
+				TEXT("Cannot enable channel '%s': %s"), 
+				ChannelName.ToString(), 
+				DenyReason
+			);
+		}
+	}
+	
+	UE_CLOG(bIsEnabled, LogTrace, Verbose, TEXT("Enabled channel '%s'."), ChannelName.ToString());
 	return bIsEnabled;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 template <typename ChannelType>
-bool FTraceAuxiliaryImpl::DisableChannel(ChannelType ChannelIdentifier, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
+bool FTraceAuxiliaryImpl::DisableChannel(ChannelType ChannelIdentifier, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, FString* OutReason)
 {
 	// Channel names have been provided by the user and may not exist yet. As
 	// we want to maintain bActive accurately we will first check Trace knows of the channel.
 	UE::Trace::FChannel* Channel = UE::Trace::FindChannel(ChannelIdentifier);
 	if (!Channel)
 	{
+		if (OutReason)
+		{
+			FString ChannelStr = LexToString(ChannelIdentifier);
+			OutReason->Appendf(TEXT("Unknown channel %s"), *ChannelStr);
+		}
 		return false;
 	}
 
@@ -438,9 +508,26 @@ bool FTraceAuxiliaryImpl::DisableChannel(ChannelType ChannelIdentifier, const FT
 		return Channel->IsEnabled();
 	}
 
-	const bool bIsEnabled = Channel->Toggle(false);
-	FPlatformEventsTrace::OnTraceChannelUpdated(ChannelName.ToString(), bIsEnabled);
+	const TCHAR* DenyReason = nullptr;
+	const bool bIsEnabled = Channel->Toggle(false, &DenyReason);
+	if (DenyReason)
+	{
+		if (OutReason)
+		{
+			OutReason->Append(DenyReason);
+		}
+		else
+		{
+			UE_LOG_REF(
+				LogCategory,
+				Warning,
+				TEXT("Cannot disable channel '%s': %s"),
+				ChannelName.ToString(), DenyReason
+			);
+		}
+	}
 
+	UE_CLOG(!bIsEnabled, LogTrace, Verbose, TEXT("Disabled channel '%s'."), ChannelName.ToString());
 	return bIsEnabled;
 }
 
@@ -592,7 +679,7 @@ void FTraceAuxiliaryImpl::FreezeReadOnlyChannels()
 void FTraceAuxiliaryImpl::ResumeChannels()
 {
 	// Enable channels from the "paused" preset.
-	ForEachChannel(*PausedPreset, false, LogTrace, &FTraceAuxiliaryImpl::EnableChannel<const TCHAR*>);
+	ForEachChannel(*PausedPreset, false, &FTraceAuxiliaryImpl::EnableChannel<const TCHAR*>, LogTrace, nullptr);
 
 	PausedPreset.Empty();
 }
@@ -608,7 +695,7 @@ void FTraceAuxiliaryImpl::PauseChannels()
 	PausedPreset = EnabledChannels.ToString();
 
 	// Disable all "paused" channels.
-	ForEachChannel(*PausedPreset, true, LogTrace, &FTraceAuxiliaryImpl::DisableChannel<const TCHAR*>);
+	ForEachChannel(*PausedPreset, true, &FTraceAuxiliaryImpl::DisableChannel<const TCHAR*>, LogTrace, nullptr);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2045,17 +2132,17 @@ void FTraceAuxiliary::EnableCommandlineChannels()
 #endif
 }
 
-void FTraceAuxiliary::EnableChannels(TConstArrayView<uint32> ChannelIds)
+void FTraceAuxiliary::EnableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors)
 {
 #if UE_TRACE_ENABLED
-	GTraceAuxiliary.EnableChannels(ChannelIds);
+	GTraceAuxiliary.EnableChannels(ChannelIds, OutErrors);
 #endif
 }
 
-void FTraceAuxiliary::DisableChannels(TConstArrayView<uint32> ChannelIds)
+void FTraceAuxiliary::DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors)
 {
 #if UE_TRACE_ENABLED
-	GTraceAuxiliary.DisableChannels(ChannelIds);
+	GTraceAuxiliary.DisableChannels(ChannelIds, OutErrors);
 #endif
 }
 

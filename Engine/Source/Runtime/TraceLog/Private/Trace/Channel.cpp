@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Trace/Detail/Channel.h"
+
 #include "Math/UnrealMathUtility.h"
-#include "Trace/Trace.h"
-#include "Trace/Trace.inl"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Channel.h"
+#include "Trace/Lock.h"
+#include "Trace/Trace.h"
+#include "Trace/Trace.inl"
 
 #include <ctype.h>
 
@@ -182,12 +184,18 @@ void FChannel::Initialize()
 	// Now we can disable all channels.
 	// Channels specified on the command line (using -trace=<channels> argument)
 	// will be further re-enabled after this call.
-	ToggleAll(false);
+	ToggleAllInternal(false, false);
 	GChannelsInitialized = true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 void FChannel::ToggleAll(bool bEnabled)
+{
+	ToggleAllInternal(bEnabled, true);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+void FChannel::ToggleAllInternal(bool bEnabled, bool bIssueCallback)
 {
 	using namespace Private;
 
@@ -200,7 +208,7 @@ void FChannel::ToggleAll(bool bEnabled)
 	{
 		for (; Channel != nullptr; Channel = (FChannel*)(Channel->Next))
 		{
-			Channel->Toggle(bEnabled);
+			Channel->ToggleInternal(bEnabled, bIssueCallback);
 		}
 	}
 }
@@ -303,16 +311,40 @@ void FChannel::EnumerateChannels(ChannelIterCallback Func, void* User)
 		}
 	}
 }
+	
+///////////////////////////////////////////////////////////////////////////////
+bool FChannel::Toggle(bool bEnabled, const TCHAR** OutReason)
+{
+	return ToggleInternal(bEnabled, true, OutReason);
+}
 
 ///////////////////////////////////////////////////////////////////////////////
-bool FChannel::Toggle(bool bEnabled)
+bool FChannel::ToggleInternal(bool bEnabled, bool bIssueCallback, const TCHAR** OutReason)
 {
 	using namespace Private;
-	AtomicStoreRelaxed(&Enabled, bEnabled ? 1 : -1);
 
-	UE_TRACE_MINIMAL_LOG(Trace, ChannelToggle, TraceLogChannel)
-		<< ChannelToggle.Id(Name.Hash)
-		<< ChannelToggle.IsEnabled(IsEnabled());
+	Private::FLock ScopedLock(&Lock);
+	if (ScopedLock.TimedOut())
+	{
+		static const TCHAR* TimedOutError = TEXT("Timed out waiting for lock");
+		if (OutReason)
+		{
+			*OutReason = TimedOutError;
+		}
+		return IsEnabled();
+	}
+
+	bool bCanToggle = bIssueCallback ? OnToggle(bEnabled, OutReason) : true;
+	if (bCanToggle)
+	{
+		AtomicStoreRelaxed(&Enabled, bEnabled ? 1 : -1);
+
+		UE_TRACE_MINIMAL_LOG(Trace, ChannelToggle, TraceLogChannel)
+			<< ChannelToggle.Id(Name.Hash)
+			<< ChannelToggle.IsEnabled(IsEnabled());
+
+		OnToggled(bEnabled);
+	}
 
 	return IsEnabled();
 }
@@ -322,7 +354,7 @@ bool FChannel::Toggle(const ANSICHAR* ChannelName, bool bEnabled)
 {
 	if (FChannel* Channel = FChannel::FindChannel(ChannelName))
 	{
-		return Channel->Toggle(bEnabled);
+		return Channel->ToggleInternal(bEnabled, true);
 	}
 	return false;
 }

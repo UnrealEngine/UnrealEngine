@@ -214,16 +214,16 @@ public:
 	/**
 	 * Enable channels to emit events belonging to this category.
 	 * @note Note that presets cannot be used when specifying channel ids.
-	 * @param ChannelIds List of channels (or a preset) to enable. 
+	 * @param ChannelIds List of channels to enable. 
 	 */
-	static CORE_API void EnableChannels(TConstArrayView<uint32> ChannelIds);
+	static CORE_API void EnableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors = nullptr);
 
 	/**
 	 * Disable channels to mute events belonging to this category.
 	 * @note Note that presets cannot be used when specifying channel ids.
-	 * @param ChannelIds List of channels (or a preset) to disable. 
+	 * @param ChannelIds List of channels to disable. 
 	 */
-	static CORE_API void DisableChannels(TConstArrayView<uint32> ChannelIds);
+	static CORE_API void DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors = nullptr);
 
 	/**
 	 * Disable channels to stop recording traces with them.

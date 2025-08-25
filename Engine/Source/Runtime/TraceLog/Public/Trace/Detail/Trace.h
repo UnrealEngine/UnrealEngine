@@ -30,9 +30,10 @@ class FChannel;
 
 #define TRACE_PRIVATE_CHANNEL_DEFAULT_ARGS false, "None"
 
-#define TRACE_PRIVATE_CHANNEL_DECLARE(LinkageType, ChannelName) \
-	static UE::Trace::FChannel ChannelName##Object; \
-	LinkageType UE::Trace::FChannel& ChannelName = ChannelName##Object;
+#define TRACE_PRIVATE_CHANNEL_DECLARE(LinkageType, ChannelName, ChannelClass) \
+	static_assert(std::is_base_of_v<UE::Trace::FChannel, ChannelClass>);\
+	static ChannelClass ChannelName##Object; \
+	LinkageType ChannelClass& ChannelName = ChannelName##Object;
 
 #define TRACE_PRIVATE_CHANNEL_IMPL(ChannelName, ...) \
 	struct F##ChannelName##Registrator \
@@ -45,15 +46,26 @@ class FChannel;
 	static F##ChannelName##Registrator ChannelName##Reg = F##ChannelName##Registrator();
 
 #define TRACE_PRIVATE_CHANNEL(ChannelName, ...) \
-	TRACE_PRIVATE_CHANNEL_DECLARE(static, ChannelName) \
+	TRACE_PRIVATE_CHANNEL_DECLARE(static, ChannelName, UE::Trace::FChannel) \
+	TRACE_PRIVATE_CHANNEL_IMPL(ChannelName, ##__VA_ARGS__)
+
+#define TRACE_PRIVATE_CHANNEL_CUSTOM(ChannelName, ChannelClass, ...) \
+	TRACE_PRIVATE_CHANNEL_DECLARE(static, ChannelName, ChannelClass) \
 	TRACE_PRIVATE_CHANNEL_IMPL(ChannelName, ##__VA_ARGS__)
 
 #define TRACE_PRIVATE_CHANNEL_DEFINE(ChannelName, ...) \
-	TRACE_PRIVATE_CHANNEL_DECLARE(, ChannelName) \
+	TRACE_PRIVATE_CHANNEL_DECLARE(, ChannelName, UE::Trace::FChannel) \
+	TRACE_PRIVATE_CHANNEL_IMPL(ChannelName, ##__VA_ARGS__)
+
+#define TRACE_PRIVATE_CHANNEL_CUSTOM_DEFINE(ChannelName, ChannelClass, ...) \
+	TRACE_PRIVATE_CHANNEL_DECLARE(, ChannelName, ChannelClass) \
 	TRACE_PRIVATE_CHANNEL_IMPL(ChannelName, ##__VA_ARGS__)
 
 #define TRACE_PRIVATE_CHANNEL_EXTERN(ChannelName, ...) \
 	__VA_ARGS__ extern UE::Trace::FChannel& ChannelName;
+
+#define TRACE_PRIVATE_CHANNEL_CUSTOM_EXTERN(ChannelName, ChannelClass, ...) \
+	__VA_ARGS__ extern class ChannelClass& ChannelName;
 
 #define TRACE_PRIVATE_CHANNELEXPR_IS_ENABLED(ChannelsExpr) \
 	bool(ChannelsExpr)
@@ -214,9 +226,15 @@ class FChannel;
 
 #define TRACE_PRIVATE_NOP_CHANNEL(ChannelName, ...)
 
+#define TRACE_PRIVATE_NOP_CHANNEL_CUSTOM(ChannelName, ChannelClass, ...)
+
 #define TRACE_PRIVATE_NOP_CHANNEL_EXTERN(ChannelName, ...)
 
+#define TRACE_PRIVATE_NOP_CHANNEL_CUSTOM_EXTERN(ChannelName, ChannelClass, ...)
+
 #define TRACE_PRIVATE_NOP_CHANNEL_DEFINE(ChannelName, ...)
+
+#define TRACE_PRIVATE_NOP_CHANNEL_CUSTOM_DEFINE(ChannelName, ChannelClass, ...)
 
 #define TRACE_PRIVATE_NOP_CHANNELEXPR_IS_ENABLED(ChannelsExpr) \
 	false

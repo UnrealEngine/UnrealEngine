@@ -185,6 +185,18 @@ struct FTraceControlChannelsSet
 };
 
 /**
+ * Error messages related to channel enable/disable commands
+ */
+USTRUCT()
+struct FTraceControlChannelsSetError
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	TMap<uint32, FString> Errors;
+};
+
+/**
  * Message sent when first connecting to a session. Expected to return
  * FTraceControlPong message.
  */
