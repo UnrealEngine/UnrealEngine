@@ -1292,6 +1292,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (TaskCanceledException)
+			{
+				return StatusCode(StatusCodes.Status408RequestTimeout, "Request cancelled");
+			}
 		}
 
 		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/startMultipartUpload")]
