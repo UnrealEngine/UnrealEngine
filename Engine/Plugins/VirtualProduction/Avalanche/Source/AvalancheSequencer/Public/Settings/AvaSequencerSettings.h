@@ -9,6 +9,8 @@
 #include "UObject/Object.h"
 #include "AvaSequencerSettings.generated.h"
 
+#define UE_API AVALANCHESEQUENCER_API
+
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (DisplayName = "Sequencer"))
 class UAvaSequencerSettings : public UDeveloperSettings
 {
@@ -19,8 +21,12 @@ public:
 	static constexpr const TCHAR* SettingsSection  = TEXT("Sequencer");
 
 	/** Group name for the built-in default groups */
-	AVALANCHESEQUENCER_API static const FLazyName TransitionLogicStarterGroup;
-	AVALANCHESEQUENCER_API static const FLazyName TransitionLogicSubLayerGroup;
+	UE_API static const FLazyName TransitionLogicStarterGroup;
+	UE_API static const FLazyName TransitionLogicSubLayerGroup;
+
+	/** Default change sequence names */
+	UE_API static const FLazyName DefaultChangeInName;
+	UE_API static const FLazyName DefaultChangeOutName;
 
 	UAvaSequencerSettings();
 
@@ -46,11 +52,11 @@ public:
 	const FAvaSequencePresetGroup* FindPresetGroup(FName InGroupName) const;
 
 	/** Finds all the presets within a preset group */
-	AVALANCHESEQUENCER_API TArray<const FAvaSequencePreset*> GatherPresetsFromGroup(FName InGroupName) const;
+	UE_API TArray<const FAvaSequencePreset*> GatherPresetsFromGroup(FName InGroupName) const;
 
-	AVALANCHESEQUENCER_API TConstArrayView<FAvaSequencePreset> GetDefaultSequencePresets() const;
+	UE_API TConstArrayView<FAvaSequencePreset> GetDefaultSequencePresets() const;
 
-	AVALANCHESEQUENCER_API TConstArrayView<FAvaSequencePresetGroup> GetTransitionLogicPresetGroups() const;
+	UE_API TConstArrayView<FAvaSequencePresetGroup> GetTransitionLogicPresetGroups() const;
 
 	const TSet<FAvaSequencePreset>& GetCustomSequencePresets() const
 	{
@@ -99,3 +105,5 @@ private:
 	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "The Motion Design sidebar drawer was moved to the Sequencer sidebar and now stores its state in USequencerSettings"))
 	FSidebarState SidebarState_DEPRECATED;
 };
+
+#undef UE_API

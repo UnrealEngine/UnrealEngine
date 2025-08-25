@@ -34,15 +34,6 @@ TSharedRef<IAvaEditor> FAvaEditorBuilder::Build()
 
 	TSharedRef<IAvaEditor> Editor = CreateEditor();
 	Editor->Construct();
-
-	// NOTE: Extensions and Provider are expected to have been moved into and possibly filtered out in IAvaEditor
-	// so from here on will only use the Extensions and Provider given by IAvaEditor
-
-	for (const TSharedRef<IAvaEditorExtension>& Extension : Editor->GetExtensions())
-	{
-		Extension->Construct(Editor);
-	}
-
 	return Editor;
 }
 

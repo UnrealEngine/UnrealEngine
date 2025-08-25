@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaTransitionEditorSettings.h"
+#include "Settings/AvaTransitionEditorSettings.h"
 #include "AvaTransitionTree.h"
 #include "AvaTransitionTreeEditorData.h"
 
@@ -18,4 +18,9 @@ UAvaTransitionTreeEditorData* UAvaTransitionEditorSettings::LoadDefaultTemplateE
 		return Cast<UAvaTransitionTreeEditorData>(TemplateTree->EditorData);
 	}
 	return nullptr;
+}
+
+void UAvaTransitionEditorSettings::ToggleCreateTransitionLogicDefaultScene()
+{
+	bCreateTransitionLogicDefaultScene = !bCreateTransitionLogicDefaultScene;
 }

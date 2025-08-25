@@ -88,6 +88,9 @@ public:
 
 	virtual void ExtendToolbarMenu(UToolMenu* InMenu) {}
 
+	/** Adds entries to the create scene options menu */
+	virtual void ExtendCreateSceneOptions(UToolMenu* InMenu) {}
+
 	virtual void CloseTabs() = 0;
 
 	virtual FReply DockInLayout(FName InTabId) = 0;

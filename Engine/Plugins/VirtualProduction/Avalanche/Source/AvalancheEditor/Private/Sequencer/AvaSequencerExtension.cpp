@@ -15,6 +15,7 @@
 #include "Misc/PackageName.h"
 #include "MovieScene.h"
 #include "Settings/AvaSequencerSettings.h"
+#include "Settings/AvaTransitionEditorSettings.h"
 #include "StatusBarSubsystem.h"
 #include "UObject/Package.h"
 #include "Viewport/AvaViewportExtension.h"
@@ -326,8 +327,14 @@ void FAvaSequencerExtension::ConditionallyCreateDefaultSequences()
 		return;
 	}
 
-	const TArray<const FAvaSequencePreset*> SequencePresets = SequencerSettings->GatherPresetsFromGroup(UAvaSequencerSettings::TransitionLogicStarterGroup);
-	AvaSequencer->AddSequenceFromPresets(SequencePresets);
+	// Transition Logic Default Sequences
+	const UAvaTransitionEditorSettings* TransitionEditorSettings = GetDefault<UAvaTransitionEditorSettings>();
+	if (TransitionEditorSettings && TransitionEditorSettings->ShouldCreateTransitionLogicDefaultScene())
+	{
+		const TArray<const FAvaSequencePreset*> SequencePresets = SequencerSettings->GatherPresetsFromGroup(UAvaSequencerSettings::TransitionLogicStarterGroup);
+		AvaSequencer->AddSequenceFromPresets(SequencePresets);
+	}
+
 	bCreateDefaultSequences = false;
 }
 

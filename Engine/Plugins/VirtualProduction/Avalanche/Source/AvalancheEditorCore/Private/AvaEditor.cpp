@@ -243,6 +243,15 @@ void FAvaEditor::NotifySceneActivationEvent()
 	}
 }
 
+void FAvaEditor::Construct()
+{
+	ForEachExtension(
+		[This = SharedThis(this)](const TSharedRef<IAvaEditorExtension>& InExtension)
+		{
+			InExtension->Construct(This);
+		});
+}
+
 void FAvaEditor::Activate(TSharedPtr<IToolkitHost> InOverrideToolkitHost)
 {
 	if (!CanActivate())
@@ -552,6 +561,17 @@ void FAvaEditor::ExtendToolbarMenu(UToolMenu* InMenu)
 	{
 		InExtension->ExtendToolbarMenu(*InMenu);
 	});
+}
+
+void FAvaEditor::ExtendCreateSceneOptions(UToolMenu* InMenu)
+{
+	check(InMenu);
+
+	ForEachExtension(
+		[InMenu](const TSharedRef<IAvaEditorExtension>& InExtension)
+		{
+			InExtension->ExtendCreateSceneOptions(InMenu);
+		});
 }
 
 void FAvaEditor::CloseTabs()

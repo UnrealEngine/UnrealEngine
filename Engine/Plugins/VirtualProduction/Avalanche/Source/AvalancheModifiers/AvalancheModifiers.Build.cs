@@ -15,6 +15,7 @@ public class AvalancheModifiers : ModuleRules
 				"ActorModifierCore",
 				"ActorModifierLayout",
 				"Avalanche",
+				"AvalancheSequence",
 				"Core",
 				"CoreUObject",
 				"DynamicMesh",

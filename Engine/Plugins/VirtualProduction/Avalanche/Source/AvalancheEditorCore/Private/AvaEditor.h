@@ -38,6 +38,7 @@ protected:
 	void NotifySceneActivationEvent();
 
 	//~ Begin IAvaEditor
+	virtual void Construct() override;
 	virtual void Activate(TSharedPtr<IToolkitHost> InOverrideToolkitHost = nullptr) override;
 	virtual void Deactivate() override;
 	virtual void Cleanup() override;
@@ -60,6 +61,7 @@ protected:
 	virtual void RegisterTabSpawners() override;
 	virtual void UnregisterTabSpawners() override;
 	virtual void ExtendToolbarMenu(UToolMenu* InMenu) override;
+	virtual void ExtendCreateSceneOptions(UToolMenu* InMenu) override;
 	virtual void CloseTabs() override;
 	virtual FReply DockInLayout(FName InTabId) override;
 	virtual TArray<TSharedRef<IAvaEditorExtension>> GetExtensions() const override;

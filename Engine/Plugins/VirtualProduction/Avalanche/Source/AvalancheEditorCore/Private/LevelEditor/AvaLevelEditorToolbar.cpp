@@ -143,6 +143,22 @@ void FAvaLevelEditorToolbar::ExtendLevelEditorToolbar(const TSharedRef<IAvaEdito
 		};
 
 		AddEntry(AvaLevelEditorCommands.CreateScene);
+
+		Section.AddEntry(FToolMenuEntry::InitComboButton(TEXT("CreateSceneOptions")
+			, FUIAction()
+			, FNewToolMenuDelegate::CreateSPLambda(this,
+				[this](UToolMenu* InMenu)
+				{
+					if (const TSharedPtr<IAvaEditor> LevelEditor = LevelEditorWeak.Pin())
+					{
+						LevelEditor->ExtendCreateSceneOptions(InMenu);
+					}
+				})
+			, LOCTEXT("CreateSceneOptionsLabel", "Create Scene Options")
+			, LOCTEXT("CreateSceneOptionsTooltip", "Options for creating a Motion Design scene")
+			, AvaLevelEditorCommands.CreateScene->GetIcon()
+			, /*bSimpleComboBox*/true));
+
 		AddEntry(AvaLevelEditorCommands.ActivateScene);
 		AddEntry(AvaLevelEditorCommands.DeactivateScene);
 	}

@@ -23,7 +23,9 @@ public:
 	virtual void Deactivate() override;
 	virtual FName GetCategoryName() const override;
 	virtual void ExtendSettingsCategory(IDetailCategoryBuilder& InCategoryBuilder) override;
+	virtual void OnSceneObjectCreated(UObject* InSceneObject) override;
 	virtual void ExtendToolbarMenu(UToolMenu& InMenu) override;
+	virtual void ExtendCreateSceneOptions(UToolMenu* InMenu) override;
 	//~ End IAvaEditorExtension
 
 private:

@@ -38,9 +38,14 @@ namespace UE::AvaEditor::Private
 
 	struct FAvaSceneDefaultActor
 	{
+		/** The class of the actor to create/replace/update*/
 		TWeakObjectPtr<UClass> ClassWeak;
+		/** Describes the actor to create/replace/update */
 		FText Description;
+		/** Delegate called to initialize the actor */
 		FAvaSceneDefaultActorInitDelegate InitDelegate;
+		/** Response to apply when there are available actors. */
+		EAvaSceneDefaultActorResponse DesiredResponse = EAvaSceneDefaultActorResponse::ReplaceActor;
 	};
 
 	namespace DefaultSceneActorNames
@@ -64,7 +69,8 @@ namespace UE::AvaEditor::Private
 			{
 				AAvaNullActor::StaticClass(),
 				LOCTEXT("DefaultRoot", "Default Scene Root"),
-				FAvaSceneDefaultActorInitDelegate::CreateStatic(&InitDefaultSceneActor_DefaultRoot)
+				FAvaSceneDefaultActorInitDelegate::CreateStatic(&InitDefaultSceneActor_DefaultRoot),
+				EAvaSceneDefaultActorResponse::CreateNewActor
 			}
 		},
 		{
@@ -256,16 +262,17 @@ namespace UE::AvaEditor::Private
 
 		for (const TPair<FName, FAvaSceneDefaultActor>& DefaultPair : DefaultSceneActors)
 		{
-			if (!DefaultPair.Value.ClassWeak.Get())
+			UClass* const Class = DefaultPair.Value.ClassWeak.Get();
+			if (!Class)
 			{
 				continue;
 			}
 
 			TSharedRef<FAvaSceneDefaultActorResponse> ActorResponse = MakeShared<FAvaSceneDefaultActorResponse>();
-			ActorResponse->ActorClassWeak = DefaultPair.Value.ClassWeak;
+			ActorResponse->ActorClassWeak = Class;
 			ActorResponse->Description = DefaultPair.Value.Description;
 
-			const FObjectKey ClassKey = FObjectKey(DefaultPair.Value.ClassWeak.Get());
+			const FObjectKey ClassKey = FObjectKey(Class);
 
 			if (TTuple<TArray<TWeakObjectPtr<AActor>>, int32>* const FoundActorsPtr = FoundActors.Find(ClassKey))
 			{
@@ -283,12 +290,12 @@ namespace UE::AvaEditor::Private
 			else
 			{
 				// Could be any number of actors.
-				ActorResponse->AvailableActors.Empty();
+				ActorResponse->AvailableActors.Reset();
 
 				for (AActor* Actor : FActorRange(InWorld))
 				{
 					// Ensure exact class match
-					if (Actor->GetClass() == DefaultPair.Value.ClassWeak)
+					if (Actor->GetClass() == Class)
 					{
 						ActorResponse->AvailableActors.Add(Actor);
 					}
@@ -297,7 +304,7 @@ namespace UE::AvaEditor::Private
 				if (!ActorResponse->AvailableActors.IsEmpty())
 				{
 					ActorResponse->SelectedActor = ActorResponse->AvailableActors[0];
-					ActorResponse->Response = EAvaSceneDefaultActorResponse::ReplaceActor;
+					ActorResponse->Response = DefaultPair.Value.DesiredResponse;
 				}
 
 				// The next index to be used in 1. 0 was just used.

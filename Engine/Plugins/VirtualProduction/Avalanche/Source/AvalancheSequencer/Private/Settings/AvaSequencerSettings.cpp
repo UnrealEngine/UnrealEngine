@@ -34,8 +34,8 @@ namespace UE::AvaSequencer::Private
 		{
 			CreateDefaultPreset(TEXT("In"), DefaultTags.In),
 			CreateDefaultPreset(TEXT("Out"), DefaultTags.Out),
-			CreateDefaultPreset(TEXT("NewLayer_ChangeIn")),
-			CreateDefaultPreset(TEXT("NewLayer_ChangeOut")),
+			CreateDefaultPreset(UAvaSequencerSettings::DefaultChangeInName),
+			CreateDefaultPreset(UAvaSequencerSettings::DefaultChangeOutName),
 		};
 	}
 
@@ -51,8 +51,8 @@ namespace UE::AvaSequencer::Private
 			PresetGroup.PresetNames.SetNum(4);
 			PresetGroup.PresetNames[0] = TEXT("In");
 			PresetGroup.PresetNames[1] = TEXT("Out");
-			PresetGroup.PresetNames[2] = TEXT("NewLayer_ChangeIn");
-			PresetGroup.PresetNames[3] = TEXT("NewLayer_ChangeOut");
+			PresetGroup.PresetNames[2] = UAvaSequencerSettings::DefaultChangeInName;
+			PresetGroup.PresetNames[3] = UAvaSequencerSettings::DefaultChangeOutName;
 		}
 
 		// Transition Logic Sub Layer. 2 sequences: a sub layer's in/out pair
@@ -61,8 +61,8 @@ namespace UE::AvaSequencer::Private
 			PresetGroup.GroupName = UAvaSequencerSettings::TransitionLogicSubLayerGroup;
 
 			PresetGroup.PresetNames.SetNum(2);
-			PresetGroup.PresetNames[0] = TEXT("NewLayer_ChangeIn");
-			PresetGroup.PresetNames[1] = TEXT("NewLayer_ChangeOut");
+			PresetGroup.PresetNames[0] = UAvaSequencerSettings::DefaultChangeInName;
+			PresetGroup.PresetNames[1] = UAvaSequencerSettings::DefaultChangeOutName;
 		}
 		return PresetGroups;
 	}
@@ -70,6 +70,8 @@ namespace UE::AvaSequencer::Private
 
 const FLazyName UAvaSequencerSettings::TransitionLogicStarterGroup = TEXT("Transition Logic Starter");
 const FLazyName UAvaSequencerSettings::TransitionLogicSubLayerGroup = TEXT("Transition Logic Sub Layer");
+const FLazyName UAvaSequencerSettings::DefaultChangeInName = TEXT("Layer1_ChangeIn");
+const FLazyName UAvaSequencerSettings::DefaultChangeOutName = TEXT("Layer1_ChangeOut");
 
 UAvaSequencerSettings::UAvaSequencerSettings()
 {
