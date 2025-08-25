@@ -54,6 +54,11 @@ FAndroidApplication::FAndroidApplication(TSharedPtr<class FAndroidInputInterface
 	_application = this;
 }
 
+FAndroidApplication::~FAndroidApplication()
+{
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
+}
+
 void FAndroidApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 {
 	GenericApplication::SetMessageHandler(InMessageHandler);
@@ -64,21 +69,24 @@ void FAndroidApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputD
 {
 	if (InputDevice.IsValid())
 	{
-		InputInterface->AddExternalInputDevice(InputDevice);
+		InputInterface->AddExternalInputDevice(MoveTemp(InputDevice));
 	}
 }
 
 void FAndroidApplication::PollGameDeviceState( const float TimeDelta )
 {
-	// initialize any externally-implemented input devices (we delay load initialize the array so any plugins have had time to load)
-	if (!bHasLoadedInputPlugins && GIsRunning)
+	if (!bHasLoadedInputPlugins)
 	{
+		// Create all externally-implemented input devices from loaded modules.
 		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
 		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
 		{
 			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			AddExternalInputDevice(Device);
+			AddExternalInputDevice(MoveTemp(Device));
 		}
+
+		// Modules loaded after this point are handled by this callback
+		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FAndroidApplication::OnInputDeviceModuleRegistered);
 
 		bHasLoadedInputPlugins = true;
 	}
@@ -222,3 +230,13 @@ void FAndroidApplication::OnWindowSizeChanged()
 	bWindowSizeChanged = true;
 }
 
+void FAndroidApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
+
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		AddExternalInputDevice(MoveTemp(Device));
+	}
+}

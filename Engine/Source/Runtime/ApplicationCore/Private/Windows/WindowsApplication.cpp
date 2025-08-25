@@ -1461,6 +1461,8 @@ FWindowsApplication::~FWindowsApplication()
 		UE::WindowsApplication::RawInputThread::FWindowsRawInputRunnable::Shutdown();
 	}
 
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
+
 	FCoreDelegates::OnShutdownAfterError.RemoveAll(this);
 
 	if (TextInputMethodSystem.IsValid())
@@ -3878,6 +3880,17 @@ LRESULT CALLBACK FWindowsApplication::HandleLowLevelMouseFilterHook(int nCode, W
 
 #undef MOUSEEVENTF_FROMTOUCH
 
+void FWindowsApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
+
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		AddExternalInputDevice(MoveTemp(Device));
+	}
+}
+
 void FWindowsApplication::DeferMessage( TSharedPtr<FWindowsWindow>& NativeWindow, HWND InHWnd, uint32 InMessage, WPARAM InWParam, LPARAM InLParam, int32 MouseX, int32 MouseY, uint32 RawInputFlags )
 {
 	if( GPumpingMessagesOutsideOfMainLoop && bAllowedToDeferMessageProcessing )
@@ -3944,15 +3957,18 @@ void FWindowsApplication::PollGameDeviceState( const float TimeDelta )
 		return;
 	}
 
-	// initialize any externally-implemented input devices (we delay load initialize the array so any plugins have had time to load)
-	if (!bHasLoadedInputPlugins && GIsRunning )
+	if (!bHasLoadedInputPlugins)
 	{
+		// Create all externally-implemented input devices from loaded modules.
 		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
 		for( auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt )
 		{
 			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			AddExternalInputDevice(Device);			
+			AddExternalInputDevice(MoveTemp(Device));			
 		}
+
+		// Modules loaded after this point are handled by this callback
+		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FWindowsApplication::OnInputDeviceModuleRegistered);
 
 		bHasLoadedInputPlugins = true;
 	}
@@ -4038,7 +4054,7 @@ void FWindowsApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputD
 {
 	if (InputDevice.IsValid())
 	{
-		ExternalInputDevices.Add(InputDevice);
+		ExternalInputDevices.Add(MoveTemp(InputDevice));
 	}
 }
 

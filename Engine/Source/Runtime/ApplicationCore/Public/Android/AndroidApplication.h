@@ -70,7 +70,7 @@ public:
 
 public:	
 	
-	virtual ~FAndroidApplication() {}
+	virtual ~FAndroidApplication() override;
 
 	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 
@@ -104,6 +104,8 @@ protected:
 
 
 private:
+
+	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
 
 	TSharedPtr< class FAndroidInputInterface > InputInterface;
 	bool bHasLoadedInputPlugins;

@@ -330,6 +330,8 @@ private:
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
 	#endif
 
+	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
+
 private:
 
 	bool bUsingHighPrecisionMouseInput;

@@ -20,6 +20,7 @@
 #include "Null/NullCursor.h"
 
 class IInputDevice;
+class IModularFeature;
 
 struct FNullPlatformDisplayMetrics : public FDisplayMetrics
 {
@@ -112,6 +113,8 @@ private:
 
 	/** Handles parsing the work area resolution from the command line */
 	APPLICATIONCORE_API bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
+
+	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
 
 public:
 	virtual IInputInterface* GetInputInterface() override

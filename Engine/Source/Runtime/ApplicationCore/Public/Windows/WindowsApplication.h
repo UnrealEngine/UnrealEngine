@@ -526,6 +526,8 @@ private:
 	/** Unregisters for raw input */
 	void UnregisterHighPrecisionMouseMode();
 
+	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
+
 private:
 
 	static APPLICATIONCORE_API const FIntPoint MinimizedWindowPosition;

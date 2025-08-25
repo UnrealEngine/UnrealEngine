@@ -135,6 +135,8 @@ FLinuxApplication::~FLinuxApplication()
 		GConfig->GetFloat(TEXT("X11.Tweaks"), TEXT("MouseWheelScrollAcceleration"), fMouseWheelScrollAccel, GEngineIni);
 		GConfig->Flush(false, GEngineIni);
 	}
+
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 void FLinuxApplication::DestroyApplication()
@@ -1207,9 +1209,9 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 		}
 	}
 
-	// initialize any externally-implemented input devices (we delay load initialize the array so any plugins have had time to load)
-	if (!bHasLoadedInputPlugins && GIsRunning)
+	if (!bHasLoadedInputPlugins)
 	{
+		// Create all externally-implemented input devices from loaded modules.
 		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
 		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
 		{
@@ -1217,9 +1219,12 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 			if (Device.IsValid())
 			{
 				UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
-				ExternalInputDevices.Add(Device);
+				ExternalInputDevices.Add(MoveTemp(Device));
 			}
 		}
+
+		// Modules loaded after this point are handled by this callback
+		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FLinuxApplication::OnInputDeviceModuleRegistered);
 
 		bHasLoadedInputPlugins = true;
 	}
@@ -2116,3 +2121,19 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 
 	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
 }
+
+void FLinuxApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
+
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		if (Device.IsValid())
+		{
+			UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+			ExternalInputDevices.Add(MoveTemp(Device));
+		}
+	}
+}
+

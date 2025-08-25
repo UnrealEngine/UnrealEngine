@@ -232,6 +232,8 @@ private:
 	void AddGameController(SDL_JoystickID Id);
 	void RemoveGameController(SDL_JoystickID Id);
 
+	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
+
 	/** Stores context information about a currently active touch. */
 	struct FTouchContext
 	{

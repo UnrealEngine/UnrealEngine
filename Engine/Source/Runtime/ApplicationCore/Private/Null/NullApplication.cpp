@@ -124,6 +124,7 @@ FNullApplication::FNullApplication()
 
 FNullApplication::~FNullApplication()
 {
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 void FNullApplication::DestroyApplication()
@@ -217,9 +218,9 @@ void FNullApplication::ProcessDeferredEvents(const float TimeDelta)
 void FNullApplication::PollGameDeviceState(const float TimeDelta)
 {
 	IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
-	// initialize any externally-implemented input devices (we delay load initialize the array so any plugins have had time to load)
-	if (!bHasLoadedInputPlugins && GIsRunning)
+	if (!bHasLoadedInputPlugins)
 	{
+		// Create all externally-implemented input devices from loaded modules.
 		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
 		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
 		{
@@ -227,9 +228,12 @@ void FNullApplication::PollGameDeviceState(const float TimeDelta)
 			if (Device.IsValid())
 			{
 				UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
-				ExternalInputDevices.Add(Device);
+				ExternalInputDevices.Add(MoveTemp(Device));
 			}
 		}
+
+		// Modules loaded after this point are handled by this callback
+		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FNullApplication::OnInputDeviceModuleRegistered);
 
 		bHasLoadedInputPlugins = true;
 	}
@@ -413,6 +417,21 @@ bool FNullApplication::ParseResolution(const TCHAR* InResolution, uint32& OutX, 
 		}
 	}
 	return false;
+}
+
+void FNullApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
+
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		if (Device.IsValid())
+		{
+			UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+			ExternalInputDevices.Add(MoveTemp(Device));
+		}
+	}
 }
 
 void FNullPlatformDisplayMetrics::RebuildDisplayMetrics(struct FDisplayMetrics& OutDisplayMetrics)

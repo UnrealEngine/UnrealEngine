@@ -38,6 +38,8 @@ FIOSApplication::FIOSApplication()
 
 FIOSApplication::~FIOSApplication()
 {
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
+
 #if WITH_ACCESSIBILITY
 	if (AccessibilityAnnouncementDelayTimer)
 	{
@@ -88,7 +90,7 @@ void FIOSApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevic
 {
 	if (InputDevice.IsValid())
 	{
-		ExternalInputDevices.Add(InputDevice);
+		ExternalInputDevices.Add(MoveTemp(InputDevice));
 	}
 }
 
@@ -96,15 +98,18 @@ void FIOSApplication::PollGameDeviceState( const float TimeDelta )
 {
 	@autoreleasepool
 	{
-		// initialize any externally-implemented input devices (we delay load initialize the array so any plugins have had time to load)
-		if (!bHasLoadedInputPlugins && GIsRunning)
+		// Create all externally-implemented input devices from loaded modules.
+		if (!bHasLoadedInputPlugins)
 		{
 			TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
 			for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
 			{
 				TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-				AddExternalInputDevice(Device);
+				AddExternalInputDevice(MoveTemp(Device));
 			}
+
+			// Modules loaded after this point are handled by this callback
+			IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FIOSApplication::OnInputDeviceModuleRegistered);
 
 			bHasLoadedInputPlugins = true;
 		}
@@ -355,6 +360,17 @@ TSharedRef<FIOSWindow> FIOSApplication::FindWindowByAppDelegateView()
 	}
     check(false);
     return Windows[0];
+}
+
+void FIOSApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
+
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		AddExternalInputDevice(MoveTemp(Device));
+	}
 }
 
 #if WITH_ACCESSIBILITY
