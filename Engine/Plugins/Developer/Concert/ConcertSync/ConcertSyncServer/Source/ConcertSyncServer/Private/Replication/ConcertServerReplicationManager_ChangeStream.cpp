@@ -9,16 +9,11 @@
 #include "Replication/ConcertReplicationClient.h"
 #include "Replication/Messages/ChangeStream.h"
 #include "Util/LogUtils.h"
+#include "Util/ReplicationCVars.h"
 #include "Util/StreamChangeValidation.h"
 
 namespace UE::ConcertSyncServer::Replication
 {
-	TAutoConsoleVariable<bool> CVarLogStreamRequestsAndResponsesOnServer(
-		TEXT("Concert.Replication.LogStreamRequestsAndResponsesOnServer"),
-		false,
-		TEXT("Whether to log changes to streams.")
-		);
-
 	EConcertSessionResponseCode FConcertServerReplicationManager::HandleChangeStreamRequest(
 		const FConcertSessionContext& ConcertSessionContext,
 		const FConcertReplication_ChangeStream_Request& Request,

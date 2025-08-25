@@ -10,6 +10,8 @@
 #include "Replication/Messages/ChangeAuthority.h"
 #include "Replication/Misc/IReplicationGroundTruth.h"
 #include "Util/GroundTruthOverride.h"
+#include "Util/LogUtils.h"
+#include "Util/ReplicationCVars.h"
 
 namespace UE::ConcertSyncServer::Replication
 {
@@ -271,7 +273,11 @@ namespace UE::ConcertSyncServer::Replication
 		// This log does two things: 1. Identify issues in unit tests / at runtime 2. Warn about possibly malicious attempts when the server runs.
 		UE_CLOG(Request.TakeAuthority.IsEmpty() && Request.ReleaseAuthority.IsEmpty(), LogConcert, Warning, TEXT("Received invalid authority request (TakeAuthority.Num() == 0 and ReleaseAuthority.Num() == 0)"));
 		
+		const FGuid ClientId = Context.SourceEndpointId;
+		LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnServer, Request, [&](){ return GetClientName(*Session, ClientId); });
 		InternalApplyChangeAuthorityRequest(Context.SourceEndpointId, Request, Response.RejectedObjects, Response.SyncControl);
+		LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnServer, Response, [&](){ return GetClientName(*Session, ClientId); });
+		
 		Response.ErrorCode = EReplicationResponseErrorCode::Handled;
 		return EConcertSessionResponseCode::Success;
 	}

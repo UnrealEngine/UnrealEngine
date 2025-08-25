@@ -10,24 +10,19 @@
 #include "Replication/Data/ClientQueriedInfo.h"
 #include "Replication/Formats/FullObjectFormat.h"
 #include "Replication/IReplicationWorkspace.h"
-#include "Replication/Messages/PutState.h"
 #include "Replication/Messages/ChangeStream.h"
 #include "Replication/Messages/ClientQuery.h"
 #include "Replication/Messages/Handshake.h"
+#include "Replication/Messages/PutState.h"
 #include "Replication/Messages/ReplicationActivity.h"
 #include "Replication/Messages/RestoreContent.h"
 #include "Replication/Processing/ObjectReplicationCache.h"
 #include "Util/JoinRequestValidation.h"
 #include "Util/LogUtils.h"
+#include "Util/ReplicationCVars.h"
 
 namespace UE::ConcertSyncServer::Replication
 {
-	TAutoConsoleVariable<bool> CVarLogAuthorityRequestsAndResponsesOnServer(
-		TEXT("Concert.Replication.LogAuthorityRequestsAndResponsesOnServer"),
-		false,
-		TEXT("Whether to log changes to authority.")
-		);
-	
 	FConcertServerReplicationManager::FConcertServerReplicationManager(
 		TSharedRef<IConcertServerSession> InLiveSession,
 		IReplicationWorkspace& InServerWorkspace,
