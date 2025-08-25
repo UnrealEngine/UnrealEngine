@@ -21,7 +21,8 @@ public class BuildStorageTool : ModuleRules
 				"SlateCore",
 				"StandaloneRenderer",
 				"StorageServerWidgets",
-				"Zen"
+				"Zen",
+				"OutputLog"
 			});
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
