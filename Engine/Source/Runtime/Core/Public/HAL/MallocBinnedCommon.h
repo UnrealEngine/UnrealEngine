@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "CoreGlobals.h"
 #include <atomic>
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMutex.h"
@@ -12,7 +11,7 @@
 #include "Async/WordMutex.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/AlignmentTemplates.h"
-#include "Logging/LogMacros.h"
+#include "Templates/MemoryOps.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
 
@@ -421,11 +420,13 @@ protected:
 	void GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory);
 #endif
 
-	static CA_NO_RETURN void OutOfMemory(uint64 Size, uint32 Alignment = 0)
+	[[noreturn]] static void OutOfMemory(uint64 Size, uint32 Alignment = 0)
 	{
 		// this is expected not to return
 		FPlatformMemory::OnOutOfMemory(Size, Alignment);
 	}
+
+	[[noreturn]] void UnrecognizedPointerFatalError(void* Ptr);
 
 #if UE_MBC_LOG_LARGE_ALLOCATION
 	void LogLargeAllocation(SIZE_T Size) const;
@@ -867,7 +868,8 @@ protected:
 		return PoolIndex;
 	}
 
-	bool PromoteToLargerBin(SIZE_T& Size, uint32& Alignment, const AllocType& Alloc) const
+	// force no inline, so it will not bloat fast code path since this is unlikely to happen
+	FORCENOINLINE bool PromoteToLargerBin(SIZE_T& Size, uint32& Alignment, const AllocType& Alloc) const
 	{
 		// try to promote our allocation request to a larger bin with a matching natural alignment
 		// if requested alignment is larger than UE_MBC_MIN_SMALL_POOL_ALIGNMENT but smaller than UE_MBC_MAX_SMALL_POOL_ALIGNMENT
@@ -915,7 +917,7 @@ protected:
 
 		if (!Pool)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned Attempt to GetAllocationSizeExternal an unrecognized pointer %p"), Ptr);
+			UnrecognizedPointerFatalError(Ptr);
 		}
 		const SIZE_T PoolOsBytes = Pool->GetOsAllocatedBytes();
 		const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();

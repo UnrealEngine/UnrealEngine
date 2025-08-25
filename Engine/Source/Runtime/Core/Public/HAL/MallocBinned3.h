@@ -292,130 +292,23 @@ private:
 
 public:
 
-	CORE_API FMallocBinned3(const FPlatformMemory::FPlatformVirtualMemoryBlock* ExternalMemoryBlock = nullptr);
+	FMallocBinned3(const FPlatformMemory::FPlatformVirtualMemoryBlock* ExternalMemoryBlock = nullptr);
 
-	CORE_API virtual ~FMallocBinned3();
+	virtual ~FMallocBinned3();
 
 	// FMalloc interface.
-	CORE_API virtual bool IsInternallyThreadSafe() const override;
+	virtual bool IsInternallyThreadSafe() const override;
 
 	UE_AUTORTFM_NOAUTORTFM
-	FORCEINLINE virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
-	{
-		void* Result = nullptr;
-	
-		// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
-		// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
-		if ((Size <= UE_MB3_MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT)) // one branch, not two
-		{
-			FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
-			if (Lists)
-			{
-				const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
-				Result = Lists->Malloc(PoolIndex);
-#if UE_MB3_ALLOCATOR_STATS
-				if (Result)
-				{
-					SmallPoolTables[PoolIndex].HeadEndAlloc(Size);
-					const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
-					Lists->AllocatedMemory += BinSize;
-				}
-#endif
-			}
-		}
-		if (Result == nullptr)
-		{
-			Result = MallocExternal(Size, Alignment);
-		}
-
-		return Result;
-	}
+	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
 	UE_AUTORTFM_NOAUTORTFM
-	FORCEINLINE virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
-	{
-		if (NewSize <= UE_MB3_MAX_SMALL_POOL_SIZE && Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT) // one branch, not two
-		{
-			FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
-
-			const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
-			if ((!!Lists) & ((!Ptr) | (PoolIndex < UE_MB3_SMALL_POOL_COUNT)))
-			{
-				uint32 BinSize = 0;
-
-				bool bCanFree = true; // the nullptr is always "freeable"
-				if (Ptr)
-				{
-					// Reallocate to a smaller/bigger pool if necessary
-					BinSize = PoolIndexToBinSize(PoolIndex);
-					if ((!!NewSize) & (NewSize <= BinSize) & ((!PoolIndex) | (NewSize > PoolIndexToBinSize(static_cast<uint32>(PoolIndex - 1)))))
-					{
-#if UE_MB3_ALLOCATOR_STATS
-						SmallPoolTables[PoolIndex].HeadEndAlloc(NewSize);
-						SmallPoolTables[PoolIndex].HeadEndFree();
-#endif
-						return Ptr;
-					}
-					bCanFree = Lists->CanFree(PoolIndex, BinSize);
-				}
-				if (bCanFree)
-				{
-					const uint32 NewPoolIndex = BoundSizeToPoolIndex(NewSize, MemSizeToPoolIndex);
-					const uint32 NewBinSize = PoolIndexToBinSize(NewPoolIndex);
-					void* Result = NewSize ? Lists->Malloc(NewPoolIndex) : nullptr;
-#if UE_MB3_ALLOCATOR_STATS
-					if (Result)
-					{
-						SmallPoolTables[NewPoolIndex].HeadEndAlloc(NewSize);
-						Lists->AllocatedMemory += NewBinSize;
-					}
-#endif
-					if (Result || !NewSize)
-					{
-						if (Result && Ptr)
-						{
-							FMemory::Memcpy(Result, Ptr, FPlatformMath::Min<SIZE_T>(NewSize, BinSize));
-						}
-						if (Ptr)
-						{
-							const bool bDidPush = Lists->Free(Ptr, PoolIndex, BinSize);
-							checkSlow(bDidPush);
-#if UE_MB3_ALLOCATOR_STATS
-							SmallPoolTables[PoolIndex].HeadEndFree();
-							Lists->AllocatedMemory -= BinSize;
-#endif
-						}
-
-						return Result;
-					}
-				}
-			}
-		}
-		void* Result = ReallocExternal(Ptr, NewSize, Alignment);
-		return Result;
-	}
+	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
 	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void Free(void* Ptr) override
 	{
-		const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
-		if (PoolIndex < UE_MB3_SMALL_POOL_COUNT)
-		{
-			FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
-			if (Lists)
-			{
-				const int32 BinSize = PoolIndexToBinSize(PoolIndex);
-				if (Lists->Free(Ptr, PoolIndex, BinSize))	//TODO: move BinSize into the FPerThreadFreeBlockLists list itself to avoid doing a lookup here
-				{
-#if UE_MB3_ALLOCATOR_STATS
-					SmallPoolTables[PoolIndex].HeadEndFree();
-					Lists->AllocatedMemory -= BinSize;
-#endif
-					return;
-				}
-			}
-		}
-		FreeExternal(Ptr, PoolIndex);
+		FreeExternal(Ptr, PoolIndexFromPtr(Ptr));
 	}
 
 	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
@@ -444,20 +337,18 @@ public:
 		return QuantizeSizeCommon(Count, Alignment, *this);
 	}
 
-	CORE_API virtual bool ValidateHeap() override;
-	CORE_API virtual void Trim(bool bTrimThreadCaches) override;
-	CORE_API virtual const TCHAR* GetDescriptiveName() override;
+	virtual bool ValidateHeap() override;
+	virtual void Trim(bool bTrimThreadCaches) override;
+	virtual const TCHAR* GetDescriptiveName() override;
 	/** Dumps current allocator stats to the log. */
-	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
-	CORE_API virtual void UpdateStats() override
+	virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
+	virtual void UpdateStats() override
 	{
 		UpdateStatsCommon(*this);
 	}
 	// End FMalloc interface.
 
-	CORE_API void* MallocExternal(SIZE_T Size, uint32 Alignment);
-	CORE_API void* ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment);
-	CORE_API void FreeExternal(void *Ptr, uint64 PoolIndex);
+	void FreeExternal(void* Ptr, uint64 PoolIndex);
 	
 	// +1 enables PoolIndexToBinSize(~0u / -1) dummy access that helps avoid PoolIndex == 0 branching in Realloc(),
 	// see ((!PoolIndex) | (NewSize > PoolIndexToBinSize(static_cast<uint32>(PoolIndex - 1)))
@@ -493,15 +384,6 @@ public:
 };
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
-
-#define UE_MB3_INLINE (1)
-#if UE_MB3_INLINE // during development, it helps with iteration time to not include these here, but rather in the .cpp
-	#if PLATFORM_USES_FIXED_GMalloc_CLASS && !FORCE_ANSI_ALLOCATOR && 0/*USE_MALLOC_BINNED3*/
-		#define FMEMORY_INLINE_FUNCTION_DECORATOR  FORCEINLINE
-		#define FMEMORY_INLINE_GMalloc (FMallocBinned3::MallocBinned3)
-		#include "FMemory.inl" // IWYU pragma: export
-	#endif
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #	include "HAL/CriticalSection.h"

@@ -237,226 +237,21 @@ private:
 	}
 
 public:
-	CORE_API FMallocBinned2();
-	CORE_API virtual ~FMallocBinned2();
+	FMallocBinned2();
+	virtual ~FMallocBinned2();
 
 	// FMalloc interface.
-	CORE_API virtual bool IsInternallyThreadSafe() const override;
+	virtual bool IsInternallyThreadSafe() const override;
 
 	UE_AUTORTFM_NOAUTORTFM
-	FORCEINLINE virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
-	{
-#if UE_MB2_ALLOCATOR_STATS_VALIDATION
-		UE::TUniqueLock Lock(ValidationCriticalSection);
-		++RecursionCounter;
-		void *Result = MallocInline(Size, Alignment);
-		if (!IsOSAllocation(Result))
-		{
-			SIZE_T OutSize;
-			ensure(GetAllocationSize(Result, OutSize));
-			AllocatedSmallPoolMemoryValidation += OutSize;
-			if (RecursionCounter == 1)
-			{
-				check(GetTotalAllocatedSmallPoolMemory() == AllocatedSmallPoolMemoryValidation);
-				if (GetTotalAllocatedSmallPoolMemory() != AllocatedSmallPoolMemoryValidation)
-				{
-					UE_DEBUG_BREAK();
-				}
-			}
-		}
-		--RecursionCounter;
-		return Result;
-#else
-		return MallocInline(Size, Alignment);
-#endif
-	}
+	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
-protected:
-	FORCEINLINE void* MallocInline(SIZE_T Size, uint32 Alignment)
-	{
-		// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
-		// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
-		const bool bUseSmallPool = UseSmallAlloc(Size, Alignment);
-		if (bUseSmallPool)
-		{
-			FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
-			if (Lists)
-			{
-				const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
-				if (void* Result = Lists->Malloc(PoolIndex))
-				{
-#if UE_MB2_ALLOCATOR_STATS
-					const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
-					Lists->AllocatedMemory += BinSize;
-#endif
-					return Result;
-				}
-			}
-		}
-
-		return MallocSelect(Size, Alignment, bUseSmallPool);
-	}
-
-	FORCEINLINE static bool UseSmallAlloc(SIZE_T Size, uint32 Alignment)
-	{
-		return ((Size <= UE_MB2_MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT)); // one branch, not two
-	}
-
-	CORE_API void* MallocSelect(SIZE_T Size, uint32 Alignment, bool bUseSmallPool);
-	FORCEINLINE void* MallocSelect(SIZE_T Size, uint32 Alignment)
-	{
-		return MallocSelect(Size, Alignment, UseSmallAlloc(Size, Alignment));
-	}
-
-public:
 	UE_AUTORTFM_NOAUTORTFM
-	FORCEINLINE virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
-	{
-#if UE_MB2_ALLOCATOR_STATS_VALIDATION
-		const bool bOldIsOsAllocation = IsOSAllocation(Ptr);
-		SIZE_T OldSize;
-		if (!bOldIsOsAllocation)
-		{
-			ensure(GetAllocationSize(Ptr, OldSize));
-		}
+	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
-		UE::TUniqueLock Lock(ValidationCriticalSection);
-		++RecursionCounter;
-		void *Result = ReallocInline(Ptr, NewSize, Alignment);
-		if (!bOldIsOsAllocation)
-		{
-			AllocatedSmallPoolMemoryValidation -= OldSize;
-		}
-		if (!IsOSAllocation(Result))
-		{
-			SIZE_T OutSize;
-			ensure(GetAllocationSize(Result, OutSize));
-			AllocatedSmallPoolMemoryValidation += OutSize;
-		}
-		if (RecursionCounter == 1)
-		{
-			check(GetTotalAllocatedSmallPoolMemory() == AllocatedSmallPoolMemoryValidation);
-			if (GetTotalAllocatedSmallPoolMemory() != AllocatedSmallPoolMemoryValidation)
-			{
-				UE_DEBUG_BREAK();
-			}
-		}
-		--RecursionCounter;
-		return Result;
-#else
-		return ReallocInline(Ptr, NewSize, Alignment);
-#endif
-	}
-
-protected:
-	FORCEINLINE void* ReallocInline(void* Ptr, SIZE_T NewSize, uint32 Alignment) 
-	{
-		if (NewSize <= UE_MB2_MAX_SMALL_POOL_SIZE && Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT) // one branch, not two
-		{
-			FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
-			if (Lists && (!Ptr || !IsOSAllocation(Ptr)))
-			{
-				uint32 BinSize = 0;
-				uint32 PoolIndex = 0;
-
-				bool bCanFree = true; // the nullptr is always "freeable"
-				if (Ptr)
-				{
-					// Reallocate to a smaller/bigger pool if necessary
-					FFreeBlock* Free = GetPoolHeaderFromPointer(Ptr);
-					BinSize = Free->BinSize;
-					PoolIndex = Free->PoolIndex;
-					// If canary is invalid we will assert in ReallocExternal. Otherwise it's the pre-fork canary and we will allocate new memory without touching this allocation.
-					bCanFree = Free->CanaryAndForkState == CurrentCanary;
-					if (NewSize && bCanFree && NewSize <= BinSize && (PoolIndex == 0 || NewSize > PoolIndexToBinSize(PoolIndex - 1)))
-					{
-						return Ptr;
-					}
-					bCanFree = bCanFree && Lists->CanFree(PoolIndex, BinSize);
-				}
-				if (bCanFree)
-				{
-					const uint32 NewPoolIndex = BoundSizeToPoolIndex(NewSize, MemSizeToPoolIndex);
-					const uint32 NewBinSize = PoolIndexToBinSize(NewPoolIndex);
-					void* Result = NewSize ? Lists->Malloc(NewPoolIndex) : nullptr;
-#if UE_MB2_ALLOCATOR_STATS
-					if (Result)
-					{
-						Lists->AllocatedMemory += NewBinSize;
-					}
-#endif
-					if (Result || !NewSize)
-					{
-						if (Result && Ptr)
-						{
-							FMemory::Memcpy(Result, Ptr, FPlatformMath::Min<SIZE_T>(NewSize, BinSize));
-						}
-						if (Ptr)
-						{
-							const bool bDidPush = Lists->Free(Ptr, PoolIndex, BinSize);
-							checkSlow(bDidPush);
-							UE_MBC_UPDATE_STATS(Lists->AllocatedMemory -= BinSize);
-						}
-
-						return Result;
-					}
-				}
-			}
-		}
-		void* Result = ReallocExternal(Ptr, NewSize, Alignment);
-		return Result;
-	}
-
-public:
 	UE_AUTORTFM_NOAUTORTFM
-	FORCEINLINE virtual void Free(void* Ptr) override
-	{
-#if UE_MB2_ALLOCATOR_STATS_VALIDATION
-		UE::TUniqueLock Lock(ValidationCriticalSection);
-		++RecursionCounter;
-		if (!IsOSAllocation(Ptr))
-		{
-			SIZE_T OutSize;
-			ensure(GetAllocationSize(Ptr, OutSize));
-			AllocatedSmallPoolMemoryValidation -= OutSize;
-		}
-		FreeInline(Ptr);
-		if (RecursionCounter == 1)
-		{
-			check(GetTotalAllocatedSmallPoolMemory() == AllocatedSmallPoolMemoryValidation);
-			if (GetTotalAllocatedSmallPoolMemory() != AllocatedSmallPoolMemoryValidation)
-			{
-				UE_DEBUG_BREAK();
-			}
-		}
-		--RecursionCounter;
-#else
-		FreeInline(Ptr);
-#endif
-	}
+	virtual void Free(void* Ptr) override;
 
-protected:
-	FORCEINLINE void FreeInline(void* Ptr)
-	{
-		if (!IsOSAllocation(Ptr))
-		{
-			FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
-			if (Lists)
-			{
-				FFreeBlock* BasePtr = GetPoolHeaderFromPointer(Ptr);
-				const int32 BinSize = BasePtr->BinSize;
-				// If canary is invalid we will assert in FreeExternal. Otherwise it's the pre-fork canary and we will turn this free into a no-op.
-				if (BasePtr->CanaryAndForkState == CurrentCanary && Lists->Free(Ptr, BasePtr->PoolIndex, BinSize))
-				{
-					UE_MBC_UPDATE_STATS(Lists->AllocatedMemory -= BinSize);
-					return;
-				}
-			}
-		}
-		FreeExternal(Ptr);
-	}
-
-public:
 	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
 	{
 		if (!IsOSAllocation(Ptr))
@@ -483,13 +278,13 @@ public:
 		return QuantizeSizeCommon(Count, Alignment, *this);
 	}
 
-	CORE_API virtual bool ValidateHeap() override;
-	CORE_API virtual void Trim(bool bTrimThreadCaches) override;
-	CORE_API virtual const TCHAR* GetDescriptiveName() override;
-	CORE_API virtual void UpdateStats() override;
-	CORE_API virtual void OnMallocInitialized() override;
-	CORE_API virtual void OnPreFork() override;
-	CORE_API virtual void OnPostFork() override;
+	virtual bool ValidateHeap() override;
+	virtual void Trim(bool bTrimThreadCaches) override;
+	virtual const TCHAR* GetDescriptiveName() override;
+	virtual void UpdateStats() override;
+	virtual void OnMallocInitialized() override;
+	virtual void OnPreFork() override;
+	virtual void OnPostFork() override;
 	virtual uint64 GetImmediatelyFreeableCachedMemorySize() const override
 	{
 		return CachedOSPageAllocator.GetCachedImmediatelyFreeable();
@@ -500,12 +295,10 @@ public:
 	}
 	// End FMalloc interface.
 
-	CORE_API void* MallocExternalSmall(SIZE_T Size, uint32 Alignment);
-	CORE_API void* MallocExternalLarge(SIZE_T Size, uint32 Alignment);
-	CORE_API void* ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment);
-	CORE_API void FreeExternal(void *Ptr);
+	void* MallocExternalSmall(SIZE_T Size, uint32 Alignment);
+	void* MallocExternalLarge(SIZE_T Size, uint32 Alignment);
 
-	CORE_API void CanaryFail(const FFreeBlock* Block) const;
+	void CanaryFail(const FFreeBlock* Block) const;
 	inline void CanaryTest(const FFreeBlock* Block) const
 	{
 #if BINNED2_FORK_SUPPORT
@@ -520,12 +313,12 @@ public:
 	}
 
 	/** Dumps current allocator stats to the log. */
-	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
+	virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 	
-	static CORE_API uint16 SmallBinSizes[UE_MB2_SMALL_POOL_COUNT];
-	static CORE_API FMallocBinned2* MallocBinned2;
+	static uint16 SmallBinSizes[UE_MB2_SMALL_POOL_COUNT];
+	static FMallocBinned2* MallocBinned2;
 	// Mapping of sizes to small table indices
-	static CORE_API uint8 MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)];
+	static uint8 MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)];
 
 	static void* AllocateMetaDataMemory(SIZE_T Size);
 	static void FreeMetaDataMemory(void* Ptr, SIZE_T Size);
@@ -539,15 +332,6 @@ public:
 
 	void FlushCurrentThreadCacheInternal(bool bNewEpochOnly = false);
 };
-
-#define UE_MB2_INLINE (1)
-#if UE_MB2_INLINE // during development, it helps with iteration time to not include these here, but rather in the .cpp
-	#if PLATFORM_USES_FIXED_GMalloc_CLASS && !FORCE_ANSI_ALLOCATOR && USE_MALLOC_BINNED2
-		#define FMEMORY_INLINE_FUNCTION_DECORATOR  FORCEINLINE
-		#define FMEMORY_INLINE_GMalloc (FMallocBinned2::MallocBinned2)
-		#include "FMemory.inl" // IWYU pragma: export
-	#endif
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #	include "HAL/CriticalSection.h"

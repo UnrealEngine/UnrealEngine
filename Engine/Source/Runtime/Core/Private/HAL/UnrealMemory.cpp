@@ -23,6 +23,7 @@
 #include "HAL/MallocDoubleFreeFinder.h"
 #include "HAL/MallocFrameProfiler.h"
 #include "HAL/MallocStomp2.h"
+#include "HAL/Memory.h"
 
 #if MALLOC_GT_HOOKS
 
@@ -89,7 +90,7 @@ public:
 	/**
 	* Malloc
 	*/
-	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
+	 void* Malloc(SIZE_T Size, uint32 Alignment) 
 	{
 		return UsedMalloc->Malloc(Size, Alignment);
 	}
@@ -671,7 +672,32 @@ void FUseSystemMallocForNew::operator delete[](void* Ptr)
 	FMemory::SystemFree(Ptr);
 }
 
+void* FMemory::Malloc(SIZE_T Count, uint32 Alignment)
+{
+	return FMemory_MallocInline(Count, Alignment);
+}
 
-#if !INLINE_FMEMORY_OPERATION && !PLATFORM_USES_FIXED_GMalloc_CLASS
-#	include "HAL/FMemory.inl"
-#endif
+void* FMemory::Realloc(void* Original, SIZE_T Count, uint32 Alignment)
+{
+	return FMemory_ReallocInline(Original, Count, Alignment);
+}
+
+void FMemory::Free(void* Original)
+{
+	return FMemory_FreeInline(Original);
+}
+
+SIZE_T FMemory::GetAllocSize(void* Original)
+{
+	return FMemory_GetAllocSizeInline(Original);
+}
+
+void* FMemory::MallocZeroed(SIZE_T Count, uint32 Alignment)
+{
+	return FMemory_MallocZeroedInline(Count, Alignment);
+}
+
+SIZE_T FMemory::QuantizeSize(SIZE_T Count, uint32 Alignment)
+{
+	return FMemory_QuantizeSizeInline(Count, Alignment);
+}

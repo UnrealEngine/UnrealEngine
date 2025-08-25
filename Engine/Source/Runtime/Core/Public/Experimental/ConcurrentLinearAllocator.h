@@ -5,6 +5,7 @@
 #include <atomic>
 #include <type_traits>
 
+#include "HAL/Memory.h"
 #include "HAL/UnrealMemory.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinnedCommon.h"
@@ -41,18 +42,18 @@ struct FAlignedAllocator
 
 	inline static void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
-		if (UNLIKELY(!UE::Private::GMalloc))
+		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
 			// There is no public function to create GMalloc and this will do it for us.
 			FMemory::Free(FMemory::Malloc(0));
-			check(UE::Private::GMalloc);
+			check(FMEMORY_INLINE_GMalloc);
 		}
-		return UE::Private::GMalloc->Malloc(Size, Alignment);
+		return FMEMORY_INLINE_GMalloc->Malloc(Size, Alignment);
 	}
 
 	UE_FORCEINLINE_HINT static void Free(void* Pointer, SIZE_T Size)
 	{
-		UE::Private::GMalloc->Free(Pointer);
+		FMEMORY_INLINE_GMalloc->Free(Pointer);
 	}
 };
 

@@ -308,7 +308,7 @@ struct FMallocBinned3::Private
 
 	static MallocBinnedPrivate::TGlobalRecycler<UE_MB3_SMALL_POOL_COUNT> GGlobalRecycler;
 
-	static void FreeBundles(FMallocBinned3& Allocator, FBundleNode* BundlesToRecycle, uint32 InBinSize, uint32 InPoolIndex)
+	static void FreeBundles(FMallocBinned3& Allocator, FBundleNode* BundlesToRecycle, uint32 InPoolIndex)
 	{
 		FPoolTable& Table = Allocator.SmallPoolTables[InPoolIndex];
 		UE::TUniqueLock Lock(Table.Mutex);
@@ -324,8 +324,9 @@ struct FMallocBinned3::Private
 				FBundleNode* NextNode = Node->NextNodeInCurrentBundle;
 
 				uint32 OutBlockIndex;
+				const uint32 BinSize = Allocator.SmallPoolTables[InPoolIndex].BinSize;
 				void* BaseBlockPtr = Allocator.BlockPointerFromContainedPtr(Node, Allocator.SmallPoolTables[InPoolIndex].NumMemoryPagesPerBlock, OutBlockIndex);
-				const uint32 BinIndexWithinBlock = (((uint8*)Node) - ((uint8*)BaseBlockPtr)) / Allocator.SmallPoolTables[InPoolIndex].BinSize;
+				const uint32 BinIndexWithinBlock = (((uint8*)Node) - ((uint8*)BaseBlockPtr)) / BinSize;
 
 				FPoolInfoSmall* NodePoolBlock = Allocator.SmallPoolTables[InPoolIndex].PoolInfos[OutBlockIndex / Allocator.SmallPoolInfosPerPlatformPage];
 				if (!NodePoolBlock)
@@ -342,7 +343,7 @@ struct FMallocBinned3::Private
 				FFreeBlock* Free = (FFreeBlock*)Node;
 				Free->NumFreeBins = 1;
 				Free->NextFreeBlockIndex = NodePool->NoFirstFreeIndex ? MAX_uint32 : NodePool->FirstFreeIndex;
-				Free->BinSizeShifted = (InBinSize >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
+				Free->BinSizeShifted = (BinSize >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
 				Free->Canary = FFreeBlock::CANARY_VALUE;
 				Free->PoolIndex = InPoolIndex;
 				NodePool->FirstFreeIndex = BinIndexWithinBlock;
@@ -367,7 +368,7 @@ struct FMallocBinned3::Private
 					Allocator.Decommit(InPoolIndex, BaseBlockPtr, BlockSize);
 
 #if UE_MB3_ALLOCATOR_STATS
-					Table.TotalAllocatedBins -= BlockSize / InBinSize;
+					Table.TotalAllocatedBins -= BlockSize / BinSize;
 					Table.TotalAllocatedMem -= BlockSize;
 					AllocatedOSSmallPoolMemory.fetch_sub(BlockSize, std::memory_order_relaxed);
 #endif
@@ -389,7 +390,7 @@ MallocBinnedPrivate::TGlobalRecycler<UE_MB3_SMALL_POOL_COUNT> FMallocBinned3::Pr
 
 void FMallocBinned3::FreeBundles(FBundleNode* Bundles, uint32 PoolIndex)
 {
-	Private::FreeBundles(*this, Bundles, PoolIndexToBinSize(PoolIndex), PoolIndex);
+	Private::FreeBundles(*this, Bundles, PoolIndex);
 }
 
 FMallocBinned3::FPoolInfoSmall* FMallocBinned3::PushNewPoolToFront(FMallocBinned3::FPoolTable& Table, uint32 InBinSize, uint32 InPoolIndex, uint32& OutBlockIndex)
@@ -667,7 +668,7 @@ bool FMallocBinned3::IsInternallyThreadSafe() const
 	return true;
 }
 
-void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
+void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 {
 	static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero"); // used below
 
@@ -675,9 +676,9 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 	//            Larger alignments can waste a lot of memory allocating an entire page, so some smaller alignments are 
 	//			  handled in the fallback path if less than a predefined max small pool alignment. 
 
-	bool UsePools = (Size <= UE_MB3_MAX_SMALL_POOL_SIZE) && (Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT);
+	bool UsePools = (Size <= UE_MB3_MAX_SMALL_POOL_SIZE);
 	
-	if (!UsePools)
+	if (UNLIKELY(UsePools && (Alignment > UE_MBC_MIN_SMALL_POOL_ALIGNMENT)))
 	{
 		// check if allocations that require alignment larger than UE_MBC_MIN_SMALL_POOL_ALIGNMENT can be promoted to a bin with a natural alignment that matches
 		// i.e. 16 bytes allocation with 128 bytes alignment can be promoted to 128 bytes bin
@@ -697,7 +698,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 				{
 #if UE_MB3_ALLOCATOR_STATS
 					SmallPoolTables[PoolIndex].HeadEndAlloc(Size);
-					const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
+					const uint32 BinSize = SmallPoolTables[PoolIndex].BinSize;
 					Lists->AllocatedMemory += BinSize;
 #endif
 					return Result;
@@ -723,11 +724,11 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 			{
 				if ((PoolIndex + 1) < UE_MB3_SMALL_POOL_COUNT)
 				{
-					return MallocExternal(SmallPoolTables[PoolIndex + 1].BinSize, Alignment);
+					return FMallocBinned3::Malloc(SmallPoolTables[PoolIndex + 1].BinSize, Alignment);
 				}
 				else
 				{
-					return MallocExternal(UE_MB3_MAX_SMALL_POOL_SIZE + 1, Alignment);
+					return FMallocBinned3::Malloc(UE_MB3_MAX_SMALL_POOL_SIZE + 1, Alignment);
 				}
 			}
 		}
@@ -836,7 +837,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 	return Result;
 }
 
-void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
+void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
 	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
 	if (NewSize == 0)
@@ -864,14 +865,14 @@ void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 		}
 
 		// Reallocate and copy the data across
-		void* Result = FMallocBinned3::MallocExternal(NewSize, Alignment);
+		void* Result = FMallocBinned3::Malloc(NewSize, Alignment);
 		FMemory::Memcpy(Result, Ptr, FMath::Min<SIZE_T>(NewSize, BinSize));
 		FMallocBinned3::FreeExternal(Ptr, PoolIndex);
 		return Result;
 	}
 	if (!Ptr)
 	{
-		void* Result = FMallocBinned3::MallocExternal(NewSize, Alignment);
+		void* Result = FMallocBinned3::Malloc(NewSize, Alignment);
 		return Result;
 	}
 
@@ -894,7 +895,7 @@ void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 	{
 		ExternalAllocMutex.Unlock();
 		// Grow or shrink.
-		void* Result = FMallocBinned3::MallocExternal(NewSize, Alignment);
+		void* Result = FMallocBinned3::Malloc(NewSize, Alignment);
 		SIZE_T CopySize = FMath::Min<SIZE_T>(NewSize, PoolOSRequestedBytes);
 		FMemory::Memcpy(Result, Ptr, CopySize);
 		FMallocBinned3::FreeExternal(Ptr, PoolIndex);
@@ -938,7 +939,7 @@ void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 		if (BundlesToRecycle)
 		{
 			BundlesToRecycle->NextBundle = nullptr;
-			Private::FreeBundles(*this, BundlesToRecycle, BinSize, PoolIndex);
+			Private::FreeBundles(*this, BundlesToRecycle, PoolIndex);
 #if UE_MB3_ALLOCATOR_STATS
 			if (!Lists)
 			{
@@ -1119,14 +1120,6 @@ void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 	Ar.Logf(TEXT("Allocator Stats for Binned3 are not in this build set UE_MB3_ALLOCATOR_STATS 1 in MallocBinned3.cpp"));
 #endif
 }
-
-#if !UE_MB3_INLINE
-	#if PLATFORM_USES_FIXED_GMalloc_CLASS && !FORCE_ANSI_ALLOCATOR && USE_MALLOC_BINNED3
-		//#define FMEMORY_INLINE_FUNCTION_DECORATOR  FORCEINLINE
-		#define FMEMORY_INLINE_GMalloc (FMallocBinned3::MallocBinned3)
-		#include "FMemory.inl"
-	#endif
-#endif
 
 #endif //~PLATFORM_HAS_FPlatformVirtualMemoryBlock
 

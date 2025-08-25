@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if !defined(FMEMORY_INLINE_FUNCTION_DECORATOR)
-	#define FMEMORY_INLINE_FUNCTION_DECORATOR 
-#endif
-
 #if !defined(FMEMORY_INLINE_GMalloc)
-	#define FMEMORY_INLINE_GMalloc UE::Private::GMalloc
+#	error "FMEMORY_INLINE_GMalloc should be defined before including this file. Possibly FMemory.inl is included directly instead of including Memory.h"
 #endif
 
 #include "HAL/LowLevelMemTracker.h"
@@ -14,7 +10,11 @@
 struct FMemory;
 struct FScopedMallocTimer;
 
-FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Malloc(SIZE_T Count, uint32 Alignment)
+void FMemory_FreeInline(void* Original);
+SIZE_T FMemory_GetAllocSizeInline(void* Original);
+
+
+FORCEINLINE void* FMemory_MallocInline(SIZE_T Count, uint32 Alignment)
 {
 	// AutoRTFM: For non-transactional code, all of these calls optimize away and the
 	// behavior is the same as it always has been.
@@ -25,9 +25,9 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Malloc(SIZE_T Count, uint32 Ali
 	void* Ptr = AutoRTFM::Open([Count, Alignment]
 	{
 		void* Alloc = nullptr;
-		if (!FMEMORY_INLINE_GMalloc)
+		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
-			Alloc = MallocExternal(Count, Alignment);
+			Alloc = FMemory::MallocExternal(Count, Alignment);
 		}
 		else
 		{
@@ -47,13 +47,13 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Malloc(SIZE_T Count, uint32 Ali
 	{
 		// Disable the code analysis warning that complains that Free is being passed
 		// a pointer that may be null. Free explicitly handles this case already.
-		Free(Ptr); //-V575
+		FMemory::Free(Ptr); //-V575
 	});
 
 	return AutoRTFM::DidAllocate(Ptr, Count);
 }
 
-FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Realloc(void* Original, SIZE_T Count, uint32 Alignment)
+FORCEINLINE void* FMemory_ReallocInline(void* Original, SIZE_T Count, uint32 Alignment)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -80,7 +80,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Realloc(void* Original, SIZE_T 
 		// that case and skip the `Malloc` call entirely.
 		if (Count > 0)
 		{
-			Ptr = Malloc(Count, Alignment);
+			Ptr = FMemory::Malloc(Count, Alignment);
 
 			if (!Ptr)
 			{
@@ -92,13 +92,13 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Realloc(void* Original, SIZE_T 
 		{
 			if (Ptr)
 			{
-				SIZE_T OriginalCount = GetAllocSize(Original);
+				SIZE_T OriginalCount = FMemory::GetAllocSize(Original);
 				SIZE_T CopyCount = FGenericPlatformMath::Min(Count, OriginalCount); // handle the case where the new size is smaller
 
-				Memcpy(Ptr, Original, CopyCount);
+				FMemory::Memcpy(Ptr, Original, CopyCount);
 			}
 			
-			Free(Original);
+			FMemory::Free(Original);
 		}
 
 		return Ptr;
@@ -110,9 +110,9 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Realloc(void* Original, SIZE_T 
 	LLM_IF_ENABLED(if (Original != nullptr) FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Original, ELLMAllocType::FMalloc));
 
 	void* Ptr;
-	if (!FMEMORY_INLINE_GMalloc)
+	if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 	{
-		Ptr = ReallocExternal(Original, Count, Alignment);
+		Ptr = FMemory::ReallocExternal(Original, Count, Alignment);
 	}
 	else
 	{
@@ -136,7 +136,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Realloc(void* Original, SIZE_T 
 	return Ptr;
 }
 
-FMEMORY_INLINE_FUNCTION_DECORATOR void FMemory::Free(void* Original)
+FORCEINLINE void FMemory_FreeInline(void* Original)
 {
 	if (!Original)
 	{
@@ -152,9 +152,9 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void FMemory::Free(void* Original)
 		// optional tracking of every allocation
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Original, ELLMAllocType::FMalloc));
 
-		if (!FMEMORY_INLINE_GMalloc)
+		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
-			FreeExternal(Original);
+			FMemory::FreeExternal(Original);
 			return;
 		}
 		DoGamethreadHook(2);
@@ -165,14 +165,14 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void FMemory::Free(void* Original)
 	};
 }
 
-FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::GetAllocSize(void* Original)
+FORCEINLINE SIZE_T FMemory_GetAllocSizeInline(void* Original)
 {
 	SIZE_T Result;
 	UE_AUTORTFM_OPEN
 	{
-		if (!FMEMORY_INLINE_GMalloc)
+		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
-			Result = GetAllocSizeExternal(Original);
+			Result = FMemory::GetAllocSizeExternal(Original);
 		}
 		else
 		{
@@ -193,7 +193,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::GetAllocSize(void* Original)
 	return Result;
 }
 
-FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::MallocZeroed(SIZE_T Count, uint32 Alignment)
+FORCEINLINE void* FMemory_MallocZeroedInline(SIZE_T Count, uint32 Alignment)
 {
 	void* Ptr = nullptr; // Silence bogus static analysis warnings.
 
@@ -204,40 +204,40 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::MallocZeroed(SIZE_T Count, uint
 	// This is because allocators are already transactional - malloc can be rolled back by
 	// calling free.
 	UE_AUTORTFM_OPEN
+	{
+		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
-			if (!FMEMORY_INLINE_GMalloc)
-			{
-				Ptr = MallocZeroedExternal(Count, Alignment);
-			}
-			else
-			{
-				DoGamethreadHook(0);
-				FScopedMallocTimer Timer(0);
-				Ptr = FMEMORY_INLINE_GMalloc->MallocZeroed(Count, Alignment);
-			}
-	// optional tracking of every allocation
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Ptr, Count, ELLMTag::Untagged, ELLMAllocType::FMalloc));
-		};
+			Ptr = FMemory::MallocZeroedExternal(Count, Alignment);
+		}
+		else
+		{
+			DoGamethreadHook(0);
+			FScopedMallocTimer Timer(0);
+			Ptr = FMEMORY_INLINE_GMalloc->MallocZeroed(Count, Alignment);
+		}
+		// optional tracking of every allocation
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Ptr, Count, ELLMTag::Untagged, ELLMAllocType::FMalloc));
+	};
 
 	// AutoRTFM: This is a no-op for non-transactional code.
 	// For transactional code, this defers a call to Free if the transaction aborts,
 	// so that rolling back this allocation will end up freeing the memory.
 	AutoRTFM::OnAbort([Ptr]
-		{
-			// Disable the code analysis warning that complains that Free is being passed
-			// a pointer that may be null. Free explicitly handles this case already.
-			Free(Ptr); //-V575
-		});
+	{
+		// Disable the code analysis warning that complains that Free is being passed
+		// a pointer that may be null. Free explicitly handles this case already.
+		FMemory::Free(Ptr); //-V575
+	});
 
 	return AutoRTFM::DidAllocate(Ptr, Count);
 }
 
-FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::QuantizeSize(SIZE_T Count, uint32 Alignment)
+FORCEINLINE SIZE_T FMemory_QuantizeSizeInline(SIZE_T Count, uint32 Alignment)
 {
 	SIZE_T Result;
 	UE_AUTORTFM_OPEN
 	{
-		if (!FMEMORY_INLINE_GMalloc)
+		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
 			Result = Count;
 		}
@@ -249,4 +249,3 @@ FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::QuantizeSize(SIZE_T Count, uin
 
 	return Result;
 }
-

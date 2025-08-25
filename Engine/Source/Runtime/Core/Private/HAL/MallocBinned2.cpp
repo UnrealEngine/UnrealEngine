@@ -233,9 +233,10 @@ struct FMallocBinned2::Private
 {
 	static MallocBinnedPrivate::TGlobalRecycler<UE_MB2_SMALL_POOL_COUNT> GGlobalRecycler;
 
-	static void FreeBundles(FMallocBinned2& Allocator, FBundleNode* BundlesToRecycle, uint32 InBinSize, uint32 InPoolIndex)
+	static void FreeBundles(FMallocBinned2& Allocator, FBundleNode* BundlesToRecycle, uint32 InPoolIndex)
 	{
 		FPoolTable& Table = Allocator.SmallPoolTables[InPoolIndex];
+		const uint32 BinSize = Table.BinSize;
 
 		UE::TUniqueLock Lock(Table.Mutex);
 
@@ -270,7 +271,7 @@ struct FMallocBinned2::Private
 				FFreeBlock* Free = (FFreeBlock*)Node;
 				Free->NumFreeBins = 1;
 				Free->NextFreeBlock = NodePool->FirstFreeBlock;
-				Free->BinSize = InBinSize;
+				Free->BinSize = BinSize;
 				Free->CanaryAndForkState = Allocator.CurrentCanary;
 				Free->PoolIndex = InPoolIndex;
 				NodePool->FirstFreeBlock = Free;
@@ -292,8 +293,8 @@ struct FMallocBinned2::Private
 					}
 
 #if UE_MB2_ALLOCATOR_STATS
-					int NumBinsInBlock = GMB2PageSize / InBinSize;
-					if (NumBinsInBlock * InBinSize + sizeof(FFreeBlock) > GMB2PageSize)
+					int NumBinsInBlock = GMB2PageSize / BinSize;
+					if (NumBinsInBlock * BinSize + sizeof(FFreeBlock) > GMB2PageSize)
 					{
 						NumBinsInBlock--;
 					}
@@ -486,7 +487,7 @@ void FMallocBinned2::OnPreFork()
 		while (FBundleNode* Node = FMallocBinned2::Private::GGlobalRecycler.PopBundle(PoolIndex))
 		{
 			Node->NextBundle = nullptr; // We need to override this because it's in a union with Count which is not needed for the freeing work
-			FMallocBinned2::Private::FreeBundles(*this, Node, SmallPoolTables[PoolIndex].BinSize, PoolIndex);
+			FMallocBinned2::Private::FreeBundles(*this, Node, PoolIndex);
 		}
 	}
 
@@ -528,8 +529,16 @@ bool FMallocBinned2::IsInternallyThreadSafe() const
 	return true;
 }
 
-void* FMallocBinned2::MallocSelect(SIZE_T Size, uint32 Alignment, bool bUseSmallPool)
+FORCEINLINE static bool UseSmallAlloc(SIZE_T Size, uint32 Alignment)
 {
+	return ((Size <= UE_MB2_MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT)); // one branch, not two
+}
+
+void* FMallocBinned2::Malloc(SIZE_T Size, uint32 Alignment)
+{
+	// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
+	// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
+	bool bUseSmallPool = UseSmallAlloc(Size, Alignment);
 	if (!bUseSmallPool)
 	{
 		bUseSmallPool = PromoteToLargerBin(Size, Alignment, *this);
@@ -661,11 +670,11 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 	return Result;
 }
 
-void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
+void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
 	if (NewSize == 0)
 	{
-		FMallocBinned2::FreeExternal(Ptr);
+		FMallocBinned2::Free(Ptr);
 		return nullptr;
 	}
 
@@ -692,14 +701,14 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 		}
 
 		// Reallocate and copy the data across
-		void* Result = FMallocBinned2::MallocSelect(NewSize, Alignment);
+		void* Result = FMallocBinned2::Malloc(NewSize, Alignment);
 		FMemory::Memcpy(Result, Ptr, FMath::Min<SIZE_T>(NewSize, BinSize));
-		FMallocBinned2::FreeExternal(Ptr);
+		FMallocBinned2::Free(Ptr);
 		return Result;
 	}
 	if (!Ptr)
 	{
-		void* Result = FMallocBinned2::MallocSelect(NewSize, Alignment);
+		void* Result = FMallocBinned2::Malloc(NewSize, Alignment);
 		return Result;
 	}
 
@@ -712,7 +721,7 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 
 	const UPTRINT PoolOsBytes = Pool->GetOsAllocatedBytes();
 	const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
-	checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned2::ReallocExternal %d %d"), int32(PoolOSRequestedBytes), int32(PoolOsBytes));
+	checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned2::Realloc %d %d"), int32(PoolOSRequestedBytes), int32(PoolOsBytes));
 	bool bUseSmallMalloc = UseSmallAlloc(NewSize, Alignment);
 	if (!bUseSmallMalloc)
 	{
@@ -739,7 +748,7 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 		}
 
 		FMemory::Memcpy(Result, Ptr, FMath::Min(NewSize, PoolOSRequestedBytes));
-		FMallocBinned2::FreeExternal(Ptr);
+		FMallocBinned2::Free(Ptr);
 		return Result;
 	}
 
@@ -759,7 +768,7 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 	return Ptr;
 }
 
-void FMallocBinned2::FreeExternal(void* Ptr)
+void FMallocBinned2::Free(void* Ptr)
 {
 	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_FreeExternal);
 
@@ -797,7 +806,7 @@ void FMallocBinned2::FreeExternal(void* Ptr)
 		if (BundlesToRecycle)
 		{
 			BundlesToRecycle->NextBundle = nullptr;
-			Private::FreeBundles(*this, BundlesToRecycle, BinSize, PoolIndex);
+			Private::FreeBundles(*this, BundlesToRecycle, PoolIndex);
 #if UE_MB2_ALLOCATOR_STATS
 			if (!Lists)
 			{
@@ -823,7 +832,7 @@ void FMallocBinned2::FreeExternal(void* Ptr)
 		AllocatedLargePoolMemoryWAlignment.fetch_sub((int64)PoolOsBytes, std::memory_order_relaxed);
 #endif
 
-		checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned2::FreeExternal %d %d"), int32(PoolOSRequestedBytes), int32(PoolOsBytes));
+		checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned2::Free %d %d"), int32(PoolOSRequestedBytes), int32(PoolOsBytes));
 		Pool->SetCanary(FPoolInfo::ECanary::Unassigned, true, false);
 		// Free an OS allocation.
 		CachedOSPageAllocator.Free(Ptr, PoolOsBytes, &ExternalAllocMutex, FPerThreadFreeBlockLists::Get() != nullptr && GBinned2MoveOSFreesOffTimeCriticalThreads != 0);
@@ -875,7 +884,7 @@ const TCHAR* FMallocBinned2::GetDescriptiveName()
 
 void FMallocBinned2::FreeBundles(FBundleNode* Bundles, uint32 PoolIndex)
 {
-	Private::FreeBundles(*this, Bundles, PoolIndexToBinSize(PoolIndex), PoolIndex);
+	Private::FreeBundles(*this, Bundles, PoolIndex);
 }
 
 void FMallocBinned2::Trim(bool bTrimThreadCaches)
@@ -952,13 +961,6 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 	Ar.Logf(TEXT("Allocator Stats for binned2 are not in this build set UE_MB2_ALLOCATOR_STATS 1 in MallocBinned2.cpp"));
 #endif
 }
-#if !UE_MB2_INLINE
-	#if PLATFORM_USES_FIXED_GMalloc_CLASS && !FORCE_ANSI_ALLOCATOR && USE_MALLOC_BINNED2
-		//#define FMEMORY_INLINE_FUNCTION_DECORATOR  FORCEINLINE
-		#define FMEMORY_INLINE_GMalloc (FMallocBinned2::MallocBinned2)
-		#include "FMemory.inl"
-	#endif
-#endif
 
 void FMallocBinned2::UpdateStats()
 {

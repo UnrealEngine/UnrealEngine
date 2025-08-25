@@ -272,8 +272,6 @@ struct FMemory
 	*/
 	static CORE_API void ExplicitInit(FMalloc& Allocator);
 
-private:
-	static CORE_API void GCreateMalloc();
 	// These versions are called either at startup or in the event of a crash
 	static CORE_API void* MallocExternal(SIZE_T Count, uint32 Alignment = DEFAULT_ALIGNMENT);
 	static CORE_API void* ReallocExternal(void* Original, SIZE_T Count, uint32 Alignment = DEFAULT_ALIGNMENT);
@@ -281,21 +279,7 @@ private:
 	static CORE_API SIZE_T GetAllocSizeExternal(void* Original);
 	static CORE_API void* MallocZeroedExternal(SIZE_T Count, uint32 Alignment = DEFAULT_ALIGNMENT);
 	static CORE_API SIZE_T QuantizeSizeExternal(SIZE_T Count, uint32 Alignment = DEFAULT_ALIGNMENT);
+
+private:
+	static CORE_API void GCreateMalloc();
 };
-
-#define INLINE_FMEMORY_OPERATION (0) // untested, but should work. Inlines FMemory::Malloc, etc
-
-#if INLINE_FMEMORY_OPERATION
-	#if PLATFORM_USES_FIXED_GMalloc_CLASS
-		#error "PLATFORM_USES_FIXED_GMalloc_CLASS and INLINE_FMEMORY_OPERATION are not compatible. PLATFORM_USES_FIXED_GMalloc_CLASS is inlined below."
-	#endif
-
-	#define FMEMORY_INLINE_FUNCTION_DECORATOR FORCEINLINE
-// IWYU pragma: begin_export
-	#include "FMemory.inl" // HEADER_UNIT_IGNORE - Causes circular includes
-// IWYU pragma: end_export
-#endif
-
-#if PLATFORM_USES_FIXED_GMalloc_CLASS && !FORCE_ANSI_ALLOCATOR && USE_MALLOC_BINNED2
-	#include "HAL/MallocBinned2.h" // HEADER_UNIT_IGNORE - Causes circular includes
-#endif

@@ -10,6 +10,7 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/UnrealTemplate.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Logging/LogMacros.h"
 
 #if UE_MBC_LOG_LARGE_ALLOCATION || UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
 	#include "HAL/PlatformStackWalk.h"
@@ -622,6 +623,12 @@ void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& Out
 	FMalloc::GetAllocatorStats(OutStats);
 }
 #endif	//~UE_MBC_ALLOCATOR_STATS
+
+void FMallocBinnedCommonBase::UnrecognizedPointerFatalError(void* Ptr)
+{
+	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedCommon attempted to GetAllocationSizeExternal on an unrecognized pointer %p"), Ptr);
+	FPlatformProcess::SleepInfinite(); // Unreachable
+}
 
 #if UE_MBC_LOG_LARGE_ALLOCATION
 
