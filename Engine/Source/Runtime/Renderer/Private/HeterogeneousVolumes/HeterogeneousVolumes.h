@@ -878,7 +878,7 @@ void GenerateRayTracingScene(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
 	const FScene* Scene,
-	const FViewInfo& View,
+	FViewInfo& View,
 	// Ray tracing data
 	TConstArrayView<FRayTracingGeometryRHIRef> RayTracingGeometries,
 	TConstArrayView<FMatrix> RayTracingTransforms,

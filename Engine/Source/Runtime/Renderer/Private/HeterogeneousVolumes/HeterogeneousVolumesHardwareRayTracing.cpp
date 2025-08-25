@@ -188,7 +188,7 @@ void GenerateRayTracingScene(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
 	const FScene* Scene,
-	const FViewInfo& View,
+	FViewInfo& View,
 	// Ray tracing data
 	TConstArrayView<FRayTracingGeometryRHIRef> RayTracingGeometries,
 	TConstArrayView<FMatrix> RayTracingTransforms,
@@ -197,6 +197,7 @@ void GenerateRayTracingScene(
 )
 {
 	RayTracingScene.Reset();
+	View.SetRayTracingSceneViewHandle(RayTracingScene.AddView(0)); // TODO: Could use View.GetViewKey() if view is persistent
 
 	TArray<FRayTracingGeometryBuildParams> BuildParams;
 	uint32 BLASScratchSize = 0;
@@ -223,7 +224,7 @@ void GenerateRayTracingScene(
 		RayTracingGeometryInstance.NumTransforms = 1;
 		RayTracingGeometryInstance.Transforms = MakeArrayView(&RayTracingTransforms[GeometryIndex], 1);
 
-		RayTracingScene.AddTransientInstance(RayTracingGeometryInstance, ERayTracingSceneLayer::Base);
+		RayTracingScene.AddTransientInstance(RayTracingGeometryInstance, ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 	}
 
 	FRDGBufferDesc ScratchBufferDesc;
@@ -256,7 +257,7 @@ void GenerateRayTracingScene(
 
 	// Create RayTracingScene
 	const FGPUScene* EmptyGPUScene = nullptr;
-	RayTracingScene.Create(GraphBuilder, View.GetSceneUniforms(), View, EmptyGPUScene, ERDGPassFlags::Compute);
+	RayTracingScene.Update(GraphBuilder, View.GetSceneUniforms(), EmptyGPUScene, ERDGPassFlags::Compute);
 	RayTracingScene.Build(GraphBuilder, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull | ERDGPassFlags::NeverParallel, nullptr);
 
 	GraphBuilder.AddDispatchHint();
@@ -601,7 +602,7 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 	FRenderLightingCacheWithPreshadingRGS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightingCacheWithPreshadingRGS::FParameters>();
 	{
 		// Scene
-		PassParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+		PassParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
@@ -780,7 +781,7 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 	FRenderSingleScatteringWithPreshadingRGS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderSingleScatteringWithPreshadingRGS::FParameters>();
 	{
 		// Scene
-		PassParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+		PassParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 

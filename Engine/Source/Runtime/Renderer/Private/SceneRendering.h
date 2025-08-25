@@ -56,7 +56,7 @@
 #include "DepthRendering.h"
 
 #if RHI_RAYTRACING
-#include "RayTracingInstanceBufferUtil.h"
+#include "RayTracing/RayTracingScene.h"
 #endif // RHI_RAYTRACING
 
 // Forward declarations.
@@ -1294,7 +1294,7 @@ public:
 	TArray<UE::Tasks::FTask> AddDynamicRayTracingMeshBatchTaskList;
 	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DynamicRayTracingShaderBindingsPerTask;
 	TArray<FDynamicRayTracingMeshCommandStorage*, SceneRenderingAllocator> DynamicRayTracingMeshCommandStoragePerTask;
-#endif
+#endif // RHI_RAYTRACING
 
 	// Used by mobile renderer to determine whether static meshes will be rendered with CSM shaders or not.
 	FMobileCSMVisibilityInfo MobileCSMVisibilityInfo;
@@ -1532,11 +1532,32 @@ public:
 	FLumenSceneData* ViewLumenSceneData;
 
 #if RHI_RAYTRACING
+private:
+	FRayTracingScene::FViewHandle RayTracingSceneViewHandle;
+
+public:
+
 	bool HasRayTracingScene() const;
-	FRHIRayTracingScene* GetRayTracingSceneChecked(ERayTracingSceneLayer Layer) const; // Soft-deprecated method, use FScene.RayTracingScene instead.
-	FRDGBufferSRVRef GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer Layer) const; // Soft-deprecated method, use FScene.RayTracingScene instead.
+	FRHIRayTracingScene* GetRayTracingSceneChecked(ERayTracingSceneLayer Layer) const;
+	FRDGBufferSRVRef GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer Layer) const;
 
 	FRDGBufferUAVRef GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphBuilder) const;
+
+	inline const FRayTracingScene::FViewHandle& GetRayTracingSceneViewHandle() const
+	{
+		if (UNLIKELY(IStereoRendering::IsStereoEyePass(StereoPass) && IStereoRendering::IsASecondaryPass(StereoPass)))
+		{
+			return GetPrimaryView()->RayTracingSceneViewHandle;
+		}
+
+		return RayTracingSceneViewHandle;
+	}
+
+	inline void SetRayTracingSceneViewHandle(const FRayTracingScene::FViewHandle& InHandle)
+	{
+		checkf(!IStereoRendering::IsStereoEyePass(StereoPass) || !IStereoRendering::IsASecondaryPass(StereoPass), TEXT("Stereo views should share a single ray tracing scene view."));
+		RayTracingSceneViewHandle = InHandle;
+	}
 
 	struct FRayTracingData
 	{

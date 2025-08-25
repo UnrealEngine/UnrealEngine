@@ -70,9 +70,27 @@ namespace UE::FXRenderingUtils
 #if RHI_RAYTRACING
 	namespace RayTracing
 	{
-		RENDERER_API bool HasRayTracingScene(const FSceneInterface* Scene);
-		RENDERER_API FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface* Scene);
-		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene);
+		RENDERER_API bool HasRayTracingScene(const FSceneInterface& Scene);
+		RENDERER_API FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface& Scene, const FSceneView& View);
+		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& Scene, const FSceneView& View);
+
+		UE_DEPRECATED(5.7, "Please provide Scene reference instead.")
+		inline bool HasRayTracingScene(const FSceneInterface* Scene)
+		{
+			return HasRayTracingScene(*Scene);
+		}
+
+		UE_DEPRECATED(5.7, "Please provide Scene and View reference.")
+		inline FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface* Scene)
+		{
+			return nullptr;
+		}
+
+		UE_DEPRECATED(5.7, "Please provide Scene and View reference.")
+		inline FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene)
+		{
+			return nullptr;
+		}
 
 		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);		
 		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetVisibleRayTracingShaderBindings(const FSceneView& View);

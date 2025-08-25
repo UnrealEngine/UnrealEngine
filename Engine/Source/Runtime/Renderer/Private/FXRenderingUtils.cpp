@@ -241,9 +241,9 @@ TRDGUniformBufferRef<FSceneUniformParameters> UE::FXRenderingUtils::GetSceneUnif
 
 #if RHI_RAYTRACING
 
-bool UE::FXRenderingUtils::RayTracing::HasRayTracingScene(const FSceneInterface* InScene)
+bool UE::FXRenderingUtils::RayTracing::HasRayTracingScene(const FSceneInterface& InScene)
 {
-	if (const FScene* Scene = InScene->GetRenderScene())
+	if (const FScene* Scene = InScene.GetRenderScene())
 	{
 		return Scene->RayTracingScene.IsCreated();
 	}
@@ -251,21 +251,25 @@ bool UE::FXRenderingUtils::RayTracing::HasRayTracingScene(const FSceneInterface*
 	return false;
 }
 
-FRHIRayTracingScene* UE::FXRenderingUtils::RayTracing::GetRayTracingScene(const FSceneInterface* InScene)
+FRHIRayTracingScene* UE::FXRenderingUtils::RayTracing::GetRayTracingScene(const FSceneInterface& InScene, const FSceneView& InView)
 {
-	if (const FScene* Scene = InScene->GetRenderScene())
+	if (const FScene* Scene = InScene.GetRenderScene())
 	{
-		return Scene->RayTracingScene.GetRHIRayTracingSceneChecked(ERayTracingSceneLayer::Base);
+		check(InView.bIsViewInfo);
+		const FViewInfo& View = static_cast<const FViewInfo&>(InView);
+		return View.GetRayTracingSceneChecked(ERayTracingSceneLayer::Base);
 	}
 
 	return nullptr;
 }
 
-FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface* InScene)
+FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& InScene, const FSceneView& InView)
 {
-	if (const FScene* Scene = InScene->GetRenderScene())
+	if (const FScene* Scene = InScene.GetRenderScene())
 	{
-		return Scene->RayTracingScene.CreateLayerViewRHI(RHICmdList, ERayTracingSceneLayer::Base);
+		check(InView.bIsViewInfo);
+		const FViewInfo& View = static_cast<const FViewInfo&>(InView);
+		return Scene->RayTracingScene.CreateLayerViewRHI(RHICmdList, ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 	}
 
 	return nullptr;

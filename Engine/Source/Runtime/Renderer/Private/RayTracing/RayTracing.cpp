@@ -953,15 +953,29 @@ namespace RayTracing
 					{
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 
-						ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-						RayTracingScene.AddTransientInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, true, Geometry->GetGeometryHandle());
+						const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
+						const ERayTracingSceneLayer Layer = EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
+
+						RayTracingScene.AddTransientInstance(
+							RayTracingInstance,
+							Layer,
+							View.GetRayTracingSceneViewHandle(),
+							SceneProxy,
+							/*bDynamic*/ true,
+							Geometry->GetGeometryHandle());
 					}
 
 					if (bNeedDecalInstance)
 					{
 						FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 						DecalRayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
-						RayTracingScene.AddTransientInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true, Geometry->GetGeometryHandle());
+						RayTracingScene.AddTransientInstance(
+							MoveTemp(DecalRayTracingInstance),
+							ERayTracingSceneLayer::Decals,
+							View.GetRayTracingSceneViewHandle(),
+							SceneProxy,
+							/*bDynamic*/ true,
+							Geometry->GetGeometryHandle());
 					}
 
 					if (bNeedMainInstance || bNeedDecalInstance)
@@ -1456,6 +1470,7 @@ namespace RayTracing
 	
 	void AddStaticInstancesToRayTracingScene(
 		const FScene& Scene,
+		const FViewInfo& View,
 		const RayTracing::FSceneOptions& SceneOptions,
 		TConstArrayView<FRelevantPrimitive> RelevantStaticPrimitives,
 		FRayTracingScene& RayTracingScene,
@@ -1598,7 +1613,15 @@ namespace RayTracing
 				if (bNeedMainInstance)
 				{
 					RayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexBase;
-					InstanceBatch.InstanceHandle = RayTracingScene.AddTransientInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
+
+					const ERayTracingSceneLayer Layer = EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
+					InstanceBatch.InstanceHandle = RayTracingScene.AddTransientInstance(
+						RayTracingInstance,
+						Layer,
+						View.GetRayTracingSceneViewHandle(),
+						SceneProxy,
+						/*bDynamic*/ false,
+						RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 
 					VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataBase);
 				}
@@ -1608,7 +1631,14 @@ namespace RayTracing
 				{
 					FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexDecal;
-					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddTransientInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
+
+					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddTransientInstance(
+						MoveTemp(DecalRayTracingInstance),
+						ERayTracingSceneLayer::Decals,
+						View.GetRayTracingSceneViewHandle(),
+						SceneProxy,
+						/*bDynamic*/ false,
+						RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 
 					VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataDecal);
 				}
@@ -1617,6 +1647,7 @@ namespace RayTracing
 	}
 
 	void AddVisibleCachedInstances(
+		const FViewInfo& View,
 		FRayTracingScene& RayTracingScene,
 		FRayTracingShaderBindingTable& RayTracingSBT,
 		TConstArrayView<FRelevantCachedPrimitive> RelevantCachedPrimitives,
@@ -1634,12 +1665,12 @@ namespace RayTracing
 
 			if (RelevantPrimitive.MainRayTracingInstanceIndex != UINT32_MAX)
 			{
-				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.MainRayTracingInstanceIndex);
+				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.MainRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
 			}
 
 			if (RelevantPrimitive.DecalRayTracingInstanceIndex != UINT32_MAX && !bExcludeDecals)
 			{
-				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.DecalRayTracingInstanceIndex);
+				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.DecalRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
 			}
 
 			FBitReference BitReference = ProcessedSBTAllocations[RelevantPrimitive.SBTAllocationUniqueId];
@@ -1785,12 +1816,14 @@ namespace RayTracing
 
 				AddStaticInstancesToRayTracingScene(
 					Scene,
+					View,
 					TaskData.SceneOptions,
 					TaskData.StaticPrimitives,
 					RayTracingScene,
 					View.VisibleRayTracingShaderBindings);
 
 				AddVisibleCachedInstances(
+					View,
 					RayTracingScene,
 					RayTracingSBT,
 					TaskData.CachedStaticPrimitives,

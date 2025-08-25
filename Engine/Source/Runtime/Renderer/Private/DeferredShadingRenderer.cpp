@@ -1040,11 +1040,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingScene);
-
-		const int32 ReferenceViewIndex = 0;
-		const FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-
-		RayTracingScene.Create(GraphBuilder, GetSceneUniforms(), ReferenceView, &Scene->GPUScene, ComputePassFlags);
+		RayTracingScene.Update(GraphBuilder, GetSceneUniforms(), &Scene->GPUScene, ComputePassFlags);
 		RayTracingScene.Build(GraphBuilder, ComputePassFlags | ERDGPassFlags::NeverCull, OutDynamicGeometryScratchBuffer);
 	}
 
@@ -1771,16 +1767,22 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		GRayTracingGeometryManager->ProcessBuildRequests(GraphBuilder.RHICmdList);
 	}
 
-	const int32 ReferenceViewIndex = 0;
-	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-
 	FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
 	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 	RayTracingSBT.ResetMissAndCallableShaders();
 
 	RayTracingScene.Reset();
-	RayTracingScene.InitPreViewTranslation(ReferenceView.ViewMatrices);
 
+	for (FViewInfo& View : Views)
+	{
+		if (IStereoRendering::IsStereoEyeView(View) && IStereoRendering::IsASecondaryView(View))
+		{
+			continue;
+		}
+
+		View.SetRayTracingSceneViewHandle(RayTracingScene.AddView(View.GetViewKey()));
+		RayTracingScene.SetViewParams(View.GetRayTracingSceneViewHandle(), View.ViewMatrices, View.RayTracingCullingParameters);
+	}
 #endif
 
 	FInitViewTaskDatas InitViewTaskDatas = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
@@ -1963,6 +1965,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					}
 				}
 			}
+
+			const int32 ReferenceViewIndex = 0;
+			FViewInfo& ReferenceView = Views[ReferenceViewIndex];
 
 			InitViewTaskDatas.RayTracingGatherInstances = RayTracing::CreateGatherInstancesTaskData(
 				Allocator,

@@ -469,6 +469,8 @@ void FScene::RemoveViewState_RenderThread(FSceneViewStateInterface* ViewState)
 			}
 			PerViewRayTracingData.Remove(ViewKey);
 		}
+
+		RayTracingScene.RemoveView(ViewKey);
 	}
 #endif // RHI_RAYTRACING
 }

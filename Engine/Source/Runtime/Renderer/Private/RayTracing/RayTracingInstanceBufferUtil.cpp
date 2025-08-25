@@ -340,7 +340,7 @@ void FillRayTracingInstanceUploadBuffer(
 
 	const bool bRLEAllowed = CVarRayTracingInstanceBufferRLE.GetValueOnRenderThread();
 
-	const int32 NumSceneInstances = Instances.Num();
+	const int32 NumSceneInstances = VisibleInstances.Num();
 	const int32 MinBatchSize = 128;
 	ParallelFor(
 		TEXT("FillRayTracingInstanceUploadBuffer_Parallel"),

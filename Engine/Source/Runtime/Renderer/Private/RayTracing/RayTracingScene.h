@@ -88,6 +88,34 @@ public:
 
 	static const FInstanceHandle INVALID_INSTANCE_HANDLE;
 
+	struct FViewHandle
+	{
+		FViewHandle()
+			: Index(UINT32_MAX)
+		{}
+
+		bool IsValid() const
+		{
+			return Index != UINT32_MAX;
+		}
+
+	private:
+		explicit FViewHandle(uint32 InIndex)
+			: Index(InIndex)
+		{}
+
+		operator uint32()
+		{
+			return Index;
+		}
+
+		uint32 Index;
+
+		friend class FRayTracingScene;
+	};
+
+	static const FViewHandle INVALID_VIEW_HANDLE;
+
 	FRayTracingScene();
 	~FRayTracingScene();
 
@@ -101,18 +129,21 @@ public:
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(FInstanceHandle Handle) const;
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(uint32 PackedHandle) const;
 
-	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
 
-	void MarkInstanceVisible(FInstanceHandle Handle);
-	void MarkInstanceVisible(uint32 PackedHandle);
+	void MarkInstanceVisible(FInstanceHandle Handle, FViewHandle ViewHandle);
+	void MarkInstanceVisible(uint32 PackedHandle, FViewHandle ViewHandle);
 
 	// Builds various metadata required to create the final scene.
 	// Must be done before calling Create(...).
 	void BuildInitializationData(bool bUseLightingChannels, bool bForceOpaque, bool bDisableTriangleCull);
 
+	FViewHandle AddView(uint32 ViewKey);
+	void RemoveView(uint32 ViewKey);
+
 	// Allocates GPU memory to fit at least the current number of instances.
 	// Kicks off instance buffer build to parallel thread along with RDG pass.
-	void Create(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags);
+	void Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags);
 
 	void Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer);
 
@@ -149,32 +180,35 @@ public:
 	RENDERER_API bool IsCreated() const;
 
 	// Returns RayTracingSceneRHI object (may return null).
-	RENDERER_API  FRHIRayTracingScene* GetRHIRayTracingScene(ERayTracingSceneLayer Layer) const;
+	RENDERER_API  FRHIRayTracingScene* GetRHIRayTracingScene(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
 	// Similar to GetRayTracingScene, but checks that ray tracing scene RHI object is valid.
-	RENDERER_API  FRHIRayTracingScene* GetRHIRayTracingSceneChecked(ERayTracingSceneLayer Layer) const;
+	RENDERER_API  FRHIRayTracingScene* GetRHIRayTracingSceneChecked(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
 	// Creates new RHI view of a layer. Can only be used on valid ray tracing scene. 
-	RENDERER_API FShaderResourceViewRHIRef CreateLayerViewRHI(FRHICommandListBase& RHICmdList, ERayTracingSceneLayer Layer) const;
+	RENDERER_API FShaderResourceViewRHIRef CreateLayerViewRHI(FRHICommandListBase& RHICmdList, ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
 	// Returns RDG view of a layer. Can only be used on valid ray tracing scene.
-	RENDERER_API FRDGBufferSRVRef GetLayerView(ERayTracingSceneLayer Layer) const;
+	RENDERER_API FRDGBufferSRVRef GetLayerView(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
 	// Feedback	
-	RENDERER_API FRDGBufferUAVRef GetInstanceHitCountBufferUAV(ERayTracingSceneLayer Layer) const;
+	RENDERER_API FRDGBufferUAVRef GetInstanceHitCountBufferUAV(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
-	FRDGBufferRef GetInstanceBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceBuffer; }
+	FRDGBufferRef GetInstanceBuffer(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const { return Layers[uint8(Layer)].Views[ViewHandle].InstanceBuffer; }
 
 	TConstArrayView<FRayTracingGeometryInstance> GetInstances(ERayTracingSceneLayer Layer) const { return MakeArrayView(Layers[uint8(Layer)].Instances); }
 
 	FRayTracingGeometryInstance& GetInstance(FInstanceHandle Handle) { return Layers[uint8(Handle.Layer)].Instances[Handle.Index]; }
 
-	uint32 GetNumNativeInstances(ERayTracingSceneLayer Layer) const;
+	uint32 GetNumNativeInstances(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
 	FRDGBufferRef GetInstanceDebugBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceDebugBuffer; }
-	FRDGBufferRef GetInstanceExtraDataBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceExtraDataBuffer; }
 
-	void InitPreViewTranslation(const FViewMatrices& ViewMatrices);
+	FRDGBufferRef GetInstanceExtraDataBuffer(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const { return Layers[uint8(Layer)].Views[ViewHandle].InstanceExtraDataBuffer; }
+
+	void SetViewParams(FViewHandle ViewHandle, const FViewMatrices& ViewMatrices, const FRayTracingCullingParameters& CullingParameters);
+
+	FVector GetPreViewTranslation(FViewHandle ViewHandle) const { return ViewParameters[ViewHandle].PreViewTranslation; }
 
 public:
 
@@ -184,9 +218,6 @@ public:
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
 
 	bool bUsesLightingChannels = false;
-
-	// Used for transforming to translated world space in which TLAS was built.
-	FVector PreViewTranslation {};
 
 	UE::Tasks::FTask InitTask; // Task to asynchronously call BuildInitializationData()
 
@@ -198,10 +229,8 @@ private:
 	void ReleaseReadbackBuffers();
 	void ReleaseFeedbackReadbackBuffers();
 
-	struct FLayer
+	struct FLayerView
 	{
-		uint32 GetCachedInstanceSectionSize();
-
 		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
@@ -213,14 +242,26 @@ private:
 		FRDGBufferRef InstanceHitCountBuffer;
 		FRDGBufferUAVRef InstanceHitCountBufferUAV;
 		FRDGBufferRef AccelerationStructureIndexBuffer;
-		FRDGBufferRef GeometryHandleBuffer;
-		TArray<int32> GeometryHandles;
 
 		TRefCountPtr<FRDGPooledBuffer> RayTracingScenePooledBuffer;
 		FRDGBufferRef RayTracingSceneBufferRDG;
 		FRDGBufferSRVRef RayTracingSceneBufferSRV;
 
 		FRDGBufferRef InstanceExtraDataBuffer = nullptr;
+
+		TBitArray<> VisibleInstances;
+
+		uint32 NumActiveInstances = 0;
+		uint32 MaxNumInstances = 0;
+	};
+
+	struct FLayer
+	{
+		uint32 GetCachedInstanceSectionSize();
+
+		// Feedback
+		FRDGBufferRef GeometryHandleBuffer;
+		TArray<int32> GeometryHandles;
 
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
@@ -236,10 +277,7 @@ private:
 
 		uint32 NumCachedInstances = 0;
 
-		TBitArray<> VisibleInstances;
-
-		uint32 NumActiveInstances = 0;
-		uint32 MaxNumInstances = 0;
+		TArray<FLayerView> Views;
 
 		FName Name;
 	};
@@ -248,6 +286,20 @@ private:
 
 	// Transient memory allocator
 	FMemStackBase Allocator;
+
+	struct FViewParameters
+	{
+		const FRayTracingCullingParameters* CullingParameters;
+
+		// Used for transforming to translated world space in which TLAS was built.
+		FVector PreViewTranslation;
+	};
+
+	TArray<FViewParameters> ViewParameters;
+
+	TSparseArray<int32> ActiveViews;
+	TMap<uint32, int32> ViewIndexMap;
+	TArray<int32> TransientViewIndices;
 
 	bool bInstanceExtraDataBufferEnabled = false;
 	bool bTracingFeedbackEnabled = false;
