@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "Templates/FunctionFwd.h"
+#include "Templates/Function.h"
 
 class FProperty;
 class FEditPropertyChain;
@@ -30,24 +30,29 @@ enum class EPropertyVisitorInfoType : uint8
 
 struct FPropertyVisitorInfo
 {
-	explicit FPropertyVisitorInfo(const FProperty* InProperty, int32 InIndex = INDEX_NONE, EPropertyVisitorInfoType InPropertyInfo = EPropertyVisitorInfoType::None)
+	explicit FPropertyVisitorInfo(const FProperty* InProperty
+		, int32 InIndex = INDEX_NONE
+		, EPropertyVisitorInfoType InPropertyInfo = EPropertyVisitorInfoType::None
+		, const UStruct* InParentStructType = nullptr
+		)
 		: Property(InProperty)
+		, ParentStructType(InParentStructType)
 		, Index(InIndex)
 		, PropertyInfo(InPropertyInfo)
-		, bContainsInnerProperties(false)
-	{}
+	{
+	}
+
+	explicit FPropertyVisitorInfo(const FProperty* InProperty, const UStruct* InParentStructType)
+	: Property(InProperty)
+	, ParentStructType(InParentStructType)
+	{
+	}
 
 	FPropertyVisitorInfo(const FPropertyVisitorInfo&) = default;
 	FPropertyVisitorInfo(FPropertyVisitorInfo&&) = default;
 
 	FPropertyVisitorInfo& operator=(const FPropertyVisitorInfo&) = default;
 	FPropertyVisitorInfo& operator=(FPropertyVisitorInfo&&) = default;
-
-	void SetIndex(int32 InIndex, EPropertyVisitorInfoType InPropertyInfo)
-	{
-		Index = InIndex;
-		PropertyInfo = InPropertyInfo;
-	}
 
 	COREUOBJECT_API bool Identical(const FPropertyVisitorInfo& Other) const;
 
@@ -67,11 +72,11 @@ struct FPropertyVisitorInfo
 	}
 
 	/** The property currently being visited */
-	const FProperty* Property;
+	const FProperty* Property = nullptr;
 
 	/**
 	 * The parent struct that provided the property being iterated, if iterating a sub-property within a struct.
-	 * @note This is slighty different than Property->GetOwnerStruct() as you might be iterating a FDerived instance 
+	 * @note This is slightly different from Property->GetOwnerStruct() as you might be iterating a FDerived instance 
 	 *       but processing a FBase struct property. In this case this will be set to FDerived rather than FBase.
 	 */
 	const UStruct* ParentStructType = nullptr;
@@ -79,20 +84,25 @@ struct FPropertyVisitorInfo
 	/**
      * Index of the element being visited in the container, otherwise INDEX_NONE.
      * For maps and sets it indicates the logical index. */
-	int32 Index;
+	int32 Index = INDEX_NONE;
 
 	/** Whether this property is inside a container and if it is key or a value of a map */
-	EPropertyVisitorInfoType PropertyInfo;
+	EPropertyVisitorInfoType PropertyInfo = EPropertyVisitorInfoType::None;
 
 	/* Indicate that this property contains inner properties */
-	bool bContainsInnerProperties;
+	bool bContainsInnerProperties = false;
 };
 
 struct FPropertyVisitorPath
 {
 public:
 	FPropertyVisitorPath() = default;
-	
+	FPropertyVisitorPath(TFunction<void(const FPropertyVisitorInfo&)> InOnPushFunc, TFunction<void(const FPropertyVisitorInfo&)> InOnPopFunc)
+		: OnPushFunc(InOnPushFunc)
+		, OnPopFunc(InOnPopFunc)
+	{
+	}
+
 	FPropertyVisitorPath(const FPropertyVisitorPath&) = default;
 	FPropertyVisitorPath(FPropertyVisitorPath&&) = default;
 
@@ -115,11 +125,20 @@ public:
 	void Push(const FPropertyVisitorInfo& Info)
 	{
 		Path.Push(Info);
+		if (OnPushFunc)
+		{
+			OnPushFunc(Info);
+		}
 	}
 
 	FPropertyVisitorInfo Pop()
 	{
-		return Path.Pop(EAllowShrinking::No);
+		FPropertyVisitorInfo Info = Path.Pop(EAllowShrinking::No);
+		if (OnPopFunc)
+		{
+			OnPopFunc(Info);
+		}
+		return MoveTemp(Info);
 	}
 
 	int32 Num() const
@@ -204,6 +223,8 @@ public:
 
 protected:
 	TArray<FPropertyVisitorInfo> Path;
+	TFunction<void(const FPropertyVisitorInfo&)> OnPushFunc;
+	TFunction<void(const FPropertyVisitorInfo&)> OnPopFunc;
 };
 
 struct FPropertyVisitorScope

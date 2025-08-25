@@ -1456,12 +1456,9 @@ EPropertyVisitorControlFlow FArrayProperty::Visit(FPropertyVisitorContext& Conte
 	{
 		checkf(Inner, TEXT("Expecting a valid inner property type"));
 
-		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(Inner));
-
 		for (int32 ContainerIndex = 0; ContainerIndex < ArrayNum; ContainerIndex++)
 		{
-			Context.Path.Top().SetIndex(ContainerIndex, EPropertyVisitorInfoType::ContainerIndex);
-
+			FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(Inner, ContainerIndex, EPropertyVisitorInfoType::ContainerIndex));
 			FPropertyVisitorContext SubContext = Context.VisitPropertyData(ArrayHelper.GetRawPtr(ContainerIndex));
 
 			RetVal = Inner->Visit(SubContext, InFunc);

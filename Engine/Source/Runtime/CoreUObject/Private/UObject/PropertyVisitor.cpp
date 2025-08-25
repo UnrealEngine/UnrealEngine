@@ -113,12 +113,10 @@ EPropertyVisitorControlFlow PropertyVisitorHelpers::VisitProperty(const UStruct*
 {
 	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepOver;
 
-	FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(Property));
-	Context.Path.Top().ParentStructType = PropertyOwner;
-
 	// ArrayDim of one means it is just a single property, not a static array
 	if (Property->ArrayDim == 1)
 	{
+		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(Property, PropertyOwner));
 		FPropertyVisitorData Data(Property->ContainerPtrToValuePtr<void>(Context.Data.PropertyData), /*ParentStructData*/Context.Data.PropertyData);
 		FPropertyVisitorContext SubContext(Context.Path, Data, Context.Scope);
 
@@ -129,7 +127,7 @@ EPropertyVisitorControlFlow PropertyVisitorHelpers::VisitProperty(const UStruct*
 		// In the case of a static array, we need to setup the EPropertyVisitorInfoType
 		for (int32 StaticArrayIndex = 0; StaticArrayIndex < Property->ArrayDim; ++StaticArrayIndex)
 		{
-			Context.Path.Top().SetIndex(StaticArrayIndex, EPropertyVisitorInfoType::StaticArrayIndex);
+			FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(Property, StaticArrayIndex, EPropertyVisitorInfoType::StaticArrayIndex, PropertyOwner));
 
 			FPropertyVisitorData Data(Property->ContainerPtrToValuePtr<void>(Context.Data.PropertyData, StaticArrayIndex), /*ParentStructData*/Context.Data.PropertyData);
 			FPropertyVisitorContext SubContext(Context.Path, Data, Context.Scope);
