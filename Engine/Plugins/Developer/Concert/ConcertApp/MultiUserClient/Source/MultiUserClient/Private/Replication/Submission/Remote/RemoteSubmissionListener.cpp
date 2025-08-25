@@ -5,6 +5,7 @@
 #include "ConcertLogGlobal.h"
 #include "IConcertSession.h"
 #include "RemoteSubmissionMessages.h"
+#include "Replication/MultiUserReplicationCVars.h"
 #include "Replication/Client/ClientUtils.h"
 #include "Replication/Stream/IClientStreamSynchronizer.h"
 #include "Replication/Submission/ISubmissionOperation.h"
@@ -38,6 +39,8 @@ namespace UE::MultiUserClient::Replication
 		)
 	{
 		UE_LOG(LogConcert, Log, TEXT("Received remote change request from %s"), *ClientUtils::GetClientDisplayName(*ConcertSession, Context.SourceEndpointId));
+		LogNetworkMessage(CVarLogRemoteChangeRequestsAndResponses, Request);
+		ON_SCOPE_EXIT{ LogNetworkMessage(CVarLogRemoteChangeRequestsAndResponses, Response); };
 		Response.bTimeout = false;
 
 		if (InProgressOperation.IsSet())
