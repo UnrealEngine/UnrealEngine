@@ -1056,6 +1056,59 @@ TArray<FName> UDataTable::GetRowNames() const
 	return Keys;
 }
 
+bool UDataTable::CommonTypeCheck(UScriptStruct* Type, const TCHAR* MethodName, const TCHAR* ContextString) const
+{
+	if (RowStruct == nullptr)
+	{
+		UE_LOG(LogDataTable, Error, TEXT("%s : DataTable '%s' has no RowStruct specified (%s)."), MethodName, *GetPathName(), ContextString);
+		return false;
+	}
+	else if (!RowStruct->IsChildOf(Type))
+	{
+		UE_LOG(LogDataTable, Error, TEXT("%s : Incorrect type specified for DataTable '%s' (%s)."), MethodName, *GetPathName(), ContextString);
+		return false;
+	}
+
+	return true;
+}
+
+uint8* UDataTable::FindRowInternal(UScriptStruct* Type, FName RowName, const TCHAR* ContextString, bool bWarnIfRowMissing) const
+{
+	// NOTE: not quite the same as CommonTypeCheck - if the IsChildOf() test below fails, only warn if bWarnIfRowMissing.
+	if(RowStruct == nullptr)
+	{
+		UE_LOG(LogDataTable, Error, TEXT("UDataTable::FindRow : '%s' specified no row for DataTable '%s'."), ContextString, *GetPathName());
+		return nullptr;
+	}
+
+	if(!RowStruct->IsChildOf(Type))
+	{
+		UE_CLOG(bWarnIfRowMissing, LogDataTable, Error, TEXT("UDataTable::FindRow : '%s' specified incorrect type for DataTable '%s'."), ContextString, *GetPathName());
+		return nullptr;
+	}
+
+	if(RowName.IsNone())
+	{
+		UE_CLOG(bWarnIfRowMissing, LogDataTable, Warning, TEXT("UDataTable::FindRow : '%s' requested invalid row 'None' from DataTable '%s'."), ContextString, *GetPathName());
+		return nullptr;
+	}
+
+	uint8* const* RowDataPtr = GetRowMap().Find(RowName);
+	if (RowDataPtr == nullptr)
+	{
+		if (bWarnIfRowMissing)
+		{
+			UE_LOG(LogDataTable, Warning, TEXT("UDataTable::FindRow : '%s' requested row '%s' not in DataTable '%s'."), ContextString, *RowName.ToString(), *GetPathName());
+		}
+		return nullptr;
+	}
+
+	uint8* RowData = *RowDataPtr;
+	check(RowData);
+
+	return RowData;
+}
+
 bool FDataTableRowHandle::operator==(FDataTableRowHandle const& Other) const
 {
 	return DataTable == Other.DataTable && RowName == Other.RowName;
