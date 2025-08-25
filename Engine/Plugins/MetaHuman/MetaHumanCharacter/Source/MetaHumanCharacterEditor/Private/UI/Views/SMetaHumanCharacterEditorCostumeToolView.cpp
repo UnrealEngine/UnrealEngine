@@ -36,14 +36,6 @@ namespace UE::MetaHuman::Private
 	}
 } // UE::MetaHuman::Private
 
-SMetaHumanCharacterEditorCostumeToolView::~SMetaHumanCharacterEditorCostumeToolView()
-{
-	if (FCoreUObjectDelegates::OnObjectPropertyChanged.IsBoundToObject(this))
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	}
-}
-
 void SMetaHumanCharacterEditorCostumeToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorCostumeTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
@@ -98,6 +90,17 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeToolView()
 	}
 
 	MakeCostumeItemsBoxes();
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	OnPreEditChangeProperty(PropertyAboutToChange, PropertyAboutToChange->GetName());
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
+	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
 }
 
 void SMetaHumanCharacterEditorCostumeToolView::PostUndo(bool bSuccess)
@@ -221,27 +224,27 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 		return;
 	}
 
-	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>>& CostumeItems = CostumeToolProperties->CostumeItems;
+	TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = CostumeToolProperties->CostumeItems;
 
-	TMap<FName, TArray<UMetaHumanCharacterEditorCostumeItem*>> SlotNameToItemsMap;
-	for (TObjectPtr<UMetaHumanCharacterEditorCostumeItem>& Item : CostumeItems)
+	TMap<FName, TArray<FMetaHumanCharacterEditorCostumeItem*>> SlotNameToItemsMap;
+	for (FMetaHumanCharacterEditorCostumeItem& Item : CostumeItems)
 	{
-		SlotNameToItemsMap.FindOrAdd(Item->SlotName).Add(Item);
+		SlotNameToItemsMap.FindOrAdd(Item.SlotName).Add(&Item);
 	}
 
 	SlotNameToItemsMap.KeySort(FNameLexicalLess());
 
-	for (const TPair<FName, TArray<UMetaHumanCharacterEditorCostumeItem*>>& SlotNameToItems : SlotNameToItemsMap)
+	for (const TPair<FName, TArray<FMetaHumanCharacterEditorCostumeItem*>>& SlotNameToItems : SlotNameToItemsMap)
 	{
 		const FName& SlotName = SlotNameToItems.Key;
-		const TArray<UMetaHumanCharacterEditorCostumeItem*>& Items = SlotNameToItems.Value;
+		const TArray<FMetaHumanCharacterEditorCostumeItem*>& Items = SlotNameToItems.Value;
 		if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			continue;
 		}
 
 		TSharedPtr<SVerticalBox> ItemsSlotBox = nullptr;
-		for (UMetaHumanCharacterEditorCostumeItem* Item : Items)
+		for (FMetaHumanCharacterEditorCostumeItem* Item : Items)
 		{
 			if (!Item || !Item->WardrobeItem.IsValid())
 			{
@@ -253,10 +256,63 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 			DetailsViewArgs.bUpdatesFromSelection = false;
 			DetailsViewArgs.bLockable = false;
 			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.NotifyHook = this;
 			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 
-			const TSharedRef<IDetailsView> DetailView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-			DetailView->SetObject(Item);
+			FStructureDetailsViewArgs StructureViewArgs;
+			StructureViewArgs.bShowObjects = true;
+			StructureViewArgs.bShowAssets = true;
+			StructureViewArgs.bShowClasses = true;
+			StructureViewArgs.bShowInterfaces = true;
+
+			const TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(
+				Item->InstanceParameters.GetPropertyBagStruct(), 
+				Item->InstanceParameters.GetMutableValue().GetMemory());
+
+			const TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(
+				DetailsViewArgs, 
+				StructureViewArgs, 
+				StructOnScope,
+				LOCTEXT("CostumeOverridesCategoryName", "Overrides"));
+
+			StructDetailsView->GetOnFinishedChangingPropertiesDelegate().AddWeakLambda(CostumeToolProperties,
+				[CostumeToolProperties, StructOnScope, ItemPath = Item->ItemPath](const FPropertyChangedEvent& PropertyChangedEvent)
+				{
+					if (!CostumeToolProperties->Collection
+						|| !PropertyChangedEvent.MemberProperty)
+					{
+						return;
+					}
+
+					// Override only the specific property that was changed, so that we're not 
+					// saving default property values as overrides.
+					{
+						check(PropertyChangedEvent.MemberProperty->Owner == StructOnScope->GetStruct());
+
+						FInstancedPropertyBag InstanceParameterBag;
+
+						const EPropertyBagAlterationResult AddResult = InstanceParameterBag.AddProperty(
+							PropertyChangedEvent.MemberProperty->GetFName(), 
+							PropertyChangedEvent.MemberProperty);
+
+						if (ensure(AddResult == EPropertyBagAlterationResult::Success))
+						{
+							const EPropertyBagResult SetResult = InstanceParameterBag.SetValue(
+								PropertyChangedEvent.MemberProperty->GetFName(), 
+								PropertyChangedEvent.MemberProperty,
+								StructOnScope->GetStructMemory());
+
+							if (ensure(SetResult == EPropertyBagResult::Success))
+							{
+								TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
+								
+								const FScopedTransaction Transaction(LOCTEXT("ApplyOverrideInstanceParameter", "Apply Parameter"));
+								Instance->Modify();
+								Instance->OverrideInstanceParameters(ItemPath, InstanceParameterBag);
+							}
+						}
+					}
+				});
 
 			if (!ItemsSlotBox.IsValid())
 			{
@@ -281,7 +337,7 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 						SNew(SBox)
 						.Padding(6.f, 10.f)
 						[
-							DetailView
+							StructDetailsView->GetWidget().ToSharedRef()
 						]
 					]
 				];
@@ -318,60 +374,6 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 				[
 					ItemsSlotBox.ToSharedRef()
 				];
-		}
-	}
-
-	if (!FCoreUObjectDelegates::OnObjectPropertyChanged.IsBoundToObject(this))
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged);
-	}
-}
-
-void SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
-{
-	UMetaHumanCharacterEditorCostumeItem* Item = Cast<UMetaHumanCharacterEditorCostumeItem>(Object);
-	UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = Cast<UMetaHumanCharacterEditorCostumeToolProperties>(GetToolProperties());
-	if (!CostumeToolProperties || !CostumeToolProperties->Collection || !Item || !PropertyChangedEvent.Property)
-	{
-		return;
-	}
-
-	// Override only the specific property that was changed, so that we're not 
-	// saving default property values as overrides.
-	
-	FInstancedPropertyBag InstanceParameterBag;
-
-	const EPropertyBagAlterationResult AddResult = InstanceParameterBag.AddProperty(
-		PropertyChangedEvent.Property->GetFName(),
-		PropertyChangedEvent.Property);
-
-	if (ensure(AddResult == EPropertyBagAlterationResult::Success))
-	{
-		const FStructProperty* InstanceBagProperty = CastField<FStructProperty>(PropertyChangedEvent.MemberProperty);
-		FInstancedPropertyBag* SourcePropertyBag = InstanceBagProperty ? InstanceBagProperty->ContainerPtrToValuePtr<FInstancedPropertyBag>(Item) : nullptr;
-		const void* PropertyBagContainerAddress = SourcePropertyBag ? SourcePropertyBag->GetValue().GetMemory() : nullptr;
-
-		const EPropertyBagResult SetResult = InstanceParameterBag.SetValue(
-			PropertyChangedEvent.Property->GetFName(),
-			PropertyChangedEvent.Property,
-			PropertyBagContainerAddress);
-
-		if (ensure(SetResult == EPropertyBagResult::Success))
-		{
-			if (!PropertyChangeTransaction.IsValid())
-			{
-				PropertyChangeTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("ApplyOverrideInstanceParameter", "Apply Parameter"));
-			}
-
-			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
-			Instance->Modify();
-			Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
-
-			const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
-			if (!bIsInteractive && PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())
-			{
-				PropertyChangeTransaction.Reset();
-			}
 		}
 	}
 }

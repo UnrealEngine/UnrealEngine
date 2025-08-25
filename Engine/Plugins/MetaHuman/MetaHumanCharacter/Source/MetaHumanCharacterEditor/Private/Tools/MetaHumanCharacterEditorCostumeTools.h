@@ -21,16 +21,6 @@ enum class EMetaHumanCharacterCostumeEditingTool : uint8
 	Costume
 };
 
-/** Enum for displaying grooms highlights variations in the Costume Tool */
-UENUM()
-enum class EMetaHumanCharacterEditorHighlightsVariation : uint8
-{
-	Bold,
-	Blended,
-	Traditional,
-	Thin
-};
-
 UCLASS()
 class UMetaHumanCharacterEditorCostumeToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
@@ -52,12 +42,11 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-UCLASS(Transient)
-class UMetaHumanCharacterEditorCostumeItem : public UObject
+USTRUCT()
+struct FMetaHumanCharacterEditorCostumeItem
 {
 	GENERATED_BODY()
 
-public:
 	UPROPERTY()
 	FName SlotName;
 
@@ -67,7 +56,7 @@ public:
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanWardrobeItem> WardrobeItem;
 
-	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (FixedLayout, ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (ShowOnlyInnerProperties))
 	FInstancedPropertyBag InstanceParameters;
 };
 
@@ -85,7 +74,7 @@ public:
 
 	/** The array of costume items containing costume parameters */
 	UPROPERTY(EditAnywhere, Category = "Costume", meta = (ShowOnlyInnerProperties))
-	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>> CostumeItems;
+	TArray<FMetaHumanCharacterEditorCostumeItem> CostumeItems;
 };
 
 /**

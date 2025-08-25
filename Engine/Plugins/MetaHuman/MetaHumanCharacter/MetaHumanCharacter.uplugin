@@ -143,10 +143,6 @@
 			"TargetAllowList": [
 				"Editor"
 			]
-		},
-		{
-			"Name": "StructUtils",
-			"Enabled": true
 		}
 	],
 	"LocalizationTargets": [

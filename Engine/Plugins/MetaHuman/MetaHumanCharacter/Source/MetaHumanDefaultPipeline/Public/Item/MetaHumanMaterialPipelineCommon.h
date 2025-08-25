@@ -102,13 +102,12 @@ namespace UE::MetaHuman::MaterialUtils
 	/**
 	 * Converts the given property name to the parameter type.
 	 */
-
 	EMetaHumanRuntimeMaterialParameterType PropertyToParameterType(TNotNull<FProperty*> InProperty);
 
 #if WITH_EDITOR
 	/**
 	 * Reads metadata from the given property.
 	 */
-	METAHUMANDEFAULTPIPELINE_API TMap<FName, FString> CopyMetadataFromProperty(TNotNull<FProperty*> InProperty);
+	TMap<FName, FString> CopyMetadataFromProperty(TNotNull<FProperty*> InProperty);
 #endif
 }

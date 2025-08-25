@@ -2,26 +2,24 @@
 
 #pragma once
 
+#include "Misc/NotifyHook.h"
 #include "EditorUndoClient.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
 class SVerticalBox;
-class UMetaHumanCharacterEditorCostumeItem;
 class UMetaHumanCharacterEditorCostumeTool;
 
 /** View for displaying the Costume Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorCostumeToolView
 	: public SMetaHumanCharacterEditorToolView
 	, public FSelfRegisteringEditorUndoClient
+	, public FNotifyHook
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorCostumeToolView)
 		{}
 
 	SLATE_END_ARGS()
-
-	/** Destructor */
-	virtual ~SMetaHumanCharacterEditorCostumeToolView() override;
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorCostumeTool* InTool);
@@ -31,6 +29,11 @@ protected:
 	virtual UInteractiveToolPropertySet* GetToolProperties() const override;
 	virtual void MakeToolView() override;
 	//~ End of SMetaHumanCharacterEditorToolView interface
+
+	//~ Begin FNotifyHook interface
+	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
+	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+	//~ End of FNotifyHook interface
 
 	//~ Begin FSelfRegisteringEditorUndoClient interface
 	virtual void PostUndo(bool bSuccess) override;
@@ -53,9 +56,6 @@ private:
 	/** Makes the costume item boxes content, based on the current wardrobe selection. */
 	void MakeCostumeItemsBoxes();
 
-	/** Called when a costume item property has been changed. */
-	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
-
 	/** Gets the visibility of the warning panel */
 	EVisibility GetWarningVisibility() const;
 
@@ -73,9 +73,6 @@ private:
 
 	/** Refreshes the panel asset views widgets. */
 	void Refresh();
-
-	/** Unique pointer to the property change transaction. */
-	TUniquePtr<FScopedTransaction> PropertyChangeTransaction;
 
 	/** Reference to the container box for grooms. */
 	TSharedPtr<SVerticalBox> GroomsBox;
