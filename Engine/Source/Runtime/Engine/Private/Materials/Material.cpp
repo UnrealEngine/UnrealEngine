@@ -417,6 +417,16 @@ public:
 		});
 	}
 
+	virtual void StartCacheUniformExpressions() const override
+	{
+		Material->StartCacheUniformExpressions();
+	}
+
+	virtual void FinishCacheUniformExpressions() const override
+	{
+		Material->FinishCacheUniformExpressions();
+	}
+
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
 		const FMaterialRenderProxy* Fallback = &GetFallbackRenderProxy();
@@ -1385,6 +1395,16 @@ void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray
 			}
 		}
 	}
+}
+
+void UMaterial::StartCacheUniformExpressions() const
+{
+	bCachingUniformExpressions = true;
+}
+
+void UMaterial::FinishCacheUniformExpressions() const
+{
+	bCachingUniformExpressions = false;
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -5943,11 +5963,11 @@ void UMaterial::BeginDestroy()
 	if (DefaultMaterialInstance || ResourcesToDestroy.Num() > 0)
 	{
 		ReleasedByRT = false;
-		FMaterialRenderProxy* LocalResource = DefaultMaterialInstance;
-		FThreadSafeBool* Released = &ReleasedByRT;
+
 		ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)(
-			[ResourcesToDestroy = MoveTemp(ResourcesToDestroy), LocalResource, Released](FRHICommandListImmediate& RHICmdList) mutable
+			[ResourcesToDestroy = MoveTemp(ResourcesToDestroy), this](FRHICommandListImmediate& RHICmdList) mutable
 		{
+			FMaterialRenderProxy* LocalResource = DefaultMaterialInstance;
 			if (LocalResource)
 			{
 				LocalResource->MarkForGarbageCollection();
@@ -5962,7 +5982,14 @@ void UMaterial::BeginDestroy()
 			// Release the references before assigning the bool below.
 			ResourcesToDestroy.Empty();
 
-			*Released = true;
+			// And remove from deferred uniform expression cache queue if it's in that
+			if (bCachingUniformExpressions)
+			{
+				LocalResource->CancelCacheUniformExpressions();
+				bCachingUniformExpressions = false;
+			}
+
+			ReleasedByRT = true;
 		});
 	}
 }

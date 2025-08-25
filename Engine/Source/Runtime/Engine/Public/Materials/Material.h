@@ -1206,6 +1206,9 @@ private:
 	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
 	FThreadSafeBool ReleasedByRT;
 
+	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
+	mutable bool bCachingUniformExpressions = false;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bSavedCachedExpressionData_DEPRECATED;
@@ -1426,6 +1429,9 @@ public:
 	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
 #endif // WITH_EDITOR
 
+	/** Tracking of in-flight uniform expression cache update operations for the DefaultMaterialInstance, for thread safety destroying the resource. */
+	void StartCacheUniformExpressions() const;
+	void FinishCacheUniformExpressions() const;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/**
