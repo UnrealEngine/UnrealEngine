@@ -63,18 +63,25 @@ namespace PCGElementHelpers
 		OutPrimaryCollections.Reset();
 		OutCommonCollection.TaggedData.Reset();
 
-		TArray<FPCGPinProperties> RequiredPins = Settings->AllInputPinProperties().FilterByPredicate([](const FPCGPinProperties& Props) { return Props.IsRequiredPin(); });
-
 		// Early out
+		if (Mode == EPCGElementExecutionLoopMode::NotALoop)
+		{
+			return false;
+		}
+
+		TArray<FPCGPinProperties> RequiredPins = Settings->InputPinProperties();
+		RequiredPins.RemoveAll([](const FPCGPinProperties& Props) { return !Props.IsRequiredPin(); });
+
+		// Early out if the single pin criteria is not met. Normally this is an implementer issue
 		if (Mode == EPCGElementExecutionLoopMode::SinglePrimaryPin && RequiredPins.Num() != 1)
 		{
 			return false;
 		}
 
-		TArray<FName> RequiredPinLabels;
+		TArray<FName, TInlineAllocator<4>> RequiredPinLabels;
 		Algo::Transform(RequiredPins, RequiredPinLabels, [](const FPCGPinProperties& Props) { return Props.Label; });
 
-		TArray<FPCGDataCollection> DataPerRequiredPin;
+		TArray<FPCGDataCollection, TInlineAllocator<4>> DataPerRequiredPin;
 		DataPerRequiredPin.SetNum(RequiredPinLabels.Num());
 
 		for (int32 DataIndex = 0; DataIndex < Collection.TaggedData.Num(); ++DataIndex)
@@ -129,6 +136,39 @@ namespace PCGElementHelpers
 				for (int32 RequiredPinIndex = 0; RequiredPinIndex < DataPerRequiredPin.Num(); ++RequiredPinIndex)
 				{
 					OutPrimaryCollections[DataIndex].TaggedData.Add(DataPerRequiredPin[RequiredPinIndex].TaggedData[DataIndex]);
+				}
+			}
+		}
+		else if (Mode == EPCGElementExecutionLoopMode::PrimaryPinAndBroadcastablePins)
+		{
+			// Idea - behaves like the matching primary pins, but we'll move out the data from pins that have a single data instead.
+			int32 NumberOfData = DataPerRequiredPin[0].TaggedData.Num();
+
+			// In this case, we'll just validate that the values match, and that the other required pins don't have extraneous data too.
+			for (int32 RequiredPinIndex = 1; RequiredPinIndex < DataPerRequiredPin.Num(); ++RequiredPinIndex)
+			{
+				const int32 DataCountOnPin = DataPerRequiredPin[RequiredPinIndex].TaggedData.Num();
+				if (DataCountOnPin != 1 && DataCountOnPin != NumberOfData)
+				{
+					return false;
+				}
+			}
+
+			OutPrimaryCollections.SetNum(NumberOfData);
+
+			for (int32 RequiredPinIndex = 0; RequiredPinIndex < DataPerRequiredPin.Num(); ++RequiredPinIndex)
+			{
+				if (DataPerRequiredPin[RequiredPinIndex].TaggedData.Num() == NumberOfData)
+				{
+					for (int32 DataIndex = 0; DataIndex < NumberOfData; ++DataIndex)
+					{
+						OutPrimaryCollections[DataIndex].TaggedData.Add(DataPerRequiredPin[RequiredPinIndex].TaggedData[DataIndex]);
+					}
+				}
+				else
+				{
+					ensure(DataPerRequiredPin[RequiredPinIndex].TaggedData.Num() == 1);
+					OutCommonCollection.TaggedData.Append(DataPerRequiredPin[RequiredPinIndex].TaggedData);
 				}
 			}
 		}
@@ -369,10 +409,7 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 			InputToOutputResults.Key = PrimaryDataCollection;
 			InputToOutputResults.Value = SubCollectionOutput;
 
-			for (int32 SubDataIndex = PrimaryDataCollection.TaggedData.Num() - 1; SubDataIndex >= 0; --SubDataIndex)
-			{
-				Context->InputData.TaggedData.RemoveAt(PrimaryDataCollection.TaggedData[SubDataIndex].OriginalIndex);
-			}
+			Context->InputData.TaggedData.RemoveAll([&PrimaryDataCollection](const FPCGTaggedData& Data) { return PrimaryDataCollection.TaggedData.Contains(Data); });
 		}
 	}
 
@@ -634,20 +671,20 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 
 		for (const FPCGDataCollection& PrimaryDataCollection : PrimaryDataCollections)
 		{
-			if (PrimaryDataCollection.TaggedData.IsEmpty() || PrimaryDataCollection.TaggedData[0].OriginalIndex == INDEX_NONE)
+			if (PrimaryDataCollection.TaggedData.IsEmpty())
+			{
+				continue;
+			}
+			
+			const int32 OriginalIndex = PrimaryDataCollection.TaggedData[0].OriginalIndex;
+
+			if (OriginalIndex == INDEX_NONE)
 			{
 				continue;
 			}
 
 			FPCGDataCollection SubCollectionOutput;
-			for (int32 DataIndex = 0; DataIndex < Context->OutputData.TaggedData.Num(); ++DataIndex)
-			{
-				const FPCGTaggedData& TaggedData = Context->OutputData.TaggedData[DataIndex];
-				if (TaggedData.OriginalIndex == PrimaryDataCollection.TaggedData[0].OriginalIndex)
-				{
-					SubCollectionOutput.TaggedData.Add(Context->OutputData.TaggedData[DataIndex]);
-				}
-			}
+			SubCollectionOutput.TaggedData = Context->OutputData.TaggedData.FilterByPredicate([OriginalIndex](const FPCGTaggedData& TaggedData) { return TaggedData.OriginalIndex == OriginalIndex; });
 
 			bool bCacheable = true;
 
@@ -688,17 +725,21 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 			// Since we've assigned original indices up front, we should be able to respect this here.
 			const FPCGDataCollection& CachedInputData = Context->CachedInputToOutputInternalResults[CachedCollectionIndex].Key;
 			const int32 CacheInputOriginalIndex = (CachedInputData.TaggedData.IsEmpty() ? INDEX_NONE : CachedInputData.TaggedData[0].OriginalIndex);
-			const int32 InsertInputIndex = CacheInputOriginalIndex != INDEX_NONE ? Context->InputData.TaggedData.IndexOfByPredicate([CacheInputOriginalIndex](const FPCGTaggedData& TaggedData) { return TaggedData.OriginalIndex > CacheInputOriginalIndex; }) : INDEX_NONE;
 
-			if (InsertInputIndex != INDEX_NONE)
+			for (const FPCGTaggedData& CachedInput : CachedInputData.TaggedData)
 			{
-				Context->InputData.TaggedData.Insert(CachedInputData.TaggedData, InsertInputIndex);
-			}
-			else
-			{
-				Context->InputData.TaggedData.Append(CachedInputData.TaggedData);
-			}
+				const int32 InsertInputIndex = CacheInputOriginalIndex != INDEX_NONE ? Context->InputData.TaggedData.IndexOfByPredicate([InputIndex = CachedInput.OriginalIndex](const FPCGTaggedData& TaggedData) { return TaggedData.OriginalIndex > InputIndex; }) : INDEX_NONE;
 
+				if (InsertInputIndex != INDEX_NONE)
+				{
+					Context->InputData.TaggedData.Insert(CachedInput, InsertInputIndex);
+				}
+				else
+				{
+					Context->InputData.TaggedData.Add(CachedInput);
+				}
+			}
+			
 			// Note: we're modifying the context data, but it will not be reused after
 			FPCGDataCollection& CachedOutputData = Context->CachedInputToOutputInternalResults[CachedCollectionIndex].Value;
 

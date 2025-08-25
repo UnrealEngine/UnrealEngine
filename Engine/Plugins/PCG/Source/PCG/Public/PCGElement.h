@@ -74,6 +74,8 @@ enum class EPCGElementExecutionLoopMode : uint8
 	SinglePrimaryPin,
 	/** Loops on matching indices on required pin(s). */
 	MatchingPrimaryPins,
+	/** Loops on matching indices on required pin(s), but the second+ pin can have a single entry. E.g. 1:1, N:N or N:1 */
+	PrimaryPinAndBroadcastablePins,
 	/** Cartesian loop on required pins. */
 	// CartesianPins // TODO
 };
