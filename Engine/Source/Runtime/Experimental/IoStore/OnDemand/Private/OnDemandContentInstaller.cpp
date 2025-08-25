@@ -1127,7 +1127,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		ResolvedChunkCount,
 		InstallResult.Progress.TotalContentSize,
 		static_cast<uint64>(InstallRequest.HttpRequestHandles.Num()),
-		InstallResult.Progress.TotalInstallSize,
+		InstallResult.Progress.CurrentInstallSize,
 		CacheHitRatio,
 		DurationCycles,
 		Request.ErrorCode);
