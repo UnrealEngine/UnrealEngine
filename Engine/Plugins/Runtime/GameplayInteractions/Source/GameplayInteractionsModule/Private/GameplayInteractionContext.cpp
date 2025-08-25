@@ -19,9 +19,10 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 	{
 		if (const UStateTree* PrevTree = Definition->GetStateTree())
 		{
-			if (PrevTree != StateTree)
+			FStateTreeReadOnlyExecutionContext PrevStateTreeContext(ContextActor, PrevTree, StateTreeInstanceData);
+			if (PrevStateTreeContext.GetStateTreeRunStatus() == EStateTreeRunStatus::Running && PrevTree != StateTree)
 			{
-				UE_LOG(LogGameplayInteractions, Error, TEXT("Trying to activate interaction with different root State Tree!"));
+				UE_LOG(LogGameplayInteractions, Error, TEXT("Trying to activate interaction with different root State Tree while the previous tree is still running!"));
 				return false;
 			}
 		}
