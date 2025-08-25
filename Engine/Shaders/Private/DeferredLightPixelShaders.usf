@@ -279,7 +279,8 @@ void DeferredLightPixelMain(
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 	const bool bMaterialIsLit = SubstratePixelHeader.ClosureCount > 0;	// This test is also enough to exclude sky pixels
 	#else
-	FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(InputParams.ScreenUV);
+	const bool bForceUnlitOrDefaultLit = SUBSTRATE_FASTPATH;
+	FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(InputParams.ScreenUV, true, bForceUnlitOrDefaultLit);
 	const FGBufferData GBuffer = ScreenSpaceData.GBuffer;
 	const bool bMaterialIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
 	#endif

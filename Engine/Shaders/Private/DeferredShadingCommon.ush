@@ -1153,10 +1153,10 @@ float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
 
 // @param UV - UV space in the GBuffer textures (BufferSize resolution)
 // TOOD: need to find a way to make this more convenient.
-FGBufferData GetGBufferDataFromSceneTextures(float2 UV, bool bGetNormalizedNormal = true)
+FGBufferData GetGBufferDataFromSceneTextures(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
 {
 #if GBUFFER_REFACTOR
-	return DecodeGBufferDataSceneTextures(UV,bGetNormalizedNormal);
+	return DecodeGBufferDataSceneTextures(UV,bGetNormalizedNormal,bForceUnlitOrDefaultLit);
 #else
 	float4 GBufferA = GBufferATexture.SampleLevel(GBufferATextureSampler, UV, 0);
 	float4 GBufferB = GBufferBTexture.SampleLevel(GBufferBTextureSampler, UV, 0);
@@ -1189,10 +1189,10 @@ uint GetSceneLightingChannel(uint2 PixelCoord)
 }
 
 // @param UV - UV space in the GBuffer textures (BufferSize resolution)
-FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true)
+FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
 {
 #if GBUFFER_REFACTOR
-	return DecodeGBufferDataUV(UV,bGetNormalizedNormal);
+	return DecodeGBufferDataUV(UV,bGetNormalizedNormal,bForceUnlitOrDefaultLit);
 #else
 	float4 GBufferA = Texture2DSampleLevel(SceneTexturesStruct.GBufferATexture, SceneTexturesStruct_GBufferATextureSampler, UV, 0);
 	float4 GBufferB = Texture2DSampleLevel(SceneTexturesStruct.GBufferBTexture, SceneTexturesStruct_GBufferBTextureSampler, UV, 0);
@@ -1232,11 +1232,11 @@ uint GetShadingModelId(float2 UV)
 }
 
 // @param UV - UV space in the GBuffer textures (BufferSize resolution)
-FScreenSpaceData GetScreenSpaceData(float2 UV, bool bGetNormalizedNormal = true)
+FScreenSpaceData GetScreenSpaceData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
 {
 	FScreenSpaceData Out;
 
-	Out.GBuffer = GetGBufferData(UV, bGetNormalizedNormal);
+	Out.GBuffer = GetGBufferData(UV, bGetNormalizedNormal, bForceUnlitOrDefaultLit);
 	float4 ScreenSpaceAO = Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, UV, 0);
 
 	Out.AmbientOcclusion = ScreenSpaceAO.r;

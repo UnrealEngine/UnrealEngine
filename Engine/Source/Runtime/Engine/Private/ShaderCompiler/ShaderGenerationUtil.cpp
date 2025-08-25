@@ -1164,7 +1164,8 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 	FullStr += TEXT(",\n\tuint CustomStencil");
 	FullStr += TEXT(",\n\tfloat SceneDepth");
 	FullStr += TEXT(",\n\tbool bGetNormalizedNormal");
-	FullStr += TEXT(",\n\tbool bChecker)\n");
+	FullStr += TEXT(",\n\tbool bChecker");
+	FullStr += TEXT(",\n\tbool bForceUnlitOrDefaultLit = false)\n");
 
 	FullStr += TEXT("{\n");
 
@@ -1349,6 +1350,8 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 		}
 	}
 
+	FullStr += TEXT("\tif(bForceUnlitOrDefaultLit && Ret.ShadingModelID != 0) Ret.ShadingModelID = 1;\n");
+
 	FullStr += TEXT("\tRet.WorldTangent = AnisotropicData.xyz;\n");
 	FullStr += TEXT("\tRet.Anisotropy = AnisotropicData.w;\n");
 
@@ -1411,7 +1414,7 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 
 	FullStr += TEXT("// @param PixelPos relative to left top of the rendertarget (not viewport)\n");
 
-	FullStr += FString::Printf(TEXT("FGBufferData DecodeGBufferData%s(%s %s, bool bGetNormalizedNormal = true)\n"),
+	FullStr += FString::Printf(TEXT("FGBufferData DecodeGBufferData%s(%s %s, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)\n"),
 		Suffix.GetCharArray().GetData(),
 		CoordType.GetCharArray().GetData(),
 		CoordName.GetCharArray().GetData());
@@ -1580,9 +1583,10 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 	FullStr += TEXT(",\n\t\tCustomStencil");
 	FullStr += TEXT(",\n\t\tSceneDepth");
 	FullStr += TEXT(",\n\t\tbGetNormalizedNormal");
-	FullStr += FString::Printf(TEXT(",\n\t\t%s(%s));\n"),
+	FullStr += FString::Printf(TEXT(",\n\t\t%s(%s)"),
 					CheckerFunc.GetCharArray().GetData(),
 					CoordName.GetCharArray().GetData());
+	FullStr += TEXT(",\n\t\tbForceUnlitOrDefaultLit);\n");
 
 	FullStr += TEXT("\n");
 	FullStr += TEXT("\treturn Ret;\n");

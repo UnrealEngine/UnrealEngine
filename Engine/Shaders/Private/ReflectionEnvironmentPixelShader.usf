@@ -429,8 +429,9 @@ void ReflectionEnvironmentSkyLighting(
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 	const bool bMaterialIsLit = SubstratePixelHeader.ClosureCount > 0;	// This test is also enough to exclude sky pixels
 	#else
+	const bool bForceUnlitOrDefaultLit = SUBSTRATE_FASTPATH;
+	const FGBufferData GBuffer = GetGBufferDataFromSceneTextures(BufferUV, true, bForceUnlitOrDefaultLit);
 	FScreenSpaceData ScreenSpaceData;
-	const FGBufferData GBuffer = GetGBufferDataFromSceneTextures(BufferUV);
 	ScreenSpaceData.GBuffer = GBuffer;
 	ScreenSpaceData.AmbientOcclusion = 1.0f; // Used, fetched from AmbientOcclusionTexture.
 	const bool bMaterialIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
