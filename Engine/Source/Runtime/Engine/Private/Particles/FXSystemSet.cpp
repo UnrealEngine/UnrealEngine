@@ -208,7 +208,6 @@ void FFXSystemSet::OnMarkPendingKill()
 	{
 		FXSystem->OnMarkPendingKill();
 	}
-	FXSystems.Empty();
 
 	FFXSystemInterface::OnMarkPendingKill();
 }
