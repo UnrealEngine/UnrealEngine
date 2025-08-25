@@ -261,6 +261,10 @@ uint ExtractSubsurfaceProfileIntWithInvalid(float2 UV,float Depth)
 	{
 		uint2 PosOfSampledUV = ConvertUVPos2Input0GridPos(UV);
 		ProfileID = ProfileIdTexture[PosOfSampledUV];
+#if SUBSTRATE_GBUFFER_FORMAT == 1
+		//When Depth > 0, the profile id is valid, SSS_PROFILE_ID_PERPIXEL is compressed as SSS_PROFILE_ID_INVALID due to Profile ID caching texture being R8.
+		ProfileID = (ProfileID == SSS_PROFILE_ID_INVALID) ? SSS_PROFILE_ID_PERPIXEL : ProfileID; 
+#endif
 	}
 	return ProfileID;
 }
@@ -639,6 +643,10 @@ void BuildIndirectDispatchArgsCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 uint GetSubsurfaceType(uint ProfileId)
 {
+#if SUBSTRATE_GBUFFER_FORMAT==1
+	// We don't have a bit to indicate which SSS implementation to use, so default to TYPE_BURLEY that uses AFIS. This is default behavior previously.
+	if (ProfileId == SSS_PROFILE_ID_PERPIXEL) return TYPE_BURLEY;
+#endif
 	return GetSubsurfaceProfileUseBurley(ProfileId) ? TYPE_BURLEY : TYPE_SEPARABLE;
 }
 

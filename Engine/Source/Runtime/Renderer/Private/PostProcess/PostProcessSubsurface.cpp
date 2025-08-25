@@ -265,10 +265,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 uint32 GetSSSMipmapsMinTileCount(const FViewInfo& View)
 {
-	const int32 MinGenerateMipsTileCount = FMath::Max(0, CVarSSSMipmapsMinTileCount.GetValueOnRenderThread());
-	// When using Substrate and Adaptive GBuffer format, we support per-pixel MFP, which requires to run Burley categorization. 
-	// This forces Burley to run even when a limited number of tile requires MIPs/Burley in order to output the correct look
-	return Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()) ? 0u : MinGenerateMipsTileCount;
+	return FMath::Max(0, CVarSSSMipmapsMinTileCount.GetValueOnRenderThread());
 }
 
 FSubsurfaceParameters GetSubsurfaceCommonParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures)
