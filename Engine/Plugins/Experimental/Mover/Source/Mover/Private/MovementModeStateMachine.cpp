@@ -207,10 +207,6 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		// Transfer any queued moves into the starting state. They'll be started during the move generation.
 		FlushQueuedMovesToGroup(WorkingSubstepStartData.SyncState.LayeredMoves);
 		OutputState.SyncState.LayeredMoves = WorkingSubstepStartData.SyncState.LayeredMoves;
-		
-		ActivateQueuedMoves(WorkingSubstepStartData.SyncState.LayeredMoveInstances);
-		WorkingSubstepStartData.SyncState.LayeredMoveInstances.PopulateMissingActiveMoveLogic(*MoverComp->GetRegisteredMoves());
-		OutputState.SyncState.LayeredMoveInstances = WorkingSubstepStartData.SyncState.LayeredMoveInstances;
 
 		FlushQueuedModifiersToGroup(WorkingSubstepStartData.SyncState.MovementModifiers);
 		OutputState.SyncState.MovementModifiers = WorkingSubstepStartData.SyncState.MovementModifiers;
@@ -253,7 +249,6 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		}
 		
 		FLayeredMoveGroup& CurrentLayeredMoves = OutputState.SyncState.LayeredMoves;
-		FLayeredMoveInstanceGroup& CurrentActiveLayeredMoves = OutputState.SyncState.LayeredMoveInstances;
 
 		// Gather any layered move contributions
 		FProposedMove CombinedLayeredMove;
@@ -262,8 +257,6 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		MoverComp->MovementMixer->ResetMixerState();
 		
 		TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves(SubTimeStep, MoverComp, SimBlackboard);
-		CurrentActiveLayeredMoves.FlushMoveArrays(SubTimeStep, SimBlackboard);
-		bHasLayeredMoveContributions = CurrentActiveLayeredMoves.GenerateMixedMove(WorkingSubstepStartData, SubTimeStep, *MoverComp->MovementMixer, SimBlackboard, CombinedLayeredMove);
 
 		// Tick and accumulate all active moves
 		// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.
@@ -486,11 +479,6 @@ void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* Sync
 	}
 
 	{
-		FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
-		QueuedLayeredMoveInstances.Empty();
-	}
-	
-	{
 		FRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
 		QueuedInstantEffects.Empty();
 	}
@@ -532,11 +520,6 @@ void UMovementModeStateMachine::QueueInstantMovementEffect_Internal(const FSched
 {
 	ensure(!IsInGameThread());
 	QueueInstantMovementEffect(ScheduledInstantMovementEffect);
-}
-
-void UMovementModeStateMachine::QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove)
-{
-	QueuedLayeredMoveInstances.Add(LayeredMove);
 }
 
 void UMovementModeStateMachine::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
@@ -687,21 +670,6 @@ void UMovementModeStateMachine::FlushQueuedMovesToGroup(FLayeredMoveGroup& Group
 		}
 		
 		QueuedLayeredMoves.Empty();
-	}
-}
-
-void UMovementModeStateMachine::ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group)
-{
-	FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
-
-	if (!QueuedLayeredMoveInstances.IsEmpty())
-	{
-		for (TSharedPtr<FLayeredMoveInstance>& QueuedMove : QueuedLayeredMoveInstances)
-		{
-			Group.QueueLayeredMove(QueuedMove);
-		}
-		
-		QueuedLayeredMoveInstances.Empty();
 	}
 }
 

@@ -3,69 +3,10 @@
 #pragma once
 
 #include "LayeredMove.h"
-#include "LayeredMoveBase.h"
 #include "LaunchMove.generated.h"
 
 #define UE_API MOVER_API
 
-USTRUCT(Blueprintable)
-struct FLaunchMoveActivationParams : public FLayeredMoveActivationParams
-{
-	GENERATED_BODY()
-
-	/** Velocity to apply to the updated component. Could be additive or overriding depending on MixMode setting. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(ForceUnits="cm/s"))
-	FVector LaunchVelocity = FVector::ZeroVector;
-
-	// Optional movement mode name to force the actor into before applying the impulse velocity.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	FName ForceMovementMode = NAME_None;
-	
-};
-
-USTRUCT(Blueprintable)
-struct FLaunchMoveData : public FLayeredMoveInstancedData
-{
-	GENERATED_BODY()
-
-	//@todo DanH: This is boilerplate begging for a macro
-	virtual FLayeredMoveInstancedData* Clone() const override { return new FLaunchMoveData(*this); }
-	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-	
-	/** Velocity to apply to the updated component. Could be additive or overriding depending on MixMode setting. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(ForceUnits="cm/s"))
-	FVector LaunchVelocity = FVector::ZeroVector;
-
-	/** Optional movement mode name to force the actor into before applying the impulse velocity. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	FName ForceMovementMode;
-	
-	virtual void ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams) override;
-	
-	virtual void NetSerialize(FArchive& Ar) override;
-};
-
-// TODO: Create data for this? Is it not needed?!
-UCLASS()
-class ULaunchMoveLogic : public ULayeredMoveLogic
-{
-	GENERATED_BODY()
-
-public:
-	UE_API ULaunchMoveLogic();
-
-	/** Velocity to apply to the updated component. Could be additive or overriding depending on MixMode setting. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(ForceUnits="cm/s"))
-	FVector LaunchVelocity = FVector::ZeroVector;
-
-	//@todo DanH: Should forcing a mode be an option at the root ULayeredMoveLogic?
-	/** Optional movement mode name to force the actor into before applying the impulse velocity. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	FName ForceMovementMode;
-	
-protected:
-	UE_API virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
-};
 
 /** Launch Move: provides an impulse velocity to the actor after (optionally) forcing them into a particular movement mode */
 USTRUCT(BlueprintType)

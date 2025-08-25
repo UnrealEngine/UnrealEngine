@@ -8,7 +8,6 @@
 #include "MoverTypes.h"
 #include "MoveLibrary/MovementRecord.h"
 #include "LayeredMove.h"
-#include "LayeredMoveGroup.h"
 #include "MovementModifier.h"
 #include "MoverDataModelTypes.h"
 #include "InstantMovementEffect.h"
@@ -202,10 +201,6 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
 	FLayeredMoveGroup LayeredMoves;
 
-	// Additional moves influencing our proposed motion
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
-	FLayeredMoveInstanceGroup LayeredMoveInstances;
-
 	// Additional modifiers influencing our simulation
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
 	FMovementModifierGroup MovementModifiers;
@@ -222,7 +217,6 @@ public:
 	{
 		return MovementMode == Other.MovementMode &&
 			LayeredMoves.HasSameContents(Other.LayeredMoves) &&
-			LayeredMoveInstances.HasSameContents(Other.LayeredMoveInstances) &&
 			MovementModifiers.HasSameContents(Other.MovementModifiers) &&
 			SyncStateCollection.HasSameContents(Other.SyncStateCollection);
 	}
@@ -234,7 +228,6 @@ public:
 	{
 		P.Ar << MovementMode;
 		LayeredMoves.NetSerialize(P.Ar);
-		LayeredMoveInstances.NetSerialize(P.Ar);
 		MovementModifiers.NetSerialize(P.Ar);
 
 		bool bIgnoredResult(false);
@@ -245,7 +238,6 @@ public:
 	{
 		Out.Appendf("MovementMode: %s\n", TCHAR_TO_ANSI(*MovementMode.ToString()));
 		Out.Appendf("Layered Moves: %s\n", TCHAR_TO_ANSI(*LayeredMoves.ToSimpleString()));
-		Out.Appendf("Layered Moves: %s\n", TCHAR_TO_ANSI(*LayeredMoveInstances.ToSimpleString()));
 		Out.Appendf("Movement Modifiers: %s\n", TCHAR_TO_ANSI(*MovementModifiers.ToSimpleString()));
 		SyncStateCollection.ToString(Out);
 	}
@@ -261,7 +253,6 @@ public:
 	{
 		MovementMode = To->MovementMode;
 		LayeredMoves = To->LayeredMoves;
-		LayeredMoveInstances = To->LayeredMoveInstances;
 		MovementModifiers = To->MovementModifiers;
 
 		SyncStateCollection.Interpolate(From->SyncStateCollection, To->SyncStateCollection, Pct);
@@ -274,7 +265,6 @@ public:
 		MovementMode = NAME_None;
 		SyncStateCollection.Empty();
 		LayeredMoves.Reset();
-		LayeredMoveInstances.Reset();
 		MovementModifiers.Reset();
 	}
 };
