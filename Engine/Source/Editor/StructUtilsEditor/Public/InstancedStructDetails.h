@@ -81,6 +81,10 @@ public:
 	// Called when a child is added, override to customize a child row.
 	virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) {}
 
+protected:
+	UE_API static TArray<FString> GetPropertyCategories(TSharedPtr<IPropertyHandle> PropertyHandle);
+	UE_API virtual void AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties);
+
 private:
 	UE_API void OnUserDefinedStructReinstancedHandle(const class UUserDefinedStruct& Struct);
 
