@@ -8,7 +8,7 @@
 #include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
 #include "/Plugin/FX/Niagara/Private/NiagaraTransformUtils.ush"
 
-uint NumInstances;
+uint NumAllocatedInstances;
 uint ParticleCpuCount;
 uint ParticleGpuCountOffset;
 
@@ -92,9 +92,8 @@ void UpdateMeshInstancesCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Grou
 	const uint InstanceId = PrimitiveData.InstanceSceneDataOffset + LocalInstanceId;
 
 	// In instance count bounds?	
-	if ( LocalInstanceId >= NumInstances )
+	if ( LocalInstanceId >= NumAllocatedInstances )
 	{
-		CullInstance(InstanceId);
 		return;
 	}
 

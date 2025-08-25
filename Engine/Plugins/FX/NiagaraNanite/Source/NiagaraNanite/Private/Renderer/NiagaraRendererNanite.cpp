@@ -187,7 +187,7 @@ namespace NiagaraRendererNaniteLocal
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Parameters->GPUSceneWriterParameters	= GpuSceneParams.GPUWriteParams;
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			Parameters->NumInstances				= NumInstancesEstimate;
+			Parameters->NumAllocatedInstances		= NumInstancesEstimate;
 			Parameters->ParticleCpuCount			= DataToRender->GetNumInstances();
 			Parameters->ParticleGpuCountOffset		= DataToRender->GetGPUInstanceCountBufferOffset();
 			Parameters->ParticleBufferStride		= DataToRender->GetFloatStride() / sizeof(float);
@@ -240,7 +240,7 @@ namespace NiagaraRendererNaniteLocal
 				ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 				Shader,
 				Parameters,
-				FComputeShaderUtils::GetGroupCountWrapped(Parameters->NumInstances, FNiagaraNaniteGPUSceneCS::ThreadGroupSize)
+				FComputeShaderUtils::GetGroupCountWrapped(Parameters->NumAllocatedInstances, FNiagaraNaniteGPUSceneCS::ThreadGroupSize)
 			);
 		}
 	};

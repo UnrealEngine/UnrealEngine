@@ -22,7 +22,7 @@ class FNiagaraNaniteGPUSceneCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, UE_API)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneWriterParameters, GPUSceneWriterParameters)
 
-		SHADER_PARAMETER(uint32,			NumInstances)
+		SHADER_PARAMETER(uint32,			NumAllocatedInstances)
 		SHADER_PARAMETER(uint32,			ParticleCpuCount)
 		SHADER_PARAMETER(uint32,			ParticleGpuCountOffset)
 
