@@ -9,7 +9,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStreamOptions } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStreamOptions, getStatusColors } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 
 type SessionCallback = (session: TestSessionResult) => void;
@@ -97,7 +97,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
         .map((meta) => ({key: meta.id, text: meta.getValuesExcept(commonMetaKeys).join(' / ')}))
         .toArray().sort((a, b) => a.text.localeCompare(b.text));
 
-    const scolors = dashboard.getStatusColors();
+    const scolors = getStatusColors();
     const streamViews = (!!availableStreams.length? [streams.current, streams.toCompare] : [streams.current]).map(stream => {
 
         const streamName = projectStore.streamById(stream)?.fullname ?? stream;
@@ -202,7 +202,7 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     const [expanded, setExpanded] = useState(false);
  
     const { hordeClasses, modeColors } = getHordeStyling();
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
  
     const styles = mergeStyleSets({
        metaitem: {

@@ -6,7 +6,7 @@ import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
 import { TestOutcome } from "./api";
-import { getPhaseSessionStatusColor } from "./testAutomationCommon";
+import { getPhaseSessionStatusColor, getStatusColors } from "./testAutomationCommon";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
 const _d3 = d3 as any;
@@ -47,7 +47,7 @@ export class PhaseHistoryGraph {
         const sessions = this.sessions;
         const width = 1000
 
-        const scolors = dashboard.getStatusColors();
+        const scolors = getStatusColors();
         const colors = new Map<TestOutcome, string>([
             [TestOutcome.Success, scolors.get(StatusColor.Success)!],
             [TestOutcome.Failure, scolors.get(StatusColor.Failure)!],

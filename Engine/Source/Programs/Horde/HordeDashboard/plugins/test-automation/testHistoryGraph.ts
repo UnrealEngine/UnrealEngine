@@ -5,7 +5,7 @@ import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionR
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime, msecToElapsed } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
-import { SessionValues } from "./testAutomationCommon";
+import { getStatusColors, SessionValues } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
 
@@ -69,7 +69,7 @@ export class TestHistoryGraph {
         const sessions = this.sessions;
         const width = 1000
 
-        const scolors = dashboard.getStatusColors();
+        const scolors = getStatusColors();
         const colors = new Map<TestOutcome, string>([
             [TestOutcome.Success, scolors.get(StatusColor.Success)!],
             [TestOutcome.Failure, scolors.get(StatusColor.Failure)!],
@@ -388,7 +388,7 @@ const SessionPieChart = (container: SVGGElement, session: TestSessionResult, rad
     const metaFailedFactor = Math.ceil(session.phasesFailedCount / (sessionTotalCount || 1) * 10) / 10;
     const metaUnspecifiedFactor = Math.ceil(session.phasesUnspecifiedCount / (sessionTotalCount || 1) * 10) / 10;
 
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
 
     const stack: ItemStack[] = [
         {
@@ -437,7 +437,7 @@ const SessionConcentricCircle = (container: SVGGElement, session: TestSessionRes
     let metaSuccessFactor = 1 - (metaFailedFactor + metaUnspecifiedFactor);
     metaSuccessFactor = metaSuccessFactor < 0? 0 : metaSuccessFactor
 
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
 
     const stack: ItemStack[] = [
         {

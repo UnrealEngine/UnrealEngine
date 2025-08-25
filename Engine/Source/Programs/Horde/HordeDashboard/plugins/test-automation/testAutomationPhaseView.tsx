@@ -123,7 +123,7 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                         <Stack style={{ paddingTop: 1, paddingRight: 4}}>
                             <FontIcon style={{ fontSize: 13 }} iconName={expanded ? "ChevronDown" : "ChevronRight"} />
                         </Stack>
-                        <Text style={{fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "text"}} onClick={(ev) => ev.stopPropagation()}>{phase.name}</Text>
+                        <Text style={{width: 'calc(100vw - 150px)', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "text"}} onClick={(ev) => ev.stopPropagation()}>{phase.name}</Text>
                     </Stack>
                     <Stack horizontal verticalAlign="center">
                         <Stack style={{ paddingLeft: 5, paddingRight: 4 }}>
@@ -315,6 +315,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const [jobArtifacts, setJobArtifacts] = useState<GetArtifactResponse>();
     const selectedPhase = useRef<TestPhaseStatus>();
     const failureCursor = useRef<CircularList<string>>();
+    const interruptedCursor = useRef<CircularList<string>>();
     const warningCursor = useRef<CircularList<string>>();
     const phaseCursor = useRef<CircularList<string>>();
     const listRef = useRef<List>();
@@ -329,6 +330,9 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
         const failures = phases.filter((p) => p.outcome !== TestPhaseOutcome.Success && p.outcome !== TestPhaseOutcome.NotRun && p.outcome !== TestPhaseOutcome.Skipped).map((p) => p.key) ?? [];
         failureCursor.current = new CircularList(failures);
         failureCursor.current.setCursor(selectedPhase.current?.key);
+        const interrupted = phases.filter((p) => p.outcome === TestPhaseOutcome.Interrupted).map((p) => p.key) ?? [];
+        interruptedCursor.current = new CircularList(interrupted);
+        interruptedCursor.current.setCursor(selectedPhase.current?.key);
         phaseCursor.current = new CircularList(phases.map((p) => p.key));
         phaseCursor.current.setCursor(selectedPhase.current?.key);
         const warnings = phases.filter((p) => p.outcome !== TestPhaseOutcome.Success && p.hasWarning).map((p) => p.key) ?? [];
@@ -402,15 +406,15 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
 
     const hordeTheme = getHordeTheme();
     const eventStyles = getEventStyling();
-    const buttonNoneTextColor = dashboard.darktheme ? "#949898" : "#616e85";
-    const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
-    const failureButtonTextColor = errorColorPref && isBright(errorColorPref) ? "#2d3f5f" : "#F9F9FB";
-    const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
-    const warningButtonTextColor = warningColorPref && isBright(warningColorPref) ? "#2d3f5f" : "#F9F9FB";
+    const buttonNoneTextColor = dashboard.darktheme ? "#616e85" : "#949898";
+    const failureButtonTextColor = "#F9F9FB";
+    const interruptedButtonTextColor = failureButtonTextColor;
+    const warningButtonTextColor = failureButtonTextColor;
 
     const failureEnabled = !!failureCursor.current?.length;
     const failureText = failureEnabled ? failureCursor.current!.length.toString() : "No";
 
+    const interruptedEnabled = !!interruptedCursor.current?.length;
     const warningEnabled = !!warningCursor.current?.length;
 
     const testId = sessionDetails?.test?.id ?? testDataId;
@@ -500,6 +504,30 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                 }
                             </Stack>
 
+                            {interruptedEnabled &&
+                                <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
+                                    <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
+                                        <TooltipHost content='Navigate to next interrupted'>
+                                            <DefaultButton
+                                                className={eventStyles.interruptedButton}
+                                                style={{ color: interruptedButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
+                                                text={`${interruptedCursor.current?.length}${(failureCursor.current?.length ?? 0) === 0 ? " Interrupted" : ""}`}
+                                                onClick={() => interruptedCursor.current && handler.setSearchParam('phase', interruptedCursor.current.next())} >
+                                                <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
+                                            </DefaultButton>
+                                        </TooltipHost>
+                                        <div style={{backgroundColor: interruptedButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
+                                    </Stack>
+                                    <TooltipHost content={'Navigate to previous interrupted'}>
+                                        <IconButton
+                                            className={eventStyles.interruptedButton}
+                                            style={{ color: interruptedButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
+                                            iconProps={{ iconName: 'ChevronUp' }}
+                                            onClick={() => interruptedCursor.current && handler.setSearchParam('phase', interruptedCursor.current.back())} />
+                                    </TooltipHost>
+                                </Stack>
+                            }
+
                             {warningEnabled &&
                                 <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                     <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
@@ -507,7 +535,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                             <DefaultButton
                                                 className={eventStyles.warningButton}
                                                 style={{ color: warningButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
-                                                text={`${warningCursor.current?.length}${(failureCursor.current?.length ?? 0) === 0 ? (warningCursor.current?.length ?? 0) > 1 ? " Warnings" : " Warning" : ""}`}
+                                                text={`${warningCursor.current?.length}${(failureCursor.current?.length ?? interruptedCursor.current?.length ?? 0) === 0 ? (warningCursor.current?.length ?? 0) > 1 ? " Warnings" : " Warning" : ""}`}
                                                 onClick={() => warningCursor.current && handler.setSearchParam('phase', warningCursor.current.next())} >
                                                 <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
                                             </DefaultButton>

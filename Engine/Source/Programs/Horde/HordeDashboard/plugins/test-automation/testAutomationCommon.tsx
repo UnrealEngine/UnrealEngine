@@ -91,6 +91,23 @@ const getStyles = () => {
    return styles;
 }
 
+let _colors: Map<StatusColor, string> | undefined = undefined;
+
+export const getStatusColors = (): Map<StatusColor, string> => {
+
+    const dashboardStatusColors = dashboard.getStatusColors();
+
+    const colors = _colors ?? new Map<StatusColor, string>([
+        [StatusColor.Success, dashboardStatusColors.get(StatusColor.Success)!],
+        [StatusColor.Warnings, dashboardStatusColors.get(StatusColor.Warnings)!],
+        [StatusColor.Failure, dashboardStatusColors.get(StatusColor.Failure)!],
+        [StatusColor.Skipped,  dashboard.darktheme ? "#c5c4c3ff" : "#a1a1a1ff"],
+        [StatusColor.Unspecified, "#515151ff"]
+    ]);
+
+    return colors;
+}
+
 export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
     const optionsWithSelectAll = [...options];
@@ -171,7 +188,7 @@ export const SessionStatusBar = (session: TestSessionResult | TestSessionDetails
     const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && metaFailedFactor < 1 && metaUnspecifiedFactor < 1;
     if (!bDisplayBar) return undefined
 
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
 
     const stack: StatusBarStack[] = [
         {
@@ -232,7 +249,7 @@ export const SessionStatusPie = (session: TestSessionResult, radius: number): JS
     const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && (metaFailedFactor + metaUnspecifiedFactor) < 1;
     if (!bDisplayBar) return;
 
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
 
     const stack: StatusBarStack[] = [
         {
@@ -280,7 +297,7 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
     const unspecifiedFactor = Math.ceil(phasesUnspecifiedCount / totalCount * 100) / 100;
     const skippedFactor = Math.ceil(phasesSkippedCount / totalCount * 100) / 100;
 
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
 
     const stack: StatusBarStack[] = [
         {
@@ -309,7 +326,7 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
 }
 
 export const SessionValues = (session: TestSessionResult, style?: any): JSX.Element => {
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
     return <Text style={style}>
                 {!!session.phasesUnspecifiedCount && <span style={{color: statusColors.get(StatusColor.Unspecified)}}> Unspecified: {session.phasesUnspecifiedCount}</span>}
                 {!!session.phasesFailedCount && <span style={{color: statusColors.get(StatusColor.Failure)}}> Failed: {session.phasesFailedCount}</span>}
@@ -318,7 +335,7 @@ export const SessionValues = (session: TestSessionResult, style?: any): JSX.Elem
 }
 
 export const getPhaseSessionStatusColor = (phase: PhaseSessionResult | TestPhaseStatus) => {
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
     let color = statusColors.get(StatusColor.Unspecified)!
     switch(phase.outcome) {
         case TestPhaseOutcome.Skipped:
@@ -336,7 +353,7 @@ export const getPhaseSessionStatusColor = (phase: PhaseSessionResult | TestPhase
 }
 
 export const getTestSessionStatusColor = (test: TestSessionResult | TestSessionDetails) => {
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
     let color = statusColors.get(StatusColor.Success);
     if (test.outcome === TestOutcome.Failure) {
         color = statusColors.get(StatusColor.Failure);
@@ -446,19 +463,13 @@ export type ICheckListOption = IContextualMenuItem & {
 }
 
 export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
-    const statusColors = dashboard.getStatusColors();
+    const statusColors = getStatusColors();
     return [
         {
             key: TestOutcome.Unspecified,
             text: 'Unspecified',
             checked: true,
             color: statusColors.get(StatusColor.Unspecified)
-        },
-        {
-            key: TestOutcome.Skipped,
-            text: 'Skipped',
-            checked: true,
-            color: statusColors.get(StatusColor.Skipped)
         },
         {
             key: TestOutcome.Failure,
@@ -471,6 +482,12 @@ export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
             text: 'Passed',
             checked: true,
             color: statusColors.get(StatusColor.Success)
+        },
+        {
+            key: TestOutcome.Skipped,
+            text: 'Skipped',
+            checked: true,
+            color: statusColors.get(StatusColor.Skipped)
         },
     ]
 }

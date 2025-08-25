@@ -9,17 +9,16 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { DashboardPreference } from "horde/backend/Api";
 import { isBright } from "horde/base/utilities/colors";
-import { PhaseArtifactsModal, styles } from "./testAutomationCommon";
+import { PhaseArtifactsModal, styles, getStatusColors } from "./testAutomationCommon";
 
 let eventStyles: any = undefined;
 export const getEventStyling = () => {
     if (eventStyles) return eventStyles;
 
-    const colors = dashboard.getStatusColors();
+    const colors = getStatusColors();
     const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
-    const errorHighlight = errorColorPref ? isBright(errorColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
     const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
-    const warningHighlight = warningColorPref ? isBright(warningColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
+    const highlight = dashboard.darktheme ? "brightness(1.2)" : "brightness(0.9)";
 
     const eventClass = mergeStyles({
         fontSize: "12px",
@@ -49,7 +48,20 @@ export const getEventStyling = () => {
             selectors: {
                 ':active,:hover': {
                     backgroundColor: warningColorPref ? warningColorPref : "#E7C144",
-                    filter: warningHighlight
+                    filter: highlight
+                }
+            }
+        },
+        interruptedButton: {
+            minWidth: 16,
+            backgroundColor: colors.get(StatusColor.Unspecified)!,
+            borderStyle: "hidden",
+            color: "#FFFFFF",
+            selectors: {
+                ':active,:hover': {
+                    color: "#FFFFFF",
+                    backgroundColor: colors.get(StatusColor.Unspecified)!,
+                    filter: highlight
                 }
             }
         },
@@ -61,7 +73,7 @@ export const getEventStyling = () => {
                 ':active,:hover': {
                     color: "#FFFFFF",
                     backgroundColor: errorColorPref ? errorColorPref : "#DC3C37",
-                    filter: errorHighlight
+                    filter: highlight
                 }
             }
         },
@@ -77,7 +89,7 @@ export const getEventStyling = () => {
             borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B",
             selectors: {
                 ':active,:hover': {
-                    filter: errorHighlight
+                    filter: highlight
                 }
             }
         },
