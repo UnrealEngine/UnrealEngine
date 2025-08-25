@@ -14,7 +14,7 @@ namespace uLang
 {
 namespace
 {
-TOptional<uint64_t> GetIntegerDefinitionValue(TSPtr<CExprDefinition> ExprDefinition, CSemanticProgram& SemanticProgram)
+TOptional<uint64_t> GetIntegerDefinitionValue(TSPtr<CExprDefinition> ExprDefinition, const CSemanticProgram& SemanticProgram)
 {
     const CNormalType& ArgType = ExprDefinition->GetResultType(SemanticProgram)->GetNormalType();
     if (const CIntType* IntArg = ArgType.AsNullable<CIntType>())
@@ -47,7 +47,7 @@ CSymbol GetArgumentName(TSPtr<CExprDefinition> ExprDefinition)
 
 } // namespace anonymous
 
-TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttribute, CSemanticProgram& SemanticProgram)
+TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttribute, const CSemanticProgram& SemanticProgram)
 {
     if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailableAttribute._Expression))
     {
@@ -67,7 +67,7 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttr
     return TOptional<uint64_t>{};
 }
 
-TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, CSemanticProgram& SemanticProgram)
+TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, const CSemanticProgram& SemanticProgram)
 {
     ULANG_ASSERTF(SemanticProgram._availableClass, "Available class definition not found");
 
@@ -101,7 +101,7 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
 //    C := class { Value:int=42 }
 // The combined available-version for Value is 3000 given it's parent context. This also applies if there
 // are multiple versions at different containing scopes - the final applicable version is the most-restrictive one.
-uint64_t CalculateCombinedAvailableAttributeVersion(const CDefinition& Definition, CSemanticProgram& SemanticProgram)
+uint64_t CalculateCombinedAvailableAttributeVersion(const CDefinition& Definition, const CSemanticProgram& SemanticProgram)
 {
     // have we already calculated the combined @available version for this definition?
     if (TOptional<uint64_t> CachedVersion = Definition.GetCombinedAvailableVersion())
@@ -134,7 +134,7 @@ uint64_t CalculateCombinedAvailableAttributeVersion(const CDefinition& Definitio
     return CombinedResult;
 }
 
-bool IsDefinitionAvailableAtVersion(const CDefinition& Definition, uint64_t Version, CSemanticProgram& SemanticProgram)
+bool IsDefinitionAvailableAtVersion(const CDefinition& Definition, uint64_t Version, const CSemanticProgram& SemanticProgram)
 {
     uint64_t AttributeVersion = CalculateCombinedAvailableAttributeVersion(Definition, SemanticProgram);
     return AttributeVersion <= Version;

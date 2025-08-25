@@ -56,24 +56,15 @@ public:
     {
         using namespace Verse::Vst;
         TSRef<Snippet> DigestSnippet = TSRef<Snippet>::New(_Package._Name);
-        _Usings.Reset();
+
+        TGuardValue UsingsGuard{_Usings, {}};
 
         // Do the actual generation work
         GenerateForScope(*_Package._RootModule->GetModule(), DigestSnippet);
 
         // Prepend a list of required using declarations
-        for (const CUTF8String& UsingPath : _Usings)
-        {
-            TSRef<Macro> UsingMacro = TSRef<Macro>::New(
-                NullWhence(),
-                GenerateUseOfIntrinsic("using"),
-                ClauseArray{ TSRef<Clause>::New(
-                    TSRef<PathLiteral>::New(UsingPath, NullWhence()).As<Node>(),
-                    NullWhence(),
-                    Clause::EForm::NoSemicolonOrNewline) });
-            UsingMacro->SetNewLineAfter(true);
-            DigestSnippet->AppendChildAt(UsingMacro, 0);
-        }
+        PrependUsings(*DigestSnippet);
+
         // Finally, generate the code
         OutDigestCode = Verse::PrettyPrintVst(DigestSnippet);
 
@@ -158,20 +149,27 @@ private:
 
         TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
 
-        if (!GenerateForScope(Module, InnerClause))
         {
-            // TODO: (yiliang.siew) This hack is so that we don't produce module definitions for modules whose clauses
-            // are empty. We should probably just always prune modules that have no significant children (i.e. comments, empty modules, etc.).
-            // This flag is always set for the asset manifest.
-            if (_Package._bTreatModulesAsImplicit)
+            TGuardValue UsingsGuard{_Usings, {}};
+
+            if (!GenerateForScope(Module, InnerClause))
             {
-                return false;
+                // TODO: (yiliang.siew) This hack is so that we don't produce module definitions for modules whose clauses
+                // are empty. We should probably just always prune modules that have no significant children (i.e. comments, empty modules, etc.).
+                // This flag is always set for the asset manifest.
+                if (_Package._bTreatModulesAsImplicit)
+                {
+                    return false;
+                }
+                const bool bModuleHasPartInThisPackage = Module.GetParts().ContainsByPredicate([this](const CModulePart* ModulePart){return ModulePart->GetIrPackage() == &_Package;});
+                if (!bModuleHasPartInThisPackage)
+                {
+                    return false;
+                }
             }
-            const bool bModuleHasPartInThisPackage = Module.GetParts().ContainsByPredicate([this](const CModulePart* ModulePart){return ModulePart->GetIrPackage() == &_Package;});
-            if (!bModuleHasPartInThisPackage)
-            {
-                return false;
-            }
+
+            // Prepend a list of required using declarations
+            PrependUsings(*InnerClause);
         }
 
         // Generate definition for this module
@@ -204,6 +202,22 @@ private:
         Parent->AppendChild(DefinitionVst);
 
         return true;
+    }
+
+    void PrependUsings(Verse::Vst::Node& Node) const
+    {
+        for (const CUTF8String& UsingPath : _Usings)
+        {
+            TSRef<Verse::Vst::Macro> UsingMacro = TSRef<Verse::Vst::Macro>::New(
+                NullWhence(),
+                GenerateUseOfIntrinsic("using"),
+                Verse::Vst::ClauseArray{TSRef<Verse::Vst::Clause>::New(
+                    TSRef<Verse::Vst::PathLiteral>::New(UsingPath, NullWhence()).As<Verse::Vst::Node>(),
+                    NullWhence(),
+                    Verse::Vst::Clause::EForm::NoSemicolonOrNewline)});
+            UsingMacro->SetNewLineAfter(true);
+            Node.AppendChildAt(UsingMacro, 0);
+        }
     }
 
     bool GenerateForModuleAlias(const CModuleAlias& ModuleAlias, const TSRef<Verse::Vst::Node>& Parent) const
@@ -1300,16 +1314,14 @@ private:
     const CClass* GetClassForExpression(TSPtr<CExpressionBase> Expression) const
     {
         const CNormalType& ExpressionResultType = Expression->GetResultType(_Program)->GetNormalType();
-
         if (const CClass* Class = ExpressionResultType.AsNullable<CClass>())
         {
             return Class;
         }
-        else if (const CTypeType* TypeType = ExpressionResultType.AsNullable<CTypeType>())
+        if (const CTypeType* TypeType = ExpressionResultType.AsNullable<CTypeType>())
         {
             return TypeType->PositiveType()->GetNormalType().AsNullable<CClass>();
         }
-
         return nullptr;
     }
 
@@ -1660,6 +1672,8 @@ private:
             return;
         }
 
+        DeclareDependencyOnScope(*AttributeClass);
+
         TSRef<Node> MacroInst = GenerateForExpression(AttributeExpr);
         MacroInst->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
 
@@ -1699,6 +1713,8 @@ private:
         }
 
         const CDefinition* AttributeDefinition = AttributeClass->Definition();
+
+        DeclareDependencyOnScope(*AttributeClass);
 
         // SOL-972 & SOL-2577: Some attributes are implemented as a function and a class, and they can't have the same name.
         // The function has the same name as the attribute, and is what we need here.
@@ -2098,8 +2114,12 @@ private:
                 if (!_bIncludeEpicInternalDefinitions && UsingPackage->_VerseScope == EVerseScope::InternalAPI)
                 {
                     _Diagnostics->AppendGlitch(
-                        SGlitchResult(EDiagnostic::ErrDigest_DisallowedUsing, uLang::CUTF8String("Package `%s` is publicly visible but its public interface depends on package `%s` which is not publicly visible.",
-                            *_Package._Name, *UsingPackage->_Name)),
+                        SGlitchResult(
+                            EDiagnostic::ErrDigest_DisallowedUsing,
+                            uLang::CUTF8String("Package `%s` is publicly visible but its public interface depends on `%s` from package `%s` which is not publicly visible.",
+                            *_Package._Name,
+                            *Scope.GetScopePath('/', CScope::EPathMode::PrefixSeparator),
+                            *UsingPackage->_Name)),
                         _CurrentGlitchAst);
                 }
                 else
