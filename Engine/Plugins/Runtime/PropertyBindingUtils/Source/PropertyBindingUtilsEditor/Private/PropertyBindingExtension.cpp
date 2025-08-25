@@ -1143,7 +1143,7 @@ bool IsPropertyBindable(const FProperty& Property)
 bool FPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
 {
 	const FProperty* Property = InPropertyHandle.GetProperty();
-	if (Property == nullptr || Property->HasAnyPropertyFlags(CPF_PersistentInstance | CPF_EditorOnly | CPF_Config | CPF_Deprecated))
+	if (Property == nullptr || Property->HasAnyPropertyFlags(GetDisallowedPropertyFlags()))
 	{
 		return false;
 	}
@@ -1460,6 +1460,11 @@ void FPropertyBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBi
 bool FPropertyBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
 {
 	return true;
+}
+
+uint64 FPropertyBindingExtension::GetDisallowedPropertyFlags() const
+{
+	return CPF_PersistentInstance | CPF_EditorOnly | CPF_Config | CPF_Deprecated;
 }
 
 bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const
