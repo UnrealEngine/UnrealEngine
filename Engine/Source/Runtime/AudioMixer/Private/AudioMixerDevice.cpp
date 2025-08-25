@@ -128,7 +128,7 @@ FAutoConsoleVariableRef CVarMuteAudio(
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 
-UE_TRACE_EVENT_BEGIN(Audio, SubmixLoadedOnTraceStart)
+UE_TRACE_EVENT_BEGIN(Audio, SubmixAlivePing)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
 	UE_TRACE_EVENT_FIELD(double, Timestamp)
@@ -382,17 +382,22 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	void FMixerDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
+		SendSubmixesAlivePing();
+	}
+
+	void FMixerDevice::SendSubmixesAlivePing()
+	{
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
 			auto TraceSubmixLoadedMessage = [this](const FMixerSubmixPtr& InSubmix)
 			{
-				UE_TRACE_LOG(Audio, SubmixLoadedOnTraceStart, AudioChannel)
-					<< SubmixLoadedOnTraceStart.DeviceId(DeviceID)
-					<< SubmixLoadedOnTraceStart.SubmixId(GetTypeHash(InSubmix->GetPathName()))
-					<< SubmixLoadedOnTraceStart.Timestamp(FPlatformTime::Cycles64())
-					<< SubmixLoadedOnTraceStart.Name(*InSubmix->GetPathName())
-					<< SubmixLoadedOnTraceStart.NumChannels(InSubmix->NumChannels);
+				UE_TRACE_LOG(Audio, SubmixAlivePing, AudioChannel)
+					<< SubmixAlivePing.DeviceId(DeviceID)
+					<< SubmixAlivePing.SubmixId(GetTypeHash(InSubmix->GetPathName()))
+					<< SubmixAlivePing.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixAlivePing.Name(*InSubmix->GetPathName())
+					<< SubmixAlivePing.NumChannels(InSubmix->NumChannels);
 			};
 
 			Submixes.Iterate([this, &TraceSubmixLoadedMessage](const FSubmixMap::FPair& SubmixPair)
@@ -411,6 +416,17 @@ namespace Audio
 					TraceSubmixLoadedMessage(RequiredSubmix);
 				}
 			}
+		}
+	}
+
+	void FMixerDevice::UpdateSubmixesAlivePingTime()
+	{
+		SubmixesAlivePingTimeSec += AudioClockDelta;
+
+		if (SubmixesAlivePingTimeSec > SubmixesAlivePingWaitTimeSec)
+		{
+			SendSubmixesAlivePing();
+			SubmixesAlivePingTimeSec = 0.0;
 		}
 	}
 
@@ -788,6 +804,10 @@ namespace Audio
 				AudioClock = 0.0;
 				AudioClockDelta = (double)OpenStreamParams.NumFrames / OpenStreamParams.SampleRate;
 				AudioClockTimingData.UpdateTime = 0.0;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				SubmixesAlivePingTimeSec = 0.0;
+#endif //UE_AUDIO_PROFILERTRACE_ENABLED
 
 				PluginInitializationParams.NumSources = SourceManagerInitParams.NumSources;
 				PluginInitializationParams.SampleRate = SampleRate;
@@ -1228,6 +1248,10 @@ namespace Audio
 
 		// Update the audio clock
 		UpdateAudioClock();
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		UpdateSubmixesAlivePingTime();
+#endif //UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// notify interested parties
 		NotifyAudioDevicePostRender(RenderInfo);

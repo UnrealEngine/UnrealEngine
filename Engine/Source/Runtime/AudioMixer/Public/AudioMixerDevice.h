@@ -409,6 +409,8 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+		void SendSubmixesAlivePing();
+		void UpdateSubmixesAlivePingTime();
 
 		void RegisterSubmixEnvelopeFollowerCVars();
 		void UnregisterSubmixEnvelopeFollowerCVars();
@@ -501,6 +503,9 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
+
+		double SubmixesAlivePingTimeSec = 0.0;
+		static constexpr double SubmixesAlivePingWaitTimeSec = 1.0;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		/** Whether or not we generate output audio to test multi-platform mixer. */

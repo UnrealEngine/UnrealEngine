@@ -76,9 +76,9 @@ namespace UE::Audio::Insights
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
-				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixLoadedOnTraceStart");
-				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "SubmixHasActivity");
+				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixAlivePing");
 				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixLoaded");
+				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "SubmixHasActivity");
 				Builder.RouteEvent(RouteId_EnvelopeValues, "Audio", "SubmixEnvelopeValues");
 				Builder.RouteEvent(RouteId_Unloaded,       "Audio", "SubmixUnloaded");
 			}
