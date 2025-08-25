@@ -122,7 +122,6 @@ public:
 
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override
 	{
-		Super::CreateRenderThreadResources(RHICmdList);
 		if (TransformProviderData != nullptr && TransformProviderData->GetTransformProviderID() == TransformProviderId)
 		{
 			TransformProviderProxy = TransformProviderData->CreateRenderThreadResources(this, GetScene(), RHICmdList);
@@ -131,6 +130,7 @@ public:
 		{
 			TransformProviderProxy = nullptr;
 		}
+		Super::CreateRenderThreadResources(RHICmdList);
 	}
 
 	virtual void DestroyRenderThreadResources() override
