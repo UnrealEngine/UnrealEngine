@@ -5,6 +5,7 @@
 #include "MassEntityTestTypes.h"
 #include "MassEntityTemplate.h"
 #include "MassEntityTemplateRegistry.h"
+#include "MassObserverNotificationTypes.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -189,6 +190,42 @@ IMPLEMENT_AI_INSTANT_TEST(FEntityTemplate_Modified, "System.Mass.EntityTemplate.
 //	}
 //};
 //IMPLEMENT_AI_INSTANT_TEST(FEntityTemplate_Modified, "System.Mass.EntityTemplate.Modification");
+
+
+struct FEntityTest_BatchSetMissingFragment : FEntityTemplateBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		constexpr int32 NumToSpawn = 3;
+
+		FMassEntityTemplateData TemplateData;
+		TemplateData.AddFragment<FTestFragment_Int>();
+		TemplateData.AddFragment_GetRef<FTestFragment_Float>().Value = 3.14f;
+		TemplateData.Sort();
+
+		const FMassEntityTemplateID TemplateID = FMassEntityTemplateIDFactory::Make(FGuid::NewGuid());
+		const TSharedRef<FMassEntityTemplate>& EntityTemplate = TemplateRegistry.FindOrAddTemplate(TemplateID, MoveTemp(TemplateData));
+
+		TArray<FMassEntityHandle> CreatedEntities;
+		TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext
+			= EntityManager->BatchCreateEntities(EntityTemplate->GetArchetype(), EntityTemplate->GetSharedFragmentValues(), NumToSpawn, CreatedEntities);
+
+		// forcing archetype change for the created entities. 
+		EntityManager->BatchChangeFragmentCompositionForEntities(CreationContext->GetEntityCollections(*EntityManager.Get())
+			, {}, FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()));
+
+		{
+			AITEST_SCOPED_CHECK("Attempting to set value of fragment of type", 1);
+			TConstArrayView<FInstancedStruct> FragmentInstances = EntityTemplate->GetInitialFragmentValues();
+			EntityManager->BatchSetEntityFragmentValues(CreationContext->GetEntityCollections(*EntityManager.Get()), FragmentInstances);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityTest_BatchSetMissingFragment, "System.Mass.EntityTemplate.BatchSetMissingFragment");
 
 } // FMassEntityTemplateTest
 

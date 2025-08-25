@@ -446,18 +446,27 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 	check(FragmentSource.IsValid());
 	const UScriptStruct* FragmentType = FragmentSource.GetScriptStruct();
 	check(FragmentType);
-	const int32 FragmentIndex = FragmentIndexMap.FindChecked(FragmentType);
-	const int32 FragmentTypeSize = FragmentType->GetStructureSize();
-	const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
-	check(FragmentSourceMemory);
-	
-	for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
+	const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType);
+	if (LIKELY(FragmentIndex))
 	{
-		uint8* FragmentMemory = (uint8*)FragmentConfigs[FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart);
-		for (int i = ChunkIterator->Length; i; --i, FragmentMemory += FragmentTypeSize)
+		const int32 FragmentTypeSize = FragmentType->GetStructureSize();
+		const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
+		check(FragmentSourceMemory);
+	
+		for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 		{
-			FragmentType->CopyScriptStruct(FragmentMemory, FragmentSourceMemory);
+			uint8* FragmentMemory = (uint8*)FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart);
+			for (int i = ChunkIterator->Length; i; --i, FragmentMemory += FragmentTypeSize)
+			{
+				FragmentType->CopyScriptStruct(FragmentMemory, FragmentSourceMemory);
+			}
 		}
+	}
+	else
+	{
+		UE_LOG(LogMass, Warning
+			, TEXT("Attempting to set value of fragment of type %s, while it's not part of the archetype's composition")
+			, *FragmentType->GetName());
 	}
 }
 
