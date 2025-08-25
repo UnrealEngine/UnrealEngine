@@ -2,10 +2,11 @@
 
 #include "RHIBindlessTests.h"
 #include "RHIResourceUtils.h"
+#include "RHI.h"
 
 bool RHIBindlessTests::Test_ResourceCollection(FRHICommandListImmediate& RHICmdList)
 {
-	if (!GRHIGlobals.bSupportsBindless)
+	if (!GRHIGlobals.bSupportsBindless || !IsBindlessEnabledForAnyGraphics(RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform)))
 	{
 		return true;
 	}
