@@ -991,7 +991,8 @@ D3D12_BARRIER_SYNC GetAccessCompatibleSync(
 		std::make_unsigned_t<
 			std::underlying_type_t<D3D12_BARRIER_SYNC>>;
 
-	if (InAccess == D3D12_BARRIER_ACCESS_COMMON)
+	if (InAccess == D3D12_BARRIER_ACCESS_COMMON
+		|| InAccess == D3D12_BARRIER_ACCESS_NO_ACCESS)
 	{
 		return BitCast<D3D12_BARRIER_SYNC>(~AccessUnsignedUnderlyingType(0));
 	}
