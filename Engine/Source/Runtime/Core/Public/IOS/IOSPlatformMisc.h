@@ -12,6 +12,11 @@
 template <typename FuncType>
 class TFunction;
 
+struct FDefaultTSDelegateUserPolicy;
+
+template <typename FuncType, typename UserPolicy>
+class TMulticastDelegateRegistration;
+
 /**
 * iOS implementation of the misc OS functions
 **/
@@ -236,6 +241,25 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	}
 
 	static bool RequestDeviceCheckToken(TFunction<void(const TArray<uint8>&)> QuerySucceededFunc, TFunction<void(const FString&, const FString&)> QueryFailedFunc);
+	
+	// Information about the properties of the network that a connection uses.
+	struct FNetworkConnectionCharacteristics
+	{
+		// Indndicating whether the used network interface has a DNS server configured.
+		bool bSupportsDNS   : 1 = false;
+		// Indicating whether the used network interface can route IPv4 traffic.
+		bool bSupportsIPv4  : 1 = false;
+		// Indicating whether the used network interface can route IPv6 traffic.
+		bool bSupportsIPv6  : 1 = false;
+		// Indicating whether the used network interface is in Low Data Mode.
+		// It is applicable to both WiFi & cellular connections.
+		bool bIsConstrained : 1 = false;
+		// Indicating whether the used network interface is considered
+		// expensive, such as cellular or a personal hotspot.
+		bool bIsExpensive   : 1 = false;
+	};
+	// Thread-safe even that is fired from a task-thread.
+	static TMulticastDelegateRegistration<void(FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& OnNetworkConnectionCharacteristicsChanged();
     
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{

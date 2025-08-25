@@ -8,6 +8,7 @@
 #include "Apple/ApplePlatformMisc.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Apple/ApplePlatformCrashContext.h"
+#include "Delegates/Delegate.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformOutputDevices.h"
@@ -93,9 +94,30 @@ namespace UE::FIOSPlatformMisc
 {
 	// Used to monitor network state. Replaces the deprecated SCNetworkReachability API.
 	// Note: defined here to not force objcisims into the header which is included on non-objc platforms
-	nw_path_monitor_t PathMonitor = nullptr;
-	nw_path_t CachedNetworkPath = nullptr;
-	ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
+	static nw_path_monitor_t PathMonitor = nullptr;
+	static nw_path_t CachedNetworkPath = nullptr;
+	static ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
+
+	static TMulticastDelegate<void(::FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy> OnNetworkConnectionCharacteristicsChanged;
+
+	// This is called from a whatever task graph thread picks.
+	static void NotifyAboutNetworkConnectionCharacteristicsChange(nw_path_t InPath)
+	{
+		::FIOSPlatformMisc::FNetworkConnectionCharacteristics Details;
+		
+		Details.bSupportsDNS   = nw_path_has_dns(InPath);
+		Details.bSupportsIPv4  = nw_path_has_ipv4(InPath);
+		Details.bSupportsIPv6  = nw_path_has_ipv6(InPath);
+		Details.bIsConstrained = nw_path_is_constrained(InPath);
+		Details.bIsExpensive   = nw_path_is_expensive(InPath);
+		
+		// Path's reference count was increased to guarantee it lives
+		// til this moment of time. Refer to nw_path_monitor_set_update_handler
+		// callback below. However, we just used it, so:
+		nw_release(InPath);
+
+		OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
+	}
 
 	static ENetworkConnectionType CheckNetworkConnectionType()
 	{
@@ -159,7 +181,7 @@ namespace UE::FIOSPlatformMisc
 			}
 		}
 	}
-}
+} // UE::FIOSPlatformMisc
 
 void FIOSPlatformMisc::PlatformInit()
 {
@@ -251,7 +273,10 @@ void FIOSPlatformMisc::PlatformInit()
 		UE::FIOSPlatformMisc::PathMonitor, 
 		^(nw_path_t InPath)
 		{
-			UE_LOG(LogInit, Log, TEXT("Network path changed"));
+			bool bIsConstrained = nw_path_is_constrained(InPath);
+			bool bIsExpensive   = nw_path_is_expensive(InPath);
+
+			UE_LOG(LogInit, Log, TEXT("Network path changed (IsConstrained=%d, IsExpensive=%d)"), bIsConstrained, bIsExpensive);
 			
 			// cache the path we get
 			if (UE::FIOSPlatformMisc::PathMonitor != nullptr)
@@ -268,14 +293,28 @@ void FIOSPlatformMisc::PlatformInit()
 					UE::FIOSPlatformMisc::LastReportedNetworkType = ConnectionType;
 					FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
 						FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
-					}, TStatId(), NULL, ENamedThreads::GameThread);
+					}, TStatId(), nullptr, ENamedThreads::GameThread);
 				}
+				
+				// Adding a reference, so path survives to the task body.
+				nw_retain(InPath);
+				FFunctionGraphTask::CreateAndDispatchWhenReady(
+				// nw_path_t is actually a pointer, so captured by value.
+				[InPath] ()
+				{
+					UE::FIOSPlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
+				}, TStatId());
 			}
 		}
 	);
 	
 	nw_path_monitor_set_queue(UE::FIOSPlatformMisc::PathMonitor, dispatch_get_main_queue());
 	nw_path_monitor_start(UE::FIOSPlatformMisc::PathMonitor);
+}
+
+TMulticastDelegateRegistration<void(FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& FIOSPlatformMisc::OnNetworkConnectionCharacteristicsChanged()
+{
+	return UE::FIOSPlatformMisc::OnNetworkConnectionCharacteristicsChanged;
 }
 
 // Defines the PlatformFeatures module name for iOS, used by PlatformFeatures.h.
