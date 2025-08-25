@@ -51,8 +51,8 @@ public:
 	UE_API void SetCustomRenderPass(bool bInIsFastRenderPass);
 
 	/** Sub-passes applied during post-processing. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Post-Processing", DisplayAfter = "bCustomRenderPass"))
-	TArray<TObjectPtr<UCompositePassBase>> Postprocessing;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion", DisplayAfter = "bCustomRenderPass"))
+	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
 private:
 	/** Convenience function to access the actor-managed scene capture component. */

@@ -52,12 +52,12 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		SetCustomRenderPass(bCustomRenderPass);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Postprocessing))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, LayerPasses))
 	{
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
 			// Always add elements at the start of the array (top of the stack)
-			Algo::Rotate(Postprocessing, Postprocessing.Num() - 1);
+			Algo::Rotate(LayerPasses, LayerPasses.Num() - 1);
 		}
 	}
 }
@@ -84,21 +84,21 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 	FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
 	ExternalTexture.Texture = CaptureComponent->TextureTarget;
 	ExternalTexture.Metadata.bInvertedAlpha = true;
-	ExternalTexture.Metadata.bDistorted = false;
+	ExternalTexture.Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
 	ExternalTexture.Metadata.Encoding = UE::CompositeCore::EEncoding::Linear;
 
 	const int32 TexIndex = InContext.ExternalTextures.Num() - 1;
 	FPassInputDecl PassInput;
 	PassInput.Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + TexIndex });
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, Postprocessing);
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"));
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
 	return true;
 }
 

@@ -13,6 +13,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Passes/CompositePassDistortion.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
@@ -74,8 +75,11 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	static ConstructorHelpers::FObjectFinder<UTexture2D> DefaultMediaTexture = TEXT("/Composite/Textures/T_Composite_SMPTE_Color_Bars_16x9.T_Composite_SMPTE_Color_Bars_16x9");
 	
 	Texture = Cast<UTexture>(DefaultMediaTexture.Object);
-	bHoldoutComposite = true;
+	PlateMode = ECompositePlateMode::CompositeMesh;
 	Operation = ECompositeCoreMergeOp::Over;
+
+	// Default undistort pass for plate media going into the scene
+	ScenePasses.Add(CreateDefaultSubobject<UCompositePassDistortion>(TEXT("CompositeUndistortScenePass")));
 
 #if WITH_EDITOR
 	// If we are not the class default object...
@@ -108,9 +112,44 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 	
 	if (IsValid(Subsystem))
 	{
-		if (UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled() && bHoldoutComposite)
+		// TODO: We will need to separate the holdout feature from the custom render pass in the scene view extension, so that one can be used without the other.
+		if (UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled())
 		{
 			Subsystem->RegisterPrimitives(GetPrimitives());
+		}
+	}
+
+	{
+		// Constantly check if passes have changed to manage render targets & texture bindings on composite meshes.
+		const int32 NumValidMediaPasses = GetValidPassesNum(MediaPasses);
+		const int32 NumValidScenePasses = GetValidPassesNum(ScenePasses);
+		bool bPassesHaveChanged = false;
+
+		if (NumValidMediaPasses != CachedValidMediaPasses)
+		{
+			if (NumValidMediaPasses == 0)
+			{
+				FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
+			}
+
+			CachedValidMediaPasses = NumValidMediaPasses;
+			bPassesHaveChanged = true;
+		}
+
+		if (NumValidScenePasses != CachedValidScenePasses)
+		{
+			if (NumValidScenePasses == 0)
+			{
+				FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
+			}
+
+			CachedValidScenePasses = NumValidScenePasses;
+			bPassesHaveChanged = true;
+		}
+
+		if (bPassesHaveChanged)
+		{
+			UpdateCompositeMeshes();
 		}
 	}
 }
@@ -145,7 +184,7 @@ void UCompositeLayerPlate::PostInitProperties()
 		
 		if (ensure(IsValid(CompositeActor)))
 		{
-			CompositeActor->OnEnabledStateChange.BindUObject(this, &UCompositeLayerPlate::HandleHoldoutCompositeStateChange);
+			CompositeActor->OnEnabledStateChange.BindUObject(this, &UCompositeLayerPlate::HandleEnabledStateChange);
 		}
 	}
 }
@@ -156,11 +195,6 @@ void UCompositeLayerPlate::PostLoad()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (IsValid(Texture) && GetValidPreprocessingPassNum() > 0)
-		{
-			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, TextureProcessed, GetRenderResolution());
-		}
-
 		UpdateCompositeMeshes();
 	}
 }
@@ -169,7 +203,8 @@ void UCompositeLayerPlate::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	FCompositeRenderTargetPool::Get().ReleaseTarget(TextureProcessed);
+	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
+	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
 #if WITH_EDITOR
 	// If we are not the class default object...
@@ -197,21 +232,23 @@ void UCompositeLayerPlate::SetCompositeMeshes(TArray<AActor*> InCompositeMeshes)
 	UpdateCompositeMeshes();
 }
 
-void UCompositeLayerPlate::SetHoldoutComposite(bool bInHoldoutComposite)
+void UCompositeLayerPlate::SetPlateMode(ECompositePlateMode InPlateMode)
 {
-	if (bHoldoutComposite != bInHoldoutComposite)
+	if (PlateMode != InPlateMode)
 	{
-		bHoldoutComposite = bInHoldoutComposite;
-		
-		HandleHoldoutCompositeStateChange(bHoldoutComposite, UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
+		PlateMode = InPlateMode;
 	}
 }
 
 UTexture* UCompositeLayerPlate::GetCompositeTexture() const
 {
-	if (IsValid(TextureProcessed) && GetValidPreprocessingPassNum() > 0)
+	if (CachedValidScenePasses > 0)
+	{		
+		return GetOrCreateRenderTarget(SceneRenderTarget).Get();
+	}
+	else if (CachedValidMediaPasses > 0)
 	{
-		return TextureProcessed.Get();
+		return GetOrCreateRenderTarget(MediaRenderTarget).Get();
 	}
 	else if (IsValid(Texture))
 	{
@@ -224,20 +261,7 @@ UTexture* UCompositeLayerPlate::GetCompositeTexture() const
 #if WITH_EDITOR
 bool UCompositeLayerPlate::CanEditChange(const FProperty* InProperty) const
 {
-	bool bIsEditable = Super::CanEditChange(InProperty);
-
-	if (bIsEditable && InProperty)
-	{
-		const FName PropertyName = InProperty->GetFName();
-
-		// Always return true for enabled toggle
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
-		{
-			bIsEditable = bHoldoutComposite;
-		}
-	}
-
-	return bIsEditable;
+	return Super::CanEditChange(InProperty);
 }
 
 void UCompositeLayerPlate::PreEditChange(FProperty* PropertyThatWillChange)
@@ -269,48 +293,9 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Texture))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
 	{
-		UpdateCompositeMeshes();
-	}
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bHoldoutComposite))
-	{
-		HandleHoldoutCompositeStateChange(bHoldoutComposite, UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Preprocessing))
-	{
-		const bool bChangeWasRemoval = PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear;
-
-		if (bChangeWasRemoval)
-		{
-			if (GetValidPreprocessingPassNum() == 0)
-			{
-				FCompositeRenderTargetPool::Get().ReleaseTarget(TextureProcessed);
-			}
-		}
-		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
-		{
-			// Always add elements at the start of the array (top of the stack)
-			Algo::Rotate(Preprocessing, Preprocessing.Num() - 1);
-		}
-		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
-		{
-			if (IsValid(Texture) && !IsValid(TextureProcessed))
-			{
-				FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, TextureProcessed, GetRenderResolution());
-			}
-		}
-
-		UpdateCompositeMeshes();
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Postprocessing))
-	{
-		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
-		{
-			// Always add elements at the start of the array (top of the stack)
-			Algo::Rotate(Postprocessing, Postprocessing.Num() - 1);
-		}
+		HandleEnabledStateChange(bIsEnabled, UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
 	{
@@ -342,8 +327,6 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 					}
 				}
 			}
-
-			UpdateCompositeMeshes();
 		}
 
 		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
@@ -355,6 +338,9 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		PreEditCompositeMeshes.Reset();
 	}
+
+	// For simplicity, we make sure to update composite meshes on any property change.
+	UpdateCompositeMeshes();
 }
 
 void UCompositeLayerPlate::PostTransacted(const FTransactionObjectEvent& InTransactionEvent)
@@ -380,118 +366,143 @@ void UCompositeLayerPlate::PostTransacted(const FTransactionObjectEvent& InTrans
 				Subsystem->RegisterPrimitives(GetPrimitives());
 			}
 		}
-		else if (ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, Texture)))
-		{
-			HandleHoldoutCompositeStateChange(bHoldoutComposite, UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
-		}
 	}
 }
 #endif
+
+
+int32 UCompositeLayerPlate::FindLastValidPassIndex(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
+{
+	int32 LastValidPassIndex = INDEX_NONE;
+	
+	// Iterate backwards so that lower passes in the UI are executed first
+	for (int32 PassIndex = InPasses.Num() - 1; PassIndex >= 0; --PassIndex)
+	{
+		const TObjectPtr<UCompositePassBase>& Pass = InPasses[PassIndex];
+
+		if (IsValid(Pass) && Pass->IsActive())
+		{
+			LastValidPassIndex = PassIndex;
+		}
+	}
+
+	return LastValidPassIndex;
+}
+
+UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
+	FTraversalContext& InContext,
+	FSceneRenderingBulkObjectAllocator& InFrameAllocator,
+	TArrayView<const TObjectPtr<UCompositePassBase>> InPasses,
+	UE::CompositeCore::ResourceId TextureId,
+	UE::CompositeCore::ResourceId OriginalTextureId,
+	TFunction<TObjectPtr<UTextureRenderTarget2D>()> GetRenderTargetFn
+) const
+{
+	using namespace UE::CompositeCore;
+
+	if (InPasses.IsEmpty())
+	{
+		return TextureId;
+	}
+
+	ResourceId OutputTextureId = TextureId;
+	bool bIsFirstValidPass = true;
+	const int32 LastValidPassIndex = FindLastValidPassIndex(InPasses);
+
+	// Iterate backwards so that lower passes in the UI are executed first
+	for (int32 PassIndex = InPasses.Num() - 1; PassIndex >= 0; --PassIndex)
+	{
+		const TObjectPtr<UCompositePassBase>& Prepass = InPasses[PassIndex];
+
+		if (!IsValid(Prepass) || !Prepass->IsActive())
+		{
+			continue;
+		}
+
+		FPassInputDecl PassInput;
+
+		if (bIsFirstValidPass)
+		{
+			PassInput.Set<FPassExternalResourceDesc>({ TextureId });
+			bIsFirstValidPass = false;
+		}
+		else
+		{
+			// Default input from previous pass
+			PassInput.Set<FPassInternalResourceDesc>({});
+		}
+
+		FCompositeCorePassProxy* PrepassProxy;
+		if (Prepass->GetProxy(PassInput, InFrameAllocator, PrepassProxy))
+		{
+			if (PassIndex == LastValidPassIndex)
+			{
+				FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
+				ExternalTexture.Texture = GetRenderTargetFn();
+				ExternalTexture.Metadata.bDistorted = true;
+
+				OutputTextureId = EXTERNAL_RANGE_START_ID + static_cast<ResourceId>(InContext.ExternalTextures.Num() - 1);
+
+				PrepassProxy->DeclareOutputOverride(OutputTextureId);
+			}
+
+			InContext.PreprocessingPasses.FindOrAdd(OriginalTextureId).Add(PrepassProxy);
+		}
+	}
+
+	return OutputTextureId;
+}
 
 bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 
-	TOptional<ResourceId> TextureId;
-	TOptional<ResourceId> TextureProcessedId;
+	ResourceId TextureId = BUILT_IN_EMPTY_ID;
 
 	if (IsValid(Texture))
 	{
+		// Register source texture into the frame work context (so that post-processing passes can refer to it).
 		FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
 		ExternalTexture.Texture = Texture;
 		ExternalTexture.Metadata.bDistorted = true;
-
 		TextureId = EXTERNAL_RANGE_START_ID + static_cast<ResourceId>(InContext.ExternalTextures.Num() - 1);
+		
+		const ResourceId OriginalTextureId = TextureId;
+
+		// Add media texture pre-processing passes
+		TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
+			[this]() -> TObjectPtr<UTextureRenderTarget2D>
+			{
+				return GetOrCreateRenderTarget(MediaRenderTarget);
+			}
+		);
+
+		// Add scene-only passes. We ignore returned resource since we don't refer to it in post-processing.
+		AddPreprocessingPasses(InContext, InFrameAllocator, ScenePasses, TextureId, OriginalTextureId,
+			[this]() -> TObjectPtr<UTextureRenderTarget2D>
+			{
+				return GetOrCreateRenderTarget(SceneRenderTarget);
+			}
+		);
 	}
 
-	if (TextureId.IsSet() && IsValid(TextureProcessed))
+	if (PlateMode == ECompositePlateMode::CompositeMesh && GetValidPrimitivesNum() > 0)
 	{
-		// Iterate backwards so that lower passes in the UI are executed first
-		const int32 FirstPassIndex = Preprocessing.Num() - 1;
-
-		TOptional<int32> FirstValidPassIndex;
-		TOptional<int32> LastValidPassIndex;
-		for (int32 PassIndex = FirstPassIndex; PassIndex >= 0; --PassIndex)
-		{
-			const TObjectPtr<UCompositePassBase>& Prepass = Preprocessing[PassIndex];
-
-			if (IsValid(Prepass) && Prepass->IsActive())
-			{
-				if (!FirstValidPassIndex.IsSet())
-				{
-					FirstValidPassIndex = PassIndex;
-				}
-
-				LastValidPassIndex = PassIndex;
-			}
-		}
-
-		for (int32 PassIndex = FirstPassIndex; PassIndex >= 0; --PassIndex)
-		{
-			const TObjectPtr<UCompositePassBase>& Prepass = Preprocessing[PassIndex];
-
-			if (!IsValid(Prepass) || !Prepass->IsActive())
-			{
-				continue;
-			}
-
-			FPassInputDecl PassInput;
-			if (PassIndex == FirstValidPassIndex)
-			{
-				PassInput.Set<FPassExternalResourceDesc>({ TextureId.GetValue() });
-			}
-			else
-			{
-				// Default input from previous pass
-				PassInput.Set<FPassInternalResourceDesc>({});
-			}
-
-			FCompositeCorePassProxy* PrepassProxy;
-			if (Prepass->GetProxy(PassInput, InFrameAllocator, PrepassProxy))
-			{
-				if (PassIndex == LastValidPassIndex)
-				{
-					FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
-					ExternalTexture.Texture = TextureProcessed;
-					ExternalTexture.Metadata.bDistorted = true;
-
-					check(!TextureProcessedId.IsSet());
-					TextureProcessedId = EXTERNAL_RANGE_START_ID + static_cast<ResourceId>(InContext.ExternalTextures.Num() - 1);
-
-					PrepassProxy->DeclareOutputOverride(TextureProcessedId.GetValue());
-				}
-
-				TArray<const FCompositeCorePassProxy*>& PrepassProxies = InContext.PreprocessingPasses.FindOrAdd(TextureId.GetValue());
-				PrepassProxies.Add(PrepassProxy);
-			}
-		}
-	}
-	
-	ResourceId InputId = BUILT_IN_EMPTY_ID;
-	if (bHoldoutComposite && (GetValidPrimitivesNum() > 0))
-	{
-		InputId = BUILT_IN_CRP_ID;
-	}
-	else if (TextureProcessedId.IsSet())
-	{
-		InputId = TextureProcessedId.GetValue();
-	}
-	else if (TextureId.IsSet())
-	{
-		InputId = TextureId.GetValue();
+		// Prioritize the built-in custom render pass when enabled
+		TextureId = BUILT_IN_CRP_ID;
 	}
 
 	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ InputId });
+	PassInput.Set<FPassExternalResourceDesc>({ TextureId });
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, Postprocessing);
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("Plate"), ELensDistortionHandling::Disabled);
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("Plate"));
 	return true;
 }
 
@@ -541,15 +552,15 @@ int32 UCompositeLayerPlate::GetValidPrimitivesNum() const
 	return Count;
 }
 
-int32 UCompositeLayerPlate::GetValidPreprocessingPassNum() const
+int32 UCompositeLayerPlate::GetValidPassesNum(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
 {
 	int32 Count = 0;
 
-	for (int32 Index = 0; Index < Preprocessing.Num(); ++Index)
+	for (int32 Index = 0; Index < InPasses.Num(); ++Index)
 	{
-		const TObjectPtr<UCompositePassBase>& Prepass = Preprocessing[Index];
+		const TObjectPtr<UCompositePassBase>& Pass = InPasses[Index];
 
-		if (IsValid(Prepass) && Prepass->IsActive())
+		if (IsValid(Pass) && Pass->IsActive())
 		{
 			++Count;
 		}
@@ -643,14 +654,20 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 				*/
 				MID = InPrimitiveComponent.CreateAndSetMaterialInstanceDynamic(ElementIndex);
 			}
-
+			
+			MID->SetScalarParameterValue(TEXT("UseCompositeProjection"), static_cast<float>(PlateMode == ECompositePlateMode::CompositeMesh));
 			MID->SetTextureParameterValue(TEXT("CompositeTexture"), GetCompositeTexture());
 		}
 	}
 }
 
-void UCompositeLayerPlate::HandleHoldoutCompositeStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const
+void UCompositeLayerPlate::HandleEnabledStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const
 {
+	if (CompositeMeshes.IsEmpty())
+	{
+		return;
+	}
+
 	if (bInEnabled)
 	{
 		constexpr bool bRegisterOnly = true;
@@ -658,6 +675,7 @@ void UCompositeLayerPlate::HandleHoldoutCompositeStateChange(bool bInEnabled, UC
 
 		if (IsValid(InSubsystem))
 		{
+			// Rely on the scene view extension to mark primivites as holdout, and render them separately.
 			InSubsystem->RegisterPrimitives(GetPrimitives());
 		}
 	}
@@ -693,6 +711,16 @@ bool UCompositeLayerPlate::IsCompositeMeshActorAlreadyInUse(AActor* InCompositeM
 	}
 
 	return false;
+}
+
+TObjectPtr<UTextureRenderTarget2D> UCompositeLayerPlate::GetOrCreateRenderTarget(TObjectPtr<UTextureRenderTarget2D>& InRenderTarget) const
+{
+	if (!IsValid(InRenderTarget))
+	{
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, InRenderTarget, GetRenderResolution());
+	}
+
+	return InRenderTarget;
 }
 
 #undef LOCTEXT_NAMESPACE

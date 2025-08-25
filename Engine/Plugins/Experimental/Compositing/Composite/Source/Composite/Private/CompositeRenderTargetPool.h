@@ -40,7 +40,7 @@ public:
 	* @param InFormat Render target texture format.
 	* @return Render target object.
 	*/
-	TObjectPtr<UTextureRenderTarget2D> AcquireTarget(UObject* InAssignee, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat = ETextureRenderTargetFormat::RTF_RGBA16f);
+	TObjectPtr<UTextureRenderTarget2D> AcquireTarget(const UObject* InAssignee, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat = ETextureRenderTargetFormat::RTF_RGBA16f);
 
 	/**
 	* Conditionally acquire new or recyled render target, only if the size & format are mismatched with the current render target.
@@ -51,7 +51,7 @@ public:
 	* @param InFormat Render target texture format.
 	* @return True if the render target object was updated.
 	*/
-	bool ConditionalAcquireTarget(UObject* InAssignee, TObjectPtr<UTextureRenderTarget2D>& InOutTarget, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat = ETextureRenderTargetFormat::RTF_RGBA16f);
+	bool ConditionalAcquireTarget(const UObject* InAssignee, TObjectPtr<UTextureRenderTarget2D>& InOutTarget, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat = ETextureRenderTargetFormat::RTF_RGBA16f);
 
 	/** Check if the render target was created by the pool and is currently assigned. */
 	bool IsAssignedTarget(const TObjectPtr<UTextureRenderTarget2D>& InTarget) const;
@@ -126,6 +126,6 @@ private:
 	TMap<const FRenderTargetDesc, TArray<FPooledRenderTarget>> PooledTargets;
 
 	/** Assigned render targets (to be returned into the pool). */
-	TMap<TObjectPtr<UTextureRenderTarget2D>, TWeakObjectPtr<UObject>> AssignedTargets;
+	TMap<TObjectPtr<UTextureRenderTarget2D>, TWeakObjectPtr<const UObject>> AssignedTargets;
 };
 

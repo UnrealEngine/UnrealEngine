@@ -23,6 +23,8 @@ public:
 	/** Destructor */
 	UE_API ~UCompositePassMaterial();
 
+	UE_API virtual bool IsActive() const override;
+
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 	UE_API virtual bool NeedsSceneTextures() const override;

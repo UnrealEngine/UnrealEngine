@@ -44,7 +44,7 @@ FCompositeRenderTargetPool& FCompositeRenderTargetPool::Get()
 	return *PoolInstance;
 }
 
-TObjectPtr<UTextureRenderTarget2D> FCompositeRenderTargetPool::AcquireTarget(UObject* InAssignee, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat)
+TObjectPtr<UTextureRenderTarget2D> FCompositeRenderTargetPool::AcquireTarget(const UObject* InAssignee, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat)
 {
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
@@ -90,7 +90,7 @@ TObjectPtr<UTextureRenderTarget2D> FCompositeRenderTargetPool::AcquireTarget(UOb
 	return RenderTarget;
 }
 
-bool FCompositeRenderTargetPool::ConditionalAcquireTarget(UObject* InAssignee, TObjectPtr<UTextureRenderTarget2D>& InOutTarget, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat)
+bool FCompositeRenderTargetPool::ConditionalAcquireTarget(const UObject* InAssignee, TObjectPtr<UTextureRenderTarget2D>& InOutTarget, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat)
 {
 	if (IsValid(InOutTarget)
 		&& InOutTarget->SizeX == InSize.X
@@ -273,7 +273,7 @@ void FCompositeRenderTargetPool::Tick(float /*DeltaSeconds*/)
 
 	for (auto TargetIt = AssignedTargets.CreateIterator(); TargetIt; ++TargetIt)
 	{
-		const TWeakObjectPtr<UObject>& Assignee = TargetIt->Value;
+		const TWeakObjectPtr<const UObject>& Assignee = TargetIt->Value;
 		if (!Assignee.IsValid())
 		{
 			TargetIt.RemoveCurrent();

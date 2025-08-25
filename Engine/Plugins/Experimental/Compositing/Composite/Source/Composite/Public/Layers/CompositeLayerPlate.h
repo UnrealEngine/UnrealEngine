@@ -16,6 +16,14 @@ class UTexture;
 class FObjectPreSaveContext;
 class UTextureRenderTarget2D;
 
+/** Plate sampling & rendering mode. */
+UENUM(BlueprintType)
+enum class ECompositePlateMode : uint8
+{
+	Texture = 0 UMETA(ToolTip = "Sample the texture directly in 2D screen space."),
+	CompositeMesh = 1 UMETA(ToolTip = "Sample the composite meshes rendered in a built-in custom render pass (default). Automatic fallback to Texture."),
+};
+
 /**
 * Convenience layer for media texture integration, with additional processing options.
 * 
@@ -79,15 +87,15 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeMeshes(TArray<AActor*> InCompositeMeshes);
 
-	/** Get whether the holdout composite pipeline is active. */
+	/** Get the plate sampling & rendering mode */
 	UFUNCTION(BlueprintGetter)
-	UE_API bool IsHoldoutComposite() const { return bHoldoutComposite; }
+	UE_API ECompositePlateMode GetPlateMode() const { return PlateMode; }
 
-	/** Enable/disable the holdout composite pipeline. */
+	/** Set the plate sampling & rendering mode */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetHoldoutComposite(bool bInHoldoutComposite);
+	UE_API void SetPlateMode(ECompositePlateMode InPlateMode);
 
-	/** Returns the media texture, optionally pre-processed into a render target. */
+	/** Returns the media texture, optionally pre-processed with layer & scene-only passes into a render target. */
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UTexture* GetCompositeTexture() const;
 
@@ -101,18 +109,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 
-	/** Texture pre-processing passes, applied at the start of rendering and updating a render target. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Pre-Processing", DisallowedClasses = "/Script/Composite.CompositePassMaterial"))
-	TArray<TObjectPtr<UCompositePassBase>> Preprocessing;
+	/**
+	* Media texture pre-processing passes, applied before rendering.
+	* 
+	* The texture is replaced with an internal render target.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassMaterial, /Script/Composite.CompositePassDistortion, /Script/Composite.CompositePassFXAA, /Script/Composite.CompositePassSMAA"))
+	TArray<TObjectPtr<UCompositePassBase>> MediaPasses;
 
-	/** Sub-passes applied during post-processing on the texture or holdout composite render. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Post-Processing"))
-	TArray<TObjectPtr<UCompositePassBase>> Postprocessing;
+	/**
+	* Passes applied after media passes, onto composite meshes only.
+	* 
+	* The texture is replaced with an internal render target.
+	* 
+	* NOTE: Set the plate "Mode" to "Texture" in order to skip these scene passes during final compositing in post-processing.
+	* We now have an automatic scene pass to undistort a plate projected onto composite meshes. Using Texture mode can therefore
+	* avoid the automatic undistort -> distort pipeline.
+	*/
+	UPROPERTY(BlueprintReadWrite, Instanced, Category = "", meta = (AllowedClasses = "/Script/Composite.CompositePassDistortion"))
+	TArray<TObjectPtr<UCompositePassBase>> ScenePasses;
+
+	/** Passes applied during final compositing in post-processing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion"))
+	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
 private:
-	/** Enable holdout composite pipeline on the composite meshes. (Automatically disabled when the layer is moved above the main render.) */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsHoldoutComposite, BlueprintSetter = SetHoldoutComposite, Category = "")
-	bool bHoldoutComposite;
+	/** The plate sampling & rendering mode: direct texture sampling or separate composite mesh render. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetPlateMode, BlueprintSetter = SetPlateMode, Category = "", AdvancedDisplay, meta = (AllowPrivateAccess = true, DisplayName = "Mode"))
+	ECompositePlateMode PlateMode;
 
 private:
 	/** Update the (media) texture on all composite meshes. We also add a user asset data to track changes. */
@@ -121,19 +145,35 @@ private:
 	/** Update the (media) texture on a primitive component. */
 	void UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const;
 
-	/** Handle state change of the owner composite actor. */
-	void HandleHoldoutCompositeStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const;
+	/** Handle enabled state change to (de)activate the built-in custom render pass for composite meshes. */
+	void HandleEnabledStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const;
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
 	bool IsCompositeMeshActorAlreadyInUse(AActor* InCompositeMeshActor) const;
 
+	/** Convenience function to get or create the specified render target at composite actor resolution. */
+	TObjectPtr<UTextureRenderTarget2D> GetOrCreateRenderTarget(TObjectPtr<UTextureRenderTarget2D>& InRenderTarget) const;
+
 	/** Get number of valid primitives. */
 	int32 GetValidPrimitivesNum() const;
 
-	/** Get number of valid pre-processing passes. */
-	int32 GetValidPreprocessingPassNum() const;
+	/** Get number of valid passes. */
+	int32 GetValidPassesNum(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
 private:
+	/** Convenience function to find the last valid pass. */
+	int32 FindLastValidPassIndex(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
+
+	/** Convenience function to register pre-processing child passes. */
+	UE::CompositeCore::ResourceId AddPreprocessingPasses(
+		FTraversalContext& InContext,
+		FSceneRenderingBulkObjectAllocator& InFrameAllocator,
+		TArrayView<const TObjectPtr<UCompositePassBase>> InPasses,
+		UE::CompositeCore::ResourceId TextureId,
+		UE::CompositeCore::ResourceId OriginalTextureId,
+		TFunction<TObjectPtr<UTextureRenderTarget2D>()> GetRenderTargetFn
+	) const;
+
 #if WITH_EDITOR
 	/** Pre-edit list of registered composite meshes. */
 	TArray<TObjectPtr<AActor>> PreEditCompositeMeshes;
@@ -149,9 +189,19 @@ private:
 	void OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveContext ObjectSaveContext);
 #endif
 
-	/** Processed texture render target. Note: Should be replaced by pool-managed RT. */
-	UPROPERTY(Transient)
-	TObjectPtr<UTextureRenderTarget2D> TextureProcessed;
+	/** Processed media texture render target.*/
+	UPROPERTY(Transient, NonTransactional)
+	mutable TObjectPtr<UTextureRenderTarget2D> MediaRenderTarget;
+
+	/** Processed media texture with additional passes only for scene composite meshes.*/
+	UPROPERTY(Transient, NonTransactional)
+	mutable TObjectPtr<UTextureRenderTarget2D> SceneRenderTarget;
+
+	/** Cached number of valid media passes. */
+	int32 CachedValidMediaPasses = 0;
+
+	/** Cached number of valid scene passes. */
+	int32 CachedValidScenePasses = 0;
 };
 
 #undef UE_API

@@ -436,13 +436,12 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 			if (PropertyChangedChainEvent.PropertyChain.Num() <= 1)
 			{
-				// We only activate the holdout composite pipeline if the plate layer is below the main render
 				for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
 				{
 					if (UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayers[Index]))
 					{
-						const bool bHoldoutComposite = Index > MainRenderIndex;
-						PlateLayer->SetHoldoutComposite(bHoldoutComposite);
+						// For user convenience when dragging layers, we disable the composite mesh pipeline if the plate layer runs after the main render.
+						PlateLayer->SetPlateMode(Index > MainRenderIndex ? ECompositePlateMode::CompositeMesh : ECompositePlateMode::Texture);
 					}
 				}
 			}

@@ -82,7 +82,7 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 			FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
 			ExternalTexture.Texture = Component->TextureTarget;
 			ExternalTexture.Metadata.bInvertedAlpha = true;
-			ExternalTexture.Metadata.bDistorted = false;
+			ExternalTexture.Metadata.bDistorted = Component->ShowFlags.LensDistortion;
 			ExternalTexture.Metadata.Encoding = UE::CompositeCore::EEncoding::Linear;
 
 			int32 TexIndex = InContext.ExternalTextures.Num() - 1;

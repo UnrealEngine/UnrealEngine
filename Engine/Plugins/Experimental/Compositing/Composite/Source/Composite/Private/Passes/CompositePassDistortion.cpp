@@ -2,8 +2,10 @@
 
 #include "Passes/CompositePassDistortion.h"
 
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "CameraCalibrationSubsystem.h"
+#include "CompositeActor.h"
 #include "LensDistortionSceneViewExtension.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
@@ -161,20 +163,49 @@ UCompositePassDistortion::UCompositePassDistortion(const FObjectInitializer& Obj
 
 UCompositePassDistortion::~UCompositePassDistortion() = default;
 
-bool UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+void UCompositePassDistortion::PostInitProperties()
 {
-	TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe> SVE;
-	UCameraCalibrationSubsystem* SubSystem = GEngine ? GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>() : nullptr;
-	if (!SubSystem)
+	Super::PostInitProperties();
+
+	UCameraCalibrationSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>() : nullptr;
+	if (Subsystem)
 	{
-		return false;
+		LensDistortionSVE = Subsystem->GetSceneViewExtension();
+	}
+}
+
+bool UCompositePassDistortion::IsActive() const
+{
+	bool bIsDistortionActive = false;
+
+	if (Super::IsActive())
+	{
+		static IConsoleVariable* PaniniCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LensDistortion.Panini.D"));
+		if (LensDistortionSVE && LensDistortionSVE->HasDistortionState_AnyThread())
+		{
+			bIsDistortionActive = true;
+		}
+		else if (PaniniCVar->GetFloat() > 0.01f)
+		{
+			bIsDistortionActive = true;
+		}
 	}
 
-	FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-	Proxy->Distortion = Distortion;
-	Proxy->LensDistortionSVE = SubSystem->GetSceneViewExtension();
+	return bIsDistortionActive;
+}
 
-	OutProxy = Proxy;
-	return true;
+bool UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+{
+	if (IsActive())
+	{
+		FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+		Proxy->Distortion = Distortion;
+		Proxy->LensDistortionSVE = LensDistortionSVE;
+
+		OutProxy = Proxy;
+		return true;
+	}
+
+	return false;
 }
 
