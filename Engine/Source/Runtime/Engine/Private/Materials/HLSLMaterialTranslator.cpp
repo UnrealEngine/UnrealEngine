@@ -8439,7 +8439,9 @@ void FHLSLMaterialTranslator::UseSceneTextureId(ESceneTextureId SceneTextureId, 
 		const bool bSceneTextureRequiresSM5 = SceneTextureId == PPI_WorldNormal;
 		if (bSceneTextureRequiresSM5)
 		{
-			ErrorUnlessFeatureLevelSupported(ERHIFeatureLevel::SM5);
+			// Minimum requirement for mobile supporting SM5 nodes is ES3_1.
+			ERHIFeatureLevel::Type RequiredFeatureLevel = MobileSupportsSM5MaterialNodes(Platform) ? ERHIFeatureLevel::ES3_1 : ERHIFeatureLevel::SM5;
+			ErrorUnlessFeatureLevelSupported(RequiredFeatureLevel);
 		}
 
 		if (SceneTextureId == PPI_WorldNormal && Material->HasNormalConnected() && !IsUsingDBuffers(Platform))

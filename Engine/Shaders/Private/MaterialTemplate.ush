@@ -3396,6 +3396,15 @@ float4 SceneTextureFetchFunc(FMaterialPixelParameters Parameters, int SceneTextu
 	return SceneTextureFetchFunc(Parameters, SceneTextureIndex, float2(PixelOffsetX, PixelOffsetY));
 }
 
+float4 SceneTextureLookupCommon(FMaterialPixelParameters Parameters, float2 UV, int SceneTextureIndex, bool bFiltered)
+{
+#if SHADING_PATH_MOBILE
+	return MobileSceneTextureLookup(Parameters, SceneTextureIndex, UV);
+#else
+	return SceneTextureLookup(UV, SceneTextureIndex, bFiltered);
+#endif
+}
+
 // SceneTextureLookup function used by new translator.  Shading path agnostic, and handles conditional application of exposure scale, so generated code doesn't need to vary.
 float4 SceneTextureLookup(FMaterialPixelParameters Parameters, float2 UV, int SceneTextureIndex, bool bFiltered)
 {
