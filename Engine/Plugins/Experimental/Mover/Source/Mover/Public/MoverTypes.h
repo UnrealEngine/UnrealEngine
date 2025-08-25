@@ -278,6 +278,20 @@ struct FMoverDataCollection
 		return *(static_cast<T*>(AddDataByType(T::StaticStruct())));
 	}
 
+	/** Find data of a specific type in the collection (mutable version). If not found, a new default instance will be added. Outputs if the state was added or not. */
+	template <typename T>
+	T& FindOrAddMutableDataByType(bool& bOutAdded)
+	{
+		if (T* ExistingData = FindMutableDataByType<T>())
+		{
+			bOutAdded = false;
+			return *ExistingData;
+		}
+
+		bOutAdded = true;
+		return *(static_cast<T*>(AddDataByType(T::StaticStruct())));
+	}
+
 	/** Adds this data instance to the collection, taking ownership of it. If an existing data struct of the same type is already there, it will be removed first. */
 	UE_API void AddOrOverwriteData(const TSharedPtr<FMoverDataStructBase> DataInstance);
 

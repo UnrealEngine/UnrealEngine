@@ -22,18 +22,23 @@ struct FSmoothWalkingState : public FMoverDataStructBase
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 
-
-	// Acceleration of internal spring model
+	// Acceleration of internal velocity spring
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector Accel = FVector::ZeroVector;
+	FVector SpringAcceleration = FVector::ZeroVector;
 
+	// Intermediate velocity which the velocity spring tracks as a target
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
 	FVector IntermediateVelocity = FVector::ZeroVector;
 
+	// Intermediate facing direction when using a double spring
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector TurningAccel = FVector::ZeroVector;
+	FQuat IntermediateFacing = FQuat::Identity;
 
-	// Angular velocity of internal spring model in radians per second
+	// Angular velocity of the intermediate spring when using a double spring
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector IntermediateAngularVelocity = FVector::ZeroVector;
+
+	// Angular velocity of rotational spring model in radians per second
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
 	FVector CurrentAngularVelocity = FVector::ZeroVector;
 };
