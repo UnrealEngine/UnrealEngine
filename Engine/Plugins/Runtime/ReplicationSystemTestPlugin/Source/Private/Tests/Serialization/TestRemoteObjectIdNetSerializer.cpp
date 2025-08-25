@@ -39,7 +39,7 @@ FRemoteObjectIdNetSerializerConfig FTestRemoteObjectIdNetSerializer::SerializerC
 
 UE_NET_TEST_FIXTURE(FTestRemoteObjectIdNetSerializer, HasTestValues)
 {
-	UE_NET_ASSERT_GT_MSG(TestValues.Num(), SIZE_T(0), "No test values found");
+	UE_NET_ASSERT_GT_MSG(TestValues.Num(), 0, "No test values found");
 }
 
 UE_NET_TEST_FIXTURE(FTestRemoteObjectIdNetSerializer, TestIsEqual)
