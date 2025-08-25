@@ -54,6 +54,8 @@ public:
 
 	UE_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 	
+	UE_API void QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove);
+
  	UE_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 
  	UE_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
@@ -88,6 +90,9 @@ protected:
 	/** Moves that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
 	TArray<TSharedPtr<FLayeredMoveBase>> QueuedLayeredMoves;
 
+	/** Moves that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
+ 	TArray<TSharedPtr<FLayeredMoveInstance>> QueuedLayeredMoveInstances;
+ 	
  	/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick.  Access covered by lock. */
  	TArray<FScheduledInstantMovementEffect> QueuedInstantEffects;
 
@@ -111,6 +116,8 @@ private:
 	UE_API void ConstructDefaultModes();
 	UE_API void AdvanceToNextMode();
 	UE_API void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
+	// Flushes queued ActiveLayeredMoves to FLayeredMoveInstanceGroup for this frame
+ 	UE_API void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
  	UE_API void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
  	UE_API void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
  	UE_API void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);

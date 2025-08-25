@@ -10,6 +10,7 @@
 #include "MovementMode.h"
 #include "MoverTypes.h"
 #include "LayeredMove.h"
+#include "LayeredMoveBase.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "MoveLibrary/ConstrainedMoveUtils.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
@@ -223,6 +224,58 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	TObjectPtr<UMovementMixer> MovementMixer;
 
+	const TArray<TObjectPtr<ULayeredMoveLogic>>* GetRegisteredMoves() const;
+	
+	/** Registers layered move logic */
+	template <typename MoveT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT>)>
+	void RegisterMove(TSubclassOf<MoveT> MoveClass = MoveT::StaticClass())
+	{
+		K2_RegisterMove(MoveClass);
+	}
+
+	/** Registers layered move logic */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Register Move")
+	void K2_RegisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass);
+
+	/** Registers an array of layered move logic classes */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Register Moves")
+	void K2_RegisterMoves(TArray<TSubclassOf<ULayeredMoveLogic>> MoveClasses);
+	
+	/** Unregisters layered move logic */
+	template <typename MoveT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT>)>
+	void UnregisterMove(TSubclassOf<MoveT> MoveClass = MoveT::StaticClass())
+	{
+		K2_UnregisterMove(MoveClass);
+	}
+
+	/** Unregisters layered move logic */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Unregister Move")
+	void K2_UnregisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass);
+	
+	template <typename MoveT, typename ActivationParamsT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT> && std::is_base_of_v<typename MoveT::MoveDataType::ActivationParamsType, ActivationParamsT>)>
+	bool QueueLayeredMoveActivationWithContext(const ActivationParamsT& ActivationParams, TSubclassOf<MoveT> MoveClass = MoveT::StaticClass())
+	{
+		return MakeAndQueueLayeredMove(MoveClass, &ActivationParams);
+	}
+	
+	/**
+	 * Queues a layered move for activation.
+	 * Takes a Activation Context which provides context to set Layered Move Data.
+	 * Make sure Activation Context type matches layered Move Data
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false"), DisplayName = "Queue Layered Move Activation With Context")
+	bool K2_QueueLayeredMoveActivationWithContext(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, UPARAM(DisplayName="Layered Move Activation Context") const int32& MoveAsRawData);
+	DECLARE_FUNCTION(execK2_QueueLayeredMoveActivationWithContext);
+
+	/**
+ 	 * Queues a layered move for activation.
+ 	 * Takes NO Activation Context meaning the layered move will be activated using default Move Data.
+ 	 * Note: Changing Move Data is still possible in the layered move logic itself
+ 	 * See QueueLayeredMoveActivationWithContext for activating a layered move with context
+ 	 */
+	UFUNCTION(BlueprintCallable, Category = Mover, meta = (AllowAbstract = "false"))
+	bool QueueLayeredMoveActivation(TSubclassOf<ULayeredMoveLogic> MoveLogicClass);
+	
 	/**
 	 * Queue a layered move to start during the next simulation frame. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
 	 * @param LayeredMove			The move to queue, which must be a LayeredMoveBase sub-type. 
@@ -288,6 +341,7 @@ public:
 	MOVER_API void ClearQueuedInstantMovementEffects();
 	// Queue an instant movement effect in async mode. Do not use on the game thread.
 	void QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
+
 protected:
 	// Queue a scheduled instant movement effect. Thread safe, can be used outside the game thread.
 	void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
@@ -614,6 +668,9 @@ public:	// Queries
 	
 protected:
 
+	// Called before each simulation tick. Broadcasts OnPreSimulationTick delegate.
+	void PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd);
+	
 	/** Makes this component and owner actor reflect the state of a particular frame snapshot. This occurs after simulation ticking, as well as during a rollback before we resimulate forward.
 	  @param bRebaseBasedState	If true and the state was using based movement, it will use the current game world base pos/rot instead of the captured one. This is necessary during rollbacks.
 	*/
@@ -726,7 +783,21 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<URollbackBlackboard_InternalWrapper> RollbackBlackboard_InternalWrapper = nullptr;	// This is a thin layer for use only by in-simulation users
 
+	/**
+	 * Layered moves registered on this component that can be activated regardless of the current mode
+	 * Changes to this array or its contents occur ONLY during PreSimulationTick to ensure threadsafe access during async simulations.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ULayeredMoveLogic>> RegisteredMoves;
+
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<ULayeredMoveLogic>> MovesPendingRegistration;
+
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<ULayeredMoveLogic>> MovesPendingUnregistration;
 	
+	/** Helper function for making Queueing and making Layered Moves */
+	bool MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams);
 	
 private:
 	/** Collection of settings objects that are shared between movement modes. This list is automatically managed based on the @MovementModes contents. */
