@@ -293,6 +293,27 @@ private:
 	UPROPERTY(EditAnywhere, Replicated, Category = Spline, meta=(EditCondition="bLoopPositionOverride"))
 	float LoopPosition;
 
+private:
+	
+	/** Material used for rendering spline segments. */
+	UPROPERTY(Transient)
+	TSoftObjectPtr<UMaterialInterface> LineMaterial = nullptr;
+
+	/** Material used for rendering spline points. */
+	UPROPERTY(Transient)
+	TSoftObjectPtr<UMaterialInterface> PointMaterial = nullptr;
+
+	/** Holds a strong reference to LineMaterial once loaded. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> LineMaterialLifetimePtr = nullptr;
+
+	/** Holds a strong reference to PointMaterial once loaded. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> PointMaterialLifetimePtr = nullptr;
+
+	int32 LineMaterialLoadID = INDEX_NONE;
+	int32 PointMaterialLoadID = INDEX_NONE;
+	
 public:
 	/** Default up vector in local space to be used when calculating transforms along the spline */
 	UPROPERTY(EditAnywhere, Replicated, BlueprintReadWrite, Category = Spline, meta=(Spatial))
@@ -336,6 +357,7 @@ public:
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual bool GetIgnoreBoundsForEditorFocus() const override;
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -348,6 +370,7 @@ public:
 
 #if UE_ENABLE_DEBUG_DRAWING
 	//~ Begin UPrimitiveComponent Interface.
+	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	ENGINE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 #endif
 	
