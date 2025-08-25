@@ -263,17 +263,7 @@ namespace Audio
 
 	FPatchInput::~FPatchInput()
 	{
-		if (OutputHandle.IsValid())
-		{
-			if (OutputHandle->NumAliveInputs.fetch_sub(1, std::memory_order_relaxed) == 1)
-			{
-				if (FEvent* Event = OutputHandle->SamplesPushedEvent.load(std::memory_order_acquire))
-				{
-					// Signal that the sample status should be checked.
-					Event->Trigger();
-				}
-			}
-		}
+		Reset();
 	}
 
 	int32 FPatchInput::PushAudio(const float* InBuffer, int32 NumSamples)
@@ -346,7 +336,18 @@ namespace Audio
 
 	void FPatchInput::Reset()
 	{
-		OutputHandle.Reset();
+		if (OutputHandle.IsValid())
+		{
+			if (OutputHandle->NumAliveInputs.fetch_sub(1, std::memory_order_relaxed) == 1)
+			{
+				if (FEvent* Event = OutputHandle->SamplesPushedEvent.load(std::memory_order_acquire))
+				{
+					// Signal that the sample status should be checked.
+					Event->Trigger();
+				}
+			}
+			OutputHandle.Reset();
+		}
 	}
 
 	FPatchInput FPatchMixer::AddNewInput(int32 InMaxLatencyInSamples, float InGain)

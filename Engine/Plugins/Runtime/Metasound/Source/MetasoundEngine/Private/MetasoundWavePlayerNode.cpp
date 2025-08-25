@@ -579,10 +579,14 @@ namespace Metasound
 			Resampler.Reset();
 
 			SortedCuePoints.Reset();
+			InterleavedBuffer.Empty();
+			DeinterleavedBuffer.Empty();
+			
 			for (Audio::TCircularAudioBuffer<float>& Buffer : SourceCircularBuffer)
 			{
 				Buffer.Empty();
 			}
+
 
 			SourceState = WavePlayerNodePrivate::FSourceBufferState();
 			SampleRateFrameRatio = 1.f;
