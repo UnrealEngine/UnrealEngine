@@ -63,6 +63,12 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 		return EStateTreeRunStatus::Failed;
 	}
 
+	if (CandidateSlots->NumSlots == 0)
+	{
+		MASSBEHAVIOR_LOG(Log, TEXT("No candidate slots"));
+		return EStateTreeRunStatus::Failed;
+	}
+
 	InstanceData.ClaimedSlot.Invalidate();
 
 	// Setup MassSmartObject handler and claim

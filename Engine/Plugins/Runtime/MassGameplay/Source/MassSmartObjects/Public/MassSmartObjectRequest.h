@@ -72,7 +72,7 @@ struct FMassSmartObjectCandidateSlots
 	static constexpr uint32 MaxNumCandidates = 4;
 	TStaticArray<FSmartObjectCandidateSlot, MaxNumCandidates> Slots;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, VisibleAnywhere, Category = SmartObject)
 	uint8 NumSlots = 0;
 };
 
