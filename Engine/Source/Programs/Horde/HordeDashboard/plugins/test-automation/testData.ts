@@ -868,7 +868,7 @@ export class TestDataHandler {
         );
     }
 
-    async initialize(search: string, searchCallback?: (search: string) => void) {
+    async initialize(search: string, searchCallback?: (search: string, replace?: boolean) => void) {
         this.filterState = this.filterFromSearch(search);
         this.searchCallback = searchCallback;
         this.checkSearchCallback(search);
@@ -898,15 +898,17 @@ export class TestDataHandler {
         }
     }
 
-    setSearchParam(key: string, value: string) {
+    setSearchParam(key: string, value: string, replace?: boolean) {
         const previous = this.search.toString();
         this.search.set(key, null, value);
+        replace && this.queueHistoryReplace();
         this.checkSearchCallback(previous);
     }
 
-    removeSearchParam(key: string) {
+    removeSearchParam(key: string, replace?: boolean) {
         const previous = this.search.toString();
         this.search.delete(key);
+        replace && this.queueHistoryReplace();
         this.checkSearchCallback(previous);
     }
 
@@ -1013,6 +1015,12 @@ export class TestDataHandler {
 
         if (state.stream === streamId) {
             return;
+        }
+
+        if (!state.stream && !!this.search.get('session')) {
+            // detect straight-to-session-view to then replace history instead of adding to it
+            // as in the case selectStream is called only because we want to load the stream related test data for comparison
+            this.queueHistoryReplace();
         }
 
         state.stream = streamId;
@@ -1124,6 +1132,16 @@ export class TestDataHandler {
         return testStreamRef!.getMatchingMeta(state.metadata).keys().toArray().sort((a, b) => a.orderedValues.join().localeCompare(b.orderedValues.join()));
     }
 
+    private queueHistoryReplace() {
+        this.nextHistoryReplace = true;
+    }
+
+    private popHistoryReplace(): boolean | undefined {
+        const replace = this.nextHistoryReplace;
+        this.nextHistoryReplace = undefined;
+        return replace;
+    }
+
     private updateFilter() {
         if (this.checkUpdateFilter()) {
             this.onSearchUpdated();
@@ -1133,7 +1151,7 @@ export class TestDataHandler {
     private onSearchUpdated() {
         this.setSearchUpdated();
         if (this.searchCallback) {
-            this.searchCallback(this.search.toString());
+            this.searchCallback(this.search.toString(), this.popHistoryReplace());
         }
     }
 
@@ -1483,9 +1501,11 @@ export class TestDataHandler {
         if (this.subPhaseQueryLoading) { }
     }
 
-    private searchCallback?: (search: string) => void;
+    private searchCallback?: (search: string, replace?: boolean) => void;
     private search: TestDataFilterSearchParams = new TestDataFilterSearchParams();
     filterState: TestDataState = {};
+
+    private nextHistoryReplace?: boolean;
 
     testStreams: Map<StreamId, TestStreamRef> = new Map();
 

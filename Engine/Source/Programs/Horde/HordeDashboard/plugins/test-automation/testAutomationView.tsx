@@ -25,6 +25,7 @@ TestDataVersionRegistrar.register(new TestDataV2);
 const StreamChooser: React.FC = observer(() => {
 
     handler.subscribeToFilter();
+    handler.subscribeToSearch();
 
     const stream = handler.filterState.stream;
 
@@ -60,6 +61,7 @@ const getTextFromTag = (item: ITag) => item.name;
 const TestChooser: React.FC = observer(() => {
     
     handler.subscribeToFilter();
+    handler.subscribeToSearch();
 
     const ctests: Set<string> = new Set<string>(handler.filterState.tests ?? []);
     const streamTests = handler.allStreamTestNames;
@@ -81,7 +83,7 @@ const TestChooser: React.FC = observer(() => {
         const isTagExist = closestTags.find((tag) => tag.key === lowerText);
         if (!isTagExist) closestTags.splice(0, 0, {key: lowerText, name: filterText});
         return closestTags;
-    }, [handler.queryLoading]);
+    }, [handler.queryLoading, handler.searchUpdated]);
 
     if (!streamTests.length) {
         return null;
@@ -119,6 +121,7 @@ const TestChooser: React.FC = observer(() => {
 const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observer(({ onUpdateKey }) => {
 
     handler.subscribeToFilter();
+    handler.subscribeToSearch();
 
    const cmetakeys: Set<string> = new Set(handler.filterState.metadata?.keys() ?? []);
    const streamMetadataKeys = handler.allStreamMetadataKeys;
@@ -358,7 +361,7 @@ export const TestAutomationView: React.FC = () => {
     const stepId = searchParams.get('step');
 
     useEffect(() => {
-        handler.initialize(searchParams.toString(), (search: string) => {setSearchParams(search)}).then(() => {setInitialized(true)});
+        handler.initialize(searchParams.toString(), (search: string, replace?: boolean) => {setSearchParams(search, {replace: replace})}).then(() => {setInitialized(true)});
         return () => {
             handler.clear();
             setInitialized(false); // for dev env
