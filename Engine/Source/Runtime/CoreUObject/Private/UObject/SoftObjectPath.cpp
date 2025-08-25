@@ -897,10 +897,13 @@ UObject* FSoftObjectPath::ResolveObject() const
 
 UObject* FSoftObjectPath::ResolveObjectInternal() const
 {
-	TStringBuilder<FName::StringBufferSize> Builder;
-	Builder << *this;
-
-	UObject* FoundObject = FindObject<UObject>(nullptr, *Builder);
+	UObject* FoundObject = FindObject<UObject>(AssetPath);
+	if (FoundObject && !SubPathString.IsEmpty())
+	{
+		TStringBuilder<FName::StringBufferSize> Builder;
+		Builder << SubPathString;
+		FoundObject = FindObject<UObject>(FoundObject, *Builder);
+	}
 
 	if (!FoundObject && IsSubobject())
 	{
