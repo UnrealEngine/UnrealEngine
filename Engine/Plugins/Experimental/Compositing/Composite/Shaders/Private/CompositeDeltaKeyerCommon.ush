@@ -280,3 +280,32 @@ float4 LuvAngleKeyer(float3 Foreground_Luv, float3 Background_Luv, float Accepta
 	// TODO: Modulate Foreground_Luv.x
 	return float4(Foreground_Luv, Alpha);
 }
+
+// Branchless 2-value sort
+void Sort2(inout float4 A, inout float4 B)
+{
+    float4 Temp = A;
+    A = min(A, B);
+    B = max(Temp, B);
+}
+
+// Median of 9 colors (https://bertdobbelaere.github.io/median_networks.html#N9L19D7)
+float4 Median9(float4 A0, float4 A1, float4 A2, float4 A3, float4 A4, float4 A5, float4 A6, float4 A7, float4 A8)
+{
+	// For future optimization, the operations on each line could be done in parallel on separate threads or lanes.
+	Sort2(A0, A7); Sort2(A1, A2); Sort2(A3, A5); Sort2(A4, A8);
+	Sort2(A0, A2); Sort2(A1, A5); Sort2(A3, A8); Sort2(A4, A7);
+	Sort2(A0, A3); Sort2(A1, A4); Sort2(A2, A8); Sort2(A5, A7);
+	Sort2(A3, A4); Sort2(A5, A6);
+	Sort2(A2, A5); Sort2(A4, A6);
+	Sort2(A2, A3); Sort2(A4, A5);
+	Sort2(A3, A4);
+
+	return A4;
+}
+
+// Denoising with per-channel median filter of 9 colors
+float4 DenoiseMedianFilter9(const float4 V[9])
+{
+    return Median9(V[0], V[1], V[2], V[3], V[4], V[5], V[6], V[7], V[8]);
+}

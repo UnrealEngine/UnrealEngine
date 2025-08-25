@@ -26,6 +26,15 @@ enum class ECompositeDeltaKeyerScreenType : uint8
 	Blue = 2
 };
 
+/** Background screen color type (red, green or blue).*/
+UENUM(BlueprintType)
+enum class ECompositeDenoiseMethod : uint8
+{
+	None,
+	Median3x3 UMETA(DisplayName = "Median 3x3"),
+};
+
+
 /**
  * Color keyer with clean plate & spill removal support.
 */
@@ -91,6 +100,10 @@ public:
 	/** When enabled, we undo devignetting before outputting the keyed plate. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	bool bPreserveVignetteAfterKey;
+
+	/** Denoising method applied before the keyer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	ECompositeDenoiseMethod DenoiseMethod;
 
 	/** Vizualize the alpha key or fill. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")

@@ -11,7 +11,29 @@
 #include "Application/ThrottleManager.h"
 #endif
 
+DECLARE_GPU_STAT_NAMED(FCompositeDenoise, TEXT("Composite.Denoise"));
 DECLARE_GPU_STAT_NAMED(FCompositeDeltaKeyer, TEXT("Composite.DeltaKeyer"));
+
+class FCompositePassDenoiseShader : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FCompositePassDenoiseShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassDenoiseShader, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
+		SHADER_PARAMETER(FIntPoint, Dimensions)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.SetDefine(TEXT("TILE_SIZE"), ThreadGroupSize);
+
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+
+	static const uint32 ThreadGroupSize = 16;
+};
 
 class FCompositePassDeltaKeyerShader : public FGlobalShader
 {
@@ -48,8 +70,9 @@ class FCompositePassDeltaKeyerShader : public FGlobalShader
 
 	static const uint32 ThreadGroupSize = 16;
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositePassDeltaKeyerShader, "/Plugin/Composite/Private/CompositeDeltaKeyer.usf", "MainCS", SF_Compute);
 
+IMPLEMENT_GLOBAL_SHADER(FCompositePassDenoiseShader, "/Plugin/Composite/Private/CompositeDenoise.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassDeltaKeyerShader, "/Plugin/Composite/Private/CompositeDeltaKeyer.usf", "MainCS", SF_Compute);
 
 namespace UE
 {
@@ -60,6 +83,35 @@ namespace UE
 		public:
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
+			FScreenPassTexture AddDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel) const
+			{
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
+				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDenoise);
+
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+				const FIntPoint TextureSize = Input.Texture->Desc.Extent;
+
+				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(TextureSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
+				FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureDenoised")), ERenderTargetLoadAction::ENoAction);
+
+				FCompositePassDenoiseShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDenoiseShader::FParameters>();
+				PassParameters->InputTexture = Input.Texture;
+				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
+				PassParameters->Dimensions = TextureSize;
+
+				TShaderMapRef<FCompositePassDenoiseShader> ComputeShader(GlobalShaderMap);
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("CompositeCore.Denoise (%dx%d)", TextureSize.X, TextureSize.Y),
+					GSupportsEfficientAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+					ComputeShader,
+					PassParameters,
+					FComputeShaderUtils::GetGroupCount(TextureSize, FCompositePassDenoiseShader::ThreadGroupSize)
+				);
+
+				return Output;
+			}
+
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDeltaKeyer, "Composite.DeltaKeyer");
@@ -68,8 +120,13 @@ namespace UE
 				check(ValidateInputs(Inputs));
 
 				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
-				const FScreenPassTexture& Input = Inputs[0].Texture;
+				FScreenPassTexture Input = Inputs[0].Texture;
 				FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+
+				if (DenoiseMethod != ECompositeDenoiseMethod::None)
+				{
+					Input = AddDenoisePass(GraphBuilder, Input, InView.GetFeatureLevel());
+				}
 
 				// If the override output is provided, it means that this is the last pass in post processing.
 				if (!Output.IsValid())
@@ -133,6 +190,7 @@ namespace UE
 			FVector4f Params1;
 			ECompositeDeltaKeyerVisualization Visualization;
 			bool bPreserveVignetteAfterKey;
+			ECompositeDenoiseMethod DenoiseMethod;
 			bool bInvertAlpha;
 			TWeakObjectPtr<UTexture> CleanPlateWeakPtr;
 		};
@@ -151,6 +209,7 @@ UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& Obj
 	, DespillStrength(1.0f)
 	, DevignetteStrength(0.0f)
 	, bPreserveVignetteAfterKey(true)
+	, DenoiseMethod(ECompositeDenoiseMethod::None)
 	, Visualization(ECompositeDeltaKeyerVisualization::Key)
 	, bInvertAlpha(false)
 { 
@@ -168,6 +227,7 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, 0.0f);
 	Proxy->ScreenType = ScreenType;
 	Proxy->bPreserveVignetteAfterKey = bPreserveVignetteAfterKey;
+	Proxy->DenoiseMethod = DenoiseMethod;
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->Visualization = Visualization;
 	Proxy->CleanPlateWeakPtr = CleanPlate;
