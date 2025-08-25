@@ -476,6 +476,11 @@ namespace Jupiter.Implementation
 						}
 
 						if (e.StatusCode == HttpStatusCode.TooManyRequests)
+						{	
+							throw new ResourceHasToManyRequestsException(e);
+						}
+
+						if (e is { StatusCode: HttpStatusCode.ServiceUnavailable, ErrorCode: "SlowDown" or "503 SlowDown" })
 						{
 							throw new ResourceHasToManyRequestsException(e);
 						}
