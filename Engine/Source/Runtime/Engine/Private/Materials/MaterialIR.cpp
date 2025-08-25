@@ -512,6 +512,10 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets: return TEXT("WorldPosition_AbsoluteNoOffsets");
 		case EExternalInput::WorldPosition_CameraRelative: return TEXT("WorldPosition_CameraRelative");
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets: return TEXT("WorldPosition_CameraRelativeNoOffsets");
+		case EExternalInput::LocalPosition_Instance:			return TEXT("LocalPosition_Instance");
+		case EExternalInput::LocalPosition_InstanceNoOffsets:	return TEXT("LocalPosition_InstanceNoOffsets");
+		case EExternalInput::LocalPosition_Primitive:			return TEXT("LocalPosition_Primitive");
+		case EExternalInput::LocalPosition_PrimitiveNoOffsets:	return TEXT("LocalPosition_PrimitiveNoOffsets");
 
 		case EExternalInput::TexCoord0_Ddx: return TEXT("TexCoord0_Ddx");
 		case EExternalInput::TexCoord1_Ddx: return TEXT("TexCoord1_Ddx");
@@ -525,6 +529,10 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddx");
 		case EExternalInput::WorldPosition_CameraRelative_Ddx: return TEXT("WorldPosition_CameraRelative_Ddx");
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddx");
+		case EExternalInput::LocalPosition_Instance_Ddx:			return TEXT("LocalPosition_Instance_Ddx");
+		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddx:	return TEXT("LocalPosition_InstanceNoOffsets_Ddx");
+		case EExternalInput::LocalPosition_Primitive_Ddx:			return TEXT("LocalPosition_Primitive_Ddx");
+		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx:	return TEXT("LocalPosition_PrimitiveNoOffsets_Ddx");
 
 		case EExternalInput::TexCoord0_Ddy: return TEXT("TexCoord0_Ddy");
 		case EExternalInput::TexCoord1_Ddy: return TEXT("TexCoord1_Ddy");
@@ -538,6 +546,10 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddy");
 		case EExternalInput::WorldPosition_CameraRelative_Ddy: return TEXT("WorldPosition_CameraRelative_Ddy");
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddy");
+		case EExternalInput::LocalPosition_Instance_Ddy:			return TEXT("LocalPosition_Instance_Ddy");
+		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddy:	return TEXT("LocalPosition_InstanceNoOffsets_Ddy");
+		case EExternalInput::LocalPosition_Primitive_Ddy:			return TEXT("LocalPosition_Primitive_Ddy");
+		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:	return TEXT("LocalPosition_PrimitiveNoOffsets_Ddy");
 
 		case EExternalInput::ActorPosition_Absolute: return TEXT("ActorPosition_Absolute");
 		case EExternalInput::ActorPosition_CameraRelative: return TEXT("ActorPosition_CameraRelative");
@@ -547,6 +559,7 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
 		case EExternalInput::GlobalDistanceField: return TEXT("GlobalDistanceField");
 		case EExternalInput::DynamicParticleParameterIndex: return TEXT("DynamicParticleParameterIndex");
+		case EExternalInput::CompilingPreviousFrame: return TEXT("CompilingPreviousFrame");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -583,10 +596,25 @@ FType GetExternalInputType(EExternalInput Id)
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx:
 		case EExternalInput::WorldPosition_CameraRelative_Ddy:
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
+		case EExternalInput::LocalPosition_Instance:
+		case EExternalInput::LocalPosition_InstanceNoOffsets:
+		case EExternalInput::LocalPosition_Primitive:
+		case EExternalInput::LocalPosition_PrimitiveNoOffsets:
+		case EExternalInput::LocalPosition_Instance_Ddx:
+		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddx:
+		case EExternalInput::LocalPosition_Primitive_Ddx:
+		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx:
+		case EExternalInput::LocalPosition_Instance_Ddy:
+		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddy:
+		case EExternalInput::LocalPosition_Primitive_Ddy:
+		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:
 			return FType::MakeFloatVector(3);
 
 		case EExternalInput::DynamicParticleParameterIndex:
 			return FType::MakeIntScalar();
+
+		case EExternalInput::CompilingPreviousFrame:
+			return FType::MakeBoolScalar();
 
 		default: UE_MIR_UNREACHABLE();
 	}

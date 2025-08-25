@@ -254,11 +254,18 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	// Current material stage being translated (e.g., vertex, pixel)
 	MIR::EStage CurrentStage;
 
+	// Set when generating world position offset HLSL using previous frame data.
+	// Affects token replacement for <PREV> in external code, and code generation for certain external inputs.
+	bool bCompilingPreviousFrame = false;
+
 	// Generated HLSL for pixel attribute evaluation
 	FString PixelAttributesHLSL;
 	
 	// Generated HLSL for world position offset calculation
 	FString WorldPositionOffsetHLSL;
+
+	// Generated HLSL for previous world position offset calculation
+	FString PreviousWorldPositionOffsetHLSL;
 
 	// HLSL code for evaluating normal material attributes per stage
 	FString EvaluateNormalMaterialAttributeHLSL[MIR::NumStages];
@@ -290,6 +297,13 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		LowerBlock(Module->GetRootBlock(MIR::Stage_Vertex));
 
 		WorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
+
+		// Same as above, but with previous frame flag set.
+		bCompilingPreviousFrame = true;
+		BeginStage(MIR::Stage_Vertex);
+		LowerBlock(Module->GetRootBlock(MIR::Stage_Vertex));
+		PreviousWorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
+		bCompilingPreviousFrame = false;
 	}
 
 	void GenerateOtherStageHLSL(MIR::EStage Stage)
@@ -473,9 +487,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerExternalInput(const MIR::FExternalInput* ExternalInput)
 	{
-		// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
-		constexpr bool bCompilingPreviousFrame = false;
-
 		int32 ExternalInputIndex = (int32)ExternalInput->Id;
 		if (MIR::IsExternalInputTexCoord(ExternalInput->Id))
 		{
@@ -502,8 +513,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			//
 			Printer << TEXTVIEW("Get");
 
-			// If compiling for the previous frame in the vertex shader
-			if (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame)
+			// If compiling for the previous frame
+			if (bCompilingPreviousFrame)
 			{
 				Printer << TEXTVIEW("Prev");
 			}
@@ -532,19 +543,76 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
 			Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_DDY)");
 		}
+		else if (ExternalInput->Id >= MIR::EExternalInput::LocalPosition_Instance && ExternalInput->Id <= MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets)
+		{
+			// Various function permutations exist to fetch local position.  "Prev" permutations are only available in the vertex shader, while
+			// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
+			// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::LocalPosition (and similar to WorldPosition above).
+			// 
+			// Format:  Get[Prev]Position[Instance|Primitive]Space[_NoMaterialOffsets](Parameters)
+			//
+			Printer << TEXTVIEW("Get");
+
+			// If compiling for the previous frame
+			if (bCompilingPreviousFrame)
+			{
+				Printer << TEXTVIEW("Prev");
+			}
+
+			Printer << TEXTVIEW("Position");
+			Printer << (ExternalInput->Id <= MIR::EExternalInput::LocalPosition_InstanceNoOffsets ? TEXTVIEW("Instance") : TEXTVIEW("Primitive"));
+			Printer << TEXTVIEW("Space");
+
+			if (CurrentStage == MIR::EStage::Stage_Pixel && (ExternalInput->Id == MIR::EExternalInput::LocalPosition_InstanceNoOffsets || ExternalInput->Id == MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets))
+			{
+				Printer << TEXTVIEW("_NoMaterialOffsets");
+			}
+
+			Printer << TEXTVIEW("(Parameters)");
+		}
+		else if (ExternalInput->Id >= MIR::EExternalInput::LocalPosition_Instance_Ddx && ExternalInput->Id <= MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx)
+		{
+			// Local position derivatives reuse the world position derivatives, transforming them to local space
+			if (ExternalInput->Id <= MIR::EExternalInput::LocalPosition_InstanceNoOffsets_Ddx)
+			{
+				Printer << TEXTVIEW("mul(Parameters.WorldPosition_DDX, DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
+			}
+			else
+			{
+				Printer << (bCompilingPreviousFrame ?
+					TEXTVIEW("mul(Parameters.WorldPosition_DDX, DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") :
+					TEXTVIEW("mul(Parameters.WorldPosition_DDX, DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
+			}
+		}
+		else if (ExternalInput->Id >= MIR::EExternalInput::LocalPosition_Instance_Ddy && ExternalInput->Id <= MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy)
+		{
+			// Local position derivatives reuse the world position derivatives, transforming them to local space
+			if (ExternalInput->Id <= MIR::EExternalInput::LocalPosition_InstanceNoOffsets_Ddy)
+			{
+				Printer << TEXTVIEW("mul(Parameters.WorldPosition_DDY, DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
+			}
+			else
+			{
+				Printer << (bCompilingPreviousFrame ?
+					TEXTVIEW("mul(Parameters.WorldPosition_DDY, DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") :
+					TEXTVIEW("mul(Parameters.WorldPosition_DDY, DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
+			}
+		}
 		else if (ExternalInput->Id == MIR::EExternalInput::ActorPosition_Absolute)
 		{
-			const bool bPrevious = (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame);
-			Printer << (bPrevious ? TEXTVIEW("GetPreviousActorWorldPosition(Parameters)") : TEXTVIEW("GetActorWorldPosition(Parameters)"));
+			Printer << (bCompilingPreviousFrame ? TEXTVIEW("GetPreviousActorWorldPosition(Parameters)") : TEXTVIEW("GetActorWorldPosition(Parameters)"));
 		}
 		else if (ExternalInput->Id == MIR::EExternalInput::ActorPosition_CameraRelative)
 		{
-			const bool bPrevious = (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame);
-			Printer << (bPrevious ? TEXTVIEW("GetPreviousActorTranslatedWorldPosition(Parameters)") : TEXTVIEW("GetActorTranslatedWorldPosition(Parameters)"));
+			Printer << (bCompilingPreviousFrame ? TEXTVIEW("GetPreviousActorTranslatedWorldPosition(Parameters)") : TEXTVIEW("GetActorTranslatedWorldPosition(Parameters)"));
 		}
 		else if (ExternalInput->Id == MIR::EExternalInput::DynamicParticleParameterIndex)
 		{
 			Printer << ExternalInput->UserData;
+		}
+		else if (ExternalInput->Id == MIR::EExternalInput::CompilingPreviousFrame)
+		{
+			Printer << (bCompilingPreviousFrame ? TEXTVIEW("true") : TEXTVIEW("false"));
 		}
 		else
 		{
@@ -668,11 +736,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		FString SubstitutedCode;
 		if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTags))
 		{
-			// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
-			constexpr bool bCompilingPreviousFrame = false;
 			SubstitutedCode = FString{ FinalCode };
 			SubstitutedCode.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
 			SubstitutedCode.ReplaceInline(TEXT("<PREVIOUS>"), bCompilingPreviousFrame ? TEXT("Previous") : TEXT(""));
+			SubstitutedCode.ReplaceInline(TEXT("<PREVFRAME>"), bCompilingPreviousFrame ? TEXT("PrevFrame") : TEXT(""));
 
 			FinalCode = SubstitutedCode;
 		}
@@ -1878,7 +1945,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 		else
 		{
-			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("ddx(") : TEXTVIEW("ddy(")) << LowerValue(StageSwitch->Arg) << TEXTVIEW(")");
+			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("DDX(") : TEXTVIEW("DDY(")) << LowerValue(StageSwitch->Arg) << TEXTVIEW(")");
 		}
 	}
 
@@ -2072,7 +2139,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		Params.Add(TEXT("get_material_translucent_multiple_scattering_extinction"), FString::Printf(TEXT(TAB "return MaterialFloat3(%.5f, %.5f, %.5f)"), Extinction.R, Extinction.G, Extinction.B));
 
 		Params.Add(TEXT("get_material_world_position_offset_raw"), WorldPositionOffsetHLSL);
-		Params.Add(TEXT("get_material_previous_world_position_offset_raw"), WorldPositionOffsetHLSL);
+		Params.Add(TEXT("get_material_previous_world_position_offset_raw"), PreviousWorldPositionOffsetHLSL);
 	
 		FString EvaluateMaterialDeclaration;
 		EvaluateMaterialDeclaration.Append(TEXT("void EvaluateVertexMaterialAttributes(in out FMaterialVertexParameters Parameters)\n{\n"));

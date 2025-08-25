@@ -70,6 +70,21 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 	}
 }
 
+static void AnalyzeInStageHardwarePartialDerivative(FMaterialIRValueAnalyzer& Analyzer, MIR::FHardwarePartialDerivative* PartialDerivative, MIR::EStage Stage)
+{
+	if (Stage == MIR::Stage_Vertex)
+	{
+		if (PartialDerivative->Source == MIR::EDerivativeSource::TextureSampleBias)
+		{
+			Analyzer.Module->AddError(nullptr, TEXT("(Node TextureSample) MipBias is only supported in the pixel shader"));
+		}
+		else
+		{
+			Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Invalid DD%c node used in vertex shader input!"), 'X' + (int32)PartialDerivative->Axis));
+		}
+	}
+}
+
 static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)
 {
 	switch (Stage)
@@ -812,6 +827,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 		EXPAND_CASE(InlineHLSL);
 		EXPAND_CASE(VTPageTableRead);
 		EXPAND_CASE(ScreenTexture);
+		EXPAND_CASE(HardwarePartialDerivative);
 		default: break;
 	}
 

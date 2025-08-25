@@ -5,6 +5,7 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
+#include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialAggregate.h"
 #include "Shader/ShaderTypes.h"
@@ -971,6 +972,13 @@ FValueRef FEmitter::ShadingModel(EMaterialShadingModel Id)
 
 FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
 {
+	FString SamplerTypeError;
+	if (!UMaterialExpressionTextureBase::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	{
+		Errorf(TEXT("%s"), *SamplerTypeError);
+		return Poison();
+	}
+
 	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture());
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
@@ -3297,37 +3305,44 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
 
-	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypeHw.TextureObject = Texture;
-	PrototypeHw.TexCoord = TexCoord;
-	PrototypeHw.Mode = ETextureReadMode::MipAuto;
-	PrototypeHw.SamplerSourceMode = SamplerSourceMode;
-	PrototypeHw.SamplerType = SamplerType;
+	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
+	PrototypePixel.TextureObject = Texture;
+	PrototypePixel.TexCoord = TexCoord;
+	PrototypePixel.Mode = ETextureReadMode::MipAuto;
+	PrototypePixel.SamplerSourceMode = SamplerSourceMode;
+	PrototypePixel.SamplerType = SamplerType;
 
-	FTextureRead PrototypeAn = PrototypeHw;
-	PrototypeAn.Mode = ETextureReadMode::Derivatives;
-	PrototypeAn.TexCoordDdx = AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
-	PrototypeAn.TexCoordDdy = AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y);	
+	FTextureRead PrototypeCompute = PrototypePixel;
+	PrototypeCompute.Mode = ETextureReadMode::Derivatives;
+	PrototypeCompute.TexCoordDdx = AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
+	PrototypeCompute.TexCoordDdy = AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y);
+
+	FTextureRead PrototypeVertex = PrototypePixel;
+	PrototypeVertex.Mode = ETextureReadMode::MipLevel;
+	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
 
 	if (bAutomaticViewMipBias)
 	{
 		FValueRef ViewMaterialTextureMipBias = ExternalInput(EExternalInput::ViewMaterialTextureMipBias);
-		PrototypeHw.Mode = ETextureReadMode::MipBias;
-		PrototypeHw.MipValue = ViewMaterialTextureMipBias;
+		PrototypePixel.Mode = ETextureReadMode::MipBias;
+		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
 
 		FValueRef Exp2ViewMaterialTextureMipBias = Operator(UO_Exponential2, ViewMaterialTextureMipBias);
-		PrototypeAn.TexCoordDdx = Operator(BO_Multiply, PrototypeAn.TexCoordDdx, Exp2ViewMaterialTextureMipBias);
-		PrototypeAn.TexCoordDdy = Operator(BO_Multiply, PrototypeAn.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
+		PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, PrototypeCompute.TexCoordDdx, Exp2ViewMaterialTextureMipBias);
+		PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, PrototypeCompute.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
 	}
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypeHw.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeHw.TexCoord, {}, {});
-		PrototypeAn.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeAn.TexCoord, PrototypeAn.TexCoordDdx, PrototypeAn.TexCoordDdy);
+		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypePixel.TexCoord, {}, {});
+		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy);
+		PrototypeVertex.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeVertex.TexCoord, {}, {});
 	}
 
-	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypeHw.Type);
-	StageSwitch.SetArgs(EmitPrototype(*this, PrototypeHw), EmitPrototype(*this, PrototypeAn));
+	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
+	StageSwitch.Args[Stage_Vertex] = EmitPrototype(*this, PrototypeVertex);
+	StageSwitch.Args[Stage_Pixel] = EmitPrototype(*this, PrototypePixel);
+	StageSwitch.Args[Stage_Compute] = EmitPrototype(*this, PrototypeCompute);
 
 	return EmitPrototype(*this, StageSwitch);
 }
@@ -3376,29 +3391,40 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
 
-	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypeHw.TextureObject = Texture;
-	PrototypeHw.TexCoord = TexCoord;
-	PrototypeHw.MipValue = MipBias;
-	PrototypeHw.Mode = ETextureReadMode::MipBias;
-	PrototypeHw.SamplerSourceMode = SamplerSourceMode;
-	PrototypeHw.SamplerType = SamplerType;
+	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
+	PrototypePixel.TextureObject = Texture;
+	PrototypePixel.TexCoord = TexCoord;
+	PrototypePixel.MipValue = MipBias;
+	PrototypePixel.Mode = ETextureReadMode::MipBias;
+	PrototypePixel.SamplerSourceMode = SamplerSourceMode;
+	PrototypePixel.SamplerType = SamplerType;
 
-	FTextureRead PrototypeAn = PrototypeHw;
-	PrototypeAn.Mode = ETextureReadMode::Derivatives;
+	FTextureRead PrototypeCompute = PrototypePixel;
+	PrototypeCompute.Mode = ETextureReadMode::Derivatives;
 
 	FValueRef Exp2MipBias = Operator(UO_Exponential2, MipBias);
-	PrototypeAn.TexCoordDdx = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
-	PrototypeAn.TexCoordDdy = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);	
+	PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
+	PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);
+
+	// We throw a deliberate error downstream for this expression if referenced from a vertex shader.  We use the hardware
+	// derivative value type (disallowed in vertex shader, already tracked by the value analyzer) to communicate the error.
+	// We could alternately make a one-off type just to communicate this error, but this works, and is somewhat logical,
+	// given the root cause of this sampler type not working is due to missing derivative support in vertex shaders.
+	FHardwarePartialDerivative PrototypeVertex = MakePrototype<FHardwarePartialDerivative>(PrototypePixel.Type);
+	PrototypeVertex.Arg = ConstantFloat(0.0f);
+	PrototypeVertex.Axis = EDerivativeAxis::X;
+	PrototypeVertex.Source = EDerivativeSource::TextureSampleBias;
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypeHw.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeHw.TexCoord, {}, {});
-		PrototypeAn.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeAn.TexCoord, PrototypeAn.TexCoordDdx, PrototypeAn.TexCoordDdy);
+		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypePixel.TexCoord, {}, {});
+		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy);
 	}
 
-	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypeHw.Type);
-	StageSwitch.SetArgs(EmitPrototype(*this, PrototypeHw), EmitPrototype(*this, PrototypeAn));
+	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
+	StageSwitch.Args[Stage_Vertex] = EmitPrototype(*this, PrototypeVertex);
+	StageSwitch.Args[Stage_Pixel] = EmitPrototype(*this, PrototypePixel);
+	StageSwitch.Args[Stage_Compute] = EmitPrototype(*this, PrototypeCompute);
 
 	return EmitPrototype(*this, StageSwitch);
 }
@@ -3469,17 +3495,19 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
 	HwDerivativeProto.Arg = Value;
 	HwDerivativeProto.Axis = Axis;
+	HwDerivativeProto.Source = EDerivativeSource::Derivative;
 	FValueRef HwDerivative = EmitPrototype(*this, HwDerivativeProto);
 
 	// Compute the analytical derivative for stages that don't support hardware derivatives.
 	FValueRef AnalyticalDerivative = AnalyticalPartialDerivative(Value, Axis);
 
-	// Emit the stage switch instruction so that hardware derivatives are used on stages
-	// that support it and analytical deriatives in the other stages.
+	// Emit the stage switch instruction so that analytical derivatives are used on stages that support it and hardware
+	// derivatives in the other stages.  Note that hardware derivatives throw errors on the vertex stage downstream, but
+	// we don't know if the expression is reached in that stage until the ValueAnalyzer runs.
 	FValueRef StageValues[NumStages] = {};
 	for (int i = 0; i < NumStages; ++i)
 	{
-		StageValues[i] = (i == Stage_Pixel) ? HwDerivative : AnalyticalDerivative;
+		StageValues[i] = (i == Stage_Compute) ? AnalyticalDerivative : HwDerivative;
 	}
 	return StageSwitch(Value->Type, StageValues);
 }
@@ -3799,6 +3827,26 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 				AnalyticalPartialDerivative(AsBranch->FalseArg, Axis));
 		}
 
+		case VK_StageSwitch:
+		{
+			// For StageSwitch, we want to pass through and generate derivatives for its input.  We only need to do this for
+			// the compute stage, because the analytic derivative code path is unreachable for the pixel and vertex stages.
+			// To reach the analytic derivative code path in the first place, there will have been a higher level stage switch,
+			// which will already have chosen a different hardware derivative path for the pixel shader, or thrown an error for
+			// the vertex shader, where explicit derivatives are disallowed completely.
+			// 
+			// For the other stages, we can pass a poison value, to detect if this assumption is violated in the future.
+			// Because this is a non-error unreachable poison, we don't call FEmitter::Poison, as that will trigger an unwanted
+			// breakpoint when using the debug feature that breaks on poison values.
+			FStageSwitch* AsStageSwitch = Value->As<FStageSwitch>();
+			TStaticArray<FValueRef, NumStages> StageDerivatives;
+			for (int32 StageIndex = 0; StageIndex < NumStages; StageIndex++)
+			{
+				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? AnalyticalPartialDerivative(AsStageSwitch->Args[StageIndex], Axis) : FPoison::Get();
+			}
+			return StageSwitch(Value->Type, StageDerivatives);
+		}
+
 		case VK_Subscript:
 		{
 			FSubscript* AsSubscript = Value->As<FSubscript>();
@@ -3823,13 +3871,29 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		}
 
 		// These values are uniform (constant), thus their value is always zero.
-		// Custom HLSL calls are not derivative aware, so we also return constant zero for VK_Call.
 		case VK_Constant:
 		case VK_UniformParameter:
 		case VK_PreshaderParameter:
+			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+
+		// These values don't work with analytic derivatives, and force hardware derivatives (or zero if the shader model doesn't support compute shader derivatives).
 		case VK_TextureRead:
 		case VK_Call:
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+		{
+			if (GetFeatureLevel() >= ERHIFeatureLevel::Type::SM6)
+			{
+				// Make the hardware derivative instruction.
+				FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
+				HwDerivativeProto.Arg = Value;
+				HwDerivativeProto.Axis = Axis;
+				HwDerivativeProto.Source = EDerivativeSource::AnalyticDerivative;
+				return EmitPrototype(*this, HwDerivativeProto);
+			}
+			else
+			{
+				return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+			}
+		}
 
 		default:
 			UE_MIR_UNREACHABLE();

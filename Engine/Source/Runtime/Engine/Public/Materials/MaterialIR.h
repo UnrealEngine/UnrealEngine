@@ -360,6 +360,15 @@ enum class EDerivativeAxis
 	Y, // Corresponding to d/dy
 };
 
+// Specify the source expression type of a derivative, useful for generating actionable user facing errors if derivatives
+// are used where not allowed (vertex shader).
+enum class EDerivativeSource
+{
+	Derivative,				// DDX or DDY expression
+	TextureSampleBias,		// TextureSample expression with MipBias option selected
+	AnalyticDerivative,		// Generated during calculation of an analytic derivative
+};
+
 // Enumeration of all supported material external inputs.
 enum class EExternalInput
 {
@@ -377,6 +386,10 @@ enum class EExternalInput
 	WorldPosition_AbsoluteNoOffsets,		// (LWC)	WPT_ExcludeAllShaderOffsets		Absolute World Position, excluding Material Shader Offsets
 	WorldPosition_CameraRelative,			// (float)	WPT_CameraRelative				Camera Relative World Position, including Material Shader Offsets
 	WorldPosition_CameraRelativeNoOffsets,	// (float)	WPT_CameraRelativeNoOffsets		Camera Relative World Position, excluding Material Shader Offsets
+	LocalPosition_Instance,
+	LocalPosition_InstanceNoOffsets,
+	LocalPosition_Primitive,
+	LocalPosition_PrimitiveNoOffsets,
 
 	TexCoord0_Ddx,
 	TexCoord1_Ddx,
@@ -390,6 +403,10 @@ enum class EExternalInput
 	WorldPosition_AbsoluteNoOffsets_Ddx,	// LWC (cast from float on load)
 	WorldPosition_CameraRelative_Ddx,
 	WorldPosition_CameraRelativeNoOffsets_Ddx,
+	LocalPosition_Instance_Ddx,
+	LocalPosition_InstanceNoOffsets_Ddx,
+	LocalPosition_Primitive_Ddx,
+	LocalPosition_PrimitiveNoOffsets_Ddx,
 
 	TexCoord0_Ddy,
 	TexCoord1_Ddy,
@@ -403,13 +420,17 @@ enum class EExternalInput
 	WorldPosition_AbsoluteNoOffsets_Ddy,	// LWC (cast from float on load)
 	WorldPosition_CameraRelative_Ddy,
 	WorldPosition_CameraRelativeNoOffsets_Ddy,
+	LocalPosition_Instance_Ddy,
+	LocalPosition_InstanceNoOffsets_Ddy,
+	LocalPosition_Primitive_Ddy,
+	LocalPosition_PrimitiveNoOffsets_Ddy,
 
 	// Ranges of External inputs with derivatives.  There must be an equal number of value, ddx, and ddy variations.  TexCoord0 must remain first,
 	// as code that translates texture coordinate indices to external input ID and back assumes this.
 	WithDerivatives_First = TexCoord0,
-	WithDerivatives_LastVal = WorldPosition_CameraRelativeNoOffsets,
-	WithDerivatives_LastDdx = WorldPosition_CameraRelativeNoOffsets_Ddx,
-	WithDerivatives_LastDdy = WorldPosition_CameraRelativeNoOffsets_Ddy,
+	WithDerivatives_LastVal = LocalPosition_PrimitiveNoOffsets,
+	WithDerivatives_LastDdx = LocalPosition_PrimitiveNoOffsets_Ddx,
+	WithDerivatives_LastDdy = LocalPosition_PrimitiveNoOffsets_Ddy,
 	WithDerivatives_Last = WithDerivatives_LastDdy,
 
 	ActorPosition_Absolute,					// LWC
@@ -420,6 +441,7 @@ enum class EExternalInput
 	ViewMaterialTextureDerivativeMultiply,
 	GlobalDistanceField,					// Flag to mark that global distance fields are used, for value analyzer step.  Doesn't generate code.
 	DynamicParticleParameterIndex,			// UserData stores the parameter index.
+	CompilingPreviousFrame,					// Boolean value bCompilingPreviousFrame, set when compiling the vertex shader WorldPositionOffsets for the previous frame.
 
 	Count,
 };
@@ -980,6 +1002,9 @@ struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1
 
 	// The direction of partial derivative
 	EDerivativeAxis Axis;
+
+	// The source expression that generated this partial derivative (for error reporting)
+	EDerivativeSource Source;
 };
 
 // A "no operation" instruction is a dummy instruction used to perform analysis on a value (and its dependencies)
