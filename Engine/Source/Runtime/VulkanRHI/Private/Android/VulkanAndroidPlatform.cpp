@@ -118,6 +118,7 @@ TArray<TArray<ANSICHAR>> FVulkanAndroidPlatform::SwappyRequiredExtensions;
 int32 FVulkanAndroidPlatform::AFBCWorkaroundOption = 0;
 int32 FVulkanAndroidPlatform::ASTCWorkaroundOption = 0;
 bool FVulkanAndroidPlatform::bRequiresDepthStencilFullWrite = false;
+bool FVulkanAndroidPlatform::bRequiresMergedRenderPassDepthStencilLayout = false;
 
 #define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
 
@@ -870,6 +871,20 @@ void FVulkanAndroidPlatform::SetupRequiresDepthStencilFullWriteWorkaround(const 
 		{
 			bRequiresDepthStencilFullWrite = true;
 			UE_LOG(LogRHI, Display, TEXT("Enabling workaround that changes partial depth/stencil attachment stores into full depth/stencil stores."));
+		}
+	}
+}
+
+void FVulkanAndroidPlatform::SetupRequiresMergedDepthStencilLayoutWorkaround(const FVulkanDevice& Device)
+{
+	bRequiresMergedRenderPassDepthStencilLayout = false;
+	if (Device.GetVendorId() == EGpuVendorId::Arm)
+	{
+		const uint32_t DriverVersion = Device.GetDeviceProperties().driverVersion;
+		if (DriverVersion < VK_MAKE_API_VERSION(0, 54, 1, 0))
+		{
+			bRequiresMergedRenderPassDepthStencilLayout = true;
+			UE_LOG(LogRHI, Display, TEXT("Enabling workaround that avoids usage of dedicated stencil layout via VkAttachmentDescriptionStencilLayout."));
 		}
 	}
 }
@@ -1975,6 +1990,7 @@ void FVulkanAndroidPlatform::PostInitGPU(const FVulkanDevice& InDevice)
 {
 	SetupImageMemoryRequirementWorkaround(InDevice);
 	SetupRequiresDepthStencilFullWriteWorkaround(InDevice);
+	SetupRequiresMergedDepthStencilLayoutWorkaround(InDevice);
 
 	// start external compilers if precaching is specified.	
 	static const auto CVarChunkedPSOCache = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Vulkan.UseChunkedPSOCache"));

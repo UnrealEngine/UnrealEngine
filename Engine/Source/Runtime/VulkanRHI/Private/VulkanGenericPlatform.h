@@ -129,6 +129,9 @@ public:
 	// Does the platform require depth to be written on stencil clear
 	static bool RequiresDepthStencilFullWrite() { return false; }
 
+	// Does the platform require to avoid VkAttachmentDescriptionStencilLayout in favor of merged depth-stencil layouts
+	static bool RequiresMergedDepthStencilLayout() { return false; }
+
 	// Checks if the PSO cache matches the expected vulkan device properties
 	static bool PSOBinaryCacheMatches(FVulkanDevice* Device, const TArray<uint8>& DeviceCache);
 

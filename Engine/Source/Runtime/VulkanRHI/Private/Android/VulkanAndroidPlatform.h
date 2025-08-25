@@ -209,6 +209,10 @@ public:
 	static bool RequiresDepthStencilFullWrite() { return bRequiresDepthStencilFullWrite; }
 	static void SetupRequiresDepthStencilFullWriteWorkaround(const FVulkanDevice& Device);
 
+	// Does the platform require to avoid VkAttachmentDescriptionStencilLayout in favor of merged depth-stencil layouts
+	static bool RequiresMergedDepthStencilLayout() { return bRequiresMergedRenderPassDepthStencilLayout; }
+	static void SetupRequiresMergedDepthStencilLayoutWorkaround(const FVulkanDevice& Device);
+
 	static bool FramePace(FVulkanDevice& Device, void* WindowHandle, VkSwapchainKHR Swapchain, uint32 PresentID, VkPresentInfoKHR& Info);
 
 	static VkResult Present(VkQueue Queue, VkPresentInfoKHR& PresentInfo);
@@ -283,6 +287,7 @@ protected:
 	static int32 ASTCWorkaroundOption;
 
 	static bool bRequiresDepthStencilFullWrite;
+	static bool bRequiresMergedRenderPassDepthStencilLayout;
 };
 
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING

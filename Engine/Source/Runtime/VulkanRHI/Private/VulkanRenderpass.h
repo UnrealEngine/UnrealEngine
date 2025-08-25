@@ -76,6 +76,10 @@ template <>
 inline void FVulkanAttachmentReference<VkAttachmentReference2>::SetDepthStencilAttachment(const VkAttachmentReference& AttachmentReferenceIn, 
 	const VkAttachmentReferenceStencilLayout* StencilReference, VkImageAspectFlags AspectMask, bool bSupportsParallelRendering)
 {
+	if (FVulkanPlatform::RequiresMergedDepthStencilLayout())
+	{
+		bSupportsParallelRendering = false;
+	}
 	sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2;
 	pNext = (bSupportsParallelRendering && StencilReference && StencilReference->stencilLayout != VK_IMAGE_LAYOUT_UNDEFINED) ? StencilReference : nullptr;
 	attachment = AttachmentReferenceIn.attachment;
@@ -319,6 +323,10 @@ struct FVulkanAttachmentDescription<VkAttachmentDescription2>
 
 	FVulkanAttachmentDescription(const VkAttachmentDescription& InDesc, const VkAttachmentDescriptionStencilLayout* InStencilDesc, bool bSupportsParallelRendering)
 	{
+		if (FVulkanPlatform::RequiresMergedDepthStencilLayout())
+		{
+			bSupportsParallelRendering = false;
+		}
 		const bool bHasStencilLayout = bSupportsParallelRendering && VulkanRHI::VulkanFormatHasStencil(InDesc.format) && (InStencilDesc != nullptr);
 
 		sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2;
