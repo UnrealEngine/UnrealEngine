@@ -90,16 +90,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
 
 	// Physics body source -> target name mapping 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
-
-	// Physics body names that should maintain relative spatial relationships with ContactBodies 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Pairs")
-	TArray<FName> DomainBodies;
-
-	// Physics body names that should be moved (IK goals) to maintain relative spatial relationships
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Pairs", meta=(ReinitializeOnEdit))
-	TArray<FName> ContactBodies;
 	
 	// Maximum distance for which body pair info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
@@ -207,7 +199,7 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 
 private:
 	void UpdateCacheBoneChains(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
-	void UpdateAllBoneMaps(FName SourceBoneName);
+	void UpdateSourceBoneMap(FName SourceBoneName);
 	void UpdateTargetBoneMap(FName TargetBoneName);
 	void UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
 	void PreUpdateMontagePlayhead();

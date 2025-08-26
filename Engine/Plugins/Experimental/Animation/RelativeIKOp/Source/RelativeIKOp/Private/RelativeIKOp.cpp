@@ -30,7 +30,7 @@ const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const
 
 void FIKRetargetRelativeIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	static TArray<FName> PropertiesToIgnore = {"SourcePhysicsAssetOverride", "TargetPhysicsAssetOverride", "DomainBodies", "ContactBodies"};
+	static TArray<FName> PropertiesToIgnore = {"SourcePhysicsAssetOverride", "TargetPhysicsAssetOverride", "BodyMapping"};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetRelativeIKOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
@@ -136,6 +136,8 @@ void FIKRetargetRelativeIKOp::Run(
 		// TODO: Allow selecting a subset of body pairs in retargeter
 		FrameBoneWeights[2*PairIdx] = 0;
 		FrameBoneWeights[2*PairIdx + 1] = 0;
+		FrameBoneTargets[2*PairIdx] = FVector::ZeroVector;
+		FrameBoneTargets[2*PairIdx + 1] = FVector::ZeroVector;
 		
 		FName SourcePrimaryBone = CachedNotifyInfo->BodyPairs[2*PairIdx];
 		FName SourceOtherBone = CachedNotifyInfo->BodyPairs[2*PairIdx + 1];
@@ -691,28 +693,24 @@ void FIKRetargetRelativeIKOp::UpdateCacheBoneChains(const FIKRetargetProcessor& 
 	}
 }
 
-void FIKRetargetRelativeIKOp::UpdateAllBoneMaps(FName SourceBoneName)
+void FIKRetargetRelativeIKOp::UpdateSourceBoneMap(FName SourceBoneName)
 {
-	FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-	
 	int32 SourceIdx = SourceBoneNames.Find(SourceBoneName);
-	int32 TargetIdx = TargetBoneNames.Find(TargetBoneName);
-
-	if (SourceIdx == INDEX_NONE || TargetIdx == INDEX_NONE)
+	if (SourceIdx == INDEX_NONE)
 	{
+		CacheSourceSkelIndices.Remove(SourceBoneName);
 		return;
 	}
 
 	CacheSourceSkelIndices.Emplace(SourceBoneName, SourceIdx);
-	CacheTargetSkelIndices.Emplace(TargetBoneName, TargetIdx);
 }
 
 void FIKRetargetRelativeIKOp::UpdateTargetBoneMap(FName TargetBoneName)
 {
 	int32 TargetIdx = TargetBoneNames.Find(TargetBoneName);
-
 	if (TargetIdx == INDEX_NONE)
 	{
+		CacheTargetSkelIndices.Remove(TargetBoneName);
 		return;
 	}
 	
@@ -723,18 +721,10 @@ void FIKRetargetRelativeIKOp::UpdateCacheSkelInfo(const FRetargetSkeleton& InSou
 {
 	SourceBoneNames = InSourceSkeleton.BoneNames;
 	TargetBoneNames = InTargetSkeleton.BoneNames;
-	
-	for (FName SourceBodyName : Settings.DomainBodies)
-	{
-		UpdateAllBoneMaps(SourceBodyName);
-	}
 
-	for (FName SourceBodyName : Settings.ContactBodies)
-	{
-		UpdateAllBoneMaps(SourceBodyName);
-	}
+	CacheSourceSkelIndices.Reset();
+	CacheTargetSkelIndices.Reset();
 }
-
 
 void FIKRetargetRelativeIKOp::PreUpdateMontagePlayhead()
 {
@@ -897,7 +887,9 @@ void FIKRetargetRelativeIKOp::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify*
 		CacheSourceEffectBones.Add(SourceBodyBone);
 		CacheSourceBodyEffectVertIdx.AddDefaulted();
 
-		UpdateAllBoneMaps(SourceBodyBone);
+		FName TargetBodyBone = ApplyBodyMap(SourceBodyBone);
+		UpdateSourceBoneMap(SourceBodyBone);
+		UpdateTargetBoneMap(TargetBodyBone);
 	}
 
 	// Cache bone-bone effectors for creating weighted goals
