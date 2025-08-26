@@ -1544,14 +1544,17 @@ void UWidgetComponent::RemoveWidgetFromScreen()
 #if !UE_SERVER
 	if (!IsRunningDedicatedServer())
 	{
-		ResetWorldUserFocusOnWidget();
-		
-		if(GetWidgetSpace() == EWidgetSpace::World)
+		if(SlateWindow != nullptr)
 		{
-			SlateWindow->SetContent(SNullWidget::NullWidget);
+			ResetWorldUserFocusOnWidget();
+			
+			if(GetWidgetSpace() == EWidgetSpace::World)
+			{
+				SlateWindow->SetContent(SNullWidget::NullWidget);
+			}
+			
+			SlateWindow.Reset();
 		}
-		
-		SlateWindow.Reset();
 		
 		bAddedToScreen = false;
 
