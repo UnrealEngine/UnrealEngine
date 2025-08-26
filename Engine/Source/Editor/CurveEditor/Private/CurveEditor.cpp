@@ -1712,15 +1712,25 @@ static double FindRelativeKeyPasteInset(const UCurveEditorCopyableCurveKeys* InS
 
 	TOptional<FKeyHandle> ClosestPrevious, ClosestNext;
 	InTargetCurveModel->GetClosestKeysTo(InCurrentTime, ClosestPrevious, ClosestNext);
-	if (!ClosestPrevious)
-	{
-		// No previous key -> no inset to apply
-		return 0.0;
+	
+	// If any key is at or in front of the scrubber, paste relative to that key.
+	// If there is no previous key, then the user would expect the first key to be pasted where the scrubber intersects the curve.
+	double KeyOutputValue;
+	if (ClosestPrevious)
+	{		
+		FKeyPosition Position{};
+		InTargetCurveModel->GetKeyPositions(
+			TConstArrayView<FKeyHandle>(&ClosestPrevious.GetValue(), 1), TArrayView<FKeyPosition>(&Position, 1)
+			);
+		KeyOutputValue = Position.OutputValue;
 	}
-
-	FKeyPosition Position{};
-	InTargetCurveModel->GetKeyPositions(TConstArrayView<FKeyHandle>(&ClosestPrevious.GetValue(), 1), TArrayView<FKeyPosition>(&Position, 1));
-	return Position.OutputValue - MinElement->OutputValue; // Bring all values down to the closest value to the left.
+	else
+	{
+		InTargetCurveModel->Evaluate(InCurrentTime, KeyOutputValue);
+	}
+	
+	// Bring all values down to the closest value to the left.
+	return KeyOutputValue - MinElement->OutputValue; 
 }
 }
 
