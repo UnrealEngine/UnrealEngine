@@ -186,10 +186,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = AI)
 	bool bStartLogicAutomatically = true;
 	
-	/** if set, state tree execution is allowed */
+	/** if set, execution has started and has not stopped yet. */
 	uint8 bIsRunning : 1;
 	
-	/** if set, execution requests will be postponed */
+	/** if set, execution has been requested to stop ticking. */
 	uint8 bIsPaused : 1;
 
 private:
