@@ -264,16 +264,8 @@ FFXSystem::FFXSystem(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InSh
 
 FFXSystem::~FFXSystem()
 {
-	for (FVectorFieldInstance* VectorFieldInstance : VectorFields)
-	{
-		if (VectorFieldInstance)
-		{
-			delete VectorFieldInstance;
-		}
-	}
-	VectorFields.Empty();
-
-	DestroyGPUSimulation();
+	ensure(GPUSimulations.Num() == 0);
+	ensure(VectorFields.Num() == 0);
 }
 
 const FName FFXSystem::Name(TEXT("FFXSystem"));
@@ -302,6 +294,28 @@ void FFXSystem::Tick(UWorld* World, float DeltaSeconds)
 		// uploaded.
 		GParticleCurveTexture.SubmitPendingCurves();
 	}
+}
+
+void FFXSystem::OnMarkPendingKill()
+{
+	FFXSystemInterface::OnMarkPendingKill();
+
+	// Enqueue command to destroy simulations as destruction order can matter for Cascade
+	ENQUEUE_RENDER_COMMAND(FOnMarkPendingKill)(
+		[this](FRHICommandListImmediate&)
+		{
+			for (FVectorFieldInstance* VectorFieldInstance : VectorFields)
+			{
+				if (VectorFieldInstance)
+				{
+					delete VectorFieldInstance;
+				}
+			}
+			VectorFields.Empty();
+
+			DestroyGPUSimulation();
+		}
+	);
 }
 
 #if WITH_EDITOR

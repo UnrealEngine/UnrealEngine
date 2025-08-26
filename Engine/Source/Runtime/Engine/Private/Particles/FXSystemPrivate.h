@@ -199,6 +199,7 @@ public:
 
 	// Begin FFXSystemInterface.
 	virtual void Tick(UWorld* World, float DeltaSeconds) override;
+	virtual void OnMarkPendingKill() override;
 #if WITH_EDITOR
 	virtual void Suspend() override;
 	virtual void Resume() override;
