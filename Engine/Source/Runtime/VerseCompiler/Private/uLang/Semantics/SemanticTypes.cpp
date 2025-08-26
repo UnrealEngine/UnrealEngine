@@ -4850,6 +4850,9 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
         return "The editable attribute is not supported for structs that aren't concrete.";
     case SemanticTypeUtils::EIsEditable::Yes:
         return "The editable attribute can be used here.";
+    // @HACK: corresponds to hack in SemanticTypeUtils::IsEditableClassType
+    case SemanticTypeUtils::EIsEditable::ClassifiableSubsetParametricArgumentInvalid:
+        return "The `classifiable_subset` class currently only supports `tag` as parametric argument if marked as @editable.";
     default:
         ULANG_UNREACHABLE();
     }
@@ -4978,6 +4981,29 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     const CNormalType& NormalType = Type->GetNormalType();
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
+        // @HACK: https://jira.it.epicgames.com/browse/SOL-3577, https://jira.it.epicgames.com/browse/SOL-8017
+        // @editable classifiable_subset only supports tags as the parametric type atm. 
+        // At some point the editor should have better knowledge about verse types, and specifically the arguments to parametric verse types. 
+        // When that happens this hack should be removed and classifiable_subset should support any @editable type that can be instantiated at editor time.
+        if (Class->GetScopePath('/', EPathMode::Default) == "Verse.org/Verse/classifiable_subset")
+        {
+            for (const STypeVariableSubstitution& Substitution : Class->_TypeVariableSubstitutions)
+            {
+                if (Substitution._TypeVariable->_ExplicitParam && Substitution._TypeVariable->_NegativeTypeVariable && Substitution._PositiveType)
+                {
+                    const CNormalType& SubstitutionNormalType = Substitution._PositiveType->GetNormalType();
+                    const CClass* SubstitutionNormalClass = SubstitutionNormalType.IsA<CClass>() ? &SubstitutionNormalType.AsChecked<CClass>() : nullptr;
+
+                    if (SubstitutionNormalClass && SubstitutionNormalClass->GetScopePath('/', EPathMode::Default) == "Verse.org/Simulation/Tags/tag")
+                    {
+                        continue;
+                    }
+
+                    return EIsEditable::ClassifiableSubsetParametricArgumentInvalid;
+                }
+            }
+        }
+
         return (Class->IsStruct() && !Class->IsExplicitlyConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
     }
     else if (NormalType.IsA<CInterface>())
