@@ -36,7 +36,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
-#include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
@@ -74,6 +73,44 @@ constexpr double AdvancedUIRatio = 1.25;
 
 const FName ReimportStackName = TEXT("ReimportPipeline");
 
+// Pipeline Stack Preset Items
+void SInterchangePipelineStackPresetItem::Construct(const FArguments& InArgs)
+{
+	PresetItem = InArgs._PresetItem;
+
+	ensure(PresetItem.IsValid());
+	AddSlot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(2.0, 0.0, 8.0, 0.0)
+	[
+		SNew(SBox)
+		.WidthOverride(14.0f)
+		.HeightOverride(14.0f)
+		[
+			SNew(SImage)
+			.Image_Static(&SInterchangePipelineStackPresetItem::GetItemIconBrush)
+		]
+	];
+
+	AddSlot()
+	.VAlign(VAlign_Center)
+	.FillWidth(1.0f)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(*PresetItem))
+	];
+}
+
+const FSlateBrush* SInterchangePipelineStackPresetItem::GetItemIconBrush()
+{
+	static const FName IconName = FName("PipelineConfigurationIcon.PipelineStackPreset");
+	const FSlateIcon SlateIcon = FSlateIconFinder::FindIcon(IconName);
+	return SlateIcon.GetOptionalIcon();
+}
+
+// Pipeline List View Items
+
 void SInterchangePipelineItem::Construct(
 	const FArguments& InArgs,
 	const TSharedRef<STableViewBase>& OwnerTable,
@@ -101,6 +138,7 @@ void SInterchangePipelineItem::Construct(
 
 	STableRow<TSharedPtr<FInterchangePipelineItemType>>::Construct(
 		STableRow<TSharedPtr<FInterchangePipelineItemType>>::FArguments()
+		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"))
 		.Content()
 		[
 			SNew(SHorizontalBox)
@@ -297,6 +335,54 @@ void SInterchangePipelineConfigurationDialog::GatherConflictAndExtraInfo(TArray<
 	}
 }
 
+void SInterchangePipelineConfigurationDialog::OnExtendPipelineDetailsViewSettingsMenu(FMenuBuilder& MenuBuilder)
+{
+	FSlateIcon DummyIcon(NAME_None, NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowEssentialsOnly_Label", "Show Only Essential Properties"),
+		LOCTEXT("ShowEssentialsOnly_Tooltip", "Display only the essential pipeline properties according to the pipeline settings"),
+		DummyIcon,
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SInterchangePipelineConfigurationDialog::Execute_ToggleShowEssentials),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() {return bShowEssentials; })
+		),
+		FName("PipelineShowEssentials"),
+		EUserInterfaceActionType::Check
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("FilterOnContent_Label", "Filter Based on Import Contents"),
+		LOCTEXT("FilterOnContent_Tooltip", "Display properties based on the import source content"),
+		DummyIcon,
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SInterchangePipelineConfigurationDialog::Execute_ToggleFilterOnContent),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() {return bFilterOptions; })
+		),
+		FName("PipelineShowEssentials"),
+		EUserInterfaceActionType::Check
+	);
+}
+
+void SInterchangePipelineConfigurationDialog::Execute_ToggleShowEssentials()
+{
+	bShowEssentials = !bShowEssentials;
+
+	//Refresh the pipeline
+	UpdateStack(CurrentStackName);
+	GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("ShowEssentials"), bShowEssentials, GEditorPerProjectIni);
+}
+
+void SInterchangePipelineConfigurationDialog::Execute_ToggleFilterOnContent()
+{
+	bFilterOptions = !bFilterOptions;
+	//Refresh the pipeline
+	UpdateStack(CurrentStackName);
+	GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("FilterOptions"), bFilterOptions, GEditorPerProjectIni);
+}
+
 TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfiguration()
 {
 	const ISlateStyle* InterchangeEditorPipelineStyle = FSlateStyleRegistry::FindSlateStyle("InterchangeEditorPipelineStyle");
@@ -363,26 +449,52 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 		.ClearSelectionOnClick(false)
 		.ToolTipText(PipelineListTooltip);
 
-	TSharedPtr<STextComboBox> TextComboBoxPtr;
+	TSharedPtr<SPipelinePresetComboBox> PresetComboBoxPtr;
 	//Only use a combo box if there is more then one stack
 	if (AvailableStacks.Num() > 0)
 	{
 		FText StackComboBoxTooltip = LOCTEXT("StackComboBoxTooltip", "Selected pipeline stack preset will be used for the current import. See the Interchange project settings to modify the pipeline stacks preset list.");
-		TextComboBoxPtr = SNew(STextComboBox)
+		PresetComboBoxPtr = SNew(SPipelinePresetComboBox)
 			.OptionsSource(&AvailableStacks)
+			.OnGenerateWidget(this, &SInterchangePipelineConfigurationDialog::MakePipelinePresetComboBoxEntryWidget)
 			.OnSelectionChanged(this, &SInterchangePipelineConfigurationDialog::OnStackSelectionChanged)
-			.ContentPadding(FMargin(0.0f, 2.0f))
-			.ToolTipText(StackComboBoxTooltip);
+			.ContentPadding(FMargin(2.0f, 4.0f))
+			.ToolTipText(StackComboBoxTooltip)
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0, 0.0, 8.0, 0.0)
+				[
+					SNew(SBox)
+					.WidthOverride(14.0f)
+					.HeightOverride(14.0f)
+					[
+						SNew(SImage)
+						.Image(SInterchangePipelineStackPresetItem::GetItemIconBrush())
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0)
+				.VAlign(VAlign_Center)
+				.Padding(0.0, 0.0, 8.0, 0.0)
+				[
+					SNew(STextBlock)
+					.Text(this, &SInterchangePipelineConfigurationDialog::GetSelectedPipelineStackPresetLabelText)
+				]
+			];
+
 		if (SelectedStack.IsValid())
 		{
-			TextComboBoxPtr->SetSelectedItem(SelectedStack);
+			PresetComboBoxPtr->SetSelectedItem(SelectedStack);
 		}
 	}
 
-	FText CurrentStackText = LOCTEXT("CurrentStackText", "Stacks Preset");
+	FText CurrentStackText = LOCTEXT("CurrentStackText", "Pipeline Stack Preset");
 
 	TSharedPtr<SWidget> StackTextComboBox;
-	if (!TextComboBoxPtr.IsValid())
+	if (!PresetComboBoxPtr.IsValid())
 	{
 		CurrentStackText = LOCTEXT("CurrentStackTextNoComboBox", "There is no pipeline stack preset available");
 		StackTextComboBox = SNew(SBox)
@@ -409,9 +521,8 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 			]
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
-			.AutoWidth()
 			[
-				TextComboBoxPtr.ToSharedRef()
+				PresetComboBoxPtr.ToSharedRef()
 			]
 		];
 	}
@@ -552,52 +663,6 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 				]
 				+SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(4.0f, 0.0f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(4.f, 0.f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SInterchangePipelineConfigurationDialog_ShowEssentialsOptions", "Essentials"))
-						.ToolTipText(EssentialPipelineTooltip)
-					]
-					+ SHorizontalBox::Slot()
-					.Padding(4.f, 0.f)
-					[
-						SNew(SCheckBox)
-						.IsChecked(this, &SInterchangePipelineConfigurationDialog::IsShowEssentialsEnabled)
-						.OnCheckStateChanged(this, &SInterchangePipelineConfigurationDialog::OnShowEssentialsChanged)
-						.ToolTipText(EssentialPipelineTooltip)
-					]
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(4.0f, 0.0f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(4.f, 0.f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SInterchangePipelineConfigurationDialog_FilterPipelineOptions", "Filter on Contents"))
-						.ToolTipText(FilterPipelineTooltip)
-					]
-					+ SHorizontalBox::Slot()
-					.Padding(4.f, 0.f)
-					[
-						SNew(SCheckBox)
-						.IsChecked(this, &SInterchangePipelineConfigurationDialog::IsFilteringOptions)
-						.OnCheckStateChanged(this, &SInterchangePipelineConfigurationDialog::OnFilterOptionsChanged)
-						.ToolTipText(FilterPipelineTooltip)
-					]
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 				[
@@ -620,6 +685,29 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 						})
 					.OnClicked(this, &SInterchangePipelineConfigurationDialog::OnResetToDefault)
 				]
+			]
+			+ SVerticalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+					.Visibility_Lambda([this]()
+						{
+							if (!CurrentSelectedStackPresetItem.IsValid())
+							{
+								return EVisibility::Collapsed;
+							}
+
+							return EVisibility::Visible;
+						})
+					.Text_Lambda([this]()
+						{
+							if (!CurrentSelectedStackPresetItem.IsValid())
+							{
+								return FText();
+							}
+
+							return FText::Format(LOCTEXT("PipelineListViewTitleFormat", "Pipelines in {0} pipeline stack:"), GetSelectedPipelineStackPresetLabelText());
+						})
 			]
 			+ SVerticalBox::Slot()
 			.Padding(0.0f, 8.0f)
@@ -652,7 +740,15 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 	DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsViewArgs.ViewIdentifier = FName("InterchangeImportDialog");
-
+		
+	DetailsViewArgs.OptionsExtender = MakeShareable(new FExtender);
+	DetailsViewArgs.OptionsExtender->AddMenuExtension(
+		"DetailsViewShowOptions",
+		EExtensionHook::First,
+		nullptr, 
+		FMenuExtensionDelegate::CreateSP(this, &SInterchangePipelineConfigurationDialog::OnExtendPipelineDetailsViewSettingsMenu)
+	);
+	
 	PipelineConfigurationDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
 	// Reset to 'All' Sections on spawning the modal only. Subsequent changes to details view objects will use the persisted section selection.
@@ -802,6 +898,7 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 	ReimportObject = InArgs._ReimportObject;
 	SourceData = InArgs._SourceData;
 	Translator = InArgs._Translator;
+
 	if (Translator.IsValid())
 	{
 		TranslatorSettings = Translator->GetSettings();
@@ -862,6 +959,16 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 		GConfig->GetDouble(TEXT("InterchangeImportDialogOptions"), TEXT("SplitAdvancedRatio"), SplitAdvancedRatio, GEditorPerProjectIni);
 	}
 
+	if (InArgs._bOverrideDefaultShowEssentials.IsSet())
+	{
+		bShowEssentials = InArgs._bOverrideDefaultShowEssentials.GetValue();
+	}
+
+	if (InArgs._bOverrideDefaultFilterOnContent.IsSet())
+	{
+		bFilterOptions = InArgs._bOverrideDefaultFilterOnContent.GetValue();
+	}
+
 	//Make sure the windows is width enough to show all the ui part (cards and settings)
 	if (OwnerWindowPinned.IsValid())
 	{
@@ -915,7 +1022,7 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SInterchangePipelineConfigurationDialog_SourceLabel", "Import Source"))
@@ -1451,12 +1558,29 @@ void SInterchangePipelineConfigurationDialog::UpdateStack(const FName& NewStackN
 	RefreshCardsViewList();
 }
 
+FText SInterchangePipelineConfigurationDialog::GetSelectedPipelineStackPresetLabelText() const
+{
+	if (CurrentSelectedStackPresetItem.IsValid())
+	{
+		return FText::FromString(*(CurrentSelectedStackPresetItem.Pin()));
+	}
+	return LOCTEXT("NoSelectedStackPreset", "No Selected Stack Preset");
+}
+
+TSharedRef<SWidget> SInterchangePipelineConfigurationDialog::MakePipelinePresetComboBoxEntryWidget(TSharedPtr<FString> InPresetItem)
+{
+	return SNew(SInterchangePipelineStackPresetItem)
+				.PresetItem(InPresetItem);
+}
+
 void SInterchangePipelineConfigurationDialog::OnStackSelectionChanged(TSharedPtr<FString> String, ESelectInfo::Type)
 {
 	if (!String.IsValid())
 	{
 		return;
 	}
+	
+	CurrentSelectedStackPresetItem = String.ToWeakPtr();
 
 	FName NewStackName = FName(*String.Get());
 	if (!UE::Private::ContainStack(PipelineStacks, NewStackName))
@@ -1513,6 +1637,12 @@ void SInterchangePipelineConfigurationDialog::UpdatePipelineSupportedAssetClasse
 			}
 		}
 	}
+
+	PipelineSupportedAssetData.Empty();
+	for (UClass* SupportedClass : PipelineSupportAssetClasses)
+	{
+		PipelineSupportedAssetData.Emplace(SupportedClass, TSet<UClass*>());
+	}
 }
 
 void SInterchangePipelineConfigurationDialog::UpdateEnableDataPerFactoryNodeClass()
@@ -1521,6 +1651,7 @@ void SInterchangePipelineConfigurationDialog::UpdateEnableDataPerFactoryNodeClas
 	{
 		return;
 	}
+
 	TArray<UClass*> ValidCardClasses;
 	PreviewNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([this, &ValidCardClasses](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
 		{
@@ -1532,10 +1663,12 @@ void SInterchangePipelineConfigurationDialog::UpdateEnableDataPerFactoryNodeClas
 				&& NodeObjectClass)
 			{
 				bool bClassIsSupported = false;
+				UClass* AssetClass = nullptr;
 				for (UClass* SupportedClass : PipelineSupportAssetClasses)
 				{
 					if (NodeObjectClass->IsChildOf(SupportedClass))
 					{
+						AssetClass = SupportedClass;
 						bClassIsSupported = true;
 						break;
 					}
@@ -1543,6 +1676,8 @@ void SInterchangePipelineConfigurationDialog::UpdateEnableDataPerFactoryNodeClas
 				if (bClassIsSupported)
 				{
 					ValidCardClasses.Add(FactoryNode->GetClass());
+					PipelineSupportedAssetData[AssetClass].FactoryNodeClasses.Add(FactoryNode->GetClass());
+					
 					if (!EnableDataPerFactoryNodeClass.Contains(FactoryNode->GetClass()))
 					{
 						//Add a new entry that is enabled by default
@@ -1579,35 +1714,55 @@ void SInterchangePipelineConfigurationDialog::FillAssetCardsList()
 	{
 		UpdateEnableDataPerFactoryNodeClass();
 		AssetCards.Reset();
-		for (TPair<UClass*, FFactoryNodeEnabledData>& FactoryNodeClassAndEnableStatus : EnableDataPerFactoryNodeClass)
+		for (TPair<UClass*, FPerSupportedAssetClassData>& SupportedAssetDataPair : PipelineSupportedAssetData)
 		{
-			UClass* FactoryNodeClass = FactoryNodeClassAndEnableStatus.Key;
-			UClass* AssetClass = FactoryNodeClassAndEnableStatus.Value.ObjectClass;
-			if (AssetClass)
+			UClass* AssetClass = SupportedAssetDataPair.Key;
+			FPerSupportedAssetClassData AssetClassData = SupportedAssetDataPair.Value;
+
+			TSharedPtr<SInterchangeAssetCard> AssetCard;
+			if (AssetClassData.FactoryNodeClasses.IsEmpty())
 			{
-				TSharedPtr<SInterchangeAssetCard> AssetCard = SNew(SInterchangeAssetCard)
+				AssetCard = SNew(SInterchangeAssetCard)
 					.PreviewNodeContainer(PreviewNodeContainer)
 					.AssetClass(AssetClass)
-					.ShouldImportAssetType_Lambda([this, FactoryNodeClass]()
-						{
-							return EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).bEnable;
-						})
-					.OnImportAssetTypeChanged_Lambda([this, FactoryNodeClass](bool bNewEnabledValue)
-						{
-							EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).bEnable = bNewEnabledValue;
-						});
-
-				if (GInterchangeShowConflictWarningsOnCardsView
-					&& PipelineListViewItems.Num() > 0)
+					.CardDisabled(true)
+					.ShouldImportAssetType_Lambda([](){return false;})
+					.OnImportAssetTypeChanged_Lambda([](bool bNewEnabledValue){});
+			}
+			else
+			{
+				for (UClass* FactoryNodeClass : AssetClassData.FactoryNodeClasses)
 				{
-					for (TSharedPtr<FInterchangePipelineItemType>& PipelineListViewItem : PipelineListViewItems)
+					AssetClass = EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).ObjectClass;
+					AssetCard = SNew(SInterchangeAssetCard)
+						.PreviewNodeContainer(PreviewNodeContainer)
+						.AssetClass(AssetClass)
+						.CardDisabled(false)
+						.ShouldImportAssetType_Lambda([this, FactoryNodeClass]()
+							{
+								return EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).bEnable;
+							})
+						.OnImportAssetTypeChanged_Lambda([this, FactoryNodeClass](bool bNewEnabledValue)
+							{
+								EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).bEnable = bNewEnabledValue;
+							});
+
+					if (GInterchangeShowConflictWarningsOnCardsView
+						&& PipelineListViewItems.Num() > 0)
 					{
-						if (AssetCard->RefreshHasConflicts(PipelineListViewItem->ConflictInfos))
+						for (TSharedPtr<FInterchangePipelineItemType>& PipelineListViewItem : PipelineListViewItems)
 						{
-							break;
+							if (AssetCard->RefreshHasConflicts(PipelineListViewItem->ConflictInfos))
+							{
+								break;
+							}
 						}
 					}
 				}
+			}
+
+			if (AssetCard.IsValid())
+			{
 				AssetCards.Add(AssetCard);
 			}
 		}
@@ -1657,35 +1812,6 @@ UInterchangeCardsPipeline* SInterchangePipelineConfigurationDialog::GenerateTran
 		}
 	}
 	return InterchangeCardsPipeline;
-}
-
-void SInterchangePipelineConfigurationDialog::OnFilterOptionsChanged(ECheckBoxState CheckState)
-{
-	bool bNewCheckValue = CheckState == ECheckBoxState::Checked ? true : false;
-	if (bNewCheckValue == bFilterOptions)
-	{
-		//Check state did not change
-		return;
-	}
-	bFilterOptions = bNewCheckValue;
-	//Refresh the pipeline
-	UpdateStack(CurrentStackName);
-	GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("FilterOptions"), bFilterOptions, GEditorPerProjectIni);
-}
-
-void SInterchangePipelineConfigurationDialog::OnShowEssentialsChanged(ECheckBoxState CheckState)
-{
-	bool bNewCheckValue = CheckState == ECheckBoxState::Checked ? true : false;
-	if (bNewCheckValue == bShowEssentials)
-	{
-		//Check state did not change
-		return;
-	}
-	bShowEssentials = bNewCheckValue;
-	//Refresh the pipeline
-	UpdateStack(CurrentStackName);
-
-	GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("ShowEssentials"), bShowEssentials, GEditorPerProjectIni);
 }
 
 void SInterchangePipelineConfigurationDialog::UpdatePreviewContainer(bool bUpdateCards) const

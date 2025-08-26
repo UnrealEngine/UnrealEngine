@@ -24,11 +24,13 @@ public:
 	SLATE_BEGIN_ARGS(SInterchangeAssetCard)
 		: _PreviewNodeContainer(nullptr)
 		, _AssetClass(nullptr)
+		, _CardDisabled(false)
 		, _ShouldImportAssetType()
 		, _OnImportAssetTypeChanged()
 		{}
 		SLATE_ARGUMENT(UInterchangeBaseNodeContainer*, PreviewNodeContainer)
 		SLATE_ARGUMENT(UClass*, AssetClass)
+		SLATE_ARGUMENT(bool, CardDisabled)
 		SLATE_EVENT(FInterchangeCard_ShouldImportAssetType, ShouldImportAssetType)
 		SLATE_EVENT(FInterchangeCard_OnImportAssetTypeChanged, OnImportAssetTypeChanged)
 	SLATE_END_ARGS()
@@ -48,6 +50,7 @@ protected:
 	int32 CardAssetDisabledCount = 0;
 	FString CardTooltip;
 	bool bHasConflictWarnings = false;
+	bool bCardDisabled = false;
 
 	/** The factory asset class so we can know which kind of Unreal asset this card is for. */
 	UClass* AssetClass = nullptr;

@@ -34,6 +34,7 @@ namespace UE::Interchange::Private
 		static FString SizeYStr = TEXT("SizeY");
 		return SizeYStr;
 	}
+
 	void RestoreClientSize(FVector2D& OutClientSize, const FString& WindowsUniqueID)
 	{
 		if (GConfig->DoesSectionExist(TEXT("InterchangeImportDialogOptions"), GEditorPerProjectIni))
@@ -44,6 +45,7 @@ namespace UE::Interchange::Private
 			GConfig->GetDouble(TEXT("InterchangeImportDialogOptions"), *SizeYUid, OutClientSize.Y, GEditorPerProjectIni);
 		}
 	}
+
 	void BackupClientSize(SWindow* Window, const FString& WindowsUniqueID)
 	{
 		if (!Window)
@@ -59,71 +61,24 @@ namespace UE::Interchange::Private
 		GConfig->SetDouble(TEXT("InterchangeImportDialogOptions"), *SizeXUid, ClientSize.X, GEditorPerProjectIni);
 		GConfig->SetDouble(TEXT("InterchangeImportDialogOptions"), *SizeYUid, ClientSize.Y, GEditorPerProjectIni);
 	}
-}
 
-EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationGeneric::ShowPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-	, TArray<UInterchangePipelineBase*>& OutPipelines
-	, TWeakObjectPtr<UInterchangeSourceData> SourceData
-	, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-	, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer)
-{
-	using namespace UE::Interchange::Private;
-	//Create and show the graph inspector UI dialog
-	TSharedPtr<SWindow> ParentWindow;
-	if(IMainFrameModule* MainFrame = FModuleManager::LoadModulePtr<IMainFrameModule>("MainFrame"))
+	FString GetWindowsUID(bool bSceneImport, bool bInvokedThroughTestPlan)
 	{
-		ParentWindow = MainFrame->GetParentWindow();
-	}
-	FString WindowDialogUid = TEXT("ImportContentDialog");
-	FVector2D ClientSize = DefaultClientSize();
-	RestoreClientSize(ClientSize, WindowDialogUid);
-
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.ClientSize(ClientSize)
-		.MinWidth(GetMinSizeX())
-		.MinHeight(GetMinSizeY())
-		.Title(NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitleContent", "Import Content"));
-	TSharedPtr<SInterchangePipelineConfigurationDialog> InterchangePipelineConfigurationDialog;
-
-	Window->SetContent
-	(
-		SAssignNew(InterchangePipelineConfigurationDialog, SInterchangePipelineConfigurationDialog)
-		.OwnerWindow(Window)
-		.SourceData(SourceData)
-		.bSceneImport(false)
-		.bReimport(false)
-		.bTestConfigDialog(false)
-		.PipelineStacks(PipelineStacks)
-		.OutPipelines(&OutPipelines)
-		.BaseNodeContainer(BaseNodeContainer)
-		.Translator(Translator)
-	);
-
-	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([&WindowDialogUid](const TSharedRef<SWindow>& WindowMoved)
+		if (bInvokedThroughTestPlan)
 		{
-			BackupClientSize(&WindowMoved.Get(), WindowDialogUid);
-		}));
+			return TEXT("TestPlanConfigurationDialog");
+		}
 
-	FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-	
-	if (InterchangePipelineConfigurationDialog->IsCanceled())
-	{
-		return EInterchangePipelineConfigurationDialogResult::Cancel;
+		if (bSceneImport)
+		{
+			return TEXT("ImportSceneDialog");
+		}
+
+		return TEXT("ImportContentDialog");
 	}
-
-	if (InterchangePipelineConfigurationDialog->IsImportAll())
-	{
-		return EInterchangePipelineConfigurationDialogResult::ImportAll;
-	}
-
-	return EInterchangePipelineConfigurationDialogResult::Import;
 }
 
-EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationGeneric::ShowScenePipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-	, TArray<UInterchangePipelineBase*>& OutPipelines
-	, TWeakObjectPtr<UInterchangeSourceData> SourceData
-	, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-	, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer)
+EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationGeneric::ShowPipelineDialog_Internal(FPipelineConfigurationDialogParams& InParams)
 {
 	using namespace UE::Interchange::Private;
 	//Create and show the graph inspector UI dialog
@@ -133,29 +88,49 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationG
 		ParentWindow = MainFrame->GetParentWindow();
 	}
 
-	FString WindowDialogUid = TEXT("ImportSceneDialog");
+	const FString WindowDialogUid = GetWindowsUID(InParams.bSceneImport, InParams.bInvokedThroughTestPlan);
 	FVector2D ClientSize = DefaultClientSize();
 	RestoreClientSize(ClientSize, WindowDialogUid);
+
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.ClientSize(ClientSize)
 		.MinWidth(GetMinSizeX())
 		.MinHeight(GetMinSizeY())
-		.Title(NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitleScene", "Import Scene"));
-	TSharedPtr<SInterchangePipelineConfigurationDialog> InterchangePipelineConfigurationDialog;
+		.Title_Lambda([bSceneImport = InParams.bSceneImport, bReimport = InParams.bReimport, bInvokedThroughTestPlan = InParams.bInvokedThroughTestPlan]() 
+		{
+			if (bInvokedThroughTestPlan)
+			{
+				return NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitlePipelineConfiguration", "Pipeline Configuration");
+			}
 
-	Window->SetContent
-	(
-		SAssignNew(InterchangePipelineConfigurationDialog, SInterchangePipelineConfigurationDialog)
+			if (bReimport)
+			{
+				return NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitleReimportContent", "Reimport Content");
+			}
+
+			if (bSceneImport)
+			{
+				return NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitleScene", "Import Scene");
+			}
+			
+			return NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitleContent", "Import Content");
+		});
+
+	TSharedPtr<SInterchangePipelineConfigurationDialog> InterchangePipelineConfigurationDialog = SNew(SInterchangePipelineConfigurationDialog)
 		.OwnerWindow(Window)
-		.SourceData(SourceData)
-		.bSceneImport(true)
-		.bReimport(false)
-		.bTestConfigDialog(false)
-		.PipelineStacks(PipelineStacks)
-		.OutPipelines(&OutPipelines)
-		.BaseNodeContainer(BaseNodeContainer)
-		.Translator(Translator)
-	);
+		.SourceData(InParams.SourceData)
+		.bSceneImport(InParams.bSceneImport)
+		.bReimport(InParams.bReimport)
+		.bTestConfigDialog(InParams.bInvokedThroughTestPlan)
+		.PipelineStacks(InParams.PipelineStacks)
+		.OutPipelines(&InParams.OutPipelines)
+		.BaseNodeContainer(InParams.BaseNodeContainer)
+		.ReimportObject(InParams.ReimportAsset)
+		.Translator(InParams.Translator)
+		.bOverrideDefaultShowEssentials(InParams.bOverrideDefaultShowEssentials)
+		.bOverrideDefaultFilterOnContent(InParams.bOverrideDefaultFilterOnContent);
+
+	Window->SetContent(InterchangePipelineConfigurationDialog.ToSharedRef());
 
 	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([&WindowDialogUid](const TSharedRef<SWindow>& WindowMoved)
 		{
@@ -169,123 +144,17 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationG
 		return EInterchangePipelineConfigurationDialogResult::Cancel;
 	}
 
-	if (InterchangePipelineConfigurationDialog->IsImportAll())
+	if (InParams.bInvokedThroughTestPlan)
 	{
-		return EInterchangePipelineConfigurationDialogResult::ImportAll;
+		return EInterchangePipelineConfigurationDialogResult::SaveConfig;
 	}
-
-	return EInterchangePipelineConfigurationDialogResult::Import;
-}
-
-EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationGeneric::ShowReimportPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-	, TArray<UInterchangePipelineBase*>& OutPipelines
-	, TWeakObjectPtr<UInterchangeSourceData> SourceData
-	, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-	, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer
-	, TWeakObjectPtr <UObject> ReimportAsset
-	, bool bSceneImport)
-{
-	using namespace UE::Interchange::Private;
-	//Create and show the graph inspector UI dialog
-	TSharedPtr<SWindow> ParentWindow;
-	if (IMainFrameModule* MainFrame = FModuleManager::LoadModulePtr<IMainFrameModule>("MainFrame"))
+	else
 	{
-		ParentWindow = MainFrame->GetParentWindow();
-	}
-
-	FString WindowDialogUid = TEXT("ImportContentDialog");
-	FVector2D ClientSize = DefaultClientSize();
-	RestoreClientSize(ClientSize, WindowDialogUid);
-
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.ClientSize(ClientSize)
-		.MinWidth(GetMinSizeX())
-		.MinHeight(GetMinSizeY())
-		.Title(NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitleReimportContent", "Reimport Content"));
-	TSharedPtr<SInterchangePipelineConfigurationDialog> InterchangePipelineConfigurationDialog;
-
-	Window->SetContent
-	(
-		SAssignNew(InterchangePipelineConfigurationDialog, SInterchangePipelineConfigurationDialog)
-		.OwnerWindow(Window)
-		.SourceData(SourceData)
-		.bSceneImport(bSceneImport)
-		.bReimport(true)
-		.bTestConfigDialog(false)
-		.PipelineStacks(PipelineStacks)
-		.OutPipelines(&OutPipelines)
-		.BaseNodeContainer(BaseNodeContainer)
-		.ReimportObject(ReimportAsset)
-		.Translator(Translator)
-	);
-
-	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([&WindowDialogUid](const TSharedRef<SWindow>& WindowMoved)
+		if (InterchangePipelineConfigurationDialog->IsImportAll())
 		{
-			BackupClientSize(&WindowMoved.Get(), WindowDialogUid);
-		}));
+			return EInterchangePipelineConfigurationDialogResult::ImportAll;
+		}
 
-	FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-
-	if (InterchangePipelineConfigurationDialog->IsCanceled())
-	{
-		return EInterchangePipelineConfigurationDialogResult::Cancel;
+		return EInterchangePipelineConfigurationDialogResult::Import;
 	}
-
-	if (InterchangePipelineConfigurationDialog->IsImportAll())
-	{
-		return EInterchangePipelineConfigurationDialogResult::ImportAll;
-	}
-
-	return EInterchangePipelineConfigurationDialogResult::Import;
-}
-
-EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationGeneric::ShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks, TArray<UInterchangePipelineBase*>& OutPipelines, TWeakObjectPtr<UInterchangeSourceData> SourceData, TWeakObjectPtr<UInterchangeTranslatorBase> Translator, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer, TWeakObjectPtr<UObject> ReimportAsset, bool bSceneImport, bool bReimport)
-{
-	using namespace UE::Interchange::Private;
-	//Create and show the graph inspector UI dialog
-	TSharedPtr<SWindow> ParentWindow;
-	if (IMainFrameModule* MainFrame = FModuleManager::LoadModulePtr<IMainFrameModule>("MainFrame"))
-	{
-		ParentWindow = MainFrame->GetParentWindow();
-	}
-
-	FString WindowDialogUid = TEXT("TestPlanConfigurationDialog");
-	FVector2D ClientSize = DefaultClientSize();
-	RestoreClientSize(ClientSize, WindowDialogUid);
-
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.ClientSize(ClientSize)
-		.MinWidth(GetMinSizeX())
-		.MinHeight(GetMinSizeY())
-		.Title(NSLOCTEXT("Interchange", "PipelineConfigurationGenericTitlePipelineConfiguration", "Pipeline Configuration"));
-	TSharedPtr<SInterchangePipelineConfigurationDialog> InterchangePipelineConfigurationDialog;
-
-	Window->SetContent
-	(
-		SAssignNew(InterchangePipelineConfigurationDialog, SInterchangePipelineConfigurationDialog)
-		.OwnerWindow(Window)
-		.SourceData(SourceData)
-		.bSceneImport(bSceneImport)
-		.bReimport(bReimport)
-		.bTestConfigDialog(true)
-		.PipelineStacks(PipelineStacks)
-		.OutPipelines(&OutPipelines)
-		.BaseNodeContainer(BaseNodeContainer)
-		.ReimportObject(ReimportAsset)
-		.Translator(Translator)
-	);
-
-	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([&WindowDialogUid](const TSharedRef<SWindow>& WindowMoved)
-		{
-			BackupClientSize(&WindowMoved.Get(), WindowDialogUid);
-		}));
-
-	FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-
-	if (InterchangePipelineConfigurationDialog->IsCanceled())
-	{
-		return EInterchangePipelineConfigurationDialogResult::Cancel;
-	}
-
-	return EInterchangePipelineConfigurationDialogResult::SaveConfig;
 }

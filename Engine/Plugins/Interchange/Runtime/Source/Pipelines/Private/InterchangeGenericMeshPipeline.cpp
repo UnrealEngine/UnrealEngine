@@ -314,6 +314,11 @@ void UInterchangeGenericMeshPipeline::GetSupportAssetClasses(TArray<UClass*>& Pi
 	{
 		PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
 	}
+
+	if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && CommonSkeletalMeshesAndAnimationsProperties->Skeleton == nullptr)
+	{
+		PipelineSupportAssetClasses.Add(USkeleton::StaticClass());
+	}
 }
 
 #endif

@@ -327,3 +327,11 @@ bool UInterchangeSceneImportAsset::ContainsObject(const FSoftObjectPath& SoftObj
 	return false;
 #endif
 }
+
+
+#if WITH_EDITOR
+const TMap<FSoftObjectPath, FString> UInterchangeSceneImportAsset::GetCachedSceneObjects() const
+{
+	return SceneObjects;
+}
+#endif 

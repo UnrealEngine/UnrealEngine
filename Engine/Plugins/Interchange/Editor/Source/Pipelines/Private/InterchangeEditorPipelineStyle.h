@@ -16,7 +16,6 @@ class FInterchangeEditorPipelineStyle final
 	: public FSlateStyleSet
 {
 public:
-
 	/** Default constructor. */
 	FInterchangeEditorPipelineStyle()
 		: FSlateStyleSet("InterchangeEditorPipelineStyle")
@@ -44,6 +43,8 @@ public:
 		Set("PipelineConfigurationIcon.PipelineStack", PipelineStackBrush16);
 		FSlateImageBrush* PipelineStackDefaultBrush16 = new FSlateImageBrush(RootToContentDir(TEXT("Resources/Interchange_PipelineStackDefault_Icon_16"), TEXT(".png")), Icon16x16);
 		Set("PipelineConfigurationIcon.PipelineStackDefault", PipelineStackDefaultBrush16);
+		FSlateImageBrush* PipelineStackPresetBrush20 = new FSlateImageBrush(RootToContentDir(TEXT("Resources/Interchange_PipelineStackPreset_Icon_20"), TEXT(".png")), Icon20x20);
+		Set("PipelineConfigurationIcon.PipelineStackPreset", PipelineStackPresetBrush20);
 		FSlateImageBrush* TranslatorSettingsBrush16 = new FSlateImageBrush(RootToContentDir(TEXT("Resources/Interchange_TranslatorSettings_16"), TEXT(".png")), Icon16x16);
 		Set("PipelineConfigurationIcon.TranslatorSettings", TranslatorSettingsBrush16);
 
@@ -54,7 +55,6 @@ public:
 		Set("AssetCardList.Background.Border", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), 4.f));
 		Set("AssetCard.Header.Border", new FSlateRoundedBoxBrush(FStyleColors::Dropdown.GetSpecifiedColor(), 4.f));
 		Set("AssetCard.Body.Border", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 0.f));
-
 
 		const FButtonStyle ResetSelectedPipelineButtonStyle = FButtonStyle()
 			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.0f))

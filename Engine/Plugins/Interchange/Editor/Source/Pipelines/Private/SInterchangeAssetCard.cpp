@@ -38,6 +38,11 @@ SInterchangeAssetCard::~SInterchangeAssetCard()
 
 void SInterchangeAssetCard::RefreshCard(UInterchangeBaseNodeContainer* InPreviewNodeContainer)
 {
+	if (bCardDisabled)
+	{
+		return;
+	}
+
 	check(InPreviewNodeContainer);
 	CardAssetCount = 0;
 	CardAssetToImportCount = 0;
@@ -87,6 +92,11 @@ void SInterchangeAssetCard::RefreshCard(UInterchangeBaseNodeContainer* InPreview
 
 bool SInterchangeAssetCard::RefreshHasConflicts(const TArray<FInterchangeConflictInfo>& InConflictInfos)
 {
+	if (bCardDisabled)
+	{
+		return false;
+	}
+
 	for (const FInterchangeConflictInfo& ConflictInfo : InConflictInfos)
 	{
 		if (ConflictInfo.AffectedAssetClasses.Contains(AssetClass))
@@ -110,6 +120,7 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 	check(ShouldImportAssetType.IsBound());
 	OnImportAssetTypeChanged = InArgs._OnImportAssetTypeChanged;
 	check(OnImportAssetTypeChanged.IsBound());
+	bCardDisabled = InArgs._CardDisabled;
 
 	RefreshCard(InArgs._PreviewNodeContainer);
 
@@ -141,16 +152,13 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SVerticalBox)
-		.Visibility_Lambda([this]()
-			{
-				return CardAssetToImportCount > 0 ? EVisibility::Visible : EVisibility::Collapsed;
-			})
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(0.0f, 4.0f, 0.0f, 0.0f)
 		[
 			SNew(SBorder)
 			.BorderImage(HeaderBorderBrush)
+			.IsEnabled(!bCardDisabled && (CardAssetToImportCount > 0))
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -171,11 +179,25 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 					.Font(FAppStyle::GetFontStyle("NormalFont"))
 					.Text_Lambda([this]()
 						{
-							return FText::Format(LOCTEXT("CardLabelText", "{0} ({1} {2})"), FText::FromString(AssetClass->GetName()), FText::FromString(FString::FromInt(CardAssetToImportCount)), CardAssetToImportCount > 1 ? LOCTEXT("CardAssetsPlural", "assets") : LOCTEXT("CardAssetSingle", "asset"));
+							if (CardAssetToImportCount == 0)
+							{
+								return FText::Format(LOCTEXT("CardLabelText_NoAsset", "{0} (Asset type not found in source or disabled in this pipeline stack)"), FText::FromString(AssetClass->GetName()));
+							}
+							else
+							{
+								return FText::Format(LOCTEXT("CardLabelText_ValidAssets", "{0} ({1} {2})"), FText::FromString(AssetClass->GetName()), FText::FromString(FString::FromInt(CardAssetToImportCount)), CardAssetToImportCount > 1 ? LOCTEXT("CardAssetsPlural", "assets") : LOCTEXT("CardAssetSingle", "asset"));
+							}
 						})
 					.ToolTipText_Lambda([this]()
 						{
-							return FText::FromString(CardTooltip);
+							if (CardAssetToImportCount == 0)
+							{
+								return LOCTEXT("CardTooltip_NoAssets", "This might be because the source file doesn't have asset of this type or the import options are not set to import this type.");
+							}
+							else
+							{
+								return FText::FromString(CardTooltip);
+							}
 						})
 				]
 				+ SHorizontalBox::Slot()
@@ -219,6 +241,7 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder)
 			.BorderImage(BodyBorderBrush)
+			.IsEnabled(!bCardDisabled && (CardAssetToImportCount > 0))
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -252,7 +275,7 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 						SNew(SCheckBox)
 						.IsChecked_Lambda([this]()
 						{
-							if (ShouldImportAssetType.Execute())
+							if (CardAssetToImportCount != 0 && ShouldImportAssetType.Execute())
 							{
 								return ECheckBoxState::Checked;
 							}

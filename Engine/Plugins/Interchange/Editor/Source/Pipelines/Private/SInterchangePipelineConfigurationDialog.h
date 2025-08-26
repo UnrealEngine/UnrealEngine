@@ -7,6 +7,8 @@
 #include "InterchangePipelineConfigurationBase.h"
 #include "SInterchangeAssetCard.h"
 #include "Styling/SlateBrush.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -16,11 +18,33 @@ struct FPropertyAndParent;
 struct FSlateBrush;
 class IDetailsView;
 class SCheckBox;
-class STextComboBox;
 class UInterchangeCardsPipeline;
 class UInterchangeTranslatorBase;
 
 
+class SInterchangePipelineConfigurationDialog;
+
+// Pipeline Stack Presets
+class SInterchangePipelineStackPresetItem : public SHorizontalBox
+{
+public:
+	SLATE_BEGIN_ARGS(SInterchangePipelineStackPresetItem)
+		: _PresetItem(nullptr)
+		{}
+		SLATE_ARGUMENT(TSharedPtr<FString>, PresetItem)		
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	static const FSlateBrush* GetItemIconBrush();
+
+private:
+	TSharedPtr<FString> PresetItem = nullptr;
+};
+
+typedef SComboBox< TSharedPtr<FString> > SPipelinePresetComboBox;
+
+// Pipeline List View 
 struct FInterchangePipelineItemType
 {
 public:
@@ -73,6 +97,8 @@ public:
 		SLATE_ARGUMENT(TWeakObjectPtr<UInterchangeBaseNodeContainer>, BaseNodeContainer)
 		SLATE_ARGUMENT(TWeakObjectPtr<UObject>, ReimportObject)
 		SLATE_ARGUMENT(TWeakObjectPtr<UInterchangeTranslatorBase>, Translator)
+		SLATE_ARGUMENT(TOptional<bool>, bOverrideDefaultShowEssentials)
+		SLATE_ARGUMENT(TOptional<bool>, bOverrideDefaultFilterOnContent)
 	SLATE_END_ARGS()
 
 public:
@@ -122,6 +148,12 @@ private:
 	FReply OnEditTranslatorSettings();
 
 	void GatherConflictAndExtraInfo(TArray<FInterchangeConflictInfo>& ConflictInfo, TMap<FString, FString>& ExtraInfo);
+
+	// Details View Menu Extension
+	void OnExtendPipelineDetailsViewSettingsMenu(FMenuBuilder& MenuBuilder);
+	void Execute_ToggleShowEssentials();
+	void Execute_ToggleFilterOnContent();
+
 private:
 	TWeakPtr< SWindow > OwnerWindow;
 	double OriginalMinWindowSize = 0.0;
@@ -137,6 +169,10 @@ private:
 
 	// The available stacks
 	TArray<TSharedPtr<FString>> AvailableStacks;
+
+	TSharedRef<SWidget> MakePipelinePresetComboBoxEntryWidget(TSharedPtr<FString> InElement);
+	FText GetSelectedPipelineStackPresetLabelText() const;
+
 	void OnStackSelectionChanged(TSharedPtr<FString> String, ESelectInfo::Type);
 	void UpdateStack(const FName& NewStackName);
 
@@ -159,6 +195,14 @@ private:
 		TObjectPtr<UClass> ObjectClass = nullptr;
 	};
 	TArray<TObjectPtr<UClass>> PipelineSupportAssetClasses;
+
+	struct FPerSupportedAssetClassData
+	{
+		TSet<UClass*> FactoryNodeClasses;
+	};
+
+	TMap<UClass*, FPerSupportedAssetClassData> PipelineSupportedAssetData;
+
 	TSharedPtr<SScrollBar> CardViewScrollbar;
 	TMap<UClass*, FFactoryNodeEnabledData> EnableDataPerFactoryNodeClass;
 	TSharedPtr<SInterchangeAssetCardList> CardViewList = nullptr;
@@ -173,19 +217,6 @@ private:
 	//Splitter management
 	double SplitAdvancedRatio = 0.6;
 	TSharedPtr<SSplitter> CardsAndAdvancedSplitter = nullptr;
-
-	ECheckBoxState IsFilteringOptions() const
-	{
-		return bFilterOptions ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-	}
-
-	ECheckBoxState IsShowEssentialsEnabled() const
-	{
-		return bShowEssentials ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-	}
-
-	void OnFilterOptionsChanged(ECheckBoxState CheckState);
-	void OnShowEssentialsChanged(ECheckBoxState CheckState);
 
 	const FSlateBrush* GetImportButtonIcon() const;
 
@@ -212,6 +243,7 @@ private:
 	bool bShowCards = true;
 
 	FName CurrentStackName = NAME_None;
+	TWeakPtr<FString> CurrentSelectedStackPresetItem = nullptr;
 	TObjectPtr<UInterchangePipelineBase> CurrentSelectedPipeline = nullptr;
 	TWeakPtr<FInterchangePipelineItemType> CurrentSelectedPipelineItem = nullptr;
 };

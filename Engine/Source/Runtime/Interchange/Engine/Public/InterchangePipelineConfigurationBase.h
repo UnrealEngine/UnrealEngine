@@ -8,6 +8,7 @@
 #include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Misc/Optional.h"
 
 #include "InterchangePipelineConfigurationBase.generated.h"
 
@@ -57,7 +58,18 @@ public:
 		, UInterchangeBaseNodeContainer* BaseNodeContainer)
 	{
 		//By default we call the virtual import pipeline execution
-		return ShowPipelineConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer);
+		FPipelineConfigurationDialogParams DialogParams{
+			.PipelineStacks = PipelineStacks,
+			.OutPipelines = OutPipelines,
+			.SourceData = SourceData,
+			.Translator = Translator,
+			.BaseNodeContainer = BaseNodeContainer,
+			.ReimportAsset = nullptr,
+			.bReimport = false,
+			.bSceneImport = false,
+			.bInvokedThroughTestPlan = false,
+		};
+		return ShowPipelineDialog_Internal(DialogParams);
 	}
 
 	/**
@@ -78,7 +90,19 @@ public:
 		, UInterchangeBaseNodeContainer* BaseNodeContainer)
 	{
 		//By default we call the virtual import pipeline execution
-		return ShowScenePipelineConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer);
+		FPipelineConfigurationDialogParams DialogParams{
+			.PipelineStacks = PipelineStacks,
+			.OutPipelines = OutPipelines,
+			.SourceData = SourceData,
+			.Translator = Translator,
+			.BaseNodeContainer = BaseNodeContainer,
+			.ReimportAsset = nullptr,
+			.bReimport = false,
+			.bSceneImport = true,
+			.bInvokedThroughTestPlan = false,
+		};
+
+		return ShowPipelineDialog_Internal(DialogParams);
 	}
 
 	/**
@@ -103,7 +127,19 @@ public:
 		, bool bSceneImport = false)
 	{
 		//By default we call the virtual import pipeline execution
-		return ShowReimportPipelineConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer, ReimportAsset, bSceneImport);
+		FPipelineConfigurationDialogParams DialogParams{
+			.PipelineStacks = PipelineStacks,
+			.OutPipelines = OutPipelines,
+			.SourceData = SourceData,
+			.Translator = Translator,
+			.BaseNodeContainer = BaseNodeContainer,
+			.ReimportAsset = ReimportAsset,
+			.bReimport = true,
+			.bSceneImport = bSceneImport,
+			.bInvokedThroughTestPlan = false,
+		};
+
+		return ShowPipelineDialog_Internal(DialogParams);
 	}
 
 	/**
@@ -130,63 +166,38 @@ public:
 		, bool bReimport = false)
 	{
 		//By default we call the virtual import pipeline execution
-		return ShowTestPlanConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer, ReimportAsset, bSceneImport, bReimport);
+		FPipelineConfigurationDialogParams DialogParams{
+			.PipelineStacks = PipelineStacks,
+			.OutPipelines = OutPipelines,
+			.SourceData = SourceData,
+			.Translator = Translator,
+			.BaseNodeContainer = BaseNodeContainer,
+			.ReimportAsset = ReimportAsset,
+			.bReimport = bReimport,
+			.bSceneImport = bSceneImport,
+			.bInvokedThroughTestPlan = true,
+		};
+
+		return ShowPipelineDialog_Internal(DialogParams);
 	}
 
 protected:
-
-	/**
-	 * This function shows a dialog used to configure pipeline stacks and returns a stack name that tells the caller the user's choice.
-	 */
-	virtual EInterchangePipelineConfigurationDialogResult ShowPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-		, TArray<UInterchangePipelineBase*>& OutPipelines
-		, TWeakObjectPtr<UInterchangeSourceData> SourceData
-		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer)
-	{ 
-		//Not implemented
-		return EInterchangePipelineConfigurationDialogResult::Cancel;
-	}
-
-	/**
-	 * This function shows a dialog used to configure pipeline stacks and returns a stack name that tells the caller the user's choice.
-	 */
-	virtual EInterchangePipelineConfigurationDialogResult ShowScenePipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-		, TArray<UInterchangePipelineBase*>& OutPipelines
-		, TWeakObjectPtr<UInterchangeSourceData> SourceData
-		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer)
-	{ 
-		//Not implemented
-		return EInterchangePipelineConfigurationDialogResult::Cancel;
-	}
-
-	/**
-	 * This function shows a dialog used to configure pipeline stacks and returns a stack name that tells the caller the user's choice.
-	 */
-	virtual EInterchangePipelineConfigurationDialogResult ShowReimportPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-		, TArray<UInterchangePipelineBase*>& OutPipelines
-		, TWeakObjectPtr<UInterchangeSourceData> SourceData
-		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer
-		, TWeakObjectPtr <UObject> ReimportAsset
-		, bool bSceneImport)
+	struct FPipelineConfigurationDialogParams
 	{
-		//Not implemented
-		return EInterchangePipelineConfigurationDialogResult::Cancel;
-	}
+		TArray<FInterchangeStackInfo>& PipelineStacks;
+		TArray<UInterchangePipelineBase*>& OutPipelines;
+		TWeakObjectPtr<UInterchangeSourceData> SourceData;
+		TWeakObjectPtr <UInterchangeTranslatorBase> Translator;
+		TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer;
+		TWeakObjectPtr <UObject> ReimportAsset;
+		bool bReimport;
+		bool bSceneImport;
+		bool bInvokedThroughTestPlan;
+		TOptional<bool> bOverrideDefaultShowEssentials;
+		TOptional<bool> bOverrideDefaultFilterOnContent;
+	};
 
-	/**
-	 * This function shows a dialog used to configure pipeline stacks in interchange test plan asset.
-	 */
-	virtual EInterchangePipelineConfigurationDialogResult ShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
-		, TArray<UInterchangePipelineBase*>& OutPipelines
-		, TWeakObjectPtr<UInterchangeSourceData> SourceData
-		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
-		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer
-		, TWeakObjectPtr <UObject> ReimportAsset
-		, bool bSceneImport
-		, bool bReimport)
+	virtual EInterchangePipelineConfigurationDialogResult ShowPipelineDialog_Internal(FPipelineConfigurationDialogParams& InParams)
 	{
 		//Not implemented
 		return EInterchangePipelineConfigurationDialogResult::Cancel;
