@@ -6117,7 +6117,7 @@ void FinalCompileValidation(
 		{
 			OutErrors.Add(TEXT("AbsorptionMedium custom output requires Default Lit shading model."));
 		}
-		if (Material->RefractionMethod != RM_IndexOfRefraction)
+		if (Material->RefractionMethod != RM_IndexOfRefraction && Material->RefractionMethod != RM_IndexOfRefractionFromF0)
 		{
 			OutErrors.Add(TEXT("AbsorptionMedium custom output requires \"Index of Refraction\" as the \"Refraction Mode\"."));
 		}
