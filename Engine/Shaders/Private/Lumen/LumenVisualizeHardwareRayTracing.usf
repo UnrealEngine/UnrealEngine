@@ -494,7 +494,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		uint2 TraceCoord = RayData.TraceCoord;
 		uint2 OutputScreenCoord = TraceCoord + OutputViewOffset;
 		float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize;
-		float2 BufferUV = ViewportUV * View.ViewSizeAndInvSize.xy * View.BufferSizeAndInvSize.zw;
+		float2 BufferUV = (ViewportUV * View.ViewRectMinAndSize.zw + View.ViewRectMinAndSize.xy) * View.BufferSizeAndInvSize.zw;
 
 		// We are rendering after TAAU, remove jitter
 		BufferUV += View.TemporalAAJitter.xy * View.ScreenPositionScaleBias.xy;
