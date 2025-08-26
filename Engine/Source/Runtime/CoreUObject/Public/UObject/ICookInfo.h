@@ -351,9 +351,10 @@ struct FCookLoadScope
 	COREUOBJECT_API ~FCookLoadScope();
 
 	COREUOBJECT_API static ECookLoadType GetCurrentValue();
-	COREUOBJECT_API static void SetCookerStartupComplete(TArray<TPair<FName, ECookLoadType>>& OutStartupPackageLoadTypes);
+	COREUOBJECT_API static void GetCookerStartupPackages(TMap<FName, UE::Cook::FInstigator>& OutStartupPackages);
 
 private:
+	static void SetCookerStartupComplete(TArray<TPair<FName, ECookLoadType>>& OutStartupPackageLoadTypes);
 	ECookLoadType PreviousScope;
 };
 

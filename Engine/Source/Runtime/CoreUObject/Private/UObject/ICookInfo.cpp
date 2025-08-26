@@ -7,6 +7,7 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/UObjectArray.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 
 #include <atomic>
@@ -202,6 +203,49 @@ void FCookLoadScope::SetCookerStartupComplete(TArray<TPair<FName, ECookLoadType>
 	GCookLoadScopeStartupListener = nullptr;
 	OutStartupPackageLoadTypes = MoveTemp(Listener->StartupPackageLoadTypes);
 	delete Listener;
+}
+
+void FCookLoadScope::GetCookerStartupPackages(TMap<FName, UE::Cook::FInstigator>& OutStartupPackages)
+{
+	OutStartupPackages.Empty();
+	for (TObjectIterator<UPackage> It; It; ++It)
+	{
+		UPackage* Package = *It;
+		if (Package->GetOuter() == nullptr && Package != GetTransientPackage())
+		{
+			OutStartupPackages.Add(Package->GetFName(), UE::Cook::FInstigator(UE::Cook::EInstigator::StartupPackage));
+		}
+	}
+
+	TArray<TPair<FName, ECookLoadType>> StartupPackageLoadTypes;
+	FCookLoadScope::SetCookerStartupComplete(StartupPackageLoadTypes);
+
+	for (TPair<FName, ECookLoadType>& Pair : StartupPackageLoadTypes)
+	{
+		switch (Pair.Value)
+		{
+		case ECookLoadType::EditorOnly:
+		{
+			UE::Cook::FInstigator* Instigator = OutStartupPackages.Find(Pair.Key);
+			if (Instigator)
+			{
+				*Instigator = UE::Cook::FInstigator(UE::Cook::EInstigator::EditorOnlyLoad);
+			}
+			break;
+		}
+		case ECookLoadType::UsedInGame:
+		{
+			UE::Cook::FInstigator* Instigator = OutStartupPackages.Find(Pair.Key);
+			if (Instigator)
+			{
+				*Instigator = UE::Cook::FInstigator(UE::Cook::EInstigator::StartupPackageCookLoadScope);
+			}
+			break;
+		}
+		default:
+			break;
+		}
+	}
 }
 
 #endif // WITH_EDITOR

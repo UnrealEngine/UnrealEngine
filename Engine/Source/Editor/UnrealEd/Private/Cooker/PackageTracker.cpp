@@ -81,24 +81,9 @@ void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 	LLM_SCOPE_BYTAG(Cooker);
 
 	FWriteScopeLock ScopeLock(Lock);
-	OutStartupPackages.Empty();
-	for (TObjectIterator<UPackage> It; It; ++It)
-	{
-		UPackage* Package = *It;
-
-		if (Package->GetOuter() == nullptr && Package != GetTransientPackage())
-		{
-			LoadedPackages.Add(Package);
-			OutStartupPackages.Add(Package->GetFName());
-		}
-	}
-
-	TMap<FName, FInstigator> MapOfNewPackages;
-	MapOfNewPackages.Reserve(LoadedPackages.Num());
-	for (UPackage* Package : LoadedPackages)
-	{
-		MapOfNewPackages.Add(Package->GetFName(), FInstigator(EInstigator::StartupPackage));
-	}
+	
+	TMap<FName, UE::Cook::FInstigator> MapOfNewPackages;
+	FCookLoadScope::GetCookerStartupPackages(MapOfNewPackages);
 
 	GUObjectArray.AddUObjectDeleteListener(this);
 	GUObjectArray.AddUObjectCreateListener(this);
@@ -106,41 +91,22 @@ void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 
 	bSubscribed = true;
 
-	TArray<TPair<FName, ECookLoadType>> StartupPackageLoadTypes;
-	FCookLoadScope::SetCookerStartupComplete(StartupPackageLoadTypes);
-
-	for (TPair<FName, ECookLoadType>& Pair : StartupPackageLoadTypes)
-	{
-		switch (Pair.Value)
-		{
-		case ECookLoadType::EditorOnly:
-		{
-			OutStartupPackages.Remove(Pair.Key);
-			FInstigator* Instigator = MapOfNewPackages.Find(Pair.Key);
-			if (Instigator)
-			{
-				*Instigator = FInstigator(EInstigator::EditorOnlyLoad);
-			}
-			break;
-		}
-		case ECookLoadType::UsedInGame:
-		{
-			FInstigator* Instigator = MapOfNewPackages.Find(Pair.Key);
-			if (Instigator)
-			{
-				*Instigator = FInstigator(EInstigator::StartupPackageCookLoadScope);
-			}
-			break;
-		}
-		default:
-			break;
-		}
-	}
 	bTrackingInitialized = true;
 
 	PackageStream.Reserve(MapOfNewPackages.Num());
-	for (TPair<FName, FInstigator>& Pair : MapOfNewPackages)
+	OutStartupPackages.Empty(MapOfNewPackages.Num());
+	for (TPair<FName, UE::Cook::FInstigator>& Pair : MapOfNewPackages)
 	{
+		switch (Pair.Value.Category)
+		{
+		case UE::Cook::EInstigator::StartupPackage:
+		case UE::Cook::EInstigator::StartupPackageCookLoadScope:
+			OutStartupPackages.Add(Pair.Key);
+			break;
+		case UE::Cook::EInstigator::EditorOnlyLoad:
+		default:
+			break;
+		}
 		PackageStream.Add({ Pair.Key, MoveTemp(Pair.Value), EPackageStreamEvent::PackageLoad });
 	}
 }
