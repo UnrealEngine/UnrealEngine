@@ -23,17 +23,19 @@ namespace UE
 
 		class FInterchangeDispatcher;
 
+		enum class EWorkerState : uint8
+		{
+			Uninitialized = 0,
+			Processing    = 1 << 0,   // send task and receive result
+			Idle          = 1 << 1,   // waiting for a new task
+			Closing       = 1 << 2,   // in the process of terminating
+			Terminated    = 1 << 3,   // worker does not run
+		};
+		ENUM_CLASS_FLAGS(EWorkerState);
+
 		//Handle a Worker by socket communication
 		class FInterchangeWorkerHandler
 		{
-			enum class EWorkerState
-			{
-				Uninitialized,
-				Processing, // send task and receive result
-				Closing, // in the process of terminating
-				Terminated, // aka. Not Alive
-			};
-
 			enum class EWorkerErrorState
 			{
 				Ok,
@@ -43,6 +45,7 @@ namespace UE
 				ConnectionLost_SendFailed,
 				WorkerProcess_CantCreate,
 				WorkerProcess_Lost,
+				WorkerProcess_Crashed,
 			};
 
 		public:

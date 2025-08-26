@@ -8,6 +8,7 @@
 #include "InterchangeDispatcherConfig.h"
 #include "InterchangeDispatcherLog.h"
 #include "InterchangeDispatcherTask.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 
@@ -16,19 +17,40 @@ namespace UE
 	namespace Interchange
 	{
 
-		FInterchangeDispatcher::FInterchangeDispatcher(const FString& InResultFolder)
-			: NextTaskIndex(0)
+		FInterchangeDispatcher::FInterchangeDispatcher(const FString& InResultFolder, int32 DesiredWorkerCount)
+			: ResultFolder(InResultFolder)
+			, NextTaskIndex(0)
 			, CompletedTaskCount(0)
-			, ResultFolder(InResultFolder)
 		{
+			// Set up number of workers to initiate based on main application's workload
+			if (DesiredWorkerCount >= 0)
+			{
+				if (DesiredWorkerCount == 0)
+				{
+					DesiredWorkerCount = FPlatformMisc::NumberOfCores();
+				}
+
+				const int32 MaxNumberOfWorkers = FPlatformMisc::NumberOfCores();
+
+				constexpr double RecommandedRamPerWorkers = 6.;
+				constexpr double OneGigaByte = 1024. * 1024. * 1024.;
+				const double AvailableRamGB = (double)(FPlatformMemory::GetStats().AvailablePhysical / OneGigaByte);
+
+				const int32 RecommandedNumberOfWorkers = (int32)(AvailableRamGB / RecommandedRamPerWorkers + 0.5);
+
+				int32 WorkerCount = FMath::Min(DesiredWorkerCount, FMath::Min(MaxNumberOfWorkers, RecommandedNumberOfWorkers));
+
+				WorkerHandlers.SetNum(WorkerCount);
+			}
 		}
 
 		int32 FInterchangeDispatcher::AddTask(const FString& JsonDescription)
 		{
-			if (!WorkerHandler->IsAlive())
+			if (!IsValid())
 			{
 				return INDEX_NONE;
 			}
+
 			FScopeLock Lock(&TaskPoolCriticalSection);
 			int32 TaskIndex = TaskPool.Emplace(JsonDescription);
 			TaskPool[TaskIndex].Index = TaskIndex;
@@ -136,22 +158,26 @@ namespace UE
 		void FInterchangeDispatcher::StartProcess()
 		{
 			//Start the process
-			SpawnHandler();
+			SpawnHandlers();
 		}
 
 		void FInterchangeDispatcher::StopProcess(bool bBlockUntilTerminated)
 		{
-			if (IsHandlerAlive())
+			for (TUniquePtr<FInterchangeWorkerHandler>& WorkerHandler : WorkerHandlers)
 			{
-				if (bBlockUntilTerminated)
+				if (WorkerHandler.IsValid() && WorkerHandler->IsAlive())
 				{
-					WorkerHandler->StopBlocking();
-				}
-				else
-				{
-					WorkerHandler->Stop();
+					if (bBlockUntilTerminated)
+					{
+						WorkerHandler->StopBlocking();
+					}
+					else
+					{
+						WorkerHandler->Stop();
+					}
 				}
 			}
+
 			EmptyQueueTasks();
 		}
 
@@ -166,12 +192,12 @@ namespace UE
 				IFileManager::Get().DeleteDirectory(*ResultFolder, RequireExists, Tree);
 			}
 			//Terminate the process
-			CloseHandler();
+			CloseHandlers();
 		}
 
 		void FInterchangeDispatcher::WaitAllTaskToCompleteExecution()
 		{
-			if (!WorkerHandler.IsValid())
+			if (!IsValid())
 			{
 				UE_LOG(LogInterchangeDispatcher, Error, TEXT("Cannot execute tasks before starting the process"));
 				return;
@@ -181,7 +207,7 @@ namespace UE
 			while (!IsOver())
 			{
 
-				if (!IsHandlerAlive())
+				if (!IsValid())
 				{
 					break;
 				}
@@ -207,68 +233,37 @@ namespace UE
 			return CompletedTaskCount == TaskPool.Num();
 		}
 
-		bool FInterchangeDispatcher::IsInterchangeWorkerRunning()
+		bool FInterchangeDispatcher::IsValid()
 		{
-			if (IsHandlerAlive())
+			for (TUniquePtr<FInterchangeWorkerHandler>& WorkerHandler : WorkerHandlers)
 			{
-				WaitAllTaskToCompleteExecution();
-				return GetInterchangeWorkerFatalError().IsEmpty();
+				if (WorkerHandler.IsValid() && WorkerHandler->IsAlive())
+				{
+					return true;
+				}
 			}
+
 			return false;
 		}
 
-		//this is a static function
-		bool FInterchangeDispatcher::IsInterchangeWorkerAvailable()
+		void FInterchangeDispatcher::SpawnHandlers()
 		{
-			FString RandomGuid = FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded);
-			const FString TmpResultFolder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() + TEXT("Interchange/Temp/") + RandomGuid);
-			TUniquePtr<UE::Interchange::FInterchangeDispatcher> Dispatcher = MakeUnique<UE::Interchange::FInterchangeDispatcher>(TmpResultFolder);
-			bool bWorkerValid = false;
-			if (ensure(Dispatcher.IsValid()))
+			for (TUniquePtr<FInterchangeWorkerHandler>& WorkerHandler : WorkerHandlers)
 			{
-				Dispatcher->StartProcess();
-				//Wait the conection handshake is done
-				//The interchange worker will validate the version and issue a error message if the connection is incorrect
-				//If version is good the interchange worker will issue a ping command
-				while (Dispatcher->IsHandlerAlive() && Dispatcher->GetInterchangeWorkerFatalError().IsEmpty())
-				{
-					if (Dispatcher->WorkerHandler->IsPingCommandReceived())
-					{
-						break;
-					}
-					else
-					{
-						FPlatformProcess::Sleep(0.001f);
-					}
-				}
-				if (Dispatcher->IsHandlerAlive())
-				{
-					Dispatcher->WaitAllTaskToCompleteExecution();
-					bWorkerValid = Dispatcher->GetInterchangeWorkerFatalError().IsEmpty();
-				}
-				Dispatcher->CloseHandler();
+				WorkerHandler = MakeUnique<FInterchangeWorkerHandler>(*this, ResultFolder);
 			}
-			return bWorkerValid;
 		}
 
-		void FInterchangeDispatcher::SpawnHandler()
+		void FInterchangeDispatcher::CloseHandlers()
 		{
-			WorkerHandler = MakeUnique<FInterchangeWorkerHandler>(*this, ResultFolder);
-			WorkerHandler->OnWorkerHandlerExitLoop.AddLambda([this]()
+			for (TUniquePtr<FInterchangeWorkerHandler>& WorkerHandler : WorkerHandlers)
 			{
-				EmptyQueueTasks();
-			});
-		}
-
-		bool FInterchangeDispatcher::IsHandlerAlive()
-		{
-			return WorkerHandler.IsValid() && WorkerHandler->IsAlive();
-		}
-
-		void FInterchangeDispatcher::CloseHandler()
-		{
-			StopProcess(false);
-			WorkerHandler.Reset();
+				if (WorkerHandler.IsValid() && WorkerHandler->IsAlive())
+				{
+					WorkerHandler->Stop();
+					WorkerHandler.Reset();
+				}
+			}
 		}
 
 		void FInterchangeDispatcher::EmptyQueueTasks()
@@ -282,6 +277,32 @@ namespace UE
 				SetTaskState(NextTask->Index, ETaskState::ProcessFailed, FString(), GarbageMessages);
 				NextTask = GetNextTask();
 			}
+		}
+
+		const FString& FInterchangeDispatcher::GetWorkerApplicationPath()
+		{
+			if (WorkerApplicationPath.IsEmpty())
+			{
+				WorkerApplicationPath = [&]()
+					{
+
+						const FString InterchangeWorkerApplicationName = GetWorkerApplicationName();
+						FString Path = FPlatformProcess::GenerateApplicationPath(InterchangeWorkerApplicationName, FApp::GetBuildConfiguration());
+						if (!FPaths::FileExists(Path))
+						{
+							//Force the development build if the path is not right
+							Path = FPlatformProcess::GenerateApplicationPath(InterchangeWorkerApplicationName, EBuildConfiguration::Development);
+						}
+
+						if (!FPaths::FileExists(Path))
+						{
+							UE_LOG(LogInterchangeDispatcher, Display, TEXT("InterchangeWorker executable not found. Expected location: %s"), *FPaths::ConvertRelativePathToFull(Path));
+						}
+						return Path;
+					}();
+			}
+
+			return WorkerApplicationPath;
 		}
 
 	} //ns Interchange

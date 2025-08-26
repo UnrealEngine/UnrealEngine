@@ -13,23 +13,32 @@ namespace UE
 {
 	namespace Interchange
 	{
+
+		TSharedPtr<FJsonObject> FJsonLoadSourceCmd::GetActionDataObject() const
+		{
+			TSharedPtr<FJsonObject> ActionDataObject = MakeShared<FJsonObject>();
+			ActionDataObject->SetStringField(GetSourceFilenameJsonKey(), GetSourceFilename());
+
+			return ActionDataObject;
+		}
+
 		FString FJsonLoadSourceCmd::ToJson() const
 		{
 			//Code should not do a ToJson if the data was not set before
 			ensure(bIsDataInitialize);
 
-			TSharedPtr<FJsonObject> CmdObject = MakeShared<FJsonObject>();
-			TSharedPtr<FJsonObject> ActionDataObject = MakeShared<FJsonObject>();
 			//CmdObject
+			TSharedPtr<FJsonObject> CmdObject = MakeShared<FJsonObject>();
 			CmdObject->SetStringField(GetCommandIDJsonKey(), GetAction());
 			CmdObject->SetStringField(GetTranslatorIDJsonKey(), GetTranslatorID());
-			ActionDataObject->SetStringField(GetSourceFilenameJsonKey(), GetSourceFilename());
-			ActionDataObject->SetBoolField(GetDoesConvertSceneJsonKey(), GetDoesConvertScene());
-			ActionDataObject->SetBoolField(GetDoesForceFrontXAxisJsonKey(), GetDoesForceFrontXAxis());
-			ActionDataObject->SetBoolField(GetDoesConvertSceneUnitJsonKey(), GetDoesConvertSceneUnit());
-			ActionDataObject->SetBoolField(GetDoesKeepFbxNamespaceJsonKey(), GetDoesKeepFbxNamespace());
+			
+			//Get ActionDataObject
+			TSharedPtr<FJsonObject> ActionDataObject = GetActionDataObject();
+
+			//Add ActionDataObject
 			CmdObject->SetObjectField(GetCommandDataJsonKey(), ActionDataObject);
 
+			//Get Json string from CmdObject
 			FString LoadSourceCmd;
 			TSharedRef< TJsonWriter< TCHAR, TPrettyJsonPrintPolicy<TCHAR> > > JsonWriter = TJsonWriterFactory< TCHAR, TPrettyJsonPrintPolicy<TCHAR> >::Create(&LoadSourceCmd);
 			if (!FJsonSerializer::Serialize(CmdObject.ToSharedRef(), JsonWriter))
@@ -79,26 +88,10 @@ namespace UE
 			{
 				return false;
 			}
-			if (!((*ActionDataObject)->TryGetBoolField(GetDoesConvertSceneJsonKey(), bConvertScene)))
-			{
-				return false;
-			}
-			if (!((*ActionDataObject)->TryGetBoolField(GetDoesForceFrontXAxisJsonKey(), bForceFrontXAxis)))
-			{
-				return false;
-			}
-			if (!((*ActionDataObject)->TryGetBoolField(GetDoesConvertSceneUnitJsonKey(), bConvertSceneUnit)))
-			{
-				return false;
-			}
-			if (!((*ActionDataObject)->TryGetBoolField(GetDoesKeepFbxNamespaceJsonKey(), bKeepFbxNamespace)))
-			{
-				return false;
-			}
 
-			//Since we filled the data from the json file, set the data has been initialize.
-			bIsDataInitialize = true;
-			return true;
+			//Since we filled the data from the json file, set the data has been initialized.
+			bIsDataInitialize = IsActionDataObjectValid(*(*ActionDataObject));
+			return bIsDataInitialize;
 		}
 
 		FString FJsonLoadSourceCmd::JsonResultParser::ToJson() const

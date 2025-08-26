@@ -9,7 +9,7 @@
 #include "InterchangeAnalyticsHelper.h"
 #include "InterchangeCommonAnimationPayload.h"
 #include "InterchangeDispatcher.h"
-#include "InterchangeDispatcherTask.h"
+#include "FBX/InterchangeDispatcherFBXTasks.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
 #include "InterchangeTranslatorHelper.h"
@@ -208,14 +208,14 @@ UInterchangeFbxTranslator::UInterchangeFbxTranslator()
 	if (GInterchangeFBXTranslatorUseWorker)
 	{
 		//Create the dispatcher
-		Dispatcher = MakeUnique<UE::Interchange::FInterchangeDispatcher>(ResultFolder);
+		Dispatcher = MakeUnique<UE::Interchange::FInterchangeDispatcher>(ResultFolder, 1);
 
 		if (ensure(Dispatcher.IsValid()))
 		{
 			Dispatcher->StartProcess();
 		}
 
-		if (Dispatcher->IsInterchangeWorkerRunning())
+		if (Dispatcher->IsValid())
 		{
 			bUseWorkerImport = true;
 		}
@@ -941,7 +941,8 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeFbxTranslator::GetAni
 
 FString UInterchangeFbxTranslator::CreateLoadFbxFileCommand(const FString& FbxFilePath, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, const bool bKeepFbxNamespace) const
 {
-	UE::Interchange::FJsonLoadSourceCmd LoadSourceCommand(TEXT("FBX"), FbxFilePath, bConvertScene, bForceFrontXAxis, bConvertSceneUnit, bKeepFbxNamespace);
+	using namespace UE::Interchange;
+	FJsonFBXLoadSourceCmd LoadSourceCommand(FJsonFBXLoadSourceCmd::TaskName, FbxFilePath, bConvertScene, bForceFrontXAxis, bConvertSceneUnit, bKeepFbxNamespace);
 	return LoadSourceCommand.ToJson();
 }
 

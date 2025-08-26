@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+class FJsonObject;
+
 namespace UE
 {
 	namespace Interchange
@@ -12,6 +14,7 @@ namespace UE
 		struct FAnimationPayloadQuery;
 	}
 }
+
 DECLARE_DELEGATE_OneParam(FInterchangeDispatcherTaskCompleted, int32 TaskIndex);
 
 namespace UE
@@ -92,18 +95,12 @@ namespace UE
 				bIsDataInitialize = false;
 			}
 
+			virtual ~FJsonLoadSourceCmd() = default;
+
 			FJsonLoadSourceCmd(const FString& InTranslatorID
-				, const FString& InSourceFilename
-				, const bool InbConvertScene
-				, const bool InbForceFrontXAxis
-				, const bool InbConvertSceneUnit
-				, const bool InbKeepFbxNamespace)
+				, const FString& InSourceFilename)
 				: TranslatorID(InTranslatorID)
 				, SourceFilename(InSourceFilename)
-				, bConvertScene(InbConvertScene)
-				, bForceFrontXAxis(InbForceFrontXAxis)
-				, bConvertSceneUnit(InbConvertSceneUnit)
-				, bKeepFbxNamespace(InbKeepFbxNamespace)
 			{
 				bIsDataInitialize = true;
 			}
@@ -124,6 +121,12 @@ namespace UE
 			INTERCHANGEDISPATCHER_API virtual FString ToJson() const;
 			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString);
 
+			INTERCHANGEDISPATCHER_API virtual TSharedPtr<FJsonObject> GetActionDataObject() const;
+			virtual bool IsActionDataObjectValid(const FJsonObject& ActionDataObject)
+			{
+				return true;
+			}
+
 			FString GetSourceFilename() const
 			{
 				//Code should not do query data if the data was not set before
@@ -134,58 +137,6 @@ namespace UE
 			static FString GetSourceFilenameJsonKey()
 			{
 				static const FString Key = TEXT("SourceFile");
-				return Key;
-			}
-
-			bool GetDoesConvertScene() const
-			{
-				//Code should not do query data if the data was not set before
-				ensure(bIsDataInitialize);
-				return bConvertScene;
-			}
-
-			static FString GetDoesConvertSceneJsonKey()
-			{
-				static const FString Key = TEXT("ConvertScene");
-				return Key;
-			}
-
-			bool GetDoesForceFrontXAxis() const
-			{
-				//Code should not do query data if the data was not set before
-				ensure(bIsDataInitialize);
-				return bForceFrontXAxis;
-			}
-
-			static FString GetDoesForceFrontXAxisJsonKey()
-			{
-				static const FString Key = TEXT("ForceFrontXAxis");
-				return Key;
-			}
-
-			bool GetDoesConvertSceneUnit() const
-			{
-				//Code should not do query data if the data was not set before
-				ensure(bIsDataInitialize);
-				return bConvertSceneUnit;
-			}
-
-			static FString GetDoesConvertSceneUnitJsonKey()
-			{
-				static const FString Key = TEXT("ConvertSceneUnit");
-				return Key;
-			}
-
-			bool GetDoesKeepFbxNamespace() const
-			{
-				//Code should not do query data if the data was not set before
-				ensure(bIsDataInitialize);
-				return bKeepFbxNamespace;
-			}
-
-			static FString GetDoesKeepFbxNamespaceJsonKey()
-			{
-				static const FString Key = TEXT("KeepFbxNamespace");
 				return Key;
 			}
 
@@ -218,10 +169,6 @@ namespace UE
 		private:
 			FString TranslatorID = FString();
 			FString SourceFilename = FString();
-			bool bConvertScene = true;
-			bool bForceFrontXAxis = false;
-			bool bConvertSceneUnit = true;
-			bool bKeepFbxNamespace = false;
 		};
 
 		class FJsonFetchPayloadCmd : public IJsonCmdBase

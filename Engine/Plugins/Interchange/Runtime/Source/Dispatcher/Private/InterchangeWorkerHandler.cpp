@@ -20,29 +20,6 @@ namespace UE
 {
 	namespace Interchange
 	{
-		static FString GetWorkerExecutablePath()
-		{
-			static FString ProcessorPath = [&]()
-			{
-				
-				const FString InterchangeWorkerApplicationName = TEXT("InterchangeWorker");
-				FString Path = FPlatformProcess::GenerateApplicationPath(InterchangeWorkerApplicationName, FApp::GetBuildConfiguration());
-				if (!FPaths::FileExists(Path))
-				{
-					//Force the development build if the path is not right
-					Path = FPlatformProcess::GenerateApplicationPath(InterchangeWorkerApplicationName, EBuildConfiguration::Development);
-				}
-
-				if (!FPaths::FileExists(Path))
-				{
-					UE_LOG(LogInterchangeDispatcher, Display, TEXT("InterchangeWorker executable not found. Expected location: %s"), *FPaths::ConvertRelativePathToFull(Path));
-				}
-				return Path;
-			}();
-
-			return ProcessorPath;
-		}
-
 		FInterchangeWorkerHandler::FInterchangeWorkerHandler(FInterchangeDispatcher& InDispatcher, FString& InResultFolder)
 			: Dispatcher(InDispatcher)
 			, WorkerState(EWorkerState::Uninitialized)
@@ -51,7 +28,7 @@ namespace UE
 			, bShouldTerminate(false)
 		{
 			//Use a randomGuid to generate unique name
-			int32 UniqueID = (FPlatformTime::Cycles64() & 0x00000000EFFFFFFF);
+			const int32 UniqueID = (FPlatformTime::Cycles64() & 0x00000000EFFFFFFF);
 			ThreadName = FString(TEXT("InterchangeWorkerHandler_")) + FString::FromInt(UniqueID);
 			IOThread = FThread(*ThreadName, [this]() { Run(); });
 			LastProgressMessageTime = FPlatformTime::Seconds();
@@ -67,7 +44,7 @@ namespace UE
 			uint32 WorkerProcessId = 0;
 
 			ensure(ErrorState == EWorkerErrorState::Ok);
-			FString ProcessorPath = GetWorkerExecutablePath();
+			FString ProcessorPath = Dispatcher.GetWorkerApplicationPath();
 			if (FPaths::FileExists(ProcessorPath))
 			{
 				int32 ListenPort = NetworkInterface.GetListeningPort();
@@ -248,11 +225,11 @@ namespace UE
 							break;
 						}
 
-						WorkerState = EWorkerState::Processing;
+						WorkerState = EWorkerState::Idle;
 						break;
 					}
 
-					case EWorkerState::Processing:
+					case EWorkerState::Idle:
 					{
 						ValidateConnection();
 						if (ErrorState == EWorkerErrorState::WorkerProcess_Lost)
@@ -265,8 +242,33 @@ namespace UE
 							if (StartNewTask())
 							{
 								WorkerState = EWorkerState::Processing;
+								break;
 							}
 
+							//Need to terminate?
+							if (bShouldTerminate)
+							{
+								UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("Exit loop gracefully"));
+								WorkerState = EWorkerState::Closing;
+							}
+							// No task to execute, wait a little
+							else if (WorkerState == EWorkerState::Idle)
+							{
+								FPlatformProcess::Sleep(Config::IdleLoopDelay);
+							}
+						}
+						break;
+					}
+
+					case EWorkerState::Processing:
+					{
+						ValidateConnection();
+						if (ErrorState == EWorkerErrorState::WorkerProcess_Lost)
+						{
+							WorkerState = EWorkerState::Closing;
+						}
+						else
+						{
 							// consume task
 							if (TSharedPtr<ICommand> Command = CommandIO.GetNextCommand(Config::IdleLoopDelay))
 							{
@@ -278,6 +280,11 @@ namespace UE
 							{
 								UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("Exit loop gracefully"));
 								WorkerState = EWorkerState::Closing;
+							}
+							// Task is being executed, sleep before rechecking
+							else if (WorkerState == EWorkerState::Processing)
+							{
+								FPlatformProcess::Sleep(Config::ProcessingLoopDelay);
 							}
 						}
 						break;
@@ -351,7 +358,7 @@ namespace UE
 
 		bool FInterchangeWorkerHandler::IsAlive() const
 		{
-			return WorkerState != EWorkerState::Terminated;
+			return !EnumHasAnyFlags(EWorkerState(WorkerState), EWorkerState::Terminated | EWorkerState::Closing);
 		}
 
 		void FInterchangeWorkerHandler::ProcessCommand(ICommand& Command)
@@ -401,6 +408,8 @@ namespace UE
 				CurrentTasks.Remove(CompletedTaskCommand.TaskIndex);
 			}
 			Dispatcher.SetTaskState(CompletedTaskCommand.TaskIndex, CompletedTaskCommand.ProcessResult, CompletedTaskCommand.JSonResult, CompletedTaskCommand.JSonMessages);
+
+			WorkerState = EWorkerState::Idle;
 		}
 
 		void FInterchangeWorkerHandler::ProcessCommand(FCompletedQueryTaskProgressCommand& CompletedQueryTaskProgressCommand)

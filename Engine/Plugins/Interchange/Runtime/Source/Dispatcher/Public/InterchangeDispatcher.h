@@ -18,8 +18,10 @@ namespace UE
 		class  FInterchangeDispatcher
 		{
 		public:
-			UE_API FInterchangeDispatcher(const FString& InResultFolder);
-			~FInterchangeDispatcher() { TerminateProcess(); }
+			// If WorkerCount == 0, the dispatcher will determine the number of worker processes to start
+			// based on main application's workload, threads and memory wise.
+			UE_API FInterchangeDispatcher(const FString& InResultFolder, int32 WorkerCount = 1);
+			virtual ~FInterchangeDispatcher() { TerminateProcess(); }
 
 			UE_API int32 AddTask(const FString& JsonDescription);
 			UE_API int32 AddTask(const FString& JsonDescription, FInterchangeDispatcherTaskCompleted TaskCompledDelegate);
@@ -29,10 +31,17 @@ namespace UE
 			UE_API void GetTaskState(int32 TaskIndex, ETaskState& TaskState, FString& JsonResult, TArray<FString>& JSonMessages);
 
 			UE_API void StartProcess();
-			UE_API void StopProcess(bool bBlockUntilTerminated);
-			UE_API void TerminateProcess();
+			UE_API virtual void StopProcess(bool bBlockUntilTerminated);
+			UE_API virtual void TerminateProcess();
 			UE_API void WaitAllTaskToCompleteExecution();
 			UE_API bool IsOver();
+
+			virtual const TCHAR* GetWorkerApplicationName()
+			{
+				return TEXT("InterchangeWorker");
+			}
+
+			const FString& GetWorkerApplicationPath();
 
 			void SetInterchangeWorkerFatalError(FString& ErrorMessage)
 			{
@@ -44,27 +53,30 @@ namespace UE
 				return InterchangeWorkerFatalError;
 			}
 
-			UE_API bool IsInterchangeWorkerRunning();
-			static UE_API bool IsInterchangeWorkerAvailable();
+			UE_API bool IsValid();
+		
+		protected:
+			UE_API void CloseHandlers();
+
+			/** Path where the result files are dump */
+			FString ResultFolder;
+			TArray<FTask> TaskPool;
+
 		private:
-			void SpawnHandler();
-			bool IsHandlerAlive();
-			void CloseHandler();
+			void SpawnHandlers();
 			void EmptyQueueTasks();
 
 			// Tasks
 			FCriticalSection TaskPoolCriticalSection;
-			TArray<FTask> TaskPool;
 			int32 NextTaskIndex;
 			int32 CompletedTaskCount;
-
-			/** Path where the result files are dump */
-			FString ResultFolder;
 
 			FString InterchangeWorkerFatalError;
 
 			// Workers
-			TUniquePtr<FInterchangeWorkerHandler> WorkerHandler = nullptr;
+			FString WorkerApplicationPath;
+			TArray<TUniquePtr<FInterchangeWorkerHandler>> WorkerHandlers;
+			TUniquePtr<FInterchangeWorkerHandler> WorkerHandler_Deprecated = nullptr;
 		};
 
 	} //ns Interchange

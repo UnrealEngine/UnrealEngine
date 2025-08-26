@@ -7,7 +7,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "InterchangeCommands.h"
 #include "InterchangeDispatcherConfig.h"
-#include "InterchangeDispatcherTask.h"
+#include "FBX/InterchangeDispatcherFBXTasks.h"
 #include "InterchangeFbxParser.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -221,7 +221,7 @@ void FInterchangeWorkerImpl::ProcessCommand(const TSharedPtr<UE::Interchange::IC
 	//Process the json and run the task
 	FString JSonResult;
 	TArray<FString> JSonMessages;
-	FJsonLoadSourceCmd LoadSourceCommand;
+	FJsonFBXLoadSourceCmd LoadSourceCommand;
 	FJsonFetchAnimationQueriesCmd FetchAnimationQueries;
 	FJsonFetchMeshPayloadCmd FetchMeshPayloadCommand;
 	FJsonFetchPayloadCmd FetchPayloadCommand;
@@ -229,7 +229,7 @@ void FInterchangeWorkerImpl::ProcessCommand(const TSharedPtr<UE::Interchange::IC
 	if (LoadSourceCommand.FromJson(JsonToProcess))
 	{
 		//Load file command
-		if (LoadSourceCommand.GetTranslatorID().Equals(TEXT("FBX"), ESearchCase::IgnoreCase))
+		if (LoadSourceCommand.GetTranslatorID().Equals(FJsonFBXLoadSourceCmd::TaskName))
 		{
 			//We want to load an FBX file
 			ProcessResult = LoadFbxFile(LoadSourceCommand, JSonResult, JSonMessages);
@@ -276,6 +276,12 @@ void FInterchangeWorkerImpl::ProcessCommand(const TSharedPtr<UE::Interchange::IC
 		CompletedTask.JSonResult = JSonResult;
 	}
 
+	UE_LOG(LogInterchangeWorker, Verbose, TEXT("CompletedTask.Result : %d\n %s"), (int32)ProcessResult , *CompletedTask.JSonResult);
+	int32 Index = 0;
+	for (const FString& Message : CompletedTask.JSonMessages)
+	{
+		UE_LOG(LogInterchangeWorker, Verbose, TEXT("CompletedTask.Message #%d : %s"), ++Index, *Message);
+	}
 	CommandIO.SendCommand(CompletedTask, Config::SendCommandTimeout_s);
 	UE_LOG(LogInterchangeWorker, Verbose, TEXT("End of Process %s"), *JsonToProcess);
 	
@@ -286,10 +292,11 @@ void FInterchangeWorkerImpl::ProcessCommand(const TSharedPtr<UE::Interchange::IC
 	}
 }
 
-ETaskState FInterchangeWorkerImpl::LoadFbxFile(const FJsonLoadSourceCmd& LoadSourceCommand, FString& OutJSonResult, TArray<FString>& OutJSonMessages)
+ETaskState FInterchangeWorkerImpl::LoadFbxFile(const FJsonFBXLoadSourceCmd& LoadSourceCommand, FString& OutJSonResult, TArray<FString>& OutJSonMessages)
 {
 	ETaskState ResultState = ETaskState::Unknown;
 	FString SourceFilename = LoadSourceCommand.GetSourceFilename();
+	UE_LOG(LogInterchangeWorker, Verbose, TEXT("LoadFbxFile : %s"), *SourceFilename);
 	FbxParser.Reset();
 	FbxParser.SetConvertSettings(LoadSourceCommand.GetDoesConvertScene(), LoadSourceCommand.GetDoesForceFrontXAxis(), LoadSourceCommand.GetDoesConvertSceneUnit(), LoadSourceCommand.GetDoesKeepFbxNamespace());
 	FbxParser.LoadFbxFile(SourceFilename, ResultFolder);
@@ -297,6 +304,7 @@ ETaskState FInterchangeWorkerImpl::LoadFbxFile(const FJsonLoadSourceCmd& LoadSou
 	ResultParser.SetResultFilename(FbxParser.GetResultFilepath());
 	OutJSonMessages = FbxParser.GetJsonLoadMessages();
 	OutJSonResult = ResultParser.ToJson();
+	UE_LOG(LogInterchangeWorker, Verbose, TEXT("ResultParser : %s"), *OutJSonResult);
 	ResultState = ETaskState::ProcessOk;
 	return ResultState;
 }
