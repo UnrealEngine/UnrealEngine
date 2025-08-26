@@ -1802,6 +1802,14 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		return;
 	}
 
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
 	struct FVisibleInstance
 	{
 		uint32 InstanceIndex = 0;
@@ -1879,14 +1887,28 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	const FBox CurrentBounds = StaticMeshBounds.GetBox();
 
 	constexpr float LocalToWorldScale = 1.0f;
-	FVector ViewPosition = Collector.GetReferenceView()->ViewLocation;
 
-	auto GetDistanceToInstance = [&ViewPosition, InstanceSceneDataBuffers](int32 InstanceIndex, float& OutInstanceRadius, float& OutDistanceToInstanceCenter, float& OutDistanceToInstanceStart)
+	TArray<FVector, TInlineAllocator<2, SceneRenderingAllocator>> ViewPositions;
+	ViewPositions.Reserve(Views.Num());
+	
+	for (const FSceneView* View : Views)
+	{
+		ViewPositions.Add(View->ViewLocation);
+	}
+
+	auto GetDistanceToInstance = [&ViewPositions, InstanceSceneDataBuffers](int32 InstanceIndex, float& OutInstanceRadius, float& OutDistanceToInstanceCenter, float& OutDistanceToInstanceStart)
 	{
 		const FBoxSphereBounds& InstanceWorldBounds = InstanceSceneDataBuffers->GetInstanceWorldBounds(InstanceIndex);
-		FVector VToInstanceCenter = ViewPosition - InstanceWorldBounds.Origin;
 
-		OutDistanceToInstanceCenter = float(VToInstanceCenter.Size());
+		OutDistanceToInstanceCenter = std::numeric_limits<float>::infinity();
+
+		for (const FVector& ViewPosition : ViewPositions)
+		{
+			const FVector VToInstanceCenter = ViewPosition - InstanceWorldBounds.Origin;
+
+			OutDistanceToInstanceCenter = FMath::Min(OutDistanceToInstanceCenter, float(VToInstanceCenter.Size()));
+		}
+
 		OutInstanceRadius = float(InstanceWorldBounds.SphereRadius);
 		OutDistanceToInstanceStart = FMath::Abs(OutDistanceToInstanceCenter - OutInstanceRadius);
 	};
@@ -1972,8 +1994,6 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		{
 			if (SimulatedInstances < (uint32)VisibleInstances.Num())
 			{
-				const FMatrix& InvProjMatrix = Collector.GetReferenceView()->ViewMatrices.GetInvProjectionMatrix();
-
 				// In no culling case, we are missing distance to view, so fill it in now
 				if (CVarRayTracingRenderInstancesCulling.GetValueOnRenderThread() == 0)
 				{
@@ -2040,6 +2060,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 				DynamicInstance = &RayTracingInstance;
 
 				Collector.AddRayTracingGeometryUpdate(
+					FirstActiveViewIndex,
 					FRayTracingDynamicGeometryUpdateParams
 					{
 						RayTracingWPODynamicTemplate.Materials,
@@ -2092,12 +2113,28 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 			RayTracingInstanceTemplate.Materials.Add(MeshBatch);
 		}
 
-		Collector.AddRayTracingInstance(RayTracingInstanceTemplate);
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+
+			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstanceTemplate);
+		}
 	}
 
-	for (FRayTracingInstance& Instance : RayTracingInstances)
+	for (const FRayTracingInstance& Instance : RayTracingInstances)
 	{
-		Collector.AddRayTracingInstance(MoveTemp(Instance));
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+
+			Collector.AddRayTracingInstance(ViewIndex, Instance);
+		}
 	}
 }
 

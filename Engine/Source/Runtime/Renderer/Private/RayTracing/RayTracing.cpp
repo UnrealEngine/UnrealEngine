@@ -581,7 +581,7 @@ namespace RayTracing
 		, RHICmdList(new FRHICommandList(FRHIGPUMask::All()))
 		, DynamicVertexBuffer(*RHICmdList)
 		, DynamicIndexBuffer(*RHICmdList)
-		, RayTracingInstanceCollector(Scene.GetFeatureLevel(), InBulkAllocator, &View, bTrackReferencedGeometryGroups)
+		, RayTracingInstanceCollector(Scene.GetFeatureLevel(), InBulkAllocator, bTrackReferencedGeometryGroups)
 	{
 		RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
 
@@ -592,15 +592,7 @@ namespace RayTracing
 			FSceneRenderer::DynamicReadBufferForRayTracing
 		);
 
-		RayTracingInstanceCollector.AddViewMeshArrays(
-			&View,
-			nullptr,
-			nullptr,
-			&View.RayTracingDynamicPrimitiveCollector
-#if UE_ENABLE_DEBUG_DRAWING
-			, nullptr
-#endif
-		);
+		RayTracingInstanceCollector.AddViewMeshArrays(&View, &View.RayTracingDynamicPrimitiveCollector);
 	}
 
 	void FDynamicRayTracingInstancesContext::GatherDynamicRayTracingInstances_Internal(int32 PrimitiveIndex)
@@ -610,6 +602,7 @@ namespace RayTracing
 		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = SceneInfo->GetPersistentIndex();
 
 		RayTracingInstanceCollector.SetPrimitive(SceneProxy, FHitProxyId::InvisibleHitProxyId);
+		RayTracingInstanceCollector.SetVisibilityMap(0x1);
 
 		int32 BaseRayTracingInstance = RayTracingInstanceCollector.RayTracingInstances.Num();
 		int32 BaseGeometryToUpdate = RayTracingInstanceCollector.RayTracingGeometriesToUpdate.Num();
@@ -688,12 +681,14 @@ namespace RayTracing
 
 			for (int32 Index = DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetLowerBoundValue(); Index < DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetUpperBoundValue(); ++Index)
 			{				
+				const FRayTracingInstanceCollector::FRayTracingDynamicGeometryUpdateRequest& UpdateRequest = RayTracingInstanceCollector.RayTracingGeometriesToUpdate[Index];
+
 				DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
 					*RHICmdList,
 					&Scene,
 					&View,
 					SceneProxy,
-					RayTracingInstanceCollector.RayTracingGeometriesToUpdate[Index],
+					UpdateRequest.Params,
 					PersistentPrimitiveIndex.Index
 				);
 			}
@@ -729,10 +724,17 @@ namespace RayTracing
 
 	void FDynamicRayTracingInstancesContext::CollectRDGResources(FRDGBuilder& RDGBuilder)
 	{
-		for (FRDGPooledBuffer* PooledBuffer : RayTracingInstanceCollector.RDGPooledBuffers)
+		for (int32 ViewIndex = 0; ViewIndex < RayTracingInstanceCollector.RDGPooledBuffers.Num(); ++ViewIndex)
 		{
-			FRDGBufferRef RDGBuffer = RDGBuilder.RegisterExternalBuffer(PooledBuffer);
-			View.DynamicRayTracingRDGBuffers.Add(RDGBuffer);
+			check(RayTracingInstanceCollector.Views[ViewIndex] == &View);
+
+			const TSet<FRDGPooledBuffer*>& ViewRDGPooledBuffers = RayTracingInstanceCollector.RDGPooledBuffers[ViewIndex];
+
+			for (FRDGPooledBuffer* PooledBuffer : ViewRDGPooledBuffers)
+			{
+				FRDGBufferRef RDGBuffer = RDGBuilder.RegisterExternalBuffer(PooledBuffer);
+				View.DynamicRayTracingRDGBuffers.Add(RDGBuffer);
+			}
 		}
 	}
 
@@ -772,14 +774,16 @@ namespace RayTracing
 			const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
 			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = SceneInfo->GetPersistentIndex();
 
-			TArrayView<FRayTracingInstance> TempRayTracingInstances = MakeArrayView(
+			TArrayView<FRayTracingInstanceCollector::FRayTracingInstanceAndViewIndex> TempRayTracingInstances = MakeArrayView(
 				RayTracingInstanceCollector.RayTracingInstances.GetData() + DynamicRayTracingPrimitive.InstancesRange.GetLowerBoundValue(),
 				DynamicRayTracingPrimitive.InstancesRange.Size<int32>());
 
 			if (TempRayTracingInstances.Num() > 0)
 			{
-				for (FRayTracingInstance& Instance : TempRayTracingInstances)
+				for (FRayTracingInstanceCollector::FRayTracingInstanceAndViewIndex& InstanceAndViewIndex : TempRayTracingInstances)
 				{
+					FRayTracingInstance& Instance = InstanceAndViewIndex.Instance;
+
 					const FRayTracingGeometry* Geometry = Instance.Geometry;
 
 					if (!ensureMsgf(Geometry->DynamicGeometrySharedBufferGenerationID == FRayTracingGeometry::NonSharedVertexBuffers

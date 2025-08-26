@@ -447,18 +447,40 @@ public:
 			return;
 		}
 
+		TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+		const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+		// RT geometry will be generated based on first active view and then reused for all other views
+		// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+		const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+		checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
+		const FSceneView* FirstActiveView = Views[FirstActiveViewIndex];
+
 		bool bEvaluateWPO = bDynamicRayTracingGeometry && CVarRayTracingCableMeshesWPO.GetValueOnRenderThread() == 1;
 		
 		if (bEvaluateWPO && CVarRayTracingCableMeshesWPOCulling.GetValueOnRenderThread() > 0)
 		{
-			const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
 			const FVector MeshCenter = GetBounds().Origin;
 			const float CullingRadius = CVarRayTracingCableMeshesWPOCullingRadius.GetValueOnRenderThread();
 			const float BoundingRadius = GetBounds().SphereRadius;
 
-			if (FVector(ViewCenter - MeshCenter).Size() > (CullingRadius + BoundingRadius))
+			bEvaluateWPO = false;
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
-				bEvaluateWPO = false;
+				if ((VisibilityMap & (1 << ViewIndex)) == 0)
+				{
+					continue;
+				}
+
+				const FSceneView* View = Views[ViewIndex];
+
+				const FVector ViewCenter = View->ViewMatrices.GetViewOrigin();
+				
+				if (FVector(ViewCenter - MeshCenter).Size() <= (CullingRadius + BoundingRadius))
+				{
+					bEvaluateWPO |= true;
+				}
 			}
 		}
 		
@@ -505,7 +527,7 @@ public:
 			MeshBatch.Type = PT_TriangleList;
 			MeshBatch.DepthPriorityGroup = SDPG_World;
 			MeshBatch.bCanApplyViewModeOverrides = false;
-			MeshBatch.CastRayTracedShadow = IsShadowCast(Collector.GetReferenceView());
+			MeshBatch.CastRayTracedShadow = IsShadowCast(FirstActiveView);
 			MeshBatch.DepthPriorityGroup = GetStaticDepthPriorityGroup();
 
 			FMeshBatchElement& BatchElement = MeshBatch.Elements[0];
@@ -547,6 +569,7 @@ public:
 			const uint32 VertexCount = VertexBuffers.PositionVertexBuffer.GetNumVertices() + 1;
 
 			Collector.AddRayTracingGeometryUpdate(
+				FirstActiveViewIndex,
 				FRayTracingDynamicGeometryUpdateParams
 				{
 					CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
@@ -566,7 +589,15 @@ public:
 			RayTracingInstance.Geometry->Initializer.Segments.Num(),
 			CachedRayTracingMaterials.Num());
 
-		Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+
+			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+		}
 	}
 
 	virtual bool HasRayTracingRepresentation() const override { return bSupportRayTracing; }

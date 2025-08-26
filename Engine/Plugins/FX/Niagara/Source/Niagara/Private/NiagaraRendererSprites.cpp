@@ -1100,11 +1100,21 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 
 	FRHICommandListBase& RHICmdList = Collector.GetRHICommandList();
 
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
+	const FSceneView* FirstActiveView = Views[FirstActiveViewIndex];
+
 	// Prepare our particle render data
 	// This will also determine if we have anything to render
 	// ENiagaraGpuComputeTickStage::PostInitViews is used as we need the data one InitViews is complete as the HWRT BVH will be generated before other sims have run
 	FParticleSpriteRenderData ParticleSpriteRenderData;
-	PrepareParticleSpriteRenderData(RHICmdList, ParticleSpriteRenderData, *Collector.GetReferenceView()->Family, DynamicDataRender, SceneProxy, ENiagaraGpuComputeTickStage::PostInitViews);
+	PrepareParticleSpriteRenderData(RHICmdList, ParticleSpriteRenderData, *FirstActiveView->Family, DynamicDataRender, SceneProxy, ENiagaraGpuComputeTickStage::PostInitViews);
 
 	if (ParticleSpriteRenderData.SourceParticleData == nullptr)
 	{
@@ -1121,7 +1131,7 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	FNiagaraGPUSortInfo SortInfo;
 	if (ParticleSpriteRenderData.bNeedsSort || ParticleSpriteRenderData.bNeedsCull)
 	{
-		InitializeSortInfo(ParticleSpriteRenderData, *SceneProxy, *Collector.GetReferenceView(), 0, SortInfo);
+		InitializeSortInfo(ParticleSpriteRenderData, *SceneProxy, *FirstActiveView, 0, SortInfo);
 	}
 
 	if (!FNiagaraSpriteVertexFactory::StaticType.SupportsRayTracingDynamicGeometry())
@@ -1159,13 +1169,13 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	if (NumInstances > 0)
 	{
 		SetupVertexFactory(RHICmdList, ParticleSpriteRenderData, VertexFactory);
-		CollectorResources->UniformBuffer = CreateViewUniformBuffer(ParticleSpriteRenderData, *Collector.GetReferenceView(), *Collector.GetReferenceView()->Family, *SceneProxy, VertexFactory);
+		CollectorResources->UniformBuffer = CreateViewUniformBuffer(ParticleSpriteRenderData, *FirstActiveView, *FirstActiveView->Family, *SceneProxy, VertexFactory);
 		VertexFactory.SetSpriteUniformBuffer(CollectorResources->UniformBuffer);
 
 		const uint32 GPUCountBufferOffset = SortInfo.CulledGPUParticleCountOffset != INDEX_NONE ? SortInfo.CulledGPUParticleCountOffset : ParticleSpriteRenderData.SourceParticleData->GetGPUInstanceCountBufferOffset();
 
 		FMeshBatch MeshBatch;
-		CreateMeshBatchForView(RHICmdList, ParticleSpriteRenderData, MeshBatch, *Collector.GetReferenceView(), *SceneProxy, VertexFactory, NumInstances, GPUCountBufferOffset, ParticleSpriteRenderData.bNeedsCull);
+		CreateMeshBatchForView(RHICmdList, ParticleSpriteRenderData, MeshBatch, *FirstActiveView, *SceneProxy, VertexFactory, NumInstances, GPUCountBufferOffset, ParticleSpriteRenderData.bNeedsCull);
 
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &RayTracingGeometry;
@@ -1183,6 +1193,7 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 
 		// Update dynamic ray tracing geometry
 		Collector.AddRayTracingGeometryUpdate(
+			FirstActiveViewIndex,
 			FRayTracingDynamicGeometryUpdateParams
 			{
 				RayTracingInstance.Materials,
@@ -1196,7 +1207,15 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			}
 		);
 
-		Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+
+			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+		}
 	}
 }
 #endif

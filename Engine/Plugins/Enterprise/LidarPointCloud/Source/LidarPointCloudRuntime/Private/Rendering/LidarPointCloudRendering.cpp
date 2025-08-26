@@ -437,6 +437,16 @@ public:
 	{
 		if (RenderData.NumElements)
 		{
+			TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+			const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+			// RT geometry will be generated based on first active view and then reused for all other views
+			// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+			const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+			checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
+			const FSceneView* FirstActiveView = Views[FirstActiveViewIndex];
+
 			TArray<FLidarPointCloudBatchElementUserData>& UserData = Collector.AllocateOneFrameResource<FLidarOneFrameResource>().Payload;
 			UserData.Reserve(RenderData.SelectedNodes.Num());
 
@@ -451,20 +461,27 @@ public:
 					FMeshBatch &MeshBatch = NodeRayTracingMaterials.AddDefaulted_GetRef();
 					SetupMeshBatch(MeshBatch, Node, &UserData[UserData.Add(BuildUserDataElement(nullptr, Node))]);
 					MeshBatch.SegmentIndex = 0;
-					MeshBatch.CastRayTracedShadow = IsShadowCast(Collector.GetReferenceView());
+					MeshBatch.CastRayTracedShadow = IsShadowCast(FirstActiveView);
 
 					FLidarPointCloudRayTracingGeometry* Geometry = Node.RayTracingGeometry.Get();
 
+					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 					{
+						if ((VisibilityMap & (1 << ViewIndex)) == 0)
+						{
+							continue;
+						}
+
 						FRayTracingInstance RayTracingInstance;
 						RayTracingInstance.Geometry = Geometry;
 						RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
 						RayTracingInstance.MaterialsView = MakeArrayView(NodeRayTracingMaterials);
 
-						Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+						Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 					}
 
 					Collector.AddRayTracingGeometryUpdate(
+						FirstActiveViewIndex,
 						FRayTracingDynamicGeometryUpdateParams
 						{
 							NodeRayTracingMaterials,

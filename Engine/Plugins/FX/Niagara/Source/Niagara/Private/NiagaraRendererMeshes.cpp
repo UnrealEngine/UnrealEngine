@@ -1616,19 +1616,27 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 
 	check(SceneProxy);
 
-	const int32 ViewIndex = 0;
-	const FSceneView* View = Collector.GetReferenceView();
-	const bool bIsInstancedStereo = View->bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*View);
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
+	const FSceneView* FirstActiveView = Views[FirstActiveViewIndex]; // TODO: should use view-specific instances?
+
+	const bool bIsInstancedStereo = FirstActiveView->bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*FirstActiveView);
 
 	FRHICommandListBase& RHICmdList = Collector.GetRHICommandList();
 
-	check(View->Family);
+	check(FirstActiveView->Family);
 
 	// Prepare our particle render data
 	// This will also determine if we have anything to render
 	// ENiagaraGpuComputeTickStage::PostInitViews is used as we need the data one InitViews is complete as the HWRT BVH will be generated before other sims have run
 	FParticleMeshRenderData ParticleMeshRenderData;
-	PrepareParticleMeshRenderData(RHICmdList, ParticleMeshRenderData, *View->Family, Collector, DynamicDataRender, SceneProxy, true, ENiagaraGpuComputeTickStage::PostInitViews);
+	PrepareParticleMeshRenderData(RHICmdList, ParticleMeshRenderData, *FirstActiveView->Family, Collector, DynamicDataRender, SceneProxy, true, ENiagaraGpuComputeTickStage::PostInitViews);
 
 	if (ParticleMeshRenderData.SourceParticleData == nullptr || Meshes.Num() == 0)
 	{
@@ -1647,7 +1655,7 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 	FNiagaraGPUSortInfo SortInfo;
 	if (ParticleMeshRenderData.bNeedsSort || ParticleMeshRenderData.bNeedsCull)
 	{
-		InitializeSortInfo(ParticleMeshRenderData, *SceneProxy, *View, ViewIndex, bIsInstancedStereo, SortInfo);
+		InitializeSortInfo(ParticleMeshRenderData, *SceneProxy, *FirstActiveView, FirstActiveViewIndex, bIsInstancedStereo, SortInfo);
 	}
 
 	for (int32 MeshIndex = 0; MeshIndex < Meshes.Num(); ++MeshIndex)
@@ -1675,9 +1683,9 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 		// Get the next vertex factory to use
 		// TODO: Find a way to safely pool these such that they won't be concurrently accessed by multiple views
 		FNiagaraMeshVertexFactory& VertexFactory = CollectorResources->VertexFactory;
-		if (View->Family->Scene != nullptr)
+		if (FirstActiveView->Family->Scene != nullptr)
 		{
-			VertexFactory.SetNiagaraMeshFeatureLevel(View->Family->Scene->GetFeatureLevel());
+			VertexFactory.SetNiagaraMeshFeatureLevel(FirstActiveView->Family->Scene->GetFeatureLevel());
 		}
 		VertexFactory.EnablePrimitiveIDElement(ParticleMeshRenderData.bUseGPUScene);
 		VertexFactory.InitResource(RHICmdList);
@@ -1687,13 +1695,13 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 
 		// Sort/Cull particles if needed.
 		FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = SceneProxy->GetComputeDispatchInterface();
-		const uint32 NumInstances = PerformSortAndCull(RHICmdList, ParticleMeshRenderData, Collector.GetDynamicReadBuffer(), SortInfo, ComputeDispatchInterface, *View, MeshData);
+		const uint32 NumInstances = PerformSortAndCull(RHICmdList, ParticleMeshRenderData, Collector.GetDynamicReadBuffer(), SortInfo, ComputeDispatchInterface, *FirstActiveView, MeshData);
 		if ( NumInstances == 0 )
 		{
 			continue;
 		}
 
-		FNiagaraMeshCommonParameters CommonParameters = CreateCommonShaderParams(ParticleMeshRenderData, *View, MeshData, *SceneProxy);
+		FNiagaraMeshCommonParameters CommonParameters = CreateCommonShaderParams(ParticleMeshRenderData, *FirstActiveView, MeshData, *SceneProxy);
 		FNiagaraMeshUniformBufferRef VFUniformBuffer = CreateVFUniformBuffer(ParticleMeshRenderData, CommonParameters);
 		VertexFactory.SetUniformBuffer(VFUniformBuffer);
 		CollectorResources->UniformBuffer = VFUniformBuffer;
@@ -1736,8 +1744,8 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 				MeshData,
 				LODModel,
 				Section,
-				*View,
-				ViewIndex,
+				*FirstActiveView,
+				FirstActiveViewIndex,
 				NumInstances,
 				INDEX_NONE,
 				false, // bIsWireframe
@@ -1846,16 +1854,27 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 			RayTracingInstance.NumTransforms = NumInstances;
 		}
 
-		// Add MeshBatches to FMeshElementCollector so they're added to GPUScene if necessary
-		// TODO: should probably do it automatically in Collector.AddRayTracingInstance(...)
-		// Currently this will cache pointers to entries in RayTracingInstance.Materials
-		// so extra care must be taken to avoid reallocs that would invalidate those pointers
-		for (FMeshBatch& MeshBatch : RayTracingInstance.Materials)
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
-			Collector.AddMesh(ViewIndex, MeshBatch);
-		}
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
 
-		Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+			// Add MeshBatches to FMeshElementCollector so they're added to GPUScene if necessary
+			// TODO: should probably do it automatically in Collector.AddRayTracingInstance(...)
+
+			// Need to duplicate instance for each view since AddMesh(...) will cache pointers to entries in RayTracingInstance.Materials
+			FRayTracingInstance ViewRayTracingInstance = RayTracingInstance;
+
+			for (FMeshBatch& MeshBatch : ViewRayTracingInstance.Materials)
+			{
+				Collector.AddMesh(ViewIndex, MeshBatch);
+			}
+
+			// Need to use MoveTemp(...) to avoid reallocs that would invalidate mesh batch pointers cached above
+			Collector.AddRayTracingInstance(ViewIndex, MoveTemp(ViewRayTracingInstance));
+		}
 	}
 }
 #endif

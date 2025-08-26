@@ -670,7 +670,17 @@ public:
 		if (!IsHairRayTracingEnabled() || HairGroupInstances.Num() == 0)
 			return;
 
-		const EShaderPlatform Platform = Collector.GetReferenceView()->GetShaderPlatform();
+		TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+		const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+		// RT geometry will be generated based on first active view and then reused for all other views
+		// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+		const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+		checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
+		const FSceneView* FirstActiveView = Views[FirstActiveViewIndex];
+
+		const EShaderPlatform Platform = FirstActiveView->GetShaderPlatform();
 		if (!IsHairStrandsEnabled(EHairStrandsShaderType::Strands, Platform) &&
 			!IsHairStrandsEnabled(EHairStrandsShaderType::Cards, Platform) &&
 			!IsHairStrandsEnabled(EHairStrandsShaderType::Meshes, Platform))
@@ -678,8 +688,8 @@ public:
 			return;
 		}
 
-		const bool bWireframe = AllowDebugViewmodes() && Collector.GetReferenceView()->Family->EngineShowFlags.Wireframe;
-		const EHairViewRayTracingMask ViewRayTracingMask = Collector.GetReferenceView()->Family->EngineShowFlags.PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing;
+		const bool bWireframe = AllowDebugViewmodes() && FirstActiveView->Family->EngineShowFlags.Wireframe;
+		const EHairViewRayTracingMask ViewRayTracingMask = FirstActiveView->Family->EngineShowFlags.PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing;
 		if (bWireframe)
 			return;
 
@@ -730,7 +740,7 @@ public:
 					check(Segment.VertexBuffer.IsValid());
 				}
 				// ViewFamily.EngineShowFlags.PathTracing
-				if (FMeshBatch* MeshBatch = CreateMeshBatch(Collector.GetReferenceView(), *Collector.GetReferenceView()->Family, Collector, EHairMeshBatchType::Raytracing, Instance, GroupIt, nullptr))
+				if (FMeshBatch* MeshBatch = CreateMeshBatch(*FirstActiveView->Family, Collector, EHairMeshBatchType::Raytracing, Instance, GroupIt, nullptr))
 				{
 					FRayTracingInstance RayTracingInstance;
 					RayTracingInstance.Geometry = &RTGeometry->RayTracingGeometry;
@@ -738,14 +748,23 @@ public:
 					RayTracingInstance.InstanceTransforms.Add(OverrideLocalToWorld);
 					RayTracingInstance.bThinGeometry = bIsHairStrands;
 
-					Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
-					if (RTGeometry->PositionBuffer.Buffer)
+					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 					{
-						Collector.AddRDGPooledBuffer(RTGeometry->PositionBuffer.Buffer);
-					}
-					if (RTGeometry->IndexBuffer.Buffer)
-					{
-						Collector.AddRDGPooledBuffer(RTGeometry->IndexBuffer.Buffer);
+						if ((VisibilityMap & (1 << ViewIndex)) == 0)
+						{
+							continue;
+						}
+
+						Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+
+						if (RTGeometry->PositionBuffer.Buffer)
+						{
+							Collector.AddRDGPooledBuffer(ViewIndex, RTGeometry->PositionBuffer.Buffer);
+						}
+						if (RTGeometry->IndexBuffer.Buffer)
+						{
+							Collector.AddRDGPooledBuffer(ViewIndex, RTGeometry->IndexBuffer.Buffer);
+						}
 					}
 				}
 			}
@@ -872,7 +891,7 @@ public:
 						Debug_MaterialProxy = DebugMaterial;
 					}
 
-					if (FMeshBatch* MeshBatch = CreateMeshBatch(View, ViewFamily, Collector, EHairMeshBatchType::Raster, HairGroupInstances[GroupIt], GroupIt, Debug_MaterialProxy))
+					if (FMeshBatch* MeshBatch = CreateMeshBatch(ViewFamily, Collector, EHairMeshBatchType::Raster, HairGroupInstances[GroupIt], GroupIt, Debug_MaterialProxy))
 					{
 						Collector.AddMesh(ViewIndex, *MeshBatch);
 					}
@@ -891,7 +910,6 @@ public:
 	}
 
 	FMeshBatch* CreateMeshBatch(
-		const FSceneView* View,
 		const FSceneViewFamily& ViewFamily,
 		FMeshElementCollector& Collector,
 		const EHairMeshBatchType MeshBatchType,
@@ -913,7 +931,7 @@ public:
 		const FVertexFactory* VertexFactory = nullptr;
 		FIndexBuffer* IndexBuffer = nullptr;
 		const FMaterialRenderProxy* MaterialRenderProxy = Debug_MaterialProxy;
-		const ERHIFeatureLevel::Type FeatureLevel = View->GetFeatureLevel();
+		const ERHIFeatureLevel::Type FeatureLevel = ViewFamily.GetFeatureLevel();
 
 		uint32 NumPrimitive = 0;
 		uint32 HairVertexCount = 0;

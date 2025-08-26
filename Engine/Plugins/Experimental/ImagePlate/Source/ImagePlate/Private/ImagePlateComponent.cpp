@@ -253,6 +253,16 @@ namespace
 				return;
 			}
 
+			TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+			const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+			// RT geometry will be generated based on first active view and then reused for all other views
+			// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+			const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+			checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
+			const FSceneView* FirstActiveView = Views[FirstActiveViewIndex];
+
 			FMaterialRenderProxy* MaterialProxy = Material->GetRenderProxy();
 
 			if (RayTracingGeometry.IsValid())
@@ -273,7 +283,7 @@ namespace
 				MeshBatch.Type = PT_TriangleList;
 				MeshBatch.DepthPriorityGroup = SDPG_World;
 				MeshBatch.bCanApplyViewModeOverrides = false;
-				MeshBatch.CastRayTracedShadow = IsShadowCast(Collector.GetReferenceView());
+				MeshBatch.CastRayTracedShadow = IsShadowCast(FirstActiveView);
 
 				FMeshBatchElement& BatchElement = MeshBatch.Elements[0];
 				BatchElement.IndexBuffer = &IndexBuffer;
@@ -292,7 +302,15 @@ namespace
 
 				RayTracingInstance.Materials.Add(MeshBatch);
 
-				Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				{
+					if ((VisibilityMap & (1 << ViewIndex)) == 0)
+					{
+						continue;
+					}
+
+					Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+				}
 			}
 		}
 #endif // RHI_RAYTRACING

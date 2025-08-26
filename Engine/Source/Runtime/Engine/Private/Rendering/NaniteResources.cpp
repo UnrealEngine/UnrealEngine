@@ -1988,11 +1988,30 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 	checkf(!DynamicRayTracingGeometries.IsEmpty(), TEXT("Proxy should have entries in DynamicRayTracingGeometries when using the GetDynamicRayTracingInstances() code path."));
 
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
 	// TODO: Support ERayTracingMode::StreamOut. Currently always uses fallback for splines or when WPO is enabled
 
-	const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
-	
-	bool bUseDynamicGeometry = bSplineMesh || FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
+	bool bUseDynamicGeometry = bSplineMesh;
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+
+		const FSceneView& SceneView = *Views[ViewIndex];
+		const FVector ViewCenter = SceneView.ViewMatrices.GetViewOrigin();
+
+		bUseDynamicGeometry |= FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
+	}
 
 	if (bUseDynamicGeometry && !RenderData->RayTracingProxy->bUsingRenderingLODs)
 	{
@@ -2098,6 +2117,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 		const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
 
 		Collector.AddRayTracingGeometryUpdate(
+			FirstActiveViewIndex,
 			FRayTracingDynamicGeometryUpdateParams
 			{
 				CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
@@ -2112,7 +2132,15 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 		);
 	}
 
-	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+
+		Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+	}
 }
 
 ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance)
@@ -2866,6 +2894,14 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 		return;
 	}
 
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
 	// Check if there's a dynamic ray tracing geometry and update it if necessary
 
 	FRayTracingGeometry* RayTracingGeometryToUpdate = MeshObject->GetRayTracingGeometry();
@@ -2882,7 +2918,8 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 			// No compute shader update required - just a BLAS build/update
 			FRayTracingDynamicGeometryUpdateParams UpdateParams;
 			UpdateParams.Geometry = RayTracingGeometryToUpdate;
-			Collector.AddRayTracingGeometryUpdate(MoveTemp(UpdateParams));
+
+			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 		}
 	}
 
@@ -2926,7 +2963,15 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 
 	RayTracingInstance.MaterialsView = CachedRayTracingMaterials;
 
-	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+
+		Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+	}
 }
 
 ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance)

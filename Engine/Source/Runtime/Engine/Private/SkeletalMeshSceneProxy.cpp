@@ -991,6 +991,14 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	{
 		return;
 	}
+
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveView = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveView), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
 			
 	const bool bIgnorePreviewFilter = true;
 
@@ -1003,7 +1011,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
 
 		FMeshBatch MeshBatch;
-		CreateBaseMeshBatch(Collector.GetReferenceView(), LODData, LODIndex, SectionIndex, SectionElementInfo, MeshBatch, ESkinVertexFactoryMode::RayTracing);
+		CreateBaseMeshBatch(nullptr, LODData, LODIndex, SectionIndex, SectionElementInfo, MeshBatch, ESkinVertexFactoryMode::RayTracing);
 
 		RayTracingInstance.Materials.Add(MeshBatch);
 
@@ -1047,6 +1055,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		RayTracingGeometry->Initializer.Segments = GeometrySections;
 
 		Collector.AddRayTracingGeometryUpdate(
+			FirstActiveView,
 			FRayTracingDynamicGeometryUpdateParams
 			{
 				RayTracingInstance.Materials,
@@ -1065,10 +1074,18 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		// No compute shader update required - just a BLAS build/update
 		FRayTracingDynamicGeometryUpdateParams UpdateParams;
 		UpdateParams.Geometry = RayTracingGeometry;
-		Collector.AddRayTracingGeometryUpdate(MoveTemp(UpdateParams));
+		Collector.AddRayTracingGeometryUpdate(FirstActiveView, MoveTemp(UpdateParams));
 	}
 
-	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+
+		Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+	}
 }
 #endif // RHI_RAYTRACING
 

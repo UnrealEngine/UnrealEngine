@@ -335,17 +335,47 @@ FMeshBatchAndRelevance::FMeshBatchAndRelevance(const FMeshBatch& InMesh, const F
 FRayTracingInstanceCollector::FRayTracingInstanceCollector(
 	ERHIFeatureLevel::Type InFeatureLevel,
 	FSceneRenderingBulkObjectAllocator& InBulkAllocator,
-	const FSceneView* InReferenceView,
 	bool bInTrackReferencedGeometryGroups)
 	: FMeshElementCollector(InFeatureLevel, InBulkAllocator, FMeshElementCollector::ECommitFlags::DeferAll)
-	, ReferenceView(InReferenceView)
 	, bTrackReferencedGeometryGroups(bInTrackReferencedGeometryGroups)
 {
 }
 
+void FRayTracingInstanceCollector::AddViewMeshArrays(
+	const FSceneView* InView,
+	FGPUScenePrimitiveCollector* DynamicPrimitiveCollector)
+{
+	Views.Add(InView);
+	RDGPooledBuffers.Add({});
+
+	FMeshElementCollector::AddViewMeshArrays(
+		InView,
+		nullptr,
+		nullptr,
+		DynamicPrimitiveCollector
+#if UE_ENABLE_DEBUG_DRAWING
+		, nullptr
+#endif
+	);
+}
+
+void FRayTracingInstanceCollector::SetVisibilityMap(uint32 InVisibilityMap)
+{
+	VisibilityMap = InVisibilityMap;
+}
+
 void FRayTracingInstanceCollector::AddRayTracingInstance(FRayTracingInstance Instance)
 {
-	RayTracingInstances.Add(MoveTemp(Instance));
+	AddRayTracingInstance(0, MoveTemp(Instance));
+}
+
+void FRayTracingInstanceCollector::AddRayTracingInstance(int32 ViewIndex, FRayTracingInstance Instance)
+{
+	FRayTracingInstanceAndViewIndex Tmp;
+	Tmp.Instance = MoveTemp(Instance);
+	Tmp.ViewIndex = ViewIndex;
+
+	RayTracingInstances.Add(MoveTemp(Tmp));
 }
 
 void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup)
@@ -366,8 +396,18 @@ void FRayTracingInstanceCollector::AddReferencedGeometryGroupForDynamicUpdate(Ra
 
 void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params)
 {
-	RayTracingGeometriesToUpdate.Add(MoveTemp(Params));
+	AddRayTracingGeometryUpdate(0, MoveTemp(Params));
 }
+
+void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(int32 ViewIndex, FRayTracingDynamicGeometryUpdateParams Params)
+{
+	FRayTracingDynamicGeometryUpdateRequest UpdateRequest;
+	UpdateRequest.Params = MoveTemp(Params);
+	UpdateRequest.ViewIndex = ViewIndex;
+
+	RayTracingGeometriesToUpdate.Add(MoveTemp(UpdateRequest));
+}
+
 #endif
 
 FMeshElementCollector::FMeshElementCollector(ERHIFeatureLevel::Type InFeatureLevel, FSceneRenderingBulkObjectAllocator& InBulkAllocator, ECommitFlags InCommitFlags) :

@@ -32,6 +32,10 @@
 #include "Math/SHMath.h"
 #include "GlobalRenderResources.h"
 
+#if RHI_RAYTRACING
+#include "RayTracingInstance.h"
+#endif // RHI_RAYTRACING
+
 class FCanvas;
 class FGlobalDynamicIndexBuffer;
 class FGlobalDynamicReadBuffer;
@@ -1479,24 +1483,6 @@ public:
 };
 
 #if RHI_RAYTRACING
-/**
- * Collector used to gather resources for the material mesh batches.
- * It is also the actual owner of the temporary, per-frame resources created for each mesh batch.
- * Mesh batches shall only weak-reference the resources located in the collector.
- */
-class UE_DEPRECATED(5.5, "Use FRayTracingInstanceCollector instead.") FRayTracingMeshResourceCollector : public FMeshElementCollector
-{
-public:
-	// No MeshBatch should be allocated from an FRayTracingMeshResourceCollector.
-	inline FMeshBatch& AllocateMesh() = delete;
-	void RegisterOneFrameMaterialProxy(FMaterialRenderProxy* Proxy) = delete;
-
-	FRayTracingMeshResourceCollector(
-		ERHIFeatureLevel::Type InFeatureLevel,
-		FSceneRenderingBulkObjectAllocator& InBulkAllocator)
-		: FMeshElementCollector(InFeatureLevel, InBulkAllocator)
-	{}
-};
 
 struct FRayTracingDynamicGeometryUpdateParams
 {
@@ -1537,19 +1523,35 @@ public:
 	inline FMeshBatch& AllocateMesh() = delete;
 	void RegisterOneFrameMaterialProxy(FMaterialRenderProxy* Proxy) = delete;
 
-	const FSceneView* GetReferenceView() const { return ReferenceView; }
+	TConstArrayView<const FSceneView*> GetViews() const { return Views; }
+	uint32 GetVisibilityMap() const { return VisibilityMap; }
 
-	ENGINE_API void AddRayTracingInstance(struct FRayTracingInstance Instance);
+	UE_DEPRECATED(5.7, "Use Views array passed directly to GetDynamicRayTracingInstances.")
+	const FSceneView* GetReferenceView() const { return Views[0]; }
+
+	UE_DEPRECATED(5.7, "Please specify ViewIndex.")
+	ENGINE_API void AddRayTracingInstance(FRayTracingInstance Instance);
+
+	ENGINE_API void AddRayTracingInstance(int32 ViewIndex, FRayTracingInstance Instance);
 
 	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
 
 	ENGINE_API void AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup);
 
+	UE_DEPRECATED(5.7, "Please specify ViewIndex.")
 	ENGINE_API void AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params);
 
+	ENGINE_API void AddRayTracingGeometryUpdate(int32 ViewIndex, FRayTracingDynamicGeometryUpdateParams Params);
+
+	UE_DEPRECATED(5.7, "Please specify ViewIndex.")
 	void AddRDGPooledBuffer(FRDGPooledBuffer* PooledBuffer)
 	{
-		RDGPooledBuffers.Add(PooledBuffer);
+		AddRDGPooledBuffer(0, PooledBuffer);
+	}
+
+	void AddRDGPooledBuffer(int32 ViewIndex, FRDGPooledBuffer* PooledBuffer)
+	{
+		RDGPooledBuffers[ViewIndex].Add(PooledBuffer);
 	}
 
 private:
@@ -1557,17 +1559,37 @@ private:
 	ENGINE_API FRayTracingInstanceCollector(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		FSceneRenderingBulkObjectAllocator& InBulkAllocator,
-		const FSceneView* InReferenceView,
 		bool bInTrackReferencedGeometryGroups);
 
-	const FSceneView* ReferenceView;
-	TArray<FRayTracingInstance> RayTracingInstances;
-	TArray<FRayTracingDynamicGeometryUpdateParams> RayTracingGeometriesToUpdate;
-	TSet<FRDGPooledBuffer*> RDGPooledBuffers;
+	ENGINE_API void AddViewMeshArrays(
+		const FSceneView* InView,
+		FGPUScenePrimitiveCollector* DynamicPrimitiveCollector
+	);
+
+	ENGINE_API void SetVisibilityMap(uint32 VisibilityMap);
+
+	struct FRayTracingInstanceAndViewIndex
+	{
+		FRayTracingInstance Instance;
+		int32 ViewIndex;
+	};
+
+	struct FRayTracingDynamicGeometryUpdateRequest
+	{
+		FRayTracingDynamicGeometryUpdateParams Params;
+		int32 ViewIndex;
+	};
+
+	TArray<const FSceneView*> Views;
+	TArray<FRayTracingInstanceAndViewIndex, SceneRenderingAllocator> RayTracingInstances;
+	TArray<TSet<FRDGPooledBuffer*>, TInlineAllocator<2, SceneRenderingAllocator> > RDGPooledBuffers;
+	TArray<FRayTracingDynamicGeometryUpdateRequest, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 
 	const bool bTrackReferencedGeometryGroups;
+
+	uint32 VisibilityMap;
 
 	friend RayTracing::FDynamicRayTracingInstancesContext;
 };

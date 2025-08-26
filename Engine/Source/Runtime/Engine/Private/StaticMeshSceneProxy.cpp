@@ -2035,16 +2035,47 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	checkf(!DynamicRayTracingGeometries.IsEmpty(), TEXT("Proxy should have entries in DynamicRayTracingGeometries when using the GetDynamicRayTracingInstances() code path."));
 
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	// RT geometry will be generated based on first active view and then reused for all other views
+	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
+	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+
 	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 
-	const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
-	bool bEvaluateWPO = ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
-
 	FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
-
 	const int32 NumLODs = RayTracingLODs.Num();
 
-	const int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? FMath::Max(GetLOD(Collector.GetReferenceView()), (int32)GetCurrentFirstLODIdx_RenderThread()) : 0;
+	bool bEvaluateWPO = false;
+
+	int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? NumLODs - 1 : 0;
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+
+		const FSceneView* View = Views[ViewIndex];
+
+		const FVector ViewCenter = View->ViewMatrices.GetViewOrigin();
+		bEvaluateWPO |= ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
+
+		if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+		{
+			// we use same LOD for all views
+			RayTracingMinLOD = FMath::Min(RayTracingMinLOD, GetLOD(View));
+		}
+	}
+
+	if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+	{
+		// when using rendering LODs also need to limit based on currently loaded LOD
+		RayTracingMinLOD = FMath::Max(RayTracingMinLOD, (int32)GetCurrentFirstLODIdx_RenderThread());
+	}
 
 	int32 LODIndex = RayTracingMinLOD;
 
@@ -2057,7 +2088,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		// select first LOD with valid VB/IB
 		for (; LODIndex < NumLODs; LODIndex++)
 		{
-			FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];
+			const FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];
 
 			if (CurrentRayTracingLOD.bBuffersInlined || CurrentRayTracingLOD.AreBuffersStreamedIn())
 			{
@@ -2102,7 +2133,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		return;
 	}
 
-	FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
+	const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
 
 	if (RayTracingLOD.VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() <= 0)
 	{
@@ -2192,6 +2223,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 			FRWBuffer* VertexBuffer = nullptr;
 
 			Collector.AddRayTracingGeometryUpdate(
+				FirstActiveViewIndex,
 				FRayTracingDynamicGeometryUpdateParams
 				{
 					CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
@@ -2212,7 +2244,15 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 			CachedRayTracingMaterials.Num(), 
 			LODIndex);
 
-		Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+
+			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+		}
 	}
 }
 #endif

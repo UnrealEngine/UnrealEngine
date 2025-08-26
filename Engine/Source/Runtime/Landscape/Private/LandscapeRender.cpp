@@ -3096,181 +3096,192 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 		return;
 	}
 
-	const FSceneView& SceneView = *Collector.GetReferenceView();
-	const FLandscapeRenderSystem& RenderSystem = *LandscapeRenderSystems.FindChecked(LandscapeKey);
+	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
 
-	int32 RayTracingLODBias = GLandscapeRayTracingLODBias;
-	int32 LODToRender = static_cast<int32>(RenderSystem.GetSectionLODValue(SceneView, RenderCoord)) + RayTracingLODBias;
-	LODToRender = FMath::Min(LODToRender, LastLOD);
-
-	const int8 CurrentLODIndex = static_cast<int8>(LODToRender);
-	int8 MaterialIndex = LODIndexToMaterialIndex.IsValidIndex(CurrentLODIndex) ? LODIndexToMaterialIndex[CurrentLODIndex] : INDEX_NONE;
-	FMaterialRenderProxy* SelectedMaterial = MaterialIndex != INDEX_NONE ? AvailableMaterials[MaterialIndex] : nullptr;
-
-	// this is really not normal that we have no material at this point, so do not continue
-	if (SelectedMaterial == nullptr)
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
-		return;
-	}
-
-	int32 RayTracingSectionLODVertCount = GetRayTracingSectionVertCountForLOD(SubsectionSizeVerts, NumRayTracingSections, CurrentLODIndex);
-	if (RayTracingSectionLODVertCount <= 0)
-	{
-		return;
-	}
-
-	if (!RayTracingImpl.IsValid())
-	{
-		RayTracingImpl = MakePimpl<FLandscapeRayTracingImpl>();
-	}
-
-	
-	int32 RayTracingSectionVertCount = GetRayTracingSectionVertCountForLOD(SubsectionSizeVerts, NumRayTracingSections, 0);
-	FLandscapeRayTracingState* RayTracingState = RayTracingImpl.Get()->FindOrCreateRayTracingState(Collector.GetRHICommandList(), SceneView.State, NumSubsections, NumRayTracingSections, RayTracingSectionVertCount);
-
-	FLandscapeElementParamArray& ParameterArray = Collector.AllocateOneFrameResource<FLandscapeElementParamArray>();
-
-	uint32 TotalInstances = FMath::Square(NumRayTracingSections * NumSubsections);
-	ParameterArray.ElementParams.AddDefaulted(TotalInstances);
-
-	FMeshBatch BaseMeshBatch;
-	BaseMeshBatch.VertexFactory = VertexFactory;
-	BaseMeshBatch.MaterialRenderProxy = SelectedMaterial;
-	BaseMeshBatch.LCI = ComponentLightInfo.Get();
-	BaseMeshBatch.CastShadow = true;
-	BaseMeshBatch.CastRayTracedShadow = true;
-	BaseMeshBatch.bUseForMaterial = true;
-	BaseMeshBatch.SegmentIndex = 0;
-
-	BaseMeshBatch.Elements.Empty();
-		
-	uint32 NumPrimitives = FMath::Square(RayTracingSectionLODVertCount - 1) * 2;
-
-	// Detect force update CVar
-	bool bNeedsRayTracingGeometryUpdate = (GLandscapeRayTracingGeometryLODsThatUpdateEveryFrame >= 0 && CurrentLODIndex <= (GLandscapeRayTracingGeometryLODsThatUpdateEveryFrame + RayTracingLODBias)) ? true : false;
-	bool bLODChanged = false;
-
-	// Detect continuous LOD parameter changes. This is for far-away high LODs - they change rarely yet the BLAS refit time is not ideal, even if they contains tiny amount of triangles
-	{
-		if (RayTracingState->CurrentLOD != CurrentLODIndex)
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
 		{
-			bNeedsRayTracingGeometryUpdate = true;
-			RayTracingState->CurrentLOD = CurrentLODIndex;
-			bLODChanged = true;
-		}
-		if (RayTracingState->HeightmapLODBias != RenderSystem.GetSectionLODBias(RenderCoord))
-		{
-			bNeedsRayTracingGeometryUpdate = true;
-			RayTracingState->HeightmapLODBias = RenderSystem.GetSectionLODBias(RenderCoord);
+			continue;
 		}
 
-		const float PendingFractionalLOD = RenderSystem.GetSectionLODValue(SceneView, RenderCoord);
-		const float FractionLODAbsoluteDifference = FMath::Abs(RayTracingState->FractionalLOD - PendingFractionalLOD);
-		if (FractionLODAbsoluteDifference > GLandscapeRayTracingGeometryFractionalLODUpdateThreshold)
+		const FSceneView& SceneView = *Views[ViewIndex];
+		const FLandscapeRenderSystem& RenderSystem = *LandscapeRenderSystems.FindChecked(LandscapeKey);
+
+		int32 RayTracingLODBias = GLandscapeRayTracingLODBias;
+		int32 LODToRender = static_cast<int32>(RenderSystem.GetSectionLODValue(SceneView, RenderCoord)) + RayTracingLODBias;
+		LODToRender = FMath::Min(LODToRender, LastLOD);
+
+		const int8 CurrentLODIndex = static_cast<int8>(LODToRender);
+		int8 MaterialIndex = LODIndexToMaterialIndex.IsValidIndex(CurrentLODIndex) ? LODIndexToMaterialIndex[CurrentLODIndex] : INDEX_NONE;
+		FMaterialRenderProxy* SelectedMaterial = MaterialIndex != INDEX_NONE ? AvailableMaterials[MaterialIndex] : nullptr;
+
+		// this is really not normal that we have no material at this point, so do not continue
+		if (SelectedMaterial == nullptr)
 		{
-			bNeedsRayTracingGeometryUpdate = true;
-			RayTracingState->FractionalLOD = PendingFractionalLOD;
+			return;
 		}
-	}
 
-	const FMaterialRenderProxy* FallbackMaterialRenderProxyPtr = nullptr;
-	const FMaterial& Material = SelectedMaterial->GetMaterialWithFallback(GetScene().GetFeatureLevel(), FallbackMaterialRenderProxyPtr);
-
-	if (GLandscapeRayTracingGeometryDetectTextureStreaming > 0)
-	{
-		if (Material.GetRenderingThreadShaderMap()->UsesWorldPositionOffset())
+		int32 RayTracingSectionLODVertCount = GetRayTracingSectionVertCountForLOD(SubsectionSizeVerts, NumRayTracingSections, CurrentLODIndex);
+		if (RayTracingSectionLODVertCount <= 0)
 		{
-			const FMaterialRenderProxy* MaterialRenderProxy = FallbackMaterialRenderProxyPtr ? FallbackMaterialRenderProxyPtr : SelectedMaterial;
+			return;
+		}
 
-			FMaterialRenderContext MaterialRenderContext(MaterialRenderProxy, Material, Collector.GetReferenceView());
+		if (!RayTracingImpl.IsValid())
+		{
+			RayTracingImpl = MakePimpl<FLandscapeRayTracingImpl>();
+		}
 
-			const FUniformExpressionSet& UniformExpressionSet = Material.GetRenderingThreadShaderMap()->GetUniformExpressionSet();
-			const uint32 Hash = UniformExpressionSet.GetReferencedTexture2DRHIHash(MaterialRenderContext);
+		int32 RayTracingSectionVertCount = GetRayTracingSectionVertCountForLOD(SubsectionSizeVerts, NumRayTracingSections, 0);
+		FLandscapeRayTracingState* RayTracingState = RayTracingImpl.Get()->FindOrCreateRayTracingState(Collector.GetRHICommandList(), SceneView.State, NumSubsections, NumRayTracingSections, RayTracingSectionVertCount);
 
-			if (RayTracingState->ReferencedTextureRHIHash != Hash)
+		FLandscapeElementParamArray& ParameterArray = Collector.AllocateOneFrameResource<FLandscapeElementParamArray>();
+
+		uint32 TotalInstances = FMath::Square(NumRayTracingSections * NumSubsections);
+		ParameterArray.ElementParams.AddDefaulted(TotalInstances);
+
+		FMeshBatch BaseMeshBatch;
+		BaseMeshBatch.VertexFactory = VertexFactory;
+		BaseMeshBatch.MaterialRenderProxy = SelectedMaterial;
+		BaseMeshBatch.LCI = ComponentLightInfo.Get();
+		BaseMeshBatch.CastShadow = true;
+		BaseMeshBatch.CastRayTracedShadow = true;
+		BaseMeshBatch.bUseForMaterial = true;
+		BaseMeshBatch.SegmentIndex = 0;
+
+		BaseMeshBatch.Elements.Empty();
+
+		uint32 NumPrimitives = FMath::Square(RayTracingSectionLODVertCount - 1) * 2;
+
+		// Detect force update CVar
+		bool bNeedsRayTracingGeometryUpdate = (GLandscapeRayTracingGeometryLODsThatUpdateEveryFrame >= 0 && CurrentLODIndex <= (GLandscapeRayTracingGeometryLODsThatUpdateEveryFrame + RayTracingLODBias)) ? true : false;
+		bool bLODChanged = false;
+
+		// Detect continuous LOD parameter changes. This is for far-away high LODs - they change rarely yet the BLAS refit time is not ideal, even if they contains tiny amount of triangles
+		{
+			if (RayTracingState->CurrentLOD != CurrentLODIndex)
 			{
 				bNeedsRayTracingGeometryUpdate = true;
-				RayTracingState->ReferencedTextureRHIHash = Hash;
+				RayTracingState->CurrentLOD = CurrentLODIndex;
+				bLODChanged = true;
+			}
+			if (RayTracingState->HeightmapLODBias != RenderSystem.GetSectionLODBias(RenderCoord))
+			{
+				bNeedsRayTracingGeometryUpdate = true;
+				RayTracingState->HeightmapLODBias = RenderSystem.GetSectionLODBias(RenderCoord);
+			}
+
+			const float PendingFractionalLOD = RenderSystem.GetSectionLODValue(SceneView, RenderCoord);
+			const float FractionLODAbsoluteDifference = FMath::Abs(RayTracingState->FractionalLOD - PendingFractionalLOD);
+			if (FractionLODAbsoluteDifference > GLandscapeRayTracingGeometryFractionalLODUpdateThreshold)
+			{
+				bNeedsRayTracingGeometryUpdate = true;
+				RayTracingState->FractionalLOD = PendingFractionalLOD;
 			}
 		}
-	}
 
-	for (int32 SubY = 0; SubY < NumSubsections; SubY++)
-	{
-		for (int32 SubX = 0; SubX < NumSubsections; SubX++)
+		const FMaterialRenderProxy* FallbackMaterialRenderProxyPtr = nullptr;
+		const FMaterial& Material = SelectedMaterial->GetMaterialWithFallback(GetScene().GetFeatureLevel(), FallbackMaterialRenderProxyPtr);
+
+		if (GLandscapeRayTracingGeometryDetectTextureStreaming > 0)
 		{
-			for (int32 RTSubY = 0; RTSubY < NumRayTracingSections; RTSubY++)
+			if (Material.GetRenderingThreadShaderMap()->UsesWorldPositionOffset())
 			{
-				for (int32 RTSubX = 0; RTSubX < NumRayTracingSections; RTSubX++)
+				const FMaterialRenderProxy* MaterialRenderProxy = FallbackMaterialRenderProxyPtr ? FallbackMaterialRenderProxyPtr : SelectedMaterial;
+
+				FMaterialRenderContext MaterialRenderContext(MaterialRenderProxy, Material, &SceneView);
+
+				const FUniformExpressionSet& UniformExpressionSet = Material.GetRenderingThreadShaderMap()->GetUniformExpressionSet();
+				const uint32 Hash = UniformExpressionSet.GetReferencedTexture2DRHIHash(MaterialRenderContext);
+
+				if (RayTracingState->ReferencedTextureRHIHash != Hash)
 				{
-					const int32 SubSectionIdx = SubX + SubY * NumSubsections;
-					const int32 InstanceIdx = SubSectionIdx * FMath::Square(NumRayTracingSections) + RTSubX + RTSubY * NumRayTracingSections;
+					bNeedsRayTracingGeometryUpdate = true;
+					RayTracingState->ReferencedTextureRHIHash = Hash;
+				}
+			}
+		}
 
-					FLandscapeSectionRayTracingState& SectionRayTracingState = RayTracingState->Sections[InstanceIdx];
-
-					FLandscapeBatchElementParams& BatchElementParams = ParameterArray.ElementParams[InstanceIdx];
-					BatchElementParams.LandscapeUniformShaderParametersResource = &LandscapeUniformShaderParameters;
-					BatchElementParams.FixedGridUniformShaderParameters = &SharedBuffers->LandscapeFixedGridUniformShaderParameters;
-					BatchElementParams.LandscapeSectionLODUniformParameters = RenderSystem.SectionLODUniformBuffer;
-					BatchElementParams.LandscapeVertexFactoryMVFUniformBuffer = SectionRayTracingState.UniformBuffer;
-					BatchElementParams.SceneProxy = this;
-					BatchElementParams.CurrentLOD = CurrentLODIndex;					
-					
-					FMeshBatchElement BatchElement;
-					BatchElement.UserData = &BatchElementParams;
-					BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-					BatchElement.IndexBuffer = SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex];
-					BatchElement.FirstIndex = 0;
-					BatchElement.NumPrimitives = NumPrimitives;
-					BatchElement.MinVertexIndex = 0;
-					BatchElement.MaxVertexIndex = 0;
-					
-					FMeshBatch MeshBatch = BaseMeshBatch;
-					MeshBatch.Elements.Add(BatchElement);		
-										
-					check(SectionRayTracingState.Geometry.IsValid() || bNeedsRayTracingGeometryUpdate);
-
-					FRayTracingInstance RayTracingInstance;
-					RayTracingInstance.Geometry = &SectionRayTracingState.Geometry;
-					RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
-					RayTracingInstance.Materials.Add(MeshBatch);
-
-					bool bIsEvicted = SectionRayTracingState.Geometry.IsEvicted();
-					if ((bNeedsRayTracingGeometryUpdate || bIsEvicted) && VertexFactory->GetType()->SupportsRayTracingDynamicGeometry())
+		for (int32 SubY = 0; SubY < NumSubsections; SubY++)
+		{
+			for (int32 SubX = 0; SubX < NumSubsections; SubX++)
+			{
+				for (int32 RTSubY = 0; RTSubY < NumRayTracingSections; RTSubY++)
+				{
+					for (int32 RTSubX = 0; RTSubX < NumRayTracingSections; RTSubX++)
 					{
-						// Use the internal managed vertex buffer because landscape dynamic RT geometries are not updated every frame
-						// which is a requirement for the shared vertex buffer usage
-						
-						// Index buffer could have been changed due to LOD change
-						SectionRayTracingState.Geometry.Initializer.IndexBuffer = BatchElement.IndexBuffer->IndexBufferRHI;
+						const int32 SubSectionIdx = SubX + SubY * NumSubsections;
+						const int32 InstanceIdx = SubSectionIdx * FMath::Square(NumRayTracingSections) + RTSubX + RTSubY * NumRayTracingSections;
 
-						// Recreate the dynamic vertex buffer if the LOD changed - different primitive count
-						if (bLODChanged)
-						{						
-							SectionRayTracingState.RayTracingDynamicVertexBuffer.Release();
+						FLandscapeSectionRayTracingState& SectionRayTracingState = RayTracingState->Sections[InstanceIdx];
+
+						FLandscapeBatchElementParams& BatchElementParams = ParameterArray.ElementParams[InstanceIdx];
+						BatchElementParams.LandscapeUniformShaderParametersResource = &LandscapeUniformShaderParameters;
+						BatchElementParams.FixedGridUniformShaderParameters = &SharedBuffers->LandscapeFixedGridUniformShaderParameters;
+						BatchElementParams.LandscapeSectionLODUniformParameters = RenderSystem.SectionLODUniformBuffer;
+						BatchElementParams.LandscapeVertexFactoryMVFUniformBuffer = SectionRayTracingState.UniformBuffer;
+						BatchElementParams.SceneProxy = this;
+						BatchElementParams.CurrentLOD = CurrentLODIndex;
+
+						FMeshBatchElement BatchElement;
+						BatchElement.UserData = &BatchElementParams;
+						BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
+						BatchElement.IndexBuffer = SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex];
+						BatchElement.FirstIndex = 0;
+						BatchElement.NumPrimitives = NumPrimitives;
+						BatchElement.MinVertexIndex = 0;
+						BatchElement.MaxVertexIndex = 0;
+
+						FMeshBatch MeshBatch = BaseMeshBatch;
+						MeshBatch.Elements.Add(BatchElement);
+
+						check(SectionRayTracingState.Geometry.IsValid() || bNeedsRayTracingGeometryUpdate);
+
+						FRayTracingInstance RayTracingInstance;
+						RayTracingInstance.Geometry = &SectionRayTracingState.Geometry;
+						RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
+						RayTracingInstance.Materials.Add(MeshBatch);
+
+						bool bIsEvicted = SectionRayTracingState.Geometry.IsEvicted();
+						if ((bNeedsRayTracingGeometryUpdate || bIsEvicted) && VertexFactory->GetType()->SupportsRayTracingDynamicGeometry())
+						{
+							// Use the internal managed vertex buffer because landscape dynamic RT geometries are not updated every frame
+							// which is a requirement for the shared vertex buffer usage
+
+							// Index buffer could have been changed due to LOD change
+							SectionRayTracingState.Geometry.Initializer.IndexBuffer = BatchElement.IndexBuffer->IndexBufferRHI;
+
+							// Recreate the dynamic vertex buffer if the LOD changed - different primitive count
+							if (bLODChanged)
+							{
+								SectionRayTracingState.RayTracingDynamicVertexBuffer.Release();
+							}
+
+							const bool bAlphaMasked = Material.IsMasked() && (CVarRayTracingLandscapeVertexMask.GetValueOnRenderThread() != 0);
+							Collector.AddRayTracingGeometryUpdate(
+								ViewIndex, 
+								FRayTracingDynamicGeometryUpdateParams
+								{
+									RayTracingInstance.Materials,
+									false,
+									(uint32)FMath::Square(RayTracingSectionLODVertCount),
+									FMath::Square(RayTracingSectionLODVertCount) * (uint32)sizeof(FVector3f),
+									(uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2,
+									&SectionRayTracingState.Geometry,
+									&SectionRayTracingState.RayTracingDynamicVertexBuffer,
+									true,
+									0,
+									FMatrix44f::Identity,
+									bAlphaMasked,
+									SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI
+								}
+							);
 						}
 
-						const bool bAlphaMasked = Material.IsMasked() && (CVarRayTracingLandscapeVertexMask.GetValueOnRenderThread() != 0);
-						Collector.AddRayTracingGeometryUpdate(
-							FRayTracingDynamicGeometryUpdateParams
-							{
-								RayTracingInstance.Materials,
-								false,
-								(uint32)FMath::Square(RayTracingSectionLODVertCount),
-								FMath::Square(RayTracingSectionLODVertCount) * (uint32)sizeof(FVector3f),
-								(uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2,
-								&SectionRayTracingState.Geometry,
-								&SectionRayTracingState.RayTracingDynamicVertexBuffer,
-								true,
-								0,
-								FMatrix44f::Identity,
-								bAlphaMasked,
-								SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI
-							}
-						);
+						Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));
 					}
-
-					Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
 				}
 			}
 		}
