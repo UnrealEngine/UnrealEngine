@@ -699,7 +699,7 @@ namespace Metasound
 			}
 
 			// Clear the root graph so it can be rebuilt.
-			TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(InOutBuilderToTransform.GetConstDocumentChecked());
+			TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(InOutBuilderToTransform.GetDocumentDelegates());
 			InOutBuilderToTransform.ClearDocument(ModifyDelegates);
 
 			InOutBuilderToTransform.SetPresetFlags();

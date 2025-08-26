@@ -14,18 +14,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FDocumentModifyDelegates::FDocumentModifyDelegates(const FDocumentModifyDelegates& InModifyDelegates)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: NodeDelegates(InModifyDelegates.NodeDelegates)
+		: OnDocumentMetadataChanged(InModifyDelegates.OnDocumentMetadataChanged)
+		, OnDependencyAdded(InModifyDelegates.OnDependencyAdded)
+		, OnRemoveSwappingDependency(InModifyDelegates.OnRemoveSwappingDependency)
+		, OnRenamingDependencyClass(InModifyDelegates.OnRenamingDependencyClass)
+		, PageDelegates(InModifyDelegates.PageDelegates)
+		, InterfaceDelegates(InModifyDelegates.InterfaceDelegates)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		, NodeDelegates(InModifyDelegates.NodeDelegates)
 		, EdgeDelegates(InModifyDelegates.EdgeDelegates)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, PageNodeDelegates(InModifyDelegates.PageNodeDelegates)
 		, PageEdgeDelegates(InModifyDelegates.PageEdgeDelegates)
 	{
 	}
 
 	FDocumentModifyDelegates::FDocumentModifyDelegates(FDocumentModifyDelegates&& InModifyDelegates)
+		: OnDocumentMetadataChanged(MoveTemp(InModifyDelegates.OnDocumentMetadataChanged))
+		, OnDependencyAdded(MoveTemp(InModifyDelegates.OnDependencyAdded))
+		, OnRemoveSwappingDependency(MoveTemp(InModifyDelegates.OnRemoveSwappingDependency))
+		, OnRenamingDependencyClass(MoveTemp(InModifyDelegates.OnRenamingDependencyClass))
+		, PageDelegates(MoveTemp(InModifyDelegates.PageDelegates))
+		, InterfaceDelegates(MoveTemp(InModifyDelegates.InterfaceDelegates))
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: NodeDelegates(MoveTemp(InModifyDelegates.NodeDelegates))
+		, NodeDelegates(MoveTemp(InModifyDelegates.NodeDelegates))
 		, EdgeDelegates(MoveTemp(InModifyDelegates.EdgeDelegates))
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, PageNodeDelegates(MoveTemp(InModifyDelegates.PageNodeDelegates))
@@ -35,6 +47,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FDocumentModifyDelegates& FDocumentModifyDelegates::operator=(const FDocumentModifyDelegates& InModifyDelegates)
 	{
+		OnDocumentMetadataChanged = InModifyDelegates.OnDocumentMetadataChanged;
+		OnDependencyAdded = InModifyDelegates.OnDependencyAdded;
+		OnRemoveSwappingDependency = InModifyDelegates.OnRemoveSwappingDependency;
+		OnRenamingDependencyClass = InModifyDelegates.OnRenamingDependencyClass;
+		PageDelegates = InModifyDelegates.PageDelegates;
+		InterfaceDelegates = InModifyDelegates.InterfaceDelegates;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NodeDelegates = InModifyDelegates.NodeDelegates;
 		EdgeDelegates = InModifyDelegates.EdgeDelegates;
@@ -46,6 +64,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FDocumentModifyDelegates& FDocumentModifyDelegates::operator=(FDocumentModifyDelegates&& InModifyDelegates)
 	{
+		OnDocumentMetadataChanged = MoveTemp(InModifyDelegates.OnDocumentMetadataChanged);
+		OnDependencyAdded = MoveTemp(InModifyDelegates.OnDependencyAdded);
+		OnRemoveSwappingDependency = MoveTemp(InModifyDelegates.OnRemoveSwappingDependency);
+		OnRenamingDependencyClass = MoveTemp(InModifyDelegates.OnRenamingDependencyClass);
+		PageDelegates = MoveTemp(InModifyDelegates.PageDelegates);
+		InterfaceDelegates = MoveTemp(InModifyDelegates.InterfaceDelegates);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NodeDelegates = MoveTemp(InModifyDelegates.NodeDelegates);
 		EdgeDelegates = MoveTemp(InModifyDelegates.EdgeDelegates);

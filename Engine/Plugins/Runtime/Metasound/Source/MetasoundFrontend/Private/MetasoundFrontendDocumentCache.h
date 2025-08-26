@@ -52,7 +52,7 @@ namespace Metasound::Frontend
 		// Cache of Input NodeId/VertexId pairs to associated edge indices
 		TMap<FMetasoundFrontendVertexHandle, int32> InputToEdgeIndex;
 
-		TSharedRef<const FDocumentCache> Parent;
+		TWeakPtr<const FDocumentCache> Parent;
 		FGuid PageID;
 		int32 TransactionCount = 0;
 	};
@@ -107,7 +107,7 @@ namespace Metasound::Frontend
 		// Cache of ClassID to referencing node indices
 		TSortedMap<FGuid, TArray<int32>> ClassIDToNodeIndices;
 
-		TSharedRef<const FDocumentCache> Parent;
+		TWeakPtr<const FDocumentCache> Parent;
 		FGuid PageID;
 		int32 TransactionCount = 0;
 	};
@@ -165,7 +165,7 @@ namespace Metasound::Frontend
 		// Cache of Output name to array index of output
 		TMap<FName, int32> OutputNameToIndex;
 
-		TSharedRef<const FDocumentCache> Parent;
+		TWeakPtr<const FDocumentCache> Parent;
 
 		int32 TransactionCount = 0;
 	};

@@ -9,8 +9,6 @@ void UMetaSoundEditorBuilderListener::Init(const TWeakObjectPtr<UMetaSoundBuilde
 	if (InBuilder.IsValid())
 	{
 		Builder = InBuilder;
-		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
-		Metasound::Frontend::FDocumentModifyDelegates& BuilderDelegates = DocumentBuilder.GetDocumentDelegates();
 		BuilderListener = MakeShared<FEditorBuilderListener>(this);
 		Builder->AddTransactionListener(BuilderListener->AsShared());
 	}

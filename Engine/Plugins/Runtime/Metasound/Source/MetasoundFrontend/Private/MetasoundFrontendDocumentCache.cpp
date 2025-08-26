@@ -339,7 +339,7 @@ namespace Metasound::Frontend
 	FDocumentGraphInterfaceCache::FDocumentGraphInterfaceCache(TSharedRef<const FDocumentCache> ParentCache)
 		: Parent(ParentCache)
 	{
-		const FMetasoundFrontendGraphClass& GraphClass = Parent->GetDocument().RootGraph;
+		const FMetasoundFrontendGraphClass& GraphClass = ParentCache->GetDocument().RootGraph;
 		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
 		for (int32 Index = 0; Index < Inputs.Num(); ++Index)
 		{
@@ -367,8 +367,11 @@ namespace Metasound::Frontend
 	{
 		if (const int32* Index = InputNameToIndex.Find(InputName))
 		{
-			const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-			return &Doc.RootGraph.GetDefaultInterface().Inputs[*Index];
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+			{
+				const FMetasoundFrontendDocument& Doc = ParentCache->GetDocument();
+				return &Doc.RootGraph.GetDefaultInterface().Inputs[*Index];
+			}
 		}
 
 		return nullptr;
@@ -383,8 +386,11 @@ namespace Metasound::Frontend
 	{
 		if (const int32* Index = OutputNameToIndex.Find(OutputName))
 		{
-			const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-			return &Doc.RootGraph.GetDefaultInterface().Outputs[*Index];
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+			{
+				const FMetasoundFrontendDocument& Doc = ParentCache->GetDocument();
+				return &Doc.RootGraph.GetDefaultInterface().Outputs[*Index];
+			}
 		}
 
 		return nullptr;
@@ -431,22 +437,28 @@ namespace Metasound::Frontend
 
 	void FDocumentGraphInterfaceCache::OnInputAdded(int32 NewIndex)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[NewIndex];
-		InputNameToIndex.Add(Input.Name, NewIndex);
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
+			const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[NewIndex];
+			InputNameToIndex.Add(Input.Name, NewIndex);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphInterfaceCache::OnRemovingInput(int32 IndexBeingRemoved)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[IndexBeingRemoved];
-		InputNameToIndex.Remove(Input.Name);
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
+			const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[IndexBeingRemoved];
+			InputNameToIndex.Remove(Input.Name);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphInterfaceCache::OnInputNameChanged(FName OldName, FName NewName)
@@ -498,22 +510,28 @@ namespace Metasound::Frontend
 
 	void FDocumentGraphInterfaceCache::OnOutputAdded(int32 NewIndex)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[NewIndex];
-		OutputNameToIndex.Add(Output.Name, NewIndex);
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
+			const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[NewIndex];
+			OutputNameToIndex.Add(Output.Name, NewIndex);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphInterfaceCache::OnRemovingOutput(int32 IndexBeingRemoved)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[IndexBeingRemoved];
-		OutputNameToIndex.Remove(Output.Name);
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
+			const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[IndexBeingRemoved];
+			OutputNameToIndex.Remove(Output.Name);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphInterfaceCache::OnOutputNameChanged(FName OldName, FName NewName)
@@ -562,12 +580,12 @@ namespace Metasound::Frontend
 		: Parent(ParentCache)
 		, PageID(InPageID)
 	{
-		const FMetasoundFrontendGraph& Graph = Parent->GetDocument().RootGraph.FindConstGraphChecked(InPageID);
+		const FMetasoundFrontendGraph& Graph = ParentCache->GetDocument().RootGraph.FindConstGraphChecked(InPageID);
 		const TArray<FMetasoundFrontendNode>& Nodes = Graph.Nodes;
 		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
 		{
 			const FMetasoundFrontendNode& Node = Nodes[Index];
-			const FMetasoundFrontendClass* Class = Parent->FindDependency(Node.ClassID);
+			const FMetasoundFrontendClass* Class = ParentCache->FindDependency(Node.ClassID);
 			check(Class);
 
 			const FGuid& NodeID = Node.GetID();
@@ -601,9 +619,12 @@ namespace Metasound::Frontend
 		TArray<const FMetasoundFrontendNode*> Nodes;
 		if (const TArray<int32>* NodeIndices = ClassIDToNodeIndices.Find(InClassID))
 		{
-			const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-			const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
-			Algo::Transform(*NodeIndices, Nodes, [&Graph](const int32& Index) { return &Graph.Nodes[Index]; });
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+			{
+				const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+				const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
+				Algo::Transform(*NodeIndices, Nodes, [&Graph](const int32& Index) { return &Graph.Nodes[Index]; });
+			}
 		}
 		return Nodes;
 	}
@@ -612,9 +633,12 @@ namespace Metasound::Frontend
 	{
 		if (const int32* NodeIndex = IDToIndex.Find(InNodeID))
 		{
-			const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-			const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
-			return &Graph.Nodes[*NodeIndex];
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+			{
+				const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+				const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
+				return &Graph.Nodes[*NodeIndex];
+			}
 		}
 
 		return nullptr;
@@ -723,48 +747,51 @@ namespace Metasound::Frontend
 
 		if (const FMetasoundFrontendNode* Node = FindNode(InNodeID))
 		{
-			const FMetasoundFrontendClass* Class = Parent->FindDependency(Node->ClassID);
-			check(Class);
-			if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
 			{
-				if (bOutIsRerouted)
+				const FMetasoundFrontendClass* Class = ParentCache->FindDependency(Node->ClassID);
+				check(Class);
+				if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
 				{
-					*bOutIsRerouted = true;
-				}
+					if (bOutIsRerouted)
+					{
+						*bOutIsRerouted = true;
+					}
 
-				const IDocumentGraphEdgeCache& EdgeCache = Parent->GetEdgeCache(PageID);
-				const FMetasoundFrontendVertex& RerouteOutput = Node->Interface.Outputs.Last();
-				TArrayView<const int32> EdgeIndices = EdgeCache.FindEdgeIndicesFromNodeOutput(InNodeID, RerouteOutput.VertexID);
-				const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-				for (int32 Index : EdgeIndices)
+					const IDocumentGraphEdgeCache& EdgeCache = ParentCache->GetEdgeCache(PageID);
+					const FMetasoundFrontendVertex& RerouteOutput = Node->Interface.Outputs.Last();
+					TArrayView<const int32> EdgeIndices = EdgeCache.FindEdgeIndicesFromNodeOutput(InNodeID, RerouteOutput.VertexID);
+					const FMetasoundFrontendDocument& Doc = ParentCache->GetDocument();
+					for (int32 Index : EdgeIndices)
+					{
+						const FMetasoundFrontendEdge& EdgeConnectedToOutput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[Index];
+						TArray<const FMetasoundFrontendVertex*> ReroutedVertices;
+						if (ConnectedNodes)
+						{
+							TArray<const FMetasoundFrontendNode*> ReroutedConnectedNodes;
+							ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, &ReroutedConnectedNodes, bOutIsRerouted);
+							ConnectedNodes->Append(ReroutedConnectedNodes);
+						}
+						else
+						{
+							ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, nullptr, bOutIsRerouted);
+						}
+						Vertices.Append(MoveTemp(ReroutedVertices));
+					}
+				}
+				else
 				{
-					const FMetasoundFrontendEdge& EdgeConnectedToOutput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[Index];
-					TArray<const FMetasoundFrontendVertex*> ReroutedVertices;
+					auto VertexMatchesPredicate = [&InVertexID](const FMetasoundFrontendVertex& Vertex)
+						{
+							return Vertex.VertexID == InVertexID;
+						};
+					const FMetasoundFrontendVertex* InputVertex = Node->Interface.Inputs.FindByPredicate(VertexMatchesPredicate);
+					check(InputVertex);
+					Vertices.Add(InputVertex);
 					if (ConnectedNodes)
 					{
-						TArray<const FMetasoundFrontendNode*> ReroutedConnectedNodes;
-						ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, &ReroutedConnectedNodes, bOutIsRerouted);
-						ConnectedNodes->Append(ReroutedConnectedNodes);
+						ConnectedNodes->Add(Node);
 					}
-					else
-					{
-						ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, nullptr, bOutIsRerouted);
-					}
-					Vertices.Append(MoveTemp(ReroutedVertices));
-				}
-			}
-			else
-			{
-				auto VertexMatchesPredicate = [&InVertexID](const FMetasoundFrontendVertex& Vertex)
-				{
-					return Vertex.VertexID == InVertexID;
-				};
-				const FMetasoundFrontendVertex* InputVertex = Node->Interface.Inputs.FindByPredicate(VertexMatchesPredicate);
-				check(InputVertex);
-				Vertices.Add(InputVertex);
-				if (ConnectedNodes)
-				{
-					ConnectedNodes->Add(Node);
 				}
 			}
 		}
@@ -778,49 +805,52 @@ namespace Metasound::Frontend
 
 		if (const FMetasoundFrontendNode* Node = FindNode(InNodeID))
 		{
-			const FMetasoundFrontendClass* Class = Parent->FindDependency(Node->ClassID);
-			check(Class);
-			if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
 			{
-				if (bOutIsRerouted)
+				const FMetasoundFrontendClass* Class = ParentCache->FindDependency(Node->ClassID);
+				check(Class);
+				if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
 				{
-					*bOutIsRerouted = true;
+					if (bOutIsRerouted)
+					{
+						*bOutIsRerouted = true;
+					}
+
+					const IDocumentGraphEdgeCache& EdgeCache = ParentCache->GetEdgeCache(PageID);
+					const FMetasoundFrontendVertex& RerouteOutput = Node->Interface.Outputs.Last();
+					TArrayView<const int32> EdgeIndices = EdgeCache.FindEdgeIndicesFromNodeOutput(InNodeID, RerouteOutput.VertexID);
+					const FMetasoundFrontendDocument& Doc = ParentCache->GetDocument();
+					for (int32 Index : EdgeIndices)
+					{
+						const FMetasoundFrontendEdge& EdgeConnectedToOutput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[Index];
+
+						TArray<const FMetasoundFrontendVertex*> ReroutedVertices;
+						if (ConnectedNodes)
+						{
+							TArray<const FMetasoundFrontendNode*> ReroutedConnectedNodes;
+							ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, &ReroutedConnectedNodes, bOutIsRerouted);
+							ConnectedNodes->Append(MoveTemp(ReroutedConnectedNodes));
+						}
+						else
+						{
+							ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, nullptr, bOutIsRerouted);
+						}
+						Vertices.Append(MoveTemp(ReroutedVertices));
+					}
 				}
-
-				const IDocumentGraphEdgeCache& EdgeCache = Parent->GetEdgeCache(PageID);
-				const FMetasoundFrontendVertex& RerouteOutput = Node->Interface.Outputs.Last();
-				TArrayView<const int32> EdgeIndices = EdgeCache.FindEdgeIndicesFromNodeOutput(InNodeID, RerouteOutput.VertexID);
-				const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-				for (int32 Index : EdgeIndices)
+				else
 				{
-					const FMetasoundFrontendEdge& EdgeConnectedToOutput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[Index];
-
-					TArray<const FMetasoundFrontendVertex*> ReroutedVertices;
+					auto VertexMatchesPredicate = [&InVertexName](const FMetasoundFrontendVertex& Vertex)
+						{
+							return Vertex.Name == InVertexName;
+						};
+					const FMetasoundFrontendVertex* InputVertex = Node->Interface.Inputs.FindByPredicate(VertexMatchesPredicate);
+					check(InputVertex);
+					Vertices.Add(InputVertex);
 					if (ConnectedNodes)
 					{
-						TArray<const FMetasoundFrontendNode*> ReroutedConnectedNodes;
-						ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, &ReroutedConnectedNodes, bOutIsRerouted);
-						ConnectedNodes->Append(MoveTemp(ReroutedConnectedNodes));
+						ConnectedNodes->Add(Node);
 					}
-					else
-					{
-						ReroutedVertices = FindReroutedInputVertices(EdgeConnectedToOutput.ToNodeID, EdgeConnectedToOutput.ToVertexID, nullptr, bOutIsRerouted);
-					}
-					Vertices.Append(MoveTemp(ReroutedVertices));
-				}
-			}
-			else
-			{
-				auto VertexMatchesPredicate = [&InVertexName](const FMetasoundFrontendVertex& Vertex)
-				{
-					return Vertex.Name == InVertexName;
-				};
-				const FMetasoundFrontendVertex* InputVertex = Node->Interface.Inputs.FindByPredicate(VertexMatchesPredicate);
-				check(InputVertex);
-				Vertices.Add(InputVertex);
-				if (ConnectedNodes)
-				{
-					ConnectedNodes->Add(Node);
 				}
 			}
 		}
@@ -832,36 +862,39 @@ namespace Metasound::Frontend
 	{
 		if (const FMetasoundFrontendNode* Node = FindNode(InNodeID))
 		{
-			const FMetasoundFrontendClass* Class = Parent->FindDependency(Node->ClassID);
-			check(Class);
-			if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
 			{
-				if (bOutIsRerouted)
+				const FMetasoundFrontendClass* Class = ParentCache->FindDependency(Node->ClassID);
+				check(Class);
+				if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
 				{
-					*bOutIsRerouted = true;
+					if (bOutIsRerouted)
+					{
+						*bOutIsRerouted = true;
+					}
+
+					const IDocumentGraphEdgeCache& EdgeCache = ParentCache->GetEdgeCache(PageID);
+					const FMetasoundFrontendVertex& RerouteInput = Node->Interface.Inputs.Last();
+					const FMetasoundFrontendDocument& Doc = ParentCache->GetDocument();
+					if (const int32* ConnectedEdgeIndex = EdgeCache.FindEdgeIndexToNodeInput(InNodeID, RerouteInput.VertexID))
+					{
+						const FMetasoundFrontendEdge& EdgeConnectedToInput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[*ConnectedEdgeIndex];
+						return FindReroutedOutputVertex(EdgeConnectedToInput.FromNodeID, EdgeConnectedToInput.FromVertexID, ConnectedNode, bOutIsRerouted);
+					}
+
+					return nullptr;
 				}
 
-				const IDocumentGraphEdgeCache& EdgeCache = Parent->GetEdgeCache(PageID);
-				const FMetasoundFrontendVertex& RerouteInput = Node->Interface.Inputs.Last();
-				const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-				if (const int32* ConnectedEdgeIndex = EdgeCache.FindEdgeIndexToNodeInput(InNodeID, RerouteInput.VertexID))
+				if (ConnectedNode)
 				{
-					const FMetasoundFrontendEdge& EdgeConnectedToInput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[*ConnectedEdgeIndex];
-					return FindReroutedOutputVertex(EdgeConnectedToInput.FromNodeID, EdgeConnectedToInput.FromVertexID, ConnectedNode, bOutIsRerouted);
+					*ConnectedNode = Node;
 				}
-
-				return nullptr;
+				auto VertexMatchesPredicate = [&InVertexID](const FMetasoundFrontendVertex& Vertex)
+					{
+						return Vertex.VertexID == InVertexID;
+					};
+				return Node->Interface.Outputs.FindByPredicate(VertexMatchesPredicate);
 			}
-
-			if (ConnectedNode)
-			{
-				*ConnectedNode = Node;
-			}
-			auto VertexMatchesPredicate = [&InVertexID](const FMetasoundFrontendVertex& Vertex)
-			{
-				return Vertex.VertexID == InVertexID;
-			};
-			return Node->Interface.Outputs.FindByPredicate(VertexMatchesPredicate);
 		}
 
 		return nullptr;
@@ -871,36 +904,39 @@ namespace Metasound::Frontend
 	{
 		if (const FMetasoundFrontendNode* Node = FindNode(InNodeID))
 		{
-			const FMetasoundFrontendClass* Class = Parent->FindDependency(Node->ClassID);
-			check(Class);
-			if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
 			{
-				if (bOutIsRerouted)
+				const FMetasoundFrontendClass* Class = ParentCache->FindDependency(Node->ClassID);
+				check(Class);
+				if (Class->Metadata.GetClassName() == FRerouteNodeTemplate::ClassName)
 				{
-					*bOutIsRerouted = true;
+					if (bOutIsRerouted)
+					{
+						*bOutIsRerouted = true;
+					}
+
+					const IDocumentGraphEdgeCache& EdgeCache = ParentCache->GetEdgeCache(PageID);
+					const FMetasoundFrontendVertex& RerouteInput = Node->Interface.Inputs.Last();
+					const FMetasoundFrontendDocument& Doc = ParentCache->GetDocument();
+					if (const int32* ConnectedEdgeIndex = EdgeCache.FindEdgeIndexToNodeInput(InNodeID, RerouteInput.VertexID))
+					{
+						const FMetasoundFrontendEdge& EdgeConnectedToInput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[*ConnectedEdgeIndex];
+						return FindReroutedOutputVertex(EdgeConnectedToInput.FromNodeID, EdgeConnectedToInput.FromVertexID, ConnectedNode, bOutIsRerouted);
+					}
+
+					return nullptr;
 				}
 
-				const IDocumentGraphEdgeCache& EdgeCache = Parent->GetEdgeCache(PageID);
-				const FMetasoundFrontendVertex& RerouteInput = Node->Interface.Inputs.Last();
-				const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-				if (const int32* ConnectedEdgeIndex = EdgeCache.FindEdgeIndexToNodeInput(InNodeID, RerouteInput.VertexID))
+				auto VertexMatchesPredicate = [&InVertexName](const FMetasoundFrontendVertex& Vertex)
 				{
-					const FMetasoundFrontendEdge& EdgeConnectedToInput = Doc.RootGraph.FindConstGraphChecked(PageID).Edges[*ConnectedEdgeIndex];
-					return FindReroutedOutputVertex(EdgeConnectedToInput.FromNodeID, EdgeConnectedToInput.FromVertexID, ConnectedNode, bOutIsRerouted);
+					return Vertex.Name == InVertexName;
+				};
+				if (ConnectedNode)
+				{
+					*ConnectedNode = Node;
 				}
-
-				return nullptr;
+				return Node->Interface.Outputs.FindByPredicate(VertexMatchesPredicate);
 			}
-
-			auto VertexMatchesPredicate = [&InVertexName](const FMetasoundFrontendVertex& Vertex)
-			{
-				return Vertex.Name == InVertexName;
-			};
-			if (ConnectedNode)
-			{
-				*ConnectedNode = Node;
-			}
-			return Node->Interface.Outputs.FindByPredicate(VertexMatchesPredicate);
 		}
 
 		return nullptr;
@@ -916,13 +952,16 @@ namespace Metasound::Frontend
 
 	void FDocumentGraphNodeCache::OnNodeAdded(int32 InNewIndex)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
-		const FMetasoundFrontendNode& Node = Graph.Nodes[InNewIndex];
-		IDToIndex.Add(Node.GetID(), InNewIndex);
-		ClassIDToNodeIndices.FindOrAdd(Node.ClassID).Add(InNewIndex);
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
+			const FMetasoundFrontendNode& Node = Graph.Nodes[InNewIndex];
+			IDToIndex.Add(Node.GetID(), InNewIndex);
+			ClassIDToNodeIndices.FindOrAdd(Node.ClassID).Add(InNewIndex);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphNodeCache::OnNodeInputLiteralSet(int32 /* NodeIndex */, int32 /* VertexIndex */, int32 /* LiteralIndex */)
@@ -933,16 +972,18 @@ namespace Metasound::Frontend
 	void FDocumentGraphNodeCache::OnRemoveSwappingNode(int32 SwapIndex, int32 LastIndex)
 	{
 		using namespace Metasound::Frontend;
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const TArray<FMetasoundFrontendNode>& Nodes = Document.RootGraph.FindConstGraphChecked(PageID).Nodes;
+			const FMetasoundFrontendNode& SwapNode = Nodes[SwapIndex];
+			const FMetasoundFrontendNode& LastNode = Nodes[LastIndex];
 
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const TArray<FMetasoundFrontendNode>& Nodes = Document.RootGraph.FindConstGraphChecked(PageID).Nodes;
-		const FMetasoundFrontendNode& SwapNode = Nodes[SwapIndex];
-		const FMetasoundFrontendNode& LastNode = Nodes[LastIndex];
+			DocumentCachePrivate::RemoveSwapMapArrayIndexChecked(SwapNode.ClassID, SwapIndex, LastNode.ClassID, LastIndex, ClassIDToNodeIndices);
+			DocumentCachePrivate::RemoveSwapMapIndexChecked(SwapNode.GetID(), LastNode.GetID(), IDToIndex);
 
-		DocumentCachePrivate::RemoveSwapMapArrayIndexChecked(SwapNode.ClassID, SwapIndex, LastNode.ClassID, LastIndex, ClassIDToNodeIndices);
-		DocumentCachePrivate::RemoveSwapMapIndexChecked(SwapNode.GetID(), LastNode.GetID(), IDToIndex);
-
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphNodeCache::OnRemovingNodeInputLiteral(int32 /* NodeIndex */, int32 /* VertexIndex */, int32 /* LiteralIndex */)
@@ -959,7 +1000,7 @@ namespace Metasound::Frontend
 		: Parent(ParentCache)
 		, PageID(InPageID)
 	{
-		const TArray<FMetasoundFrontendEdge>& Edges = Parent->GetDocument().RootGraph.FindConstGraphChecked(InPageID).Edges;
+		const TArray<FMetasoundFrontendEdge>& Edges = ParentCache->GetDocument().RootGraph.FindConstGraphChecked(InPageID).Edges;
 		for (int32 Index = 0; Index < Edges.Num(); ++Index)
 		{
 			const FMetasoundFrontendEdge& Edge = Edges[Index];
@@ -973,9 +1014,12 @@ namespace Metasound::Frontend
 		const FMetasoundFrontendVertexHandle InputPair = { InEdge.ToNodeID, InEdge.ToVertexID };
 		if (const int32* Index = InputToEdgeIndex.Find(InputPair))
 		{
-			const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-			const FMetasoundFrontendEdge& Edge = Document.RootGraph.FindConstGraphChecked(PageID).Edges[*Index];
-			return Edge.FromNodeID == InEdge.FromNodeID && Edge.FromVertexID == InEdge.FromVertexID;
+			if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+			{
+				const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+				const FMetasoundFrontendEdge& Edge = Document.RootGraph.FindConstGraphChecked(PageID).Edges[*Index];
+				return Edge.FromNodeID == InEdge.FromNodeID && Edge.FromVertexID == InEdge.FromVertexID;
+			}
 		}
 
 		return false;
@@ -994,19 +1038,21 @@ namespace Metasound::Frontend
 	TArray<const FMetasoundFrontendEdge*> FDocumentGraphEdgeCache::FindEdges(const FGuid& InNodeID, const FGuid& InVertexID) const
 	{
 		TArray<const FMetasoundFrontendEdge*> Edges;
-
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
-
-		const FMetasoundFrontendVertexHandle Handle { InNodeID, InVertexID };
-		if (const int32* Index = InputToEdgeIndex.Find(Handle))
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
 		{
-			Edges.Add(&Graph.Edges[*Index]);
-		}
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
 
-		if (const TArray<int32>* Indices = OutputToEdgeIndices.Find(Handle))
-		{
-			Algo::Transform(*Indices, Edges, [&Graph](const int32& Index) { return &Graph.Edges[Index]; });
+			const FMetasoundFrontendVertexHandle Handle{ InNodeID, InVertexID };
+			if (const int32* Index = InputToEdgeIndex.Find(Handle))
+			{
+				Edges.Add(&Graph.Edges[*Index]);
+			}
+
+			if (const TArray<int32>* Indices = OutputToEdgeIndices.Find(Handle))
+			{
+				Algo::Transform(*Indices, Edges, [&Graph](const int32& Index) { return &Graph.Edges[Index]; });
+			}
 		}
 
 		return Edges;
@@ -1050,26 +1096,32 @@ namespace Metasound::Frontend
 
 	void FDocumentGraphEdgeCache::OnEdgeAdded(int32 InNewIndex)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
-		const FMetasoundFrontendEdge& NewEdge = Graph.Edges[InNewIndex];
-		InputToEdgeIndex.Add(NewEdge.GetToVertexHandle(), InNewIndex);
-		OutputToEdgeIndices.FindOrAdd(NewEdge.GetFromVertexHandle()).Add(InNewIndex);
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const FMetasoundFrontendGraph& Graph = Document.RootGraph.FindConstGraphChecked(PageID);
+			const FMetasoundFrontendEdge& NewEdge = Graph.Edges[InNewIndex];
+			InputToEdgeIndex.Add(NewEdge.GetToVertexHandle(), InNewIndex);
+			OutputToEdgeIndices.FindOrAdd(NewEdge.GetFromVertexHandle()).Add(InNewIndex);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	void FDocumentGraphEdgeCache::OnRemoveSwappingEdge(int32 SwapIndex, int32 LastIndex)
 	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const TArray<FMetasoundFrontendEdge>& Edges = Document.RootGraph.FindConstGraphChecked(PageID).Edges;
+		if (TSharedPtr<const FDocumentCache> ParentCache = Parent.Pin())
+		{
+			const FMetasoundFrontendDocument& Document = ParentCache->GetDocument();
+			const TArray<FMetasoundFrontendEdge>& Edges = Document.RootGraph.FindConstGraphChecked(PageID).Edges;
 
-		const FMetasoundFrontendEdge& SwapEdge = Edges[SwapIndex];
-		const FMetasoundFrontendEdge& LastEdge = Edges[LastIndex];
-		DocumentCachePrivate::RemoveSwapMapIndexChecked(SwapEdge.GetToVertexHandle(), LastEdge.GetToVertexHandle(), InputToEdgeIndex);
-		DocumentCachePrivate::RemoveSwapMapArrayIndexChecked(SwapEdge.GetFromVertexHandle(), SwapIndex, LastEdge.GetFromVertexHandle(), LastIndex, OutputToEdgeIndices);
+			const FMetasoundFrontendEdge& SwapEdge = Edges[SwapIndex];
+			const FMetasoundFrontendEdge& LastEdge = Edges[LastIndex];
+			DocumentCachePrivate::RemoveSwapMapIndexChecked(SwapEdge.GetToVertexHandle(), LastEdge.GetToVertexHandle(), InputToEdgeIndex);
+			DocumentCachePrivate::RemoveSwapMapArrayIndexChecked(SwapEdge.GetFromVertexHandle(), SwapIndex, LastEdge.GetFromVertexHandle(), LastIndex, OutputToEdgeIndices);
 
-		++TransactionCount;
+			++TransactionCount;
+		}
 	}
 
 	FDocumentCache::FDocumentDependencyCache::FDocumentDependencyCache(const FMetasoundFrontendDocument& InDocument)
