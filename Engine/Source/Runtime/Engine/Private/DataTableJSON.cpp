@@ -65,7 +65,7 @@ namespace UE::DataTableJSON
 	 * in case issues get reported and validate potential regression.
 	 * We could eventually get rid of the FieldIterator implementation.
 	 */
-	bool bExportUsingPropertyVisitor = true;
+	bool bExportUsingPropertyVisitor = false;
 	static FAutoConsoleVariableRef CVarRuntimeValidationContext(
 		TEXT("DataTableJSON.ExportUsingPropertyVisitor"),
 		bExportUsingPropertyVisitor,
