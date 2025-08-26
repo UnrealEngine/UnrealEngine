@@ -19,6 +19,8 @@
 #include "NiagaraDataChannel.h"
 #include "NiagaraDataChannelHandler.h"
 #include "NiagaraDataChannelManager.h"
+#include "NiagaraDataChannelData.h"
+#include "NiagaraDataChannelGameData.h"
 
 #include "NiagaraRenderer.h"
 #include "NiagaraGPUSystemTick.h"

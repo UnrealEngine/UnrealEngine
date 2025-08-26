@@ -6,9 +6,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
-#include "NiagaraDataChannelPublic.h"
-#include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelData.h"
 #include "NiagaraDataChannelHandler.h"
 
 #include "NiagaraWorldManager.h"

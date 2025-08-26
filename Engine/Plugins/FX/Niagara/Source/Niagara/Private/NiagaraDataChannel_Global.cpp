@@ -3,6 +3,7 @@
 #include "NiagaraDataChannel_Global.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelCommon.h"
+#include "NiagaraDataChannelData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannel_Global)
 

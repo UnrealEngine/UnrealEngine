@@ -2,6 +2,7 @@
 #pragma once
 
 #include "NiagaraCommon.h"
+#include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataSetCompiledData.h"
 #include "NiagaraCompileHash.h"
 #include "NiagaraDataInterface.h"

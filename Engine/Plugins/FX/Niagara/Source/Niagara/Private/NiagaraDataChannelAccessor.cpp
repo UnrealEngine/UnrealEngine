@@ -6,17 +6,15 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
-#include "NiagaraDataChannelPublic.h"
-#include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataChannel.h"
 #include "NiagaraDataChannelHandler.h"
 #include "NiagaraDataChannelManager.h"
+#include "NiagaraDataChannelData.h"
 
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelAccessorImpl.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelAccessor)
-
 
 namespace NDCCVars
 {

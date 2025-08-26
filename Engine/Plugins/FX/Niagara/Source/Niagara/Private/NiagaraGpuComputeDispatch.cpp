@@ -38,7 +38,7 @@
 #include "GPUSkinCache.h"
 #include "SkeletalMeshUpdater.h"
 
-#include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelData.h"
 
 DECLARE_CYCLE_STAT(TEXT("GPU Dispatch Setup [RT]"), STAT_NiagaraGPUDispatchSetup_RT, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("GPU Emitter Dispatch [RT]"), STAT_NiagaraGPUSimTick_RT, STATGROUP_Niagara);

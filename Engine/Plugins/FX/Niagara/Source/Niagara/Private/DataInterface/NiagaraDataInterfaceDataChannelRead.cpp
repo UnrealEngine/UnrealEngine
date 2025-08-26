@@ -18,6 +18,7 @@
 #include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataChannelHandler.h"
 #include "NiagaraDataChannelManager.h"
+#include "NiagaraDataChannelData.h"
 
 #include "NiagaraEmitterInstanceImpl.h"
 

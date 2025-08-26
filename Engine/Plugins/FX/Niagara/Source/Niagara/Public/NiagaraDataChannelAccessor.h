@@ -2,15 +2,12 @@
 
 #pragma once
 
-#include "NiagaraDataChannelPublic.h"
+#include "NiagaraDataChannelCommon.h"
+#include "NiagaraDataChannelGameData.h"
 #include "NiagaraDataChannel.h"
 #include "NiagaraDataChannelAccessor.generated.h"
 
 #define UE_API NIAGARA_API
-
-class UNiagaraDataChannelHandler;
-struct FNiagaraSpawnInfo;
-struct FNiagaraVariableBase;
 
 /** 
 Initial simple API for reading and writing data in a data channel from game code / BP. 

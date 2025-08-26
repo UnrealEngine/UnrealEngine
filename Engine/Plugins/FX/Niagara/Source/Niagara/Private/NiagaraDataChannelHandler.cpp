@@ -3,6 +3,7 @@
 #include "NiagaraDataChannelHandler.h"
 #include "NiagaraDataChannelAccessor.h"
 #include "NiagaraDataChannelCommon.h"
+#include "NiagaraDataChannelData.h"
 #include "Logging/StructuredLog.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 

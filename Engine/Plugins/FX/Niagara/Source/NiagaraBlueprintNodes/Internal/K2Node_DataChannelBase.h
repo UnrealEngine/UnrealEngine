@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelFunctionLibrary.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_DataChannelBase.generated.h"
 

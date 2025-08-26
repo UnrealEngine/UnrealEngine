@@ -10,6 +10,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelCommon.h"
+#include "NiagaraDataChannelData.h"
 
 #include "DrawDebugHelpers.h"
 

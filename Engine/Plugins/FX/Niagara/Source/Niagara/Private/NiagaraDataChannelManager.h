@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UObject/ObjectPtr.h"
-#include "NiagaraDataChannelPublic.h"
+#include "NiagaraDataChannelAsset.h"
 
 class FNiagaraWorldManager;
 class UNiagaraDataChannel;

@@ -2,166 +2,67 @@
 
 #pragma once
 
+/**
+* Common shared types, headers and fwd dcls for Niagara Data Channels.
+*/
+
+#include "Engine/EngineBaseTypes.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "NiagaraCommon.h"
 #include "NiagaraDataSet.h"
-#include "NiagaraDataChannelPublic.h"
+
+#include "NiagaraDataChannelCommon.generated.h"
 
 class UWorld;
-class UActorComponentc;
+class UActorComponent;
 class FNiagaraWorldManager;
 class FNiagaraDataBuffer;
 class FNiagaraSystemInstance;
+struct FNiagaraSpawnInfo;
+struct FNiagaraVariableBase;
+
+class UNiagaraDataChannelAsset;
 class UNiagaraDataChannel;
 class UNiagaraDataChannelHandler;
+class FNiagaraDataChannelManager;
+
+class UNiagaraDataChannelWriter;
+class UNiagaraDataChannelReader;
 class UNiagaraDataInterfaceDataChannelWrite;
 class UNiagaraDataInterfaceDataChannelRead;
 
-using FNiagaraDataChannelDataProxyPtr = TSharedPtr<struct FNiagaraDataChannelDataProxy>;
+struct FNiagaraDataChannelData;
+struct FNiagaraDataChannelDataProxy;
+struct FNiagaraDataChannelGameData;
+struct FNiagaraDataChannelPublishRequest;
 
-/** A request to publish data into a Niagara Data Channel.  */
-struct FNiagaraDataChannelPublishRequest
+struct FNiagaraDataChannelLayoutInfo;
+struct FNiagaraDataChannelGameDataLayout;
+
+struct FNDCAccessContextInst;
+
+using FNiagaraDataChannelDataPtr = TSharedPtr<FNiagaraDataChannelData>;
+using FNiagaraDataChannelDataProxyPtr = TSharedPtr<FNiagaraDataChannelDataProxy>;
+using FNiagaraDataChannelGameDataPtr = TSharedPtr<FNiagaraDataChannelGameData>;
+using FNiagaraDataChannelLayoutInfoPtr = TSharedPtr<FNiagaraDataChannelLayoutInfo>;
+
+USTRUCT(BlueprintType)
+struct FNiagaraDataChannelUpdateContext
 {
-	/** The buffer containing the data to be published. This can come from a data channel DI or can be the direct contents on a Niagara simulation. */
-	FNiagaraDataBufferRef Data;
+	GENERATED_BODY();
 
-	/** Game level data if this request comes from the game code. */
-	TSharedPtr<FNiagaraDataChannelGameData> GameData = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	TObjectPtr<class UNiagaraDataChannelReader> Reader;
 
-	/** If true, data in this request will be made visible to BP and C++ game code.*/
-	bool bVisibleToGame = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	int32 FirstNewDataIndex = 0;
 
-	/** If true, data in this request will be made visible to Niagara CPU simulations. */
-	bool bVisibleToCPUSims = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	int32 LastNewDataIndex = 0;
 
-	/** If true, data in this request will be made visible to Niagara GPU simulations. */
-	bool bVisibleToGPUSims = false;
-
-	/** 
-	LWC Tile for the originator system of this request.
-	Allows us to convert from the Niagara Simulation space into LWC coordinates.
-	*/
-	FVector3f LwcTile = FVector3f::ZeroVector;
-
-#if WITH_NIAGARA_DEBUGGER
-	/** Instigator of this write, used for debug tracking */
-	FString DebugSource;
-#endif
-
-	FNiagaraDataChannelPublishRequest() = default;
-	explicit FNiagaraDataChannelPublishRequest(FNiagaraDataBufferRef InData)
-		: Data(InData)
-	{
-	}
-
-	explicit FNiagaraDataChannelPublishRequest(FNiagaraDataBufferRef InData, bool bInVisibleToGame, bool bInVisibleToCPUSims, bool bInVisibleToGPUSims, FVector3f InLwcTile)
-	: Data(InData), bVisibleToGame(bInVisibleToGame), bVisibleToCPUSims(bInVisibleToCPUSims), bVisibleToGPUSims(bInVisibleToGPUSims), LwcTile(InLwcTile)
-	{
-	}
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	int32 NewElementCount = 0;
 };
 
-
-/**
-Underlying storage class for data channel data.
-Some data channels will have many of these and can distribute them as needed to different accessing systems.
-For example, some data channel handlers may subdivide the scene such that distant systems are not interacting.
-In this case, each subdivision would have it's own FNiagaraDataChannelData and distribute these to the relevant NiagaraSystems.
-*/
-struct FNiagaraDataChannelData final : public TSharedFromThis<FNiagaraDataChannelData, ESPMode::ThreadSafe>
-{
-	UE_NONCOPYABLE(FNiagaraDataChannelData)
-	NIAGARA_API explicit FNiagaraDataChannelData();
-	NIAGARA_API ~FNiagaraDataChannelData();
-
-	NIAGARA_API void Init(UNiagaraDataChannelHandler* Owner);
-	NIAGARA_API void Reset();
-
-	NIAGARA_API void BeginFrame(UNiagaraDataChannelHandler* Owner);
-	NIAGARA_API void EndFrame(UNiagaraDataChannelHandler* Owner);
-	NIAGARA_API int32 ConsumePublishRequests(UNiagaraDataChannelHandler* Owner, const ETickingGroup& TickGroup);
-
-	NIAGARA_API FNiagaraDataChannelGameData* GetGameData();
-	NIAGARA_API FNiagaraDataBufferRef GetCPUData(bool bPreviousFrame);
-	FNiagaraDataChannelDataProxyPtr GetRTProxy(){ return RTProxy; }
-	
-	/** Adds a request to publish some data into the channel on the next tick. */
-	NIAGARA_API void Publish(const FNiagaraDataChannelPublishRequest& Request);
-
-	NIAGARA_API void PublishFromGPU(const FNiagaraDataChannelPublishRequest& Request);
-
-	NIAGARA_API const FNiagaraDataSetCompiledData& GetCompiledData(ENiagaraSimTarget SimTarget);
-
-	void SetLwcTile(FVector3f InLwcTile){ LwcTile = InLwcTile; }
-	FVector3f GetLwcTile()const { return LwcTile; }
-
-	//This will get a buffer from the CPU dataset intended to be written to on the CPU.
-	FNiagaraDataBuffer* GetBufferForCPUWrite();
-
-	void DestroyRenderThreadProxy(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface);
-
-	void RegisterGPUSpawningReader() { ++NumGPUSpawningReaders; }
-	void UnregisterGPUSpawningReader() { --NumGPUSpawningReaders; }
-	int32 NumRegisteredGPUSpawningReaders()const{ return NumGPUSpawningReaders; }
-
-	//Returns if this data is still valid. This can return false in cases where the owning data channel has been modified for example.
-	bool IsLayoutValid(UNiagaraDataChannelHandler* Owner)const;
-
-	//Return true if data has been written to this NDC data for the current frame.
-	bool HasData()const;
-
-	//Returns a game data buffer into which we can write Count valuse on the Game Thread.
-	FNiagaraDataChannelGameDataPtr GetGameDataForWriteGT(int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource);
-
-private:
-
-	void CreateRenderThreadProxy(UNiagaraDataChannelHandler* Owner);
-
-	void FlushPendingGameData(int32 Index);
-	void FlushAllPendingGameData();
-
-	/** DataChannel data accessible from Game/BP. AoS Layout. LWC types. */
-	FNiagaraDataChannelGameDataPtr GameData;
-
-	/** DataChannel data accessible to Niagara CPU sims. SoA layout. Non LWC types. */
-	FNiagaraDataSet* CPUSimData = nullptr;
-
-	// Cached off buffer with the previous frame's CPU Sim accessible data.
-	// Some systems can choose to read this to avoid any current frame tick ordering issues.
-	FNiagaraDataBufferRef PrevCPUSimData = nullptr;
-
-	/** Dataset we use for staging game data for the consumption by RT/GPU sims. */
-	FNiagaraDataSet* GameDataStaging = nullptr;
-
-	/** Data buffers we'll be passing to the RT proxy for uploading to the GPU */
-	TArray<FNiagaraDataChannelPublishRequest> PublishRequestsForGPU;
-
-	/** Render thread proxy for this data. Owns all RT side data meant for GPU simulations. */
-	FNiagaraDataChannelDataProxyPtr RTProxy;
-
-	/** Pending requests to publish data into this data channel. These requests are consumed at tick tick group. */
-	TArray<FNiagaraDataChannelPublishRequest> PublishRequests;
-
-	/** Pending requests to publish data into this data channel from the GPU. To alleviate data race behavior with data coming back from the GPU, we always consume GPU requests at the start of the frame only. */
-	TArray<FNiagaraDataChannelPublishRequest> PublishRequestsFromGPU;
-
-	/** The world we were initialized with, used to get the compute interface. */
-	TWeakObjectPtr<UWorld> WeakOwnerWorld;
-
-	FVector3f LwcTile = FVector3f::ZeroVector;
-
-	/** Critical section protecting shared state for multiple writers publishing from different threads. */
-	FCriticalSection PublishCritSec;
-
-	//Keep reference to the layout this data was built with.
-	FNiagaraDataChannelLayoutInfoPtr LayoutInfo;
-
-	/** 
-	Track number of explicitly registered readers that spawn GPU particles from this data.
-	If we're spawning GPU particles using the CPU data (Spawn Conditional etc) then we have to send all CPU data to the GPU every frame.
-	Can possibly extend this to be a more automatic, registration based approach to shipping NDC data around rather than explicit flags on write.
-	*/
-	std::atomic<int32> NumGPUSpawningReaders;
-
-	//We keep a set of incoming game data for all flag combinations and accumulate data into these rather than keeping all as separate
-	TArray<FNiagaraDataChannelGameDataPtr, TInlineAllocator<8>> PendingDestGameData;
-};
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnNewNiagaraDataChannelPublish, const FNiagaraDataChannelUpdateContext&, NewDataContext);

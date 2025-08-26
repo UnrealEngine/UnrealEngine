@@ -6,7 +6,7 @@
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataChannelCommon.h"
-
+#include "NiagaraDataChannelData.h"
 #include "NiagaraFunctionLibrary.h"
 
 namespace NDCMapLocal

@@ -11,13 +11,13 @@ Some more complex handlers may want to divide up the scene in various different 
 
 */
 
-#include "NiagaraDataChannelPublic.h"
+#include "NiagaraDataChannelCommon.h"
+#include "NiagaraDataChannelAccessContext.h"
+
 #include "RenderCommandFence.h"
 #include "NiagaraDataChannelHandler.generated.h"
 
 class FNiagaraGpuComputeDispatchInterface;
-struct FNiagaraDataChannelData;
-class FNiagaraDataChannelManager;
 
 UCLASS(abstract, BlueprintType, MinimalAPI)
 class UNiagaraDataChannelHandler : public UObject

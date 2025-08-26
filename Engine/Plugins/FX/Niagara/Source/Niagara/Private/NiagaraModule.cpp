@@ -11,6 +11,7 @@
 #include "NiagaraEvents.h"
 #include "NiagaraSettings.h"
 #include "NiagaraDataChannelManager.h"
+#include "NiagaraDataChannelDebugUtilities.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraUseOpenVDB.h"

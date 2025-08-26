@@ -3,6 +3,7 @@
 #include "NiagaraDataChannel_GameplayBurst.h"
 #include "NiagaraCommon.h"
 #include "NiagaraDataChannelCommon.h"
+#include "NiagaraDataChannelData.h"
 #include "NiagaraComponent.h"
 
 #include "BlueprintGameplayTagLibrary.h"
