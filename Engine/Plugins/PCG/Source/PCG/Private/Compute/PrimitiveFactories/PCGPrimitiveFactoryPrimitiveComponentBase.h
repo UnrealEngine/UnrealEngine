@@ -13,8 +13,10 @@ class FPCGPrimitiveFactoryPrimitiveComponentBase : public IPCGRuntimePrimitiveFa
 {
 public:
 	//~ Begin IPCGRuntimePrimitiveFactory interface
-	virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
-	virtual int32 GetNumInstances() const override { return NumInstances; }
+	virtual int32 GetNumPrimitives() const override { return 1; }
+	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const override;
+	virtual int32 GetNumInstances(int32 InPrimitiveIndex) const override { ensure(InPrimitiveIndex == 0); return NumInstances; }
+	virtual bool IsRenderStateCreated() const override;
 	//~ End IPCGRuntimePrimitiveFactory interface
 
 protected:

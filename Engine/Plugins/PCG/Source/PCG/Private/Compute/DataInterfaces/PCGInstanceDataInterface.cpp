@@ -167,27 +167,42 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 		FoundPrimitives->PrimitiveFactories.SetNum(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 	}
 
+	bool bAllReady = true;
+
+	for (TSharedPtr<IPCGRuntimePrimitiveFactory>& Factory : FoundPrimitives->PrimitiveFactories)
+	{
+		if (ensure(Factory))
+		{
+			// This can tick the creation of the render proxy for some factories so call on all factories rather than early'ing out.
+			bAllReady &= Factory->IsRenderStateCreated();
+		}
+	}
+
+	if (!bAllReady)
+	{
+		UE_LOG(LogPCG, Verbose, TEXT("FPCGInstanceDataProvider: One or more scene proxies were not ready. Will try again on the next tick."));
+		return false;
+	}
+
 	NumInstancesAllPrimitives = 0;
 	Primitives.Reserve(FoundPrimitives->PrimitiveFactories.Num());
 
-	for (TSharedPtr<IPCGRuntimePrimitiveFactory> Primitive : FoundPrimitives->PrimitiveFactories)
+	for (TSharedPtr<IPCGRuntimePrimitiveFactory> Factory : FoundPrimitives->PrimitiveFactories)
 	{
-		if (!ensure(Primitive))
+		if (!ensure(Factory))
 		{
 			continue;
 		}
 
-		FPrimitiveSceneProxy* SceneProxy = Primitive->GetSceneProxy();
-		if (!SceneProxy)
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
 		{
-			// Not ready yet, try again later.
-			UE_LOG(LogPCG, Verbose, TEXT("FPCGInstanceDataProvider: One or more scene proxies were not ready. Will try again on the next tick."));
-			return false;
-		}
+			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
+			check(SceneProxy);
 
-		const int32 NumInstances = Primitive->GetNumInstances();
-		Primitives.Add(FPCGPrimitiveAndNumInstances(SceneProxy, NumInstances));
-		NumInstancesAllPrimitives += NumInstances;
+			const int32 NumInstances = Factory->GetNumInstances(PrimitiveIndex);
+			Primitives.Add(FPCGPrimitiveAndNumInstances(SceneProxy, NumInstances));
+			NumInstancesAllPrimitives += NumInstances;
+		}
 	}
 
 	NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
@@ -323,7 +338,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 	const TRefCountPtr<FRDGPooledBuffer> InstanceCustomFloatDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceCustomFloatData);
 	const TRefCountPtr<FRDGPooledBuffer> WriteCountersExported = Context.GraphBuilder.ConvertToExternalBuffer(WriteCounters);
 	
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), 0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, ContextHandle=ContextHandle](float)
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), /*InDelay=*/0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, ContextHandle=ContextHandle](float)
 	{
 		UPCGInstanceDataProvider* DataProviderInner = DataProviderWeak.Get();
 		if (!DataProviderInner || DataProviderInner->GenerationCounter != DataProviderGeneration)

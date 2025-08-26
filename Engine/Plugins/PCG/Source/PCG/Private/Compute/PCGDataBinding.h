@@ -20,18 +20,6 @@ struct FPCGContextHandle;
 struct FPCGKernelPin;
 
 USTRUCT()
-struct FPCGSpawnerPrimitive
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TObjectPtr<UPrimitiveComponent> Component;
-
-	UPROPERTY()
-	int NumInstances = INDEX_NONE;
-};
-
-USTRUCT()
 struct FPCGSpawnerPrimitives
 {
 	GENERATED_BODY()
