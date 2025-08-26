@@ -125,9 +125,9 @@ struct FTextureRWBuffer
 		Release();
 	}
 
-	static constexpr ETextureCreateFlags DefaultTextureInitFlag = TexCreate_ShaderResource | TexCreate_UAV;
+	static constexpr ETextureCreateFlags DefaultTextureInitFlag = ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV;
 
-	void Initialize2D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
+	void Initialize2D(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
 	{
 		NumBytes = SizeX * SizeY * BytesPerElement;
 
@@ -135,14 +135,19 @@ struct FTextureRWBuffer
 			FRHITextureCreateDesc::Create2D(InDebugName, SizeX, SizeY, Format)
 			.SetFlags(Flags);
 
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-
-		Buffer = RHICreateTexture(Desc);
+		Buffer = RHICmdList.CreateTexture(Desc);
 		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Buffer));
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
 	}
 
-	void Initialize3D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, uint32 SizeZ, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
+	UE_DEPRECATED(5.7, "A command list argument is now required")
+	void Initialize2D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
+	{
+		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
+		Initialize2D(RHICmdList, InDebugName, BytesPerElement, SizeX, SizeY, Format, Flags);
+	}
+
+	void Initialize3D(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, uint32 SizeZ, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
 	{
 		NumBytes = SizeX * SizeY * SizeZ * BytesPerElement;
 
@@ -150,11 +155,16 @@ struct FTextureRWBuffer
 			FRHITextureCreateDesc::Create3D(InDebugName, SizeX, SizeY, SizeZ, Format)
 			.SetFlags(Flags);
 
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-
-		Buffer = RHICreateTexture(Desc);
+		Buffer = RHICmdList.CreateTexture(Desc);
 		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Buffer));
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
+	}
+
+	UE_DEPRECATED(5.7, "A command list argument is now required")
+	void Initialize3D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, uint32 SizeZ, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
+	{
+		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
+		Initialize3D(RHICmdList, InDebugName, BytesPerElement, SizeX, SizeY, SizeZ, Format, Flags);
 	}
 
 	void Release()
@@ -308,22 +318,18 @@ struct FTextureReadBuffer2D
 {
 	FTextureRHIRef Buffer;
 	FShaderResourceViewRHIRef SRV;
-	uint32 NumBytes;
+	uint32 NumBytes = 0;
 
-	FTextureReadBuffer2D()
-		: NumBytes(0)
-	{}
-
+	FTextureReadBuffer2D() = default;
 	~FTextureReadBuffer2D()
 	{
 		Release();
 	}
 
-	const static ETextureCreateFlags DefaultTextureInitFlag = ETextureCreateFlags::ShaderResource;
-	void Initialize(const TCHAR* InDebugName, const uint32 BytesPerElement, const uint32 SizeX, const uint32 SizeY, const EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag, FResourceBulkDataInterface* InBulkData = nullptr)
-	{
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
+	static constexpr ETextureCreateFlags DefaultTextureInitFlag = ETextureCreateFlags::ShaderResource;
 
+	void Initialize(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag, FResourceBulkDataInterface* InBulkData = nullptr)
+	{
 		NumBytes = SizeX * SizeY * BytesPerElement;
 
 		const FRHITextureCreateDesc Desc =
@@ -331,8 +337,15 @@ struct FTextureReadBuffer2D
 			.SetFlags(Flags)
 			.SetInitActionBulkData(InBulkData);
 
-		Buffer = RHICreateTexture(Desc);
+		Buffer = RHICmdList.CreateTexture(Desc);
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
+	}
+
+	UE_DEPRECATED(5.7, "A command list argument is now required")
+	void Initialize(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag, FResourceBulkDataInterface* InBulkData = nullptr)
+	{
+		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
+		Initialize(RHICmdList, InDebugName, BytesPerElement, SizeX, SizeY, Format, Flags, InBulkData);
 	}
 
 	void Release()

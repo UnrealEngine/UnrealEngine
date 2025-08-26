@@ -733,18 +733,18 @@ FLandscapeTextureResource::FLandscapeTextureResource(const FIntPoint& InCellCoun
 {
 }
 
-void FLandscapeTextureResource::InitRHI(FRHICommandListBase&)
+void FLandscapeTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (HeightValues.Num())
 	{
 		FResourceBulkDataArrayView BulkData(HeightValues);
-		HeightTexture.Initialize(TEXT("FLandscapeTextureResource_HeightTexture"), sizeof(float), CellCount.X, CellCount.Y, EPixelFormat::PF_R32_FLOAT, FTextureReadBuffer2D::DefaultTextureInitFlag, &BulkData);
+		HeightTexture.Initialize(RHICmdList, TEXT("FLandscapeTextureResource_HeightTexture"), sizeof(float), CellCount.X, CellCount.Y, EPixelFormat::PF_R32_FLOAT, FTextureReadBuffer2D::DefaultTextureInitFlag, &BulkData);
 	}
 
 	if (PhysMatValues.Num())
 	{
 		FResourceBulkDataArrayView BulkData(PhysMatValues);
-		PhysMatTexture.Initialize(TEXT("FLandscapeTextureResource_PhysMatTexture"), sizeof(uint8), CellCount.X, CellCount.Y, EPixelFormat::PF_R8_UINT, FTextureReadBuffer2D::DefaultTextureInitFlag, &BulkData);
+		PhysMatTexture.Initialize(RHICmdList, TEXT("FLandscapeTextureResource_PhysMatTexture"), sizeof(uint8), CellCount.X, CellCount.Y, EPixelFormat::PF_R8_UINT, FTextureReadBuffer2D::DefaultTextureInitFlag, &BulkData);
 	}
 
 	ReleaseSourceData();
