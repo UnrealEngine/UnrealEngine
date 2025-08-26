@@ -497,41 +497,40 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 	FIoBuffer* PriorDest = Dest; // to retain unioned Host ptr (redirect uses it in sink)
 	CallSink();
 
-	// Check the user gave us a destination for content
-	if (Transaction->HasBody())
-	{
-		if (Dest == PriorDest)
-		{
-			Outcome = FOutcome::Error("User did not provide a destination buffer");
-			Fail(Outcome);
-			return Outcome;
-		}
-
-		// The user seems to have forgotten something. Let's help them along
-		if (int32 DestSize = int32(Dest->GetSize()); DestSize == 0)
-		{
-			static const uint32 DefaultChunkSize = 4 << 10;
-			uint32 Size = bChunked ? DefaultChunkSize : uint32(ContentLength);
-			*Dest = FIoBuffer(Size);
-		}
-		else if (!bChunked && DestSize < ContentLength)
-		{
-			// todo: support piece-wise transfer of content (a la chunked).
-			Outcome = FOutcome::Error("Destination buffer too small");
-			Fail(Outcome);
-			return Outcome;
-		}
-		else if (enum { MinStreamBuf = 256 }; bChunked && DestSize < MinStreamBuf)
-		{
-			*Dest = FIoBuffer(MinStreamBuf);
-		}
-	}
-
 	// HEAD methods
-	if (!Transaction->HasBody())
+	bool bHasBody = !GetMethod().Equals("HEAD", ESearchCase::IgnoreCase);
+	bHasBody &= (Transaction->GetContentLength() > 0) | int32(Transaction->IsChunked());
+	if (!bHasBody)
 	{
 		ChangeState(EState::RecvDone);
 		return FOutcome::Ok(int32(EStage::Content));
+	}
+
+	// Check the user gave us a destination for content
+	if (Dest == PriorDest)
+	{
+		Outcome = FOutcome::Error("User did not provide a destination buffer");
+		Fail(Outcome);
+		return Outcome;
+	}
+
+	// The user seems to have forgotten something. Let's help them along
+	if (int32 DestSize = int32(Dest->GetSize()); DestSize == 0)
+	{
+		static const uint32 DefaultChunkSize = 4 << 10;
+		uint32 Size = bChunked ? DefaultChunkSize : uint32(ContentLength);
+		*Dest = FIoBuffer(Size);
+	}
+	else if (!bChunked && DestSize < ContentLength)
+	{
+		// todo: support piece-wise transfer of content (a la chunked).
+		Outcome = FOutcome::Error("Destination buffer too small");
+		Fail(Outcome);
+		return Outcome;
+	}
+	else if (enum { MinStreamBuf = 256 }; bChunked && DestSize < MinStreamBuf)
+	{
+		*Dest = FIoBuffer(MinStreamBuf);
 	}
 
 	// We're all set to go and get content

@@ -1191,7 +1191,8 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 
 	const auto& Activity = (FActivity&)Response; // todo: yuk
 
-	check(!Activity.GetTransaction()->HasBody() || Response.GetContentLength() == 0); // should we ever hit this, we'll fix it
+	// should we ever hit this, we'll fix it
+	check(Activity.GetMethod().Equals("HEAD", ESearchCase::IgnoreCase) || Response.GetContentLength() == 0);
 
 	// Original method should remain unchanged
 	FAnsiStringView Method = Activity.GetMethod();

@@ -132,6 +132,21 @@ static void EnumerateHeaders(FAnsiStringView Headers, LambdaType&& Lambda)
 
 
 
+////////////////////////////////////////////////////////////////////////////////
+bool IsContentless(uint32 StatusCode)
+{
+	return (StatusCode < 200) | (StatusCode == 204) | (StatusCode == 304);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool IsStatusCodeOk(uint32 StatusCode)
+{
+	enum { MinCode = 100, MaxCode = 999 };
+	return uint32(StatusCode - MinCode) <= uint32(MaxCode - MinCode);
+}
+
+
+
 namespace DetailOne
 {
 
@@ -293,7 +308,6 @@ public:
 	FAnsiStringView	GetStatusMessage() const;
 	int64			GetContentLength() const;
 	bool			IsChunked() const;
-	bool			HasBody() const;
 	void			ReadHeaders(FResponse::FHeaderSink Sink) const;
 
 protected:
@@ -308,8 +322,7 @@ private:
 	uint16			StatusCode = 0;
 	uint8			bKeepAlive : 1;
 	uint8			bChunked : 1;
-	uint8			bHasBody : 1;
-	uint8			_Unused : 6;
+	uint8			_Unused : 7;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -345,12 +358,6 @@ bool FStatusHeaders::IsChunked() const
 {
 	check(MessageRight > 0);
 	return bChunked;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-bool FStatusHeaders::HasBody() const
-{
-	return bHasBody;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -451,7 +458,7 @@ FOutcome FStatusHeaders::Parse()
 		Offsets.Message - Offsets.StatusCode
 	);
 	StatusCode = uint16(CrudeToInt(StatusCodeView));
-	if (uint32(StatusCode - 100) > 899)
+	if (!IsStatusCodeOk(StatusCode))
 	{
 		return FOutcome::Error("Invalid status code", StatusCode);
 	}
@@ -489,29 +496,26 @@ FOutcome FStatusHeaders::Parse()
 		}
 	);
 
-	bHasBody = !IsHeadMethod();
-
-	if ((StatusCode < 200) | (StatusCode == 204) | (StatusCode == 304)) // | !connect
-	{	
-		ContentLength = 0;
-		bHasBody = false;
-	}
-	else if (Flags & Flag_XferEnc)
+	if (Flags & Flag_XferEnc)
 	{
 		if (!bChunked)				return FOutcome::Error("Unsupported Transfer-Encoding");
 		if (Flags & Flag_Length)	return FOutcome::Error("Chunked yet with length");
 		ContentLength = -1;
-		bHasBody &= true;
 	}
 	else if (uint32 Overshoot = GetSize() - MessageRight; Flags & Flag_Length)
 	{
 		if (ContentLength < 0)			return FOutcome::Error("Invalid Content-Length field", uint32(ContentLength));
 		if (Overshoot > ContentLength)	return FOutcome::Error("More data received that expected");
-
-		bHasBody &= (ContentLength > 0);
 	}
-	else if (bHasBody)	return FOutcome::Error("Missing Content-Length field");
-	else if (Overshoot)	return FOutcome::Error("Received content when none was expected");
+	else if (Overshoot)
+	{
+		return FOutcome::Error("Received content when none was expected");
+	}
+
+	if (IsContentless(StatusCode))
+	{
+		ContentLength = 0;
+	}
 
 	return FOutcome::Ok();
 }
@@ -893,7 +897,6 @@ public:
 	TR_METHOD(GetStatusMessage, const)
 	TR_METHOD(GetContentLength, const)
 	TR_METHOD(IsChunked, const)
-	TR_METHOD(HasBody, const)
 	TR_METHOD(ReadHeaders, const)
 	TR_METHOD(GetRemaining, const)
 	TR_METHOD(TryRecv)
