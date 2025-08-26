@@ -75,10 +75,14 @@ TArray<uint8> FOnlineLobbyIdRegistryNull::ToReplicationData(const FLobbyId& Lobb
 
 FLobbyId FOnlineLobbyIdRegistryNull::FromReplicationData(const TArray<uint8>& ReplicationData)
 {
-	FString Result = BytesToString(ReplicationData.GetData(), ReplicationData.Num());
-	if (Result.Len() > 0)
+	return FromStringData(BytesToString(ReplicationData.GetData(), ReplicationData.Num()));
+}
+
+FLobbyId FOnlineLobbyIdRegistryNull::FromStringData(const FString& StringData)
+{
+	if (StringData.Len() > 0)
 	{
-		return FindOrAdd(Result);
+		return FindOrAdd(StringData);
 	}
 	return FLobbyId();
 }

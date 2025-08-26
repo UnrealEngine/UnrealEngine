@@ -344,6 +344,17 @@ FAccountId FOnlineIdRegistryRegistry::ToAccountId(EOnlineServices Services, cons
 	return AccountId;
 }
 
+FAccountId FOnlineIdRegistryRegistry::ToAccountId(EOnlineServices Services, const FString& StringData) const
+{
+	FAccountId AccountId;
+	if (IOnlineAccountIdRegistry* Registry = GetAccountIdRegistry(Services))
+	{
+		AccountId = Registry->FromStringData(StringData);
+	}
+
+	return AccountId;
+}
+
 IOnlineAccountIdRegistry* FOnlineIdRegistryRegistry::GetAccountIdRegistry(EOnlineServices OnlineServices) const
 {
 	IOnlineAccountIdRegistry* Registry = nullptr;

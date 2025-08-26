@@ -106,6 +106,12 @@ public:
 	{
 		return TOnlineId<IdType>();
 	}
+
+	virtual TOnlineId<IdType> FromStringData(const FString& StringData) override
+	{
+		return TOnlineId<IdType>();
+	}
+
 	// End IOnlineAccountIdRegistry
 
 private:

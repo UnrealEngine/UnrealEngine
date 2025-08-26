@@ -21,6 +21,7 @@ public:
 	virtual FString ToLogString(const FLobbyId& LobbyId) const override;
 	virtual TArray<uint8> ToReplicationData(const FLobbyId& LobbyId) const override;
 	virtual FLobbyId FromReplicationData(const TArray<uint8>& ReplicationString) override;
+	virtual FLobbyId FromStringData(const FString& StringData) override;
 	// End IOnlineAccountIdRegistry
 
 	virtual ~FOnlineLobbyIdRegistryNull() = default;

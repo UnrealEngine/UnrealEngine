@@ -227,10 +227,14 @@ TArray<uint8> FOnlineAccountIdRegistryNull::ToReplicationData(const FAccountId& 
 
 FAccountId FOnlineAccountIdRegistryNull::FromReplicationData(const TArray<uint8>& ReplicationData)
 {
-	FString Result = BytesToString(ReplicationData.GetData(), ReplicationData.Num());
-	if(Result.Len() > 0)
+	return FromStringData(BytesToString(ReplicationData.GetData(), ReplicationData.Num()));
+}
+
+FAccountId FOnlineAccountIdRegistryNull::FromStringData(const FString& StringData)
+{
+	if (StringData.Len() > 0)
 	{
-		return FindOrAddAccountId(Result);
+		return FindOrAddAccountId(StringData);
 	}
 	return FAccountId();
 }

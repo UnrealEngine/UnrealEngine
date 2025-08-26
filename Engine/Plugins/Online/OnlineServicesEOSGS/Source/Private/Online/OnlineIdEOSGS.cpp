@@ -84,6 +84,7 @@ TArray<uint8> FOnlineAccountIdRegistryEOSGS::ToReplicationData(const FAccountId&
 	}
 	return ReplicationData;
 }
+
 FAccountId FOnlineAccountIdRegistryEOSGS::FromReplicationData(const TArray<uint8>& ReplicationData)
 {
 	if (ReplicationData.Num() == OnlineIdEOSHexBufferLength)
@@ -94,6 +95,13 @@ FAccountId FOnlineAccountIdRegistryEOSGS::FromReplicationData(const TArray<uint8
 		return FindOrAddAccountId(ProductUserId);
 	}
 	return Registry.GetInvalidHandle();
+}
+
+FAccountId FOnlineAccountIdRegistryEOSGS::FromStringData(const FString& StringData)
+{
+	const auto Utf8ProductUserId = StringCast<UTF8CHAR>(*StringData);
+	EOS_ProductUserId ProductUserId = EOS_ProductUserId_FromString((const char*)Utf8ProductUserId.Get());
+	return FindOrAddAccountId(ProductUserId);
 }
 
 IOnlineAccountIdRegistryEOSGS& FOnlineAccountIdRegistryEOSGS::GetRegistered()

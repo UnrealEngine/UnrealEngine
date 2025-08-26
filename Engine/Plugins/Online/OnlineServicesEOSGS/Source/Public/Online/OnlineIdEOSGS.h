@@ -44,6 +44,7 @@ public:
 	ONLINESERVICESEOSGS_API virtual FString ToLogString(const FAccountId& AccountId) const override;
 	ONLINESERVICESEOSGS_API virtual TArray<uint8> ToReplicationData(const FAccountId& AccountId) const override;
 	ONLINESERVICESEOSGS_API virtual FAccountId FromReplicationData(const TArray<uint8>& ReplicationData) override;
+	ONLINESERVICESEOSGS_API virtual FAccountId FromStringData(const FString& StringData) override;
 	// End IOnlineAccountIdRegistry
 
 	UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")

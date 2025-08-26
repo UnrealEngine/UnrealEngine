@@ -52,14 +52,19 @@ public:
 	{
 		const FUTF8ToTCHAR IdValueTCHAR((char*)ReplicationData.GetData(), ReplicationData.Num());
 		const FString IdValue = FString::ConstructFromPtrSize(IdValueTCHAR.Get(), IdValueTCHAR.Length());
+		return FromStringData(IdValue);
+	}
 
-		if (!IdValue.IsEmpty())
+	virtual inline FOnlineSessionId FromStringData(const FString& StringData) override
+	{
+		if (!StringData.IsEmpty())
 		{
-			return BasicRegistry.FindOrAddHandle(IdValue);
+			return BasicRegistry.FindOrAddHandle(StringData);
 		}
 
 		return FOnlineSessionId();
 	}
+
 	// End IOnlineSessionIdRegistry
 
 	inline bool IsSessionIdExpired(const FOnlineSessionId& InSessionId) const
@@ -117,14 +122,19 @@ public:
 	{
 		const FUTF8ToTCHAR IdValueTCHAR((char*)ReplicationData.GetData(), ReplicationData.Num());
 		const FString IdValue = FString::ConstructFromPtrSize(IdValueTCHAR.Get(), IdValueTCHAR.Length());
+		return FromStringData(IdValue);
+	}
 
-		if (!IdValue.IsEmpty())
+	virtual inline FSessionInviteId FromStringData(const FString& StringData) override
+	{
+		if (!StringData.IsEmpty())
 		{
-			return BasicRegistry.FindOrAddHandle(IdValue);
+			return BasicRegistry.FindOrAddHandle(StringData);
 		}
 
 		return FSessionInviteId();
 	}
+
 	// End IOnlineSessionIdRegistry
 
 	FOnlineSessionInviteIdStringRegistry(EOnlineServices OnlineServicesType)

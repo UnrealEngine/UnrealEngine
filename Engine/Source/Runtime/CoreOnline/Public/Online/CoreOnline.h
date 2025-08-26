@@ -370,6 +370,7 @@ public:
 	virtual FString ToLogString(const TOnlineId<IdType>& OnlineId) const = 0;
 	virtual TArray<uint8> ToReplicationData(const TOnlineId<IdType>& OnlineId) const = 0;
 	virtual TOnlineId<IdType> FromReplicationData(const TArray<uint8>& ReplicationData) = 0;
+	virtual TOnlineId<IdType> FromStringData(const FString& StringData) = 0;
 };
 
 using IOnlineAccountIdRegistry = IOnlineIdRegistry<OnlineIdHandleTags::FAccount>;
@@ -413,6 +414,7 @@ public:
 	COREONLINE_API FString ToLogString(const FAccountId& AccountId) const;
 	COREONLINE_API TArray<uint8> ToReplicationData(const FAccountId& AccountId) const;
 	COREONLINE_API FAccountId ToAccountId(EOnlineServices Services, const TArray<uint8>& RepData) const;
+	COREONLINE_API FAccountId ToAccountId(EOnlineServices Services, const FString& StringData) const;
 
 	COREONLINE_API IOnlineAccountIdRegistry* GetAccountIdRegistry(EOnlineServices OnlineServices) const;
 
