@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "Utils/MetaHumanChessboardPointCounter.h"
 
 FMetaHumanChessboardPointCounter::FMetaHumanChessboardPointCounter(const FVector2D& InCoverageMapSize,
