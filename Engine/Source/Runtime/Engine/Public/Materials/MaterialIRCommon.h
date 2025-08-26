@@ -90,6 +90,13 @@ struct TTemporaryArray : public TArrayView<T>
 	}
 };
 
+template <typename T>
+void ZeroArray(TArrayView<T> Array)
+{
+	static_assert(TIsTriviallyCopyAssignable<T>::Value);
+	FMemory::Memzero(Array.GetData(), Array.Num() * sizeof(T));
+}
+
 }
 
 #define UE_MIR_UNREACHABLE() { check(!"Unreachable"); UE_ASSUME(false); }

@@ -41,9 +41,6 @@ enum EStage
 // Returns the string representation of given stage.
 const TCHAR* LexToString(EStage Stage);
 
-// Returns whether specified property is evaluated in specified stage.
-bool MaterialOutputEvaluatesInStage(EMaterialProperty Property, EStage Stage);
-
 // A collection of bit flags for a specific Value instance.
 enum class EValueFlags : uint8
 {
@@ -58,25 +55,23 @@ enum class EValueFlags : uint8
 	// Value has been analyzed for the compute stage.
 	AnalyzedForStageCompute = 1 << 2,
 
-	// Mask that includes all "analyzed in stage" flags.
-	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStagePixel | AnalyzedForStageCompute,
+	// Value has been analyzed in some stage.
+	AnalyzedInAnyStage = 1 << 3,
 
 	// Whether to substitute abstract tokens like "<PREV>" in code expressions of InlineHLSL instructions.
-	SubstituteTags = 1 << 3,
+	SubstituteTags = 1 << 4,
 
 	// Whether 'FInlineHLSL::Code' field is used. Otherwise, 'ExternalCodeDeclaration' is used.
-	HasDynamicHLSLCode = 1 << 4, 
+	HasDynamicHLSLCode = 1 << 5, 
 
 	// External code declaration must emit the secondary definition for the DDX derivative.
-	DerivativeDDX = 1 << 5,
+	DerivativeDDX = 1 << 6,
 
 	// External code declaration must emit the secondary definition for the DDY derivative.
-	DerivativeDDY = 1 << 6,
+	DerivativeDDY = 1 << 7,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
-
-static_assert(uint32(1 << NumStages) - 1 == uint32(EValueFlags::AnalyzedInAnyStageMask), "Discrepancy between the number of stages in NumStages and the flags in EValueFlags.");
 
 // A collection of graph properties used by a value.
 //
@@ -586,6 +581,24 @@ struct FBlock
 	FBlock* FindCommonParentWith(MIR::FBlock* Other);
 };
 
+//
+struct FInstructionLinkage
+{
+	// The next instruction executing after this one.
+	FInstruction* Next;
+
+	// This instruction parent block.
+	FBlock* Block;
+
+	// How many users (i.e., dependencies) this instruction has.
+	uint32 NumUsers;
+
+	// The number of users processed during instruction graph linking in each stage of execution.
+	// Note: This information combined with NumUsers is used by the builder to push instructions
+	//      in the appropriate block automatically.
+	uint32 NumProcessedUsers;
+};
+
 // Base struct of an instruction value.
 //
 // An instruction is a value in a well defined order of evaluation.
@@ -599,22 +612,22 @@ struct FBlock
 //      an instruction, and are instead automatically populated by the builder.
 struct FInstruction : FValue
 {
-	// The next instruction executing after this one in all stages of execution.
-	FInstruction* Next[NumStages];
-
-	// This instruction parent block in all stages of execution.
-	FBlock* Block[NumStages];
-
-	// How many users (i.e., dependencies) this instruction has in each stage of execution.
-	uint32 NumUsers[NumStages];
-
-	// The number of users processed during instruction graph linking in each stage of execution.
-	// Note: This information combined with NumUsers is used by the builder to push instructions
-	//      in the appropriate block automatically.
-	uint32 NumProcessedUsers[NumStages];
+	// Array of linkage information (how this instruction is connected inside the IR graph)
+	// for each entry point registered in the module.
+	TArrayView<FInstructionLinkage> Linkage;
 
 	// Returns the block in which the dependency with specified index should execute.
-	FBlock* GetDesiredBlockForUse(EStage Stage, int32 UseIndex);
+	FBlock* GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex);
+
+	// Returns the next instruction in specified entry point. 
+	FInstruction* GetNext(int32 EntryPointIndex) const { return Linkage[EntryPointIndex].Next; }
+
+	// Returns the number of user sin specified entry point.
+	uint32 GetNumUsers(int32 EntryPointIndex) const { return Linkage[EntryPointIndex].NumUsers; }
+
+	// Returns the block this instruction belongs to in specified entry point.
+	const FBlock* GetBlock(int32 EntryPointIndex) const { return Linkage[EntryPointIndex].Block; }
+
 };
 
 template <EValueKind TTypeKind, uint32 TNumStaticUses = 0>
@@ -854,11 +867,11 @@ struct FBranch : TInstruction<VK_Branch, 3>
 	// Value this branch evaluates to when the condition is false.
 	FValue* FalseArg;
 
-	// The inner block (in each execution stage) the subgraph evaluating `TrueArg` should be placed in.
-	FBlock TrueBlock[NumStages];
+	// The inner block (in each module entry point) the subgraph evaluating `TrueArg` should be placed in.
+	TArrayView<FBlock> TrueBlock;
 
-	// The inner block (in each execution stage) the subgraph evaluating `FalseArg` should be placed in.
-	FBlock FalseBlock[NumStages];
+	// The inner block (in each module entry point) the subgraph evaluating `FalseArg` should be placed in.
+	TArrayView<FBlock> FalseBlock;
 };
 
 // A subscript instruction.
@@ -984,7 +997,7 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 4>
 // Utility value for selecting a different value based on the execution stage.
 struct FStageSwitch : TInstruction<VK_StageSwitch, 1>
 {
-	// The argument for to be bypassed in each stage. e
+	// The argument for to be bypassed in each stage.
 	FValue* Args[NumStages];
 
 	// Use the specified value argument in the pixel stage, and another specified
@@ -1093,8 +1106,10 @@ struct FFunctionHLSL : FFunction
 	// The HLSL code of the body of this function.
 	FStringView Code;
 
+	// Array of #defines to declare in the material shader.
 	TConstArrayView<FFunctionHLSLDefine> Defines;
 
+	// Array of include directives to declare in the material shader.
 	TConstArrayView<FStringView> Includes;
 
 	// Whether this function equals specified (they have the same data).
@@ -1112,7 +1127,6 @@ struct FCall : TInstruction<VK_Call, 0>
 	
 	// The number of arguments.
 	int NumArguments;
-
 };
 
 // Instruction that evaluates some user-function call output parameter result.

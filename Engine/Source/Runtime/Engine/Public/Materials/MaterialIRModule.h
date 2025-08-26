@@ -46,6 +46,25 @@ public:
 		uint32 DynamicParticleParameterMask;
 	};
 
+	// An entry point is a sequence of instructions that evaluates a set of "output" instructions.
+	// A way to think of an entry point is as the "main scope" or the "body" of a C function.
+	// Each shader stage (Vertex, Pixel and Compute) gets its own entry point with one or more outputs.
+	// Other entry points are crated by user specified "local functions", such as custom outputs.
+	struct FEntryPoint
+	{
+		// This entry point's user name.
+		FStringView Name;
+		
+		// The shader stage this entry point is intended to run in.
+		MIR::EStage Stage;
+		
+		// The root block containing this entry point's instructions.
+		MIR::FBlock RootBlock;
+
+		// An array of terminal values this entry point evaluates.
+		TArrayView<MIR::FValue*> Outputs;
+	};
+
 public:
 	FMaterialIRModule();
 	~FMaterialIRModule();
@@ -68,11 +87,21 @@ public:
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 
-	// Returns the material outputs for a given stage.
-	TArrayView<const MIR::FSetMaterialOutput* const> GetOutputs(MIR::EStage Stage) const { return Outputs[Stage]; }
+	// Adds a new entry point with specified name, stage and expected number of evaluated output values.
+	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputs);
 
-	// Retrieves the root block (i.e. the "main" scope) for a specific shader stage.
-	const MIR::FBlock& GetRootBlock(MIR::EStage Stage) const { return RootBlocks[Stage]; }
+	// Returns the number of procedures inthe module.
+	int32 GetNumEntryPoints() const { return EntryPoints.Num(); }
+
+	// Gets the entry point of given Index previously added with AddEntryPoint().
+	FEntryPoint& GetEntryPoint(int32 Index) { return EntryPoints[Index]; }
+	const FEntryPoint& GetEntryPoint(int32 Index) const { return EntryPoints[Index]; }
+
+	// Sets the value of a material property for future reference.
+	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { PropertyValues[Property] = Value; }
+	
+	// Retrieves the value a meterial property is assigned to.
+	const MIR::FValue* GetPropertyValue(EMaterialProperty Property) const { return PropertyValues[Property]; }
 
 	// Returns a list of all environment define names this module requires to be enabled for shader compilation.
 	const TSet<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
@@ -105,7 +134,7 @@ public:
 	FMaterialShadingModelField GetCompiledShadingModels() const { return this->ShadingModelsFromCompilation; }
 
 	// Returns true if the given property has a non default value.  Similar to FHLSLMaterialTranslator::IsMaterialPropertyUsed.
-	bool IsMaterialPropertyUsed(MIR::EStage Stage, EMaterialProperty InProperty) const;
+	bool IsMaterialPropertyUsed(EMaterialProperty InProperty) const;
 
 	// Stores a user-defined string and returns a view of it.
 	FStringView InternString(FStringView InString);
@@ -118,6 +147,21 @@ public:
 
 	// Reports a translation error.
 	void AddError(UMaterialExpression* Expression, FString Message);
+	
+	// Allocates a chunk of memory using the module's internal memory block, to be used
+	// by the user as they see fit.
+	// Note: The returned array has the same lifetime as this module.
+	void* Allocate(size_t Size, size_t Alignment) { return Allocator.Alloc(Size, Alignment); }
+
+	// Allocates an array of elements using the module's internal memory block, to be used
+	// by the user as they see fit.
+	// Note: The returned array has the same lifetime as this module.
+	template <typename T>
+	TArrayView<T> AllocateArray(int32 Count)
+	{
+		static_assert(TIsTriviallyCopyAssignable<T>::Value);
+		return { (T*)Allocate(sizeof(T) * Count, alignof(T)), Count };
+	}
 
 private:
 	// The chunk allocator used to contain child allocations (e.g., values, interned strings, etc)
@@ -141,11 +185,11 @@ private:
 	// List of all the IR values contained in this module.
 	TArray<MIR::FValue*> Values;
 
-	// Output nodes per stage.
-	TArray<MIR::FSetMaterialOutput*> Outputs[MIR::NumStages];
+	// Array of entry points in this module.
+	TArray<FEntryPoint> EntryPoints;
 
-	// Root blocks per stage.
-	MIR::FBlock RootBlocks[MIR::NumStages];
+	// The final value assigned to each material property.
+	MIR::FValue* PropertyValues[MP_MAX];
 
 	// Compilation statistics.
 	FStatistics Statistics;

@@ -548,6 +548,15 @@ static void AnalyzeShadingModel(FMaterialIRValueAnalyzer& Analyzer, MIR::FShadin
 	}
 }
 
+static void AnalyzeBranch(FMaterialIRValueAnalyzer& Analyzer, MIR::FBranch* Branch)
+{
+	Branch->TrueBlock = Analyzer.Module->AllocateArray<MIR::FBlock>(Analyzer.Module->GetNumEntryPoints());
+	MIR::ZeroArray(Branch->TrueBlock);
+
+	Branch->FalseBlock = Analyzer.Module->AllocateArray<MIR::FBlock>(Analyzer.Module->GetNumEntryPoints());
+	MIR::ZeroArray(Branch->FalseBlock);
+}
+
 static void AnalyzeTextureRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureRead* TextureRead)
 {
 	// Ensure a uniform parameter is allocated when a texture read instruction accesses the texture.
@@ -779,14 +788,6 @@ void FMaterialIRValueAnalyzer::Setup(UMaterial* InMaterial, FMaterialIRModule* I
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
-	for (MIR::FValue* Use : Value->GetUses())
-	{
-		if (Use)
-		{
-			Value->GraphProperties |= Use->GraphProperties;
-		}
-	}
-
 	#define EXPAND_CASE(ValueType, ...) \
 	case MIR::VK_##ValueType: \
 	{ \
@@ -800,6 +801,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(ExternalInput);
 		EXPAND_CASE(MaterialParameterCollection);
 		EXPAND_CASE(UniformParameter);
+		EXPAND_CASE(Branch);
 		EXPAND_CASE(TextureRead);
 		EXPAND_CASE(PreshaderParameter);
 		EXPAND_CASE(SetMaterialOutput);

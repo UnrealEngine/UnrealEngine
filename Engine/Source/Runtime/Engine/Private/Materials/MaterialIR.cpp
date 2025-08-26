@@ -24,18 +24,6 @@ const TCHAR* LexToString(EStage Stage)
 	return nullptr;
 }
 
-bool MaterialOutputEvaluatesInStage(EMaterialProperty Property, EStage Stage)
-{	
-	if (Property == MP_WorldPositionOffset)
-	{
-		return Stage == Stage_Vertex;
-	}
-	else
-	{
-		return Stage != Stage_Vertex;
-	}
-}
-
 const TCHAR* LexToString(EValueKind Kind)
 {
 	switch (Kind)
@@ -752,21 +740,21 @@ bool FComposite::AreComponentsConstant() const
 	return true;
 }
 
-FBlock* FInstruction::GetDesiredBlockForUse(EStage Stage, int32 UseIndex)
+FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex)
 {
 	if (auto Branch = As<FBranch>())
 	{
 		switch (UseIndex)
 		{
-			case 0: return Block[Stage]; 				// ConditionArg goes into the same block as this instruction's
-			case 1: return &Branch->TrueBlock[Stage]; 	// TrueArg
-			case 2: return &Branch->FalseBlock[Stage]; 	// FalseArg
+			case 0: return Linkage[EntryPointIndex].Block; 		// ConditionArg goes into the same block as this instruction's
+			case 1: return &Branch->TrueBlock[EntryPointIndex]; 	// TrueArg
+			case 2: return &Branch->FalseBlock[EntryPointIndex]; // FalseArg
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
 
 	// By default, dependencies can go in the same block as this instruction
-	return Block[Stage];
+	return Linkage[EntryPointIndex].Block;
 }
 
 bool IsComparisonOperator(EOperator Op)

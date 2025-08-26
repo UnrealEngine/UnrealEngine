@@ -209,19 +209,19 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 	}
 }
 
-static bool InstructionUsesPhiValue(const MIR::FInstruction* Instr, MIR::EStage Stage)
+static bool InstructionUsesPhiValue(const MIR::FInstruction* Instr, int32 EntryPointIndex)
 {
 	if (auto Branch = Instr->As<MIR::FBranch>())
 	{
-		return Branch->TrueBlock[Stage].Instructions || Branch->FalseBlock[Stage].Instructions;
+		return Branch->TrueBlock[EntryPointIndex].Instructions || Branch->FalseBlock[EntryPointIndex].Instructions;
 	}
 	return false;
 }
 
-static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
+static bool IsFoldable(const MIR::FInstruction* Instr, int32 EntryPointIndex)
 {
 	// Instructions that use Phi values cannot be folded/inlined.
-	if (InstructionUsesPhiValue(Instr, Stage))
+	if (InstructionUsesPhiValue(Instr, EntryPointIndex))
 	{
 		return false;
 	}
@@ -229,12 +229,13 @@ static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
 	// Don't fold instructions that become very long to improve readability
 	switch (Instr->Kind)
 	{
-		case MIR::VK_VTPageTableRead: return false;
-		case MIR::VK_Call: return false;
-		default: break;
+		case MIR::VK_SetMaterialOutput:
+		case MIR::VK_VTPageTableRead:
+		case MIR::VK_Call:
+			return false;
+		default:
+			return true;
 	}
-
-	return true;
 }
 
 static FStringView GVector4SwizzleSubset[4] = { TEXTVIEW(".x"), TEXTVIEW(".xy"), TEXTVIEW(".xyz"), {} };
@@ -242,27 +243,30 @@ static FStringView GVector4SwizzleSubset[4] = { TEXTVIEW(".x"), TEXTVIEW(".xy"),
 struct FPrivate : FMaterialIRToHLSLTranslation
 {
 	// Utility for emitting HLSL code
-	FHLSLPrinter Printer; 
+	FHLSLPrinter Printer{}; 
 
 	// Number of local variables generated during translation.
 	int32 NumLocals{};
 	
 	// Mapping from instructions to their corresponding local variable index
 	// Used to map instructions that have more than one use to a local identifier like "_42".
-	TMap<const MIR::FInstruction*, uint32> InstrToLocalIndex;
+	TMap<const MIR::FInstruction*, uint32> InstrToLocalIndex{};
+
+	// The index of the current entry point being generated.
+	int32 CurrentEntryPointIndex{};
 
 	// Current material stage being translated (e.g., vertex, pixel)
-	MIR::EStage CurrentStage;
+	MIR::EStage CurrentStage{};
 
 	// Set when generating world position offset HLSL using previous frame data.
 	// Affects token replacement for <PREV> in external code, and code generation for certain external inputs.
 	bool bCompilingPreviousFrame = false;
 
 	// Generated HLSL for pixel attribute evaluation
-	FString PixelAttributesHLSL;
+	FString PixelAttributesHLSL{};
 	
 	// Generated HLSL for world position offset calculation
-	FString WorldPositionOffsetHLSL;
+	FString WorldPositionOffsetHLSL{};
 
 	// Generated HLSL for previous world position offset calculation
 	FString PreviousWorldPositionOffsetHLSL;
@@ -277,7 +281,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	{
 		for (EMaterialProperty Property : UMaterialAggregate::GetMaterialAttributesProperties())
 		{
-			if (!MIR::MaterialOutputEvaluatesInStage(Property, MIR::Stage_Pixel))
+			if (Property == MP_WorldPositionOffset)
 			{
 				continue;
 			}
@@ -290,69 +294,61 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 	}
 	
+	// Generates the full HLSL of the specified entry point.
+	const FMaterialIRModule::FEntryPoint& GenerateEntryPoint(int32 EntryPointIndex)
+	{
+		Printer = {};
+		Printer.Tabs = 1;
+		Printer << Indentation;
+
+		const FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+
+		CurrentEntryPointIndex = EntryPointIndex;
+		CurrentStage = EntryPoint.Stage;
+
+		LowerBlock(EntryPoint.RootBlock);
+
+		return EntryPoint;
+	}
+	
+	// Generates the HLSL that sets the outputs of the vertex stage.	
 	void GenerateVertexStageHLSL()
 	{
-		BeginStage(MIR::Stage_Vertex);
-
-		LowerBlock(Module->GetRootBlock(MIR::Stage_Vertex));
-
+		// Generate current frame vertex stage HLSL
+		GenerateEntryPoint(MIR::Stage_Vertex);
 		WorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
 
-		// Same as above, but with previous frame flag set.
+		// Generate previous frame vertex stage HLSL
 		bCompilingPreviousFrame = true;
-		BeginStage(MIR::Stage_Vertex);
-		LowerBlock(Module->GetRootBlock(MIR::Stage_Vertex));
+		GenerateEntryPoint(MIR::Stage_Vertex);
 		PreviousWorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
 		bCompilingPreviousFrame = false;
 	}
 
-	void GenerateOtherStageHLSL(MIR::EStage Stage)
+	// Generates the HLSL that sets the outputs of a non-vertex stage.
+	void GenerateNonVertexStageHLSL(MIR::EStage Stage)
 	{
-		BeginStage(Stage);
-
-		LowerBlock(Module->GetRootBlock(CurrentStage));
+		GenerateEntryPoint(Stage);
 
 		if (Stage == MIR::Stage_Pixel)
 		{
 			Printer << TEXTVIEW("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
-
-			if (Substrate::IsSubstrateEnabled())
-			{
-				Printer << TEXTVIEW("// Substrate normal and tangent") << NewLine;
-				Printer << TEXTVIEW("Parameters.SharedLocalBases.Normals[0] = TransformTangentNormalToWorld(Parameters.TangentToWorld, PixelMaterialInputs.Normal)") << EndOfStatement;
-				Printer << TEXTVIEW("#if MATERIAL_TANGENTSPACENORMAL") << NewLine;
-				Printer << TEXTVIEW("Parameters.SharedLocalBases.Normals[0] *= Parameters.TwoSidedSign") << EndOfStatement;
-				Printer << TEXTVIEW("#endif") << NewLine;
-				Printer << TEXTVIEW("Parameters.SharedLocalBases.Tangents[0] = Parameters.TangentToWorld[0]") << EndOfStatement;
-				Printer << TEXTVIEW("#if MATERIAL_TANGENTSPACENORMAL") << NewLine;
-				Printer << TEXTVIEW("Parameters.SharedLocalBases.Tangents[0] *= Parameters.TwoSidedSign") << EndOfStatement;
-				Printer << TEXTVIEW("#endif") << NewLine;
-				Printer << TEXTVIEW("Parameters.SharedLocalBases.Count = 1") << EndOfStatement;
-			}
 		}
 
 		EvaluateOtherMaterialAttributesHLSL[CurrentStage] = MoveTemp(Printer.Buffer);
 	}
 	
-	void BeginStage(MIR::EStage Stage)
-	{
-		Printer = {};
-		Printer.Tabs = 1;
-		Printer << Indentation;
-		CurrentStage = Stage;
-	}
-	
 	ENoOp LowerBlock(const MIR::FBlock& Block)
 	{
 		int32 OldNumLocals = NumLocals;
-		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next[CurrentStage])
+		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
 		{
-            if (Instr->NumUsers[CurrentStage] == 1 && IsFoldable(Instr, CurrentStage))
+            if (Instr->GetNumUsers(CurrentEntryPointIndex) == 1 && IsFoldable(Instr, CurrentEntryPointIndex))
 			{
                 continue;
             }
             
-			if (Instr->NumUsers[CurrentStage] >= 1 && !Instr->As<MIR::FCall>())
+			if (Instr->GetNumUsers(CurrentEntryPointIndex) >= 1 && !Instr->As<MIR::FCall>())
 			{
 				// Allocate a new local index for this instruction
 				uint32 LocalIndex = NumLocals++;
@@ -365,7 +361,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				
 				// If this instruction doesn't use a phi value, we'll immediately assign its local to its result so output the "="
 				// E.g., if Instr is a branch, we will set its value inside the generate "if" {} scopes, so no need for a "=" now.
-                if (!InstructionUsesPhiValue(Instr, CurrentStage))
+                if (!InstructionUsesPhiValue(Instr, CurrentEntryPointIndex))
 				{
                     Printer << TEXTVIEW(" = ");
                 }
@@ -404,7 +400,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		if (const MIR::FInstruction* Instr = MIR::AsInstruction(Value))
 		{ 
 			// If this instruction has only one user (dependant) and is foldable, then generate the full HLSL for the instruction in place.
-			if (Instr->NumUsers[CurrentStage] <= 1 && IsFoldable(Instr, CurrentStage))
+			if (Instr->GetNumUsers(CurrentEntryPointIndex) <= 1 && IsFoldable(Instr, CurrentEntryPointIndex))
 			{
 				Printer << LowerInstruction(Instr);
 			}
@@ -1281,15 +1277,15 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* Output)
+	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* SetMaterialOutput)
 	{
-		if (Output->Property == MP_WorldPositionOffset)
+		if (SetMaterialOutput->Property == MP_WorldPositionOffset)
 		{
 			Printer << TEXTVIEW("return ");
 		}
 		else
 		{
-			if (const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute(Output->Property))
+			if (const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute(SetMaterialOutput->Property))
 			{
 				Printer << TEXTVIEW("PixelMaterialInputs.") << PropertyAggregate->Name.ToString() << TEXTVIEW(" = ");
 			}
@@ -1298,36 +1294,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				UE_MIR_UNREACHABLE();
 			}			
 		}
-
-		if (Substrate::IsSubstrateEnabled())
-		{
-			// Lower to default value when Substrate is enabled
-			switch (Output->Property)
-			{
-				case MP_EmissiveColor:		Printer << TEXTVIEW("0"); break;
-				case MP_Opacity:			Printer << TEXTVIEW("1.0f"); break;
-				case MP_OpacityMask:		Printer << TEXTVIEW("1.0f"); break;
-				case MP_BaseColor:			Printer << TEXTVIEW("0"); break;
-				case MP_Metallic:			Printer << TEXTVIEW("0"); break;
-				case MP_Specular:			Printer << TEXTVIEW("0"); break;
-				case MP_Roughness:			Printer << TEXTVIEW("0"); break;
-				case MP_Anisotropy:			Printer << TEXTVIEW("0"); break;
-				case MP_Normal:				LowerValue(Output->Arg); break;
-				case MP_Tangent:			Printer << TEXTVIEW("0"); break;
-				case MP_SubsurfaceColor:	Printer << TEXTVIEW("0"); break;
-				case MP_AmbientOcclusion:	Printer << TEXTVIEW("1.0f"); break;
-				case MP_Refraction:			Printer << TEXTVIEW("0"); break;
-				case MP_PixelDepthOffset:	Printer << TEXTVIEW("0.0f"); break;
-				case MP_ShadingModel:		Printer << TEXTVIEW("0"); break;
-				case MP_SurfaceThickness:	Printer << TEXTVIEW("0.01f"); break;
-				case MP_Displacement:		Printer << TEXTVIEW("-1.0f"); break;
-				default: LowerValue(Output->Arg); break;
-			}
-		}
-		else
-		{
-			LowerValue(Output->Arg);
-		}
+			
+		LowerValue(SetMaterialOutput->Arg);
 	}
 
 	void LowerOperator(const MIR::FOperator* Operator)
@@ -1529,7 +1497,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerBranch(const MIR::FBranch* Branch)
 	{
-		if (IsFoldable(Branch, CurrentStage))
+		if (IsFoldable(Branch, CurrentEntryPointIndex))
 		{
 			if (Branch->TrueArg->Type.IsDouble())
 			{
@@ -1549,11 +1517,11 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		{
 			Printer << EndOfStatement;
 			Printer << TEXTVIEW("if (") << LowerValue(Branch->ConditionArg) << TEXTVIEW(")") << NewLine << OpenBrace;
-			Printer << LowerBlock(Branch->TrueBlock[CurrentStage]);
+			Printer << LowerBlock(Branch->TrueBlock[CurrentEntryPointIndex]);
 			Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->TrueArg) << EndOfStatement;
 			Printer << CloseBrace << NewLine;
 			Printer << TEXTVIEW("else") << NewLine << OpenBrace;
-			Printer << LowerBlock(Branch->FalseBlock[CurrentStage]);
+			Printer << LowerBlock(Branch->FalseBlock[CurrentEntryPointIndex]);
 			Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->FalseArg) << EndOfStatement;
 			Printer << CloseBrace;
 		}
@@ -2294,10 +2262,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		ensure(ShadingModels.IsValid());
 
 		// Logic from FHLSLMaterialTranslator::TranslateMaterial
-		bool bOpacityPropertyIsUsed = Module->IsMaterialPropertyUsed(MIR::EStage::Stage_Pixel, MP_Opacity);
+		bool bOpacityPropertyIsUsed = Module->IsMaterialPropertyUsed(MP_Opacity);
 
 		bool bUsesCurvature = Module->GetFeatureLevel() == ERHIFeatureLevel::ES3_1 &&
-			((ShadingModels.HasShadingModel(MSM_SubsurfaceProfile) && Module->IsMaterialPropertyUsed(MIR::EStage::Stage_Pixel, MP_CustomData0))
+			((ShadingModels.HasShadingModel(MSM_SubsurfaceProfile) && Module->IsMaterialPropertyUsed(MP_CustomData0))
 			|| (ShadingModels.HasShadingModel(MSM_Eye) && bOpacityPropertyIsUsed));
 
 		int32 NumActiveShadingModels = 0;
@@ -2467,8 +2435,8 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 	FPrivate Private{ *this };
 	Private.GeneratePixelAttributesHLSL();
 	Private.GenerateVertexStageHLSL();
-	Private.GenerateOtherStageHLSL(MIR::Stage_Pixel);
-	Private.GenerateOtherStageHLSL(MIR::Stage_Compute);
+	Private.GenerateNonVertexStageHLSL(MIR::Stage_Pixel);
+	Private.GenerateNonVertexStageHLSL(MIR::Stage_Compute);
 	Private.GenerateTemplateStringParameters(OutParameters);
 	Private.GenerateCustomFunctionsHLSL(OutParameters);
 	Private.GetShaderCompilerEnvironment(OutEnvironment);

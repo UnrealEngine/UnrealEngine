@@ -21,26 +21,42 @@ FMaterialIRModule::~FMaterialIRModule()
 
 void FMaterialIRModule::Empty()
 {
-	Allocator.Flush();
-	FMemory::Memset(RootBlocks, 0, sizeof(RootBlocks));
-
-	for (int32 i = 0; i < MIR::NumStages; ++i)
-	{
-		Outputs[i].Empty();
-	}
-
+	Errors.Empty();
+	ShadingModelsFromCompilation = {};
+	FunctionHLSLs.Empty();
+	ParameterCollections.Empty();
+	EnvironmentDefines.Empty();
+	UserStrings.Empty();
+	ParameterIdToData.Empty();
+	ParameterInfoToId.Empty();
+	Statistics = {};
+	MIR::ZeroArray(TArrayView<MIR::FValue*>{ PropertyValues, MP_MAX });
+	EntryPoints.Empty();
 	Values.Empty();
+	CompilationOutput = {};
+	Allocator.Flush();
 
-	// Reset module statistics.
+	// Initialize statistics used external input usage mask.
 	for (int i = 0; i < MIR::NumStages; ++i)
 	{
 		Statistics.ExternalInputUsedMask[i].Init(false, (int)MIR::EExternalInput::Count);
 	}
+}
 
-	Statistics.NumVertexTexCoords = 0;
-	Statistics.NumPixelTexCoords = 0;
+int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputs)
+{
+	uint32 Index = EntryPoints.Num();
 
-	Statistics.DynamicParticleParameterMask = 0;
+	EntryPoints.Push({
+		.Name = Name,
+		.Stage = Stage,
+		.RootBlock = {},
+		.Outputs = AllocateArray<MIR::FValue*>(NumOutputs),
+	});
+
+	MIR::ZeroArray(EntryPoints.Last().Outputs);
+
+	return Index;
 }
 
 FStringView FMaterialIRModule::InternString(FStringView InString)
@@ -87,17 +103,9 @@ void FMaterialIRModule::AddShadingModel(EMaterialShadingModel InShadingModel)
 	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);
 }
 
-// Similar to FHLSLMaterialTranslator::IsMaterialPropertyUsed.
-bool FMaterialIRModule::IsMaterialPropertyUsed(MIR::EStage Stage, EMaterialProperty InProperty) const
+bool FMaterialIRModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) const
 {
-	for (const MIR::FSetMaterialOutput* Output : GetOutputs(Stage))
-	{
-		if (Output->Property == InProperty)
-		{
-			return !Output->Arg->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
-		}
-	}
-	return false;
+	return PropertyValues[InProperty] && !PropertyValues[InProperty]->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
 }
 
 #endif // #if WITH_EDITOR

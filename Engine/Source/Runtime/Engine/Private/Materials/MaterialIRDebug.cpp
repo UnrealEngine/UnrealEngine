@@ -37,23 +37,28 @@ struct FDebugDumpIRUseGraphState
 			"edge [fontname=\"Consolas\"]\n\n"
 		));
 
-		for (int32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
+		for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
 		{
-			for (const FSetMaterialOutput* Output : Module.GetOutputs((MIR::EStage)StageIndex))
+			const FMaterialIRModule::FEntryPoint& EntryPoint = Module.GetEntryPoint(EntryPointIndex);
+
+			for (const FValue* Output : EntryPoint.Outputs)
 			{
-				ValueStack.Push(Output);
+				if (Output)
+				{
+					ValueStack.Push(Output);
+				}
 			}
 
 			while (!ValueStack.IsEmpty())
 			{
-				DumpValue((MIR::EStage)StageIndex, ValueStack.Pop());
+				DumpValue(EntryPointIndex, EntryPoint.Stage, ValueStack.Pop());
 			}
 		}
 
 		Out.Appendf(TEXT("\n}\n"));
 	}
 
-	void DumpValue(MIR::EStage Stage, const FValue* Value)
+	void DumpValue(uint32 EntryPointIndex, MIR::EStage Stage, const FValue* Value)
 	{
 		const bool bDumpInstructionSequence = CVarDumpMaterialIRUseGraph_EnableNext.GetValueOnAnyThread();
 
@@ -69,9 +74,9 @@ struct FDebugDumpIRUseGraphState
 		Out.Append(TEXT(">]\n"));
 
 		const FInstruction* Instr = AsInstruction(Value);
-		if (bDumpInstructionSequence && Instr && Instr->Next[Stage])
+		if (bDumpInstructionSequence && Instr && Instr->Linkage[EntryPointIndex].Next)
 		{
-			Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\"]\n"), Instr, Instr->Next[Stage]);
+			Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\"]\n"), Instr, Instr->Linkage[EntryPointIndex].Next);
 		}
 
 		int32 UseIndex = -1;
@@ -99,7 +104,7 @@ struct FDebugDumpIRUseGraphState
 			if (bDumpInstructionSequence && Instr)
 			{
 				const FInstruction* UseInstr = AsInstruction(Use);
-				if (UseInstr && UseInstr->Block[Stage] != Instr->Block[Stage])
+				if (UseInstr && UseInstr->Linkage[EntryPointIndex].Block != Instr->Linkage[EntryPointIndex].Block)
 				{
 					Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\", style=\"dashed\"]\n"), UseInstr, Instr);
 				}
@@ -209,31 +214,33 @@ struct FDebugDumpIRState
 	const FMaterialIRModule* Module{};
 
 	// Output string containing the generated result.
-	FString Out; 
+	FString Out{}; 
 
 	// String used for temporary operations. Clear before use.
-	FString Temp;
+	FString Temp{};
 
 	// Maps values to an incrementing id. Used to give values a "name" for future referencing (e.g. "%6")
-	TMap<const FValue*, uint32> ValueToIdMap;
+	TMap<const FValue*, uint32> ValueToIdMap{};
 
 	// Counter used to assign an id to encountered values.
-	uint32 InstrIdCounter = 0;
+	uint32 InstrIdCounter{};
 
 	// Array of encountered parameters. Used later on to generate the a recap of all referenced parameters.
-	TArray<TPair<uint32, const FValue*>> ReferencedParameters;
+	TArray<TPair<uint32, const FValue*>> ReferencedParameters{};
 	
 	// Array of encountered user HLSL functions.
-	TArray<const MIR::FFunctionHLSL*> ReferencedFunctionHLSLs;
+	TArray<const MIR::FFunctionHLSL*> ReferencedFunctionHLSLs{};
+
+	int32 CurrentEntryPointIndex{};
 
 	// Stage we're currently emitting to.
-	MIR::EStage CurrentStage;
+	MIR::EStage CurrentStage{};
 
 	// Prints a block of instructions to `Out`. Indentation indicates how many levels of indentation to put
 	// to the left of printed instruction.
 	void AppendBlock(const FBlock& Block, int32 Indentation)
 	{
-		for (FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next[CurrentStage])
+		for (FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
 		{
 			// Format the left column (e.g. "%4 = ") string if this instruction is referenceable.
 			Temp.Empty();
@@ -277,8 +284,8 @@ struct FDebugDumpIRState
 				Out.Appendf(TEXT("%s "), *Use->Type.GetSpelling());
 
 				// If this use is in a block different from current's, dump the block in "{}" first.
-				const FBlock* UseBlock = Instr->GetDesiredBlockForUse(CurrentStage, UseIndex);
-				if (UseBlock != Instr->Block[CurrentStage] && UseBlock->Instructions)
+				const FBlock* UseBlock = Instr->GetTargetBlockForUse(CurrentEntryPointIndex, UseIndex);
+				if (UseBlock != Instr->GetBlock(CurrentEntryPointIndex) && UseBlock->Instructions)
 				{
 					Out.Append(TEXT("{\n"));
 					AppendBlock(*UseBlock, Indentation + 1);
@@ -520,11 +527,14 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 
 	// Dump the IR instructions in the root block.
 	static const TCHAR* Header = TEXT("; Material \"%s\" translated IR dump\n\n");
-	for (int32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
+	for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
 	{
-		State.CurrentStage = (MIR::EStage)StageIndex;
-		State.Out.Appendf(TEXT("\n; Stage %d \"%s\"\n"), StageIndex, MIR::LexToString(State.CurrentStage));
-		State.AppendBlock(Module.GetRootBlock((MIR::EStage)StageIndex), 0);
+		const FMaterialIRModule::FEntryPoint& EntryPoint = Module.GetEntryPoint(EntryPointIndex);
+		State.Out.Appendf(TEXT("\n; Entry Point %d \"%s\" (stage \"%s\")\n"), EntryPointIndex, EntryPoint.Name.GetData(), MIR::LexToString(EntryPoint.Stage));
+
+		State.CurrentEntryPointIndex = EntryPointIndex;
+		State.CurrentStage = EntryPoint.Stage;
+		State.AppendBlock(EntryPoint.RootBlock, 0);
 	}
 
 	// Print referenced material parameters recap if any

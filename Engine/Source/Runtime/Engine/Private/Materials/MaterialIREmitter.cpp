@@ -1173,29 +1173,23 @@ FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
 
 FSetMaterialOutput* FEmitter::SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)
 {
-	FSetMaterialOutput Proto = MakePrototype<FSetMaterialOutput>({});
+	FSetMaterialOutput Proto = MakePrototype<FSetMaterialOutput>(FType::MakeVoid());
 	Proto.Property           = InProperty;
 	Proto.Arg                = Arg;
-
-	// Initialize the instruction block to the root of each stage it is evaluated in.
-	for (int i = 0; i < NumStages; ++i)
-	{
-		if (MaterialOutputEvaluatesInStage(InProperty, (EStage)i))
-		{
-			Proto.Block[i] = &Module->RootBlocks[i];
-		}
-	}
-
-	// Make the instruction
+	
 	FSetMaterialOutput* Instr = static_cast<FSetMaterialOutput*>(EmitPrototype(*this, Proto).Value);
 
 	// Add the instruction to list of outputs of the stages it is evaluated in.
-	for (int i = 0; i < NumStages; ++i)
+	if (InProperty == MP_WorldPositionOffset)
 	{
-		if (MaterialOutputEvaluatesInStage(InProperty, (EStage)i))
-		{
-			Module->Outputs[i].Add(Instr);
-		}
+		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs[0] = Instr;
+	}
+	else
+	{
+		int32 StageOutputIndex = UMaterialAggregate::MaterialPropertyToAttributeIndex(InProperty);
+		check(StageOutputIndex != -1);
+		Module->GetEntryPoint(MIR::Stage_Pixel).Outputs[StageOutputIndex] = Instr;
+		Module->GetEntryPoint(MIR::Stage_Compute).Outputs[StageOutputIndex] = Instr;
 	}
 
 	return Instr;
