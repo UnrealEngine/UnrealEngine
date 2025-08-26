@@ -268,10 +268,10 @@ public:
 	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
 
 	/** Gets whether or not we stop playing when jumping to start or end. */
-	bool GetStopPlayingWhenJumpingToStartOrEnd() const;
+	UE_API bool GetStopPlayingWhenJumpingToStartOrEnd() const;
 
 	/** Sets whether or not we stop playing when jumping to start or end. */
-	void SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue);
+	UE_API void SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue);
 
 	/** Gets whether or not to link the curve editor time range. */
 	UE_API bool GetLinkCurveEditorTimeRange() const;

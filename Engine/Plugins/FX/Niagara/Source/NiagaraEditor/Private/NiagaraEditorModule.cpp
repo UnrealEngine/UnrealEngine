@@ -2320,6 +2320,7 @@ void FNiagaraEditorModule::RegisterSettings()
 	if (SettingsModule != nullptr)
 	{
 		SequencerSettings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("NiagaraSequenceEditor"));
+		SequencerSettings->SetStopPlayingWhenJumpingToStartOrEnd(true);
 
 		SettingsModule->RegisterSettings("Editor", "ContentEditors", "NiagaraSequenceEditor",
 			LOCTEXT("NiagaraSequenceEditorSettingsName", "Niagara Sequence Editor"),
