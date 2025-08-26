@@ -37,6 +37,7 @@
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
+#include "Insights/TimingProfiler/GraphTracks/TimingGraphSeries.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/ViewModels/CounterAggregator.h"
@@ -2277,7 +2278,7 @@ void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor)
 
 	const uint32 CounterId = StatsNode.GetCounterId();
 	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
-	
+
 	TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
 	if (CounterSeries.IsValid())
 	{
@@ -2286,7 +2287,7 @@ void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-	
+
 void SStatsView::SetRandomColorToNode(FStatsNode& StatsNode) const
 {
 	uint64 Time = FPlatformTime::Cycles64();
@@ -2303,7 +2304,7 @@ void SStatsView::SetRandomColorToNode(FStatsNode& StatsNode) const
 
 	const uint32 CounterId = StatsNode.GetCounterId();
 	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
-	
+
 	TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
 	if (CounterSeries.IsValid())
 	{

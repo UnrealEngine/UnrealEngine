@@ -11,82 +11,23 @@
 
 namespace UE::Insights::TimingProfiler
 {
-	struct FFrameStatsCachedEvent;
-	class STimingView;
-}
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
+struct FFrameStatsCachedEvent;
+class STimingView;
 
-/** The delegate to be invoked when a series visibility is changed. */
-DECLARE_MULTICAST_DELEGATE_OneParam(FSeriesVisibilityChangedDelegate, bool bOnOff);
-
-class FTimingGraphSeries : public FGraphSeries
-{
-	INSIGHTS_DECLARE_RTTI(FTimingGraphSeries, FGraphSeries)
-
-public:
-	enum class ESeriesType
-	{
-		Frame,
-		Timer,
-		StatsCounter,
-		FrameStatsTimer
-	};
-
-	struct FSimpleTimingEvent
-	{
-		double StartTime;
-		double Duration;
-	};
-
-public:
-	explicit FTimingGraphSeries(FTimingGraphSeries::ESeriesType Type);
-	virtual ~FTimingGraphSeries();
-
-	virtual FString FormatValue(double Value) const override;
-
-	static bool CompareEventsByStartTime(const FSimpleTimingEvent& EventA, const FSimpleTimingEvent& EventB)
-	{
-		return EventA.StartTime < EventB.StartTime;
-	}
-
-	virtual void SetVisibility(bool bOnOff) override;
-
-public:
-	ESeriesType Type;
-	union
-	{
-		uint32 TimerId;
-		uint32 CounterId;
-	};
-
-	ETraceFrameType FrameType;
-	double CachedSessionDuration;
-	TArray<FSimpleTimingEvent> CachedEvents; // used by Timer series
-	TArray<UE::Insights::TimingProfiler::FFrameStatsCachedEvent> FrameStatsCachedEvents; // used by Frame Stats Timer series
-	uint32 CachedTimelinesNum = 0; // the number of timelines used to gather the data
-
-	bool bIsTime; // the unit for values is [second]
-	bool bIsMemory; // the unit for value is [byte]
-	bool bIsFloatingPoint; // for stats counters
-
-	FSeriesVisibilityChangedDelegate VisibilityChangedDelegate;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
+class FTimingGraphSeries;
 
 class FTimingGraphTrack : public FGraphTrack
 {
 	INSIGHTS_DECLARE_RTTI(FTimingGraphTrack, FGraphTrack)
 
 public:
-	FTimingGraphTrack(TSharedPtr<UE::Insights::TimingProfiler::STimingView> InTimingView);
+	FTimingGraphTrack(TSharedPtr<STimingView> InTimingView);
 	virtual ~FTimingGraphTrack();
 
 	virtual void Update(const ITimingTrackUpdateContext& Context) override;
 
 	void AddDefaultFrameSeries();
-
 	TSharedPtr<FTimingGraphSeries> GetFrameSeries(ETraceFrameType FrameType);
 
 	TSharedPtr<FTimingGraphSeries> GetTimerSeries(uint32 TimerId);
@@ -104,15 +45,14 @@ public:
 	bool HasAnySeriesForTimer(uint32 TimerId) const;
 	uint32 GetNumSeriesForTimer(uint32 TimerId) const;
 
-protected:
-	void UpdateFrameSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);
-	void UpdateTimerSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);
-	void UpdateFrameStatsTimerSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);
-	void UpdateStatsCounterSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);
-
-	TSharedPtr<UE::Insights::TimingProfiler::FThreadTimingSharedState> GetThreadTimingSharedState() const;
 	void GetVisibleTimelineIndexes(TSet<uint32>& TimelineIndexes);
 	void GetVisibleCpuSamplingThreads(TSet<uint32>& Threads);
+
+private:
+	void RegisterTimingViewCallbacks();
+	void UnregisterTimingViewCallbacks();
+
+	TSharedPtr<FThreadTimingSharedState> GetThreadTimingSharedState() const;
 
 	virtual void DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const override;
 
@@ -129,8 +69,8 @@ private:
 	FDelegateHandle GameFrameSeriesVisibilityHandle;
 	FDelegateHandle RenderingFrameSeriesVisibilityHandle;
 
-	TWeakPtr<UE::Insights::TimingProfiler::STimingView> TimingView;
+	TWeakPtr<STimingView> TimingView;
 	bool bNotifyTimersOnDestruction;
 };
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
+} // namespace UE::Insights::TimingProfiler

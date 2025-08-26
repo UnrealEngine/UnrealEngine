@@ -11,6 +11,7 @@
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
+#include "Insights/TimingProfiler/GraphTracks/TimingGraphSeries.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
@@ -574,7 +575,7 @@ bool STimingProfilerWindow::GetTimerColor(uint32 TimerId, FLinearColor& OutColor
 		OutColor = *TimerColors.Find(TimerId);
 		return true;
 	}
-	
+
 	return false;
 }
 
@@ -584,16 +585,20 @@ void STimingProfilerWindow::SetTimerColor(uint32 TimerId, FLinearColor Color)
 {
 	TimerColors.Add(TimerId, Color);
 	const FLinearColor BorderColor(Color.R + 0.4f, Color.G + 0.4f, Color.B + 0.4f, 1.0f);
-	
+
 	if (TimingView.IsValid())
 	{
-		for (const TSharedPtr<FGraphSeries>& Series : TimingView->GetMainTimingGraphTrack()->GetSeries())
+		TSharedPtr<FTimingGraphTrack> GraphTrack = TimingView->GetMainTimingGraphTrack();
+		if (GraphTrack.IsValid())
 		{
-			if (Series->Is<FTimingGraphSeries>())
+			for (const TSharedPtr<FGraphSeries>& Series : GraphTrack->GetSeries())
 			{
-				if (Series->As<FTimingGraphSeries>().TimerId == TimerId)
+				if (Series->Is<FTimingGraphSeries>())
 				{
-					Series->SetColor(Color, BorderColor);
+					if (Series->As<FTimingGraphSeries>().IsTimer(TimerId))
+					{
+						Series->SetColor(Color, BorderColor);
+					}
 				}
 			}
 		}

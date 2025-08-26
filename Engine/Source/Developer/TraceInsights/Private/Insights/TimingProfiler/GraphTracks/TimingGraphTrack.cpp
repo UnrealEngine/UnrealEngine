@@ -2,137 +2,28 @@
 
 #include "TimingGraphTrack.h"
 
-#include "Algo/BinarySearch.h"
-
-// TraceServices
-#include "Common/ProviderLock.h"
-#include "TraceServices/Model/Counters.h"
-#include "TraceServices/Model/Frames.h"
-#include "TraceServices/Model/StackSamples.h"
-#include "TraceServices/Model/TimingProfiler.h"
-
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
+#include "Insights/TimingProfiler/GraphTracks/CounterGraphSeries.h"
+#include "Insights/TimingProfiler/GraphTracks/FrameGraphSeries.h"
+#include "Insights/TimingProfiler/GraphTracks/FrameStatsTimerGraphSeries.h"
+#include "Insights/TimingProfiler/GraphTracks/TimerGraphSeries.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
-#include "Insights/TimingProfiler/ViewModels/FrameStatsHelper.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/ViewModels/AxisViewportDouble.h"
-#include "Insights/ViewModels/GraphTrackBuilder.h"
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
 
-#define LOCTEXT_NAMESPACE "GraphTrack"
+#define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FTimingGraphTrack"
 
-INSIGHTS_IMPLEMENT_RTTI(FTimingGraphSeries)
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FTimingGraphSeries
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FTimingGraphSeries::FTimingGraphSeries(FTimingGraphSeries::ESeriesType InType)
-	: FGraphSeries()
-	, Type(InType)
-	, TimerId(0)
-	, CachedSessionDuration(0.0)
-	, CachedEvents()
-	, bIsTime(InType == FTimingGraphSeries::ESeriesType::Frame ||
-			  InType == FTimingGraphSeries::ESeriesType::Timer ||
-			  InType == FTimingGraphSeries::ESeriesType::FrameStatsTimer)
-	, bIsMemory(false)
-	, bIsFloatingPoint(false)
+namespace UE::Insights::TimingProfiler
 {
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FTimingGraphSeries::~FTimingGraphSeries()
-{
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FString FTimingGraphSeries::FormatValue(double Value) const
-{
-	using namespace UE::Insights;
-
-	switch (Type)
-	{
-	case FTimingGraphSeries::ESeriesType::Frame:
-		return FString::Printf(TEXT("%s (%g fps)"), *FormatTimeAuto(Value), 1.0 / Value);
-
-	case FTimingGraphSeries::ESeriesType::Timer:
-	case FTimingGraphSeries::ESeriesType::FrameStatsTimer:
-		return FormatTimeAuto(Value);
-
-	case FTimingGraphSeries::ESeriesType::StatsCounter:
-		if (bIsTime)
-		{
-			return FormatTimeAuto(Value);
-		}
-		else if (bIsMemory)
-		{
-			const int64 MemValue = static_cast<int64>(Value);
-			if (MemValue > 0)
-			{
-				if (MemValue < 1024)
-				{
-					return FString::Printf(TEXT("%s bytes"), *FText::AsNumber(MemValue).ToString());
-				}
-				else
-				{
-					FNumberFormattingOptions FormattingOptions;
-					FormattingOptions.MaximumFractionalDigits = 2;
-					return FString::Printf(TEXT("%s (%s bytes)"), *FText::AsMemory(MemValue, &FormattingOptions).ToString(), *FText::AsNumber(MemValue).ToString());
-				}
-			}
-			else if (MemValue == 0)
-			{
-				return TEXT("0");
-			}
-			else
-			{
-				if (-MemValue < 1024)
-				{
-					return FString::Printf(TEXT("-%s bytes"), *FText::AsNumber(-MemValue).ToString());
-				}
-				else
-				{
-					FNumberFormattingOptions FormattingOptions;
-					FormattingOptions.MaximumFractionalDigits = 2;
-					return FString::Printf(TEXT("-%s (-%s bytes)"), *FText::AsMemory(-MemValue, &FormattingOptions).ToString(), *FText::AsNumber(-MemValue).ToString());
-				}
-			}
-		}
-		else if (bIsFloatingPoint)
-		{
-			return FString::Printf(TEXT("%g"), Value);
-		}
-		else
-		{
-			const int64 Int64Value = static_cast<int64>(Value);
-			return FText::AsNumber(Int64Value).ToString();
-		}
-	}
-
-	return FGraphSeries::FormatValue(Value);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimingGraphSeries::SetVisibility(bool bOnOff)
-{
-	FGraphSeries::SetVisibility(bOnOff);
-
-	VisibilityChangedDelegate.Broadcast(bOnOff);
-}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FTimingGraphTrack
@@ -142,7 +33,7 @@ INSIGHTS_IMPLEMENT_RTTI(FTimingGraphTrack)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FTimingGraphTrack::FTimingGraphTrack(TSharedPtr<UE::Insights::TimingProfiler::STimingView> InTimingView)
+FTimingGraphTrack::FTimingGraphTrack(TSharedPtr<STimingView> InTimingView)
 	: FGraphTrack()
 	, TimingView(InTimingView)
 {
@@ -164,13 +55,7 @@ FTimingGraphTrack::~FTimingGraphTrack()
 {
 	if (OnTrackVisibilityChangedHandle.IsValid())
 	{
-		TSharedPtr<UE::Insights::TimingProfiler::STimingView> TimingViewPtr = TimingView.Pin();
-		if (TimingView.IsValid())
-		{
-			TimingViewPtr->OnTrackVisibilityChanged().Remove(OnTrackVisibilityChangedHandle);
-			TimingViewPtr->OnTrackAdded().Remove(OnTrackAddedHandle);
-			TimingViewPtr->OnTrackRemoved().Remove(OnTrackRemovedHandle);
-		}
+		UnregisterTimingViewCallbacks();
 	}
 
 	if (GameFrameSeriesVisibilityHandle.IsValid())
@@ -191,31 +76,82 @@ FTimingGraphTrack::~FTimingGraphTrack()
 		}
 	}
 
-	using namespace UE::Insights::TimingProfiler;
-
 	if (bNotifyTimersOnDestruction)
 	{
 		TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 		if (ProfilerWindow.IsValid())
 		{
-			TArray<TSharedPtr<FTimingGraphSeries>> TimerSeries;
+			TArray<uint32> TimerIds;
 			for (TSharedPtr<FGraphSeries>& Series : AllSeries)
 			{
-				TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-				if (TimingSeries.IsValid() &&
-					(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer ||
-					 TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer))
+				if (Series->Is<FTimerGraphSeries>())
 				{
-					TimerSeries.Add(TimingSeries);
+					TimerIds.Add(Series->As<FTimerGraphSeries>().GetTimerId());
+				}
+				else if (Series->Is<FFrameStatsTimerGraphSeries>())
+				{
+					TimerIds.Add(Series->As<FFrameStatsTimerGraphSeries>().GetTimerId());
 				}
 			}
 			AllSeries.Reset();
-			for (TSharedPtr<FTimingGraphSeries>& TimingSeries : TimerSeries)
+			for (uint32 TimerId : TimerIds)
 			{
-				ProfilerWindow->OnTimerAddedToGraphsChanged(TimingSeries->TimerId);
+				ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
 			}
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingGraphTrack::RegisterTimingViewCallbacks()
+{
+	TSharedPtr<STimingView> TimingViewPtr = TimingView.Pin();
+	if (TimingViewPtr.IsValid())
+	{
+		auto OnTrackAddedRemovedLambda =
+			[this](const TSharedPtr<const FBaseTimingTrack> Track)
+			{
+				if (Track->Is<FThreadTimingTrack>())
+				{
+					// If there are more series than the default frame series.
+					if (AllSeries.Num() > ETraceFrameType::TraceFrameType_Count)
+					{
+						SetDirtyFlag();
+					}
+				}
+			};
+
+		OnTrackAddedHandle = TimingViewPtr->OnTrackAdded().AddLambda(OnTrackAddedRemovedLambda);
+		OnTrackRemovedHandle = TimingViewPtr->OnTrackRemoved().AddLambda(OnTrackAddedRemovedLambda);
+
+		OnTrackVisibilityChangedHandle = TimingViewPtr->OnTrackVisibilityChanged().AddLambda(
+			[this]()
+			{
+				// If there are more series than the default frame series.
+				if (AllSeries.Num() > ETraceFrameType::TraceFrameType_Count)
+				{
+					SetDirtyFlag();
+				}
+			});
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingGraphTrack::UnregisterTimingViewCallbacks()
+{
+	TSharedPtr<STimingView> TimingViewPtr = TimingView.Pin();
+	if (TimingView.IsValid())
+	{
+		TimingViewPtr->OnTrackAdded().Remove(OnTrackAddedHandle);
+		TimingViewPtr->OnTrackRemoved().Remove(OnTrackRemovedHandle);
+		TimingViewPtr->OnTrackVisibilityChanged().Remove(OnTrackVisibilityChangedHandle);
+	}
+
+	OnTrackAddedHandle.Reset();
+	OnTrackRemovedHandle.Reset();
+	OnTrackVisibilityChangedHandle.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -226,29 +162,7 @@ void FTimingGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 
 	if (!OnTrackVisibilityChangedHandle.IsValid())
 	{
-		TSharedPtr<UE::Insights::TimingProfiler::STimingView> TimingViewPtr = TimingView.Pin();
-		if (TimingViewPtr.IsValid())
-		{
-			auto OnTrackAddedRemovedLamda = [this](const TSharedPtr<const FBaseTimingTrack> Track)
-			{
-				if (Track->Is<UE::Insights::TimingProfiler::FThreadTimingTrack>())
-				{
-					// If there are more series than the default frame series.
-					if (this->AllSeries.Num() > ETraceFrameType::TraceFrameType_Count)
-					{
-						this->SetDirtyFlag();
-					}
-				}
-			};
-
-			OnTrackAddedHandle = TimingViewPtr->OnTrackAdded().AddLambda(OnTrackAddedRemovedLamda);
-			OnTrackRemovedHandle = TimingViewPtr->OnTrackRemoved().AddLambda(OnTrackAddedRemovedLamda);
-
-			OnTrackVisibilityChangedHandle = TimingViewPtr->OnTrackVisibilityChanged().AddLambda([this]()
-				{
-					this->SetDirtyFlag();
-				});
-		}
+		RegisterTimingViewCallbacks();
 	}
 
 	const bool bIsEntireGraphTrackDirty = IsDirty() || Context.GetViewport().IsHorizontalViewportDirty();
@@ -277,30 +191,14 @@ void FTimingGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 
 		for (TSharedPtr<FGraphSeries>& Series : AllSeries)
 		{
-			if (Series->IsVisible() && (bIsEntireGraphTrackDirty || Series->IsDirty()))
+			if (Series->IsVisible() &&
+				(bIsEntireGraphTrackDirty || Series->IsDirty()) &&
+				Series->Is<FTimingGraphSeries>())
 			{
 				// Clear the flag before updating, because the update itself may further need to set the series as dirty.
 				Series->ClearDirtyFlag();
 
-				TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-				switch (TimingSeries->Type)
-				{
-				case FTimingGraphSeries::ESeriesType::Frame:
-					UpdateFrameSeries(*TimingSeries, Viewport);
-					break;
-
-				case FTimingGraphSeries::ESeriesType::Timer:
-					UpdateTimerSeries(*TimingSeries, Viewport);
-					break;
-
-				case FTimingGraphSeries::ESeriesType::FrameStatsTimer:
-					UpdateFrameStatsTimerSeries(*TimingSeries, Viewport);
-					break;
-
-				case FTimingGraphSeries::ESeriesType::StatsCounter:
-					UpdateStatsCounterSeries(*TimingSeries, Viewport);
-					break;
-				}
+				Series->As<FTimingGraphSeries>().Update(*this, Viewport);
 			}
 		}
 
@@ -314,86 +212,49 @@ void FTimingGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 
 void FTimingGraphTrack::AddDefaultFrameSeries()
 {
-	const FInsightsSettings& Settings = UE::Insights::FInsightsManager::Get()->GetSettings();
-	TSharedPtr<UE::Insights::TimingProfiler::STimingView> TimingViewPtr = TimingView.Pin();
+	TSharedPtr<STimingView> TimingViewPtr = TimingView.Pin();
 
-	TSharedRef<FTimingGraphSeries> GameFramesSeries = MakeShared<FTimingGraphSeries>(FTimingGraphSeries::ESeriesType::Frame);
-	GameFramesSeries->SetName(TEXT("Game Frames"));
-	GameFramesSeries->SetDescription(TEXT("Duration of Game frames"));
-	GameFramesSeries->SetColor(FLinearColor(0.3f, 0.3f, 1.0f, 1.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
-	GameFramesSeries->FrameType = TraceFrameType_Game;
-	GameFramesSeries->SetBaselineY(SharedValueViewport.GetBaselineY());
-	GameFramesSeries->SetScaleY(SharedValueViewport.GetScaleY());
-	GameFramesSeries->EnableSharedViewport();
-	if (TimingViewPtr.IsValid() && TimingViewPtr->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
+	TSharedRef<FFrameGraphSeries> GameFramesSeries = CreateGameFrameGraphSeries(SharedValueViewport);
+	TSharedRef<FFrameGraphSeries> RenderingFramesSeries = CreateRenderingFrameGraphSeries(SharedValueViewport);
+
+	if (TimingViewPtr.IsValid() &&
+		TimingViewPtr->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 	{
+		const FInsightsSettings& Settings = UE::Insights::FInsightsManager::Get()->GetSettings();
+
 		GameFramesSeries->SetVisibility(Settings.GetTimingViewMainGraphShowGameFrames());
-		GameFrameSeriesVisibilityHandle = GameFramesSeries->VisibilityChangedDelegate.AddLambda([](bool bOnOff)
+		GameFrameSeriesVisibilityHandle = GameFramesSeries->VisibilityChangedDelegate.AddLambda(
+			[](bool bOnOff)
 			{
 				FInsightsSettings& Settings = UE::Insights::FInsightsManager::Get()->GetSettings();
 				Settings.SetAndSaveTimingViewMainGraphShowGameFrames(bOnOff);
 			});
-	}
-	AllSeries.Add(GameFramesSeries);
 
-	TSharedRef<FTimingGraphSeries> RenderingFramesSeries = MakeShared<FTimingGraphSeries>(FTimingGraphSeries::ESeriesType::Frame);
-	RenderingFramesSeries->SetName(TEXT("Rendering Frames"));
-	RenderingFramesSeries->SetDescription(TEXT("Duration of Rendering frames"));
-	RenderingFramesSeries->SetColor(FLinearColor(1.0f, 0.3f, 0.3f, 1.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
-	RenderingFramesSeries->FrameType = TraceFrameType_Rendering;
-	RenderingFramesSeries->SetBaselineY(SharedValueViewport.GetBaselineY());
-	RenderingFramesSeries->SetScaleY(SharedValueViewport.GetScaleY());
-	RenderingFramesSeries->EnableSharedViewport();
-	if (TimingViewPtr.IsValid() && TimingViewPtr->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
-	{
 		RenderingFramesSeries->SetVisibility(Settings.GetTimingViewMainGraphShowRenderingFrames());
-		RenderingFrameSeriesVisibilityHandle = RenderingFramesSeries->VisibilityChangedDelegate.AddLambda([](bool bOnOff)
+		RenderingFrameSeriesVisibilityHandle = RenderingFramesSeries->VisibilityChangedDelegate.AddLambda(
+			[](bool bOnOff)
 			{
 				FInsightsSettings& Settings = UE::Insights::FInsightsManager::Get()->GetSettings();
 				Settings.SetAndSaveTimingViewMainGraphShowRenderingFrames(bOnOff);
 			});
 	}
-	AllSeries.Add(RenderingFramesSeries);
+
+	AllSeries.Add(GameFramesSeries.ToSharedPtr());
+	AllSeries.Add(RenderingFramesSeries.ToSharedPtr());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetFrameSeries(ETraceFrameType FrameType)
 {
-	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate([FrameType](const TSharedPtr<FGraphSeries>& Series)
+	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate(
+		[FrameType]
+		(const TSharedPtr<FGraphSeries>& Series)
 		{
-			const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::Frame && TimingSeries->FrameType == FrameType;
+			return Series->Is<FFrameGraphSeries>() &&
+				   Series->As<FFrameGraphSeries>().GetFrameType() == FrameType;
 		});
 	return (Ptr != nullptr) ? StaticCastSharedPtr<FTimingGraphSeries>(*Ptr) : nullptr;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimingGraphTrack::UpdateFrameSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport)
-{
-	FGraphTrackBuilder Builder(*this, Series, Viewport);
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid())
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::IFrameProvider& FramesProvider = ReadFrameProvider(*Session.Get());
-
-		const TArray64<double>& FrameStartTimes = FramesProvider.GetFrameStartTimes(Series.FrameType);
-
-		const int64 StartLowerBound = Algo::LowerBound(FrameStartTimes, Viewport.GetStartTime());
-		const uint64 StartIndex = (StartLowerBound > 1) ? StartLowerBound - 2 : 0;
-
-		const int64 EndLowerBound = Algo::LowerBound(FrameStartTimes, Viewport.GetEndTime());
-		const uint64 EndIndex = EndLowerBound + 1;
-
-		FramesProvider.EnumerateFrames(Series.FrameType, StartIndex, EndIndex, [&Builder](const TraceServices::FFrame& Frame)
-		{
-			//TODO: add a "frame converter" (i.e. to fps, milliseconds or seconds)
-			const double Duration = Frame.EndTime - Frame.StartTime;
-			Builder.AddEvent(Frame.StartTime, Duration, Duration);
-		});
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -402,11 +263,13 @@ void FTimingGraphTrack::UpdateFrameSeries(FTimingGraphSeries& Series, const FTim
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetTimerSeries(uint32 TimerId)
 {
-	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate([TimerId](const TSharedPtr<FGraphSeries>& Series)
-	{
-		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		return TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer && TimingSeries->TimerId == TimerId;
-	});
+	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate(
+		[TimerId]
+		(const TSharedPtr<FGraphSeries>& Series)
+		{
+			return Series->Is<FTimerGraphSeries>() &&
+				   Series->As<FTimerGraphSeries>().GetTimerId() == TimerId;
+		});
 	return (Ptr != nullptr) ? StaticCastSharedPtr<FTimingGraphSeries>(*Ptr) : nullptr;
 }
 
@@ -414,155 +277,35 @@ TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetTimerSeries(uint32 TimerId)
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::AddTimerSeries(uint32 TimerId, FLinearColor Color)
 {
-	TSharedRef<FTimingGraphSeries> Series = MakeShared<FTimingGraphSeries>(FTimingGraphSeries::ESeriesType::Timer);
+	TSharedRef<FTimerGraphSeries> NewSeries = MakeShared<FTimerGraphSeries>(TimerId);
+	FTimerGraphSeries& Series = *NewSeries;
 
-	Series->SetName(TEXT("<Timer>"));
-	Series->SetDescription(TEXT("Timer series"));
+	Series.SetName(TEXT("<Timer>"));
+	Series.SetDescription(TEXT("Timer series"));
 
 	const FLinearColor BorderColor(Color.R + 0.4f, Color.G + 0.4f, Color.B + 0.4f, 1.0f);
-	Series->SetColor(Color, BorderColor);
-
-	Series->TimerId = TimerId;
-	//Series->CpuOrGpu = ;
-	//Series->TimelineIndex = ;
+	Series.SetColor(Color, BorderColor);
 
 	// Use shared viewport.
-	Series->SetBaselineY(SharedValueViewport.GetBaselineY());
-	Series->SetScaleY(SharedValueViewport.GetScaleY());
-	Series->EnableSharedViewport();
+	Series.SetBaselineY(SharedValueViewport.GetBaselineY());
+	Series.SetScaleY(SharedValueViewport.GetScaleY());
+	Series.EnableSharedViewport();
 
-	Series->CachedSessionDuration = 0.0;
-
-	AllSeries.Add(Series);
-	return Series;
+	AllSeries.Add(NewSeries);
+	return NewSeries;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimingGraphTrack::RemoveTimerSeries(uint32 TimerId)
 {
-	AllSeries.RemoveAll([TimerId](const TSharedPtr<FGraphSeries>& Series)
-	{
-		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		return TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer && TimingSeries->TimerId == TimerId;
-	});
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimingGraphTrack::UpdateTimerSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport)
-{
-	FGraphTrackBuilder Builder(*this, Series, Viewport);
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid())
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		TSet<uint32> Timelines;
-		GetVisibleTimelineIndexes(Timelines);
-		TSet<uint32> VisibleStackThreads;
-		GetVisibleCpuSamplingThreads(VisibleStackThreads);
-
-		const double SessionDuration = Session->GetDurationSeconds();
-		if (Series.CachedSessionDuration != SessionDuration || Series.CachedTimelinesNum != Timelines.Num())
+	AllSeries.RemoveAll(
+		[TimerId]
+		(const TSharedPtr<FGraphSeries>& Series)
 		{
-			Series.CachedSessionDuration = SessionDuration;
-
-			const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-			const TraceServices::ITimingProfilerTimerReader* TimerReader;
-			TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-			const uint32 TimelineCount = TimingProfilerProvider.GetTimelineCount();
-			uint32 NumTimelinesContainingEvent = 0;
-
-			Series.CachedTimelinesNum = Timelines.Num();
-			Series.CachedEvents.Empty();
-
-			auto TimelineCallback = [SessionDuration, &Series, TimerReader, &Viewport, &NumTimelinesContainingEvent](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				TArray<TArray<FTimingGraphSeries::FSimpleTimingEvent>> Events;
-				TraceServices::ITimingProfilerTimeline::EnumerateAsyncParams Params;
-				Params.IntervalStart = 0;
-				Params.IntervalEnd = SessionDuration;
-				Params.Resolution = 0.0;
-				Params.SetupCallback = [&Events](uint32 NumTasks)
-					{
-						Events.AddDefaulted(NumTasks);
-					};
-				Params.EventRangeCallback = [&Events, TimerReader, &Series](double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
-					{
-						const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
-						if (ensure(Timer != nullptr))
-						{
-							if (Timer->Id == Series.TimerId)
-							{
-								const double Duration = EndTime - StartTime;
-								Events[TaskIndex].Add({ StartTime, Duration });
-							}
-						}
-						return TraceServices::EEventEnumerate::Continue;
-					};
-
-				Timeline.EnumerateEventsDownSampledAsync(Params);
-
-				int32 NumOfCachedEvents = Series.CachedEvents.Num();
-				for (auto& Array : Events) //-V1078
-				{
-					for (auto& Event : Array) //-V1078
-					{
-						Series.CachedEvents.Add(Event);
-					}
-
-					Array.Empty();
-				}
-
-				if (NumOfCachedEvents != Series.CachedEvents.Num())
-				{
-					++NumTimelinesContainingEvent;
-				}
-			};
-
-			for (uint32 TimelineIndex : Timelines)
-			{
-				TimingProfilerProvider.ReadTimeline(TimelineIndex, TimelineCallback);
-			}
-
-			const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
-			if (VisibleStackThreads.Num() > 0 && StackSamplesProvider)
-			{
-				for (uint32 ThreadId : VisibleStackThreads)
-				{
-					TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
-					const TraceServices::ITimingProfilerProvider::Timeline& Timeline = *StackSamplesProvider->GetTimeline(ThreadId);
-					TimelineCallback(Timeline);
-				}
-			}
-
-			//If events come from multiple timelines, we have to sort the whole thing.
-			//If they come from a single timeline, they are already sorted.
-			if (NumTimelinesContainingEvent > 1)
-			{
-				Series.CachedEvents.Sort(&FTimingGraphSeries::CompareEventsByStartTime);
-			}
-		}
-
-		int32 StartIndex = Algo::UpperBoundBy(Series.CachedEvents, Viewport.GetStartTime(), &FTimingGraphSeries::FSimpleTimingEvent::StartTime);
-		if (StartIndex > 0)
-		{
-			StartIndex--;
-		}
-		int32 EndIndex = Algo::UpperBoundBy(Series.CachedEvents, Viewport.GetEndTime(), &FTimingGraphSeries::FSimpleTimingEvent::StartTime);
-		if (EndIndex < Series.CachedEvents.Num())
-		{
-			EndIndex++;
-		}
-		for (int32 Index = StartIndex; Index < EndIndex; ++Index)
-		{
-			const FTimingGraphSeries::FSimpleTimingEvent& Event = Series.CachedEvents[Index];
-			Builder.AddEvent(Event.StartTime, Event.Duration, Event.Duration);
-		}
-	}
+			return Series->Is<FTimerGraphSeries>() &&
+				   Series->As<FTimerGraphSeries>().GetTimerId() == TimerId;
+		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -571,12 +314,13 @@ void FTimingGraphTrack::UpdateTimerSeries(FTimingGraphSeries& Series, const FTim
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetFrameStatsTimerSeries(uint32 TimerId, ETraceFrameType FrameType)
 {
-	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate([TimerId, FrameType](const TSharedPtr<FGraphSeries>& Series)
+	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate(
+		[TimerId, FrameType]
+		(const TSharedPtr<FGraphSeries>& Series)
 		{
-			const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer &&
-				   TimingSeries->TimerId == TimerId &&
-				   TimingSeries->FrameType == FrameType;
+			return Series->Is<FFrameStatsTimerGraphSeries>() &&
+				   Series->As<FFrameStatsTimerGraphSeries>().GetTimerId() == TimerId &&
+				   Series->As<FFrameStatsTimerGraphSeries>().GetFrameType() == FrameType;
 		});
 	return (Ptr != nullptr) ? StaticCastSharedPtr<FTimingGraphSeries>(*Ptr) : nullptr;
 }
@@ -585,111 +329,51 @@ TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetFrameStatsTimerSeries(uint3
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::AddFrameStatsTimerSeries(uint32 TimerId, ETraceFrameType FrameType, FLinearColor Color)
 {
-	TSharedRef<FTimingGraphSeries> Series = MakeShared<FTimingGraphSeries>(FTimingGraphSeries::ESeriesType::FrameStatsTimer);
+	TSharedRef<FFrameStatsTimerGraphSeries> NewSeries = MakeShared<FFrameStatsTimerGraphSeries>(TimerId, FrameType);
+	FFrameStatsTimerGraphSeries& Series = *NewSeries;
 
-	Series->SetName(TEXT("<Frame Stats Timer>"));
-	Series->SetDescription(TEXT("Frame Stats Timer series"));
+	Series.SetName(TEXT("<Frame Stats Timer>"));
+	Series.SetDescription(TEXT("Frame Stats Timer series"));
 
 	const FLinearColor BorderColor(Color.R + 0.4f, Color.G + 0.4f, Color.B + 0.4f, 1.0f);
-	Series->SetColor(Color, BorderColor);
-
-	Series->TimerId = TimerId;
-	Series->FrameType = FrameType;
+	Series.SetColor(Color, BorderColor);
 
 	// Use shared viewport.
-	Series->SetBaselineY(SharedValueViewport.GetBaselineY());
-	Series->SetScaleY(SharedValueViewport.GetScaleY());
-	Series->EnableSharedViewport();
+	Series.SetBaselineY(SharedValueViewport.GetBaselineY());
+	Series.SetScaleY(SharedValueViewport.GetScaleY());
+	Series.EnableSharedViewport();
 
-	Series->CachedSessionDuration = 0.0;
-
-	AllSeries.Add(Series);
-	return Series;
+	AllSeries.Add(NewSeries);
+	return NewSeries;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimingGraphTrack::RemoveFrameStatsTimerSeries(uint32 TimerId, ETraceFrameType FrameType)
 {
-	AllSeries.RemoveAll([TimerId, FrameType](const TSharedPtr<FGraphSeries>& Series)
+	AllSeries.RemoveAll(
+		[TimerId, FrameType]
+		(const TSharedPtr<FGraphSeries>& Series)
 		{
-			const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer &&
-				   TimingSeries->TimerId == TimerId &&
-				   TimingSeries->FrameType == FrameType;
+			return Series->Is<FFrameStatsTimerGraphSeries>() &&
+				   Series->As<FFrameStatsTimerGraphSeries>().GetTimerId() == TimerId &&
+				   Series->As<FFrameStatsTimerGraphSeries>().GetFrameType() == FrameType;
 		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimingGraphTrack::UpdateFrameStatsTimerSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport)
-{
-	using namespace UE::Insights::TimingProfiler;
-
-	FGraphTrackBuilder Builder(*this, Series, Viewport);
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid())
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		TSet<uint32> VisibleTimelines;
-		GetVisibleTimelineIndexes(VisibleTimelines);
-		const double SessionDuration = Session->GetDurationSeconds();
-		if (Series.CachedSessionDuration != SessionDuration || Series.CachedTimelinesNum != VisibleTimelines.Num())
-		{
-			Series.CachedSessionDuration = SessionDuration;
-			Series.CachedTimelinesNum = VisibleTimelines.Num();
-
-			const TraceServices::IFrameProvider& FramesProvider = ReadFrameProvider(*Session.Get());
-
-			Series.FrameStatsCachedEvents.Empty();
-			uint64 FrameCount = FramesProvider.GetFrameCount(ETraceFrameType::TraceFrameType_Game);
-			if (FrameCount == 0)
-			{
-				return;
-			}
-
-			FramesProvider.EnumerateFrames(Series.FrameType, 0ull, FrameCount, [&Series](const TraceServices::FFrame& Frame)
-				{
-					FFrameStatsCachedEvent Event;
-					Event.FrameStartTime = Frame.StartTime;
-					Event.FrameEndTime = Frame.EndTime;
-					Event.Duration.store(0.0f);
-					Series.FrameStatsCachedEvents.Add(Event);
-				});
-
-			FFrameStatsHelper::ComputeFrameStatsForTimer(Series.FrameStatsCachedEvents, Series.TimerId, VisibleTimelines);
-		}
-
-		int32 StartIndex = Algo::UpperBoundBy(Series.FrameStatsCachedEvents, Viewport.GetStartTime(), &FFrameStatsCachedEvent::FrameStartTime);
-		if (StartIndex > 0)
-		{
-			StartIndex--;
-		}
-		int32 EndIndex = Algo::UpperBoundBy(Series.FrameStatsCachedEvents, Viewport.GetEndTime(), &FFrameStatsCachedEvent::FrameStartTime);
-		if (EndIndex < Series.FrameStatsCachedEvents.Num())
-		{
-			EndIndex++;
-		}
-		for (int32 Index = StartIndex; Index < EndIndex; ++Index)
-		{
-			const FFrameStatsCachedEvent& Entry = Series.FrameStatsCachedEvents[Index];
-			Builder.AddEvent(Entry.FrameStartTime, Entry.Duration.load(), Entry.Duration.load());
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// Stats Counter Series
+// Counter Series
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetStatsCounterSeries(uint32 CounterId)
 {
-	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate([CounterId](const TSharedPtr<FGraphSeries>& Series)
-	{
-		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		return TimingSeries->Type == FTimingGraphSeries::ESeriesType::StatsCounter && TimingSeries->CounterId == CounterId;
-	});
+	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate(
+		[CounterId]
+		(const TSharedPtr<FGraphSeries>& Series)
+		{
+			return Series->Is<FCounterGraphSeries>() &&
+				   Series->As<FCounterGraphSeries>().GetCounterId() == CounterId;
+		});
 	return (Ptr != nullptr) ? StaticCastSharedPtr<FTimingGraphSeries>(*Ptr) : nullptr;
 }
 
@@ -697,140 +381,43 @@ TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetStatsCounterSeries(uint32 C
 
 TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::AddStatsCounterSeries(uint32 CounterId, FLinearColor Color)
 {
-	TSharedRef<FTimingGraphSeries> Series = MakeShared<FTimingGraphSeries>(FTimingGraphSeries::ESeriesType::StatsCounter);
+	TSharedRef<FCounterGraphSeries> NewSeries = MakeShared<FCounterGraphSeries>(CounterId);
+	FCounterGraphSeries& Series = *NewSeries;
 
-	const TCHAR* CounterName = nullptr;
-	bool bIsTime = false;
-	bool bIsMemory = false;
-	bool bIsFloatingPoint = false;
-
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid())
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::ICounterProvider& CountersProvider = TraceServices::ReadCounterProvider(*Session.Get());
-		if (CounterId < CountersProvider.GetCounterCount())
-		{
-			CountersProvider.ReadCounter(CounterId, [&](const TraceServices::ICounter& Counter)
-			{
-				CounterName = Counter.GetName();
-				//bIsTime = (Counter.GetDisplayHint() == TraceServices::CounterDisplayHint_Time);
-				bIsMemory = (Counter.GetDisplayHint() == TraceServices::CounterDisplayHint_Memory);
-				bIsFloatingPoint = Counter.IsFloatingPoint();
-			});
-		}
-	}
-
-	Series->SetName(CounterName != nullptr ? CounterName : TEXT("<StatsCounter>"));
-	Series->SetDescription(TEXT("Stats counter series"));
+	Series.SetName(TEXT("<StatsCounter>"));
+	Series.SetDescription(TEXT("Stats counter series"));
 
 	FLinearColor BorderColor(Color.R + 0.4f, Color.G + 0.4f, Color.B + 0.4f, 1.0f);
-	Series->SetColor(Color, BorderColor);
+	Series.SetColor(Color, BorderColor);
 
-	Series->CounterId = CounterId;
+	Series.SetBaselineY(GetHeight() - 1.0f);
+	Series.SetScaleY(1.0);
+	Series.EnableAutoZoom();
 
-	Series->bIsTime = bIsTime;
-	Series->bIsMemory = bIsMemory;
-	Series->bIsFloatingPoint = bIsFloatingPoint;
+	Series.InitFromProvider();
 
-	Series->SetBaselineY(GetHeight() - 1.0f);
-	Series->SetScaleY(1.0);
-	Series->EnableAutoZoom();
-
-	AllSeries.Add(Series);
-	return Series;
+	AllSeries.Add(NewSeries);
+	return NewSeries;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimingGraphTrack::RemoveStatsCounterSeries(uint32 CounterId)
 {
-	AllSeries.RemoveAll([CounterId](const TSharedPtr<FGraphSeries>& Series)
-	{
-		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		return TimingSeries->Type == FTimingGraphSeries::ESeriesType::StatsCounter && TimingSeries->CounterId == CounterId;
-	});
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimingGraphTrack::UpdateStatsCounterSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport)
-{
-	FGraphTrackBuilder Builder(*this, Series, Viewport);
-
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid())
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::ICounterProvider& CounterProvider = TraceServices::ReadCounterProvider(*Session.Get());
-		CounterProvider.ReadCounter(Series.CounterId, [this, &Viewport, &Builder, &Series](const TraceServices::ICounter& Counter)
+	AllSeries.RemoveAll(
+		[CounterId]
+		(const TSharedPtr<FGraphSeries>& Series)
 		{
-			const float TopY = 4.0f;
-			const float BottomY = GetHeight() - 4.0f;
-
-			if (Series.IsAutoZoomEnabled() && TopY < BottomY)
-			{
-				double MinValue =  std::numeric_limits<double>::infinity();
-				double MaxValue = -std::numeric_limits<double>::infinity();
-
-				if (Counter.IsFloatingPoint())
-				{
-					Counter.EnumerateFloatValues(Viewport.GetStartTime(), Viewport.GetEndTime(), true, [&Builder, &MinValue, &MaxValue](double Time, double Value)
-					{
-						if (Value < MinValue)
-						{
-							MinValue = Value;
-						}
-						if (Value > MaxValue)
-						{
-							MaxValue = Value;
-						}
-					});
-				}
-				else
-				{
-					Counter.EnumerateValues(Viewport.GetStartTime(), Viewport.GetEndTime(), true, [&Builder, &MinValue, &MaxValue](double Time, int64 IntValue)
-					{
-						const double Value = static_cast<double>(IntValue);
-						if (Value < MinValue)
-						{
-							MinValue = Value;
-						}
-						if (Value > MaxValue)
-						{
-							MaxValue = Value;
-						}
-					});
-				}
-
-				Series.UpdateAutoZoom(TopY, BottomY, MinValue, MaxValue);
-			}
-
-			if (Counter.IsFloatingPoint())
-			{
-				Counter.EnumerateFloatValues(Viewport.GetStartTime(), Viewport.GetEndTime(), true, [&Builder](double Time, double Value)
-				{
-					//TODO: add a "value unit converter"
-					Builder.AddEvent(Time, 0.0, Value);
-				});
-			}
-			else
-			{
-				Counter.EnumerateValues(Viewport.GetStartTime(), Viewport.GetEndTime(), true, [&Builder](double Time, int64 IntValue)
-				{
-					//TODO: add a "value unit converter"
-					Builder.AddEvent(Time, 0.0, static_cast<double>(IntValue));
-				});
-			}
+			return Series->Is<FCounterGraphSeries>() &&
+				   Series->As<FCounterGraphSeries>().GetCounterId() == CounterId;
 		});
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<UE::Insights::TimingProfiler::FThreadTimingSharedState> FTimingGraphTrack::GetThreadTimingSharedState() const
+TSharedPtr<FThreadTimingSharedState> FTimingGraphTrack::GetThreadTimingSharedState() const
 {
-	TSharedPtr<UE::Insights::TimingProfiler::STimingView> TimingViewPtr = TimingView.Pin();
+	TSharedPtr<STimingView> TimingViewPtr = TimingView.Pin();
 	if (!TimingViewPtr.IsValid())
 	{
 		return nullptr;
@@ -843,7 +430,7 @@ TSharedPtr<UE::Insights::TimingProfiler::FThreadTimingSharedState> FTimingGraphT
 
 void FTimingGraphTrack::GetVisibleTimelineIndexes(TSet<uint32>& TimelineIndexes)
 {
-	TSharedPtr<UE::Insights::TimingProfiler::FThreadTimingSharedState> ThreadSharedState = GetThreadTimingSharedState();
+	TSharedPtr<FThreadTimingSharedState> ThreadSharedState = GetThreadTimingSharedState();
 	if (ThreadSharedState)
 	{
 		ThreadSharedState->GetVisibleTimelineIndexes(TimelineIndexes);
@@ -854,7 +441,7 @@ void FTimingGraphTrack::GetVisibleTimelineIndexes(TSet<uint32>& TimelineIndexes)
 
 void FTimingGraphTrack::GetVisibleCpuSamplingThreads(TSet<uint32>& Threads)
 {
-	TSharedPtr<UE::Insights::TimingProfiler::FThreadTimingSharedState> ThreadSharedState = GetThreadTimingSharedState();
+	TSharedPtr<FThreadTimingSharedState> ThreadSharedState = GetThreadTimingSharedState();
 	if (ThreadSharedState)
 	{
 		ThreadSharedState->GetVisibleCpuSamplingThreads(Threads);
@@ -867,7 +454,7 @@ void FTimingGraphTrack::ContextMenu_ToggleOption_Execute(EGraphOptions Option)
 {
 	FGraphTrack::ContextMenu_ToggleOption_Execute(Option);
 
-	TSharedPtr<UE::Insights::TimingProfiler::STimingView> TimingViewPtr = TimingView.Pin();
+	TSharedPtr<STimingView> TimingViewPtr = TimingView.Pin();
 	if (!TimingViewPtr.IsValid())
 	{
 		return;
@@ -908,7 +495,7 @@ void FTimingGraphTrack::ContextMenu_ToggleOption_Execute(EGraphOptions Option)
 
 void FTimingGraphTrack::LoadDefaultSettings()
 {
-	TSharedPtr<UE::Insights::TimingProfiler::STimingView> TimingViewPtr = TimingView.Pin();
+	TSharedPtr<STimingView> TimingViewPtr = TimingView.Pin();
 	if (TimingViewPtr.IsValid() && TimingViewPtr->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 	{
 		const FInsightsSettings& Settings = UE::Insights::FInsightsManager::Get()->GetSettings();
@@ -943,17 +530,15 @@ void FTimingGraphTrack::LoadDefaultSettings()
 
 void FTimingGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const
 {
-	TSharedPtr<FTimingGraphSeries> FirstTimeUnitSeries;
+	FTimingGraphSeries* FirstTimeUnitSeries = nullptr;
 	for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
 	{
-		if (Series->IsVisible())
+		if (Series->IsVisible() &&
+			Series->Is<FTimingGraphSeries>() &&
+			Series->As<FTimingGraphSeries>().IsTimeUnit())
 		{
-			TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			if (TimingSeries->bIsTime)
-			{
-				FirstTimeUnitSeries = TimingSeries;
-				break;
-			}
+			FirstTimeUnitSeries = &Series->As<FTimingGraphSeries>();
+			break;
 		}
 	}
 	if (!FirstTimeUnitSeries)
@@ -1066,16 +651,12 @@ bool FTimingGraphTrack::HasAnySeriesForTimer(uint32 TimerId) const
 {
 	for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
 	{
-		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		if (TimingSeries.IsValid() &&
-			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer ||
-			 TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) &&
-			TimingSeries->TimerId == TimerId)
+		if (Series->Is<FTimingGraphSeries>() &&
+			Series->As<FTimingGraphSeries>().IsTimer(TimerId))
 		{
 			return true;
 		}
 	}
-
 	return false;
 }
 
@@ -1084,22 +665,19 @@ bool FTimingGraphTrack::HasAnySeriesForTimer(uint32 TimerId) const
 uint32 FTimingGraphTrack::GetNumSeriesForTimer(uint32 TimerId) const
 {
 	uint32 NumSeries = 0;
-
 	for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
 	{
-		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		if (TimingSeries.IsValid() &&
-			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer ||
-			 TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) &&
-			TimingSeries->TimerId == TimerId)
+		if (Series->Is<FTimingGraphSeries>() &&
+			Series->As<FTimingGraphSeries>().IsTimer(TimerId))
 		{
 			++NumSeries;
 		}
 	}
-
 	return NumSeries;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+} // namespace UE::Insights::TimingProfiler
 
 #undef LOCTEXT_NAMESPACE

@@ -33,14 +33,13 @@ namespace UE::Insights
 	class SAsyncOperationStatus;
 }
 
-class FTimingGraphTrack;
-
 namespace UE::Insights::TimingProfiler
 {
 
 enum class ESelectEventType : uint32;
 class SFrameTrack;
 class FTimerAggregator;
+class FTimingGraphTrack;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -180,7 +179,7 @@ private:
 
 	void SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor) const;
 	void SetRandomColorToNode(FTimerNode& TimerNode) const;
-	
+
 	FLinearColor GetEditableColor() const;
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);
@@ -200,12 +199,12 @@ private:
 
 	bool ContextMenu_FindInstanceInSelection_CanExecute() const;
 	void ContextMenu_FindInstanceInSelection_Execute(ESelectEventType EventType) const;
-	
+
 	//////////////////////////////////////////////////
 	// Settings
 
 	void TreeView_BuildSettingsMenu(FMenuBuilder& MenuBuilder);
-	
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Columns' Header
 
@@ -270,7 +269,7 @@ private:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Aggregation Performance
-	
+
 	double GetMinimumThreadRatio() const;
 	FText GetThreadRatio() const;
 	void OnThreadRatioCommited(double InNewValue);

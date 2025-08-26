@@ -202,6 +202,10 @@ protected:
 
 	void ZoomHorizontally(const float Delta, const float X);
 
+	TSharedPtr<STimingView> GetTimingView() const;
+	void RegisterTimingViewCallbacks();
+	void UnregisterTimingViewCallbacks();
+
 protected:
 	/** The track's viewport. Encapsulates info about position and scale. */
 	FFrameTrackViewport Viewport;
@@ -279,7 +283,7 @@ protected:
 	/** Cursor type. */
 	ECursorType CursorType = ECursorType::Default;
 
-	STimingView* RegisteredTimingView = nullptr; // for pointer comparison only; do not dereferentiate!
+	TWeakPtr<STimingView> TimingViewWeak;
 	FDelegateHandle OnTrackVisibilityChangedHandle;
 	FDelegateHandle OnTrackAddedHandle;
 	FDelegateHandle OnTrackRemovedHandle;

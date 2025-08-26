@@ -31,13 +31,13 @@ namespace UE::Insights
 	class SAsyncOperationStatus;
 }
 
-class FTimingGraphTrack;
-
 namespace UE::Insights::TimingProfiler
 {
 
 class SFrameTrack;
+class FTimingGraphTrack;
 class STimingView;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**

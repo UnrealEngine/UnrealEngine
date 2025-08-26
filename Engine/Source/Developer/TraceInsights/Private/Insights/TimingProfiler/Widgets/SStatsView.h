@@ -38,12 +38,11 @@ namespace UE::Insights
 	class SAsyncOperationStatus;
 }
 
-class FTimingGraphTrack;
-
 namespace UE::Insights::TimingProfiler
 {
 
 class FCounterAggregator;
+class FTimingGraphTrack;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

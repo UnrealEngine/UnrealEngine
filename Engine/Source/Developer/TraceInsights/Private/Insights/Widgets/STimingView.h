@@ -57,7 +57,6 @@ namespace UE::Insights::Timing
 	class ITimingViewExtender;
 }
 
-class FTimingGraphTrack;
 class FTimingViewDrawHelper;
 
 namespace UE::Insights::LoadingProfiler
@@ -76,6 +75,7 @@ class FFileActivitySharedState;
 class FTimeRulerTrack;
 class FTimeMarker;
 class FMarkersTimingTrack;
+class FTimingGraphTrack;
 
 class STimersView;
 
