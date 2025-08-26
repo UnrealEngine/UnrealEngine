@@ -393,6 +393,28 @@ static TAutoConsoleVariable<FString> CVarShadersSymbolPathOverride(
 	TEXT("This setting can be overriden in any Engine.ini under the [ShaderCompiler] section."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<FString> CVarShadersSymbolFileNameOverride(
+	TEXT("r.Shaders.SymbolFileNameOverride"),
+	"",
+	TEXT("Override base file name for shader symbol related aggregate outputs (.zip, .info).\n")
+	TEXT("'{Platform}' will be replaced with the shader platform string.\n")
+	TEXT("'{DLC}' will be replaced with the DLC name if there is one.\n")
+	TEXT("'{?DLC-}' will be replaced with a dash if there is DLC, for formatting.\n")
+	TEXT("Empty: use default 'ShaderSymbols'\n")
+	TEXT("This setting can be overridden in any Engine.ini under the [ShaderCompiler] section."),
+	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<FString> CVarShaderTypeStatsFileNameOverride(
+	TEXT("r.Shaders.ShaderTypeStatsFileNameOverride"),
+	"",
+	TEXT("Override base file name for shader type outputs.\n")
+	TEXT("'{Platform}' will be replaced with the shader platform string.\n")
+	TEXT("'{DLC}' will be replaced with the DLC name if there is one.\n")
+	TEXT("'{?DLC-}' will be replaced with a dash if there is DLC, for formatting.\n")
+	TEXT("Empty: use default 'ShaderTypeStats-{Platform}'\n")
+	TEXT("This setting can be overridden in any Engine.ini under the [ShaderCompiler] section."),
+	ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarAllowUniqueDebugInfo(
 	TEXT("r.Shaders.AllowUniqueSymbols"),
 	0,

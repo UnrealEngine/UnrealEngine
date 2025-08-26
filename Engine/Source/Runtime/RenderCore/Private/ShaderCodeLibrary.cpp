@@ -36,6 +36,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "RenderingThread.h"
 #include "Shader.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderPipelineCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "String/ParseTokens.h"
@@ -3822,7 +3823,8 @@ public:
 		{
 			if (PlatformCodeStats.NumShaderMaps > 0)
 			{
-				FString PlatformName = FGenericDataDrivenShaderPlatformInfo::GetName((EShaderPlatform)PlatformId).ToString();
+				const FName PlatformFName = FGenericDataDrivenShaderPlatformInfo::GetName((EShaderPlatform)PlatformId);
+				FString PlatformName = PlatformFName.ToString();
 				FString Filename = FPaths::Combine(*DebugInfoDir, *PlatformName, TEXT("ShaderTypeStats.csv"));
 				TMap<const FShaderType*, FShaderCodeStats::FPerTypeStats> CountersByTypeName;
 				for (const TPair<uint64, FShaderCodeStats::FPerTypeStats>& Pair : PlatformCodeStats.ShaderTypeStats)
@@ -3875,9 +3877,15 @@ public:
 					}
 				}
 
-				// Add a copy of the type stats to the build metadata as well
-				FString MetaFilename = FString::Printf(TEXT("%s/ShaderTypeStats-%s.csv"), *MetaDataDir, *PlatformName);
-				IFileManager::Get().Copy(*MetaFilename, *Filename);
+				// Add a copy of the type stats to the build metadata as well, potentially overriding name by cvar
+				FString StatsFileName = FString::Printf(TEXT("ShaderTypeStats-%s"), *PlatformName);
+				GetShaderFileNameOverride(StatsFileName, TEXT("r.Shaders.ShaderTypeStatsFileNameOverride"), PlatformFName);
+				FString MetaPath = FString::Printf(TEXT("%s/%s.csv"), *MetaDataDir, *StatsFileName);
+
+				if (IFileManager::Get().Copy(*MetaPath, *Filename) != COPY_OK)
+				{
+					UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to copy from '%s' to '%s'"), *Filename, *MetaPath);
+				}
 			}
 			PlatformId++;
 		}
