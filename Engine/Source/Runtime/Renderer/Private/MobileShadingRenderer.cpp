@@ -1035,6 +1035,12 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 	}
 }
 
+struct FUpdateExposureCompensationCurveLUTTaskData
+{
+	UE::Tasks::FTask Task;
+	FRHICommandList* CmdList = nullptr;
+};
+
 void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	if (!ViewFamily.EngineShowFlags.Rendering)
@@ -1049,6 +1055,25 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, MobileSceneRender);
 
 	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
+
+	FUpdateExposureCompensationCurveLUTTaskData UpdateExposureCompensationCurveLUTTaskData;
+	UpdateExposureCompensationCurveLUTTaskData.Task = LaunchSceneRenderTask(TEXT("UpdateExposureCompensationCurveLUTs"),
+		[TaskData = &UpdateExposureCompensationCurveLUTTaskData, Views = MakeConstArrayView(Views)]
+		{
+			TaskData->CmdList = new FRHICommandList();
+			TaskData->CmdList->SwitchPipeline(ERHIPipeline::Graphics);
+
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				const FViewInfo& View = Views[ViewIndex];
+				if (View.ViewState != nullptr)
+				{
+					View.ViewState->UpdateExposureCompensationCurveLUT(*TaskData->CmdList, View.FinalPostProcessSettings.AutoExposureBiasCurve);
+				}
+			}
+
+			TaskData->CmdList->FinishRecording();
+		});
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 
@@ -1559,6 +1584,15 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					RDG_GPU_STAT_SCOPE(GraphBuilder, Postprocessing);
 					SCOPE_CYCLE_COUNTER(STAT_FinishRenderViewTargetTime);
 
+					if (UpdateExposureCompensationCurveLUTTaskData.Task.IsValid())
+					{
+						UpdateExposureCompensationCurveLUTTaskData.Task.Wait();
+						UpdateExposureCompensationCurveLUTTaskData.Task = {};
+
+						GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(UpdateExposureCompensationCurveLUTTaskData.CmdList);
+						UpdateExposureCompensationCurveLUTTaskData.CmdList = nullptr;
+					}
+
 					FMobilePostProcessingInputs PostProcessingInputs;
 					PostProcessingInputs.ViewFamilyTexture = ViewFamilyTexture;
 					PostProcessingInputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, EMobileSceneTextureSetupMode::All);
@@ -1600,6 +1634,15 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	GEngine->GetPostRenderDelegateEx().Broadcast(GraphBuilder);
 	GetSceneExtensionsRenderers().PostRender(GraphBuilder);
+
+	if (UpdateExposureCompensationCurveLUTTaskData.Task.IsValid())
+	{
+		UpdateExposureCompensationCurveLUTTaskData.Task.Wait();
+		UpdateExposureCompensationCurveLUTTaskData.Task = {};
+
+		GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(UpdateExposureCompensationCurveLUTTaskData.CmdList);
+		UpdateExposureCompensationCurveLUTTaskData.CmdList = nullptr;
+	}
 
 	if (bUseVirtualTexturing)
 	{
