@@ -46,17 +46,8 @@ namespace UnrealBuildTool
 
 			if (TargetRules != null)
 			{
-				string Platform = TargetRules.Platform == UnrealTargetPlatform.Win64 ? "Windows" : TargetRules.Platform.ToString();
-				FileItem PlatformConfig = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Platforms", Platform, "Config", $"{Platform}_SDK.json"));
-				if (PlatformConfig.Exists)
-				{
-					ExternalDependencies.Add(PlatformConfig);
-				}
-				PlatformConfig = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Config", Platform, $"{Platform}_SDK.json"));
-				if (PlatformConfig.Exists)
-				{
-					ExternalDependencies.Add(PlatformConfig);
-				}
+				UEBuildPlatformSDK? SDK = UEBuildPlatformSDK.GetSDKForPlatform(TargetRules.Platform.ToString());
+				ExternalDependencies.UnionWith(SDK?.ExternalDependencies ?? []);
 			}
 		}
 

@@ -281,6 +281,8 @@ namespace EpicGames.Core
 
 		protected readonly ILogger Logger = InLogger;
 
+		protected readonly HashSet<FileReference> LoadedConfigFiles = [];
+
 		#region Global SDK Registration
 
 		/// <summary>
@@ -412,6 +414,9 @@ namespace EpicGames.Core
 
 		// True if this Sdk is allowed to be used by this host - if not, we can skip a lot 
 		public bool bIsSdkAllowedOnHost;
+
+		// External dependencies for this Sdk (config files)
+		public IEnumerable<FileItem> ExternalDependencies => LoadedConfigFiles.Select(FileItem.GetItemByFileReference);
 
 		public SDKCollection GetAllSDKInfo()
 		{
@@ -1151,6 +1156,8 @@ namespace EpicGames.Core
 			{
 				throw new Exception($"Failed to parse SDK version file '{SDKConfigFile}'");
 			}
+
+			LoadedConfigFiles.Add(SDKConfigFile);
 
 			// look for special key to chain to other - after processing everything else (we only add from the "parent" settings not already in the map)
 			List<string> Parents = [];

@@ -195,6 +195,9 @@ namespace UnrealBuildTool
 		{
 			base.GetExternalDependencies(ExternalDependencies);
 
+			UEBuildPlatformSDK? SDK = UEBuildPlatformSDK.GetSDKForPlatform(UnrealTargetPlatform.Win64.ToString());
+			ExternalDependencies.UnionWith(SDK?.ExternalDependencies ?? []);
+
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.CompilerPath));
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.LinkerPath));
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ResourceCompilerPath));
@@ -3153,7 +3156,16 @@ namespace UnrealBuildTool
 				}
 				foreach (string SystemLibrary in LinkEnvironment.SystemLibraries)
 				{
-					InputFileNames.Add($"\"{SystemLibrary}\"");
+					if (Path.IsPathFullyQualified(SystemLibrary))
+					{
+						FileItem SystemLibraryItem = FileItem.GetItemByPath(SystemLibrary);
+						InputFileNames.Add($"\"{NormalizeCommandLinePath(SystemLibraryItem, RootPaths)}\"");
+						PrerequisiteItems.Add(SystemLibraryItem);
+					}
+					else
+					{
+						InputFileNames.Add($"\"{SystemLibrary}\"");
+					}
 				}
 
 				foreach (FileItem NatvisFile in LinkEnvironment.DebuggerVisualizerFiles)
