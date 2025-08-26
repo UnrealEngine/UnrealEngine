@@ -11,7 +11,6 @@
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
 
 float RayTracingBias;
-float RayTracingEndBias;
 float RayTracingNormalBias;
 uint VolumeDebugMode;
 float3 VolumeFrameJitterOffset;
@@ -58,6 +57,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 		const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
 
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+
 		const float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
 			TranslatedWorldPosition,
 			LightSampleTrace.Direction,
@@ -66,7 +67,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 			NearFieldMaxTraceDistance,
 			NearFieldMaxTraceDistanceDitherScale);
 
-		const float MaxTraceDistance = LightSampleTrace.Distance - RayTracingEndBias;
+		const float MaxTraceDistance = LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData);
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
@@ -83,7 +84,6 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
 
-		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 		LightingContext.LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
 		// Shadows don't need closest hit distance

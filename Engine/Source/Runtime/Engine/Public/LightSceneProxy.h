@@ -194,6 +194,7 @@ public:
 	inline const FLinearColor& GetColor() const { return Color; }
 	inline float GetIndirectLightingScale() const { return IndirectLightingScale; }
 	inline float GetVolumetricScatteringIntensity() const { return VolumetricScatteringIntensity; }
+	inline float GetRayEndBias() const { return RayEndBias; }
 	inline float GetShadowResolutionScale() const { return ShadowResolutionScale; }
 	inline FGuid GetLightGuid() const { return LightGuid; }
 	inline float GetShadowSharpen() const { return ShadowSharpen; }
@@ -343,6 +344,9 @@ protected:
 
 	/** Scales this light's intensity for volumetric scattering. */
 	float VolumetricScatteringIntensity;
+
+	/** Bias applied to end of shadow rays (-1 if global value should be used) */
+	float RayEndBias;
 
 	float ShadowResolutionScale;
 

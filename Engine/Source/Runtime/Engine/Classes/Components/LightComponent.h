@@ -175,6 +175,12 @@ class ULightComponent : public ULightComponentBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (DisplayName = "MegaLights Shadow Method"), AdvancedDisplay)
 	TEnumAsByte<EMegaLightsShadowMethod::Type> MegaLightsShadowMethod;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta=(InlineEditConditionToggle), AdvancedDisplay)
+	uint32 bOverrideRayEndBias : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (EditCondition = "bOverrideRayEndBias", ClampMin = "0", UIMax = "100"), AdvancedDisplay)
+	float RayEndBias;
+
 	/** 
 	 * Channels that this light should affect.  
 	 * These channels only apply to opaque materials, direct lighting, and dynamic lighting and shadowing.

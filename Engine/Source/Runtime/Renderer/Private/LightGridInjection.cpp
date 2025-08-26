@@ -446,7 +446,8 @@ static void PackLightData(
 	const FSimpleLightEntry& SimpleLight,
 	const FSimpleLightPerViewEntry& SimpleLightPerViewData,
 	int32 PrevLocalLightIndex,
-	bool bHandledByMegaLights)
+	bool bHandledByMegaLights,
+	const float RayEndBias)
 {
 	// Put simple lights in all lighting channels
 	FLightingChannels SimpleLightLightingChannels;
@@ -464,14 +465,13 @@ static void PackLightData(
 	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
 	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 0u : 1u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
 
-	// Pack both values into a single float to keep float4 alignment
-	const float SimpleLightSourceLength = 0;
-	const uint32 PackedW = PackRG16(SimpleLightSourceLength, SimpleLight.VolumetricScatteringIntensity);
-
-	// Pack both values into a single float to keep float4 alignment
 	const float SourceRadius = 0;
 	const float SourceSoftRadius = 0;
-	const uint32 PackedZ = PackRG16(SourceRadius, SourceSoftRadius);
+	const float SimpleLightSourceLength = 0;
+
+	const uint32 Packed0 = PackRG16(SimpleLight.Exponent, RayEndBias);
+	const uint32 Packed1 = PackRG16(SourceRadius, SourceSoftRadius);
+	const uint32 Packed2 = PackRG16(SimpleLightSourceLength, SimpleLight.VolumetricScatteringIntensity);
 
 	// Pack both rect light data (barn door length is initialized to -2 
 	const uint32 RectPackedX = 0;
@@ -495,9 +495,9 @@ static void PackLightData(
 	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex = PackVirtualShadowMapIdAndPrevLocalLightIndex(INDEX_NONE, PrevLocalLightIndex);
 
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, 1.0f / FMath::Max(SimpleLight.Radius, KINDA_SMALL_NUMBER));
-	Out.LightColorAndIdAndFalloffExponent					= FVector4f(LightColorPacked.X, LightColorPacked.Y, INDEX_NONE, SimpleLight.Exponent);
+	Out.LightColorAndIdAndFalloffExponentAndRayEndBias		= FVector4f(LightColorPacked.X, LightColorPacked.Y, INDEX_NONE, FMath::AsFloat(Packed0));
 	Out.LightDirectionAndSceneInfoExtraDataPacked			= FVector4f(FVector3f(1, 0, 0), FMath::AsFloat(LightSceneInfoExtraDataPacked));
-	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(-2, 1, FMath::AsFloat(PackedZ), FMath::AsFloat(PackedW));
+	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(-2, 1, FMath::AsFloat(Packed1), FMath::AsFloat(Packed2));
 	Out.LightTangentAndIESDataAndSpecularScale				= FVector4f(1.0f, 0.0f, 0.0f, FMath::AsFloat(SpecularScale_DiffuseScale_IESData));
 	Out.RectDataAndVirtualShadowMapIdOrPrevLocalLightIndex	= FVector4f(FMath::AsFloat(RectPackedX), FMath::AsFloat(RectPackedY), FMath::AsFloat(RectPackedZ), FMath::AsFloat(VirtualShadowMapIdAndPrevLocalLightIndex));
 }
@@ -510,15 +510,14 @@ static void PackLightData(
 	const int32 LightSceneId,
 	const int32 VirtualShadowMapId,
 	const int32 PrevLocalLightIndex,
-	const float VolumetricScatteringIntensity)
+	const float VolumetricScatteringIntensity,
+	const float RayEndBias)
 {
 	const FVector3f LightTranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + LightParameters.WorldPosition);
 
-	// Pack both values into a single float to keep float4 alignment
-	const uint32 PackedW = PackRG16(LightParameters.SourceLength, VolumetricScatteringIntensity);
-
-	// Pack both SourceRadius and SoftSourceRadius
-	const uint32 PackedZ = PackRG16(LightParameters.SourceRadius, LightParameters.SoftSourceRadius);
+	const uint32 Packed0 = PackRG16(LightParameters.FalloffExponent, RayEndBias);
+	const uint32 Packed1 = PackRG16(LightParameters.SourceRadius, LightParameters.SoftSourceRadius);
+	const uint32 Packed2 = PackRG16(LightParameters.SourceLength, VolumetricScatteringIntensity);
 	
 	// Pack rect light data
 	uint32 RectPackedX = PackRG16(LightParameters.RectLightAtlasUVOffset.X, LightParameters.RectLightAtlasUVOffset.Y);
@@ -540,9 +539,9 @@ static void PackLightData(
 
 	// NOTE: SpotAngles needs full-precision for VSM one pass projection
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, LightParameters.InvRadius);
-	Out.LightColorAndIdAndFalloffExponent					= FVector4f(LightColorPacked.X, LightColorPacked.Y, LightSceneId, LightParameters.FalloffExponent);
+	Out.LightColorAndIdAndFalloffExponentAndRayEndBias		= FVector4f(LightColorPacked.X, LightColorPacked.Y, LightSceneId, FMath::AsFloat(Packed0));
 	Out.LightDirectionAndSceneInfoExtraDataPacked			= FVector4f(LightParameters.Direction, FMath::AsFloat(LightSceneInfoExtraDataPacked));
-	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(LightParameters.SpotAngles.X, LightParameters.SpotAngles.Y, FMath::AsFloat(PackedZ), FMath::AsFloat(PackedW));
+	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(LightParameters.SpotAngles.X, LightParameters.SpotAngles.Y, FMath::AsFloat(Packed1), FMath::AsFloat(Packed2));
 	Out.LightTangentAndIESDataAndSpecularScale				= FVector4f(LightParameters.Tangent, FMath::AsFloat(SpecularScale_DiffuseScale_IESData));
 	Out.RectDataAndVirtualShadowMapIdOrPrevLocalLightIndex	= FVector4f(FMath::AsFloat(RectPackedX), FMath::AsFloat(RectPackedY), FMath::AsFloat(RectPackedZ), FMath::AsFloat(VirtualShadowMapIdAndPrevLocalLightIndex));
 }
@@ -826,6 +825,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	bool bMultipleDirLightsConflictForForwardShading = false;
 #endif
 
+	static const auto RayEndBiasCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.MegaLights.HardwareRayTracing.EndBias"));
+	const float GlobalRayEndBias = RayEndBiasCVar ? RayEndBiasCVar->GetValueOnRenderThread() : 0.0f;
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -951,7 +953,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						NewSimpleLightIdToForwardLightIndex.Add(SimpleLight.LightId, IndexInBuffer);
 					}
 
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, PrevForwardLightIndex, true /*bHandledByMegaLights*/);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, PrevForwardLightIndex, true /*bHandledByMegaLights*/, GlobalRayEndBias);
 
 					const FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
@@ -1034,6 +1036,12 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							VolumetricScatteringIntensity = 0;
 						}
 
+						float RayEndBias = LightProxy->GetRayEndBias();
+						if (RayEndBias < 0.0f)
+						{
+							RayEndBias = GlobalRayEndBias;
+						}
+
 						PackLightData(
 							LightData,
 							View,
@@ -1042,7 +1050,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							LightSceneInfo->Id,
 							VirtualShadowMapId,
 							PrevForwardLightIndex,
-							VolumetricScatteringIntensity);
+							VolumetricScatteringIntensity,
+							RayEndBias);
 					}
 
 					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily.EngineShowFlags.PointLights)
@@ -1245,7 +1254,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 					const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[SimpleLightIndex];
 					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/, GlobalRayEndBias);
 					
 					FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;

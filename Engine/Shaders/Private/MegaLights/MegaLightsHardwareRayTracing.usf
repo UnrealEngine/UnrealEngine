@@ -15,7 +15,6 @@
 #endif
 
 float RayTracingBias;
-float RayTracingEndBias;
 float RayTracingNormalBias;
 float RayTracingPullbackBias;
 uint DebugMode;
@@ -67,6 +66,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		FLightSampleRay LightSampleRay = UnpackLightSampleRay(RWLightSampleRays[SampleCoord]);
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+
 		const float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
 			TranslatedWorldPosition,
 			LightSampleTrace.Direction,
@@ -75,7 +76,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			NearFieldMaxTraceDistance,
 			NearFieldMaxTraceDistanceDitherScale);
 
-		const float MaxTraceDistance = LightSampleTrace.Distance - RayTracingEndBias;
+		const float MaxTraceDistance = LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData);
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
@@ -100,7 +101,6 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
 
-		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 		LightingContext.LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
 		// Shadows don't need closest hit distance

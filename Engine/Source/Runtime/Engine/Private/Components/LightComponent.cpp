@@ -467,6 +467,8 @@ ULightComponent::ULightComponent(const FObjectInitializer& ObjectInitializer)
 	ContactShadowNonCastingIntensity = 0.0f;
 	bAllowMegaLights = true;
 	MegaLightsShadowMethod = EMegaLightsShadowMethod::Default;
+	bOverrideRayEndBias = false;
+	RayEndBias = 0.0f;
 	bUseIESBrightness = false;
 	IESBrightnessScale = 1.0f;
 	IESTexture = NULL;

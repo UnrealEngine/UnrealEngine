@@ -74,7 +74,7 @@ struct FForwardLightData
 {
 	// Raw value form light buffers
 	float4 LightPositionAndInvRadius;
-	float4 LightColorAndIdAndFalloffExponent;
+	float4 LightColorAndIdAndFalloffExponentAndRayEndBias;
 	float4 SpotAnglesAndSourceRadiusPacked;
 	float4 LightDirectionAndSceneInfoExtraDataPacked;
 	float4 LightTangentAndIESDataAndSpecularScale;
@@ -250,7 +250,7 @@ float3 UnpackLightColor(float2 In)
 
 float3 UnpackLightColor(FForwardLightData In)
 {
-	return UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
+	return UnpackLightColor(In.LightColorAndIdAndFalloffExponentAndRayEndBias.xy);
 }
 
 float3 UnpackLightColor(FLocalLightData In)
@@ -260,12 +260,22 @@ float3 UnpackLightColor(FLocalLightData In)
 
 float UnpackLightFalloffExponent(FForwardLightData In)
 {
-	return In.LightColorAndIdAndFalloffExponent.w;
+	return f16tof32(asuint(In.LightColorAndIdAndFalloffExponentAndRayEndBias.w) & 0xFFFF);
 }
 
 float UnpackLightFalloffExponent(FLocalLightData In)
 {
 	return UnpackLightFalloffExponent(In.Internal);
+}
+
+float UnpackLightRayEndBias(FForwardLightData In)
+{
+	return f16tof32(asuint(In.LightColorAndIdAndFalloffExponentAndRayEndBias.w) >> 16);
+}
+
+float UnpackLightRayEndBias(FLocalLightData In)
+{
+	return UnpackLightRayEndBias(In.Internal);
 }
 
 float4 UnpackShadowMapChannelMask(uint In)
@@ -528,8 +538,8 @@ FDeferredLightData ConvertToDeferredLight(
 
 	Out.TranslatedWorldPosition = In.LightPositionAndInvRadius.xyz;
 	Out.InvRadius				= In.LightPositionAndInvRadius.w;
-	Out.Color					= UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
-	Out.FalloffExponent			= In.LightColorAndIdAndFalloffExponent.w;
+	Out.Color					= UnpackLightColor(In);
+	Out.FalloffExponent			= UnpackLightFalloffExponent(In);
 	Out.Direction				= In.LightDirectionAndSceneInfoExtraDataPacked.xyz;
 	Out.SpotAngles				= GetLightSpotAngles(In);
 	Out.SourceRadius			= UnpackLightSourceRadius(In);
@@ -648,8 +658,8 @@ FLightShaderParameters ConvertFromForward(const FForwardLightData In)
 	FLightShaderParameters Out	= (FLightShaderParameters)0;
 	Out.TranslatedWorldPosition	= In.LightPositionAndInvRadius.xyz;
 	Out.InvRadius				= In.LightPositionAndInvRadius.w;
-	Out.Color					= UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
-	Out.FalloffExponent			= In.LightColorAndIdAndFalloffExponent.w;
+	Out.Color					= UnpackLightColor(In);
+	Out.FalloffExponent			= UnpackLightFalloffExponent(In);
 	Out.Direction				= In.LightDirectionAndSceneInfoExtraDataPacked.xyz;
 	Out.Tangent					= In.LightTangentAndIESDataAndSpecularScale.xyz;
 	Out.SpotAngles				= GetLightSpotAngles(In);
@@ -797,8 +807,8 @@ FSimpleDeferredLightData ConvertToSimpleLight(FLocalLightData In)
 	FSimpleDeferredLightData Out = (FSimpleDeferredLightData)0;
 	Out.TranslatedWorldPosition = In.Internal.LightPositionAndInvRadius.xyz;
 	Out.InvRadius				= In.Internal.LightPositionAndInvRadius.w;
-	Out.Color					= UnpackLightColor(In.Internal.LightColorAndIdAndFalloffExponent.xy);
-	Out.FalloffExponent			= In.Internal.LightColorAndIdAndFalloffExponent.w;
+	Out.Color					= UnpackLightColor(In);
+	Out.FalloffExponent			= UnpackLightFalloffExponent(In);
 	Out.bInverseSquared			= Out.FalloffExponent == 0;
 	return Out;
 }
