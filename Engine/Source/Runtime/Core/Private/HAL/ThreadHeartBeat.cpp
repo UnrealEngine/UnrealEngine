@@ -964,7 +964,7 @@ bool FGameThreadHitchHeartBeatThreaded::Init()
 
 void FGameThreadHitchHeartBeatThreaded::InitSettings()
 {
-#if USE_HANG_DETECTION
+#if USE_HITCH_DETECTION
 	FScopeLock HeartBeatLock(&HeartBeatCritical);
 	InitSettingsInternal();
 #endif
