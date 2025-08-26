@@ -84,7 +84,7 @@ public:
 		}
 		else
 		{
-			EAxisList::Type ComponentAxis = FNiagaraEditorUtilities::VectorComponentToAxis(EditorNumChannels, ChannelIndex);
+			const EAxisList::Type ComponentAxis = FNiagaraEditorUtilities::VectorComponentToAxis(EditorNumChannels, ChannelIndex);
 			if (ComponentAxis != EAxisList::None)
 			{
 				return AxisDisplayInfo::GetAxisDisplayNameShort(ComponentAxis);
@@ -102,6 +102,20 @@ public:
 				return LOCTEXT("WChannelName", "W");
 			}
 		}
+		return FText();
+	}
+
+	virtual FText GetChannelToolTip(int32 ChannelIndex) const override
+	{
+		if (bDisplayAsColor == false)
+		{
+			const EAxisList::Type ComponentAxis = FNiagaraEditorUtilities::VectorComponentToAxis(EditorNumChannels, ChannelIndex);
+			if (ComponentAxis != EAxisList::None)
+			{
+				return AxisDisplayInfo::GetAxisDisplayName(ComponentAxis);
+			}
+		}
+
 		return FText();
 	}
 
@@ -629,15 +643,14 @@ public:
 
 	virtual const FRichCurve* GetCurveValue(int32 ChannelIndex) const override
 	{
-		if (ChannelIndex < EditorNumChannels &&
-			ChannelIndex < SourceDistribution->ChannelCurves.Num())
+		if (ChannelIndex < EditorNumChannels && ChannelIndex < SourceDistribution->ChannelCurves.Num())
 		{
 			return &SourceDistribution->ChannelCurves[ChannelIndex];
 		}
 		return nullptr;
 	}
 
-	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue) override
+	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact) override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
 		const FRichCurve* CurrentValue = GetCurveValue(ChannelIndex);
@@ -653,9 +666,12 @@ public:
 				ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
 			}
 
-			const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false);
-			OwnerObject->Modify();
-			PropertyHandle->NotifyPreChange();
+			const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false && bShouldTransact);
+			if (bShouldTransact)
+			{
+				OwnerObject->Modify();
+				PropertyHandle->NotifyPreChange();
+			}
 
 			const int32 RequiredCurveCount = EditorNumChannels;
 			if (SourceDistribution->ChannelCurves.Num() < RequiredCurveCount)
@@ -668,7 +684,10 @@ public:
 			}
 
 			SourceDistribution->ChannelCurves[ChannelIndex] = InValue;
-			PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+			if (bShouldTransact)
+			{
+				PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+			}
 		}
 	}
 

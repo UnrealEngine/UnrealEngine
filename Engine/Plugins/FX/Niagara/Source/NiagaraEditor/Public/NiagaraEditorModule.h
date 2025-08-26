@@ -27,6 +27,10 @@ namespace UE::Niagara::Wizard
 	class FModuleWizardGenerator;
 }
 
+class FCurveEditor;
+struct FCurveEditorTreeItemID;
+class SCurveEditorTree;
+struct FRichCurve;
 class FNiagaraRecentAndFavoritesManager;
 class IAssetTools;
 class IAssetTypeActions;
@@ -88,6 +92,9 @@ public:
 
 	virtual TSharedRef<SWidget> CreateScriptScratchPadManager(UNiagaraScratchPadViewModel& ScriptScratchPadViewModel) const = 0;
 	virtual TSharedRef<SWidget> CreateCurveOverview(TSharedRef<FNiagaraSystemViewModel> SystemViewModel) const = 0;
+	virtual TSharedRef<SWidget> CreateCurveKeySelector(TSharedPtr<FCurveEditor> InCurveEditor, const TArray<FCurveEditorTreeItemID>& InCurveTreeItemIds, TSharedPtr<SCurveEditorTree> InCurveEditorTree) const = 0;
+	virtual TSharedRef<SWidget> CreateCurveThumbnail(const FRichCurve& Curve) const = 0;
+
 	virtual FLinearColor GetColorForExecutionCategory(FName ExecutionCategory) const = 0;
 };
 

@@ -18,12 +18,23 @@
 #include "Widgets/SNiagaraColorEditor.h"
 #include "Widgets/SNiagaraDistributionArrayEditor.h"
 #include "Widgets/SNiagaraDistributionCurveEditor.h"
+#include "Widgets/SNiagaraDistributionCompactCurveEditor.h"
 #include "Widgets/SNiagaraDistributionLookupValueWidget.h"
 #include "Widgets/SNiagaraParameterName.h"
 
 #include "Stateless/SNiagaraStatelessExpressionWidget.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraDistributionEditor"
+
+namespace SNiagaraDistributionEditorPrivate
+{
+	static bool GUseCompactEditor = false;
+	static FAutoConsoleVariableRef CVarUseCompactEditor(
+		TEXT("fx.Niagara.UI.Distribution.UseCompactEditor"),
+		GUseCompactEditor,
+		TEXT("When enabled we use the compact editor vs the curve editor.")
+	);
+}
 
 class SNiagaraDistributionModeSelector : public SComboButton
 {
@@ -750,15 +761,28 @@ TSharedRef<SWidget> SNiagaraDistributionEditor::ConstructContentForMode()
 	else if (FNiagaraDistributionEditorUtilities::IsCurve(Mode))
 	{
 		TSharedRef<SVerticalBox> CurveBox = SNew(SVerticalBox);
-		int32 NumberOfChannels = FNiagaraDistributionEditorUtilities::IsUniform(Mode) ? 1 : DistributionAdapter->GetNumChannels();
-		for (int32 ChannelIndex = 0; ChannelIndex < NumberOfChannels; ChannelIndex++)
+
+		if (SNiagaraDistributionEditorPrivate::GUseCompactEditor)
+		{
+			int32 NumberOfChannels = FNiagaraDistributionEditorUtilities::IsUniform(Mode) ? 1 : DistributionAdapter->GetNumChannels();
+			for (int32 ChannelIndex = 0; ChannelIndex < NumberOfChannels; ChannelIndex++)
+			{
+				CurveBox->AddSlot()
+				.AutoHeight()
+				.Padding(0, 0, 0, 3)
+				[
+					SNew(SNiagaraDistributionCompactCurveEditor, DistributionAdapter.ToSharedRef(), ChannelIndex)
+					.CurveColor(DistributionAdapter->GetChannelColor(ChannelIndex))
+				];
+			}
+		}
+		else
 		{
 			CurveBox->AddSlot()
 			.AutoHeight()
 			.Padding(0, 0, 0, 3)
 			[
-				SNew(SNiagaraDistributionCurveEditor, DistributionAdapter.ToSharedRef(), ChannelIndex)
-				.CurveColor(DistributionAdapter->GetChannelColor(ChannelIndex))
+				SNew(SNiagaraDistributionCurveEditor, DistributionAdapter.ToSharedRef())
 			];
 		}
 

@@ -66,6 +66,9 @@ public:
 	/** Gets the display name for a specific channel by index. */
 	virtual FText GetChannelDisplayName(int32 ChannelIndex) const = 0;
 
+	/** Gets any tooltip associated with this channel by index. */
+	virtual FText GetChannelToolTip(int32 ChannelIndex) const = 0;
+
 	/** Gets the color used to display a channel by index. */
 	virtual FSlateColor GetChannelColor(int32 ChannelIndex) const = 0;
 
@@ -132,7 +135,7 @@ public:
 	virtual const FRichCurve* GetCurveValue(int32 ChannelIndex) const = 0;
 
 	/** Set a curve value for the specified channel */
-	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue) = 0;
+	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact = true) = 0;
 
 	/** Are we allowed to read / write the interpolation mode for the current distribution mode. */
 	virtual bool AllowInterpolationMode() const = 0;

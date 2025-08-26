@@ -8,6 +8,11 @@
 #include "UObject/ObjectKey.h"
 #include "Templates/SharedPointer.h"
 
+class UObject;
+class FCurveEditor;
+struct FCurveEditorTreeItemID;
+class SCurveEditorTree;
+
 class FNiagaraStackCurveEditorOptions
 {
 public:
@@ -42,8 +47,6 @@ private:
 	float Height;
 };
 
-class UObject;
-
 /** A module containing widgets for editing niagara data. */
 class FNiagaraEditorWidgetsModule : public IModuleInterface
 {
@@ -56,6 +59,8 @@ private:
 		virtual TSharedRef<SWidget> CreateStackIssueIcon(UNiagaraStackViewModel& StackViewModel, UNiagaraStackEntry& StackEntry) const override;
 		virtual TSharedRef<SWidget> CreateScriptScratchPadManager(UNiagaraScratchPadViewModel& ScriptScratchPadViewModel) const override;
 		virtual TSharedRef<SWidget> CreateCurveOverview(TSharedRef<FNiagaraSystemViewModel> SystemViewModel) const override;
+		virtual TSharedRef<SWidget> CreateCurveKeySelector(TSharedPtr<FCurveEditor> InCurveEditor, const TArray<FCurveEditorTreeItemID>& InCurveTreeItemIds, TSharedPtr<SCurveEditorTree> InCurveEditorTree) const override;
+		virtual TSharedRef<SWidget> CreateCurveThumbnail(const FRichCurve& Curve) const override;
 		virtual FLinearColor GetColorForExecutionCategory(FName ExecutionCategory) const override;
 	};
 

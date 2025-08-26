@@ -24,6 +24,8 @@
 #include "Stack/SNiagaraStackIssueIcon.h"
 #include "SNiagaraScratchPadScriptManager.h"
 #include "SNiagaraCurveOverview.h"
+#include "SNiagaraCurveKeySelector.h"
+#include "SNiagaraCurveThumbnail.h"
 
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -235,6 +237,16 @@ TSharedRef<SWidget> FNiagaraEditorWidgetsModule::FNiagaraEditorWidgetProvider::C
 TSharedRef<SWidget> FNiagaraEditorWidgetsModule::FNiagaraEditorWidgetProvider::CreateCurveOverview(TSharedRef<FNiagaraSystemViewModel> SystemViewModel) const
 {
 	return SNew(SNiagaraCurveOverview, SystemViewModel);
+}
+
+TSharedRef<SWidget> FNiagaraEditorWidgetsModule::FNiagaraEditorWidgetProvider::CreateCurveKeySelector(TSharedPtr<FCurveEditor> InCurveEditor, const TArray<FCurveEditorTreeItemID>& InCurveTreeItemIds, TSharedPtr<SCurveEditorTree> InCurveEditorTree) const
+{
+	return SNew(SNiagaraCurveKeySelector, InCurveEditor, InCurveTreeItemIds, InCurveEditorTree);
+}
+
+TSharedRef<SWidget> FNiagaraEditorWidgetsModule::FNiagaraEditorWidgetProvider::CreateCurveThumbnail(const FRichCurve& Curve) const
+{
+	return SNew(SNiagaraCurveThumbnail, Curve);
 }
 
 FLinearColor FNiagaraEditorWidgetsModule::FNiagaraEditorWidgetProvider::GetColorForExecutionCategory(FName ExecutionCategory) const
