@@ -709,6 +709,13 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
+	if (EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::DoNotDownload))
+	{
+		Request.ErrorCode = EIoErrorCode::Disabled;
+		Request.ErrorReason = TEXT("DoNotDownload Set");
+		return CompleteInstallRequest(Request);
+	}
+
 	// Make sure we have enough space in the cache
 	{
 		TSet<FIoHash> ChunksToInstall;

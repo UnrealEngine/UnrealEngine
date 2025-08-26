@@ -187,6 +187,8 @@ enum class EOnDemandInstallOptions
 	InstallSoftReferences	= 1 << 1,
 	/** Install optional bulk data. */
 	InstallOptionalBulkData = 1 << 2,
+	/** Do not install any data, only succeed if all data is already cached. */
+	DoNotDownload			= 1 << 3,
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 
