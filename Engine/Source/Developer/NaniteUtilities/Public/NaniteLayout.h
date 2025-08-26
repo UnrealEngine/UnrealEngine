@@ -26,6 +26,7 @@
 #include "EditorDirectories.h"
 #include "EngineAnalytics.h"
 #include "FbxMeshUtils.h"
+#include "Framework/Docking/TabManager.h"
 #include "PropertyCustomizationHelpers.h"
 #include "RenderUtils.h"
 

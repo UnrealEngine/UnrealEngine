@@ -902,9 +902,16 @@ namespace UnrealBuildTool
 				SpecificFileActions.TryAdd(SpecificFileAction.RootDirectory, SpecificFileAction);
 			}
 
+			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
+
 			// Now traverse all specific files and make sure we find or create actions for them.
 			foreach (FileItem SourceFile in FileList.Select(x => FileItem.GetItemByFileReference(x)).Where(x => x.Exists))
 			{
+				if (SourceFile.HasExtension(".h") && MetadataCache.GetHeaderUnitType(SourceFile) != HeaderUnitType.Valid)
+				{
+					continue;
+				}
+
 				ISpecificFileAction? SpecificFileAction = null;
 
 				// Traverse upwards from file directory to try to find a SpecificFileAction.
