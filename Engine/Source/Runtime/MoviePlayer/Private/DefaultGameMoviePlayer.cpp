@@ -512,6 +512,8 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 
 				FPlatformApplicationMisc::PumpMessages(true);
 
+				FCoreDelegates::OnSamplingInput.Broadcast();
+
 				SlateApp.PollGameDeviceState();
 				// Gives widgets a chance to process any accumulated input
 				SlateApp.FinishedInputThisFrame();
