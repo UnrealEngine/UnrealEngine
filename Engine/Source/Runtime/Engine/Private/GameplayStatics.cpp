@@ -2512,7 +2512,7 @@ void UGameplayStatics::AsyncLoadGameFromSlot(const FString& SlotName, const int3
 	{
 		FPlatformUserId PlatformUserId = FPlatformMisc::GetPlatformUserForUserIndex(UserIndex);
 
-		SaveSystem->LoadGameAsync(false, *SlotName, PlatformUserId,
+		SaveSystem->LoadGameIfExistsAsync(false, *SlotName, PlatformUserId,
 			[LoadedDelegate, UserIndex](const FString& SlotName, FPlatformUserId PlatformUserId, bool bSuccess, const TArray<uint8>& Data)
 			{
 				check(IsInGameThread());
