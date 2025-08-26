@@ -800,13 +800,7 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnque
 	else
 	{
 		VecType SplitVertexBary;
-
-		const FIndex3i Triangle = Mesh.GetTriangle( TriIndex );
-		const VecType& Displacement0 = Displacements[ Triangle.A ];
-		const VecType& Displacement1 = Displacements[ Triangle.B ];
-		const VecType& Displacement2 = Displacements[ Triangle.C ];
-
-		if (DisplacementPolicy.ShouldRefine( TriIndex, Displacement0, Displacement1, Displacement2, SplitVertexBary, Level ))
+		if (DisplacementPolicy.ShouldRefine( TriIndex, Displacements, SplitVertexBary, Level ))
 		{
 			EnqueueSplitRequest( TriIndex, SplitVertexBary );
 		}

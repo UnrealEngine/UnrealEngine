@@ -1014,7 +1014,7 @@ public:
 		return GetNumSamplesFunc(Barycentrics, TriVerts[0], TriVerts[1], TriVerts[2], Mesh.GetMaterialIndex(TriIndex));
 	}
 
-	inline bool ShouldRefine(const int32 TriIndex, const FVector3f& Displacement0, const FVector3f& Displacement1, const FVector3f& Displacement2, FVector3f& Barycentrics, const int32 Level)
+	inline bool ShouldRefine(const int32 TriIndex, const TArray<FVector3f>&, FVector3f& Barycentrics, const int32 Level)
 	{
 		check(false); // not implemented, only used when FOptions::RefinementMethod == Custom
 		return false;
