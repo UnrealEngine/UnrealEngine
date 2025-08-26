@@ -387,9 +387,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    const [searchState, setSearchState] = useState<{ search?: string, results?: number[], curRequest?: any, text?: string }>({});
    const [issueHistory, setIssueHistory] = useState(false);
    const [logHistory, setLogHistory] = useState(false);
-   const [logArtifacts, setLogArtifacts] = useState("");
    const [logTelemetry, setLogTelemetry] = useState(false);
-   const [logError, setLogError] = useState("")
+   const [logError, setLogError] = useState<Error | undefined>(undefined);
 
    let [historyAgentId, setHistoryAgentId] = useState<string | undefined>(undefined);
 
@@ -458,13 +457,6 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
       searchSelectedText();
    };
-   
-
-   if (logError) {
-      return <Stack horizontalAlign='center' style={{ paddingTop: 24 }} >
-         <Text variant='mediumPlus'>{`Unable to load log data - ${logError}`}</Text>
-      </Stack>
-   }
 
    if (handler && handler.logSource && handler.logSource.logId !== logId) {
       selection.setItems([], true);
@@ -501,6 +493,15 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
    }
 
+   // Important: This should come before handler init below
+   if(logError) {
+      return (
+         <Stack horizontalAlign='center' style={{ paddingTop: 24 }} >
+            <Text variant='mediumPlus'>{`Unable to load log data - ${logError.message}`}</Text>
+         </Stack>
+      )
+   }
+
    if(!handler){
       let lineIndexQuery: number | undefined;
       if (query.get("lineIndex")) {
@@ -512,6 +513,9 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
       const handler = new LogHandler();
       handler.init(logId, lineIndexQuery ?? undefined).then(() => {
          setHandler(handler);
+      }).catch(error => {
+         // This should primarily catch errors bubbling up from logSource.create()
+         setLogError(error);
       });
 
       return <Spinner size={SpinnerSize.large} />;
@@ -696,7 +700,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                     <Text style={{ fontSize: 14, fontFamily: "Horde Open Sans SemiBold" }}>Structured Log Line</Text>
                                  </Stack>
                                  <Stack style={{ paddingLeft: 12 }}>
-                                    <Text style={{ fontSize: 11, whiteSpace: "pre-wrap", fontFamily: "Horde Cousine Regular" }}>{JSON.stringify(item.line, undefined, 2).replaceAll("\\r", "").replaceAll("\\n", "\n")}</Text></Stack>
+                                    <Text style={{ fontSize: 11, whiteSpace: "pre-wrap", fontFamily: "Horde Cousine Regular" }}>{JSON.stringify(item.line, undefined, 2).replaceAll("\\r", "").replaceAll("\\n", "\n")}</Text>
+                                 </Stack>
                               </Stack>
                            </Callout>}
 
@@ -1164,17 +1169,15 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
       
       {
          logSourceIsJobLogSource 
-         && !!artifactContext 
-         && logArtifacts !== "legacy" 
-         && 
-            <JobArtifactsModal 
+         && !!artifactContext
+         && <JobArtifactsModal 
                jobId={jobDetails!.jobData!.id} 
                stepId={jobDetails!.stepByLogId(logId)?.id!} 
                artifacts={(logSource as JobLogSource).artifactsV2} 
                contextType={artifactContext} artifactPath={artifactPath} 
                artifactId={artifactId} 
                onClose={() => { navigate(window.location.pathname, { replace: true }) }} 
-            />
+            /> 
       }
 
       {!!historyAgentId && <HistoryModal agentId={historyAgentId} onDismiss={() => { navigate(baseUrl, { replace: true }); setHistoryAgentId(undefined) }} />}

@@ -41,8 +41,9 @@ export abstract class LogSource extends PollBase {
        
         try {
            logData = await backend.getLogData(logId);
-        } catch (err) {
-            throw new Error(`Failed to load log data for ${logId}: ${err}`);
+        } catch (reason) {
+            errorBarStore.set({title: "Error Loading Log Data", reason: reason, message: `Failed to load log data for ${logId}`});
+            throw new Error(reason);
         }
 
         // JobId may come in as a string of 0s. This converts to boolean.
@@ -115,7 +116,7 @@ export abstract class LogSource extends PollBase {
         try {
             await this.updateLogData();
         } catch(reason) {
-            errorBarStore.set({title: "Error Loading Log Data", message: reason}, true)
+            errorBarStore.set({title: "Error Loading Log Data", reason: reason}, true)
         }
     }
 
@@ -127,7 +128,7 @@ export abstract class LogSource extends PollBase {
                 this.resize(this.logData.lineCount);
             })
         } catch(reason) {
-            errorBarStore.set({title: "Error Updating Log Data", message: reason}, true);
+            errorBarStore.set({title: "Error Updating Log Data", reason: reason}, true);
         }
     }
 
@@ -141,8 +142,8 @@ export abstract class LogSource extends PollBase {
         const count = lineCount - this.logItems.length;
 
         if(count <= 0) return;
-
-        this.logItems.push(...this.getPlaceholderLogItems(count, this.logItems.length + 1));
+        // Do not use spread operator to push placeholder items. Causes Range Error (overloads Call Stack).
+        this.logItems = this.logItems.concat(this.getPlaceholderLogItems(count, this.logItems.length + 1));
         this._itemsVersion++;
     }
     
@@ -210,7 +211,7 @@ export abstract class LogSource extends PollBase {
                 this._itemsVersion++;
             })
         } catch(reason) {
-            errorBarStore.set({title: "Error Loading Line Data", message: reason}, true)
+            errorBarStore.set({title: "Error Loading Line Data", reason: reason}, true)
         }
     }
 
@@ -224,7 +225,7 @@ export abstract class LogSource extends PollBase {
         try {
             await this.updateLogData();
         } catch(reason) {
-            errorBarStore.set({title: "Error Polling Log Data", message: reason}, true)
+            errorBarStore.set({title: "Error Polling Log Data", reason: reason}, true)
         }
     }
 }
@@ -402,7 +403,7 @@ export class JobLogSource extends LogSource {
                 this._events = events;
             })
         } catch (reason) {
-            errorBarStore.set({title: "Error Getting Events", message: reason}, true);
+            errorBarStore.set({title: "Error Getting Events", reason: reason}, true);
         }
     }
 
@@ -418,7 +419,7 @@ export class JobLogSource extends LogSource {
                 this._issues = [...unresolvedIssues, ...resolvedIssues];
             })
         } catch (reason) {
-            errorBarStore.set({title: "Error Getting Issues", message: reason}, true);
+            errorBarStore.set({title: "Error Getting Issues", reason: reason}, true);
         }
     }
 
@@ -438,8 +439,8 @@ export class JobLogSource extends LogSource {
             runInAction(() => {
                 this.artifactsV2 = artifactResponse.artifacts;
             })
-        } catch (err) {
-            errorBarStore.set({title: "Error Getting Artifacts", message: err}, true);
+        } catch (reason) {
+            errorBarStore.set({title: "Error Getting Artifacts", reason: reason}, true);
         }
     }
 
@@ -557,7 +558,7 @@ export class LeaseLogSource extends LogSource {
                 this.agent = agent;
             })
         } catch (reason) {
-            errorBarStore.set({title: "Error Updating Agent", message: reason}, true);
+            errorBarStore.set({title: "Error Updating Agent", reason: reason}, true);
         }
     }
 
@@ -568,7 +569,7 @@ export class LeaseLogSource extends LogSource {
                 this.lease = lease;
             })
         } catch (reason) {
-            errorBarStore.set({title: "Error Updating Lease", message: reason}, true);
+            errorBarStore.set({title: "Error Updating Lease", reason: reason}, true);
         }
     }
 

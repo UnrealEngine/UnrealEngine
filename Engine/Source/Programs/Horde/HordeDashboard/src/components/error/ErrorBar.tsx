@@ -57,7 +57,7 @@ export const ErrorBar: React.FC = observer(() => {
                 </div>
             }
         >
-            <span>{error.title}: {errorBarStore.message}. {(error.url || anyHelp) && "Check your browser's developer console."}</span>
+            <span>{error.title}: {errorBarStore.message}. {(!!error.url || anyHelp) && "Check your browser's developer console."}</span>
         </MessageBar>
     );
 });

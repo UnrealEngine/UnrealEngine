@@ -157,6 +157,11 @@ class ErrorStore {
       }
 
       if (error.message) {
+         // Catch(reason) defaults to type 'any,' missing eroneous assignments of incorrect types.
+         if(typeof error.message !== "string"){
+            console.error("Error message not set to string. Check error store set arguments.")
+            return "[BAD ERROR MESSAGE]"
+         }
          return error.message;
       }
 
