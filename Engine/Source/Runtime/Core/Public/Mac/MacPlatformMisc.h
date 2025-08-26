@@ -39,7 +39,7 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	static void NormalizePath(FString& InPath);
 	static void NormalizePath(FStringBuilderBase& InPath);
 	static FString GetPrimaryGPUBrand();
-	static struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription);
+	static struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
 	static void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
 	static FString GetOSVersion();
 	static NSOperatingSystemVersion GetNSOperatingSystemVersion();
