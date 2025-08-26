@@ -320,6 +320,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsWorkGraphs);
 	GET_SECTION_BOOL_HELPER(bSupportsWorkGraphsTier1_1);
 	GET_SECTION_BOOL_HELPER(bSupportsDLSSShaders);
+	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER

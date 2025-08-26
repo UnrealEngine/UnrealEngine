@@ -1915,14 +1915,6 @@ static TAutoConsoleVariable<int32> CVarSubstrate(
 	TEXT("Enable Substrate materials (Beta)."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSubstratePlatformGBufferFormat(
-	TEXT("r.Substrate.PlatformGBufferFormat"),
-	0, // Substrate 60fps by default -> Blendable GBuffer 
-	TEXT("Define GBuffer format supported by this platforms.\n \
-		 - 0: Substrate materials are fit into a blendable GBuffer. This is faster and DBuffer decals are no longer required. However, lots of visual effects and fidelity are lost. To be able to cast to blendable GBuffer, this command enforce ClosuresPerPixel=1.\n \
-		 - 1: Substrate materials are fit into a bitstream GBuffer. This stores more data to enable complex lighting behavior per pixel. It is more costly than the blendable GBuffer format. This is only support on certain platforms. Non-supported platforms will automatically fallback onto a blendable GBuffer format."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
-
 static TAutoConsoleVariable<int32> CVarSubstrateProjectGBufferFormat(
 	TEXT("r.Substrate.ProjectGBufferFormat"),
 	1,
@@ -2043,11 +2035,11 @@ namespace Substrate
 
 	bool IsSubstrateBlendableGBufferEnabled(EShaderPlatform InPlatform)
 	{
-		static FShaderPlatformCachedIniValue<int32> CVarPlatformGBufferFormat(TEXT("r.Substrate.PlatformGBufferFormat"));
-		const bool bUseMaterialBuffer = CVarPlatformGBufferFormat.Get(InPlatform) > 0 && CVarSubstrateProjectGBufferFormat.GetValueOnAnyThread() > 0;
+		const bool bPlatformSupportsAdaptiveGBuffer = FDataDrivenShaderPlatformInfo::GetSupportsAdaptiveGBuffer(InPlatform);
+		const bool bProjectRequestsAdaptiveGBuffer = CVarSubstrateProjectGBufferFormat.GetValueOnAnyThread() > 0;
 		
 		// Mobile always uses blendable GBuffer, otherwise it is enabled on selected platforms.
-		return (IsMobilePlatform(InPlatform) && IsMobileDeferredShadingEnabled(InPlatform)) || !bUseMaterialBuffer;
+		return (IsMobilePlatform(InPlatform) && IsMobileDeferredShadingEnabled(InPlatform)) || !(bPlatformSupportsAdaptiveGBuffer && bProjectRequestsAdaptiveGBuffer);
 	}
 
 	bool IsStochasticLightingEnabled(EShaderPlatform InPlatform)
