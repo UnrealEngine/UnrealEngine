@@ -352,11 +352,6 @@ float FBlendStackAnimPlayer::GetPlayRate() const
 	return 0.f;
 }
 
-bool FBlendStackAnimPlayer::IsActive() const
-{
-	return TimeToActivation <= 0.f;
-}
-
 FAnimNode_AssetPlayerBase* FBlendStackAnimPlayer::GetAssetPlayerNode()
 {
 	if (SequencePlayerNode.GetSequence())
@@ -603,7 +598,7 @@ void FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(FPoseContext& Output)
 
 		for (int32 i = 0; i < AnimPlayers.Num(); ++i)
 		{
-			if (AnimPlayers[i].IsActive())
+			if (!AnimPlayers[i].IsPostponed())
 			{
 				FString IndexString = FString("[" + FString::FromInt(i) + FString("]"));
 				FString Asset = FString("Asset") + IndexString;
@@ -785,6 +780,7 @@ void FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(const FAnimationUpdateCo
 	float CurrentWeightMultiplier = 1.f;
 	const int32 BlendStackSize = AnimPlayers.Num();
 	int32 AnimPlayerIndex = 0;
+	bool bLocalIsContextActive = true;
 	while (AnimPlayerIndex < BlendStackSize)
 	{
 		FBlendStackAnimPlayer& AnimPlayer = AnimPlayers[AnimPlayerIndex];
@@ -798,7 +794,14 @@ void FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(const FAnimationUpdateCo
 #if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
 			UE::Anim::TScopedGraphMessage<UE::Anim::FAnimBlendDebugScope> BlendDebugMessage(Context, Context, AnimPlayerIndex, BlendStackSize, AnimPlayer.GetDebugColor());
 #endif
-			UpdateSample((AnimPlayerIndex == 0) ? AnimPlayerContext : AnimPlayerContext.AsInactive(), AnimPlayerIndex);
+
+			// A postponed anim is considered inactive since it hasn't started blending in yet.
+			const bool bIsPlayerContextActive = bLocalIsContextActive && Context.IsActive() && !AnimPlayer.IsPostponed();
+			AnimPlayer.bIsActive = bIsPlayerContextActive;
+			UpdateSample(bIsPlayerContextActive ? AnimPlayerContext : AnimPlayerContext.AsInactive(), AnimPlayerIndex);
+
+			// Found our active context! All further ones should be inactive.
+			bLocalIsContextActive &= !bIsPlayerContextActive;
 		}
 		CurrentWeightMultiplier *= (1.f - BlendInPercentage);
 
@@ -832,7 +835,7 @@ bool FAnimNode_BlendStack_Standalone::EvaluateSample(FPoseContext& Output, const
 {
 	FBlendStackAnimPlayer& SamplePlayer = AnimPlayers[PlayerIndex];
 	
-	if (!SamplePlayer.IsActive())
+	if (SamplePlayer.IsPostponed())
 	{
 		return false;
 	}
@@ -883,7 +886,7 @@ void FAnimNode_BlendStack_Standalone::UpdateSample(const FAnimationUpdateContext
 	// Advance the blend-in time regardless of whether or not the player was updated.
 	SamplePlayer.UpdateWithDeltaTime(Context.GetDeltaTime(), PlayerIndex, PlayerDepthBlendInTimeMultiplier);
 
-	if (SamplePlayer.IsActive())
+	if (!SamplePlayer.IsPostponed())
 	{
 		const bool bHasSampleGraph = IsSampleGraphAvailableForPlayer(PlayerIndex);
 		if (bHasSampleGraph)
@@ -1083,7 +1086,7 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 	}
 
 	int32 NewSamplePoseLinkIndex = CurrentSamplePoseLink;
-	if (!bBlendStackIsEmpty && !AnimPlayers[0].IsActive())
+	if (!bBlendStackIsEmpty && AnimPlayers[0].IsPostponed())
 	{
 		// we allow only one player with TimeToActivation > 0:
 		// replacing AnimPlayers[0] with this new BlendTo request

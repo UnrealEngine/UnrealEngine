@@ -69,7 +69,11 @@ struct FBlendStackAnimPlayer
 	UE_API void RestorePoseContext(FPoseContext& PoseContext) const;
 	UE_API void UpdateSourceLinkNode();
 	UE_API bool IsLooping() const;
-	UE_API bool IsActive() const;
+	UE_API bool IsPostponed() const { return TimeToActivation > 0.f; };
+
+	// A sample being "Active" is relative to the active branch of the animation update context
+	// i.e. Active branches are NOT blending out.
+	UE_API bool IsActive() const { return bIsActive; };
 
 	UE_API FAnimNode_AssetPlayerBase* GetAssetPlayerNode();
 
@@ -110,6 +114,7 @@ private:
 	float TotalBlendInTime = 0.f;
 	float CurrentBlendInTime = 0.f;
 	float TimeToActivation = 0.f;
+	bool bIsActive = false;
 
 #if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
 	FColor DebugColor = FColor::Black;
