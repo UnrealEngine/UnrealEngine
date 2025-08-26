@@ -14,8 +14,8 @@ CALL "%~dp0_ParseArgs.bat" %* || EXIT /B %ERRORLEVEL%
 :: (Debug)print arguments
 ECHO:
 ECHO Working dir: "%WORKING_DIR%"
-for %%P in (%PLATFORM_LIST:,= %) do (
-	ECHO Building for %%P
+FOR %%i IN (%PLATFORM_LIST% "") DO IF NOT "%%~i"=="" (
+	ECHO Building for %%~i
 )
 ECHO:
 

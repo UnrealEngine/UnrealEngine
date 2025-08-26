@@ -152,18 +152,22 @@ ECHO =========================================
 SETLOCAL ENABLEDELAYEDEXPANSION
 SET "ADDITIONAL_FOLDERS="
 
-for %%i in (%PLATFORM_LIST%) do (
-	CALL :Canonicalize "%UE_PLUGIN_ROOT%\..\..\..\Platforms\%%i\Plugins\Experimental\NNERuntimeIREE" UE_PLATFORM_PLUGIN_ROOT
-	SET "PLATFORM_LIBRARIES_FOLDER=!UE_PLATFORM_PLUGIN_ROOT!\Source\ThirdParty\IREE\Lib\%%i"
+FOR %%i IN (%PLATFORM_LIST% "") DO IF NOT "%%~i"=="" (
+	CALL :Canonicalize "%UE_PLUGIN_ROOT%\..\..\..\Platforms\%%~i\Plugins\Experimental\NNERuntimeIREE" UE_PLATFORM_PLUGIN_ROOT
+	SET "PLATFORM_LIBRARIES_FOLDER=!UE_PLATFORM_PLUGIN_ROOT!\Source\ThirdParty\IREE\Lib\%%~i"
 	ECHO Platform Plugin root: "!UE_PLATFORM_PLUGIN_ROOT!"
 	ECHO Library dir: "!PLATFORM_LIBRARIES_FOLDER!"
 
-	SET "ADDITIONAL_FOLDERS=!ADDITIONAL_FOLDERS! !PLATFORM_LIBRARIES_FOLDER!"
+	IF DEFINED ADDITIONAL_FOLDERS (
+		SET "ADDITIONAL_FOLDERS=!ADDITIONAL_FOLDERS! "!PLATFORM_LIBRARIES_FOLDER!""
+	) ELSE (
+		SET "ADDITIONAL_FOLDERS="!PLATFORM_LIBRARIES_FOLDER!""
+	)
 
-	CALL :CP "%BUILD_DIR%\iree-runtime-%%i\iree\build_tools\third_party\flatcc" "!PLATFORM_LIBRARIES_FOLDER!" *.lib *.a
+	CALL :CP "%BUILD_DIR%\iree-runtime-%%~i\iree\build_tools\third_party\flatcc" "!PLATFORM_LIBRARIES_FOLDER!" *.lib *.a
 	IF ERRORLEVEL 1 GOTO :fail
 
-	CALL :CP "%BUILD_DIR%\iree-runtime-%%i" "!PLATFORM_LIBRARIES_FOLDER!" *.lib *.a
+	CALL :CP "%BUILD_DIR%\iree-runtime-%%~i" "!PLATFORM_LIBRARIES_FOLDER!" *.lib *.a
 	IF ERRORLEVEL 1 GOTO :fail
 
 	SET "PLATFORM_HEADERS_FOLDER_SRC=!UE_PLATFORM_PLUGIN_ROOT!\Source\ExternalBuild\Include"
@@ -244,9 +248,11 @@ IF ERRORLEVEL 1 GOTO :fail
 p4 reconcile -a -e -d -c %CL% "%MLIR_TOOLS_BINARIES_DIR%\..."
 IF ERRORLEVEL 1 GOTO :fail
 
-FOR %%F IN (%ADDITIONAL_FOLDERS%) DO (
-	p4 reconcile -a -e -d -c %CL% "%%F%\..."
-	IF ERRORLEVEL 1 GOTO :fail
+IF DEFINED ADDITIONAL_FOLDERS (
+	FOR %%F IN (!ADDITIONAL_FOLDERS!) DO (
+		p4 reconcile -a -e -d -c %CL% "%%~F%\..."
+		IF ERRORLEVEL 1 GOTO :fail
+	)
 )
 
 :: Note: this is required for the ADDITIONAL_FOLDERS list to be up-to-date

@@ -2,7 +2,7 @@
 SETLOCAL EnableExtensions EnableDelayedExpansion
 
 :: Usage:
-::   _ParseArg.bat [-dir WorkingDir] [-platform "Platform1 Platform2 ..."]
+::   _ParseArgs.bat [-dir WorkingDir] [-platform "Platform1 Platform2 ..."]
 
 :: Defaults
 FOR %%I IN ("%~dp0..\..\Build") DO SET "WORKING_DIR=%%~fI"
@@ -25,7 +25,7 @@ IF /I "%~1"=="-dir" (
 :: -platform LIST (LIST can be "All" or "[Platform1] [Platform2] [Platform3]")
 IF /I "%~1"=="-platform" (
 	SET "ENGINE_PLATFORMS_DIR=%UE5_ROOT%\Engine\Platforms"
-	IF NOT EXIST "%ENGINE_PLATFORMS_DIR%\" EXIT /B 0
+	IF NOT EXIST "%ENGINE_PLATFORMS_DIR%\" EXIT /B 1
 
 	IF "%~2"=="" ( ECHO Error: -platform requires a value.>&2 & EXIT /B 2 )
 	IF /I "%~2" == "All" (

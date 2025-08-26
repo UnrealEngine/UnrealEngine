@@ -10,7 +10,7 @@ set -Eeuo pipefail
 
 trap 'echo; echo "Script failed. Exiting" >&2; exit 1' ERR
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
 # For production be aware that the build path is part of the IREE error messages
 # So choose it with care

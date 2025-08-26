@@ -16,7 +16,7 @@ fi
 WORKING_DIR=$1
 
 BUILD_DIR="$WORKING_DIR/iree-org"
-BUILD_SCRIPT_DIR="$(dirname -- "$(realpath -- "$0")")/"
+BUILD_SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 UE_SOURCE_DIR="$BUILD_SCRIPT_DIR/../../Source"
 UE_PLUGIN_ROOT="$BUILD_SCRIPT_DIR/../../../.."
 
@@ -45,7 +45,7 @@ echo =========================================
 
 die() { echo "Error: $*" >&2; exit 1; }
 
-commands=(realpath awk rsync p4)
+commands=(awk rsync p4)
 for p in "${commands[@]}"; do
 	command -v "$p" >/dev/null 2>&1 || die "$p is required but not found."
 done

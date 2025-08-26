@@ -83,7 +83,7 @@ IF NOT EXIST "%BUILD_DIR%\iree" (
 	
 	FOR %%L IN (%IREE_THIRD_PARTY_LIBRARIES%) DO (
 		IF EXIST "third_party\%%L" (
-			DEL "".\third_party\%%L\CMakeLists.txt"
+			DEL ".\third_party\%%L\CMakeLists.txt"
 			git submodule update --init -- ""./third_party/%%L"
 			IF ERRORLEVEL 1 GOTO :fail
 			IF EXIST "third_party\%%L\third-party" RMDIR /S /Q "third_party\%%L\third-party"
@@ -168,7 +168,7 @@ ECHO =========================================
 ECHO ======== Building NNEMlirTools ==========
 ECHO =========================================
 
-IF NOT EXIST %BUILD_DIR%\NNEMlirTools (
+IF NOT EXIST "%BUILD_DIR%\NNEMlirTools" (
 	SETLOCAL
 	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_IREE% -vcvars_ver=%VC_TOOLSET%
 	cmake -G Ninja -B "%BUILD_DIR%/NNEMlirTools" "%UE_SOURCE_DIR%\NNEMlirTools" ^
@@ -270,8 +270,8 @@ IF NOT EXIST "%BUILD_DIR%\iree-runtime-windows" (
 )
 
 :: Run additional platform build scripts
-for %%i in (%PLATFORM_LIST%) do (
-	CALL "%UE_PLUGIN_ROOT%\..\..\..\Platforms\%%i\Plugins\Experimental\NNERuntimeIREE\Source\ExternalBuild\Scripts\Windows\BuildWindows.bat" "%BUILD_DIR%" "%BUILD_TYPE%" "%UE_CMAKE_DIR_SANITIZED%"
+FOR %%i IN (%PLATFORM_LIST% "") DO IF NOT "%%~i"=="" (
+	CALL "%UE_PLUGIN_ROOT%\..\..\..\Platforms\%%~i\Plugins\Experimental\NNERuntimeIREE\Source\ExternalBuild\Scripts\Windows\BuildWindows.bat" "%BUILD_DIR%" "%BUILD_TYPE%" "%UE_CMAKE_DIR_SANITIZED%"
 	IF ERRORLEVEL 1 GOTO :fail
 )
 
