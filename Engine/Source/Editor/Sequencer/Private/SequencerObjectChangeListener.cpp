@@ -521,7 +521,7 @@ void FSequencerObjectChangeListener::OnObjectPreEditChange( UObject* Object, con
 
 void FSequencerObjectChangeListener::OnObjectPostEditChange( UObject* Object, FPropertyChangedEvent& PropertyChangedEvent )
 {
-	if( Object && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive )
+	if( Object )
 	{
 		bool bIsObjectValid = IsObjectValidForListening( Object );
 
