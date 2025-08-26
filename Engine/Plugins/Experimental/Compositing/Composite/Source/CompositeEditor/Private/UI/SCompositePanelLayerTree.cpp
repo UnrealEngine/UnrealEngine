@@ -2,8 +2,8 @@
 
 #include "SCompositePanelLayerTree.h"
 
-#include "AudioMixerBlueprintLibrary.h"
 #include "CompositeActor.h"
+#include "CompositeEditorCommands.h"
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "Factories.h"
@@ -23,7 +23,6 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
-#include "Windows/WindowsPlatformApplicationMisc.h"
 
 #define LOCTEXT_NAMESPACE "SCompositePanelLayerTree"
 
@@ -403,9 +402,9 @@ private:
 		return SNullWidget::NullWidget;
 	}
 
-	ACompositeActor* GetCompositeActor() const
+	TStrongObjectPtr<ACompositeActor> GetCompositeActor() const
 	{
-		return TreeItem->HasValidCompositeActor() ? TreeItem->CompositeActor.Get() : nullptr;
+		return TreeItem->HasValidCompositeActor() ? TreeItem->CompositeActor.Pin() : nullptr;
 	}
 
 	/** Gets the checkbox state for the row item's Enabled flag */
@@ -422,7 +421,7 @@ private:
 			return ECheckBoxState::Unchecked;
 		}
 
-		if (ACompositeActor* CompositeActor = GetCompositeActor())
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			return CompositeActor->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
@@ -449,7 +448,7 @@ private:
 			return;
 		}
 		
-		if (ACompositeActor* CompositeActor = GetCompositeActor())
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 			CompositeActor->Modify();
@@ -520,7 +519,7 @@ private:
 			return nullptr;
 		}
 		
-		if (ACompositeActor* CompositeActor = GetCompositeActor())
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			return FSlateIconFinder::FindIconForClass(CompositeActor->GetClass()).GetIcon(); 
 		}
@@ -548,7 +547,7 @@ private:
 			return LOCTEXT("LayerNotConfiguredLabel", "Layer not configured");
 		}
 
-		if (ACompositeActor* CompositeActor = GetCompositeActor())
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			return FText::FromString(CompositeActor->GetActorNameOrLabel());
 		}
@@ -574,10 +573,10 @@ private:
 			return;
 		}
 
-		if (ACompositeActor* CompositeActor = GetCompositeActor())
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			FScopedTransaction RenameActorTransaction(LOCTEXT("RenameActorTransaction", "Rename Composite Actor"));
-			FActorLabelUtilities::RenameExistingActor(CompositeActor, InNewName.ToString(), true);
+			FActorLabelUtilities::RenameExistingActor(CompositeActor.Get(), InNewName.ToString(), true);
 		}
 	}
 
@@ -594,7 +593,7 @@ private:
 			return LOCTEXT("NoneTypeLabel", "None");
 		}
 
-		if (ACompositeActor* CompositeActor = GetCompositeActor())
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			return CompositeActor->GetClass()->GetDisplayNameText();
 		}
@@ -879,7 +878,8 @@ FReply SCompositePanelLayerTree::OnKeyDown(const FGeometry& MyGeometry, const FK
 
 void SCompositePanelLayerTree::PostUndo(bool bSuccess)
 {
-	FillCompositeActorTree();
+	constexpr bool bPreserveSelection = true;
+	FillCompositeActorTree(bPreserveSelection);
 }
 
 void SCompositePanelLayerTree::PostRedo(bool bSuccess)
@@ -912,10 +912,27 @@ void SCompositePanelLayerTree::BindCommands()
 	CommandList->MapAction(FGenericCommands::Get().Rename,
 		FUIAction(FExecuteAction::CreateSP(this, &SCompositePanelLayerTree::RenameSelectedItem),
 		FCanExecuteAction::CreateSP(this, &SCompositePanelLayerTree::CanRenameSelectedItem)));
+
+	CommandList->MapAction(FCompositeEditorCommands::Get().Enable,
+		FExecuteAction::CreateSP(this, &SCompositePanelLayerTree::EnableSelectedItems),
+		FCanExecuteAction::CreateSP(this, &SCompositePanelLayerTree::CanEnableSelectedItems));
 }
 
-void SCompositePanelLayerTree::FillCompositeActorTree()
+void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 {
+	TArray<TPair<ACompositeActor*, int32>> ItemsToReselect;
+	if (bPreserveSelection)
+	{
+		TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+		for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
+		{
+			if (Item->CompositeActor.IsValid())
+			{
+				ItemsToReselect.Add(TPair<ACompositeActor*, int32>(Item->CompositeActor.Get(), Item->LayerIndex));
+			}
+		}
+	}
+	
 	CompositeActorTreeItems.Empty();
 	FilteredCompositeActorTreeItems.Empty();
 	
@@ -954,6 +971,35 @@ void SCompositePanelLayerTree::FillCompositeActorTree()
 	}
 
 	RefreshAndExpandTreeView();
+
+	if (TreeView.IsValid())
+	{
+		for (const TPair<ACompositeActor*, int32>& Pair : ItemsToReselect)
+		{
+			ACompositeActor* CompositeActorToReselect = Pair.Key;
+			int32 LayerToReselect = Pair.Value;
+
+			const int32 CompositeActorItemIndex = FilteredCompositeActorTreeItems.IndexOfByPredicate([CompositeActorToReselect](const FCompositeActorTreeItemPtr& InItem)
+			{
+				return InItem->CompositeActor == CompositeActorToReselect;
+			});
+
+			if (CompositeActorItemIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			FCompositeActorTreeItemPtr CompositeActorItem = FilteredCompositeActorTreeItems[CompositeActorItemIndex];
+			if (LayerToReselect == CompositeActorItem->LayerIndex)
+			{
+				TreeView->SetItemSelection(CompositeActorItem, true);
+			}
+			else if (CompositeActorItem->Children.IsValidIndex(LayerToReselect) && !CompositeActorItem->Children[LayerToReselect]->bFilteredOut)
+			{
+				TreeView->SetItemSelection(CompositeActorItem->Children[LayerToReselect], true);
+			}
+		}
+	}
 }
 
 void SCompositePanelLayerTree::FillCompositeActorTreeItem(FCompositeActorTreeItemPtr& InOutTreeItem)
@@ -965,12 +1011,12 @@ void SCompositePanelLayerTree::FillCompositeActorTreeItem(FCompositeActorTreeIte
 	
 	InOutTreeItem->Children.Empty();
 
-	if (ACompositeActor* CompositeActor = InOutTreeItem->CompositeActor.Get())
+	if (TStrongObjectPtr<ACompositeActor> CompositeActor = InOutTreeItem->CompositeActor.Pin())
 	{
 		for (int32 Index = 0; Index < CompositeActor->CompositeLayers.Num(); ++Index)
 		{
 			FCompositeActorTreeItemPtr NewLayerTreeItem = MakeShared<FCompositeActorTreeItem>();
-			NewLayerTreeItem->CompositeActor = CompositeActor;
+			NewLayerTreeItem->CompositeActor = CompositeActor.Get();
 			NewLayerTreeItem->LayerIndex = Index;
 			NewLayerTreeItem->bFilteredOut = Toolbar.IsValid() ? !Toolbar->ItemPassesFilters(NewLayerTreeItem) : false;
 			
@@ -1102,6 +1148,7 @@ void SCompositePanelLayerTree::OnPilotCameraToggled(bool bPilotCamera)
 		if (bPilotCamera)
 		{
 			LevelEditorSubsystem->PilotLevelActor(CompositeCameraActor);
+			LevelEditorSubsystem->SetExactCameraView(true);
 		}
 		else
 		{
@@ -1340,6 +1387,10 @@ TSharedPtr<SWidget> SCompositePanelLayerTree::CreateTreeContextMenu()
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+
+		MenuBuilder.AddSeparator();
+
+		MenuBuilder.AddMenuEntry(FCompositeEditorCommands::Get().Enable);
 		
 		return MenuBuilder.MakeWidget();
 	}
@@ -1355,8 +1406,8 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 		return;
 	}
 
-	ACompositeActor* CompositeActor = SelectedItems[0]->CompositeActor.Get();
-	if (!CompositeActor)
+	TStrongObjectPtr<ACompositeActor> CompositeActor = SelectedItems[0]->CompositeActor.Pin();
+	if (!CompositeActor.IsValid())
 	{
 		return;
 	}
@@ -1365,12 +1416,23 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 	FScopedTransaction LayerAddedTransaction(LOCTEXT("LayerAddedTransaction", "Add Layer"));
 	CompositeActor->Modify();
 
-	UCompositeLayerBase* NewLayer = NewObject<UCompositeLayerBase>(CompositeActor, InLayerClass);
+	UCompositeLayerBase* NewLayer = NewObject<UCompositeLayerBase>(CompositeActor.Get(), InLayerClass);
 	NewLayer->Name = NewLayer->GetName();
+
+	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+	CompositeActor->PreEditChange(CompositeLayersProperty);
 	
 	CompositeActor->CompositeLayers.Insert(NewLayer, NewLayerIndex);
 
-	RefreshCompositeActorLayers(CompositeActor);
+	FEditPropertyChain EditChain;
+	EditChain.AddTail(CompositeLayersProperty);
+	EditChain.SetActivePropertyNode(CompositeLayersProperty);
+
+	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
+	CompositeActor->PostEditChangeChainProperty(ChainEvent);
+	
+	RefreshCompositeActorLayers(CompositeActor.Get());
 }
 
 FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeItemPtr& InLayerTreeItem)
@@ -1381,7 +1443,12 @@ FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeIte
 		return FReply::Unhandled();
 	}
 
-	ACompositeActor* CompositeActor = InLayerTreeItem->CompositeActor.Get();
+	TStrongObjectPtr<ACompositeActor> CompositeActor = InLayerTreeItem->CompositeActor.Pin();
+	if (!CompositeActor.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+	
 	UCompositeLayerBase* CompositeLayer = InLayerTreeItem->GetCompositeLayer();
 
 	if (!CompositeLayer)
@@ -1419,7 +1486,12 @@ void SCompositePanelLayerTree::OnLayerMoved(const FCompositeActorTreeItemPtr& In
 		return;
 	}
 	
-	ACompositeActor* CompositeActor = InTreeItem->CompositeActor.Get();
+	TStrongObjectPtr<ACompositeActor> CompositeActor = InTreeItem->CompositeActor.Pin();
+	if (!CompositeActor.IsValid())
+	{
+		return;
+	}
+	
 	UCompositeLayerBase* CompositeLayer = InTreeItem->GetCompositeLayer();
 	
 	if (!CompositeLayer || !CompositeActor->CompositeLayers.IsValidIndex(InDestIndex))
@@ -1429,11 +1501,22 @@ void SCompositePanelLayerTree::OnLayerMoved(const FCompositeActorTreeItemPtr& In
 	
 	FScopedTransaction MoveLayerTransaction(LOCTEXT("MoveLayerTransaction", "Move Layer"));
 	CompositeActor->Modify();
+
+	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+	CompositeActor->PreEditChange(CompositeLayersProperty);
 	
 	CompositeActor->CompositeLayers.RemoveAt(InTreeItem->LayerIndex);
 	CompositeActor->CompositeLayers.Insert(CompositeLayer, InDestIndex);
+
+	FEditPropertyChain EditChain;
+	EditChain.AddTail(CompositeLayersProperty);
+	EditChain.SetActivePropertyNode(CompositeLayersProperty);
+
+	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayMove);
+	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
+	CompositeActor->PostEditChangeChainProperty(ChainEvent);
 	
-	RefreshCompositeActorLayers(CompositeActor);
+	RefreshCompositeActorLayers(CompositeActor.Get());
 }
 
 void SCompositePanelLayerTree::OnActorAddedToLevel(AActor* Actor)
@@ -1641,7 +1724,20 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 		for (UCompositeLayerBase* LayerToPaste : Factory.CompositeLayers)
 		{
 			UCompositeLayerBase* NewLayer = DuplicateObject(LayerToPaste, CompositeActor);
+			
+			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+			CompositeActor->PreEditChange(CompositeLayersProperty);
+			
 			CompositeActor->CompositeLayers.Insert(NewLayer, IndexToPasteAt);
+
+			FEditPropertyChain EditChain;
+			EditChain.AddTail(CompositeLayersProperty);
+			EditChain.SetActivePropertyNode(CompositeLayersProperty);
+
+			FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+			FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
+			CompositeActor->PostEditChangeChainProperty(ChainEvent);
+			
 			LayersToSelect[CompositeActor].Add(IndexToPasteAt);
 			++IndexToPasteAt;
 		}
@@ -1734,12 +1830,23 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 			// Delete the layers in reverse order so that indices don't get messed up as we delete
 			TArray<int32>& Layers = CompositeActorLayerList.Value;
 			Layers.Sort();
+
+			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+			CompositeActor->PreEditChange(CompositeLayersProperty);
 			
 			for (int32 Index = Layers.Num() - 1; Index >= 0; --Index)
 			{
 				CompositeActor->CompositeLayers.RemoveAt(Layers[Index]);
 			}
 
+			FEditPropertyChain EditChain;
+			EditChain.AddTail(CompositeLayersProperty);
+			EditChain.SetActivePropertyNode(CompositeLayersProperty);
+
+			FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+			FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
+			CompositeActor->PostEditChangeChainProperty(ChainEvent);
+			
 			int32 TreeItemIndex = CompositeActorTreeItems.IndexOfByPredicate([CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
 			{
 				return InTreeItem->CompositeActor.Get() == CompositeActor;
@@ -1790,6 +1897,71 @@ bool SCompositePanelLayerTree::CanRenameSelectedItem()
 	}
 	
 	return false;
+}
+
+void SCompositePanelLayerTree::EnableSelectedItems()
+{
+	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+
+	bool bAnyEnabled = false;
+	for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
+	{
+		TStrongObjectPtr<ACompositeActor> PinnedCompositeActor = Item->CompositeActor.Pin();
+		if (!PinnedCompositeActor.IsValid())
+		{
+			continue;
+		}
+		
+		if (Item->HasValidCompositeLayer())
+		{
+			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
+			{
+				if (Layer->bIsEnabled)
+				{
+					bAnyEnabled = true;
+				}
+			}
+		}
+		else
+		{
+			if (PinnedCompositeActor->IsEnabled())
+			{
+				bAnyEnabled = true;
+			}
+		}
+	}
+
+	const bool bSetEnabled = !bAnyEnabled;
+
+	FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
+	for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
+	{
+		TStrongObjectPtr<ACompositeActor> PinnedCompositeActor = Item->CompositeActor.Pin();
+		if (!PinnedCompositeActor.IsValid())
+		{
+			continue;
+		}
+		
+		if (Item->HasValidCompositeLayer())
+		{
+			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
+			{
+				Layer->Modify();
+				Layer->bIsEnabled = bSetEnabled;
+			}
+		}
+		else
+		{
+			PinnedCompositeActor->Modify();
+			PinnedCompositeActor->SetEnabled(bSetEnabled);
+		}
+	}
+}
+
+bool SCompositePanelLayerTree::CanEnableSelectedItems()
+{
+	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+	return !SelectedItems.IsEmpty();
 }
 
 #undef LOCTEXT_NAMESPACE

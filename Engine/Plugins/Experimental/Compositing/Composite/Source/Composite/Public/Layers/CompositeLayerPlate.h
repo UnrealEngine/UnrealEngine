@@ -63,14 +63,14 @@ public:
 	/** Get array of all composite mesh primitives. */
 	UE_API TArray<UPrimitiveComponent*> GetPrimitives() const;
 
-protected:
+public:
 	//~ Begin UObject Interface
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;

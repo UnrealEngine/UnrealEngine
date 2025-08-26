@@ -28,6 +28,9 @@ private:
 	void RegisterTabSpawners();
 	void UnregisterTabSpawners();
 
+	void RegisterCustomizations();
+	void UnregisterCustomizations();
+
 private:
 	FDelegateHandle OnTabManagerChangedDelegateHandle;
 };

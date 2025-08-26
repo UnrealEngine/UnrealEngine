@@ -417,12 +417,6 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 				}
 			}
 
-			if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayAdd)
-			{
-				// Always add elements at the start of the array (top of the stack)
-				Algo::Rotate(CompositeLayers, CompositeLayers.Num() - 1);
-			}
-
 			for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
 			{
 				if (IsValid(PreEditCompositeLayer))

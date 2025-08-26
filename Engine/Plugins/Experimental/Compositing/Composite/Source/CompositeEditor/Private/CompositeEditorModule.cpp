@@ -9,8 +9,12 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-
 #include "CompositeActor.h"
+#include "CompositeEditorCommands.h"
+#include "CompositeEditorStyle.h"
+#include "PropertyEditorModule.h"
+#include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Layers/CompositeLayerPlate.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -21,12 +25,20 @@ void FCompositeEditorModule::StartupModule()
 {
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
 
+	FCompositeEditorCommands::Register();
+	FCompositeEditorStyle::Register();
+	
 	RegisterTabSpawners();
+	RegisterCustomizations();
 }
 
 void FCompositeEditorModule::ShutdownModule()
 {
+	UnregisterCustomizations();
 	UnregisterTabSpawners();
+
+	FCompositeEditorCommands::Unregister();
+	FCompositeEditorStyle::Unregister();
 	
 	if (GEditor != nullptr)
 	{
@@ -95,6 +107,21 @@ void FCompositeEditorModule::UnregisterTabSpawners()
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 	LevelEditorModule.OnTabManagerChanged().Remove(OnTabManagerChangedDelegateHandle);
+}
+
+void FCompositeEditorModule::RegisterCustomizations()
+{
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerPlate::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlateCustomization::MakeInstance)
+	);
+}
+
+void FCompositeEditorModule::UnregisterCustomizations()
+{
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
 }
 
 IMPLEMENT_MODULE(FCompositeEditorModule, CompositeEditor)

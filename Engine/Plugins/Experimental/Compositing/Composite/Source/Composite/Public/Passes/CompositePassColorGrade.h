@@ -53,11 +53,11 @@ public:
 
 public:
 	/** Color temperature settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Color Grading")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
 	FCompositeTemperatureSettings TemperatureSettings;
 
 	/** Color grade settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Color Grading", meta = (ShowPostProcessCategories))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowPostProcessCategories))
 	FColorGradingSettings ColorGradingSettings;
 };
 

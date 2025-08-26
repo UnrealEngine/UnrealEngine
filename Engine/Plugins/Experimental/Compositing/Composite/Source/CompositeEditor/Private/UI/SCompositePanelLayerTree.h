@@ -70,7 +70,7 @@ private:
 	void BindCommands();
 	
 	/** Fills the tree view with all composite actors found on the current level */
-	void FillCompositeActorTree();
+	void FillCompositeActorTree(bool bPreserveSelection = false);
 
 	/** Fills the children of the composite actor tree item with tree items for each of the composite actor's layers */
 	void FillCompositeActorTreeItem(FCompositeActorTreeItemPtr& InOutTreeItem);
@@ -147,6 +147,8 @@ private:
 	bool CanDeleteSelectedItems();
 	void RenameSelectedItem();
 	bool CanRenameSelectedItem();
+	void EnableSelectedItems();
+	bool CanEnableSelectedItems();
 	
 private:
 	/** Tree view widget that displays the level's composite actors and their layers */
