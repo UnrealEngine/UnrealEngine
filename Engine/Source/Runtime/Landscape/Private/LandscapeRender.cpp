@@ -3120,13 +3120,13 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 		// this is really not normal that we have no material at this point, so do not continue
 		if (SelectedMaterial == nullptr)
 		{
-			return;
+			continue;
 		}
 
 		int32 RayTracingSectionLODVertCount = GetRayTracingSectionVertCountForLOD(SubsectionSizeVerts, NumRayTracingSections, CurrentLODIndex);
 		if (RayTracingSectionLODVertCount <= 0)
 		{
-			return;
+			continue;
 		}
 
 		if (!RayTracingImpl.IsValid())

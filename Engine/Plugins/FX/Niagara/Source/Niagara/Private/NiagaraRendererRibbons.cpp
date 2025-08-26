@@ -1171,7 +1171,7 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
-		if (VisibilityMap & (1 << ViewIndex))
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
 		{
 			continue;
 		}

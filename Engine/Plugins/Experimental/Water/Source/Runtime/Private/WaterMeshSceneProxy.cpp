@@ -1103,7 +1103,7 @@ void FWaterMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceColl
 						continue;
 					}
 
-					Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));
+					Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 				}
 			}
 		}
