@@ -6693,5 +6693,15 @@ void ANoPawnPlayerController::ServerSetViewTargetPosition_Implementation(FVector
 	Actor->SetActorLocation(ViewTargetPos);
 }
 
+void ANoPawnPlayerController::ServerEnableReplicationToConnection_Implementation(bool bEnable)
+{
+	UE_LOG(LogNet, Log, TEXT("%s replication for connections using %s (previously %s)."),
+		   bEnable ? TEXT("Enabled") : TEXT("Disabled"),
+		   *GetName(),
+		   bEnableReplicationToConnection ? TEXT("enabled") : TEXT("disabled"));
+
+	bEnableReplicationToConnection = bEnable;
+}
+
 #undef LOCTEXT_NAMESPACE
 

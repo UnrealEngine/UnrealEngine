@@ -2366,4 +2366,14 @@ public:
 	/** Set a view target position for use in replication relevancy. */
 	UFUNCTION(Server, Unreliable)
 	void ServerSetViewTargetPosition(FVector ViewTargetPos);
+
+	/** When disabled, any connection using this player controller won't replicate actors down to it's client. Enabled by default. */
+	UFUNCTION(Server, Reliable)
+	void ServerEnableReplicationToConnection(bool bEnable);
+
+	bool IsEnableReplicationToConnection() const { return bEnableReplicationToConnection; }
+
+private:
+	
+	bool bEnableReplicationToConnection = true;
 };

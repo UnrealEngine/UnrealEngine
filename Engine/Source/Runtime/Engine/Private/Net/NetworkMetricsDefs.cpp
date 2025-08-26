@@ -107,6 +107,7 @@ const FName RawPingClientAvg("RawPingClientAvg");
 const FName NumPlayerControllersForReplication("NumPlayerControllersForReplication");
 const FName NumNoPawnPlayerControllersForReplication("NumNoPawnPlayerControllersForReplication");
 const FName NumPawnsForReplication("NumPawnsForReplication");
+const FName NumReplicationViewers("NumReplicationViewers");
 
 }
 

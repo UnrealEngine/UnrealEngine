@@ -51,6 +51,12 @@ namespace UE::MultiServerProxy::Private
 		TEXT("net.proxy.EnableDisconnectionSupport"),
 		bEnableDisconnectionSupport,
 		TEXT("When true, when a client disconnects from the proxy it will close the connection to the backend server."));
+
+	bool bEnableParentConnectionReplication = false;
+	static FAutoConsoleVariableRef CVarEnableParentConnectionReplication(
+		TEXT("net.proxy.EnableParentConnectionReplication"),
+		bEnableParentConnectionReplication,
+		TEXT("When true, the proxy will configure the parent connection to the backend game server to replicate state."));
 }
 
 namespace UE::MultiServerProxy::Metrics
@@ -446,6 +452,16 @@ void UProxyBackendNetConnection::HandleClientPlayer(APlayerController* NewPlayer
 				}
 			}
 		}
+	}
+
+	// The parent connection is not associated with a proxy client connection so it doesn't need to replicate state down to the
+	// proxy. Only child connections are associated with clients. For this reason, replication to this connection on the backend
+	// game server can be disabled.
+	if (!UE::MultiServerProxy::Private::bEnableParentConnectionReplication)
+	{
+		bool bEnableReplication = false;
+		UFunction* Function = ANoPawnPlayerController::StaticClass()->FindFunctionByName(TEXT("ServerEnableReplicationToConnection"));
+		GameServerConnection->Driver->ProcessRemoteFunction(Cast<ANoPawnPlayerController>(NewPlayerController), Function, &bEnableReplication, nullptr, nullptr);
 	}
 }
 

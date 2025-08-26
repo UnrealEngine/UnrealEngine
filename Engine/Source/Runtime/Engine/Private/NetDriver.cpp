@@ -182,6 +182,7 @@ int32 GNumSaturatedConnections; // Counter for how many connections are skipped/
 int32 GNumSharedSerializationHit;
 int32 GNumSharedSerializationMiss;
 int32 GNumSkippedObjectEmptyUpdates;
+int32 GNumReplicationViewers;
 
 extern int32 GNetRPCDebug;
 
@@ -2070,6 +2071,9 @@ void UNetDriver::SetupNetworkMetrics()
 
 	// The number of instances of APawn registered for replication.
 	GetMetrics()->CreateInt(UE::Net::Metric::NumPawnsForReplication, 0);
+
+	// (Generic only) The number of FNetViewers used during replication.
+	GetMetrics()->CreateInt(UE::Net::Metric::NumReplicationViewers, 0);
 }
 
 void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
@@ -5779,16 +5783,39 @@ void UNetDriver::ServerReplicateActors_ForConnection(UE::Net::FServerReplicateAc
 #if WITH_SERVER_CODE
 	const int32 LocalNumSaturated = GNumSaturatedConnections;
 
+	auto ShouldUseConnectionAsViewer = [](UNetConnection* Connection)
+	{
+		if (Connection)
+		{
+			if (ANoPawnPlayerController* NoPawnPlayerController = Cast<ANoPawnPlayerController>(Connection->PlayerController))
+			{
+				return NoPawnPlayerController->IsEnableReplicationToConnection();
+			}
+		}
+
+		return true;
+	};
+
 	// Make a list of viewers this connection should consider (this connection and children of this connection)
 	Params.ConnectionViewers.Reset();
-	new(Params.ConnectionViewers)FNetViewer(Params.Connection, Params.DeltaSeconds);
+
+	if (ShouldUseConnectionAsViewer(Params.Connection))
+	{
+		new(Params.ConnectionViewers)FNetViewer(Params.Connection, Params.DeltaSeconds);
+	}
+
 	for (int32 ViewerIndex = 0; ViewerIndex < Params.Connection->Children.Num(); ViewerIndex++)
 	{
 		if (Params.Connection->Children[ViewerIndex]->ViewTarget != NULL)
 		{
-			new(Params.ConnectionViewers)FNetViewer(Params.Connection->Children[ViewerIndex], Params.DeltaSeconds);
+			if (ShouldUseConnectionAsViewer(Params.Connection->Children[ViewerIndex]))
+			{
+				new(Params.ConnectionViewers)FNetViewer(Params.Connection->Children[ViewerIndex], Params.DeltaSeconds);
+			}
 		}
 	}
+
+	GNumReplicationViewers += Params.ConnectionViewers.Num();
 
 	// send ClientAdjustment if necessary
 	// we do this here so that we send a maximum of one per packet to that client; there is no value in stacking additional corrections
@@ -6015,6 +6042,7 @@ struct FScopedNetDriverStats
 			GNumReplicateActorCalls = 0;
 			GNumSaturatedConnections = 0;
 			GNumSkippedObjectEmptyUpdates = 0;
+			GNumReplicationViewers = 0;
 
 			GReplicationGatherPrioritizeTimeSeconds = 0.f;
 			GServerReplicateActorTimeSeconds = 0.f;
@@ -6055,6 +6083,7 @@ struct FScopedNetDriverStats
 			NetDriver->GetMetrics()->SetFloat(UE::Net::Metric::NumClientUpdateLevelVisibility, static_cast<float>(GNumClientUpdateLevelVisibility));
 			NetDriver->GetMetrics()->SetInt(UE::Net::Metric::SharedSerializationPropertyHit, GNumSharedSerializationHit);
 			NetDriver->GetMetrics()->SetInt(UE::Net::Metric::SharedSerializationPropertyMiss, GNumSharedSerializationMiss);
+			NetDriver->GetMetrics()->SetInt(UE::Net::Metric::NumReplicationViewers, GNumReplicationViewers);
 
 			int32 NumOpenChannels = 0;
 			int32 NumTickingChannels = 0;

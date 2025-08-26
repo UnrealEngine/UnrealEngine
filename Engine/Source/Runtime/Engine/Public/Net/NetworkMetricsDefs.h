@@ -109,4 +109,5 @@ extern ENGINE_API const FName RawPingClientAvg;
 extern ENGINE_API const FName NumPlayerControllersForReplication;
 extern ENGINE_API const FName NumNoPawnPlayerControllersForReplication;
 extern ENGINE_API const FName NumPawnsForReplication;
+extern ENGINE_API const FName NumReplicationViewers;
 }
