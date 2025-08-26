@@ -398,6 +398,13 @@ bool UPoseSearchFeatureChannel_Phase::IndexAsset(UE::PoseSearch::FAssetIndexer& 
 {
 	using namespace UE::PoseSearch;
 
+	if (Indexer.GetNumIndexedPoses() <= 1)
+	{
+		// We must have at least 2 poses in order to index phase properly.
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Phase::IndexAsset - Attempt to index animation asset with single pose is not supported. Asset name: %s"), *Indexer.GetAssetName());
+		return false;
+	}
+
 	// @todo: do we really need to use double(s) in all this math?
 	// @todo: expose them via UI
 	static float BoneSamplingCentralDifferencesTime = 0.2f; // seconds
