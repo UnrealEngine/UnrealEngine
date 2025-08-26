@@ -48,7 +48,7 @@ int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int3
 	uint32 Index = EntryPoints.Num();
 
 	EntryPoints.Push({
-		.Name = Name,
+		.Name = InternString(Name),
 		.Stage = Stage,
 		.RootBlock = {},
 		.Outputs = AllocateArray<MIR::FValue*>(NumOutputs),

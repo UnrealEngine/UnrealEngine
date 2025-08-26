@@ -593,7 +593,7 @@ struct FInstructionLinkage
 	// How many users (i.e., dependencies) this instruction has.
 	uint32 NumUsers;
 
-	// The number of users processed during instruction graph linking in each stage of execution.
+	// The number of users processed during instruction graph linking in each entry point.
 	// Note: This information combined with NumUsers is used by the builder to push instructions
 	//      in the appropriate block automatically.
 	uint32 NumProcessedUsers;
