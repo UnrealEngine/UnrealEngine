@@ -16,6 +16,7 @@ class IAudioInsightsTraceModule;
 namespace UE::Audio::Insights
 {
 	class IDashboardViewFactory;
+	class FAudioInsightsCacheManager;
 	class FTraceProviderBase;
 } // namespace UE::Audio::Insights
 
@@ -28,6 +29,10 @@ public:
 	virtual ::Audio::FDeviceId GetDeviceId() const = 0;
 
 	UE_API virtual IAudioInsightsTraceModule& GetTraceModule() override;
+
+#if WITH_EDITOR
+	UE_API virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() override;
+#endif
 
 	virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 

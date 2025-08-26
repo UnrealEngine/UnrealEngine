@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsTraceModule.h"
 
+#include "AudioInsightsModule.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "CoreGlobals.h"
 #include "Insights/IInsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
@@ -275,6 +277,11 @@ namespace UE::Audio::Insights
 			InSession.AddProvider(ProviderName, Provider, Provider);
 			InSession.AddAnalyzer(Provider->ConstructAnalyzer(InSession));
 		}
+
+#if WITH_EDITOR
+		FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		CacheManager.ClearCache();
+#endif // WITH_EDITOR
 
 		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}

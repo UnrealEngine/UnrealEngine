@@ -94,6 +94,12 @@ namespace UE::Audio::Insights
 		return InsightsModule.GetTraceModule();
 	}
 
+	FAudioInsightsCacheManager& FAudioInsightsEditorModule::GetCacheManager()
+	{
+		IAudioInsightsModule& InsightsModule = IAudioInsightsModule::GetChecked();
+		return InsightsModule.GetCacheManager();
+	}
+
 	TSharedPtr<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory()
 	{
 		return DashboardFactory;

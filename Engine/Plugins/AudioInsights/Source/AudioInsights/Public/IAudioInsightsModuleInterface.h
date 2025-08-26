@@ -11,6 +11,7 @@ class IAudioInsightsTraceModule;
 namespace UE::Audio::Insights
 {
 	class IDashboardViewFactory;
+	class FAudioInsightsCacheManager;
 	class FTraceProviderBase;
 } // namespace UE::Audio::Insights
 
@@ -23,4 +24,8 @@ public:
 	virtual ::Audio::FDeviceId GetDeviceId() const = 0;
 
 	virtual IAudioInsightsTraceModule& GetTraceModule() = 0;
+
+#if WITH_EDITOR
+	virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() = 0;
+#endif // WITH_EDITOR
 };

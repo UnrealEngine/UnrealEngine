@@ -9,6 +9,14 @@ IAudioInsightsTraceModule& IAudioInsightsModule::GetTraceModule()
 	return AudioInsightsModule.GetTraceModule();
 }
 
+#if WITH_EDITOR
+UE::Audio::Insights::FAudioInsightsCacheManager& IAudioInsightsModule::GetCacheManager()
+{
+	IAudioInsightsModule& AudioInsightsModule = static_cast<IAudioInsightsModule&>(UE::Audio::Insights::FAudioInsightsModule::GetChecked());
+	return AudioInsightsModule.GetCacheManager();
+}
+#endif // WITH_EDITOR
+
 IAudioInsightsModule& IAudioInsightsModule::GetChecked()
 {
 	return static_cast<IAudioInsightsModule&>(UE::Audio::Insights::FAudioInsightsModule::GetChecked());

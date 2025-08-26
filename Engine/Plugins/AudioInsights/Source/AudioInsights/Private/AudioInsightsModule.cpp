@@ -45,6 +45,10 @@ namespace UE::Audio::Insights
 			
 			FDashboardAssetCommands::Register();
 
+#if WITH_EDITOR
+			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
+#endif // WITH_EDITOR
+
 #if !WITH_EDITOR
 			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 
@@ -103,6 +107,10 @@ namespace UE::Audio::Insights
 
 			IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 			RewindDebuggerExtension.Reset();
+
+#if WITH_EDITOR
+			CacheManager.Reset();
+#endif // WITH_EDITOR
 		}
 	}
 
@@ -150,6 +158,13 @@ namespace UE::Audio::Insights
 	{
 		return *TraceModule;
 	}
+
+#if WITH_EDITOR
+	FAudioInsightsCacheManager& FAudioInsightsModule::GetCacheManager()
+	{
+		return *CacheManager;
+	}
+#endif // WITH_EDITOR
 
 	TSharedRef<SDockTab> FAudioInsightsModule::CreateDashboardTabWidget(const FSpawnTabArgs& Args)
 	{
