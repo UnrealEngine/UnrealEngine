@@ -545,10 +545,6 @@ void FKismetDebugUtilities::OnScriptException(const UObject* ActiveObject, const
 			break;
 		}
 	}
-	else
-	{
-		UE_LOG(LogBlueprintDebug, Warning, TEXT("%s"), *StackFrame.GetStackTrace());
-	}
 }
 
 bool FKismetDebugUtilities::TracepointBreakAllowedOnOwningWorld(const UObject* ObjOuter)
