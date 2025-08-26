@@ -520,10 +520,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		ProcessFirstSimTickAfterRollback(InTimeStep);
 	}
 
-	if (OnPreSimulationTick.IsBound())
-	{
-		OnPreSimulationTick.Broadcast(MoverTimeStep, SimInput.InputCmd);
-	}
+	PreSimulationTick(MoverTimeStep, SimInput.InputCmd);
 
 	if (!ModeFSM)
 	{
@@ -857,6 +854,37 @@ void UMoverComponent::RemoveGameplayTag(FGameplayTag TagToRemove)
 void UMoverComponent::RemoveGameplayTags(const FGameplayTagContainer& TagsToRemove)
 {
 	ExternalGameplayTags.RemoveTags(TagsToRemove);
+}
+
+void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
+{
+	if (OnPreSimulationTick.IsBound())
+	{
+		OnPreSimulationTick.Broadcast(TimeStep, InputCmd);
+	}
+
+	for (const TSubclassOf<ULayeredMoveLogic>& PendingRegistrantClass : MovesPendingRegistration)
+	{
+		TObjectPtr<ULayeredMoveLogic> RegisteredMove = NewObject<ULayeredMoveLogic>(this, PendingRegistrantClass);
+		RegisteredMoves.Add(RegisteredMove);
+	}
+
+	for (const TSubclassOf<ULayeredMoveLogic>& PendingUnregistrantClass : MovesPendingUnregistration)
+	{
+		RegisteredMoves.RemoveAll([&PendingUnregistrantClass, this]
+			(const TObjectPtr<ULayeredMoveLogic>& MoveLogic)
+			{
+				if (MoveLogic->GetClass() == PendingUnregistrantClass)
+				{
+					return true;
+				}
+				
+				return false;
+			});
+	}
+	
+	MovesPendingRegistration.Empty();
+	MovesPendingUnregistration.Empty();
 }
 
 void UMoverComponent::UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -1465,6 +1493,87 @@ void UMoverComponent::RefreshSharedSettings()
 }
 
 
+const TArray<TObjectPtr<ULayeredMoveLogic>>* UMoverComponent::GetRegisteredMoves() const
+{
+	return &RegisteredMoves;
+}
+
+void UMoverComponent::K2_RegisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
+{
+	MovesPendingUnregistration.Remove(MoveClass);
+	if (!MovesPendingRegistration.Contains(MoveClass))
+	{
+		const bool bAlreadyRegistered = RegisteredMoves.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& Move) { return Move->GetClass() == MoveClass; });
+		if (!bAlreadyRegistered)
+		{
+			MovesPendingRegistration.AddUnique(MoveClass);
+		}
+	}
+}
+
+void UMoverComponent::K2_RegisterMoves(TArray<TSubclassOf<ULayeredMoveLogic>> MoveClasses)
+{
+	for (const TSubclassOf<ULayeredMoveLogic>& MoveClass : MoveClasses)
+	{
+		K2_RegisterMove(MoveClass);
+	}
+}
+
+void UMoverComponent::K2_UnregisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
+{
+	MovesPendingRegistration.Remove(MoveClass);
+	if (!MovesPendingUnregistration.Contains(MoveClass))
+	{
+		const bool bAlreadyUnregistered = RegisteredMoves.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& Move) { return Move->GetClass() == MoveClass; });
+		if (!bAlreadyUnregistered)
+		{
+			MovesPendingUnregistration.AddUnique(MoveClass);
+		}
+	}
+}
+
+bool UMoverComponent::K2_QueueLayeredMoveActivationWithContext(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, const int32& MoveAsRawData)
+{
+	// This will never be called, the exec version below will be hit instead
+	checkNoEntry();
+	return false;
+}
+
+DEFINE_FUNCTION(UMoverComponent::execK2_QueueLayeredMoveActivationWithContext)
+{
+	P_GET_OBJECT(UClass, MoveLogicClass);
+	
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+
+	const FStructProperty* MoveActivationProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+	uint8* MoveActivationPtr = Stack.MostRecentPropertyAddress;
+	
+	P_FINISH
+	
+	P_NATIVE_BEGIN;
+
+	// TODO NS: throw some helpful warnings of what wasn't valid
+	const bool bHasValidActivationStructProp = MoveActivationProperty && MoveActivationProperty->Struct && MoveActivationProperty->Struct->IsChildOf(FLayeredMoveActivationParams::StaticStruct());
+
+	bool bHasValidMoveData = MoveLogicClass && bHasValidActivationStructProp; 
+	if (bHasValidMoveData)
+	{
+		const FLayeredMoveActivationParams* MoveActivationContext = reinterpret_cast<FLayeredMoveActivationParams*>(MoveActivationPtr);
+		bHasValidMoveData = P_THIS->MakeAndQueueLayeredMove(MoveLogicClass, MoveActivationContext);
+	}
+	
+	*(bool*)RESULT_PARAM = bHasValidMoveData;
+	
+	P_NATIVE_END;
+}
+
+bool UMoverComponent::QueueLayeredMoveActivation(TSubclassOf<ULayeredMoveLogic> MoveLogicClass)
+{
+	return MakeAndQueueLayeredMove(MoveLogicClass, nullptr);
+}
+
 void UMoverComponent::K2_QueueLayeredMove(const int32& MoveAsRawData)
 {
 	// This will never be called, the exec version below will be hit instead
@@ -1610,7 +1719,6 @@ DEFINE_FUNCTION(UMoverComponent::execK2_ScheduleInstantMovementEffect)
 void UMoverComponent::ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
 	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::ScheduleInstantMovementEffect should only be called from the game thread. Inspect code for incorrect calls."));
-	ensure(IsInGameThread());
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
@@ -2388,6 +2496,72 @@ UBaseMovementMode* UMoverComponent::GetActiveModeInternal(TSubclassOf<UBaseMovem
 	}
 
 	return nullptr;
+}
+
+bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams)
+{
+	// Find registered type for class passed in
+	TObjectPtr<ULayeredMoveLogic> FoundRegisteredMoveLogic = nullptr;
+	for (TObjectPtr<ULayeredMoveLogic> RegisteredMoveLogic : RegisteredMoves)
+	{
+		if (RegisteredMoveLogic.GetClass()->IsChildOf(MoveLogicClass))
+		{
+			FoundRegisteredMoveLogic = RegisteredMoveLogic;
+			break;
+		}
+	}
+			
+	ULayeredMoveLogic* ActiveMoveLogic;
+	TSharedPtr<FLayeredMoveInstancedData> QueuedInstancedData;
+
+	if (FoundRegisteredMoveLogic)
+	{
+		ActiveMoveLogic = FoundRegisteredMoveLogic;
+
+		const UScriptStruct* InstancedDataType = FoundRegisteredMoveLogic->GetInstancedDataType();
+		if (InstancedDataType && InstancedDataType->IsChildOf(FLayeredMoveInstancedData::StaticStruct()))
+		{
+			TCheckedObjPtr<UScriptStruct> DataStructType = FoundRegisteredMoveLogic->GetInstancedDataType();
+			FLayeredMoveInstancedData* NewMove = (FLayeredMoveInstancedData*)FMemory::Malloc(DataStructType->GetCppStructOps()->GetSize());
+			DataStructType->InitializeStruct(NewMove);
+
+			struct FAllocatedLayeredMoveDataDeleter
+			{
+				FORCEINLINE void operator()(FLayeredMoveInstancedData* MoveData) const
+				{
+					check(MoveData);
+					UScriptStruct* ScriptStruct = MoveData->GetScriptStruct();
+					check(ScriptStruct);
+					ScriptStruct->DestroyStruct(MoveData);
+					FMemory::Free(MoveData);
+				}
+			};
+				
+			QueuedInstancedData = TSharedRef<FLayeredMoveInstancedData>(NewMove, FAllocatedLayeredMoveDataDeleter());
+			QueuedInstancedData->ActivateFromContext(ActivationParams);
+		}
+		else
+		{
+			UE_LOG(LogMover, Warning, TEXT("%s activation was queued on %s but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of."),
+				*MoveLogicClass->GetName(),
+				*GetOwner()->GetName());
+			
+			return false;
+		}
+	}
+	else
+	{
+		UE_LOG(LogMover, Warning, TEXT("%s activation was queued on %s and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation."),
+			*MoveLogicClass->GetName(),
+			*GetOwner()->GetName());
+			
+		return false;
+	}
+	
+	const TSharedPtr<FLayeredMoveInstance> ActiveMoveToQueue = MakeShared<FLayeredMoveInstance>(QueuedInstancedData.ToSharedRef(), ActiveMoveLogic);
+	ModeFSM->QueueActiveLayeredMove(ActiveMoveToQueue);
+	
+	return true;
 }
 
 void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData)

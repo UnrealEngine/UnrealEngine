@@ -2,11 +2,59 @@
 
 #include "DefaultMovementSet/LayeredMoves/LaunchMove.h"
 #include "MoverComponent.h"
-#include "MoverTypes.h"
-#include "MoverLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LaunchMove)
 
+void FLaunchMoveData::ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams)
+{
+	if (ActivationParams)
+	{
+		if (const FLaunchMoveActivationParams* LaunchMoveActivationParams = static_cast<const FLaunchMoveActivationParams*>(ActivationParams))
+		{
+			LaunchVelocity = LaunchMoveActivationParams->LaunchVelocity;
+			DurationMs = LaunchMoveActivationParams->DurationMs;
+			ForceMovementMode = LaunchMoveActivationParams->ForceMovementMode;
+		}
+	}
+}
+
+void FLaunchMoveData::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+
+	SerializePackedVector<10, 16>(LaunchVelocity, Ar);
+
+	bool bUsingForcedMovementMode = !ForceMovementMode.IsNone();
+
+	Ar.SerializeBits(&bUsingForcedMovementMode, 1);
+
+	if (bUsingForcedMovementMode)
+	{
+		Ar << ForceMovementMode;
+	}
+	else
+	{
+		ForceMovementMode = NAME_None;
+	}
+}
+
+ULaunchMoveLogic::ULaunchMoveLogic()
+{
+	DefaultDurationMs = 0.f;
+	MixMode = EMoveMixMode::OverrideVelocity;
+	InstancedDataStructType = FLaunchMoveData::StaticStruct();
+}
+
+bool ULaunchMoveLogic::GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove)
+{
+	const FLaunchMoveData& LaunchMoveData = AccessExecutionMoveData<FLaunchMoveData>();
+	
+	OutProposedMove.MixMode = MixMode;
+	OutProposedMove.LinearVelocity = LaunchMoveData.LaunchVelocity;
+	OutProposedMove.PreferredMode = LaunchMoveData.ForceMovementMode;
+
+	return true;
+}
 
 FLayeredMove_Launch::FLayeredMove_Launch()
 {
