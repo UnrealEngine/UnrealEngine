@@ -55,6 +55,13 @@ protected:
 
 	UE::Geometry::FAxisAlignedBox3d InputMeshBoundsLocal;
 
+	// When true during Setup(), Rotation and Scale will be baked into the PreviewMesh.
+	// The rotate/scale portion of the transform will be stored in BakedTargetTransform.
+	// The translate portion of the transform will be stored in CurrentTargetTransform.
+	bool bBakeRotateScale = false;
+	UE::Geometry::FTransformSRT3d BakedTargetTransform;
+	UE::Geometry::FTransformSRT3d CurrentTargetTransform;
+
 	//
 	// UBaseBrushTool private interface
 	//

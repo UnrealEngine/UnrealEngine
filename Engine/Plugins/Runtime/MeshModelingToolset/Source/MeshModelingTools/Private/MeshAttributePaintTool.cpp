@@ -316,6 +316,8 @@ void UMeshAttributePaintTool::Setup()
 	ViewProperties->RestoreProperties(this);
 	AddToolPropertySource(ViewProperties);
 
+	// Bake the rotate and scale into the mesh to avoid skewed stamps.
+	bBakeRotateScale = true;
 	UDynamicMeshBrushTool::Setup();
 	if (ensure(BrushProperties))
 	{
@@ -556,7 +558,7 @@ bool UMeshAttributePaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
 
 void UMeshAttributePaintTool::CalculateVertexROI(const FBrushStampData& Stamp, TArray<int>& VertexROI)
 {
-	FTransform3d Transform(Cast<ISceneComponentBackedTarget>(Target)->GetWorldTransform());
+	FTransform3d Transform(PreviewMesh->GetTransform());
 	FVector3d StampPosLocal = Transform.InverseTransformPosition((FVector3d)Stamp.WorldPosition);
 
 	float Radius = GetCurrentBrushRadiusLocal();
@@ -817,7 +819,7 @@ void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FSt
 
 void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData, const FBrushActionData& BrushData)
 {
-	FTransform3d Transform(Cast<ISceneComponentBackedTarget>(Target)->GetWorldTransform());
+	FTransform3d Transform(PreviewMesh->GetTransform());
 	FVector3d StampPosLocal = Transform.InverseTransformPosition((FVector3d)Stamp.WorldPosition);
 
 	int32 NumVertices = ActionData.ROIVertices.Num();
@@ -864,7 +866,7 @@ void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FSt
 			const int32 vid = ActionData.ROIVertices[k];
 			const int32 srcvid =  NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(vid);
 			const FVector3d Position = CurrentMesh->GetVertex(vid);
-			const float Falloff = (float)CalculateBrushFalloff(Distance(Position, StampPosLocal));
+			const float Falloff = static_cast<float>(CalculateBrushFalloff(Distance(Position, StampPosLocal)));
 			ActionData.ROIBefore[k] = AttribData.CurrentValues[srcvid];
 			const float ValueAfter = FMath::Lerp(ActionData.ROIBefore[k], TargetValue, UseStrength*Falloff);
 			ActionData.ROIAfter[k] = CurrentValueRange.Clamp(ValueAfter);

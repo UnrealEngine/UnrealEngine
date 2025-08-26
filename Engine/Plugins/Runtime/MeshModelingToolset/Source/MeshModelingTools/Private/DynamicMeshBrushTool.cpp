@@ -27,8 +27,10 @@ void UDynamicMeshBrushTool::Setup()
 	PreviewMesh = NewObject<UPreviewMesh>(this);
 	PreviewMesh->bBuildSpatialDataStructure = true;
 	PreviewMesh->CreateInWorld(GetTargetWorld(), FTransform::Identity);
-	FTransformSRT3d LocalToWorldTransform = UE::ToolTarget::GetLocalToWorldTransform(Target);
-	PreviewMesh->SetTransform((FTransform)LocalToWorldTransform);
+	BakedTargetTransform = UE::ToolTarget::GetLocalToWorldTransform(Target);
+	CurrentTargetTransform = BakedTargetTransform;
+	PreviewMesh->SetTransform((FTransform)BakedTargetTransform);
+
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(PreviewMesh, Target);
 
 	FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(Target);
@@ -36,12 +38,26 @@ void UDynamicMeshBrushTool::Setup()
 
 	PreviewMesh->ReplaceMesh(UE::ToolTarget::GetDynamicMeshCopy(Target));
 
+	if (bBakeRotateScale)
+	{
+		if (UDynamicMeshComponent* MeshComponent = Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()))
+		{
+			// clamp scaling because if we allow zero-scale we cannot invert this transform on Accept
+			BakedTargetTransform.ClampMinimumScale(0.01);
+			FVector3d Translation = BakedTargetTransform.GetTranslation();
+			BakedTargetTransform.SetTranslation(FVector3d::Zero());
+			MeshComponent->ApplyTransform(BakedTargetTransform, false);
+			CurrentTargetTransform = FTransformSRT3d(Translation);
+			PreviewMesh->SetTransform(CurrentTargetTransform);
+		}
+	}
+
 	OnBaseMeshComponentChangedHandle = PreviewMesh->GetOnMeshChanged().Add(
 		FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UDynamicMeshBrushTool::OnBaseMeshComponentChanged));
 
 	// call this here so that base tool can estimate target dimension
 	InputMeshBoundsLocal = PreviewMesh->GetPreviewDynamicMesh()->GetBounds();
-	double ScaledDim = LocalToWorldTransform.TransformVector(FVector::OneVector).Size();
+	double ScaledDim = CurrentTargetTransform.TransformVector(FVector::OneVector).Size();
 	this->WorldToLocalScale = FMathd::Sqrt3 / FMathd::Max(FMathf::ZeroTolerance, ScaledDim);
 	UBaseBrushTool::Setup();
 
