@@ -612,6 +612,11 @@ void FWidgetBlueprintEditor::RegisterApplicationModes(const TArray<UBlueprint*>&
 
 void FWidgetBlueprintEditor::SelectWidgets(const TSet<FWidgetReference>& Widgets, bool bAppendOrToggle)
 {
+	if (!bAppendOrToggle && SelectedWidgets.Array() == Widgets.Array())
+	{
+		return;
+	}
+
 	TSet<FWidgetReference> TempSelection;
 	for ( const FWidgetReference& Widget : Widgets )
 	{
