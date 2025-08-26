@@ -2,6 +2,7 @@
 
 #include "UAF/AbstractSkeleton/Sets/SSetBinding.h"
 
+#include "AttributeDragDrop.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
@@ -266,8 +267,12 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>();
-					if (DragDropOp.IsValid())
+					if (const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>())
+					{
+						ReturnedDropZone = EItemDropZone::OntoItem;
+					}
+
+					if (const TSharedPtr<FAttributeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAttributeDragDropOp>())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
 					}
@@ -276,8 +281,7 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 				})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<ITreeItem> TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>();
-					if (DragDropOp.IsValid())
+					if (const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>())
 					{
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 
@@ -299,6 +303,30 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 
 						return FReply::Handled();
 					}
+
+					if (const TSharedPtr<FAttributeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAttributeDragDropOp>())
+					{
+						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
+						
+						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
+						SetBindingWidget.SetBinding->Modify();
+
+						bool bTreeDirty = false;
+									
+						for (const FAnimationAttributeIdentifier& Attribute : DragDropOp->Attributes)
+						{
+							bTreeDirty |= SetBindingWidget.SetBinding->RemoveAttributeFromSet(Attribute);
+							bTreeDirty |= SetBindingWidget.SetBinding->AddAttributeToSet(Attribute, TargetSetTreeItem->Set.SetName);
+						}
+							
+						if (bTreeDirty)
+						{
+							SetBindingWidget.RepopulateTreeData();
+						}
+
+						return FReply::Handled();
+					}
+					
 					return FReply::Unhandled();
 				})
 			.ShowWires(true)

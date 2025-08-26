@@ -2,6 +2,7 @@
 
 #include "SAttributesList.h"
 
+#include "AttributeDragDrop.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -116,6 +117,7 @@ public:
 		SLATE_ARGUMENT(SAttributesList::FListItemPtr, Item)
 		SLATE_EVENT(FOnCanAcceptDrop, OnCanAcceptDrop)
 		SLATE_EVENT(FOnAcceptDrop, OnAcceptDrop)
+		SLATE_EVENT(FOnDragDetected, OnDragDetected)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView)
@@ -123,6 +125,7 @@ public:
 		Item = InArgs._Item;
 
 		const FSuperRowType::FArguments Args = FSuperRowType::FArguments()
+			.OnDragDetected(InArgs._OnDragDetected)
 			.OnCanAcceptDrop(InArgs._OnCanAcceptDrop)
 			.OnAcceptDrop(InArgs._OnAcceptDrop)
 			.Style(FAppStyle::Get(), "TableView.AlternatingRow");
@@ -233,6 +236,24 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 					RepopulateListData();
 
 					return FReply::Handled();
+				}
+
+				return FReply::Unhandled();
+			})
+		.OnDragDetected_Lambda([this](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+			{
+				if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+				{
+					TArray<FAnimationAttributeIdentifier> SelectedAttributes;
+					SelectedAttributes.Reserve(ListView->GetNumItemsSelected());
+					
+					for (const FListItemPtr& Selected : ListView->GetSelectedItems())
+					{
+						SelectedAttributes.Add(Selected->Attribute);
+					}
+					
+					const TSharedRef<FAttributeDragDropOp> DragDropOp = FAttributeDragDropOp::New(MoveTemp(SelectedAttributes));
+					return FReply::Handled().BeginDragDrop(DragDropOp);
 				}
 
 				return FReply::Unhandled();
