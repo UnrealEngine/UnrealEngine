@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
+import { ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, Label, Stack, TooltipHost } from "@fluentui/react";
 import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
 import { useEffect, useMemo, useState } from "react";
@@ -58,6 +58,7 @@ const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         options={doptions}
         selectedKey={selectedKey}
         dropdownWidth={200}
+        styles={{ dropdown: { width: 300 } }}
         calloutProps={{
             directionalHint: DirectionalHint.rightCenter
         }}
@@ -517,7 +518,7 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
                     <Stack styles={{ root: { width: "100%" } }}>
                         <Stack horizontal styles={{ root: { minHeight: '85vh' } }} >
                             <BuildHealthSidebar handler={handler} buildHealthOptions={buildHealthController} />
-                            <Stack id="parent-buildhealth-stepoutcome" grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "1128px", position: "relative" }}>
+                            <Stack id="parent-buildhealth-stepoutcome" grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "1128px", position: "relative", border: `${modeColors.content} solid 2px` }}>
                                 <StepOutcomeView filter={filter} />
                             </Stack>
                         </Stack>

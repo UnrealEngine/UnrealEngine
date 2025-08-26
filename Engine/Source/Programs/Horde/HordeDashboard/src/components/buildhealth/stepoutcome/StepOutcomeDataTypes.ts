@@ -3,7 +3,34 @@
 import { GetStepResponse, IssueData } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 
+/**
+ * Encodes a step outcome table entry to a stream qualified step name.
+ * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
+ * @param stepOutcomeTableEntry The stepOutcomeTableEntry to encode.
+ * @returns The hierarchical stream qualified step name.
+ */
+export function encodeStepName(stepOutcomeTableEntry: StepOutcomeTableEntry) {
+    return `${stepOutcomeTableEntry.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepOutcomeTableEntry.stepResponse.name.toLocaleLowerCase()}`;
+}
+
+/**
+ * Encodes a step outcome table entry to a stream qualified step name.
+ * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
+ * @param stepNameHeader The stepNameHeader to encode.
+ * @returns The hierarchical stream qualified step name.
+ */
+export function encodeStepNameFromStepNameHeader(stepNameHeader: StepNameHeader) {
+    return `${stepNameHeader.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepNameHeader.stepName.toLocaleLowerCase()}`;
+}
+
+// #region -- Constants --
+
 const KEY_SEPARATOR: string = "::";
+export const INVALID_CHANGELIST: number = -1;
+
+// #endregion -- Constants --
+
+// #region -- Data Types --
 
 /*
  * Convenience type to fold in extra metadata relevant for the StepResponse.
@@ -72,26 +99,6 @@ export class StepOutcomeTableEntry {
 }
 
 /**
- * Encodes a step outcome table entry to a stream qualified step name.
- * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
- * @param stepOutcomeTableEntry The stepOutcomeTableEntry to encode.
- * @returns The hierarchical stream qualified step name.
- */
-function encodeStepName(stepOutcomeTableEntry: StepOutcomeTableEntry) {
-    return `${stepOutcomeTableEntry.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepOutcomeTableEntry.stepResponse.name.toLocaleLowerCase()}`;
-}
-
-/**
- * Encodes a step outcome table entry to a stream qualified step name.
- * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
- * @param stepNameHeader The stepNameHeader to encode.
- * @returns The hierarchical stream qualified step name.
- */
-export function encodeStepNameFromStepNameHeader(stepNameHeader: StepNameHeader) {
-    return `${stepNameHeader.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepNameHeader.stepName.toLocaleLowerCase()}`;
-}
-
-/**
  * Data struct that represents a change header. This header contains associated data related to rendering & ordering the header.
  */
 export type ChangeHeader = {
@@ -118,6 +125,7 @@ export class StepOutcomeTable {
      */
     changeColLookup: Map<number, number> = new Map<number, number>();
     changeColHeaders: ChangeHeader[] = [];
+    changeOrderAscend: boolean = false;
 
     /**
      * Step name row headers.
@@ -228,7 +236,7 @@ export class StepOutcomeTable {
      */
     getStepOutputRow(rowName: string): Generator<StepOutcomeTableEntry>;
     getStepOutputRow(rowIndex: number): Generator<StepOutcomeTableEntry>;
-    *getStepOutputRow(row: string | number): Generator<StepOutcomeTableEntry> {
+    *getStepOutputRow(row: string | number): Generator<StepOutcomeTableEntry | null | undefined> {
         let rowIdx: number | undefined;
 
         if (typeof row === 'string') {
@@ -241,18 +249,12 @@ export class StepOutcomeTable {
             return;
         }
 
-        let rowEntries = this.tableEntries[rowIdx];
+        const rowEntries = this.tableEntries[rowIdx];
 
-        for (const entry of this.changeColHeaders) {
-            let colIdx = this.changeColLookup.get(entry.change);
-            if (colIdx === undefined) {
-                continue;
-            }
-
-            const value = rowEntries[colIdx];
-            if (value !== null && value !== undefined) {
-                yield value;
-            }
+        for (const entry of this.getDateAnchoredChanges()) {
+            const colIdx = this.changeColLookup.get(entry.change);
+            const value = colIdx !== undefined && colIdx > INVALID_CHANGELIST ? rowEntries[colIdx] : undefined;
+            yield value;
         }
     }
 
@@ -287,6 +289,7 @@ export class StepOutcomeTable {
      */
     orderTableDataByChange(ascending: boolean): void {
         this.changeColHeaders.sort((a, b) => ascending ? a.change - b.change : b.change - a.change);
+        this.changeOrderAscend = ascending;
     }
 
     /**
@@ -301,5 +304,39 @@ export class StepOutcomeTable {
         });
     }
 
+    /**
+     * Gets the the date anchored changes. 
+     * @returns All of the @see ChangeHeader items separated by entries that represent dates. These will have @see INVALID_CHANGELIST as their change property.
+     */
+    *getDateAnchoredChanges(): Generator<ChangeHeader> {
+        let prevDay: string | null = null;
+        let prevChangelist: string | null = null;
+        for (let i: number = 0; i < this.changeColHeaders.length; ++i) {
+
+            // If the date associated with the changelist header has changed since the last, we are on a new day. Set that as the colimn.
+            let changeHeader = this.changeColHeaders[i];
+            if (changeHeader.date !== undefined) {
+                const headerDate = new Date(changeHeader.date!);
+                const headerChangelist = changeHeader.change.toString();
+
+                // Extract the day portion as YYYY-MM-DD
+                const dayStr = `${headerDate.getUTCFullYear()}-${headerDate.getUTCMonth() + 1}-${headerDate.getUTCDate()}`;
+
+                if (prevDay !== dayStr) {
+                    prevDay = dayStr;
+                    prevChangelist = headerChangelist;
+                    let dateAnchorChangelistHeader: ChangeHeader = {
+                        change: INVALID_CHANGELIST,
+                        date: dayStr
+                    }
+                    yield dateAnchorChangelistHeader;
+                }
+                yield changeHeader;
+            }
+        }
+    }
+
     // #endregion -- Public API --
 }
+
+// #endregion -- Data Types  --
