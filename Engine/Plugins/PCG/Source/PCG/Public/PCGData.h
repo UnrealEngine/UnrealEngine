@@ -60,7 +60,7 @@ public:
 	virtual EPCGDataType GetDataType() const { return EPCGDataType::Any; }
 
 	using TypeInfo = FPCGDataTypeInfo;
-	virtual FPCGDataTypeBaseId GetDataTypeId() const { return FPCGDataTypeBaseId::Construct<FPCGDataTypeInfo>(); }
+	virtual const FPCGDataTypeBaseId& GetDataTypeId() const { return FPCGDataTypeInfo::AsId(); }
 
 	/** Returns a Crc for this and any connected data. */
 	UE_API FPCGCrc GetOrComputeCrc(bool bFullDataCrc) const;

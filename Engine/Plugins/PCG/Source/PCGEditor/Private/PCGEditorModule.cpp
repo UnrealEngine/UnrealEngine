@@ -11,14 +11,17 @@
 #include "PCGVolumeFactory.h"
 #include "Data/PCGCollisionShapeData.h"
 #include "Data/PCGCollisionWrapperData.h"
+#include "Data/PCGDynamicMeshData.h"
 #include "Data/PCGLandscapeData.h"
 #include "Data/PCGPolygon2DData.h"
 #include "Data/PCGPolygon2DInteriorData.h"
 #include "Data/PCGPrimitiveData.h"
+#include "Data/PCGRenderTargetData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGStaticMeshResourceData.h"
 #include "Data/PCGTextureData.h"
+#include "Data/PCGVirtualTextureData.h"
 #include "Data/PCGVolumeData.h"
 #include "Grid/PCGPartitionActor.h"
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
@@ -85,6 +88,7 @@ void FPCGEditorModule::StartupModule()
 	RegisterDetailsCustomizations();
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
+	RegisterPinColorAndIcons();
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPCGEditorModule::RegisterMenuExtensions));
 
@@ -123,6 +127,7 @@ void FPCGEditorModule::ShutdownModule()
 {
 	IPCGEditorModule::SetEditorModule(nullptr);
 
+	UnregisterPinColorAndIcons();
 	UnregisterPCGDataVisualizations();
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
@@ -830,6 +835,113 @@ void FPCGEditorModule::RegisterPCGDataVisualizations()
 void FPCGEditorModule::UnregisterPCGDataVisualizations()
 {
 	FPCGModule::GetMutablePCGDataVisualizationRegistry().InternalRegistry.Empty();
+}
+
+void FPCGEditorModule::RegisterPinColorAndIcons()
+{
+	FPCGDataTypeRegistry& InRegistry = FPCGModule::GetMutableDataTypeRegistry();
+
+	// Pin Colors
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPoint::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->PointDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoParam::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->ParamDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoConcrete::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->ConcreteDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPolyline::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->PolyLineDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoLandscape::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->LandscapeDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoBaseTexture::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->BaseTextureDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoTexture::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->TextureDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoRenderTarget::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->RenderTargetDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoVirtualTexture::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->VirtualTextureDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoSurface::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->SurfaceDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoVolume::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->VolumeDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPrimitive::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->PrimitiveDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoDynamicMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->DynamicMeshPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoSpatial::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->SpatialDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoStaticMeshResource::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->StaticMeshResourcePinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoOther::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->UnknownDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfo::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->DefaultPinColor; });
+
+	// PinIcons. Just have catch all as most of it will be the same icons.
+	InRegistry.RegisterPinIconsFunction(FPCGDataTypeInfo::AsId(), [](const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, const bool bIsInput) -> TTuple<FName, FName>
+	{
+		const bool bIsMultiData = InProperties.bAllowMultipleData;
+		const bool bIsMultiConnections = InProperties.AllowsMultipleConnections();
+
+		FName ConnectedBrushName = NAME_None;
+		FName DisconnectedBrushName = NAME_None;
+
+		if (InId.IsSameType(FPCGDataTypeInfoParam::AsId()))
+		{
+			ConnectedBrushName = bIsInput ? PCGEditorStyleConstants::Pin_Param_IN_C : PCGEditorStyleConstants::Pin_Param_OUT_C;
+			DisconnectedBrushName = bIsInput ? PCGEditorStyleConstants::Pin_Param_IN_DC : PCGEditorStyleConstants::Pin_Param_OUT_DC;
+		}
+		else if (InId.IsSameType(FPCGDataTypeInfoSpatial::AsId()))
+		{
+			ConnectedBrushName = bIsInput ? PCGEditorStyleConstants::Pin_Composite_IN_C : PCGEditorStyleConstants::Pin_Composite_OUT_C;
+			DisconnectedBrushName = bIsInput ? PCGEditorStyleConstants::Pin_Composite_IN_DC : PCGEditorStyleConstants::Pin_Composite_OUT_DC;
+		}
+		else if (InProperties.Usage == EPCGPinUsage::DependencyOnly)
+		{
+			ConnectedBrushName = PCGEditorStyleConstants::Pin_Graph_Dependency_C;
+			DisconnectedBrushName = PCGEditorStyleConstants::Pin_Graph_Dependency_DC;
+		}
+		else
+		{
+			// Node outputs are always single collection (SC).
+			static const FName* PinBrushes[] =
+			{
+				&PCGEditorStyleConstants::Pin_SD_SC_IN_C,
+				&PCGEditorStyleConstants::Pin_SD_SC_IN_DC,
+				&PCGEditorStyleConstants::Pin_SD_MC_IN_C,
+				&PCGEditorStyleConstants::Pin_SD_MC_IN_DC,
+				&PCGEditorStyleConstants::Pin_MD_SC_IN_C,
+				&PCGEditorStyleConstants::Pin_MD_SC_IN_DC,
+				&PCGEditorStyleConstants::Pin_MD_MC_IN_C,
+				&PCGEditorStyleConstants::Pin_MD_MC_IN_DC,
+				&PCGEditorStyleConstants::Pin_SD_SC_OUT_C,
+				&PCGEditorStyleConstants::Pin_SD_SC_OUT_DC,
+				&PCGEditorStyleConstants::Pin_SD_SC_OUT_C,
+				&PCGEditorStyleConstants::Pin_SD_SC_OUT_DC,
+				&PCGEditorStyleConstants::Pin_MD_SC_OUT_C,
+				&PCGEditorStyleConstants::Pin_MD_SC_OUT_DC,
+				&PCGEditorStyleConstants::Pin_MD_SC_OUT_C,
+				&PCGEditorStyleConstants::Pin_MD_SC_OUT_DC
+			};
+
+			const int32 ConnectedIndex = (bIsInput ? 0 : 8) + (bIsMultiData ? 4 : 0) + (bIsMultiConnections ? 2 : 0);
+			const int32 DisconnectedIndex = ConnectedIndex + 1;
+
+			ConnectedBrushName = *PinBrushes[ConnectedIndex];
+			DisconnectedBrushName = *PinBrushes[DisconnectedIndex];
+		}
+
+		return {ConnectedBrushName, DisconnectedBrushName};
+	});
+}
+
+void FPCGEditorModule::UnregisterPinColorAndIcons()
+{
+	FPCGDataTypeRegistry& InRegistry = FPCGModule::GetMutableDataTypeRegistry();
+	
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfo::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoOther::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoStaticMeshResource::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoSpatial::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoDynamicMesh::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPrimitive::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoVolume::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoSurface::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoVirtualTexture::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoRenderTarget::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoTexture::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoBaseTexture::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoLandscape::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPolyline::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoConcrete::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoParam::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPoint::AsId());
+
+	// PinIcons. Just have catch all as most of it will be the same icons.
+	InRegistry.UnregisterPinIconsFunction(FPCGDataTypeInfo::AsId());
 }
 
 void FPCGEditorModule::OnScheduleGraph(const FPCGStackContext& StackContext)

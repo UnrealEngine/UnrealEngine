@@ -6,6 +6,7 @@
 
 #include "PCGDataType.generated.h"
 
+struct FPCGDataTypeBaseId;
 struct FPCGDataTypeIdentifier;
 class UPCGData;
 class UPCGGraph;
@@ -26,7 +27,7 @@ class UPCGSettings;
 #define PCG_DECLARE_TYPE_INFO(DLL_EXPORT_NAME) \
 	DLL_EXPORT_NAME static TSubclassOf<UPCGData> GetStaticAssociatedClass(); \
 	DLL_EXPORT_NAME virtual TSubclassOf<UPCGData> GetAssociatedClass() const override; \
-	static FPCGDataTypeBaseId AsId() { return FPCGDataTypeBaseId(StaticStruct()); }
+	static const FPCGDataTypeBaseId& AsId() { static FPCGDataTypeBaseId Id(StaticStruct()); return Id; }
 
 #define PCG_DEFINE_TYPE_INFO(PCGDataTypeInfoClass, PCGDataClass) \
 	TSubclassOf<UPCGData> PCGDataTypeInfoClass::GetStaticAssociatedClass() { return PCGDataClass::StaticClass(); } \
@@ -38,7 +39,7 @@ class UPCGSettings;
 
 #define PCG_ASSIGN_TYPE_INFO(PCGDataTypeInfoClass) \
 	using TypeInfo = PCGDataTypeInfoClass; \
-	virtual FPCGDataTypeBaseId GetDataTypeId() const override { return FPCGDataTypeBaseId::Construct<PCGDataTypeInfoClass>(); }
+	virtual const FPCGDataTypeBaseId& GetDataTypeId() const override { return PCGDataTypeInfoClass::AsId(); }
 
 // Convenient macro for default types in PCG (that are defined in EPCGDataType)
 #define PCG_DECLARE_LEGACY_TYPE_INFO(LegacyDataType) \
@@ -63,6 +64,8 @@ struct FPCGDataTypeInfo
 
 	virtual ~FPCGDataTypeInfo() = default;
 
+	static const FPCGDataTypeBaseId& AsId();
+
 	PCG_API static TSubclassOf<UPCGData> GetStaticAssociatedClass();
 	PCG_API virtual TSubclassOf<UPCGData> GetAssociatedClass() const;
 
@@ -75,7 +78,7 @@ struct FPCGDataTypeInfo
 
 #if WITH_EDITOR
 	PCG_API virtual FText GetTooltip() const;
-	
+
 	// If the type should be hidden to the user.
 	PCG_API virtual bool Hidden() const;
 #endif // WITH_EDITOR
@@ -91,10 +94,10 @@ struct FPCGDataTypeBaseId
 {
 	GENERATED_BODY()
 
+	PCG_API FPCGDataTypeBaseId(const UScriptStruct* InStruct = nullptr);
+
 	PCG_API static FPCGDataTypeBaseId MakeFromLegacyType(EPCGDataType LegacyType);
 	PCG_API EPCGDataType AsLegacyType() const;
-
-	PCG_API FPCGDataTypeBaseId(const UScriptStruct* InStruct = nullptr);
 
 	template <typename T> requires std::is_base_of_v<FPCGDataTypeInfo, T>
 	static FPCGDataTypeBaseId Construct()
@@ -116,7 +119,7 @@ struct FPCGDataTypeBaseId
 	PCG_API bool IsChildOf(const FPCGDataTypeBaseId& Other) const;
 
 	template <typename T> requires std::is_base_of_v<FPCGDataTypeInfo, T>
-	bool IsChildOf()
+	bool IsChildOf() const
 	{
 		return IsChildOf(FPCGDataTypeBaseId(T::StaticStruct()));
 	}
@@ -137,3 +140,9 @@ struct FPCGDataTypeInfoOther: public FPCGDataTypeInfo
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Other);
 };
+
+inline const FPCGDataTypeBaseId& FPCGDataTypeInfo::AsId()
+{
+	static FPCGDataTypeBaseId Id(StaticStruct());
+	return Id;
+}

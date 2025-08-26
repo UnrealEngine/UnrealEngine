@@ -43,6 +43,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCompositionTest, FPCGDataTypeRegistr
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGUnicityTest, FPCGDataTypeRegistryTestBase, "Plugins.PCG.DataTypeRegistry.Unicity", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGWiderTest, FPCGDataTypeRegistryTestBase, "Plugins.PCG.DataTypeRegistry.Wider", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGUnionTest, FPCGDataTypeRegistryTestBase, "Plugins.PCG.DataTypeRegistry.Union", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGIsChildOfTest, FPCGDataTypeRegistryTestBase, "Plugins.PCG.DataTypeRegistry.IsChildOf", PCGTestsCommon::TestFlags)
 
 bool FPCGByClassTest::RunTest(const FString& Parameters)
 {
@@ -434,7 +435,7 @@ bool FPCGCompositionTest::RunTest(const FString& Parameters)
 	{
 		const FPCGDataTypeIdentifier CompositionType = FPCGDataTypeIdentifier::Compose(TypeIdentifiers);
 		
-		const FString TypeName = FPCGDataTypeIdentifier(TypeIdentifiers).ToString();
+		const FString TypeName = FPCGDataTypeIdentifier::Construct(TypeIdentifiers).ToString();
 		const FString ExpectedTypeName = ExpectedIdentifier.ToString();
 
 		UTEST_TRUE(FString::Printf(TEXT("Composition of %s gives %s."), *TypeName, *ExpectedTypeName), CompositionType.IsSameType(ExpectedIdentifier))
@@ -451,13 +452,13 @@ bool FPCGUnicityTest::RunTest(const FString& Parameters)
 	const FPCGDataTypeIdentifier SameTypeWithClassTpl = FPCGDataTypeIdentifier::Construct<UPCGData, UPCGData>();
 	UTEST_EQUAL("Construct with same class in template gives just 1 ID", SameTypeWithClassTpl.GetIds().Num(), 1);
 
-	const FPCGDataTypeIdentifier SameTypeWithClass = FPCGDataTypeIdentifier({UPCGPointData::StaticClass(), UPCGPointData::StaticClass()});
+	const FPCGDataTypeIdentifier SameTypeWithClass = FPCGDataTypeIdentifier(UPCGPointData::StaticClass(), UPCGPointData::StaticClass());
 	UTEST_EQUAL("Construct with same class gives just 1 ID", SameTypeWithClass.GetIds().Num(), 1);
 
-	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier({FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>(), FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>()});
+	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier(FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>(), FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>());
 	UTEST_EQUAL("Construct with same base ids gives just 1 ID", SameTypeWithBaseIds.GetIds().Num(), 1);
 
-	const FPCGDataTypeIdentifier SameTypeWithIds = FPCGDataTypeIdentifier({SameTypeWithClassTpl, SameTypeWithClassTpl, SameTypeWithClassTpl});
+	const FPCGDataTypeIdentifier SameTypeWithIds = FPCGDataTypeIdentifier(SameTypeWithClassTpl, SameTypeWithClassTpl, SameTypeWithClassTpl);
 	UTEST_EQUAL("Construct with same ids gives just 1 ID", SameTypeWithIds.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithDefaultTypeOr = SameTypeWithClass | EPCGDataType::Point;
@@ -533,6 +534,39 @@ bool FPCGUnionTest::RunTest(const FString& Parameters)
 	{
 		const FPCGDataTypeIdentifier Union = Registry.GetIdentifiersUnion({Identifiers});
 		UTEST_TRUE(FString::Printf(TEXT("Union of %s is %s."), *Identifiers.ToString(), *ExpectedIdentifier.ToString()), Union.IsSameType(ExpectedIdentifier))
+	}
+	
+	return true;
+}
+
+bool FPCGIsChildOfTest::RunTest(const FString& Parameters)
+{
+	TTuple<FPCGDataTypeIdentifier, FPCGDataTypeIdentifier, bool> TestValues[] =
+	{
+		{FPCGDataTypeInfo::AsId(), FPCGDataTypeInfo::AsId(), true},
+		{FPCGDataTypeInfoPoint::AsId(), FPCGDataTypeInfo::AsId(), true},
+		{FPCGDataTypeInfo::AsId(), FPCGDataTypeInfoPoint::AsId(), false},
+		{FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoPolyline::AsId(), true},
+		{FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoLandscapeSpline::AsId(), false},
+		{FPCGDataTypeIdentifier{FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoLandscapeSpline::AsId()}, FPCGDataTypeInfoPolyline::AsId(), true},
+		{FPCGDataTypeIdentifier{FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoPoint::AsId()}, FPCGDataTypeIdentifier{FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoSpatial::AsId()}, true},
+	};
+	
+	const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
+	
+	for (const auto& [LHS, RHS, ExpectedResult] : TestValues)
+	{
+		const bool bIsChildOf = LHS.IsChildOf(RHS);
+		const FString TestWhat = FString::Printf(TEXT("%s is child of %s."), *LHS.ToString(), *RHS.ToString());
+		
+		if (ExpectedResult)
+		{
+			UTEST_TRUE(*TestWhat, bIsChildOf)
+		}
+		else
+		{
+			UTEST_FALSE(*TestWhat, bIsChildOf)
+		}
 	}
 	
 	return true;

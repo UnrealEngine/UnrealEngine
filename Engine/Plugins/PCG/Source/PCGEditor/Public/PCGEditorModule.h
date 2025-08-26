@@ -59,6 +59,8 @@ protected:
 	void UnregisterSettings();
 	void RegisterPCGDataVisualizations();
 	void UnregisterPCGDataVisualizations();
+	void RegisterPinColorAndIcons();
+	void UnregisterPinColorAndIcons();
 
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
 	void RegisterOnEditorModeChange();

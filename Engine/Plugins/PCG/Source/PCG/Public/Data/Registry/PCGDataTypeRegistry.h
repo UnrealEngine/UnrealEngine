@@ -8,6 +8,7 @@
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 #include "StructUtils/InstancedStruct.h"
 
+struct FPCGPinProperties;
 class FPCGDataTypeRegistry;
 // Friend for tests
 class FPCGDataTypeRegistryTestBase;
@@ -99,6 +100,22 @@ public:
 	
 	/** Do a depth search in the hierarchy tree. Functor should return ESearchCommand to continue/stop. ExpandAndContinue will continue searching deeper in a branch. */
 	PCG_API void HierarchyDepthSearch(TFunctionRef<ESearchCommand(const FPCGDataTypeBaseId& Id, int32 Depth)> Callback) const;
+
+#if WITH_EDITOR
+	using FPCGPinColorQueryFunction = TFunction<FLinearColor(const FPCGDataTypeIdentifier& InId)>;
+	/** Can register a custom pin color for a given Id. Can be a composition or a single type. Custom Types will be ignored. */
+	PCG_API void RegisterPinColorFunction(const FPCGDataTypeIdentifier& InId, FPCGPinColorQueryFunction InFunction);
+	PCG_API void UnregisterPinColorFunction(const FPCGDataTypeIdentifier& InId);
+
+	PCG_API FLinearColor GetPinColor(const FPCGDataTypeIdentifier& InId) const;
+
+	using FPCGPinIconsQueryFunction = TFunction<TTuple<FName, FName>(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput)>;
+	/** Can register a custom pin icon for a given Id. Can be a composition or a single type. Custom Types will be ignored. Callback should return Slate Brush names for connected and disconnected pins. */
+	PCG_API void RegisterPinIconsFunction(const FPCGDataTypeIdentifier& InId, FPCGPinIconsQueryFunction InFunction);
+	PCG_API void UnregisterPinIconsFunction(const FPCGDataTypeIdentifier& InId);
+	
+	PCG_API TTuple<FName, FName> GetPinIcons(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput) const;
+#endif // WITH_EDITOR
 	
 private:
 	friend FPCGDataTypeRegistryTestBase;
@@ -112,5 +129,13 @@ private:
 	
 	TMap<FPCGDataTypeBaseId, TInstancedStruct<FPCGDataTypeInfo>> Mapping;
 	TUniquePtr<PCGDataTypeHierarchy::FTree> HierarchyTree;
+
+#if WITH_EDITOR
+	TArray<TTuple<FPCGDataTypeIdentifier, FPCGPinColorQueryFunction>> CombinationPinColors;
+	TArray<TTuple<FPCGDataTypeIdentifier, FPCGPinColorQueryFunction>> SingleTypePinColors;
+
+	TArray<TTuple<FPCGDataTypeIdentifier, FPCGPinIconsQueryFunction>> CombinationPinIcons;
+	TArray<TTuple<FPCGDataTypeIdentifier, FPCGPinIconsQueryFunction>> SingleTypePinIcons;
+#endif // WITH_EDITOR
 };
 

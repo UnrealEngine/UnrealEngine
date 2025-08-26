@@ -687,6 +687,130 @@ void FPCGDataTypeRegistry::HierarchyDepthSearch(TFunctionRef<ESearchCommand(cons
 	});
 }
 
+#if WITH_EDITOR
+namespace PCGDataTypeRegistry
+{
+	template <typename Function>
+	void AddUniqueOrdered(const FPCGDataTypeIdentifier& InId, TArray<TTuple<FPCGDataTypeIdentifier, Function>>& InContainer, Function&& InFunction)
+	{
+		bool bInserted = false;
+		for (int32 i = 0; i < InContainer.Num(); ++i)
+		{
+			const FPCGDataTypeIdentifier& CurrId = InContainer[i].template Get<0>();
+			if (!ensure(!InId.IsSameType(CurrId)))
+			{
+				UE_LOG(LogPCG, Error, TEXT("Try to register a type '%s' that is already registered"), *InId.ToString());
+				return;
+			}
+
+			// Children will come always first in the array
+			if (InId.IsChildOf(CurrId))
+			{
+				InContainer.EmplaceAt(i, InId, std::forward<Function>(InFunction));
+				bInserted = true;
+				break;
+			}
+		}
+
+		if (!bInserted)
+		{
+			InContainer.Emplace(InId, std::forward<Function>(InFunction));
+		}
+	}
+	
+	template <typename Function>
+	void RemoveFromContainer(const FPCGDataTypeIdentifier& InId, TArray<TTuple<FPCGDataTypeIdentifier, Function>>& InContainer)
+	{
+		if (const int32 Index = InContainer.IndexOfByPredicate([&InId](const auto& It) { return It.template Get<0>() == InId; }) ; Index != INDEX_NONE)
+		{
+			InContainer.RemoveAt(Index);
+		}
+	}
+
+	template <typename Function, typename ...Args>
+	decltype(auto) CallFunction(const FPCGDataTypeIdentifier& InId, const TArray<TTuple<FPCGDataTypeIdentifier, Function>>& InContainer, bool& bSuccess, Args&& ...InArgs)
+	{
+		if (const auto* It = InContainer.FindByPredicate([&InId](const auto& It) { return InId.IsChildOf(It.template Get<0>()); }))
+		{
+			bSuccess = true;
+			return It->template Get<1>()(InId, InArgs...);
+		}
+		else
+		{
+			bSuccess = false;
+			using ReturnType = std::invoke_result_t<Function, const FPCGDataTypeIdentifier&, Args...>;
+			return ReturnType{};
+		}
+	}
+
+	template <typename Function, typename ...Args>
+	decltype(auto) CallFunctionWithComposition(
+		const FPCGDataTypeRegistry& InRegistry,
+		const FPCGDataTypeIdentifier& InId,
+		const TArray<TTuple<FPCGDataTypeIdentifier, Function>>& InContainerComposition,
+		const TArray<TTuple<FPCGDataTypeIdentifier, Function>>& InContainerSingleType,
+		Args&& ...InArgs)
+	{
+		using ReturnType = std::invoke_result_t<Function, const FPCGDataTypeIdentifier&, Args...>;
+		bool bSuccess = false;
+		
+		if (InId.IsComposition())
+		{
+			ReturnType Result = PCGDataTypeRegistry::CallFunction(InId, InContainerComposition, bSuccess, InArgs...);
+			if (!bSuccess)
+			{
+				// Retry with the Union of the types
+				FPCGDataTypeIdentifier TypeUnion = InRegistry.GetIdentifiersUnion({InId});
+				if (!TypeUnion.IsValid() || !ensure(!TypeUnion.IsComposition()))
+				{
+					TypeUnion = FPCGDataTypeBaseId::Construct<FPCGDataTypeInfo>();
+				}
+
+				return PCGDataTypeRegistry::CallFunction(InId, InContainerSingleType, bSuccess, InArgs...);
+			}
+			else
+			{
+				return Result;
+			}
+		}
+		else
+		{
+			return PCGDataTypeRegistry::CallFunction(InId, InContainerSingleType, bSuccess, InArgs...);
+		}
+	}
+}
+
+void FPCGDataTypeRegistry::RegisterPinColorFunction(const FPCGDataTypeIdentifier& InId, FPCGPinColorQueryFunction InFunction)
+{
+	PCGDataTypeRegistry::AddUniqueOrdered(InId, InId.IsComposition() ? CombinationPinColors : SingleTypePinColors, MoveTemp(InFunction));
+}
+
+void FPCGDataTypeRegistry::UnregisterPinColorFunction(const FPCGDataTypeIdentifier& InId)
+{
+	PCGDataTypeRegistry::RemoveFromContainer(InId, InId.IsComposition() ? CombinationPinColors : SingleTypePinColors);
+}
+
+FLinearColor FPCGDataTypeRegistry::GetPinColor(const FPCGDataTypeIdentifier& InId) const
+{
+	return PCGDataTypeRegistry::CallFunctionWithComposition(*this, InId, CombinationPinColors, SingleTypePinColors);
+}
+
+void FPCGDataTypeRegistry::RegisterPinIconsFunction(const FPCGDataTypeIdentifier& InId, FPCGPinIconsQueryFunction InFunction)
+{
+	PCGDataTypeRegistry::AddUniqueOrdered(InId, InId.IsComposition() ? CombinationPinIcons : SingleTypePinIcons, MoveTemp(InFunction));
+}
+
+void FPCGDataTypeRegistry::UnregisterPinIconsFunction(const FPCGDataTypeIdentifier& InId)
+{
+	PCGDataTypeRegistry::RemoveFromContainer(InId, InId.IsComposition() ? CombinationPinIcons : SingleTypePinIcons);
+}
+
+TTuple<FName, FName> FPCGDataTypeRegistry::GetPinIcons(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput) const
+{
+	return PCGDataTypeRegistry::CallFunctionWithComposition(*this, InId, CombinationPinIcons, SingleTypePinIcons, InProperties, bIsInput);
+}
+#endif // WITH_EDITOR
+
 void FPCGDataTypeRegistry::RegisterKnownTypes()
 {
 	const UScriptStruct* BaseStruct = FPCGDataTypeInfo::StaticStruct();

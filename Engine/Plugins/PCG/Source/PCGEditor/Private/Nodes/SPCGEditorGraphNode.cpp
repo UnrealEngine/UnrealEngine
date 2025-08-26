@@ -209,64 +209,18 @@ void SPCGEditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 
 		if(UPCGPin* Pin = (bIsInPin ? PCGNode->GetInputPin(PinName) : PCGNode->GetOutputPin(PinName)))
 		{
-			const bool bIsMultiData = Pin->Properties.bAllowMultipleData;
-			const bool bIsMultiConnections = Pin->AllowsMultipleConnections();
-
-			const FPCGDataTypeIdentifier CurrentType = Pin->GetCurrentTypesID();
-
-			// Check for special types
-			if (CurrentType.IsSameType(FPCGDataTypeIdentifier{EPCGDataType::Param}))
+			if (!ensure(Pin))
 			{
-				const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(bIsInPin ? PCGEditorStyleConstants::Pin_Param_IN_C : PCGEditorStyleConstants::Pin_Param_OUT_C);
-				const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(bIsInPin ? PCGEditorStyleConstants::Pin_Param_IN_DC : PCGEditorStyleConstants::Pin_Param_OUT_DC);
-
-				PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
+				return;
 			}
-			else if (CurrentType.IsSameType(FPCGDataTypeIdentifier{EPCGDataType::Spatial}))
-			{
-				const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(bIsInPin ? PCGEditorStyleConstants::Pin_Composite_IN_C : PCGEditorStyleConstants::Pin_Composite_OUT_C);
-				const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(bIsInPin ? PCGEditorStyleConstants::Pin_Composite_IN_DC : PCGEditorStyleConstants::Pin_Composite_OUT_DC);
+			
+			const FPCGDataTypeIdentifier PinType = Pin->GetCurrentTypesID();
+			const TTuple<FName, FName> PinBrushes = FPCGModule::GetConstDataTypeRegistry().GetPinIcons(PinType, Pin->Properties, bIsInPin);
 
-				PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
-			}
-			else if (Pin->Properties.Usage == EPCGPinUsage::DependencyOnly)
-			{
-				const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(PCGEditorStyleConstants::Pin_Graph_Dependency_C);
-				const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(PCGEditorStyleConstants::Pin_Graph_Dependency_DC);
+			const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(PinBrushes.Get<0>());
+			const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(PinBrushes.Get<1>());
 
-				PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
-			}
-			else
-			{
-				// Node outputs are always single collection (SC).
-				static const FName* PinBrushes[] =
-				{
-					&PCGEditorStyleConstants::Pin_SD_SC_IN_C,
-					&PCGEditorStyleConstants::Pin_SD_SC_IN_DC,
-					&PCGEditorStyleConstants::Pin_SD_MC_IN_C,
-					&PCGEditorStyleConstants::Pin_SD_MC_IN_DC,
-					&PCGEditorStyleConstants::Pin_MD_SC_IN_C,
-					&PCGEditorStyleConstants::Pin_MD_SC_IN_DC,
-					&PCGEditorStyleConstants::Pin_MD_MC_IN_C,
-					&PCGEditorStyleConstants::Pin_MD_MC_IN_DC,
-					&PCGEditorStyleConstants::Pin_SD_SC_OUT_C,
-					&PCGEditorStyleConstants::Pin_SD_SC_OUT_DC,
-					&PCGEditorStyleConstants::Pin_SD_SC_OUT_C,
-					&PCGEditorStyleConstants::Pin_SD_SC_OUT_DC,
-					&PCGEditorStyleConstants::Pin_MD_SC_OUT_C,
-					&PCGEditorStyleConstants::Pin_MD_SC_OUT_DC,
-					&PCGEditorStyleConstants::Pin_MD_SC_OUT_C,
-					&PCGEditorStyleConstants::Pin_MD_SC_OUT_DC
-				};
-
-				const int32 ConnectedIndex = (bIsInPin ? 0 : 8) + (bIsMultiData ? 4 : 0) + (bIsMultiConnections ? 2 : 0);
-				const int32 DisconnectedIndex = ConnectedIndex + 1;
-
-				const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(*PinBrushes[ConnectedIndex]);
-				const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(*PinBrushes[DisconnectedIndex]);
-
-				PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
-			}
+			PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
 		}
 	}
 

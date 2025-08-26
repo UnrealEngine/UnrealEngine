@@ -12,6 +12,14 @@
 
 #include "PCGDataTypeIdentifier.generated.h"
 
+// A concept to know what we can construct a FPCGDataTypeIdentifier from.
+template <typename T>
+concept CPCGDataTypeIdentifierConstructible =
+	std::is_same_v<std::decay_t<T>, FPCGDataTypeIdentifier>
+	|| std::is_same_v<std::decay_t<T>, FPCGDataTypeBaseId>
+	|| std::is_convertible_v<std::decay_t<T>, TSubclassOf<UPCGData>>
+	|| std::is_same_v<std::decay_t<T>, EPCGDataType>;
+
 class FPCGDataTypeRegistry;
 class UPCGData;
 
@@ -24,21 +32,21 @@ struct FPCGDataTypeIdentifier
 
 	FPCGDataTypeIdentifier() = default;
 
-	FPCGDataTypeIdentifier(FPCGDataTypeBaseId Id)
-	{
-		Ids.Emplace(Id);
-	}
-	
-	PCG_API explicit FPCGDataTypeIdentifier(TSubclassOf<UPCGData> Class);
+	// Can be constructed from another FPCGDataTypeIdentifier, FPCGDataTypeBaseId, TSubclassOf<UPCGData> or EPCGDataType
+	template <typename ...T> requires (CPCGDataTypeIdentifierConstructible<T> && ...)
+	FPCGDataTypeIdentifier(T const& ...InIds);
 
-    /** Composition ctors. */
-    PCG_API explicit FPCGDataTypeIdentifier(TConstArrayView<FPCGDataTypeIdentifier> InIds);
-    PCG_API explicit FPCGDataTypeIdentifier(TConstArrayView<TSubclassOf<UPCGData>> Classes);
+    /** Composition constructors. Not default constructors because of ambiguity with the variadic constructor using initializer list. */
+    PCG_API static FPCGDataTypeIdentifier Construct(TConstArrayView<FPCGDataTypeIdentifier> InIds);
+    PCG_API static FPCGDataTypeIdentifier Construct(TConstArrayView<TSubclassOf<UPCGData>> Classes);
+
+	template <typename ...T> requires (std::is_base_of_v<UPCGData, T> && ...)
+	static FPCGDataTypeIdentifier Construct()
+	{
+		return FPCGDataTypeIdentifier(T::StaticClass()...);
+	}
 
 	// ------- Begin deprecation with EPCGDataType --------
-	// Not explicit to facilitate deprecation
-	PCG_API FPCGDataTypeIdentifier(EPCGDataType LegacyType);
-	
 	// @todo_pcg: Implicit for now, should be explicit before next release with deprecation path
 	UE_DEPRECATED(5.7, "FPCGDataTypeIdentifier is replacing EPCGDataType")
 	PCG_API operator EPCGDataType() const;
@@ -91,15 +99,6 @@ struct FPCGDataTypeIdentifier
 	// CAREFUL: This can't be used before the Data Type Registry is done initializing (so can't be used before the Engine Post Init).
 	PCG_API FPCGDataTypeIdentifier Compose(const FPCGDataTypeIdentifier& Other);
 	PCG_API static FPCGDataTypeIdentifier Compose(TConstArrayView<FPCGDataTypeIdentifier> IDs);
-	
-	template <typename ...T> requires (std::is_base_of_v<UPCGData, T> && ...)
-	static FPCGDataTypeIdentifier Construct()
-	{
-		FPCGDataTypeIdentifier Result;
-		Result.Ids.Reserve(sizeof...(T));
-		(Result.Ids.AddUnique(FPCGDataTypeIdentifier(T::StaticClass()).GetId()), ...);
-		return Result;
-	}
 
 	/** Can't be called when the identifier is a composition. Need to use GetIds in that case. */
 	PCG_API FPCGDataTypeBaseId GetId() const;
@@ -123,6 +122,9 @@ struct FPCGDataTypeIdentifier
 	/** Return true if the IDs and subtypes are the same. */
 	PCG_API bool IsIdentical(const FPCGDataTypeIdentifier& Other) const;
 
+	/** A type is a child of another type if and only if their intersection gives self. */
+	PCG_API bool IsChildOf(const FPCGDataTypeIdentifier& Other) const;
+
 	/** To support previously saved types, that used EPCGDataType, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
 	PCG_API bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
@@ -130,7 +132,11 @@ struct FPCGDataTypeIdentifier
 
 	PCG_API FString ToString() const;
 	PCG_API FText ToDisplayText() const;
-	
+
+private:
+	PCG_API void ComposeFromLegacyType(EPCGDataType LegacyType);
+	PCG_API void ComposeFromPCGDataSubclass(TSubclassOf<UPCGData> Subclass);
+
 private:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "PCG", meta = (AllowPrivateAccess))
 	TArray<FPCGDataTypeBaseId> Ids;
@@ -178,3 +184,34 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGDataTypeIdentifier", meta = (ScriptMethod))
 	static bool IsIdentical(UPARAM(Ref) const FPCGDataTypeIdentifier& This, UPARAM(Ref) const FPCGDataTypeIdentifier& Other) { return This.IsIdentical(Other); }
 };
+
+template <typename ...T> requires (CPCGDataTypeIdentifierConstructible<T> && ...)
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(T const& ...InIds)
+{
+	([this, &InIds]()
+	{
+		if constexpr (std::is_same_v<T, FPCGDataTypeIdentifier>)
+		{
+			*this |= InIds;
+		}
+		else if constexpr (std::is_same_v<T, FPCGDataTypeBaseId>)
+		{
+			if (InIds.IsValid())
+			{
+				Ids.AddUnique(InIds);
+			}
+		}
+		else if constexpr (std::is_convertible_v<T, TSubclassOf<UPCGData>>)
+		{
+			ComposeFromPCGDataSubclass(InIds);
+		}
+		else if constexpr(std::is_same_v<T, EPCGDataType>)
+		{
+			ComposeFromLegacyType(InIds);
+		}
+		else
+		{
+			static_assert(!std::is_same_v<T, T>, "Incompatible argument");
+		}
+	}(), ...);
+}

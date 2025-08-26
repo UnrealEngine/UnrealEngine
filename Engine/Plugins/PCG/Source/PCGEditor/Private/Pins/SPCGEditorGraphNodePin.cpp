@@ -3,6 +3,7 @@
 #include "SPCGEditorGraphNodePin.h"
 
 #include "PCGEditorStyle.h"
+#include "PCGModule.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
@@ -306,10 +307,19 @@ void SPCGEditorGraphNodePin::ApplyUnusedPinStyle(FSlateColor& InOutColor) const
 	}
 }
 
-// Adapted from SGraphPin::GetPinColor
 FSlateColor SPCGEditorGraphNodePin::GetPinColor() const
 {
-	FSlateColor Color = SGraphPin::GetPinColor();
+	const UPCGPin* PCGPin = nullptr;
+	const UPCGNode* PCGNode = nullptr;
+
+	GetPCGNodeAndPin(PCGNode, PCGPin);
+
+	if (!PCGPin)
+	{
+		return SGraphPin::GetPinColor();
+	}
+	
+	FSlateColor Color{FPCGModule::GetConstDataTypeRegistry().GetPinColor(PCGPin->GetCurrentTypesID())};
 
 	ApplyUnusedPinStyle(Color);
 
