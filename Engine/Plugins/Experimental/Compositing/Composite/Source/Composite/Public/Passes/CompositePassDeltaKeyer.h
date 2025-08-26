@@ -26,7 +26,7 @@ enum class ECompositeDeltaKeyerScreenType : uint8
 	Blue = 2
 };
 
-/** Background screen color type (red, green or blue).*/
+/** Denoising method applied before keying. */
 UENUM(BlueprintType)
 enum class ECompositeDenoiseMethod : uint8
 {
