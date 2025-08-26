@@ -153,12 +153,13 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 	FNiagaraSystemInstance* SystemInstance = Emitter->GetParentSystemInstance();
 	FNiagaraDynamicDataLights* DynamicData = new FNiagaraDynamicDataLights(Emitter);
 
+	USceneComponent* OwnerComponent = SystemInstance->GetAttachComponent();
+	check(OwnerComponent);
 
-	// This used to use Proxy->GetLocalToWorld(), but that's a bad thing to do here, because the proxy gets updated on the render thread,
-	// and this function happens during EndOfFrame updates. So instead, use the most up-to-date transform here (fixes local-space frame-behind issues)
+	// Note: We use the OwnerComponent for local space simulations as disabling requires current frame data means the one inside the simulation is old and causes a mismatch with sprite / mesh renderers
 	const bool bUseLocalSpace = UseLocalSpace(Proxy);
-	const FTransform SimToWorld = SystemInstance->GetLWCSimToWorld(bUseLocalSpace);
-	const FVector3f DefaultSimPos = bUseLocalSpace ? FVector3f::ZeroVector : FVector3f(SystemInstance->GetWorldTransform().GetLocation());
+	const FTransform SimToWorld = bUseLocalSpace ? OwnerComponent->GetComponentTransform() : SystemInstance->GetLWCSimToWorld(false);
+	const FVector3f DefaultSimPos = FVector3f::ZeroVector;
 
 	const FNiagaraParameterStore& ParameterStore = Emitter->GetRendererBoundVariables();
 	const FVector3f DefaultPos = ParameterStore.GetParameterValueOrDefault(Properties->PositionBinding.GetParamMapBindableVariable(), DefaultSimPos);
