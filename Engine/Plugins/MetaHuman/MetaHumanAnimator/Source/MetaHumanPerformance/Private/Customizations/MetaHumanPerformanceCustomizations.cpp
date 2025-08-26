@@ -9,7 +9,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyCustomizationHelpers.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Animation/Skeleton.h"
 #include "AssetThumbnail.h"
 #include "Engine/SkeletalMesh.h"

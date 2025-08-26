@@ -397,7 +397,7 @@ void SRigDependencyGraph::HandleNodeDoubleClicked(UEdGraphNode* InNode)
 		TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakControlRigEditor.Pin();
 		if (ControlRigEditor.IsValid())
 		{
-			if (UControlRigBlueprint* ControlRigBlueprint = ControlRigEditor->GetControlRigBlueprint())
+			if (FControlRigAssetInterfacePtr ControlRigBlueprint = ControlRigEditor->GetControlRigAssetInterface())
 			{
 				if (FRigVMClient* Client = ControlRigBlueprint->GetRigVMClient())
 				{
@@ -708,7 +708,7 @@ void SRigDependencyGraph::HandleSelectionChanged(const FGraphPanelSelectionSet& 
 		TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakControlRigEditor.Pin();
 		if (ControlRigEditor.IsValid())
 		{
-			if (UControlRigBlueprint* ControlRigBlueprint = ControlRigEditor->GetControlRigBlueprint())
+			if (FControlRigAssetInterfacePtr ControlRigBlueprint = ControlRigEditor->GetControlRigAssetInterface())
 			{
 				if (FRigVMClient* Client = ControlRigBlueprint->GetRigVMClient())
 				{

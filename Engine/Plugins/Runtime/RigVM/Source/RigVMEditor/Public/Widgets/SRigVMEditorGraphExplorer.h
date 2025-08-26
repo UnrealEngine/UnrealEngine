@@ -32,22 +32,22 @@ class FRigVMGraphExplorerDragDropOp : public FGraphEditorDragDropAction
 public:
 	DRAG_DROP_OPERATOR_TYPE(FRigVMExplorerDragDropOp, FGraphEditorDragDropAction)
 
-	UE_DEPRECATED(5.7, "Please use New(const FRigVMExplorerElementKey& InElement, TRigVMAssetInterfacePtr InBlueprint);")
+	UE_DEPRECATED(5.7, "Please use New(const FRigVMExplorerElementKey& InElement, FRigVMAssetInterfacePtr InBlueprint);")
 	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint);
-	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TRigVMAssetInterfacePtr InBlueprint);
+	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, FRigVMAssetInterfacePtr InBlueprint);
 
 	const FRigVMExplorerElementKey& GetElement() const
 	{
 		return Element;
 	}
 
-	UE_DEPRECATED(5.7, "Please use TRigVMAssetInterfacePtr GetRigVMAsset() const")
+	UE_DEPRECATED(5.7, "Please use FRigVMAssetInterfacePtr GetRigVMAssetInterface() const")
 	TObjectPtr<URigVMBlueprint> GetBlueprint() const
 	{
-		return Cast<URigVMBlueprint>(GetRigVMAsset().GetObject());
+		return Cast<URigVMBlueprint>(GetRigVMAssetInterface().GetObject());
 	}
 
-	TRigVMAssetInterfacePtr GetRigVMAsset() const
+	FRigVMAssetInterfacePtr GetRigVMAssetInterface() const
 	{
 		return SourceBlueprint;
 	}
@@ -60,7 +60,7 @@ public:
 private:
 
 	FRigVMExplorerElementKey Element;
-	TRigVMAssetInterfacePtr SourceBlueprint;
+	FRigVMAssetInterfacePtr SourceBlueprint;
 };
 
 class FRigVMEditorGraphExplorerCommands : public TCommands<FRigVMEditorGraphExplorerCommands>

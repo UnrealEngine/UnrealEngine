@@ -39,7 +39,7 @@ TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin
 	{
 		if(const URigVMEdGraph* EdGraph = EdGraphNode->GetTypedOuter<URigVMEdGraph>())
 		{
-			if(const TRigVMAssetInterfacePtr Blueprint = EdGraph->GetAssetDefaultObject())
+			if(const FRigVMAssetInterfacePtr Blueprint = EdGraph->GetAssetDefaultObject())
 			{
 				if(Blueprint->GetPanelPinFactoryName() != GetFactoryName())
 				{
@@ -90,7 +90,7 @@ TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin_Internal(UEdGraphP
 			{
 				if (ModelPin->IsBoundToVariable())
 				{
-					if (TRigVMAssetInterfacePtr Blueprint = IRigVMAssetInterface::GetInterfaceOuter(RigGraph))
+					if (FRigVMAssetInterfacePtr Blueprint = IRigVMAssetInterface::GetInterfaceOuter(RigGraph))
 					{
 						return SNew(SRigVMGraphPinVariableBinding, InPin)
 							.ModelPins({ModelPin})

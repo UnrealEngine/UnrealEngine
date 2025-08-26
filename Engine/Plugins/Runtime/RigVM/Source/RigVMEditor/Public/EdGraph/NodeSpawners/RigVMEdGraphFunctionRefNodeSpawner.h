@@ -68,7 +68,7 @@ private:
 	mutable FSoftObjectPath AssetPath;
 	mutable FString FunctionPath;
 
-	static UE_API URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, TRigVMAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location);
+	static UE_API URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, FRigVMAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
 	friend class FRigVMEditorBase;

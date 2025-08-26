@@ -4,7 +4,7 @@
 
 #include "AssetDefinitionRegistry.h"
 #include "ContentBrowserModule.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "IContentBrowserSingleton.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/AssetRegistryTagsContext.h"

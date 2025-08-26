@@ -3,7 +3,7 @@
 #include "Editor/RigOverrideListTabSummoner.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Overrides/SOverrideListWidget.h"
 
 #define LOCTEXT_NAMESPACE "RigOverrideListTabSummoner"
@@ -27,13 +27,13 @@ TSharedRef<SWidget> FRigOverrideListTabSummoner::CreateTabBody(const FWorkflowTa
 {
 	if (TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin())
 	{
-		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->GetControlRigBlueprint()))
+		if (FControlRigAssetInterfacePtr RigBlueprint = Editor->GetControlRigAssetInterface())
 		{
 			check(RigBlueprint->IsModularRig());
 
 			return SNew(SOverrideListWidget)
-				.SubjectsHash_UObject(RigBlueprint, &UControlRigBlueprint::GetOverrideSubjectsHash)
-				.Subjects_UObject(RigBlueprint, &UControlRigBlueprint::GetOverrideSubjects);
+				.SubjectsHash_Raw(RigBlueprint.GetInterface(), &IControlRigAssetInterface::GetOverrideSubjectsHash)
+				.Subjects_Raw(RigBlueprint.GetInterface(), &IControlRigAssetInterface::GetOverrideSubjects);
 		}
 	}
 

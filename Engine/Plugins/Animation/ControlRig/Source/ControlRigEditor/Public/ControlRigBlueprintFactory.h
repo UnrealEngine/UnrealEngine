@@ -7,7 +7,7 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/Blueprint.h"
 #include "Factories/Factory.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintFactory.generated.h"
 

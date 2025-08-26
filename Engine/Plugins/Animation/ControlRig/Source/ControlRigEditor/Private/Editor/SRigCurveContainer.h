@@ -8,7 +8,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 #include "Rigs/RigHierarchy.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigEditor.h"
 #include "EditorUndoClient.h"
 
@@ -215,7 +215,7 @@ private:
 	/** Handler for context menus */
 	TSharedPtr<SWidget> OnGetContextMenuContent() const;
 
-	void OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint);
+	void OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint);
 
 	/**
 	* Clears and rebuilds the table, according to an optional search string
@@ -248,7 +248,7 @@ private:
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void OnPostConstruction(UControlRig* InControlRig, const FName& InName);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
-	void HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint);
+	void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint);
 
 	// import curve part
 	void ImportCurve(const FAssetData& InAssetData);
@@ -265,7 +265,7 @@ private:
 	TSharedPtr<SRigCurveListType> RigCurveListView;
 
 	/** Control Rig Blueprint */
-	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 

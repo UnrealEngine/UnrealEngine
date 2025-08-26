@@ -463,7 +463,7 @@ URigVMFunctionReferenceNode* FRigVMSwapFunctionTask::GetReferenceNode(const TSha
 	return ReferenceNode;
 }
 
-TRigVMAssetInterfacePtr FRigVMSwapFunctionTask::GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
+FRigVMAssetInterfacePtr FRigVMSwapFunctionTask::GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
 {
 	URigVMFunctionReferenceNode* ReferenceNode = GetReferenceNode(InPhase);
 	if(ReferenceNode == nullptr)

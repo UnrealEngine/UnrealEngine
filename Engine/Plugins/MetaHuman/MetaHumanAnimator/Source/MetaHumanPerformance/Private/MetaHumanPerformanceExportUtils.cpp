@@ -22,7 +22,7 @@
 #include "Factories/AnimSequenceFactory.h"
 #include "UObject/SavePackage.h"
 #include "ControlRig.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigObjectBinding.h"
 #include "ControlRigSequencerEditorLibrary.h"
 #include "ControlRigBlueprintGeneratedClass.h"

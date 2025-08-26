@@ -87,7 +87,7 @@ void SRigVMLogWidget::UnbindLog(TSharedPtr<IMessageLogListing> InListing)
 	}
 }
 
-void SRigVMLogWidget::BindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint)
+void SRigVMLogWidget::BindLog(const FRigVMAssetInterfacePtr InRigVMBlueprint)
 {
 	TSharedPtr<IMessageLogListing> Listing = nullptr;
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
@@ -112,7 +112,7 @@ void SRigVMLogWidget::BindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint)
 	}
 }
 
-void SRigVMLogWidget::UnbindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint)
+void SRigVMLogWidget::UnbindLog(const FRigVMAssetInterfacePtr InRigVMBlueprint)
 {
 	TSharedPtr<IMessageLogListing> Listing = nullptr;
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");

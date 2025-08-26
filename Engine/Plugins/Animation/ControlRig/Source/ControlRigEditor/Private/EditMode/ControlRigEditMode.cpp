@@ -42,7 +42,7 @@
 #include "EngineUtils.h"
 #include "IControlRigObjectBinding.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigGizmoActor.h"
 #include "SEditorViewport.h"
 #include "ScopedTransaction.h"
@@ -2379,7 +2379,7 @@ void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
 					return Hierarchy->GetController();
 				}
 			}
-			else if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InControlRig->GetClass()->ClassGeneratedBy))
+			else if (FControlRigAssetInterfacePtr Blueprint = InControlRig->GetClass()->ClassGeneratedBy)
 			{
 				return Blueprint->GetHierarchyController();
 			}
@@ -3496,9 +3496,9 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 		// check if we are in the control rig editor or in the level
 		if(AreEditingControlRigDirectly())
 		{
-			if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(RuntimeRig->GetClass()->ClassGeneratedBy))
+			if (FControlRigAssetInterfacePtr Blueprint = RuntimeRig->GetClass()->ClassGeneratedBy)
 			{
-				if(URigHierarchy* Hierarchy = Blueprint->Hierarchy)
+				if(URigHierarchy* Hierarchy = Blueprint->GetHierarchy())
 				{
 					// update the settings in the control element
 					if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InControlKey))
@@ -3901,9 +3901,9 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		}
 
 		//@helge not sure what to do if the non-default parent
-		if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(ControlRig->GetClass()->ClassGeneratedBy))
+		if (FControlRigAssetInterfacePtr Blueprint = ControlRig->GetClass()->ClassGeneratedBy)
 		{
-			Blueprint->Hierarchy->SetLocalTransform(ElementToReset, InitialLocalTransform);
+			Blueprint->GetHierarchy()->SetLocalTransform(ElementToReset, InitialLocalTransform);
 		}
 	}
 

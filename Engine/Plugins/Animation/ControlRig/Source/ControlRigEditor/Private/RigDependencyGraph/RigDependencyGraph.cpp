@@ -32,9 +32,9 @@ void URigDependencyGraph::Initialize(const TSharedRef<IControlRigBaseEditor>& In
 	{
 		if (TSharedPtr<IControlRigBaseEditor> PreviousControlRigEditor = WeakControlRigEditor.Pin())
 		{
-			Cast<IRigVMAssetInterface>(PreviousControlRigEditor->GetControlRigBlueprint())->OnSetObjectBeingDebugged().Remove(OnSetObjectBeingDebuggedHandle);
-			PreviousControlRigEditor->GetControlRigBlueprint()->OnVMCompiled().Remove(OnVMCompiledHandle);
-			PreviousControlRigEditor->GetControlRigBlueprint()->OnModified().Remove(OnRigVMGraphModifiedHandle);
+			PreviousControlRigEditor->GetControlRigAssetInterface()->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().Remove(OnSetObjectBeingDebuggedHandle);
+			PreviousControlRigEditor->GetControlRigAssetInterface()->GetRigVMAssetInterface()->OnVMCompiled().Remove(OnVMCompiledHandle);
+			PreviousControlRigEditor->GetControlRigAssetInterface()->GetRigVMAssetInterface()->OnModified().Remove(OnRigVMGraphModifiedHandle);
 		}
 	}
 	
@@ -62,9 +62,9 @@ void URigDependencyGraph::Initialize(const TSharedRef<IControlRigBaseEditor>& In
 		RigDependencyProvider = MakeShareable(new FEmptyRigDependenciesProvider());
 	}
 
-	OnSetObjectBeingDebuggedHandle = Cast<IRigVMAssetInterface>(InControlRigEditor->GetControlRigBlueprint())->OnSetObjectBeingDebugged().AddUObject(this, &URigDependencyGraph::OnSetObjectBeingDebugged);
-	OnVMCompiledHandle = InControlRigEditor->GetControlRigBlueprint()->OnVMCompiled().AddUObject(this, &URigDependencyGraph::OnVMCompiled);
-	OnRigVMGraphModifiedHandle = InControlRigEditor->GetControlRigBlueprint()->OnModified().AddUObject(this, &URigDependencyGraph::OnRigVMGraphModified);
+	OnSetObjectBeingDebuggedHandle = InControlRigEditor->GetControlRigAssetInterface()->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddUObject(this, &URigDependencyGraph::OnSetObjectBeingDebugged);
+	OnVMCompiledHandle = InControlRigEditor->GetControlRigAssetInterface()->GetRigVMAssetInterface()->OnVMCompiled().AddUObject(this, &URigDependencyGraph::OnVMCompiled);
+	OnRigVMGraphModifiedHandle = InControlRigEditor->GetControlRigAssetInterface()->GetRigVMAssetInterface()->OnModified().AddUObject(this, &URigDependencyGraph::OnRigVMGraphModified);
 
 	if (UControlRig* ControlRig = GetControlRig())
 	{
@@ -106,7 +106,7 @@ URigHierarchy* URigDependencyGraph::GetRigHierarchy() const
 const FRigVMClient* URigDependencyGraph::GetRigVMClient() const
 {
 	TSharedRef<IControlRigBaseEditor> ControlRigEditor = GetControlRigEditor();
-	return ControlRigEditor->GetControlRigBlueprint()->GetRigVMClient();
+	return ControlRigEditor->GetControlRigAssetInterface()->GetRigVMClient();
 }
 
 void URigDependencyGraph::RequestRefreshLayout()

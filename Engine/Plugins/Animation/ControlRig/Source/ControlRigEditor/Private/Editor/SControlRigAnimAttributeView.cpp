@@ -3,7 +3,7 @@
 #include "Editor/SControlRigAnimAttributeView.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Engine/Console.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "SAnimAttributeView.h"
@@ -18,7 +18,7 @@ SControlRigAnimAttributeView::~SControlRigAnimAttributeView()
 {
 	StopObservingCurrentControlRig();
 	
-	ControlRigBlueprint->UBlueprint::OnSetObjectBeingDebugged().RemoveAll(this);
+	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().RemoveAll(this);
 }
 
 void SControlRigAnimAttributeView::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
@@ -31,8 +31,8 @@ void SControlRigAnimAttributeView::Construct(const FArguments& InArgs, TSharedRe
 	];
 
 	ControlRigEditor = InControlRigEditor;
-	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
-	ControlRigBlueprint->UBlueprint::OnSetObjectBeingDebugged().AddRaw(this, &SControlRigAnimAttributeView::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
+	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddRaw(this, &SControlRigAnimAttributeView::HandleSetObjectBeingDebugged);
 
 	if (UControlRig* ControlRig = Cast<UControlRig>(ControlRigBlueprint->GetObjectBeingDebugged()))
 	{

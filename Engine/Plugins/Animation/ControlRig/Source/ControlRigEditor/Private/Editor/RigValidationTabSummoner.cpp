@@ -4,7 +4,7 @@
 #include "Editor/SRigHierarchy.h"
 #include "ControlRigEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Editor/SControlRigValidationWidget.h"
 
 #define LOCTEXT_NAMESPACE "RigValidationTabSummoner"
@@ -32,10 +32,10 @@ TSharedRef<SWidget> FRigValidationTabSummoner::CreateTabBody(const FWorkflowTabS
 	
 	if (TSharedPtr<FRigVMEditorBase> Editor = EditorPtr)
 	{
-		UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->GetRigVMAsset()->GetObject());
+		FControlRigAssetInterfacePtr RigBlueprint(Editor->GetRigVMAssetInterface()->GetObject());
 		check(RigBlueprint);
 	
-		UControlRigValidator* Validator = RigBlueprint->Validator;
+		UControlRigValidator* Validator = RigBlueprint->GetValidator();
 		check(Validator);
 
 		TSharedRef<SControlRigValidationWidget> ValidationWidget = SNew(SControlRigValidationWidget, Validator);

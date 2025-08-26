@@ -8,7 +8,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "Rigs/RigHierarchyContainer.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 
 class SControlRigShapeNameList : public SBox
 {
@@ -22,9 +22,16 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, FRigControlElement* ControlElement, UControlRigBlueprint* InBlueprint);
-	void Construct(const FArguments& InArgs, TArray<FRigControlElement*> ControlElements, UControlRigBlueprint* InBlueprint);
-	void Construct(const FArguments& InArgs, TArray<FRigControlElement> ControlElements, UControlRigBlueprint* InBlueprint);
+	UE_DEPRECATED(5.7, "Use void Construct(const FArguments& InArgs, FRigControlElement* ControlElement, FControlRigAssetInterfacePtr InBlueprint); instead")
+	void Construct(const FArguments& InArgs, FRigControlElement* ControlElement, UControlRigBlueprint* InBlueprint){}
+	UE_DEPRECATED(5.7, "Use void Construct(const FArguments& InArgs, TArray<FRigControlElement*> ControlElements, FControlRigAssetInterfacePtr InBlueprint); instead")
+	void Construct(const FArguments& InArgs, TArray<FRigControlElement*> ControlElements, UControlRigBlueprint* InBlueprint){}
+	UE_DEPRECATED(5.7, "Use void Construct(const FArguments& InArgs, TArray<FRigControlElement> ControlElements, FControlRigAssetInterfacePtr InBlueprint); instead")
+	void Construct(const FArguments& InArgs, TArray<FRigControlElement> ControlElements, UControlRigBlueprint* InBlueprint){}
+
+	void Construct(const FArguments& InArgs, FRigControlElement* ControlElement, FControlRigAssetInterfacePtr InBlueprint);
+	void Construct(const FArguments& InArgs, TArray<FRigControlElement*> ControlElements, FControlRigAssetInterfacePtr InBlueprint);
+	void Construct(const FArguments& InArgs, TArray<FRigControlElement> ControlElements, FControlRigAssetInterfacePtr InBlueprint);
 	void BeginDestroy();
 
 protected:
@@ -49,5 +56,5 @@ protected:
 	TSharedPtr<SRigVMGraphPinNameListValueWidget> NameListComboBox;
 
 	TArray<FRigElementKey> ControlKeys;
-	UControlRigBlueprint* Blueprint;
+	FControlRigAssetInterfacePtr Blueprint;
 };

@@ -45,7 +45,7 @@
 #include "Async/Async.h"
 #include "DNAUtils.h"
 #include "DNAReader.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Sound/SoundWave.h"
 #include "HAL/IConsoleManager.h"
 #include "EngineAnalytics.h"

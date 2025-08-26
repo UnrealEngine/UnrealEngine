@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ControlRigAsset.h"
 #include "EdGraph/EdGraph.h"
 #include "Rigs/RigHierarchyDefines.h"
 
@@ -119,8 +120,11 @@ public:
 	void Init(TWeakPtr<IControlRigBaseEditor> InControlRigEditor, const FControlRigMenuSpecificContext& InMenuSpecificContext = FControlRigMenuSpecificContext());
 
 	/** Get the control rig blueprint that we are editing */
+	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions, meta=(DeprecatedFunction, DeprecationMessage="Function has been deprecated, please rely on GetControlRigAssetInterface instead."))
+    UControlRigBlueprint* GetControlRigBlueprint() const { return nullptr; }
+
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)
-    UControlRigBlueprint* GetControlRigBlueprint() const;
+	TScriptInterface<IControlRigAssetInterface> GetControlRigAssetInterface() const;
 	
 	/** Get the active control rig instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)

@@ -111,7 +111,7 @@ void FRigVMMinimalEnvironment::SetSchemata(const UClass* InRigVMBlueprintClass)
 {
 	check(InRigVMBlueprintClass);
 
-	const TRigVMAssetInterfacePtr CDO = InRigVMBlueprintClass->GetDefaultObject();
+	const FRigVMAssetInterfacePtr CDO = InRigVMBlueprintClass->GetDefaultObject();
 	check(CDO);
 
 	EdGraphClass = CDO->GetRigVMClientHost()->GetRigVMEdGraphClass();

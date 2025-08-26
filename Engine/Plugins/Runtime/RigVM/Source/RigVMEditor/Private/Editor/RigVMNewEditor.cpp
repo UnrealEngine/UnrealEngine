@@ -204,7 +204,7 @@ void FRigVMNewEditor::InitAssetEditor(const EToolkitMode::Type Mode, const TShar
 	FWorkflowCentricApplication::InitAssetEditor(Mode, InitToolkitHost, AppIdentifier, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectsToEdit, bInIsToolbarFocusable, bInUseSmallToolbarIcons, InOpenMethod);
 }
 
-void FRigVMNewEditor::CommonInitialization(const TArray<TRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
+void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
 {
 	TSharedPtr<FRigVMNewEditor> ThisPtr = SharedThis(this);
 
@@ -259,7 +259,7 @@ void FRigVMNewEditor::CommonInitialization(const TArray<TRigVMAssetInterfacePtr>
 
 		//FLoadObjectsFromAssetRegistryHelper::Load<UUserDefinedEnum>(UserDefinedEnumerators);
 
-		TRigVMAssetInterfacePtr InitBlueprint = InitBlueprints[0];
+		FRigVMAssetInterfacePtr InitBlueprint = InitBlueprints[0];
 
 		// Update the blueprint if required
 		ERigVMAssetStatus OldStatus = InitBlueprint->GetAssetStatus();
@@ -330,7 +330,7 @@ void FRigVMNewEditor::SaveEditedObjectState()
 	check(IsEditingSingleBlueprint());
 
 	// Clear currently edited documents
-	GetRigVMAsset()->GetLastEditedDocuments().Empty();
+	GetRigVMAssetInterface()->GetLastEditedDocuments().Empty();
 
 	// Ask all open documents to save their state, which will update LastEditedDocuments
 	DocumentManager->SaveAllState();
@@ -350,7 +350,7 @@ void FRigVMNewEditor::SetCurrentMode(FName NewMode)
 void FRigVMNewEditor::PostLayoutBlueprintEditorInitialization()
 {
 	// TODO sara-s: Replicate what blueprint editor is doing
-	if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
+	if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 	{
 		// Refresh the graphs
 		ForceEditorRefresh();
@@ -524,7 +524,7 @@ FText FRigVMNewEditor::GetCompileStatusTooltip() const
 {
 	// Copied from FBlueprintEditorToolbar::GetStatusTooltip
 
-	TRigVMAssetInterfacePtr BlueprintObj = GetRigVMAsset();
+	FRigVMAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
 	ERigVMAssetStatus Status = BlueprintObj->GetAssetStatus();
 
 	switch (Status)
@@ -546,7 +546,7 @@ FSlateIcon FRigVMNewEditor::GetCompileStatusImage() const
 {
 	// Copied from FBlueprintEditorToolbar::GetStatusImage
 
-	TRigVMAssetInterfacePtr BlueprintObj = GetRigVMAsset();
+	FRigVMAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
 	ERigVMAssetStatus Status = BlueprintObj->GetAssetStatus();
 
 	
@@ -672,9 +672,9 @@ void FRigVMNewEditor::OnAddNewVariable()
 {
 	const FScopedTransaction Transaction( LOCTEXT("AddVariable", "Add Variable") );
 
-	FName VarName = FRigVMBlueprintUtils::FindUniqueVariableName(GetRigVMAsset().GetInterface(), TEXT("NewVar"));
+	FName VarName = FRigVMBlueprintUtils::FindUniqueVariableName(GetRigVMAssetInterface().GetInterface(), TEXT("NewVar"));
 	
-	bool bSuccess = GraphExplorerWidget.IsValid() && GetRigVMAsset()->AddAssetVariableFromPinType(VarName, GraphExplorerWidget->GetLastPinTypeUsed()) != NAME_None;
+	bool bSuccess = GraphExplorerWidget.IsValid() && GetRigVMAssetInterface()->AddAssetVariableFromPinType(VarName, GraphExplorerWidget->GetLastPinTypeUsed()) != NAME_None;
 
 	if(!bSuccess)
 	{
@@ -711,7 +711,7 @@ void FRigVMNewEditor::RestoreEditedObjectState()
 {
 	check(IsEditingSingleBlueprint());
 
-	TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	
 	TSet<FSoftObjectPath> PathsToRemove;
 	for (int32 i = 0; i < Blueprint->GetLastEditedDocuments().Num(); i++)
@@ -1007,7 +1007,7 @@ bool FRigVMNewEditor::IsSaveOnCompileEnabled() const
 {
 	// Copied from BlueprintEditorImpl::IsSaveOnCompileEnabled
 	
-	TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	bool const bIsLevelScript = (Cast<ULevelScriptBlueprint>(Blueprint->GetObject()) != nullptr);
 
 	return !bIsLevelScript;
@@ -1103,7 +1103,7 @@ UEdGraphNode* FRigVMNewEditor::FindNodeWithError(FCompilerResultsLog const& Erro
 
 void FRigVMNewEditor::CreateDefaultCommands()
 {
-	if (GetRigVMAsset())
+	if (GetRigVMAssetInterface())
 	{
 		// TODO sara-s: Replicate what blueprint editor is doing
 		//FBlueprintEditor::CreateDefaultCommands();
@@ -1323,7 +1323,7 @@ void FRigVMNewEditor::CompileImpl()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	TRigVMAssetInterfacePtr BlueprintObj = GetRigVMAsset();
+	FRigVMAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
 	if (BlueprintObj)
 	{
 		FMessageLog BlueprintLog("BlueprintLog");
@@ -1332,7 +1332,7 @@ void FRigVMNewEditor::CompileImpl()
 		Arguments.Add(TEXT("BlueprintName"), FText::FromString(BlueprintObj->GetObject()->GetName()));
 		BlueprintLog.NewPage(FText::Format(LOCTEXT("CompilationPageLabel", "Compile {BlueprintName}"), Arguments));
 
-		FCompilerResultsLog LogResults = GetRigVMAsset()->CompileBlueprint();
+		FCompilerResultsLog LogResults = GetRigVMAssetInterface()->CompileBlueprint();
 
 		CompilerResultsListing->ClearMessages();
 
@@ -1357,7 +1357,7 @@ bool FRigVMNewEditor::IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const
 {
 	bool bEditable = true;
 
-	TRigVMAssetInterfacePtr EditingBP = GetRigVMAsset();
+	FRigVMAssetInterfacePtr EditingBP = GetRigVMAssetInterface();
 	if(EditingBP)
 	{
 		TArray<UEdGraph*> Graphs;
@@ -1445,7 +1445,7 @@ void FRigVMNewEditor::OnBlueprintChangedInnerImpl(IRigVMAssetInterface* InBluepr
             	check(IsEditingSingleBlueprint());
             
             	// Clear currently edited documents
-            	GetRigVMAsset()->GetLastEditedDocuments().Empty();
+            	GetRigVMAssetInterface()->GetLastEditedDocuments().Empty();
             
             	// Ask all open documents to save their state, which will update LastEditedDocuments
             	DocumentManager->SaveAllState();
@@ -1595,7 +1595,7 @@ FGraphAppearanceInfo FRigVMNewEditor::GetGraphAppearanceImpl(UEdGraph* InGraph) 
 	FGraphAppearanceInfo AppearanceInfo;
 
 	
-	auto Blueprint = (InGraph != nullptr) ? FRigVMBlueprintUtils::FindAssetForGraph(InGraph) : GetRigVMAsset();
+	auto Blueprint = (InGraph != nullptr) ? FRigVMBlueprintUtils::FindAssetForGraph(InGraph) : GetRigVMAssetInterface();
 	if (Blueprint != nullptr)
 	{
 		AppearanceInfo.CornerText = LOCTEXT("AppearanceCornerText_Blueprint", "BLUEPRINT");
@@ -1615,7 +1615,7 @@ FGraphAppearanceInfo FRigVMNewEditor::GetGraphAppearanceImpl(UEdGraph* InGraph) 
 
 	// Copy from FBlueprintEditor::GetPIEStatus
 	{
-		TRigVMAssetInterfacePtr CurrentBlueprint = GetRigVMAsset();
+		FRigVMAssetInterfacePtr CurrentBlueprint = GetRigVMAssetInterface();
 		UWorld *DebugWorld = nullptr;
 		ENetMode NetMode = NM_Standalone;
 		if (CurrentBlueprint)
@@ -1689,7 +1689,7 @@ void FRigVMNewEditor::NotifyPostChangeImpl(const FPropertyChangedEvent& Property
 	
 	if (IsEditingSingleBlueprint())
 	{
-		TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+		FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 		UPackage* BlueprintPackage = Blueprint->GetObject()->GetOutermost();
 
 		// if any of the objects being edited are in our package, mark us as dirty
@@ -1771,7 +1771,7 @@ void FRigVMNewEditor::EditGlobalOptions_Clicked()
 	}
 	else
 	{
-		TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+		FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 		if (Blueprint != nullptr)
 		{
 			// Show details for the Blueprint instance we're editing
@@ -1864,7 +1864,7 @@ void FRigVMNewEditor::StartEditingDefaults(bool bAutoFocus, bool bForceRefresh)
 
 	if (IsEditingSingleBlueprint())
 	{
-		if (UObject* DefaultObject = GetRigVMAsset()->GetDefaultsObject())
+		if (UObject* DefaultObject = GetRigVMAssetInterface()->GetDefaultsObject())
 		{
 			// TODO sara-s
 			// if (SubobjectEditor.IsValid() && GetBlueprintObj()->GeneratedClass->IsChildOf<AActor>())
@@ -1973,9 +1973,9 @@ void FRigVMNewEditor::DumpMessagesToCompilerLog(const TArray<TSharedRef<class FT
 	}
 }
 
-void FRigVMNewEditor::CreateDefaultTabContents(const TArray<TRigVMAssetInterfacePtr> InBlueprints)
+void FRigVMNewEditor::CreateDefaultTabContents(const TArray<FRigVMAssetInterfacePtr> InBlueprints)
 {
-	TRigVMAssetInterfacePtr InBlueprint = InBlueprints.Num() == 1 ? InBlueprints[0] : nullptr;
+	FRigVMAssetInterfacePtr InBlueprint = InBlueprints.Num() == 1 ? InBlueprints[0] : nullptr;
 
 	// Cache off whether or not this is an interface, since it is used to govern multiple widget's behavior
 	//const bool bIsInterface = (InBlueprint && InBlueprint->BlueprintType == BPTYPE_Interface);

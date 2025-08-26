@@ -50,7 +50,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Engine/StaticMeshActor.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigObjectBinding.h"
 #include "Dialogs/Dialogs.h"
 #include "Widgets/Docking/SDockTab.h"

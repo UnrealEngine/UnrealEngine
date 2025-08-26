@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "BlueprintEditorModes.h"
 #include "Editor/ControlRigLegacyEditor.h"
@@ -54,7 +54,7 @@ public:
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 
 private:
-	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprintPtr;
+	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprintPtr;
 };
 
 class FModularRigEditorMode : public FControlRigEditorMode

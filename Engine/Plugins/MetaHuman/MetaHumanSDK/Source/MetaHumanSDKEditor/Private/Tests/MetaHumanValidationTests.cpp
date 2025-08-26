@@ -50,7 +50,7 @@
 #include "ControlRig.h"
 
 // ControlRigDeveloper
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 
 // PhysicsCore
 #include "PhysicalMaterials/PhysicalMaterial.h"

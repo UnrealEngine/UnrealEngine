@@ -2,7 +2,7 @@
 
 #include "ControlRigBlueprintActions.h"
 #include "ControlRigBlueprintFactory.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRig.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "IControlRigEditorModule.h"

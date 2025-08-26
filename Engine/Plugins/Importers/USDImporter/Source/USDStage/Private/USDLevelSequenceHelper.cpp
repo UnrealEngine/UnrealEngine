@@ -97,7 +97,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #if WITH_EDITOR
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Exporters/AnimSeqExportOption.h"

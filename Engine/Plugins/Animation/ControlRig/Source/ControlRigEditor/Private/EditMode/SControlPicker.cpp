@@ -16,7 +16,7 @@
 #include "ControlRig.h"
 #include "EditorModeManager.h"
 #include "EditMode/SEditorUserWidgetHost.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "RigVMBlueprintGeneratedClass.h"
 
 #define LOCTEXT_NAMESPACE "ControlPicker"

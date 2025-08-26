@@ -17,7 +17,7 @@
 #include "K2Node_VariableGet.h"
 #include "RigVMBlueprintUtils.h"
 #include "ControlRigHierarchyCommands.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Graph/ControlRigGraph.h"
 #include "Graph/ControlRigGraphNode.h"
 #include "Graph/ControlRigGraphSchema.h"
@@ -74,18 +74,18 @@ const FName SRigHierarchy::DragDropMenuName = TEXT("ControlRigEditor.RigHierarch
 SRigHierarchy::~SRigHierarchy()
 {
 	IControlRigBaseEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
-	OnEditorClose(Editor, ControlRigBlueprint.Get());
+	OnEditorClose(Editor, ControlRigBlueprint.GetObject());
 }
 
 void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
 {
 	ControlRigEditor = InControlRigEditor;
 
-	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
+	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
 
-	ControlRigBlueprint->Hierarchy->OnModified().AddRaw(this, &SRigHierarchy::OnHierarchyModified);
-	ControlRigBlueprint->OnRefreshEditor().AddRaw(this, &SRigHierarchy::HandleRefreshEditorFromBlueprint);
-	ControlRigBlueprint->UBlueprint::OnSetObjectBeingDebugged().AddRaw(this, &SRigHierarchy::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint->GetHierarchy()->OnModified().AddRaw(this, &SRigHierarchy::OnHierarchyModified);
+	ControlRigBlueprint->GetRigVMAssetInterface()->OnRefreshEditor().AddRaw(this, &SRigHierarchy::HandleRefreshEditorFromBlueprint);
+	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddRaw(this, &SRigHierarchy::HandleSetObjectBeingDebugged);
 
 	if(UModularRigController* ModularRigController = ControlRigBlueprint->GetModularRigController())
 	{
@@ -257,7 +257,7 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 	}));
 }
 
-void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint)
+void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint)
 {
 	if (InEditor)
 	{
@@ -267,13 +267,13 @@ void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBl
 		InEditor->OnEditorClosed().RemoveAll(this);
 	}
 
-	if (UControlRigBlueprint* BP = Cast<UControlRigBlueprint>(InBlueprint))
+	if (InBlueprint)
 	{
-		BP->Hierarchy->OnModified().RemoveAll(this);
-		InBlueprint->OnRefreshEditor().RemoveAll(this);
-		InBlueprint->UBlueprint::OnSetObjectBeingDebugged().RemoveAll(this);
+		InBlueprint->GetHierarchy()->OnModified().RemoveAll(this);
+		InBlueprint->GetRigVMAssetInterface()->OnRefreshEditor().RemoveAll(this);
+		InBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().RemoveAll(this);
 
-		if(UModularRigController* ModularRigController = BP->GetModularRigController())
+		if(UModularRigController* ModularRigController = InBlueprint->GetModularRigController())
 		{
 			ModularRigController->OnModified().RemoveAll(this);
 		}
@@ -572,9 +572,9 @@ FReply SRigHierarchy::OnImportSkeletonClicked()
 
 FText SRigHierarchy::GetImportHierarchyText() const
 {
-	if (TStrongObjectPtr<UControlRigBlueprint> Blueprint = ControlRigBlueprint.Pin())
+	if (ControlRigBlueprint.IsValid())
 	{
-		if(Blueprint->IsControlRigModule())
+		if(ControlRigBlueprint->IsControlRigModule())
 		{
 			return LOCTEXT("SetPreviewMesh", "Set Preview Mesh");
 		}
@@ -723,7 +723,7 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		return;
 	}
 	
-	if (ControlRigBlueprint->bSuspendAllNotifications)
+	if (ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications)
 	{
 		return;
 	}
@@ -1031,7 +1031,7 @@ void SRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const 
 	}
 }
 
-void SRigHierarchy::HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint)
+void SRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint)
 {
 	if (bIsChangingRigHierarchy)
 	{
@@ -1217,9 +1217,9 @@ TSharedRef< SWidget > SRigHierarchy::CreateFilterMenu()
 					const IControlRigBaseEditor* StrongEditor = ControlRigEditor.Pin().Get();
 					check(StrongEditor);
 					
-					if (UControlRigBlueprint* Blueprint = StrongEditor->GetControlRigBlueprint())
+					if (FControlRigAssetInterfacePtr Blueprint = StrongEditor->GetControlRigAssetInterface())
 					{
-						return static_cast<int32>(Blueprint->HierarchySettings.ElementNameDisplayMode);
+						return static_cast<int32>(Blueprint->GetHierarchySettings().ElementNameDisplayMode);
 					}
 					
 					return static_cast<int32>(EElementNameDisplayMode::AssetDefault);
@@ -1229,11 +1229,11 @@ TSharedRef< SWidget > SRigHierarchy::CreateFilterMenu()
 					IControlRigBaseEditor* StrongEditor = ControlRigEditor.Pin().Get();
 					check(StrongEditor);
 										
-					if (UControlRigBlueprint* Blueprint = StrongEditor->GetControlRigBlueprint())
+					if (FControlRigAssetInterfacePtr Blueprint = StrongEditor->GetControlRigAssetInterface())
 					{
 						FScopedTransaction Transaction(LOCTEXT("HierarchySetElementNameDisplayMode", "Change Name Mode"));
 						Blueprint->Modify();
-						Blueprint->HierarchySettings.ElementNameDisplayMode = static_cast<EElementNameDisplayMode>(InEnumValue);
+						Blueprint->GetHierarchySettings().ElementNameDisplayMode = static_cast<EElementNameDisplayMode>(InEnumValue);
 						StrongEditor->Compile();
 					}
 				})
@@ -1594,7 +1594,7 @@ void SRigHierarchy::CreateContextMenu()
 												RigHierarchyPanel->DisplaySettings.bShowComponents = true;
 
 												FScopedTransaction Transaction(ComponentLabel);
-												UControlRigBlueprint* CurrentControlRigBlueprint = RigHierarchyPanel->ControlRigBlueprint.Get();
+												FControlRigAssetInterfacePtr CurrentControlRigBlueprint = RigHierarchyPanel->ControlRigBlueprint.GetObject();
 												URigHierarchyController* Controller = CurrentControlRigBlueprint->GetHierarchyController();
 												TArray<FRigComponentKey> ComponentKeys;
 												for(const FRigElementKey& SelectedElementKey : SelectedElements)
@@ -1629,7 +1629,7 @@ void SRigHierarchy::CreateContextMenu()
 								{
 									return;
 								}
-								const UControlRigBlueprint* CurrentControlRigBlueprint = RigHierarchyPanel->ControlRigBlueprint.Get();
+								const FControlRigAssetInterfacePtr CurrentControlRigBlueprint = RigHierarchyPanel->ControlRigBlueprint.GetObject();
 								const TArray<const FRigBaseElement*> Elements = RigHierarchyPanel->GetHierarchy()->GetSelectedElements();
 								for(const FRigBaseElement* Element : Elements)
 								{
@@ -1642,7 +1642,7 @@ void SRigHierarchy::CreateContextMenu()
 											{
 												if(URigVMNode* Node = Cast<URigVMNode>(ControlRig->VM->GetByteCode().GetSubjectForInstruction(InstructionIndex)))
 												{
-													if(URigVMController* Controller = CurrentControlRigBlueprint->GetController(Node->GetGraph()))
+													if(URigVMController* Controller = CurrentControlRigBlueprint->GetRigVMAssetInterface()->GetController(Node->GetGraph()))
 													{
 														Controller->SelectNode(Node);
 														(void)Controller->RequestJumpToHyperlinkDelegate.ExecuteIfBound(Node);
@@ -1904,7 +1904,7 @@ void SRigHierarchy::RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyRe
 	USkeletalMesh* Mesh = Cast<USkeletalMesh>(InAssetData.GetAsset());
 	if (Mesh && Hierarchy)
 	{
-		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 		FScopedTransaction Transaction(LOCTEXT("HierarchyRefresh", "Refresh Transform"));
 
@@ -1948,7 +1948,7 @@ void SRigHierarchy::RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyRe
 
 	ControlRigBlueprint->PropagateHierarchyFromBPToInstances();
 	StrongEditor->OnHierarchyChanged();
-	ControlRigBlueprint->BroadcastRefreshEditor();
+	ControlRigBlueprint->GetRigVMAssetInterface()->BroadcastRefreshEditor();
 	RefreshTreeView();
 	FSlateApplication::Get().DismissAllMenus();
 
@@ -1985,9 +1985,9 @@ void SRigHierarchy::CreateImportMenu(FMenuBuilder& MenuBuilder)
 
 FRigHierarchyKey SRigHierarchy::OnGetResolvedKey(const FRigHierarchyKey& InKey)
 {
-	if (const UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
+	if (const FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 	{
-		const FRigElementKey ResolvedKey = Blueprint->ModularRigModel.Connections.FindTargetFromConnector(InKey.GetElement());
+		const FRigElementKey ResolvedKey = Blueprint->GetModularRigModel().Connections.FindTargetFromConnector(InKey.GetElement());
 		if(ResolvedKey.IsValid())
 		{
 			if(InKey.IsElement())
@@ -2052,7 +2052,7 @@ void SRigHierarchy::ImportHierarchy(const FAssetData& InAssetData)
 		
 		EditorSharedPtr->ClearDetailObject();
 		
-		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 		FScopedTransaction Transaction(LOCTEXT("HierarchyImport", "Import Hierarchy"));
 
@@ -2074,8 +2074,8 @@ void SRigHierarchy::ImportHierarchy(const FAssetData& InAssetData)
 		Controller->ImportCurvesFromSkeletalMesh(Mesh, NAME_None, false, true, true);
 		Controller->ImportSocketsFromSkeletalMesh(Mesh, NAME_None, false, false, false, true, true);
 
-		ControlRigBlueprint->SourceHierarchyImport = Mesh->GetSkeleton();
-		ControlRigBlueprint->SourceCurveImport = Mesh->GetSkeleton();
+		ControlRigBlueprint->GetSourceHierarchyImport() = Mesh->GetSkeleton();
+		ControlRigBlueprint->GetSourceCurveImport() = Mesh->GetSkeleton();
 
 		if (ImportedBones.Num() > 0)
 		{
@@ -2085,7 +2085,7 @@ void SRigHierarchy::ImportHierarchy(const FAssetData& InAssetData)
 
 	ControlRigBlueprint->PropagateHierarchyFromBPToInstances();
 	EditorSharedPtr->OnHierarchyChanged();
-	ControlRigBlueprint->BroadcastRefreshEditor();
+	ControlRigBlueprint->GetRigVMAssetInterface()->BroadcastRefreshEditor();
 	RefreshTreeView();
 	FSlateApplication::Get().DismissAllMenus();
 
@@ -2320,7 +2320,7 @@ void SRigHierarchy::HandleDeleteItem()
 		for (const FRigHierarchyKey& SelectedKey : SelectedKeys)
 		{
 			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-			TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+			TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 			if(SelectedKey.IsElement())
 			{
@@ -2523,7 +2523,7 @@ void SRigHierarchy::HandleNewItem(ERigElementType InElementType, bool bIsAnimati
 						FString FailureReason;
 						if(!ControlRigBlueprint->CanTurnIntoControlRigModule(false, &FailureReason))
 						{
-							if(ControlRigBlueprint->Hierarchy->Num(ERigElementType::Connector) == 0)
+							if(ControlRigBlueprint->GetHierarchy()->Num(ERigElementType::Connector) == 0)
 							{
 								if(!ControlRigBlueprint->IsControlRigModule())
 								{
@@ -2577,7 +2577,7 @@ void SRigHierarchy::HandleNewItem(ERigElementType InElementType, bool bIsAnimati
 
 	if (ControlRigBlueprint.IsValid())
 	{
-		ControlRigBlueprint->BroadcastRefreshEditor();
+		ControlRigBlueprint->GetRigVMAssetInterface()->BroadcastRefreshEditor();
 	}
 	
 	if (Hierarchy && NewItemKey.IsValid())
@@ -2652,7 +2652,7 @@ void SRigHierarchy::HandleDuplicateItem()
 		ClearDetailPanel();
 		{
 			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-			TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+			TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 			FScopedTransaction Transaction(LOCTEXT("HierarchyTreeDuplicateSelected", "Duplicate selected items from hierarchy"));
 
@@ -2670,7 +2670,7 @@ void SRigHierarchy::HandleDuplicateItem()
 	ControlRigEditor.Pin()->OnHierarchyChanged();
 	{
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		ControlRigBlueprint->BroadcastRefreshEditor();
+		ControlRigBlueprint->GetRigVMAssetInterface()->BroadcastRefreshEditor();
 	}
 	RefreshTreeView();
 }
@@ -2714,7 +2714,7 @@ void SRigHierarchy::HandleMirrorItem()
 			ClearDetailPanel();
 			{
 				TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-				TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+				TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 				FScopedTransaction Transaction(LOCTEXT("HierarchyTreeMirrorSelected", "Mirror selected items from hierarchy"));
 
@@ -2849,7 +2849,7 @@ void SRigHierarchy::HandlePasteItems()
 	if (URigHierarchy* Hierarchy = GetDefaultHierarchy())
 	{
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 		FString Content;
 		FPlatformApplicationMisc::ClipboardPaste(Content);
@@ -2867,7 +2867,7 @@ void SRigHierarchy::HandlePasteItems()
 	ControlRigEditor.Pin()->OnHierarchyChanged();
 	{
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		ControlRigBlueprint->BroadcastRefreshEditor();
+		ControlRigBlueprint->GetRigVMAssetInterface()->BroadcastRefreshEditor();
 	}
 	RefreshTreeView();
 }
@@ -2974,7 +2974,7 @@ URigHierarchy* SRigHierarchy::GetDefaultHierarchy() const
 {
 	if (ControlRigBlueprint.IsValid())
 	{
-		return ControlRigBlueprint->Hierarchy;
+		return ControlRigBlueprint->GetHierarchy();
 	}
 	return nullptr;
 }
@@ -3271,12 +3271,12 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 				return InvalidDropZone;
 			}
 
-			if(UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
+			if(FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
 				if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 				{
 					FRigModuleConnector* PrimaryConnector = nullptr;
-					for (FRigModuleConnector& Connector : AssetBlueprint->RigModuleSettings.ExposedConnectors)
+					for (FRigModuleConnector& Connector : AssetBlueprint->GetRigModuleSettings().ExposedConnectors)
 					{
 						if (Connector.IsPrimary())
 						{
@@ -3450,10 +3450,10 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 		{
 			UClass* ControlRigClass = nullptr;
 			FRigModuleSettings ModuleSettings;
-			if(UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
+			if(FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
 				ControlRigClass = AssetBlueprint->GetControlRigClass();
-				ModuleSettings = AssetBlueprint->RigModuleSettings;
+				ModuleSettings = AssetBlueprint->GetRigModuleSettings();
 			}
 			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
 			{
@@ -3704,7 +3704,7 @@ void SRigHierarchy::HandleResetTransform(bool bSelectionOnly)
 {
 	if ((IsMultiSelected(true) || !bSelectionOnly) && ControlRigEditor.IsValid())
 	{
-		if (UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
+		if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 		{
 			if (URigHierarchy* DebuggedHierarchy = GetHierarchy())
 			{
@@ -3740,7 +3740,7 @@ void SRigHierarchy::HandleSetInitialTransformFromCurrentTransform()
 {
 	if (IsMultiSelected(false))
 	{
-		if (UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
+		if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 		{
 			if (URigHierarchy* DebuggedHierarchy = GetHierarchy())
 			{
@@ -3836,13 +3836,13 @@ void SRigHierarchy::HandleFrameSelection()
 
 void SRigHierarchy::HandleControlBoneOrSpaceTransform()
 {
-	UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
+	FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
 	if (Blueprint == nullptr)
 	{
 		return;
 	}
 
-	UControlRig* DebuggedControlRig = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged());
+	UControlRig* DebuggedControlRig = Cast<UControlRig>(Blueprint->GetRigVMAssetInterface()->GetObjectBeingDebugged());
 	if(DebuggedControlRig == nullptr)
 	{
 		return;
@@ -3865,7 +3865,7 @@ void SRigHierarchy::HandleControlBoneOrSpaceTransform()
 
 void SRigHierarchy::HandleUnparent()
 {
-	UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
+	FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
 	if (Blueprint == nullptr)
 	{
 		return;
@@ -3890,7 +3890,7 @@ void SRigHierarchy::HandleUnparent()
 	for (const FRigElementKey& SelectedKey : SelectedKeys)
 	{
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, true);
 
 		URigHierarchy* Hierarchy = GetDefaultHierarchy();
 		check(Hierarchy);
@@ -4033,7 +4033,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 		}
 
 		// only suspend blueprint notifs if we are dragging non-components
-		bool bBlueprintSuspensionFlag = ControlRigBlueprint->bSuspendAllNotifications;
+		bool bBlueprintSuspensionFlag = ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications;
 		for (const FRigHierarchyKey& DraggedKey : DraggedKeys)
 		{
 			if (!DraggedKey.IsComponent())
@@ -4043,7 +4043,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 		}
 
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, bBlueprintSuspensionFlag);
+		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->GetRigVMAssetInterface()->bSuspendAllNotifications, bBlueprintSuspensionFlag);
 		FScopedTransaction Transaction(LOCTEXT("HierarchyDragAndDrop", "Drag & Drop"));
 		FRigHierarchyInteractionBracket InteractionBracket(Hierarchy);
 
@@ -4209,7 +4209,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 	if(bReparentItems)
 	{
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		ControlRigBlueprint->BroadcastRefreshEditor();
+		ControlRigBlueprint->GetRigVMAssetInterface()->BroadcastRefreshEditor();
 		RefreshTreeView();
 	}
 
@@ -4229,7 +4229,7 @@ FReply SRigHierarchy::ResolveConnector(const FRigElementKey& DraggedKey, const F
 
 FReply SRigHierarchy::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys)
 {
-	if (UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
+	if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 	{
 		if (const URigHierarchy* DebuggedHierarchy = GetHierarchy())
 		{
@@ -4250,7 +4250,7 @@ void SRigHierarchy::HandleSetInitialTransformFromClosestBone()
 {
 	if (IsControlOrNullSelected(false))
 	{
-		if (UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
+		if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 		{
 			if (URigHierarchy* DebuggedHierarchy = GetHierarchy())
 			{
@@ -4333,7 +4333,7 @@ void SRigHierarchy::HandleSetShapeTransformFromCurrent()
 {
 	if (IsControlSelected(false))
 	{
-		if (UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
+		if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 		{
 			if (URigHierarchy* DebuggedHierarchy = GetHierarchy())
 			{

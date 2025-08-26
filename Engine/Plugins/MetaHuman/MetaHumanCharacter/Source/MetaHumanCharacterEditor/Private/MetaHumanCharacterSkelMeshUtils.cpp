@@ -26,7 +26,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Engine/SkeletalMeshLODSettings.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SkeletalMeshAttributes.h"
 #include "Async/ParallelFor.h"

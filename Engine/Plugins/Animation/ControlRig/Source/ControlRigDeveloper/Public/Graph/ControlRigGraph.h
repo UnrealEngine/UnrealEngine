@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "EdGraph/EdGraph.h"
 #include "Graph/ControlRigGraphNode.h"
 #include "Rigs/RigHierarchy.h"
@@ -29,7 +29,7 @@ public:
 	UE_API UControlRigGraph();
 
 	/** Set up this graph */
-	UE_API virtual void InitializeFromAsset(TRigVMAssetInterfacePtr InBlueprint) override;
+	UE_API virtual void InitializeFromAsset(FRigVMAssetInterfacePtr InBlueprint) override;
 
 	UE_API virtual bool HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
 

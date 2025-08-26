@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IPropertyTypeCustomization.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigDrawingDetails.generated.h"
 
 class IDetailLayoutBuilder;
@@ -46,7 +46,7 @@ public:
 protected:
 
 	FReply OnImportCurvesFromFBXClicked();
-	static void ImportCurvesFromFBX(const FString& InFilePath, UControlRigBlueprint* InBlueprint, const FControlRigDrawContainerImportFbxSettings& InSettings);
+	static void ImportCurvesFromFBX(const FString& InFilePath, FControlRigAssetInterfacePtr InBlueprint, const FControlRigDrawContainerImportFbxSettings& InSettings);
 
-	UControlRigBlueprint* BlueprintBeingCustomized;
+	FControlRigAssetInterfacePtr BlueprintBeingCustomized;
 };

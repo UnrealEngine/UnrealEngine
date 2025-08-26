@@ -2,7 +2,7 @@
 
 #include "ControlRigIOMapping.h"
 #include "DetailLayoutBuilder.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRig.h"
 #include "ControlRigObjectBinding.h"
 #include "DetailWidgetRow.h"

@@ -34,7 +34,10 @@ class FRigStackEntry : public TSharedFromThis<FRigStackEntry>
 public:
 	UE_API FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InInstructionIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy);
 
+	UE_DEPRECATED(5.7, "Use TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint); instead")
 	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakObjectPtr<UObject> InBlueprint);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList>
+	                                               InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
 
 	int32 EntryIndex;
 	ERigStackEntry::Type EntryType;
@@ -51,11 +54,11 @@ class SRigStackItem : public STableRow<TSharedPtr<FRigStackEntry>>
 	SLATE_BEGIN_ARGS(SRigStackItem) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigStackEntry> InStackEntry, TSharedRef<FUICommandList> InCommandList, TWeakObjectPtr<UObject> InBlueprint);
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigStackEntry> InStackEntry, TSharedRef<FUICommandList> InCommandList, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
 
 private:
 	TWeakPtr<FRigStackEntry> WeakStackEntry;
-	TWeakObjectPtr<UObject> WeakBlueprint;
+	TWeakInterfacePtr<IRigVMAssetInterface> WeakBlueprint;
 	TWeakPtr<FUICommandList> WeakCommandList;
 
 	mutable double MicroSeconds;
@@ -95,7 +98,7 @@ private:
 	UE_API void BindCommands();
 
 	/** Make a row widget for the table */
-	UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakObjectPtr<UObject> InBlueprint);
+	UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
 
 	/** Get children for the tree */
 	UE_API void HandleGetChildrenForTree(TSharedPtr<FRigStackEntry> InItem, TArray<TSharedPtr<FRigStackEntry>>& OutChildren);
@@ -137,7 +140,7 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 
 	TWeakPtr<IRigVMEditor> WeakEditor;
-	TWeakObjectPtr<UObject> WeakRigVMBlueprint;
+	TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMBlueprint;
 
 	TArray<TSharedPtr<FRigStackEntry>> Operators;
 

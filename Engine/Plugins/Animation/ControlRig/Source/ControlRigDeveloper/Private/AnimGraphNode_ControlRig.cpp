@@ -11,7 +11,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "AnimationGraphSchema.h"
 #include "RigVMBlueprintGeneratedClass.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigObjectBinding.h"
 #include "ModularRig.h"
 #include "Misc/DefaultValueHelper.h"

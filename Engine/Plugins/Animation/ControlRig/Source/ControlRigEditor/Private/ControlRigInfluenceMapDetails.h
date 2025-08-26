@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "IDetailCustomization.h"
 #include "Rigs/RigHierarchyDefines.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
 

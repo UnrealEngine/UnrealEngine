@@ -1438,6 +1438,11 @@ TArray<FRigVMUserWorkflow> URigVMNode::GetSupportedWorkflows(ERigVMUserWorkflowT
 	return URigVMUserWorkflowRegistry::Get()->GetWorkflows(InType, Struct, InSubject);
 }
 
+bool URigVMNode::HasEarlyExitMarker() const
+{
+	return bHasEarlyExitMarker;
+}
+
 bool URigVMNode::IsExcludedByEarlyExit() const
 {
 	return bIsExcludedByEarlyExit;

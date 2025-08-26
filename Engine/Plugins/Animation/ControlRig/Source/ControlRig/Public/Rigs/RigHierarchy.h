@@ -5528,7 +5528,7 @@ private:
 
 	friend class UControlRig;
 	friend class UModularRig;
-	friend class UControlRigBlueprint;
+	friend class IControlRigAssetInterface;
 };
 
 struct FRigHierarchyValidityBracket

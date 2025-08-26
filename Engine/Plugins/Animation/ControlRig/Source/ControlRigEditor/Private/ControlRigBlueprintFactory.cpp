@@ -18,7 +18,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "ClassViewerModule.h"
 #include "ClassViewerFilter.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigBlueprintActions.h"
 #include "ControlRigEditorModule.h"
 #include "ModularRig.h"
@@ -297,7 +297,7 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 	else
 	{
 		UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BPTYPE_Normal, UControlRigBlueprint::StaticClass(), URigVMBlueprintGeneratedClass::StaticClass(), CallingContext));
-		FControlRigEditorModule::Get().CreateRootGraphIfRequired(TRigVMAssetInterfacePtr(ControlRigBlueprint));
+		FControlRigEditorModule::Get().CreateRootGraphIfRequired(FRigVMAssetInterfacePtr(ControlRigBlueprint));
 
 		// add the default module
 		if(ParentClass->IsChildOf(UModularRig::StaticClass()))

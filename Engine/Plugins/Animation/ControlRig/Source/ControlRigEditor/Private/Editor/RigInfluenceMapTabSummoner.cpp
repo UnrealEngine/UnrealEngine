@@ -4,7 +4,7 @@
 #include "Editor/SRigHierarchy.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -39,11 +39,11 @@ TSharedRef<SWidget> FRigInfluenceMapTabSummoner::CreateTabBody(const FWorkflowTa
 
 	if (TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin())
 	{
-		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->GetControlRigBlueprint()))
+		if (FControlRigAssetInterfacePtr RigBlueprint = Editor->GetControlRigAssetInterface())
 		{
 			TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(
-				FRigInfluenceMapPerEvent::StaticStruct(), (uint8*)&RigBlueprint->Influences));
-			StructToDisplay->SetPackage(RigBlueprint->GetOutermost());
+				FRigInfluenceMapPerEvent::StaticStruct(), (uint8*)&RigBlueprint->GetInfluences()));
+			StructToDisplay->SetPackage(RigBlueprint.GetObject()->GetOutermost());
 			KismetInspector->ShowSingleStruct(StructToDisplay);
 		}
 	}

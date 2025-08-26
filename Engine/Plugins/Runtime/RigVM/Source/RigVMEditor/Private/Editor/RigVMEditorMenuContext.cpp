@@ -17,15 +17,15 @@ void URigVMEditorMenuContext::Init(TWeakPtr<IRigVMEditor> InRigVMEditor, const F
 
 URigVMBlueprint* URigVMEditorMenuContext::GetRigVMBlueprint() const
 {
-	TRigVMAssetInterfacePtr Interface = GetRigVMAsset();
+	FRigVMAssetInterfacePtr Interface = GetRigVMAssetInterface();
 	return Cast<URigVMBlueprint>(Interface->GetObject());
 }
 
-TRigVMAssetInterfacePtr URigVMEditorMenuContext::GetRigVMAsset() const
+FRigVMAssetInterfacePtr URigVMEditorMenuContext::GetRigVMAssetInterface() const
 {
 	if (const TSharedPtr<IRigVMEditor> Editor = WeakRigVMEditor.Pin())
 	{
-		return Editor->GetRigVMAsset();
+		return Editor->GetRigVMAssetInterface();
 	}
 	
 	return nullptr;
@@ -33,7 +33,7 @@ TRigVMAssetInterfacePtr URigVMEditorMenuContext::GetRigVMAsset() const
 
 URigVMHost* URigVMEditorMenuContext::GetRigVMHost() const
 {
-	if (TRigVMAssetInterfacePtr RigBlueprint = GetRigVMAsset())
+	if (FRigVMAssetInterfacePtr RigBlueprint = GetRigVMAssetInterface())
 	{
 		if (URigVMHost* Host = RigBlueprint->GetDebuggedRigVMHost())
 		{

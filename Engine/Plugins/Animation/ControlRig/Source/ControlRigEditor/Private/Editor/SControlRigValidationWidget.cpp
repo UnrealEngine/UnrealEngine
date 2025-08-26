@@ -15,7 +15,7 @@
 #include "HAL/ConsoleManager.h"
 #include "UserInterface/SMessageLogListing.h"
 #include "Framework/Application/SlateApplication.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Editor/RigVMNewEditor.h"
 #include "UObject/UObjectIterator.h"
 #include "Rigs/RigHierarchyController.h"

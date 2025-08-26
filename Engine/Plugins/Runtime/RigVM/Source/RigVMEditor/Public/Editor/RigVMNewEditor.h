@@ -32,7 +32,7 @@ protected:
 	
 	UE_API virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
 	virtual void CreateEditorToolbar() override {}
-	UE_API virtual void CommonInitialization(const TArray<TRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
+	UE_API virtual void CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
 	UE_API void OnBlueprintChanged(UObject* InBlueprint);
 	UE_API void SaveEditedObjectState();
 	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const override { return DocumentManager; }
@@ -154,9 +154,9 @@ protected:
 	/** Dumps messages to the compiler log, with an option to force it to display/come to front */
 	UE_API void DumpMessagesToCompilerLog(const TArray<TSharedRef<class FTokenizedMessage>>& Messages, bool bForceMessageDisplay);
 public:
-	UE_DEPRECATED(5.7, "Please use void CreateDefaultTabContents(const TArray<TRigVMAssetInterfacePtr> InBlueprints)")
+	UE_DEPRECATED(5.7, "Please use void CreateDefaultTabContents(const TArray<FRigVMAssetInterfacePtr> InBlueprints)")
 	UE_API void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints){}
-	UE_API void CreateDefaultTabContents(const TArray<TRigVMAssetInterfacePtr> InBlueprints);
+	UE_API void CreateDefaultTabContents(const TArray<FRigVMAssetInterfacePtr> InBlueprints);
 
 	UE_API TSharedRef<SWidget> GenerateCompileOptionsMenu();
 	UE_API void MakeSaveOnCompileSubMenu(FMenuBuilder& InMenu);

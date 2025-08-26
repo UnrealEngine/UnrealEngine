@@ -3,10 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
+class IControlRigAssetInterface;
 class IControlRigBaseEditor;
-class UControlRigBlueprint;
 class UControlRig;
 
 class SAnimAttributeView;
@@ -31,7 +32,7 @@ class SControlRigAnimAttributeView : public SCompoundWidget
 	void HandleControlRigPostForwardSolve(UControlRig* InControlRig, const FName& InEventName) const;
 	
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
-	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 	TSharedPtr<SAnimAttributeView> AttributeView;
 };

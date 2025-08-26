@@ -123,7 +123,7 @@ public:
 	/** returns the list of selected objects */
 	UE_API const TArray< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
 
-	UE_API void OnEditorClose(const IRigVMEditor* RigVMEditorBase, TRigVMAssetInterfacePtr RigVMBlueprint);
+	UE_API void OnEditorClose(const IRigVMEditor* RigVMEditorBase, FRigVMAssetInterfacePtr RigVMBlueprint);
 
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual FString GetReferencerName() const override;

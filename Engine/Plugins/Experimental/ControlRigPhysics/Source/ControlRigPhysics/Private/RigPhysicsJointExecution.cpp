@@ -15,7 +15,7 @@
 #include "ControlRig.h"
 #if WITH_EDITOR
 #include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsJointExecution)

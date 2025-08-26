@@ -78,7 +78,7 @@ TArray<UClass*> URigVMBuildData::FindAllRigVMAssetClasses()
 			ImplementedClasses.AddUnique(*ClassIterator);
 
 			UObject* CDO = ClassIterator->GetDefaultObject();
-			if(const TRigVMAssetInterfacePtr BlueprintCDO = CDO)
+			if(const FRigVMAssetInterfacePtr BlueprintCDO = CDO)
 			{
 				if(UClass* GeneratedClass = BlueprintCDO->GetRigVMGeneratedClass())
 				{
@@ -193,7 +193,7 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 		TScriptInterface<IRigVMGraphFunctionHost> GeneratedClass = AssetObject;
 		if (!GeneratedClass)
 		{
-			if (TRigVMAssetInterfacePtr RigVMBlueprint = AssetObject)
+			if (FRigVMAssetInterfacePtr RigVMBlueprint = AssetObject)
 			{
 				GeneratedClass = RigVMBlueprint->GetRigVMGeneratedClass();
 			}
@@ -699,7 +699,7 @@ FRigVMVariantRef URigVMBuildData::CreateAssetVariant(const FAssetData& InAssetDa
 	
 	if(UObject* DuplicatedAsset = EditorAssetSubsystem->DuplicateAsset(SourcePackageLongName, DestinationPackageLongName))
 	{
-		if(TRigVMAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
+		if(FRigVMAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
 		{
 			// since we duplicated the asset the variant guid will be the same too,
 			// but to be sure we'll run the join code path as well.
@@ -764,7 +764,7 @@ FRigVMVariantRef URigVMBuildData::SplitVariantFromSet(const FRigVMVariantRef& In
 		FAssetData AssetData = GetAssetDataForVariant(Result);
 		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 		{
-			TRigVMAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
+			FRigVMAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
 				if(Subject == RigVMBlueprint->GetObject())
@@ -801,7 +801,7 @@ FRigVMVariantRef URigVMBuildData::JoinVariantSet(const FRigVMVariantRef& InVaria
 		FAssetData AssetData = GetAssetDataForVariant(Result);
 		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 		{
-			TRigVMAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
+			FRigVMAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
 				if(Subject == RigVMBlueprint->GetObject())

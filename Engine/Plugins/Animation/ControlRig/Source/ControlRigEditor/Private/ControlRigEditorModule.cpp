@@ -57,7 +57,7 @@
 #include "ActorFactories/ActorFactorySkeletalMesh.h"
 #include "ControlRigThumbnailRenderer.h"
 #include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Dialogs/Dialogs.h"
 #include "Settings/ControlRigSettings.h"
 #include "IPersonaToolkit.h"
@@ -773,7 +773,7 @@ void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost*
     // Add direct manipulation context menu entries
 	if(UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(RigVMClientHost))
 	{
-		UControlRig* DebuggedRig = Cast<UControlRig>(ControlRigBlueprint->GetObjectBeingDebugged());
+		UControlRig* DebuggedRig = Cast<UControlRig>(ControlRigBlueprint->GetRigVMAssetInterface()->GetObjectBeingDebugged());
 		if(DebuggedRig == nullptr)
 		{
 			return;

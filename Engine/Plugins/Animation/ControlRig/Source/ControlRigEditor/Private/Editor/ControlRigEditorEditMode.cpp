@@ -5,7 +5,7 @@
 #include "IPersonaPreviewScene.h"
 #include "AssetEditorModeManager.h"
 #include "ControlRig.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigGizmoActor.h"
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalDebugRendering.h"

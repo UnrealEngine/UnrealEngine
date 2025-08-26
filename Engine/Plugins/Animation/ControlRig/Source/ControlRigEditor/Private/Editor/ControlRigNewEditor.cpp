@@ -17,11 +17,9 @@ FControlRigEditor::FControlRigEditor()
 
 FControlRigEditor::~FControlRigEditor()
 {
-	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
-
-	if (RigBlueprint)
+	if (FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
-		UControlRigBlueprint::sCurrentlyOpenedRigBlueprints.Remove(RigBlueprint);
+		IControlRigAssetInterface::sCurrentlyOpenedRigBlueprints.Remove(RigBlueprint);
 
 		RigBlueprint->OnHierarchyModified().RemoveAll(this);
 		if (FControlRigEditMode* EditMode = GetEditMode())
@@ -36,7 +34,7 @@ FControlRigEditor::~FControlRigEditor()
 			RigBlueprint->GetModularRigController()->OnModified().RemoveAll(this);
 			RigBlueprint->OnModularRigCompiled().RemoveAll(this);
 
-			RigBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().RemoveAll(&SchematicModel);
+			RigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().RemoveAll(&SchematicModel);
 			RigBlueprint->OnHierarchyModified().RemoveAll(&SchematicModel);
 			RigBlueprint->GetModularRigController()->OnModified().RemoveAll(&SchematicModel);
 		}
@@ -67,7 +65,7 @@ bool FControlRigEditor::IsSectionVisible(RigVMNodeSectionID::Type InSectionID) c
 		return false;
 	}
 
-	if(const UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
+	if(const FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
 		if(IsModularRig())
 		{
@@ -98,7 +96,7 @@ bool FControlRigEditor::NewDocument_IsVisibleForType(FRigVMEditorBase::ECreatedD
 		return false;
 	}
 
-	if(const UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
+	if(const FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
 		if(IsModularRig())
 		{

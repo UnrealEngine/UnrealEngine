@@ -751,7 +751,7 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if (TRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0])
+		if (FRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0])
 		{
 			if(RigVMBlueprint.GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
@@ -760,7 +760,7 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, TRigVMAssetInterfacePtr(nullptr)));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMAssetInterfacePtr(nullptr)));
 }
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -771,7 +771,7 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInsta
 	{
 		if ((*Objects)[0]->Implements<URigVMAssetInterface>())
 		{
-			TRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0];
+			FRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0];
 			if(RigVMBlueprint->GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
 				return MakeShareable(new FRigVMGraphDetailCustomization(InBlueprintEditor, RigVMBlueprint));
@@ -779,10 +779,10 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInsta
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, TRigVMAssetInterfacePtr(nullptr)));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMAssetInterfacePtr(nullptr)));
 }
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, TRigVMAssetInterfacePtr RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, FRigVMAssetInterfacePtr RigVMBlueprint)
 	: RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
 {
@@ -790,7 +790,7 @@ FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBluep
 }
 #endif
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, TRigVMAssetInterfacePtr RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, FRigVMAssetInterfacePtr RigVMBlueprint)
 	: RigVMEditorPtr(RigVMigEditor)
 	, RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
@@ -805,7 +805,7 @@ void FRigVMGraphDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	GraphPtr = CastChecked<URigVMEdGraph>(Objects[0].Get());
 	URigVMEdGraph* Graph = GraphPtr.Get();
 
-	TRigVMAssetInterfacePtr Blueprint = RigVMBlueprintPtr.GetObject();
+	FRigVMAssetInterfacePtr Blueprint = RigVMBlueprintPtr.GetObject();
 	URigVMGraph* Model = nullptr;
 	URigVMController* Controller = nullptr;
 

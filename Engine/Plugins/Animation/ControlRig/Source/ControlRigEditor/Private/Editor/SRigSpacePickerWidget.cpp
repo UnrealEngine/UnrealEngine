@@ -19,7 +19,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Modules/ModuleManager.h"
 #include "ControlRig.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "RigVMBlueprintGeneratedClass.h"
 
 #define LOCTEXT_NAMESPACE "SRigSpacePickerWidget"

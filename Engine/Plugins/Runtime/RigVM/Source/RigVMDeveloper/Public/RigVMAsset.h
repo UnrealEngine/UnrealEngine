@@ -33,18 +33,18 @@ struct FRigVMMemoryStorageStruct;
 struct FGuardSkipDirtyBlueprintStatus;
 
 class IRigVMAssetInterface;
-typedef TScriptInterface<IRigVMAssetInterface> TRigVMAssetInterfacePtr;
+typedef TScriptInterface<IRigVMAssetInterface> FRigVMAssetInterfacePtr;
 
 DECLARE_EVENT_ThreeParams(IRigVMAssetInterface, FOnRigVMCompiledEvent, UObject*, URigVM*, FRigVMExtendedExecuteContext&);
-DECLARE_EVENT_OneParam(IRigVMAssetInterface, FOnRigVMRefreshEditorEvent, TRigVMAssetInterfacePtr);
+DECLARE_EVENT_OneParam(IRigVMAssetInterface, FOnRigVMRefreshEditorEvent, FRigVMAssetInterfacePtr);
 DECLARE_EVENT_FourParams(IRigVMAssetInterface, FOnRigVMVariableDroppedEvent, UObject*, FProperty*, const FVector2D&, const FVector2D&);
 DECLARE_EVENT_OneParam(IRigVMAssetInterface, FOnRigVMExternalVariablesChanged, const TArray<FRigVMExternalVariable>&);
-DECLARE_EVENT_TwoParams(IRigVMAssetInterface, FOnRigVMNodeDoubleClicked, TRigVMAssetInterfacePtr, URigVMNode*);
+DECLARE_EVENT_TwoParams(IRigVMAssetInterface, FOnRigVMNodeDoubleClicked, FRigVMAssetInterfacePtr, URigVMNode*);
 DECLARE_EVENT_OneParam(IRigVMAssetInterface, FOnRigVMGraphImported, UEdGraph*);
 DECLARE_EVENT_OneParam(IRigVMAssetInterface, FOnRigVMPostEditChangeChainProperty, FPropertyChangedChainEvent&);
 DECLARE_EVENT_FourParams(IRigVMAssetInterface, FOnRigVMLocalizeFunctionDialogRequested, FRigVMGraphFunctionIdentifier&, URigVMController*, IRigVMGraphFunctionHost*, bool);
 DECLARE_EVENT_ThreeParams(IRigVMAssetInterface, FOnRigVMReportCompilerMessage, EMessageSeverity::Type, UObject*, const FString&);
-DECLARE_DELEGATE_RetVal_FourParams(FRigVMController_BulkEditResult, FRigVMOnBulkEditDialogRequestedDelegate, TRigVMAssetInterfacePtr, URigVMController*, URigVMLibraryNode*, ERigVMControllerBulkEditType);
+DECLARE_DELEGATE_RetVal_FourParams(FRigVMController_BulkEditResult, FRigVMOnBulkEditDialogRequestedDelegate, FRigVMAssetInterfacePtr, URigVMController*, URigVMLibraryNode*, ERigVMControllerBulkEditType);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigVMOnBreakLinksDialogRequestedDelegate, TArray<URigVMLink*>);
 DECLARE_DELEGATE_RetVal_OneParam(TRigVMTypeIndex, FRigVMOnPinTypeSelectionRequestedDelegate, const TArray<TRigVMTypeIndex>&);
 DECLARE_EVENT(IRigVMAssetInterface, FOnRigVMBreakpointAdded);
@@ -187,7 +187,7 @@ class UE_API IRigVMAssetInterface
 
 #if WITH_EDITOR
 public:
-	static TRigVMAssetInterfacePtr GetInterfaceOuter(const UObject* InObject);
+	static FRigVMAssetInterfacePtr GetInterfaceOuter(const UObject* InObject);
 
 	virtual UObject* GetObject() = 0;
 	const UObject* GetObject() const { return const_cast<IRigVMAssetInterface*>(this)->GetObject(); }
@@ -195,6 +195,9 @@ public:
 
 	TScriptInterface<IRigVMClientHost> GetRigVMClientHost();
 	const TScriptInterface<IRigVMClientHost> GetRigVMClientHost() const { return const_cast<IRigVMAssetInterface*>(this)->GetRigVMClientHost(); }
+
+	FRigVMClient* GetRigVMClient() { return GetRigVMClientHost()->GetRigVMClient(); }
+	const FRigVMClient* GetRigVMClient() const { return GetRigVMClientHost()->GetRigVMClient(); }
 	void RequestClientHostRigVMInit();
 	
 	static inline const FLazyName RigVMPanelNodeFactoryName = FLazyName(TEXT("FRigVMEdGraphPanelNodeFactory"));
@@ -343,7 +346,10 @@ public:
 	void BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent);
 	virtual void MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus = false) = 0;
 	virtual void MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr)) = 0;
-	
+
+	virtual URigVMGraph* GetDefaultModel() const;
+	virtual TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() = 0;
+	virtual const TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() const { return const_cast<IRigVMAssetInterface*>(this)->GetUberGraphs(); };
 protected:
 	IRigVMAssetInterface() {}
 	IRigVMAssetInterface(const FObjectInitializer& ObjectInitializer);
@@ -357,18 +363,12 @@ protected:
 	virtual void ClearPinWatches() = 0;
 	virtual void ForeachPinWatch(TFunctionRef<void(UEdGraphPin*)> Task) = 0;
 	
-	virtual void SetAssetStatus(const ERigVMAssetStatus& InStatus) = 0;
-	
-	virtual TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() = 0;
-	virtual const TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() const { return const_cast<IRigVMAssetInterface*>(this)->GetUberGraphs(); };
-	
+	virtual void SetAssetStatus(const ERigVMAssetStatus& InStatus) = 0;	
 	
 	virtual UClass* GetRigVMGeneratedClassPrototype() const = 0;
 		virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() = 0;
 	virtual UObject* GetDefaultsObject() = 0;
 	virtual void SetObjectBeingDebuggedSuper(UObject* NewObject) = 0;
-	virtual void PreSaveSuper(FObjectPreSaveContext ObjectSaveContext) = 0;
-	virtual void PostLoadSuper() = 0;
 	virtual void SetUberGraphs(const TArray<TObjectPtr<UEdGraph>>& InGraphs) = 0;
 	virtual bool MarkPackageDirty() = 0;
 	virtual UPackage* GetPackage() = 0;
@@ -378,9 +378,6 @@ protected:
 	virtual void PostDuplicateSuper(bool bDuplicateForPIE) = 0;
 	virtual void GetAssetRegistryTagsSuper(FAssetRegistryTagsContext Context) const = 0;
 	virtual bool RequiresForceLoadMembersSuper(UObject* InObject) const = 0;
-	virtual void PostEditChangeChainPropertySuper(struct FPropertyChangedChainEvent& PropertyChangedEvent) = 0;
-	virtual void PostRenameSuper(UObject* OldOuter, const FName OldName) = 0;
-	virtual void GetPreloadDependenciesSuper(TArray<UObject*>& OutDeps) = 0;
 	virtual TArray<FRigVMExternalVariable> GetExternalVariables(bool bFallbackToBlueprint) const = 0;
 	virtual FString GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const = 0;
 	virtual FRigVMExtendedExecuteContext* GetRigVMExtendedExecuteContext() = 0;
@@ -397,6 +394,7 @@ protected:
 	virtual TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() = 0;
 	virtual const TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() const { return const_cast<IRigVMAssetInterface*>(this)->GetFunctionGraphs();};
 	virtual bool& IsReferencedObjectPathsStored() = 0;
+	virtual void SetReferencedObjectPathsStored(bool bValue) { IsReferencedObjectPathsStored() = bValue; }
 	virtual TArray<FSoftObjectPath>& GetReferencedObjectPaths() = 0;
 	virtual TArray<FName>& GetSupportedEventNames() = 0;
 	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() = 0;
@@ -410,7 +408,6 @@ protected:
 	virtual bool SplitAssetVariant() = 0;
 	virtual bool JoinAssetVariant(const FGuid& InGuid) = 0;
 	virtual TArray<FRigVMVariantRef> GetMatchingVariants() const = 0;
-	virtual void PatchVariablesOnLoadSuper() = 0;
 	virtual void SerializeSuper(FArchive& Ar) = 0;
 	virtual void PostSerialize(FArchive& Ar) = 0;
 
@@ -487,12 +484,6 @@ protected:
 	virtual void OnRigVMRegistryChanged();
 
 	void RequestRigVMInit() const;
-
-	
-
-	virtual URigVMGraph* GetDefaultModel() const;
-
-
 	
 
 	virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo = true);
@@ -691,16 +682,13 @@ protected:
 	FOnRigVMRequestInspectObject OnRequestInspectObjectEvent;
 	FOnRigVMRequestInspectMemoryStorage OnRequestInspectMemoryStorageEvent;
 
-	/** Shape libraries to load during package load completed */ 
-	TArray<FString> ShapeLibrariesToLoadOnPackageLoaded;
-
 	TArray<FRigVMReferenceNodeData> GetReferenceNodeData() const;
 	virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
 
 
 	static FSoftObjectPath PreDuplicateAssetPath;
 	static FSoftObjectPath PreDuplicateHostPath;
-	static TArray<TRigVMAssetInterfacePtr> sCurrentlyOpenedRigVMBlueprints;
+	static TArray<FRigVMAssetInterfacePtr> sCurrentlyOpenedRigVMBlueprints;
 
 	void MarkDirtyDuringLoad();
 
@@ -724,7 +712,7 @@ public:
 protected:
 	
 
-
+	friend class IControlRigAssetInterface;
 	friend class FRigVMBlueprintCompilerContext;
 	friend class FRigVMLegacyEditor;
 	friend class FRigVMNewEditor;
@@ -740,24 +728,28 @@ protected:
 	friend struct FGuardSkipDirtyBlueprintStatus;
 	friend class SRigModuleAssetBrowser;
 	friend class UE::RigVM::Editor::Tools::FFilterByAssetTag;
+	friend class UEngineTestControlRig;
+	friend class SRigCurveContainer;
+	friend class SRigHierarchy;
+	friend class FControlRigBaseEditor;
 };
 
 class RIGVMDEVELOPER_API FRigVMBlueprintCompileScope
 {
 public:
    
-	FRigVMBlueprintCompileScope(TRigVMAssetInterfacePtr InBlueprint);
+	FRigVMBlueprintCompileScope(FRigVMAssetInterfacePtr InBlueprint);
 
 	~FRigVMBlueprintCompileScope();
 
 private:
 
-	TRigVMAssetInterfacePtr Blueprint;
+	FRigVMAssetInterfacePtr Blueprint;
 };
 
 struct FGuardSkipDirtyBlueprintStatus : private FNoncopyable
 {
-	[[nodiscard]] FGuardSkipDirtyBlueprintStatus(TRigVMAssetInterfacePtr InBlueprint, bool bNewValue)
+	[[nodiscard]] FGuardSkipDirtyBlueprintStatus(FRigVMAssetInterfacePtr InBlueprint, bool bNewValue)
 	{
 		if (InBlueprint)
 		{
@@ -768,9 +760,9 @@ struct FGuardSkipDirtyBlueprintStatus : private FNoncopyable
 	}
 	~FGuardSkipDirtyBlueprintStatus()
 	{
-		if (TStrongObjectPtr<UObject> Asset = WeakBlueprint.GetWeakObjectPtr().Pin())
+		if (UObject* Asset = WeakBlueprint.GetWeakObjectPtr().Get())
 		{
-			if (TRigVMAssetInterfacePtr Interface = Asset.Get())
+			if (FRigVMAssetInterfacePtr Interface = Asset)
 			{
 				Interface->bSkipDirtyBlueprintStatus = bOldValue;
 			}

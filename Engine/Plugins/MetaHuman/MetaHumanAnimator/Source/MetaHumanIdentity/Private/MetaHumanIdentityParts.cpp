@@ -62,7 +62,7 @@
 #include "AnimationRuntime.h"
 
 #if WITH_EDITOR
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "LODUtilities.h"
 #include "PackageTools.h"

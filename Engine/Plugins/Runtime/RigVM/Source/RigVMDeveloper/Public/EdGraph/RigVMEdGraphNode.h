@@ -158,9 +158,9 @@ public:
 	UE_API void CopyPinDefaultsToModel(UEdGraphPin* Pin, bool bUndo = false, bool bPrintPythonCommand = false);
 
 	/** Get the blueprint that this node is contained within */
-	UE_DEPRECATED(5.7, "Please use TRigVMAssetInterfacePtr GetAsset() const")
+	UE_DEPRECATED(5.7, "Please use FRigVMAssetInterfacePtr GetAsset() const")
 	UE_API URigVMBlueprint* GetBlueprint() const;
-	UE_API TRigVMAssetInterfacePtr GetAsset() const;
+	UE_API FRigVMAssetInterfacePtr GetAsset() const;
 
 	/** Get the VM model this node lives within */
 	UE_API URigVMGraph* GetModel() const;

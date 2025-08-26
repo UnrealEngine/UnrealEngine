@@ -107,9 +107,9 @@ FReply FRigVMFindResult::OnClick()
 	return FReply::Handled();
 }
 
-UObject* FRigVMFindResult::GetObject(TRigVMAssetInterfacePtr InBlueprint) const
+UObject* FRigVMFindResult::GetObject(FRigVMAssetInterfacePtr InBlueprint) const
 {
-	return GetRigVMAsset()->GetObject();
+	return GetRigVMAssetInterface()->GetObject();
 }
 
 FText FRigVMFindResult::GetCategory() const
@@ -129,21 +129,21 @@ TSharedRef<SWidget> FRigVMFindResult::CreateIcon() const
 
 URigVMBlueprint* FRigVMFindResult::GetBlueprint() const
 {
-	return Cast<URigVMBlueprint>(GetRigVMAsset().GetObject());
+	return Cast<URigVMBlueprint>(GetRigVMAssetInterface().GetObject());
 }
 
-TRigVMAssetInterfacePtr FRigVMFindResult::GetRigVMAsset()
+FRigVMAssetInterfacePtr FRigVMFindResult::GetRigVMAssetInterface()
 {
 	if (TStrongObjectPtr<UObject> Blueprint = WeakBlueprint.GetWeakObjectPtr().Pin())
 	{
-		return TRigVMAssetInterfacePtr(Blueprint.Get());
+		return FRigVMAssetInterfacePtr(Blueprint.Get());
 	}
 	return nullptr;
 }
 
-const TRigVMAssetInterfacePtr FRigVMFindResult::GetRigVMAsset() const
+const FRigVMAssetInterfacePtr FRigVMFindResult::GetRigVMAssetInterface() const
 {
-	return const_cast<FRigVMFindResult*>(this)->GetRigVMAsset();
+	return const_cast<FRigVMFindResult*>(this)->GetRigVMAssetInterface();
 }
 
 FText FRigVMFindResult::GetDisplayString() const
@@ -155,12 +155,12 @@ FText FRigVMFindResult::GetDisplayString() const
 // FRigVMFindReferencesGraphNode
 
 FRigVMFindReferencesGraphNode::FRigVMFindReferencesGraphNode(TWeakObjectPtr<URigVMBlueprint> InBlueprint)
-	: FRigVMFindResult(TRigVMAssetInterfacePtr(InBlueprint.Get())), Glyph(FAppStyle::GetAppStyleSetName(), "")
+	: FRigVMFindResult(FRigVMAssetInterfacePtr(InBlueprint.Get())), Glyph(FAppStyle::GetAppStyleSetName(), "")
 	, Class(nullptr)
 {
 }
 
-FRigVMFindReferencesGraphNode::FRigVMFindReferencesGraphNode(TRigVMAssetInterfacePtr InBlueprint)
+FRigVMFindReferencesGraphNode::FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint)
 	: FRigVMFindResult(InBlueprint), Glyph(FAppStyle::GetAppStyleSetName(), "")
 	, Class(nullptr)
 {
@@ -168,7 +168,7 @@ FRigVMFindReferencesGraphNode::FRigVMFindReferencesGraphNode(TRigVMAssetInterfac
 
 FReply FRigVMFindReferencesGraphNode::OnClick()
 {
-	TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	if(Blueprint.GetObject())
 	{
 		UEdGraphNode* OutNode = NULL;
@@ -254,7 +254,7 @@ void FRigVMFindReferencesGraphNode::FinalizeSearchData()
 	}
 }
 
-UObject* FRigVMFindReferencesGraphNode::GetObject(TRigVMAssetInterfacePtr InBlueprint) const
+UObject* FRigVMFindReferencesGraphNode::GetObject(FRigVMAssetInterfacePtr InBlueprint) const
 {
 	return FRigVMBlueprintUtils::GetNodeByGUID(InBlueprint, NodeGuid);
 }
@@ -268,13 +268,13 @@ FText FRigVMFindReferencesGraphNode::GetCategory() const
 // FRigVMFindReferencesPin
 
 FRigVMFindReferencesPin::FRigVMFindReferencesPin(TWeakObjectPtr<URigVMBlueprint> InBlueprint, FString InSchemaName)
-	: FRigVMFindResult(TRigVMAssetInterfacePtr(InBlueprint.Get()))
+	: FRigVMFindResult(FRigVMAssetInterfacePtr(InBlueprint.Get()))
 	, SchemaName(InSchemaName)
 	, IconColor(FSlateColor::UseForeground())
 {
 }
 
-FRigVMFindReferencesPin::FRigVMFindReferencesPin(TRigVMAssetInterfacePtr InBlueprint, FString InSchemaName)
+FRigVMFindReferencesPin::FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName)
 	: FRigVMFindResult(InBlueprint)
 	, SchemaName(InSchemaName)
 	, IconColor(FSlateColor::UseForeground())
@@ -360,11 +360,11 @@ void FRigVMFindReferencesPin::FinalizeSearchData()
 // FRigVMFindReferencesVariable
 
 FRigVMFindReferencesVariable::FRigVMFindReferencesVariable(TWeakObjectPtr<URigVMBlueprint> InBlueprint)
-	: FRigVMFindResult(TRigVMAssetInterfacePtr(InBlueprint.Get()))
+	: FRigVMFindResult(FRigVMAssetInterfacePtr(InBlueprint.Get()))
 {
 }
 
-FRigVMFindReferencesVariable::FRigVMFindReferencesVariable(TRigVMAssetInterfacePtr InBlueprint)
+FRigVMFindReferencesVariable::FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint)
 	: FRigVMFindResult(InBlueprint)
 {
 }
@@ -422,17 +422,17 @@ void FRigVMFindReferencesVariable::FinalizeSearchData()
 // FRigVMFindReferencesGraph
 
 FRigVMFindReferencesGraph::FRigVMFindReferencesGraph(TWeakObjectPtr<URigVMBlueprint> InBlueprint, EGraphType InGraphType)
-	: FRigVMFindResult(TRigVMAssetInterfacePtr(InBlueprint.Get())), GraphType(InGraphType)
+	: FRigVMFindResult(FRigVMAssetInterfacePtr(InBlueprint.Get())), GraphType(InGraphType)
 {
 }
-FRigVMFindReferencesGraph::FRigVMFindReferencesGraph(TRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType)
+FRigVMFindReferencesGraph::FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType)
 	: FRigVMFindResult(InBlueprint), GraphType(InGraphType)
 {
 }
 
 FReply FRigVMFindReferencesGraph::OnClick()
 {
-	TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	if(Blueprint.GetObject())
 	{
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint->GetObject());
@@ -615,7 +615,7 @@ void SRigVMFindReferences::FindReferences(const FString& SearchTerms)
 		return;
 	}
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	if (!Blueprint)
 	{
 		return;
@@ -729,7 +729,7 @@ void SRigVMFindReferences::FindReferences(const FString& SearchTerms)
 		return VariableResult;
 	};
 
-	TArray<URigVMGraph*> Graphs = Blueprint->GetRigVMClientHost()->GetRigVMClient()->GetAllModels(true, true);
+	TArray<URigVMGraph*> Graphs = Blueprint->GetRigVMClient()->GetAllModels(true, true);
 	for (const URigVMGraph* Graph : Graphs)
 	{
 		if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(Blueprint->GetEdGraph(Graph)))
@@ -820,7 +820,7 @@ void SRigVMFindReferences::FindReferences(const FString& SearchTerms)
 	TArray<FRigVMGraphVariableDescription> BPVariables = Blueprint->GetAssetVariables();
 	for (const FRigVMGraphVariableDescription& Variable : BPVariables)
 	{
-		if (TRigVMAssetInterfacePtr BP = Blueprint)
+		if (FRigVMAssetInterfacePtr BP = Blueprint)
 		{
 			TArray<UBlueprintExtension::FSearchTagDataPair> BPVariableMetadata;
 			BP->AddVariableSearchMetaDataInfo(Variable.Name, BPVariableMetadata);

@@ -37,7 +37,13 @@ FRigStackEntry::FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryT
 
 }
 
-TSharedRef<ITableRow> FRigStackEntry::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakObjectPtr<UObject> InBlueprint)
+TSharedRef<ITableRow> FRigStackEntry::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry,
+	TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakObjectPtr<UObject> InBlueprint)
+{
+	return SNew(SRigStackItem, InOwnerTable, InEntry, InCommandList, InBlueprint.Get());
+}
+
+TSharedRef<ITableRow> FRigStackEntry::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint)
 {
 	return SNew(SRigStackItem, InOwnerTable, InEntry, InCommandList, InBlueprint);
 }
@@ -45,7 +51,7 @@ TSharedRef<ITableRow> FRigStackEntry::MakeTreeRowWidget(const TSharedRef<STableV
 //////////////////////////////////////////////////////////////
 /// SRigStackItem
 ///////////////////////////////////////////////////////////
-void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigStackEntry> InStackEntry, TSharedRef<FUICommandList> InCommandList, TWeakObjectPtr<UObject> InBlueprint)
+void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigStackEntry> InStackEntry, TSharedRef<FUICommandList> InCommandList, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint)
 {
 	WeakStackEntry = InStackEntry;
 	WeakBlueprint = InBlueprint;
@@ -194,9 +200,9 @@ FText SRigStackItem::GetVisitedCountText() const
 {
 	if (TSharedPtr<FRigStackEntry> StackEntry = WeakStackEntry.Pin())
 	{
-		if (TStrongObjectPtr<UObject> StrongPtr = WeakBlueprint.Pin())
+		if (WeakBlueprint.IsValid())
 		{
-			IRigVMAssetInterface* Blueprint = Cast<IRigVMAssetInterface>(StrongPtr.Get());
+			IRigVMAssetInterface* Blueprint = WeakBlueprint.Get();
 			if(Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts)
 			{
 				if(WeakStackEntry.Pin()->EntryType == ERigStackEntry::Operator)
@@ -224,9 +230,9 @@ FText SRigStackItem::GetDurationText() const
 {
 	if (TSharedPtr<FRigStackEntry> StackEntry = WeakStackEntry.Pin())
 	{
-		if (TStrongObjectPtr<UObject> StrongPtr = WeakBlueprint.Pin())
+		if (TStrongObjectPtr<UObject> StrongPtr = WeakBlueprint.GetWeakObjectPtr().Pin())
 		{
-			IRigVMAssetInterface* Blueprint = Cast<IRigVMAssetInterface>(StrongPtr.Get());
+			IRigVMAssetInterface* Blueprint = WeakBlueprint.Get();
 			if(Blueprint->GetVMRuntimeSettings().bEnableProfiling)
 			{
 				if(WeakStackEntry.Pin()->EntryType == ERigStackEntry::Operator)
@@ -258,9 +264,9 @@ SRigVMExecutionStackView::~SRigVMExecutionStackView()
 {
 	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
-		if (OnModelModified.IsValid() && Editor->GetRigVMAsset())
+		if (OnModelModified.IsValid() && Editor->GetRigVMAssetInterface())
 		{
-			Editor->GetRigVMAsset()->OnModified().Remove(OnModelModified);
+			Editor->GetRigVMAssetInterface()->OnModified().Remove(OnModelModified);
 		}
 		if (OnHostInitializedHandle.IsValid())
 		{
@@ -274,11 +280,11 @@ SRigVMExecutionStackView::~SRigVMExecutionStackView()
 			Editor->OnPreviewHostUpdated().Remove(OnPreviewHostUpdatedHandle);
 		}
 	}
-	if (TStrongObjectPtr<UObject> Blueprint = WeakRigVMBlueprint.Pin())
+	if (TStrongObjectPtr<UObject> Blueprint = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 	{
 		if (OnVMCompiledHandle.IsValid())
 		{
-			Cast<IRigVMAssetInterface>(Blueprint.Get())->OnVMCompiled().Remove(OnVMCompiledHandle);
+			WeakRigVMBlueprint->OnVMCompiled().Remove(OnVMCompiledHandle);
 		}
 	}
 }
@@ -286,7 +292,7 @@ SRigVMExecutionStackView::~SRigVMExecutionStackView()
 void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<IRigVMEditor> InRigVMEditor)
 {
 	WeakEditor = InRigVMEditor;
-	WeakRigVMBlueprint = InRigVMEditor->GetRigVMAsset()->GetObject();
+	WeakRigVMBlueprint = InRigVMEditor->GetRigVMAssetInterface();
 	CommandList = MakeShared<FUICommandList>();
 	bSuspendModelNotifications = false;
 	bSuspendControllerSelection = false;
@@ -346,9 +352,9 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<I
 
 	RefreshTreeView(nullptr, nullptr);
 
-	if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.Pin())
+	if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 	{
-		IRigVMAssetInterface* RigVMBlueprint = Cast<IRigVMAssetInterface>(StrongPtr.Get());
+		IRigVMAssetInterface* RigVMBlueprint = WeakRigVMBlueprint.Get();
 		if (OnVMCompiledHandle.IsValid())
 		{
 			RigVMBlueprint->OnVMCompiled().Remove(OnVMCompiledHandle);
@@ -386,9 +392,9 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 	TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
 	if (SelectedItems.Num() > 0)
 	{
-		if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.Pin())
+		if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 		{
-			IRigVMAssetInterface* RigVMBlueprint = Cast<IRigVMAssetInterface>(StrongPtr.Get());
+			IRigVMAssetInterface* RigVMBlueprint = WeakRigVMBlueprint.Get();
 			URigVMHost* Host = nullptr;
 			if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 			{
@@ -449,7 +455,7 @@ void SRigVMExecutionStackView::BindCommands()
 	CommandList->MapAction(Commands.SelectTargetInstructions, FExecuteAction::CreateSP(this, &SRigVMExecutionStackView::HandleSelectTargetInstructions));
 }
 
-TSharedRef<ITableRow> SRigVMExecutionStackView::MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakObjectPtr<UObject> InBlueprint)
+TSharedRef<ITableRow> SRigVMExecutionStackView::MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint)
 {
 	return InItem->MakeTreeRowWidget(OwnerTable, InItem.ToSharedRef(), CommandList.ToSharedRef(), SharedThis(this), InBlueprint);
 }
@@ -835,9 +841,9 @@ void SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode()
 	{
 		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 		{
-			if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.Pin())
+			if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 			{
-				IRigVMAssetInterface* RigVMBlueprint = Cast<IRigVMAssetInterface>(StrongPtr.Get());
+				IRigVMAssetInterface* RigVMBlueprint = WeakRigVMBlueprint.Get();
 				URigVMHost* Host = Editor->GetRigVMHost();
 				if (Host == nullptr || Host->GetVM() == nullptr)
 				{
@@ -1166,7 +1172,7 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 		InHost->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
 		OnHostInitializedHandle.Reset();
 
-		if (TRigVMAssetInterfacePtr RigBlueprint = Editor->GetRigVMAsset())
+		if (FRigVMAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface())
 		{
 			TArray<URigVMGraph*> Models = RigBlueprint->GetAllModels();
 			for (URigVMGraph* Model : Models)
@@ -1195,9 +1201,9 @@ void SRigVMExecutionStackView::HandleItemMouseDoubleClick(TSharedPtr<FRigStackEn
 {
 	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
-		if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.Pin())
+		if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 		{
-			IRigVMAssetInterface* RigVMBlueprint = Cast<IRigVMAssetInterface>(StrongPtr.Get());
+			IRigVMAssetInterface* RigVMBlueprint = WeakRigVMBlueprint.Get();
 			URigVMHost* Host = RigVMBlueprint->GetDebuggedRigVMHost();
 			if (!Host || !Host->GetVM())
 			{

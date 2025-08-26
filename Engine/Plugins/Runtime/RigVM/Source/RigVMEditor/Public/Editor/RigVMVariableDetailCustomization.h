@@ -31,7 +31,7 @@ class FRigVMVariableDetailCustomization : public IDetailCustomization
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static UE_API TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InEditor);
-	UE_API FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, TRigVMAssetInterfacePtr Blueprint);
+	UE_API FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, FRigVMAssetInterfacePtr Blueprint);
 
 #if WITH_RIGVMLEGACYEDITOR
 	static UE_API TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor);

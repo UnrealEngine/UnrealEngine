@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigSchema.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "RigVMModel/RigVMController.h"
 #include "Rigs/RigHierarchyPose.h"
 #include "Rigs/RigPhysics.h"

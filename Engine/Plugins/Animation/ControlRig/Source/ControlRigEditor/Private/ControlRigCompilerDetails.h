@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "IPropertyTypeCustomization.h"
 #include "RigVMCompiler/RigVMCompiler.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 
 class IPropertyHandle;
 
@@ -33,5 +33,5 @@ protected:
 	FReply OnCopyVMExecutionClicked();
 #endif
 	
-	UControlRigBlueprint* BlueprintBeingCustomized = nullptr;
+	FControlRigAssetInterfacePtr BlueprintBeingCustomized = nullptr;
 };

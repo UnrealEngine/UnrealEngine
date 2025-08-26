@@ -46,7 +46,7 @@ private:
 
 	const FRigVMTemplate* Template = nullptr;
 
-	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, TRigVMAssetInterfacePtr Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
+	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, FRigVMAssetInterfacePtr Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
 	friend class FRigVMEditorBase;

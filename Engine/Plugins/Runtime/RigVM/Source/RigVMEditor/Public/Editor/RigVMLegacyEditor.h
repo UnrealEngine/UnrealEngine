@@ -34,7 +34,7 @@ protected:
 	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const override { return ConstCastSharedRef<FAssetEditorToolkit>(AsShared()); }
 	RIGVMEDITOR_API virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
 	RIGVMEDITOR_API virtual void CreateEditorToolbar() override;
-	RIGVMEDITOR_API virtual void CommonInitialization(const TArray<TRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
+	RIGVMEDITOR_API virtual void CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
 	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const override { return DocumentManager; }
 	virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode) override { FBlueprintEditor::AddApplicationMode(ModeName, Mode); }
 	virtual void RegenerateMenusAndToolbars() override { FBlueprintEditor::RegenerateMenusAndToolbars(); }
@@ -143,7 +143,7 @@ protected:
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 	// FBlueprintEditor overrides
-	virtual UBlueprint* GetBlueprintObj() const override { return Cast<UBlueprint>(FRigVMEditorBase::GetRigVMAsset()->GetObject()); }
+	virtual UBlueprint* GetBlueprintObj() const override { return Cast<UBlueprint>(FRigVMEditorBase::GetRigVMAssetInterface()->GetObject()); }
 	virtual TSubclassOf<UEdGraphSchema> GetDefaultSchemaClass() const override { return FRigVMEditorBase::GetDefaultSchemaClass(); }
 	virtual bool InEditingMode() const override { return FRigVMEditorBase::InEditingMode(); }
 	virtual bool CanAddNewLocalVariable() const override { return FRigVMEditorBase::CanAddNewLocalVariable(); }

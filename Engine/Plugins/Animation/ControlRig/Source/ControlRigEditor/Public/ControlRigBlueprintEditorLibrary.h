@@ -9,7 +9,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "RigVMEditorBlueprintLibrary.h"
 #include "ControlRigBlueprintEditorLibrary.generated.h"
 

@@ -217,7 +217,7 @@ void SRigVMGraphTitleBar::Construct( const FArguments& InArgs )
 	RebuildBreadcrumbTrail();
 	BreadcrumbTrailScrollBox->ScrollToEnd();
 
-	TRigVMAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj);
+	FRigVMAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj);
 	if (BlueprintObj)
 	{
 		BlueprintTitle = FText::FromString(BlueprintObj->GetObject()->GetName());
@@ -287,7 +287,7 @@ void SRigVMGraphTitleBar::Refresh()
 	// Refresh UI on request
 	if (EdGraphObj)
 	{
-		if (TRigVMAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj))
+		if (FRigVMAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj))
 		{
 			BlueprintTitle = FText::FromString(BlueprintObj->GetObject()->GetName());
 			RebuildBreadcrumbTrail();

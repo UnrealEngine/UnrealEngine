@@ -7,7 +7,7 @@
 #include "EditorViewportTabContent.h"
 #include "SAssetEditorViewport.h"
 #include "AssetEditorModeManager.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigGizmoActor.h"
 #include "PreviewScene.h"
 

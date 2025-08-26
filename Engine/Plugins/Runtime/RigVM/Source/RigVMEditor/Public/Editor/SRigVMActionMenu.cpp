@@ -41,7 +41,7 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	{
 		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
 		{
-			if (TRigVMAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
+			if (FRigVMAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
 			{
 				if (URigVMController* Controller = RigVMBlueprint->GetController(ParentGraph))
 				{
@@ -297,7 +297,7 @@ void SRigVMActionMenu::ConstructActionContext(FBlueprintActionContext& ContextDe
 	// with a valid node, then fix it up in filtering
 	ContextDescOut.Graphs.Add(GraphObj);
 
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintEditor->GetRigVMAsset().GetObject()))
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintEditor->GetRigVMAssetInterface().GetObject()))
 	{
 		const bool bBlueprintIsValid = IsValid(Blueprint) && Blueprint->GeneratedClass && (Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint);
 		if (!ensure(bBlueprintIsValid))  // to track UE-11597 and UE-11595

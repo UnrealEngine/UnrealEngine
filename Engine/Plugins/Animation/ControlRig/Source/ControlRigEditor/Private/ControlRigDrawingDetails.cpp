@@ -134,7 +134,7 @@ FReply FControlRigDrawContainerDetails::OnImportCurvesFromFBXClicked()
 	return FReply::Handled();
 }
 
-void FControlRigDrawContainerDetails::ImportCurvesFromFBX(const FString& InFilePath, UControlRigBlueprint* InBlueprint, const FControlRigDrawContainerImportFbxSettings& InSettings)
+void FControlRigDrawContainerDetails::ImportCurvesFromFBX(const FString& InFilePath, FControlRigAssetInterfacePtr InBlueprint, const FControlRigDrawContainerImportFbxSettings& InSettings)
 {
 	UnFbx::FFbxImporter* Importer = UnFbx::FFbxImporter::GetInstance();
 
@@ -323,11 +323,11 @@ void FControlRigDrawContainerDetails::ImportCurvesFromFBX(const FString& InFileP
 
 				if (InSettings.bMergeCurves && LastInstructionIndex != INDEX_NONE)
 				{
-					InBlueprint->DrawContainer.Instructions[LastInstructionIndex].Positions.Append(Instruction.Positions);
+					InBlueprint->GetDrawContainer().Instructions[LastInstructionIndex].Positions.Append(Instruction.Positions);
 					continue;
 				}
 
-				LastInstructionIndex = InBlueprint->DrawContainer.Instructions.Add(Instruction);
+				LastInstructionIndex = InBlueprint->GetDrawContainer().Instructions.Add(Instruction);
 			}
 		}
 

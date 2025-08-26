@@ -214,7 +214,7 @@ void FRigVMEditorModule::ShutdownModuleCommon()
 	FKismetEditorUtilities::UnregisterAutoBlueprintNodeCreation(this);
 }
 
-void FRigVMEditorModule::GetTypeActions(TRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)
+void FRigVMEditorModule::GetTypeActions(FRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)
 {
 	// Only register actions for ourselves
 	UClass* InClass = RigVMBlueprint.GetObject()->GetClass();
@@ -522,7 +522,7 @@ void FRigVMEditorModule::GetTypeActions(TRigVMAssetInterfacePtr RigVMBlueprint, 
 	}
 }
 
-void FRigVMEditorModule::GetInstanceActions(TRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)
+void FRigVMEditorModule::GetInstanceActions(FRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)
 {
 	// Only register actions for ourselves
 	UClass* BlueprintClass = GetRigVMAssetClass();
@@ -616,7 +616,7 @@ void FRigVMEditorModule::GetInstanceActions(TRigVMAssetInterfacePtr RigVMBluepri
 			}
 		}
 
-		const TArray<FName> EntryNames = RigVMBlueprint->GetRigVMClientHost()->GetRigVMClient()->GetEntryNames();
+		const TArray<FName> EntryNames = RigVMBlueprint->GetRigVMClient()->GetEntryNames();
 		if(!EntryNames.IsEmpty())
 		{
 			static const FText EventNodeCategory = LOCTEXT("Events", "Events");
@@ -639,7 +639,7 @@ void FRigVMEditorModule::GetInstanceActions(TRigVMAssetInterfacePtr RigVMBluepri
 void FRigVMEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
 	// Only register menu actions for ourselves if we are a blueprint
-	if(TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
+	if(FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
 	{
 		UClass* BPClass = RigVMBlueprint->GetObject()->GetClass();
 		UClass* BaseClass = GetRigVMAssetClass();
@@ -698,7 +698,7 @@ void FRigVMEditorModule::GetNodeWorkflowContextMenuActions(TScriptInterface<IRig
 
 void FRigVMEditorModule::GetNodeEventsContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject();
+	FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject();
 	if(RigVMBlueprint && ModelNode->IsEvent())
 	{
 		const FName& EventName = ModelNode->GetEventName();
@@ -890,7 +890,7 @@ void FRigVMEditorModule::GetNodeConversionContextMenuActions(TScriptInterface<IR
 
 void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	if(TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
+	if(FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
 	{
 		FToolMenuSection& DebugSection = Menu->AddSection("RigVMEditorContextMenuDebug", LOCTEXT("DebugHeader", "Debug"));
 		bool bAnyNodeIsEarlyExit = false;
@@ -946,7 +946,7 @@ void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMC
 
 void FRigVMEditorModule::GetNodeVariablesContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	if (TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
+	if (FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
 	{
 		const URigVMGraph* Model = ModelNode->GetGraph();
 		URigVMController* Controller = RigVMBlueprint->GetController(Model);
@@ -988,7 +988,7 @@ void FRigVMEditorModule::GetNodeVariablesContextMenuActions(TScriptInterface<IRi
 
 								if (URigVMLibraryNode* LibraryNode = FunctionReferenceNode->LoadReferencedNode())
 								{
-									TRigVMAssetInterfacePtr ReferencedBlueprint = IRigVMAssetInterface::GetInterfaceOuter(LibraryNode);
+									FRigVMAssetInterfacePtr ReferencedBlueprint = IRigVMAssetInterface::GetInterfaceOuter(LibraryNode);
 								   // ReferencedBlueprint != RigVMBlueprint - since only FunctionReferenceNodes from other assets have the potential to be unmapped
                             
 								   for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
@@ -1051,7 +1051,7 @@ void FRigVMEditorModule::GetNodeTemplatesContextMenuActions(TScriptInterface<IRi
 
 void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject();
+	FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject();
 	URigVMGraph* Model = ModelNode->GetGraph();
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(Model);
 
@@ -1446,7 +1446,7 @@ void FRigVMEditorModule::GetNodeTestContextMenuActions(TScriptInterface<IRigVMCl
 
 void FRigVMEditorModule::GetNodeDisplayContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	TRigVMAssetInterfacePtr Blueprint = RigVMClientHost.GetObject();
+	FRigVMAssetInterfacePtr Blueprint = RigVMClientHost.GetObject();
 	if(Blueprint == nullptr)
 	{
 		return;
@@ -1583,7 +1583,7 @@ void FRigVMEditorModule::GetPinWorkflowContextMenuActions(TScriptInterface<IRigV
 
 void FRigVMEditorModule::GetPinDebugContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
-	if (TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
+	if (FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
 	{
 		const bool bIsEditablePin = !ModelPin->IsExecuteContext() && !ModelPin->IsWildCard();
 
@@ -1775,7 +1775,7 @@ void FRigVMEditorModule::GetPinConversionContextMenuActions(TScriptInterface<IRi
 
 void FRigVMEditorModule::GetPinVariableContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
-	if(TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
+	if(FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
 	{
 		const bool bIsEditablePin = !ModelPin->IsExecuteContext() && !ModelPin->IsWildCard();
 
@@ -2273,7 +2273,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		return;
 	}
 
-	TArray<TRigVMAssetInterfacePtr> BlueprintsToRefresh;
+	TArray<FRigVMAssetInterfacePtr> BlueprintsToRefresh;
 	TArray<UEdGraph*> EdGraphsToRefresh;
 
 	for (TObjectIterator<URigVMPin> It(RF_Transient | RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
@@ -2282,7 +2282,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		// GetCPPTypeObject also makes sure the pin's type information is update to date
 		if (Pin && Pin->GetCPPTypeObject() == Changed)
 		{
-			if (TRigVMAssetInterfacePtr RigVMBlueprint = IRigVMAssetInterface::GetInterfaceOuter(Pin))
+			if (FRigVMAssetInterfacePtr RigVMBlueprint = IRigVMAssetInterface::GetInterfaceOuter(Pin))
 			{
 				BlueprintsToRefresh.AddUnique(RigVMBlueprint);
 				
@@ -2291,7 +2291,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 				if (Pin->GetGraph() == RigVMBlueprint->GetLocalFunctionLibrary())
 				{
 					TArray< TSoftObjectPtr<URigVMFunctionReferenceNode> > References;
-					References = RigVMBlueprint->GetRigVMClientHost()->GetRigVMClient()->GetOrCreateFunctionLibrary(false)->GetReferencesForFunction(Pin->GetNode()->GetFName());
+					References = RigVMBlueprint->GetRigVMClient()->GetOrCreateFunctionLibrary(false)->GetReferencesForFunction(Pin->GetNode()->GetFName());
 					
 					for (const TSoftObjectPtr<URigVMFunctionReferenceNode>& Reference : References)
 					{
@@ -2301,7 +2301,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 							continue;
 						}
 						
-						if (TRigVMAssetInterfacePtr FunctionUserBlueprint = IRigVMAssetInterface::GetInterfaceOuter(RefNode))
+						if (FRigVMAssetInterfacePtr FunctionUserBlueprint = IRigVMAssetInterface::GetInterfaceOuter(RefNode))
 						{
 							BlueprintsToRefresh.AddUnique(FunctionUserBlueprint);
 						}
@@ -2316,7 +2316,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		}
 	}
 
-	for (TRigVMAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)
+	for (FRigVMAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)
 	{
 		RigVMBlueprint->OnRigVMRegistryChanged();
 		(void)RigVMBlueprint->MarkPackageDirty();
@@ -2328,7 +2328,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		Graph->NotifyGraphChanged();
 	}
 
-	for (TRigVMAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)
+	for (FRigVMAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)
 	{
 		// this should make sure variables in BP are updated with the latest struct object
 		// otherwise RigVMCompiler validation would complain about variable type - pin type mismatch
@@ -2369,7 +2369,7 @@ TArray<FRigVMEditorModule::FRigVMEditorToolbarExtender>& FRigVMEditorModule::Get
 	return RigVMEditorToolbarExtenders;
 }
 
-void FRigVMEditorModule::CreateRootGraphIfRequired(TRigVMAssetInterfacePtr InBlueprint) const
+void FRigVMEditorModule::CreateRootGraphIfRequired(FRigVMAssetInterfacePtr InBlueprint) const
 {
 	if(InBlueprint == nullptr)
 	{
@@ -2401,7 +2401,7 @@ void FRigVMEditorModule::CreateRootGraphIfRequired(TRigVMAssetInterfacePtr InBlu
 
 void FRigVMEditorModule::HandleNewBlueprintCreated(UBlueprint* InBlueprint)
 {
-	CreateRootGraphIfRequired(TRigVMAssetInterfacePtr(InBlueprint));
+	CreateRootGraphIfRequired(FRigVMAssetInterfacePtr(InBlueprint));
 }
 
 bool FRigVMEditorModule::ShowWorkflowOptionsDialog(URigVMUserWorkflowOptions* InOptions) const

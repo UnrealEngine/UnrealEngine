@@ -11,7 +11,7 @@
 #include "Widgets/SRigVMVariableMappingWidget.h"
 #include "ControlRigTrait.h"
 #include "RigVMBlueprintGeneratedClass.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Engine/SkeletalMesh.h"
 #include "IPropertyUtilities.h"
 #include "AnimNextRigVMAssetEditorData.h"

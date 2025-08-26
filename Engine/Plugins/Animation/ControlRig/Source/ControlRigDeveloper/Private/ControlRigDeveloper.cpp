@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigDeveloper.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigBlueprintCompiler.h"
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"

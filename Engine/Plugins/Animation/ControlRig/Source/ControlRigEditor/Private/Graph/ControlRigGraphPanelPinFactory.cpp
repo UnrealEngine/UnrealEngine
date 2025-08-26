@@ -126,7 +126,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin(UEdGraphPin* In
 
 FName FControlRigGraphPanelPinFactory::GetFactoryName() const
 {
-	return UControlRigBlueprint::ControlRigPanelNodeFactoryName;
+	return IControlRigAssetInterface::ControlRigPanelNodeFactoryName;
 }
 
 TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGraphPin* InPin) const
@@ -248,7 +248,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.ModelPin(ModelPin)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (const UControlRigBlueprint* Blueprint = RigGraph->GetTypedOuter<UControlRigBlueprint>())
+							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
 							{
 								FRigElementKey ElementKey;
 
@@ -268,8 +268,8 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 									}
 								}
 
-								const URigHierarchy* Hierarchy = Blueprint->Hierarchy;
-								if (UControlRig* ControlRig = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
+								const URigHierarchy* Hierarchy = Asset->GetHierarchy();
+								if (UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 								{
 									Hierarchy = ControlRig->GetHierarchy();
 								}
@@ -280,7 +280,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 								}
 
 								const FString MapHash = ElementKey.IsValid() ?
-									Blueprint->GetPathName() + TEXT("|") + ElementKey.ToString() :
+									Asset.GetObject()->GetPathName() + TEXT("|") + ElementKey.ToString() :
 									FName(NAME_None).ToString();
 
 								static TMap<FString, FCachedComponentNames> ComponentNameLists;
@@ -342,7 +342,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.ModelPin(ModelPin)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (const UControlRigBlueprint* Blueprint = RigGraph->GetTypedOuter<UControlRigBlueprint>())
+							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
 							{
 								FRigElementKey ControlKey;
 
@@ -368,8 +368,8 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 									}
 								}
 
-								const URigHierarchy* Hierarchy = Blueprint->Hierarchy;
-								if (UControlRig* ControlRig = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
+								const URigHierarchy* Hierarchy = Asset->GetHierarchy();
+								if (UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 								{
 									Hierarchy = ControlRig->GetHierarchy();
 								}
@@ -380,7 +380,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 								}
 
 								const FString MapHash = ControlKey.IsValid() ?
-									Blueprint->GetPathName() + TEXT("|") + ControlKey.Name.ToString() :
+									Asset.GetObject()->GetPathName() + TEXT("|") + ControlKey.Name.ToString() :
 									FName(NAME_None).ToString();
 
 								static TMap<FString, FCachedAnimationChannelNames> ChannelNameLists;
@@ -449,11 +449,11 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.EnableNameListCache(false)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (const UControlRigBlueprint* Blueprint = RigGraph->GetTypedOuter<UControlRigBlueprint>())
+							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
 							{
-								if(UControlRig* ControlRig = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
+								if(UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 								{
-									const FString MapHash = Blueprint->GetPathName();
+									const FString MapHash = Asset.GetObject()->GetPathName();
 									const int32 MetadataVersion = ControlRig->GetHierarchy()->GetMetadataVersion();
 									
 									ERigMetaDataNameSpace NameSpace = ERigMetaDataNameSpace::None;
@@ -542,11 +542,11 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.EnableNameListCache(false)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (const UControlRigBlueprint* Blueprint = RigGraph->GetTypedOuter<UControlRigBlueprint>())
+							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
 							{
-								if(UControlRig* ControlRig = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
+								if(UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 								{
-									const FString MapHash = Blueprint->GetPathName();
+									const FString MapHash = Asset.GetObject()->GetPathName();
 									const int32 MetadataTagVersion = ControlRig->GetHierarchy()->GetMetadataTagVersion(); 
 
 									ERigMetaDataNameSpace NameSpace = ERigMetaDataNameSpace::None;

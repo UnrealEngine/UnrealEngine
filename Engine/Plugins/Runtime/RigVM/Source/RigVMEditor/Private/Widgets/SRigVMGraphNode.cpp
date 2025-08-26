@@ -1140,7 +1140,7 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 
 	URigVMHost* ActiveObject = Cast<URigVMHost>(K2Context->ActiveObjectBeingDebugged);
 	URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
-	TRigVMAssetInterfacePtr RigBlueprint = K2Context->SourceBlueprint;
+	FRigVMAssetInterfacePtr RigBlueprint = K2Context->SourceBlueprint;
 
 	// Display any pending latent actions
 	if (ActiveObject && RigBlueprint && RigGraphNode)

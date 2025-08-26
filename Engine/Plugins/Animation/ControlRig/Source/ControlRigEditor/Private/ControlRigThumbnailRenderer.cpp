@@ -24,21 +24,21 @@ UControlRigThumbnailRenderer::UControlRigThumbnailRenderer(const FObjectInitiali
 
 bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
-	if (UControlRigBlueprint* InRigBlueprint = Cast<UControlRigBlueprint>(Object))
+	if (FControlRigAssetInterfacePtr InRigBlueprint = Object)
 	{
 		if(InRigBlueprint->GetRigModuleIcon())
 		{
 			return true;
 		}
 		
-		USkeletalMesh* SkeletalMesh = InRigBlueprint->PreviewSkeletalMesh.Get();
+		USkeletalMesh* SkeletalMesh = InRigBlueprint->GetPreviewSkeletalMesh().Get();
 		int32 MissingMeshCount = 0;
 
-		for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : InRigBlueprint->ShapeLibraries)
+		for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : InRigBlueprint->GetShapeLibraries())
 		{
 			if (ShapeLibrary.IsValid())
 			{
-				InRigBlueprint->Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
+				InRigBlueprint->GetHierarchy()->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
 				{
 					if (const FControlRigShapeDefinition* ShapeDef = ShapeLibrary->GetShapeByName(ControlElement->Settings.ShapeName))
 					{
@@ -62,7 +62,7 @@ void UControlRigThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint3
 {
 	RigBlueprint = nullptr;
 
-	if (UControlRigBlueprint* InRigBlueprint = Cast<UControlRigBlueprint>(Object))
+	if (FControlRigAssetInterfacePtr InRigBlueprint = Object)
 	{
 		if(UTexture2D* ModuleIcon = InRigBlueprint->GetRigModuleIcon())
 		{
@@ -70,10 +70,10 @@ void UControlRigThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint3
 			return;
 		}
 		
-		UObject* ObjectToDraw = InRigBlueprint->PreviewSkeletalMesh.Get();
+		UObject* ObjectToDraw = InRigBlueprint->GetPreviewSkeletalMesh().Get();
 		if(ObjectToDraw == nullptr)
 		{
-			ObjectToDraw = InRigBlueprint;
+			ObjectToDraw = InRigBlueprint.GetObject();
 		}
 
 		RigBlueprint = InRigBlueprint;
@@ -94,7 +94,7 @@ void UControlRigThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint3
 void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Object, UWorld* PreviewWorld)
 {
 	TSharedRef<FSkeletalMeshThumbnailScene> ThumbnailScene = ThumbnailSceneCache.EnsureThumbnailScene(Object);
-	if (ThumbnailScene->GetPreviewActor() && RigBlueprint && !RigBlueprint->ShapeLibraries.IsEmpty() && RigBlueprint->GeneratedClass)
+	if (ThumbnailScene->GetPreviewActor() && RigBlueprint && !RigBlueprint->GetShapeLibraries().IsEmpty() && RigBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass())
 	{
 		if(RigBlueprint->GetRigModuleIcon())
 		{
@@ -104,7 +104,7 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 		UControlRig* ControlRig = nullptr;
 
 		// reuse the current control rig if possible
-		UControlRig* CDO = Cast<UControlRig>(RigBlueprint->GeneratedClass->GetDefaultObject(true /* create if needed */));
+		UControlRig* CDO = Cast<UControlRig>(RigBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass()->GetDefaultObject(true /* create if needed */));
 
 		TArray<UObject*> ArchetypeInstances;
 		CDO->GetArchetypeInstances(ArchetypeInstances);

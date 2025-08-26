@@ -37,7 +37,7 @@ class FTransaction;
 class SGraphEditor;
 class FPreviewScene;
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FRigVMEditorClosed, const IRigVMEditor*, TRigVMAssetInterfacePtr);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FRigVMEditorClosed, const IRigVMEditor*, FRigVMAssetInterfacePtr);
 
 
 /* Enums to use when grouping the blueprint members in the list panel. The order here will determine the order in the list */
@@ -105,8 +105,8 @@ public:
 
 	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() = 0;
 	UE_DEPRECATED(5.7, "Plase use GetRigVMAsset")
-	virtual URigVMBlueprint* GetRigVMBlueprint() const { return Cast<URigVMBlueprint>(GetRigVMAsset().GetObject()); }
-	virtual TRigVMAssetInterfacePtr GetRigVMAsset() const = 0;
+	virtual URigVMBlueprint* GetRigVMBlueprint() const { return Cast<URigVMBlueprint>(GetRigVMAssetInterface().GetObject()); }
+	virtual FRigVMAssetInterfacePtr GetRigVMAssetInterface() const = 0;
 	virtual const TArray< UObject* >* GetObjectsCurrentlyBeingEdited() const = 0;
 	virtual URigVMHost* GetRigVMHost() const = 0;
 
@@ -186,7 +186,7 @@ protected:
 	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const = 0;
 	virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable = false, const bool bInUseSmallToolbarIcons = false, const TOptional<EAssetOpenMethod>& InOpenMethod = TOptional<EAssetOpenMethod>()) = 0;
 	virtual void CreateEditorToolbar() = 0;
-	virtual void CommonInitialization(const TArray<TRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) = 0;
+	virtual void CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) = 0;
 	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const = 0;
 	virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode) = 0;
 	virtual void RegenerateMenusAndToolbars() = 0;
@@ -262,13 +262,13 @@ public:
 	 * @param	InitToolkitHost			When Mode is WorldCentric, this is the level editor instance to spawn this editor within
 	 * @param	InRigVMBlueprint	The blueprint object to start editing.
 	 */
-	UE_API virtual void InitRigVMEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, TRigVMAssetInterfacePtr InRigVMBlueprint);
+	UE_API virtual void InitRigVMEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMAssetInterfacePtr InRigVMBlueprint);
 
 	static UE_API FRigVMEditorBase* GetFromAssetEditorInstance(IAssetEditorInstance* Instance);
 	// returns the blueprint being edited
 	UE_DEPRECATED(5.7, "Please use GetRigVMAsset")
 	UE_API virtual URigVMBlueprint* GetRigVMBlueprint() const override;
-	UE_API virtual TRigVMAssetInterfacePtr GetRigVMAsset() const override;
+	UE_API virtual FRigVMAssetInterfacePtr GetRigVMAssetInterface() const override;
 	
 	UE_API void HandleJumpToHyperlink(const UObject* InSubject);
 
@@ -437,7 +437,7 @@ protected:
 	UE_API void OnPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent);
 	UE_API virtual void OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent);
 	UE_API void OnRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier& InFunction, URigVMController* InTargetController, IRigVMGraphFunctionHost* InTargetFunctionHost, bool bForce);
-	UE_API FRigVMController_BulkEditResult OnRequestBulkEditDialog(TRigVMAssetInterfacePtr InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
+	UE_API FRigVMController_BulkEditResult OnRequestBulkEditDialog(FRigVMAssetInterfacePtr InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
 	UE_API bool OnRequestBreakLinksDialog(TArray<URigVMLink*> InLinks);
 	UE_API TRigVMTypeIndex OnRequestPinTypeSelectionDialog(const TArray<TRigVMTypeIndex>& InTypes);
 
@@ -528,10 +528,10 @@ protected:
 	/** Update stale watch pins */
 	UE_API void UpdateStaleWatchedPins();
 	
-	UE_API virtual void HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint);
+	UE_API virtual void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint);
 	UE_API void HandleVariableDroppedFromBlueprint(UObject* InSubject, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition);
 	UE_API void OnGraphNodeClicked(URigVMEdGraphNode* InNode, const FGeometry& InNodeGeometry, const FPointerEvent& InMouseEvent);
-	UE_API void OnNodeDoubleClicked(TRigVMAssetInterfacePtr InBlueprint, URigVMNode* InNode);
+	UE_API void OnNodeDoubleClicked(FRigVMAssetInterfacePtr InBlueprint, URigVMNode* InNode);
 	UE_API void OnGraphImported(UEdGraph* InEdGraph);
 	UE_API bool OnActionMatchesName(FEdGraphSchemaAction* InAction, const FName& InName) const;
 	UE_API void FrameSelection();

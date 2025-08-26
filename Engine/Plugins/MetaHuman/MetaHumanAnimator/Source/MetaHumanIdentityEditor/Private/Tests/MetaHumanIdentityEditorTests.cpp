@@ -19,7 +19,7 @@
 #include "MetaHumanIdentityViewportSettings.h"
 
 #include "SkelMeshDNAReader.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "DNAAsset.h"
 
 

@@ -251,7 +251,7 @@ void SRigVMBulkEditWidget::Tick(const FGeometry& AllottedGeometry, const double 
 				const TSharedRef<FRigVMTreePhase>& Phase = GetActivePhase();
 
 				TSharedPtr<TGuardValue<FRigVMReportDelegate>> ReportDelegateGuard; 
-				if(TRigVMAssetInterfacePtr Blueprint = Task->GetRigVMAsset(Phase))
+				if(FRigVMAssetInterfacePtr Blueprint = Task->GetRigVMAsset(Phase))
 				{
 					ReportDelegateGuard = MakeShareable(new TGuardValue<FRigVMReportDelegate>(
 						Blueprint->GetVMCompileSettings().ASTSettings.ReportDelegate,

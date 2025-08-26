@@ -110,7 +110,7 @@ const URigVMBlueprint* URigVMEdGraph::GetBlueprintDefaultObject() const
 	return Cast<URigVMBlueprint>(GetAssetDefaultObject().GetObject());
 }
 
-const TRigVMAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
+const FRigVMAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
 {
 	if(RigVMBlueprintClass)
 	{
@@ -126,13 +126,13 @@ const TRigVMAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
 void URigVMEdGraph::SetBlueprintClass(const UClass* InClass)
 {
 	RigVMBlueprintClass = InClass;
-	if(const TRigVMAssetInterfacePtr Blueprint = GetAssetDefaultObject())
+	if(const FRigVMAssetInterfacePtr Blueprint = GetAssetDefaultObject())
 	{
 		Schema = Blueprint->GetRigVMClientHost()->GetRigVMEdGraphSchemaClass();
 	}
 }
 
-void URigVMEdGraph::InitializeFromAsset(TRigVMAssetInterfacePtr InBlueprint)
+void URigVMEdGraph::InitializeFromAsset(FRigVMAssetInterfacePtr InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -1017,7 +1017,7 @@ void URigVMEdGraph::AddLocalVariableSearchMetaDataInfo(const FName InVariableNam
 	}
 }
 
-TRigVMAssetInterfacePtr URigVMEdGraph::GetAsset() const
+FRigVMAssetInterfacePtr URigVMEdGraph::GetAsset() const
 {
 	if (URigVMEdGraph* OuterGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{

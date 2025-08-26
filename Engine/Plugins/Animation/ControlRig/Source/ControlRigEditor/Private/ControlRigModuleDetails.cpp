@@ -10,7 +10,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "ModularRigController.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigEditorStyle.h"
 #include "ControlRigElementDetails.h"
 #include "Graph/ControlRigGraph.h"

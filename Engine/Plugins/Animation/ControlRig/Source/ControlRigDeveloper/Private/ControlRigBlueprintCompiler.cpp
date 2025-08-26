@@ -2,7 +2,7 @@
 
 #include "ControlRigBlueprintCompiler.h"
 #include "ControlRig.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 
 bool FControlRigBlueprintCompiler::CanCompile(const UBlueprint* Blueprint)

@@ -2,7 +2,6 @@
 
 #include "Editor/ControlRigContextMenuContext.h"
 
-#include "ControlRigBlueprint.h"
 #include "Editor/ControlRigEditor.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -29,11 +28,11 @@ void UControlRigContextMenuContext::Init(TWeakPtr<IControlRigBaseEditor> InContr
 	MenuSpecificContext = InMenuSpecificContext;
 }
 
-UControlRigBlueprint* UControlRigContextMenuContext::GetControlRigBlueprint() const
+FControlRigAssetInterfacePtr UControlRigContextMenuContext::GetControlRigAssetInterface() const
 {
 	if (const TSharedPtr<IControlRigBaseEditor> Editor = WeakControlRigEditor.Pin())
 	{
-		return Editor->GetControlRigBlueprint();
+		return Editor->GetControlRigAssetInterface();
 	}
 	
 	return nullptr;
@@ -41,7 +40,7 @@ UControlRigBlueprint* UControlRigContextMenuContext::GetControlRigBlueprint() co
 
 UControlRig* UControlRigContextMenuContext::GetControlRig() const
 {
-	if (UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
+	if (FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
 		if (UControlRig* ControlRig = Cast<UControlRig>(RigBlueprint->GetObjectBeingDebugged()))
 		{

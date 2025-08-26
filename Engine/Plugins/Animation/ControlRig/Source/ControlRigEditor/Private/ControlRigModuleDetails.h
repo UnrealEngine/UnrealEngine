@@ -7,7 +7,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "ControlRig.h"
 #include "ModularRig.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRigElementDetails.h"
 #include "Editor/ControlRigWrapperObject.h"
 #include "Styling/SlateTypes.h"

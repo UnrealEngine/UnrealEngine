@@ -32,16 +32,16 @@ TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if (TRigVMAssetInterfacePtr Blueprint = (*Objects)[0])
+		if (FRigVMAssetInterfacePtr Blueprint = (*Objects)[0])
 		{
 			return MakeShareable(new FRigVMVariableDetailCustomization(InEditor, Blueprint));
 		}
 	}
 
-	return MakeShareable(new FRigVMVariableDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, TRigVMAssetInterfacePtr(nullptr)));
+	return MakeShareable(new FRigVMVariableDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMAssetInterfacePtr(nullptr)));
 }
 
-FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, TRigVMAssetInterfacePtr Blueprint)
+FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, FRigVMAssetInterfacePtr Blueprint)
 		: EditorPtr(InEditor)
 		, BlueprintPtr(Blueprint)
 {}
@@ -107,7 +107,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 
 			if (const URigVMEdGraphSchema* RigVMSchema = Cast<URigVMEdGraphSchema>(Schema))
 			{
-				TRigVMAssetInterfacePtr AssetPtr = BlueprintPtr.GetObject();
+				FRigVMAssetInterfacePtr AssetPtr = BlueprintPtr.GetObject();
 				NameValidator = RigVMSchema->GetNameValidator(AssetPtr, CachedVariableName, nullptr);
 			}
 		}
@@ -539,7 +539,7 @@ void FRigVMVariableDetailCustomization::PopulateCategories()
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	auto IsNewCategorySource = [&](const FText& NewCategory)
 	{
@@ -624,7 +624,7 @@ void FRigVMVariableDetailCustomization::OnVarNameCommitted(const FText& InNewNam
 	ERigVMExplorerElementType::Type SelectedType = Explorer->GetSelectedType();
 	if (SelectedType == ERigVMExplorerElementType::Variable)
 	{
-		TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+		FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 		Blueprint->Modify();
 		Interface->RenameMemberVariable(CachedVariableName, *InNewName.ToString());
 	}
@@ -644,7 +644,7 @@ FEdGraphPinType FRigVMVariableDetailCustomization::OnGetVarType() const
 	{
 		return Type;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -680,7 +680,7 @@ void FRigVMVariableDetailCustomization::OnVarTypeChanged(const FEdGraphPinType& 
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -752,7 +752,7 @@ FText FRigVMVariableDetailCustomization::OnGetTooltipText() const
 	{
 		return ToolTip;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -790,7 +790,7 @@ void FRigVMVariableDetailCustomization::OnTooltipTextCommitted(const FText& NewT
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -840,7 +840,7 @@ FText FRigVMVariableDetailCustomization::OnGetCategoryText() const
 	{
 		return FText();
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	if (CachedVariableName != NAME_None)
 	{
@@ -874,7 +874,7 @@ void FRigVMVariableDetailCustomization::OnCategoryTextCommitted(const FText& New
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (InTextCommit == ETextCommit::OnEnter || InTextCommit == ETextCommit::OnUserMovedFocus)
 	{
@@ -898,7 +898,7 @@ void FRigVMVariableDetailCustomization::OnCategorySelectionChanged(TSharedPtr<FT
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (ProposedSelection.IsValid() && CachedVariableName != NAME_None)
 	{
@@ -926,7 +926,7 @@ void FRigVMVariableDetailCustomization::OnExposedToSpawnChanged(ECheckBoxState I
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (CachedVariableName != NAME_None)
 	{
@@ -952,7 +952,7 @@ void FRigVMVariableDetailCustomization::OnPrivateChanged(ECheckBoxState InNewSta
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (CachedVariableName != NAME_None)
 	{
@@ -978,7 +978,7 @@ void FRigVMVariableDetailCustomization::OnExposedToCinematicsChanged(ECheckBoxSt
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	// Toggle the flag on the blueprint's version of the variable description, based on state
 	const bool bExposeToCinematics = (InNewState == ECheckBoxState::Checked);
@@ -997,7 +997,7 @@ FText FRigVMVariableDetailCustomization::OnGetMetaKeyValue(FName Key) const
 	{
 		return FText();
 	}
-	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
+	FRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (CachedVariableName != NAME_None)
 	{

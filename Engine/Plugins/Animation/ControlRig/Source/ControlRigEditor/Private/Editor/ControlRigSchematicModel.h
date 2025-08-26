@@ -5,7 +5,7 @@
 #include "ModularRigModel.h"
 #include "SchematicGraphPanel/SSchematicGraphPanel.h"
 #include "Rigs/RigHierarchyDefines.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Input/DragAndDrop.h"
 
 class IControlRigBaseEditor;
@@ -133,7 +133,7 @@ private:
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
-	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 
 	TArray<FGuid> TemporaryNodeGuids;

@@ -106,7 +106,7 @@ void SRigVMEditorSelectedDebugObjectWidget::Construct(const FArguments& InArgs, 
 
 void SRigVMEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
+	if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 	{
 		if (UObject* Object = Blueprint->GetObjectBeingDebugged())
 		{
@@ -147,7 +147,7 @@ const FString& SRigVMEditorSelectedDebugObjectWidget::GetDebugAllWorldsString() 
 
 void SRigVMEditorSelectedDebugObjectWidget::OnRefresh()
 {
-	if (GetRigVMAsset())
+	if (GetRigVMAssetInterface())
 	{
 		GenerateDebugWorldNames(false);
 		GenerateDebugObjectInstances(false);
@@ -315,7 +315,7 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 		{
 			// Experimental new path for debug object discovery
 			bool bIncludeDerivedClasses = true;
-			TArray<UObject*> BlueprintInstances = GetRigVMAsset()->GetArchetypeInstances(false, bIncludeDerivedClasses);
+			TArray<UObject*> BlueprintInstances = GetRigVMAssetInterface()->GetArchetypeInstances(false, bIncludeDerivedClasses);
 			
 			for (auto It = BlueprintInstances.CreateIterator(); It; ++It)
 			{
@@ -469,8 +469,8 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 
 TSharedPtr<FRigVMDebugObjectInstance> SRigVMEditorSelectedDebugObjectWidget::GetDebugObjectInstance() const
 {
-	check(GetRigVMAsset());
-	const FString& PathToDebug = GetRigVMAsset()->GetObjectBeingDebuggedPath();
+	check(GetRigVMAssetInterface());
+	const FString& PathToDebug = GetRigVMAssetInterface()->GetObjectBeingDebuggedPath();
 	if (!PathToDebug.IsEmpty())
 	{
 		for (int32 ObjectIndex = 0; ObjectIndex < DebugObjects.Num(); ++ObjectIndex)
@@ -492,10 +492,10 @@ TSharedPtr<FRigVMDebugObjectInstance> SRigVMEditorSelectedDebugObjectWidget::Get
 
 TSharedPtr<FString> SRigVMEditorSelectedDebugObjectWidget::GetDebugWorldName() const
 {
-	check(GetRigVMAsset());
+	check(GetRigVMAssetInterface());
 	if (ensure(DebugWorlds.Num() == DebugWorldNames.Num()))
 	{
-		UWorld* DebugWorld = GetRigVMAsset()->GetWorldBeingDebugged();
+		UWorld* DebugWorld = GetRigVMAssetInterface()->GetWorldBeingDebugged();
 		if (DebugWorld != nullptr)
 		{
 			for (int32 WorldIndex = 0; WorldIndex < DebugWorlds.Num(); ++WorldIndex)
@@ -526,9 +526,9 @@ void SRigVMEditorSelectedDebugObjectWidget::DebugWorldSelectionChanged(TSharedPt
 		{
 			if (DebugWorldNames[WorldIdx] == NewSelection)
 			{
-				GetRigVMAsset()->SetWorldBeingDebugged(DebugWorlds[WorldIdx].Get());
+				GetRigVMAssetInterface()->SetWorldBeingDebugged(DebugWorlds[WorldIdx].Get());
 
-				GetRigVMAsset()->SetObjectBeingDebugged(nullptr);
+				GetRigVMAssetInterface()->SetObjectBeingDebugged(nullptr);
 				LastObjectObserved.Reset();
 
 				GenerateDebugObjectInstances(false);
@@ -543,7 +543,7 @@ void SRigVMEditorSelectedDebugObjectWidget::DebugObjectSelectionChanged(TSharedP
 	if (NewSelection != GetDebugObjectInstance() && NewSelection.IsValid())
 	{
 		UObject* DebugObj = NewSelection->ObjectPtr.Get();
-		GetRigVMAsset()->SetObjectBeingDebugged(DebugObj);
+		GetRigVMAssetInterface()->SetObjectBeingDebugged(DebugObj);
 
 		if (TSharedPtr<IRigVMEditor> SharedBlueprintEditor = Editor.Pin())
 		{
@@ -556,8 +556,8 @@ void SRigVMEditorSelectedDebugObjectWidget::DebugObjectSelectionChanged(TSharedP
 
 bool SRigVMEditorSelectedDebugObjectWidget::IsDebugObjectSelected() const
 {
-	check(GetRigVMAsset());
-	if (UObject* DebugObj = GetRigVMAsset()->GetObjectBeingDebugged())
+	check(GetRigVMAssetInterface());
+	if (UObject* DebugObj = GetRigVMAssetInterface()->GetObjectBeingDebugged())
 	{
 		if (AActor* Actor = Cast<AActor>(DebugObj))
 		{
@@ -569,7 +569,7 @@ bool SRigVMEditorSelectedDebugObjectWidget::IsDebugObjectSelected() const
 
 void SRigVMEditorSelectedDebugObjectWidget::SelectedDebugObject_OnClicked()
 {
-	if (UObject* DebugObj = GetRigVMAsset()->GetObjectBeingDebugged())
+	if (UObject* DebugObj = GetRigVMAssetInterface()->GetObjectBeingDebugged())
 	{
 		if (AActor* Actor = Cast<AActor>(DebugObj))
 		{
@@ -745,9 +745,9 @@ void SRigVMEditorSelectedDebugObjectWidget::AddDebugObject(UObject* TestObject, 
 	DebugObjects.Add(NewInstance);
 }
 
-TRigVMAssetInterfacePtr SRigVMEditorSelectedDebugObjectWidget::GetRigVMAsset() const
+FRigVMAssetInterfacePtr SRigVMEditorSelectedDebugObjectWidget::GetRigVMAssetInterface() const
 {
-	return Editor.Pin()->GetRigVMAsset();
+	return Editor.Pin()->GetRigVMAssetInterface();
 }
 
 TSharedRef<SWidget> SRigVMEditorSelectedDebugObjectWidget::CreateDebugObjectItemWidget(TSharedPtr<FRigVMDebugObjectInstance> InItem)
@@ -775,7 +775,7 @@ FText SRigVMEditorSelectedDebugObjectWidget::GetSelectedDebugObjectTextLabel() c
 	{
 		Label = DebugInstance->ObjectLabel;
 
-		TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+		FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 		if (Blueprint != nullptr)
 		{
 			UObject* DebugObj = Blueprint->GetObjectBeingDebugged();

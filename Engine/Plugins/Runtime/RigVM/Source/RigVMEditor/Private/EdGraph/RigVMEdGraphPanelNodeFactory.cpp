@@ -21,7 +21,7 @@ TSharedPtr<SGraphNode> FRigVMEdGraphPanelNodeFactory::CreateNode(UEdGraphNode* N
 	// we need to check if this is the right factory for the implementation
 	if(const URigVMEdGraph* EdGraph = Node->GetTypedOuter<URigVMEdGraph>())
 	{
-		if(const TRigVMAssetInterfacePtr Blueprint = EdGraph->GetAssetDefaultObject())
+		if(const FRigVMAssetInterfacePtr Blueprint = EdGraph->GetAssetDefaultObject())
 		{
 			if(Blueprint->GetPanelNodeFactoryName() != GetFactoryName())
 			{

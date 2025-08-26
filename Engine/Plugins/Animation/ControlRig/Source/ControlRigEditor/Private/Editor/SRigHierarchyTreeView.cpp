@@ -21,7 +21,7 @@
 #include "Rigs/RigHierarchyController.h"
 #include "Styling/AppStyle.h"
 #include "Algo/Sort.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 
 #define LOCTEXT_NAMESPACE "SRigHierarchyTreeView"
 

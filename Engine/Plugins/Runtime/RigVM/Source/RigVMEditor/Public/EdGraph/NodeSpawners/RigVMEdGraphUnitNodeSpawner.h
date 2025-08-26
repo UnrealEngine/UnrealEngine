@@ -40,7 +40,7 @@ public:
 	UE_API virtual URigVMEdGraphNode* Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const override;
 	// URigVMEdGraphNodeSpawner interface
 	
-	static UE_API void HookupMutableNode(URigVMNode* InModelNode, TRigVMAssetInterfacePtr InRigBlueprint);
+	static UE_API void HookupMutableNode(URigVMNode* InModelNode, FRigVMAssetInterfacePtr InRigBlueprint);
 
 private:
 	/** The unit type we will spawn */
@@ -48,7 +48,7 @@ private:
 
 	FName MethodName;
 
-	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, TRigVMAssetInterfacePtr Blueprint, UScriptStruct* StructTemplate, const
+	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, FRigVMAssetInterfacePtr Blueprint, UScriptStruct* StructTemplate, const
 	                                           FName& InMethodName, FVector2D Location);
 
 	friend class UEngineTestControlRig;

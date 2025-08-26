@@ -115,7 +115,7 @@ TArray<TSharedPtr<FString>>& SRigVMGraphPinVariableName::GetVariableNames()
 				}
 			}
 
-			if (TRigVMAssetInterfacePtr Blueprint = ModelNode->GetGraph()->GetOuter())
+			if (FRigVMAssetInterfacePtr Blueprint = ModelNode->GetGraph()->GetOuter())
 			{
 				for (FRigVMGraphVariableDescription& BPVariable : Blueprint->GetAssetVariables())
 				{

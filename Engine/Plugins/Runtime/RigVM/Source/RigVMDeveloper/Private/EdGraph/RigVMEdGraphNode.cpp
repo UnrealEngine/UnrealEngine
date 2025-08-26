@@ -131,7 +131,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 				if (SubTitle.Len() == 0)
 				{
-					if(TRigVMAssetInterfacePtr Blueprint = GetAsset())
+					if(FRigVMAssetInterfacePtr Blueprint = GetAsset())
 					{
 						const FName VariableName = VariableNode->GetVariableName();
 						for(const FRigVMGraphVariableDescription& NewVariable : Blueprint->GetAssetVariables())
@@ -248,7 +248,7 @@ void URigVMEdGraphNode::ReconstructNode_Internal(bool bForce)
 	// Maintain watches up to date
 	if (const URigVMNode* Node = GetModelNode())
 	{
-		TRigVMAssetInterfacePtr RigVMBlueprint = GetAsset();
+		FRigVMAssetInterfacePtr RigVMBlueprint = GetAsset();
 		for (UEdGraphPin* NewPin : Pins)
 		{
 			const FString PinName = NewPin->GetName();
@@ -371,7 +371,7 @@ void URigVMEdGraphNode::DestroyPinList(TArray<UEdGraphPin*>& InPins)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	const TRigVMAssetInterfacePtr Blueprint = GetAsset();
+	const FRigVMAssetInterfacePtr Blueprint = GetAsset();
 	bool bNotify = false;
 	if (Blueprint != nullptr)
 	{
@@ -1826,7 +1826,7 @@ void URigVMEdGraphNode::GetNodeContextMenuActions(class UToolMenu* Menu, class U
 {
 #if WITH_EDITOR
 	const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(GetSchema());
-	if(const TRigVMAssetInterfacePtr Blueprint = GetAsset())
+	if(const FRigVMAssetInterfacePtr Blueprint = GetAsset())
 	{
 		return Blueprint->GetEditorModule()->GetContextMenuActions(Schema, Menu, Context);
 	}
@@ -1924,7 +1924,7 @@ URigVMBlueprint* URigVMEdGraphNode::GetBlueprint() const
 	return nullptr;
 }
 
-TRigVMAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
+FRigVMAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
 {
 	if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetOuter()))
 	{
@@ -2297,7 +2297,7 @@ void URigVMEdGraphNode::UpdateVisualSettings()
 	
 	if(const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
-		if(const TRigVMAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
+		if(const FRigVMAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
 		{
 			bEnableProfiling = RigBlueprint->GetVMRuntimeSettings().bEnableProfiling;
 			if (bEnableProfiling.Get(false))

@@ -28,7 +28,7 @@
 FControlRigLegacyEditorMode::FControlRigLegacyEditorMode(const TSharedRef<FControlRigLegacyEditor>& InControlRigEditor, bool bCreateDefaultLayout)
 	: FBlueprintEditorApplicationMode(InControlRigEditor.ToSharedPtr(), FControlRigEditorModes::ControlRigEditorMode, FControlRigEditorModes::GetLocalizedMode, false, false)
 {
-	ControlRigBlueprintPtr = InControlRigEditor->GetControlRigBlueprint(); 
+	ControlRigBlueprintPtr = Cast<UControlRigBlueprint>(InControlRigEditor->GetControlRigAssetInterface().GetObject()); 
 
 	TabFactories.RegisterFactory(MakeShared<FRigHierarchyTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMExecutionStackTabSummoner>(InControlRigEditor));
@@ -262,7 +262,7 @@ void FModularRigLegacyEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> I
 FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>& InControlRigEditor, bool bCreateDefaultLayout)
 	: FRigVMNewEditorMode(InControlRigEditor)
 {
-	ControlRigBlueprintPtr = InControlRigEditor->GetControlRigBlueprint();
+	ControlRigBlueprintPtr = InControlRigEditor->GetControlRigAssetInterface();
 	
 	TabFactories.RegisterFactory(MakeShared<FRigHierarchyTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigCurveContainerTabSummoner>(InControlRigEditor));

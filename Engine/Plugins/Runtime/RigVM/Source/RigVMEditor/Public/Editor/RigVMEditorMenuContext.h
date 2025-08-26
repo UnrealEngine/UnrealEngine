@@ -66,7 +66,7 @@ public:
     UE_API URigVMBlueprint* GetRigVMBlueprint() const;
 
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
-	UE_API TScriptInterface<IRigVMAssetInterface> GetRigVMAsset() const;
+	UE_API TScriptInterface<IRigVMAssetInterface> GetRigVMAssetInterface() const;
 	
 	/** Get the active rigvm host instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)

@@ -152,7 +152,7 @@ URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const F
 	MenuCategory = FText::FromString(Category);
 	MenuKeywords = FText::FromString(InPublicFunction.Keywords);
 
-	if(const TRigVMAssetInterfacePtr ReferencedBlueprint = InAssetData.FastGetAsset(false))
+	if(const FRigVMAssetInterfacePtr ReferencedBlueprint = InAssetData.FastGetAsset(false))
 	{
 		if(const URigVMFunctionLibrary* FunctionLibrary = ReferencedBlueprint->GetLocalFunctionLibrary())
 		{
@@ -234,7 +234,7 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* Pa
 			{
 				if (BlueprintObj->Implements<URigVMAssetInterface>())
 				{
-					TRigVMAssetInterfacePtr Blueprint = BlueprintObj;
+					FRigVMAssetInterfacePtr Blueprint = BlueprintObj;
 					ReferencedPublicFunctionHeader = Blueprint->GetLocalFunctionLibrary()->FindFunction(ReferencedPublicFunctionHeader.Name)->GetFunctionHeader();
 				}
 			}
@@ -251,7 +251,7 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* Pa
 		}
 #endif
 
-		TRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
+		FRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 		NewNode = SpawnNode(ParentGraph, Blueprint, ReferencedPublicFunctionHeader, Location);
 	}
 	else
@@ -269,7 +269,7 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* Pa
 	return NewNode;
 }
 
-URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* ParentGraph, TRigVMAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location)
+URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* ParentGraph, FRigVMAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location)
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);

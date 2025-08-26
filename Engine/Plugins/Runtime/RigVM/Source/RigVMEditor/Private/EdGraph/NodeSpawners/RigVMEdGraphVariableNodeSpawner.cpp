@@ -22,7 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphVariableNodeSpawner"
 
-URigVMEdGraphVariableNodeSpawner::URigVMEdGraphVariableNodeSpawner(TRigVMAssetInterfacePtr InBlueprint, const FRigVMExternalVariable& InExternalVariable, bool bInIsGetter, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+URigVMEdGraphVariableNodeSpawner::URigVMEdGraphVariableNodeSpawner(FRigVMAssetInterfacePtr InBlueprint, const FRigVMExternalVariable& InExternalVariable, bool bInIsGetter, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 {
 	Blueprint = InBlueprint;
 	ExternalVariable = InExternalVariable;
@@ -39,7 +39,7 @@ URigVMEdGraphVariableNodeSpawner::URigVMEdGraphVariableNodeSpawner(TRigVMAssetIn
 }
 
 URigVMEdGraphVariableNodeSpawner::URigVMEdGraphVariableNodeSpawner(
-	TRigVMAssetInterfacePtr InBlueprint, URigVMGraph* InGraphOwner, const FRigVMGraphVariableDescription& InLocalVariable,
+	FRigVMAssetInterfacePtr InBlueprint, URigVMGraph* InGraphOwner, const FRigVMGraphVariableDescription& InLocalVariable,
 	bool bInIsGetter, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 		: URigVMEdGraphVariableNodeSpawner(InBlueprint, InLocalVariable.ToExternalVariable(), bInIsGetter, InMenuDesc, InCategory, InTooltip)
 {
@@ -98,7 +98,7 @@ URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* Paren
 	// First create a backing member for our node
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 	if(RigGraph == nullptr) return nullptr;
-	TRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
+	FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 	check(RigBlueprint);
 
 	FName MemberName = NAME_None;

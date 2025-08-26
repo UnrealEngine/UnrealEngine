@@ -136,7 +136,7 @@ double FRigVMEdGraphDisplaySettings::AggregateAverage(TArray<double>& InFrames, 
 	return InPrevious;
 }
 
-TRigVMAssetInterfacePtr IRigVMAssetInterface::GetInterfaceOuter(const UObject* InObject)
+FRigVMAssetInterfacePtr IRigVMAssetInterface::GetInterfaceOuter(const UObject* InObject)
 {
 	if (!InObject)
 	{
@@ -148,7 +148,7 @@ TRigVMAssetInterfacePtr IRigVMAssetInterface::GetInterfaceOuter(const UObject* I
 	{
 		if (Outer->Implements<URigVMAssetInterface>())
 		{
-			return TRigVMAssetInterfacePtr(Outer);
+			return FRigVMAssetInterfacePtr(Outer);
 		}
 		Outer = Outer->GetOuter();
 	}
@@ -157,7 +157,7 @@ TRigVMAssetInterfacePtr IRigVMAssetInterface::GetInterfaceOuter(const UObject* I
 
 FSoftObjectPath IRigVMAssetInterface::PreDuplicateAssetPath;
 FSoftObjectPath IRigVMAssetInterface::PreDuplicateHostPath;
-TArray<TRigVMAssetInterfacePtr> IRigVMAssetInterface::sCurrentlyOpenedRigVMBlueprints;
+TArray<FRigVMAssetInterfacePtr> IRigVMAssetInterface::sCurrentlyOpenedRigVMBlueprints;
 #if WITH_EDITOR
 FCriticalSection IRigVMAssetInterface::QueuedCompilerMessageDelegatesMutex;
 TArray<FOnRigVMReportCompilerMessage::FDelegate> IRigVMAssetInterface::QueuedCompilerMessageDelegates;
@@ -430,10 +430,10 @@ void IRigVMAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = GetRigVMClient();
 	if (RigVMClient->GetController(0) == nullptr)
 	{
-		const TArray<URigVMGraph*> Models = GetRigVMClientHost()->GetRigVMClient()->GetAllModels(true, false);
+		const TArray<URigVMGraph*> Models = RigVMClient->GetAllModels(true, false);
 		for(const URigVMGraph* Model : Models)
 		{
 			RigVMClient->GetOrCreateController(Model);
@@ -513,14 +513,11 @@ bool IRigVMAssetInterface::RequiresForceLoadMembers(UObject* InObject) const
 
 void IRigVMAssetInterface::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	PostEditChangeChainPropertySuper(PropertyChangedEvent);
 	PostEditChangeChainPropertyEvent.Broadcast(PropertyChangedEvent);
 }
 
 void IRigVMAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
 {
-	PostRenameSuper(OldOuter, OldName);
-
 	// Whenever the asset is renamed/moved, generated classes parented to the old package
 	// are not moved to the new package automatically (see FAssetRenameManager), so we
 	// have to manually perform the move/rename, to avoid invalid reference to the old package
@@ -543,8 +540,6 @@ void IRigVMAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
 
 void IRigVMAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
-	GetPreloadDependenciesSuper(OutDeps);
-
 	TArray<UClass*> ClassObjects = GetClassObjectsInPackage(GetPackage());
 
 	for (UClass* ClassObject : ClassObjects)
@@ -589,7 +584,7 @@ UObject* IRigVMAssetInterface::GetEditorObjectForRigVMGraph(const URigVMGraph* I
 				}
 
 				if ((RigGraph->ModelNodePath == InVMGraph->GetNodePath()) ||
-					(RigGraph->ModelNodePath.IsEmpty() && (GetRigVMClientHost()->GetRigVMClient()->GetDefaultModel() == InVMGraph)))
+					(RigGraph->ModelNodePath.IsEmpty() && (GetRigVMClient()->GetDefaultModel() == InVMGraph)))
 				{
 					return RigGraph;
 				}
@@ -604,7 +599,7 @@ URigVMGraph* IRigVMAssetInterface::GetRigVMGraphForEditorObject(UObject* InObjec
 {
 	if(URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InObject))
 	{
-		const FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
+		const FRigVMClient* RigVMClient = GetRigVMClient();
 		if (RigVMEdGraph->bIsFunctionDefinition)
 		{
 			if (URigVMLibraryNode* LibraryNode = RigVMClient->GetFunctionLibrary()->FindFunction(*RigVMEdGraph->ModelNodePath))
@@ -708,9 +703,9 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	// this delegate is used by the controller to retrieve the current bytecode of the VM
 	InControllerToConfigure->GetCurrentByteCodeDelegate.BindLambda([WeakThis]() -> const FRigVMByteCode* {
 
-		if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+		if (UObject* Object = WeakThis.Get())
 		{
-			if (TRigVMAssetInterfacePtr Asset = Object.Get())
+			if (FRigVMAssetInterfacePtr Asset = Object)
 			{
 				if (URigVM* VM = Asset->GetVM(false))
 				{
@@ -731,11 +726,11 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	// doesn't own the variables and can't create one itself.
 	InControllerToConfigure->SetupDefaultUnitNodeDelegates(TDelegate<FName(FRigVMExternalVariable, FString)>::CreateLambda(
 		[WeakThis](FRigVMExternalVariable InVariableToCreate, FString InDefaultValue) -> FName {
-			if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+			if (UObject* Object = WeakThis.Get())
 			{
 				if (Object->Implements<URigVMAssetInterface>())
 				{
-					TRigVMAssetInterfacePtr Asset = Object.Get();
+					FRigVMAssetInterfacePtr Asset = Object;
 					return Asset->AddHostMemberVariableFromExternal(InVariableToCreate, InDefaultValue);
 				}
 			}
@@ -746,15 +741,15 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	TWeakObjectPtr<URigVMController> WeakController = InControllerToConfigure;
 	InControllerToConfigure->RequestBulkEditDialogDelegate.BindLambda([WeakThis, WeakController](URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType) -> FRigVMController_BulkEditResult 
 	{
-		if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+		if (UObject* Object = WeakThis.Get())
 		{
-			if (TRigVMAssetInterfacePtr Asset = Object.Get())
+			if (FRigVMAssetInterfacePtr Asset = Object)
 			{
-				if (TStrongObjectPtr<URigVMController> Controller = WeakController.Pin())
+				if (URigVMController* Controller = WeakController.Get())
 				{
 					if(Asset->OnRequestBulkEditDialog().IsBound())
 					{
-						return Asset->OnRequestBulkEditDialog().Execute(Asset, Controller.Get(), InFunction, InEditType);
+						return Asset->OnRequestBulkEditDialog().Execute(Asset, Controller, InFunction, InEditType);
 					}
 				}
 			}
@@ -764,12 +759,12 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 
 	InControllerToConfigure->RequestBreakLinksDialogDelegate.BindLambda([WeakThis, WeakController](TArray<URigVMLink*> InLinks) -> bool 
 	{
-		if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+		if (UObject* Object = WeakThis.Get())
 		{
 			if (Object->Implements<URigVMAssetInterface>())
 			{
-				TRigVMAssetInterfacePtr BaseAsset = Object.Get();
-				if (TStrongObjectPtr<URigVMController> Controller = WeakController.Pin())
+				FRigVMAssetInterfacePtr BaseAsset = Object;
+				if (URigVMController* Controller = WeakController.Get())
 				{
 					if(BaseAsset->OnRequestBreakLinksDialog().IsBound())
 					{
@@ -783,11 +778,11 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 
 	InControllerToConfigure->RequestPinTypeSelectionDelegate.BindLambda([WeakThis](const TArray<TRigVMTypeIndex>& InTypes) -> TRigVMTypeIndex 
 	{
-		if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+		if (UObject* Object = WeakThis.Get())
 		{
 			if (Object->Implements<URigVMAssetInterface>())
 			{
-				TRigVMAssetInterfacePtr BaseAsset = Object.Get();
+				FRigVMAssetInterfacePtr BaseAsset = Object;
 				if(BaseAsset->OnRequestPinTypeSelectionDialog().IsBound())
 				{
 					return BaseAsset->OnRequestPinTypeSelectionDialog().Execute(InTypes);
@@ -799,11 +794,11 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 
 	InControllerToConfigure->RequestNewExternalVariableDelegate.BindLambda([WeakThis](FRigVMGraphVariableDescription InVariable, bool bInIsPublic, bool bInIsReadOnly) -> FName
 	{
-		if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+		if (UObject* Object = WeakThis.Get())
 		{
 			if (Object->Implements<URigVMAssetInterface>())
 			{
-				TRigVMAssetInterfacePtr BaseAsset = Object.Get();
+				FRigVMAssetInterfacePtr BaseAsset = Object;
 				TArray<FRigVMExternalVariable> ExternalVariables = BaseAsset->GetExternalVariables(true);
 				for (FRigVMExternalVariable& ExistingVariable : ExternalVariables)
 				{
@@ -828,11 +823,11 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 
 	InControllerToConfigure->RequestJumpToHyperlinkDelegate.BindLambda([WeakThis](const UObject* InSubject)
 	{
-		if (TStrongObjectPtr<UObject> Object = WeakThis.Pin())
+		if (UObject* Object = WeakThis.Get())
 		{
 			if (Object->Implements<URigVMAssetInterface>())
 			{
-				TRigVMAssetInterfacePtr BaseAsset = Object.Get();
+				FRigVMAssetInterfacePtr BaseAsset = Object;
 				if(BaseAsset->OnRequestJumpToHyperlink().IsBound())
 				{
 					BaseAsset->OnRequestJumpToHyperlink().Execute(InSubject);
@@ -1139,9 +1134,7 @@ void IRigVMAssetInterface::SerializeImpl(FArchive& Ar)
 
 void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
-	PreSaveSuper(ObjectSaveContext);
-
-	GetRigVMClientHost()->GetRigVMClient()->PreSave(ObjectSaveContext);
+	GetRigVMClient()->PreSave(ObjectSaveContext);
 
 	GetSupportedEventNames().Reset();
 	if (URigVM* VM = GetVM(true))
@@ -1186,7 +1179,7 @@ void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		}
 	}
 
-	IsReferencedObjectPathsStored() = true;
+	SetReferencedObjectPathsStored(true);
 #endif
 
 	GetFunctionReferenceNodeData() = GetReferenceNodeData();
@@ -1229,8 +1222,6 @@ void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void IRigVMAssetInterface::PostLoad()
 {
-	PostLoadSuper();
-
 	FRigVMRegistry::Get().RefreshEngineTypesIfRequired();
 
 	bVMRecompilationRequired = true;
@@ -1287,14 +1278,14 @@ void IRigVMAssetInterface::PostLoad()
 		{
 			TGuardValue<bool> GuardNotifications(bSuspendModelNotificationsForSelf, true);
 			
-			const FRigVMClientPatchResult PatchResult = GetRigVMClientHost()->GetRigVMClient()->PatchModelsOnLoad();
+			const FRigVMClientPatchResult PatchResult = GetRigVMClient()->PatchModelsOnLoad();
 			if(PatchResult.RequiresToMarkPackageDirty())
 			{
 				(void)MarkPackageDirty();
 				bDirtyDuringLoad = true;
 			}
 			
-			GetRigVMClientHost()->GetRigVMClient()->PatchFunctionReferencesOnLoad();
+			GetRigVMClient()->PatchFunctionReferencesOnLoad();
 			GetFunctionReferenceNodeData() = GetReferenceNodeData();
 
 			PatchVariableNodesOnLoad();
@@ -1309,9 +1300,9 @@ void IRigVMAssetInterface::PostLoad()
 			TArray<FName> BackwardsCompatiblePublicFunctions;
 			GetBackwardsCompatibilityPublicFunctions(BackwardsCompatiblePublicFunctions, OldHeaders);
 
-			GetRigVMClientHost()->GetRigVMClient()->PatchFunctionsOnLoad(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetInterface(), BackwardsCompatiblePublicFunctions, OldHeaders);
+			GetRigVMClient()->PatchFunctionsOnLoad(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetInterface(), BackwardsCompatiblePublicFunctions, OldHeaders);
 
-			const FRigVMClientPatchResult PinDefaultValuePatchResult = GetRigVMClientHost()->GetRigVMClient()->PatchPinDefaultValues();
+			const FRigVMClientPatchResult PinDefaultValuePatchResult = GetRigVMClient()->PatchPinDefaultValues();
 			if(PinDefaultValuePatchResult.RequiresToMarkPackageDirty())
 			{
 				(void)MarkPackageDirty();
@@ -1334,7 +1325,7 @@ void IRigVMAssetInterface::PostLoad()
 		
 		// at this point we may still have links which are detached. we may or may not be able to 
 		// reattach them.
-		GetRigVMClientHost()->GetRigVMClient()->ProcessDetachedLinks();
+		GetRigVMClient()->ProcessDetachedLinks();
 
 		GetRigVMClientHost()->GetRigVMGraphFunctionHost()->GetRigVMGraphFunctionStore()->RemoveAllCompilationData();
 
@@ -1442,7 +1433,7 @@ void IRigVMAssetInterface::HandlePackageDone()
 
 	if(URigVMBuildData* BuildData = URigVMBuildData::Get())
 	{
-		if(URigVMFunctionLibrary* FunctionLibrary = GetRigVMClientHost()->GetRigVMClient()->GetFunctionLibrary())
+		if(URigVMFunctionLibrary* FunctionLibrary = GetRigVMClient()->GetFunctionLibrary())
 		{
 			// for backwards compatibility load the function references from the
 			// model's storage over to the centralized build data
@@ -1468,7 +1459,7 @@ void IRigVMAssetInterface::HandlePackageDone()
 						// if the asset has never been loaded - make sure to load it once and mark as dirty
 						if(AssetData.IsValid() && !AssetData.IsAssetLoaded())
 						{
-							if(TRigVMAssetInterfacePtr Dependent = AssetData.GetAsset())
+							if(FRigVMAssetInterfacePtr Dependent = AssetData.GetAsset())
 							{
 								if(Dependent != this)
 								{
@@ -1593,7 +1584,7 @@ void IRigVMAssetInterface::RecompileVM()
 	FRigVMExtendedExecuteContext* Context = GetRigVMExtendedExecuteContext();
 	if (VM && Context)
 	{
-		FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
+		FRigVMClient* RigVMClient = GetRigVMClient();
 		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
 		TGuardValue<bool> ReentrantGuardOthers(RigVMClient->bSuspendModelNotificationsForOthers, true);
 
@@ -1702,7 +1693,7 @@ void IRigVMAssetInterface::RefreshAllModels(ERigVMLoadType InLoadType)
 {
 	const bool bEnablePostLoadHashing = CVarRigVMEnablePostLoadHashing->GetBool();
 
-	GetRigVMClientHost()->GetRigVMClient()->RefreshAllModels(InLoadType, bEnablePostLoadHashing, bIsCompiling);
+	GetRigVMClient()->RefreshAllModels(InLoadType, bEnablePostLoadHashing, bIsCompiling);
 }
 
 void IRigVMAssetInterface::OnRigVMRegistryChanged()
@@ -1904,7 +1895,7 @@ void IRigVMAssetInterface::RequestRigVMInit() const
 
 URigVMGraph* IRigVMAssetInterface::GetModel(const UEdGraph* InEdGraph) const
 {
-	const FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
+	const FRigVMClient* RigVMClient = GetRigVMClient();
 #if WITH_EDITORONLY_DATA
 	if (InEdGraph != nullptr && InEdGraph == GetFunctionLibraryEdGraph())
 	{
@@ -1917,49 +1908,49 @@ URigVMGraph* IRigVMAssetInterface::GetModel(const UEdGraph* InEdGraph) const
 
 URigVMGraph* IRigVMAssetInterface::GetModel(const FString& InNodePath) const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetModel(InNodePath);
+	return GetRigVMClient()->GetModel(InNodePath);
 }
 
 URigVMGraph* IRigVMAssetInterface::GetDefaultModel() const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetDefaultModel();
+	return GetRigVMClient()->GetDefaultModel();
 }
 
 TArray<URigVMGraph*> IRigVMAssetInterface::GetAllModels() const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetAllModels(true, true);
+	return GetRigVMClient()->GetAllModels(true, true);
 }
 
 URigVMFunctionLibrary* IRigVMAssetInterface::GetLocalFunctionLibrary() const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetFunctionLibrary();
+	return GetRigVMClient()->GetFunctionLibrary();
 }
 
 URigVMFunctionLibrary* IRigVMAssetInterface::GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo)
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetOrCreateFunctionLibrary(bSetupUndoRedo);
+	return GetRigVMClient()->GetOrCreateFunctionLibrary(bSetupUndoRedo);
 }
 
 URigVMGraph* IRigVMAssetInterface::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
-	return GetRigVMClientHost()->GetRigVMClient()->AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
+	return GetRigVMClient()->AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 bool IRigVMAssetInterface::RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
-	return GetRigVMClientHost()->GetRigVMClient()->RemoveModel(InName, bSetupUndoRedo, bPrintPythonCommand);
+	return GetRigVMClient()->RemoveModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 FRigVMGetFocusedGraph& IRigVMAssetInterface::OnGetFocusedGraph()
 {
-	return GetRigVMClientHost()->GetRigVMClient()->OnGetFocusedGraph();
+	return GetRigVMClient()->OnGetFocusedGraph();
 }
 
 const FRigVMGetFocusedGraph& IRigVMAssetInterface::OnGetFocusedGraph() const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->OnGetFocusedGraph();
+	return GetRigVMClient()->OnGetFocusedGraph();
 }
 
 URigVMHost* IRigVMAssetInterface::GetDebuggedRigVMHost()
@@ -1969,32 +1960,32 @@ URigVMHost* IRigVMAssetInterface::GetDebuggedRigVMHost()
 
 URigVMGraph* IRigVMAssetInterface::GetFocusedModel() const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetFocusedModel();
+	return GetRigVMClient()->GetFocusedModel();
 }
 
 URigVMController* IRigVMAssetInterface::GetController(const URigVMGraph* InGraph) const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetController(InGraph);
+	return GetRigVMClient()->GetController(InGraph);
 }
 
 URigVMController* IRigVMAssetInterface::GetControllerByName(const FString InGraphName) const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetControllerByName(InGraphName);
+	return GetRigVMClient()->GetControllerByName(InGraphName);
 }
 
 URigVMController* IRigVMAssetInterface::GetOrCreateController(URigVMGraph* InGraph)
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetOrCreateController(InGraph);
+	return GetRigVMClient()->GetOrCreateController(InGraph);
 }
 
 URigVMController* IRigVMAssetInterface::GetController(const UEdGraph* InEdGraph) const
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetController(InEdGraph);
+	return GetRigVMClient()->GetController(InEdGraph);
 }
 
 URigVMController* IRigVMAssetInterface::GetOrCreateController(const UEdGraph* InEdGraph)
 {
-	return GetRigVMClientHost()->GetRigVMClient()->GetOrCreateController(InEdGraph);
+	return GetRigVMClient()->GetOrCreateController(InEdGraph);
 }
 
 TArray<FString> IRigVMAssetInterface::GeneratePythonCommands(const FString InNewBlueprintName)
@@ -2268,7 +2259,7 @@ TArray<FString> IRigVMAssetInterface::GeneratePythonCommands(const FString InNew
 TArray<FRigVMExternalDependency> IRigVMAssetInterface::GetExternalDependenciesForCategory(const FName& InCategory) const
 {
 	TArray<FRigVMExternalDependency> Dependencies;
-	if(const FRigVMClient* Client = GetRigVMClientHost()->GetRigVMClient())
+	if(const FRigVMClient* Client = GetRigVMClient())
 	{
 		CollectExternalDependencies(Dependencies, InCategory, Client);
 	}
@@ -2326,7 +2317,7 @@ URigVMGraph* IRigVMAssetInterface::GetTemplateModel(bool bIsFunctionLibrary)
 			TemplateModel = NewObject<URigVMGraph>(GetObject(), TEXT("TemplateModel"));
 		}
 		TemplateModel->SetFlags(RF_Transient);
-		TemplateModel->SetExecuteContextStruct(GetRigVMClientHost()->GetRigVMClient()->GetDefaultExecuteContextStruct());
+		TemplateModel->SetExecuteContextStruct(GetRigVMClient()->GetDefaultExecuteContextStruct());
 	}
 	return TemplateModel;
 #else
@@ -2343,7 +2334,7 @@ URigVMController* IRigVMAssetInterface::GetTemplateController(bool bIsFunctionLi
 		TemplateController->SetGraph(GetTemplateModel(bIsFunctionLibrary));
 		TemplateController->EnableReporting(false);
 		TemplateController->SetFlags(RF_Transient);
-		TemplateController->SetSchemaClass(GetRigVMClientHost()->GetRigVMClient()->GetDefaultSchemaClass());
+		TemplateController->SetSchemaClass(GetRigVMClient()->GetDefaultSchemaClass());
 	}
 	return TemplateController;
 #else
@@ -2377,7 +2368,7 @@ void IRigVMAssetInterface::MarkFunctionPublic(const FName& InFunctionName, bool 
 		return;
 	}
 	
-	URigVMController* Controller = GetRigVMClientHost()->GetRigVMClient()->GetOrCreateController(GetLocalFunctionLibrary());
+	URigVMController* Controller = GetRigVMClient()->GetOrCreateController(GetLocalFunctionLibrary());
 	Controller->MarkFunctionAsPublic(InFunctionName, bIsPublic);
 }
 
@@ -2426,7 +2417,7 @@ TArray<FAssetData> IRigVMAssetInterface::GetDependentAssets() const
 	TArray<FAssetData> Dependents;
 	TArray<FSoftObjectPath> AssetPaths;
 
-	if(URigVMFunctionLibrary* FunctionLibrary = GetRigVMClientHost()->GetRigVMClient()->GetFunctionLibrary())
+	if(URigVMFunctionLibrary* FunctionLibrary = GetRigVMClient()->GetFunctionLibrary())
 	{
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		TArray<URigVMLibraryNode*> Functions = FunctionLibrary->GetFunctions();
@@ -2440,7 +2431,7 @@ TArray<FAssetData> IRigVMAssetInterface::GetDependentAssets() const
 				{
 					if (const URigVMFunctionReferenceNode* ReferencePtr = Reference.Get())
 					{
-						if (const TRigVMAssetInterfacePtr ControlRigBlueprint = IRigVMAssetInterface::GetInterfaceOuter(ReferencePtr))
+						if (const FRigVMAssetInterfacePtr ControlRigBlueprint = IRigVMAssetInterface::GetInterfaceOuter(ReferencePtr))
 						{
 							const TSoftObjectPtr<UObject> Blueprint = ControlRigBlueprint.GetObject();
 							const FSoftObjectPath AssetPath = Blueprint.ToSoftObjectPath();
@@ -2478,7 +2469,7 @@ TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependentResolvedAssets(b
 	{
 		if (!bOnlyLoaded || Asset.IsAssetLoaded())
 		{
-			if(TRigVMAssetInterfacePtr Dependent = Asset.GetAsset())
+			if(FRigVMAssetInterfacePtr Dependent = Asset.GetAsset())
 			{
 				if(!Dependents.Contains(Dependent.GetInterface()))
 				{
@@ -2548,7 +2539,7 @@ void IRigVMAssetInterface::PostTransacted(const FTransactionObjectEvent& Transac
 	{
 		// The action stack undo/redo transaction should always execute first
 		// It already knows whether or not it has already executed or not
-		GetRigVMClientHost()->GetRigVMClient()->GetOrCreateActionStack()->PostTransacted(TransactionEvent);
+		GetRigVMClient()->GetOrCreateActionStack()->PostTransacted(TransactionEvent);
 	}
 	
 	PostTransactedSuper(TransactionEvent);
@@ -2578,7 +2569,7 @@ void IRigVMAssetInterface::PostTransacted(const FTransactionObjectEvent& Transac
 			{
  				return UberGraph == nullptr || !IsValid(UberGraph);
 			});
-			GetRigVMClientHost()->GetRigVMClient()->PostTransacted(TransactionEvent);
+			GetRigVMClient()->PostTransacted(TransactionEvent);
 			
 			RecompileVM();
 			(void)MarkPackageDirty();
@@ -2607,7 +2598,7 @@ void IRigVMAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupParams)
 
 	// look for graphs which are no longer reachable and remove them. this can happen in case
 	// one of the default sub objects got renamed.
-	FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = GetRigVMClient();
 	TArray<URigVMGraph*> AllModels = RigVMClient->GetAllModels(true, true);
 	for (TObjectIterator<URigVMGraph> RigVMIt; RigVMIt; ++RigVMIt)
 	{
@@ -2669,7 +2660,7 @@ void IRigVMAssetInterface::ReplaceFunctionIdentifiers(const FString& InOldAssetP
 		}
 
 		// Replace identifiers in function references
-		TArray<URigVMGraph*> AllModels = GetRigVMClientHost()->GetRigVMClient()->GetAllModels(true, true);
+		TArray<URigVMGraph*> AllModels = GetRigVMClient()->GetAllModels(true, true);
 		for(URigVMGraph* Model : AllModels)
 		{
 			for (URigVMNode* Node : Model->GetNodes())
@@ -2851,7 +2842,7 @@ void IRigVMAssetInterface::RebuildGraphFromModel()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	TGuardValue<bool> SelfGuard(bSuspendModelNotificationsForSelf, true);
-	TGuardValue<bool> ClientIgnoreModificationsGuard(GetRigVMClientHost()->GetRigVMClient()->bIgnoreModelNotifications, true);
+	TGuardValue<bool> ClientIgnoreModificationsGuard(GetRigVMClient()->bIgnoreModelNotifications, true);
 	
 	verify(GetOrCreateController());
 
@@ -2875,12 +2866,12 @@ void IRigVMAssetInterface::RebuildGraphFromModel()
 		}
 	}
 
-	if(GetFunctionLibraryEdGraph() && GetRigVMClientHost()->GetRigVMClient()->GetFunctionLibrary())
+	if(GetFunctionLibraryEdGraph() && GetRigVMClient()->GetFunctionLibrary())
 	{
-		GetFunctionLibraryEdGraph()->ModelNodePath = GetRigVMClientHost()->GetRigVMClient()->GetFunctionLibrary()->GetNodePath();
+		GetFunctionLibraryEdGraph()->ModelNodePath = GetRigVMClient()->GetFunctionLibrary()->GetNodePath();
 	}
 
-	TArray<URigVMGraph*> RigGraphs = GetRigVMClientHost()->GetRigVMClient()->GetAllModels(true, true);
+	TArray<URigVMGraph*> RigGraphs = GetRigVMClient()->GetAllModels(true, true);
 
 	for (int32 RigGraphIndex = 0; RigGraphIndex < RigGraphs.Num(); RigGraphIndex++)
 	{
@@ -3055,7 +3046,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 					if (bAdded)
 					{
 						// If the controller for this graph already exist, make sure it is referencing the correct graph
-						if (URigVMController* Controller = GetRigVMClientHost()->GetRigVMClient()->GetController(CollapseNode->GetContainedGraph()))
+						if (URigVMController* Controller = GetRigVMClient()->GetController(CollapseNode->GetContainedGraph()))
 						{
 							Controller->SetGraph(CollapseNode->GetContainedGraph());
 						}
@@ -3083,7 +3074,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 					if(RigVMNode->IsEvent() && RigVMNode->GetGraph()->IsRootGraph())
 					{
 						// let the UI know the title for the graph may have changed.
-						GetRigVMClientHost()->GetRigVMClient()->NotifyOuterOfPropertyChange();
+						GetRigVMClient()->NotifyOuterOfPropertyChange();
 
 						if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(GetEdGraph(RigVMNode->GetGraph())))
 						{
@@ -3226,7 +3217,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 						OldNodePath = URigVMNode::JoinNodePath(Left, OldNodePath);
 					}
 
-					HandleRigVMGraphRenamed(GetRigVMClientHost()->GetRigVMClient(), OldNodePath, NewNodePath);
+					HandleRigVMGraphRenamed(GetRigVMClient(), OldNodePath, NewNodePath);
 
 					if (UEdGraph* ContainedEdGraph = GetEdGraph(CollapseNode->GetContainedGraph()))
 					{
@@ -3252,7 +3243,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 	}
 
 	// if the notification still has to be sent...
-	if (bNotifForOthersPending && !GetRigVMClientHost()->GetRigVMClient()->bSuspendModelNotificationsForOthers)
+	if (bNotifForOthersPending && !GetRigVMClient()->bSuspendModelNotificationsForOthers)
 	{
 		if (ModifiedEvent.IsBound())
 		{
@@ -3289,7 +3280,7 @@ void IRigVMAssetInterface::CreateMemberVariablesOnLoad()
 		AddedMemberVariableMap.Add(Variables[VariableIndex].Name, VariableIndex);
 	}
 
-	if (GetRigVMClientHost()->GetRigVMClient()->Num() == 0)
+	if (GetRigVMClient()->Num() == 0)
 	{
 		return;
 	}
@@ -3301,7 +3292,6 @@ void IRigVMAssetInterface::PatchVariableNodesOnLoad()
 {
 #if WITH_EDITOR
 	AddedMemberVariableMap.Reset();
-	PatchVariablesOnLoadSuper();
 #endif
 }
 
@@ -3803,7 +3793,7 @@ UEdGraph* IRigVMAssetInterface::CreateEdGraph(URigVMGraph* InModel, bool bForce)
 		GraphName = URigVMEdGraphSchema::GraphName_RigVM.ToString();
 	}
 
-	GraphName = GetRigVMClientHost()->GetRigVMClient()->GetUniqueName(*GraphName).ToString();
+	GraphName = GetRigVMClient()->GetUniqueName(*GraphName).ToString();
 
 	URigVMEdGraph* RigVMEdGraph = NewObject<URigVMEdGraph>(GetObject(), GetRigVMClientHost()->GetRigVMEdGraphClass(), *GraphName, RF_Transactional);
 	RigVMEdGraph->Schema = GetRigVMClientHost()->GetRigVMEdGraphSchemaClass();
@@ -3835,7 +3825,7 @@ bool IRigVMAssetInterface::RemoveEdGraph(URigVMGraph* InModel)
 
 void IRigVMAssetInterface::DestroyObject(UObject* InObject)
 {
-	GetRigVMClientHost()->GetRigVMClient()->DestroyObject(InObject);
+	GetRigVMClient()->DestroyObject(InObject);
 }
 
 void IRigVMAssetInterface::RenameGraph(const FString& InNodePath, const FName& InNewName)
@@ -3847,7 +3837,7 @@ void IRigVMAssetInterface::RenameGraph(const FString& InNodePath, const FName& I
 		OldName = EdGraph->GetFName();
 	}
 	
-	GetRigVMClientHost()->GetRigVMClient()->RenameModel(InNodePath, InNewName, true);
+	GetRigVMClient()->RenameModel(InNodePath, InNewName, true);
 
 	if(EdGraph)
 	{
@@ -4035,7 +4025,7 @@ void IRigVMAssetInterface::ClearQueuedCompilerMessageDelegates()
 
 #endif
 
-FRigVMBlueprintCompileScope::FRigVMBlueprintCompileScope(TRigVMAssetInterfacePtr InBlueprint): Blueprint(InBlueprint)
+FRigVMBlueprintCompileScope::FRigVMBlueprintCompileScope(FRigVMAssetInterfacePtr InBlueprint): Blueprint(InBlueprint)
 {
 	check(Blueprint);
 	Blueprint->IncrementVMRecompileBracket();

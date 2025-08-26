@@ -2,7 +2,7 @@
 
 #include "Sequencer/ControlRigSequencerFilter.h"
 #include "ControlRig.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Filters/ISequencerTrackFilters.h"
 #include "Filters/SequencerTrackFilterBase.h"
 #include "Framework/Commands/Commands.h"

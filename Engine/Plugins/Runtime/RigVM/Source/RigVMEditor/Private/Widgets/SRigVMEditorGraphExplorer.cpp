@@ -38,11 +38,11 @@
 
 TSharedRef<FRigVMGraphExplorerDragDropOp> FRigVMGraphExplorerDragDropOp::New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint)
 {
-	const TRigVMAssetInterfacePtr Asset(InBlueprint);
+	const FRigVMAssetInterfacePtr Asset(InBlueprint);
 	return New(InElement, Asset);
 }
 
-TSharedRef<FRigVMGraphExplorerDragDropOp> FRigVMGraphExplorerDragDropOp::New(const ::FRigVMExplorerElementKey& InElement, TRigVMAssetInterfacePtr InBlueprint)
+TSharedRef<FRigVMGraphExplorerDragDropOp> FRigVMGraphExplorerDragDropOp::New(const ::FRigVMExplorerElementKey& InElement, FRigVMAssetInterfacePtr InBlueprint)
 {
 	TSharedRef<FRigVMGraphExplorerDragDropOp> Operation = MakeShared<FRigVMGraphExplorerDragDropOp>();
 	Operation->Element = InElement;
@@ -101,7 +101,7 @@ FReply FRigVMGraphExplorerDragDropOp::DroppedOnPanel(const TSharedRef<SWidget>& 
 {
 	if (URigVMEdGraph* TargetRigGraph = Cast<URigVMEdGraph>(&Graph))
 	{
-		if(TRigVMAssetInterfacePtr Blueprint = TargetRigGraph->GetAsset())
+		if(FRigVMAssetInterfacePtr Blueprint = TargetRigGraph->GetAsset())
 		{
 			//  Find the appropriate asset editor where the drop is happening
 			const TArray<IAssetEditorInstance*> AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorsForAsset(Blueprint->GetObject());
@@ -149,7 +149,7 @@ FReply FRigVMGraphExplorerDragDropOp::DroppedOnPin(const FVector2f& ScreenPositi
 {
 	UEdGraph* TargetGraph = GetHoveredGraph();
 	UEdGraphPin* TargetPin = GetHoveredPin();
-	TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	
 	const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
 
@@ -545,7 +545,7 @@ TArray<const URigVMGraph*> SRigVMEditorGraphExplorer::GetRootGraphs() const
 		return Graphs;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	for (URigVMGraph* Graph : RigVMClient->GetModels())
 	{
 		Graphs.Add(Graph);
@@ -564,7 +564,7 @@ TArray<const URigVMGraph*> SRigVMEditorGraphExplorer::GetChildrenGraphs(const FS
 		return Children;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	URigVMGraph* ParentGraph = RigVMClient->GetModel(InParentGraphPath);
 	if (!ParentGraph)
 	{
@@ -596,7 +596,7 @@ TArray<URigVMNode*> SRigVMEditorGraphExplorer::GetEventNodesInGraph(const FStrin
 		return Events;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	URigVMGraph* ParentGraph = RigVMClient->GetModel(InParentGraphPath);
 	if (!ParentGraph)
 	{
@@ -634,7 +634,7 @@ TArray<URigVMLibraryNode*> SRigVMEditorGraphExplorer::GetFunctions() const
 		return Functions;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (URigVMFunctionLibrary* Library = RigVMClient->GetFunctionLibrary())
 	{
 		return Library->GetFunctions();
@@ -652,7 +652,7 @@ TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetVariables()
 		return Variables;
 	}
 
-	return Editor->GetRigVMAsset()->GetAssetVariables();
+	return Editor->GetRigVMAssetInterface()->GetAssetVariables();
 }
 
 TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetLocalVariables() const
@@ -664,7 +664,7 @@ TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetLocalVariab
 		return Variables;
 	}
 
-	if (TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset())
+	if (FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface())
 	{
 		if (URigVMGraph* Function = Blueprint->GetFocusedModel())
 		{
@@ -684,12 +684,12 @@ FText SRigVMEditorGraphExplorer::GetGraphDisplayName(const FString& InGraphPath)
 		return DisplayName;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (const URigVMGraph* Graph = RigVMClient->GetModel(InGraphPath))
 	{
 		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
 		FGraphDisplayInfo DisplayInfo;
-		if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(Graph))
+		if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Graph))
 		{
 			EdSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
 		}
@@ -709,7 +709,7 @@ FText SRigVMEditorGraphExplorer::GetEventDisplayName(const FString& InNodePath) 
 		return DisplayName;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (const URigVMNode* Node = RigVMClient->FindNode(InNodePath))
 	{
 		DisplayName = FText::FromName(Node->GetEventName());
@@ -727,7 +727,7 @@ const FSlateBrush* SRigVMEditorGraphExplorer::GetGraphIcon(const FString& InGrap
 		return Brush;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (const URigVMGraph* Graph = RigVMClient->GetModel(InGraphPath))
 	{
 		if (Graph->IsRootGraph())
@@ -751,12 +751,12 @@ FText SRigVMEditorGraphExplorer::GetGraphTooltip(const FString& InGraphPath) con
 		return Tooltip;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (const URigVMGraph* Graph = RigVMClient->GetModel(InGraphPath))
 	{
 		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
 		FGraphDisplayInfo DisplayInfo;
-		UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(Graph);
+		UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Graph);
 		EdSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
 
 		Tooltip = DisplayInfo.Tooltip;
@@ -773,11 +773,11 @@ void SRigVMEditorGraphExplorer::OnGraphClicked(const FString& InGraphPath)
 		return;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (const URigVMGraph* Graph = RigVMClient->GetModel(InGraphPath))
 	{
 		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
-		if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(Graph))
+		if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Graph))
 		{
 			FGraphDisplayInfo DisplayInfo;
 			const UEdGraphSchema* Schema = EdGraph->GetSchema();
@@ -830,13 +830,13 @@ void SRigVMEditorGraphExplorer::OnFunctionClicked(const FString& InFunctionPath)
 		return;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (URigVMFunctionLibrary* FunctionLibrary = RigVMClient->GetFunctionLibrary())
 	{
 		if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InFunctionPath))
 		{
 			const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
-			if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(FunctionNode->GetContainedGraph()))
+			if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(FunctionNode->GetContainedGraph()))
 			{
 				FGraphDisplayInfo DisplayInfo;
 				const UEdGraphSchema* Schema = EdGraph->GetSchema();
@@ -865,7 +865,7 @@ void SRigVMEditorGraphExplorer::OnVariableClicked(const FRigVMExplorerElementKey
 		return;
 	}
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	if (InVariable.Type == ERigVMExplorerElementType::Variable)
 	{
 		FProperty* Prop = Blueprint->FindGeneratedPropertyByName(*InVariable.Name);
@@ -907,11 +907,11 @@ void SRigVMEditorGraphExplorer::OnGraphDoubleClicked(const FString& InGraphPath)
 		return;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (const URigVMGraph* Graph = RigVMClient->GetModel(InGraphPath))
 	{
 		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
-		if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(Graph))
+		if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Graph))
 		{
 			Editor->JumpToHyperlink(EdGraph);
 		}
@@ -926,8 +926,8 @@ void SRigVMEditorGraphExplorer::OnEventDoubleClicked(const FString& InEventPath)
 		return;
 	}
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
-	FRigVMClient* RigVMClient = Blueprint->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+	FRigVMClient* RigVMClient = Blueprint->GetRigVMClient();
 
 	if(const URigVMNode* ModelNode = RigVMClient->FindNode(InEventPath))
 	{
@@ -943,13 +943,13 @@ void SRigVMEditorGraphExplorer::OnFunctionDoubleClicked(const FString& InFunctio
 		return;
 	}
 
-	FRigVMClient* RigVMClient = Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient();
+	FRigVMClient* RigVMClient = Editor->GetRigVMAssetInterface()->GetRigVMClient();
 	if (URigVMFunctionLibrary* FunctionLibrary = RigVMClient->GetFunctionLibrary())
 	{
 		if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InFunctionPath))
 		{
 			const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
-			if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(FunctionNode->GetContainedGraph()))
+			if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(FunctionNode->GetContainedGraph()))
 			{
 				Editor->JumpToHyperlink(EdGraph);
 			}
@@ -966,11 +966,11 @@ bool SRigVMEditorGraphExplorer::OnSetFunctionCategory(const FString& InFunctionP
 	}
 
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAsset()->GetLocalFunctionLibrary())
+	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAssetInterface()->GetLocalFunctionLibrary())
 	{
 		if (URigVMLibraryNode* Function = Library->FindFunction(*InFunctionPath))
 		{
-			if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(Function->GetContainedGraph()))
+			if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Function->GetContainedGraph()))
 			{
 				Schema->TrySetGraphCategory(EdGraph, FText::FromString(InCategory));
 				return true;
@@ -990,7 +990,7 @@ FString SRigVMEditorGraphExplorer::OnGetFunctionCategory(const FString& InFuncti
 	}
 
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAsset()->GetLocalFunctionLibrary())
+	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAssetInterface()->GetLocalFunctionLibrary())
 	{
 		if (URigVMLibraryNode* Function = Library->FindFunction(*InFunctionPath))
 		{
@@ -1009,7 +1009,7 @@ FText SRigVMEditorGraphExplorer::OnGetFunctionTooltip(const FString& InFunctionP
 	}
 
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAsset()->GetLocalFunctionLibrary())
+	if (URigVMFunctionLibrary* Library = Editor->GetRigVMAssetInterface()->GetLocalFunctionLibrary())
 	{
 		if (URigVMLibraryNode* Function = Library->FindFunction(*InFunctionPath))
 		{
@@ -1027,7 +1027,7 @@ FText SRigVMEditorGraphExplorer::OnGetVariableTooltip(const FString& InVariable)
 		return FText();
 	}
 
-	return Editor->GetRigVMAsset()->GetVariableTooltip(*InVariable);
+	return Editor->GetRigVMAssetInterface()->GetVariableTooltip(*InVariable);
 }
 
 bool SRigVMEditorGraphExplorer::OnSetVariableCategory(const FString& InVariable, const FString& InCategory)
@@ -1038,7 +1038,7 @@ bool SRigVMEditorGraphExplorer::OnSetVariableCategory(const FString& InVariable,
 		return false;
 	}
 
-	Editor->GetRigVMAsset()->SetVariableCategory(*InVariable, InCategory);
+	Editor->GetRigVMAssetInterface()->SetVariableCategory(*InVariable, InCategory);
 	bNeedsRefresh = true;
 	return true;
 }
@@ -1051,7 +1051,7 @@ FString SRigVMEditorGraphExplorer::OnGetVariableCategory(const FString& InVariab
 		return FString();
 	}
 
-	return Editor->GetRigVMAsset()->GetVariableCategory(*InVariable);
+	return Editor->GetRigVMAssetInterface()->GetVariableCategory(*InVariable);
 }
 
 FEdGraphPinType SRigVMEditorGraphExplorer::OnGetVariablePinType(const FRigVMExplorerElementKey& InVariable)
@@ -1062,7 +1062,7 @@ FEdGraphPinType SRigVMEditorGraphExplorer::OnGetVariablePinType(const FRigVMExpl
 		return FEdGraphPinType();
 	}
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	if (InVariable.Type == ERigVMExplorerElementType::Variable)
 	{
 		for (FRigVMGraphVariableDescription& Variable : Blueprint->GetAssetVariables())
@@ -1098,7 +1098,7 @@ bool SRigVMEditorGraphExplorer::OnSetVariablePinType(const FRigVMExplorerElement
 		return false;
 	}
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 
 	if (InVariable.Type == ERigVMExplorerElementType::Variable)
 	{
@@ -1119,7 +1119,7 @@ bool SRigVMEditorGraphExplorer::OnSetVariablePinType(const FRigVMExplorerElement
 	{
 		if (URigVMGraph* Function = Blueprint->GetFocusedModel())
 		{
-			if (URigVMController* Controller = Blueprint->GetRigVMClientHost()->GetRigVMClient()->GetController(Function))
+			if (URigVMController* Controller = Blueprint->GetRigVMClient()->GetController(Function))
 			{
 				FString NewCPPType;
 				UObject* NewCPPTypeObject = nullptr;
@@ -1142,7 +1142,7 @@ bool SRigVMEditorGraphExplorer::OnIsVariablePublic(const FString& InVariableName
 		return false;
 	}
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	for (FRigVMGraphVariableDescription& Variable : Blueprint->GetAssetVariables())
 	{
 		if (Variable.Name == *InVariableName)
@@ -1162,7 +1162,7 @@ bool SRigVMEditorGraphExplorer::OnToggleVariablePublic(const FString& InVariable
 		return false;
 	}
 
-	if (TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset())
+	if (FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface())
 	{
 		// Toggle the flag on the blueprint's version of the variable description, based on state
 	   const bool bVariableIsExposed = OnIsVariablePublic(InVariableName);
@@ -1179,7 +1179,7 @@ bool SRigVMEditorGraphExplorer::IsFunctionFocused() const
 		return false;
 	}
 
-	if (URigVMGraph* Graph = Editor->GetRigVMAsset()->GetFocusedModel())
+	if (URigVMGraph* Graph = Editor->GetRigVMAssetInterface()->GetFocusedModel())
 	{
 		if (URigVMCollapseNode* FunctionNode = Cast<URigVMCollapseNode>(Graph->GetOuter()))
 		{
@@ -1284,7 +1284,7 @@ FReply SRigVMEditorGraphExplorer::OnDragDetected(const FGeometry& MyGeometry, co
 	{
 		if (RigVMEditor.IsValid() && DraggedElements.Num() == 1)
 		{
-			TSharedRef<FRigVMGraphExplorerDragDropOp> DragDropOp = FRigVMGraphExplorerDragDropOp::New(MoveTemp(DraggedElements[0]), RigVMEditor.Pin()->GetRigVMAsset());
+			TSharedRef<FRigVMGraphExplorerDragDropOp> DragDropOp = FRigVMGraphExplorerDragDropOp::New(MoveTemp(DraggedElements[0]), RigVMEditor.Pin()->GetRigVMAssetInterface());
 			return FReply::Handled().BeginDragDrop(DragDropOp);
 		}
 	}
@@ -1312,7 +1312,7 @@ void SRigVMEditorGraphExplorer::OnCopy()
 
 	FString OutputString;
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 
 	switch (Selection[0].Type)
 	{
@@ -1322,7 +1322,7 @@ void SRigVMEditorGraphExplorer::OnCopy()
 			{
 				if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*Selection[0].Name))
 				{
-					if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(FunctionNode->GetContainedGraph()))
+					if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(FunctionNode->GetContainedGraph()))
 					{
 						Blueprint->ExportGraphToText(EdGraph, OutputString);
 					}
@@ -1475,7 +1475,7 @@ void SRigVMEditorGraphExplorer::OnPasteFunction()
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
 
-	Editor->GetRigVMAsset()->TryImportGraphFromText(ClipboardText);
+	Editor->GetRigVMAssetInterface()->TryImportGraphFromText(ClipboardText);
 }
 
 bool SRigVMEditorGraphExplorer::CanPasteFunction() const
@@ -1489,7 +1489,7 @@ bool SRigVMEditorGraphExplorer::CanPasteFunction() const
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
 
-	return Editor->GetRigVMAsset()->CanImportGraphFromText(ClipboardText);
+	return Editor->GetRigVMAssetInterface()->CanImportGraphFromText(ClipboardText);
 }
 
 void SRigVMEditorGraphExplorer::OnPasteVariable()
@@ -1499,7 +1499,7 @@ void SRigVMEditorGraphExplorer::OnPasteVariable()
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -1536,7 +1536,7 @@ void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
 	{
 		return;
 	}
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -1587,7 +1587,7 @@ void SRigVMEditorGraphExplorer::OnOpenGraph(bool bOnNewTab)
 		if (Selection.Num() == 1 && Selection[0].Type == ERigVMExplorerElementType::Graph)
 		{
 			const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-			GraphToOpen = Editor->GetRigVMAsset()->GetEdGraph(Selection[0].Name);
+			GraphToOpen = Editor->GetRigVMAssetInterface()->GetEdGraph(Selection[0].Name);
 		}
 
 		if (GraphToOpen)
@@ -1696,11 +1696,11 @@ void SRigVMEditorGraphExplorer::OnAddFunctionVariant()
 		return;
 	}
 
-	if (URigVMFunctionLibrary* FunctionLibrary = Editor->GetRigVMAsset()->GetLocalFunctionLibrary())
+	if (URigVMFunctionLibrary* FunctionLibrary = Editor->GetRigVMAssetInterface()->GetLocalFunctionLibrary())
 	{
 		if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*Selected[0].Name))
 		{
-			if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(FunctionNode->GetContainedGraph()))
+			if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(FunctionNode->GetContainedGraph()))
 			{
 				Editor->AddNewFunctionVariant(EdGraph);
 			}
@@ -1732,7 +1732,7 @@ void SRigVMEditorGraphExplorer::OnDeleteEntry()
 
 	if (Editor)
 	{
-		TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+		FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 		TArray<FRigVMExplorerElementKey> Selected = TreeView->GetSelectedKeys();
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 		for (const FRigVMExplorerElementKey& Key : Selected)
@@ -1773,7 +1773,7 @@ void SRigVMEditorGraphExplorer::OnDeleteEntry()
 				{
 					if (URigVMGraph* FocusedGraph = Editor->GetFocusedModel())
 					{
-						if (URigVMController* Controller = Blueprint->GetRigVMClientHost()->GetRigVMClient()->GetController(FocusedGraph))
+						if (URigVMController* Controller = Blueprint->GetRigVMClient()->GetController(FocusedGraph))
 						{
 							Controller->RemoveLocalVariable(*Key.Name, true, true);
 						}
@@ -1852,7 +1852,7 @@ bool SRigVMEditorGraphExplorer::OnRenameGraph(const FString& InOldPath, const FS
 	if (Editor)
 	{
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-		if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(InOldPath))
+		if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(InOldPath))
 		{
 			bResult = Schema->TryRenameGraph(EdGraph, *InNewPath);
 		}
@@ -1879,7 +1879,7 @@ bool SRigVMEditorGraphExplorer::OnCanRenameGraph(const FString& InOldPath, const
 		{
 			NewPath = FString::Printf(TEXT("%s%s"), *Prefix, *InNewPath);
 		}
-		if (Editor->GetRigVMAsset()->GetRigVMClientHost()->GetRigVMClient()->GetModel(NewPath))
+		if (Editor->GetRigVMAssetInterface()->GetRigVMClient()->GetModel(NewPath))
 		{
 			OutErrorMessage = FText::FromString(TEXT("Name already in use."));
 			bResult = false;
@@ -1901,11 +1901,11 @@ bool SRigVMEditorGraphExplorer::OnRenameFunction(const FString& InOldPath, const
 	if (Editor)
 	{
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-		if (URigVMFunctionLibrary* FunctionLibrary = Editor->GetRigVMAsset()->GetLocalFunctionLibrary())
+		if (URigVMFunctionLibrary* FunctionLibrary = Editor->GetRigVMAssetInterface()->GetLocalFunctionLibrary())
 		{
 			if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InOldPath))
 			{
-				if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(FunctionNode->GetContainedGraph()))
+				if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(FunctionNode->GetContainedGraph()))
 				{
 					bResult = Schema->TryRenameGraph(EdGraph, *InNewPath);
 				}
@@ -1925,8 +1925,7 @@ bool SRigVMEditorGraphExplorer::OnCanRenameFunction(const FString& InOldPath, co
 	if (Editor)
 	{
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-		TSharedPtr<INameValidatorInterface> NameValidator = Schema->GetNameValidator(Editor->GetRigVMAsset(), *InOldPath, nullptr);
-		//TSharedPtr<INameValidatorInterface> NameValidator = Schema->GetNameValidator(Cast<UBlueprint>(Editor->GetRigVMAsset().GetObject()), *InOldPath, nullptr, NAME_None);
+		TSharedPtr<INameValidatorInterface> NameValidator = Schema->GetNameValidator(Editor->GetRigVMAssetInterface(), *InOldPath, nullptr);
 		const EValidatorResult Result = NameValidator->IsValid(InNewPath);
 		switch (Result)
 		{
@@ -1981,7 +1980,7 @@ bool SRigVMEditorGraphExplorer::OnRenameVariable(const FRigVMExplorerElementKey&
 
 	const FScopedTransaction Transaction( LOCTEXT( "RenameVariable", "Rename Variable" ) );
 
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 
 	if (InOldKey.Type == ERigVMExplorerElementType::Variable)
 	{
@@ -1992,7 +1991,7 @@ bool SRigVMEditorGraphExplorer::OnRenameVariable(const FRigVMExplorerElementKey&
 	{
 		if (URigVMGraph* Graph = Blueprint->GetFocusedModel())
 		{
-			if (URigVMController* Controller = Blueprint->GetRigVMClientHost()->GetRigVMClient()->GetController(Graph))
+			if (URigVMController* Controller = Blueprint->GetRigVMClient()->GetController(Graph))
 			{
 				Controller->RenameLocalVariable(*InOldKey.Name, *InNewName, true, true);
 			}
@@ -2035,7 +2034,7 @@ void SRigVMEditorGraphExplorer::OnFindReference(bool bSearchAllBlueprints)
 	}
 
 	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
-	TRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAsset();
+	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 
 	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
@@ -2048,7 +2047,7 @@ void SRigVMEditorGraphExplorer::OnFindReference(bool bSearchAllBlueprints)
 	{
 		case ERigVMExplorerElementType::Graph:
 		{
-			if (UEdGraph* EdGraph = Editor->GetRigVMAsset()->GetEdGraph(Selection[0].Name))
+			if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Selection[0].Name))
 			{
 				FGraphDisplayInfo DisplayInfo;
 				Schema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);

@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "RigVMBlueprintUtils"
 
-FName FRigVMBlueprintUtils::ValidateName(TRigVMAssetInterfacePtr InBlueprint, const FString& InName)
+FName FRigVMBlueprintUtils::ValidateName(FRigVMAssetInterfacePtr InBlueprint, const FString& InName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -79,7 +79,7 @@ FName FRigVMBlueprintUtils::ValidateName(TRigVMAssetInterfacePtr InBlueprint, co
 	return *Name;
 }
 
-UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const TRigVMAssetInterfacePtr InBlueprint, const FGuid& InNodeGuid)
+UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const FRigVMAssetInterfacePtr InBlueprint, const FGuid& InNodeGuid)
 {
 	TArray<UEdGraphNode*> Nodes;
 	TArray<UEdGraph*> AllGraphs;
@@ -102,7 +102,7 @@ UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const TRigVMAssetInterfacePtr 
 	return nullptr;
 }
 
-TRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* Graph)
+FRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* Graph)
 {
 	for (UObject* TestOuter = Graph ? Graph->GetOuter() : nullptr; TestOuter; TestOuter = TestOuter->GetOuter())
 	{
@@ -115,7 +115,7 @@ TRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* 
 	return nullptr;
 }
 
-TRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForNode(const UEdGraphNode* Node)
+FRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForNode(const UEdGraphNode* Node)
 {
 	if (Node)
 	{
@@ -165,20 +165,20 @@ void FRigVMBlueprintUtils::ForAllRigVMStructs(TFunction<void(UScriptStruct*)> In
 
 void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(UBlueprint* InBlueprint)
 {
-	if (TRigVMAssetInterfacePtr Interface = InBlueprint)
+	if (FRigVMAssetInterfacePtr Interface = InBlueprint)
 	{
 		HandleReconstructAllBlueprintNodes(Interface);
 	}
 }
 
-void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(TRigVMAssetInterfacePtr InBlueprint)
+void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(FRigVMAssetInterfacePtr InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	return HandleRefreshAllNodes(InBlueprint);
 }
 
-void FRigVMBlueprintUtils::HandleRefreshAllNodes(TRigVMAssetInterfacePtr InBlueprint)
+void FRigVMBlueprintUtils::HandleRefreshAllNodes(FRigVMAssetInterfacePtr InBlueprint)
 {
 	InBlueprint->RefreshAllNodes();
 }
@@ -187,7 +187,7 @@ void FRigVMBlueprintUtils::HandleRefreshAllBlueprintNodes(UBlueprint* InBlueprin
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (TRigVMAssetInterfacePtr Blueprint = InBlueprint)
+	if (FRigVMAssetInterfacePtr Blueprint = InBlueprint)
 	{
 		Blueprint->RefreshAllNodes();
 	}
@@ -205,7 +205,7 @@ void FRigVMBlueprintUtils::HandleAssetDeleted(const FAssetData& InAssetData)
 	}
 }
 
-void FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(TRigVMAssetInterfacePtr Blueprint, const FName VarName)
+void FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(FRigVMAssetInterfacePtr Blueprint, const FName VarName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 

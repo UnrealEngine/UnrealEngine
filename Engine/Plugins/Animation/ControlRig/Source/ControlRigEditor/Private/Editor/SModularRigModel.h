@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
 #include "Editor/SModularRigTreeView.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "DragAndDrop/GraphNodeDragDropOp.h"
 #include "Editor/RigVMNewEditor.h"
 #include "ControlRigDragOps.h"
@@ -43,7 +43,7 @@ public:
 
 private:
 
-	void OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint);
+	void OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint);
 
 	/** Bind commands that this widget handles */
 	void BindCommands();
@@ -139,7 +139,7 @@ private:
 	TSharedPtr<SModularRigTreeView> TreeView;
 	TSharedPtr<SHeaderRow> HeaderRowWidget;
 
-	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UModularRig> ControlRigBeingDebuggedPtr;
 	
 	/** Command list we bind to */
@@ -151,12 +151,12 @@ private:
 	UModularRig* GetDefaultModularRig() const;
 	const UModularRig* GetModularRigForTreeView() const { return GetModularRig(); }
 	void OnRequestDetailsInspection(const FName& InModuleName);
-	void HandlePreCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint);
-	void HandlePostCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint);
+	void HandlePreCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint);
+	void HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint);
 	void OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule);
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
-	void HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint);
+	void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
 
 	TSharedRef<SWidget> OnGetOptionsMenu();

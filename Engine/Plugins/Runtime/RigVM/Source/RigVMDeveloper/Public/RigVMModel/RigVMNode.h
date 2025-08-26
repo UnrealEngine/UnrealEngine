@@ -352,7 +352,7 @@ public:
 	void SetHasBreakpoint(const bool bValue) {}
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	UE_API bool HasEarlyExitMarker() const { return bHasEarlyExitMarker; }
+	UE_API bool HasEarlyExitMarker() const;
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API void SetHasEarlyExitMarker(const bool bValue) { bHasEarlyExitMarker = bValue; }

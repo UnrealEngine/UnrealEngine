@@ -10,7 +10,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "ThumbnailRendering/SkeletalMeshThumbnailRenderer.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Engine/StaticMeshActor.h"
 #include "ControlRigThumbnailRenderer.generated.h"
 
@@ -31,7 +31,7 @@ class UControlRigThumbnailRenderer : public USkeletalMeshThumbnailRenderer
 	CONTROLRIGEDITOR_API virtual void AddAdditionalPreviewSceneContent(UObject* Object, UWorld* PreviewWorld) override;
 
 protected:
-	class UControlRigBlueprint* RigBlueprint;
+	FControlRigAssetInterfacePtr RigBlueprint;
 	TMap<FName, AStaticMeshActor*> ShapeActors;
 };
 

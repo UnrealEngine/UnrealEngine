@@ -336,9 +336,12 @@ void URigVMBlueprint::Compile()
 #endif
 }
 
-void URigVMBlueprint::PatchVariablesOnLoadSuper()
+void URigVMBlueprint::PatchVariableNodesOnLoad()
 {
+	IRigVMAssetInterface::PatchVariableNodesOnLoad();
+#if WITH_EDITOR
 	LastNewVariables = NewVariables;
+#endif
 }
 
 void URigVMBlueprint::AddPinWatch(UEdGraphPin* InPin)
@@ -411,6 +414,24 @@ TSet<TObjectPtr<UObject>>& URigVMBlueprint::GetUserDefinedTypesInUse(bool bFromC
 	return UserDefinedTypesInUse;
 }
 
+void URigVMBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	UBlueprint::PostEditChangeChainProperty(PropertyChangedEvent);
+	IRigVMAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
+}
+
+void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
+{
+	UBlueprint::PostRename(OldOuter, OldName);
+	IRigVMAssetInterface::PostRename(OldOuter, OldName);
+}
+
+void URigVMBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	UBlueprint::GetPreloadDependencies(OutDeps);
+	IRigVMAssetInterface::GetPreloadDependencies(OutDeps);
+}
+
 void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
 	Super::PostSaveRoot(ObjectSaveContext);
@@ -425,6 +446,7 @@ void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 
 void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
+	UBlueprint::PreSave(ObjectSaveContext);
 	IRigVMAssetInterface::PreSave(ObjectSaveContext);
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
@@ -438,6 +460,7 @@ void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void URigVMBlueprint::PostLoad()
 {
+	UBlueprint::PostLoad();
 	IRigVMAssetInterface::PostLoad();
 
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
@@ -1172,7 +1195,7 @@ void URigVMBlueprint::GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRe
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITOR
-	GetEditorModule()->GetTypeActions(TRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
+	GetEditorModule()->GetTypeActions(FRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
 #endif
 }
 
@@ -1181,7 +1204,7 @@ void URigVMBlueprint::GetInstanceActions(FBlueprintActionDatabaseRegistrar& Acti
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITOR
-	GetEditorModule()->GetInstanceActions(TRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
+	GetEditorModule()->GetInstanceActions(FRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
 #endif
 }
 

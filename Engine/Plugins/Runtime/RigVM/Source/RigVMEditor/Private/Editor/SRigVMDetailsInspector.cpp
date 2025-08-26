@@ -133,7 +133,7 @@ const TArray< TWeakObjectPtr<UObject> >& SRigVMDetailsInspector::GetSelectedObje
 	return SelectedObjects;
 }
 
-void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, TRigVMAssetInterfacePtr RigVMBlueprint)
+void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, FRigVMAssetInterfacePtr RigVMBlueprint)
 {
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
@@ -241,7 +241,7 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 	IsPropertyEditingEnabledDelegate = InArgs._IsPropertyEditingEnabledDelegate;
 	UserOnFinishedChangingProperties = InArgs._OnFinishedChangingProperties;
 
-	const UClass* BlueprintClass = Editor->GetRigVMAsset()->GetObject()->GetClass();
+	const UClass* BlueprintClass = Editor->GetRigVMAssetInterface()->GetObject()->GetClass();
 	FOnGetDetailCustomizationInstance FunctionDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMGraphDetailCustomization::MakeInstance, Editor, BlueprintClass);
 	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass(), FunctionDetails);
 
@@ -509,7 +509,7 @@ bool SRigVMDetailsInspector::IsPropertyVisible( const FPropertyAndParent& Proper
 		// this is necessary because of Instanced objects, which will have a different owning class yet are conceptually contained in this blueprint
 		bool bVariableAddedInCurrentBlueprint = false;
 		TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
-		TRigVMAssetInterfacePtr Blueprint = Editor.IsValid() ? Editor->GetRigVMAsset() : nullptr;
+		FRigVMAssetInterfacePtr Blueprint = Editor.IsValid() ? Editor->GetRigVMAssetInterface() : nullptr;
 
 		auto WasAddedInThisBlueprint = [Blueprint](const FProperty* Property)
 		{

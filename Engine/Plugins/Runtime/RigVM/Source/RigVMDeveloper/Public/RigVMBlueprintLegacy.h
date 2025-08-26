@@ -109,7 +109,7 @@ public:
 	virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments;}
 
-private:
+protected:
 	virtual UClass* GetRigVMGeneratedClass() override { return GeneratedClass; }
 	virtual TArray<FRigVMExternalVariable> GetExternalVariables(bool bFallbackToBlueprint) const override;
 	virtual FString GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const override;
@@ -134,7 +134,7 @@ private:
 	virtual void AddLastEditedDocument(URigVMEdGraph* RigVMEdGraph) override;
 	virtual void Compile() override;
 	virtual FCompilerResultsLog CompileBlueprint() override;
-	virtual void PatchVariablesOnLoadSuper() override;
+	virtual void PatchVariableNodesOnLoad() override;
 	virtual void AddPinWatch(UEdGraphPin* InPin) override;
 	virtual void RemovePinWatch(UEdGraphPin* InPin) override;
 	virtual void ClearPinWatches() override;
@@ -180,9 +180,7 @@ public:
 	virtual UObject* GetObjectBeingDebugged() override { return UBlueprint::GetObjectBeingDebugged(); }
 	virtual UObject* GetObjectBeingDebugged() const override { return UBlueprint::GetObjectBeingDebugged(); }
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;  
-	virtual void PreSaveSuper(FObjectPreSaveContext ObjectSaveContext) override { UBlueprint::PreSave(ObjectSaveContext); }
 	virtual void PostLoad() override;
-	virtual void PostLoadSuper() override { UBlueprint::PostLoad(); };
 #if WITH_EDITORONLY_DATA
 	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
@@ -215,13 +213,10 @@ public:
 	
 
 	// UObject interface
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override { IRigVMAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent); }
-	virtual void PostEditChangeChainPropertySuper(struct FPropertyChangedChainEvent& PropertyChangedEvent) override { UBlueprint::PostEditChangeChainProperty(PropertyChangedEvent); }
-	virtual void PostRename(UObject* OldOuter, const FName OldName) override { IRigVMAssetInterface::PostRename(OldOuter, OldName); }
-	virtual void PostRenameSuper(UObject* OldOuter, const FName OldName) override { UBlueprint::PostRename(OldOuter, OldName); }
+	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	/** Called during cooking. Must return all objects that will be Preload()ed when this is serialized at load time. */
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override { IRigVMAssetInterface::GetPreloadDependencies(OutDeps);}
-	virtual void GetPreloadDependenciesSuper(TArray<UObject*>& OutDeps) override { UBlueprint::GetPreloadDependencies(OutDeps); }
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 
 	virtual bool MarkPackageDirty() override { return UBlueprint::MarkPackageDirty(); }
 	virtual UPackage* GetPackage() override { return UBlueprint::GetPackage(); }

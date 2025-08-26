@@ -7,16 +7,16 @@
 #include "EdGraphSchema_K2.h"
 #include "ScopedTransaction.h"
 #include "DetailLayoutBuilder.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 
-void SControlRigShapeNameList::Construct(const FArguments& InArgs, FRigControlElement* ControlElement, UControlRigBlueprint* InBlueprint)
+void SControlRigShapeNameList::Construct(const FArguments& InArgs, FRigControlElement* ControlElement, FControlRigAssetInterfacePtr InBlueprint)
 {
 	TArray<FRigControlElement*> ControlElements;
 	ControlElements.Add(ControlElement);
 	return Construct(InArgs, ControlElements, InBlueprint);
 }
 
-void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigControlElement*> ControlElements, UControlRigBlueprint* InBlueprint)
+void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigControlElement*> ControlElements, FControlRigAssetInterfacePtr InBlueprint)
 {
 	this->OnGetNameListContent = InArgs._OnGetNameListContent;
 	this->ControlKeys.Reset();
@@ -30,7 +30,7 @@ void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigCo
 	ConstructCommon();
 }
 
-void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigControlElement> ControlElements, UControlRigBlueprint* InBlueprint)
+void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigControlElement> ControlElements, FControlRigAssetInterfacePtr InBlueprint)
 {
 	this->OnGetNameListContent = InArgs._OnGetNameListContent;
 	this->ControlKeys.Reset();
@@ -100,10 +100,10 @@ FText SControlRigShapeNameList::GetNameListText() const
 	FText Text;
 	for(int32 KeyIndex = 0; KeyIndex < ControlKeys.Num(); KeyIndex++)
 	{
-		const int32 ControlIndex = Blueprint->Hierarchy->GetIndex(ControlKeys[KeyIndex]);
+		const int32 ControlIndex = Blueprint->GetHierarchy()->GetIndex(ControlKeys[KeyIndex]);
 		if (ControlIndex != INDEX_NONE)
 		{
-			const FName ShapeName = Blueprint->Hierarchy->GetChecked<FRigControlElement>(ControlIndex)->Settings.ShapeName; 
+			const FName ShapeName = Blueprint->GetHierarchy()->GetChecked<FRigControlElement>(ControlIndex)->Settings.ShapeName; 
 			if(KeyIndex == 0)
 			{
 				Text = FText::FromName(ShapeName);
@@ -126,11 +126,11 @@ void SControlRigShapeNameList::SetNameListText(const FText& NewTypeInValue, ETex
 
 	for(int32 KeyIndex = 0; KeyIndex < ControlKeys.Num(); KeyIndex++)
 	{
-		const int32 ControlIndex = Blueprint->Hierarchy->GetIndex(ControlKeys[KeyIndex]);
+		const int32 ControlIndex = Blueprint->GetHierarchy()->GetIndex(ControlKeys[KeyIndex]);
 		if (ControlIndex != INDEX_NONE)
 		{
 			const FName NewName = *NewTypeInValue.ToString();
-			URigHierarchy* Hierarchy = Blueprint->Hierarchy;
+			URigHierarchy* Hierarchy = Blueprint->GetHierarchy();
 
 			FRigControlElement* ControlElement = Hierarchy->Get<FRigControlElement>(ControlIndex);
 			if ((ControlElement != nullptr) && (ControlElement->Settings.ShapeName != NewName))

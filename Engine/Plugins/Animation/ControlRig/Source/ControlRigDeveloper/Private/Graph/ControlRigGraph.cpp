@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/ControlRigGraph.h"
-#include "ControlRigBlueprint.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "ControlRig.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "Units/RigUnit.h"
@@ -18,23 +18,23 @@ UControlRigGraph::UControlRigGraph()
 	bIsFunctionDefinition = false;
 }
 
-void UControlRigGraph::InitializeFromAsset(TRigVMAssetInterfacePtr InAsset)
+void UControlRigGraph::InitializeFromAsset(FRigVMAssetInterfacePtr InAsset)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	Super::InitializeFromAsset(InAsset);
 
-	const UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(InAsset->GetObject());
-	URigHierarchy* Hierarchy = ControlRigBlueprint->Hierarchy;
+	const FControlRigAssetInterfacePtr ControlRigBlueprint(InAsset->GetObject());
+	URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
 
-	if(UControlRig* ControlRig = Cast<UControlRig>(ControlRigBlueprint->GetObjectBeingDebugged()))
+	if(UControlRig* ControlRig = Cast<UControlRig>(InAsset->GetObjectBeingDebugged()))
 	{
 		Hierarchy = ControlRig->GetHierarchy();
 	}
 
 	if(Hierarchy)
 	{
-		CacheNameLists(Hierarchy, &ControlRigBlueprint->DrawContainer, ControlRigBlueprint->ShapeLibraries);
+		CacheNameLists(Hierarchy, &ControlRigBlueprint->GetDrawContainer(), ControlRigBlueprint->GetShapeLibraries());
 	}
 }
 
@@ -166,20 +166,20 @@ const TArray<TSharedPtr<FRigVMStringWithTag>>* UControlRigGraph::GetElementNameL
 	
 	if(!ElementNameLists.Contains(InElementType))
 	{
-		const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetAsset().GetObject());
+		const FControlRigAssetInterfacePtr Blueprint(GetAsset().GetObject());
 		if(Blueprint == nullptr)
 		{
 			return &EmptyElementNameList;
 		}
 
 		UControlRigGraph* MutableThis = (UControlRigGraph*)this;
-		URigHierarchy* Hierarchy = Blueprint->Hierarchy;
+		URigHierarchy* Hierarchy = Blueprint->GetHierarchy();
 		if(UControlRig* ControlRig = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
 		{
 			Hierarchy = ControlRig->GetHierarchy();
 		}	
 			
-		MutableThis->CacheNameLists(Hierarchy, &Blueprint->DrawContainer, Blueprint->ShapeLibraries);
+		MutableThis->CacheNameLists(Hierarchy, &Blueprint->GetDrawContainer(), Blueprint->GetShapeLibraries());
 	}
 	return &ElementNameLists.FindChecked(InElementType);
 }
