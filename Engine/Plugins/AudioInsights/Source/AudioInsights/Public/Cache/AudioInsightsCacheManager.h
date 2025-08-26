@@ -72,7 +72,7 @@ namespace UE::Audio::Insights
 		// Iterates the cache over a chosen timestamp range for a specific message ID
 		// Will stop iterating if the end of the cache is reached
 		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.
-		//			  If left at INDEX_NONE, the search algorithm will return the closest message irrespective of ID
+		//			  If left at INDEX_NONE, the search algorithm will return all matching messages irrespective of ID
 		template<TIsCacheableMessage T>
 		void IterateOverRange(const FName& MessageID, const double Start, const double End, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint32 ID = INDEX_NONE) const
 		{

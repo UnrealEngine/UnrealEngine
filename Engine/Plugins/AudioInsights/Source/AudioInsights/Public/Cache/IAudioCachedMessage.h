@@ -4,8 +4,6 @@
 #include "Templates/SharedPointer.h"
 #include "Trace/Analyzer.h"
 
-#define UE_API AUDIOINSIGHTS_API
-
 namespace UE::Audio::Insights
 {
 	class IAudioCachedMessage
@@ -25,5 +23,3 @@ namespace UE::Audio::Insights
 template<typename T>
 concept TIsCacheableMessage = std::is_base_of_v<UE::Audio::Insights::IAudioCachedMessage, T> 
 							  && requires (const UE::Trace::IAnalyzer::FOnEventContext& Context) { T(Context); };
-
-#undef UE_API

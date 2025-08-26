@@ -31,6 +31,9 @@ namespace UE::Audio::Insights
 	{
 		Messages.Reset();
 		CurrentChunkSize = 0u;
+
+		RangeStartTimestamp = INVALID_TIMESTAMP;
+		RangeEndTimestamp = INVALID_TIMESTAMP;
 	}
 
 	uint32 FAudioCachedMessageChunk::GetCurrentChunkSize() const

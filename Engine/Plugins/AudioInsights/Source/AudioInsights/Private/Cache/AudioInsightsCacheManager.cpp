@@ -55,7 +55,7 @@ namespace UE::Audio::Insights
 
 	float FAudioInsightsCacheManager::GetCacheDuration() const
 	{
-		return static_cast<float>(GetCacheEndTimeStamp() - GetCacheStartTimeStamp());
+		return FMath::Max(static_cast<float>(GetCacheEndTimeStamp() - GetCacheStartTimeStamp()), 0.0f);
 	}
 
 	double FAudioInsightsCacheManager::GetCacheStartTimeStamp() const
