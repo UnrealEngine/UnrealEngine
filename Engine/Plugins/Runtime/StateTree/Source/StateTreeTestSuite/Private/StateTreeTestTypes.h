@@ -600,6 +600,7 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		
 		InstanceData.CurrentTick++;
+		TestLog.Log(Name, FString::Printf(TEXT("CurrentTick=%u"), InstanceData.CurrentTick));
 		
 		return (InstanceData.CurrentTick >= TicksToCompletion) ? TickCompletionResult : EStateTreeRunStatus::Running;
 	};
@@ -639,6 +640,22 @@ struct FTestTask_StandNoTick : public FTestTask_Stand
 	}
 };
 
+USTRUCT()
+struct FTestTask_StandNoStateChangeOnReselect : public FTestTask_Stand
+{
+	GENERATED_BODY()
+
+	FTestTask_StandNoStateChangeOnReselect()
+	{
+		bShouldStateChangeOnReselect = false;
+	}
+
+	FTestTask_StandNoStateChangeOnReselect(const FName InName)
+		: FTestTask_Stand(InName)
+	{
+		bShouldStateChangeOnReselect = false;
+	}
+};
 
 USTRUCT()
 struct FTestTask_IntegersOutput_InstanceData
