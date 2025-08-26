@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 import { Stack, Text } from '@fluentui/react';
 import Highlight from 'react-highlighter';
-import { IssueData, LogLine } from '../backend/Api';
-import backend from '../backend';
+import { IssueData, LogLine } from '../../backend/Api';
+import backend from '../../backend';
 import { NavigateFunction } from 'react-router-dom';
 
 enum TagType {

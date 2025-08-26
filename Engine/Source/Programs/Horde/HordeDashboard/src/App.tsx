@@ -19,7 +19,7 @@ import { DeviceView } from './components/devices/DeviceView';
 import { ErrorDialog } from './components/error/ErrorDialog';
 import { errorDialogStore } from './components/error/ErrorStore';
 import { JobRedirector } from './components/JobRedirector';
-import { LogView } from './components/LogView';
+import { LogView } from './components/logs/LogView';
 import { NoticeView } from './components/NoticeView';
 import { PerforceServerView } from './components/PerforceView';
 import { PoolsView } from './components/PoolsView';
@@ -45,7 +45,6 @@ import hordePlugins from './legacyPlugins';
 import { preloadFonts } from './styles/Styles';
 import { darkTheme } from './styles/darkTheme';
 import { lightTheme } from './styles/lightTheme';
-import { ErrorBar } from './components/error/ErrorBar';
 import { BuildHealthView } from './components/buildhealth/BuildhealthView';
 
 let router: any;

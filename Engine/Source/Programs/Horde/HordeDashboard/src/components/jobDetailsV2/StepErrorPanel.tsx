@@ -10,7 +10,7 @@ import { DashboardPreference, EventData, EventSeverity, JobStepState } from '../
 import { ISideRailLink } from "../../base/components/SideRail";
 import { getHordeStyling } from "../../styles/Styles";
 import { getHordeTheme } from "../../styles/theme";
-import { renderLine } from '../LogRender';
+import { renderLine } from '../logs/LogRender';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import dashboard from "horde/backend/Dashboard";
 

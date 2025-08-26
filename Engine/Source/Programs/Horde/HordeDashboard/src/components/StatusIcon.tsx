@@ -6,7 +6,6 @@ import { FontIcon, Stack } from '@fluentui/react';
 import React, { CSSProperties } from 'react';
 import { DeviceStatus, FindIssueResponse, GetAgentLeaseResponse, GetBatchResponse, GetIssueResponse, GetJobStepRefResponse, GetLabelStateResponse, GetStepResponse, IssueSeverity, JobStepBatchError, JobStepOutcome, JobStepState, LabelOutcome, LabelState, LeaseOutcome, LeaseState } from '../backend/Api';
 import dashboard, { StatusColor } from "../backend/Dashboard";
-import { JobLabel } from '../backend/JobDetails';
 import { getStepStatusColor } from '../styles/colors';
 
 const StatusIcon: React.FC<{ iconName: string, style?: CSSProperties }> = ({ iconName, style }) => {

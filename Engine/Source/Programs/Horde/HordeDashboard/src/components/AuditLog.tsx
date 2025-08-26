@@ -16,7 +16,7 @@ import { BreadcrumbItem, Breadcrumbs } from "./Breadcrumbs";
 import { DateTimeRange } from "./DateTimeRange";
 import { HistoryModal } from "./agents/HistoryModal";
 import { IssueModalV2 } from "./IssueViewV2";
-import { getLogStyles, logMetricNormal } from "./LogStyle";
+import { getLogStyles, logMetricNormal } from "./logs/LogStyle";
 import { TopNav } from "./TopNav";
 import { getHordeStyling } from "../styles/Styles";
 import { getHordeTheme } from "../styles/theme";

@@ -14,7 +14,6 @@ import { filterJob, JobFilterSimple } from '../base/utilities/filter';
 import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from '../styles/colors';
 import { ChangeContextMenu, ChangeContextMenuTarget } from './ChangeButton';
-import { CalloutController, JobLabelCallout } from './JobLabelCallout';
 import { JobOperationsContextMenu } from './JobOperationsContextMenu';
 import { getHordeStyling } from '../styles/Styles';
 
@@ -181,7 +180,7 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
 
 const jobHandler = new JobHandler();
 
-const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: CalloutController }> = observer(({ tab, filter, controller }) => {
+const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
 
    const { streamId } = useParams<{ streamId: string }>();
    const { projectStore } = useBackend();
@@ -412,11 +411,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
       return <Stack>
          <div id={target} className="horde-no-darktheme">
             <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
-               onMouseOver={(ev) => {
-                  ev.stopPropagation();
-                  controller.setState({ target: `#${target}`, label: label, jobId: item.job.id })
-               }}
-               onMouseLeave={() => controller.setState(undefined)}
+               onMouseOver={(ev) => ev.stopPropagation() }
                onMouseMove={(ev) => ev.stopPropagation()}>
 
                {!!color.secondaryColor && <div style={{
@@ -458,7 +453,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
       });
 
       return (
-         <Stack horizontalAlign="center" onMouseMove={() => controller.setState(undefined)}>
+         <Stack horizontalAlign="center" >
             <Stack horizontal horizontalAlign="center" tokens={{ childrenGap: 4 }} styles={{ root: { paddingTop: 2, width: column?.maxWidth } }}>
                {buttons}
             </Stack>
@@ -630,7 +625,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
             {commitState.target && commitState.job && <ChangeContextMenu target={commitState.target} job={commitState.job} commit={commitState.commit} rangeCL={commitState.rangeCL} onDismiss={() => setCommitState({})} />}
             <div className={detailClasses.container} style={{ width: "100%", height: 'calc(100vh - 240px)', position: 'relative', marginTop: 0 }} data-is-scrollable={true}>
 
-               {<ScrollablePane scrollbarVisibility={ScrollbarVisibility.always} onScroll={() => { controller.setState(undefined, true) }} style={{ overflow: "visible" }}>
+               {<ScrollablePane scrollbarVisibility={ScrollbarVisibility.always} style={{ overflow: "visible" }}>
                   {renderItems.length > 0 &&
                      <Stack style={{ width: width, marginLeft: 4, background: modeColors.content, boxShadow: "0 1.6px 3.6px 0 rgba(0,0,0,0.132), 0 0.3px 0.9px 0 rgba(0,0,0,0.108)",  }}>
                         <DetailsList
@@ -670,7 +665,6 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
                      <Stack style={{ width: width }}><Spinner size={SpinnerSize.large} /></Stack>
                   </Stack>
                   }
-                  <JobLabelCallout controller={controller} />
                </ScrollablePane>
                }
             </div>
@@ -682,8 +676,6 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
 
 export const JobViewIncremental: React.FC<{ tab: string; filter: JobFilterSimple }> = ({ tab, filter }) => {
 
-
-   const [controller] = useState(new CalloutController());
-   return (<JobList tab={tab} filter={filter} controller={controller} />);
+   return (<JobList tab={tab} filter={filter} />);
 
 };

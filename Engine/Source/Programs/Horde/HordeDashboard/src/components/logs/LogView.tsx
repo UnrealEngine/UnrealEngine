@@ -1,294 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Callout, DefaultButton, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, Dropdown, FocusZone, FocusZoneDirection, FontIcon, IColumn, Icon, IconButton, IContextualMenuItem, IContextualMenuProps, IDetailsListProps, ITextField, List, mergeStyles, MessageBar, MessageBarType, Modal, PrimaryButton, ProgressIndicator, ScrollToMode, Selection, SelectionMode, SelectionZone, Separator, Spinner, SpinnerSize, Stack, Text, TextField, TooltipHost } from '@fluentui/react';
-import { action, makeObservable, observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import moment from 'moment-timezone';
 import React, { useEffect, useId, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import backend from '../backend';
-import { ArtifactContextType, DashboardPreference, EventSeverity, GetChangeSummaryResponse, GetJobStepRefResponse, GetLogEventResponse, LogLevel } from '../backend/Api';
-import { CommitCache } from '../backend/CommitCache';
-import dashboard from '../backend/Dashboard';
-import { JobDetails } from '../backend/JobDetails';
-import { Markdown } from '../base/components/Markdown';
-import { useWindowSize } from '../base/utilities/hooks';
-import { displayTimeZone, getElapsedString } from '../base/utilities/timeUtils';
-import { getHordeStyling } from '../styles/Styles';
-import { getHordeTheme } from '../styles/theme';
-import { AgentTelemetrySparkline } from "./agents/AgentTelemetrySparkline";
-import { JobArtifactsModal } from './artifacts/ArtifactsModal';
-import { Breadcrumbs } from './Breadcrumbs';
-import { ChangeContextMenu, ChangeContextMenuTarget } from './ChangeButton';
-import { HistoryModal } from './agents/HistoryModal';
-import { IssueModalV2 } from './IssueViewV2';
+import backend from '../../backend';
+import { ArtifactContextType, DashboardPreference, EventSeverity, GetChangeSummaryResponse, GetJobStepRefResponse, GetLogEventResponse, LogLevel } from '../../backend/Api';
+import { CommitCache } from '../../backend/CommitCache';
+import dashboard from '../../backend/Dashboard';
+import { Markdown } from '../../base/components/Markdown';
+import { useWindowSize } from '../../base/utilities/hooks';
+import { displayTimeZone, getElapsedString } from '../../base/utilities/timeUtils';
+import { getHordeStyling } from '../../styles/Styles';
+import { getHordeTheme } from '../../styles/theme';
+import { AgentTelemetrySparkline } from "../agents/AgentTelemetrySparkline";
+import { JobArtifactsModal } from '../artifacts/ArtifactsModal';
+import { Breadcrumbs } from '../Breadcrumbs';
+import { ChangeContextMenu, ChangeContextMenuTarget } from '../ChangeButton';
+import { HistoryModal } from '../agents/HistoryModal';
+import { IssueModalV2 } from '../IssueViewV2';
 import { useQuery } from "horde/base/utilities/hooks";
 import { LogItem, renderLine } from './LogRender';
-import { JobLogSource, LogSource } from './LogSource';
-import { getLogStyles, logMetricNormal, logMetricSmall } from "./LogStyle";
-import { StepRefStatusIcon } from './StatusIcon';
-import { TopNav } from './TopNav';
+import { StepRefStatusIcon } from '../StatusIcon';
+import { TopNav } from '../TopNav';
 import { isBright } from 'horde/base/utilities/colors';
-
-function getQueryLine(): number | undefined {
-
-   const search = new URLSearchParams(window.location.search);
-
-   if (search.get("lineindex")) {
-      return parseInt(search.get("lineindex")!) + 1;
-   }
-
-   if (search.get("lineIndex")) {
-      return parseInt(search.get("lineIndex")!);
-   }
-
-   return undefined;
-
-}
-
-function updateLineQuery(line: number, navigate: any) {
-
-   const search = new URLSearchParams(window.location.search);
-   search.set("lineIndex", line.toString());
-   search.delete("lineindex");
-   const url = `${window.location.pathname}?` + search.toString();
-
-   navigate(url, { replace: true })
-
-}
-
-class LogHandler {
-
-   constructor() {
-      makeObservable(this);
-      LogHandler.instance = this;
-   }
-
-   static clear() {
-      this.instance?.logSource?.clear();
-      this.instance = undefined;
-   }
-
-   stopTrailing() {
-      this.scroll = undefined;
-      this.trailing = false;
-   }
-
-   logSource?: LogSource;
-   currentLine?: number;
-   trailing?: boolean;
-   scroll?: number;
-   initialRender = true;
-
-   getCurrentEvent() {
-      return this.getLogEvent(this.currentLine)
-   }
-
-   getEventsOfSeverity(warnings?: boolean){
-      return this.events.filter(e => {
-         if (warnings && e.severity !== EventSeverity.Warning) {
-            return false;
-         }
-         if (!warnings && e.severity !== EventSeverity.Error) {
-            return false;
-         }
-         return true;
-      });
-   }
-
-   getEventBlocks(events: GetLogEventResponse[]){
-      return events.filter((e, i, events) => {
-         // first event must be a block
-         if (i == 0) {
-            return true
-         }
-         // consider different issue a new block, regardless of spacing
-         if (e.issueId != events[i-1].issueId) {
-            return true
-         }
-         
-         if (e.lineIndex == events[i-1].lineIndex + events[i-1].lineCount) {
-            return false
-         }
-         return true
-      });
-   }
-
-   getNextLogEvent(warnings?: boolean) {
-
-      let currentLine = -1;
-      if (this.currentLine !== undefined) {
-         currentLine = this.currentLine - 1;
-      }
-
-      const startLine = currentLine + 1;
-
-      const events = this.getEventsOfSeverity(warnings);
-
-      let event = events.find(e => e.lineIndex >= startLine);
-
-      if (!event && events.length) {
-         event = events[0];
-      }
-
-      return event;
-   }
-
-   getNextLogEventBlock(warnings?: boolean) {
-      
-      let currentLine = -1;
-      if (this.currentLine !== undefined) {
-         currentLine = this.currentLine - 1;
-      }
-
-      const startLine = currentLine + 1;
-
-      const events = this.getEventsOfSeverity(warnings);
-      const eventBlocks = this.getEventBlocks(events)
-
-      let event = eventBlocks.find(eb => eb.lineIndex >= startLine);
-
-      if (!event && eventBlocks.length) {
-         event = eventBlocks[0];
-      }
-
-      return event;
-   }
-
-   getPrevLogEvent(warnings?: boolean) {
-
-      let currentLine = 0;
-      if (this.currentLine !== undefined) {
-         currentLine = this.currentLine - 1;
-      }
-
-      const startLine = currentLine - 1;
-
-      const events = this.getEventsOfSeverity(warnings).reverse();
-
-      if (startLine < 0) {
-         if (events.length) {
-            return events[0];
-         }
-         return undefined;
-      }
-
-      let event = events.find(e => e.lineIndex <= startLine)
-
-      if (!event && events.length) {
-         event = events[0];
-      }
-
-      return event;
-   }
-
-   getPrevLogEventBlock(warnings?: boolean) {
-      
-      let currentLine = -1;
-      if (this.currentLine !== undefined) {
-         currentLine = this.currentLine - 1;
-      }
-
-      const startLine = currentLine - 1;
-
-      const events = this.getEventsOfSeverity(warnings);
-      const eventBlocks = this.getEventBlocks(events).reverse();
-
-      if (startLine < 0) {
-         if (eventBlocks.length) {
-            return eventBlocks[0];
-         }
-         return undefined;
-      }
-
-      let event = eventBlocks.find(eb => eb.lineIndex <= startLine);
-
-      if (!event && eventBlocks.length) {
-         event = eventBlocks[0];
-      }
-
-      return event;
-   }
-
-   getLogEvent(line: number | undefined) {
-
-      if (line === undefined) {
-         return undefined;
-      }
-
-      line--;
-
-      return this.events.find(e => line >= e.lineIndex && line < (e.lineIndex + e.lineCount));
-   }
-
-   get events(): GetLogEventResponse[] {
-      const events = this.logSource?.errors.map(e => e) ?? [];
-      events.push(...(this.logSource?.warnings.map(e => e) ?? []))
-      return events;
-   }
-
-   infoLine?: number;
-
-   // could be a preference
-   compact = false;
-
-   get lineHeight(): number {
-
-      if (!this.logSource?.logItems) {
-         return logMetricNormal.lineHeight;
-      }
-
-      return !this.compact ? logMetricNormal.lineHeight : logMetricSmall.lineHeight;
-
-   }
-
-   get fontSize(): number {
-
-      if (!this.logSource?.logItems) {
-         return logMetricNormal.fontSize;
-      }
-
-      return !this.compact ? logMetricNormal.fontSize : logMetricSmall.fontSize;
-
-   }
-
-   get style(): any {
-
-      const { logStyleNormal, logStyleSmall } = getLogStyles();
-
-      if (!this.logSource?.logItems) {
-         return logStyleNormal;
-      }
-
-      return !this.compact ? logStyleNormal : logStyleSmall;
-
-   }
-
-   get lineRenderStyle(): any {
-
-      const { lineRenderStyleNormal, lineRenderStyleSmall } = getLogStyles();
-
-      if (!this.logSource?.logItems) {
-         return lineRenderStyleNormal;
-      }
-
-      return !this.compact ? lineRenderStyleNormal : lineRenderStyleSmall;
-
-   }
-
-
-   @action
-   externalUpdate() {
-      this.updated++;
-   }
-
-   @observable
-   updated = 0
-
-
-   private static instance?: LogHandler;
-
-}
+import { JobLogSource, LogSource } from './LogSource';
+import { JobDetailsV2 } from '../jobDetailsV2/JobDetailsViewCommon';
+import { LogHandler } from './LogHandler';
+import { updateLineQuery, getQueryLine } from 'horde/base/utilities/logUtils';
 
 let listRef: List | undefined;
 
@@ -300,7 +40,7 @@ let curSearchIdx = 0;
 
 let logListKey = 0;
 
-// have to be available to a globlao keyboard handler
+// have to be available to a global keyboard handler
 let globalHandler: LogHandler | undefined;
 let globalSearchState: { search?: string, results?: number[], curRequest?: any, text?: string } | undefined;
 
@@ -374,7 +114,7 @@ const searchDown = (navigate: any) => {
 
 const commitCache = new CommitCache();
 
-const StepHistoryModal: React.FC<{ jobDetails: JobDetails, stepId: string | undefined, onClose: () => void }> = observer(({ jobDetails, stepId, onClose }) => {
+const StepHistoryModal: React.FC<{ jobDetails: JobDetailsV2, stepId: string | undefined, onClose: () => void }> = observer(({ jobDetails, stepId, onClose }) => {
 
    const navigate = useNavigate();
    const location = useLocation();
@@ -384,7 +124,7 @@ const StepHistoryModal: React.FC<{ jobDetails: JobDetails, stepId: string | unde
    const { hordeClasses } = getHordeStyling();
    const hordeTheme = getHordeTheme();
 
-   const jobData = jobDetails.jobdata;
+   const jobData = jobDetails.jobData;
 
    if (!jobData || !jobData.streamId || !jobData.templateId) {
       return null;
@@ -542,7 +282,7 @@ const StepHistoryModal: React.FC<{ jobDetails: JobDetails, stepId: string | unde
 
          const commonSelectors = { ".ms-DetailsRow-cell": { "overflow": "visible", padding: 0 } };
 
-         if (ref.stepId === stepId && ref.jobId === jobDetails.id) {
+         if (ref.stepId === stepId && ref.jobId === jobDetails.jobId) {
             props.styles = { ...props.styles, root: { background: `${hordeTheme.palette.neutralLight} !important`, selectors: { ...commonSelectors as any } } };
          } else {
             props.styles = { ...props.styles, root: { selectors: { ...commonSelectors as any } } };
@@ -555,7 +295,7 @@ const StepHistoryModal: React.FC<{ jobDetails: JobDetails, stepId: string | unde
    };
 
    return (<Modal isOpen={true} styles={{ main: { padding: 8, width: 1084, height: '624px', backgroundColor: hordeTheme.horde.contentBackground } }} className={hordeClasses.modal} onDismiss={() => { onClose() }}>
-      {commitState.target && <ChangeContextMenu target={commitState.target} job={jobDetails.jobdata} commit={commitState.commit} rangeCL={commitState.rangeCL} onDismiss={() => setCommitState({})} />}
+      {commitState.target && <ChangeContextMenu target={commitState.target} job={jobDetails.jobData} commit={commitState.commit} rangeCL={commitState.rangeCL} onDismiss={() => setCommitState({})} />}
       <Stack styles={{ root: { paddingTop: 8, paddingLeft: 24, paddingRight: 12, paddingBottom: 8 } }}>
          <Stack tokens={{ childrenGap: 12 }}>
             <Stack horizontal styles={{ root: { padding: 8 } }}>
@@ -604,7 +344,6 @@ const LogProgressIndicator: React.FC<{ logSource: LogSource }> = observer(({ log
    </Stack>
 });
 
-
 const LogLineIndicator: React.FC<{ lineIndex: number }> = ({ lineIndex }) => {
 
    useQuery();
@@ -636,7 +375,6 @@ const LogLineIndicator: React.FC<{ lineIndex: number }> = ({ lineIndex }) => {
 
    return <span>{">>>"}</span>
 }
-
 
 const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
@@ -752,38 +490,38 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    if (handler?.logSource?.fatalError) {
 
       const error = `Error getting job data, please check that you are logged in and that the link is valid.\n\n${handler.logSource.fatalError}`;
-      return <Stack horizontal style={{ paddingTop: 48 }}>
-         <div key={`windowsize_logview1_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - 720, flexShrink: 0, backgroundColor: hordeTheme.horde.contentBackground }} />
-         <Stack horizontalAlign="center" style={{ width: 1440 }}>
-            <div style={{whiteSpace:"pre"}}> {error} </div>
+      return (
+         <Stack horizontal style={{ paddingTop: 48 }}>
+            <div key={`windowsize_logview1_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - 720, flexShrink: 0, backgroundColor: hordeTheme.horde.contentBackground }} />
+            <Stack horizontalAlign="center" style={{ width: 1440 }}>
+               <div style={{whiteSpace:"pre"}}> {error} </div>
+            </Stack>
          </Stack>
-      </Stack>
+      )
+
    }
 
-   if (!handler) {
-      LogSource.create(logId, query.raw.searchParams).then(async (source) => {
-         await source.init();
+   if(!handler){
+      let lineIndexQuery: number | undefined;
+      if (query.get("lineIndex")) {
+         lineIndexQuery = parseInt(query.get("lineIndex")!);
+      } else if (query.get("lineindex")) {
+         lineIndexQuery = parseInt(query.get("lineindex")!) + 1;
+      }
 
-         const handler = new LogHandler();
-
-         if (!source.startLine && source.active) {
-            handler.trailing = true;
-         }
-
-         handler.logSource = source;
-         handler.currentLine = source.startLine;
+      const handler = new LogHandler();
+      handler.init(logId, lineIndexQuery ?? undefined).then(() => {
          setHandler(handler);
-      }).catch((reason) => {
-         setLogError(reason);
       });
 
       return <Spinner size={SpinnerSize.large} />;
-   };
+   }
 
    // subscribe
    if (handler.updated) { }
-
+   
    const logSource = handler.logSource!;
+   const logSourceIsJobLogSource = logSource instanceof JobLogSource;
    const warnings = logSource.warnings.sort((a, b) => a.lineIndex - b.lineIndex);
    const errors = logSource.errors.sort((a, b) => a.lineIndex - b.lineIndex);
    const issues = logSource.issues;
@@ -1006,21 +744,11 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
    let baseUrl = location.pathname;
 
-   /*
-   if (agentId && summaryText) {
-       summaryText += ` on agent`;
-       summary = <Stack horizontal verticalAlign="center" onClick={() => { history.replace(agentUrl) }} style={{ cursor: "pointer" }}>
-           <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold", color: "rgb(97, 110, 133)", paddingLeft: 4 } }}>{summaryText}</Text>
-           <Stack horizontal>
-               <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold", paddingLeft: 4, color: "rgb(0, 120, 212)" } }}>{agentId}</Text>
-           </Stack>
-       </Stack>;
-
-   } else if (summaryText) {
-       summary = <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold", color: "rgb(97, 110, 133)", paddingLeft: 4 } }}>{summaryText}</Text>;
-   }
-   */
-
+   /**
+    * Executes a log search query and updates UI state accordingly.
+    * 
+    * @todo Improve logic, flow, and commenting for this function.
+    */
    const doQuery = (newValue: string) => {
 
       let currentLine = 0
@@ -1037,22 +765,20 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                curRequest: undefined,
                results: undefined,
                text: ''
-            });
+         });
 
-            // Reset current line and scroll to value before search was cleared
-            handler.stopTrailing();
-            let lineIdx = currentLine - 10;
-            if (lineIdx < 0) {
-               lineIdx = 0;
-            }
+         // Reset current line and scroll to value before search was cleared
+         handler.stopTrailing();
+         let lineIdx = currentLine - 10;
+         if (lineIdx < 0) {
+            lineIdx = 0;
+         }
 
-            updateLineQuery(currentLine, navigate);
+         updateLineQuery(currentLine, navigate);
 
-            inTimeout = true;
-               setTimeout(() => {
-                  inTimeout = false;
-                  listRef?.scrollToIndex(lineIdx, () => { return handler.lineHeight; }, ScrollToMode.top);
-               }, 10)
+         inTimeout = true;
+         setTimeout(() => {inTimeout = false; listRef?.scrollToIndex(lineIdx, () => { return handler.lineHeight; }, ScrollToMode.top);
+         }, 10)
 
       } else if (newValue !== searchState.search) {
 
@@ -1142,13 +868,11 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
    }
 
-   // we need job details here, though need to make a better accessor
-   const fixme = (logSource as any).jobDetails as JobDetails | undefined;
+   //#region View Btn Menu Props
+
    const menuProps: IContextualMenuProps = { items: [] };
 
-   if (fixme) {
-
-
+   if (logSourceIsJobLogSource) {
       const stepArtifacts = (logSource as JobLogSource).artifactsV2;
 
       const atypes = new Map<ArtifactContextType, number>();
@@ -1235,6 +959,10 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
          }
       })
    }
+
+   //#endregion View Btn Menu Props
+
+   //#region Log Navigation Functions
 
    function updateEvent() {
 
@@ -1373,6 +1101,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
    }
 
+   //#endregion Log Navigation Functions
+
    let warningsText = "";
    let errorText = "";
 
@@ -1404,21 +1134,53 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
       heightAdjust += 55
    }
 
-   const nextErrorEnabled = handler?.getNextLogEvent() ? true : false;
-   const prevErrorEnabled = handler?.getPrevLogEvent() ? true : false;
-   const nextErrorBlockEnabled = handler?.getNextLogEventBlock() ? true : false;
-   const prevErrorBlockEnabled = handler?.getPrevLogEventBlock() ? true : false;
-   const nextWarningEnabled = handler?.getNextLogEvent(true) ? true : false;
-   const prevWarningEnabled = handler?.getPrevLogEvent(true) ? true : false;
-   const nextWarningBlockEnabled = handler?.getNextLogEventBlock(true) ? true : false;
-   const prevWarningBlockEnabled = handler?.getPrevLogEventBlock(true) ? true : false;
+   const nextErrorEnabled: boolean = !!handler?.getNextLogEvent();
+   const prevErrorEnabled: boolean = !!handler?.getPrevLogEvent();
+   const nextErrorBlockEnabled: boolean = !!handler?.getNextLogEventBlock();
+   const prevErrorBlockEnabled: boolean = !!handler?.getPrevLogEventBlock();
+   const nextWarningEnabled: boolean = !!handler?.getNextLogEvent(true);
+   const prevWarningEnabled: boolean = !!handler?.getPrevLogEvent(true);
+   const nextWarningBlockEnabled: boolean = !!handler?.getNextLogEventBlock(true);
+   const prevWarningBlockEnabled: boolean = !!handler?.getPrevLogEventBlock(true);
+
+   let jobDetails: JobDetailsV2 | undefined;
+   if(logSourceIsJobLogSource) {
+      jobDetails = (logSource as JobLogSource).jobDetails;
+   }
 
    return <Stack>
-      {!!fixme && <IssueModalV2 issueId={query.get("issue")} popHistoryOnClose={issueHistory} />}
-      {!!fixme && logHistory && <StepHistoryModal jobDetails={fixme!} stepId={fixme!.stepByLogId(logId)?.id} onClose={() => setLogHistory(false)} />}
-      {!!fixme && !!artifactContext && logArtifacts !== "legacy" && <JobArtifactsModal jobId={fixme!.jobdata!.id} stepId={fixme!.stepByLogId(logId)?.id!} artifacts={(logSource as JobLogSource).artifactsV2} contextType={artifactContext} artifactPath={artifactPath} artifactId={artifactId} onClose={() => { navigate(window.location.pathname, { replace: true }) }} />}
+      {logSourceIsJobLogSource && <IssueModalV2 issueId={query.get("issue")} popHistoryOnClose={issueHistory} />}
+      
+      {
+         logSourceIsJobLogSource 
+         && logHistory 
+         && 
+            <StepHistoryModal 
+               jobDetails={jobDetails!} 
+               stepId={jobDetails!.stepByLogId(logId)?.id} 
+               onClose={() => setLogHistory(false)} 
+            />
+      }
+      
+      {
+         logSourceIsJobLogSource 
+         && !!artifactContext 
+         && logArtifacts !== "legacy" 
+         && 
+            <JobArtifactsModal 
+               jobId={jobDetails!.jobData!.id} 
+               stepId={jobDetails!.stepByLogId(logId)?.id!} 
+               artifacts={(logSource as JobLogSource).artifactsV2} 
+               contextType={artifactContext} artifactPath={artifactPath} 
+               artifactId={artifactId} 
+               onClose={() => { navigate(window.location.pathname, { replace: true }) }} 
+            />
+      }
+
       {!!historyAgentId && <HistoryModal agentId={historyAgentId} onDismiss={() => { navigate(baseUrl, { replace: true }); setHistoryAgentId(undefined) }} />}
+      
       <Breadcrumbs items={logSource?.crumbs ?? []} title={logSource?.crumbTitle} />
+      
       <Stack tokens={{ childrenGap: 0 }} style={{ backgroundColor: hordeTheme.horde.contentBackground, paddingTop: 12 }}>
          <Stack horizontal >
             <div key={`windowsize_logview1_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - (1440 / 2), flexShrink: 0 }} />
@@ -1569,7 +1331,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                     }}
                                     placeholder="Search"
 
-                                    onKeyPress={(ev) => {
+                                    onKeyDown={(ev) => {
 
                                        if (ev.key === "Enter" && !searchState.curRequest && !inTimeout) {
                                           if (searchState.text === searchState.search) {
@@ -1586,8 +1348,6 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                           doQuery(newValue);
                                        }
                                        return undefined;
-
-
                                     }}
 
                                  />
@@ -1680,7 +1440,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                         {!dashboard.leftAlignLog && <div key={`windowsize_logview2_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - (1440 / 2) - 48, flexShrink: 0 }} />}
                         <Stack styles={{ root: { "backgroundColor": hordeTheme.horde.contentBackground, paddingLeft: "0px", paddingRight: "0px" } }}>
                            <SelectionZone selection={selection} selectionMode={SelectionMode.multiple}>
-                              <List key={`log_list_key_${logListKey}`} id="LogList" ref={(list: List) => { listRef = list; }}
+                              <List key={`log_list_key_${logListKey}`} version={logSource.itemsVersion} id="LogList" ref={(list: List) => { listRef = list; }}
                                  items={logSource.logItems}
                                  // NOTE: getPageSpecification breaks initial scrollToIndex when query contains lineIndex!
                                  getPageHeight={() => 10 * (handler.lineHeight)}

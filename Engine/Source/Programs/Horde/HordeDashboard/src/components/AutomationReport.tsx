@@ -14,7 +14,7 @@ import { projectStore } from "../backend/ProjectStore";
 import { getNiceTime, msecToElapsed } from "../base/utilities/timeUtils";
 import { getHordeStyling } from "../styles/Styles";
 import { getHordeTheme } from "../styles/theme";
-import { renderLine } from "./LogRender";
+import { renderLine } from "./logs/LogRender";
 
 
 let _styles: any;

@@ -7,8 +7,7 @@ import moment from "moment";
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import backend from "../../backend";
-import { BatchData, GetArtifactResponse, GetJobTimingResponse, GetLabelStateResponse, GetReportResponse, GetTemplateRefResponse, JobData, JobState, LabelState, ReportPlacement, StepData, StreamData } from "../../backend/Api";
-import { JobLabel } from "../../backend/JobDetails";
+import { BatchData, GetArtifactResponse, GetJobTimingResponse, GetLabelStateResponse, GetReportResponse, GetTemplateRefResponse, JobData, JobLabel, JobState, LabelState, ReportPlacement, StepData, StreamData } from "../../backend/Api";
 import { PollBase } from "../../backend/PollBase";
 import { projectStore } from "../../backend/ProjectStore";
 import TemplateCache from "../../backend/TemplateCache";
@@ -16,6 +15,7 @@ import { ISideRailLink } from "../../base/components/SideRail";
 import { useQuery } from "horde/base/utilities/hooks";
 import { LabelStatusIcon, StepStatusIcon } from "../StatusIcon";
 import { getHordeStyling } from "../../styles/Styles";
+import { errorBarStore } from "../error/ErrorStore";
 
 export abstract class JobDataView {
 
@@ -248,26 +248,38 @@ export class JobDetailsV2 extends PollBase {
       return this.batches.map(b => b.steps).flat();
    }
 
+   /**
+    * Returns the first step that satisfies the predicate.
+    * @param predicate The predicate is called for every step until it finds one where the predicate returns true.
+    * @returns The first step that satisfies the predicate. If none do, findStep returns undefined.
+    */
+   private findStep(predicate: (s: StepData) => boolean): StepData | undefined {
+      if(!this.jobId || !this.batches.length) return undefined;
 
-   stepById(id?: string): StepData | undefined {
-
-      if (!id || !this.jobId || !this.batches.length) {
-         return undefined;
+      for (const batch of this.batches) {
+         const step = batch.steps.find(predicate);
+         if(step) return step;
       }
+   }
 
-      let step: StepData | undefined;
+   /**
+    * Returns the first step with matching step id.
+    * @param id The id of the step to get.
+    * @returns The first step with matching step id. If none found, returns undefined.
+    */
+   stepById(id?: string): StepData | undefined {
+      if(!id) return undefined;
 
-      this.batches.forEach(b => {
+      return this.findStep(s => s.id === id);
+   }
 
-         if (step) {
-            return;
-         }
-
-         step = b.steps.find(s => s.id === id);
-
-      });
-
-      return step;
+   /**
+    * Returns the furst step with matching log id.
+    * @param logId The log id of the step to get.
+    * @returns The first step with matching log id. If none found, returns undefined.
+    */
+   stepByLogId(logId: string): StepData | undefined {
+      return this.findStep(s => s.logId === logId);
    }
 
    getStepName(stepId: string | undefined, includeRetry: boolean = true): string {
@@ -584,6 +596,7 @@ export class JobDetailsV2 extends PollBase {
          }
 
          if (this.jobError) {
+            errorBarStore.set({title: "Error Getting Job Data", message: this.jobError}, true);
             this.setRootUpdated();
             return;
          }

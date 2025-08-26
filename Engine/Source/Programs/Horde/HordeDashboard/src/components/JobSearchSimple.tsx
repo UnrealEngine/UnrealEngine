@@ -18,7 +18,6 @@ import { getHordeTheme } from "../styles/theme";
 import { getHordeStyling } from "../styles/Styles";
 import { StreamChooser } from "./projects/StreamChooser";
 import { getLabelColor } from "horde/styles/colors";
-import { CalloutController, JobLabelCallout } from "./JobLabelCallout";
 import LZString from "lz-string"
 import { errorBarStore } from "./error/ErrorStore";
 import { useQuery } from "horde/base/utilities/hooks";
@@ -57,7 +56,6 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
    const [searchResults, setSearchResults] = useState<{items: JobItem[], groups?: IGroup[], querying: boolean}>({items: [], querying: false});
    const query = useQuery();
    const [templateData, setTemplateData] = useState<{ streamId: string; templates: GetTemplateRefResponse[] } | undefined>(undefined);
-   const [controller] = useState(new CalloutController());
    const location = useLocation();
    const [isFirstRender, setIsFirstRender] = useState(true);
 
@@ -649,11 +647,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
       return <Stack>
          <div id={target} className="horde-no-darktheme">
             <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
-               onMouseOver={(ev) => {
-                  ev.stopPropagation();
-                  controller.setState({ target: `#${target}`, label: label, jobId: item.job.id })
-               }}
-               onMouseLeave={() => controller.setState(undefined)}
+               onMouseOver={(ev) => ev.stopPropagation()}
                onMouseMove={(ev) => ev.stopPropagation()}>
                {!!color.secondaryColor && <div style={{
                   borderLeft: "10px solid transparent",
@@ -709,7 +703,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
          return <JobLabel key={`label_${item.job.id}_${label.dashboardCategory ?? ""}_${label.dashboardName ?? ""}_${key++}`} item={item} label={label} />;
       });
 
-      return (<Stack horizontalAlign="center" onMouseMove={() => controller.setState(undefined)}>
+      return (<Stack horizontalAlign="center">
          <Stack wrap horizontal horizontalAlign="center" tokens={{ childrenGap: 4 }} styles={{ root: { paddingTop: 2, width: labelColumnWidth } }}>
             {buttons}
          </Stack>
@@ -838,7 +832,6 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
       onDismiss={() => { query.clear(["tab"]); onClose(); }}
    >
       {searchResults.querying && <StatusModal text={"Finding Jobs"} />}
-      <JobLabelCallout controller={controller} />
       <Stack styles={{ root: { paddingTop: 8, paddingLeft: 24, paddingRight: 12, paddingBottom: 8 } }}>
          <Stack tokens={{ childrenGap: 12 }}>
             <Stack horizontal styles={{ root: { padding: 0 } }}>
@@ -986,7 +979,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
                      </Stack>}
 
                      {!!searchResults.items.length && <Stack>
-                        <div style={{ overflowY: 'auto', overflowX: 'hidden', height: "700px" }} data-is-scrollable={true} onScroll={() => { controller.setState(undefined, true) }}>
+                        <div style={{ overflowY: 'auto', overflowX: 'hidden', height: "700px" }} data-is-scrollable={true} >
                            <Stack tokens={{ childrenGap: 12 }} style={{ paddingRight: 12 }}>
                               <DetailsList
                                  compact={true}

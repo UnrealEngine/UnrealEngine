@@ -18,7 +18,7 @@ import { getHordeStyling } from "../styles/Styles";
 import { getHordeTheme } from "../styles/theme";
 import { errorDialogStore } from "./error/ErrorStore";
 import { useQuery } from "horde/base/utilities/hooks";
-import { renderLine } from "./LogRender";
+import { renderLine } from "./logs/LogRender";
 import { UserSelect } from "./UserSelect";
 
 const smallThreshhold = 1100;

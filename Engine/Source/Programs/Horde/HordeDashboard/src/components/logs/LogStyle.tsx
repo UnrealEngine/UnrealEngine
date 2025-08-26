@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { mergeStyleSets } from "@fluentui/react";
-import dashboard from "../backend/Dashboard";
+import dashboard from "../../backend/Dashboard";
 import { DashboardPreference } from "horde/backend/Api";
 import { hexToRgb, isBright } from "horde/base/utilities/colors";
 

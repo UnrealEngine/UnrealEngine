@@ -14,7 +14,6 @@ import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from '../styles/colors';
 import { ChangeButton } from './ChangeButton';
 import { useQuery } from "horde/base/utilities/hooks";
-import { CalloutController, JobLabelCallout } from './JobLabelCallout';
 import { JobOperationsContextMenu } from './JobOperationsContextMenu';
 import { getHordeStyling } from '../styles/Styles';
 
@@ -177,7 +176,7 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
 
 const jobHandler = new JobHandler();
 
-const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: CalloutController }> = observer(({ tab, filter, controller }) => {
+const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
 
    const { streamId } = useParams<{ streamId: string }>();
    const query = useQuery();
@@ -388,11 +387,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
          <div id={target}>
             <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
                <DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
-                  onMouseOver={(ev) => {
-                     ev.stopPropagation();
-                     controller.setState({ target: `#${target}`, label: label, jobId: item.job.id })
-                  }}
-                  onMouseLeave={() => controller.setState(undefined)}
+                  onMouseOver={(ev) => ev.stopPropagation()}
                   onMouseMove={(ev) => ev.stopPropagation()}>
                   {!!color.secondaryColor && <div style={{
                      borderLeft: "10px solid transparent",
@@ -433,7 +428,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
       });
 
       return (
-         <Stack horizontalAlign="center" onMouseMove={() => controller.setState(undefined)}>
+         <Stack horizontalAlign="center">
             <Stack wrap horizontal horizontalAlign="center" tokens={{ childrenGap: 4 }} styles={{ root: { paddingTop: 2, width: column?.maxWidth } }}>
                {buttons}
             </Stack>
@@ -582,7 +577,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
    return (
       <Stack tokens={{ childrenGap: 0 }} className={detailClasses.detailsRow}>
          <div className={detailClasses.container} style={{ width: "100%", height: 'calc(100vh - 240px)', position: 'relative', marginTop: 0 }}>
-            {<ScrollablePane scrollbarVisibility={ScrollbarVisibility.always} onScroll={() => { controller.setState(undefined, true) }} style={{ overflow: "visible" }}>
+            {<ScrollablePane scrollbarVisibility={ScrollbarVisibility.always} style={{ overflow: "visible" }}>
                {renderItems.length > 0 &&
                   <Stack style={{ width: width, marginLeft: 4, background: modeColors.content, boxShadow: "0 1.6px 3.6px 0 rgba(0,0,0,0.132), 0 0.3px 0.9px 0 rgba(0,0,0,0.108)" }}>
                      <DetailsList
@@ -613,7 +608,6 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
                   <Stack style={{ width: width }}><Spinner size={SpinnerSize.large} /></Stack>
                </Stack>
                }
-               <JobLabelCallout controller={controller} />
             </ScrollablePane>
             }
          </div>
@@ -624,8 +618,6 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple, controller: Call
 
 export const JobView: React.FC<{ tab: string; filter: JobFilterSimple }> = ({ tab, filter }) => {
 
-
-   const [controller] = useState(new CalloutController());
-   return (<JobList tab={tab} filter={filter} controller={controller} />);
+   return (<JobList tab={tab} filter={filter} />);
 
 };

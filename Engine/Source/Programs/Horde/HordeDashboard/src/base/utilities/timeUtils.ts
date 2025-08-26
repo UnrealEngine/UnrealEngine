@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import moment, { Moment } from "moment-timezone";
-import { BatchData, GetAgentLeaseResponse, JobData, LabelState, StepData, TimingInfo } from "../../backend/Api";
-import { JobLabel } from "../../backend/JobDetails";
+import { BatchData, GetAgentLeaseResponse, JobData, JobLabel, LabelState, StepData, TimingInfo } from "../../backend/Api";
 import dashboard from "../../backend/Dashboard";
 
 export const serverTimeZone = "UTC";

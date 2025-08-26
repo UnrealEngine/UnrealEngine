@@ -3,8 +3,7 @@
 import { ConstrainMode, DefaultButton, DetailsList, DetailsListLayoutMode, DirectionalHint, IColumn, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import { useNavigate, useLocation } from "react-router-dom";
-import { GetStepResponse, JobStepOutcome, LabelOutcome, LabelState, StepData } from "../../backend/Api";
-import { JobLabel } from "../../backend/JobDetails";
+import { GetStepResponse, JobLabel, JobStepOutcome, LabelOutcome, LabelState, StepData } from "../../backend/Api";
 import { getLabelColor } from "../../styles/colors";
 import { useQuery } from "horde/base/utilities/hooks";
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";

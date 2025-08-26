@@ -223,6 +223,13 @@ export type JobsTabColumnData = GetJobsTabColumnResponse
 export type TimingInfo = GetTimingInfoResponse
 export type StepTimingInfo = GetStepTimingInfoResponse
 export type SubscriptionData = GetSubscriptionResponse
+export type ArtifactData = GetArtifactResponse;
+
+export type JobLabel = {
+    stateResponse: GetLabelStateResponse;
+    timing?: GetLabelTimingInfoResponse;
+    default: boolean;
+}
 
 export type IssueData = GetIssueResponse & {
 	events?: GetLogEventResponse[];
