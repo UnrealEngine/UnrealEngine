@@ -2994,6 +2994,7 @@ class FEventLoadGraphAllocator;
 struct FAsyncLoadEventSpec;
 struct FAsyncLoadingThreadState2;
 class FAsyncLoadEventQueue2;
+class FAsyncLoadingSyncLoadContext;
 
 enum class EEventLoadNodeExecutionResult : uint8
 {
@@ -3172,53 +3173,6 @@ struct FAsyncLoadEventSpec
 	EExecutionType ExecutionType = EExecutionType::Normal;
 	const TCHAR* Name = nullptr;
 };
-
-class FAsyncLoadingSyncLoadContext
-{
-public:
-	FAsyncLoadingSyncLoadContext(TConstArrayView<int32> InRequestIDs)
-		: RequestIDs(InRequestIDs)
-	{
-		RequestedPackages.AddZeroed(RequestIDs.Num());
-		ContextId = NextContextId++;
-		if (NextContextId == 0)
-		{
-			NextContextId = 1;
-		}
-	}
-
-	~FAsyncLoadingSyncLoadContext()
-	{
-	}
-
-	void AddRef()
-	{
-		++RefCount;
-	}
-
-	void ReleaseRef()
-	{
-		int32 NewRefCount = --RefCount;
-		check(NewRefCount >= 0);
-		if (NewRefCount == 0)
-		{
-			delete this;
-		}
-	}
-
-	uint64 ContextId;
-	TArray<int32, TInlineAllocator<4>> RequestIDs;
-	TArray<FAsyncPackage2*, TInlineAllocator<4>> RequestedPackages;
-	FAsyncPackage2* RequestingPackage = nullptr;
-	TAsyncAtomic<bool> bHasFoundRequestedPackages { false };
-	UE::FManualResetEvent DoneEvent;
-private:
-	TAsyncAtomic<int32> RefCount = 1;
-
-	static TAsyncAtomic<uint64> NextContextId;
-};
-
-TAsyncAtomic<uint64> FAsyncLoadingSyncLoadContext::NextContextId { 1 };
 
 struct FAsyncLoadingThreadState2
 {
@@ -3621,7 +3575,7 @@ struct FAsyncLoadingPostLoadGroup;
 * Structure containing intermediate data required for async loading of all exports of a package.
 */
 
-struct FAsyncPackage2
+struct FAsyncPackage2 : public FRefCountBase
 {
 	friend struct FAsyncPackageScope2;
 	friend class FAsyncLoadingThread2;
@@ -3658,7 +3612,7 @@ struct FAsyncPackage2
 		}
 	}
 
-	void ReleaseRef();
+	void Release();
 
 	void ClearImportedPackages();
 
@@ -3909,7 +3863,7 @@ private:
 			PackageToRemoveState.NextLink = nullptr;
 			FAsyncPackage2* WaitingForPackage = PackageToRemoveState.WaitingForPackage;
 			PackageToRemoveState.WaitingForPackage = nullptr;
-			WaitingForPackage->ReleaseRef();
+			WaitingForPackage->Release();
 		}
 	};
 	FAllDependenciesState		AllDependenciesSetupState;
@@ -4099,6 +4053,107 @@ public:
 	/** Serialization context for this package */
 	FUObjectSerializeContext* GetSerializeContext();
 };
+
+class FAsyncLoadingSyncLoadContext
+{
+public:
+	FAsyncLoadingSyncLoadContext(TConstArrayView<int32> InRequestIDs, FAsyncPackage2* CurrentlyExecutingPackage)
+		: RequestIDs(InRequestIDs)
+	{
+		// We need to be careful that we aren't taking reference to something that has been marked for deferred delete already
+		if (CurrentlyExecutingPackage && CurrentlyExecutingPackage->TryAddRef())
+		{
+			RequestingPackage = CurrentlyExecutingPackage;
+		}
+
+		RequestedPackages.AddZeroed(RequestIDs.Num());
+		ContextId = NextContextId++;
+		if (NextContextId == 0)
+		{
+			NextContextId = 1;
+		}
+	}
+
+	~FAsyncLoadingSyncLoadContext()
+	{
+		if (RequestingPackage)
+		{
+			RequestingPackage->Release();
+		}
+
+		for (FAsyncPackage2* RequestedPackage : RequestedPackages)
+		{
+			if (RequestedPackage)
+			{
+				RequestedPackage->Release();
+			}
+		}
+	}
+
+	void AddRef()
+	{
+		++RefCount;
+	}
+
+	void ReleaseRef()
+	{
+		int32 NewRefCount = --RefCount;
+		check(NewRefCount >= 0);
+		if (NewRefCount == 0)
+		{
+			delete this;
+		}
+	}
+
+	FAsyncPackage2* GetRequestingPackage()
+	{
+		return RequestingPackage;
+	}
+
+	TArray<FAsyncPackage2*, TInlineAllocator<4>>& GetRequestedPackages()
+	{
+		return RequestedPackages;
+	}
+
+	FAsyncPackage2* GetRequestedPackage(int32 Index)
+	{
+		return RequestedPackages[Index];
+	}
+
+	void SetRequestedPackage(int32 Index, FAsyncPackage2* RequestedPackage)
+	{
+		check(RequestedPackage);
+
+		// We need to be careful that we aren't taking reference to something that has been marked for deferred delete already
+		if (RequestedPackage->TryAddRef())
+		{
+			RequestedPackages[Index] = RequestedPackage;
+		}
+	}
+
+	bool IsRequestedPackageValid(int32 Index) const
+	{
+		return RequestedPackages[Index] != nullptr;
+	}
+
+	int32 FindRequestedPackage(FAsyncPackage2* Package)
+	{
+		return RequestedPackages.Find(Package);
+	}
+
+	uint64 ContextId;
+	TArray<int32, TInlineAllocator<4>> RequestIDs;
+	TAsyncAtomic<bool> bHasFoundRequestedPackages{ false };
+	UE::FManualResetEvent DoneEvent;
+private:
+	TArray<FAsyncPackage2*, TInlineAllocator<4>> RequestedPackages;
+	FAsyncPackage2* RequestingPackage = nullptr;
+	TAsyncAtomic<int32> RefCount = 1;
+
+	static TAsyncAtomic<uint64> NextContextId;
+};
+
+TAsyncAtomic<uint64> FAsyncLoadingSyncLoadContext::NextContextId{ 1 };
 
 struct FAsyncLoadingPostLoadGroup
 {
@@ -8946,13 +9001,13 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 	// This means the request we're trying to satisfy is not necessarily on top of the sync context stack anymore.
 	for (FAsyncLoadingSyncLoadContext* SyncLoadContext : ThreadState.SyncLoadContextStack)
 	{
-		if (SyncLoadContext->RequestingPackage)
+		if (FAsyncPackage2* RequestingPackage = SyncLoadContext->GetRequestingPackage())
 		{
-			EAsyncPackageLoadingState2 RequesterState = SyncLoadContext->RequestingPackage->AsyncPackageLoadingState;
+			EAsyncPackageLoadingState2 RequesterState = RequestingPackage->AsyncPackageLoadingState;
 
 			if (AsyncPackageLoadingState > RequesterState)
 			{
-				int32 Index = SyncLoadContext->RequestedPackages.Find(this);
+				int32 Index = SyncLoadContext->FindRequestedPackage(this);
 				if (Index != INDEX_NONE)
 				{
 					int32 RequestId = SyncLoadContext->RequestIDs[Index];
@@ -8974,13 +9029,13 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 						// sync load was released to avoid a deadlock. This will make sure that by the time the requesting package
 						// finishes loading, the requested package will be done too.
 						bool bIsAlreadyInSet = false;
-						SyncLoadContext->RequestingPackage->AdditionalImportedAsyncPackages.FindOrAdd(this, &bIsAlreadyInSet);
+						RequestingPackage->AdditionalImportedAsyncPackages.FindOrAdd(this, &bIsAlreadyInSet);
 						if (!bIsAlreadyInSet)
 						{
 							this->AddRef();
 
 							UE_LOG(LogStreaming, Display, TEXT("Package %s is adding a dynamic import to package %s because of a recursive sync load"),
-								*SyncLoadContext->RequestingPackage->Desc.UPackageName.ToString(),
+								*RequestingPackage->Desc.UPackageName.ToString(),
 								*Desc.UPackageName.ToString()
 							);
 						}
@@ -9682,7 +9737,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 		for (int32 i=0; i < SyncLoadContext->RequestIDs.Num(); ++i)
 		{
 			int32 RequestID = SyncLoadContext->RequestIDs[i];
-			if (SyncLoadContext->RequestedPackages[i] != nullptr)
+			if (SyncLoadContext->IsRequestedPackageValid(i))
 			{
 				++FoundPackages;
 			}
@@ -9690,11 +9745,10 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 			{
 				// Set RequestedPackage before setting bHasFoundRequestedPackage so that another thread looking at RequestedPackage
 				// after validating that bHasFoundRequestedPackage is true would see the proper value.
-				SyncLoadContext->RequestedPackages[i] = RequestedPackage;
+				SyncLoadContext->SetRequestedPackage(i, RequestedPackage);
 
 #if WITH_PARTIAL_REQUEST_DURING_RECURSION
-				FAsyncPackage2* RequestingPackage = SyncLoadContext->RequestingPackage;
-				if (RequestingPackage != nullptr)
+				if (FAsyncPackage2* RequestingPackage = SyncLoadContext->GetRequestingPackage())
 				{
 					// If the flush is coming from a step before the requesting package is back on GT, there is no way to fully flush
 					// the requested package unless its already done. We have no choice but to trigger partial loading in that case.
@@ -9735,7 +9789,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 		for (int32 i = 0; i < SyncLoadContext->RequestIDs.Num(); ++i)
 		{
 			int32 RequestID = SyncLoadContext->RequestIDs[i];
-			FAsyncPackage2* RequestedPackage = SyncLoadContext->RequestedPackages[i];
+			FAsyncPackage2* RequestedPackage = SyncLoadContext->GetRequestedPackage(i);
 			if (RequestedPackage && ThreadState.PackagesOnStack.Contains(RequestedPackage))
 			{
 				// Flushing a package while it's already being processed on the stack, if we're done preloading we let it pass and remove the request id
@@ -9874,7 +9928,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 		while (ThreadState.PackagesToReprioritize.Dequeue(PackageToRepriortize))
 		{
 			MainThreadEventQueue.UpdatePackagePriority(PackageToRepriortize);
-			PackageToRepriortize->ReleaseRef();
+			PackageToRepriortize->Release();
 		}
 		uint64 SyncLoadContextId = !ThreadState.SyncLoadContextStack.IsEmpty() ? ThreadState.SyncLoadContextStack.Top()->ContextId : 0;
 		if (SyncLoadContextId)
@@ -10036,7 +10090,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			if (Package->CompletionCallbacks.IsEmpty() && Package->ProgressCallbacks.IsEmpty())
 			{
 				RemovePendingRequests(ThreadState, Package->RequestIDs);
-				Package->ReleaseRef();
+				Package->Release();
 			}
 			else
 			{
@@ -10071,7 +10125,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			CompletedPackageRequest.CallCompletionCallbacks();
 			if (CompletedPackageRequest.AsyncPackage)
 			{
-				CompletedPackageRequest.AsyncPackage->ReleaseRef();
+				CompletedPackageRequest.AsyncPackage->Release();
 			}
 			else
 			{
@@ -11065,7 +11119,7 @@ FAsyncPackage2::~FAsyncPackage2()
 	check(DeferredPostLoadGroup == nullptr);
 }
 
-void FAsyncPackage2::ReleaseRef()
+void FAsyncPackage2::Release()
 {
 	int32 OldRefCount = RefCount.fetch_sub(1);
 	check(OldRefCount > 0);
@@ -11081,7 +11135,7 @@ void FAsyncPackage2::ClearImportedPackages()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ClearImportedPackages);
 	// Reset the ImportedAsyncPackages member array before releasing the async package references.
-	// ReleaseRef may queue up the ImportedAsyncPackage for deletion on the ALT.
+	// Release may queue up the ImportedAsyncPackage for deletion on the ALT.
 	// ImportedAsyncPackages of this package can still be accessed by both the GT and the ALT.
 	TArrayView<FAsyncPackage2*> LocalImportedAsyncPackages = Data.ImportedAsyncPackages;
 	Data.ImportedAsyncPackages = MakeArrayView(Data.ImportedAsyncPackages.GetData(), 0);
@@ -11089,7 +11143,7 @@ void FAsyncPackage2::ClearImportedPackages()
 	{
 		if (ImportedAsyncPackage)
 		{
-			ImportedAsyncPackage->ReleaseRef();
+			ImportedAsyncPackage->Release();
 		}
 	}
 
@@ -11097,7 +11151,7 @@ void FAsyncPackage2::ClearImportedPackages()
 	TSet<FAsyncPackage2*> LocalAdditionalImportedAsyncPackages = MoveTemp(AdditionalImportedAsyncPackages);
 	for (FAsyncPackage2* ImportedAsyncPackage : LocalAdditionalImportedAsyncPackages)
 	{
-		ImportedAsyncPackage->ReleaseRef();
+		ImportedAsyncPackage->Release();
 	}
 #endif
 }
@@ -11633,11 +11687,11 @@ void FAsyncLoadingThread2::WarnAboutPotentialSyncLoadStall(FAsyncLoadingSyncLoad
 		int32 RequestId = SyncLoadContext->RequestIDs[Index];
 		if (ContainsRequestID(RequestId))
 		{
-			FAsyncPackage2* Package = SyncLoadContext->RequestedPackages[Index];
+			FAsyncPackage2* Package = SyncLoadContext->GetRequestedPackage(Index);
 			UE_LOG(LogStreaming, Warning, TEXT("A flush request appear to be stuck waiting on package %s at state %s to reach state > %s"),
 				*Package->Desc.UPackageName.ToString(),
 				LexToString(Package->AsyncPackageLoadingState),
-				LexToString(SyncLoadContext->RequestingPackage->AsyncPackageLoadingState)
+				LexToString(SyncLoadContext->GetRequestingPackage()->AsyncPackageLoadingState)
 			);
 		}
 	}
@@ -11652,10 +11706,7 @@ void FAsyncLoadingThread2::FlushLoadingFromParallelLoadingThread(FAsyncLoadingTh
 		return;
 	}
 
-	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs);
-
-	FAsyncPackage2* GetCurrentlyExecutingPackage = FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState);
-	SyncLoadContext->RequestingPackage = GetCurrentlyExecutingPackage;
+	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState));
 
 	UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing ALT Worker SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
 	ThreadState.SyncLoadContextStack.Push(SyncLoadContext);
@@ -11684,10 +11735,7 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 		return;
 	}
 
-	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs);
-
-	FAsyncPackage2* GetCurrentlyExecutingPackage = FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState);
-	SyncLoadContext->RequestingPackage = GetCurrentlyExecutingPackage;
+	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState));
 
 	UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing ALT SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
 	AsyncLoadingThreadState->SyncLoadContextStack.Push(SyncLoadContext);
@@ -11836,8 +11884,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		FAsyncLoadingSyncLoadContext* SyncLoadContext = nullptr;
 		if (RequestIDs.Num() != 0 && GOnlyProcessRequiredPackagesWhenSyncLoading)
 		{
-			SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs);
-			SyncLoadContext->RequestingPackage = CurrentlyExecutingPackage;
+			SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, CurrentlyExecutingPackage);
 
 			UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing GT SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
 
@@ -11904,7 +11951,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 
 							if (SyncLoadContext)
 							{
-								for (FAsyncPackage2* Package : SyncLoadContext->RequestedPackages)
+								for (FAsyncPackage2* Package : SyncLoadContext->GetRequestedPackages())
 								{
 									if (Package)
 									{
