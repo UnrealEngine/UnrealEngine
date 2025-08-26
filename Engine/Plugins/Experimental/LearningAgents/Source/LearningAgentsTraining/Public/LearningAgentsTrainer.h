@@ -89,23 +89,14 @@ namespace UE::Learning::Agents
 	};
 
 	/** Get the learning agents trainer device from the UE::Learning trainer device. */
-	UE_API ELearningAgentsTrainingDevice GetLearningAgentsTrainingDevice(const ETrainerDevice Device);
+	LEARNINGAGENTSTRAINING_API ELearningAgentsTrainingDevice GetLearningAgentsTrainingDevice(const ETrainerDevice Device);
 
 	/** Get the UE::Learning trainer device from the learning agents trainer device. */
-	UE_API ETrainerDevice GetTrainingDevice(const ELearningAgentsTrainingDevice Device);
+	LEARNINGAGENTSTRAINING_API ETrainerDevice GetTrainingDevice(const ELearningAgentsTrainingDevice Device);
 
-	UE_API void ApplyGameSettings(const FLearningAgentsTrainingGameSettings& Settings, const UWorld* World, FGameSettingsState& OutGameSettingsState);
+	LEARNINGAGENTSTRAINING_API void ApplyGameSettings(const FLearningAgentsTrainingGameSettings& Settings, const UWorld* World, FGameSettingsState& OutGameSettingsState);
 
-	UE_API void RevertGameSettings(const FGameSettingsState& Settings, const UWorld* World);
-
-	namespace Trainer
-	{
-		/** Gets the LearningAgents Intermediate path from the intermediate directory. */
-		UE_API FString GetIntermediatePath(const FString& IntermediateDir);
-
-		/** Gets the LearningAgents Content path from the engine directory. */
-		UE_API FString GetPythonContentPath(const FString& EngineDir);
-	}
+	LEARNINGAGENTSTRAINING_API void RevertGameSettings(const FGameSettingsState& Settings, const UWorld* World);
 }
 
 /** The path settings for the trainer. */
@@ -165,7 +156,7 @@ public:
 
 	/** Trainer file name. The name of the python file to use for training. Do NOT include the '.py' file extension. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	FString TrainerFileName = TEXT("learning_core.train_ppo");
+	FString TrainerFileName = TEXT("learning_agents.train_ppo");
 
 public:
 
