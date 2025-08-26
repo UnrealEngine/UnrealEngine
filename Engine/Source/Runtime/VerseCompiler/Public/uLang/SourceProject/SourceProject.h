@@ -43,6 +43,13 @@ public:
      **/
     virtual TOptional<TSRef<Verse::Vst::Snippet>> GetVst() const = 0;
     virtual void SetVst(TSRef<Verse::Vst::Snippet> Snippet) = 0;
+
+    /**
+     * Source version tracking to facilitate some VST reuse across compiles
+     * By default, all cached snippet VSTs are invalid so we won't reuse them.
+     */
+    virtual bool IsSnippetValid(Verse::Vst::Snippet& Snippet) const { return false; }
+    virtual uint64_t GetSourceVersion() const { return 0; }
 };
 
 /**

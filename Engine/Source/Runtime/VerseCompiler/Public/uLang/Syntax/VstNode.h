@@ -253,8 +253,10 @@ namespace Vst
         void RemoveAux() { _Aux.Reset(); }
 
         UE_API void AppendPrefixComment(const TSRef<Node>& CommentNode);
+        UE_API void AppendPrefixComment(TSRef<Node>&& CommentNode);
         UE_API void AppendPrefixComments(const NodeArray& CommentNodes);
         UE_API void AppendPostfixComment(const TSRef<Node>& CommentNode);
+        UE_API void AppendPostfixComment(TSRef<Node>&& CommentNode);
         UE_API void AppendPostfixComments(const NodeArray& CommentNodes);
         const NodeArray& GetPrefixComments() const { return _PreComments; }
         const NodeArray& GetPostfixComments() const { return _PostComments; }
@@ -354,6 +356,7 @@ namespace Vst
         TSRef<Node> GetSharedSelf() { return SharedThis(this); }
         TSRef<Node> GetSharedSelf() const { return SharedThis(const_cast<Node*>(this)); }
         const Node* GetParent() const { return _Parent; }
+        void SetParentInternal(TSRef<Node> InParent) { DropParent(SharedThis(this)); _Parent = InParent; }
         bool HasParent() const
         {
             return this->GetParent() != nullptr;
@@ -462,6 +465,15 @@ namespace Vst
         }
 
         const TSRef<Node>& AppendChild(const TSRef<Node>& child)
+        {
+            DropParent(child);
+            child->_Parent = this;
+            _Children.Push(child);
+            DebugOrphanCheck();
+            return _Children.Last();
+        }
+
+        const TSRef<Node>& AppendChild(const TSRef<Node>&& child)
         {
             DropParent(child);
             child->_Parent = this;
@@ -635,6 +647,9 @@ namespace Vst
             return _Tile;
         }
 
+        VERSECOMPILER_API virtual TSRef<Node> CloneNode() const;
+        void CloneNodeFields(Node* DestOther) const;
+
     protected:
 
         friend class uLang::CAstNode;
@@ -702,6 +717,16 @@ namespace Vst
             DebugOrphanCheck();
         }
 
+        void AppendChildInternal(TSRef<Node>&& child)
+        {
+            DropParent(child);
+
+            child->_Parent = this;
+            _Children.Push(Move(child));
+
+            DebugOrphanCheck();
+        }
+
         NodeArray _Children;
         /** VstNodes point at their parent. We guarantee that a VstNode can only exist in one place in the Vst tree at a time, so the Parent<->Child relationship is unique. */
         Node* _Parent;
@@ -732,9 +757,7 @@ namespace Vst
         FTile* _Tile;
     };  // Node
 
-
     using NodeArray = Node::NodeArray;
-
 
     struct Clause : public Node
     {
@@ -810,6 +833,8 @@ namespace Vst
             this->_Punctuation = InPunctuation;
         }
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
     private:
         EForm _Form;
 
@@ -848,6 +873,8 @@ namespace Vst
 
         Comment(EType Type, const CUTF8StringView& InText, const SLocus& Whence) : CAtom(InText, StaticType, Whence), _Type(Type) {}
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
         EType _Type;
     };
 
@@ -879,6 +906,12 @@ namespace Vst
         Clause::EForm GetForm() const { return _Form; }
         void SetForm(Clause::EForm Form) { _Form = Form; }
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        void CloneNodeFields(Snippet* DestNode) const;
+
+        // A place to remember what source version this snippet represents.
+        uint64_t _SnippetVersion = 0;
+
         // Where this snippet came from - usually this is the fully qualified path of the associated text file
         CUTF8String _Path;
 
@@ -891,6 +924,9 @@ namespace Vst
     {
         static const Vst::NodeType StaticType = NodeType::Module;
         Module(const CUTF8StringView& Name) : Node(StaticType), _Name(Name) {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        void CloneNodeFields(Module* DestNode) const;
 
         // The name of this module
         CUTF8String _Name;
@@ -953,6 +989,9 @@ namespace Vst
 
         VERSECOMPILER_API TSRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
         VERSECOMPILER_API static uLang::TOptional<TSRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        void CloneNodeFields(Package* DestNode) const;
     };
 
     // A collection of Package nodes
@@ -1053,6 +1092,9 @@ namespace Vst
             }
             return false;
         }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        void CloneNodeFields(Project* DestNode) const;
     };
 
     /**
@@ -1095,8 +1137,16 @@ namespace Vst
             AppendChildInternal(Lhs);
             AppendChildInternal(Rhs);
         }
+
+        // cloning
+        Definition(const SLocus& Whence) : Node(StaticType, Whence)
+        {
+        }
+
         const TSRef<Vst::Node>& GetOperandLeft() const { return _Children[0]; }
         const TSRef<Vst::Node>& GetOperandRight() const { return _Children[1]; }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     /**
@@ -1130,8 +1180,16 @@ namespace Vst
             rhs->SetTag(static_cast<uint8_t>(InOp));
             AppendChildInternal(rhs);
         }
+
+        // cloning
+        Assignment(const SLocus& Whence) : Node(StaticType, Whence)
+        {
+        }
+
         const TSRef<Vst::Node>& GetOperandLeft() const { return _Children[0]; }
         const TSRef<Vst::Node>& GetOperandRight() const { return _Children[1]; }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     inline const char* AssignmentOpAsCString(Assignment::EOp Op)
@@ -1188,6 +1246,8 @@ namespace Vst
         void AddCondition(const TSRef<Node>& Child)    { Child->SetTag(static_cast<uint8_t>(ClauseTag::condition)); AppendChildInternal(Child); }
         void AddBody(const TSRef<Node>& Child)         { Child->SetTag(static_cast<uint8_t>(ClauseTag::then_body)); AppendChildInternal(Child); }
         void AddElseBody(const TSRef<Node>& Child)     { Child->SetTag(static_cast<uint8_t>(ClauseTag::else_body)); AppendChildInternal(Child); }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpLogicalOr : public Node
@@ -1201,7 +1261,15 @@ namespace Vst
             AppendChild(Rhs);
         }
 
+        // cloning
+        BinaryOpLogicalOr(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         void AppendChild(const TSRef<Vst::Node>& Rhs) { AppendChildInternal(Rhs); }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpLogicalAnd : public Node
@@ -1215,7 +1283,15 @@ namespace Vst
             AppendChild(Rhs);
         }
 
+        // cloning
+        BinaryOpLogicalAnd(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         void AppendChild(const TSRef<Vst::Node>& Rhs) { AppendChildInternal(Rhs); }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct PrefixOpLogicalNot : public Node
@@ -1227,7 +1303,15 @@ namespace Vst
             AppendChildInternal(Rhs);
         }
 
+        // cloning
+        PrefixOpLogicalNot(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         const TSRef<Vst::Node>& GetInnerNode() const { return _Children[0]; }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpCompare : public Node
@@ -1245,9 +1329,17 @@ namespace Vst
             rhs->SetTag(static_cast<uint8_t>(in_op));
         }
 
+        // cloning
+        BinaryOpCompare(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         TSRef<Vst::Node> GetOperandLeft() const { return _Children[0]; }
         TSRef<Vst::Node> GetOperandRight() const { return _Children[1]; }
         op GetOp() const { return _Children[1]->GetTag<op>(); }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     inline const char* BinaryCompareOpAsCString(BinaryOpCompare::op Op)
@@ -1306,6 +1398,12 @@ namespace Vst
             }
         }
 
+        // cloning
+        Where(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         TSRef<Node> GetLhs() const
         {
             return _Children[0];
@@ -1320,6 +1418,8 @@ namespace Vst
         {
             return {_Children.begin() + 1, _Children.end()};
         }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct Mutation : Node
@@ -1341,6 +1441,14 @@ namespace Vst
             AppendChildInternal(Child);
         }
 
+        // cloning
+        Mutation(const SLocus& Whence, EKeyword Keyword, bool bLive)
+            : Node(StaticType, Whence)
+            , _Keyword(Keyword)
+            , _bLive(bLive)
+        {
+        }
+
         TSRef<Node> Child() const
         {
             return _Children[0];
@@ -1349,6 +1457,8 @@ namespace Vst
         EKeyword _Keyword;
 
         bool _bLive;
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct TypeSpec : public Node
@@ -1373,11 +1483,32 @@ namespace Vst
             AppendChildInternal(Rhs);
         }
 
+        // cloning
+        TypeSpec(const SLocus& Whence)
+            :Node(NodeType::TypeSpec, Whence)
+        {
+        }
+
         bool HasLhs() const { return _Children.Num() == 2; }
         TSRef<Vst::Node> GetLhs() const { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return _Children[0]; }
         TSRef<Vst::Node> TakeLhs() { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return TakeChildAt(0, MakeStub(Whence())); }
         TSRef<Vst::Node> GetRhs() const { return _Children[_Children.Num()-1]; }
         TSRef<Vst::Node> TakeRhs() { return TakeChildAt(_Children.Num()-1, MakeStub(Whence())); }
+
+        void AppendTypeSpecComment(const TSRef<Node>& NewComment)
+        {
+            NewComment->SetParentInternal(GetSharedSelf());
+            _TypeSpecComments.Add(NewComment);
+        }
+
+        void AppendTypeSpecComment(TSRef<Node>&& NewComment)
+        {
+            NewComment->SetParentInternal(GetSharedSelf());
+            _TypeSpecComments.Emplace(NewComment);
+        }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        void CloneNodeFields(TypeSpec* DestNode) const;
     };
 
     struct Identifier : public CAtom
@@ -1415,6 +1546,9 @@ namespace Vst
          */
         bool AddQualifier(const uLang::CUTF8StringView& InQualifier);
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        void CloneNodeFields(Identifier* DestNode) const;
+
     private:
         bool _bCanBeQualified;
     };
@@ -1426,6 +1560,7 @@ namespace Vst
         Operator(const CUTF8StringView& InSourceText, const SLocus& Whence)
             : CAtom(InSourceText, StaticType, Whence)
         {}
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOp : public Node
@@ -1469,6 +1604,8 @@ namespace Vst
 
         VERSECOMPILER_API void AppendAddOperation(const SLocus& AddWhence, const TSRef<Node>& RhsOperand);
         VERSECOMPILER_API void AppendSubOperation(const SLocus& SubWhence, const TSRef<Node>& RhsOperand);
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpMulDivInfix : public BinaryOp
@@ -1488,6 +1625,8 @@ namespace Vst
 
         VERSECOMPILER_API void AppendMulOperation(const SLocus& MulWhence, const TSRef<Node>& RhsOperand);
         VERSECOMPILER_API void AppendDivOperation(const SLocus& DivWhence, const TSRef<Node>& RhsOperand);
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpRange : public Node
@@ -1501,7 +1640,15 @@ namespace Vst
             AppendChild(Rhs);
         }
 
+        // cloning
+        BinaryOpRange(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         void AppendChild(const TSRef<Vst::Node>& Rhs) { AppendChildInternal(Rhs); }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpArrow : public Node
@@ -1514,6 +1661,13 @@ namespace Vst
             AppendChild(Lhs);
             AppendChild(Rhs);
         }
+
+        // cloning
+        BinaryOpArrow(const SLocus& Whence) : Node(StaticType, Whence)
+        {
+        }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct PrePostCall : public Node
@@ -1569,6 +1723,7 @@ namespace Vst
         VERSECOMPILER_API
         TSPtr<Clause> TakeLastArgs();
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct IntLiteral : public CAtom
@@ -1576,6 +1731,8 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::IntLiteral;
 
         IntLiteral(const CUTF8StringView& InSourceText, const SLocus& Whence) : CAtom(InSourceText, StaticType, Whence) {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct FloatLiteral : public CAtom
@@ -1596,6 +1753,8 @@ namespace Vst
             : CAtom(InSourceText, StaticType, Whence)
             , _Format(Format)
         {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct CharLiteral : public CAtom
@@ -1614,6 +1773,8 @@ namespace Vst
             : CAtom(InSourceText, StaticType, Whence)
             , _Format(Format)
         {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct StringLiteral : public CAtom
@@ -1623,6 +1784,8 @@ namespace Vst
         StringLiteral( const SLocus& Whence, const CUTF8StringView& SyntaxSource)
             : CAtom(SyntaxSource, StaticType, Whence)
         {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct PathLiteral : public CAtom
@@ -1630,6 +1793,8 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::PathLiteral;
 
         PathLiteral(const CUTF8StringView& InPath, const SLocus& Whence) : CAtom(InPath, StaticType, Whence) {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct Interpolant : public CAtom
@@ -1639,6 +1804,8 @@ namespace Vst
         Interpolant(const SLocus& Whence, const CUTF8StringView& SyntaxSource)
             : CAtom(SyntaxSource, StaticType, Whence)
         {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct InterpolatedString : public CAtom
@@ -1648,6 +1815,8 @@ namespace Vst
         InterpolatedString(const SLocus& Whence, const CUTF8StringView& SyntaxSource)
             : CAtom(SyntaxSource, StaticType, Whence)
         {}
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct Lambda : public Node
@@ -1662,8 +1831,16 @@ namespace Vst
             AppendChild(Range);
         }
 
+        // cloning
+        Lambda(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
         const TSRef<Node>& GetDomain() const { return _Children[0]; }
         const TSRef<Clause>& GetRange() const { return _Children[1].As<Clause>(); }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct Control : public Node
@@ -1690,6 +1867,8 @@ namespace Vst
 
         const TSRef<Vst::Node>& GetReturnExpression() const { return _Children[0]; }
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
         EKeyword _Keyword;
     };
 
@@ -1709,12 +1888,19 @@ namespace Vst
             }
         }
 
+        // cloning
+        Macro(SLocus Whence) : Node(StaticType, Whence)
+        {
+        }
+
         const TSRef<Vst::Node>& GetName() const { return GetChildren()[0]; }
         const TSRef<Vst::Clause>& GetClause(int32_t ClauseIndex) const { return GetChildren()[ClauseIndex + 1].As<Clause>(); }
         TSRef<Clause> TakeClause(int32_t ClauseIndex, const TSPtr<Node> Replacement = TSPtr<Clause>())
         {
             return TakeChildAt(ClauseIndex + 1, Replacement).As<Clause>();
         }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct Parens : public Node
@@ -1743,6 +1929,8 @@ namespace Vst
 
         Clause::EForm GetForm() const { return _Form; }
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
     private:
         Clause::EForm _Form;
     };
@@ -1756,6 +1944,8 @@ namespace Vst
         {
             AppendChildren(InChildren);
         }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct Placeholder : public CAtom
@@ -1764,6 +1954,8 @@ namespace Vst
 
         Placeholder(const SLocus& Whence) : CAtom("", StaticType, Whence) {};
         Placeholder(const uLang::CUTF8StringView& CodeStr, const SLocus& Whence) : CAtom(CodeStr, StaticType, Whence) {};
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     struct ParseError : public Node
@@ -1781,6 +1973,8 @@ namespace Vst
 
         void AddChild(const TSRef<Vst::Node>& InnerError) { AppendChildInternal(InnerError); }
 
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
     private:
         const char* _Error;
 
@@ -1795,6 +1989,14 @@ namespace Vst
         {
             AppendChild(Child);
         }
+
+        // cloning
+        Escape(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {
+        }
+
+        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
     /**

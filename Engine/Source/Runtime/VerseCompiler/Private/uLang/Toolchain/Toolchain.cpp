@@ -239,35 +239,55 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
             }
             else
             {
-                // Generate Vst from text
-                TOptional<CUTF8String> Text = SourceSnippet->GetText();
-                if (Text)
+                // If we have a valid cached VST, then we can just clone it and skip the file-parse
+                // We should still call the post-parse API injection in case someone is depending on that.
+                if (BuildContext.bCloneValidSnippetVsts && VstSnippet && SourceSnippet->IsSnippetValid(*VstSnippet->Get()))
                 {
+                    TSRef<Verse::Vst::Snippet> ClonedSnippet = (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
+                    SourceSnippet->SetVst(ClonedSnippet);
+                    ParentVstNode->AppendChild(ClonedSnippet);
+                        
+                    // Not a real result, but we want to pretend we've put this through the parser
                     SBuildResults SnippetBuildResults;
 
-                    // Temporarily swap diagnostics so each snippet sees a clean diagnostics object
-                    Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
-
-                    TSRef<Verse::Vst::Snippet> Snippet = TSRef<Verse::Vst::Snippet>::New(SourceSnippetPath);
-                    VstSnippet.Emplace(Snippet);
-                    SourceSnippet->SetVst(Snippet);
-                    ParentVstNode->AppendChild(*VstSnippet);
-                    SnippetBuildResults._CompilerResult = ParseSnippet(*VstSnippet, *Text, BuildContext, VerseVersion, UploadedAtFNVersion);
-
+                    if (InvokeApiInjections(_Params.LayerInjections._PostParseInjections, BuildContext._AddedInjections._PostParseInjections, BuildContext, ClonedSnippet))
+                    {
+                        SnippetBuildResults._CompilerResult = ECompilerResult::Compile_SkippedByInjection;
+                    }
                     BuildResults |= SnippetBuildResults;
-
-                    // Swap back diagnostics and merge glitches
-                    Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
-                    BuildContext._Diagnostics->Append(Move(*SnippetDiagnostics));
                 }
                 else
                 {
-                    ULANG_ENSUREF(Text.GetResult() != EResult::Unspecified, "ISourceSnippet has neither text nor Vst.");
+                    // Generate Vst from text
+                    TOptional<CUTF8String> Text = SourceSnippet->GetText();
+                    if (Text)
+                    {
+                        SBuildResults SnippetBuildResults;
 
-                    BuildContext._Diagnostics->AppendGlitch({
-                        uLang::EDiagnostic::ErrSystem_CannotReadText,
-                        uLang::CUTF8String("Error getting text contents of snippet `%s`.", *SourceSnippet->GetPath()) });
-                    BuildResults._IOErrorsFound = true;
+                        // Temporarily swap diagnostics so each snippet sees a clean diagnostics object
+                        Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
+
+                        TSRef<Verse::Vst::Snippet> Snippet = TSRef<Verse::Vst::Snippet>::New(SourceSnippetPath);
+                        Snippet->_SnippetVersion = SourceSnippet->GetSourceVersion();
+                        VstSnippet.Emplace(Snippet);
+                        SourceSnippet->SetVst(Snippet);
+                        ParentVstNode->AppendChild(*VstSnippet);
+                        SnippetBuildResults._CompilerResult = ParseSnippet(*VstSnippet, *Text, BuildContext, VerseVersion, UploadedAtFNVersion);
+                        BuildResults |= SnippetBuildResults;
+
+                        // Swap back diagnostics and merge glitches
+                        Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
+                        BuildContext._Diagnostics->Append(Move(*SnippetDiagnostics));
+                    }
+                    else
+                    {
+                        ULANG_ENSUREF(Text.GetResult() != EResult::Unspecified, "ISourceSnippet has neither text nor Vst.");
+
+                        BuildContext._Diagnostics->AppendGlitch({
+                            uLang::EDiagnostic::ErrSystem_CannotReadText,
+                            uLang::CUTF8String("Error getting text contents of snippet `%s`.", *SourceSnippet->GetPath()) });
+                        BuildResults._IOErrorsFound = true;
+                    }
                 }
             }
         };

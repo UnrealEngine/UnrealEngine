@@ -179,6 +179,9 @@ struct SBuildContext
     /// Params passed into the Build command
     SBuildParams _Params;
 
+    /// Allow the toolchain to reuse VSTs for files that haven't changed
+    bool bCloneValidSnippetVsts = false;
+
     explicit SBuildContext(TSRef<CDiagnostics> Diagnostics) : _Diagnostics(Move(Diagnostics)) {}
 
     SBuildContext()
