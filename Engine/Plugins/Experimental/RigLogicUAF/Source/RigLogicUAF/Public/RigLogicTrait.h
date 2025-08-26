@@ -14,7 +14,7 @@
 #include "RigLogicTrait.generated.h"
 
 USTRUCT(meta = (DisplayName = "RigLogic"))
-struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTraitSharedData : public FAnimNextTraitSharedData
+struct RIGLOGICUAF_API FUAFRigLogicTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
@@ -33,7 +33,7 @@ struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTraitSharedData : public FAnimNextT
 #define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(LODThreshold)
 
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextRigLogicTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
+	GENERATE_TRAIT_LATENT_PROPERTIES(FUAFRigLogicTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
@@ -44,11 +44,11 @@ namespace UE::UAF
 	 * 
 	 * A trait that can run RigLogic.
 	 */
-	struct RIGLOGICANIMNEXT_API FRigLogicTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy
+	struct RIGLOGICUAF_API FRigLogicTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy
 	{
 		DECLARE_ANIM_TRAIT(FRigLogicTrait, FBaseTrait)
 
-		using FSharedData = FAnimNextRigLogicTraitSharedData;
+		using FSharedData = FUAFRigLogicTraitSharedData;
 
 		// Do we need this? Or is the input in the shared data sufficient?
 		struct FInstanceData : FTrait::FInstanceData

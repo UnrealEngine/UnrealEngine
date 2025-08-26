@@ -106785,7 +106785,7 @@
     <File Name="Engine/Plugins/Experimental/RenderGrid/Resources/Icon128.png" Hash="f7a321180d6e15d4a5e1ea8e21776e2aedffce26" />
     <File Name="Engine/Plugins/Experimental/RenderGrid/Resources/Icons/RenderGrid_16.svg" Hash="cae9f13a9cab98aaa24ca48ee0c35a5d55f96a90" />
     <File Name="Engine/Plugins/Experimental/RenderGrid/Resources/Icons/RenderGrid_64.svg" Hash="847f9bee607081b25bd2f9da26e84e42f5aa95e1" />
-    <File Name="Engine/Plugins/Experimental/RigLogicAnimNext/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/RigLogicUAF/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
     <File Name="Engine/Plugins/Experimental/SVGImporter/Content/Materials/SVGMainMaterial.uasset" Hash="878d6f3ae39c0a42ecfa85bce4fa8e4d2916e98a" />
     <File Name="Engine/Plugins/Experimental/SVGImporter/Content/Materials/SVGMainMaterial_Unlit.uasset" Hash="c00dd651e92b756c3ca59b53d49ae8b974474fac" />
     <File Name="Engine/Plugins/Experimental/SVGImporter/Content/Materials/SVGTextureMaterial.uasset" Hash="83550ca7af39970bcfd52247233606de856821e9" />

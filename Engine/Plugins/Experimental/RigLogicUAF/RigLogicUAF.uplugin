@@ -17,8 +17,13 @@
 	"Modules":
 	[
 		{
-			"Name": "RigLogicAnimNext",
+			"Name": "RigLogicUAF",
 			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "RigLogicUAFUncookedOnly",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
 		}
 	],

@@ -6,7 +6,7 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 
-#include "RigLogicAnimNext.h"
+#include "RigLogicUAF.h"
 #include "DNAIndexMapping.h"
 #include "RigLogic.h"
 #include "RigInstance.h"
@@ -15,18 +15,18 @@
 
 #include <tdm/TDM.h>
 
-DEFINE_STAT(STAT_AnimNext_Task_RigLogic);
+DEFINE_STAT(STAT_UAF_Task_RigLogic);
 
-FAnimNextRigLogicTask FAnimNextRigLogicTask::Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData)
+FUAFRigLogicTask FUAFRigLogicTask::Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData)
 {
-	FAnimNextRigLogicTask Result;
+	FUAFRigLogicTask Result;
 	Result.TraitInstanceData = InstanceData;
 	return Result;
 }
 
-void FAnimNextRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
+void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_RigLogic);
+	SCOPE_CYCLE_COUNTER(STAT_UAF_Task_RigLogic);
 
 	// Pop pose, we'll re-use it for our result
 	TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
@@ -37,11 +37,10 @@ void FAnimNextRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	}
 
 	// Lazy-init instance data.
-	FRigLogicAnimNextModule& Module = FModuleManager::GetModuleChecked<FRigLogicAnimNextModule>("RigLogicAnimNext");
-	TSharedPtr<UE::UAF::FRigLogicAnimNextInstanceData> PoolInstanceData = Module.DataPool.RequestData(Keyframe->Pose.RefPose);
+	UE::UAF::FRigLogicModule& Module = FModuleManager::GetModuleChecked<UE::UAF::FRigLogicModule>("RigLogicUAF");
+	TSharedPtr<UE::UAF::FRigLogicInstanceData> PoolInstanceData = Module.DataPool.RequestData(Keyframe->Pose.RefPose);
 
-	const FSharedRigRuntimeContext* RigRuntimeContext = PoolInstanceData->CachedRigRuntimeContext.Get();
-	if (RigRuntimeContext)
+	if (const FSharedRigRuntimeContext* RigRuntimeContext = PoolInstanceData->CachedRigRuntimeContext.Get())
 	{
 		if (!TraitInstanceData->RigInstance)
 		{
@@ -73,7 +72,7 @@ void FAnimNextRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 				RigInstance->SetLOD(LODLevel);
 				RigLogic->Calculate(RigInstance);
 
-				// 3. Update AnimNext bone transforms and curves with RigLogic output.
+				// 3. Update UAF bone transforms and curves with RigLogic output.
 				TArrayView<const uint16> VariableJointIndices = RigRuntimeContext->VariableJointIndicesPerLOD[LODLevel].Values;
 				const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping = PoolInstanceData->RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel];
 				UpdateJoints(RigLogicIndexToMeshIndexMapping,
@@ -94,7 +93,7 @@ void FAnimNextRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
 }
 
-void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
+void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	const FBlendedCurve& Curves,
 	const FCachedIndexedCurve& ControlAttributeCurves,
 	const FCachedIndexedCurve& NeuralNetworkMaskCurves,
@@ -126,7 +125,6 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 		});
 
 	const uint16 LODLevel = InRigInstance->GetLOD();
-	const TArrayView<const FBoneIndexType> SkeletonIndexToPoseIndex = InputPose.GetSkeletonBoneIndexToLODBoneIndexMap(); // skeleton -> pose
 
 	// The sparse mapping is NOT guaranteed to supply all quaternion attributes, so checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < SparseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
@@ -199,14 +197,12 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	}
 }
 
-void FAnimNextRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
+void FUAFRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
 	const TArrayView<const uint16> VariableJointIndices,
 	const TArrayView<const float> NeutralJointValues,
 	const TArrayView<const float> DeltaJointValues,
-	UE::UAF::FLODPoseStack& OutputPose) const
+	UE::UAF::FLODPoseStack& OutputPose)
 {
-	const TArrayView<const FBoneIndexType> SkeletonIndexToPoseIndex = OutputPose.GetSkeletonBoneIndexToLODBoneIndexMap(); // skeleton -> pose
-
 	const float* N = NeutralJointValues.GetData();
 	const float* D = DeltaJointValues.GetData();
 
@@ -224,7 +220,7 @@ void FAnimNextRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLog
 	}
 }
 
-void FAnimNextRigLogicTask::UpdateBlendShapeCurves(const FCachedIndexedCurve& MorphTargetCurves, const TArrayView<const float> BlendShapeValues, FBlendedCurve& OutputCurves) const
+void FUAFRigLogicTask::UpdateBlendShapeCurves(const FCachedIndexedCurve& MorphTargetCurves, const TArrayView<const float> BlendShapeValues, FBlendedCurve& OutputCurves)
 {
 	UE::Anim::FNamedValueArrayUtils::Union(OutputCurves, MorphTargetCurves, [&BlendShapeValues](UE::Anim::FCurveElement& InOutResult, const UE::Anim::FCurveElementIndexed& InSource, UE::Anim::ENamedValueUnionFlags InFlags)
 		{
@@ -236,7 +232,7 @@ void FAnimNextRigLogicTask::UpdateBlendShapeCurves(const FCachedIndexedCurve& Mo
 		});
 }
 
-void FAnimNextRigLogicTask::UpdateAnimMapCurves(const FCachedIndexedCurve& MaskMultiplierCurves, const TArrayView<const float> AnimMapOutputs, FBlendedCurve& OutputCurves) const
+void FUAFRigLogicTask::UpdateAnimMapCurves(const FCachedIndexedCurve& MaskMultiplierCurves, const TArrayView<const float> AnimMapOutputs, FBlendedCurve& OutputCurves)
 {
 	UE::Anim::FNamedValueArrayUtils::Union(OutputCurves, MaskMultiplierCurves, [&AnimMapOutputs](UE::Anim::FCurveElement& InOutResult, const UE::Anim::FCurveElementIndexed& InSource, UE::Anim::ENamedValueUnionFlags InFlags)
 		{

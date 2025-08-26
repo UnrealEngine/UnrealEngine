@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class RigLogicAnimNext : ModuleRules
+public class RigLogicUAFUncookedOnly : ModuleRules
 {
-	public RigLogicAnimNext(ReadOnlyTargetRules Target) : base(Target)
+	public RigLogicUAFUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
@@ -30,6 +30,9 @@ public class RigLogicAnimNext : ModuleRules
 				"RigLogicModule",
 				"UAF",
 				"UAFAnimGraph",
+				"RigLogicUAF",
+				"UAFAnimGraphUncookedOnly",
+				"Projects"
 			}
 			);
 			

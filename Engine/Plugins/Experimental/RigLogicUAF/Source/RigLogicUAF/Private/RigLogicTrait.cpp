@@ -2,7 +2,7 @@
 
 #include "RigLogicTrait.h"
 
-#include "RigLogicAnimNext.h"
+#include "RigLogicUAF.h"
 #include "RigLogicTask.h"
 #include "TraitCore/ExecutionContext.h"
 
@@ -32,7 +32,7 @@ namespace UE::UAF
 			InstanceData->Input = Context.AllocateNodeInstance(Binding, SharedData->Input);
 		}
 
-		FRigLogicAnimNextModule& Module = FModuleManager::GetModuleChecked<FRigLogicAnimNextModule>("RigLogicAnimNext");
+		FRigLogicModule& Module = FModuleManager::GetModuleChecked<FRigLogicModule>("RigLogicUAF");
 		Module.DataPool.GarbageCollect();
 	}
 
@@ -45,7 +45,7 @@ namespace UE::UAF
 			// TODO: Only add the task in case we want to actually want to apply facial animation for the current LOD.
 			//if (LODLevel < LODThreshold)
 			{
-				Context.AppendTask(FAnimNextRigLogicTask::Make(InstanceData));
+				Context.AppendTask(FUAFRigLogicTask::Make(InstanceData));
 			}
 		}
 	}

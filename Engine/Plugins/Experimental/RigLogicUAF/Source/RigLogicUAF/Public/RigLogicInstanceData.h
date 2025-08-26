@@ -29,7 +29,7 @@ namespace UE::UAF
 	};
 
 	// Instance data unique per reference pose, cloned by the maximum number of parallel evaluations. TODO: Better call it PoolData?
-	struct FRigLogicAnimNextInstanceData
+	struct FRigLogicInstanceData
 	{
 		/** Cached pointer to the shared RigLogic runtime context originally owned by UDNAAsset. */
 		TSharedPtr<FSharedRigRuntimeContext> CachedRigRuntimeContext;

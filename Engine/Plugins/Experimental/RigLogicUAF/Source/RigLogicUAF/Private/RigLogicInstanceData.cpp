@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigLogicInstanceData.h"
-#include "RigLogicAnimNext.h"
+#include "RigLogicUAF.h"
 
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
@@ -11,41 +11,41 @@
 
 namespace UE::UAF
 {
-	void FRigLogicAnimNextInstanceData::Init(const UE::UAF::FReferencePose* ReferencePose)
+	void FRigLogicInstanceData::Init(const UE::UAF::FReferencePose* ReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 		if (!ReferencePose)
 		{
-			UE_LOG(LogRigLogicAnimNext, Error, TEXT("Reference pose invalid."));
+			UE_LOG(LogRigLogicUAF, Error, TEXT("Reference pose invalid."));
 			return;
 		}
 
 		USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(ReferencePose->SkeletalMesh.Get());
 		if (!SkeletalMesh)
 		{
-			UE_LOG(LogRigLogicAnimNext, Error, TEXT("No skeletal mesh assigned to reference pose."));
+			UE_LOG(LogRigLogicUAF, Error, TEXT("No skeletal mesh assigned to reference pose."));
 			return;
 		}
 
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogRigLogicAnimNext, Error, TEXT("No skeleton assigned to the skeletal mesh."));
+			UE_LOG(LogRigLogicUAF, Error, TEXT("No skeleton assigned to the skeletal mesh."));
 			return;
 		}
 
 		UDNAAsset* DNAAsset = Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()));
 		if (!DNAAsset)
 		{
-			UE_LOG(LogRigLogicAnimNext, Warning, TEXT("No DNA asset assigned to the skeletal mesh."));
+			UE_LOG(LogRigLogicUAF, Warning, TEXT("No DNA asset assigned to the skeletal mesh."));
 			return;
 		}
 
 		TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
 		if (!SharedRigRuntimeContext.IsValid())
 		{
-			UE_LOG(LogRigLogicAnimNext, Error, TEXT("Can't get the shared rig runtime context."));
+			UE_LOG(LogRigLogicUAF, Error, TEXT("Can't get the shared rig runtime context."));
 			return;
 		}
 
@@ -62,7 +62,7 @@ namespace UE::UAF
 		InitSparseAndDenseDriverJointMapping(ReferencePose);
 	}
 
-	void FRigLogicAnimNextInstanceData::InitBoneIndexMapping(const UE::UAF::FReferencePose* ReferencePose)
+	void FRigLogicInstanceData::InitBoneIndexMapping(const UE::UAF::FReferencePose* ReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -97,7 +97,7 @@ namespace UE::UAF
 		}
 	}
 
-	void FRigLogicAnimNextInstanceData::InitSparseAndDenseDriverJointMapping(const UE::UAF::FReferencePose* ReferencePose)
+	void FRigLogicInstanceData::InitSparseAndDenseDriverJointMapping(const UE::UAF::FReferencePose* ReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
