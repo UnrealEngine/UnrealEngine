@@ -23,12 +23,12 @@
 
 #if PLATFORM_IOS
 #	define UE_MB3_MAX_MEMORY_PER_POOL_SIZE_MB		512
+#else
+#	define UE_MB3_MAX_MEMORY_PER_POOL_SIZE_MB		1024
 #endif
 
 #if defined(USE_512MB_MAX_MEMORY_PER_BLOCK_SIZE)
 #	warning "USE_512MB_MAX_MEMORY_PER_BLOCK_SIZE is deprecated. Please use UE_MB3_MAX_MEMORY_PER_POOL_SIZE_MB=%MB% instead"
-#else
-#	define UE_MB3_MAX_MEMORY_PER_POOL_SIZE_MB		1024
 #endif
 
 #define UE_MB3_BASE_PAGE_SIZE						4096			// Minimum "page size" for binned3
