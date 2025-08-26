@@ -80,26 +80,26 @@ public:
 	virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	void RequestLandscapeUpdate(bool bInUserTriggeredUpdate = false);
+	LANDSCAPEPATCH_API void RequestLandscapeUpdate(bool bInUserTriggeredUpdate = false);
 
 	/**
 	 * Allows the patch to be disabled, so that it no longer affects the landscape. This can be useful
 	 * when deleting the patch is undesirable, usually when the disabling is temporary.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	void SetIsEnabled(bool bEnabledIn);
+	LANDSCAPEPATCH_API void SetIsEnabled(bool bEnabledIn);
 
 	/**
 	 * @return false if the patch is marked as disabled and therefore can't affect the landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	virtual bool IsEnabled() const { return bIsEnabled; }
+	LANDSCAPEPATCH_API virtual bool IsEnabled() const { return bIsEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	double GetPriority() const { return Priority; }
+	LANDSCAPEPATCH_API double GetPriority() const { return Priority; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	void SetPriority(double PriorityIn);
+	LANDSCAPEPATCH_API void SetPriority(double PriorityIn);
 
 	FGuid GetEditLayerGuid() const { return EditLayerGuid; }
 	void SetEditLayerGuid(const FGuid& GuidIn);
@@ -111,7 +111,7 @@ public:
 	uint32 GetFullNameHash() const;
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	FTransform GetLandscapeHeightmapCoordsToWorld() const;
+	LANDSCAPEPATCH_API FTransform GetLandscapeHeightmapCoordsToWorld() const;
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API virtual void SetLandscape(ALandscape* NewLandscape);
