@@ -10,6 +10,7 @@ class UGroomAsset;
 class UGroomCache;
 class UGroomBindingAsset;
 class UPhysicsAsset;
+class UMaterialInterface;
 
 /** Used as ExtensionData to represent a Groom Asset in a Customizable Object graph */
 USTRUCT()
@@ -42,9 +43,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = Groom)
 	FString AttachmentName;
 
+	/** Name of the created groom component */
+	UPROPERTY(EditAnywhere, Category = Groom)
+	FName GroomComponentName;
+
 	/** See UMeshComponent::OverrideMaterials. */
 	UPROPERTY(EditAnywhere, Category = Rendering)
-	TArray<TObjectPtr<class UMaterialInterface>> OverrideMaterials;
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
 USTRUCT()

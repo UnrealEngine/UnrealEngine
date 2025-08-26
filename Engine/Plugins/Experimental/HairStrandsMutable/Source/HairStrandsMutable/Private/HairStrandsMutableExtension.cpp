@@ -128,7 +128,7 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCus
 			continue;
 		}
 		
-		UGroomComponent* GroomComponent = NewObject<UGroomComponent>(AttachParent);
+		UGroomComponent* GroomComponent = NewObject<UGroomComponent>(AttachParent, GroomPinData.GroomComponentName);
 		GroomComponent->GroomAsset = GroomPinData.GroomAsset;
 		GroomComponent->GroomCache = GroomPinData.GroomCache;
 		GroomComponent->BindingAsset = GroomPinData.BindingAsset;
