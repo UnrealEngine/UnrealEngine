@@ -452,13 +452,13 @@ bool FPCGUnicityTest::RunTest(const FString& Parameters)
 	const FPCGDataTypeIdentifier SameTypeWithClassTpl = FPCGDataTypeIdentifier::Construct<UPCGData, UPCGData>();
 	UTEST_EQUAL("Construct with same class in template gives just 1 ID", SameTypeWithClassTpl.GetIds().Num(), 1);
 
-	const FPCGDataTypeIdentifier SameTypeWithClass = FPCGDataTypeIdentifier(UPCGPointData::StaticClass(), UPCGPointData::StaticClass());
+	const FPCGDataTypeIdentifier SameTypeWithClass = FPCGDataTypeIdentifier::Construct(UPCGPointData::StaticClass(), UPCGPointData::StaticClass());
 	UTEST_EQUAL("Construct with same class gives just 1 ID", SameTypeWithClass.GetIds().Num(), 1);
 
-	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier(FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>(), FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>());
+	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier::Construct(FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>(), FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>());
 	UTEST_EQUAL("Construct with same base ids gives just 1 ID", SameTypeWithBaseIds.GetIds().Num(), 1);
 
-	const FPCGDataTypeIdentifier SameTypeWithIds = FPCGDataTypeIdentifier(SameTypeWithClassTpl, SameTypeWithClassTpl, SameTypeWithClassTpl);
+	const FPCGDataTypeIdentifier SameTypeWithIds = FPCGDataTypeIdentifier::Construct(SameTypeWithClassTpl, SameTypeWithClassTpl, SameTypeWithClassTpl);
 	UTEST_EQUAL("Construct with same ids gives just 1 ID", SameTypeWithIds.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithDefaultTypeOr = SameTypeWithClass | EPCGDataType::Point;
@@ -548,8 +548,8 @@ bool FPCGIsChildOfTest::RunTest(const FString& Parameters)
 		{FPCGDataTypeInfo::AsId(), FPCGDataTypeInfoPoint::AsId(), false},
 		{FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoPolyline::AsId(), true},
 		{FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoLandscapeSpline::AsId(), false},
-		{FPCGDataTypeIdentifier{FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoLandscapeSpline::AsId()}, FPCGDataTypeInfoPolyline::AsId(), true},
-		{FPCGDataTypeIdentifier{FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoPoint::AsId()}, FPCGDataTypeIdentifier{FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoSpatial::AsId()}, true},
+		{FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoSpline::AsId(), FPCGDataTypeInfoLandscapeSpline::AsId()), FPCGDataTypeInfoPolyline::AsId(), true},
+		{FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoPoint::AsId()), FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoSpatial::AsId()), true},
 	};
 	
 	const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();

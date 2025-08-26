@@ -84,6 +84,29 @@ void FPCGDataTypeIdentifier::ComposeFromPCGDataSubclass(TSubclassOf<UPCGData> Su
 	}
 }
 
+void FPCGDataTypeIdentifier::ComposeFromBaseId(const FPCGDataTypeBaseId& BaseId)
+{
+	if (BaseId.IsValid())
+	{
+		Ids.AddUnique(BaseId);
+	}
+}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(EPCGDataType LegacyType)
+{
+	ComposeFromLegacyType(LegacyType);
+}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(const FPCGDataTypeBaseId& BaseId)
+{
+	ComposeFromBaseId(BaseId);
+}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(const TSubclassOf<UPCGData>& DataClass)
+{
+	ComposeFromPCGDataSubclass(DataClass);
+}
+
 FPCGDataTypeIdentifier FPCGDataTypeIdentifier::Construct(TConstArrayView<FPCGDataTypeIdentifier> InIds)
 {
 	FPCGDataTypeIdentifier Result;
@@ -133,11 +156,41 @@ FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(EPCGDataType OtherLeg
 
 FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(const FPCGDataTypeIdentifier& Other)
 {
-	for (const FPCGDataTypeBaseId& Id : Other.GetIds())
+	// If we are invalid, just copy Other
+	if (!IsValid())
 	{
-		if (Id.IsValid())
+		*this = Other;
+	}
+	else
+	{
+		for (const FPCGDataTypeBaseId& Id : Other.GetIds())
 		{
-			Ids.AddUnique(Id);
+			if (Id.IsValid())
+			{
+				Ids.AddUnique(Id);
+			}
+		}
+	}
+
+	return *this;
+}
+
+FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(FPCGDataTypeIdentifier&& Other)
+{
+	// If we are invalid, just swap with Other
+	if (!IsValid())
+	{
+		Swap(*this, Other);
+	}
+	else
+	{
+		for (const FPCGDataTypeBaseId& Id : Other.GetIds())
+		{
+			if (Id.IsValid())
+			{
+				// Safe to const_cast
+				Ids.AddUnique(MoveTemp(const_cast<FPCGDataTypeBaseId&>(Id)));
+			}
 		}
 	}
 	
@@ -153,6 +206,13 @@ FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator|(const FPCGDataTypeIdent
 {
 	FPCGDataTypeIdentifier Result = *this;
 	Result |= Other;
+	return Result;
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator|(FPCGDataTypeIdentifier&& Other) const
+{
+	FPCGDataTypeIdentifier Result = *this;
+	Result |= MoveTemp(Other);
 	return Result;
 }
 
