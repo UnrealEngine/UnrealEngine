@@ -278,14 +278,14 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
+	OutBytesSent = 0;
+
 	if (!SocketSubsystem.GetSocketSubsystemEOSUtils()->IsLoggedIn())
 	{
 		UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("FSocketEOS::SendTo - Local user is logged out"));
 
 		return false;
 	}
-
-	OutBytesSent = 0;
 
 	if (!Destination.IsValid())
 	{
