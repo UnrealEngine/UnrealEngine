@@ -64,9 +64,6 @@ AWorldDataLayers::AWorldDataLayers(const FObjectInitializer& ObjectInitializer)
 	bAlwaysRelevant = true;
 	bReplicates = true;
 	SetNetDormancy(DORM_Initial);
-
-	// Avoid actor from being Destroyed/Recreated when scrubbing a replay
-	// instead AWorldDataLayers::RewindForReplay() gets called to reset this actors state
 	bReplayRewindable = true;
 }
 
