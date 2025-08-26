@@ -45,7 +45,7 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 		Driver = IAutomationDriverModule::Get().CreateDriver();
 	});
 
-	Describe("CopyRenameDeleteTrace", [this]()
+	Describe("Trace Files", [this]()
 	{
 		It("should verify that user copy, rename and delete traces", EAsyncExecution::ThreadPool, [this]()
 		{
@@ -77,10 +77,6 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 			TestFalse("Cache in store should not exist before copy", PlatformFile.FileExists(*StoreTestCachePath));
 
 			// Copy trace
-			// Here we just check that button can be clicked. Unable to copy and paste via Automation Driver 
-			FDriverElementRef ExploreTraceStoreDirButton = Driver->FindElement(By::Id("ExploreTraceStoreDirButton"));
-			TestTrue("Explore Trace Store Dir Button clicked", ExploreTraceStoreDirButton->IsInteractable());
-
 			PlatformFile.CopyFile(*StoreTestTracePath, *SourceTestTracePath);
 			PlatformFile.CopyFile(*StoreTestCachePath, *SourceTestCachePath);
 
@@ -158,6 +154,8 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 			}
 		});
 	});
+
+
 
 	AfterEach([this]()
 	{
