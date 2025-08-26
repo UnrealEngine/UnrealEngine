@@ -55,11 +55,15 @@ public:
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
 
-public:
-	/** Whether or not the pass is enabled. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "2"))
-	bool bIsEnabled = true;
+	/** Get the enabled state. */
+	UFUNCTION(BlueprintGetter)
+	UE_API virtual bool IsEnabled() const;
 
+	/** Set the enabled state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API virtual void SetEnabled(bool bInEnabled);
+
+public:
 	/** Whether or not the pass is solo. */
 	UPROPERTY()
 	bool bIsSolo = false;
@@ -75,6 +79,9 @@ public:
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
 protected:
+	/** Whether or not the pass is enabled. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "", meta = (DisplayPriority = "2"))
+	bool bIsEnabled = true;
 
 	/** Convenience function to register post-processing child passes. */
 	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;

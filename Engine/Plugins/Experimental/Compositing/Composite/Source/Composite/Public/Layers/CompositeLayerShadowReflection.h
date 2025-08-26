@@ -37,6 +37,9 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerShadowReflection();
 
+	/** Set the enabled state. */
+	UE_API virtual void SetEnabled(bool bInEnabled) override;
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif

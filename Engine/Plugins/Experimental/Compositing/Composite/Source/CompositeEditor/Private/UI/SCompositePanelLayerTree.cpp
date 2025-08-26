@@ -414,7 +414,7 @@ private:
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 			{
-				return CompositeLayer->bIsEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				return CompositeLayer->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 			
 			// In the case where there is a valid layer index, but the layer itself is null
@@ -439,8 +439,7 @@ private:
 				FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 				CompositeLayer->Modify();
 
-				// TODO: Should convert to a setter that can ensure ActivateSceneCapture is called when re-enabling
-				CompositeLayer->bIsEnabled = InCheckBoxState == ECheckBoxState::Checked;
+				CompositeLayer->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
 				return;
 			}
 
@@ -1188,7 +1187,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
-				if (CompositeLayer->bIsEnabled)
+				if (CompositeLayer->IsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -1241,7 +1240,7 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
 				CompositeLayer->Modify();
-				CompositeLayer->bIsEnabled = CheckBoxState == ECheckBoxState::Checked;
+				CompositeLayer->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
 			}
 		}
 	}
@@ -1916,7 +1915,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		{
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
-				if (Layer->bIsEnabled)
+				if (Layer->IsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -1947,7 +1946,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
 				Layer->Modify();
-				Layer->bIsEnabled = bSetEnabled;
+				Layer->SetEnabled(bSetEnabled);
 			}
 		}
 		else

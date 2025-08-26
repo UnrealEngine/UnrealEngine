@@ -94,6 +94,13 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 
 UCompositeLayerPlate::~UCompositeLayerPlate() = default;
 
+void UCompositeLayerPlate::SetEnabled(bool bInEnabled)
+{
+	Super::SetEnabled(bInEnabled);
+
+	HandleEnabledStateChange(IsEnabled(), UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
+}
+
 void UCompositeLayerPlate::Tick(float DeltaTime)
 {
 	if(!bIsEnabled)
@@ -295,7 +302,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
 	{
-		HandleEnabledStateChange(bIsEnabled, UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
+		SetEnabled(bIsEnabled);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
 	{

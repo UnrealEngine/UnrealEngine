@@ -57,6 +57,16 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif //WITH_EDITOR
 
+bool UCompositeLayerBase::IsEnabled() const
+{
+	return bIsEnabled;
+}
+
+void UCompositeLayerBase::SetEnabled(bool bInEnabled)
+{
+	bIsEnabled = bInEnabled;
+}
+
 void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
 {
 	// Iterate backwards so that lower passes in the UI are executed first

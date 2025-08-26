@@ -45,6 +45,9 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerPlate();
 
+	/** Set the enabled state. */
+	UE_API virtual void SetEnabled(bool bInEnabled) override;
+
 	//~ Begin FTickableGameObject interface
 	UE_API virtual void Tick(float DeltaTime) override;
 	

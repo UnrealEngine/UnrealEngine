@@ -32,14 +32,23 @@ public:
 	/** Getter function to override, returning pass proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
 
+	/** Get the enabled state. */
+	UFUNCTION(BlueprintGetter)
+	UE_API virtual bool IsEnabled() const;
+
+	/** Set the enabled state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API virtual void SetEnabled(bool bInEnabled);
+
 	/** Returns true if the pass is returns a valid proxy. */
-	virtual bool IsActive() const { return bIsEnabled; }
+	virtual bool IsActive() const { return IsEnabled(); }
 
 	/** Returns true if the pass (may) need post-processing scene textures. */
 	virtual bool NeedsSceneTextures() const { return false; }
 
+protected:
 	/** Whether or not the pass is active. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "", meta = (DisplayPriority = "1"))
 	bool bIsEnabled = true;
 };
 

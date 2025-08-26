@@ -12,6 +12,16 @@ UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializ
 
 UCompositePassBase::~UCompositePassBase() = default;
 
+bool UCompositePassBase::IsEnabled() const
+{
+	return bIsEnabled;
+}
+
+void UCompositePassBase::SetEnabled(bool bInEnabled)
+{
+	bIsEnabled = bInEnabled;
+}
+
 #if WITH_EDITOR
 bool UCompositePassBase::CanEditChange(const FProperty* InProperty) const
 {

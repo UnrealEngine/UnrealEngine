@@ -59,7 +59,7 @@ namespace UE
 				// Iterate backwards so that lower passes in the UI are executed first
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->bIsEnabled)
+					if (!IsValid(Layer) || !Layer->IsEnabled())
 					{
 						continue;
 					}
@@ -86,7 +86,7 @@ namespace UE
 
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->bIsEnabled)
+					if (!IsValid(Layer) || !Layer->IsEnabled())
 					{
 						continue;
 					}
@@ -230,7 +230,7 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	CompositeLayers.Add(CreateDefaultSubobject<UCompositeLayerPlate>(TEXT("PlateLayer")));
 
 	// By default, we disable the shadow reflection catcher due to its significant added cost.
-	CompositeLayers[1]->bIsEnabled = false;
+	CompositeLayers[1]->SetEnabled(false);
 }
 
 ACompositeActor::~ACompositeActor() = default;
@@ -406,7 +406,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			{
 				const TObjectPtr<UCompositeLayerBase>& Layer = CompositeLayers[Index];
 
-				if (!IsValid(Layer) || !Layer->bIsEnabled)
+				if (!IsValid(Layer) || !Layer->IsEnabled())
 				{
 					continue;
 				}

@@ -112,7 +112,7 @@ bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDe
 
 bool UCompositePassCenteredScale::IsActive() const
 {
-	return bIsEnabled && !CalculateScale().Equals(FVector2f::One(), UE_SMALL_NUMBER);
+	return IsEnabled() && !CalculateScale().Equals(FVector2f::One(), UE_SMALL_NUMBER);
 }
 
 FVector2f UCompositePassCenteredScale::CalculateScale() const
