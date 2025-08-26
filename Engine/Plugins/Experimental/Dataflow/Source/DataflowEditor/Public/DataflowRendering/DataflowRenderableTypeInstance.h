@@ -46,6 +46,33 @@ namespace UE::Dataflow
 			return GetOutputValue(OutputName, Default);
 		}
 
+		bool HasUptoDateCachedValue() const
+		{
+			if (Node)
+			{
+				const FContextCacheKey Key = ComputeCacheKey();
+				return EvaluationContext.HasData(Key, Node->GetTimestamp());
+			}
+			return false;
+		}
+
+		template<typename T>
+		const T& GetCachedValue() const
+		{
+			const FContextCacheKey Key = ComputeCacheKey();
+			return EvaluationContext.GetData<T>(Key, nullptr);
+		}
+
+		template<typename T>
+		void CacheValue(T&& InValue) const
+		{
+			if (Node)
+			{
+				const FContextCacheKey Key = ComputeCacheKey();
+				EvaluationContext.SetData(Key, nullptr, Forward<T>(InValue), Node->GetGuid(), /*Node->GetValueHash()*/0, Node->GetTimestamp());
+			}
+		}
+
 	private:
 		template <typename T>
 		const T& GetOutputValue(FName Name, const T& Default = T()) const
@@ -63,6 +90,8 @@ namespace UE::Dataflow
 			}
 			return Default;
 		}
+
+		FContextCacheKey ComputeCacheKey() const;
 
 		FRenderableTypeInstance(FContext& InContext, const TSharedPtr<const FDataflowNode>& InNode, const FName InOutputName, const IRenderableType* InRenderableType)
 			: EvaluationContext(InContext)

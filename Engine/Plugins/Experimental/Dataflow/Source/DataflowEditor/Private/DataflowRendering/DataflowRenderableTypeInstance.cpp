@@ -58,4 +58,18 @@ namespace UE::Dataflow
 			}
 		}
 	}
+
+	FContextCacheKey  FRenderableTypeInstance::ComputeCacheKey() const
+	{
+		FContextCacheKey OutputCacheKey = 0;
+		if (Node)
+		{
+			if (const FDataflowOutput* Output = Node->FindOutput(OutputName))
+			{
+				OutputCacheKey = Output->CacheKey();
+			}
+		}
+		const uint32 RenderGroupHash = GetTypeHash(RenderableType? RenderableType->GetRenderGroup(): NAME_None);
+		return ::HashCombine(OutputCacheKey, RenderGroupHash);
+	}
 }

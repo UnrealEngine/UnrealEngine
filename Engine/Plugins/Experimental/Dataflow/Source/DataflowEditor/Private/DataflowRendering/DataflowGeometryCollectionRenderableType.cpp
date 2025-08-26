@@ -47,35 +47,42 @@ namespace UE::Dataflow::Private
 
 			if (TransformAttribute && TransformIndexAttribute)
 			{
-				// TODO(dataflow) : need a version of ConvertGeometryCollectionToDynamicMesh that only takes a managed array collection
-				if (TUniquePtr<const FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>()))
+				TArray<FDynamicMesh3> DynamicMeshes;
+				if (Instance.HasUptoDateCachedValue())
 				{
-					// prepare the dynamic meshes
-					TArray<FDynamicMesh3> DynamicMeshes;
-					DynamicMeshes.SetNum(TransformAttribute->Num());
-
-					TArrayView<const FTransform3f> BoneTransforms = MakeArrayView(TransformAttribute->GetConstArray());
-
-					// convert to dynamic meshes in parallel
-					ParallelFor(DynamicMeshes.Num(),
-						[&DynamicMeshes, &BoneTransforms, &GeomCollection](int32 TransformIndex)
-						{
-							FDynamicMesh3& DynamicMesh = DynamicMeshes[TransformIndex];
-							TArrayView<const int32> TransformIndicesToConvert(&TransformIndex, 1);
-
-							FTransform UnusedTransform;
-							::ConvertGeometryCollectionToDynamicMesh(DynamicMesh, UnusedTransform, false, *GeomCollection, true, BoneTransforms, true, TransformIndicesToConvert);
-						});
-
-					// only create components for the one that have vertices
-					for (int32 TransformIndex = 0; TransformIndex < TransformAttribute->Num(); ++TransformIndex)
+					DynamicMeshes = Instance.GetCachedValue<TArray<FDynamicMesh3>>();
+				}
+				else
+				{
+					// TODO(dataflow) : need a version of ConvertGeometryCollectionToDynamicMesh that only takes a managed array collection
+					if (TUniquePtr<const FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>()))
 					{
-						if (DynamicMeshes[TransformIndex].VertexCount() > 0)
-						{
-							if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+						// prepare the dynamic meshes
+						DynamicMeshes.SetNum(TransformAttribute->Num());
+
+						TArrayView<const FTransform3f> BoneTransforms = MakeArrayView(TransformAttribute->GetConstArray());
+
+						// convert to dynamic meshes in parallel
+						ParallelFor(DynamicMeshes.Num(),
+							[&DynamicMeshes, &BoneTransforms, &GeomCollection](int32 TransformIndex)
 							{
-								Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
-							}
+								FDynamicMesh3& DynamicMesh = DynamicMeshes[TransformIndex];
+								TArrayView<const int32> TransformIndicesToConvert(&TransformIndex, 1);
+
+								FTransform UnusedTransform;
+								::ConvertGeometryCollectionToDynamicMesh(DynamicMesh, UnusedTransform, false, *GeomCollection, true, BoneTransforms, true, TransformIndicesToConvert);
+							});
+					}
+					Instance.CacheValue(DynamicMeshes);
+				}
+				// only create components for the one that have vertices
+				for (int32 TransformIndex = 0; TransformIndex < TransformAttribute->Num(); ++TransformIndex)
+				{
+					if (DynamicMeshes[TransformIndex].VertexCount() > 0)
+					{
+						if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+						{
+							Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
 						}
 					}
 				}
