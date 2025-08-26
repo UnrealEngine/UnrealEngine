@@ -86,7 +86,6 @@ struct FActivity
 	};
 
 						FActivity(const FParams& Params);
-						~FActivity();
 	void				AddHeader(FAnsiStringView Key, FAnsiStringView Value);
 	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
@@ -199,11 +198,6 @@ FActivity::FActivity(const FParams& Params)
 	uint32 Pow2 = FMath::FloorLog2(uint32(ContentEstKiB));
 	Pow2 = FMath::Min(Pow2, 15u);
 	LengthScore = uint8(Pow2);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FActivity::~FActivity()
-{
 }
 
 ////////////////////////////////////////////////////////////////////////////////
