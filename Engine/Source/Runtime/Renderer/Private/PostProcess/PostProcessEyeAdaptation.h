@@ -48,7 +48,14 @@ int32 GetAutoExposureIlluminanceDownscaleFactor();
 // Returns the auto exposure method enabled by the view (including CVar override).
 EAutoExposureMethod GetAutoExposureMethod(const FViewInfo& View);
 
-void SetupExposureCompensationCurveLUT(FRHICommandListImmediate& RHICmdList, const FViewInfo& View);
+struct FUpdateExposureCompensationCurveLUTTaskData
+{
+	UE::Tasks::FTask Task;
+	FRHICommandList* CmdList = nullptr;
+};
+
+void BeginUpdateExposureCompensationCurveLUT(TArrayView<FViewInfo> Views, FUpdateExposureCompensationCurveLUTTaskData* TaskData);
+void FinishUpdateExposureCompensationCurveLUT(FRHICommandListImmediate& RHICmdList, FUpdateExposureCompensationCurveLUTTaskData* TaskData);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
 	SHADER_PARAMETER(float, ExposureLowPercent)
