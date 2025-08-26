@@ -451,6 +451,8 @@ void ULandscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 
+	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ULandscapeSubsystem::OnLevelRemovedFromWorld);
+
 	static IConsoleVariable* NaniteEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
 	if (NaniteEnabledCVar && !NaniteEnabledCVar->OnChangedDelegate().IsBoundToObject(this))
 	{
@@ -504,6 +506,8 @@ void ULandscapeSubsystem::Deinitialize()
 		WorldSettings->OnNaniteSettingsChanged.Remove(OnNaniteWorldSettingsChangedHandle);
 		OnNaniteWorldSettingsChangedHandle.Reset();
 	}
+
+	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 
 	static IConsoleVariable* NaniteEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
 	if (NaniteEnabledCVar)
@@ -605,6 +609,21 @@ void ULandscapeSubsystem::UnregisterComponent(ULandscapeComponent* Component)
 	if (FLandscapeGroup* Group = Component->RegisteredLandscapeGroup)
 	{
 		Group->UnregisterComponent(Component);
+	}
+}
+
+void ULandscapeSubsystem::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
+{
+	// Clean up info for any landscape actor in the removed level
+	// ALandscapeProxy::PostLoad expects no ULandscapeInfo to exist until registration during initial level loading
+	for (const ALandscape* Landscape : LandscapeActors)
+	{
+		if (InLevel == Landscape->GetLevel())
+		{
+			int32 NumRemovedPairs = ULandscapeInfo::RemoveLandscapeInfo(InWorld, Landscape->GetLandscapeGuid());
+			// Landscape actors in the level should still be registered and removable here
+			check(NumRemovedPairs != 0);
+		}
 	}
 }
 

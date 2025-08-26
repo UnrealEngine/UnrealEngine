@@ -141,6 +141,8 @@ public:
 	void RegisterComponent(ULandscapeComponent* Component);
 	void UnregisterComponent(ULandscapeComponent* Component);
 
+	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
+
 #if WITH_EDITOR
 	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void BuildAll();

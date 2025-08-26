@@ -5724,7 +5724,7 @@ ULandscapeInfo* ULandscapeInfo::Find(UWorld* InWorld, const FGuid& LandscapeGuid
 	ULandscapeInfo* LandscapeInfo = nullptr;
 	if (InWorld != nullptr && LandscapeGuid.IsValid())
 	{
-		auto& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(InWorld);
+		ULandscapeInfoMap& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(InWorld);
 		LandscapeInfo = LandscapeInfoMap.Map.FindRef(LandscapeGuid);
 	}
 	return LandscapeInfo;
@@ -5737,7 +5737,7 @@ ULandscapeInfo* ULandscapeInfo::FindOrCreate(UWorld* InWorld, const FGuid& Lands
 	check(LandscapeGuid.IsValid());
 	check(InWorld);
 
-	auto& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(InWorld);
+	ULandscapeInfoMap& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(InWorld);
 	LandscapeInfo = LandscapeInfoMap.Map.FindRef(LandscapeGuid);
 
 	if (!LandscapeInfo)
@@ -5749,6 +5749,15 @@ ULandscapeInfo* ULandscapeInfo::FindOrCreate(UWorld* InWorld, const FGuid& Lands
 	}
 	check(LandscapeInfo);
 	return LandscapeInfo;
+}
+
+int32 ULandscapeInfo::RemoveLandscapeInfo(UWorld* InWorld, const FGuid& LandscapeGuid)
+{
+	check(LandscapeGuid.IsValid());
+	check(InWorld);
+
+	ULandscapeInfoMap& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(InWorld);
+	return LandscapeInfoMap.Map.Remove(LandscapeGuid);
 }
 
 void ULandscapeInfo::Initialize(UWorld* InWorld, const FGuid& InLandscapeGuid)
@@ -5865,6 +5874,9 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 
 	if (ALandscapeStreamingProxy* StreamingProxy = Cast<ALandscapeStreamingProxy>(Proxy))
 	{
+		// If Guids mismatch, PostLoad has failed to fixup properties and this proxy is being registered to the wrong ULandscapeInfo
+		check(Landscape->GetLandscapeGuid() == StreamingProxy->GetLandscapeGuid());
+
 		// streaming proxy specific setup here
 		StreamingProxy->SetLandscapeActor(Landscape);
 
