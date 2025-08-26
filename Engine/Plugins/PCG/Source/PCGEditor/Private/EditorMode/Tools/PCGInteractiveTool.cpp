@@ -10,8 +10,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInteractiveTool)
 
+#define LOCTEXT_NAMESPACE "PCGInteractiveTool"
+
 void UPCGInteractiveTool::Setup()
 {
+	using namespace PCG::EditorMode;
 	// `GetSettingsClass` must be overridden with a valid settings class for this tool.
 	if (const UClass* SettingsClass = GetSettingsClass())
 	{
@@ -29,6 +32,25 @@ void UPCGInteractiveTool::Setup()
 	check(!GetToolInfo().ToolDisplayMessage.IsEmpty())
 	check(GetToolInfo().ToolIcon)
 
+	WorkingActor = Actor::SpawnWorking(GetContextualWorld());
+	check(WorkingActor.IsValid());
+	
+	WorkingComponent = PCGComponent::CreateWorking(WorkingActor.Get());
+
+	// @todo_pcg: Maybe a helper to validate the graph?
+	if (!ToolSettings->TargetGraph)
+	{
+		NotifyError(LOCTEXT("InvalidGraph", "Invalid or non-existent graph. Shutting down."));
+		GetToolManager()->ShutdownAfterError();
+		return;
+	}
+
+	check(WorkingComponent.IsValid());
+	WorkingComponent->SetGraph(ToolSettings->TargetGraph);
+	
+	// We set the graph instance of the tool settings so that we can display its parameters
+	ToolSettings->GraphInstance = WorkingComponent->GetGraphInstance();
+	
 	Super::Setup();
 }
 
@@ -48,6 +70,17 @@ void UPCGInteractiveTool::OnTick(const float DeltaTime)
 	if (GraphRefreshTimer < 0.f)
 	{
 		OnRefresh();
+	}
+}
+
+void UPCGInteractiveTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
+{
+	Super::OnPropertyModified(PropertySet, Property);
+
+	if(PropertySet->IsA<UPCGInteractiveToolSettings>() && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, TargetGraph))
+	{
+		UPCGInteractiveToolSettings* Settings = Cast<UPCGInteractiveToolSettings>(PropertySet);
+		WorkingComponent->SetGraph(Settings->TargetGraph);
 	}
 }
 
@@ -87,6 +120,11 @@ UWorld* UPCGInteractiveTool::GetContextualWorldChecked() const
 	return World;
 }
 
+void UPCGInteractiveTool::ApplyTool() const
+{
+	ApplyToolInternal();
+}
+
 void UPCGInteractiveTool::SetWarning(const FText& Warning) const
 {
 	WarningMessage = Warning;
@@ -110,3 +148,5 @@ void UPCGInteractiveTool::NotifyError(const FText& ErrorMessage) const
 
 	UE_LOG(LogPCGEditor, Error, TEXT("[%sTool]: %s"), *GetToolInfo().ToolDisplayName.ToString(), *ErrorMessage.ToString());
 }
+
+#undef LOCTEXT_NAMESPACE

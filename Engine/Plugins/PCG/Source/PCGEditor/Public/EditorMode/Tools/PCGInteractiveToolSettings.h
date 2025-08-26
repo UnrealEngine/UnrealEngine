@@ -19,22 +19,30 @@ class PCGEDITOR_API UPCGInteractiveToolSettings : public UInteractiveToolPropert
 public:
 	UPCGInteractiveToolSettings();
 
+	void Initialize(UPCGGraphInstance* InGraphInstance)
+	{
+		GraphInstance = InGraphInstance;
+	}
+	
 	/** Tool tag for use with filtering compatible graphs. */
 	virtual FText GetToolTag() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetToolTag, return FText::GetEmpty(););
 	/** A soft object path to the graph asset to load by default for this tool. */
-	virtual FSoftObjectPath GetDefaultGraph() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetDefaultGraph, return FSoftObjectPath{};); // @todo_pcg: Eventually, this could be a user preference per tool
+	virtual FSoftObjectPath GetDefaultGraph() const;
 
-protected:
 	/** Filter details view graph selection. */
 	UFUNCTION()
 	virtual bool GraphAssetFilter(const FAssetData& AssetData) const;
+protected:
+	
 	/** Try to load the default graph into TargetGraph. */
 	virtual void TryLoadDefaultGraph();
-
 public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "PCG", meta = (NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
 	TObjectPtr<UPCGGraphInterface> TargetGraph = nullptr;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UPCGGraphInstance> GraphInstance;
+	
 	/** Automatically generate the PCG component while using the tool. */
 	UPROPERTY(EditAnywhere, Category = "PCG")
 	bool bAutoGenerate = true;
@@ -49,10 +57,10 @@ public:
 	TWeakObjectPtr<AActor> TargetActor = nullptr;
 
 	/** The name to be issued to a newly created actor when the tool is applied. */
-	UPROPERTY(EditAnywhere, Category = "PCG", meta = (EditCondition = "Interaction == EPCGToolInteractionMode::CreateNewActor", EditConditionHides, TransientToolProperty))
+	UPROPERTY(EditAnywhere, DisplayName="Actor Label", Category = "PCG", meta = (EditCondition = "Interaction == EPCGToolInteractionMode::CreateNewActor", EditConditionHides, TransientToolProperty))
 	FName NewActorName;
 
 	/** The name to be issued to a newly created PCG component when the tool is applied. */
-	UPROPERTY(EditAnywhere, Category = "PCG", meta = (TransientToolProperty))
+	UPROPERTY(EditAnywhere, DisplayName="Component Name", Category = "PCG", meta = (TransientToolProperty))
 	FName NewPCGComponentName;
 };

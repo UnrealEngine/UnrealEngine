@@ -66,6 +66,8 @@ public:
 	virtual void OnClicked(const FInputDeviceRay& ClickPosition) override;
 	// ~End IClickBehaviorTarget interface
 
+protected:
+	virtual void ApplyToolInternal() const override {}
 private:
 	PCG::EditorMode::Scene::FViewRayParams CachedRayParams;
 };

@@ -39,6 +39,9 @@ public:
 	virtual TSubclassOf<UPCGInteractiveToolSettings> GetSettingsClass() const override;
 	virtual bool CanAccept() const override;
 	// ~End UPCGInteractiveToolSettings interface
+
+protected:
+	virtual void ApplyToolInternal() const override {}
 };
 
 UCLASS(Transient)

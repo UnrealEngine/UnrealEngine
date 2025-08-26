@@ -22,18 +22,24 @@ public:
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	virtual void OnTick(float DeltaTime) override;
+	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	// ~End UInteractiveTool interface
 
 	virtual void OnRefresh();
 	virtual void SetTargetActor(AActor* InTargetActor);
 	virtual TWeakObjectPtr<AActor> GetTargetActor() const;
-
+	
 	UWorld* GetContextualWorld() const;
 	UWorld* GetContextualWorldChecked() const;
 
 	OnPCGInteractiveToolWarningChanged OnToolWarningChanged;
 
+	void ApplyTool() const;
+
 protected:
+	/** Functionality to execute when the tool is applied. This must be defined in the subclass. */
+	virtual void ApplyToolInternal() const PURE_VIRTUAL(UPCGInteractiveTool::ApplyToolInternal, return;)
+	
 	/** The concrete class of the tool. This must be defined in the subclass. */
 	virtual TSubclassOf<UPCGInteractiveToolSettings> GetSettingsClass() const PURE_VIRTUAL(UPCGInteractiveTool::GetSettingsClass, return nullptr;)
 

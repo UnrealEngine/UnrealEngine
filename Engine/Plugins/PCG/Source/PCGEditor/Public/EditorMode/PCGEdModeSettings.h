@@ -6,6 +6,23 @@
 
 #include "PCGEdModeSettings.generated.h"
 
+class UPCGInteractiveToolSettings;
+class UPCGGraph;
+
+USTRUCT()
+struct FPCGPerInteractiveToolSettingSettings
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Config, Category = "Default")
+	TSoftClassPtr<UPCGInteractiveToolSettings> SettingsClass;
+
+	// @todo_pcg GetAssetFilter only works on UClasses due to need for UFUNCTION. Will reenable this via details customization instead.
+	//UPROPERTY(EditAnywhere, Config, Category = "Default", meta=(GetAssetFilter = "FilterBySettingsClass"))
+	UPROPERTY(EditAnywhere, Config, Category = "Default")
+	TSoftObjectPtr<UPCGGraph> DefaultGraph;
+};
+
 /** User preferences related to the PCG Editor Mode. */
 UCLASS(Config = EditorPerProjectUserSettings, DisplayName = "PCG Editor Mode Settings")
 class UPCGEditorModeSettings : public UDeveloperSettings
@@ -54,4 +71,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Tools|Output|Spline", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
 	FName DefaultNewSplineComponentName = "PCG Tool Spline Component";
+
+	UPROPERTY(EditAnywhere, Config, Category = "Tools")
+	TArray<FPCGPerInteractiveToolSettingSettings> InteractiveToolSettings;
 };

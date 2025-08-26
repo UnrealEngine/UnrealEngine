@@ -211,111 +211,14 @@ FText UPCGDrawSplineToolSettings::GetToolTag() const
 	return PCGDrawSplineTool::Constants::ToolName;
 }
 
-bool UPCGDrawSplineToolSettings::ApplyTool(UWorld* World, const USplineComponent* ToolSplineComponent, FText& OutWarning) const
-{
-	using namespace PCG::EditorMode;
-
-	check(World);
-	check(ToolSplineComponent);
-
-	if (!TargetGraph)
-	{
-		OutWarning = LOCTEXT("InvalidGraphInstance", "[Spline Tool] Failed: Invalid Graph Instance");
-		return false;
-	}
-
-	AActor* Actor = nullptr;
-	UPCGComponent* PCGComponent = nullptr;
-
-	switch (Interaction)
-	{
-		case EPCGToolInteractionMode::CreateNewActor:
-		{
-			Actor = Actor::Spawn(World, NewActorName, FTransform::Identity);
-		}
-		break;
-		case EPCGToolInteractionMode::AddToSelectedActor:
-		{
-			if (!TargetActor.IsValid())
-			{
-				OutWarning = LOCTEXT("InvalidActorWarning", "Invalid Actor!");
-				return false;
-			}
-
-			Actor = TargetActor.Get();
-			PCGComponent = PCGComponent::Find(Actor);
-		}
-		break;
-		default:
-			checkNoEntry();
-	}
-
-	// @todo_pcg: Will overwrite the current spline. Could be an option.
-	USplineComponent* NewSpline = Spline::FindComponent(Actor);
-	if (!NewSpline)
-	{
-		NewSpline = Spline::CreateComponent(Actor, SplineName, ToolSplineComponent, /*bTransactional=*/true);
-		check(NewSpline);
-	}
-	else
-	{
-		Spline::CopySplinePoints(*ToolSplineComponent, *NewSpline, /*bTransactional=*/true);
-	}
-
-	if (TargetGraph)
-	{
-		if (!PCGComponent)
-		{
-			PCGComponent = PCGComponent::Create(Actor, NewPCGComponentName);
-			check(PCGComponent);
-		}
-
-		PCGComponent->SetGraph(TargetGraph);
-
-		if (bAutoGenerate)
-		{
-			PCGComponent->Generate();
-		}
-	}
-
-	return true;
-}
-
-FSoftObjectPath UPCGDrawSplineToolSettings::GetDefaultGraph() const
-{
-	// @todo_pcg: Once finalized, the default graph asset for this tool is returned here. Ex:
-	// return FSoftObjectPath(TEXT("/PCG/EdMode/ToolGraphs/DrawSpline/PCG_Spline.PCG_Spline"));
-	return FSoftObjectPath{};
-}
-
 void UPCGDrawSplineTool::Setup()
 {
 	using namespace PCGDrawSplineTool;
 
 	Super::Setup();
 
-	// @todo_pcg: These are set up to be re-used between edits. For now, they should be wiped every time.
-	check(!WorkingActor.IsValid())
-	check(!WorkingComponent.IsValid())
-	check(!WorkingSpline)
-
 	UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
 	CachedMinPointSpacingSquared = Settings->MinPointSpacing * Settings->MinPointSpacing;
-
-	WorkingActor = Actor::SpawnWorking(GetContextualWorld());
-	check(WorkingActor.IsValid());
-
-	// @todo_pcg: Maybe a helper to validate the graph?
-	if (!Settings->TargetGraph)
-	{
-		NotifyError(LOCTEXT("InvalidGraph", "Invalid or non-existent graph. Shutting down."));
-		GetToolManager()->ShutdownAfterError();
-		return;
-	}
-
-	WorkingComponent = PCGComponent::CreateWorking(WorkingActor.Get());
-	check(WorkingComponent.IsValid());
-	WorkingComponent->SetGraph(Settings->TargetGraph);
 
 	WorkingSpline = Spline::CreateWorkingComponent(WorkingActor.Get());
 	check(WorkingSpline);
@@ -351,7 +254,7 @@ void UPCGDrawSplineTool::Shutdown(const EToolShutdownType ShutdownType)
 
 	if (ShutdownType == EToolShutdownType::Accept && WorkingSpline && WorkingSpline->GetNumberOfSplinePoints() > 0)
 	{
-		ApplyToolInternal();
+		ApplyTool();
 	}
 
 	if (WorkingComponent.IsValid())
@@ -450,10 +353,80 @@ void UPCGDrawSplineTool::ApplyToolInternal() const
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("DrawSplineTransactionName", "[PCG Tool] Draw Spline"));
 	const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
 
-	FText Warnings;
-	if (!Settings->ApplyTool(GetContextualWorldChecked(), WorkingSpline.Get(), Warnings))
+	TOptional<FText> OutWarning;
+
+	UWorld* World = GetContextualWorldChecked();
+	USplineComponent* ToolSplineComponent = WorkingSpline.Get();
+
 	{
-		NotifyError(Warnings);
+		using namespace PCG::EditorMode;
+
+		check(World);
+		check(ToolSplineComponent);
+		
+		if (!Settings->TargetGraph)
+		{
+			OutWarning = LOCTEXT("InvalidGraphInstance", "[Spline Tool] Failed: Invalid Graph Instance");
+		}
+
+		AActor* Actor = nullptr;
+		UPCGComponent* PCGComponent = nullptr;
+
+		switch (Settings->Interaction)
+		{
+		case EPCGToolInteractionMode::CreateNewActor:
+			{
+				Actor = Actor::Spawn(World, Settings->NewActorName, FTransform::Identity);
+			}
+			break;
+		case EPCGToolInteractionMode::AddToSelectedActor:
+			{
+				if (!Settings->TargetActor.IsValid())
+				{
+					OutWarning = LOCTEXT("InvalidActorWarning", "Invalid Actor!");
+				}
+
+				Actor = Settings->TargetActor.Get();
+				PCGComponent = PCGComponent::Find(Actor);
+			}
+			break;
+		default:
+			checkNoEntry();
+		}
+
+		// @todo_pcg: Will overwrite the current spline. Could be an option.
+		USplineComponent* NewSpline = Spline::FindComponent(Actor);
+		if (!NewSpline)
+		{
+			NewSpline = Spline::CreateComponent(Actor, Settings->SplineName, ToolSplineComponent, /*bTransactional=*/true);
+			check(NewSpline);
+		}
+		else
+		{
+			Spline::CopySplinePoints(*ToolSplineComponent, *NewSpline, /*bTransactional=*/true);
+		}
+
+		if(Settings->TargetGraph)
+		{
+			if (!PCGComponent)
+			{
+				PCGComponent = PCGComponent::Create(Actor, Settings->NewPCGComponentName);
+				check(PCGComponent);
+			}
+
+			PCGComponent->SetGraph(Settings->TargetGraph);
+			PCGComponent->GetGraphInstance()->CopyParameterOverrides(WorkingComponent->GetGraphInstance());
+
+			if(Settings->bAutoGenerate)
+			{
+				PCGComponent->Generate();
+			}
+		}
+
+		if(OutWarning.IsSet())
+		{
+			NotifyError(OutWarning.GetValue());
+		}
 	}
 
 	GetToolManager()->EndUndoTransaction();

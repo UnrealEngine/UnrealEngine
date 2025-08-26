@@ -33,9 +33,6 @@ public:
 
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual FText GetToolTag() const override;
-	/** Apply the results of the tool. */
-	bool ApplyTool(UWorld* World, const USplineComponent* ToolSplineComponent, FText& OutWarning) const;
-	virtual FSoftObjectPath GetDefaultGraph() const override;
 	// ~End UPCGInteractiveToolSettings interface
 
 	UPROPERTY(EditAnywhere, Category = "Spline")
@@ -94,10 +91,11 @@ public:
 
 	void SetIsSplineSurface(const bool bInIsSplineSurface) { bIsSplineSurface = bInIsSplineSurface; }
 
+protected:
+	virtual void ApplyToolInternal() const override;
 private:
 	void AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const;
 	FVector GetNewPointNormal(const FVector& HitNormal) const;
-	void ApplyToolInternal() const;
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
