@@ -1469,7 +1469,8 @@ namespace Vst
         NodeArray _TypeSpecComments;
 
         TypeSpec(const SLocus& Whence, const TSRef<Node>& Lhs, const TSRef<Node>& Rhs)
-            :Node(NodeType::TypeSpec, Whence)
+            : Node(NodeType::TypeSpec, Whence)
+            , _TypeSpecComments()
         {
             _Children.Reserve(2);
             AppendChildInternal(Lhs);
@@ -1477,7 +1478,8 @@ namespace Vst
         }
 
         TypeSpec(const SLocus& Whence, const TSRef<Node>& Rhs)
-            :Node(NodeType::TypeSpec, Whence)
+            : Node(NodeType::TypeSpec, Whence)
+            , _TypeSpecComments()
         {
             _Children.Reserve(1);
             AppendChildInternal(Rhs);
@@ -1485,8 +1487,10 @@ namespace Vst
 
         // cloning
         TypeSpec(const SLocus& Whence)
-            :Node(NodeType::TypeSpec, Whence)
+            : Node(NodeType::TypeSpec, Whence)
+            , _TypeSpecComments()
         {
+
         }
 
         bool HasLhs() const { return _Children.Num() == 2; }

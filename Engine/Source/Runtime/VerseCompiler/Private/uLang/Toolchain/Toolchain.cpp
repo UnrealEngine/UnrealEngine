@@ -246,7 +246,11 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                     TSRef<Verse::Vst::Snippet> ClonedSnippet = (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
                     SourceSnippet->SetVst(ClonedSnippet);
                     ParentVstNode->AppendChild(ClonedSnippet);
-                        
+
+                    // Temporarily swap diagnostics so each snippet sees a clean diagnostics object
+                    // In this case, we're only concerned about the API injections seeing the clean slate
+                    Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
+
                     // Not a real result, but we want to pretend we've put this through the parser
                     SBuildResults SnippetBuildResults;
 
@@ -255,6 +259,10 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                         SnippetBuildResults._CompilerResult = ECompilerResult::Compile_SkippedByInjection;
                     }
                     BuildResults |= SnippetBuildResults;
+
+                    // Swap back diagnostics and merge glitches
+                    Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
+                    BuildContext._Diagnostics->Append(Move(*SnippetDiagnostics));
                 }
                 else
                 {

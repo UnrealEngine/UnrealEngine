@@ -2174,7 +2174,7 @@ namespace Verse
 
             if (_Aux)
             {
-                DestNode->_Aux = Move(_Aux->CloneNode().As<Clause>());
+                DestNode->SetAux(Move(_Aux->CloneNode().As<Clause>()));
             }
 
             if (_PreComments.Num())
