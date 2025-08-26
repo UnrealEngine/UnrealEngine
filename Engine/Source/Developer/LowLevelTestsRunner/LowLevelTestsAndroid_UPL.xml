@@ -7,6 +7,14 @@
 		<log text="Low level tests UPL script"/>
 	</init>
 	<androidManifestUpdates>
+		<setElement result="PermissionRead" value="uses-permission" />
+		<addAttribute tag="$PermissionRead" name="android:name" value="android.permission.READ_EXTERNAL_STORAGE" />
+		<addElement tag="manifest" name="PermissionRead" />
+
+		<setElement result="PermissionWrite" value="uses-permission" />
+		<addAttribute tag="$PermissionWrite" name="android:name" value="android.permission.Write_EXTERNAL_STORAGE" />
+		<addElement tag="manifest" name="PermissionWrite" />
+
 		<removeElement tag="application"/>
 		<setElement result="TestApplication" value="application" />
 		<addAttribute tag="$TestApplication" name="android:name" value="com.epicgames.unreal.tests.TestApplication" />
