@@ -39,6 +39,8 @@ struct FViewOcclusionQueries
 
 using FViewOcclusionQueriesPerView = TArray<FViewOcclusionQueries, TInlineAllocator<1, SceneRenderingAllocator>>;
 
+extern void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<class FViewInfo> Views, TArrayView<const class FVisibleLightInfo> VisibleLightInfos);
+
 /**
 * A vertex shader for rendering a texture on a simple element.
 */

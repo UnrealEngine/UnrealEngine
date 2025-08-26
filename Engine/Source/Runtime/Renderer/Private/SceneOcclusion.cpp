@@ -1069,7 +1069,7 @@ static void TrimAllOcclusionHistory(TArrayView<FViewInfo> Views)
 	}
 }
 
-static void AllocateOcclusionTests(FViewOcclusionQueriesPerView& QueriesPerView, const FScene* Scene, TArrayView<const FVisibleLightInfo> VisibleLightInfos, TArrayView<FViewInfo> Views)
+void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<FViewInfo> Views, TArrayView<const FVisibleLightInfo> VisibleLightInfos)
 {
 	SCOPED_NAMED_EVENT(FSceneRenderer_AllocateOcclusionTests, FColor::Emerald);
 
@@ -1226,6 +1226,187 @@ static void AllocateOcclusionTests(FViewOcclusionQueriesPerView& QueriesPerView,
 
 static void BeginOcclusionTests(
 	FRHICommandList& RHICmdList,
+	FViewInfo& View,
+	const FViewOcclusionQueries& ViewQuery,
+	ERHIFeatureLevel::Type FeatureLevel, 
+	uint32 DownsampleFactor,
+	FGraphicsPipelineStateInitializer* InGraphicsPSOInit = nullptr)
+{
+	check(RHICmdList.IsInsideRenderPass());
+
+	SCOPE_CYCLE_COUNTER(STAT_BeginOcclusionTestsTime);
+	SCOPED_DRAW_EVENT(RHICmdList, BeginOcclusionTests);
+
+	FSceneViewState* ViewState = (FSceneViewState*)View.State;
+	SCOPED_GPU_MASK(RHICmdList, View.GPUMask);
+
+	FGraphicsPipelineStateInitializer StackGraphicsPSOInit;
+	if (InGraphicsPSOInit == nullptr)
+	{
+		RHICmdList.ApplyCachedRenderTargets(StackGraphicsPSOInit);
+		StackGraphicsPSOInit.PrimitiveType = PT_TriangleList;
+		StackGraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
+		// Depth tests, no depth writes, no color writes, opaque
+		StackGraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
+		StackGraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector3();
+	}
+	FGraphicsPipelineStateInitializer& GraphicsPSOInit = (InGraphicsPSOInit != nullptr) ? *InGraphicsPSOInit : StackGraphicsPSOInit;
+
+
+	// We only need to render the front-faces of the culling geometry (this halves the amount of pixels we touch)
+	GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
+
+	// Set stereo viewports while accounting for the downsample factor
+	if (View.IsInstancedStereoPass())
+	{
+		if (View.bIsMultiViewportEnabled)
+		{
+			const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
+			const FIntRect SecondaryViewRect = GetDownscaledRect(View.GetInstancedView()->ViewRect, DownsampleFactor);
+			RHICmdList.SetStereoViewport(ViewRect.Min.X, SecondaryViewRect.Min.X, ViewRect.Min.Y, SecondaryViewRect.Min.Y, 0.0f, ViewRect.Max.X, SecondaryViewRect.Max.X, ViewRect.Max.Y, SecondaryViewRect.Max.Y, 1.0f);
+		}
+		else
+		{
+			const FIntRect ViewRect = GetDownscaledRect(View.ViewRectWithSecondaryViews, DownsampleFactor);
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+		}
+	}
+	else
+	{
+		const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
+		RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+	}
+
+	// Lookup the vertex shader.
+	TShaderMapRef<FOcclusionQueryVS> VertexShader(View.ShaderMap);
+	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+
+	if (View.Family->EngineShowFlags.OcclusionMeshes)
+	{
+		TShaderMapRef<FOcclusionQueryPS> PixelShader(View.ShaderMap);
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA>::GetRHI();
+	}
+
+	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+	if (FeatureLevel > ERHIFeatureLevel::ES3_1)
+	{
+		SCOPED_DRAW_EVENT(RHICmdList, ShadowFrustumQueries);
+		for (int i = 0; i < ViewQuery.LocalLightQueries.Num(); i++)
+		{
+			ExecutePointLightShadowOcclusionQuery(RHICmdList, View, *ViewQuery.LocalLightQueryInfos[i], VertexShader, ViewQuery.LocalLightQueries[i]);
+		}
+	}
+
+	uint32 NumVertices = ViewQuery.CSMQueries.Num() * 6 // Plane 
+		+ ViewQuery.ShadowQueries.Num() * 8 // Cube
+		+ ViewQuery.ReflectionQueries.Num() * 8; // Cube
+
+	if (NumVertices > 0)
+	{
+		uint32 BaseVertexOffset = 0;
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector3f>(TEXT("ViewOcclusionTests"), NumVertices)
+			.AddUsage(EBufferUsageFlags::Volatile)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<FVector3f> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
+		{
+			for (FProjectedShadowInfo const* Query : ViewQuery.CSMQueryInfos)
+			{
+				PrepareDirectionalLightShadowOcclusionQuery(BaseVertexOffset, Initializer, View, *Query);
+				checkSlow(BaseVertexOffset <= NumVertices);
+			}
+
+			for (FProjectedShadowInfo const* Query : ViewQuery.ShadowQueryInfos)
+			{
+				PrepareProjectedShadowOcclusionQuery(BaseVertexOffset, Initializer, View, *Query);
+				checkSlow(BaseVertexOffset <= NumVertices);
+			}
+
+			for (FPlanarReflectionSceneProxy const* Query : ViewQuery.ReflectionQueryInfos)
+			{
+				PreparePlanarReflectionOcclusionQuery(BaseVertexOffset, Initializer, View, Query);
+				checkSlow(BaseVertexOffset <= NumVertices);
+			}
+		}
+
+		FBufferRHIRef VertexBufferRHI = Initializer.Finalize();
+
+		{
+			SCOPED_DRAW_EVENT(RHICmdList, ShadowFrustumQueries);
+			SetShaderParametersLegacyVS(RHICmdList, VertexShader, View);
+			RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
+			BaseVertexOffset = 0;
+
+			for (FRHIRenderQuery* const& Query : ViewQuery.CSMQueries)
+			{
+				ExecuteDirectionalLightShadowOcclusionQuery(RHICmdList, BaseVertexOffset, Query);
+				checkSlow(BaseVertexOffset <= NumVertices);
+			}
+
+			for (FRHIRenderQuery* const& Query : ViewQuery.ShadowQueries)
+			{
+				ExecuteProjectedShadowOcclusionQuery(RHICmdList, BaseVertexOffset, Query);
+				checkSlow(BaseVertexOffset <= NumVertices);
+			}
+		}
+
+		if (FeatureLevel > ERHIFeatureLevel::ES3_1)
+		{
+			SCOPED_DRAW_EVENT(RHICmdList, PlanarReflectionQueries);
+			for (FRHIRenderQuery* const& Query : ViewQuery.ReflectionQueries)
+			{
+				ExecutePlanarReflectionOcclusionQuery(RHICmdList, BaseVertexOffset, Query);
+				check(BaseVertexOffset <= NumVertices);
+			}
+		}
+
+		VertexBufferRHI.SafeRelease();
+	}
+
+	if (ViewQuery.bFlushQueries)
+	{
+		SetShaderParametersLegacyVS(RHICmdList, VertexShader, View);
+
+		if (GOcclusionQueryDispatchOrder == 0)
+		{
+			{
+				SCOPED_DRAW_EVENT(RHICmdList, GroupedQueries);
+				View.GroupedOcclusionQueries.Flush(RHICmdList);
+			}
+			{
+				SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
+				View.IndividualOcclusionQueries.Flush(RHICmdList);
+			}
+		}
+		else
+		{
+			{
+				SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
+				View.IndividualOcclusionQueries.Flush(RHICmdList);
+			}
+			{
+				SCOPED_DRAW_EVENT(RHICmdList, GroupedQueries);
+				View.GroupedOcclusionQueries.Flush(RHICmdList);
+			}
+		}
+
+		if (FeatureLevel == ERHIFeatureLevel::ES3_1 &&
+			View.ViewState && View.ViewState->OcclusionFeedback.IsInitialized())
+		{
+			SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
+			View.ViewState->OcclusionFeedback.SubmitOcclusionDraws(RHICmdList, View);
+		}
+	}
+}
+
+static void BeginOcclusionTests(
+	FRHICommandList& RHICmdList,
 	TArrayView<FViewInfo> Views,
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FViewOcclusionQueriesPerView& QueriesPerView,
@@ -1255,161 +1436,9 @@ static void BeginOcclusionTests(
 		}
 
 		SCOPED_DRAW_EVENTF(RHICmdList, ViewOcclusionTests, TEXT("ViewOcclusionTests %d"), ViewIndex);
-
 		const FViewOcclusionQueries& ViewQuery = QueriesPerView[ViewIndex];
-		FSceneViewState* ViewState = (FSceneViewState*)View.State;
-		SCOPED_GPU_MASK(RHICmdList, View.GPUMask);
 
-		// We only need to render the front-faces of the culling geometry (this halves the amount of pixels we touch)
-		GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
-
-		// Set stereo viewports while accounting for the downsample factor
-		if (View.IsInstancedStereoPass())
-		{
-			if (View.bIsMultiViewportEnabled)
-			{
-				const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
-				const FIntRect SecondaryViewRect = GetDownscaledRect(View.GetInstancedView()->ViewRect, DownsampleFactor);
-				RHICmdList.SetStereoViewport(ViewRect.Min.X, SecondaryViewRect.Min.X, ViewRect.Min.Y, SecondaryViewRect.Min.Y, 0.0f, ViewRect.Max.X, SecondaryViewRect.Max.X, ViewRect.Max.Y, SecondaryViewRect.Max.Y, 1.0f);
-			}
-			else
-			{
-				const FIntRect ViewRect = GetDownscaledRect(View.ViewRectWithSecondaryViews, DownsampleFactor);
-				RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
-			}
-		}
-		else
-		{
-			const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
-			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
-		}
-
-		// Lookup the vertex shader.
-		TShaderMapRef<FOcclusionQueryVS> VertexShader(View.ShaderMap);
-		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-
-		if (View.Family->EngineShowFlags.OcclusionMeshes)
-		{
-			TShaderMapRef<FOcclusionQueryPS> PixelShader(View.ShaderMap);
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-			GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA>::GetRHI();
-		}
-
-		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-		if (FeatureLevel > ERHIFeatureLevel::ES3_1)
-		{
-			SCOPED_DRAW_EVENT(RHICmdList, ShadowFrustumQueries);
-			for (int i = 0; i < ViewQuery.LocalLightQueries.Num(); i++)
-			{
-				ExecutePointLightShadowOcclusionQuery(RHICmdList, View, *ViewQuery.LocalLightQueryInfos[i], VertexShader, ViewQuery.LocalLightQueries[i]);
-			}
-		}
-
-		uint32 NumVertices = ViewQuery.CSMQueries.Num() * 6 // Plane 
-			+ ViewQuery.ShadowQueries.Num() * 8 // Cube
-			+ ViewQuery.ReflectionQueries.Num() * 8; // Cube
-
-		if (NumVertices > 0)
-		{
-			uint32 BaseVertexOffset = 0;
-
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateVertex<FVector3f>(TEXT("ViewOcclusionTests"), NumVertices)
-				.AddUsage(EBufferUsageFlags::Volatile)
-				.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
-				.SetInitActionInitializer();
-
-			TRHIBufferInitializer<FVector3f> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
-
-			{
-				for (FProjectedShadowInfo const* Query : ViewQuery.CSMQueryInfos)
-				{
-					PrepareDirectionalLightShadowOcclusionQuery(BaseVertexOffset, Initializer, View, *Query);
-					checkSlow(BaseVertexOffset <= NumVertices);
-				}
-
-				for (FProjectedShadowInfo const* Query : ViewQuery.ShadowQueryInfos)
-				{
-					PrepareProjectedShadowOcclusionQuery(BaseVertexOffset, Initializer, View, *Query);
-					checkSlow(BaseVertexOffset <= NumVertices);
-				}
-
-				for (FPlanarReflectionSceneProxy const* Query : ViewQuery.ReflectionQueryInfos)
-				{
-					PreparePlanarReflectionOcclusionQuery(BaseVertexOffset, Initializer, View, Query);
-					checkSlow(BaseVertexOffset <= NumVertices);
-				}
-			}
-
-			FBufferRHIRef VertexBufferRHI = Initializer.Finalize();
-
-			{
-				SCOPED_DRAW_EVENT(RHICmdList, ShadowFrustumQueries);
-				SetShaderParametersLegacyVS(RHICmdList, VertexShader, View);
-				RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
-				BaseVertexOffset = 0;
-
-				for (FRHIRenderQuery* const& Query : ViewQuery.CSMQueries)
-				{
-					ExecuteDirectionalLightShadowOcclusionQuery(RHICmdList, BaseVertexOffset, Query);
-					checkSlow(BaseVertexOffset <= NumVertices);
-				}
-
-				for (FRHIRenderQuery* const& Query : ViewQuery.ShadowQueries)
-				{
-					ExecuteProjectedShadowOcclusionQuery(RHICmdList, BaseVertexOffset, Query);
-					checkSlow(BaseVertexOffset <= NumVertices);
-				}
-			}
-
-			if (FeatureLevel > ERHIFeatureLevel::ES3_1)
-			{
-				SCOPED_DRAW_EVENT(RHICmdList, PlanarReflectionQueries);
-				for (FRHIRenderQuery* const& Query : ViewQuery.ReflectionQueries)
-				{
-					ExecutePlanarReflectionOcclusionQuery(RHICmdList, BaseVertexOffset, Query);
-					check(BaseVertexOffset <= NumVertices);
-				}
-			}
-
-			VertexBufferRHI.SafeRelease();
-		}
-
-		if (ViewQuery.bFlushQueries)
-		{
-			SetShaderParametersLegacyVS(RHICmdList, VertexShader, View);
-
-			if (GOcclusionQueryDispatchOrder == 0)
-			{
-				{
-					SCOPED_DRAW_EVENT(RHICmdList, GroupedQueries);
-					View.GroupedOcclusionQueries.Flush(RHICmdList);
-				}
-				{
-					SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
-					View.IndividualOcclusionQueries.Flush(RHICmdList);
-				}
-			}
-			else
-			{
-				{
-					SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
-					View.IndividualOcclusionQueries.Flush(RHICmdList);
-				}
-				{
-					SCOPED_DRAW_EVENT(RHICmdList, GroupedQueries);
-					View.GroupedOcclusionQueries.Flush(RHICmdList);
-				}
-			}
-
-			if (FeatureLevel == ERHIFeatureLevel::ES3_1 && 
-				View.ViewState && View.ViewState->OcclusionFeedback.IsInitialized())
-			{
-				SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
-				View.ViewState->OcclusionFeedback.SubmitOcclusionDraws(RHICmdList, View);
-			}
-		}
+		BeginOcclusionTests(RHICmdList, View, ViewQuery, FeatureLevel, DownsampleFactor, &GraphicsPSOInit);
 	}
 }
 
@@ -1455,7 +1484,7 @@ void FDeferredShadingSceneRenderer::RenderOcclusion(
 		GraphBuilder.AddSetupTask([this, PassParameters, &QueriesPerView]
 		{
 			// Issue occlusion queries. This is done after the downsampled depth buffer is created so that it can be used for issuing queries.
-			AllocateOcclusionTests(QueriesPerView, Scene, VisibleLightInfos, Views);
+			AllocateOcclusionTests(Scene, QueriesPerView, Views, VisibleLightInfos);
 
 			int32 NumQueriesForBatch = 0;
 
@@ -1520,23 +1549,10 @@ void FDeferredShadingSceneRenderer::RenderOcclusion(
 	}
 }
 
-void FMobileSceneRenderer::RenderOcclusion(FRHICommandList& RHICmdList)
+void FMobileSceneRenderer::RenderOcclusion(FRHICommandList& RHICmdList, FViewInfo& View, const FViewOcclusionQueries& ViewOcclusionQueries)
 {
-	if (!DoOcclusionQueries())
-	{
-		return;
-	}
-
-	{
-		SCOPED_NAMED_EVENT(FMobileSceneRenderer_BeginOcclusionTests, FColor::Emerald);
-		FViewOcclusionQueriesPerView QueriesPerView;
-		AllocateOcclusionTests(QueriesPerView, Scene, VisibleLightInfos, Views);
-
-		if (QueriesPerView.Num())
-		{
-			BeginOcclusionTests(RHICmdList, Views, FeatureLevel, QueriesPerView, 1.0f);
-		}
-	}
+	SCOPED_NAMED_EVENT(FMobileSceneRenderer_BeginOcclusionTests, FColor::Emerald);
+	BeginOcclusionTests(RHICmdList, View, ViewOcclusionQueries, View.GetFeatureLevel(), 1.0f);
 }
 
 DECLARE_CYCLE_STAT(TEXT("OcclusionSubmittedFence Dispatch"), STAT_OcclusionSubmittedFence_Dispatch, STATGROUP_SceneRendering);

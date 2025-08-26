@@ -890,15 +890,20 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 		AddDitheredStencilClearPass(GraphBuilder, SceneTextures.Depth.Target, ShaderPlatform, false);
 	}
 
-	for (FRenderViewContext& ViewContext : RenderViews)
+	FViewOcclusionQueriesPerView QueriesPerView;
+	bool bDoOcclusionQueries = DoOcclusionQueries() && !bIsSceneCaptureRenderPass;
+	if (bDoOcclusionQueries)
 	{
-		FViewInfo& View = *ViewContext.ViewInfo;
+		AllocateOcclusionTests(Scene, QueriesPerView, Views, VisibleLightInfos);
+		bDoOcclusionQueries = (QueriesPerView.Num() > 0);
+	}
 
-		// Render occlusion at the last view pass only, as they already loop through all views
-		// If this is scene capture render pass, don't render occlusion.
-		bool bDoOcclusionQueries = (ViewContext.bIsLastView && DoOcclusionQueries() && !bIsSceneCaptureRenderPass);
-		if (bDoOcclusionQueries)
+	if (bDoOcclusionQueries)
+	{
+		for (FRenderViewContext& ViewContext : RenderViews)
 		{
+			FViewInfo& View = *ViewContext.ViewInfo;
+
 			auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 			PassParameters->View = View.GetShaderParameters();
@@ -909,9 +914,10 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 				RDG_EVENT_NAME("RenderOcclusion"),
 				PassParameters,
 				ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
-				[this](FRHICommandList& RHICmdList)
+				[this, ViewContext, ViewQueries = bDoOcclusionQueries ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 				{
-					RenderOcclusion(RHICmdList);
+					FViewInfo& View = *ViewContext.ViewInfo;
+					RenderOcclusion(RHICmdList, View, ViewQueries);
 				});
 		}
 	}
@@ -1703,6 +1709,14 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
 
+	bool bDoOcclusionQueries = !bIsFullDepthPrepassEnabled && DoOcclusionQueries();
+	FViewOcclusionQueriesPerView QueriesPerView;
+	if (bDoOcclusionQueries)
+	{
+		AllocateOcclusionTests(Scene, QueriesPerView, Views, VisibleLightInfos);
+		bDoOcclusionQueries = (QueriesPerView.Num() > 0);
+	}
+
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
@@ -1742,14 +1756,16 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
 
+		FViewOcclusionQueries* ViewQueries = bDoOcclusionQueries ? &QueriesPerView[ViewContext.ViewIndex] : nullptr;
+		
 		// Split if we need to render translucency in a separate render pass
 		if (bRequiresMultiPass)
 		{
-			RenderForwardMultiPass(GraphBuilder, PassParameters, ViewContext, SceneTextures, InstanceCullingManager);
+			RenderForwardMultiPass(GraphBuilder, PassParameters, ViewContext, SceneTextures, InstanceCullingManager, ViewQueries);
 		}
 		else
 		{
-			RenderForwardSinglePass(GraphBuilder, PassParameters, ViewContext, SceneTextures, InstanceCullingManager);
+			RenderForwardSinglePass(GraphBuilder, PassParameters, ViewContext, SceneTextures, InstanceCullingManager, ViewQueries);
 		}
 	}
 	
@@ -1759,7 +1775,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 	}
 }
 
-void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FMobileRenderPassParameters* PassParameters, FRenderViewContext& ViewContext, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager)
+void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FMobileRenderPassParameters* PassParameters, FRenderViewContext& ViewContext, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager, FViewOcclusionQueries* ViewOcclusionQueries)
 {
 	struct FForwardSinglePassParameterCollection
 	{
@@ -1793,7 +1809,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	}
 		
 	PassParameters->RenderTargets.SubpassHint = bTonemapSubpassInline ? ESubpassHint::CustomResolveSubpass : ESubpassHint::DepthReadSubpass;
-	const bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && ViewContext.bIsLastView && DoOcclusionQueries());
+	const bool bDoOcclusionQueries = (ViewOcclusionQueries != nullptr);
 	const int32 NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 	const bool bVulkanAdrenoOcclusionMode = bAdrenoOcclusionMode && IsVulkanPlatform(ShaderPlatform);
 	const bool bDoOcclusionInMainPass = bDoOcclusionQueries && !bVulkanAdrenoOcclusionMode;
@@ -1804,7 +1820,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		PassParameters,
 		// the second view pass should not be merged with the first view pass on mobile since the subpass would not work properly.
 		ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, &SceneTextures](FRHICommandList& RHICmdList)
+		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, &SceneTextures, ViewQueries = bDoOcclusionInMainPass ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 			
@@ -1847,7 +1863,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 				// flush
 				RHICmdList.SubmitCommandsHint();
 			}
-			RenderOcclusion(RHICmdList);
+			RenderOcclusion(RHICmdList, View, ViewQueries);
 		}
 
 		// Pre-tonemap before MSAA resolve (iOS only)
@@ -1883,14 +1899,15 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 			// The occlusion pass needs to be unique to be optimized properly by the driver, don't merge it.
 			// This pass has no observable outputs on the RenderGraph, so it needs to be marked as NeverCull.
 			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge | ERDGPassFlags::NeverCull,
-			[this](FRHICommandListImmediate& RHICmdList)
+			[this, ViewContext, ViewQueries = MoveTemp(*ViewOcclusionQueries)](FRHICommandListImmediate& RHICmdList)
 		{
-			RenderOcclusion(RHICmdList);
+			FViewInfo& View = *ViewContext.ViewInfo;
+			RenderOcclusion(RHICmdList, View, ViewQueries);
 		});
 	}
 }
 
-void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMobileRenderPassParameters* PassParameters, FRenderViewContext& ViewContext, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager)
+void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMobileRenderPassParameters* PassParameters, FRenderViewContext& ViewContext, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager, FViewOcclusionQueries* ViewOcclusionQueries)
 {
 	struct FForwardFirstPassParameterCollection
 	{
@@ -1975,7 +1992,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	SecondPassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
 	SecondPassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(ExclusiveDepthStencil);
 	
-	const bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && ViewContext.bIsLastView && DoOcclusionQueries());
+	const bool bDoOcclusionQueries = (ViewOcclusionQueries != nullptr);
 	SecondPassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 
 	if (Scene->GPUScene.IsEnabled())
@@ -1988,7 +2005,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RDG_EVENT_NAME("DecalsAndTranslucency"),
 		SecondPassParameters,
 		ERDGPassFlags::Raster,
-		[this, SecondParameterCollection, ViewContext, bDoOcclusionQueries, &SceneTextures](FRHICommandList& RHICmdList)
+		[this, SecondParameterCollection, ViewContext, bDoOcclusionQueries, &SceneTextures, ViewQueries = (bDoOcclusionQueries) ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 		auto SecondPassParameters = &SecondParameterCollection->PassParameters;
@@ -2003,7 +2020,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		if (bDoOcclusionQueries)
 		{
 			// Issue occlusion queries
-			RenderOcclusion(RHICmdList);
+			RenderOcclusion(RHICmdList, View, ViewQueries);
 		}
 
 		// Pre-tonemap before MSAA resolve (iOS only)
@@ -2158,6 +2175,14 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
 
+	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries());
+	FViewOcclusionQueriesPerView QueriesPerView;
+	if (bDoOcclusionQueries)
+	{
+		AllocateOcclusionTests(Scene, QueriesPerView, Views, VisibleLightInfos);
+		bDoOcclusionQueries = QueriesPerView.Num() > 0;
+	}
+
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
@@ -2209,8 +2234,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		PassParameters->RenderTargets = BasePassRenderTargets;
 		PassParameters->RenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
-		const bool bDoOcclusionQueires = (!bIsFullDepthPrepassEnabled && ViewContext.bIsLastView && DoOcclusionQueries());
-		PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueires ? ComputeNumOcclusionQueriesToBatch() : 0u;
+		PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 
 		if (Scene->GPUScene.IsEnabled())
 		{
@@ -2230,7 +2254,14 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 			PassParameters,
 			// the second view pass should not be merged with the first view pass on mobile since the subpass would not work properly.
 			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-			[this, ParameterCollection, ViewContext, bDoOcclusionQueires, MobileSSRQuality, &SortedLightSet, bUsingPixelLocalStorage](FRHICommandList& RHICmdList)
+			[this, 
+			ParameterCollection, 
+			ViewContext, 
+			MobileSSRQuality, 
+			&SortedLightSet, 
+			bUsingPixelLocalStorage,
+			bDoOcclusionQueries, 
+			ViewQueries = (bDoOcclusionQueries) ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
 				auto PassParameters = &ParameterCollection->PassParameters;
@@ -2257,10 +2288,10 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				// Draw translucency.
 				RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
 
-				if (bDoOcclusionQueires)
+				if (bDoOcclusionQueries)
 				{
 					// Issue occlusion queries
-					RenderOcclusion(RHICmdList);
+					RenderOcclusion(RHICmdList, View, ViewQueries);
 				}
 			});
 	}
@@ -2274,6 +2305,14 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
+
+	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries());
+	FViewOcclusionQueriesPerView QueriesPerView;
+	if (bDoOcclusionQueries)
+	{
+		AllocateOcclusionTests(Scene, QueriesPerView, Views, VisibleLightInfos);
+		bDoOcclusionQueries = QueriesPerView.Num() > 0;
+	}
 
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
@@ -2313,8 +2352,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			PassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(bIsFullDepthPrepassEnabled ? FExclusiveDepthStencil::DepthRead_StencilWrite : FExclusiveDepthStencil::DepthWrite_StencilWrite);
 		}
 
-		const bool bDoOcclusionQueires = (!bIsFullDepthPrepassEnabled && ViewContext.bIsLastView && DoOcclusionQueries());
-		PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueires ? ComputeNumOcclusionQueriesToBatch() : 0u;
+		PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 
 		if (Scene->GPUScene.IsEnabled())
 		{
@@ -2335,7 +2373,13 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			RDG_EVENT_NAME("BasePass"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, ParameterCollection, ViewContext, &SceneTextures, bDoOcclusionQueires](FRHICommandList& RHICmdList)
+			[this, 
+			ParameterCollection, 
+			ViewContext, 
+			&SceneTextures, 
+			bDoOcclusionQueries, 
+			ViewQueries = (bDoOcclusionQueries) ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()]
+			(FRHICommandList& RHICmdList)
 			{
 				auto PassParameters = &ParameterCollection->PassParameters;
 				FViewInfo& View = *ViewContext.ViewInfo;
@@ -2348,10 +2392,10 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 				PostRenderBasePass(RHICmdList, View);
 
-				if (bDoOcclusionQueires)
+				if (bDoOcclusionQueries)
 				{
 					// Issue occlusion queries
-					RenderOcclusion(RHICmdList);
+					RenderOcclusion(RHICmdList, View, ViewQueries);
 				}
 
 				if (bIsFullDepthPrepassEnabled)
