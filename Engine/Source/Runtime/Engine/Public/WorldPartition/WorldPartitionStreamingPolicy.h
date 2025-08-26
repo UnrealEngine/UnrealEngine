@@ -191,6 +191,7 @@ private:
 		const TSet<FName>& ServerDisallowedStreamingOutDataLayers;
 		TSet<const UWorldPartitionRuntimeCell*>& FrameActivateCells;
 		TSet<const UWorldPartitionRuntimeCell*>& FrameLoadCells;
+		TSet<const UWorldPartitionRuntimeCell*>& FrameAnalysePerformanceCells;
 
 		const FWorldDataLayersEffectiveStates& GetWorldDataLayersEffectiveStates() const { return WorldDataLayersEffectiveStatesCopy.Get(WorldDataLayersEffectiveStatesRef); }
 	private:
@@ -256,6 +257,7 @@ private:
 	// Used internally by UpdateStreamingStateInternal (avoids re-allocations)
 	mutable TSet<const UWorldPartitionRuntimeCell*> FrameActivateCells;
 	mutable TSet<const UWorldPartitionRuntimeCell*> FrameLoadCells;
+	mutable TSet<const UWorldPartitionRuntimeCell*> FrameAnalysePerformanceCells;
 
 	// CVars to control update optimization
 	static bool IsUpdateOptimEnabled;
