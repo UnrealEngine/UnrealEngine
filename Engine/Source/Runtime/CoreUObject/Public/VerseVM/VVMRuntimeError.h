@@ -35,8 +35,7 @@ namespace Verse
 	v(UnrecoverableError, ErrRuntime_InvalidArrayLength, "Invalid array length.")                                                                                                                                                 \
 	v(UnrecoverableError, ErrRuntime_InvalidStringLength, "Invalid string length.")                                                                                                                                               \
 	v(UnrecoverableError, ErrRuntime_InvalidLeaderboard, "Leaderboard failed to compile and cannot be instantiated.")                                                                                                             \
-	v(UnrecoverableError, ErrRuntime_FailedToRegisterLeaderboard, "Leaderboard could not be registered with the back end.")                                                                                                       \
-	v(UnrecoverableError, ErrRuntime_UnregisteredLeaderboard, "Trying to interact with an unregistered Leaderboard.")
+	v(UnrecoverableError, ErrRuntime_FailedToRegisterLeaderboard, "Leaderboard could not be registered with the back end.")
 
 enum class ERuntimeDiagnostic : uint16_t
 {
