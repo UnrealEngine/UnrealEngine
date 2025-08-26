@@ -54,7 +54,6 @@ private:
 	TMap<FString, FSymbolFileInfo> ExportedSymbolInfo;
 	FString ExportPath;
 	FString InfoFilePath;
-	FString ExportFileName;
 	FCriticalSection Cs;
 	uint64 TotalSymbolDataBytes{ 0 };
 	uint64 TotalSymbolData{ 0 };

@@ -17,6 +17,7 @@
 
 DECLARE_LOG_CATEGORY_CLASS(LogShaderSymbolExport, Display, Display);
 
+static const TCHAR* ZipFileBaseLeafName = TEXT("ShaderSymbols");
 static const TCHAR* ZipFileExtension = TEXT(".zip");
 static const TCHAR* InfoFileExtension = TEXT(".info");
 
@@ -27,36 +28,31 @@ FShaderSymbolExport::FShaderSymbolExport(FName InShaderFormat)
 
 FShaderSymbolExport::~FShaderSymbolExport() = default;
 
-static void DeleteExisting(IPlatformFile& PlatformFile, const FString& Directory, const FString& BaseLeafName, const TCHAR* Extension)
+static void DeleteExisting(IPlatformFile& PlatformFile, const FString& Directory, const TCHAR* BaseLeafName, const TCHAR* Extension)
 {
 	TArray<FString> ExistingZips;
 	PlatformFile.FindFiles(ExistingZips, *Directory, Extension);
 
-	// To minimize over-deleting match the full name [BaseLeafName.]ext or the workers [BaseLeafName_]N.ext
-	FString BaseLeafRoot = BaseLeafName + TEXT(".");
-	FString BaseLeafWorker = BaseLeafName + TEXT("_");
-
 	for (const FString& ZipFile : ExistingZips)
 	{
-		const FStringView Leaf = FPathViews::GetPathLeaf(ZipFile);
-		if (Leaf.StartsWith(BaseLeafRoot) || Leaf.StartsWith(BaseLeafWorker))
+		if (FPathViews::GetPathLeaf(ZipFile).StartsWith(BaseLeafName))
 		{
 			PlatformFile.DeleteFile(*ZipFile);
 		}
 	}
 }
 
-static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& PlatformFile, const FString& ExportPath, const FString& BaseLeafName, const TCHAR* Extension)
+static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& PlatformFile, const FString& ExportPath, const TCHAR* BaseLeafName, const TCHAR* Extension)
 {
 	FString Name;
 	if (MultiprocessId == 0)
 	{
 		DeleteExisting(PlatformFile, ExportPath, BaseLeafName, Extension);
-		Name = FString::Printf(TEXT("%s%s"), *BaseLeafName, Extension);
+		Name = FString::Printf(TEXT("%s%s"), BaseLeafName, Extension);
 	}
 	else
 	{
-		Name = FString::Printf(TEXT("%s_%d%s"), *BaseLeafName, MultiprocessId, Extension);
+		Name = FString::Printf(TEXT("%s_%d%s"), BaseLeafName, MultiprocessId, Extension);
 	}
 	return Name;
 }
@@ -85,10 +81,6 @@ void FShaderSymbolExport::Initialize()
 				*(FPaths::ProjectSavedDir() / TEXT("ShaderSymbols") / ShaderFormat.ToString()));
 		}
 
-		// Setup ExportFileName to the default or the cvar override
-		ExportFileName = TEXT("ShaderSymbols");
-		GetShaderFileNameOverride(ExportFileName, TEXT("r.Shaders.SymbolFileNameOverride"), ShaderFormat);
-
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		bExportShaderSymbols = PlatformFile.CreateDirectoryTree(*ExportPath);
 
@@ -108,7 +100,7 @@ void FShaderSymbolExport::Initialize()
 
 			if (bSymbolsEnabled && (bExportAsZip || FParse::Param(FCommandLine::Get(), TEXT("ShaderSymbolsExportZip"))))
 			{
-				FString LeafName = CreateNameAndDeleteOld(MultiprocessId, PlatformFile, ExportPath, ExportFileName, ZipFileExtension);
+				FString LeafName = CreateNameAndDeleteOld(MultiprocessId, PlatformFile, ExportPath, ZipFileBaseLeafName, ZipFileExtension);
 				FString SingleFilePath = ExportPath / LeafName;
 
 				IFileHandle* OutputZipFile = PlatformFile.OpenWrite(*SingleFilePath);
@@ -129,7 +121,7 @@ void FShaderSymbolExport::Initialize()
 			if (bSymbolsInfoEnabled)
 			{
 				// if we are exporting collated shader pdb info into one file
-				FString LeafName = CreateNameAndDeleteOld(MultiprocessId, PlatformFile, ExportPath, ExportFileName, InfoFileExtension);
+				FString LeafName = CreateNameAndDeleteOld(MultiprocessId, PlatformFile, ExportPath, ZipFileBaseLeafName, InfoFileExtension);
 				InfoFilePath = ExportPath / LeafName;
 			}
 		}
@@ -255,10 +247,6 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 {
 	FScopeLock Lock(&Cs);
-
-	// Used to match worker files, for example (if not overridden): [ShaderSymbols_]N.ext
-	const FString WorkerName = ExportFileName + TEXT("_");
-
 	if (ShaderInfos.Num())
 	{
 		if (InfoFilePath.Len())
@@ -266,17 +254,11 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 			IFileManager& FileManager = IFileManager::Get();
 			if (bMultiprocessOwner)
 			{
-				// If we are the multiprocess owner merge in any other files we find which have the same FileName, outside of multiproc numbering
-				// We do not want to delete other unrelated files in the export path, potentially from other cook jobs
-				// We will chunk up the worker files into {Hash, Data} pairs, dedupe them with ours, and sort them all
+				// if we are the multiprocess owner merge in any other files we find
+				// we will chunk up the worker files into {Hash, Data} pairs, dedupe them with ours, and sort them all
 				IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 				TArray<FString> FilesToMergeIn;
 				PlatformFile.FindFiles(FilesToMergeIn, *ExportPath, InfoFileExtension);
-				FilesToMergeIn.RemoveAll([&WorkerName](const FString& FileName)
-					{
-						return !FPathViews::GetPathLeaf(FileName).StartsWith(WorkerName);
-					});
-
 				for (const FString& InfoFile : FilesToMergeIn)
 				{
 					TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(FileManager.CreateFileReader(*InfoFile));
@@ -355,9 +337,9 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		TArray<FString> ZipsToMergeIn;
 		PlatformFile.FindFiles(ZipsToMergeIn, *ExportPath, ZipFileExtension);
-		ZipsToMergeIn.RemoveAll([&WorkerName](const FString& FileName)
+		ZipsToMergeIn.RemoveAll([](const FString& FileName)
 			{
-				return !FPathViews::GetPathLeaf(FileName).StartsWith(WorkerName);
+				return FPathViews::GetBaseFilename(FileName) == ZipFileBaseLeafName;
 			});
 
 #if WITH_EDITOR // FZipArchiveReader is only available in editor
