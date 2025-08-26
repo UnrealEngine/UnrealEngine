@@ -971,6 +971,7 @@ FExportResult SubstrateMaterialExportOut(
 		// In this case, there is always a BSDF and it is always 100% visible.
 		// Sanitize BSDF before it is exported.
 		CurrentBSDF.SubstrateSanitizeBSDF();
+		CurrentBSDF.LuminanceWeightV = 1.0f; 
 		{
 #else
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
