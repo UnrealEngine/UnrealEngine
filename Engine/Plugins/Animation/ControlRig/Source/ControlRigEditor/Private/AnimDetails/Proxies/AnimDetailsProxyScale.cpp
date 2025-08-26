@@ -50,7 +50,7 @@ FVector FAnimDetailsScale::ToVector() const
 
 FVector3f FAnimDetailsScale::ToVector3f() const
 {
-	return FVector3f(SX, SX, SZ); 
+	return FVector3f(SX, SY, SZ); 
 }
 
 FName UAnimDetailsProxyScale::GetCategoryName() const
