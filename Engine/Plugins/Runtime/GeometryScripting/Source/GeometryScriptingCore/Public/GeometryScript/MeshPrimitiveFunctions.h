@@ -214,6 +214,38 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
+	 * Appends a 3D oriented box to the Target Mesh
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Primitives", meta = (ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	AppendOrientedBox(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptPrimitiveOptions PrimitiveOptions,
+		FTransform Transform,
+		FOrientedBox Box,
+		int32 StepsX = 0,
+		int32 StepsY = 0,
+		int32 StepsZ = 0,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Appends a 3D oriented box to the Target Mesh
+	 * Also creates matching simple collision
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Primitives", meta = (ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	AppendOrientedBoxWithCollision(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptSimpleCollision& SimpleCollision,
+		FGeometryScriptPrimitiveOptions PrimitiveOptions,
+		FTransform Transform,
+		FOrientedBox Box,
+		int32 StepsX = 0,
+		int32 StepsY = 0,
+		int32 StepsZ = 0,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
 	 * Appends a 3D box to the Target Mesh with dimensions and origin taken from the input Box
 	 * Also creates matching simple collision
 	 */
