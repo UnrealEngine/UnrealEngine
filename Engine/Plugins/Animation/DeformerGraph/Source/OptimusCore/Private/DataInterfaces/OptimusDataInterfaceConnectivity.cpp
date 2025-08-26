@@ -229,7 +229,7 @@ UComputeDataProvider* UOptimusConnectivityDataInterface::CreateDataProvider(TObj
 
 FComputeDataProviderRenderProxy* UOptimusConnectivityDataProvider::GetRenderProxy()
 {
-	return new FOptimusConnectivityDataProviderProxy(SkinnedMesh, AdjacencyBufferPerLod);
+	return new FOptimusConnectivityDataProviderProxy(SkinnedMesh.Get(), AdjacencyBufferPerLod);
 }
 
 

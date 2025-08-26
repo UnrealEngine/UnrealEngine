@@ -113,7 +113,7 @@ UComputeDataProvider* UOptimusDuplicateVerticesDataInterface::CreateDataProvider
 
 FComputeDataProviderRenderProxy* UOptimusDuplicateVerticesDataProvider::GetRenderProxy()
 {
-	return new FOptimusDuplicateVerticesDataProviderProxy(SkinnedMesh);
+	return new FOptimusDuplicateVerticesDataProviderProxy(SkinnedMesh.Get());
 }
 
 

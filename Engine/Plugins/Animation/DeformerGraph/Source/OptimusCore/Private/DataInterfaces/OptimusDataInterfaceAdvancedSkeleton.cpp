@@ -542,7 +542,7 @@ void FOptimusBoneTransformBuffer::AllocateResources(FRDGBuilder& GraphBuilder)
 
 void UOptimusAdvancedSkeletonDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
 {
-	DeformerInstance = InInstance;
+	WeakDeformerInstance = InInstance;
 }
 
 void UOptimusAdvancedSkeletonDataProvider::Init(const UOptimusAdvancedSkeletonDataInterface* InDataInterface, USkeletalMeshComponent* InSkeletalMesh)
@@ -721,9 +721,11 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 {
 	FOptimusAdvancedSkeletonDataProviderProxy* Proxy = new FOptimusAdvancedSkeletonDataProviderProxy();
 
-	if (SkeletalMesh && SkeletalMesh->MeshObject)
+	if (SkeletalMesh.IsValid() && SkeletalMesh->MeshObject)
 	{
-		if (const UOptimusAdvancedSkeletonDataInterface* DataInterface = WeakDataInterface.Get())
+		const UOptimusAdvancedSkeletonDataInterface* DataInterface = WeakDataInterface.Get();
+		UOptimusDeformerInstance* DeformerInstance = WeakDeformerInstance.Get();
+		if (DeformerInstance && DataInterface)
 		{
 			FOptimusValueContainerStruct ValueContainer =
 					DeformerInstance->GetDataInterfacePropertyOverride(

@@ -201,7 +201,7 @@ FComputeDataProviderRenderProxy* UOptimusHalfEdgeDataProvider::GetRenderProxy()
 	}
 #endif
 		
-	return new FOptimusHalfEdgeDataProviderProxy(SkinnedMesh, OnDemandHalfEdgeBuffers);
+	return new FOptimusHalfEdgeDataProviderProxy(SkinnedMesh.Get(), OnDemandHalfEdgeBuffers);
 }
 
 void UOptimusHalfEdgeDataProvider::SetOptimusDeformerAssetPath(const FTopLevelAssetPath& InPath)

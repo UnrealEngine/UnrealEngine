@@ -88,10 +88,8 @@ class UOptimusDebugDrawDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<UPrimitiveComponent> PrimitiveComponent = nullptr;
+	TWeakObjectPtr<UPrimitiveComponent> PrimitiveComponent = nullptr;
 
-	UPROPERTY()
 	FOptimusDebugDrawParameters DebugDrawParameters;
 
 	//~ Begin UComputeDataProvider Interface

@@ -126,7 +126,7 @@ UComputeDataProvider* UOptimusClothDataInterface::CreateDataProvider(TObjectPtr<
 
 FComputeDataProviderRenderProxy* UOptimusClothDataProvider::GetRenderProxy()
 {
-	return new FOptimusClothDataProviderProxy(SkinnedMesh);
+	return new FOptimusClothDataProviderProxy(SkinnedMesh.Get());
 }
 
 

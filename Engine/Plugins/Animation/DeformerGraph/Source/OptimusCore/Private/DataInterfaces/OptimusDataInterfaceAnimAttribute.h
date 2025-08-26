@@ -203,8 +203,7 @@ public:
 		const TArray<FOptimusAnimAttributeDescription>& InAttributeArray
 	);
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
+	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
 
 	TArray<FOptimusAnimAttributeRuntimeData> AttributeRuntimeData;
 

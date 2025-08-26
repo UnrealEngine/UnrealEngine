@@ -109,11 +109,8 @@ void UOptimusGraphDataInterface::GetHLSL(FString& OutHLSL, FString const& InData
 UComputeDataProvider* UOptimusGraphDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusGraphDataProvider* Provider = NewObject<UOptimusGraphDataProvider>();
-	Provider->Init(Cast<UMeshComponent>(InBinding), Variables, ParameterBufferSize);
+	Provider->Init(Variables, ParameterBufferSize);
 
-
-	
-	
 	return Provider;
 }
 
@@ -137,9 +134,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
-void UOptimusGraphDataProvider::Init(UMeshComponent* InMeshComponent, const TArray<FOptimusGraphVariableDescription>& InVariables, int32 InParameterBufferSize)
+void UOptimusGraphDataProvider::Init(const TArray<FOptimusGraphVariableDescription>& InVariables, int32 InParameterBufferSize)
 {
-	MeshComponent = InMeshComponent;
 	Variables = InVariables;
 	ParameterBufferSize = InParameterBufferSize;
 
@@ -172,12 +168,12 @@ void UOptimusGraphDataProvider::Init(UMeshComponent* InMeshComponent, const TArr
 
 FComputeDataProviderRenderProxy* UOptimusGraphDataProvider::GetRenderProxy()
 {
-	return new FOptimusGraphDataProviderProxy(DeformerInstance, Variables, ParameterBufferSize, ParameterArrayMetadata);
+	return new FOptimusGraphDataProviderProxy(WeakDeformerInstance.Get(), Variables, ParameterBufferSize, ParameterArrayMetadata);
 }
 
 void UOptimusGraphDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
 {
-	DeformerInstance = InInstance;
+	WeakDeformerInstance = InInstance;
 }
 
 FOptimusGraphDataProviderProxy::FOptimusGraphDataProviderProxy(

@@ -94,7 +94,7 @@ UComputeDataProvider* UOptimusSceneDataInterface::CreateDataProvider(TObjectPtr<
 
 FComputeDataProviderRenderProxy* UOptimusSceneDataProvider::GetRenderProxy()
 {
-	return new FOptimusSceneDataProviderProxy(SceneComponent);
+	return new FOptimusSceneDataProviderProxy(SceneComponent.Get());
 }
 
 

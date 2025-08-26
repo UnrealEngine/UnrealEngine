@@ -123,7 +123,9 @@ UComputeDataProvider* UOptimusSkinnedMeshVertexAttributeDataInterface::CreateDat
 
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshVertexAttributeDataProvider::GetRenderProxy()
 {
-	if (const UOptimusSkinnedMeshVertexAttributeDataInterface* DataInterface = WeakDataInterface.Get())
+	const UOptimusSkinnedMeshVertexAttributeDataInterface* DataInterface = WeakDataInterface.Get();
+	UOptimusDeformerInstance* DeformerInstance = WeakDeformerInstance.Get();
+	if (DeformerInstance && DataInterface)
 	{
 		{
 			FOptimusValueContainerStruct ValueContainer =
@@ -154,12 +156,12 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshVertexAttributeDataProvider:
 		}
 	}
 	
-	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedMeshComponent, AttributeName, DefaultValue);
+	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedMeshComponent.Get(), AttributeName, DefaultValue);
 }
 
 void UOptimusSkinnedMeshVertexAttributeDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
 {
-	DeformerInstance = InInstance;
+	WeakDeformerInstance = InInstance;
 }
 
 
@@ -169,7 +171,7 @@ FOptimusSkinnedMeshVertexAttributeDataProviderProxy::FOptimusSkinnedMeshVertexAt
 	float InDefaultValue
 	)
 {
-	SkeletalMeshObject = InSkinnedMeshComponent->MeshObject;
+	SkeletalMeshObject = InSkinnedMeshComponent ? InSkinnedMeshComponent->MeshObject : nullptr;
 	AttributeName = InAttributeName;
 	DefaultValue = InDefaultValue;
 }

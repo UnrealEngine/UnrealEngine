@@ -61,8 +61,7 @@ class UOptimusHalfEdgeDataProvider :
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
 
 	//~ Begin UObject Interface
 	void BeginDestroy() override;

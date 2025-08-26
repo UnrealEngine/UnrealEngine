@@ -60,8 +60,7 @@ class UOptimusSkinnedMeshReadDataProvider :
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
 
 	uint64 InputMask = 0;
 
@@ -77,8 +76,7 @@ public:
 	//~ End IOptimusDeformerInstanceAccessor Interface
 
 private:
-	UPROPERTY()
-	TObjectPtr<UOptimusDeformerInstance> DeformerInstance = nullptr;
+	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance = nullptr;
 };
 
 class FOptimusSkinnedMeshReadDataProviderProxy : public FComputeDataProviderRenderProxy

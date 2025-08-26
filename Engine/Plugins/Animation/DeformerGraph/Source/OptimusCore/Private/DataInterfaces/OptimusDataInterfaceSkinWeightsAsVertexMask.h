@@ -98,8 +98,7 @@ public:
 	
 	void SetDeformerInstance(UOptimusDeformerInstance* InInstance) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
+	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
 
 	FName SkinWeightProfile = NAME_None;
 	
@@ -119,8 +118,7 @@ public:
 
 
 private:
-	UPROPERTY()
-	TObjectPtr<UOptimusDeformerInstance> DeformerInstance;
+	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance;
 
 	TWeakObjectPtr<const UOptimusSkinWeightsAsVertexMaskDataInterface> WeakDataInterface;
 };

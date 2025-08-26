@@ -100,7 +100,7 @@ UComputeDataProvider* UOptimusMorphTargetDataInterface::CreateDataProvider(TObje
 
 FComputeDataProviderRenderProxy* UOptimusMorphTargetDataProvider::GetRenderProxy()
 {
-	return new FOptimusMorphTargetDataProviderProxy(SkinnedMesh);
+	return new FOptimusMorphTargetDataProviderProxy(SkinnedMesh.Get());
 }
 
 

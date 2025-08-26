@@ -170,7 +170,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 {
 	FOptimusSkinnedMeshWriteDataProviderProxy* Proxy = new FOptimusSkinnedMeshWriteDataProviderProxy();
 	
-	Proxy->SkeletalMeshObject = SkinnedMesh? SkinnedMesh->MeshObject : nullptr;
+	Proxy->SkeletalMeshObject = SkinnedMesh.IsValid() ? SkinnedMesh->MeshObject : nullptr;
 	Proxy->OutputMask = OutputMask;
 	Proxy->LastLodIndexPtr = &LastLodIndexCachedByRenderProxy;
 

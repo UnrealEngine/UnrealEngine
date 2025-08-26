@@ -578,7 +578,7 @@ void UOptimusAnimAttributeDataProvider::Init(
 	{
 		// Skip this step in case that there is no skeletal mesh, this can happen if
 		// the preview scene does not have a preview mesh assigned
-		if (SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset())
+		if (SkeletalMesh.IsValid() && SkeletalMesh->GetSkeletalMeshAsset())
 		{
 			if (Attribute.BoneName != NAME_None)
 			{

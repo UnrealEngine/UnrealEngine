@@ -44,8 +44,7 @@ class UOptimusSceneDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USceneComponent> SceneComponent = nullptr;
+	TWeakObjectPtr<USceneComponent> SceneComponent = nullptr;
 
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;

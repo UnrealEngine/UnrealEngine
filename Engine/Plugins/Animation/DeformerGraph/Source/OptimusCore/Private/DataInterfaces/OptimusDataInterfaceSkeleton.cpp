@@ -124,7 +124,7 @@ UComputeDataProvider* UOptimusSkeletonDataInterface::CreateDataProvider(TObjectP
 
 FComputeDataProviderRenderProxy* UOptimusSkeletonDataProvider::GetRenderProxy()
 {
-	return new FOptimusSkeletonDataProviderProxy(SkinnedMesh);
+	return new FOptimusSkeletonDataProviderProxy(SkinnedMesh.Get());
 }
 
 

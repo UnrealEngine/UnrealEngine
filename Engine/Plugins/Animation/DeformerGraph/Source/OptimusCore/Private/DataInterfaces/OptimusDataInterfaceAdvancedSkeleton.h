@@ -218,8 +218,7 @@ class UOptimusAdvancedSkeletonDataProvider :
 public:
 	void SetDeformerInstance(UOptimusDeformerInstance* InInstance) override;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
+	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
 
 	TArray<FOptimusAnimAttributeBufferRuntimeData> AttributeBufferRuntimeData;
 
@@ -244,8 +243,7 @@ public:
 
 	void ComputeBoneTransformsForLayeredSkinning(TArray<FTransform>& OutBoneTransforms, FSkeletalMeshLODRenderData const& InLodRenderData, const FReferenceSkeleton& InRefSkeleton);
 private:
-	UPROPERTY()
-	TObjectPtr<UOptimusDeformerInstance> DeformerInstance;
+	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance;
 
 	TWeakObjectPtr<const UOptimusAdvancedSkeletonDataInterface> WeakDataInterface;
 };

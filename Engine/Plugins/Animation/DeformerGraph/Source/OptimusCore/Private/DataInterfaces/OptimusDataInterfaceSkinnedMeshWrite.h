@@ -73,8 +73,7 @@ public:
 	~UOptimusSkinnedMeshWriteDataProvider() = default;
 	UOptimusSkinnedMeshWriteDataProvider(FVTableHelper& Helper);
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
 
 	uint64 OutputMask = 0;
 

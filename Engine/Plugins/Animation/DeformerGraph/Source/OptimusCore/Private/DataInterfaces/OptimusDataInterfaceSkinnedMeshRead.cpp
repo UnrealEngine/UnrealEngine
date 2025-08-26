@@ -165,12 +165,15 @@ UComputeDataProvider* UOptimusSkinnedMeshReadDataInterface::CreateDataProvider(T
 
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshReadDataProvider::GetRenderProxy()
 {
-	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMesh, InputMask, DeformerInstance->OutputBuffersFromPreviousInstances, &LastLodIndexCachedByRenderProxy);
+	return new FOptimusSkinnedMeshReadDataProviderProxy(
+		SkinnedMesh.Get(),
+		InputMask,
+		WeakDeformerInstance.IsValid()? WeakDeformerInstance->OutputBuffersFromPreviousInstances : EMeshDeformerOutputBuffer::None, &LastLodIndexCachedByRenderProxy);
 }
 
 void UOptimusSkinnedMeshReadDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
 {
-	DeformerInstance = InInstance;
+	WeakDeformerInstance = InInstance;
 }
 
 FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, EMeshDeformerOutputBuffer InOutputBuffersFromPreviousInstances, int32* InLastLodIndexPtr) 

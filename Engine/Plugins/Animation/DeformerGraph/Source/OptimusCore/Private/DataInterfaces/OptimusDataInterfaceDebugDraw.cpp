@@ -139,7 +139,7 @@ UComputeDataProvider* UOptimusDebugDrawDataInterface::CreateDataProvider(TObject
 
 FComputeDataProviderRenderProxy* UOptimusDebugDrawDataProvider::GetRenderProxy()
 {
-	return new FOptimusDebugDrawDataProviderProxy(PrimitiveComponent, DebugDrawParameters);
+	return new FOptimusDebugDrawDataProviderProxy(PrimitiveComponent.Get(), DebugDrawParameters);
 }
 
 

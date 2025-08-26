@@ -91,8 +91,6 @@ class UOptimusGraphDataProvider :
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
-	TObjectPtr<UMeshComponent> MeshComponent = nullptr;
 
 	UPROPERTY()
 	TArray<FOptimusGraphVariableDescription> Variables;
@@ -109,7 +107,7 @@ public:
 	TArray<FArrayMetadata> ParameterArrayMetadata;
 	
 	
-	void Init(UMeshComponent* InMeshComponent, const TArray<FOptimusGraphVariableDescription>& InVariables, int32 InParameterBufferSize);
+	void Init(const TArray<FOptimusGraphVariableDescription>& InVariables, int32 InParameterBufferSize);
 	
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
@@ -120,8 +118,7 @@ public:
 	//~ End IOptimusDeformerInstanceAccessor Interface
 
 private:
-	UPROPERTY()
-	TObjectPtr<UOptimusDeformerInstance> DeformerInstance = nullptr;
+	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance = nullptr;
 };
 
 class FOptimusGraphDataProviderProxy : public FComputeDataProviderRenderProxy
