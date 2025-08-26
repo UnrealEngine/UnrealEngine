@@ -11,7 +11,7 @@ void UNiagaraDataChannelAsset::PreEditChange(class FProperty* PropertyAboutToCha
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	if(PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataChannelAsset, DataChannel) && DataChannel)
+	if(PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataChannelAsset, DataChannel) && DataChannel)
 	{
 		CachedPreChangeDataChannel = DataChannel;
 	}
@@ -21,11 +21,14 @@ void UNiagaraDataChannelAsset::PostEditChangeProperty(FPropertyChangedEvent& Pro
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if(CachedPreChangeDataChannel && DataChannel)
+	if(PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataChannelAsset, DataChannel))
 	{
-		UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
-		UEngine::CopyPropertiesForUnrelatedObjects(CachedPreChangeDataChannel, DataChannel, Params);
-		CachedPreChangeDataChannel = nullptr;
+		if(CachedPreChangeDataChannel && DataChannel)
+		{
+			UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
+			UEngine::CopyPropertiesForUnrelatedObjects(CachedPreChangeDataChannel, DataChannel, Params);
+			CachedPreChangeDataChannel = nullptr;
+		}
 	}
 }
 

@@ -167,7 +167,7 @@ void FNiagaraDataChannelDebugUtilities::DumpAllWritesToLog()
 			, Request.bVisibleToCPUSims ? TEXT("X") : TEXT(" ")
 			, Request.bVisibleToGPUSims ? TEXT("X") : TEXT(" ")
 			, *TickGroupToString(Request.TickGroup)
-			, Request.Data->Num()
+			, Request.Data ? Request.Data->Num() : -1
 			, *GetPathNameSafe(Request.Channel.Get())
 			, *DataString);
 		}
