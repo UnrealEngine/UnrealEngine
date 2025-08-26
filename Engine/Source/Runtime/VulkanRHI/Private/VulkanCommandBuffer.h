@@ -115,6 +115,8 @@ public:
 	uint8 bHasScissor					: 1 = 0;
 	uint8 bHasStencilRef				: 1 = 0;
 
+	uint8 CurrentMultiViewCount = 0;
+
 	// Every secondary command buffer executed from this one with tied lifetimes
 	TArray<FVulkanCommandBuffer*> ExecutedSecondaryCommandBuffers;
 

@@ -68,29 +68,32 @@ FVulkanQueryPool::~FVulkanQueryPool()
 void FVulkanQueryPool::ReserveQuery(FVulkanRenderQuery* Query)
 {
 	checkSlow(QueryType == Query->GetQueryPoolType());
-	Query->IndexInPool = CurrentQueryCount++;
-	QueryRefs[Query->IndexInPool] = Query;
-	QueryResults[Query->IndexInPool] = &Query->Result;
+	const uint32 QuerySlot = CurrentQueryCount++;
+	Query->IndexInPool = QuerySlot * QueryStride;
+	QueryRefs[QuerySlot] = Query;
+	QueryResults[QuerySlot] = &Query->Result;
 }
 
 uint32 FVulkanQueryPool::ReserveQuery(uint64* ResultPtr)
 {
 	checkSlow(QueryType == EVulkanQueryPoolType::Timestamp);
-	const uint32 IndexInPool = CurrentQueryCount++;
-	QueryRefs[IndexInPool] = nullptr;
-	QueryResults[IndexInPool] = ResultPtr;
+	const uint32 QuerySlot = CurrentQueryCount++;
+	const uint32 IndexInPool = QuerySlot * QueryStride;
+	QueryRefs[QuerySlot] = nullptr;
+	QueryResults[QuerySlot] = ResultPtr;
 	return IndexInPool;
 }
 
-void FVulkanQueryPool::Reset(FVulkanCommandBuffer& InCmdBuffer)
+void FVulkanQueryPool::Reset(FVulkanCommandBuffer& InCmdBuffer, uint32 InQueryStride)
 {
 	CurrentQueryCount = 0;
+	QueryStride = InQueryStride;
 	UnusedFrameCount = 0;
 
 	QueryRefs.Empty(MaxQueries);
 	QueryResults.Empty(MaxQueries);
-	QueryRefs.AddDefaulted(MaxQueries);
-	QueryResults.SetNumZeroed(MaxQueries);
+	QueryRefs.AddDefaulted(MaxQueries / QueryStride);
+	QueryResults.SetNumZeroed(MaxQueries / QueryStride);
 
 	if (Device.GetOptionalExtensions().HasEXTHostQueryReset)
 	{
@@ -107,11 +110,12 @@ bool FVulkanQueryPool::IsStale() const
 	return UnusedFrameCount >= GQueryPoolDeletionDelay;
 }
 
-void FVulkanCommandListContext::BeginOcclusionQueryBatch(uint32 NumQueriesInBatch)
+void FVulkanCommandListContext::BeginOcclusionQueryBatch(uint32 NumQueriesInBatch, uint32 MultiViewCount)
 {
+	uint32 QueryStride = MultiViewCount == 0 ? 1 : MultiViewCount;
 	TArray<FVulkanQueryPool*>& OcclusionPoolArray = GetQueryPoolArray(EVulkanQueryPoolType::Occlusion);
-	FVulkanQueryPool* NewOcclusionQueryPool = Device.AcquireOcclusionQueryPool(NumQueriesInBatch);
-	NewOcclusionQueryPool->Reset(GetCommandBuffer());
+	FVulkanQueryPool* NewOcclusionQueryPool = Device.AcquireOcclusionQueryPool(NumQueriesInBatch * QueryStride);
+	NewOcclusionQueryPool->Reset(GetCommandBuffer(), QueryStride);
 	OcclusionPoolArray.Add(NewOcclusionQueryPool);
 }
 
@@ -369,7 +373,16 @@ FVulkanQueryPool* FVulkanCommandListContext::GetCurrentOcclusionQueryPool()
 FVulkanQueryPool* FVulkanContextCommon::GetCurrentTimestampQueryPool(FVulkanPayload& Payload)
 {
 	TArray<FVulkanQueryPool*>& TimestampPoolArray = Payload.QueryPools[(int32)EVulkanQueryPoolType::Timestamp];
-	if ((TimestampPoolArray.Num() == 0) || TimestampPoolArray.Last()->IsFull())
+	uint32 DesiredQueryStride = 1u;
+	if (Payload.CommandBuffers.Num() > 0 && Payload.CommandBuffers.Last()->IsInsideRenderPass())
+	{
+		DesiredQueryStride = Payload.CommandBuffers.Last()->CurrentMultiViewCount;
+		DesiredQueryStride = DesiredQueryStride == 0 ? 1 : DesiredQueryStride;
+	}
+	// Note: In theory, it's possible to have both multiview and non-multiview timing queries in one pool.
+	// However, this would add significant complexity to fetching results.
+	// For now, to keep things simple, switch to a new query pool when the stride changes.
+	if ((TimestampPoolArray.Num() == 0) || TimestampPoolArray.Last()->IsFull() || TimestampPoolArray.Last()->GetQueryStride() != DesiredQueryStride)
 	{
 		FVulkanQueryPool* NewPool = Device.AcquireTimingQueryPool();
 
@@ -377,7 +390,7 @@ FVulkanQueryPool* FVulkanContextCommon::GetCurrentTimestampQueryPool(FVulkanPayl
 		{
 			PrepareNewCommandBuffer(Payload);
 		}
-		NewPool->Reset(*Payload.CommandBuffers.Last());
+		NewPool->Reset(*Payload.CommandBuffers.Last(), DesiredQueryStride);
 
 		TimestampPoolArray.Add(NewPool);
 	}

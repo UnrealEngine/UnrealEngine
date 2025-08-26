@@ -91,6 +91,7 @@ void FVulkanCommandBuffer::EndRenderPass()
 	checkf(IsInsideRenderPass(), TEXT("Can't EndRP as we're NOT inside one! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
 	VulkanRHI::vkCmdEndRenderPass(CommandBufferHandle);
 	State = EState::IsInsideBegin;
+	CurrentMultiViewCount = 0;
 }
 
 void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& BeginRenderPassInfo, const VkClearValue* AttachmentClearValues)
@@ -122,6 +123,7 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& Beg
 		VulkanRHI::vkCmdBeginRenderPass(CommandBufferHandle, &Info, SubpassContents);
 	}
 
+	CurrentMultiViewCount = BeginRenderPassInfo.RenderPass.GetLayout().GetMultiViewCount();
 	State = EState::IsInsideRenderPass;
 }
 

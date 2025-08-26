@@ -71,15 +71,20 @@ public:
 		return Device;
 	}
 
+	uint32 GetQueryStride() const
+	{
+		return QueryStride;
+	}
+
 	bool IsFull() const
 	{
-		return (CurrentQueryCount >= MaxQueries);
+		return (CurrentQueryCount * QueryStride >= MaxQueries);
 	}
 
 	void ReserveQuery(FVulkanRenderQuery* Query);
 	uint32 ReserveQuery(uint64* ResultPtr);
 
-	void Reset(FVulkanCommandBuffer& InCmdBuffer);
+	void Reset(FVulkanCommandBuffer& InCmdBuffer, uint32 InQueryStride = 1u);
 	bool IsStale() const;
 
 	void IncrementUnusedFrameCount()
@@ -95,6 +100,11 @@ protected:
 	TArray<TRefCountPtr<FVulkanRenderQuery>> QueryRefs;
 	TArray<uint64*> QueryResults;
 	uint32 CurrentQueryCount = 0;
+	/** When queries are issued during a multiview render pass, vkCmdBeginQuery and vkCmdEndQuery
+	 *  each correspond to multiple subsequent queries in the pool, one for each view.
+	 *  The interpretation of these per-view values is implementation dependent, but they
+	 *  can be summed together to get the actual value. */
+	uint32 QueryStride = 1u;
 	int32 UnusedFrameCount = 0;
 
 	friend FVulkanDynamicRHI;

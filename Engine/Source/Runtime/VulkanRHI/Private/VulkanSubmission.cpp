@@ -664,7 +664,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 					Device->GetHandle(),
 					QueryPool->GetHandle(),
 					0,
-					QueryPool->CurrentQueryCount,
+					QueryPool->CurrentQueryCount * QueryPool->QueryStride,
 					TempResults.Num() * TempResults.GetTypeSize(),
 					(uint64_t*)TempResults.GetData(),
 					sizeof(FQueryResult),
@@ -687,13 +687,42 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 				}
 			}
 
+			// In multiview, one "query" occupies multiple slots, one for each view.
+			// For queries issued with vkCmdBeginQuery/vkCmdEndQuery, the slots contain
+			// implementation-defined values, but their sum is guaranteed to represent
+			// the total of the query over all views. For queries issued with
+			// vkCmdWriteTimestamp, either the total over all views is written to the
+			// first slot and all other slots are 0, or each slot contains the timestamp
+			// for its associated view. In those cases, we want the maximum timestamp
+			// across all views.
+			const bool bUseMaxValue = QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp;
+
 			for (uint32 QueryIndex = 0; QueryIndex < QueryPool->CurrentQueryCount; ++QueryIndex)
 			{
-				if (TempResults[QueryIndex].Availability)
-				{
 					uint64* ResultPtr = QueryPool->QueryResults[QueryIndex];
 					if (ResultPtr)
 					{
+					uint64 QueryResult = 0;
+					for (uint32 ViewIndex = 0; ViewIndex < QueryPool->QueryStride; ++ViewIndex)
+					{
+						uint32 ResultIndex = QueryIndex * QueryPool->QueryStride + ViewIndex;
+						if (TempResults[ResultIndex].Availability)
+						{
+							if (bUseMaxValue)
+							{
+								QueryResult = FMath::Max(QueryResult, TempResults[ResultIndex].Result);
+							}
+							else
+							{
+								QueryResult += TempResults[ResultIndex].Result;
+							}
+						}
+						else
+						{
+							UE_LOG(LogVulkanRHI, Warning, TEXT("Could not read back query: [PoolType=%d, Index=%d, View=%d]"), (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
+						}
+					}
+
 #if RHI_NEW_GPU_PROFILER
 						if (QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp)
 						{
@@ -705,7 +734,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 							uint64 GPUCalibrationTimestamp = CurrentTiming->GPUTimestamp;
 
 							// NOTE: Adreno GPU calibration values aren't valid, create a fallback
-							if (bBypassTiming || (TempResults[QueryIndex].Result < GPUCalibrationTimestamp) || (GPUCalibrationTimestamp == 0))
+						if (bBypassTiming || (QueryResult < GPUCalibrationTimestamp) || (GPUCalibrationTimestamp == 0))
 							{
 								if (!bBypassTiming)
 								{
@@ -717,14 +746,14 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 											TEXT("GPU timestamp can't be moved to CPU timeline.  ")
 											TEXT("Calibration data is invalid (Curr=%lld  Cal=%lld)!  ")
 											TEXT("CPU and GPU profiling data will not line up!"),
-											TempResults[QueryIndex].Result, GPUCalibrationTimestamp);
+										QueryResult, GPUCalibrationTimestamp);
 									}
 
 									const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
 									ReferenceCPUTimestamp = ((CPUCalibrationTimestamp != 0) && 
 										(CPUCalibrationTimestamp < CurrentTimestamp)) ?
 										CPUCalibrationTimestamp : CurrentTimestamp;
-									ReferenceGPUTimestamp = TempResults[QueryIndex].Result;
+								ReferenceGPUTimestamp = QueryResult;
 									bBypassTiming = true;
 								}
 
@@ -732,25 +761,20 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 								GPUCalibrationTimestamp = ReferenceGPUTimestamp;
 
 								// :todo: Clamp results within the imperfect calibration timestamps (to prevent negative values below)
-								TempResults[QueryIndex].Result = FMath::Max(TempResults[QueryIndex].Result, GPUCalibrationTimestamp);
+							QueryResult = FMath::Max(QueryResult, GPUCalibrationTimestamp);
 							}
 
-							const uint64 GPUDelta = TempResults[QueryIndex].Result - GPUCalibrationTimestamp;
+						const uint64 GPUDelta = QueryResult - GPUCalibrationTimestamp;
 							const uint64 CPUDelta = (GPUDelta * CurrentTiming->CPUFrequency) / CurrentTiming->GPUFrequency;
 							(*ResultPtr) = CPUCalibrationTimestamp + CPUDelta;
 						}
 						else
 #endif
 						{
-							(*ResultPtr) = TempResults[QueryIndex].Result;
+						(*ResultPtr) = QueryResult;
 						}
 					}
 				}
-				else
-				{
-					UE_LOG(LogVulkanRHI, Warning, TEXT("Could not read back query: [PoolType=%d, Index=%d]"), (int32)QueryPool->GetPoolType(), QueryIndex);
-				}
-			}
 
 			QueryPool->QueryRefs.Empty(QueryPool->GetMaxQueries());
 			Device->ReleaseQueryPool(QueryPool);

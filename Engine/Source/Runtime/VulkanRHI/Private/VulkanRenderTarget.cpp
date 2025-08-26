@@ -560,7 +560,7 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 
 	if (InInfo.NumOcclusionQueries > 0)
 	{
-		BeginOcclusionQueryBatch(InInfo.NumOcclusionQueries);
+		BeginOcclusionQueryBatch(InInfo.NumOcclusionQueries, InInfo.MultiViewCount);
 	}
 
 	// Acquire a descriptor pool set on a first render pass

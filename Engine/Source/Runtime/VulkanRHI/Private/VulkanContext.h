@@ -432,7 +432,7 @@ protected:
 	const ERHIPipeline RHIPipeline;
 	const bool bSupportsBreadcrumbs;
 
-	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch);
+	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch, uint32 MultiViewCount);
 
 	TArray<FString> EventStack;
 
