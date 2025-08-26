@@ -3755,6 +3755,9 @@ float FActiveGameplayEffectsContainer::GetGameplayEffectMagnitude(FActiveGamepla
 					return ModSpec.GetEvaluatedMagnitude();
 				}
 			}
+			
+			UE_LOG(LogGameplayEffects, Warning, TEXT("GetGameplayEffectMagnitude with Handle: %s did not find Attribute %s in the modifiers."), *Handle.ToString(), *Attribute.GetName());
+			return -1.f;
 		}
 	}
 
