@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "Cache/IAudioCachedMessage.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "SoundTraceMessages.h"
 #include "Trace/Analyzer.h"
@@ -24,10 +25,14 @@ namespace UE::Audio::Insights
 		SoundCueTemplate
 	};
 
-	struct FAudioEventLogMessage
+	struct FAudioEventLogMessage : public IAudioCachedMessage
 	{
 		FAudioEventLogMessage() = default;
 		FAudioEventLogMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetSizeOf() const override;
+		virtual uint32 GetID() const override { return PlayOrder; }
+		virtual const FName GetMessageName() const override;
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 MessageID = INDEX_NONE;
@@ -40,8 +45,6 @@ namespace UE::Audio::Insights
 		FString CategoryName;
 
 		EAudioEventLogSoundCategory CategoryType;
-
-		double Timestamp = 0.0;
 	};
 
 	class FAudioEventLogDashboardEntry : public FSoundAssetDashboardEntry

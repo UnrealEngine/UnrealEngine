@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Providers/AudioEventLogTraceProvider.h"
 
+#include "AudioInsightsTimingViewExtender.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/ModuleService.h"
@@ -41,6 +42,13 @@ namespace UE::Audio::Insights
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FAudioEventLogTraceAnalyzer"));
 
+#if WITH_EDITOR
+				if (ShouldIgnoreNewEvents())
+				{
+					return true;
+				}
+#endif // WITH_EDITOR
+
 				FAudioEventLogMessages& Messages = GetProvider<FAudioEventLogTraceProvider>().TraceMessages;
 				switch (RouteId)
 				{
@@ -48,7 +56,11 @@ namespace UE::Audio::Insights
 					case RouteId_SoundStart:
 					case RouteId_SoundStop:
 					{
+#if WITH_EDITOR
+						CacheMessage<FAudioEventLogMessage>(Context, Messages.AudioEventLogMessages);
+#else
 						Messages.AudioEventLogMessages.Enqueue(FAudioEventLogMessage(Context));
+#endif // WITH_EDITOR
 						break;
 					}
 
@@ -91,6 +103,13 @@ namespace UE::Audio::Insights
 
 	bool FAudioEventLogTraceProvider::ProcessMessages()
 	{
+#if WITH_EDITOR
+		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
+		{
+			return true;
+		}
+#endif // WITH_EDITOR
+
 		auto AddEntryFunc = [this](const FAudioEventLogMessage& Msg)
 		{
 			TSharedPtr<FAudioEventLogDashboardEntry>* ToReturn = nullptr;

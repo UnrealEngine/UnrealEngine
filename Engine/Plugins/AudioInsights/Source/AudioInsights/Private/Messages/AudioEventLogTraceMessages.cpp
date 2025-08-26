@@ -45,4 +45,25 @@ namespace UE::Audio::Insights
 			CategoryType = EAudioEventLogSoundCategory::None;
 		}
     }
+
+	uint32 FAudioEventLogMessage::GetSizeOf() const
+	{
+		// Start with the fixed size of the struct
+		uint32 MemorySize = sizeof(FAudioEventLogMessage);
+
+		// Add any dynamically sized members
+		MemorySize += EventName.GetAllocatedSize();
+		MemorySize += AssetPath.GetAllocatedSize();
+		MemorySize += ActorLabel.GetAllocatedSize();
+		MemorySize += ActorIconName.GetAllocatedSize();
+		MemorySize += CategoryName.GetAllocatedSize();
+
+		return MemorySize;
+	}
+
+	const FName FAudioEventLogMessage::GetMessageName() const
+	{
+		static const FLazyName EventLogName = "EventLog";
+		return EventLogName;
+	}
 }

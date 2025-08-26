@@ -534,6 +534,9 @@ namespace UE::Audio::Insights
 		if (!SelectedItem.IsValid())
 		{
 			FilteredEntriesListView->ClearHighlightedItems();
+
+			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+			AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
 			return;
 		}
 
