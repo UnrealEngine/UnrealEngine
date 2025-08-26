@@ -12,6 +12,7 @@
 #include "Interfaces/IProjectManager.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #endif
@@ -429,7 +430,8 @@ static void SetGroupQualityLevel(const TCHAR* InGroupName, int32 InQualityLevel,
 					{
 						if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName))
 						{
-							CVar->SetWithCurrentPriority(*CVarValue);
+							EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
+							CVar->ReplaceCurrentPriorityAndTag(*CVarValue, MaxPriority);
 						}
 					}
 				}
@@ -486,7 +488,7 @@ FQualityLevels GetDefaultQualityLevels()
 
 void ResetQualityLevelsToDefault()
 {
-	SetQualityLevels(GetDefaultQualityLevels(), false);
+	SetQualityLevels(GetDefaultQualityLevels());
 }
 #endif
 
@@ -639,7 +641,7 @@ void InitScalabilitySystem()
 	bScalabilityShaderPlatformHasBeenChanged = false;
 #endif
 	// Set defaults
-	SetQualityLevels(FQualityLevels(), true);
+	SetQualityLevels(FQualityLevels());
 	GScalabilityBackupQualityLevels = FQualityLevels();
 	GScalabilityQualityLevelsOverride = FQualityLevels();
 	GScalabilityUsingTemporaryQualityLevels = false;
@@ -891,6 +893,13 @@ template<typename T> void SetQualityLevelCVar(TAutoConsoleVariable<T>& CVarToEdi
 	{
 		CVarToEdit.AsVariable()->SetWithCurrentPriority(DesiredValue);
 	}
+#if WITH_EDITOR
+	else if (GEditor && GEditor->IsFeatureLevelPreviewActive())
+	{
+		EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
+		CVarToEdit.AsVariable()->ReplaceCurrentPriorityAndTag(DesiredValue, MaxPriority);
+	}
+#endif
 	else
 	{
 		T PreviousValue;
@@ -918,10 +927,6 @@ void SetQualityLevels(const FQualityLevels& QualityLevels, bool bForce/* = false
 	ClampedLevels.SetFoliageQuality(QualityLevels.FoliageQuality);
 	ClampedLevels.SetShadingQuality(QualityLevels.ShadingQuality);
 	ClampedLevels.SetLandscapeQuality(QualityLevels.LandscapeQuality);
-
-#if WITH_EDITOR
-	bForce = bForce || bScalabilityShaderPlatformHasBeenChanged;
-#endif
 
 	if (GScalabilityUsingTemporaryQualityLevels && !bForce)
 	{
