@@ -2,6 +2,9 @@
 
 #include "SymslibResolver.h"
 
+// TraceServices
+#include "Common/SymbolHelper.h"
+
 #if UE_SYMSLIB_AVAILABLE
 
 #include "Algo/ForEach.h"
@@ -15,7 +18,6 @@
 #include "HAL/PlatformTLS.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/ConfigContext.h"
 #include "Misc/CString.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -546,27 +548,8 @@ FSymslibResolver::FSymslibResolver(IAnalysisSession& InSession, IResolvedSymbolF
 	SplitEnvPaths(NTSymbolPath, ConfigSymbolSearchPaths);
 #endif
 
-	// Paths from configuration
-	FString SettingsIni;
-	if (FConfigContext::ReadIntoGConfig().Load(TEXT("UnrealInsightsSettings"), SettingsIni))
-	{
-		TArray<FString> SymbolSearchPaths;
-		GConfig->GetArray(TEXT("Insights.MemoryProfiler"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
-#if !NO_LOGGING
-		if (SymbolSearchPaths.IsEmpty())
-		{
-			UE_LOG(LogSymslib, Log, TEXT("[Insights.MemoryProfiler] SymbolSearchPaths not set"));
-		}
-		else
-		{
-			for (const FString& Path : SymbolSearchPaths)
-			{
-				UE_LOG(LogSymslib, Log, TEXT("[Insights.MemoryProfiler] +SymbolSearchPaths=%s"), *Path);
-			}
-		}
-#endif
-		ConfigSymbolSearchPaths += SymbolSearchPaths;
-	}
+	// Paths from configuration file
+	FSymbolHelper::GetPathsFromConfiguration(LogSymslib, ConfigSymbolSearchPaths);
 
 	UpdateSessionInfo();
 }

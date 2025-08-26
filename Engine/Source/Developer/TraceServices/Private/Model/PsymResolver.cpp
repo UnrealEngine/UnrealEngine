@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PsymResolver.h"
+
+// TraceServices
+#include "Common/SymbolHelper.h"
+
 #include "Algo/Sort.h"
 #include "Algo/ForEach.h"
 #include "Containers/Queue.h"
@@ -10,7 +14,6 @@
 #include "HAL/RunnableThread.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/ConfigContext.h"
 #include "Misc/Guid.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeLock.h"
@@ -83,12 +86,7 @@ FPsymResolver::FPsymResolver(IAnalysisSession& InSession, IResolvedSymbolFilter&
 	// 4. Paths from the user configuration file
 
 	// Paths from configuration
-	FString SettingsIni;
-
-	if (FConfigContext::ReadIntoGConfig().Load(TEXT("UnrealInsightsSettings"), SettingsIni))
-	{
-		GConfig->GetArray(TEXT("Insights.MemoryProfiler"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
-	}
+	FSymbolHelper::GetPathsFromConfiguration(LogPsymResolver, SymbolSearchPaths);
 
 	// Paths from environment
 	FString SymbolPathEnvVar =  FPlatformMisc::GetEnvironmentVariable(TEXT("UE_INSIGHTS_SYMBOL_PATH"));

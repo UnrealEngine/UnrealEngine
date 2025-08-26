@@ -114,6 +114,12 @@ void FInsightsSettings::LoadFromConfig()
 			}
 		}
 	}
+
+	//////////////////////////////////////////////////
+	// [Insights.Symbols]
+
+	GConfig->GetArray(TEXT("Insights.Symbols"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
 
@@ -226,11 +232,6 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuTimers"), bTimersViewShowCpuTimers, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuSamplingTimers"), bTimersViewShowCpuSamplingTimers, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowZeroCountTimers"), bTimersViewShowZeroCountTimers, SettingsIni);
-
-	//////////////////////////////////////////////////
-	// [Insights.MemoryProfiler]
-
-	GConfig->GetArray(TEXT("Insights.MemoryProfiler"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -289,6 +290,12 @@ void FInsightsSettings::SaveToConfig()
 			}
 		}
 	}
+
+	//////////////////////////////////////////////////
+	// [Insights.Symbols]
+
+	GConfig->SetArray(TEXT("Insights.Symbols"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
 
@@ -361,11 +368,6 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuTimers"), bTimersViewShowCpuTimers, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuSamplingTimers"), bTimersViewShowCpuSamplingTimers, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowZeroCountTimers"), bTimersViewShowZeroCountTimers, SettingsIni);
-
-	//////////////////////////////////////////////////
-	// [Insights.MemoryProfiler]
-
-	GConfig->SetArray(TEXT("Insights.MemoryProfiler"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
 
 	//////////////////////////////////////////////////
 
