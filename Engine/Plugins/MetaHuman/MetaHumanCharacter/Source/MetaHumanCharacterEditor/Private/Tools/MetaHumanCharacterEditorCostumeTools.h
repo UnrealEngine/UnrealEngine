@@ -21,6 +21,16 @@ enum class EMetaHumanCharacterCostumeEditingTool : uint8
 	Costume
 };
 
+/** Enum for displaying grooms highlights variations in the Costume Tool */
+UENUM()
+enum class EMetaHumanCharacterEditorHighlightsVariation : uint8
+{
+	Bold,
+	Blended,
+	Traditional,
+	Thin
+};
+
 UCLASS()
 class UMetaHumanCharacterEditorCostumeToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
@@ -42,11 +52,12 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-USTRUCT()
-struct FMetaHumanCharacterEditorCostumeItem
+UCLASS(Transient)
+class UMetaHumanCharacterEditorCostumeItem : public UObject
 {
 	GENERATED_BODY()
 
+public:
 	UPROPERTY()
 	FName SlotName;
 
@@ -56,7 +67,7 @@ struct FMetaHumanCharacterEditorCostumeItem
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanWardrobeItem> WardrobeItem;
 
-	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag InstanceParameters;
 };
 
@@ -74,7 +85,7 @@ public:
 
 	/** The array of costume items containing costume parameters */
 	UPROPERTY(EditAnywhere, Category = "Costume", meta = (ShowOnlyInnerProperties))
-	TArray<FMetaHumanCharacterEditorCostumeItem> CostumeItems;
+	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>> CostumeItems;
 };
 
 /**
@@ -91,7 +102,7 @@ public:
 
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
-	
+
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }

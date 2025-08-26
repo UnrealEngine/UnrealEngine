@@ -13,7 +13,7 @@ class UTexture;
 /**
  * Class defining the MetaHuman groom standard - it lists all the available parameters
  * and maps them against the material parameter name.
- * 
+ *
  * This class is not meant to be instantiated, it's only for storing properties and metadata.
  */
 UCLASS()
@@ -22,10 +22,10 @@ class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultGroomPipelineMaterialParamet
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(meta = (MaterialParamName = "hairMelanin", GroomCategory = "Default", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "hairMelanin", GroomCategory = "Default", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f, ColorPickerID = "Hair Color", ColorPickerChannel = "U", ColorPickerTexture = "/MetaHumanCharacter/Tools/T_HairColorImage"))
 	float Melanin = 0.16f;
 
-	UPROPERTY(meta = (MaterialParamName = "hairRedness", GroomCategory = "Default", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "hairRedness", GroomCategory = "Default", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f, ColorPickerID = "Hair Color", ColorPickerChannel = "V", ColorPickerTexture = "/MetaHumanCharacter/Tools/T_HairColorImage"))
 	float Redness = 0.0f;
 
 	UPROPERTY(meta = (MaterialParamName = "HairRoughness", GroomCategory = "Default", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
@@ -43,10 +43,10 @@ public:
 	UPROPERTY(meta = (MaterialParamName = "Ombre", GroomCategory = "Ombre"))
 	bool bUseOmbre = false;
 
-	UPROPERTY(meta = (MaterialParamName = "OmbreMelanin", GroomCategory = "Ombre", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "OmbreMelanin", GroomCategory = "Ombre", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f, ColorPickerID = "Ombre", ColorPickerChannel = "U", ColorPickerTexture = "/MetaHumanCharacter/Tools/T_HairColorImage"))
 	float OmbreU = 0.0f;
 
-	UPROPERTY(meta = (MaterialParamName = "OmbreRedness", GroomCategory = "Ombre", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "OmbreRedness", GroomCategory = "Ombre", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f, ColorPickerID = "Ombre", ColorPickerChannel = "V", ColorPickerTexture = "/MetaHumanCharacter/Tools/T_HairColorImage"))
 	float OmbreV = 0.0f;
 
 	UPROPERTY(meta = (MaterialParamName = "OmbreHairDye", GroomCategory = "Ombre"))
@@ -76,10 +76,10 @@ public:
 	UPROPERTY(meta = (MaterialParamName = "Highlights", GroomCategory = "Highlights"))
 	bool bUseHighlights = false;
 
-	UPROPERTY(meta = (MaterialParamName = "HighlightsMelanin", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "HighlightsMelanin", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f, ColorPickerID = "Highlights", ColorPickerChannel = "U", ColorPickerTexture = "/MetaHumanCharacter/Tools/T_HairColorImage"))
 	float HighlightsU = 0.0f;
 
-	UPROPERTY(meta = (MaterialParamName = "HighlightsRedness", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "HighlightsRedness", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f, ColorPickerID = "Highlights", ColorPickerChannel = "V", ColorPickerTexture = "/MetaHumanCharacter/Tools/T_HairColorImage"))
 	float HighlightsV = 0.0f;
 
 	UPROPERTY(meta = (MaterialParamName = "HighlightsHairDye", GroomCategory = "Highlights"))
@@ -162,8 +162,8 @@ public:
 	void SetFaceMaterialParameters(
 		const TArray<UMaterialInstanceConstant*>& FaceMaterials,
 		const TArray<int32>& LODToMaterial,
-		FName SlotName, 
-		const FInstancedPropertyBag& InstanceParameters, 
+		FName SlotName,
+		const FInstancedPropertyBag& InstanceParameters,
 		bool bHideHair,
 		int32& OutFirstLODBaked) const;
 #endif
@@ -174,8 +174,8 @@ protected:
 private:
 #if WITH_EDITOR
 	void SetFaceMaterialParametersForLOD(
-		UMaterialInstanceConstant* FaceMaterial, 
-		FName SlotName, 
+		UMaterialInstanceConstant* FaceMaterial,
+		FName SlotName,
 		const FInstancedPropertyBag& InstanceParameters,
 		UTexture* Texture) const;
 

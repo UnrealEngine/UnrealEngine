@@ -34,10 +34,10 @@ void SUVColorSwatch::Construct(const FArguments& InArgs)
 	ColorPickerBrush.SetImageSize(TextureSize / 2.0f);
 
 	ChildSlot
-	[
-		SNew(SImage)
-		.Image(&ColorPickerBrush)
-	];
+		[
+			SNew(SImage)
+			.Image(&ColorPickerBrush)
+		];
 }
 
 FReply SUVColorSwatch::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -122,20 +122,20 @@ FCursorReply SUVColorSwatch::OnCursorQuery(const FGeometry& MyGeometry, const FP
 }
 
 int32 SUVColorSwatch::OnPaint(const FPaintArgs& InArgs,
-							  const FGeometry& InAllottedGeometry,
-							  const FSlateRect& InWidgetClippingRect,
-							  FSlateWindowElementList& OutDrawElements,
-							  int32 InLayerId,
-							  const FWidgetStyle& InWidgetStyle,
-							  bool bInParentEnabled) const
+	const FGeometry& InAllottedGeometry,
+	const FSlateRect& InWidgetClippingRect,
+	FSlateWindowElementList& OutDrawElements,
+	int32 InLayerId,
+	const FWidgetStyle& InWidgetStyle,
+	bool bInParentEnabled) const
 {
 	int32 LayerId = SCompoundWidget::OnPaint(InArgs,
-											 InAllottedGeometry,
-											 InWidgetClippingRect,
-											 OutDrawElements,
-											 InLayerId,
-											 InWidgetStyle,
-											 bInParentEnabled);
+		InAllottedGeometry,
+		InWidgetClippingRect,
+		OutDrawElements,
+		InLayerId,
+		InWidgetStyle,
+		bInParentEnabled);
 
 	LayerId++;
 
@@ -155,6 +155,8 @@ void SUVColorPicker::Construct(const FArguments& InArgs)
 	UV = InArgs._UV;
 	ColorPickerTexture = TStrongObjectPtr<UTexture2D>{ InArgs._ColorPickerTexture };
 	ColorPickerLabel = InArgs._ColorPickerLabel;
+	ULabelOverride = InArgs._ULabelOverride;
+	VLabelOverride = InArgs._VLabelOverride;
 	OnUVChangedDelegate = InArgs._OnUVChanged;
 
 	check(ColorPickerTexture);
@@ -163,16 +165,16 @@ void SUVColorPicker::Construct(const FArguments& InArgs)
 	check(bImageRead);
 
 	ChildSlot
-	[
-		SNew(SColorBlock)			
-		.Color(this, &SUVColorPicker::SampleTexture)
-		.UseSRGB(InArgs._bUseSRGBInColorBlock)
-		.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-		.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
-		.ShowBackgroundForAlpha(true)
-		.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
-		.OnMouseButtonDown(this, &SUVColorPicker::OnUVColorBlockClicked)
-	];
+		[
+			SNew(SColorBlock)
+			.Color(this, &SUVColorPicker::SampleTexture)
+			.UseSRGB(InArgs._bUseSRGBInColorBlock)
+			.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
+			.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
+			.ShowBackgroundForAlpha(true)
+			.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+			.OnMouseButtonDown(this, &SUVColorPicker::OnUVColorBlockClicked)
+		];
 }
 
 FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
@@ -190,10 +192,10 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 	const bool bAutoAdjustForDPIScale = true;
 	const FVector2D ProposedPlacement = FVector2D::ZeroVector;
 	const FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor,
-																								   DefaultWindowSize,
-																								   bAutoAdjustForDPIScale,
-																								   ProposedPlacement,
-																								   Orient_Horizontal);
+		DefaultWindowSize,
+		bAutoAdjustForDPIScale,
+		ProposedPlacement,
+		Orient_Horizontal);
 
 	SAssignNew(Window, SWindow)
 		.AutoCenter(EAutoCenter::None)
@@ -213,14 +215,13 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 				.AutoHeight()
 				[
 					SNew(SUVColorSwatch)
-					.UV(UV)
-					.ColorPickerTexture(ColorPickerTexture.Get())
-					.OnUVChanged(OnUVChangedDelegate)
+						.UV(UV)
+						.ColorPickerTexture(ColorPickerTexture.Get())
+						.OnUVChanged(OnUVChangedDelegate)
 				]
 
 				// U Slider and Label
-
-				+ SVerticalBox::Slot()
+				+SVerticalBox::Slot()
 				.Padding(1.0f, 5.0f)
 				[
 					SNew(SHorizontalBox)
@@ -233,18 +234,18 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 					.Padding(10.0f, 0.0f)
 					[
 						SNew(STextBlock)
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						.Text_Lambda([this]
-						{
-							if (ULabelOverride.IsBound() && !ULabelOverride.Get().IsEmptyOrWhitespace())
-							{
-								return ULabelOverride.Get();
-							}
-							else
-							{
-								return LOCTEXT("DefaultULabel", "U");
-							}
-						})
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+							.Text_Lambda([this]
+								{
+									if (ULabelOverride.IsSet() && !ULabelOverride.Get().IsEmptyOrWhitespace())
+									{
+										return ULabelOverride.Get();
+									}
+									else
+									{
+										return LOCTEXT("DefaultULabel", "U");
+									}
+								})
 					]
 
 					// U Slider Section
@@ -267,25 +268,24 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 						.MaxFractionalDigits(2)
 						.LinearDeltaSensitivity(1.0)
 						.Value_Lambda([this]
-						{
-							return UV.Get().X;
-						})
+							{
+								return UV.Get().X;
+							})
 						.OnValueChanged_Lambda([this](float NewUValue)
-						{
-							const bool bIsInteractive = true;
-							OnUVChangedDelegate.ExecuteIfBound(FVector2f{ NewUValue, UV.Get().Y }, bIsInteractive);
-						})
+							{
+								const bool bIsInteractive = true;
+								OnUVChangedDelegate.ExecuteIfBound(FVector2f{ NewUValue, UV.Get().Y }, bIsInteractive);
+							})
 						.OnValueCommitted_Lambda([this](float NewUValue, ETextCommit::Type InType)
-						{
-							const bool bIsInteractive = false;
-							OnUVChangedDelegate.ExecuteIfBound(FVector2f{ NewUValue, UV.Get().Y }, bIsInteractive);
-						})
+							{
+								const bool bIsInteractive = false;
+								OnUVChangedDelegate.ExecuteIfBound(FVector2f{ NewUValue, UV.Get().Y }, bIsInteractive);
+							})
 					]
 				]
 
 				// V Label and Slider
-
-				+ SVerticalBox::Slot()
+				+SVerticalBox::Slot()
 				.Padding(1.0f, 5.0f)
 				[
 					SNew(SHorizontalBox)
@@ -298,18 +298,18 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 					.Padding(10.0f, 0.0f)
 					[
 						SNew(STextBlock)
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						.Text_Lambda([this]
-						{
-							if (VLabelOverride.IsBound() && !VLabelOverride.Get().IsEmptyOrWhitespace())
-							{
-								return VLabelOverride.Get();
-							}
-							else
-							{
-								return LOCTEXT("DefaultVLabel", "V");
-							}
-						})
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+							.Text_Lambda([this]
+								{
+									if (VLabelOverride.IsSet() && !VLabelOverride.Get().IsEmptyOrWhitespace())
+									{
+										return VLabelOverride.Get();
+									}
+									else
+									{
+										return LOCTEXT("DefaultVLabel", "V");
+									}
+								})
 					]
 
 					// V Slider Section
@@ -332,19 +332,19 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 						.MaxFractionalDigits(2)
 						.LinearDeltaSensitivity(1.0)
 						.Value_Lambda([this]
-						{
-							return UV.Get().Y;
-						})
+							{
+								return UV.Get().Y;
+							})
 						.OnValueChanged_Lambda([this](float NewVValue)
-						{
-							const bool bIsInteractive = true;
-							OnUVChangedDelegate.ExecuteIfBound(FVector2f{ UV.Get().X, NewVValue }, bIsInteractive);
-						})
+							{
+								const bool bIsInteractive = true;
+								OnUVChangedDelegate.ExecuteIfBound(FVector2f{ UV.Get().X, NewVValue }, bIsInteractive);
+							})
 						.OnValueCommitted_Lambda([this](float NewVValue, ETextCommit::Type InType)
-						{
-							const bool bIsInteractive = false;
-							OnUVChangedDelegate.ExecuteIfBound(FVector2f{ UV.Get().X, NewVValue }, bIsInteractive);
-						})
+							{
+								const bool bIsInteractive = false;
+								OnUVChangedDelegate.ExecuteIfBound(FVector2f{ UV.Get().X, NewVValue }, bIsInteractive);
+							})
 					]
 				]
 			]
@@ -360,7 +360,7 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 
 FLinearColor SUVColorPicker::SampleTexture() const
 {
-	const FVector2f UVValue = UV.Get();
+	const FVector2f UVValue = FVector2f(FMath::Clamp(UV.Get().X, 0.f, 1.f), FMath::Clamp(UV.Get().Y, 0.f, 1.f));
 
 	const FInt64Vector2 PixelCoords =
 	{
@@ -375,7 +375,7 @@ SUVColorPicker::~SUVColorPicker()
 	if (Window.IsValid())
 	{
 		Window->RequestDestroyWindow();
-	}	
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

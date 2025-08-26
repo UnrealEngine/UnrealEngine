@@ -24,9 +24,9 @@ extern UNREALED_API UEditorEngine* GEditor;
 bool UMetaHumanCharacterEditorCostumeToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
 	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
+		{
+			return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
+		});
 
 	// Restrict the tool to a single target
 	return NumTargets == 1;
@@ -39,16 +39,16 @@ UInteractiveTool* UMetaHumanCharacterEditorCostumeToolBuilder::BuildTool(const F
 
 	switch (ToolType)
 	{
-		case EMetaHumanCharacterCostumeEditingTool::Costume:
-		{
-			UMetaHumanCharacterEditorCostumeTool* CostumeTool = NewObject<UMetaHumanCharacterEditorCostumeTool>(InSceneState.ToolManager);
-			CostumeTool->SetTarget(Target);
-			CostumeTool->SetTargetWorld(InSceneState.World);
-			return CostumeTool;
-		}
+	case EMetaHumanCharacterCostumeEditingTool::Costume:
+	{
+		UMetaHumanCharacterEditorCostumeTool* CostumeTool = NewObject<UMetaHumanCharacterEditorCostumeTool>(InSceneState.ToolManager);
+		CostumeTool->SetTarget(Target);
+		CostumeTool->SetTargetWorld(InSceneState.World);
+		return CostumeTool;
+	}
 
-		default:
-			checkNoEntry();
+	default:
+		checkNoEntry();
 	}
 
 	return nullptr;
@@ -58,9 +58,9 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorCostumeToolBuilder::
 {
 	static FToolTargetTypeRequirements TypeRequirements(
 		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass()
-		}
+	{
+		UPrimitiveComponentBackedTarget::StaticClass()
+	}
 	);
 
 	return TypeRequirements;
@@ -90,7 +90,7 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 		return;
 	}
 
-	TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = PropertyObject->CostumeItems;
+	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>>& CostumeItems = PropertyObject->CostumeItems;
 	CostumeItems.Reset();
 
 	TNotNull<const UMetaHumanCharacterInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
@@ -110,11 +110,15 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 			continue;
 		}
 
-		FMetaHumanCharacterEditorCostumeItem& NewItem = CostumeItems.AddDefaulted_GetRef();
-		NewItem.SlotName = SlotSelection.Selection.SlotName;
-		NewItem.ItemPath = SlotSelection.Selection.GetSelectedItemPath();
-		NewItem.WardrobeItem = Item.WardrobeItem;
-		NewItem.InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
+		UMetaHumanCharacterEditorCostumeItem* NewItem = NewObject<UMetaHumanCharacterEditorCostumeItem>();
+		if (NewItem)
+		{
+			NewItem->SlotName = SlotSelection.Selection.SlotName;
+			NewItem->ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+			NewItem->WardrobeItem = Item.WardrobeItem;
+			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
+			CostumeItems.Add(NewItem);
+		}
 	}
 }
 

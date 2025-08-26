@@ -56,7 +56,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Material", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices"))
 	TArray<int32> SlotIndices;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Material")
 	FMaterialParameterInfo MaterialParameter;
 
@@ -74,7 +74,7 @@ namespace UE::MetaHuman::MaterialUtils
 {
 	/**
 	 * Updates materials from the given material parameters.
-	 * 
+	 *
 	 * @param InMaterialParameters Parameters that will be applied onto the material (doesn't contain the actual data)
 	 * @param InMaterialInstanceMapping Materials to updated
 	 * @param InAvailableSlots Necessary when parameter specifies the slot index instead of the slot name.
@@ -88,7 +88,7 @@ namespace UE::MetaHuman::MaterialUtils
 
 	/**
 	 * Outputs the property bag with parameters that are present on the given material.
-	 * 
+	 *
 	 * @param InMaterial Material to get values from
 	 * @param InMaterialParameters Parameters to look for
 	 * @param InOutPropertyBag Output result containing property name and the material parameter value
@@ -102,12 +102,13 @@ namespace UE::MetaHuman::MaterialUtils
 	/**
 	 * Converts the given property name to the parameter type.
 	 */
+
 	EMetaHumanRuntimeMaterialParameterType PropertyToParameterType(TNotNull<FProperty*> InProperty);
 
 #if WITH_EDITOR
 	/**
 	 * Reads metadata from the given property.
 	 */
-	TMap<FName, FString> CopyMetadataFromProperty(TNotNull<FProperty*> InProperty);
+	METAHUMANDEFAULTPIPELINE_API TMap<FName, FString> CopyMetadataFromProperty(TNotNull<FProperty*> InProperty);
 #endif
 }
