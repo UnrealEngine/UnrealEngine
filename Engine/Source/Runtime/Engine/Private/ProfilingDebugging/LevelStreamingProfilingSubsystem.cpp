@@ -4,6 +4,7 @@
 
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
+#include "Engine/LevelStreamingGCHelper.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Streaming/LevelStreamingDelegates.h"
@@ -11,6 +12,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 #include "Stats/Stats.h"
+#include "Algo/ForEach.h"
 
 #if !WITH_EDITOR
 #include "Engine/World.h"
@@ -372,12 +374,49 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingTargetStateChanged(UWorl
 	}
 }
 
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+void ULevelStreamingProfilingSubsystem::RecordLevelStreamingCountsToCSV()
+{	
+	if (FCsvProfiler::Get()->IsCapturing())
+	{
+		int32 NumLevelsLoading = WorldLevelStreamingStats.LevelsLoading.Num();
+		int32 NumLevelsMakingVisible = 0;
+		Algo::ForEach(WorldLevelStreamingStats.LevelsMakingVisible, [&NumLevelsMakingVisible, this](const ULevelStreaming* LevelStreaming) { NumLevelsMakingVisible += GetWorld()->IsLevelMakingVisible(LevelStreaming->GetLoadedLevel()) ? 1 : 0; });
+		int32 NumLevelsMakingInvisible = WorldLevelStreamingStats.LevelsMakingInvisible.Num();
+
+		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsLoading, NumLevelsLoading, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsMakingVisible, NumLevelsMakingVisible, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsMakingInvisible, NumLevelsMakingInvisible, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsPendingPurge, FLevelStreamingGCHelper::GetNumLevelsPendingPurge(), ECsvCustomStatOp::Set);
+	}
+}
+#endif
+
 void ULevelStreamingProfilingSubsystem::OnLevelStreamingStateChanged(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LevelIfLoaded, ELevelStreamingState PrevState, ELevelStreamingState NewState)
 {
 	if (World != GetWorld())
 	{
 		return;
 	}
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	if (NewState != PrevState)
+	{
+		WorldLevelStreamingStats.Remove(StreamingLevel);
+		if (NewState == ELevelStreamingState::Loading)
+		{
+			WorldLevelStreamingStats.LevelsLoading.Add(StreamingLevel);
+		}
+		else if (NewState == ELevelStreamingState::MakingVisible)
+		{
+			WorldLevelStreamingStats.LevelsMakingVisible.Add(StreamingLevel);
+		}
+		else if (NewState == ELevelStreamingState::MakingInvisible)
+		{
+			WorldLevelStreamingStats.LevelsMakingInvisible.Add(StreamingLevel);
+		}
+	}
+#endif
 
 	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("OnLevelStreamingStateChanged: %s %s. %s -> %s (LoadedLevel: %s)"),
 		*StreamingLevel->GetName(), 

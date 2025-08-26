@@ -1958,23 +1958,10 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 
 	if (IsGameWorld() && FCsvProfiler::Get()->IsCapturing())
 	{
-		for (ULevelStreaming* LevelStreaming : StreamingLevels)
+		if (ULevelStreamingProfilingSubsystem* LevelStreamingProfilingSubsystem = GetSubsystem<ULevelStreamingProfilingSubsystem>())
 		{
-			switch (LevelStreaming->GetLevelStreamingStatus())
-			{
-			case LEVEL_Loading:
-				CSV_CUSTOM_STAT(LevelStreaming, NumLevelsLoading, 1, ECsvCustomStatOp::Accumulate);
-				break;
-			case LEVEL_MakingVisible:
-				CSV_CUSTOM_STAT(LevelStreaming, NumLevelsMakingVisible, 1, ECsvCustomStatOp::Accumulate);
-				break;
-			case LEVEL_MakingInvisible:
-				CSV_CUSTOM_STAT(LevelStreaming, NumLevelsMakingInvisible, 1, ECsvCustomStatOp::Accumulate);
-				break;
-			}
+			LevelStreamingProfilingSubsystem->RecordLevelStreamingCountsToCSV();
 		}
-
-		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsPendingPurge, FLevelStreamingGCHelper::GetNumLevelsPendingPurge(), ECsvCustomStatOp::Set);
 	}
 #endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 

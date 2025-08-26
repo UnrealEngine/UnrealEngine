@@ -9,6 +9,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/UObjectAnnotation.h"
 
 #include "LevelStreamingProfilingSubsystem.generated.h"
 
@@ -53,6 +54,10 @@ public:
 	// Access to tuning values set by cvars for other systems
 	/* Returns the squared distance (e.g. from world partition cell bounds) at which a level is considered to have streamed in too late. */
 	static ENGINE_API double GetLateStreamingDistanceSquared();
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	ENGINE_API void RecordLevelStreamingCountsToCSV();
+#endif
 
 protected:
 	// WorldSubsystem interface
@@ -196,6 +201,23 @@ private:
 
 	// Possibly-executing task dependend on our recorded stats. Cannot start recording again until this task is complete.
 	UE::Tasks::TTask<void> ReportWritingTask;
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	struct FWorldLevelStreamingStats
+	{
+		void Remove(const ULevelStreaming* StreamingLevel)
+		{
+			LevelsLoading.Remove(StreamingLevel);
+			LevelsMakingVisible.Remove(StreamingLevel);
+			LevelsMakingInvisible.Remove(StreamingLevel);
+		}
+		TSet<const ULevelStreaming*> LevelsLoading;
+		TSet<const ULevelStreaming*> LevelsMakingVisible;
+		TSet<const ULevelStreaming*> LevelsMakingInvisible;
+	};
+
+	FWorldLevelStreamingStats WorldLevelStreamingStats;
+#endif
 };
 
 
