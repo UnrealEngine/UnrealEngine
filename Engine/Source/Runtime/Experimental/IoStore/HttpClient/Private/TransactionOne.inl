@@ -866,15 +866,82 @@ public:
 	using DetailOne::FBody::FBody;
 };
 
-class FTransaction
-	: public FTransactionOne
+UPTRINT CreateTransactOne(FBuffer& Buffer)
 {
-	using FTransactionOne::FTransactionOne;
+	void* Ptr = FMemory::Malloc(sizeof(FTransactionOne), alignof(FTransactionOne));
+	new (Ptr) FTransactionOne(Buffer);
+	return UPTRINT(Ptr);
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FTransaction
+{
+public:
+#define TR_METHOD(x, ...) \
+	template <typename... Arg> auto x(Arg&&... Args) __VA_ARGS__ { \
+		return ((FTransactionOne*)this)->x(Forward<Arg>(Args)...); \
+	}
+	TR_METHOD(Begin)
+	TR_METHOD(AddHeader)
+	TR_METHOD(End)
+	TR_METHOD(TrySendRequest)
+	TR_METHOD(TryRecvResponse)
+	TR_METHOD(IsKeepAlive, const)
+	TR_METHOD(GetStatusCode, const)
+	TR_METHOD(GetStatusMessage, const)
+	TR_METHOD(GetContentLength, const)
+	TR_METHOD(IsChunked, const)
+	TR_METHOD(HasBody, const)
+	TR_METHOD(ReadHeaders, const)
+	TR_METHOD(GetRemaining, const)
+	TR_METHOD(TryRecv)
+#undef TR_METHOD
+
+private:
+	friend class FTransactRef;
+
+	void Destruct()
+	{
+		((FTransactionOne*)this)->~FTransactionOne();
+		FMemory::Free(this);
+	}
 };
 
-FTransaction* CreateTransactOne(FBuffer& Buffer)
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FTransactRef
 {
-	return new FTransaction(Buffer);
+public:
+						FTransactRef() = default;
+						~FTransactRef();
+						FTransactRef(UPTRINT Ptr) : Self(Ptr) {}
+						FTransactRef(FTransactRef&&) = delete;
+						FTransactRef(const FTransactRef&) = delete;
+	void				operator = (const FTransactRef& Rhs) = delete;
+	void				operator = (FTransactRef&& Rhs) { Swap(Self, Rhs.Self); };
+	const FTransaction*	operator -> () const	{ return Get(); }
+	FTransaction*		operator -> ()			{ return Get(); }
+	bool				IsValid() const			{ return Get() != nullptr; }
+	const FTransaction*	Get() const				{ return (FTransaction*)Self; }
+	FTransaction*		Get()					{ return (FTransaction*)Self; }
+
+
+private:
+	UPTRINT				Self = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FTransactRef::~FTransactRef()
+{
+	if (Self == 0)
+	{
+		return;
+	}
+
+	Get()->Destruct();
 }
 
 } // namespace UE::IoStore::HTTP

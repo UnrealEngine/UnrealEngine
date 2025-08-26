@@ -535,7 +535,7 @@ public:
 	FHttpPeer&		operator = (const FHttpPeer& Rhs) = delete;
 					FHttpPeer(FParams&& Params);
 	FOutcome		Handshake();
-	FTransaction*	Transact(FBuffer& Buffer);
+	FTransactRef	Transact(FBuffer& Buffer);
 	FOutcome		GetPendingTransactId();
 
 private:
@@ -587,15 +587,15 @@ FOutcome FHttpPeer::Handshake()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransaction* FHttpPeer::Transact(FBuffer& Buffer)
+FTransactRef FHttpPeer::Transact(FBuffer& Buffer)
 {
 	if (Proto == 1)
 	{
-		return CreateTransactOne(Buffer);
+		return FTransactRef(CreateTransactOne(Buffer));
 	}
 
 	check(!"unsupported");
-	return nullptr;
+	return FTransactRef();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

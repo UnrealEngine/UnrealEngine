@@ -153,7 +153,7 @@ private:
 	};
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
-	FTransaction*		Transaction = nullptr;
+	FTransactRef		Transaction;
 	FBuffer				Buffer;
 
 	struct FHeaderRecord
@@ -204,10 +204,6 @@ FActivity::FActivity(const FParams& Params)
 ////////////////////////////////////////////////////////////////////////////////
 FActivity::~FActivity()
 {
-	if (Transaction != nullptr)
-	{
-		delete Transaction;
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -329,8 +325,8 @@ FTransactId FActivity::GetTransactId() const
 const FTransaction* FActivity::GetTransaction() const
 {
 	check(State >= EState::Send && State <= EState::Completed);
-	check(Transaction != nullptr);
-	return Transaction;
+	check(Transaction.IsValid());
+	return Transaction.Get();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -411,7 +407,7 @@ const FStopwatch& FActivity::GetStopwatch() const
 FOutcome FActivity::Transact(FHttpPeer& Peer)
 {
 	Transaction = Peer.Transact(Buffer);
-	check(Transaction != nullptr);
+	check(Transaction.IsValid());
 
 	Transaction->Begin(GetMethod(), GetPath());
 

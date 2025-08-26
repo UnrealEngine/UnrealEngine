@@ -42,7 +42,7 @@ struct FActivityNode
 
 private:
 							FActivityNode(const FParams& Params);
-							~FActivityNode();
+							~FActivityNode() = default;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -150,6 +150,7 @@ FActivityNode* FActivityNode::Create(FParams& Params, FAnsiStringView Url, FCert
 ////////////////////////////////////////////////////////////////////////////////
 void FActivityNode::Destroy(FActivityNode* Ptr)
 {
+	Ptr->~FActivityNode();
 	FMemory::Free(Ptr);
 }
 
