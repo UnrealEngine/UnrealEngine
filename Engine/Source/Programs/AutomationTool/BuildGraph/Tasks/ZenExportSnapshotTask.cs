@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
@@ -413,7 +414,7 @@ namespace AutomationTool.Tasks
 			writer.WriteObjectEnd();
 		}
 
-		private static bool TryRunAndLogWithoutSpew(string app, string commandLine, bool ignoreFailure)
+		private static bool TryRunAndLogWithoutSpew(string app, string commandLine, bool ignoreFailure, out int exitCode)
 		{
 			ProcessResult.SpewFilterCallbackType silentOutputFilter = new ProcessResult.SpewFilterCallbackType(line =>
 				{
@@ -429,8 +430,12 @@ namespace AutomationTool.Tasks
 				{
 					Logger.LogWarning("{Text}", e.ToString());
 				}
+
+				exitCode = (int)e.ErrorCode;
 				return false;
 			}
+
+			exitCode = 0;
 			return true;
 		}
 
@@ -438,14 +443,20 @@ namespace AutomationTool.Tasks
 		{
 			int attemptLimit = 2;
 			int attempt = 0;
+			// increasingly long time to wait before retrying
+			int[] waitDurationWebSeconds = [60, 300, 900];
+
 			while (attempt < attemptLimit)
 			{
-				if (TryRunAndLogWithoutSpew(app, commandLine, false))
+				if (TryRunAndLogWithoutSpew(app, commandLine, false, out int exitCode))
 				{
 					return true;
 				}
-				Logger.LogWarning("Attempt {AttemptNum} of exporting the oplog failed, {Action}...", attempt + 1, attempt < (attemptLimit - 1) ? "retrying" : "abandoning");
 
+				bool isGatewayError = exitCode is 502 or 504;
+				int waitDuration = isGatewayError ? waitDurationWebSeconds[attempt] : 0;
+				Logger.LogWarning("Attempt {AttemptNum} of exporting the oplog failed, {Action}...", attempt + 1, attempt < (attemptLimit - 1) ? $"retrying after {waitDuration}s" : "abandoning");
+				Thread.Sleep(TimeSpan.FromSeconds(waitDuration));
 				attempt = attempt + 1;
 			}
 			return false;
@@ -691,7 +702,7 @@ namespace AutomationTool.Tasks
 
 					StringBuilder createProjectCommandline = new StringBuilder();
 					createProjectCommandline.AppendFormat("project-create --hosturl {0} {1}", _parameters.DestinationZenHost, projectName);
-					TryRunAndLogWithoutSpew(zenExe.FullName, createProjectCommandline.ToString(), true);
+					TryRunAndLogWithoutSpew(zenExe.FullName, createProjectCommandline.ToString(), true, out int _);
 
 					oplogExportCommandline.AppendFormat(" --zen {0}", _parameters.DestinationZenHost);
 

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
@@ -499,38 +500,81 @@ namespace AutomationTool.Tasks
 			metadata.Add("totalSize", totalSize);
 			string createdAtString = DateTime.UtcNow.ToString("O");
 			metadata.Add("createdAt", createdAtString);
-			
-			CbObjectId buildId = CbObjectId.NewObjectId();
-			CbObjectId partId = CbObjectId.NewObjectId();
 
-			FileReference? traceFile = null;
-			if (_parameters.EnableTracing)
-			{
-				// this is automatically uploaded as it's in the Saved folder
-				traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}-{partId}.utrace");
-			}
-
+			Uri? buildUri = null;
 			// set part name to default by default - should be exposed as a option to allow for uploading separate parts
 			string partName = "default";
 
-			BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, partName, partId, manifestFile, metadata, accessToken, new BuildUploader.BuildInfo
+			const int MaxAttempts = 3;
+			for (int countOfRetries = 0; countOfRetries < MaxAttempts; countOfRetries++)
 			{
-				Name = name.ToString(),
-				ProjectName = project,
-				Branch = streamId,
-				BaselineBranch = baselineBranch,
-				Platform = platform
-			}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force, verify: _parameters.Verify, verbose: _parameters.Verbose, boostWorkers: _parameters.BoostWorkers, traceFile: traceFile);
+				// generate new build and part ids for each attempt so that we do not continue to append to a broken build in case of a retry
+				CbObjectId buildId = CbObjectId.NewObjectId();
+				CbObjectId partId = CbObjectId.NewObjectId();
 
-			Uri buildUri = new Uri($"{descriptorHost}/api/v2/builds/{ns}/{bucketId}/{buildId}");
+				FileReference? traceFile = null;
+				if (_parameters.EnableTracing)
+				{
+					// this is automatically uploaded as it's in the Saved folder
+					traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}-{partId}.utrace");
+				}
 
-			try
-			{
-				await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, type, streamIdTyped, commitId, metadata);
+				try
+				{
+					BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, partName, partId, manifestFile, metadata, accessToken, new BuildUploader.BuildInfo
+					{
+						Name = name.ToString(),
+						ProjectName = project,
+						Branch = streamId,
+						BaselineBranch = baselineBranch,
+						Platform = platform
+					}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force, verify: _parameters.Verify, verbose: _parameters.Verbose, boostWorkers: _parameters.BoostWorkers, traceFile: traceFile);
+
+					buildUri = new Uri($"{descriptorHost}/api/v2/builds/{ns}/{bucketId}/{buildId}");
+
+					// command successful
+					break;
+				}	
+				catch (CommandUtils.CommandFailedException e)
+				{
+					// increasingly long time to wait before retrying
+					int[] waitDurationSeconds = [60, 300, 900];
+					int waitDuration = waitDurationSeconds[countOfRetries];
+					int exitCode = (int)e.ErrorCode;
+					if (exitCode is 502 or 504)
+					{
+						// zen returns http status code as exit codes if it had an issue
+						Logger.LogInformation("Http Status code {ExitCode} returned from zen. Waiting {WaitDuration}s before trying.", exitCode, waitDuration);
+						if (countOfRetries+1 == MaxAttempts)
+						{
+							// give up
+							Logger.LogError("Zen returned http status code {ExitCode} after {RetryAttempts} retries. Giving up.", exitCode, countOfRetries);
+							throw;
+						}
+						else
+						{
+							Thread.Sleep(TimeSpan.FromSeconds(waitDuration));
+							continue; // retry
+						}
+					}
+					else
+					{
+						Logger.LogWarning("Unknown exit code from zen when command failed: {ExitCode} . Not retrying.", exitCode);
+						throw;
+					}
+				}
 			}
-			catch (Exception ex)
+
+			if (buildUri != null)
 			{
-				Logger.LogWarning(ex, "Exception registering Horde artifact: {Message}", ex.Message);
+				try
+				{
+					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, type, streamIdTyped, commitId, metadata);
+				}
+				catch (Exception ex)
+				{
+					Logger.LogWarning(ex, "Exception registering Horde artifact: {Message}", ex.Message);
+				}
 			}
 		}
 
