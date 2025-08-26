@@ -22,6 +22,7 @@ class ITextInputMethodSystem;
 enum class FForceFeedbackChannelType;
 struct FForceFeedbackValues;
 struct FHapticFeedbackValues;
+class IModularFeature;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogWindowsDesktop, Log, All);
 

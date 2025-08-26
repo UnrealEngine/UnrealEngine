@@ -9,6 +9,8 @@
 #include "Android/AndroidJavaEnv.h"
 #endif
 
+class IModularFeature;
+
 namespace FAndroidAppEntry
 {
 	void PlatformInit();

@@ -8,6 +8,8 @@
 #include "Mac/MacTextInputMethodSystem.h"
 #include "GenericPlatform/IInputInterface.h"
 
+class IModularFeature;
+
 struct FDeferredMacEvent
 {
 	FDeferredMacEvent()

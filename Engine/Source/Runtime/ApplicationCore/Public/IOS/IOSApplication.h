@@ -6,6 +6,7 @@
 #include "GenericPlatform/GenericApplication.h"
 
 class FIOSWindow;
+class IModularFeature;
 
 class FIOSApplication : public GenericApplication
 {
