@@ -448,12 +448,12 @@ public:
 	 */
 	virtual void AddMetadata(const FString& InKey, const FString& InValue) = 0;
 
+	using TStringMap = TMap<FString, FString>;
 	/**
 	 * Copies this image's metadata to the caller's map.
 	 *
 	 * @param OutMetadata A copy of this image's metadata.
 	 */
-	using TStringMap = TMap<FString, FString>;
 	virtual void GetMetadata(TStringMap& OutMetadata) const = 0;
 
 public:
