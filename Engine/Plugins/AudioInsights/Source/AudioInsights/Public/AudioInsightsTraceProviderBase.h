@@ -15,11 +15,15 @@
 
 #if WITH_EDITOR
 #include "AudioDeviceManager.h"
+#include "Cache/AudioInsightsCacheManager.h"
+#include "Cache/IAudioCachedMessage.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
+	enum class ETimeControlMethod;
+
 	class FTraceProviderBase : public TraceServices::IProvider, public TraceServices::IEditableProvider
 	{
 	public:
@@ -73,6 +77,10 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) { ++LastMessageId; };
+		virtual void OnTimeControlMethodReset() { };
+
+		ETimeControlMethod GetTimeControlMethod() const;
+		void ResetTimeControlMethod();
 
 	protected:
 		class FTraceAnalyzerBase : public Trace::IAnalyzer
@@ -87,11 +95,27 @@ namespace UE::Audio::Insights
 			AUDIOINSIGHTS_API virtual bool OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 			AUDIOINSIGHTS_API virtual bool OnEventFailure(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 
+			AUDIOINSIGHTS_API bool ShouldIgnoreNewEvents() const;
+
 			template <typename TProviderType>
 			TProviderType& GetProvider()
 			{
 				return *StaticCastSharedRef<TProviderType>(Provider);
 			}
+
+#if WITH_EDITOR
+			template <TIsCacheableMessage T>
+			void CacheMessage(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
+				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+				TSharedPtr<T> Message = MakeShared<T>(Context);
+				CacheManager.AddMessageToCache(Message);
+
+				T MessageCopy = *Message;
+				OutMessageQueue.Enqueue(MoveTemp(MessageCopy));
+			}
+#endif // WITH_EDITOR
 
 		private:
 			TSharedRef<FTraceProviderBase> Provider;

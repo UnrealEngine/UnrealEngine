@@ -14,6 +14,7 @@ namespace UE::Audio::Insights
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		FAudioInsightsTimingViewExtender& AudioInsightsTimingViewExtender = AudioInsightsModule.GetTimingViewExtender();
 		AudioInsightsTimingViewExtender.OnTimingViewTimeMarkerChanged.AddRaw(this, &FTraceProviderBase::OnTimingViewTimeMarkerChanged);
+		AudioInsightsTimingViewExtender.OnTimeControlMethodReset.AddRaw(this, &FTraceProviderBase::OnTimeControlMethodReset);
 	}
 
 	FTraceProviderBase::~FTraceProviderBase()
@@ -23,6 +24,7 @@ namespace UE::Audio::Insights
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 			FAudioInsightsTimingViewExtender& AudioInsightsTimingViewExtender = AudioInsightsModule.GetTimingViewExtender();
 			AudioInsightsTimingViewExtender.OnTimingViewTimeMarkerChanged.RemoveAll(this);
+			AudioInsightsTimingViewExtender.OnTimeControlMethodReset.RemoveAll(this);
 		}
 	}
 
@@ -55,5 +57,22 @@ namespace UE::Audio::Insights
 		constexpr bool bEventSucceeded = false;
 		ensureAlwaysMsgf(bEventSucceeded, TEXT("'%s' TraceProvider's Analyzer message with RouteId '%u' event not handled"), *ProviderName, RouteId);
 		return bEventSucceeded;
+	}
+
+	bool FTraceProviderBase::FTraceAnalyzerBase::ShouldIgnoreNewEvents() const
+	{
+		return Provider->GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime;
+	}
+
+	ETimeControlMethod FTraceProviderBase::GetTimeControlMethod() const
+	{
+		const FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		return AudioInsightsModule.GetTimingViewExtender().GetTimeControlMethod();
+	}
+
+	void FTraceProviderBase::ResetTimeControlMethod()
+	{
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
 	}
 } // namespace UE::Audio::Insights
