@@ -149,7 +149,7 @@ struct FFreeBlock
 
 	uint16 BinSizeShifted;		// Size of the bins that this list points to >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT
 	uint8  PoolIndex;			// Index of this pool
-	uint8  Canary;				// Constant value of 0xe3
+	uint8  Canary;				// Constant value of 0xe7
 	uint32 NumFreeBins;			// Number of consecutive free bins here, at least 1.
 	uint32 NextFreeBlockIndex;	// Next free block or MAX_uint32
 };
