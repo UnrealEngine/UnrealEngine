@@ -906,7 +906,6 @@ namespace UE::NNERuntimeIREE
 						{
 							//Only set previous input binding once we successfully added 
 							//the input binding to the Inputs list
-							PreviousInputBindings[i] = { };
 							// These flags are added when creating a heap buffer. Source: iree\hal\allocator_heap.c:162
 							const iree_hal_memory_type_t HEAP_MEMORY_TYPE = IREE_HAL_MEMORY_TYPE_HOST_VISIBLE;
 							const iree_hal_buffer_usage_t HEAP_BUFFER_USAGE =
@@ -917,13 +916,14 @@ namespace UE::NNERuntimeIREE
 
 							iree_hal_buffer_t* Buffer = nullptr;
 							IREE_RETURN_IF_ERROR(
-								iree_hal_heap_buffer_wrap(DeviceAllocator,
+								iree_hal_heap_buffer_wrap(iree_hal_buffer_placement_undefined(),
 														  IREE_HAL_MEMORY_TYPE_DEVICE_LOCAL | HEAP_MEMORY_TYPE,
 														  IREE_HAL_MEMORY_ACCESS_READ,
 														  IREE_HAL_BUFFER_USAGE_DEFAULT | HEAP_BUFFER_USAGE,
 														  InInputBindings[i].SizeInBytes,
 														  iree_make_byte_span(InInputBindings[i].Data, InInputBindings[i].SizeInBytes),
 														  iree_hal_buffer_release_callback_null(),
+														  HostAllocator,
 														  &Buffer),
 								"heap buffer wrap failed");
 
@@ -1129,7 +1129,7 @@ namespace UE::NNERuntimeIREE
 					iree_string_view_t Identifier = iree_make_cstring_view("unreal");
 
 					iree_hal_device_t* Device = nullptr;
-					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(Identifier, iree_allocator_system(), Executables, &Device);
+					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(Identifier, Instance->GetHostAllocator(), Executables, &Device);
 					if (!iree_status_is_ok(Status))
 					{
 						UE_LOG(LogNNERuntimeIREE, Error, TEXT("Could not create IREE RDG device!"));
@@ -1152,6 +1152,11 @@ namespace UE::NNERuntimeIREE
 				iree_hal_allocator_t* GetDeviceAllocator() const
 				{
 					return iree_hal_device_allocator(Device);
+				}
+
+				iree_allocator_t GetHostAllocator()
+				{
+					return iree_hal_device_host_allocator(Device);
 				}
 
 			private:
@@ -1407,7 +1412,7 @@ namespace UE::NNERuntimeIREE
 						if (iree_status_is_ok(Status))
 						{
 							Status = IREE::HAL::RDG::BufferWrapRDG(
-								iree_allocator_system(),
+								Device->GetHostAllocator(),
 								Device->GetDeviceAllocator(),
 								MemoryType,
 								BufferAccess,
@@ -1439,7 +1444,7 @@ namespace UE::NNERuntimeIREE
 								IREEShape.Num(), IREEShape.GetData(),
 								UE::NNERuntimeIREE::Private::NNEToIREEType(InputTensorDescs[i].GetDataType()),
 								IREE_HAL_ENCODING_TYPE_DENSE_ROW_MAJOR,
-								iree_allocator_system(),
+								Device->GetHostAllocator(),
 								&IREEBufferView);
 						}
 

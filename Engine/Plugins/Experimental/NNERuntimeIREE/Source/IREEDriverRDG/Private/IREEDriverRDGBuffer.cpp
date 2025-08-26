@@ -27,7 +27,8 @@ public:
 
 		FBuffer* Buffer = nullptr;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*Buffer), (void**)&Buffer));
-		iree_hal_buffer_initialize(HostAllocator, DeviceAllocator, &Buffer->Base, AllocationSize, ByteOffset, ByteLength, MemoryType, AllowedAccess, AllowedUsage, &FBuffer::VTable, &Buffer->Base);
+		iree_hal_buffer_initialize(iree_hal_buffer_placement_undefined(), &Buffer->Base, AllocationSize, ByteOffset, ByteLength, MemoryType, AllowedAccess, AllowedUsage, &FBuffer::VTable, &Buffer->Base);
+		Buffer->HostAllocator = HostAllocator;
 		Buffer->PooledBuffer = PooledBuffer;
 		Buffer->UserReleaseCallback = UserReleaseCallback;
 
@@ -54,7 +55,8 @@ public:
 
 		FBuffer* Buffer = nullptr;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*Buffer), (void**)&Buffer));
-		iree_hal_buffer_initialize(HostAllocator, DeviceAllocator, &Buffer->Base, AllocationSize, ByteOffset, ByteLength, MemoryType, AllowedAccess, AllowedUsage, &FBuffer::VTable, &Buffer->Base);
+		iree_hal_buffer_initialize(iree_hal_buffer_placement_undefined(), &Buffer->Base, AllocationSize, ByteOffset, ByteLength, MemoryType, AllowedAccess, AllowedUsage, &FBuffer::VTable, &Buffer->Base);
+		Buffer->HostAllocator = HostAllocator;
 		Buffer->GraphBuilder = GraphBuilder;
 		Buffer->RDGBuffer = RDGBuffer;
 		Buffer->UserReleaseCallback = UserReleaseCallback;
@@ -137,7 +139,7 @@ private:
 			Buffer->PooledBuffer->Release();
 		}
 
-		iree_allocator_free(Buffer->Base.host_allocator, Buffer);
+		iree_allocator_free(Buffer->HostAllocator, Buffer);
 	}
 
 	static iree_status_t MapRange(iree_hal_buffer_t *BaseBuffer, iree_hal_mapping_mode_t MappingMode, iree_hal_memory_access_t MemoryAccess, iree_device_size_t LocalByteOffset, iree_device_size_t LocalByteLength, iree_hal_buffer_mapping_t* Mapping)
@@ -182,6 +184,8 @@ private:
 	static const iree_hal_buffer_vtable_t VTable;
 
 	iree_hal_buffer_t Base;
+	iree_allocator_t HostAllocator;
+
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 
 	FRDGBuilder* GraphBuilder = nullptr;

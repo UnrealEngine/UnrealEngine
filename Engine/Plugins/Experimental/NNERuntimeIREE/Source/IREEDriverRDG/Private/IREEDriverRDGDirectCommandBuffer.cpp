@@ -84,18 +84,20 @@ private:
 		return iree_ok_status();
 	}
 
-	static void BeginDebugGroup(iree_hal_command_buffer_t* BaseCommandBuffer, iree_string_view_t Label, iree_hal_label_color_t LabelColor, const iree_hal_label_location_t* Location)
+	static iree_status_t BeginDebugGroup(iree_hal_command_buffer_t* BaseCommandBuffer, iree_string_view_t Label, iree_hal_label_color_t LabelColor, const iree_hal_label_location_t* Location)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
+		return iree_ok_status();
 	}
 
-	static void EndDebugGroup(iree_hal_command_buffer_t* BaseCommandBuffer)
+	static iree_status_t EndDebugGroup(iree_hal_command_buffer_t* BaseCommandBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
+		return iree_ok_status();
 	}
 
 	static iree_status_t ExecutionBarrier(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_execution_stage_t SourceStageMask, iree_hal_execution_stage_t TargetStageMask, iree_hal_execution_barrier_flags_t Flags, iree_host_size_t MemoryBarrierCount, const iree_hal_memory_barrier_t* MemoryBarriers, iree_host_size_t BufferBarrierCount, const iree_hal_buffer_barrier_t* BufferBarriers)
@@ -130,15 +132,15 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t DiscardBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t BufferRef)
+	static iree_status_t AdviseBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t BufferRef, iree_hal_memory_advise_flags_t Flags, uint64_t Arg0, uint64_t Arg1)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
+		return iree_ok_status();
 	}
 
-	static iree_status_t FillBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t TargetRef, const void* Pattern, iree_device_size_t PatternLength)
+	static iree_status_t FillBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t TargetRef, const void* Pattern, iree_device_size_t PatternLength, iree_hal_fill_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
@@ -154,7 +156,7 @@ private:
 		const uint32 FillOffset = (uint32)TargetRef.offset;
 
 		check(FillOffset < BufferSize);
-		const uint32 FillLength = TargetRef.length == IREE_WHOLE_BUFFER ? BufferSize - FillOffset : (uint32)TargetRef.length;
+		const uint32 FillLength = TargetRef.length == IREE_HAL_WHOLE_BUFFER ? BufferSize - FillOffset : (uint32)TargetRef.length;
 
 		uint32 ShaderPattern = 0;
 
@@ -176,7 +178,7 @@ private:
 		return BuiltinExecutables::AddFillBufferPass(GraphBuilder, RDGBuffer, ShaderPattern, (uint32)PatternLength, FillOffset, FillLength);
 	}
 
-	static iree_status_t UpdateBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, const void* SourceBuffer, iree_host_size_t SourceOffset, iree_hal_buffer_ref_t TargetRef)
+	static iree_status_t UpdateBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, const void* SourceBuffer, iree_host_size_t SourceOffset, iree_hal_buffer_ref_t TargetRef, iree_hal_update_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
@@ -184,7 +186,7 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t CopyBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t SourceRef, iree_hal_buffer_ref_t TargetRef)
+	static iree_status_t CopyBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t SourceRef, iree_hal_buffer_ref_t TargetRef, iree_hal_copy_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s s 0x%x t 0x%x"), StringCast<TCHAR>(__FUNCTION__).Get(), (uint64)SourceRef.buffer, (uint64)TargetRef.buffer);
@@ -386,7 +388,7 @@ const iree_hal_command_buffer_vtable_t FDirectCommandBuffer::VTable =
 	.signal_event = FDirectCommandBuffer::SignalEvent,
 	.reset_event = FDirectCommandBuffer::ResetEvent,
 	.wait_events = FDirectCommandBuffer::WaitEvents,
-	.discard_buffer = FDirectCommandBuffer::DiscardBuffer,
+	.advise_buffer = FDirectCommandBuffer::AdviseBuffer,
 	.fill_buffer = FDirectCommandBuffer::FillBuffer,
 	.update_buffer = FDirectCommandBuffer::UpdateBuffer,
 	.copy_buffer = FDirectCommandBuffer::CopyBuffer,

@@ -25,6 +25,7 @@ typedef struct iree_hal_cuda_memory_pools_t {
   // Used for any host-visible/host-local memory types.
   CUmemoryPool other;
 
+  iree_hal_device_t* parent_device;
   const iree_hal_cuda_dynamic_symbols_t* cuda_symbols;
   iree_allocator_t host_allocator;
 
@@ -38,6 +39,7 @@ typedef struct iree_hal_cuda_memory_pools_t {
 
 // Initializes |out_pools| by configuring new CUDA memory pools.
 iree_status_t iree_hal_cuda_memory_pools_initialize(
+    iree_hal_device_t* parent_device,
     const iree_hal_cuda_dynamic_symbols_t* cuda_symbols, CUdevice cu_device,
     const iree_hal_cuda_memory_pooling_params_t* pooling_params,
     iree_allocator_t host_allocator,
@@ -62,14 +64,14 @@ iree_status_t iree_hal_cuda_memory_pools_trim(
 iree_status_t iree_hal_cuda_memory_pools_alloca(
     iree_hal_cuda_memory_pools_t* pools, CUstream stream,
     iree_hal_allocator_pool_t pool, iree_hal_buffer_params_t params,
-    iree_device_size_t allocation_size,
+    iree_device_size_t allocation_size, iree_hal_alloca_flags_t flags,
     iree_hal_buffer_t** IREE_RESTRICT out_buffer);
 
 // Asynchronously deallocates a buffer from its pool.
 // The deallocation will be stream-ordered on |stream|.
 iree_status_t iree_hal_cuda_memory_pools_dealloca(
     iree_hal_cuda_memory_pools_t* pools, CUstream stream,
-    iree_hal_buffer_t* buffer);
+    iree_hal_buffer_t* buffer, iree_hal_dealloca_flags_t flags);
 
 #ifdef __cplusplus
 }  // extern "C"

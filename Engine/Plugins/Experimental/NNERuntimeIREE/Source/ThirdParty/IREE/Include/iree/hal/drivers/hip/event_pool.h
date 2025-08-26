@@ -10,10 +10,6 @@
 #include "iree/base/api.h"
 #include "iree/hal/drivers/hip/dynamic_symbols.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif  // __cplusplus
-
 //===----------------------------------------------------------------------===//
 // iree_hal_hip_event_t
 //===----------------------------------------------------------------------===//
@@ -38,6 +34,10 @@ void iree_hal_hip_event_retain(iree_hal_hip_event_t* event);
 // |event| will be returned to its owning pool when the reference count is 0.
 void iree_hal_hip_event_release(iree_hal_hip_event_t* event);
 
+// Marks the event as exported, meaning it will not be returned to the
+// pool when it goes out of scope.
+iree_status_t iree_hal_hip_event_export(iree_hal_hip_event_t* event);
+
 //===----------------------------------------------------------------------===//
 // iree_hal_hip_event_pool_t
 //===----------------------------------------------------------------------===//
@@ -54,7 +54,7 @@ typedef struct iree_hal_hip_event_pool_t iree_hal_hip_event_pool_t;
 iree_status_t iree_hal_hip_event_pool_allocate(
     const iree_hal_hip_dynamic_symbols_t* symbols,
     iree_host_size_t available_capacity, iree_allocator_t host_allocator,
-    iree_hal_hip_event_pool_t** out_event_pool);
+    hipCtx_t device_context, iree_hal_hip_event_pool_t** out_event_pool);
 
 // Retains the given |event_pool| by increasing its reference count.
 void iree_hal_hip_event_pool_retain(iree_hal_hip_event_pool_t* event_pool);
@@ -73,8 +73,9 @@ iree_status_t iree_hal_hip_event_pool_acquire(
     iree_hal_hip_event_pool_t* event_pool, iree_host_size_t event_count,
     iree_hal_hip_event_t** out_events);
 
-#ifdef __cplusplus
-}  // extern "C"
-#endif  // __cplusplus
+// Imports an external hip_event_t to the pool.
+iree_status_t iree_hal_hip_event_pool_import(
+    iree_hal_hip_event_pool_t* event_pool, hipEvent_t event,
+    iree_hal_hip_event_t** out_event);
 
 #endif  // IREE_HAL_DRIVERS_HIP_EVENT_POOL_H_

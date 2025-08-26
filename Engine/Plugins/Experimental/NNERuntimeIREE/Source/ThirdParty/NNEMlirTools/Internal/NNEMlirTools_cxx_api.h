@@ -70,7 +70,7 @@ private:
 
 	}
 
-	// Move only
+	// Not copyable
 	Api(const Api&) = delete;
 	Api& operator=(const Api&) = delete;
 };
@@ -78,11 +78,11 @@ private:
 inline const NNEMlirApi* Api::ApiPtr = nullptr;
 
 // Overloaded Release methods, not possible with C API
-inline void Release(NNEMlirStatus Sts) noexcept { Api::Instance()->ReleaseStatus(Sts); }
-inline void Release(NNEMlirContext Ctx) noexcept { Api::Instance()->ReleaseContext(Ctx); }
-inline void Release(NNEMlirModule Mod) noexcept { Api::Instance()->ReleaseModule(Mod); }
-inline void Release(NNEMlirFunction Func) noexcept { Api::Instance()->ReleaseFunction(Func); }
-inline void Release(NNEMlirValue Val) noexcept { Api::Instance()->ReleaseValue(Val); }
+inline void Release(NNEMlirStatus Sts) { Api::Instance()->ReleaseStatus(Sts); }
+inline void Release(NNEMlirContext Ctx) { Api::Instance()->ReleaseContext(Ctx); }
+inline void Release(NNEMlirModule Mod) { Api::Instance()->ReleaseModule(Mod); }
+inline void Release(NNEMlirFunction Func) { Api::Instance()->ReleaseFunction(Func); }
+inline void Release(NNEMlirValue Val) { Api::Instance()->ReleaseValue(Val); }
 
 // Owning pointer holder for the underlying C Objects that is move-only. Similar to std::unique_ptr.
 template<class T>
@@ -147,7 +147,7 @@ public:
 	}
 
 	// True on success or false on error
-	explicit operator bool() const noexcept
+	explicit operator bool() const
 	{
 		return Api::Instance()->GetStatusCode(Get()) == NNEMLIR_SUCCESS;
 	}
@@ -271,8 +271,8 @@ public:
 		return Type ? Type : "";
 	}
 
-	// Get the complete type text, e.g. "tensor<4x16xf32>"
-	std::string GetTypeText() const {
+	// Get the shape type text, e.g. "4x16xf32"
+	std::string GetShapeTypeText() const {
 		const std::vector<int64_t> Shape  = GetShape();
 		const std::string ElementType = GetElementType();
 

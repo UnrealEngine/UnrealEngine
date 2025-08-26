@@ -206,10 +206,7 @@ private:
 			UE_LOG(LogIREEDriverRDG, Display, TEXT("Allocate heap buffer of size %d"), AllocationSize);
 #endif
 
-			void* HostPtr = nullptr;
-			IREE_RETURN_IF_ERROR(iree_allocator_malloc_aligned(Allocator->HostAllocator, AllocationSize, IREE_HAL_HEAP_BUFFER_ALIGNMENT, 0, (void**)&HostPtr));
-
-			Status = iree_hal_heap_buffer_wrap(BaseAllocator, Params->type, Params->access, Params->usage, AllocationSize, iree_make_byte_span(HostPtr, AllocationSize), UserReleaseCallback, OutBuffer);
+			Status = iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		}
 
 #if IREE_DRIVER_RDG_VERBOSITY == 1
