@@ -12,6 +12,7 @@
 #if (WITH_EDITOR || (IS_PROGRAM && PLATFORM_DESKTOP))
 	#include "PlatformInfo.h"
 #endif
+#include "Styling/DepthBarStyle.h"
 #include "Styling/ToolBarStyle.h"
 #include "Styling/SegmentedControlStyle.h"
 #include "Styling/StyleColors.h"
@@ -3246,12 +3247,39 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 	
 	// Viewport Depth Bar
 	{
-		Set("EditorViewport.DepthBar.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f));
-		Set("EditorViewport.DepthBar.Slice", new FSlateColorBrush(FStyleColors::Hover));
-		Set("EditorViewport.DepthBar.SliceHovered", new FSlateColorBrush(FStyleColors::Hover2));
-		Set("EditorViewport.DepthBar.SliceTop", new FSlateRoundedBoxBrush(FStyleColors::Hover2, FVector4(2.0f, 2.0f, 0.0f, 0.0f)));
-		Set("EditorViewport.DepthBar.SliceBottom", new FSlateRoundedBoxBrush(FStyleColors::Hover2, FVector4(0.0f, 0.0f, 2.0f, 2.0f)));
+		FDepthBarStyle DepthBarStyle = FDepthBarStyle()
+			.SetBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f))
+			.SetTrack(FSlateRoundedBoxBrush(FStyleColors::Input, 1.0f))
+			.SetSliceNormal(FSlateColorBrush(FStyleColors::Dropdown))
+			.SetSliceHovered(FSlateColorBrush(FStyleColors::Hover))
+			.SetSliceTopBrush(FSlateRoundedBoxBrush(FStyleColors::DropdownOutline, FVector4(2.0f, 2.0f, 0.0f, 0.0f)))
+			.SetSliceTopHovered(FSlateRoundedBoxBrush(FStyleColors::Hover2, FVector4(2.0f, 2.0f, 0.0f, 0.0f)))
+			.SetSliceBottom(FSlateRoundedBoxBrush(FStyleColors::DropdownOutline, FVector4(0.0f, 0.0f, 2.0f, 2.0f)))
+			.SetSliceBottomHovered(FSlateRoundedBoxBrush(FStyleColors::Hover2, FVector4(0.0f, 0.0f, 2.0f, 2.0f)))
+			.SetFarPlaneButtonBrush(IMAGE_BRUSH_SVG("Starship/MainToolbar/landscape", Icon16x16))
+			.SetNearPlaneButtonBrush(IMAGE_BRUSH_SVG("Starship/AssetIcons/Camera_16", Icon16x16))
+			.SetFarPlaneButtonPadding(FMargin(4.0f, 4.0f, 4.0f, 8.0f))
+			.SetNearPlaneButtonPadding(FMargin(4.0f, 8.0f, 4.0f, 0.0f))
+		;
+		Set("EditorViewport.DepthBar", DepthBarStyle);
 		
+		FToolBarStyle DepthBarToolbarStyle = GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised");
+		DepthBarToolbarStyle
+			.SetBackgroundPadding(FMargin(0.0f))
+			.SetButtonPadding(FMargin(2.0f, 4.0f))
+			.SetComboButtonPadding(FMargin(2.0f, 4.0f))
+			.SetSeparatorPadding(FMargin(2.0f, 4.0f))
+			.SetShowLabels(false)
+		;
+		
+		DepthBarToolbarStyle.ComboButtonStyle
+			.SetDownArrowImage(FSlateNoResource())
+			.SetDownArrowPadding(FMargin(0.0f))
+		;
+		
+		Set("EditorViewport.DepthBar.Toolbar", DepthBarToolbarStyle);
+		
+		Set("EditorViewport.DepthBar.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel, 8.0f, COLOR("555555FF"), 1.0f));
 		Set("EditorViewport.DepthBar.SelectionHighlight", new FSlateColorBrush(FSlateColor(COLOR("EBA20AFF"))));
 	}
 }
@@ -4927,6 +4955,10 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set( "EditorViewport.Bottom",      new IMAGE_BRUSH_SVG("Starship/Common/ViewBottom", Icon16x16 ) );
 		Set( "EditorViewport.Right",       new IMAGE_BRUSH_SVG("Starship/Common/ViewRight", Icon16x16 ) );
 		Set( "EditorViewport.Back",        new IMAGE_BRUSH_SVG("Starship/Common/ViewBack", Icon16x16 ) );
+		
+		Set( "EditorViewport.UseOrthographicClippingPlanes", new IMAGE_BRUSH_SVG("Starship/Common/MediaPlanes", Icon16x16) );
+		Set( "EditorViewport.OrthographicClippingSettings", new IMAGE_BRUSH_SVG("Starship/Common/tool-properties", Icon16x16) );
+		Set( "EditorViewport.DismissOrthographicClippingPlanes", new IMAGE_BRUSH_SVG("Starship/Common/cross-16", Icon16x16) );
 
 		Set("EditorViewport.ToggleStats", new IMAGE_BRUSH_SVG("Starship/Common/Statistics", Icon16x16));
 		Set("EditorViewport.ToggleFPS", new IMAGE_BRUSH_SVG("Starship/Common/FPS", Icon16x16));

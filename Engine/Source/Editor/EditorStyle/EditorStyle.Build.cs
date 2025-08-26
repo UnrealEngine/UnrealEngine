@@ -26,6 +26,7 @@ public class EditorStyle : ModuleRules
 			new string[] {
 				"SlateCore",
 				"UnrealEd",
+				"EditorFramework"
 			}
 		);
 

@@ -10,7 +10,6 @@
 
 namespace UE::EditorWidgets::Private
 {
-	constexpr float IndicatorExtraHover = 2.0f;
 	constexpr float MinIndicatorDifference = 2.0f;
 	
 	FText GetDistanceDisplayText(double Value)
@@ -45,12 +44,15 @@ void SDepthBar::Construct(const FArguments& InArgs)
 	OnNearPlaneChanged = InArgs._OnNearPlaneChanged;
 	OnFarPlaneChanged = InArgs._OnFarPlaneChanged;
 
-	BackgroundBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.Background");
-	SliceBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.Slice");
-	HoveredSliceBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SliceHovered");
-	HoveredSliceTopBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SliceTop");
-	HoveredSliceBottomBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SliceBottom");
-	
+	if (InArgs._Style)
+	{
+		Style = InArgs._Style;
+	}
+	else
+	{
+		Style = &FDepthBarStyle::GetDefault();
+	}
+
 	DepthIndicatorChildren.AddSlots(MoveTemp(const_cast<TArray<FDepthIndicatorSlot::FSlotArguments>&>(InArgs._Slots)));
 	
 	AddDepthLabelSlot()
@@ -58,7 +60,7 @@ void SDepthBar::Construct(const FArguments& InArgs)
 	.OnGetBarPosition_Lambda([](const FBarPositions& BarPositions) { return BarPositions.BarFarPlane; })
 	[
 		SNew(SBorder)
-		.BorderImage(BackgroundBrush)
+		.BorderImage(&Style->BackgroundBrush)
 		.Padding(6.0f, 2.0f)
 		.Visibility(this, &SDepthBar::GetFarPlaneLabelVisibility)
 		[
@@ -72,7 +74,7 @@ void SDepthBar::Construct(const FArguments& InArgs)
 	.OnGetBarPosition_Lambda([](const FBarPositions& BarPositions) { return BarPositions.BarNearPlane; })
 	[
 		SNew(SBorder)
-		.BorderImage(BackgroundBrush)
+		.BorderImage(&Style->BackgroundBrush)
 		.Padding(6.0f, 2.0f)
 		.Visibility(this, &SDepthBar::GetNearPlaneLabelVisibility)
 		[
@@ -88,21 +90,21 @@ FCursorReply SDepthBar::OnCursorQuery(const FGeometry& MyGeometry, const FPointe
 	
 	switch (DragTarget)
 	{
-		case EDragTarget::Far:
-		case EDragTarget::Near:
+		case EDragTarget::Far_Handle:
+		case EDragTarget::Near_Handle:
 			return FCursorReply::Cursor(EMouseCursor::ResizeUpDown);
 		case EDragTarget::Slice:
 			return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
 		default:
 			switch (HoverTarget)
 			{
-				case EDragTarget::Far:
-				case EDragTarget::Near:
+				case EDragTarget::Far_Handle:
+				case EDragTarget::Near_Handle:
 					return FCursorReply::Cursor(EMouseCursor::ResizeUpDown);
 				case EDragTarget::Slice:
 					return FCursorReply::Cursor(EMouseCursor::GrabHand);
 				default:
-					return FCursorReply::Unhandled();	
+					return FCursorReply::Cursor(EMouseCursor::Default);	
 			}
 	}
 }
@@ -128,7 +130,8 @@ FReply SDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 	if (HoverTarget != EDragTarget::None)
 	{
-		if (const FBarPositions* Positions = GetBarPositions(MyGeometry).GetPtrOrNull())
+		TOptional<FBarPositions> OptionalPositions = GetBarPositions(MyGeometry); 
+		if (const FBarPositions* Positions = OptionalPositions.GetPtrOrNull())
 		{
 			const FVector2f MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		
@@ -149,15 +152,17 @@ FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 {
 	using namespace UE::EditorWidgets::Private;
 
+	TOptional<FBarPositions> OptionalPositions = GetBarPositions(MyGeometry);
+
 	if (DragTarget != EDragTarget::None)
 	{
-		if (const FBarPositions* Positions = GetBarPositions(MyGeometry).GetPtrOrNull())
+		if (const FBarPositions* Positions = OptionalPositions.GetPtrOrNull())
 		{
 			const FVector2f MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			
 			if (Mode.Get() == EMode::Orthographic)
 			{
-				if (DragTarget == EDragTarget::Far)
+				if (DragTarget == EDragTarget::Far_Handle)
 				{
 					const float ClampedBarPosition = FMath::Clamp(MousePosition.Y, Positions->BarMin, Positions->BarNearPlane - MinIndicatorDifference);
 					
@@ -172,7 +177,7 @@ FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 					
 					return FReply::Handled();
 				}
-				if (DragTarget == EDragTarget::Near)
+				if (DragTarget == EDragTarget::Near_Handle)
 				{
 					const float ClampedBarPosition = FMath::Clamp(MousePosition.Y, Positions->BarFarPlane + MinIndicatorDifference, Positions->BarMax);
 					if (ClampedBarPosition == Positions->BarMax)
@@ -199,23 +204,33 @@ FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 			}
 		}
 	}
-	else if (const FBarPositions* Positions = GetBarPositions(MyGeometry).GetPtrOrNull())
+	else if (const FBarPositions* Positions = OptionalPositions.GetPtrOrNull())
 	{
 		const FVector2f MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		
-		const float HoverZone = SliderHeadHeight * 0.5f + IndicatorExtraHover;
+		const float SliderHeight = Style->SliceHandleSize.Y;
 		
-		if (MousePosition.Y >= Positions->BarFarPlane - HoverZone && MousePosition.Y < Positions->BarFarPlane + HoverZone)
+		const FMargin Inset = GetBarInset();
+		
+		if (MousePosition.Y > Style->Padding.Top && MousePosition.Y < Style->Padding.Top + Style->FarPlaneButtonPadding.GetTotalSpaceAlong<Orient_Vertical>() + Style->PlaneButtonSize.Y)
 		{
-			HoverTarget = EDragTarget::Far; 
+			HoverTarget = EDragTarget::Far_Button;
 		}
-		else if (MousePosition.Y >= Positions->BarNearPlane - HoverZone && MousePosition.Y < Positions->BarNearPlane + HoverZone)
+		else if (MousePosition.Y >= Positions->BarFarPlane - SliderHeight && MousePosition.Y < Positions->BarFarPlane)
 		{
-			HoverTarget = EDragTarget::Near;
+			HoverTarget = EDragTarget::Far_Handle; 
+		}
+		else if (MousePosition.Y >= Positions->BarNearPlane && MousePosition.Y < Positions->BarNearPlane + SliderHeight)
+		{
+			HoverTarget = EDragTarget::Near_Handle;
 		}
 		else if (MousePosition.Y > Positions->BarFarPlane && MousePosition.Y < Positions->BarNearPlane)
 		{
 			HoverTarget = EDragTarget::Slice;
+		}
+		else if (MousePosition.Y > MyGeometry.GetLocalSize().Y - Inset.Bottom)
+		{
+			HoverTarget = EDragTarget::Near_Button;
 		}
 		else
 		{
@@ -236,6 +251,21 @@ FReply SDepthBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 	return FReply::Unhandled();
 }
 
+FReply SDepthBar::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (HoverTarget == EDragTarget::Far_Button)
+	{
+		OnFarPlaneChanged.ExecuteIfBound(TOptional<double>());
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	if (HoverTarget == EDragTarget::Near_Button)
+	{
+		OnNearPlaneChanged.ExecuteIfBound(TOptional<double>());
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return FReply::Unhandled();
+}
+
 void SDepthBar::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SPanel::OnMouseLeave(MouseEvent);
@@ -248,10 +278,12 @@ void SDepthBar::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 void SDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
-	if (FBarPositions* BarPositions = GetBarPositions(AllottedGeometry).GetPtrOrNull())
+	TOptional<FBarPositions> OptionalPositions = GetBarPositions(AllottedGeometry); 
+	if (FBarPositions* BarPositions = OptionalPositions.GetPtrOrNull())
 	{
-		FMargin Inset = Padding.Get();
-	
+		FMargin Inset = GetBarInset();
+		const FVector2f Center = AllottedGeometry.GetLocalSize() * 0.5f;
+		
 		for (int32 ChildIndex = 0; ChildIndex < DepthIndicatorChildren.Num(); ++ChildIndex)
 		{
 			const FDepthIndicatorSlot& CurrentChild = GetDepthIndicatorSlot(ChildIndex);
@@ -268,18 +300,61 @@ void SDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedCh
 				const float BarMin = BarPositions->WorldToBarPosition(Min);
 				const float BarSize = FMath::Max(BarMin - BarMax, 1.0f);
 				
-				FVector2f Offset(Inset.Left, BarMax);
-				FVector2f BoundSize(AllottedGeometry.GetLocalSize().X - Inset.Left - Inset.Right, BarSize);
+				FVector2f Offset(Inset.Left, 0.0f);
+				FVector2f BoundSize(AllottedGeometry.GetLocalSize().X - Inset.GetTotalSpaceAlong<Orient_Horizontal>(), BarSize);
+				
 				FVector2f ChildDesiredSize = CurrentChild.GetWidget()->GetDesiredSize();
 				
+				const EHorizontalAlignment HorizontalAlignment = CurrentChild.GetHorizontalAlignment();
+				switch (HorizontalAlignment)
+				{
+				case HAlign_Left:
+				case HAlign_Fill:
+					Offset.X = Inset.Left;
+					break;
+				case HAlign_Right:
+					Offset.X = Inset.Right - ChildDesiredSize.X;
+					break;
+				case HAlign_Center:
+					Offset.X = Center.X - ChildDesiredSize.X * 0.5f;
+					break;
+				}
+				
+				const EVerticalAlignment VerticalAlignment = CurrentChild.GetVerticalAlignment(); 
+				switch (VerticalAlignment)
+				{
+				case VAlign_Top:
+					Offset.Y = BarMax - ChildDesiredSize.Y;
+					break;
+				case VAlign_Bottom:
+					Offset.Y = BarMin;
+					break;
+				case VAlign_Center:
+					Offset.Y = BarMax + (BarMin - BarMax) * 0.5f - ChildDesiredSize.Y * 0.5f;
+					break;
+				case VAlign_Fill:
+					Offset.Y = BarMax;
+					break;
+				}
+				
+				// Allow minimum child size to overstep the bounds
 				if (ChildDesiredSize.X > BoundSize.X)
 				{
 					Offset.X -= (ChildDesiredSize.X - BoundSize.X) * 0.5f;
 					BoundSize.X = ChildDesiredSize.X;
 				}
+				else if (HorizontalAlignment != HAlign_Fill)
+				{
+					BoundSize.X = ChildDesiredSize.X;
+				}
+				
 				if (ChildDesiredSize.Y > BoundSize.Y)
 				{
 					Offset.Y -= (ChildDesiredSize.Y - BoundSize.Y) * 0.5f;
+					BoundSize.Y = ChildDesiredSize.Y;
+				}
+				else if (VerticalAlignment != VAlign_Fill)
+				{
 					BoundSize.Y = ChildDesiredSize.Y;
 				}
 				
@@ -332,34 +407,91 @@ int32 SDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 {
 	using namespace UE::EditorWidgets::Private;
 
+	const FVector2f Center = AllottedGeometry.GetLocalSize() * 0.5f;
+
+	// Background
 	FSlateDrawElement::MakeBox(OutDrawElements,
 		LayerId++,
 		AllottedGeometry.ToPaintGeometry(),
-		BackgroundBrush,
+		&Style->BackgroundBrush,
 		ESlateDrawEffect::None,
-		BackgroundBrush->GetTint(InWidgetStyle)
+		Style->BackgroundBrush.GetTint(InWidgetStyle)
 	);
-
-	FMargin Inset = Padding.Get();
- 
-	if (const FBarPositions* BarPositions = GetBarPositions(AllottedGeometry).GetPtrOrNull())
+	
+	// Plane Buttons
 	{
-		const FSlateBrush* CurrentSliceBrush = HoverTarget == EDragTarget::Slice ? HoveredSliceBrush : SliceBrush;
+		const float PlaneButtonHorizontalInset = Center.X - Style->PlaneButtonSize.X * 0.5f;  
+	
+		FSlateDrawElement::MakeBox(OutDrawElements,
+			LayerId,
+			AllottedGeometry.MakeChild(
+				FVector2f(Style->PlaneButtonSize),
+				FSlateLayoutTransform(FVector2f(
+					PlaneButtonHorizontalInset,
+					Style->Padding.Top + Style->FarPlaneButtonPadding.Top
+				))
+			).ToPaintGeometry(),
+			&Style->FarPlaneButtonBrush,
+			ESlateDrawEffect::None,
+			(HoverTarget == EDragTarget::Far_Button ? Style->PlaneButtonHoveredColor : Style->PlaneButtonNormalColor).GetColor(InWidgetStyle)
+		);
+	
+		FSlateDrawElement::MakeBox(OutDrawElements,
+			LayerId,
+			AllottedGeometry.MakeChild(
+				FVector2f(Style->PlaneButtonSize),
+				FSlateLayoutTransform(FVector2f(
+					PlaneButtonHorizontalInset,
+					AllottedGeometry.GetLocalSize().Y - Style->PlaneButtonSize.Y - Style->Padding.Bottom - Style->NearPlaneButtonPadding.Bottom
+				))
+			).ToPaintGeometry(),
+			&Style->NearPlaneButtonBrush,
+			ESlateDrawEffect::None,
+			(HoverTarget == EDragTarget::Near_Button ? Style->PlaneButtonHoveredColor : Style->PlaneButtonNormalColor).GetColor(InWidgetStyle)
+		);
+	}
+	
+	// Bar slider
+	TOptional<FBarPositions> OptionalPositions = GetBarPositions(AllottedGeometry); 
+	if (const FBarPositions* BarPositions = OptionalPositions.GetPtrOrNull())
+	{
+		// Draw the track
+		FSlateDrawElement::MakeBox(OutDrawElements,
+			LayerId++,
+			AllottedGeometry.MakeChild(
+				FVector2f(Style->TrackWidth, BarPositions->BarMax - BarPositions->BarMin + Style->SliceHandleSize.Y * 2.0f),
+				FSlateLayoutTransform(FVector2f(
+					Center.X - Style->TrackWidth * 0.5f,
+					BarPositions->BarMin - Style->SliceHandleSize.Y
+				))
+			).ToPaintGeometry(),
+			&Style->TrackBrush,
+			ESlateDrawEffect::None,
+			Style->TrackBrush.GetTint(InWidgetStyle)
+		);
 
 		if (HoverTarget == EDragTarget::Slice)
 		{
 			LayerId = SPanel::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled) + 1;
 		}
+	
+		const FSlateBrush* CurrentSliceBrush = HoverTarget == EDragTarget::Slice ? &Style->SliceHoveredBrush : &Style->SliceNormalBrush;
+		FLinearColor SliceTint = CurrentSliceBrush->GetTint(InWidgetStyle);
+		if (HoverTarget == EDragTarget::Slice)
+		{
+			SliceTint.A = 0.5f;
+		}
 
+		// Draw the slice
 		FSlateDrawElement::MakeBox(OutDrawElements,
 			LayerId,
 			AllottedGeometry.MakeChild(
-				FVector2f(AllottedGeometry.GetLocalSize().X - Inset.Left - Inset.Right - SliderMargin * 2.0f, BarPositions->BarNearPlane - BarPositions->BarFarPlane),
-				FSlateLayoutTransform(FVector2f(Inset.Left + SliderMargin, BarPositions->BarFarPlane))
+				FVector2f(Style->SliceWidth, BarPositions->BarNearPlane - BarPositions->BarFarPlane),
+				FSlateLayoutTransform(FVector2f(Center.X - Style->SliceWidth * 0.5f, BarPositions->BarFarPlane))
 			).ToPaintGeometry(),
 			CurrentSliceBrush,
 			ESlateDrawEffect::None,
-			CurrentSliceBrush->GetTint(InWidgetStyle).CopyWithNewOpacity(0.7f)
+			SliceTint
 		);
 		
 		if (HoverTarget != EDragTarget::Slice)
@@ -367,27 +499,59 @@ int32 SDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 			LayerId = SPanel::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled) + 1;
 		}
 		
+		// Draw the slice handles
+		const FSlateBrush* TopBrush = HoverTarget == EDragTarget::Far_Handle ? &Style->SliceTopHoveredBrush : &Style->SliceTopBrush;
 		FSlateDrawElement::MakeBox(OutDrawElements,
 			++LayerId,
 			AllottedGeometry.MakeChild(
-				FVector2f(AllottedGeometry.GetLocalSize().X - Inset.Left - Inset.Right - SliderHeadMargin * 2.0f, SliderHeadHeight),
-				FSlateLayoutTransform(FVector2f(Inset.Left + SliderHeadMargin, BarPositions->BarFarPlane - SliderHeadHeight * 0.5f))
+				FVector2f(Style->SliceHandleSize),
+				FSlateLayoutTransform(FVector2f(Center.X - Style->SliceHandleSize.X * 0.5f, BarPositions->BarFarPlane - Style->SliceHandleSize.Y))
 			).ToPaintGeometry(),
-			HoveredSliceTopBrush,
+			TopBrush,
 			ESlateDrawEffect::None,
-			HoveredSliceTopBrush->GetTint(InWidgetStyle)
+			TopBrush->GetTint(InWidgetStyle)
 		);
 		
+		const FSlateBrush* BottomBrush = HoverTarget == EDragTarget::Near_Handle ? &Style->SliceBottomHoveredBrush : &Style->SliceBottomBrush;
 		FSlateDrawElement::MakeBox(OutDrawElements,
 			++LayerId,
 			AllottedGeometry.MakeChild(
-				FVector2f(AllottedGeometry.GetLocalSize().X - Inset.Left - Inset.Right - SliderHeadMargin * 2.0f, SliderHeadHeight),
-				FSlateLayoutTransform(FVector2f(Inset.Left + SliderHeadMargin, BarPositions->BarNearPlane - SliderHeadHeight * 0.5f))
+				FVector2f(Style->SliceHandleSize),
+				FSlateLayoutTransform(FVector2f(Center.X - Style->SliceHandleSize.X * 0.5f, BarPositions->BarNearPlane))
 			).ToPaintGeometry(),
-			HoveredSliceBottomBrush,
+			BottomBrush,
 			ESlateDrawEffect::None,
-			HoveredSliceBottomBrush->GetTint(InWidgetStyle)
+			BottomBrush->GetTint(InWidgetStyle)
 		);
+		
+		// Draw the "shades" over out-of-slice content
+		if (BarPositions->BarMin < BarPositions->BarFarPlane - Style->SliceHandleSize.Y)
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements,
+				LayerId,
+				AllottedGeometry.MakeChild(
+					FVector2f(AllottedGeometry.GetLocalSize().X, BarPositions->BarFarPlane - Style->SliceHandleSize.Y - BarPositions->BarMin),
+					FSlateLayoutTransform(FVector2f(0.0f, BarPositions->BarMin)
+				)).ToPaintGeometry(),
+				&Style->BackgroundBrush,
+				ESlateDrawEffect::None,
+				Style->BackgroundBrush.GetTint(InWidgetStyle).CopyWithNewOpacity(0.5f)
+			);
+		}
+		
+		if (BarPositions->BarMax > BarPositions->BarNearPlane + Style->SliceHandleSize.Y)
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements,
+				LayerId,
+				AllottedGeometry.MakeChild(
+					FVector2f(AllottedGeometry.GetLocalSize().X, BarPositions->BarMax - BarPositions->BarNearPlane - Style->SliceHandleSize.Y),
+					FSlateLayoutTransform(FVector2f(0.0f, BarPositions->BarNearPlane + Style->SliceHandleSize.Y)
+				)).ToPaintGeometry(),
+				&Style->BackgroundBrush,
+				ESlateDrawEffect::None,
+				Style->BackgroundBrush.GetTint(InWidgetStyle).CopyWithNewOpacity(0.5f)
+			);
+		}
 	}
 
 	return LayerId;
@@ -395,7 +559,24 @@ int32 SDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 
 FVector2D SDepthBar::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
-	return FVector2D(20.0, 800.0);
+	return FVector2D(Style->SliceWidth + Style->Padding.GetTotalSpaceAlong<Orient_Horizontal>(), 800.0);
+}
+
+FMargin SDepthBar::GetBarInset() const
+{
+	FMargin Inset = Style->Padding;
+	
+	// Allow space for the plane buttons & their paddings
+	Inset.Top += Style->PlaneButtonSize.Y;
+	Inset.Bottom += Style->PlaneButtonSize.Y;
+	Inset.Top += Style->FarPlaneButtonPadding.GetTotalSpaceAlong<Orient_Vertical>();
+	Inset.Bottom += Style->NearPlaneButtonPadding.GetTotalSpaceAlong<Orient_Vertical>();
+	
+	// Allow space for the top & bottom handles
+	Inset.Top += Style->SliceHandleSize.X;
+	Inset.Bottom += Style->SliceHandleSize.Y;
+	
+	return Inset;
 }
 
 TOptional<SDepthBar::FBarPositions> SDepthBar::GetBarPositions(const FGeometry& InGeometry) const
@@ -406,7 +587,7 @@ TOptional<SDepthBar::FBarPositions> SDepthBar::GetBarPositions(const FGeometry& 
 		return TOptional<FBarPositions>();
 	}
 	
-	const FMargin Inset = Padding.Get();
+	const FMargin Inset = GetBarInset();
 	
 	if (Mode.Get() == EMode::Orthographic)
 	{
@@ -511,21 +692,23 @@ double SDepthBar::FBarPositions::BarToAlignedPosition(float BarPosition) const
 
 EVisibility SDepthBar::GetFarPlaneLabelVisibility() const
 {
-	return HoverTarget == EDragTarget::Far || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
+	return HoverTarget == EDragTarget::Far_Handle || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SDepthBar::GetNearPlaneLabelVisibility() const
 {
-	return HoverTarget == EDragTarget::Near || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
+	return HoverTarget == EDragTarget::Near_Handle || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SDepthBar::GetFarPlaneText() const
 {
 	if (Mode.Get() == EMode::Orthographic)
 	{
-		if (const FDepthSpace* Space = DepthSpace.Get().GetPtrOrNull())
+		TOptional<FDepthSpace> OptionalDepthSpace = DepthSpace.Get();
+		if (const FDepthSpace* Space = OptionalDepthSpace.GetPtrOrNull())
 		{
-			if (const double* Far = FarPlane.Get().GetPtrOrNull())
+			TOptional<double> OptionalFarPlane = FarPlane.Get(); 
+			if (const double* Far = OptionalFarPlane.GetPtrOrNull())
 			{
 				const double RelativePosition = Space->AlignedToRelativePosition(*Far);
 				const double WorldPosition = Space->RelativeToBoundsPosition(RelativePosition);
@@ -542,9 +725,11 @@ FText SDepthBar::GetNearPlaneText() const
 {
 	if (Mode.Get() == EMode::Orthographic)
 	{
-		if (const FDepthSpace* Space = DepthSpace.Get().GetPtrOrNull())
+		TOptional<FDepthSpace> OptionalDepthSpace = DepthSpace.Get();
+		if (const FDepthSpace* Space = OptionalDepthSpace.GetPtrOrNull())
 		{
-			if (const double* Near = NearPlane.Get().GetPtrOrNull())
+			TOptional<double> OptionalNearPlane = NearPlane.Get(); 
+			if (const double* Near = OptionalNearPlane.GetPtrOrNull())
 			{
 				const double RelativePosition = Space->AlignedToRelativePosition(*Near);
 				const double WorldPosition = Space->RelativeToBoundsPosition(RelativePosition);

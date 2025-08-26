@@ -271,6 +271,11 @@ protected:
 	 * Called when the user wants to focus the viewport to the current selection
 	 */
 	virtual void OnFocusViewportToSelection(){}
+
+	/**
+	 * Creates the viewport depth bar and any containing widgets
+	 */
+	TSharedPtr<SWidget> BuildViewportDepthBar();
 	
 	/**
 	 * Called when enabling or disabling the depth bar.
@@ -403,7 +408,7 @@ private:
 	void OnDepthBarFarPlaneChanged(const TOptional<double>& InFarPlane);
 	
 	/** Reset the depth bar back to the default state. */
-	FReply DismissDepthBar();
+	void DismissDepthBar();
 
 private:
 	/** The handle to the active timer */

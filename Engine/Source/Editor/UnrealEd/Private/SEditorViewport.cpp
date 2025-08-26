@@ -38,6 +38,7 @@
 #include "LevelEditorViewport.h"
 #include "Viewports/SDepthBar.h"
 #include "SEditorViewportGridPanel.h"
+#include "ToolMenus.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/Input/SButton.h"
 
@@ -45,7 +46,7 @@
 
 static TAutoConsoleVariable<float> CVarEditorViewportDepthBarMinSpace(
 	TEXT("r.Editor.DepthBarMinSpace"),
-	600.0f,
+	500.0f,
 	TEXT("The minimum vertical space to show the depth bar. Defaults to 600."),
 	ECVF_Default);
 
@@ -292,47 +293,20 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	}
 	// clang-format on
 	
-	ViewportOverlay->AddSlot()
-	.HAlign(HAlign_Right)	
-	.VAlign(VAlign_Fill)
-	[
-		SNew(SBox)
-		.Padding(0.0f, 100.0f, 6.0f, 100.0f)
-		.Visibility(this, &SEditorViewport::OnGetDepthBarVisibility)
+	if (TSharedPtr<SWidget> DepthBarWidget = BuildViewportDepthBar())
+	{
+		ViewportOverlay->AddSlot()
+		.HAlign(HAlign_Right)	
+		.VAlign(VAlign_Fill)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
+			SNew(SBox)
+			.Padding(0.0f, 100.0f, 6.0f, 100.0f)
+			.Visibility(this, &SEditorViewport::OnGetDepthBarVisibility)
 			[
-				SAssignNew(DepthBar, SDepthBar)
-				.Mode(this, &SEditorViewport::GetDepthBarMode)
-				.DepthSpace(this, &SEditorViewport::GetDepthBarSpace)
-				.NearPlane(this, &SEditorViewport::GetDepthBarNearPlane)
-				.FarPlane(this, &SEditorViewport::GetDepthBarFarPlane)
-				.OnNearPlaneChanged(this, &SEditorViewport::OnDepthBarNearPlaneChanged)
-				.OnFarPlaneChanged(this, &SEditorViewport::OnDepthBarFarPlaneChanged)
+				DepthBarWidget.ToSharedRef()
 			]
-			+ SVerticalBox::Slot()
-			.Padding(0.0f, 6.0f, 0.0f, 0.0f)
-			.AutoHeight()
-			[
-				SNew(SButton)
-				.OnClicked(this, &SEditorViewport::DismissDepthBar)
-				.ToolTipText(LOCTEXT("ResetViewportDepth", "Reset Viewport Depth"))
-				.ContentPadding(FMargin(4.0f))
-				.NormalPaddingOverride(FMargin(0.0f))
-				.PressedPaddingOverride(FMargin(0.0f))
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::GetBrush("Cross"))
-					.DesiredSizeOverride(FVector2D(12.0f, 12.0f))
-				]
-			]
-		]
-	];
-
+		];
+	}
 	
 	PopulateViewportOverlays(ViewportOverlay.ToSharedRef());
 
@@ -606,6 +580,11 @@ void SEditorViewport::BindCommands()
 		FCanExecuteAction::CreateSP( this, &SEditorViewport::CanUseDepthBar ),
 		FIsActionChecked::CreateSP( this, &SEditorViewport::IsDepthBarActive )
 		);
+		
+	CommandListRef.MapAction(
+		Commands.DismissOrthographicClippingPlanes,
+		FExecuteAction::CreateSP( this, &SEditorViewport::DismissDepthBar )
+		);
 	
 	CommandListRef.MapAction(
 		Commands.SurfaceSnapping,
@@ -816,12 +795,11 @@ void SEditorViewport::OnDepthBarFarPlaneChanged(const TOptional<double>& InFarPl
 	Client->Invalidate();
 }
 
-FReply SEditorViewport::DismissDepthBar()
+void SEditorViewport::DismissDepthBar()
 {
 	Client->SetOrthographicFarPlaneOverride(TOptional<double>());
 	Client->SetOrthographicNearPlaneOverride(TOptional<double>());
 	bShowDepthBar = false;
-	return FReply::Handled();
 }
 
 void SEditorViewport::OnToggleRealtime()
@@ -1168,6 +1146,55 @@ void SEditorViewport::OnCycleCoordinateSystem()
 	}
 
 	Client->SetWidgetCoordSystemSpace( (ECoordSystem)CoordSystemAsInt );
+}
+
+TSharedPtr<SWidget> SEditorViewport::BuildViewportDepthBar()
+{
+	const FName MenuName = "EditorViewportDepthBarMenu";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+	{
+		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::VerticalToolBar);
+		Menu->StyleName = "EditorViewport.DepthBar.Toolbar";
+	
+		FToolMenuSection& Actions = Menu->AddSection("Actions");
+		Actions.AddSeparator("Start");
+		Actions.AddEntry(UE::UnrealEd::CreateOrthographicClippingPlanesSubmenu());
+		
+		FToolMenuSection& EndSection = Menu->AddSection("End", {}, FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+		EndSection.AddMenuEntry(FEditorViewportCommands::Get().DismissOrthographicClippingPlanes);
+	}
+	
+	FToolMenuContext Context;
+	
+	UUnrealEdViewportToolbarContext* ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+	Context.AddObject(ContextObject);
+	
+	Context.AppendCommandList(GetCommandList());
+	
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("EditorViewport.DepthBar.Background"))
+		.Padding(3.0f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(DepthBar, SDepthBar)
+				.Style(FAppStyle::Get(), "EditorViewport.DepthBar")
+				.Mode(this, &SEditorViewport::GetDepthBarMode)
+				.DepthSpace(this, &SEditorViewport::GetDepthBarSpace)
+				.NearPlane(this, &SEditorViewport::GetDepthBarNearPlane)
+				.FarPlane(this, &SEditorViewport::GetDepthBarFarPlane)
+				.OnNearPlaneChanged(this, &SEditorViewport::OnDepthBarNearPlaneChanged)
+				.OnFarPlaneChanged(this, &SEditorViewport::OnDepthBarFarPlaneChanged)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				UToolMenus::Get()->GenerateWidget(MenuName, Context)
+			]
+		];
 }
 
 void SEditorViewport::OnToggleUseDepthBar()

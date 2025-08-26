@@ -230,6 +230,7 @@ public:
 	TSharedPtr< FUICommandInfo > FocusOutlinerToContextFolder;
 	
 	TSharedPtr<FUICommandInfo> UseOrthographicClippingPlanes;
+	TSharedPtr<FUICommandInfo> DismissOrthographicClippingPlanes;
 
 	/** Toggle automatic exposure */
 	TSharedPtr< FUICommandInfo > ToggleAutoExposure;

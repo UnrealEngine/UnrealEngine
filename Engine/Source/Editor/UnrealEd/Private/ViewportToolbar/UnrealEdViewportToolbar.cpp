@@ -793,7 +793,7 @@ public:
 		[
 			SNew(SBox)
 			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
-			.WidthOverride(100.0f)
+			.HAlign(HAlign_Right)
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
@@ -808,6 +808,7 @@ public:
 					.Value(this, &SOrthographicViewPlaneSlider::GetValue)
 					.OnValueChanged(this, &SOrthographicViewPlaneSlider::OnValueChanged)
 					.MaxFractionalDigits(2)
+					.MinDesiredWidth(100)
 				]
 			]
 		];
@@ -4320,10 +4321,15 @@ FToolMenuEntry CreateOrthographicClippingPlanesSubmenu()
 				Viewport->GetViewportClient(),
 				UE::UnrealEd::Private::SOrthographicViewPlaneSlider::EMode::Near
 			);
+				
+			FToolMenuEntry& FarPlaneEntry = ClippingSection.AddEntry(FToolMenuEntry::InitWidget("FarPlane", FarSlider, LOCTEXT("OrthoFarPlaneLabel", "Far Clip Location")));
+			FarPlaneEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FarViewPlane");
 			
-			ClippingSection.AddEntry(FToolMenuEntry::InitWidget("FarPlane", FarSlider, LOCTEXT("OrthoFarPlaneLabel", "Far Plane")));
-			ClippingSection.AddEntry(FToolMenuEntry::InitWidget("NearPlane", NearSlider, LOCTEXT("OrthoNearPlaneLabel", "Near Plane")));
-		})
+			FToolMenuEntry& NearPlaneEntry = ClippingSection.AddEntry(FToolMenuEntry::InitWidget("NearPlane", NearSlider, LOCTEXT("OrthoNearPlaneLabel", "Near Clip Location")));
+			NearPlaneEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
+		}),
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.OrthographicClippingSettings")	
 	);
 }
 

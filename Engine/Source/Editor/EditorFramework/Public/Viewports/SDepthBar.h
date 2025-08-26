@@ -6,6 +6,9 @@
 #include "SlotBase.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Layout/Children.h"
+#include "Styling/DepthBarStyle.h"
+#include "Styling/ISlateStyle.h"
+#include "Styling/SlateWidgetStyleAsset.h"
 
 /**
  * A bar that allows for visualization and manipulation of a viewport's depth
@@ -59,11 +62,11 @@ public:
 	/**
 	 * A slot that is placed along the depth bar, representing a range within the depth space
 	 */
-	class FDepthIndicatorSlot : public TSlotBase<FDepthIndicatorSlot>
+	class FDepthIndicatorSlot : public TBasicLayoutWidgetSlot<FDepthIndicatorSlot>
 	{
 	public:
 	
-		SLATE_SLOT_BEGIN_ARGS(FDepthIndicatorSlot, TSlotBase<FDepthIndicatorSlot>)
+		SLATE_SLOT_BEGIN_ARGS(FDepthIndicatorSlot, TBasicLayoutWidgetSlot<FDepthIndicatorSlot>)
 			/** Determines where in the bar the slot's contents appear. */
 			SLATE_ATTRIBUTE(FBoxSphereBounds, Bounds)
 		SLATE_SLOT_END_ARGS()
@@ -75,7 +78,7 @@ public:
 		
 		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 		{
-			TSlotBase<FDepthIndicatorSlot>::Construct(SlotOwner, MoveTemp(InArgs));
+			TBasicLayoutWidgetSlot<FDepthIndicatorSlot>::Construct(SlotOwner, MoveTemp(InArgs));
 			Bounds = InArgs._Bounds;
 		}
 		
@@ -104,6 +107,8 @@ public:
 		SLATE_EVENT(FOnDepthChanged, OnFarPlaneChanged)
 		
 		SLATE_SLOT_ARGUMENT(SDepthBar::FDepthIndicatorSlot, Slots)
+		
+		SLATE_STYLE_ARGUMENT(FDepthBarStyle, Style)
 	SLATE_END_ARGS()
 	
 	using FScopedWidgetDepthIndicatorSlotArguments = TPanelChildren<FDepthIndicatorSlot>::FScopedWidgetSlotArguments;
@@ -125,10 +130,6 @@ public:
 		: DepthIndicatorChildren(this)
 		, DepthLabelChildren(this)
 		, AllChildren(this)
-		, Padding(FMargin(0.0f, 4.0f))
-		, SliderMargin(4.0f)
-		, SliderHeadMargin(2.0f)
-		, SliderHeadHeight(3.0f)
 	{
 		AllChildren.AddChildren(DepthIndicatorChildren);
 		AllChildren.AddChildren(DepthLabelChildren);
@@ -142,6 +143,7 @@ public:
 	EDITORFRAMEWORK_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	EDITORFRAMEWORK_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	EDITORFRAMEWORK_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	EDITORFRAMEWORK_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 	EDITORFRAMEWORK_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	
 protected:
@@ -155,7 +157,9 @@ private:
 	{
 		FDepthSpace DepthSpace;
 	
+		/** The Top of the bar (i.e. the far plane max) */
 		float BarMin;
+		/** The Bottom of the bar (i.e. the near plane min) */
 		float BarMax;
 		
 		float BarFarPlane;
@@ -217,6 +221,9 @@ private:
 		return FScopedWidgetDepthLabelSlotArguments(MakeUnique<FDepthLabelSlot>(), this->DepthLabelChildren, Index);
 	}
 
+	/** Gets the inset space where bar drawing occurs */
+	FMargin GetBarInset() const;
+	
 	TOptional<FBarPositions> GetBarPositions(const FGeometry& InGeometry) const;
 	
 	EVisibility GetFarPlaneLabelVisibility() const;
@@ -231,15 +238,18 @@ private:
 	enum class EDragTarget
 	{
 		None,
-		Near,
-		Far,
+		
+		Near_Button,
+		Far_Button,
+		
+		Near_Handle,
+		Far_Handle,
 		Slice
 	};
 	EDragTarget HoverTarget = EDragTarget::None;
 	EDragTarget DragTarget = EDragTarget::None;
 	float DragOffset = 0.0f;
 	
-	TAttribute<FMargin> Padding;
 	TAttribute<EMode> Mode;
 	TAttribute<TOptional<FDepthSpace>> DepthSpace;
 	TAttribute<TOptional<double>> NearPlane;
@@ -247,14 +257,6 @@ private:
 	FOnDepthChanged OnNearPlaneChanged;
 	FOnDepthChanged OnFarPlaneChanged;
 	
-	float SliderMargin;
-	float SliderHeadMargin;
-	float SliderHeadHeight;
-	
-	const FSlateBrush* BackgroundBrush = nullptr;
-	const FSlateBrush* SliceBrush = nullptr;
-	const FSlateBrush* HoveredSliceBrush = nullptr;
-	const FSlateBrush* HoveredSliceTopBrush = nullptr;
-	const FSlateBrush* HoveredSliceBottomBrush = nullptr;
+	const FDepthBarStyle* Style = nullptr;
 };
 

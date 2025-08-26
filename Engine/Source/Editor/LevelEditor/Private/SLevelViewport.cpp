@@ -3642,11 +3642,12 @@ void SLevelViewport::OnElementSelectionChanged(const UTypedElementSelectionSet* 
 				
 			DepthBar->AddDepthIndicatorSlot()
 			.Bounds(Bounds)
+			.HAlign(HAlign_Center)
 			[
 				SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SelectionHighlight"))
 				.ToolTipText(DisplayName)
-				.DesiredSizeOverride(FVector2d(4, 4))
+				.DesiredSizeOverride(FVector2d(8, 4))
 			];
 		}
 	}
