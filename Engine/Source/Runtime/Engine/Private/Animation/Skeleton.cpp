@@ -2232,14 +2232,12 @@ void USkeleton::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 
 UBlendProfile* USkeleton::GetBlendProfile(const FName& InProfileName)
 {
-	TObjectPtr<UBlendProfile>* FoundProfile = BlendProfiles.FindByPredicate([InProfileName](const UBlendProfile* Profile)
+	for (const TObjectPtr<UBlendProfile>& Profile : BlendProfiles)
 	{
-		return Profile->GetFName() == InProfileName;
-	});
-
-	if(FoundProfile)
-	{
-		return *FoundProfile;
+		if (Profile->GetFName() == InProfileName)
+		{
+			return Profile;
+		}
 	}
 	return nullptr;
 }
