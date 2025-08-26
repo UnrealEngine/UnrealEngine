@@ -60,6 +60,11 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 -(void)ConfigureFirebase
 {
     [FIRApp configure];
+	
+#if !UE_BUILD_SHIPPING
+	NSString* currentProjectID = [[[FIRApp defaultApp] options] GCMSenderID];
+	NSLog(@"Firebase configured for project %@", currentProjectID);
+#endif
 }
 
 -(void)ConfigureFirebaseWithCustomFile : (NSString*)fileName fileExtension:(NSString*)ext
@@ -81,6 +86,11 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 		else
 		{
 			[FIRApp configureWithOptions:options];
+			
+#if !UE_BUILD_SHIPPING
+	NSString* currentProjectID = [[[FIRApp defaultApp] options] GCMSenderID];
+	NSLog(@"Firebase configured using custom config for project %@", currentProjectID);
+#endif
 		}
 	}
 }

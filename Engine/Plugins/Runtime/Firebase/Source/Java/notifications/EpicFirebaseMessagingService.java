@@ -418,6 +418,10 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 	public static void EnsureFirebaseIsInitialized(@NonNull Context context) {
 		if (FirebaseApp.getApps(context).isEmpty()) {
 			FirebaseApp.initializeApp(context);
+			if (!GameActivity.IS_SHIPPING_CONFIG)
+			{
+				Log.debug("Initialized Firebase for project : " + FirebaseApp.getInstance().getOptions().getGcmSenderId());
+			}
 		}
 	}
 
@@ -483,6 +487,11 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 			FirebaseOptions options = optionsBuilder.build();
 
 			FirebaseApp.initializeApp(context, options);
+
+			if (!GameActivity.IS_SHIPPING_CONFIG)
+			{
+				Log.debug("Initialized Firebase with custom file for project : " + FirebaseApp.getInstance().getOptions().getGcmSenderId());
+			}
 		}
 		catch(Exception e)
 		{
