@@ -834,7 +834,7 @@ namespace AutomationTool
 
 		public virtual bool PublishSymbols(DirectoryReference SymbolStoreDirectory, List<FileReference> Files,
 			bool bIndexSources, List<FileReference> SourceFiles,
-			string Product, string Branch, int Change, string BuildVersion = null)
+			string Product, string Branch, int Change, string BuildVersion = null, string VFSMapping = null)
 		{
 			Logger.LogWarning("PublishSymbols() has not been implemented for {Arg0}", PlatformType.ToString());
 			return false;
