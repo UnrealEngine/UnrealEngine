@@ -766,7 +766,7 @@ namespace PCGDataTypeRegistry
 					TypeUnion = FPCGDataTypeBaseId::Construct<FPCGDataTypeInfo>();
 				}
 
-				return PCGDataTypeRegistry::CallFunction(InId, InContainerSingleType, bSuccess, InArgs...);
+				return PCGDataTypeRegistry::CallFunction(TypeUnion, InContainerSingleType, bSuccess, InArgs...);
 			}
 			else
 			{
