@@ -41,7 +41,7 @@ public:
 	const UObject* GetWorldContext() const { return InstantiationOuter.Get(); }
 
 	virtual verse::task_group* GetTaskGroup() = 0;
-	virtual size_t GetNumActiveTasks() const = 0;
+	virtual bool HasActiveTasks() const = 0;
 	virtual void Terminate() = 0;
 	virtual void ResetTerminationState() = 0;
 
