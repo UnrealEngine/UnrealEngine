@@ -118,7 +118,7 @@ public:
 			TextureCubeRHI = ProxiedResource->GetTextureCubeRHI();
 			TextureRHI = TextureCubeRHI;
 			SamplerStateRHI = ProxiedResource->SamplerStateRHI;
-			RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
+			RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 			return;
 		}
 
@@ -145,10 +145,10 @@ public:
 			.SetClassName(ClassName)
 			.SetOwnerName(GetOwnerName());
 
-		TextureCubeRHI = RHICreateTexture(Desc);
+		TextureCubeRHI = RHICmdList.CreateTexture(Desc);
 		TextureRHI = TextureCubeRHI;
 
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
+		RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 
 		// Read the mip-levels into the RHI texture.
 		const int32 FirstMipTailIndex = Owner->GetNumMips() - FMath::Max(1, Owner->GetPlatformData()->GetNumMipsInTail());
@@ -183,7 +183,7 @@ public:
 	{
 		DEC_DWORD_STAT_BY(STAT_TextureMemory, TextureSize);
 		DEC_DWORD_STAT_FNAME_BY(LODGroupStatName, TextureSize);
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+		RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 		TextureCubeRHI.SafeRelease();
 		FTextureResource::ReleaseRHI();
 	}

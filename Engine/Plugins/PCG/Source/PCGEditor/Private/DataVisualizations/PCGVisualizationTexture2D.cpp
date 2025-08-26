@@ -25,7 +25,7 @@ namespace PCGVisTexture2DHelpers
 			FRHITextureCreateDesc::Create2D(TEXT("PCGDummyTexture"), 1, 1, PF_G8)
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
-		FTextureRHIRef DummyTexture = RHICreateTexture(DummyTextureDesc);
+		FTextureRHIRef DummyTexture = RHICmdList.CreateTexture(DummyTextureDesc);
 
 		{
 			uint32 DestStride;
@@ -90,7 +90,7 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 			.SetFlags(SourceDesc.Flags)
 			.SetInitialState(ERHIAccess::CopyDest);
 
-		TextureRHI = RHICreateTexture(CreateDesc);
+		TextureRHI = RHICmdList.CreateTexture(CreateDesc);
 
 		// Prepare to copy the source texture.
 		RHICmdList.Transition(FRHITransitionInfo(SourceTextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc));
@@ -110,14 +110,14 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 
 	SamplerStateRHI = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-	RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
+	RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 }
 
 void FPCGVisualizationTexture2DResource::ReleaseRHI()
 {
 	if (Owner)
 	{
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+		RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 	}
 
 	FTextureResource::ReleaseRHI();

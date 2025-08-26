@@ -5532,14 +5532,22 @@ inline FRHICommandListImmediate& FRHICommandListExecutor::GetImmediateCommandLis
 	return GRHICommandList.CommandListImmediate;
 }
 
+UE_DEPRECATED(5.7, "RHICreateTextureReference with an implied immediate command list is deprecated")
 inline FTextureReferenceRHIRef RHICreateTextureReference(FRHITexture* InReferencedTexture = nullptr)
 {
 	return FRHICommandListImmediate::Get().CreateTextureReference(InReferencedTexture);
 }
 
+UE_DEPRECATED(5.7, "RHIUpdateTextureReference with an implied immediate command list is deprecated")
 inline void RHIUpdateTextureReference(FRHITextureReference* TextureRef, FRHITexture* NewTexture)
 {
 	FRHICommandListImmediate::Get().UpdateTextureReference(TextureRef, NewTexture);
+}
+
+// Temporary workaround until we figure out if we want to route a command list through ReleaseRHI()
+inline void RHIClearTextureReference(FRHITextureReference* TextureRef)
+{
+	FRHICommandListImmediate::Get().UpdateTextureReference(TextureRef, nullptr);
 }
 
 inline FTextureRHIRef RHICreateTexture(const FRHITextureCreateDesc& CreateDesc)

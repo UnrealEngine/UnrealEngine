@@ -49,7 +49,7 @@ namespace UE::PixelStreaming2
 			TStrongObjectPtr<UPixelStreaming2MediaTexture> PinnedMediaTexture = MediaTexture.Pin();
 			if (PinnedMediaTexture.IsValid())
 			{
-				RHIUpdateTextureReference(PinnedMediaTexture->TextureReference.TextureReferenceRHI, nullptr);
+				RHIClearTextureReference(PinnedMediaTexture->TextureReference.TextureReferenceRHI);
 			}
 		}
 

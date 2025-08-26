@@ -48,6 +48,8 @@ public:
 		return State; 
 	}
 
+	void FinalizeStreaming(FRHICommandListBase& RHICmdList, FRHITexture* InTextureRHI);
+	UE_DEPRECATED(5.7, "A RHICmdList argument is now required.")
 	void FinalizeStreaming(FRHITexture* InTextureRHI);
 
 	// Return the platform data mips, zero based on the resource mip count and not to the asset mip count.

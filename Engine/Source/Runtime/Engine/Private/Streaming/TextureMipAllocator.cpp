@@ -30,7 +30,7 @@ bool FTextureMipAllocator::FinalizeMips(const FTextureUpdateContext& Context, co
 	}
 
 	// Use the new texture resource for the texture asset, must run on the renderthread.
-	Context.Resource->FinalizeStreaming(IntermediateTextureRHI);
+	Context.Resource->FinalizeStreaming(FRHICommandListImmediate::Get(), IntermediateTextureRHI);
 
 	// No need for the intermediate texture anymore.
 	IntermediateTextureRHI.SafeRelease();

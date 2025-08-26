@@ -1755,7 +1755,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 					FRHITextureCreateDesc::Create2D(TEXT("VTEditorResource"), MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, PixelFormat)
 					.SetFlags(ETextureCreateFlags::ShaderResource);
 
-				Texture2DRHI = RHICreateTexture(Desc);
+				Texture2DRHI = RHICmdList.CreateTexture(Desc);
 			}
 			
 			TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = CreateRenderTarget(Texture2DRHI, TEXT("VTEditorResource"));
@@ -1810,7 +1810,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 		// Only update texture reference if necessary.
 		if (TextureRHI != TextureReferenceRHI->GetReferencedTexture())
 		{
-			RHIUpdateTextureReference(TextureReferenceRHI, TextureRHI);
+			RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		}
 	}
 }

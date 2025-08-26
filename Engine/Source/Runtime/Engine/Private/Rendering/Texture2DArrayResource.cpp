@@ -117,7 +117,7 @@ void FTexture2DArrayResource::InitRHI(FRHICommandListBase& RHICmdList)
 	if (ProxiedResource)
 	{
 		TextureRHI = ProxiedResource->TextureRHI;
-		RHIUpdateTextureReference(TextureReferenceRHI, TextureRHI);
+		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		SamplerStateRHI = ProxiedResource->SamplerStateRHI;
 		DeferredPassSamplerStateRHI = ProxiedResource->DeferredPassSamplerStateRHI;
 	}

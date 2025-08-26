@@ -36,7 +36,7 @@ uint32 FTexture2DDynamicResource::GetSizeY() const
 }
 
 /** Called when the resource is initialized. This is only called by the rendering thread. */
-void FTexture2DDynamicResource::InitRHI(FRHICommandListBase&)
+void FTexture2DDynamicResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// Create the sampler state RHI resource.
 	ESamplerAddressMode SamplerAddressMode = Owner->SamplerAddressMode;
@@ -69,17 +69,17 @@ void FTexture2DDynamicResource::InitRHI(FRHICommandListBase&)
 		Desc.AddFlags(ETextureCreateFlags::NoTiling);
 	}
 
-	Texture2DRHI = RHICreateTexture(Desc);
+	Texture2DRHI = RHICmdList.CreateTexture(Desc);
 
 	TextureRHI = Texture2DRHI;
 	TextureRHI->SetName(Owner->GetFName());
-	RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI,TextureRHI);
+	RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI,TextureRHI);
 }
 
 /** Called when the resource is released. This is only called by the rendering thread. */
 void FTexture2DDynamicResource::ReleaseRHI()
 {
-	RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+	RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 	FTextureResource::ReleaseRHI();
 	Texture2DRHI.SafeRelease();
 }

@@ -309,7 +309,7 @@ void FTextureRenderTargetCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetClearValue(FClearValueBinding(Owner->ClearColor))
 				.SetInitialState(ERHIAccess::SRVMask);
 
-			TextureRHI = RHICreateTexture(Desc);
+			TextureRHI = RHICmdList.CreateTexture(Desc);
 		}
 
 		SetGPUMask(FRHIGPUMask::All());
@@ -319,7 +319,7 @@ void FTextureRenderTargetCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 			UnorderedAccessViewRHI = RHICmdList.CreateUnorderedAccessView(TextureRHI, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureRHI));
 		}
 
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
+		RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 
 		// Create the RHI target surface used for rendering to
 		{
@@ -332,7 +332,7 @@ void FTextureRenderTargetCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetClearValue(FClearValueBinding(Owner->ClearColor))
 				.SetInitialState(ERHIAccess::SRVMask);
 
-			RenderTargetTextureRHI = RHICreateTexture(Desc);
+			RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 		}
 
 		AddToDeferredUpdateList(true);
@@ -359,7 +359,7 @@ void FTextureRenderTargetCubeResource::ReleaseRHI()
 	// release the FTexture RHI resources here as well
 	FTexture::ReleaseRHI();
 
-	RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+	RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 	RenderTargetTextureRHI.SafeRelease();
 
 	// remove from global list of deferred clears

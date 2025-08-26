@@ -92,7 +92,7 @@ public:
 		// Fast path: texture already cached.
 		if (CacheEntry && CacheEntry->TextureRHI.IsValid())
 		{
-			UpdateRHIFromCacheEntry();
+			UpdateRHIFromCacheEntry(RHICmdList);
 			return;
 		}
 		
@@ -107,22 +107,22 @@ public:
 		FTexture2DDynamicResource::ReleaseRHI();
 	}
 
-	void SetCacheEntry(const FString& InNewPath, const TSharedPtr<FResourceCacheEntry>& InNewEntry)
+	void SetCacheEntry(FRHICommandListBase& RHICmdList, const FString& InNewPath, const TSharedPtr<FResourceCacheEntry>& InNewEntry)
 	{
 		ReleaseRHI();
 
 		Path = InNewPath;
 		CacheEntry = InNewEntry;
-		UpdateRHIFromCacheEntry();
+		UpdateRHIFromCacheEntry(RHICmdList);
 	}
 
-	void UpdateRHIFromCacheEntry()
+	void UpdateRHIFromCacheEntry(FRHICommandListBase& RHICmdList)
 	{
 		if (CacheEntry)
 		{
 			TextureRHI = CacheEntry->TextureRHI;
 			SamplerStateRHI = CacheEntry->SamplerStateRHI;
-			RHIUpdateTextureReference(RCTextureOwner->TextureReference.TextureReferenceRHI,TextureRHI);
+			RHICmdList.UpdateTextureReference(RCTextureOwner->TextureReference.TextureReferenceRHI,TextureRHI);
 		}
 	}
 
@@ -181,7 +181,7 @@ void URCExternalTexture::LoadFromPath(const FString& InPath)
 			ENQUEUE_RENDER_COMMAND(FUpdateSharedTextureEntry)(
 				[TextureResource, ExistingEntry, NewPath=Path](FRHICommandListImmediate& RHICmdList)
 				{
-					TextureResource->SetCacheEntry(NewPath, ExistingEntry);
+					TextureResource->SetCacheEntry(RHICmdList, NewPath, ExistingEntry);
 				});
 		}
 		return;

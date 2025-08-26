@@ -36,7 +36,7 @@ FWebBrowserTextureResource::FWebBrowserTextureResource(UWebBrowserTexture& InOwn
 /* FWebBrowserTextureResource interface
  *****************************************************************************/
 
-void FWebBrowserTextureResource::Render(const FRenderParams& Params)
+void FWebBrowserTextureResource::Render(FRHICommandList& RHICmdList, const FRenderParams& Params)
 {
 	check(IsInRenderingThread());
 
@@ -61,7 +61,7 @@ void FWebBrowserTextureResource::Render(const FRenderParams& Params)
 		check(Sample.IsValid());
 
 		// render the sample
-		CopySample(Sample, Params.ClearColor);
+		CopySample(RHICmdList, Sample, Params.ClearColor);
 
 		if (!GSupportsImageExternal && Params.PlayerGuid.IsValid())
 		{
@@ -71,7 +71,7 @@ void FWebBrowserTextureResource::Render(const FRenderParams& Params)
 	}
 	else if (!Cleared)
 	{
-		ClearTexture(Params.ClearColor);
+		ClearTexture(RHICmdList, Params.ClearColor);
 
 		if (!GSupportsImageExternal && Params.PlayerGuid.IsValid())
 		{
@@ -135,14 +135,15 @@ void FWebBrowserTextureResource::ReleaseRHI()
 	RenderTargetTextureRHI.SafeRelease();
 	TextureRHI.SafeRelease();
 
-	UpdateTextureReference(nullptr);
+	RHIClearTextureReference(Owner.TextureReference.TextureReferenceRHI);
+	OwnerDim = FIntPoint::ZeroValue;
 }
 
 
 /* FWebBrowserTextureResource implementation
  *****************************************************************************/
 
-void FWebBrowserTextureResource::ClearTexture(const FLinearColor& ClearColor)
+void FWebBrowserTextureResource::ClearTexture(FRHICommandList& RHICmdList, const FLinearColor& ClearColor)
 {
 	UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:ClearTexture"));
 	// create output render target if we don't have one yet
@@ -158,7 +159,7 @@ void FWebBrowserTextureResource::ClearTexture(const FLinearColor& ClearColor)
 			.SetInitialState(ERHIAccess::SRVMask)
 			.SetClearValue(FClearValueBinding(ClearColor));
 
-		OutputTarget = RHICreateTexture(Desc);
+		OutputTarget = RHICmdList.CreateTexture(Desc);
 
 		CurrentClearColor = ClearColor;
 		UpdateResourceSize();
@@ -166,21 +167,20 @@ void FWebBrowserTextureResource::ClearTexture(const FLinearColor& ClearColor)
 
 	if (RenderTargetTextureRHI != OutputTarget)
 	{
-		UpdateTextureReference(OutputTarget);
+		UpdateTextureReference(RHICmdList, OutputTarget);
 	}
 
 	// draw the clear color
-	FRHICommandListImmediate& CommandList = FRHICommandListExecutor::GetImmediateCommandList();
 	{
-		CommandList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
-		ClearRenderTarget(CommandList, RenderTargetTextureRHI);
-		CommandList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask));
+		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
+		ClearRenderTarget(RHICmdList, RenderTargetTextureRHI);
+		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask));
 	}
 
 	Cleared = true;
 }
 
-void FWebBrowserTextureResource::CopySample(const TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe>& Sample, const FLinearColor& ClearColor)
+void FWebBrowserTextureResource::CopySample(FRHICommandListBase& RHICmdList, const TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe>& Sample, const FLinearColor& ClearColor)
 {
 	FRHITexture* SampleTexture = Sample->GetTexture();
 	FRHITexture* SampleTexture2D = (SampleTexture != nullptr) ? SampleTexture->GetTexture2D() : nullptr;
@@ -194,7 +194,7 @@ void FWebBrowserTextureResource::CopySample(const TSharedPtr<FWebBrowserTextureS
 		if (TextureRHI != SampleTexture2D)
 		{
 			UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:CopySample 11"));
-			UpdateTextureReference(SampleTexture2D);
+			UpdateTextureReference(RHICmdList, SampleTexture2D);
 
 			OutputTarget.SafeRelease();
 			UpdateResourceSize();
@@ -219,7 +219,7 @@ void FWebBrowserTextureResource::CopySample(const TSharedPtr<FWebBrowserTextureS
 				.SetInitialState(ERHIAccess::SRVMask)
 				.SetClearValue(FClearValueBinding(ClearColor));
 
-			OutputTarget = RHICreateTexture(Desc);
+			OutputTarget = RHICmdList.CreateTexture(Desc);
 
 			CurrentClearColor = ClearColor;
 			UpdateResourceSize();
@@ -227,7 +227,7 @@ void FWebBrowserTextureResource::CopySample(const TSharedPtr<FWebBrowserTextureS
 
 		if (RenderTargetTextureRHI != OutputTarget)
 		{
-			UpdateTextureReference(OutputTarget);
+			UpdateTextureReference(RHICmdList, OutputTarget);
 		}
 
 		UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("WebBrowserTextureResource:CopySample: %d x %d"), SampleDim.X, SampleDim.Y);
@@ -260,12 +260,12 @@ void FWebBrowserTextureResource::UpdateResourceSize()
 }
 
 
-void FWebBrowserTextureResource::UpdateTextureReference(FRHITexture* NewTexture)
+void FWebBrowserTextureResource::UpdateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* NewTexture)
 {
 	TextureRHI = NewTexture;
 	RenderTargetTextureRHI = NewTexture;
 
-	RHIUpdateTextureReference(Owner.TextureReference.TextureReferenceRHI, NewTexture);
+	RHICmdList.UpdateTextureReference(Owner.TextureReference.TextureReferenceRHI, NewTexture);
 
 	if (RenderTargetTextureRHI != nullptr)
 	{

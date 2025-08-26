@@ -159,7 +159,7 @@ public:
 	virtual void ReleaseRHI() override
 	{
 		FTextureResource::ReleaseRHI();
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+		RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 	}
 	
 	virtual uint32 GetSizeX() const override

@@ -133,7 +133,7 @@ void UWebBrowserTexture::TickResource(TSharedPtr<FWebBrowserTextureSample, ESPMo
 	ENQUEUE_RENDER_COMMAND(UWebBrowserTextureResourceRender)(
 		[ResourceParam, RenderParams](FRHICommandListImmediate& RHICmdList)
 		{
-			ResourceParam->Render(RenderParams);
+			ResourceParam->Render(RHICmdList, RenderParams);
 		});
 }
 

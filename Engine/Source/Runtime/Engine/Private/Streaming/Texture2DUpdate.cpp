@@ -86,6 +86,8 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(const FContext& Context)
 
 	if (!IsCancelled() && Context.Resource)
 	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 		// If the texture is not virtual, then make it virtual immediately.
 		if (!Context.Resource->IsTextureRHIPartiallyResident())
 		{
@@ -106,13 +108,13 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(const FContext& Context)
 
 			Desc.DetermineInititialState();
 
-			IntermediateTextureRHI = RHICreateTexture(Desc);
+			IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
 
-			RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
-			RHIVirtualTextureSetFirstMipVisible(IntermediateTextureRHI, CurrentFirstLODIdx);
+			RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
+			RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, CurrentFirstLODIdx);
 
 			UE::RHI::CopySharedMips_AssumeSRVMaskState(
-				FRHICommandListExecutor::GetImmediateCommandList(),
+				RHICmdList,
 				Context.Resource->GetTexture2DRHI(),
 				IntermediateTextureRHI);
 		}
@@ -121,7 +123,7 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(const FContext& Context)
 			// Otherwise the current texture is already virtual and we can update it directly.
 			IntermediateTextureRHI = Context.Resource->GetTexture2DRHI();
 		}
-		RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
 	}
 }
 
@@ -134,6 +136,8 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(const FContext& Context)
 	{
 		if (Context.Resource->IsTextureRHIPartiallyResident())
 		{
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 			const FTexture2DMipMap& PendingFirstMipMap = *Context.MipsView[PendingFirstLODIdx];
 
 			ensure(!IntermediateTextureRHI);
@@ -150,10 +154,10 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(const FContext& Context)
 
 			Desc.DetermineInititialState();
 
-			IntermediateTextureRHI = RHICreateTexture(Desc);
+			IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
 
 			UE::RHI::CopySharedMips_AssumeSRVMaskState(
-				FRHICommandListExecutor::GetImmediateCommandList(),
+				RHICmdList,
 				Context.Resource->GetTexture2DRHI(),
 				IntermediateTextureRHI);
 
@@ -171,7 +175,7 @@ void FTexture2DUpdate::DoFinishUpdate(const FContext& Context)
 	{
 		if (!IsCancelled())
 		{
-			Context.Resource->FinalizeStreaming(IntermediateTextureRHI);
+			Context.Resource->FinalizeStreaming(FRHICommandListImmediate::Get(), IntermediateTextureRHI);
 			MarkAsSuccessfullyFinished();
 		}
 		IntermediateTextureRHI.SafeRelease();

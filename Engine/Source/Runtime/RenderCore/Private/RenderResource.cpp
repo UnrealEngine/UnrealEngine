@@ -523,10 +523,10 @@ void FTextureReference::InvalidateLastRenderTime()
 	}
 }
 
-void FTextureReference::InitRHI(FRHICommandListBase&)
+void FTextureReference::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	SCOPED_LOADTIMER(FTextureReference_InitRHI);
-	TextureReferenceRHI = RHICreateTextureReference();
+	TextureReferenceRHI = RHICmdList.CreateTextureReference();
 }
 	
 int32 GTextureReferenceRevertsLastRenderContainer = 1;

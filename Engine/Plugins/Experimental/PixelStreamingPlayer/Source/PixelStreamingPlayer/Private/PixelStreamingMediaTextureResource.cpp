@@ -26,7 +26,7 @@ void FPixelStreamingMediaTextureResource::ReleaseRHI()
 
 	if (MediaTexture != nullptr)
 	{
-		RHIUpdateTextureReference(MediaTexture->TextureReference.TextureReferenceRHI, nullptr);
+		RHIClearTextureReference(MediaTexture->TextureReference.TextureReferenceRHI);
 	}
 }
 

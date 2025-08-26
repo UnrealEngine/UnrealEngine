@@ -259,7 +259,7 @@ void FTextureRenderTargetVolumeResource::InitRHI(FRHICommandListBase& RHICmdList
 				.SetFlags(TexCreateFlags | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 				.SetClearValue(FClearValueBinding(Owner->ClearColor));
 
-			TextureRHI = RenderTargetTextureRHI = RHICreateTexture(Desc);
+			TextureRHI = RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 		}
 
 		if (EnumHasAnyFlags(TexCreateFlags, TexCreate_UAV))
@@ -267,7 +267,7 @@ void FTextureRenderTargetVolumeResource::InitRHI(FRHICommandListBase& RHICmdList
 			UnorderedAccessViewRHI = RHICmdList.CreateUnorderedAccessView(TextureRHI, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureRHI));
 		}
 
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI,TextureRHI);
+		RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 
 		AddToDeferredUpdateList(true);
 	}
@@ -293,7 +293,7 @@ void FTextureRenderTargetVolumeResource::ReleaseRHI()
 	// release the FTexture RHI resources here as well
 	FTexture::ReleaseRHI();
 
-	RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+	RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 	RenderTargetTextureRHI.SafeRelease();
 
 	// remove from global list of deferred clears

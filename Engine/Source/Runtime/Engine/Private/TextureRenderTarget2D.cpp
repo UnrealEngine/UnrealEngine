@@ -545,7 +545,7 @@ void FTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 			.SetClassName(ClassName)
 			.SetOwnerName(GetOwnerName());
 
-		TextureRHI = RenderTargetTextureRHI = RHICreateTexture(Desc);
+		TextureRHI = RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 
 		if (NumSamples > 1)
 		{
@@ -556,13 +556,13 @@ void FTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 			Desc.SetFlags(ResolveTexCreateFlags);
 			Desc.SetNumSamples(1);
 
-			TextureRHI = RHICreateTexture(Desc);
+			TextureRHI = RHICmdList.CreateTexture(Desc);
 		}
 		else if (Owner->bNeedsTwoCopies)
 		{
 			Desc.SetFlags(TexCreateFlags | ETextureCreateFlags::ShaderResource);
 
-			TextureRHI = RHICreateTexture(Desc);
+			TextureRHI = RHICmdList.CreateTexture(Desc);
 		}
 
 		if (EnumHasAnyFlags(TexCreateFlags, ETextureCreateFlags::UAV))
@@ -571,9 +571,7 @@ void FTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 		}
 
 		SetGPUMask(FRHIGPUMask::All());
-		RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
-
-		TextureRHI->SetOwnerName(GetOwnerName());
+		RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 
 		AddToDeferredUpdateList(true);
 	}
@@ -602,7 +600,7 @@ void FTextureRenderTarget2DResource::ReleaseRHI()
 	// release the FTexture RHI resources here as well
 	FTexture::ReleaseRHI();
 
-	RHIUpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, nullptr);
+	RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
 	RenderTargetTextureRHI.SafeRelease();
 	MipGenerationCache.SafeRelease();
 

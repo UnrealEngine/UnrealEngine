@@ -63,7 +63,7 @@ public:
 	 *
 	 * @param Params Render parameters.
 	 */
-	void Render(const FRenderParams& Params);
+	void Render(FRHICommandList& RHICmdList, const FRenderParams& Params);
 
 public:
 
@@ -88,7 +88,7 @@ protected:
 	 *
 	 * @param ClearColor The clear color to use.
 	 */
-	void ClearTexture(const FLinearColor& ClearColor);
+	void ClearTexture(FRHICommandList& RHICmdList, const FLinearColor& ClearColor);
 
 	/**
 	 * Render the given texture sample by using it as or copying it to the render target.
@@ -97,7 +97,7 @@ protected:
 	 * @param ClearColor The clear color to use for the output texture.
 	 * @see ConvertSample
 	 */
-	void CopySample(const TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe>& Sample, const FLinearColor& ClearColor);
+	void CopySample(FRHICommandListBase& RHICmdList, const TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe>& Sample, const FLinearColor& ClearColor);
 
 	/** Calculates the current resource size and notifies the owner texture. */
 	void UpdateResourceSize();
@@ -107,7 +107,7 @@ protected:
 	 *
 	 * @param NewTexture The texture to set.
 	 */
-	void UpdateTextureReference(FRHITexture* NewTexture);
+	void UpdateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* NewTexture);
 
 private:
 
