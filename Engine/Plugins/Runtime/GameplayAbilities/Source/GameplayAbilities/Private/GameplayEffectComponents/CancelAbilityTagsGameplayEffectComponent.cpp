@@ -17,6 +17,7 @@ void UCancelAbilityTagsGameplayEffectComponent::PostInitProperties()
 	// we can use for creation of the object (and this runs post-constructor).
 	const UCancelAbilityTagsGameplayEffectComponent* Parent = FindParentComponent(*this);
 	InheritableCancelAbilitiesWithTagsContainer.UpdateInheritedTagProperties(Parent ? &Parent->InheritableCancelAbilitiesWithTagsContainer : nullptr);
+	InheritableCancelAbilitiesWithoutTagsContainer.UpdateInheritedTagProperties(Parent ? &Parent->InheritableCancelAbilitiesWithoutTagsContainer : nullptr);
 
 #if WITH_EDITORONLY_DATA
 	EditorFriendlyName = TEXT("Cancel Abilities With Tags");
