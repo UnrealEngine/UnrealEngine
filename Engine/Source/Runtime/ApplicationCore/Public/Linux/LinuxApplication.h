@@ -19,6 +19,7 @@
 #include "Linux/LinuxCursor.h"
 
 class IInputDevice;
+class IModularFeature;
 
 class FLinuxApplication : public GenericApplication, public FSelfRegisteringExec, public IInputInterface
 {
