@@ -7,6 +7,7 @@
 #include "UObject/Package.h"
 
 #include "HAL/ConsoleManager.h"
+#include "HAL/ThreadHeartBeat.h"
 
 #include "Misc/PackageName.h"
 #include "Misc/EngineVersion.h"
@@ -851,6 +852,9 @@ void UOnlineHotfixManager::TriggerHotfixComplete(EHotfixResult HotfixResult)
 	{
 		PatchAssetsFromIniFiles();
 	}
+
+	FThreadHeartBeat::Get().InitSettings();
+	FGameThreadHitchHeartBeat::Get().InitSettings();
 
 	TriggerOnHotfixCompleteDelegates(HotfixResult);
 	if (HotfixResult == EHotfixResult::Failed)

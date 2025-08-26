@@ -148,12 +148,12 @@ class FThreadHeartBeat : public FRunnable
 	CORE_API FThreadHeartBeat();
 	CORE_API virtual ~FThreadHeartBeat();
 
-	CORE_API void InitSettings();
-
 	CORE_API void FORCENOINLINE OnHang(double HangDuration, uint32 ThreadThatHung);
 	CORE_API void FORCENOINLINE OnPresentHang(double HangDuration);
 
 	CORE_API bool IsEnabled();
+
+	void InitSettingsInternal();
 
 public:
 
@@ -172,8 +172,12 @@ public:
 
 	/** Begin measuring heartbeat */
 	CORE_API void Start();
+	/** Update settings from command line or ini */
+	CORE_API void InitSettings();
 	/** Called from a thread once per frame to update the heartbeat time */
-	CORE_API void HeartBeat(bool bReadConfig = false);
+	UE_DEPRECATED(5.7, "HeartBeat(bool bReadConfig) is deprecated, please use HeartBeat() instead.")
+	CORE_API void HeartBeat(bool bReadConfig);
+	CORE_API void HeartBeat();
 	/** Called from the rendering or RHI thread when the platform RHI presents a frame (supported platforms only). */
 	CORE_API void PresentFrame();
 	/** Called by a supervising thread to check the threads' health */
@@ -355,10 +359,10 @@ class FGameThreadHitchHeartBeatThreaded : public FRunnable
 
 	FThreadHeartBeatClock Clock;
 
-	CORE_API void InitSettings();
-
 	CORE_API FGameThreadHitchHeartBeatThreaded();
 	CORE_API virtual ~FGameThreadHitchHeartBeatThreaded();
+
+	void InitSettingsInternal();
 
 public:
 
@@ -371,6 +375,9 @@ public:
 	/** Gets the heartbeat singleton */
 	static CORE_API FGameThreadHitchHeartBeatThreaded& Get();
 	static CORE_API FGameThreadHitchHeartBeatThreaded* GetNoInit();
+
+	/** Update settings from command line or ini */
+	CORE_API void InitSettings();
 
 	/**
 	* Called at the start of a frame to register the time we are looking to detect a hitch

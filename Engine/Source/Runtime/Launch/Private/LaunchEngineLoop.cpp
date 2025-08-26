@@ -4850,6 +4850,9 @@ int32 FEngineLoop::Init()
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::EndOfEngineInit);
 
+	FThreadHeartBeat::Get().InitSettings();
+	FGameThreadHitchHeartBeat::Get().InitSettings();
+
 	// Emit logging. Don't edit! Automation looks for this to detect failures during initialization.
 	UE_LOG(LogInit, Display, TEXT("Engine is initialized. Leaving FEngineLoop::Init()"));
 	return 0;
@@ -5506,7 +5509,7 @@ void FEngineLoop::Tick()
 	{
 		SCOPED_NAMED_EVENT(FEngineLoop_HeartBeat, SystemColor);
 		// Send a heartbeat for the diagnostics thread
-		FThreadHeartBeat::Get().HeartBeat(true);
+		FThreadHeartBeat::Get().HeartBeat();
 
 		FGameThreadHitchHeartBeat::Get().FrameStart();
 	}

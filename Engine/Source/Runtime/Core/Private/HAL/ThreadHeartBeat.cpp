@@ -85,7 +85,7 @@ FThreadHeartBeat::FThreadHeartBeat()
 	// platforms that implement frame-present based detection on the first call the PresentFrame().
 	PresentHeartBeat.SuspendedCount = 1;
 
-	InitSettings();
+	InitSettingsInternal();
 
 	const bool bAllowThreadHeartBeat = FPlatformMisc::AllowThreadHeartBeat() && (ConfigHangDuration > 0.0 || ConfigPresentDuration > 0.0);
 
@@ -350,6 +350,16 @@ void FThreadHeartBeat::Start()
 
 void FThreadHeartBeat::InitSettings()
 {
+	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+	if (ThreadId == GGameThreadId && GConfig)
+	{
+		FScopeLock HeartBeatLock(&HeartBeatCritical);
+		InitSettingsInternal();
+	}
+}
+
+void FThreadHeartBeat::InitSettingsInternal()
+{
 	double NewStuckDuration = 1.0;
 
 	// Default to 25 seconds if not overridden in config.
@@ -429,8 +439,27 @@ void FThreadHeartBeat::HeartBeat(bool bReadConfig)
 	FScopeLock HeartBeatLock(&HeartBeatCritical);
 	if (bReadConfig && ThreadId == GGameThreadId && GConfig)
 	{
-		InitSettings();
+		InitSettingsInternal();
 	}
+	FHeartBeatInfo& HeartBeatInfo = ThreadHeartBeat.FindOrAdd(ThreadId);
+	HeartBeatInfo.LastHeartBeatTime = Clock.Seconds();
+	HeartBeatInfo.HangDuration = CurrentHangDuration;
+	HeartBeatInfo.StuckDuration = CurrentStuckDuration;
+#endif
+}
+
+void FThreadHeartBeat::HeartBeat()
+{
+#if USE_HANG_DETECTION
+	// disable on platforms that don't start the thread
+	if (FPlatformMisc::AllowThreadHeartBeat() == false)
+	{
+		return;
+	}
+
+	uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+	FScopeLock HeartBeatLock(&HeartBeatCritical);
+
 	FHeartBeatInfo& HeartBeatInfo = ThreadHeartBeat.FindOrAdd(ThreadId);
 	HeartBeatInfo.LastHeartBeatTime = Clock.Seconds();
 	HeartBeatInfo.HangDuration = CurrentHangDuration;
@@ -860,7 +889,7 @@ void FThreadHeartBeat::SetDurationMultiplier(double NewMultiplier)
 	FScopeLock HeartBeatLock(&HeartBeatCritical);
 
 	HangDurationMultiplier = NewMultiplier;
-	InitSettings();
+	InitSettingsInternal();
 
 	UE_LOG(LogCore, Display, TEXT("Setting hang detector multiplier to %.4fs. New hang duration: %.4fs. New present duration: %.4fs."), NewMultiplier, CurrentHangDuration, CurrentPresentDuration);
 #endif
@@ -878,7 +907,7 @@ FGameThreadHitchHeartBeatThreaded::FGameThreadHitchHeartBeatThreaded()
 {
 	// We don't care about programs for now so no point in spawning the extra thread
 #if USE_HITCH_DETECTION
-	InitSettings();
+	InitSettingsInternal();
 #endif
 }
 
@@ -934,6 +963,14 @@ bool FGameThreadHitchHeartBeatThreaded::Init()
 }
 
 void FGameThreadHitchHeartBeatThreaded::InitSettings()
+{
+#if USE_HANG_DETECTION
+	FScopeLock HeartBeatLock(&HeartBeatCritical);
+	InitSettingsInternal();
+#endif
+}
+
+void FGameThreadHitchHeartBeatThreaded::InitSettingsInternal()
 {
 #if USE_HITCH_DETECTION
 	static bool bFirst = true;
@@ -1126,7 +1163,7 @@ void FGameThreadHitchHeartBeatThreaded::FrameStart(bool bSkipThisFrame)
 	// Grab this everytime to handle hotfixes
 	if (!bSkipThisFrame)
 	{
-		InitSettings();
+		InitSettingsInternal();
 	}
 	double Now = Clock.Seconds();
 	if (FirstStartTime == 0.0)

@@ -43,12 +43,13 @@ public:
 
 	CORE_API void PostFork();
 
+	CORE_API void InitSettings();
+
 private:
 	FUnixSignalGameHitchHeartBeat();
 	~FUnixSignalGameHitchHeartBeat();
 
 	void Init();
-	void InitSettings();
 
     double HitchThresholdS = -1.0;
 	double StartTime = 0.0;
