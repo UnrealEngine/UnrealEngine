@@ -153,18 +153,19 @@ EControlRigContextChannelToKey UAnimDetailsProxyRotation::GetChannelToKeyFromPro
 
 EControlRigContextChannelToKey UAnimDetailsProxyRotation::GetChannelToKeyFromChannelName(const FString& InChannelName) const
 {
-	if (InChannelName == TEXT("X"))
+	if (InChannelName == TEXT("Rotation.X") || InChannelName == TEXT("Rotation.Roll"))
 	{
 		return EControlRigContextChannelToKey::RotationX;
 	}
-	else if (InChannelName == TEXT("Y"))
+	else if (InChannelName == TEXT("Rotation.Y") || InChannelName == TEXT("Rotation.Pitch"))
 	{
 		return EControlRigContextChannelToKey::RotationY;
 	}
-	else if (InChannelName == TEXT("Z"))
+	else if (InChannelName == TEXT("Rotation.Z") || InChannelName == TEXT("Rotation.Yaw"))
 	{
 		return EControlRigContextChannelToKey::RotationZ;
 	}
+
 	return EControlRigContextChannelToKey::AllTransform;
 }
 

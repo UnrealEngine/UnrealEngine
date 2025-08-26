@@ -129,15 +129,15 @@ EControlRigContextChannelToKey UAnimDetailsProxyLocation::GetChannelToKeyFromPro
 
 EControlRigContextChannelToKey UAnimDetailsProxyLocation::GetChannelToKeyFromChannelName(const FString& InChannelName) const
 {
-	if (InChannelName == TEXT("X"))
+	if (InChannelName == TEXT("Location.X"))
 	{
 		return EControlRigContextChannelToKey::TranslationX;
 	}
-	else if (InChannelName == TEXT("Y"))
+	else if (InChannelName == TEXT("Location.Y"))
 	{
 		return EControlRigContextChannelToKey::TranslationY;
 	}
-	else if (InChannelName == TEXT("Z"))
+	else if (InChannelName == TEXT("Location.Z"))
 	{
 		return EControlRigContextChannelToKey::TranslationZ;
 	}

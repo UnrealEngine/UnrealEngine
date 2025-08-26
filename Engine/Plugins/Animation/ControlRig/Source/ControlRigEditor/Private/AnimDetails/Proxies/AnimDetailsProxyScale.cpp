@@ -140,18 +140,19 @@ EControlRigContextChannelToKey UAnimDetailsProxyScale::GetChannelToKeyFromProper
 
 EControlRigContextChannelToKey UAnimDetailsProxyScale::GetChannelToKeyFromChannelName(const FString& InChannelName) const
 {
-	if (InChannelName == TEXT("X"))
+	if (InChannelName == TEXT("Scale.X"))
 	{
 		return EControlRigContextChannelToKey::ScaleX;
 	}
-	else if (InChannelName == TEXT("Y"))
+	else if (InChannelName == TEXT("Scale.Y"))
 	{
 		return EControlRigContextChannelToKey::ScaleY;
 	}
-	else if (InChannelName == TEXT("Z"))
+	else if (InChannelName == TEXT("Scale.Z"))
 	{
 		return EControlRigContextChannelToKey::ScaleZ;
 	}
+
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
