@@ -22,6 +22,10 @@ namespace UE::StructUtils::Metadata
 	const FLazyName CanRemovePropertyName = "CanRemoveProperty";
 	const FLazyName ChildRowFeaturesName = "ChildRowFeatures";
 
+	const FLazyName BaseStructName = "BaseStruct";
+	const FLazyName BaseStructFunctionName = "BaseStructFunction";
+	const FLazyName StructTypeConstName = "StructTypeConst";
+
 	bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& Desc)
 	{
 		return Desc.HasMetaData(EnableCategoriesName);
