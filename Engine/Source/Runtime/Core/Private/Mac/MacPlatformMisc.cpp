@@ -720,8 +720,11 @@ void FMacPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 	UE_LOG(LogMac, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"), Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
-	FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
-
+	if (!UE::IsGCLocked())
+	{
+		FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+	}
+	
 	notify_cancel(GMacAppInfo.PowerSourceNotification);
 	GMacAppInfo.PowerSourceNotification = 0;
 	

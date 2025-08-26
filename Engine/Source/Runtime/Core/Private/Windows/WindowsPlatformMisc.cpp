@@ -1377,7 +1377,10 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 
 	RequestEngineExit(TEXT("Win RequestExit"));
 
-	FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+	if (!UE::IsGCLocked())
+	{
+		FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+	}
 
 	if (Force)
 	{

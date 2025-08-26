@@ -846,3 +846,12 @@ namespace UE {
  */
 UE_DEPRECATED(5.6, "IsThisNotNull has been deprecated.")
 CORE_API FORCENOINLINE bool IsThisNotNull(const void* This, const ANSICHAR* Function);
+
+namespace UE
+{
+	CORE_API bool IsGCLocked();
+}
+namespace UE::Private
+{
+	CORE_API void SetIsGCLockedFunction(bool(*InIsGCLockedFuncPtr)());
+}

@@ -151,14 +151,21 @@ public:
 	}
 };
 
+bool IsGarbageCollectionLocked()
+{
+	return FGCCSyncObject::Get().IsAsyncLocked();
+}
+
 FGCCSyncObject::FGCCSyncObject()
 {
 	GCUnlockedEvent = FPlatformProcess::GetSynchEventFromPool(true);
+	UE::Private::SetIsGCLockedFunction(IsGarbageCollectionLocked);
 }
 FGCCSyncObject::~FGCCSyncObject()
 {
 	FPlatformProcess::ReturnSynchEventToPool(GCUnlockedEvent);
 	GCUnlockedEvent = nullptr;
+	UE::Private::SetIsGCLockedFunction(nullptr);
 }
 
 FGCCSyncObject* GGCSingleton;
@@ -216,11 +223,6 @@ FGCScopeTryGuard::~FGCScopeTryGuard()
 	{
 		FGCCSyncObject::Get().UnlockAsync();
 	}
-}
-
-bool IsGarbageCollectionLocked()
-{
-	return FGCCSyncObject::Get().IsAsyncLocked();
 }
 
 static int32 GIncrementalBeginDestroyEnabled = 1;

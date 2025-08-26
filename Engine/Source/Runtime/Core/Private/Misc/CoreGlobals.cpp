@@ -1011,3 +1011,23 @@ void SetMultiprocessId(int32 MultiprocessId)
 }
 
 }
+
+bool(*IsGCLockedFuncPtr)() = nullptr;
+
+namespace UE
+{
+bool IsGCLocked()
+{
+	return IsGCLockedFuncPtr && IsGCLockedFuncPtr();
+}
+
+}
+namespace UE::Private
+{
+void SetIsGCLockedFunction(bool(*InIsGCLockedFuncPtr)())
+{
+	IsGCLockedFuncPtr = InIsGCLockedFuncPtr;
+}
+
+}
+

@@ -1928,7 +1928,10 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 		{
 			FGraphEventRef WillTerminateTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
 			{
-				FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+				if (!UE::IsGCLocked())
+				{
+					FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+				}
 			}, TStatId(), NULL, ENamedThreads::GameThread);
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(WillTerminateTask);
 			FAndroidMisc::NonReentrantRequestExit();
