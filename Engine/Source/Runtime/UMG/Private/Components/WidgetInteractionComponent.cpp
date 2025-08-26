@@ -406,6 +406,14 @@ FWidgetPath UWidgetInteractionComponent::DetermineWidgetUnderPointer()
 		{
 			OldHoveredWidgetComponent->RequestRedraw();
 		}
+		
+		if ( NewHoveredWidgetComponent )
+		{
+			if(VirtualUser.IsValid())
+			{
+				NewHoveredWidgetComponent->OnWorldUserEntered(VirtualUser->GetUserIndex());
+			}
+		}
 
 		OnHoveredWidgetChanged.Broadcast( NewHoveredWidgetComponent, OldHoveredWidgetComponent );
 	}

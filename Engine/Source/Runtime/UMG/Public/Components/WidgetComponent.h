@@ -147,6 +147,9 @@ public:
 	* @param bDrawSizeChanged Whether the draw size of this component has changed since the last update call.
 	*/
 	UMG_API void UpdateBodySetup( bool bDrawSizeChanged = false );
+	
+	/** To be called when a SlateUser enters this world space widget. */
+	UMG_API void OnWorldUserEntered(int32 SlateUserIndex);
 
 	/**
 	 * Converts a world-space hit result to a hit location on the widget
@@ -651,6 +654,9 @@ private:
 
 	/** The Slate widget to be displayed by this component.  Only one of either Widget or SlateWidget can be used */
 	TSharedPtr<SWidget> SlateWidget;
+	
+	/** The Slate user ids of the users which have entered our world-space widget (and thus could've gotten focus). */
+	TSet<int32> UsersEnteredWorldWidget;
 
 	/** The slate widget currently being drawn. */
 	TWeakPtr<SWidget> CurrentSlateWidget;
@@ -664,6 +670,9 @@ private:
 
 	/** When using Screen space, this code will add the widget to the screen. **/
 	UMG_API void AddWidgetToScreen(ULocalPlayer* TargetPlayer);
+	
+	/** When using World space, this will reset all the users focused on the active widget.  */
+	UMG_API void ResetWorldUserFocusOnWidget();
 
 	/** Set to true after a draw of an empty component.*/
 	bool bRenderCleared;

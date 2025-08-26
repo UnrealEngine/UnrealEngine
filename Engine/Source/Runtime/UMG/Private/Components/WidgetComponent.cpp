@@ -19,6 +19,7 @@
 #include "Widgets/SWindow.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Input/HittestGrid.h"
 #include "SceneManagement.h"
@@ -1511,11 +1512,47 @@ double UWidgetComponent::GetCurrentTime() const
 	return (TimingPolicy == EWidgetTimingPolicy::RealTime) ? FApp::GetCurrentTime() : static_cast<double>(GetWorld()->GetTimeSeconds());
 }
 
+void UWidgetComponent::OnWorldUserEntered(int32 SlateUserIndex)
+{
+	UsersEnteredWorldWidget.Add(SlateUserIndex);
+}
+
+void UWidgetComponent::ResetWorldUserFocusOnWidget()
+{
+	// we want to go through all the users which could've focused
+	// on our widget to release any focus paths/strongs refs they might have to our widget.
+	for(int32 UserIndex : UsersEnteredWorldWidget)
+	{
+		TSharedPtr<SWidget> CurrentWidgetInPath = FSlateApplication::Get().GetUser(UserIndex)->GetFocusedWidget();
+		while(CurrentWidgetInPath != nullptr)
+		{
+			if(CurrentWidgetInPath == SlateWindow)
+			{
+				FSlateApplication::Get().ClearUserFocus(UserIndex, EFocusCause::SetDirectly);
+
+				break;
+			}
+			
+			CurrentWidgetInPath = CurrentWidgetInPath->GetParentWidget();
+		}
+	}
+	UsersEnteredWorldWidget.Reset();
+}
+
 void UWidgetComponent::RemoveWidgetFromScreen()
 {
 #if !UE_SERVER
 	if (!IsRunningDedicatedServer())
 	{
+		ResetWorldUserFocusOnWidget();
+		
+		if(GetWidgetSpace() == EWidgetSpace::World)
+		{
+			SlateWindow->SetContent(SNullWidget::NullWidget);
+		}
+		
+		SlateWindow.Reset();
+		
 		bAddedToScreen = false;
 
 		if (UWorld* World = GetWorld())
