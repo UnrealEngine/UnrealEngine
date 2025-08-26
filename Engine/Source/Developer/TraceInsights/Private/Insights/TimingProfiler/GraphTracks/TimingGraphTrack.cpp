@@ -69,7 +69,7 @@ FTimingGraphTrack::~FTimingGraphTrack()
 
 	if (RenderingFrameSeriesVisibilityHandle.IsValid())
 	{
-		TSharedPtr<FTimingGraphSeries> RenderingFramesSeries = GetFrameSeries(ETraceFrameType::TraceFrameType_Game);
+		TSharedPtr<FTimingGraphSeries> RenderingFramesSeries = GetFrameSeries(ETraceFrameType::TraceFrameType_Rendering);
 		if (RenderingFramesSeries.IsValid())
 		{
 			RenderingFramesSeries->VisibilityChangedDelegate.Remove(RenderingFrameSeriesVisibilityHandle);
