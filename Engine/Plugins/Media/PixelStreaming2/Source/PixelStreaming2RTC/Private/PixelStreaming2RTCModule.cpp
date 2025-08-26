@@ -50,7 +50,7 @@ namespace UE::PixelStreaming2
 #if UE_SERVER
 		// Hack to no-op the rest of the module so Blueprints can still work
 		return;
-#endif
+#else
 		if (!IsStreamingSupported())
 		{
 			return;
@@ -153,6 +153,7 @@ namespace UE::PixelStreaming2
 		}
 
 		bStartupCompleted = true;
+#endif // UE_SERVER
 	}
 
 	void FPixelStreaming2RTCModule::ShutdownModule()
