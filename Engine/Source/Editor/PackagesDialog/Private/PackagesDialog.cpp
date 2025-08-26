@@ -136,11 +136,15 @@ EDialogReturnType FPackagesDialogModule::ShowPackagesDialog(OUT TSet<FString>& I
  */
 void FPackagesDialogModule::RemovePackagesDialog()
 {
+	const TSharedPtr<SWindow> PinnedWindow = EditorPackagesDialogWindow.Pin();
 	/** Ensure the package dialog has been created already */
-	check( EditorPackagesDialogWindow.IsValid() );
+	check( PinnedWindow.IsValid() );
 
 	/** Request to destroy the package dialog window */
-	EditorPackagesDialogWindow.Pin()->RequestDestroyWindow();
+	if (PinnedWindow)
+	{
+		PinnedWindow->RequestDestroyWindow();
+	}
 }
 
 void FPackagesDialogModule::SetMessage(const FText& InMessage)

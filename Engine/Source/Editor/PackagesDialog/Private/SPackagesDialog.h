@@ -66,7 +66,10 @@ public:
 	FReply OnButtonClicked()
 	{
  		Clicked = true;
-		Module->RemovePackagesDialog();
+		if (Module)
+		{
+			Module->RemovePackagesDialog();
+		}
 		return FReply::Handled();
 	}
 
