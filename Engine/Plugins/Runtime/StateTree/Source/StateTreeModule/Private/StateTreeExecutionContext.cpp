@@ -341,19 +341,11 @@ FStateTreeReadOnlyExecutionContext::FStateTreeReadOnlyExecutionContext(TNotNull<
 	, Storage(InStorage)
 {
 	Storage.AcquireReadAccess();
-     
-    const UStateTree* PrevRootStateTree = nullptr;
-	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
-	if (Exec.ActiveFrames.Num())
-	{
-		PrevRootStateTree = Exec.ActiveFrames[0].StateTree;
-	}
 
-	if (!ensureMsgf(!PrevRootStateTree || PrevRootStateTree == &RootStateTree, 
-		TEXT("Tree Instance Storage will run on a different State Tree '%s' than before '%s'! Resetting the Tree Instance Storage"),
-		*GetFullNameSafe(&RootStateTree), *GetFullNameSafe(PrevRootStateTree)))
-	{		
-		Storage.Reset();
+	if (IsValid())
+	{
+		constexpr bool bWriteAccessAcquired = false;
+		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree, bWriteAccessAcquired);
 	}
 }
 
@@ -814,6 +806,12 @@ FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(TNotNull<UO
 	: FStateTreeReadOnlyExecutionContext(InOwner, InStateTree, InStorage)
 {
 	Storage.AcquireWriteAccess();
+
+	if (IsValid())
+	{
+		constexpr bool bWriteAccessAcquired = true;
+		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree, bWriteAccessAcquired);
+	}
 }
 
 FStateTreeMinimalExecutionContext::~FStateTreeMinimalExecutionContext()
@@ -1376,7 +1374,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	// Initialize instance data. No active states yet, so we'll initialize the evals and global tasks.
 	InstanceData.Reset();
 
-	Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
+	constexpr bool bWriteAccessAcquired = true;
+	Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree, bWriteAccessAcquired);
 	Exec.ExecutionExtension = MoveTemp(Parameters.ExecutionExtension);
 	if (Parameters.SharedEventQueue)
 	{

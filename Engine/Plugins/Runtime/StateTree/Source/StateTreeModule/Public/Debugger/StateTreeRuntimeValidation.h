@@ -35,7 +35,7 @@ public:
 #endif
 
 	/** Set the Owner of the data */
-	void SetContext(const UObject* Owner, const UStateTree* StateTree) const;
+	void SetContext(const UObject* Owner, const UStateTree* StateTree, bool bInstanceDataWriteAccessAcquired) const;
 
 private:
 #if WITH_STATETREE_DEBUG

@@ -20,7 +20,7 @@ public:
 	FRuntimeValidationInstanceData() = default;
 	~FRuntimeValidationInstanceData();
 
-	void SetContext(const UObject* Owner, const UStateTree* StateTree);
+	void SetContext(const UObject* InOwner, const UStateTree* InStateTree, bool bInInstanceDataWriteAccessAcquired);
 
 	void NodeEnterState(FGuid NodeID, FActiveFrameID FrameID);
 	void NodeExitState(FGuid NodeID, FActiveFrameID FrameID);
@@ -46,6 +46,9 @@ private:
 	TArray<FNodeStatePair> NodeStates;
 	TWeakObjectPtr<const UStateTree> StateTree;
 	TWeakObjectPtr<const UObject> Owner;
+
+	/** an ExecContext with write access to the Instance Storage data this is debugging on has been created */
+	bool bInstanceDataWriteAccessAcquired = false;
 };
 
 ENUM_CLASS_FLAGS(FRuntimeValidationInstanceData::EState);

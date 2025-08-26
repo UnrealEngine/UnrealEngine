@@ -71,13 +71,13 @@ FRuntimeValidationInstanceData::~FRuntimeValidationInstanceData()
 	}
 }
 
-void FRuntimeValidationInstanceData::SetContext(const UObject* InNewOwner, const UStateTree* InNewStateTree)
+void FRuntimeValidationInstanceData::SetContext(const UObject* InNewOwner, const UStateTree* InNewStateTree, bool bInInstanceDataWriteAccessAcquired)
 {
 	TWeakObjectPtr<const UStateTree> NewStateTree = InNewStateTree;
 	TWeakObjectPtr<const UObject> NewOwner = InNewOwner;
 	if (Private::bRuntimeValidationContext)
 	{
-		if (StateTree.IsValid() && StateTree != NewStateTree)
+		if (StateTree.IsValid() && StateTree != NewStateTree && bInstanceDataWriteAccessAcquired)
 		{
 			ensureAlwaysMsgf(false, TEXT("StateTree runtime check failed: The StateTree '%s' is different from the previously set '%s'.\n"
 				"Make sure you initialize FStateTreeExecutionContext with the same value every time.\n"
@@ -100,6 +100,7 @@ void FRuntimeValidationInstanceData::SetContext(const UObject* InNewOwner, const
 
 	StateTree = NewStateTree;
 	Owner = NewOwner;
+	bInstanceDataWriteAccessAcquired |= bInInstanceDataWriteAccessAcquired;
 }
 
 void FRuntimeValidationInstanceData::NodeEnterState(FGuid NodeID, FActiveFrameID FrameID)
@@ -266,17 +267,17 @@ FRuntimeValidationInstanceData* FRuntimeValidation::GetInstanceData() const
 	return RuntimeValidationData;
 }
 
-void FRuntimeValidation::SetContext(const UObject* Owner, const UStateTree* StateTree) const
+void FRuntimeValidation::SetContext(const UObject* Owner, const UStateTree* StateTree, bool bInstanceDataWriteAccessAcquired) const
 {
 	if (RuntimeValidationData)
 	{
-		RuntimeValidationData->SetContext(Owner, StateTree);
+		RuntimeValidationData->SetContext(Owner, StateTree, bInstanceDataWriteAccessAcquired);
 	}
 }
 
 #else
 
-void FRuntimeValidation::SetContext(const UObject*, const UStateTree*) const
+void FRuntimeValidation::SetContext(const UObject*, const UStateTree*, bool) const
 {
 }
 
