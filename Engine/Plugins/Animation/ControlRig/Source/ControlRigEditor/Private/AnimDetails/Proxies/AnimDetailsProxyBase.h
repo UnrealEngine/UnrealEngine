@@ -96,11 +96,20 @@ public:
 	/** Returns the localized property name, useful for filtering. Currently transforms override this as they have more than one inner struct. */
 	virtual void GetLocalizedPropertyName(const FName& InPropertyName, FText& OutPropertyDisplayName, TOptional<FText>& OutOptionalStructDisplayName) const;
 
+	/** Returns the control types the proxy supports */
+	virtual TSet<ERigControlType> GetSupportedControlTypes() const PURE_VIRTUAL(UAnimDetailsProxyBase::GetSupportedControlTypes, return {};);
+
 	/** Returns true if the property is handled by this proxy */
 	virtual bool PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty) PURE_VIRTUAL(UAnimDetailsProxyBase::PropertyIsOnProxy, return false;)
 
-	/** Updates the proxy values from the sequencer binding or the control in the control rig respectively */
-	virtual void UpdateProxyValues() PURE_VIRTUAL(UAnimDetailsProxyBase::UpdateProxyValues, return;)
+	/** Tries to adopt the current value(s) from the sequencer binding or the control in the control rig. */
+	virtual void AdoptValues(const ERigControlValueType RigControlValueType = ERigControlValueType::Current) PURE_VIRTUAL(UAnimDetailsProxyBase::AdoptValues, return;)
+
+	/** Resets a property in the proxy to the initial value in the rig. If the proxy does not relate to a control rig, this function has no effect. */
+	virtual void ResetPropertyToDefault(const FName& PropertyName) PURE_VIRTUAL(UAnimDetailsProxyBase::ResetPropertyToDefault, return;)
+
+	/** Returns true if the property value is the default value */
+	virtual bool HasDefaultValue(const FName& PropertyName) const PURE_VIRTUAL(UAnimDetailsProxyBase::HasDefaultValue, return true;)
 
 	/** Updates the proxy shape override properties such as DisplayName and shape */
 	virtual void UpdateOverrideableProperties();
@@ -132,10 +141,10 @@ public:
 
 protected:
 	/** Sets the control rig element value from the current proxy value */
-	virtual void SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context) PURE_VIRTUAL(UAnimDetailsProxyBase::SetControlRigElementValueFromCurrent, return;)
+	virtual void SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context) PURE_VIRTUAL(UAnimDetailsProxyBase::SetControlRigElementValueFromCurrent, return;)
 
 	/** Sets the sequencer binding value from the current proxy value */
-	virtual void SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>&Binding, const FRigControlModifiedContext & Context, bool bInteractive = false) {}
+	virtual void SetSequencerBindingValueFromCurrent(const FRigControlModifiedContext & Context) {}
 
 	/** The control rig that holds the control or nullptr if there is no control rig. */
 	TWeakObjectPtr<UControlRig> WeakControlRig;

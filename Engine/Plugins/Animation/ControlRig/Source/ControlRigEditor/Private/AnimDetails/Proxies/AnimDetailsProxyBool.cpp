@@ -53,37 +53,68 @@ TArray<FName> UAnimDetailsProxyBool::GetPropertyNames() const
 	};
 }
 
-bool UAnimDetailsProxyBool::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+TSet<ERigControlType> UAnimDetailsProxyBool::GetSupportedControlTypes() const
 {
-	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimDetailsBool, Bool)) ||
-		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyBool, Bool)));
+	static const TSet<ERigControlType> SupportedControlTypes = { ERigControlType::Bool };
+	return SupportedControlTypes;
 }
 
-void UAnimDetailsProxyBool::UpdateProxyValues()
+bool UAnimDetailsProxyBool::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
 {
-	bool Value = false;
+	return (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimDetailsBool, Bool)) ||
+		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyBool, Bool));
+}
 
+void UAnimDetailsProxyBool::AdoptValues(const ERigControlValueType RigControlValueType)
+{
+	const bool Value = [RigControlValueType, this]()
+		{
+			UControlRig* ControlRig = GetControlRig();
+			FRigControlElement* ControlElement = GetControlElement();
+			if (ControlRig && ControlElement)
+			{
+				const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+				return ControlValue.Get<bool>();
+			}
+			else if (SequencerItem.IsValid())
+			{
+				const TOptional<bool> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<bool>(*SequencerItem.GetBoundObject());
+				return OptionalValue.IsSet() ? OptionalValue.GetValue() : false;
+			}
+
+			return false;
+		}();
+
+	const FAnimDetailsBool AnimDetailProxyBool(Value);
+
+	constexpr const TCHAR* PropertyName = TEXT("Bool");
+	FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
+	Binding.CallFunction<FAnimDetailsBool>(*this, AnimDetailProxyBool);
+}
+
+void UAnimDetailsProxyBool::ResetPropertyToDefault(const FName& PropertyName)
+{
+	if (const FRigControlElement* ControlElement = GetControlElement())
+	{
+		AdoptValues(ERigControlValueType::Initial);
+	}
+	else
+	{
+		Bool = FAnimDetailsBool();
+	}
+}
+
+bool UAnimDetailsProxyBool::HasDefaultValue(const FName& PropertyName) const
+{
 	UControlRig* ControlRig = GetControlRig();
 	FRigControlElement* ControlElement = GetControlElement();
 	if (ControlRig && ControlElement)
 	{
-		if (ControlElement->Settings.ControlType == ERigControlType::Bool)
-		{
-			FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
-			Value = ControlValue.Get<bool>();
-		}
-	}
-	else if (SequencerItem.IsValid())
-	{
-		const TOptional<bool> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<bool>(*SequencerItem.GetBoundObject());
-		Value = OptionalValue.IsSet() ? OptionalValue.GetValue() : false;
+		const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+		return Bool.Bool == ControlValue.Get<bool>();
 	}
 
-	const FAnimDetailsBool AnimDetailProxyBool(Value);
-
-	const FName PropName("Bool");
-	FTrackInstancePropertyBindings Binding(PropName, PropName.ToString());
-	Binding.CallFunction<FAnimDetailsBool>(*this, AnimDetailProxyBool);
+	return Bool.Bool == false;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyBool::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -113,26 +144,26 @@ EControlRigContextChannelToKey UAnimDetailsProxyBool::GetChannelToKeyFromChannel
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyBool::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyBool::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
-	if (ControlElement && 
-		ControlRig && 
-		ControlElement->Settings.ControlType == ERigControlType::Bool)
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlElement && ControlRig)
 	{
 		const bool Value = Bool.Bool;
 
 		constexpr bool bNotify = true;
 		constexpr bool bSetupUndo = false;
 		ControlRig->SetControlValue<bool>(ControlElement->GetKey().Name, Value, bNotify, Context, bSetupUndo);
-
-		ControlRig->Evaluate_AnyThread();
 	}
 }
 
-void UAnimDetailsProxyBool::SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding, const FRigControlModifiedContext& Context, bool bInteractive)
+void UAnimDetailsProxyBool::SetSequencerBindingValueFromCurrent(const FRigControlModifiedContext& Context)
 {
-	if (InObject && Binding.IsValid())
+	const TSharedPtr<FTrackInstancePropertyBindings> Binding = SequencerItem.GetBinding();
+	UObject* BoundObject = SequencerItem.GetBoundObject();
+	if (Binding.IsValid() && BoundObject)
 	{
-		Binding->SetCurrentValue<bool>(*InObject, Bool.Bool);
+		Binding->SetCurrentValue<bool>(*BoundObject, Bool.Bool);
 	}
 }

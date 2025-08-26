@@ -599,6 +599,16 @@ void UAnimDetailsProxyBase::SetControlFromControlRig(UControlRig* InControlRig, 
 	{
 		WeakControlRig = InControlRig;
 		CachedRigElement = FCachedRigElement(FRigElementKey(InName, ERigElementType::Control), Hierarchy);
+
+		// Test if this yields a valid proxy
+		const FRigControlElement* ControlElement = GetControlElement();
+		const bool bValidControlElement = ControlElement && GetSupportedControlTypes().Contains(ControlElement->Settings.ControlType);
+		
+		if (!ensureMsgf(bValidControlElement, TEXT("Created invalid anim details proxy, control element is invalid, or control type does not match proxy type")))
+		{
+			WeakControlRig.Reset();
+			CachedRigElement.Reset();
+		}
 	}
 }
 
@@ -659,14 +669,14 @@ void UAnimDetailsProxyBase::PropagonateValues()
 	FRigControlElement* ControlElement = GetControlElement();
 	if (ControlRig && ControlElement)
 	{
-		SetControlRigElementValueFromCurrent(ControlRig, ControlElement, Context);
+		SetControlRigElementValueFromCurrent(Context);
 		FControlRigEditMode::NotifyDrivenControls(ControlRig, ControlElement->GetKey(), NotifyDrivenContext);
 			
 		ControlRig->Evaluate_AnyThread();
 	}
-	else if (SequencerItem.IsValid())
+	else
 	{
-		SetBindingValueFromCurrent(SequencerItem.GetBoundObject(), SequencerItem.GetBinding(), Context);
+		SetSequencerBindingValueFromCurrent(Context);
 	}
 }
 
@@ -722,7 +732,9 @@ void UAnimDetailsProxyBase::SetKey(const IPropertyHandle& KeyedPropertyHandle)
 			Context.SetKey = EControlRigSetKey::Always;
 			Context.KeyMask = (uint32)GetChannelToKeyFromPropertyName(PropertyName);
 
-			SetControlRigElementValueFromCurrent(ControlRig, ControlElement, Context);
+			SetControlRigElementValueFromCurrent(Context);
+
+			ControlRig->Evaluate_AnyThread();
 
 			FRigControlModifiedContext NotifyDrivenContext; // always key ever
 			NotifyDrivenContext.SetKey = EControlRigSetKey::Always;
@@ -848,7 +860,13 @@ void UAnimDetailsProxyBase::PostEditChangeChainProperty(FPropertyChangedChainEve
 	{
 		return;
 	}
-
+	
+	// Reset to default is handled in the anim details value customizations
+	if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault)
+	{
+		return;
+	}
+	
 	if (const FProperty* Property = PropertyChangedEvent.Property)
 	{
 		const FProperty* MemberProperty = PropertyChangedEvent.PropertyChain.GetActiveMemberNode() ? 
@@ -857,9 +875,12 @@ void UAnimDetailsProxyBase::PostEditChangeChainProperty(FPropertyChangedChainEve
 
 		if (PropertyIsOnProxy(Property, MemberProperty))
 		{
-			EControlRigContextChannelToKey ChannelToKeyContext = GetChannelToKeyFromPropertyName(Property->GetFName());		
+
+			// Let the control rig know it's interacted with
+			EControlRigContextChannelToKey ChannelToKeyContext = GetChannelToKeyFromPropertyName(Property->GetFName());
 			AddControlRigInteractionScope(ChannelToKeyContext, PropertyChangedEvent.ChangeType);
 
+			// Propagonate the values to the control rig
 			PropagonateValues();
 
 			if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
@@ -867,7 +888,9 @@ void UAnimDetailsProxyBase::PostEditChangeChainProperty(FPropertyChangedChainEve
 				InteractionScopes.Reset();
 			}
 
-			UpdateProxyValues();
+			// Adopt values from the rig or sequencer binding. 
+			// They may be different than what was propagonated, e.g. due to constraints.
+			AdoptValues(ERigControlValueType::Current);
 		}
 	}
 }

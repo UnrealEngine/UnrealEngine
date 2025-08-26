@@ -65,6 +65,12 @@ namespace UE::ControlRigEditor
 		/** Gets a color from the property */
 		FLinearColor GetColorFromProperty(const FName& PropertyName) const;
 
+		/** Returns true if the property handle's reset to default button is visible */
+		bool IsResetToDefaultVisible(const TWeakPtr<IPropertyHandle> WeakPropertyHandle) const;
+
+		/** Called when the property handle's reset to default button was clicked */
+		void OnResetToDefaultClicked(const TWeakPtr<IPropertyHandle> WeakPropertyHandle);
+
 		/** Handles visibility for child widgets in this customization */
 		TUniquePtr<Private::FAnimDetailsChildWidgetVisiblityHandler> ChildContentVisibilityHandler;
 

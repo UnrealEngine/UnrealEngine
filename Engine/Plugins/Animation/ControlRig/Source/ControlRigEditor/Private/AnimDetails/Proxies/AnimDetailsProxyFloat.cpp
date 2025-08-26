@@ -53,55 +53,91 @@ TArray<FName> UAnimDetailsProxyFloat::GetPropertyNames() const
 	};
 }
 
-bool UAnimDetailsProxyFloat::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+TSet<ERigControlType> UAnimDetailsProxyFloat::GetSupportedControlTypes() const
 {
-	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimDetailsFloat, Float)) ||
-		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyFloat, Float)));
+	static const TSet<ERigControlType> SupportedControlTypes = 
+	{ 
+		ERigControlType::Float,
+		ERigControlType::ScaleFloat
+	};
+
+	return SupportedControlTypes;
 }
 
-void UAnimDetailsProxyFloat::UpdateProxyValues()
+bool UAnimDetailsProxyFloat::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
 {
-	UControlRig* ControlRig = GetControlRig();
-	FRigControlElement* ControlElement = GetControlElement();
+	return 
+		(Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimDetailsFloat, Float)) ||
+		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyFloat, Float));
+}
 
-	double Value = 0.f;
-	if (ControlRig && ControlElement)
-	{
-		if (ControlElement->Settings.ControlType == ERigControlType::Float ||
-			(ControlElement->Settings.ControlType == ERigControlType::ScaleFloat))
+void UAnimDetailsProxyFloat::AdoptValues(const ERigControlValueType RigControlValueType)
+{
+	const double Value = [this, RigControlValueType]() -> double
 		{
-			FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
-			Value = ControlValue.Get<float>();
-		}
-	}
-	else if (SequencerItem.IsValid())
-	{
-		if (FProperty* Property = SequencerItem.GetProperty())
-		{
-			if (Property->IsA(FDoubleProperty::StaticClass()))
+			UControlRig* ControlRig = GetControlRig();
+			FRigControlElement* ControlElement = GetControlElement();
+			if (ControlRig && ControlElement)
 			{
-				const TOptional<double> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<double>(*SequencerItem.GetBoundObject());
-				if (OptionalValue.IsSet())
+				const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+				return ControlValue.Get<float>();
+			}
+			else if (SequencerItem.IsValid())
+			{
+				if (FProperty* Property = SequencerItem.GetProperty())
 				{
-					Value = OptionalValue.GetValue();
+					if (Property->IsA(FDoubleProperty::StaticClass()))
+					{
+						const TOptional<double> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<double>(*SequencerItem.GetBoundObject());
+						if (OptionalValue.IsSet())
+						{
+							return OptionalValue.GetValue();
+						}
+					}
+					else if (Property->IsA(FFloatProperty::StaticClass()))
+					{
+						const TOptional<float> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<float>(*SequencerItem.GetBoundObject());
+						if (OptionalValue.IsSet())
+						{
+							return OptionalValue.GetValue();
+						}
+					}
 				}
 			}
-			else if (Property->IsA(FFloatProperty::StaticClass()))
-			{
-				const TOptional<float> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<float>(*SequencerItem.GetBoundObject());
-				if (OptionalValue.IsSet())
-				{
-					Value = OptionalValue.GetValue();
-				}
-			}
-		}
-	}
+
+			return 0.0;
+		}();
 
 	const FAnimDetailsFloat AnimDetailProxyFloat(Value);
 
-	const FName PropName("Float");
-	FTrackInstancePropertyBindings Binding(PropName, PropName.ToString());
+	constexpr const TCHAR* PropertyName = TEXT("Float");
+	FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
 	Binding.CallFunction<FAnimDetailsFloat>(*this, AnimDetailProxyFloat);
+}
+
+void UAnimDetailsProxyFloat::ResetPropertyToDefault(const FName& PropertyName)
+{
+	if (const FRigControlElement* ControlElement = GetControlElement())
+	{
+		AdoptValues(ERigControlValueType::Initial);
+	}
+	else
+	{
+		Float = FAnimDetailsFloat();
+	}
+}
+
+bool UAnimDetailsProxyFloat::HasDefaultValue(const FName& PropertyName) const
+{
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlRig && ControlElement)
+	{
+		const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+		return Float.Float == ControlValue.Get<float>();
+	}
+
+	return Float.Float == 0.0;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyFloat::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -133,36 +169,36 @@ EControlRigContextChannelToKey UAnimDetailsProxyFloat::GetChannelToKeyFromChanne
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyFloat::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyFloat::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
-	if (ControlRig && 
-		ControlElement &&
-		(ControlElement->Settings.ControlType == ERigControlType::Float || ControlElement->Settings.ControlType == ERigControlType::ScaleFloat))
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlRig && ControlElement)
 	{
 		float Value = Float.Float;
 
 		constexpr bool bNotify = true;
 		constexpr bool bSetupUndo = false;
 		ControlRig->SetControlValue<float>(ControlElement->GetKey().Name, Value, bNotify, Context, bSetupUndo);
-
-		ControlRig->Evaluate_AnyThread();
 	}
 }
 
-void UAnimDetailsProxyFloat::SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding, const FRigControlModifiedContext& Context, bool bInteractive)
+void UAnimDetailsProxyFloat::SetSequencerBindingValueFromCurrent(const FRigControlModifiedContext& Context)
 {
-	if (InObject && Binding.IsValid())
+	const TSharedPtr<FTrackInstancePropertyBindings> Binding = SequencerItem.GetBinding();
+	UObject* BoundObject = SequencerItem.GetBoundObject();
+	if (Binding.IsValid() && BoundObject)
 	{
-		if (FProperty* Property = Binding->GetProperty((*(InObject))))
+		if (FProperty* Property = Binding->GetProperty((*BoundObject)))
 		{
 			if (Property->IsA(FDoubleProperty::StaticClass()))
 			{
-				Binding->SetCurrentValue<double>(*InObject, Float.Float);
+				Binding->SetCurrentValue<double>(*BoundObject, Float.Float);
 			}
 			else if (Property->IsA(FFloatProperty::StaticClass()))
 			{
 				float FVal = (float)Float.Float;
-				Binding->SetCurrentValue<float>(*InObject, FVal);
+				Binding->SetCurrentValue<float>(*BoundObject, FVal);
 			}
 		}
 	}

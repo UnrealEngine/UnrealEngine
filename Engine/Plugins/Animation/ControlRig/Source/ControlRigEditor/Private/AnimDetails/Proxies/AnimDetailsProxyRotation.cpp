@@ -28,6 +28,20 @@ namespace UE::ControlRigEditor::RotationUtils
 			Val.Z = Value.Z;
 		}
 	}
+
+	/** Returns the default rotation for this proxy */
+	static FAnimDetailsRotation GetDefaultRotation(const UAnimDetailsProxyRotation& Proxy)
+	{
+		UControlRig* ControlRig = Proxy.GetControlRig();
+		FRigControlElement* ControlElement = Proxy.GetControlElement();
+		if (ControlRig && ControlElement)
+		{
+			const FRigControlValue InitialControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+			return FAnimDetailsRotation(InitialControlValue.Get<FVector3f>());
+		}
+
+		return FAnimDetailsRotation();
+	}
 }
 
 FAnimDetailsRotation::FAnimDetailsRotation(const FRotator& InRotator)
@@ -104,33 +118,94 @@ void UAnimDetailsProxyRotation::GetLocalizedPropertyName(const FName& InProperty
 	}
 }
 
-bool UAnimDetailsProxyRotation::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+TSet<ERigControlType> UAnimDetailsProxyRotation::GetSupportedControlTypes() const
 {
-	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyRotation, Rotation)) ||
-		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyRotation, Rotation)));
+	static const TSet<ERigControlType> SupportedControlTypes = { ERigControlType::Rotator };
+	return SupportedControlTypes;
 }
 
-void UAnimDetailsProxyRotation::UpdateProxyValues()
+bool UAnimDetailsProxyRotation::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+{
+	return (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyRotation, Rotation)) ||
+		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyRotation, Rotation));
+}
+
+void UAnimDetailsProxyRotation::AdoptValues(const ERigControlValueType RigControlValueType)
 {
 	UControlRig* ControlRig = GetControlRig();
 	FRigControlElement* ControlElement = GetControlElement();
-	if (!ControlRig || !ControlElement)
+	if (ControlRig && ControlElement)
 	{
-		return;
-	}
-	
-	FVector3f Value = FVector3f::ZeroVector;
-	if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
-	{
-		FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
-		Value = ControlValue.Get<FVector3f>();
+		FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+		const FVector3f Value = ControlValue.Get<FVector3f>();
+
+		const FAnimDetailsRotation AnimDetailProxyRotation(Value);
+
+		constexpr const TCHAR* PropertyName = TEXT("Rotation");
+		FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
+		Binding.CallFunction<FAnimDetailsRotation>(*this, AnimDetailProxyRotation);
 	}
 
-	const FAnimDetailsRotation AnimDetailProxyRotation(Value);
+	// Not implemented for sequencer items, they don't have a rotation type
+}
 
-	const FName PropName("Rotation");
-	FTrackInstancePropertyBindings Binding(PropName, PropName.ToString());
-	Binding.CallFunction<FAnimDetailsRotation>(*this, AnimDetailProxyRotation);
+void UAnimDetailsProxyRotation::ResetPropertyToDefault(const FName& PropertyName)
+{
+	using namespace UE::ControlRigEditor;
+
+	if (PropertyName == FAnimDetailsRotation::StaticStruct()->GetFName())
+	{
+		// Reset the whole rotation struct
+		Rotation = RotationUtils::GetDefaultRotation(*this);
+	}
+	else
+	{
+		FProperty* Property = FAnimDetailsRotation::StaticStruct()->FindPropertyByName(PropertyName);
+		if (!ensureMsgf(Property, TEXT("Cannot find property in struct, cannot reset anim details property to default")))
+		{
+			return;
+		}
+
+		// Reset the specific property name
+		const FAnimDetailsRotation DefaultRotation = RotationUtils::GetDefaultRotation(*this);
+
+		*Property->ContainerPtrToValuePtr<double>(&Rotation) = *Property->ContainerPtrToValuePtr<double>(&DefaultRotation);
+
+		constexpr const TCHAR* StructPropertyName = TEXT("Rotation");
+		FTrackInstancePropertyBindings Binding(StructPropertyName, StructPropertyName);
+		Binding.CallFunction<FAnimDetailsRotation>(*this, Rotation);
+	}
+}
+
+bool UAnimDetailsProxyRotation::HasDefaultValue(const FName& PropertyName) const
+{
+	using namespace UE::ControlRigEditor;
+
+	const FAnimDetailsRotation DefaultRotation = RotationUtils::GetDefaultRotation(*this);
+
+	if (PropertyName == FAnimDetailsRotation::StaticStruct()->GetFName())
+	{
+		return
+			Rotation.RX == DefaultRotation.RX &&
+			Rotation.RY == DefaultRotation.RY &&
+			Rotation.RZ == DefaultRotation.RZ;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsRotation, RX))
+	{
+		return Rotation.RX == DefaultRotation.RX;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsRotation, RY))
+	{
+		return Rotation.RY == DefaultRotation.RY;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsRotation, RZ))
+	{
+		return Rotation.RZ == DefaultRotation.RZ;
+	}
+
+	ensureMsgf(0, TEXT("Failed finding property for anim details rotation. Cannot determine if property has its default value"));
+
+	return true;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyRotation::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -169,15 +244,14 @@ EControlRigContextChannelToKey UAnimDetailsProxyRotation::GetChannelToKeyFromCha
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyRotation::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyRotation::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
 	using namespace UE::ControlRigEditor;
 
+	UControlRig* ControlRig = GetControlRig();
 	URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
-	if (ControlRig && 
-		ControlElement &&		
-		ControlElement->Settings.ControlType == ERigControlType::Rotator &&
-		Hierarchy)
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlRig && ControlElement)
 	{
 		FVector3f Value = Rotation.ToVector3f();
 		RotationUtils::SetRotationValuesFromContext(ControlRig, ControlElement, Context, Value);

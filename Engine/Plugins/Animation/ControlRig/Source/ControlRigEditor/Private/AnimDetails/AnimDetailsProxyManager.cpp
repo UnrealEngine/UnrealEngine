@@ -442,7 +442,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxyValues()
 
 	for (UAnimDetailsProxyBase* Proxy : ExternalSelection)
 	{
-		Proxy->UpdateProxyValues();
+		Proxy->AdoptValues();
 	}
 }
 
@@ -644,7 +644,7 @@ void UAnimDetailsProxyManager::ReevaluateConstraints()
 		Proxy->Modify();
 
 		Controller.EvaluateAllConstraints();
-		Proxy->UpdateProxyValues();
+		Proxy->AdoptValues();
 	}
 }
 

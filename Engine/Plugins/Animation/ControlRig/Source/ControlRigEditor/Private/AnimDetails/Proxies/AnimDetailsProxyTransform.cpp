@@ -61,7 +61,7 @@ namespace UE::ControlRigEditor
 			}
 		}
 
-		static FEulerTransform GetCurrentValue(UControlRig* ControlRig, FRigControlElement* ControlElement)
+		static FEulerTransform GetValue(UControlRig* ControlRig, FRigControlElement* ControlElement, const ERigControlValueType ValueType)
 		{
 			FEulerTransform EulerTransform = FEulerTransform::Identity;
 
@@ -69,14 +69,14 @@ namespace UE::ControlRigEditor
 			{
 			case ERigControlType::Transform:
 			{
-				const FTransform NewTransform = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform();
+				const FTransform NewTransform = ControlRig->GetControlValue(ControlElement, ValueType).Get<FRigControlValue::FTransform_Float>().ToTransform();
 				EulerTransform = FEulerTransform(NewTransform);
 				break;
 
 			}
 			case ERigControlType::TransformNoScale:
 			{
-				const FTransformNoScale NewTransform = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
+				const FTransformNoScale NewTransform = ControlRig->GetControlValue(ControlElement, ValueType).Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
 				EulerTransform.Location = NewTransform.Location;
 				EulerTransform.Rotation = FRotator(NewTransform.Rotation);
 				break;
@@ -84,14 +84,15 @@ namespace UE::ControlRigEditor
 			}
 			case ERigControlType::EulerTransform:
 			{
-				EulerTransform = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
+				EulerTransform = ControlRig->GetControlValue(ControlElement, ValueType).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
 				break;
 			}
 			};
 
 			if (ControlRig->GetHierarchy()->UsesPreferredEulerAngles())
 			{
-				EulerTransform.Rotation = ControlRig->GetHierarchy()->GetControlPreferredRotator(ControlElement);
+				const bool bInitial = ValueType == ERigControlValueType::Initial;
+				EulerTransform.Rotation = ControlRig->GetHierarchy()->GetControlPreferredRotator(ControlElement, bInitial);
 			}
 
 			return EulerTransform;
@@ -115,7 +116,7 @@ namespace UE::ControlRigEditor
 			}
 		}
 
-		static FEulerTransform GetCurrentValue(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding)
+		static FEulerTransform GetValue(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding)
 		{
 			const FStructProperty* TransformProperty = Binding.IsValid() ? CastField<FStructProperty>(Binding->GetProperty(*InObject)) : nullptr;
 			if (TransformProperty && TransformProperty->Struct == TBaseStructure<FTransform>::Get())
@@ -217,6 +218,19 @@ namespace UE::ControlRigEditor
 
 			return true;
 		}
+
+		/** Returns the default transfrom for this proxy */
+		static FEulerTransform GetDefaultTransform(const UAnimDetailsProxyTransform& Proxy)
+		{
+			UControlRig* ControlRig = Proxy.GetControlRig();
+			FRigControlElement* ControlElement = Proxy.GetControlElement();
+			if (ControlRig && ControlElement)
+			{
+				return TransformUtils::GetValue(ControlRig, ControlElement, ERigControlValueType::Initial);
+			}
+
+			return FEulerTransform();
+		}
 	}
 }
 
@@ -296,6 +310,18 @@ void UAnimDetailsProxyTransform::GetLocalizedPropertyName(const FName& InPropert
 	}
 }
 
+TSet<ERigControlType> UAnimDetailsProxyTransform::GetSupportedControlTypes() const
+{
+	static const TSet<ERigControlType> SupportedControlTypes =
+	{
+		ERigControlType::Transform,
+		ERigControlType::EulerTransform,
+		ERigControlType::TransformNoScale
+	};
+
+	return SupportedControlTypes;
+}
+
 bool UAnimDetailsProxyTransform::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
 {
 	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Location)) ||
@@ -306,38 +332,146 @@ bool UAnimDetailsProxyTransform::PropertyIsOnProxy(const FProperty* Property, co
 		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Scale)));
 }
 
-void UAnimDetailsProxyTransform::UpdateProxyValues()
+void UAnimDetailsProxyTransform::AdoptValues(const ERigControlValueType RigControlValueType)
 {
 	using namespace UE::ControlRigEditor;
 
+	FEulerTransform Value;
+
 	UControlRig* ControlRig = GetControlRig();
 	FRigControlElement* ControlElement = GetControlElement();
-
-	FEulerTransform EulerTransform;
 	if (ControlRig && ControlElement)
 	{
-		EulerTransform = TransformUtils::GetCurrentValue(ControlRig, ControlElement);
+		Value = TransformUtils::GetValue(ControlRig, ControlElement, RigControlValueType);
 	}
 	else if (SequencerItem.IsValid())
 	{
-		EulerTransform = TransformUtils::GetCurrentValue(SequencerItem.GetBoundObject(), SequencerItem.GetBinding());
+		Value = TransformUtils::GetValue(SequencerItem.GetBoundObject(), SequencerItem.GetBinding());
 	}
 
-	FAnimDetailsLocation TLocation(EulerTransform.Location);
-	FAnimDetailsRotation TRotation(EulerTransform.Rotation);
-	FAnimDetailsScale TScale(EulerTransform.Scale);
+	const FAnimDetailsLocation TLocation(Value.Location);
+	const FAnimDetailsRotation TRotation(Value.Rotation);
+	const FAnimDetailsScale TScale(Value.Scale);
 
-	const FName LocationName("Location");
-	FTrackInstancePropertyBindings LocationBinding(LocationName, LocationName.ToString());
+	constexpr const TCHAR* LocationPropertyName = TEXT("Location");
+	FTrackInstancePropertyBindings LocationBinding(LocationPropertyName, LocationPropertyName);
 	LocationBinding.CallFunction<FAnimDetailsLocation>(*this, TLocation);
 
-	const FName RotationName("Rotation");
-	FTrackInstancePropertyBindings RotationBinding(RotationName, RotationName.ToString());
+	constexpr const TCHAR* RotationPropertyName = TEXT("Rotation");
+	FTrackInstancePropertyBindings RotationBinding(RotationPropertyName, RotationPropertyName);
 	RotationBinding.CallFunction<FAnimDetailsRotation>(*this, TRotation);
 
-	const FName ScaleName("Scale");
-	FTrackInstancePropertyBindings ScaleBinding(ScaleName, ScaleName.ToString());
+	constexpr const TCHAR* ScalePropertyName = TEXT("Scale");
+	FTrackInstancePropertyBindings ScaleBinding(ScalePropertyName, ScalePropertyName);
 	ScaleBinding.CallFunction<FAnimDetailsScale>(*this, TScale);
+}
+
+void UAnimDetailsProxyTransform::ResetPropertyToDefault(const FName& PropertyName)
+{
+	using namespace UE::ControlRigEditor;
+
+	FEulerTransform CurrentValue;
+	CurrentValue.Location = Location.ToVector();
+	CurrentValue.Rotation = Rotation.ToRotator();
+	CurrentValue.Scale = Scale.ToVector();
+
+	const FEulerTransform DefaulTransform = TransformUtils::GetDefaultTransform(*this);
+
+	TOptional<FAnimDetailsLocation> NewLocation;
+	TOptional<FAnimDetailsRotation> NewRotation;
+	TOptional<FAnimDetailsScale> NewScale;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Location))
+	{
+		NewLocation = FAnimDetailsLocation(DefaulTransform.Location);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Rotation))
+	{
+		NewRotation = FAnimDetailsRotation(DefaulTransform.Rotation);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Scale))
+	{
+		NewScale = FAnimDetailsScale(DefaulTransform.Scale);
+	}
+	else if (FProperty* LocationProperty = FAnimDetailsLocation::StaticStruct()->FindPropertyByName(PropertyName))
+	{
+		NewLocation = Location;
+		*LocationProperty->ContainerPtrToValuePtr<double>(&NewLocation.GetValue()) = 
+			*LocationProperty->ContainerPtrToValuePtr<double>(&DefaulTransform.Location);
+	}
+	else if (FProperty* RotationProperty = FAnimDetailsRotation::StaticStruct()->FindPropertyByName(PropertyName))
+	{
+		NewRotation = Rotation;
+		*RotationProperty->ContainerPtrToValuePtr<double>(&NewRotation.GetValue()) = 
+			*RotationProperty->ContainerPtrToValuePtr<double>(&DefaulTransform.Rotation);
+	}
+	else if (FProperty* ScaleProperty = FAnimDetailsScale::StaticStruct()->FindPropertyByName(PropertyName))
+	{
+		NewScale = Scale;
+		*ScaleProperty->ContainerPtrToValuePtr<double>(&NewScale.GetValue()) = 
+			*ScaleProperty->ContainerPtrToValuePtr<double>(&DefaulTransform.Scale);
+	}
+
+	if (NewLocation.IsSet())
+	{
+		constexpr const TCHAR* LocationPropertyName = TEXT("Location");
+		FTrackInstancePropertyBindings LocationBinding(LocationPropertyName, LocationPropertyName);
+		LocationBinding.CallFunction<FAnimDetailsLocation>(*this, NewLocation.GetValue());
+	}
+	else if (NewRotation.IsSet())
+	{
+		constexpr const TCHAR* RotationPropertyName = TEXT("Rotation");
+		FTrackInstancePropertyBindings RotationBinding(RotationPropertyName, RotationPropertyName);
+		RotationBinding.CallFunction<FAnimDetailsRotation>(*this, NewRotation.GetValue());
+	}
+	else if (NewScale.IsSet())
+	{
+		constexpr const TCHAR* ScalePropertyName = TEXT("Scale");
+		FTrackInstancePropertyBindings ScaleBinding(ScalePropertyName, ScalePropertyName);
+		ScaleBinding.CallFunction<FAnimDetailsScale>(*this, NewScale.GetValue());
+	}
+}
+
+bool UAnimDetailsProxyTransform::HasDefaultValue(const FName& PropertyName) const
+{
+	using namespace UE::ControlRigEditor;
+
+	const FEulerTransform DefaulTransform = TransformUtils::GetDefaultTransform(*this);
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Location))
+	{
+		return Location.ToVector() == DefaulTransform.Location;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Rotation))
+	{
+		return Rotation.ToRotator() == DefaulTransform.Rotation;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyTransform, Scale))
+	{
+		return Scale.ToVector() == DefaulTransform.Scale;
+	}
+	else if (FProperty* LocationProperty = FAnimDetailsLocation::StaticStruct()->FindPropertyByName(PropertyName))
+	{
+		const FAnimDetailsLocation& DefaultLocation = DefaulTransform.Location;
+		return (*LocationProperty->ContainerPtrToValuePtr<double>(&Location)) == 
+			(*LocationProperty->ContainerPtrToValuePtr<double>(&DefaultLocation));
+	}
+	else if (FProperty* RotationProperty = FAnimDetailsRotation::StaticStruct()->FindPropertyByName(PropertyName))
+	{
+		const FAnimDetailsRotation& DefaultRotation = DefaulTransform.Rotation;
+		return (*RotationProperty->ContainerPtrToValuePtr<double>(&Rotation)) == 
+			(*RotationProperty->ContainerPtrToValuePtr<double>(&DefaultRotation));
+	}
+	else if (FProperty* ScaleProperty = FAnimDetailsScale::StaticStruct()->FindPropertyByName(PropertyName))
+	{
+		const FAnimDetailsScale& DefaultScale = DefaulTransform.Scale;
+		return (*ScaleProperty->ContainerPtrToValuePtr<double>(&Scale)) == 
+			(*ScaleProperty->ContainerPtrToValuePtr<double>(&DefaultScale));
+	}
+
+	ensureMsgf(0, TEXT("Failed finding property %s for anim details transform. Cannot determine if property has its default value"), *PropertyName.ToString());
+
+	return true;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyTransform::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -435,10 +569,12 @@ EControlRigContextChannelToKey UAnimDetailsProxyTransform::GetChannelToKeyFromCh
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
 	using namespace UE::ControlRigEditor;
 
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
 	if (!ControlElement || !ControlRig)
 	{
 		return;
@@ -450,7 +586,7 @@ void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(UControlRi
 	FVector TLocation = Location.ToVector();
 	FRotator TRotation = Rotation.ToRotator();
 	FVector TScale = Scale.ToVector();
-	FEulerTransform EulerTransform = TransformUtils::GetCurrentValue(ControlRig, ControlElement);
+	FEulerTransform EulerTransform = TransformUtils::GetValue(ControlRig, ControlElement, ERigControlValueType::Current);
 
 	TransformUtils::SetValuesFromContext(EulerTransform, Context, TLocation, TRotation, TScale);
 
@@ -458,7 +594,7 @@ void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(UControlRi
 	const FTransform RealTransform(TRotation, TLocation, TScale);
 	if (TransformUtils::SetConstrainedTransform(RealTransform, ControlRig, ControlElement, Context))
 	{
-		UpdateProxyValues();
+		AdoptValues(ERigControlValueType::Current);
 		return;
 	}
 	switch (ControlElement->Settings.ControlType)
@@ -510,11 +646,13 @@ void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(UControlRi
 	ControlRig->Evaluate_AnyThread();
 }
 
-void UAnimDetailsProxyTransform::SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding, const FRigControlModifiedContext& Context, bool bInteractive)
+void UAnimDetailsProxyTransform::SetSequencerBindingValueFromCurrent(const FRigControlModifiedContext& Context)
 {
 	using namespace UE::ControlRigEditor;
-
-	if (!InObject || !Binding.IsValid())
+	
+	const TSharedPtr<FTrackInstancePropertyBindings> Binding = SequencerItem.GetBinding();
+	UObject* BoundObject = SequencerItem.GetBoundObject();
+	if (!Binding.IsValid() || !BoundObject)
 	{
 		return;
 	}
@@ -522,25 +660,25 @@ void UAnimDetailsProxyTransform::SetBindingValueFromCurrent(UObject* InObject, c
 	FVector TLocation = Location.ToVector();
 	FRotator TRotation = Rotation.ToRotator();
 	FVector TScale = Scale.ToVector();
-	FEulerTransform EulerTransform = TransformUtils::GetCurrentValue(InObject, Binding);
+	FEulerTransform EulerTransform = TransformUtils::GetValue(BoundObject, Binding);
 
 	TransformUtils::SetValuesFromContext(EulerTransform, Context, TLocation, TRotation, TScale);
 
 	const FTransform RealTransform(TRotation, TLocation, TScale);
 
-	const FStructProperty* TransformProperty = Binding.IsValid() ? CastField<FStructProperty>(Binding->GetProperty(*InObject)) : nullptr;
+	const FStructProperty* TransformProperty = Binding.IsValid() ? CastField<FStructProperty>(Binding->GetProperty(*BoundObject)) : nullptr;
 	if (TransformProperty)
 	{
 		if (TransformProperty->Struct == TBaseStructure<FEulerTransform>::Get())
 		{
 			EulerTransform = FEulerTransform(TLocation, TRotation, TScale);
-			Binding->SetCurrentValue<FTransform>(*InObject, RealTransform);
+			Binding->SetCurrentValue<FTransform>(*BoundObject, RealTransform);
 		}
 	}
 
 	AActor* ActorThatChanged = nullptr;
 	USceneComponent* SceneComponentThatChanged = nullptr;
-	TransformUtils::GetActorAndSceneComponentFromObject(InObject, ActorThatChanged, SceneComponentThatChanged);
+	TransformUtils::GetActorAndSceneComponentFromObject(BoundObject, ActorThatChanged, SceneComponentThatChanged);
 	if (SceneComponentThatChanged)
 	{
 		FProperty* ValueProperty = nullptr;
@@ -599,8 +737,8 @@ void UAnimDetailsProxyTransform::SetBindingValueFromCurrent(UObject* InObject, c
 		// Have to downcast here because of function overloading and inheritance not playing nicely
 		if (ValueProperty)
 		{
-			const TArray<UObject*> ModifiedObjects = { InObject };
-			FPropertyChangedEvent PropertyChangedEvent(ValueProperty, bInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet, MakeArrayView(ModifiedObjects));
+			const TArray<UObject*> ModifiedObjects = { BoundObject };
+			FPropertyChangedEvent PropertyChangedEvent(ValueProperty, EPropertyChangeType::ValueSet, MakeArrayView(ModifiedObjects));
 			
 			FEditPropertyChain PropertyChain;
 			if (AxisProperty)
@@ -625,8 +763,8 @@ void UAnimDetailsProxyTransform::SetBindingValueFromCurrent(UObject* InObject, c
 
 		if (ValueProperty)
 		{
-			const TArray<UObject*> ModifiedObjects = { InObject };
-			FPropertyChangedEvent PropertyChangedEvent(ValueProperty, bInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet, MakeArrayView(ModifiedObjects));
+			const TArray<UObject*> ModifiedObjects = { BoundObject };
+			FPropertyChangedEvent PropertyChangedEvent(ValueProperty, EPropertyChangeType::ValueSet, MakeArrayView(ModifiedObjects));
 
 			FEditPropertyChain PropertyChain;
 			if (AxisProperty)

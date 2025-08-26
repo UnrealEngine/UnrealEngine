@@ -33,12 +33,15 @@ public:
 	virtual FName GetCategoryName() const override;
 	virtual void UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder);
 	virtual TArray<FName> GetPropertyNames() const override;
+	virtual TSet<ERigControlType> GetSupportedControlTypes() const override;
 	virtual bool PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty) override;
-	virtual void UpdateProxyValues() override;
+	virtual void AdoptValues(const ERigControlValueType RigControlValueType = ERigControlValueType::Current) override;
+	virtual void ResetPropertyToDefault(const FName& PropertyName) override;
+	virtual bool HasDefaultValue(const FName& PropertyName) const override;
 	virtual EControlRigContextChannelToKey GetChannelToKeyFromPropertyName(const FName& InPropertyName) const override;
 	virtual EControlRigContextChannelToKey GetChannelToKeyFromChannelName(const FString& InChannelName) const override;
-	virtual void SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context) override;
-	virtual void SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding, const FRigControlModifiedContext& Context, bool bInteractive = false) override;
+	virtual void SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context) override;
+	virtual void SetSequencerBindingValueFromCurrent(const FRigControlModifiedContext& Context) override;
 	//~ End UAnimDetailsProxyBase interface
 
 	UPROPERTY(EditAnywhere, Interp, Category = "Float", meta = (ShowOnlyInnerProperties, Delta = "0.05", SliderExponent = "1", LinearDeltaSensitivity = "1"))

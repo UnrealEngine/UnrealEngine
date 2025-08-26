@@ -68,35 +68,111 @@ void UAnimDetailsProxyVector2D::GetLocalizedPropertyName(const FName& InProperty
 	}
 }
 
-bool UAnimDetailsProxyVector2D::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+TSet<ERigControlType> UAnimDetailsProxyVector2D::GetSupportedControlTypes() const
 {
-	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyVector2D, Vector2D)) ||
-		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyVector2D, Vector2D)));
+	static const TSet<ERigControlType> SupportedControlTypes = { ERigControlType::Vector2D };
+	return SupportedControlTypes;
 }
 
-void UAnimDetailsProxyVector2D::UpdateProxyValues()
+bool UAnimDetailsProxyVector2D::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
 {
+	return (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyVector2D, Vector2D)) ||
+		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyVector2D, Vector2D));
+}
+
+void UAnimDetailsProxyVector2D::AdoptValues(const ERigControlValueType RigControlValueType)
+{
+	FVector2D Value = FVector2D::ZeroVector;
+
 	UControlRig* ControlRig = GetControlRig();
 	FRigControlElement* ControlElement = GetControlElement();
-	if (!ControlRig || !ControlElement)
+	if (ControlRig &&
+		ControlElement &&
+		ControlElement->Settings.ControlType == ERigControlType::Vector2D)
 	{
-		return;
-	}
-
-	FVector2D Value = FVector2D::ZeroVector;
-	if (ControlElement->Settings.ControlType == ERigControlType::Vector2D)
-	{
-		FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
-		//FVector2D version deleted for some reason so need to convert
-		FVector3f Val = ControlValue.Get<FVector3f>();
-		Value = FVector2D(Val.X, Val.Y);
+		const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+		const FVector3f Vec3Value = ControlValue.Get<FVector3f>();
+		Value = FVector2D(Vec3Value.X, Vec3Value.Y);
 	}
 
 	const FAnimDetailsVector2D AnimDetailProxyVector2D(Value);
 
-	const FName PropName("Vector2D");
-	FTrackInstancePropertyBindings Binding(PropName, PropName.ToString());
+	constexpr const TCHAR* PropertyName = TEXT("Vector2D");
+	FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
 	Binding.CallFunction<FAnimDetailsVector2D>(*this, AnimDetailProxyVector2D);
+}
+
+void UAnimDetailsProxyVector2D::ResetPropertyToDefault(const FName& PropertyName)
+{
+	if (PropertyName == FAnimDetailsVector2D::StaticStruct()->GetFName())
+	{
+		// Reset the whole rotation struct
+		AdoptValues(ERigControlValueType::Initial);
+	}
+	else
+	{
+		FProperty* Property = FAnimDetailsVector2D::StaticStruct()->FindPropertyByName(PropertyName);
+		if (!ensureMsgf(Property, TEXT("Cannot find property in struct, cannot reset anim details property to default")))
+		{
+			return;
+		}
+
+		// Reset the specific property name
+		UControlRig* ControlRig = GetControlRig();
+		FRigControlElement* ControlElement = GetControlElement();
+		if (ControlRig &&
+			ControlElement &&
+			ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+		{
+			const FRigControlValue InitialControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+			const FVector3f InitialVec3Value = InitialControlValue.Get<FVector3f>();
+			const FVector2D InitialValue = FVector2D(InitialVec3Value.X, InitialVec3Value.Y);
+			const FAnimDetailsVector2D InitialVector2D(InitialValue);
+
+			*Property->ContainerPtrToValuePtr<double>(&Vector2D) = *Property->ContainerPtrToValuePtr<double>(&InitialVector2D);
+
+			constexpr const TCHAR* StructPropertName = TEXT("Vector2D");
+			FTrackInstancePropertyBindings Binding(StructPropertName, StructPropertName);
+			Binding.CallFunction<FAnimDetailsVector2D>(*this, InitialVector2D);
+		}
+	}
+}
+
+bool UAnimDetailsProxyVector2D::HasDefaultValue(const FName& PropertyName) const
+{
+	const FAnimDetailsVector2D DefaultVector2D = [this]() -> FAnimDetailsVector2D
+		{
+
+			UControlRig* ControlRig = GetControlRig();
+			FRigControlElement* ControlElement = GetControlElement();
+			if (ControlRig && ControlElement)
+			{
+				const FRigControlValue InitialControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+				const FVector3f InitialVec3Value = InitialControlValue.Get<FVector3f>();
+				return FVector2D(InitialVec3Value.X, InitialVec3Value.Y);
+			}
+
+			return FAnimDetailsVector2D();
+		}();
+
+	if (PropertyName == FAnimDetailsVector2D::StaticStruct()->GetFName())
+	{
+		return
+			Vector2D.X == DefaultVector2D.X &&
+			Vector2D.Y == DefaultVector2D.Y;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsVector2D, X))
+	{
+		return Vector2D.X == DefaultVector2D.X;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsVector2D, Y))
+	{
+		return Vector2D.Y == DefaultVector2D.Y;
+	}
+
+	ensureMsgf(0, TEXT("Failed finding property for anim details vector 2D. Cannot determine if property has its default value"));
+
+	return true;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyVector2D::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -127,13 +203,13 @@ EControlRigContextChannelToKey UAnimDetailsProxyVector2D::GetChannelToKeyFromCha
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyVector2D::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyVector2D::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
 	using namespace UE::ControlRigEditor;
 
-	if (ControlRig && 
-		ControlElement && 
-		ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlRig && ControlElement)
 	{
 		FVector2D Value = Vector2D.ToVector2D();
 		Vector2DUtils::SetVector2DValuesFromContext(ControlRig, ControlElement, Context, Value);

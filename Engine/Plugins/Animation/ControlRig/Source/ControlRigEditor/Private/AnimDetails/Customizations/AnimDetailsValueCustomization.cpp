@@ -2,6 +2,7 @@
 
 #include "AnimDetailsValueCustomization.h"
 
+#include "Algo/AnyOf.h"
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyLocation.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyRotation.h"
@@ -15,6 +16,7 @@
 #include "EditorModeManager.h"
 #include "IDetailChildrenBuilder.h"
 #include "PropertyEditorClipboard.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #define LOCTEXT_NAMESPACE "AnimDetailsValueCustomization"
@@ -133,10 +135,10 @@ namespace UE::ControlRigEditor
 					return ChildHandle->GetPropertyDisplayName();
 				}();
 
-			const TSharedRef<SWidget> ValueWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
-			
+
 			// Handle visibilty for child content widgets. This is required so that  
 			// FAnimDetailsNavigableWidgetRegistry can find the right widget to navigate to.
+			const TSharedRef<SWidget> ValueWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
 			if (const bool bCanBeExpanded = SortedChildHandles.Num() > 1)
 			{
 				ChildContentWidgets.Add(ValueWidget);
@@ -170,6 +172,12 @@ namespace UE::ControlRigEditor
 				[
 					ChildHandle->CreateDefaultPropertyButtonWidgets()
 				]
+				.OverrideResetToDefault(
+					FResetToDefaultOverride::Create
+					(
+						TAttribute<bool>::CreateSP(this, &FAnimDetailsValueCustomization::IsResetToDefaultVisible, ChildHandle.ToWeakPtr()),
+						FSimpleDelegate::CreateSP(this, &FAnimDetailsValueCustomization::OnResetToDefaultClicked, ChildHandle.ToWeakPtr())
+					))
 				.CopyAction(
 					FUIAction(
 						FExecuteAction::CreateLambda([WeakChildHandle = ChildHandle->AsWeak()]
@@ -229,7 +237,7 @@ namespace UE::ControlRigEditor
 		}
 
 		StructPropertyHandle = InStructPropertyHandle;
-		
+
 		// Make enough space for each child handle
 		const float DesiredWidth = 125.f * SortedChildHandles.Num();
 
@@ -256,7 +264,13 @@ namespace UE::ControlRigEditor
 				SAssignNew(HorizontalBox, SHorizontalBox)
 				.Visibility(this, &FAnimDetailsValueCustomization::GetVisibilityFromExpansionState)
 				.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, StructPropertyHandle.ToWeakPtr())
-			];
+			]
+			.OverrideResetToDefault(
+				FResetToDefaultOverride::Create
+				(
+					TAttribute<bool>::CreateSP(this, &FAnimDetailsValueCustomization::IsResetToDefaultVisible, StructPropertyHandle.ToWeakPtr()),
+					FSimpleDelegate::CreateSP(this, &FAnimDetailsValueCustomization::OnResetToDefaultClicked, StructPropertyHandle.ToWeakPtr())
+				));
 
 		// Create inline children if collapsed, the children can only be selected in the property value row
 		for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
@@ -427,6 +441,65 @@ namespace UE::ControlRigEditor
 		}
 
 		return FLinearColor::White;
+	}
+
+	bool FAnimDetailsValueCustomization::IsResetToDefaultVisible(const TWeakPtr<IPropertyHandle> WeakPropertyHandle) const
+	{
+		if (!WeakPropertyHandle.IsValid())
+		{
+			return false;
+		}
+		const TSharedRef<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin().ToSharedRef();
+
+		const FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+
+		return Algo::AnyOf(OuterObjects,
+			[&PropertyName](const UObject* OuterObject)
+			{
+				if (const UAnimDetailsProxyBase* Proxy = Cast<const UAnimDetailsProxyBase>(OuterObject))
+				{
+					return Proxy && !Proxy->HasDefaultValue(PropertyName);
+				}
+
+				return false;
+			});
+	}
+
+	void FAnimDetailsValueCustomization::OnResetToDefaultClicked(const TWeakPtr<IPropertyHandle> WeakPropertyHandle)
+	{
+		if (!WeakPropertyHandle.IsValid())
+		{
+			return;
+		}
+		const TSharedRef<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin().ToSharedRef();
+
+		const FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+
+		const FScopedTransaction ResetValueToDefaultTransaction(LOCTEXT("ResetValueToDefaultTransaction", "Reset Value To Default"));
+
+		// Reset all then propagonate all values so all is evaluated in the new state
+		for (UObject* OuterObject : OuterObjects)
+		{
+			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(OuterObject))
+			{
+				Proxy->Modify();
+				Proxy->ResetPropertyToDefault(PropertyName);
+			}
+		}
+
+		for (UObject* OuterObject : OuterObjects)
+		{
+			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(OuterObject))
+			{
+				Proxy->PropagonateValues();
+			}
+		}
 	}
 }
 

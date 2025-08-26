@@ -53,42 +53,73 @@ TArray<FName> UAnimDetailsProxyInteger::GetPropertyNames() const
 	};
 }
 
-bool UAnimDetailsProxyInteger::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+TSet<ERigControlType> UAnimDetailsProxyInteger::GetSupportedControlTypes() const
 {
-	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimDetailsInteger, Integer)) ||
-		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyInteger, Integer)));
+	static const TSet<ERigControlType> SupportedControlTypes = { ERigControlType::Integer };
+	return SupportedControlTypes;
 }
 
-void UAnimDetailsProxyInteger::UpdateProxyValues()
+bool UAnimDetailsProxyInteger::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
 {
-	int64 Value = 0;
+	return (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimDetailsInteger, Integer)) ||
+		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyInteger, Integer));
+}
 
+void UAnimDetailsProxyInteger::AdoptValues(const ERigControlValueType RigControlValueType)
+{
+	const int64 Value = [this, RigControlValueType]() -> int64
+		{
+			UControlRig* ControlRig = GetControlRig();
+			FRigControlElement* ControlElement = GetControlElement();
+			if (ControlRig && ControlElement)
+			{
+				const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+				return ControlValue.Get<int32>();
+			}
+			else if (SequencerItem.IsValid())
+			{
+				if (const TOptional<int64> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<int64>(*SequencerItem.GetBoundObject()))
+				{
+					if (OptionalValue.IsSet())
+					{
+						return OptionalValue.GetValue();
+					}
+				}
+			}
+
+			return 0;
+		}();
+
+	const FAnimDetailsInteger AnimDetailProxyInteger(Value);
+
+	constexpr const TCHAR* PropertyName = TEXT("Integer");
+	FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
+	Binding.CallFunction<FAnimDetailsInteger>(*this, AnimDetailProxyInteger);
+}
+
+void UAnimDetailsProxyInteger::ResetPropertyToDefault(const FName& PropertyName)
+{
+	if (const FRigControlElement* ControlElement = GetControlElement())
+	{
+		AdoptValues(ERigControlValueType::Initial);
+	}
+	else
+	{
+		Integer = FAnimDetailsInteger();
+	}
+}
+
+bool UAnimDetailsProxyInteger::HasDefaultValue(const FName& PropertyName) const
+{
 	UControlRig* ControlRig = GetControlRig();
 	FRigControlElement* ControlElement = GetControlElement();
 	if (ControlRig && ControlElement)
 	{
-		if (ControlElement->Settings.ControlType == ERigControlType::Integer)
-		{
-			FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
-			Value = ControlValue.Get<int32>();
-		}
-	}
-	else if (SequencerItem.IsValid())
-	{
-		if (const TOptional<int64> OptionalValue = SequencerItem.GetBinding()->GetOptionalValue<int64>(*SequencerItem.GetBoundObject()))
-		{
-			if (OptionalValue.IsSet())
-			{
-				Value = OptionalValue.GetValue();
-			}
-		}
+		const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+		return Integer.Integer == ControlValue.Get<int32>();
 	}
 
-	const FAnimDetailsInteger AnimDetailProxyInteger(Value);
-
-	const FName PropName("Integer");
-	FTrackInstancePropertyBindings Binding(PropName, PropName.ToString());
-	Binding.CallFunction<FAnimDetailsInteger>(*this, AnimDetailProxyInteger);
+	return Integer.Integer == 0;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyInteger::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -120,27 +151,26 @@ EControlRigContextChannelToKey UAnimDetailsProxyInteger::GetChannelToKeyFromChan
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyInteger::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyInteger::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
-	if (ControlRig && 
-		ControlElement &&		
-		ControlElement->Settings.ControlType == ERigControlType::Integer &&
-		!ControlElement->Settings.ControlEnum)
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlRig && ControlElement)
 	{
 		int32 Val = (int32)Integer.Integer;
 
 		constexpr bool bNotify = true;
 		constexpr bool bSetupUndo = false;
 		ControlRig->SetControlValue<int32>(ControlElement->GetKey().Name, Val, bNotify, Context, bSetupUndo);
-
-		ControlRig->Evaluate_AnyThread();
 	}
 }
 
-void UAnimDetailsProxyInteger::SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding, const FRigControlModifiedContext& Context, bool bInteractive)
+void UAnimDetailsProxyInteger::SetSequencerBindingValueFromCurrent(const FRigControlModifiedContext& Context)
 {
-	if (InObject && Binding.IsValid())
+	const TSharedPtr<FTrackInstancePropertyBindings> Binding = SequencerItem.GetBinding();
+	UObject* BoundObject = SequencerItem.GetBoundObject();
+	if (Binding.IsValid() && BoundObject)
 	{
-		Binding->SetCurrentValue<int64>(*InObject, Integer.Integer);
+		Binding->SetCurrentValue<int64>(*BoundObject, Integer.Integer);
 	}
 }

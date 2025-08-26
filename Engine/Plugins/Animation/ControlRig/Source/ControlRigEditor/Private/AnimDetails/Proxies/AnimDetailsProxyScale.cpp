@@ -29,6 +29,20 @@ namespace UE::ControlRigEditor::ScaleUtils
 			TScale.Z = Value.Z;
 		}
 	}
+
+	/** Returns the default scale for this proxy */
+	static FAnimDetailsScale GetDefaultScale(const UAnimDetailsProxyScale& Proxy)
+	{
+		UControlRig* ControlRig = Proxy.GetControlRig();
+		FRigControlElement* ControlElement = Proxy.GetControlElement();
+		if (ControlRig && ControlElement)
+		{
+			const FRigControlValue InitialControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+			return InitialControlValue.Get<FVector3f>();
+		}
+
+		return FAnimDetailsScale();
+	}
 }
 
 FAnimDetailsScale::FAnimDetailsScale(const FVector& InVector)
@@ -90,34 +104,94 @@ void UAnimDetailsProxyScale::GetLocalizedPropertyName(const FName& InPropertyNam
 	}
 }
 
-bool UAnimDetailsProxyScale::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+TSet<ERigControlType> UAnimDetailsProxyScale::GetSupportedControlTypes() const
 {
-	return ((Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyScale, Scale)) ||
-		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyScale, Scale)));
+	static const TSet<ERigControlType> SupportedControlTypes = { ERigControlType::Scale };
+	return SupportedControlTypes;
 }
 
-void UAnimDetailsProxyScale::UpdateProxyValues()
+bool UAnimDetailsProxyScale::PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty)
+{
+	return (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyScale, Scale)) ||
+		(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyScale, Scale));
+}
+
+void UAnimDetailsProxyScale::AdoptValues(const ERigControlValueType RigControlValueType)
 {
 	UControlRig* ControlRig = GetControlRig();
 	FRigControlElement* ControlElement = GetControlElement();
-	if (!ControlRig || !ControlElement)
+	if (ControlRig && ControlElement)
 	{
-		return;
+		FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+		const FVector3f Value = ControlValue.Get<FVector3f>();
+
+		const FAnimDetailsScale AnimDetailProxyScale(Value);
+
+		constexpr const TCHAR* PropertyName = TEXT("Scale");
+		FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
+		Binding.CallFunction<FAnimDetailsScale>(*this, AnimDetailProxyScale);
 	}
 
-	FVector3f Value = FVector3f::ZeroVector;
-	if (ControlElement->Settings.ControlType == ERigControlType::Scale)
+	// Not implemented for sequencer items, they don't have a scale type
+}
+
+void UAnimDetailsProxyScale::ResetPropertyToDefault(const FName& PropertyName)
+{
+	using namespace UE::ControlRigEditor;
+
+	if (PropertyName == FAnimDetailsScale::StaticStruct()->GetFName())
 	{
-		FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
-		Value = ControlValue.Get<FVector3f>();
+		// Reset the whole scale struct
+		Scale = ScaleUtils::GetDefaultScale(*this);
+	}
+	else
+	{
+		FProperty* Property = FAnimDetailsScale::StaticStruct()->FindPropertyByName(PropertyName);
+		if (!ensureMsgf(Property, TEXT("Cannot find property in struct, cannot reset anim details property to default")))
+		{
+			return;
+		}
+
+		// Reset the specific property name
+		const FAnimDetailsScale DefaultScale = ScaleUtils::GetDefaultScale(*this);
+
+		*Property->ContainerPtrToValuePtr<double>(&Scale) = *Property->ContainerPtrToValuePtr<double>(&DefaultScale);
+
+		constexpr const TCHAR* StructPropertyName = TEXT("Scale");
+		FTrackInstancePropertyBindings Binding(StructPropertyName, StructPropertyName);
+		Binding.CallFunction<FAnimDetailsScale>(*this, Scale);
+	}
+}
+
+bool UAnimDetailsProxyScale::HasDefaultValue(const FName& PropertyName) const
+{
+	using namespace UE::ControlRigEditor;
+
+	const FAnimDetailsScale DefaultScale = ScaleUtils::GetDefaultScale(*this);
+
+	if (PropertyName == FAnimDetailsScale::StaticStruct()->GetFName())
+	{
+		return
+			Scale.SX == DefaultScale.SX &&
+			Scale.SY == DefaultScale.SY &&
+			Scale.SZ == DefaultScale.SZ;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsScale, SX))
+	{
+		return Scale.SX == DefaultScale.SX;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsScale, SY))
+	{
+		return Scale.SY == DefaultScale.SY;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsScale, SZ))
+	{
+		return Scale.SZ == DefaultScale.SZ;
 	}
 
-	//set from values, note that the fact if they were multiples or not was already set so we need to set them on these values.
-	const FAnimDetailsScale AnimDetailProxyScale(Value);
+	ensureMsgf(0, TEXT("Failed finding property for anim details scale. Cannot determine if property has its default value"));
 
-	const FName PropName("Scale");
-	FTrackInstancePropertyBindings Binding(PropName, PropName.ToString());
-	Binding.CallFunction<FAnimDetailsScale>(*this, AnimDetailProxyScale);
+	return true;
 }
 
 EControlRigContextChannelToKey UAnimDetailsProxyScale::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
@@ -156,13 +230,13 @@ EControlRigContextChannelToKey UAnimDetailsProxyScale::GetChannelToKeyFromChanne
 	return EControlRigContextChannelToKey::AllTransform;
 }
 
-void UAnimDetailsProxyScale::SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+void UAnimDetailsProxyScale::SetControlRigElementValueFromCurrent(const FRigControlModifiedContext& Context)
 {
 	using namespace UE::ControlRigEditor;
 
-	if (ControlRig && 
-		ControlElement &&		
-		ControlElement->Settings.ControlType == ERigControlType::Scale)
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+	if (ControlRig && ControlElement)
 	{
 		FVector3f Val = Scale.ToVector3f();
 		ScaleUtils::SetScaleValuesFromContext(ControlRig, ControlElement, Context, Val);
