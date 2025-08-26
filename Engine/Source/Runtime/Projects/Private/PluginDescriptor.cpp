@@ -11,9 +11,9 @@
 
 #define LOCTEXT_NAMESPACE "PluginDescriptor"
 
-namespace PluginDescriptor
+namespace UE::PluginDescriptor::Internal
 {
-	bool ReadFile(const TCHAR* FileName, FString& Text, FText* OutFailReason = nullptr)
+	bool ReadFile(const TCHAR* FileName, FString& Text, FText* OutFailReason/* = nullptr*/)
 	{
 		if (!FFileHelper::LoadFileToString(Text, FileName))
 		{
@@ -26,7 +26,7 @@ namespace PluginDescriptor
 		return true;
 	}
 
-	bool WriteFile(const TCHAR* FileName, const FString& Text, FText* OutFailReason = nullptr)
+	bool WriteFile(const TCHAR* FileName, const FString& Text, FText* OutFailReason/* = nullptr*/)
 	{
 		if (!FFileHelper::SaveStringToFile(Text, FileName))
 		{
@@ -39,7 +39,7 @@ namespace PluginDescriptor
 		return true;
 	}
 
-	TSharedPtr<FJsonObject> DeserializeJson(const FString& Text, FText* OutFailReason = nullptr)
+	TSharedPtr<FJsonObject> DeserializeJson(const FString& Text, FText* OutFailReason/* = nullptr*/)
 	{
 		TSharedPtr<FJsonObject> JsonObject;
 		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
@@ -104,11 +104,20 @@ bool FPluginDescriptor::Load(const TCHAR* FileName, FText* OutFailReason /*= nul
 	AdditionalFieldsToRemove.Reset();
 #endif // WITH_EDITOR
 
-	FString Text;
-	if (PluginDescriptor::ReadFile(FileName, Text, OutFailReason))
+	bool GotText = false;
+	if (CustomPluginDescriptorReaderDelegate.IsBound())
 	{
-		return Read(Text, OutFailReason);
+		return ReadWithCustomPluginDescriptorReader(FileName, OutFailReason);
 	}
+	else
+	{
+		FString Text;
+		if (UE::PluginDescriptor::Internal::ReadFile(FileName, Text, OutFailReason))
+		{
+			return Read(Text, OutFailReason);
+		}
+	}
+
 	return false;
 }
 
@@ -120,6 +129,73 @@ bool FPluginDescriptor::Load(const FString& FileName, FText* OutFailReason /*= n
 bool FPluginDescriptor::Load(const FString& FileName, FText& OutFailReason)
 {
 	return Load(*FileName, &OutFailReason);
+}
+
+bool FPluginDescriptor::ReadWithCustomPluginDescriptorReader(const TCHAR* FileName, FText* OutFailReason /*= nullptr*/)
+{
+	using namespace UE::Json;
+
+	TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+	bool RetryWithNative = true;
+	if (CustomPluginDescriptorReaderDelegate.IsBound())
+	{
+		RetryWithNative = false;
+		bool Success = CustomPluginDescriptorReaderDelegate.Execute(FileName, OutFailReason, JsonObject, RetryWithNative);
+		if (!Success && !RetryWithNative)
+		{
+			return false;
+		}
+	}
+
+	if (!JsonObject.IsValid())
+	{
+		if (RetryWithNative)
+		{
+			FString Text;
+			if (UE::PluginDescriptor::Internal::ReadFile(FileName, Text, OutFailReason))
+			{
+				return Read(Text, OutFailReason);
+			}
+		}
+		return false;
+	}
+
+
+#if WITH_EDITOR
+	CachedJson.Reset();
+	AdditionalFieldsToWrite.Reset();
+	AdditionalFieldsToRemove.Reset();
+#endif // WITH_EDITOR
+
+	TOptional<FDocument> RapidJsonDocument = ConvertSharedJsonToRapidJsonDocument(*JsonObject);
+	if (!RapidJsonDocument.IsSet())
+	{
+		*OutFailReason = FText::Format(LOCTEXT("InvalidDescriptorFile", "Internal error or malformed plugin descriptor file. {0}"), FText::FromString(FileName));
+		return false;
+	}
+
+	TOptional<FConstObject> RootObject = GetRootObject(RapidJsonDocument.GetValue());
+	if (RootObject.IsSet())
+	{
+		// Parse it as a plug-in descriptor
+		if (TOptional<FText> ReadError = UE::Projects::Private::Read(*RootObject, *this))
+		{
+			if (OutFailReason)
+			{
+				*OutFailReason = MoveTemp(*ReadError);
+			}
+			return false;
+		}
+
+
+#if WITH_EDITOR
+		CachedJson = JsonObject;
+		AdditionalFieldsToWrite.Reset();
+		AdditionalFieldsToRemove.Reset();
+#endif // WITH_EDITOR
+		return true;
+	}
+	return false;
 }
 
 bool FPluginDescriptor::Read(const FString& Text, FText* OutFailReason /*= nullptr*/)
@@ -138,7 +214,7 @@ bool FPluginDescriptor::Read(const FString& Text, FText* OutFailReason /*= nullp
 	if (ParseResult.HasError())
 	{
 		if (OutFailReason)
-	{
+		{
 			*OutFailReason = FText::Format(LOCTEXT("FailedToReadDescriptorFile", "Failed to read file. {0}"), FText::FromString(ParseResult.GetError().CreateMessage(Text)));
 		}
 		return false;
@@ -344,7 +420,7 @@ bool FPluginDescriptor::Save(const TCHAR* FileName, FText* OutFailReason /*= nul
 	Write(Text);
 
 	// Save it to a file
-	return PluginDescriptor::WriteFile(FileName, Text, OutFailReason);
+	return UE::PluginDescriptor::Internal::WriteFile(FileName, Text, OutFailReason);
 }
 
 bool FPluginDescriptor::Save(const FString& FileName, FText* OutFailReason /*= nullptr*/) const
@@ -608,12 +684,12 @@ bool FPluginDescriptor::UpdatePluginFile(const FString& FileName, FText* OutFail
 		// Plugin file exists so we need to read it and update it.
 
 		FString JsonText;
-		if (!PluginDescriptor::ReadFile(*FileName, JsonText, OutFailReason))
+		if (!UE::PluginDescriptor::Internal::ReadFile(*FileName, JsonText, OutFailReason))
 		{
 			return false;
 		}
 
-		TSharedPtr<FJsonObject> JsonObject = PluginDescriptor::DeserializeJson(JsonText, OutFailReason);
+		TSharedPtr<FJsonObject> JsonObject = UE::PluginDescriptor::Internal::DeserializeJson(JsonText, OutFailReason);
 		if (!JsonObject.IsValid())
 		{
 			return false;
@@ -636,7 +712,7 @@ bool FPluginDescriptor::UpdatePluginFile(const FString& FileName, FText* OutFail
 #if WITH_EDITOR
 		CachedJson = JsonObject;
 #endif
-		return PluginDescriptor::WriteFile(*FileName, JsonText, OutFailReason);
+		return UE::PluginDescriptor::Internal::WriteFile(*FileName, JsonText, OutFailReason);
 	}
 	else
 	{
@@ -662,4 +738,6 @@ bool FPluginDescriptor::SupportsTargetPlatform(const FString& Platform) const
 	}
 }
 
+
+FPluginDescriptor::FPluginDescriptorReaderDelegate FPluginDescriptor::CustomPluginDescriptorReaderDelegate;
 #undef LOCTEXT_NAMESPACE

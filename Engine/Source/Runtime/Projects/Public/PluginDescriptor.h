@@ -9,6 +9,7 @@
 #include "CustomBuildSteps.h"
 #include "HAL/Platform.h"
 #include "LocalizationDescriptor.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "ModuleDescriptor.h"
 #include "PluginDisallowedDescriptor.h"
@@ -191,6 +192,9 @@ struct FPluginDescriptor
 	/** Loads the descriptor from the given file. */
 	PROJECTS_API bool Load(const FString& FileName, FText& OutFailReason);
 
+	/* Reads the descriptor using the global CustomPluginDescriptorReaderDelegate */
+	PROJECTS_API bool ReadWithCustomPluginDescriptorReader(const TCHAR* FileName, FText* OutFailReason = nullptr);
+
 	/** Reads the descriptor from the given string */
 	PROJECTS_API bool Read(const FString& Text, FText* OutFailReason = nullptr);
 
@@ -235,5 +239,14 @@ struct FPluginDescriptor
 
 	/** Determines whether the plugin supports the given platform */
 	PROJECTS_API bool SupportsTargetPlatform(const FString& Platform) const;
+
+	// Custom hook for providing a plugin descriptor (as an FJsonObject) based on a filename
+	DECLARE_DELEGATE_RetVal_FourParams(bool, FPluginDescriptorReaderDelegate, const TCHAR*/*Filename*/, FText*/*OutFailReason*/,  TSharedPtr<FJsonObject>&/*OutJson*/, bool&/*OutRetryWithNative*/);
+	PROJECTS_API static FPluginDescriptorReaderDelegate CustomPluginDescriptorReaderDelegate;
 };
 
+namespace UE::PluginDescriptor::Internal
+{
+	PROJECTS_API bool ReadFile(const TCHAR* FileName, FString& Text, FText* OutFailReason = nullptr);
+	PROJECTS_API TSharedPtr<FJsonObject> DeserializeJson(const FString& Text, FText* OutFailReason = nullptr);
+}

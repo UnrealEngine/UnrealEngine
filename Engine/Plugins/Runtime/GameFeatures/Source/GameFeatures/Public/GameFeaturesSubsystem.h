@@ -505,6 +505,9 @@ public:
 	/** Construct a 'file:' Plugin URL using from the PluginDescriptorPath */
 	static UE_API FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath);
 	static UE_API FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath, TArrayView<const TPair<FString, FString>> AdditionalOptions);
+	
+	/** Get the file path portion of a file protocol URL*/
+	static UE_API FString GetPluginFilename_FileProtocol(const FString& PluginUrlFileProtocol);
 
 	/** Construct a 'installbundle:' Plugin URL using from the PluginName and required install bundles */
 	static UE_API FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FString> BundleNames);

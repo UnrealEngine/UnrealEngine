@@ -908,6 +908,18 @@ FString UGameFeaturesSubsystem::GetPluginURL_FileProtocol(const FString& PluginD
 	return Path;
 }
 
+FString UGameFeaturesSubsystem::GetPluginFilename_FileProtocol(const FString& PluginUrlFileProtocol)
+{
+	const TCHAR* Prefix = UE::GameFeatures::GameFeaturePluginProtocolPrefix(EGameFeaturePluginProtocol::File);
+	FStringView PrefixView(Prefix);
+	FString Result;
+	if (ensureAlwaysMsgf(PluginUrlFileProtocol.StartsWith(Prefix), TEXT("Unexpected protocol for %s"), *PluginUrlFileProtocol))
+	{
+		Result = PluginUrlFileProtocol.RightChop(PrefixView.Len());
+	}
+	return Result;
+}
+
 void UGameFeaturesSubsystem::GetExplanationForUnavailablePackage(const FString& UnavailablePackage, IPlugin* PluginIfFound, FStringBuilderBase& InOutExplanation)
 {
 #if WITH_EDITOR
@@ -2845,6 +2857,14 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 #if WITH_EDITOR
 		// In the editor we already have the plugin JSON cached
 		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(FPathViews::GetBaseFilename(PluginDescriptorFilename));
+		if (!Plugin.IsValid())
+		{
+			if (IPluginManager::Get().AddToPluginsList(PluginDescriptorFilename))
+			{
+				Plugin = IPluginManager::Get().FindPlugin(FPathViews::GetBaseFilename(PluginDescriptorFilename));
+			}
+		}
+
 		if (Plugin)
 		{
 			ObjectPtr = Plugin->GetDescriptorJson();
@@ -2852,20 +2872,36 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 		else
 #endif // WITH_EDITOR
 		{
-			// Read the file to a string
-			FString FileContents;
-			if (!FFileHelper::LoadFileToString(FileContents, *PluginDescriptorFilename))
+			bool TryWithNative = true;
+			if (FPluginDescriptor::CustomPluginDescriptorReaderDelegate.IsBound())
 			{
-				UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Failed to read file. File:%s Error:%d"), *PluginDescriptorFilename, FPlatformMisc::GetLastError());
-				return false;
+				TryWithNative = false;
+				FText FailReason; 
+				bool Success = FPluginDescriptor::CustomPluginDescriptorReaderDelegate.Execute(*PluginDescriptorFilename, &FailReason, ObjectPtr, TryWithNative);
+				if (!Success && !TryWithNative)
+				{
+					UE_LOG(LogGameFeatures, Error, TEXT("Failed to read plugin descriptor %s. Reason: %s"), *PluginDescriptorFilename, *FailReason.ToString());
+					return false;
+				}
 			}
 
-			// Deserialize a JSON object from the string	
-			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
-			if (!FJsonSerializer::Deserialize(Reader, ObjectPtr) || !ObjectPtr.IsValid())
+			if (TryWithNative)
 			{
-				UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Json invalid. File:%s. Error:%s"), *PluginDescriptorFilename, *Reader->GetErrorMessage());
-				return false;
+				// Read the file to a string
+				FString FileContents;
+				if (!FFileHelper::LoadFileToString(FileContents, *PluginDescriptorFilename))
+				{
+					UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Failed to read file. File:%s Error:%d"), *PluginDescriptorFilename, FPlatformMisc::GetLastError());
+					return false;
+				}
+
+				// Deserialize a JSON object from the string	
+				TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
+				if (!FJsonSerializer::Deserialize(Reader, ObjectPtr) || !ObjectPtr.IsValid())
+				{
+					UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Json invalid. File:%s. Error:%s"), *PluginDescriptorFilename, *Reader->GetErrorMessage());
+					return false;
+				}
 			}
 		}
 	}
