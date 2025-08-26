@@ -339,6 +339,13 @@ CORE_API int32 GetMultiprocessId();
 namespace UE::Private
 {
 CORE_API void SetMultiprocessId(int32 MultiprocessId);
+struct FScopeDisableRunningCookCommandlet
+{
+	CORE_API FScopeDisableRunningCookCommandlet();
+	CORE_API ~FScopeDisableRunningCookCommandlet();
+private:
+	bool bPrevious = false;
+};
 }
 
 class FIsDuplicatingClassForReinstancing

@@ -1010,6 +1010,20 @@ void SetMultiprocessId(int32 MultiprocessId)
 #endif
 }
 
+FScopeDisableRunningCookCommandlet::FScopeDisableRunningCookCommandlet()
+{
+#if WITH_EDITOR
+	bPrevious = PRIVATE_GIsRunningCookCommandlet;
+	PRIVATE_GIsRunningCookCommandlet = false;
+#endif
+}
+
+FScopeDisableRunningCookCommandlet::~FScopeDisableRunningCookCommandlet()
+{
+#if WITH_EDITOR
+	PRIVATE_GIsRunningCookCommandlet = bPrevious;
+#endif
+}
 }
 
 bool(*IsGCLockedFuncPtr)() = nullptr;
