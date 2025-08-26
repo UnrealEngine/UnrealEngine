@@ -106,7 +106,7 @@ void UAnimDetailsProxyVector2D::ResetPropertyToDefault(const FName& PropertyName
 {
 	if (PropertyName == FAnimDetailsVector2D::StaticStruct()->GetFName())
 	{
-		// Reset the whole rotation struct
+		// Reset the whole vector 2D struct
 		AdoptValues(ERigControlValueType::Initial);
 	}
 	else

@@ -251,7 +251,7 @@ void UAnimDetailsProxyRotation::SetControlRigElementValueFromCurrent(const FRigC
 	UControlRig* ControlRig = GetControlRig();
 	URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
 	FRigControlElement* ControlElement = GetControlElement();
-	if (ControlRig && ControlElement)
+	if (ControlRig && Hierarchy && ControlElement)
 	{
 		FVector3f Value = Rotation.ToVector3f();
 		RotationUtils::SetRotationValuesFromContext(ControlRig, ControlElement, Context, Value);

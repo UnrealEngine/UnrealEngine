@@ -105,7 +105,7 @@ public:
 	/** Tries to adopt the current value(s) from the sequencer binding or the control in the control rig. */
 	virtual void AdoptValues(const ERigControlValueType RigControlValueType = ERigControlValueType::Current) PURE_VIRTUAL(UAnimDetailsProxyBase::AdoptValues, return;)
 
-	/** Resets a property in the proxy to the initial value in the rig. If the proxy does not relate to a control rig, this function has no effect. */
+	/** Resets a property in the proxy to the initial value in the rig, or a zero value when the proxy relates to a sequencer binding. */
 	virtual void ResetPropertyToDefault(const FName& PropertyName) PURE_VIRTUAL(UAnimDetailsProxyBase::ResetPropertyToDefault, return;)
 
 	/** Returns true if the property value is the default value */
