@@ -428,42 +428,36 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 					const int32 MaxBorderSize = FMath::Min(Input.Rect.Size().GetMin(), Output.Rect.Size().GetMin()) / 4;
 					const int32 TileBorderSize = FMath::Min(GDisplayClusterRenderTileBorder, MaxBorderSize);
 
-					// Shows borders for internal areas only
-					FIntRect SubRect(FIntPoint::ZeroValue, FIntPoint::ZeroValue);
+					FIntMarginSet InputBorderMargins = 0;
 					if (InTilePos.X > 0)
 					{
-						SubRect.Min.X = TileBorderSize;
+						InputBorderMargins.Left = TileBorderSize;
 					}
 					if (InTilePos.Y > 0)
 					{
-						SubRect.Min.Y = TileBorderSize;
+						InputBorderMargins.Top = TileBorderSize;
 					}
 					if ((InTilePos.X + 1) < InTileSize.X)
 					{
-						SubRect.Max.X = TileBorderSize;
+						InputBorderMargins.Right = TileBorderSize;
 					}
 					if ((InTilePos.Y + 1) < InTileSize.Y)
 					{
-						SubRect.Max.Y = TileBorderSize;
+						InputBorderMargins.Bottom = TileBorderSize;
 					}
 
-					// support when bAdaptResolution == false
-					// Input.Rect.Size != Output.Rect.Size()
-					const FVector2D Scale(
-						double(Output.Rect.Width()) / Input.Rect.Width(),
-						double(Output.Rect.Height()) / Input.Rect.Height()
-					);
+					// Scale border margins from input rect space to output rect space.
+					// Falls back to (1,1) if input size is zero (avoid division by zero).
+					const FVector2D Scale =
+						(Input.Rect.Size().GetMin() > 0)
+						? FVector2D(Output.Rect.Size()) / Input.Rect.Size()
+						: FVector2D(1.f, 1.f);
+
+					const FIntMarginSet OutputBorderMargins = (FMarginSet(InputBorderMargins) * Scale).GetRoundToInt();
 
 					// Set rect smaller to show gaps between tiles:
-					Input.Rect.Min.X += SubRect.Min.X;
-					Input.Rect.Min.Y += SubRect.Min.Y;
-					Input.Rect.Max.X -= SubRect.Min.X + SubRect.Max.X;
-					Input.Rect.Max.Y -= SubRect.Min.Y + SubRect.Max.Y;
-
-					Output.Rect.Min.X += SubRect.Min.X * Scale.X;
-					Output.Rect.Min.Y += SubRect.Min.Y * Scale.Y;
-					Output.Rect.Max.X -= (SubRect.Min.X + SubRect.Max.X) * Scale.X;
-					Output.Rect.Max.Y -= (SubRect.Min.Y + SubRect.Max.Y) * Scale.Y;
+					InputBorderMargins.ApplyClampedInsetToRect(Input.Rect);
+					OutputBorderMargins.ApplyClampedInsetToRect(Output.Rect);
 				}
 				// When we don't need to show tile borders, we can blend them together
 				else if (bApplyTileEdgeBlend)

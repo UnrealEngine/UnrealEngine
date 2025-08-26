@@ -61,9 +61,9 @@ void FDisplayClusterViewport_OverscanRuntimeSettings::UpdateOverscanSettings(
 	}
 
 	const FIntPoint Size = InOutRenderTargetRect.Size();
-	if(Size.X <=0 || Size.Y <=0)
+	if(Size.GetMin() <= 0)
 	{
-		// If the Size is invalid (zero or negative), overscan is disabled.
+		// If the Size is invalid (on of values are zero or negative), overscan is disabled.
 		InOutOverscanRuntimeSettings = FDisplayClusterViewport_OverscanRuntimeSettings();
 
 		return;
@@ -164,11 +164,13 @@ void FDisplayClusterViewport_OverscanRuntimeSettings::UpdateOverscanSettings(
 			const FOverscanPixels AdjustedOverscanPixels((AdjustedOverscanPercent * Size).GetRoundToInt());
 
 			// Compute the scaled inner region size based on overscan margins.
-			// Mathematically, InnerRegionSize > 0 as long as Size > 0.
 			const FIntPoint InnerRegionSize = Size - AdjustedOverscanPixels.Size();
-			if (InnerRegionSize.X <= 0 || InnerRegionSize.Y <= 0)
+
+			// Mathematically, InnerRegionSize should be to be positive for valid input
+			// This check is a safeguard for unexpected or corrupted input values.
+			if (InnerRegionSize.GetMin() <= 0)
 			{
-				// If the InnerRegionSize is invalid (zero or negative), overscan is disabled.
+				// If it evaluates to zero or negative (invalid case), disable overscan.
 				InOutOverscanRuntimeSettings = FDisplayClusterViewport_OverscanRuntimeSettings();
 
 				return;
