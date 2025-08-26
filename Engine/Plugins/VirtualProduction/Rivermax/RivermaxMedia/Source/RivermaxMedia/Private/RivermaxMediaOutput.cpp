@@ -24,9 +24,9 @@ bool URivermaxMediaOutput::Validate(FString& OutFailureReason) const
 
 FIntPoint URivermaxMediaOutput::GetRequestedSize() const
 {
-	if (VideoStream.bOverrideResolution)
+	if (bOverrideResolution)
 	{
-		return VideoStream.Resolution;
+		return Resolution;
 	}
 
 	return UMediaOutput::RequestCaptureSourceSize;
