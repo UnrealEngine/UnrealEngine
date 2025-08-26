@@ -16,6 +16,8 @@
 #include "TraceServices/Model/Modules.h"
 #include <atomic>
 
+DECLARE_LOG_CATEGORY_EXTERN(LogDbgHelp, Log, All);
+
 namespace TraceServices {
 
 class FDbgHelpResolver : public FRunnable

@@ -23,6 +23,8 @@
 
 #include "symslib.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogSymslib, Log, All);
+
 namespace TraceServices {
 
 class FSymslibResolver

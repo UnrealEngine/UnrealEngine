@@ -12,6 +12,8 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Modules.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogPsymResolver, Log, All);
+
 namespace TraceServices
 {
 ////////////////////////////////////////////////////////////////////////////////
