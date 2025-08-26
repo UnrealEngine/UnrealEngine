@@ -71,11 +71,6 @@
 #include "Async/MappedFileHandle.h"
 #include "Async/UniqueLock.h"
 #include "CoreGlobalsInternal.h"
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-#include "VerseVM/Inline/VVMEnterVMInline.h"
-#include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMGlobalProgram.h"
-#endif
 
 class FTexture2DResourceMem;
 
@@ -4230,18 +4225,6 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 				}
 
 				UObject* FindObject = FindImportFast(FindClass, bFindObjectByName ? nullptr : FindOuter, Import.ObjectName, bFindObjectByName);
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-				if (!FindObject && FindClass == UVerseClass::StaticClass())
-				{
-					Verse::FRunningContext Context = Verse::FRunningContextPromise{};
-					Context.EnterVM([&] {
-						if (Verse::VPackage* VersePackage = Verse::GlobalProgram->LookupPackage(Context, FindOuter->GetPackage()))
-						{
-							FindObject = VersePackage->FindOrCreateUStruct(Context, Import.ObjectName);
-						}
-					});
-				}
-#endif
 				// Reference to in memory-only package's object, native transient class or CDO of such a class.
 				bool bIsInMemoryOnlyOrNativeTransient = bCameFromMemoryOnlyPackage || (FindObject != nullptr && ((FindObject->IsNative() && FindObject->HasAllFlags(RF_Public | RF_Transient)) || (FindObject->HasAnyFlags(RF_ClassDefaultObject) && FindObject->GetClass()->IsNative() && FindObject->GetClass()->HasAllFlags(RF_Public | RF_Transient))));
 				// Check for structs which have been moved to another header (within the same class package).

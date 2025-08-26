@@ -866,27 +866,6 @@ UStruct* VClass::GetOrCreateNativeType(FRunningContext Context, bool bRequireCon
 	return Struct;
 }
 
-void VClass::DeclareNativeClass(FAllocationContext Context)
-{
-	EVersePackageType PackageType;
-	Names::GetUPackagePath(Package->GetName().AsStringView(), &PackageType);
-	UTF8CHAR Separator = PackageType == EVersePackageType::VNI ? UTF8CHAR('_') : UTF8CHAR('-');
-
-	TUtf8StringBuilder<Names::DefaultNameLength> UEName;
-	AppendMangledName(UEName, Separator);
-
-	Package->DeclareNativeClass(Context, FName(UEName), *this);
-
-	if (IsStruct())
-	{
-		AddRedirect(ECoreRedirectFlags::Type_Struct);
-	}
-	else
-	{
-		AddRedirect(ECoreRedirectFlags::Type_Class);
-	}
-}
-
 VShape* VClass::BindNativeClass(FRunningContext Context, bool bImported)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();

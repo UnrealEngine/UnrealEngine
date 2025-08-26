@@ -2434,7 +2434,19 @@ class FInterpreter
 		VClass& Class = ClassValue.StaticCast<VClass>();
 		if (!Class.IsNativeRepresentation())
 		{
-			Class.DeclareNativeClass(Context);
+			// Any class, native or not, may turn out to require a UClass to support downstream packages:
+			// - It may be used as a subobject of a native class's CDO.
+			// - It may be serialized into a map or prefab.
+			//
+			// Eventually, we should stop initializing CDOs, and convert these serialized instances to VObjects.
+			// Until then, create a UClass just in case.
+			if (!Class.IsStruct())
+			{
+				Context.PushNativeFrame(
+					GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, nullptr, State.PC, State.Frame,
+					[&] { return Class.GetOrCreateNativeType(Context, false); });
+			}
+
 			return {FOpResult::Return};
 		}
 

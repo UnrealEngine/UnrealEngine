@@ -15,7 +15,6 @@ struct FCoreRedirect;
 
 namespace Verse
 {
-struct VClass;
 struct VNamedType;
 struct VProgram;
 struct VTupleType;
@@ -63,8 +62,6 @@ struct VPackage : VCell
 
 	COREUOBJECT_API UPackage* GetUPackage() const;
 	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context);
-	void DeclareNativeClass(FAllocationContext Context, FName UEName, VClass& Class);
-	UStruct* FindOrCreateUStruct(FRunningContext Context, FName UEName);
 	void AddRedirect(FCoreRedirect&& Redirect);
 	COREUOBJECT_API void ApplyRedirects();
 	COREUOBJECT_API void ResetRedirects();
@@ -96,7 +93,6 @@ private:
 	TWriteBarrier<VMutableArray> UsedImports;
 
 	TWriteBarrier<VValue> AssociatedUPackage;
-	TMap<FName, TWriteBarrier<VClass>> NameToClass;
 	TArray<FCoreRedirect> Redirects;
 };
 } // namespace Verse
