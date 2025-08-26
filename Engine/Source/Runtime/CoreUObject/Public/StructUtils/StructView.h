@@ -136,6 +136,14 @@ public:
 
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	explicit TStructView(const UScriptStruct* InScriptStruct, uint8* InStructMemory = nullptr)
+		: FStructView(InScriptStruct, InStructMemory)
+	{
+		checkf(InScriptStruct->IsChildOf(TBaseStructure<T>::Get()), TEXT("ScriptStruct must be a child of T!"));
+	}
+
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TStructView(TInstancedStruct<T>& InstancedStruct)
 		: FStructView(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMutableMemory())
 	{

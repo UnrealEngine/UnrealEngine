@@ -43,6 +43,13 @@ struct FPropertyBindingDataView
 		check(!Memory || (Memory && Struct));
 	}
 
+	/** Struct from a InstancedStruct. */
+	FPropertyBindingDataView(FInstancedStruct& InstancedStruct) : Struct(InstancedStruct.GetScriptStruct()), Memory(InstancedStruct.GetMutableMemory())
+	{
+		// Must have type with valid pointer.
+		check(!Memory || (Memory && Struct));
+	}
+
 	/**
 	 * Check is the view is valid (both pointer and type are set). On valid views it is safe to call the Get<>() methods returning a reference.
 	 * @return True if the view is valid.

@@ -1236,6 +1236,19 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 					bContinue = false;
 					break;
 				}
+
+				FStateTreeBindableStructDesc NodeDesc;
+				NodeDesc.StatePath = StatePathWithConditions;
+				NodeDesc.Struct = Node.Node.GetScriptStruct();
+				NodeDesc.Name = Node.GetName();
+				NodeDesc.ID = Node.GetNodeID();
+				NodeDesc.DataSource = EStateTreeBindableStructSource::Condition;
+
+				if (InFunc(&State, NodeDesc, Node.GetNode()) == EStateTreeVisitor::Break)
+				{
+					bContinue = false;
+					break;
+				}
 			}
 		}
 	}
@@ -1260,6 +1273,19 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 				Desc.DataSource = EStateTreeBindableStructSource::Consideration;
 
 				if (InFunc(&State, Desc, Node.GetInstance()) == EStateTreeVisitor::Break)
+				{
+					bContinue = false;
+					break;
+				}
+
+				FStateTreeBindableStructDesc NodeDesc;
+				NodeDesc.StatePath = StatePathWithConsiderations;
+				NodeDesc.Struct = Node.Node.GetScriptStruct();
+				NodeDesc.Name = Node.GetName();
+				NodeDesc.ID = Node.GetNodeID();
+				NodeDesc.DataSource = EStateTreeBindableStructSource::Consideration;
+
+				if (InFunc(&State, NodeDesc, Node.GetNode()) == EStateTreeVisitor::Break)
 				{
 					bContinue = false;
 					break;
@@ -1291,6 +1317,19 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 					bContinue = false;
 					break;
 				}
+
+				FStateTreeBindableStructDesc NodeDesc;
+				NodeDesc.StatePath = StatePath;
+				NodeDesc.Struct = Node.Node.GetScriptStruct();
+				NodeDesc.Name = Node.GetName();
+				NodeDesc.ID = Node.GetNodeID();
+				NodeDesc.DataSource = EStateTreeBindableStructSource::Task;
+
+				if (InFunc(&State, NodeDesc, Node.GetNode()) == EStateTreeVisitor::Break)
+				{
+					bContinue = false;
+					break;
+				}
 			}
 		}
 	}
@@ -1312,6 +1351,18 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 				Desc.DataSource = EStateTreeBindableStructSource::Task;
 
 				if (InFunc(&State, Desc, State.SingleTask.GetInstance()) == EStateTreeVisitor::Break)
+				{
+					bContinue = false;
+				}
+
+				FStateTreeBindableStructDesc NodeDesc;
+				NodeDesc.StatePath = StatePath;
+				NodeDesc.Struct = State.SingleTask.Node.GetScriptStruct();
+				NodeDesc.Name = State.SingleTask.GetName();
+				NodeDesc.ID = State.SingleTask.GetNodeID();
+				NodeDesc.DataSource = EStateTreeBindableStructSource::Task;
+
+				if (InFunc(&State, NodeDesc, State.SingleTask.GetNode()) == EStateTreeVisitor::Break)
 				{
 					bContinue = false;
 				}
@@ -1375,6 +1426,19 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 					Desc.DataSource = EStateTreeBindableStructSource::Condition;
 
 					if (InFunc(&State, Desc, Node.GetInstance()) == EStateTreeVisitor::Break)
+					{
+						bContinue = false;
+						break;
+					}
+
+					FStateTreeBindableStructDesc NodeDesc;
+					NodeDesc.StatePath = StatePathWithTransition;
+					NodeDesc.Struct = Node.Node.GetScriptStruct();
+					NodeDesc.Name = Node.GetName();
+					NodeDesc.ID = Node.GetNodeID();
+					NodeDesc.DataSource = EStateTreeBindableStructSource::Condition;
+
+					if (InFunc(&State, NodeDesc, Node.GetNode()) == EStateTreeVisitor::Break)
 					{
 						bContinue = false;
 						break;
@@ -1537,6 +1601,18 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 			{
 				return EStateTreeVisitor::Break;
 			}
+
+			FStateTreeBindableStructDesc NodeDesc;
+			NodeDesc.StatePath = UE::StateTree::Editor::GlobalStateName;
+			NodeDesc.Struct = Node.Node.GetScriptStruct();
+			NodeDesc.Name = Node.GetName();
+			NodeDesc.ID = Node.GetNodeID();
+			NodeDesc.DataSource = EStateTreeBindableStructSource::Evaluator;
+
+			if (InFunc(nullptr, NodeDesc, Node.GetNode()) == EStateTreeVisitor::Break)
+			{
+				return EStateTreeVisitor::Break;
+			}
 		}
 	}
 
@@ -1558,6 +1634,18 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 			Desc.DataSource = EStateTreeBindableStructSource::GlobalTask;
 
 			if (InFunc(nullptr, Desc, Node.GetInstance()) == EStateTreeVisitor::Break)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			FStateTreeBindableStructDesc NodeDesc;
+			NodeDesc.StatePath = UE::StateTree::Editor::GlobalStateName;
+			NodeDesc.Struct = Node.Node.GetScriptStruct();
+			NodeDesc.Name = Node.GetName();
+			NodeDesc.ID = Node.GetNodeID();
+			NodeDesc.DataSource = EStateTreeBindableStructSource::GlobalTask;
+
+			if (InFunc(nullptr, NodeDesc, Node.GetNode()) == EStateTreeVisitor::Break)
 			{
 				return EStateTreeVisitor::Break;
 			}

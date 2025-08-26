@@ -58,9 +58,9 @@ UObject* FindEditorBindingsOwner(UObject* InObject)
 }
 
 
-static bool IsDelegateDispatcherProperty(const FProperty* Property)
+static bool IsDelegateDispatcherProperty(const FProperty* InProperty)
 {
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
 	{
 		return StructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct();
 	}
@@ -68,9 +68,9 @@ static bool IsDelegateDispatcherProperty(const FProperty* Property)
 	return false;
 }
 
-static bool IsDelegateListenerProperty(const FProperty* Property)
+static bool IsDelegateListenerProperty(const FProperty* InProperty)
 {
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
 	{
 		return StructProperty->Struct == FStateTreeDelegateListener::StaticStruct() || StructProperty->Struct == FStateTreeTransitionDelegateListener::StaticStruct();
 	}
@@ -78,6 +78,39 @@ static bool IsDelegateListenerProperty(const FProperty* Property)
 	return false;
 }
 
+static bool IsNodeStructProperty(const TSharedPtr<const IPropertyHandle>& InPropertyHandle)
+{
+	void* Address = nullptr;
+	if (InPropertyHandle && InPropertyHandle->GetValueData(Address) == FPropertyAccess::Success)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(InPropertyHandle->GetProperty());
+		if (Address && StructProperty)
+		{
+			const UScriptStruct* Struct = nullptr;
+
+			// @todo: refactor this into UE::Object::GetInnerStruct(const UScriptStruct*)
+			if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
+			{
+				Struct = (static_cast<FInstancedStruct*>(Address))->GetScriptStruct();
+			}
+			else if (StructProperty->Struct == TBaseStructure<FSharedStruct>::Get())
+			{
+				Struct = (static_cast<FSharedStruct*>(Address))->GetScriptStruct();
+			}
+			else
+			{
+				Struct = StructProperty->Struct;
+			}
+
+			if (Struct)
+			{
+				return Struct->IsChildOf<FStateTreeNodeBase>();
+			}
+		}
+	}
+
+	return false;
+}
 
 FOnStateTreePropertyBindingChanged STATETREEEDITORMODULE_API OnStateTreePropertyBindingChanged;
 
@@ -290,10 +323,20 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		{
 			const IStateTreeEditorPropertyBindingsOwner* BindingOwner = Cast<IStateTreeEditorPropertyBindingsOwner>(GetOwner());
 			FStateTreeDataView DataView;
+
 			// If DataView exists, struct is an instance of already bound function.
 			if (BindingOwner == nullptr || BindingOwner->GetBindingDataViewByID(StructDesc.ID, DataView))
 			{
 				return false;
+			}
+
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(GetPropertyHandle()->GetProperty()))
+			{
+				// Disallow PropertyRef bound to property functions
+				if (StructProperty->Struct && StructProperty->Struct->IsChildOf<FStateTreePropertyRef>())
+				{
+					return false;
+				}
 			}
 
 			if (const FProperty* SingleOutputProperty = GetStructSingleOutputProperty(*StructDesc.Struct))
@@ -338,16 +381,13 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 
 		if (PropertyRefHelpers::IsPropertyRef(*GetPropertyHandle()->GetProperty()) && !PropertyRefHelpers::IsPropertyAccessibleForPropertyRef(SourceProperty, InBindingChain, StructDesc))
 		{
-			if (!PropertyRefHelpers::IsPropertyAccessibleForPropertyRef(SourceProperty, InBindingChain, StructDesc))
-			{
-				return false;
-			}
+			return false;
 		}
 
 		// Listener can only bind to dispatcher (prevents listener to listener)
-		if (IsDelegateListenerProperty(GetPropertyHandle()->GetProperty()))
+		if (IsDelegateListenerProperty(GetPropertyHandle()->GetProperty()) && !IsDelegateDispatcherProperty(&SourceProperty))
 		{
-			return IsDelegateDispatcherProperty(&SourceProperty);
+			return false;
 		}
 
 		return true;
@@ -567,6 +607,30 @@ TSharedPtr<UE::PropertyBinding::FCachedBindingData> FStateTreeBindingExtension::
 
 bool FStateTreeBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
 {
+	const FProperty* PropertyToBind = InPropertyHandle.GetProperty();
+	if (!PropertyToBind)
+	{
+		return false;
+	}
+
+	const bool bIsPropertyRef = UE::StateTree::PropertyRefHelpers::IsPropertyRef(*PropertyToBind);
+	const bool bIsDelegateListener = UE::StateTree::PropertyBinding::IsDelegateListenerProperty(PropertyToBind);
+
+	// Node struct properties are considered as binding target only if their value stay constant at runtime
+	if (!bIsPropertyRef && !bIsDelegateListener)
+	{
+		TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle.AsShared();
+		while (CurrentPropertyHandle)
+		{
+			if (UE::StateTree::PropertyBinding::IsNodeStructProperty(CurrentPropertyHandle))
+			{
+				return false;
+			}
+
+			CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
+		}
+	}
+
 	const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(InPropertyHandle.GetProperty());
 	if (Usage == EStateTreePropertyUsage::Input || Usage == EStateTreePropertyUsage::Context)
 	{

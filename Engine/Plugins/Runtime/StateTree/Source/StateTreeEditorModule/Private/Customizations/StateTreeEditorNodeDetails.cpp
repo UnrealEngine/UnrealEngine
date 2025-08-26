@@ -321,23 +321,20 @@ class FBindableNodeInstanceDetails : public FInstancedStructDataDetails
 {
 public:
 
-	FBindableNodeInstanceDetails(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyHandle> InIDProperty, UStateTreeEditorData* InEditorData)
+	FBindableNodeInstanceDetails(TSharedPtr<IPropertyHandle> InStructProperty, const FGuid& InID, UStateTreeEditorData* InEditorData)
 		: FInstancedStructDataDetails(InStructProperty)
+		, ID(InID)
 		, EditorData(InEditorData)
-		, IDProperty(InIDProperty)
 	{
 	}
 
 	virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override
 	{
-		FGuid ID;
-		UE::StateTree::PropertyHelpers::GetStructValue<FGuid>(IDProperty, ID);
-		
 		UE::StateTreeEditor::Internal::ModifyRow(ChildRow, ID, EditorData.Get());
 	}
 
+	FGuid ID;
 	TWeakObjectPtr<UStateTreeEditorData> EditorData;
-	TSharedPtr<IPropertyHandle> IDProperty;
 };
 
 ////////////////////////////////////
@@ -969,8 +966,12 @@ void FStateTreeEditorNodeDetails::ResetToDefault(TSharedPtr<IPropertyHandle> Pro
 
 void FStateTreeEditorNodeDetails::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
-	FGuid ID;
-	UE::StateTree::PropertyHelpers::GetStructValue<FGuid>(IDProperty, ID);
+	const FStateTreeEditorNode* EditorNodePtr = UE::StateTree::PropertyHelpers::GetStructPtr<FStateTreeEditorNode>(StructProperty);
+	if (EditorNodePtr == nullptr)
+	{
+		// in case StructPropertyHandle is not valid
+		return;
+	}
 
 	// ID
 	if (UE::StateTree::Editor::GbDisplayItemIds)
@@ -982,11 +983,11 @@ void FStateTreeEditorNodeDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 	UStateTreeEditorData* EditorDataPtr = EditorData.Get();
 
 	// Node
-	TSharedRef<FBindableNodeInstanceDetails> NodeDetails = MakeShareable(new FBindableNodeInstanceDetails(NodeProperty, {}, EditorDataPtr));
+	TSharedRef<FBindableNodeInstanceDetails> NodeDetails = MakeShareable(new FBindableNodeInstanceDetails(NodeProperty, EditorNodePtr->GetNodeID(), EditorDataPtr));
 	StructBuilder.AddCustomBuilder(NodeDetails);
 
 	// Instance
-	TSharedRef<FBindableNodeInstanceDetails> InstanceDetails = MakeShareable(new FBindableNodeInstanceDetails(InstanceProperty, IDProperty, EditorDataPtr));
+	TSharedRef<FBindableNodeInstanceDetails> InstanceDetails = MakeShareable(new FBindableNodeInstanceDetails(InstanceProperty, EditorNodePtr->ID, EditorDataPtr));
 	StructBuilder.AddCustomBuilder(InstanceDetails);
 
 	// InstanceObject
@@ -1030,7 +1031,7 @@ void FStateTreeEditorNodeDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 		for (FSortedChild& Child : SortedChildren)
 		{
 			IDetailPropertyRow& ChildRow = StructBuilder.AddProperty(Child.PropertyHandle.ToSharedRef());
-			UE::StateTreeEditor::Internal::ModifyRow(ChildRow, ID, EditorDataPtr);
+			UE::StateTreeEditor::Internal::ModifyRow(ChildRow, EditorNodePtr->ID, EditorDataPtr);
 		}
 	}
 }

@@ -323,7 +323,7 @@ bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindab
 		if (!UE::StateTree::PropertyRefHelpers::IsPropertyAccessibleForPropertyRef(SourceIndirections, *SourceStruct))
 		{
 			Log->Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("%s cannot reference non-output %s "),
+					TEXT("%s cannot reference non-output or property function output %s "),
 					*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
 					*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()));
 			return false;
@@ -428,8 +428,11 @@ int32 FStateTreePropertyBindingCompiler::AddSourceStruct(const FStateTreeBindabl
 		UE_LOG(LogStateTree, Error, TEXT("%s already exists as %s using ID '%s'"),
 			*SourceStruct.ToString(), *ExistingStruct->ToString(), *ExistingStruct->ID.ToString());
 	}
-	
-	UE_CLOG(!SourceStruct.DataHandle.IsValid(), LogStateTree, Error, TEXT("%s does not have a valid data handle."), *SourceStruct.ToString());
+
+	if (SourceStruct.Struct && !SourceStruct.Struct->IsChildOf<FStateTreeNodeBase>())
+	{
+		UE_CLOG(!SourceStruct.DataHandle.IsValid(), LogStateTree, Error, TEXT("%s does not have a valid data handle."), *SourceStruct.ToString())
+	}
 	
 	SourceStructs.Add(SourceStruct);
 	return SourceStructs.Num() - 1;

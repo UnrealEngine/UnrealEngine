@@ -41,6 +41,24 @@ struct FStateTreeEditorNode
 	 */
 	UE_API FName GetName() const;
 
+	/**
+	 * Get DataView for the node template.
+	 * @return DataView for the node template
+	 */
+	TStructView<FStateTreeNodeBase> GetNode() const
+	{
+		return TStructView<FStateTreeNodeBase>(Node.GetScriptStruct(), const_cast<uint8*>(Node.GetMemory()));
+	}
+
+	/**
+	 * Get ID for the node template, which is different from the ID for the Instance.
+	 * @return ID for the node template
+	 */
+	FGuid GetNodeID() const
+	{
+		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Node Struct")));
+	}
+
 	FStateTreeDataView GetInstance() const
 	{
 		return InstanceObject ? FStateTreeDataView(InstanceObject) : FStateTreeDataView(const_cast<FInstancedStruct&>(Instance));
@@ -59,7 +77,10 @@ struct FStateTreeEditorNode
 
 	UPROPERTY(EditDefaultsOnly, Instanced, Category = Node)
 	TObjectPtr<UObject> InstanceObject = nullptr;
-	
+
+	/**
+	 * ID for the node instance.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = Node)
 	FGuid ID;
 
