@@ -202,9 +202,11 @@ const TCHAR* FUnixPlatformProcess::ComputerName()
 const TCHAR* FUnixPlatformProcess::UserName(bool bOnlyAlphaNumeric)
 {
 	static TCHAR Name[PlatformProcessLimits::MaxUserName] = { 0 };
+	static TCHAR AlphaNumericName[PlatformProcessLimits::MaxUserName] = { 0 };
 	static bool bHaveResult = false;
+	static bool bHaveAlphaNumericResult = false;
 
-	if (!bHaveResult)
+	if ((!bHaveResult && !bOnlyAlphaNumeric) || (!bHaveAlphaNumericResult && bOnlyAlphaNumeric))
 	{
 		struct passwd * UserInfo = getpwuid(geteuid());
 		if (nullptr != UserInfo && nullptr != UserInfo->pw_name)
@@ -213,8 +215,8 @@ const TCHAR* FUnixPlatformProcess::UserName(bool bOnlyAlphaNumeric)
 			if (bOnlyAlphaNumeric)
 			{
 				const TCHAR *Src = *TempName;
-				TCHAR * Dst = Name;
-				for (; *Src != 0 && (Dst - Name) < UE_ARRAY_COUNT(Name) - 1; ++Src)
+				TCHAR * Dst = AlphaNumericName;
+				for (; *Src != 0 && (Dst - AlphaNumericName) < UE_ARRAY_COUNT(AlphaNumericName) - 1; ++Src)
 				{
 					if (FChar::IsAlnum(*Src))
 					{
@@ -222,20 +224,24 @@ const TCHAR* FUnixPlatformProcess::UserName(bool bOnlyAlphaNumeric)
 					}
 				}
 				*Dst++ = 0;
+				bHaveAlphaNumericResult = true;
 			}
 			else
 			{
 				FCString::Strncpy(Name, *TempName, UE_ARRAY_COUNT(Name) - 1);
+				bHaveResult = true;
 			}
 		}
 		else
 		{
 			FCString::Sprintf(Name, TEXT("euid%d"), geteuid());
+			FCString::Sprintf(AlphaNumericName, TEXT("euid%d"), geteuid());
+			bHaveResult = true;
+			bHaveAlphaNumericResult = true;
 		}
-		bHaveResult = true;
 	}
 
-	return Name;
+	return bOnlyAlphaNumeric ? AlphaNumericName : Name;
 }
 
 const TCHAR* FUnixPlatformProcess::UserTempDir()

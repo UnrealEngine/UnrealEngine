@@ -359,8 +359,16 @@ FString WriteMiniDump(HANDLE ProcessHandle, const FString& ExeName, const FStrin
 
 static bool RunZenUtility(const FString& UtilityPath, const FString& CommandLine, FString& Output, int& ReturnCode)
 {
-	FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(UtilityPath);
-	FPaths::MakePlatformFilename(AbsoluteUtilityPath);
+	FString AbsoluteUtilityPath = UtilityPath;
+
+	// If we're running zen on Linux/Mac using 'sudo' or 'pkexec' we don't want to make those paths relative.
+	// In that case UtilityPath is 'pkexec'/'sudo' and the full path to the zen binary is already part of
+	// CommandLine.
+	if (AbsoluteUtilityPath.StartsWith(TEXT("zen")))
+	{
+		AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(UtilityPath);
+		FPaths::MakePlatformFilename(AbsoluteUtilityPath);
+	}
 
 	bool bLaunchDetached = true;
 	bool bLaunchHidden = true;
@@ -396,7 +404,13 @@ static bool RunZenUtility(const FString& UtilityPath, const FString& CommandLine
 
 	bool DumpWritten = false;
 
-	const double MaxWaitDuration = FApp::IsUnattended() ? 25.0 : 8.0;
+	double MaxWaitDuration = FApp::IsUnattended() ? 25.0 : 8.0;
+
+#if PLATFORM_LINUX
+	// Linux can require interactive password entry when installing system services, so increase the timeout
+	// if we're running this under 'sudo' or 'pkexec' rather than directly shelling out to zen
+	MaxWaitDuration = (UtilityPath.StartsWith("zen") ? MaxWaitDuration : 30.0);
+#endif
 
 	const uint64 StartTime = FPlatformTime::Cycles64();
 	while (FPlatformProcess::IsProcRunning(ZenUtilProc))
@@ -466,6 +480,23 @@ static bool RunZenUtility(const FString& UtilityPath, const FString& CommandLine
 		UE_LOG(LogZenServiceInstance, Warning, TEXT("Zen utility process completed after %.3lf seconds but failed to fetch return code of process"), Duration);
 		return false;
 	}
+}
+
+static bool RunZenUtilityElevated(const FString& UtilityPath, const FString& CommandLine, FString& Output, int& ReturnCode)
+{
+	FString ElevatedCommandLine;
+	FString ElevatedUtilityPath;
+
+#if PLATFORM_WINDOWS
+	ElevatedUtilityPath = UtilityPath;
+	ElevatedCommandLine = TEXT("--allow-elevation ") + CommandLine;
+#endif
+#if PLATFORM_LINUX
+	ElevatedCommandLine = UtilityPath + TEXT(" ") + CommandLine;
+	ElevatedUtilityPath = TEXT("pkexec");
+#endif
+
+	return RunZenUtility(ElevatedUtilityPath, ElevatedCommandLine, Output, ReturnCode);
 }
 
 static bool GetZenVersion(const FString& UtilityPath, const FString& ServicePath, FZenVersion& OutVersion)
@@ -2836,7 +2867,7 @@ bool UninstallSystemService(FString UtilityPath)
 			return false;
 		}
 
-		if (!RunZenUtility(UtilityPath, TEXT("service stop --allow-elevation"), Output, ReturnCode))
+		if (!RunZenUtilityElevated(UtilityPath, TEXT("service stop"), Output, ReturnCode))
 		{
 			PromptUserOfFailedSystemServiceUninstall();
 			return false;
@@ -2868,13 +2899,13 @@ bool UninstallSystemService(FString UtilityPath)
 		return true;
 	}
 
-	if (!RunZenUtility(UtilityPath, TEXT("service uninstall --allow-elevation"), Output, ReturnCode))
+	if (!RunZenUtilityElevated(UtilityPath, TEXT("service uninstall"), Output, ReturnCode))
 	{
 		PromptUserOfFailedSystemServiceUninstall();
 		return false;
 	}
 
-	if (ReturnCode == -1)
+	if (ReturnCode != 0)
 	{
 		PromptUserNeedsElevatedPermissions();
 		return false;
@@ -2911,28 +2942,19 @@ bool FZenServiceInstance::ConditionalUpdateSystemServiceInstall(const FSystemSer
 	FString DesiredCommandLine = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, Plugins, InSettings.bSendUnattendedBugReports, InSettings.bAllowRemoteNetworkService, InSettings.DesiredPort);
 
 	FZenVersion Version;
-	bool bIsServiceRunning = DetermineSystemServiceInfo(SystemUtilityInstallPath, RunningExecutable, RunningCommandLine, RunningPort);
+	bool bIsServiceRunning = DetermineSystemServiceInfo(InTreeUtilityPath, RunningExecutable, RunningCommandLine, RunningPort);
 	bool bServiceNeedsUpdate = !bIsServiceRunning
 		|| RunningCommandLine != DesiredCommandLine
 		|| IsInstallVersionOutOfDate(InTreeUtilityPath, SystemUtilityInstallPath, InTreeServicePath, SystemServiceInstallPath, InTreeVersionCache, SystemVersionCache, Version);
 
 	if (bServiceNeedsUpdate)
 	{
-		FString InstallDirectory = GetSystemInstallPath(InSettings);
-		if (!IsDirectoryWriteable(InstallDirectory))
-		{
-			PromptUserUnableToUpdateSystemServiceBinaries(InstallDirectory);
-			return false;
-		}
-
-		if (!UninstallSystemService(SystemUtilityInstallPath))
-		{
-			return false;
-		}
-
 		const ZenServerState State(/*ReadOnly*/true);
 		const ZenServerState::ZenServerEntry* RunningEntry = State.LookupByDesiredListenPort(InSettings.DesiredPort);
-		if (RunningEntry != nullptr)
+		bool bIsServiceRunningOnPort = (bIsServiceRunning && RunningEntry->EffectiveListenPort == RunningPort);
+		// If an existing system service install is running on this port, 'service install' will handle
+		// shutdown for us. Otherwise, we need to request that the non-system-service zen shut down manually.
+		if (RunningEntry != nullptr && !bIsServiceRunningOnPort)
 		{
 			if (!ShutdownZenServerProcess(RunningEntry->Pid))
 			{
@@ -2941,34 +2963,20 @@ bool FZenServiceInstance::ConditionalUpdateSystemServiceInstall(const FSystemSer
 			}
 		}
 
-		if (!UpdateServiceBinaries(InTreeUtilityPath, SystemUtilityInstallPath, InTreeServicePath, SystemServiceInstallPath, InTreeVersionCache, SystemVersionCache))
-		{
-			PromptUserUnableToUpdateSystemServiceBinaries(InstallDirectory);
-			return false;
-		}
-
 		FString ServiceInstallCommandLine;
-		ServiceInstallCommandLine.Appendf(TEXT("service install --allow-elevation -- %s"), *DesiredCommandLine);
+		ServiceInstallCommandLine.Appendf(TEXT("service install --full --install-path \"%s\""), *GetSystemInstallPath(InSettings));
+#if PLATFORM_LINUX
+		ServiceInstallCommandLine.Appendf(TEXT(" --user %s"), FPlatformProcess::UserName(false));
+#endif
+		ServiceInstallCommandLine.Appendf(TEXT(" -- %s"), *DesiredCommandLine);
 
-		if (!RunZenUtility(SystemUtilityInstallPath, ServiceInstallCommandLine, Output, ReturnCode))
+		if (!RunZenUtilityElevated(InTreeUtilityPath, ServiceInstallCommandLine, Output, ReturnCode))
 		{
 			PromptUserOfFailedSystemServiceInstall();
 			return false;
 		}
 
-		if (ReturnCode == -1)
-		{
-			PromptUserNeedsElevatedPermissions();
-			return false;
-		}
-
-		if (!RunZenUtility(SystemUtilityInstallPath, TEXT("service start --allow-elevation"), Output, ReturnCode))
-		{
-			PromptUserOfFailedSystemServiceInstall();
-			return false;
-		}
-
-		if (ReturnCode == -1)
+		if (ReturnCode != 0)
 		{
 			PromptUserNeedsElevatedPermissions();
 			return false;
