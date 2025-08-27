@@ -2601,7 +2601,11 @@ namespace PerfSummaries
 				htmlTable.Set(0, 0, new HtmlTable.Cell(title, ""));
 
 				// Add a section boundary where the stats start
-				htmlTable.rows[htmlTable.numHeaderRows + firstStatColumnIndex - 1].attributes = " class='sectionStartLevel2'";
+				int firstStatRowIndex = htmlTable.numHeaderRows + firstStatColumnIndex - 1;
+				if (firstStatRowIndex < htmlTable.rows.Count)
+				{
+					htmlTable.rows[firstStatRowIndex].attributes = " class='sectionStartLevel2'";
+				}
 			}
 
 			// Assign IDs to rows and columns
