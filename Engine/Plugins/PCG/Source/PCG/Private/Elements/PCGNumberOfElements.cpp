@@ -6,17 +6,14 @@
 #include "PCGPin.h"
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGNumberOfElements)
 
 #define LOCTEXT_NAMESPACE "PCGNumberOfElementsSettings"
 
-////////////////////////////////////
-// UPCGNumberOfElementsBaseSettings
-////////////////////////////////////
-
-TArray<FPCGPinProperties> UPCGNumberOfElementsBaseSettings::OutputPinProperties() const
+TArray<FPCGPinProperties> UPCGNumberOfElementsSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
@@ -24,53 +21,18 @@ TArray<FPCGPinProperties> UPCGNumberOfElementsBaseSettings::OutputPinProperties(
 	return PinProperties;
 }
 
-
-////////////////////////////////////
-// UPCGNumberOfPointsSettings
-////////////////////////////////////
-
-TArray<FPCGPinProperties> UPCGNumberOfPointsSettings::InputPinProperties() const
+FPCGElementPtr UPCGNumberOfElementsSettings::CreateElement() const
 {
-	return Super::DefaultPointInputPinProperties();
+	return MakeShared<FPCGNumberOfElementsElement>();
 }
 
-FPCGElementPtr UPCGNumberOfPointsSettings::CreateElement() const
-{
-	return MakeShared<FPCGNumberOfPointsElement>();
-}
-
-
-////////////////////////////////////
-// UPCGNumberOfEntriesSettings
-////////////////////////////////////
-
-TArray<FPCGPinProperties> UPCGNumberOfEntriesSettings::InputPinProperties() const
-{
-	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/true);
-	InputPinProperty.SetRequiredPin();
-
-	return PinProperties;
-}
-
-FPCGElementPtr UPCGNumberOfEntriesSettings::CreateElement() const
-{
-	return MakeShared<FPCGNumberOfEntriesElement>();
-}
-
-
-////////////////////////////////////
-// FPCGNumberOfElementsBaseElement
-////////////////////////////////////
-
-template <typename DataType>
-bool FPCGNumberOfElementsBaseElement<DataType>::ExecuteInternal(FPCGContext* Context) const
+bool FPCGNumberOfElementsElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGNumberOfElementsBaseElement::Execute);
 
 	check(Context);
 
-	const UPCGNumberOfElementsBaseSettings* Settings = Context->GetInputSettings<UPCGNumberOfElementsBaseSettings>();
+	const UPCGNumberOfElementsSettings* Settings = Context->GetInputSettings<UPCGNumberOfElementsSettings>();
 	check(Settings);
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
@@ -80,11 +42,11 @@ bool FPCGNumberOfElementsBaseElement<DataType>::ExecuteInternal(FPCGContext* Con
 
 	for (int32 i = 0; i < Inputs.Num(); ++i)
 	{
-		const DataType* InputData = Cast<DataType>(Inputs[i].Data);
+		const UPCGData* InputData = Inputs[i].Data;
 
 		if (!InputData)
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InputNotRightType", "Input {0} is not of the right input type, discarded"), FText::AsNumber(i)));
+			PCGLog::InputOutput::LogInvalidInputDataError(Context);
 			continue;
 		}
 
@@ -95,14 +57,14 @@ bool FPCGNumberOfElementsBaseElement<DataType>::ExecuteInternal(FPCGContext* Con
 
 			if (!NewAttribute)
 			{
-				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("AttributeFailedToBeCreated", "New Attribute {0} failed to be created."), FText::FromName(Settings->OutputAttributeName)));
+				PCGLog::Metadata::LogFailToCreateAttributeError<int32>(Settings->OutputAttributeName, Context);
 				return true;
 			}
 		}
 
 		check(OutputParamData && NewAttribute);
 		// Implementation note: since we might have multiple entries, we must set the actual value to a new entry
-		NewAttribute->SetValue(OutputParamData->Metadata->AddEntry(), GetNum(InputData));
+		NewAttribute->SetValue(OutputParamData->Metadata->AddEntry(), PCGHelpers::GetNumberOfElements(InputData));
 	}
 
 	if (OutputParamData)
@@ -113,26 +75,6 @@ bool FPCGNumberOfElementsBaseElement<DataType>::ExecuteInternal(FPCGContext* Con
 	}
 
 	return true;
-}
-
-
-////////////////////////////////////
-// FPCGNumberOfPointsElement
-////////////////////////////////////
-
-int32 FPCGNumberOfPointsElement::GetNum(const UPCGBasePointData* InData) const
-{
-	return InData ? InData->GetNumPoints() : 0;
-}
-
-
-////////////////////////////////////
-// FPCGNumberOfEntriesElement
-////////////////////////////////////
-
-int32 FPCGNumberOfEntriesElement::GetNum(const UPCGParamData* InData) const
-{
-	return (InData && InData->Metadata) ? InData->Metadata->GetLocalItemCount() : 0;
 }
 
 #undef LOCTEXT_NAMESPACE
