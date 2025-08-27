@@ -1222,11 +1222,6 @@ bool UAnimBankData::IsEnabled() const
 			return false;
 		}
 	#endif
-
-		if (BankItem.SequenceIndex >= BankItem.BankAsset->GetData().Entries.Num())
-		{
-			return false;
-		}
 	}
 
 	return bEnabled;
