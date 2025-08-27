@@ -144,7 +144,7 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
                   {!!price && <Stack>
                      <Text>{`Estimated cost: $${price.toFixed(2)}`}</Text>
                   </Stack>}
-                  {!!desc && <Stack> <Separator /> <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold", paddingBottom: "12px" } }}>Description</Text><Markdown>{desc}</Markdown></Stack>}
+                  {!!desc && <Stack> <Separator /> <Text variant="medium" styles={{ root: { fontFamily: "Horde Open Sans SemiBold", paddingBottom: "12px" } }}>Description</Text><Markdown>{desc}</Markdown></Stack>}
                </Stack>
             </Stack>
          </Stack>
