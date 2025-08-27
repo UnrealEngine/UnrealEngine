@@ -123,6 +123,24 @@ public:
 
 	UE_API TArray <FSpaceRange> FindSpaceIntervals();
 
+	/**
+	 * Set this channel's default value that should be used when no keys are present
+	 * @param InDefaultValue The desired default value
+	 */
+	void SetDefault(const FMovieSceneControlRigSpaceBaseKey& InDefaultValue);
+
+	/**
+	 * Get this channel's default value that will be used when no keys are present
+	 * @return (Optional) The channel's default value
+	 */
+	TOptional<FMovieSceneControlRigSpaceBaseKey> GetDefault() const;
+
+	/**
+	 * Clear the default value on this channel
+	 */
+	virtual void ClearDefault() override;
+
+	
 private:
 
 	UE_API void BroadcastSpaceNoLongerUsed(const TArray<FRigElementKey>& BeforeKeys, const TArray<FRigElementKey>& AfterKeys);
@@ -141,6 +159,12 @@ private:
 	
 	FMovieSceneControlRigSpaceChannelSpaceNoLongerUsedEvent SpaceNoLongerUsedEvent;
 
+	UPROPERTY()
+	FMovieSceneControlRigSpaceBaseKey DefaultValue;
+
+	UPROPERTY()
+	bool bHasDefaultValue;
+	
 	friend struct FControlRigSpaceChannelHelpers;
 };
 
@@ -149,7 +173,6 @@ template<>
 struct TMovieSceneChannelTraits<FMovieSceneControlRigSpaceChannel> : TMovieSceneChannelTraitsBase<FMovieSceneControlRigSpaceChannel>
 {
 	enum { SupportsDefaults = false };
-
 };
 
 inline bool EvaluateChannel(const FMovieSceneControlRigSpaceChannel* InChannel, FFrameTime InTime, FMovieSceneControlRigSpaceBaseKey& OutValue)

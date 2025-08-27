@@ -11,14 +11,20 @@
 
 bool FMovieSceneControlRigSpaceChannel::Evaluate(FFrameTime InTime, FMovieSceneControlRigSpaceBaseKey& OutValue) const
 {
-	FMovieSceneControlRigSpaceBaseKey DefaultValue; //this will be in parent space
-	if (KeyTimes.Num())
+	if (!KeyTimes.IsEmpty())
 	{
 		const int32 Index = FMath::Max(0, Algo::UpperBound(KeyTimes, InTime.FrameNumber) - 1);
 		OutValue = KeyValues[Index];
 		return true;
 	}
-	OutValue = DefaultValue;
+	
+	if (bHasDefaultValue)
+	{
+		OutValue = DefaultValue;
+		return true;
+	}
+
+	OutValue = FMovieSceneControlRigSpaceBaseKey();
 	return true;
 }
 
@@ -203,6 +209,23 @@ void FMovieSceneControlRigSpaceChannel::BroadcastSpaceNoLongerUsed(const TArray<
 	}
 }
 
+void FMovieSceneControlRigSpaceChannel::SetDefault(const FMovieSceneControlRigSpaceBaseKey& InDefaultValue)
+{
+	bHasDefaultValue = true;
+	DefaultValue = InDefaultValue;
+}
+
+TOptional<FMovieSceneControlRigSpaceBaseKey> FMovieSceneControlRigSpaceChannel::GetDefault() const
+{
+	return bHasDefaultValue ? TOptional<FMovieSceneControlRigSpaceBaseKey>(DefaultValue) : TOptional<FMovieSceneControlRigSpaceBaseKey>();
+}
+
+void FMovieSceneControlRigSpaceChannel::ClearDefault()
+{
+	bHasDefaultValue = false;
+	DefaultValue = FMovieSceneControlRigSpaceBaseKey();
+}
+
 FName FMovieSceneControlRigSpaceBaseKey::GetName() const
 {
 	switch (SpaceType)
@@ -218,20 +241,3 @@ FName FMovieSceneControlRigSpaceBaseKey::GetName() const
 	};
 	return NAME_None;
 }
-
-/* Is this needed if not remove mz todoo
-TSharedPtr<FStructOnScope> GetKeyStruct(TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> Channel, FKeyHandle InHandle)
-{
-	int32 KeyValueIndex = Channel.Get()->GetData().GetIndex(InHandle);
-	if (KeyValueIndex != INDEX_NONE)
-	{
-		FNiagaraTypeDefinition KeyType = Channel.Get()->GetData().GetValues()[KeyValueIndex].Value.GetType();
-		uint8* KeyData = Channel.Get()->GetData().GetValues()[KeyValueIndex].Value.GetData();
-		return MakeShared<FStructOnScope>(KeyType.GetStruct(), KeyData);
-		
-	}
-	return TSharedPtr<FStructOnScope>();
-}
-*/
-
-

@@ -1725,15 +1725,26 @@ void UMovieSceneControlRigParameterSection::AddSpaceChannel(FName InControlName,
 	if (UMovieSceneControlRigParameterTrack* Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>())
 	{
 		const TArray<UMovieSceneSection*>& Sections = Track->GetAllSections();
-		if (Sections[0] == this)
+		if (!Sections.IsEmpty() && Sections[0] == this)
 		{
-			
 			if (CanCreateSpaceChannel(InControlName) && !HasSpaceChannel(InControlName))
 			{
-				SpaceChannels.Add(FSpaceControlNameAndChannel(InControlName));
+				FSpaceControlNameAndChannel& NameAndChannel = SpaceChannels.Emplace_GetRef(InControlName);
+				
+				if (const FRigControlElement* Control = ControlRig ? ControlRig->FindControl(InControlName) : nullptr)
+				{
+					const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+					const FRigElementKey CurrentParentKey = Hierarchy->GetActiveParent(Control->GetKey());
+
+					// set the default channel value to the current parent if it differs from the one initially constructed
+					if (CurrentParentKey != Hierarchy->GetFirstParent(Control->GetKey()))
+					{
+						NameAndChannel.SpaceCurve.SetDefault({EMovieSceneControlRigSpaceType::ControlRig, CurrentParentKey});
+					}
+				}
+				
 				if (OnSpaceChannelAdded.IsBound())
 				{
-					FSpaceControlNameAndChannel& NameAndChannel = SpaceChannels[SpaceChannels.Num() - 1];
 					OnSpaceChannelAdded.Broadcast(this, InControlName, &NameAndChannel.SpaceCurve);
 				}
 			}

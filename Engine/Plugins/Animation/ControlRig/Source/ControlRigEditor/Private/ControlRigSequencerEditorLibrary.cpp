@@ -2986,8 +2986,21 @@ bool UControlRigSequencerEditorLibrary::SetControlRigSpace(ULevelSequence* Level
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			TSharedPtr<ISequencer>  Sequencer = WeakSequencer.Pin();
+			
+			constexpr bool bDoNotCreate = false;
+			FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlName, Sequencer.Get(), bDoNotCreate);
+			if (!SpaceChannelAndSection.SpaceChannel)
+			{
+				// no need to create a space channel if InSpaceKey is the current parent
+				const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
+				if (ControlRig->GetHierarchy()->GetActiveParent(ControlKey) == InSpaceKey)
+				{
+					return true;
+				}
+			}
+			
 			FScopedTransaction Transaction(LOCTEXT("KeyControlRigSpace", "Key Control Rig Space"));
-			FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlName, Sequencer.Get(), true /*bCreateIfNeeded*/);
+			SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlName, Sequencer.Get(), true /*bCreateIfNeeded*/);
 			if (SpaceChannelAndSection.SpaceChannel)
 			{
 				if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)

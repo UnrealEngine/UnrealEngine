@@ -951,10 +951,21 @@ void SControlRigEditModeTools::HandleActiveSpaceChanged(URigHierarchy* InHierarc
 					ISequencer* Sequencer = WeakSequencer.Pin().Get();
 					if (Sequencer)
 					{
+						constexpr bool bDoNotCreate = false;
+						FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig.Get(), InControlKey.Name, Sequencer, bDoNotCreate);
+						if (!SpaceChannelAndSection.SpaceChannel)
+						{
+							// no need to create a space channel if InSpaceKey is the current parent 
+							if (InHierarchy->GetActiveParent(InControlKey) == InSpaceKey)
+							{
+								return;
+							}
+						}
+						
 						FScopedTransaction Transaction(LOCTEXT("KeyControlRigSpace", "Key Control Rig Space"));
 						ControlRig->Modify();
 
-						FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig.Get(), InControlKey.Name, Sequencer, true /*bCreateIfNeeded*/);
+						SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig.Get(), InControlKey.Name, Sequencer, true /*bCreateIfNeeded*/);
 						if (SpaceChannelAndSection.SpaceChannel)
 						{
 							const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
