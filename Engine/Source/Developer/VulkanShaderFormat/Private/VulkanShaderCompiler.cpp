@@ -190,9 +190,9 @@ static uint32 ConvertGlobalsToShaderRecord(const FShaderParameterParser& ShaderP
 
 		HandleReflectedGlobalConstantBufferMember(
 			ParamName,
-			ShaderRecordParamCount++,
-			ShaderRecordGlobalsSize,
-			ParamSize,
+			0 /*ConstantBufferIndex*/,
+			ShaderRecordGlobalsSize /*ReflectionOffset*/,
+			ParamSize /*ReflectionSize*/,
 			Output
 		);
 
