@@ -73,6 +73,7 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() override;
 		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() override;
 
+		UE_API virtual TSharedRef<SWidget> CreateSettingsButtonWidget() override;
 		UE_API virtual TSharedRef<SWidget> OnGetSettingsMenuContent() override;
 		UE_API virtual FText OnGetSettingsMenuToolTip() override;
 
@@ -112,6 +113,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SAudioFilterBar<FEventLogFilterID>> FilterBar;
+
+		TSharedPtr<SWidget> SettingsAreaWidget;
 
 		TMap<FString, TSharedPtr<FFilterCategory>> FilterCategories;
 		TMap<FString, FEventLogFilterID> EventFilterTypes;

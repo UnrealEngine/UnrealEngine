@@ -74,6 +74,22 @@ namespace UE::Audio::Insights
 		return Cache[WriteIndex]->GetChunkTimeRangeEnd();
 	}
 
+	uint32 FAudioInsightsCacheManager::GetUsedCacheSize() const
+	{
+		uint32 UsedSpace = 0u;
+		for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
+		{
+			UsedSpace += Cache[Index]->GetCurrentChunkSize();
+		}
+
+		return UsedSpace;
+	}
+
+	uint32 FAudioInsightsCacheManager::GetMaxCacheSize() const
+	{
+		return CacheManagerPrivate::MaxChunkSize * CacheManagerPrivate::NumChunks;
+	}
+
 	void FAudioInsightsCacheManager::CreateCache()
 	{
 		for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)

@@ -83,6 +83,15 @@ namespace UE::Audio::Insights
 			return &FloatFormat;
 		};
 
+		const FNumberFormattingOptions* GetShortTimeFormat() const
+		{
+			static FNumberFormattingOptions FloatFormat;
+			FloatFormat.MinimumIntegralDigits = 1;
+			FloatFormat.MinimumFractionalDigits = 1;
+			FloatFormat.MaximumFractionalDigits = 1;
+			return &FloatFormat;
+		};
+
 		const FNumberFormattingOptions* GetRelativeRenderCostFormat() const
 		{
 			static FNumberFormattingOptions FloatFormat;
@@ -90,6 +99,15 @@ namespace UE::Audio::Insights
 			FloatFormat.MaximumIntegralDigits = 3;
 			FloatFormat.MinimumFractionalDigits = 2;
 			FloatFormat.MaximumFractionalDigits = 2;
+			return &FloatFormat;
+		};
+
+		const FNumberFormattingOptions* GetMemoryFormat() const
+		{
+			static FNumberFormattingOptions FloatFormat;
+			FloatFormat.MinimumIntegralDigits = 1;
+			FloatFormat.MinimumFractionalDigits = 1;
+			FloatFormat.MaximumFractionalDigits = 1;
 			return &FloatFormat;
 		};
 
@@ -101,6 +119,11 @@ namespace UE::Audio::Insights
 		FText FormatMillisecondsAsTime(float InTimeMS) const
 		{
 			return FText::Format(LOCTEXT("TimeInMillisecondsFormat", "{0}ms"), FText::AsNumber(InTimeMS, GetTimeFormat()));
+		}
+
+		FText FormatMemoryAsMegabytes(const float InMemoryMB) const
+		{
+			return FText::Format(LOCTEXT("MemoryInMegabytesFormat", "{0}mb"), FText::AsNumber(InMemoryMB, GetMemoryFormat()));
 		}
 
 		FSlateIcon CreateIcon(FName InName)  const

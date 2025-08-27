@@ -23,6 +23,9 @@ namespace UE::Audio::Insights
 		UE_API double GetCacheStartTimeStamp() const;
 		UE_API double GetCacheEndTimeStamp() const;
 
+		UE_API uint32 GetUsedCacheSize() const;
+		UE_API uint32 GetMaxCacheSize() const;
+
 		// Find the closest message to a timestamp in the cache for a specific message type
 		// Will look backwards from the chosen timestamp until a message is found
 		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.

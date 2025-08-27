@@ -477,6 +477,86 @@ namespace UE::Audio::Insights
 		return FilterBar.ToSharedRef();
 	}
 
+	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::CreateSettingsButtonWidget()
+	{
+		if (!SettingsAreaWidget.IsValid())
+		{
+#if WITH_EDITOR
+			constexpr FLinearColor StatTitleColor(1.0f, 1.0f, 1.0f, 0.5f);
+#endif // WITH_EDITOR
+
+			SAssignNew(SettingsAreaWidget, SHorizontalBox)
+			
+#if WITH_EDITOR
+			// Cache stats
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Justification(ETextJustify::Center)
+				.ColorAndOpacity(StatTitleColor)
+				.Text(LOCTEXT("AudioEventLog_CacheStats_Title", "Cache Size: "))
+			]
+
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Justification(ETextJustify::Center)
+				.Text_Lambda([]()
+				{
+					FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+					const float CacheSizeMb = static_cast<float>(CacheManager.GetUsedCacheSize()) / 1000000.0f;
+					const float MaxCacheSizeMb = static_cast<float>(CacheManager.GetMaxCacheSize()) / 1000000.0f;
+
+					return FText::Format(LOCTEXT("AudioEventLog_CacheStats_Memory", "{0} / {1}")
+										, FText::AsNumber(CacheSizeMb, FSlateStyle::Get().GetMemoryFormat())
+										, FSlateStyle::Get().FormatMemoryAsMegabytes(MaxCacheSizeMb));
+				})
+			]
+
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Justification(ETextJustify::Center)
+				.ColorAndOpacity(StatTitleColor)
+				.Text(LOCTEXT("AudioEventLog_CacheStats_Duration", " : Duration: "))
+			]
+
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Justification(ETextJustify::Center)
+				.Text_Lambda([]()
+				{
+					FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+					const float CacheDuration = CacheManager.GetCacheDuration();
+
+					return FText::Format(LOCTEXT("AudioEventLog_CacheStats_DurationValue", "{0}s")
+										, FText::AsNumber(CacheDuration, FSlateStyle::Get().GetShortTimeFormat()));
+				})
+			]
+#endif // WITH_EDITOR
+
+			// Settings button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			.HAlign(HAlign_Right)
+			[
+				FTraceObjectTableDashboardViewFactory::CreateSettingsButtonWidget()
+			];
+		}
+
+		return SettingsAreaWidget.ToSharedRef();
+	}
+
 	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::OnGetSettingsMenuContent()
 	{
 		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, CommandList);
