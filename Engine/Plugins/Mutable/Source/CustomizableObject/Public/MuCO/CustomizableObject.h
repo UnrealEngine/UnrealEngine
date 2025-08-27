@@ -188,7 +188,7 @@ struct FCompileParams
 	
 	/** Gathers all asset references used in this Customizable Object. Marks the object as modified.*/
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
-	bool bGatherReferneces = false;
+	bool bGatherReferences = false;
 
 	/** If true, compile the Customizable Object asynchronously. If synchronously and the Customizable Object is not ready the compilation will fail. */
 	UPROPERTY(BlueprintReadWrite, Category = Compile)

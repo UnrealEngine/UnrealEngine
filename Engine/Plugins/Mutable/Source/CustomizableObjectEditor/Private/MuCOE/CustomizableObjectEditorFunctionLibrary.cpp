@@ -35,7 +35,7 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 	Params.bAsync = false;
 	Params.OptimizationLevel = InOptimizationLevel;
 	Params.TextureCompression = InTextureCompression;
-	Params.bGatherReferneces = bGatherReferences;
+	Params.bGatherReferences = bGatherReferences;
 
 	bool bCompilationSuccess = false;
 	Params.CallbackNative.BindLambda([&bCompilationSuccess](const FCompileCallbackParams& Params)
