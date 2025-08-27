@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "Cache/IAudioCachedMessage.h"
 #include "DSP/Dsp.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
@@ -37,15 +38,35 @@ namespace UE::Audio::Insights
 		const FString SoundCueTemplate = TEXT("SoundCueTemplate");
 	}
 
+	namespace SoundMessageNames
+	{
+		extern const FName SoundStart;
+		extern const FName SoundIsAlivePing;
+		extern const FName SoundWaveStart;
+		extern const FName SoundWaveIsAlivePing;
+		extern const FName SoundStop;
+		
+		extern const FName PriorityParam;
+		extern const FName DistanceParam;
+		extern const FName DistanceAttenuationParam;
+		extern const FName HPFFreqParam;
+		extern const FName LPFFreqParam;
+		extern const FName EnvelopeParam;
+		extern const FName PitchParam;
+		extern const FName VolumeParam;
+		extern const FName RelativeRenderCostParam;
+	};
+
 	// Trace messages
-	struct FSoundMessageBase
+	struct FSoundMessageBase : public IAudioCachedMessage
 	{
 		FSoundMessageBase() = default;
 		FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
+		virtual uint32 GetID() const override { return PlayOrder; }
+
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
-		double Timestamp = 0.0;
 	};
 
 	struct FSoundParameterMessage : public FSoundMessageBase
@@ -58,6 +79,8 @@ namespace UE::Audio::Insights
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
 		}
 
+		virtual uint32 GetID() const override { return ActiveSoundPlayOrder; }
+
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
@@ -66,9 +89,23 @@ namespace UE::Audio::Insights
 		FSoundStartMessage() = default;
 		FSoundStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStart; }
+
 		FString Name;
 		ESoundDashboardEntryType EntryType;
 		FString ActorLabel;
+	};
+
+	struct FSoundIsAlivePingMessage : public FSoundStartMessage
+	{
+		FSoundIsAlivePingMessage() = default;
+		FSoundIsAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundStartMessage(InContext)
+		{
+		}
+
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundIsAlivePing; }
 	};
 
 	struct FSoundWaveStartMessage : public FSoundStartMessage
@@ -81,35 +118,61 @@ namespace UE::Audio::Insights
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
 		}
 
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStart; }
+
 		uint32 ActiveSoundPlayOrder;
 	};
 
-	using FSoundIsAlivePingMessage = FSoundStartMessage;
-	using FSoundWaveIsAlivePingMessage = FSoundWaveStartMessage;
-	using FSoundStopMessage = FSoundMessageBase;
+	struct FSoundWaveIsAlivePingMessage : public FSoundWaveStartMessage
+	{
+		FSoundWaveIsAlivePingMessage() = default;
+		FSoundWaveIsAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundWaveStartMessage(InContext)
+		{
+		}
 
-#define DEFINE_SOUND_PARAM_MESSAGE(ClassName, SuperClassName, ParamName, Type, Default)	\
-	struct ClassName : public SuperClassName													\
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveIsAlivePing; }
+	};
+
+	struct FSoundStopMessage : public FSoundMessageBase
+	{
+		FSoundStopMessage() = default;
+		FSoundStopMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundMessageBase(InContext)
+		{
+		}
+
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStop; }
+	};
+
+#define DEFINE_SOUND_PARAM_MESSAGE(ClassName, MessageName, ParamName, Type, Default)			\
+	struct ClassName : public FSoundParameterMessage											\
 	{																							\
 		ClassName() = default;																	\
 		ClassName(const Trace::IAnalyzer::FOnEventContext& InContext)							\
-			: SuperClassName(InContext)															\
+			: FSoundParameterMessage(InContext)													\
 		{																						\
 			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;				\
 			ParamName = EventData.GetValue<Type>(#ParamName);									\
 		}																						\
+																								\
+		virtual uint32 GetSizeOf() const override { return sizeof(ClassName); }					\
+		virtual const FName GetMessageName() const override { return MessageName; }				\
+																								\
 		Type ParamName = Default;																\
 	};
 
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundPriorityMessage, FSoundParameterMessage, Priority, float, 0.0f)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundDistanceMessage, FSoundParameterMessage, Distance, float, 0.0f)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundDistanceAttenuationMessage, FSoundParameterMessage, DistanceAttenuation, float, 1.0f)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundHPFFreqMessage, FSoundParameterMessage, HPFFrequency, float, MIN_FILTER_FREQUENCY)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundLPFFreqMessage, FSoundParameterMessage, LPFFrequency, float, MAX_FILTER_FREQUENCY)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundEnvelopeMessage, FSoundParameterMessage, Envelope, float, 0.0f)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundPitchMessage, FSoundParameterMessage, Pitch, float, 1.0f)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundVolumeMessage, FSoundParameterMessage, Volume, float, 1.0f)
-	DEFINE_SOUND_PARAM_MESSAGE(FSoundRelativeRenderCostMessage, FSoundParameterMessage, RelativeRenderCost, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundPriorityMessage, SoundMessageNames::PriorityParam, Priority, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundDistanceMessage, SoundMessageNames::DistanceParam, Distance, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundDistanceAttenuationMessage, SoundMessageNames::DistanceAttenuationParam, DistanceAttenuation, float, 1.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundHPFFreqMessage, SoundMessageNames::HPFFreqParam, HPFFrequency, float, MIN_FILTER_FREQUENCY)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundLPFFreqMessage, SoundMessageNames::LPFFreqParam, LPFFrequency, float, MAX_FILTER_FREQUENCY)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundEnvelopeMessage, SoundMessageNames::EnvelopeParam, Envelope, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundPitchMessage, SoundMessageNames::PitchParam, Pitch, float, 1.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundVolumeMessage, SoundMessageNames::VolumeParam, Volume, float, 1.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundRelativeRenderCostMessage, SoundMessageNames::RelativeRenderCostParam, RelativeRenderCost, float, 0.0f)
 #undef DEFINE_SOUND_PARAM_MESSAGE
 
 	// Trace message queues
@@ -221,9 +284,8 @@ namespace UE::Audio::Insights
 		virtual bool HasSetInitExpansion() const override { return bHasSetInitExpansion; }
 		virtual void ResetHasSetInitExpansion() override { bHasSetInitExpansion = true; }
 
-#if !WITH_EDITOR
+		void ResetDataBuffers(const uint32 DataPointsCapacity);
 		void SwitchBuffersToSingleValues();
-#endif // !WITH_EDITOR
 
 		enum class EPinnedEntryType : uint8
 		{
@@ -244,9 +306,7 @@ namespace UE::Audio::Insights
 		bool bHasSetInitExpansion = false;
 		bool bIsVisible = false;
 		bool bIsPlotActive = false;
-#if !WITH_EDITOR
 		bool bForceKeepEntryAlive = false;
-#endif // !WITH_EDITOR
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;

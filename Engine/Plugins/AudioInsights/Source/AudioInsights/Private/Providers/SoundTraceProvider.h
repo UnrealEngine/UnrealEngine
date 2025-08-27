@@ -37,6 +37,9 @@ namespace UE::Audio::Insights
 
 		void SetDashboardTimeoutTime(const double InTimeOutTime) { DashboardTimeoutTime = InTimeOutTime; }
 
+		DECLARE_MULTICAST_DELEGATE(FOnProcessPlotData);
+		FOnProcessPlotData OnProcessPlotData;
+
 	private:
 		void GetOrCreateActiveSoundEntry(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry);
 		void CreateAndGetActiveSoundEntryIfNotFound(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry);
@@ -47,10 +50,17 @@ namespace UE::Audio::Insights
 		void CollectAggregateData(FSoundDashboardEntry& ActiveSoundEntry);
 
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
+		virtual void OnTimeControlMethodReset() override;
 
-#if !WITH_EDITOR
+#if WITH_EDITOR
+		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const TArray<uint32>& ActiveSoundPlayOrderArray, const double TimeMarker);
+#else
+		void CollectParamsForTimestampStandalone(const TArray<uint32>& ActiveSoundPlayOrderArray, const double TimeMarker);
+#endif // WITH_EDITOR
+
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
+#if !WITH_EDITOR
 		TUniquePtr<FSoundSessionCachedMessages> SessionCachedMessages;
 #endif // !WITH_EDITOR
 
