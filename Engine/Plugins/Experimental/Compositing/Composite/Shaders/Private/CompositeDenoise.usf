@@ -79,13 +79,13 @@ void MainCS(
 		}
 	}
 
+	GroupMemoryBarrierWithGroupSync();
+
     // Discard out-of-bound texels
     if (any(DispatchThreadId >= Dimensions))
     {
         return;
     }
-
-	GroupMemoryBarrierWithGroupSync();
 
 	float4 TexelColor = SampleCachedColors(GroupThreadId);
 
