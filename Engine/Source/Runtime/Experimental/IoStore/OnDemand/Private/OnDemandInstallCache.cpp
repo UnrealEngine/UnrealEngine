@@ -1718,7 +1718,7 @@ private:
 
 #if UE_IAD_DEBUG_CONSOLE_CMDS
 	TArray<IConsoleCommand*> ConsoleCommands;
-#endif // UE_IAS_DEBUG_CONSOLE_CMDS
+#endif // UE_IAD_DEBUG_CONSOLE_CMDS
 };
 
 ///////////////////////////////////////////////////////////////////////////////
