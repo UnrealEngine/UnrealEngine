@@ -11,6 +11,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -97,6 +98,13 @@ DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef< SWidget >, FConstructExternalColum
 
 /** Delegate called to see if a property editing is enabled */
 DECLARE_DELEGATE_RetVal(bool, FIsPropertyEditingEnabled);
+
+/** Delegate to be called before a container item changes */
+using FCanPropertyItemChangeRetType = TValueOrError<bool, FText>;
+DECLARE_DELEGATE_RetVal_TwoParams(FCanPropertyItemChangeRetType, FCanPropertyItemChange, EPropertyChangeType::Type, int32 /* Index */);
+
+/** Delegate to be called when a change is blocked on a property */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPropertyChangeBlocked, const FProperty*, FText /* ErrorMessage */);
 
 /**
  * A delegate that returns the name of a type that is to be used to look up the layout callback instead of the

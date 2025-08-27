@@ -172,6 +172,22 @@ public:
 	void SetOnPropertyResetToDefault(const FSimpleDelegate& InOnPropertyResetToDefault);
 
 	/**
+	 * Sets a delegate to call before an item in a container is being mutated
+	 */
+	void SetOnCanItemChange(const FCanPropertyItemChange& InDelegate);
+	bool CanItemChange(EPropertyChangeType::Type Type, int32 Index);
+
+	/**
+	 * Sets a delegate to call when a property change has been disallowed
+	 */
+	FDelegateHandle SetOnChangeBlocked(const FPropertyChangeBlocked::FDelegate& InDelegate);
+
+	/**
+	 * Unregisters a delegate that's bound to OnChangeBlocked
+	 */
+	void UnregisterOnChangeBlocked(FDelegateHandle Handle);
+
+	/**
 	 * Sets a delegate to call when children of the property node must be rebuilt
 	 */
 	FDelegateHandle SetOnRebuildChildren( const FSimpleDelegate& InOnRebuildChildren );
@@ -731,6 +747,9 @@ public:
 	virtual FPropertyAccess::Result GetNumElements( uint32& OutNumItems ) const override;
 	virtual FDelegateHandle SetOnNumElementsChanged( const FSimpleDelegate& InOnNumElementsChanged ) override;
 	virtual void UnregisterOnNumElementsChanged(FDelegateHandle Handle) override;
+	virtual void SetOnCanItemChange(const FCanPropertyItemChange& InDelegate) override;
+	virtual FDelegateHandle SetOnChangeBlocked(const FPropertyChangeBlocked::FDelegate& InDelegate) override;
+	virtual void UnregisterOnChangeBlocked(FDelegateHandle Handle) override;
 	virtual TSharedPtr<IPropertyHandleArray> AsArray() override;
 	virtual TSharedRef<IPropertyHandle> GetElement( int32 Index ) const override;
 	virtual FPropertyAccess::Result MoveElementTo(int32 OriginalIndex, int32 NewIndex) override;

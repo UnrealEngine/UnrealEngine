@@ -863,6 +863,20 @@ public:
 	*/
 	virtual FPropertyAccess::Result MoveElementTo(int32 OriginalIndex, int32 NewIndex) = 0;
 
+	/**
+	 * Sets a delegate to call before an item in a container is being mutated
+	 */
+	virtual void SetOnCanItemChange(const FCanPropertyItemChange& InDelegate) = 0;
+
+	/**
+	 * Sets a delegate to call when a property change has been disallowed
+	 */
+	virtual FDelegateHandle SetOnChangeBlocked(const FPropertyChangeBlocked::FDelegate& InDelegate) = 0;
+
+	/**
+	 * Unregisters a delegate that is bound to OnChangeBlocked
+	 */
+	virtual void UnregisterOnChangeBlocked(FDelegateHandle Handle) = 0;
 
 	/**
 	 * Sets a delegate to call when the number of elements changes

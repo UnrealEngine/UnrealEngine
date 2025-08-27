@@ -791,6 +791,15 @@ public:
 	FPropertyResetToDefaultEvent& OnPropertyResetToDefault() { return PropertyResetToDefaultEvent; }
 
 	/**
+	 * Broadcasts before an item in a container is being mutated, giving it a chance to back out.
+	 * If an error occurs, it's sent by ChangeBlockedEvent.
+	 */
+	FCanPropertyItemChange& OnCanItemChangeEvent() { return CanItemChangeEvent; }
+
+	/** Broadcasts before an item in a container is being mutated, giving it a chance to back out */
+	FPropertyChangeBlocked& OnChangeBlockedEvent() { return ChangeBlockedEvent; }
+
+	/**
 	 * Marks window's seem due to filtering flags
 	 * @param InFilterStrings	- List of strings that must be in the property name in order to display
 	 *					Empty InFilterStrings means display as normal
@@ -1264,6 +1273,12 @@ protected:
 
 	/** Called when the property is reset to default */
 	FPropertyResetToDefaultEvent PropertyResetToDefaultEvent;
+
+	/** Called before a container element is changed */
+	FCanPropertyItemChange CanItemChangeEvent;
+
+	/** Called when an attempted property change has been disallowed */
+	FPropertyChangeBlocked ChangeBlockedEvent;
 
 	/** The property being displayed/edited. */
 	TWeakFieldPtr<FProperty> Property;

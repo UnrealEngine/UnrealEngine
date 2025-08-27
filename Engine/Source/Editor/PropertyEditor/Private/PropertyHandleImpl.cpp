@@ -798,6 +798,54 @@ void FPropertyValueImpl::SetOnPropertyResetToDefault(const FSimpleDelegate& InOn
 	}
 }
 
+void FPropertyValueImpl::SetOnCanItemChange(const FCanPropertyItemChange& InDelegate)
+{
+	if (PropertyNode.IsValid())
+	{
+		PropertyNode.Pin()->OnCanItemChangeEvent() = InDelegate;
+	}
+}
+
+bool FPropertyValueImpl::CanItemChange(EPropertyChangeType::Type Type, int32 Index)
+{
+	if (const TSharedPtr<FPropertyNode> Node = PropertyNode.Pin())
+	{
+		const FCanPropertyItemChange& Event = Node->OnCanItemChangeEvent();
+		if (Event.IsBound())
+		{
+			FCanPropertyItemChangeRetType Result = Event.Execute(Type, Index);
+			if (Result.HasError())
+			{
+				const FPropertyChangeBlocked& ErrorEvent = Node->OnChangeBlockedEvent();
+				ErrorEvent.Broadcast(Node->GetProperty(), Result.GetError());
+				return false;
+			}
+
+			return Result.GetValue();
+		}
+	}
+
+	return true;
+}
+
+FDelegateHandle FPropertyValueImpl::SetOnChangeBlocked(const FPropertyChangeBlocked::FDelegate& InDelegate)
+{
+	if (PropertyNode.IsValid())
+	{
+		return PropertyNode.Pin()->OnChangeBlockedEvent().Add(InDelegate);
+	}
+
+	return { };
+}
+
+void FPropertyValueImpl::UnregisterOnChangeBlocked(FDelegateHandle Handle)
+{
+	if (PropertyNode.IsValid())
+	{
+		PropertyNode.Pin()->OnChangeBlockedEvent().Remove(Handle);
+	}
+}
+
 FDelegateHandle FPropertyValueImpl::SetOnRebuildChildren( const FSimpleDelegate& InOnRebuildChildren )
 {
 	if( PropertyNode.IsValid() )
@@ -5359,9 +5407,12 @@ FPropertyHandleItemAddResult FPropertyHandleArray::AddItem()
 	int32 Index = INDEX_NONE;
 	if( IsEditable() )
 	{
-		Index = Implementation->AddChild();
-		Result = FPropertyAccess::Success;
-		return FPropertyHandleItemAddResult(Index, Result);
+		if (Implementation->CanItemChange(EPropertyChangeType::ArrayAdd, Index))
+		{
+			Index = Implementation->AddChild();
+			Result = FPropertyAccess::Success;
+			return FPropertyHandleItemAddResult(Index, Result);
+		}
 	}
 	return FPropertyHandleItemAddResult();
 }
@@ -5371,8 +5422,11 @@ FPropertyAccess::Result FPropertyHandleArray::EmptyArray()
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if( IsEditable() )
 	{
-		Implementation->ClearChildren();
-		Result = FPropertyAccess::Success;
+		if (Implementation->CanItemChange(EPropertyChangeType::ArrayClear, INDEX_NONE))
+		{
+			Implementation->ClearChildren();
+			Result = FPropertyAccess::Success;
+		}
 	}
 
 	return Result;
@@ -5383,8 +5437,11 @@ FPropertyAccess::Result FPropertyHandleArray::Insert( int32 Index )
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if( IsEditable() && Index < Implementation->GetNumChildren()  )
 	{
-		Implementation->InsertChild( Index );
-		Result = FPropertyAccess::Success;
+		if (Implementation->CanItemChange(EPropertyChangeType::ArrayAdd, Index))
+		{
+			Implementation->InsertChild( Index );
+			Result = FPropertyAccess::Success;
+		}
 	}
 
 	return Result;
@@ -5395,8 +5452,11 @@ FPropertyAccess::Result FPropertyHandleArray::DuplicateItem( int32 Index )
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if( IsEditable() && Index < Implementation->GetNumChildren() )
 	{
-		Implementation->DuplicateChild( Index );
-		Result = FPropertyAccess::Success;
+		if (Implementation->CanItemChange(EPropertyChangeType::Duplicate, Index))
+		{
+			Implementation->DuplicateChild( Index );
+			Result = FPropertyAccess::Success;
+		}
 	}
 
 	return Result;
@@ -5407,8 +5467,11 @@ FPropertyAccess::Result FPropertyHandleArray::DeleteItem( int32 Index )
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if( IsEditable() && Index < Implementation->GetNumChildren() )
 	{
-		Implementation->DeleteChild( Index );
-		Result = FPropertyAccess::Success;
+		if (Implementation->CanItemChange(EPropertyChangeType::ArrayRemove, Index))
+		{
+			Implementation->DeleteChild( Index );
+			Result = FPropertyAccess::Success;
+		}
 	}
 
 	return Result;
@@ -5419,8 +5482,12 @@ FPropertyAccess::Result FPropertyHandleArray::SwapItems(int32 FirstIndex, int32 
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if (IsEditable() && FirstIndex >= 0 && SecondIndex >= 0 && FirstIndex < Implementation->GetNumChildren() && SecondIndex < Implementation->GetNumChildren())
 	{
-		Implementation->SwapChildren(FirstIndex, SecondIndex);
-		Result = FPropertyAccess::Success;
+		if (Implementation->CanItemChange(EPropertyChangeType::ArrayMove, FirstIndex) &&
+			Implementation->CanItemChange(EPropertyChangeType::ArrayMove, SecondIndex))
+		{
+			Implementation->SwapChildren(FirstIndex, SecondIndex);
+			Result = FPropertyAccess::Success;
+		}
 	}
 
 	return Result;
@@ -5440,6 +5507,21 @@ FDelegateHandle FPropertyHandleArray::SetOnNumElementsChanged( const FSimpleDele
 void FPropertyHandleArray::UnregisterOnNumElementsChanged(FDelegateHandle Handle)
 {
 	Implementation->UnregisterOnRebuildChildren(Handle);
+}
+
+void FPropertyHandleArray::SetOnCanItemChange(const FCanPropertyItemChange& InDelegate)
+{
+	Implementation->SetOnCanItemChange(InDelegate);
+}
+
+FDelegateHandle FPropertyHandleArray::SetOnChangeBlocked(const FPropertyChangeBlocked::FDelegate& InDelegate)
+{
+	return Implementation->SetOnChangeBlocked(InDelegate);
+}
+
+void FPropertyHandleArray::UnregisterOnChangeBlocked(FDelegateHandle Handle)
+{
+	return Implementation->UnregisterOnChangeBlocked(Handle);
 }
 
 TSharedPtr<IPropertyHandleArray> FPropertyHandleArray::AsArray()
