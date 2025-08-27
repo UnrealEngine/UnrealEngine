@@ -252,12 +252,6 @@ struct IStreamingManager
 	 */
 	ENGINE_API void AddViewLocation(const FVector& Location, float BoostFactor = 1.0f, bool bOverrideLocation = false, float Duration = 0.0f);
 
-	UE_DEPRECATED(5.1, "This is deprecated to follow inclusive naming rules. Use AddViewLocation() instead.")
-	void AddViewSlaveLocation(const FVector& Location, float BoostFactor = 1.0f, bool bOverrideLocation = false, float Duration = 0.0f)
-	{
-		AddViewLocation(Location, BoostFactor, bOverrideLocation, Duration);
-	}
-
 	/** Don't stream world resources for the next NumFrames. */
 	virtual void SetDisregardWorldResourcesForFrames(int32 NumFrames) = 0;
 
@@ -606,46 +600,6 @@ protected:
 // DEPRECATED VIRTUAL INTERFACE
 private:
 	static void LogWarning();
-
-public:
-	/** Adds a new Sound Wave to the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual void AddStreamingSoundWave(const FSoundWaveProxyPtr& SoundWave) { LogWarning(); }
-
-	/** Removes a Sound Wave from the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual void RemoveStreamingSoundWave(const FSoundWaveProxyPtr& SoundWave) { LogWarning(); }
-
-	/** Adds the decoder to the streaming manager to prevent stream chunks from getting reaped from underneath it */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual void AddDecoder(ICompressedAudioInfo* CompressedAudioInfo) { LogWarning(); }
-
-	/** Removes the decoder from the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual void RemoveDecoder(ICompressedAudioInfo* CompressedAudioInfo) { LogWarning(); }
-
-	/** Returns true if this is a Sound Wave that is managed by the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual bool IsManagedStreamingSoundWave(const FSoundWaveProxyPtr&  SoundWave) const { LogWarning(); return false; }
-
-	/** Returns true if this Sound Wave is currently streaming a chunk. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual bool IsStreamingInProgress(const FSoundWaveProxyPtr&  SoundWave) { LogWarning(); return false; }
-
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual bool CanCreateSoundSource(const FWaveInstance* WaveInstance) const { LogWarning(); return false; }
-
-	/** Adds a new Sound Source to the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual void AddStreamingSoundSource(FSoundSource* SoundSource) { LogWarning(); }
-
-	/** Removes a Sound Source from the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual void RemoveStreamingSoundSource(FSoundSource* SoundSource) { LogWarning(); }
-
-	/** Returns true if this is a streaming Sound Source that is managed by the streaming manager. */
-	UE_DEPRECATED(5.5, "Use These methods are no longer used (removing the unused legacy streaming manager)")
-	virtual bool IsManagedStreamingSoundSource(const FSoundSource* SoundSource) const { LogWarning(); return false; }
 };
 
 /**

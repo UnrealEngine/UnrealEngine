@@ -58,9 +58,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Texture2D)
 
-#if WITH_EDITORONLY_DATA
-#endif
-
 #define LOCTEXT_NAMESPACE "UTexture2D"
 
 UTexture2D::UTexture2D(const FObjectInitializer& ObjectInitializer)
@@ -140,7 +137,7 @@ struct FStreamingRenderAsset;
 struct FRenderAssetStreamingManager;
 
 /** Turn on ENABLE_RENDER_ASSET_TRACKING in ContentStreaming.cpp and setup GTrackedTextures to track specific textures/meshes through the streaming system. */
-extern bool TrackTextureEvent( FStreamingRenderAsset* StreamingTexture, UStreamableRenderAsset* Texture, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager );
+extern bool TrackRenderAssetEvent( FStreamingRenderAsset* StreamingTexture, UStreamableRenderAsset* Texture, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager );
 
 /*-----------------------------------------------------------------------------
 	FTexture2DMipMap
@@ -809,7 +806,7 @@ void UTexture2D::BeginDestroy()
 	// Route BeginDestroy.
 	Super::BeginDestroy();
 
-	TrackTextureEvent( NULL, this, false, 0 );
+	TrackRenderAssetEvent(nullptr, this, false, 0);
 }
 
 FString UTexture2D::GetDesc()

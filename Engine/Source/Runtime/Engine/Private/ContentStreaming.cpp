@@ -142,11 +142,6 @@ void TrackRenderAssetInit()
 	}
 }
 
-void TrackTextureInit()
-{
-	TrackRenderAssetInit();
-}
-
 /**
  * Adds a (partial) texture/mesh name to track in the streaming system and updates the .ini setting.
  *
@@ -171,11 +166,6 @@ bool TrackRenderAsset( const FString& AssetName )
 		return true;
 	}
 	return false;
-}
-
-bool TrackTexture(const FString& TextureName)
-{
-	return TrackRenderAsset(TextureName);
 }
 
 /**
@@ -209,11 +199,6 @@ bool UntrackRenderAsset( const FString& AssetName )
 	return false;
 }
 
-bool UntrackTexture(const FString& TextureName)
-{
-	return UntrackRenderAsset(TextureName);
-}
-
 /**
  * Lists all currently tracked texture/mesh names in the specified log.
  *
@@ -229,11 +214,6 @@ void ListTrackedRenderAssets( FOutputDevice& Ar, int32 NumAssets )
 		Ar.Log( TrackedAssetName );
 	}
 	Ar.Logf( TEXT("%d render assets are being tracked."), NumAssets );
-}
-
-void ListTrackedTextures(FOutputDevice& Ar, int32 NumTextures)
-{
-	ListTrackedRenderAssets(Ar, NumTextures);
 }
 
 /**
@@ -325,41 +305,21 @@ bool TrackRenderAssetEvent(FStreamingRenderAsset* StreamingRenderAsset, UStreama
 	return false;
 }
 
-bool TrackTextureEvent(FStreamingRenderAsset* StreamingTexture, UStreamableRenderAsset* Texture, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager)
-{
-	return TrackRenderAssetEvent(StreamingTexture, Texture, bForceMipLevelsToBeResident, Manager);
-}
 #else
 bool TrackRenderAsset(const FString& AssetName)
 {
 	return false;
 }
-bool TrackTexture( const FString& TextureName )
-{
-	return TrackRenderAsset(TextureName);
-}
 bool UntrackRenderAsset(const FString& AssetName)
 {
 	return false;
 }
-bool UntrackTexture( const FString& TextureName )
-{
-	return UntrackRenderAsset(TextureName);
-}
 void ListTrackedRenderAssets(FOutputDevice& Ar, int32 NumAssets)
 {
-}
-void ListTrackedTextures( FOutputDevice& Ar, int32 NumTextures )
-{
-	ListTrackedRenderAssets(Ar, NumTextures);
 }
 bool TrackRenderAssetEvent(FStreamingRenderAsset* StreamingRenderAsset, UStreamableRenderAsset* RenderAsset, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager)
 {
 	return false;
-}
-bool TrackTextureEvent( FStreamingRenderAsset* StreamingTexture, UStreamableRenderAsset* Texture, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager )
-{
-	return TrackRenderAssetEvent(StreamingTexture, Texture, bForceMipLevelsToBeResident, Manager);
 }
 #endif
 
