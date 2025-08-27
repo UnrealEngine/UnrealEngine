@@ -34,6 +34,19 @@ static FAutoConsoleVariableRef CVarInitRemoteServerIdBeforeUObjectInit(
 	GInitRemoteServerIdBeforeUObjectInit,
 	TEXT("Initializes remote server id before UObject system is initialized"));
 
+int32 GRemoteIdToStringVerbosity = (int32)ERemoteIdToStringVerbosity::Id;
+static FAutoConsoleVariableRef CVarRemoteIdToStringVerbosity(
+	TEXT("ro.IdToStringVerbosity"),
+	GRemoteIdToStringVerbosity,
+	TEXT("Sets the verbosity FRemoteObjectId::ToString() prints the id to log with (1: id only, 2: id + pathname, 4: id + fullname, 5: id + fullname + attributes"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			if (GRemoteIdToStringVerbosity <= (int32)ERemoteIdToStringVerbosity::Default || GRemoteIdToStringVerbosity > (int32)ERemoteIdToStringVerbosity::Max)
+			{
+				GRemoteIdToStringVerbosity = (int32)ERemoteIdToStringVerbosity::Id;
+			}
+		}));
+
 FRemoteServerId FRemoteServerId::GlobalServerId(ERemoteServerIdConstants::Local); // Here Local means uninitialized
 
 void AssignGlobalServerIdDebuggingState()
@@ -946,9 +959,85 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 	return Result;
 }
 
-FString FRemoteObjectId::ToString() const
+FString FRemoteObjectId::ToString(ERemoteIdToStringVerbosity InVerbosityOverride /*= ERemoteIdToStringVerbosity::Default*/) const
 {
-	return FString::Printf(TEXT("%s-%llu"), *GetServerId().ToString(), SerialNumber);
+	using namespace UE::RemoteObject::Handle;
+
+	const int32 Verbosity = (InVerbosityOverride == ERemoteIdToStringVerbosity::Default) ? 
+		FMath::Clamp(GRemoteIdToStringVerbosity, (int32)ERemoteIdToStringVerbosity::Id, (int32)ERemoteIdToStringVerbosity::Max) : (int32)InVerbosityOverride;
+
+	if (Verbosity <= (int32)ERemoteIdToStringVerbosity::Id)
+	{
+		return FString::Printf(TEXT("%s-%llu"), *GetServerId().ToString(), SerialNumber);
+	}
+	else
+	{
+		FString AdditionalInfo;
+		bool bStubOnly = false;
+
+		if (UObject* ExistingObject = StaticFindObjectFastInternal(*this))
+		{
+			switch ((ERemoteIdToStringVerbosity)Verbosity)
+			{
+			case ERemoteIdToStringVerbosity::Name:
+				AdditionalInfo = ExistingObject->GetName();
+				break;
+			case ERemoteIdToStringVerbosity::PathName:
+				AdditionalInfo = ExistingObject->GetPathName();
+				break;
+			case ERemoteIdToStringVerbosity::FullName:
+			case ERemoteIdToStringVerbosity::FullNameAttributes:
+				AdditionalInfo = ExistingObject->GetFullName();
+				break;
+			}
+		}
+		else
+		{
+			FRemoteObjectPathName RemotePathName(*this);
+			if (RemotePathName.Num())
+			{
+				bStubOnly = true;
+				switch ((ERemoteIdToStringVerbosity)Verbosity)
+				{
+				case ERemoteIdToStringVerbosity::Name:
+					AdditionalInfo = RemotePathName.GetObjectName().ToString();
+					break;
+				case ERemoteIdToStringVerbosity::PathName:
+					AdditionalInfo = RemotePathName.ToString();
+					break;
+				case ERemoteIdToStringVerbosity::FullName:
+				case ERemoteIdToStringVerbosity::FullNameAttributes:
+				{
+					UClass* Class = GetClass(*this, ERemoteObjectGetClassBehavior::ReturnNullIfNeverLocal);
+					AdditionalInfo = FString::Printf(TEXT("%s %s"), *GetNameSafe(Class), *RemotePathName.ToString());
+				}
+				break;
+				}
+			}
+			else
+			{
+				AdditionalInfo = TEXT("Unknown object");
+			}
+		}
+
+		if (Verbosity >= (int32)ERemoteIdToStringVerbosity::FullNameAttributes)
+		{
+			if (IsRemote(*this))
+			{
+				AdditionalInfo += TEXT(" (remote)");
+			}
+			if (IsOwned(*this))
+			{
+				AdditionalInfo += TEXT(" (owned)");
+			}
+			if (bStubOnly)
+			{
+				AdditionalInfo += TEXT(" (stub)");
+			}
+		}
+
+		return FString::Printf(TEXT("%s-%llu %s"), *GetServerId().ToString(), SerialNumber, *AdditionalInfo);
+	}
 }
 
 FRemoteObjectId FRemoteObjectId::FromString(const FStringView& InText)

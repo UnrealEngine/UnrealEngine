@@ -10167,44 +10167,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (RemoteId.IsValid())
 		{
-			FString PathName;
-			FString ClassName;
-			bool bStubOnly = false;
-
-			if (UObject* ExistingObject = StaticFindObjectFastInternal(RemoteId))
-			{
-				PathName = ExistingObject->GetPathName();
-				ClassName = ExistingObject->GetClass()->GetName();
-			}
-			else if (UClass* Class = UE::RemoteObject::Handle::GetClass(RemoteId, ERemoteObjectGetClassBehavior::ReturnNullIfNeverLocal))
-			{
-				FRemoteObjectPathName RemotePathName(RemoteId);
-				PathName = RemotePathName.ToString();
-				ClassName = Class->GetName();
-				bStubOnly = true;
-			}
-
-			if (PathName.Len())
-			{
-				FString Attributes;
-				if (IsRemote(RemoteId))
-				{
-					Attributes += TEXT(" (remote)");
-				}
-				if (IsOwned(RemoteId))
-				{
-					Attributes += TEXT(" (owned)");
-				}
-				if (bStubOnly)
-				{
-					Attributes += TEXT(" (stub)");
-				}
-				Ar.Logf(TEXT("%s%s %s %s"), *RemoteId.ToString(), *Attributes, *ClassName, *PathName);
-			}
-			else
-			{
-				Ar.Logf(TEXT("No object found matching remote id '%s'"), *RemoteId.ToString());
-			}
+			Ar.Log(*RemoteId.ToString(ERemoteIdToStringVerbosity::Max));
 		}
 		else
 		{

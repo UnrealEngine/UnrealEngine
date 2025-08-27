@@ -195,6 +195,19 @@ private:
 	COREUOBJECT_API static FRemoteServerId GlobalServerId;
 };
 
+enum class ERemoteIdToStringVerbosity
+{
+	Default = 0,
+	Id = 1,
+	Name = 2,
+	PathName = 3,
+	FullName = 4,
+	FullNameAttributes = 5,
+
+	LastPlusOne,
+	Max = LastPlusOne - 1
+};
+
 struct FRemoteObjectId
 {
 private:
@@ -314,7 +327,7 @@ public:
 		return GetServerId().IsLocal();
 	}
 
-	COREUOBJECT_API FString ToString() const;
+	COREUOBJECT_API FString ToString(ERemoteIdToStringVerbosity InVerbosityOverride = ERemoteIdToStringVerbosity::Default) const;
 	static COREUOBJECT_API FRemoteObjectId FromString(const FStringView& InText);
 
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);

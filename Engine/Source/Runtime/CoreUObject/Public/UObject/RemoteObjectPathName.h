@@ -90,6 +90,15 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 		return RemoteIds[InSegmentIndex];
 	}
 
+	UE_FORCEINLINE_HINT FName GetObjectName() const
+	{
+		if (Names.Num())
+		{
+			return Names[0];
+		}
+		return FName();
+	}
+
 	COREUOBJECT_API UObject* Resolve() const;
 	COREUOBJECT_API FString ToString(int32 InMinPathSegmentIndex = 0) const;
 };
