@@ -198,6 +198,10 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	{
 		FeatureLevel = Scene->GetFeatureLevel();
 	}
+	else
+	{
+		FeatureLevel = ERHIFeatureLevel::Num;
+	}
 
 #if WITH_EDITOR
 	HiddenEditorViews = InComponent->GetHiddenEditorViews();
