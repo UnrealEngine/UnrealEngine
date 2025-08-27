@@ -116,6 +116,25 @@ namespace UE::Audio::Insights
 		RequestSort();
 	}
 
+	TSharedRef<SWidget> FTraceTableDashboardViewFactory::CreateHorizontalScrollBox()
+	{
+		if (!FilteredEntriesListView.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SNew(SScrollBox)
+				.Orientation(EOrientation::Orient_Horizontal)
+			
+				+ SScrollBox::Slot()
+				.Padding(0)
+				.FillSize(1.0f)
+				.HAlign(HAlign_Fill)
+				[
+					FilteredEntriesListView->AsShared()
+				];
+	}
+
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::CreateSettingsButtonWidget()
 	{
 		// Override OnGetSettingsMenuContent in derived class to enable the settings menu widget
@@ -278,15 +297,7 @@ namespace UE::Audio::Insights
 			.FillHeight(1.0f)
 			.Padding(0, 2)
 			[
-				SNew(SScrollBox)
-				.Orientation(EOrientation::Orient_Horizontal)
-				+ SScrollBox::Slot()
-				.Padding(0)
-				.FillSize(1.0f)
-				.HAlign(HAlign_Fill)
-				[
-					FilteredEntriesListView->AsShared()
-				]
+				EnableHorizontalScrollBox() ? CreateHorizontalScrollBox() : FilteredEntriesListView->AsShared()
 			];
 		}
 

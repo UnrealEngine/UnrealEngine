@@ -159,6 +159,8 @@ namespace UE::Audio::Insights
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
 		virtual bool ClearSelectionOnClick() const { return false; }
 
+		virtual bool EnableHorizontalScrollBox() const { return true; }
+
 		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
 
@@ -185,6 +187,8 @@ namespace UE::Audio::Insights
 		UE_API EColumnSortMode::Type GetColumnSortMode(const FName InColumnId) const;
 		UE_API void RequestSort();
 		UE_API void OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode);
+
+		TSharedRef<SWidget> CreateHorizontalScrollBox();
 
 		TSharedPtr<SSearchBox> SearchBoxWidget;
 		FText SearchBoxFilterText;
