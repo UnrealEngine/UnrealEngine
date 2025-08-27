@@ -487,10 +487,10 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 
 			if (!MeshMaterials.IsEmpty())
 			{
-				// Avoid references to transient materials, in this case we reference the first non transient parent
+				// Avoid references to materials that are not public assets to avoid invalid references, in this case we reference the first parent asset we find.
 				UMaterialInterface* Material = MeshMaterials[0];
 				UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material);
-				while (MaterialInstance && MaterialInstance->GetPackage() == GetTransientPackage())
+				while (MaterialInstance && !MaterialInstance->IsAsset())
 				{
 					Material = MaterialInstance->Parent;
 					MaterialInstance = Cast<UMaterialInstance>(Material);
