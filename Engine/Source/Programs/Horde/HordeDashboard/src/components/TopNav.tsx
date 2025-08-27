@@ -490,6 +490,12 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
          },
       });
 
+      serviceItems.push({
+         key: "build_health_dashboard",
+         text: "Build Health",
+         link: "/buildhealth"
+      });
+
       serviceItems = serviceItems.sort((a, b) => {
          return (a.text ?? "").localeCompare(b.text ?? "")
       })
