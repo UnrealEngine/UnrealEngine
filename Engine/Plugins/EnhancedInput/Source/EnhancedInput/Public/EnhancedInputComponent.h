@@ -176,17 +176,34 @@ private:
 	/** Trigger event that raises the delegate */
 	ETriggerEvent TriggerEvent = ETriggerEvent::None;
 
+	/**
+	 * If true, then this event binding will stop any other listeners to the same UInputAction with a lower input component priority
+	 * on the stack.
+	 */
+	uint8 bConsumes : 1 = false;
+
 protected:
 	// Clone constructor
-	FEnhancedInputActionEventBinding(const FEnhancedInputActionEventBinding& CloneFrom, EInputBindingClone Clone) : FInputBindingHandle(CloneFrom, Clone), Action(CloneFrom.Action), TriggerEvent(CloneFrom.TriggerEvent) {}
+	FEnhancedInputActionEventBinding(const FEnhancedInputActionEventBinding& CloneFrom, EInputBindingClone Clone) :
+		FInputBindingHandle(CloneFrom, Clone),
+		Action(CloneFrom.Action), 
+		TriggerEvent(CloneFrom.TriggerEvent), 
+		bConsumes(CloneFrom.bConsumes) {}
 
 public:
 	FEnhancedInputActionEventBinding() = default;
-	FEnhancedInputActionEventBinding(const UInputAction* InAction, ETriggerEvent InTriggerEvent) : Action(InAction), TriggerEvent(InTriggerEvent) {}
+	FEnhancedInputActionEventBinding(
+		const UInputAction* InAction,
+		ETriggerEvent InTriggerEvent,
+		const bool bRequestsConsumption = false)
+	: Action(InAction), TriggerEvent(InTriggerEvent), bConsumes(bRequestsConsumption) {}
 
 	const UInputAction* GetAction() const { return Action.Get(); }
+	bool ShouldConsume() const { return bConsumes; } 
 	ETriggerEvent GetTriggerEvent() const { return TriggerEvent; }
 
+	void SetShouldConsume(const bool bNewConsumeValue) { bConsumes = bNewConsumeValue; }
+	
 	virtual void Execute(const FInputActionInstance& ActionData) const = 0;
 	virtual TUniquePtr<FEnhancedInputActionEventBinding> Clone() const = 0;
 	virtual void SetShouldFireWithEditorScriptGuard(const bool bNewValue) = 0;
@@ -265,8 +282,8 @@ private:
 		Delegate.SetShouldFireWithEditorScriptGuard(CloneFrom.Delegate.ShouldFireWithEditorScriptGuard());
 	}
 public:
-	FEnhancedInputActionEventDelegateBinding(const UInputAction* Action, ETriggerEvent InTriggerEvent)
-		: FEnhancedInputActionEventBinding(Action, InTriggerEvent)
+	FEnhancedInputActionEventDelegateBinding(const UInputAction* Action, ETriggerEvent InTriggerEvent, const bool bRequestsConsumption = false)
+		: FEnhancedInputActionEventBinding(Action, InTriggerEvent, bRequestsConsumption)
 	{}
 
 	// Implemented below.
@@ -563,6 +580,19 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", HideSelfPin = "true", HidePin = "Action"))
 	UE_API FInputActionValue GetBoundActionValue(const UInputAction* Action) const;
 
+
+	// While we do not encourage the binding of legacy action and axis input bindings on a UEnhancedInputComponent,
+	// there is no functional issues with doing so. Set this define in your game's .build.cs file if you would like
+	// allow for legacy binding to Enhanced Input Components. This maybe useful if you are upgrading an older project to
+	// use Enhanced Input.
+	//
+	// You can set this in the .build.cs file like this:
+	//		PublicDefinitions.Add("ENHANCED_INPUT_ALLOW_LEGACY_BINDING=1");
+#ifndef ENHANCED_INPUT_ALLOW_LEGACY_BINDING
+	#define ENHANCED_INPUT_ALLOW_LEGACY_BINDING 0
+#endif
+
+#if !ENHANCED_INPUT_ALLOW_LEGACY_BINDING
 	// Delete all InputComponent binding helpers. Indicates intentions going forward and improves intellisense/VAX when working with EnhancedInputCompoennts.
 	template<class UserClass>
 	FInputActionBinding& BindAction(const FName ActionName, const EInputEvent KeyEvent, UserClass* Object, typename FInputActionHandlerSignature::TMethodPtr< UserClass > Func) = delete;
@@ -587,6 +617,7 @@ public:
 	FInputTouchBinding& BindTouch(const EInputEvent KeyEvent, UserClass* Object, typename FInputTouchHandlerSignature::TMethodPtr< UserClass > Func) = delete;
 	template<class UserClass>
 	FInputGestureBinding& BindGesture(const FKey GestureKey, UserClass* Object, typename FInputGestureHandlerSignature::TMethodPtr< UserClass > Func) = delete;
+#endif	// !ENHANCED_INPUT_ALLOW_LEGACY_BINDING
 };
 
 #undef UE_API

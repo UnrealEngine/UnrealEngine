@@ -26,6 +26,11 @@ namespace UE::Input
 	static FAutoConsoleVariableRef CVarReconcileRemovedMappingDelegates(TEXT("EnhancedInput.ReconcileRemovedMappingDelegates"),
 		ReconcileRemovedMappingDelegates,
 		TEXT("When the mappings are rebuilt, they have been 'in process'. If this is true, we will set their value to zero so that they fire the 'Canceled' event on their next evaluation."));
+
+	static bool bEnableListenerConsumption = true;
+	static FAutoConsoleVariableRef CVarEnableListenerConsumption(TEXT("EnhancedInput.EnableListenerConsumption"),
+		bEnableListenerConsumption,
+		TEXT("If true, then bound listeners have the option to consume any Enhanced Input delegates on lower priority input components."));
 }
 
 namespace UE::EnhancedInput
@@ -554,6 +559,16 @@ void UEnhancedPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>
 
 	// Execute appropriate delegates
 
+	// A set of input actions whose bound delete was flagged to consume the input, preventing
+	// other listeners from receiving the event. This is how Enhanced Input respects the priority of UInputComponent's
+	// This allows other UEnhancedInputComponents (notably, not any "legacy" UInputComponents) completely consume other
+	// listeners bound to the same input action.
+	//
+	// This is useful if you have some gameplay code which you want to "override" the behavior of other listeners in some specific
+	// scenario, like if you have a specific higher priority gameplay ability or something like that. This way, you don't need to
+	// manually be tracking some additional game state constantly. 
+	TSet<const UInputAction*> ConsumedInputActions;
+
 #if DEV_ONLY_KEY_BINDINGS_AVAILABLE
 	// Cache modifier key states for debug key bindings
 	const bool bAlt = IsAltPressed(), bCtrl = IsCtrlPressed(), bShift = IsShiftPressed(), bCmd = IsCmdPressed();
@@ -626,6 +641,13 @@ void UEnhancedPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>
 			TObjectPtr<const UInputAction> DelegateAction = Delegate->GetAction();
 			bool bCanTrigger = true;
 
+			// Skip input actions which have been marked for consumption by a higher priority UEnhancedInputComponent
+			if (UE::Input::bEnableListenerConsumption && ConsumedInputActions.Contains(DelegateAction))
+			{
+				UE_LOG(LogEnhancedInput, Verbose, TEXT("Input action '%s' was consumed by a higher priority input component listener. It will no longer fire"), *DelegateAction->GetName());
+				continue;
+			}
+
 			if (UE::Input::ShouldOnlyTriggerLastActionInChord)
 			{
 				// If this delegate is referenced by a UInputTriggerChordAction::ChordAction
@@ -667,6 +689,13 @@ void UEnhancedPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>
 					{
 						Delegate->Execute(*ActionData);
 					}					
+				}
+
+				// Keep track of any delegates which want to consume input away from other lower priority listeners
+				// bound to this same input action.
+				if (UE::Input::bEnableListenerConsumption && Delegate->ShouldConsume())
+				{
+					ConsumedInputActions.Add(DelegateAction);
 				}
 			}
 		}

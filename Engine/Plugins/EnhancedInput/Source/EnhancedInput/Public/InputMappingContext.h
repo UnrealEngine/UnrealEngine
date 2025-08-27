@@ -187,12 +187,12 @@ public:
 	 * @param ProfileId The Player Mappable Key Profile ID
 	 * @return True if this Input Mapping Context has some specific override mappings for the given profile. 
 	 */
-	bool HasMappingsForProfile(const FString& ProfileId) const;
+	UE_API bool HasMappingsForProfile(const FString& ProfileId) const;
 
 	/**
 	 * @return An array of profile identifiers which this IMC specifies overrides for.
 	 */
-	TArray<FString> GetProfilesWithOverridenMappings() const;
+	UE_API TArray<FString> GetProfilesWithOverridenMappings() const;
 
 	/**
 	 * @param ProfileId The Player Mappable Key Profile ID
