@@ -189,7 +189,7 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="stepId">Unique id of the step</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The testdata ids</returns>
-		Task<IReadOnlyList<ITestData>> GetJobStepTestDataAsync(JobId jobId, JobStepId stepId, CancellationToken cancellationToken = default);
+		Task<IReadOnlyList<ITestData>> GetJobStepTestDataAsync(JobId jobId, JobStepId? stepId = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets a testdata by ID

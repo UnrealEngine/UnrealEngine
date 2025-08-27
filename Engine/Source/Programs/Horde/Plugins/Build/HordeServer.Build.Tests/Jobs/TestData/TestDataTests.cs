@@ -342,6 +342,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			IJobStep step2 = job2.Batches[0].Steps[0];
 			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
 			IJobStep step3 = job3.Batches[0].Steps[0];
+			IJobStep step4 = job3.Batches[0].Steps[1];
 
 			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines));
 			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
@@ -369,6 +370,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
 			await TestDataCollectionV2.AddAsync(job3, step3, data.ToArray());
 			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+			await TestDataCollectionV2.AddAsync(job3, step4, data.ToArray());
 
 			await TestDataService.TickForTestingAsync();
 
@@ -432,7 +434,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(testSessionResult);
 			Assert.IsNotNull(testSessionResult.Value);
 			List<GetTestSessionResponse> sessions = testSessionResult.Value;
-			Assert.AreEqual(5, sessions.Count);
+			Assert.AreEqual(6, sessions.Count);
 			Assert.AreEqual(TestOutcome.Failure, sessions[0].Outcome);
 
 			GetPhaseSessionsRequest phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = streamIds.ToList(), PhaseIds = tests.SelectMany(t => t.Phases.Select(p => p.Id)).ToList() };
@@ -440,7 +442,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(phaseSessionResult);
 			Assert.IsNotNull(phaseSessionResult.Value);
 			List<GetTestPhaseSessionResponse> phaseSessions = phaseSessionResult.Value;
-			Assert.AreEqual(12, phaseSessions.Count);
+			Assert.AreEqual(15, phaseSessions.Count);
 			Assert.AreEqual(TestPhaseOutcome.Failed, phaseSessions.First(p => p.PhaseRef == phaseId).Outcome);
 
 			// Get the sessions for one phase in one stream
@@ -449,7 +451,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(phaseSessionResult);
 			Assert.IsNotNull(phaseSessionResult.Value);
 			phaseSessions = phaseSessionResult.Value;
-			Assert.AreEqual(3, phaseSessions.Count);
+			Assert.AreEqual(4, phaseSessions.Count);
 
 			ActionResult<object> testdata =  await TestDataController.GetTestDataV2Async(sessions[0].TestDataId.ToString());
 			Assert.IsNotNull(testdata);
@@ -461,6 +463,11 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(3, testDataIds.Value.Count);
 			Assert.IsTrue(testDataIds.Value.All(item => sessions.Any(s => s.TestDataId == item.TestDataId)));
 			Assert.IsTrue(testDataIds.Value.All(item => sessions.First(s => s.TestDataId == item.TestDataId).NameRef == item.TestNameRef));
+
+			testDataIds = await TestDataController.GetJobStepTestDataV2Async(job3.Id.ToString());
+			Assert.IsNotNull(testDataIds);
+			Assert.IsNotNull(testDataIds.Value);
+			Assert.AreEqual(4, testDataIds.Value.Count);
 		}
 
 		private readonly string[] _simpleTestDataLines =

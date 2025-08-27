@@ -684,9 +684,19 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
-		public async Task<IReadOnlyList<ITestData>> GetJobStepTestDataAsync(JobId jobId, JobStepId stepId, CancellationToken cancellationToken)
+		public async Task<IReadOnlyList<ITestData>> GetJobStepTestDataAsync(JobId jobId, JobStepId? stepId = null, CancellationToken cancellationToken = default)
 		{
-			return await _testDataDocuments.Find(x => x.JobId == jobId && x.StepId == stepId).ToListAsync(cancellationToken);
+			FilterDefinition<TestDataDocument> filter = FilterDefinition<TestDataDocument>.Empty;
+			FilterDefinitionBuilder<TestDataDocument> filterBuilder = Builders<TestDataDocument>.Filter;
+
+			filter &= filterBuilder.Eq(x => x.JobId, jobId);
+
+			if (stepId != null)
+			{
+				filter &= filterBuilder.Eq(x => x.StepId, stepId);
+			}
+
+			return await _testDataDocuments.Find(filter).ToListAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>

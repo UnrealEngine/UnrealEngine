@@ -468,7 +468,7 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
-		/// Retrieve list of testdata ids run within a job step
+		/// Retrieve list of testdata ids run within a job or job step
 		/// </summary>
 		/// <param name="jobId">job Id from which the test was run in</param>
 		/// <param name="stepId">step Id from which the test was run in</param>
@@ -477,14 +477,14 @@ namespace HordeServer.Jobs.TestData
 		[HttpGet]
 		[Route("/api/v3/testdata/")]
 		[ProducesResponseType(typeof(List<GetJobStepTestDataIDResponse>), 200)]
-		public async Task<ActionResult<List<GetJobStepTestDataIDResponse>>> GetJobStepTestDataV2Async([FromQuery] string jobId, [FromQuery] string stepId, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<GetJobStepTestDataIDResponse>>> GetJobStepTestDataV2Async([FromQuery] string jobId, [FromQuery] string? stepId = null, CancellationToken cancellationToken = default)
 		{
 			if (!await _jobService.AuthorizeAsync(JobId.Parse(jobId), JobAclAction.ViewJob, User, _buildConfig.Value, cancellationToken))
 			{
 				return Forbid();
 			}
 
-			IReadOnlyList<ITestData> testData = await _testDataService.GetJobStepTestDataV2Async(JobId.Parse(jobId), JobStepId.Parse(stepId), cancellationToken);
+			IReadOnlyList<ITestData> testData = await _testDataService.GetJobStepTestDataV2Async(JobId.Parse(jobId), stepId != null ? JobStepId.Parse(stepId) : null, cancellationToken);
 			IReadOnlyList<ITestNameRef> tests = await _testDataService.FindTestNameRefsV2Async(keys: testData.Select(x => x.Key).ToArray(), cancellationToken: cancellationToken);
 
 			return testData.Select(item => new GetJobStepTestDataIDResponse() {
