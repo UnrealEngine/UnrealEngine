@@ -19,25 +19,16 @@ struct FDataLayerInstanceNames
 	}
 
 	FDataLayerInstanceNames(const TArray<FName>& InDataLayers, bool bInIsFirstDataLayerExternal)
-	: bIsFirstDataLayerExternal(bInIsFirstDataLayerExternal)
-	, DataLayers(InDataLayers)
 	{
-#if WITH_EDITOR
-		bIsForcedEmptyNonExternalDataLayers = false;
-#endif
+		const int32 NonExternalDataLayersOffset = bInIsFirstDataLayerExternal && InDataLayers.Num() ? 1 : 0;
+		const int32 NumNonExternalDataLayers = InDataLayers.Num() - NonExternalDataLayersOffset;
+		const FName ExternalDataLayer = (NonExternalDataLayersOffset > 0) ? InDataLayers[0] : NAME_None;
+		Initialize(MakeArrayView(NumNonExternalDataLayers ? &InDataLayers[NonExternalDataLayersOffset] : nullptr, NumNonExternalDataLayers), ExternalDataLayer);
 	}
 
 	FDataLayerInstanceNames(const TArray<FName>& InNonExternalDataLayers, FName InExternalDataLayer)
 	{
-#if WITH_EDITOR
-		bIsForcedEmptyNonExternalDataLayers = false;
-#endif
-		bIsFirstDataLayerExternal = !InExternalDataLayer.IsNone();
-		if (bIsFirstDataLayerExternal)
-		{
-			DataLayers.Add(InExternalDataLayer);
-		}
-		DataLayers.Append(InNonExternalDataLayers);
+		Initialize(InNonExternalDataLayers, InExternalDataLayer);
 	}
 
 	const FName GetExternalDataLayer() const
@@ -75,6 +66,28 @@ struct FDataLayerInstanceNames
 	const TArray<FName>& ToArray() const { return DataLayers; }
 
 private:
+
+	void Initialize(TArrayView<const FName> InNonExternalDataLayers, FName InExternalDataLayer)
+	{
+#if WITH_EDITOR
+		bIsForcedEmptyNonExternalDataLayers = false;
+#endif
+		bIsFirstDataLayerExternal = !InExternalDataLayer.IsNone();
+
+		DataLayers.Reserve(InNonExternalDataLayers.Num() + (bIsFirstDataLayerExternal ? 1 : 0));
+		if (bIsFirstDataLayerExternal)
+		{
+			DataLayers.Add(InExternalDataLayer);
+		}
+		for (FName DataLayer : InNonExternalDataLayers)
+		{
+			if (DataLayer != InExternalDataLayer)
+			{
+				DataLayers.AddUnique(DataLayer);
+			}
+		}
+	}
+
 #if WITH_EDITOR
 	bool IsForcedEmptyNonExternalDataLayers() const { return bIsForcedEmptyNonExternalDataLayers; }
 	void ForceEmptyNonExternalDataLayers()

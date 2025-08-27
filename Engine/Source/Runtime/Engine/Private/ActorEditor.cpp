@@ -41,6 +41,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "Algo/Transform.h"
 #include "Algo/RemoveIf.h"
+#include "Algo/Unique.h"
 #include "Misc/DataValidation.h"
 #include "DeletedObjectPlaceholder.h"
 #include "DataStorage/Features.h"
@@ -1860,10 +1861,16 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 	}
 	
 	// Cleanup Data Layer assets we can't reference (Private DLs)
-	DataLayerAssets.SetNum(Algo::RemoveIf(DataLayerAssets, [this, &InvalidDataLayerAssets](const TSoftObjectPtr<UDataLayerAsset>& AssetPath)
+	DataLayerAssets.SetNum(Algo::RemoveIf(DataLayerAssets, [this, &InvalidDataLayerAssets](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset)
 	{
-		return InvalidDataLayerAssets.Contains(AssetPath) || !UDataLayerAsset::CanBeReferencedByActor(AssetPath, this);
+		return InvalidDataLayerAssets.Contains(DataLayerAsset) ||
+			!UDataLayerAsset::CanBeReferencedByActor(DataLayerAsset, this) ||
+			// Make sure there are no EDLs in DataLayerAssets
+			(DataLayerAsset.IsValid() && DataLayerAsset->IsA<UExternalDataLayerAsset>());
 	}));
+
+	// Remove duplicates
+	DataLayerAssets.SetNum(Algo::Unique(DataLayerAssets));
 
 	// Use Actor's DataLayerManager since the fixup is relative to this level
 	UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(this);
