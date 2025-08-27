@@ -29,10 +29,9 @@ void UVCamOutputMediaOutput::StartCapturing()
 			FMediaCaptureOptions Options;
 			Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
 
-			// If we are rendering from a ComposureOutputProvider, get the requested render target and use that instead of the viewport
 			if (FinalOutputRenderTarget)
 			{
-					MediaCapture->CaptureTextureRenderTarget2D(FinalOutputRenderTarget, Options);
+				MediaCapture->CaptureTextureRenderTarget2D(FinalOutputRenderTarget, Options);
 			}
 			else
 			{

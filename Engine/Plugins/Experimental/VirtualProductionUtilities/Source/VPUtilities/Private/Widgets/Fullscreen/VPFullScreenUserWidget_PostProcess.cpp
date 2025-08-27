@@ -24,10 +24,6 @@ namespace UE::VPUtilities::Private
 	const FName NAME_OpacityFromTexture = "OpacityFromTexture";
 }
 
-FVPFullScreenUserWidget_PostProcess::FVPFullScreenUserWidget_PostProcess()
-	: PostProcessComponent(nullptr)
-{}
-
 void FVPFullScreenUserWidget_PostProcess::SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource)
 {
 	CustomPostProcessSettingsSource = InCustomPostProcessSettingsSource;

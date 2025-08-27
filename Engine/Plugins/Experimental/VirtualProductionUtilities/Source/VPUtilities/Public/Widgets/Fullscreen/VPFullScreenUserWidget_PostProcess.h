@@ -17,15 +17,19 @@ struct FVPFullScreenUserWidget_PostProcess : public FVPFullScreenUserWidget_Post
 	GENERATED_BODY()
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_EDITORONLY_DATA
-	/** List of composure layers that are expecting to use the WidgetRenderTarget. */
 	UE_DEPRECATED(5.7, "Composure layers are no longer supported on the VP Full screen user widget.")		
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> ComposureLayerTargets;
 #endif
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FVPFullScreenUserWidget_PostProcess();
+	FVPFullScreenUserWidget_PostProcess() = default;
+	FVPFullScreenUserWidget_PostProcess(const FVPFullScreenUserWidget_PostProcess&) = default;
+	FVPFullScreenUserWidget_PostProcess(FVPFullScreenUserWidget_PostProcess&&) = default;
+	FVPFullScreenUserWidget_PostProcess& operator=(const FVPFullScreenUserWidget_PostProcess&) = default;
+	FVPFullScreenUserWidget_PostProcess& operator=(FVPFullScreenUserWidget_PostProcess&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource);
 
@@ -44,7 +48,7 @@ private:
 	
 	/** Post process component used to add the material to the post process chain. */
 	UPROPERTY(Transient)
-	TObjectPtr<UPostProcessComponent> PostProcessComponent;
+	TObjectPtr<UPostProcessComponent> PostProcessComponent = nullptr;
 	
 	/** The dynamic instance of the material that the render target is attached to. */
 	UPROPERTY(Transient)
