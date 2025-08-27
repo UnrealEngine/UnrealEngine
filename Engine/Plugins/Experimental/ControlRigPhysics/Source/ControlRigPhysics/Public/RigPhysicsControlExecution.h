@@ -139,6 +139,112 @@ struct FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlData ControlData;
 };
 
+USTRUCT(meta = (DisplayName = "Set Physics Control Linear Strength", Varying))
+struct FRigUnit_HierarchySetControlLinearStrength : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlLinearStrength()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	float Strength;
+};
+
+USTRUCT(meta = (DisplayName = "Set Physics Control Linear Damping Ratio", Varying))
+struct FRigUnit_HierarchySetControlLinearDampingRatio : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlLinearDampingRatio()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	float DampingRatio;
+};
+
+USTRUCT(meta = (DisplayName = "Set Physics Control Angular Strength", Varying))
+struct FRigUnit_HierarchySetControlAngularStrength : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlAngularStrength()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	float Strength;
+};
+
+USTRUCT(meta = (DisplayName = "Set Physics Control Angular Damping Ratio", Varying))
+struct FRigUnit_HierarchySetControlAngularDampingRatio : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlAngularDampingRatio()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	float DampingRatio;
+};
+
+// Gets the control data for a physics control
+USTRUCT(meta = (DisplayName = "Get Physics Control Data", Varying))
+struct FRigUnit_HierarchyGetControlData : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetControlData()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Output))
+	FPhysicsControlData ControlData;
+};
+
 // Sets the multipliers for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Multiplier", Varying))
 struct FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutable

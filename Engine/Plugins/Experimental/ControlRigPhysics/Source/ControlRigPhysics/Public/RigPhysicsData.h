@@ -260,7 +260,7 @@ struct FRigPhysicsMaterial
 
 	// Friction is simplified here - just one value used for static and dynamic friction. 
 	UPROPERTY(EditAnywhere, Category = Material, meta = (ClampMin = "0.0"))
-	float Friction = 0.5f;
+	float Friction = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = Material, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Restitution = 0.0f;
@@ -485,14 +485,14 @@ struct FRigPhysicsSolverSettings
 	 * Increasing this will improve simulation stability, but increase the cost.
 	*/
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
-	int32 PositionIterations = 6;
+	int32 PositionIterations = 8;
 
 	/**
 	 * The number of velocity iterations to run. The velocity solve is responsible for restitution (bounce) and friction.
-	 * This should usually be 1, but could be 0 if you don't care about friction and restitution.
+	 * This should usually be a low value (even 1), but could be 0 if you don't care about friction and restitution.
 	*/
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
-	int32 VelocityIterations = 1;
+	int32 VelocityIterations = 4;
 
 	/**
 	 * The number of projection iterations to run. The projection phase is a final pass over the constraints, applying

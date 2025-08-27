@@ -92,6 +92,76 @@ FRigUnit_HierarchySetControlData_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetControlLinearStrength_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.LinearStrength = Strength;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlLinearDampingRatio_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.LinearDampingRatio = DampingRatio;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlAngularStrength_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.AngularStrength = Strength;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlAngularDampingRatio_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.AngularDampingRatio = DampingRatio;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetControlData_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			ControlData = Component->ControlData;
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetControlMultiplier_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
