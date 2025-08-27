@@ -15,6 +15,7 @@
 #include "ShaderPreprocessTypes.h"
 #include "SpirvCommon.h"
 #include "Algo/Transform.h"
+#include "HlslParserInternal.h"
 
 #define DEBUG_SHADERS 0
 
@@ -497,11 +498,11 @@ static bool PatchHlslWithReorderedIOVariables(
 	FString& HlslSourceString,
 	const FString& OriginalShaderSource,
 	const FString& OriginalEntryPoint,
-	EShaderParameterStorageClass StageVariablesStorageClass,
+	UE::HlslParser::EShaderParameterStorageClass StageVariablesStorageClass,
 	TArray<FShaderCompilerError>& OutErrors)
 {
 	// Find declaration struct for stage variables
-	const FStringView StageVariableDeclarationName = (StageVariablesStorageClass == EShaderParameterStorageClass::Input ? TEXTVIEW("SPIRV_Cross_Input") : TEXTVIEW("SPIRV_Cross_Output"));
+	const FStringView StageVariableDeclarationName = (StageVariablesStorageClass == UE::HlslParser::EShaderParameterStorageClass::Input ? TEXTVIEW("SPIRV_Cross_Input") : TEXTVIEW("SPIRV_Cross_Output"));
 	const int32 StageVariableDeclarationBegin = HlslSourceString.Find(StageVariableDeclarationName, ESearchCase::CaseSensitive);
 	if (StageVariableDeclarationBegin == INDEX_NONE)
 	{
@@ -522,7 +523,7 @@ static bool PatchHlslWithReorderedIOVariables(
 
 	// Parse variable names from SPIR-V input
 	TArray<FString> Variables, ParsingErrors;
-	if (!FindEntryPointParameters(OriginalShaderSource, OriginalEntryPoint, StageVariablesStorageClass, {}, Variables, ParsingErrors))
+	if (!UE::HlslParser::FindEntryPointParameters(OriginalShaderSource, OriginalEntryPoint, StageVariablesStorageClass, {}, Variables, ParsingErrors))
 	{
 		for (FString& Error : ParsingErrors)
 		{
@@ -698,7 +699,7 @@ static void PatchHlslForPrecompilation(
 	if (Frequency == SF_Vertex)
 	{
 		// Ensure order of output variables remains the same as declared in original shader source
-		PatchHlslWithReorderedIOVariables(HlslSourceString, OriginalShaderSource, OriginalEntryPoint, EShaderParameterStorageClass::Output, OutErrors);
+		PatchHlslWithReorderedIOVariables(HlslSourceString, OriginalShaderSource, OriginalEntryPoint, UE::HlslParser::EShaderParameterStorageClass::Output, OutErrors);
 	}
 	else if (Frequency == SF_Pixel)
 	{
@@ -718,7 +719,7 @@ static void PatchHlslForPrecompilation(
 		}
 
 		// Ensure order of input variables remains the same as declared in original shader source
-		PatchHlslWithReorderedIOVariables(HlslSourceString, OriginalShaderSource, OriginalEntryPoint, EShaderParameterStorageClass::Input, OutErrors);
+		PatchHlslWithReorderedIOVariables(HlslSourceString, OriginalShaderSource, OriginalEntryPoint, UE::HlslParser::EShaderParameterStorageClass::Input, OutErrors);
 	}
 
 	// Return new HLSL source
@@ -1506,7 +1507,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 			TEXTVIEW("SV_CullDistance7"),
 		};
 
-		TArray<FScopedDeclarations> ScopedDeclarations;
+		TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
 		const FStringView GlobalSymbols[] =
 		{
 			TEXTVIEW("RayDesc"),
@@ -1514,7 +1515,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 		ScopedDeclarations.Emplace(TConstArrayView<FStringView>(), GlobalSymbols);
 
 		TArray<FString> Errors;
-		if (!RemoveUnusedOutputs(PreprocessedSource, UsedOutputs, Exceptions, ScopedDeclarations, EntryPointName, Errors))
+		if (!UE::HlslParser::RemoveUnusedOutputs(PreprocessedSource, UsedOutputs, Exceptions, ScopedDeclarations, EntryPointName, Errors))
 		{
 			UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Failed to remove unused outputs from shader: %s"), *Input.GenerateShaderName());
 			for (const FString& ErrorReport : Errors)

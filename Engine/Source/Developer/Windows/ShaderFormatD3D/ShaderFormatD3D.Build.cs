@@ -22,6 +22,7 @@ public class ShaderFormatD3D : ModuleRules
 				"RenderCore",
 				"ShaderPreprocessor",
 				"ShaderCompilerCommon",
+				"HlslParser",
 				}
 			);
 

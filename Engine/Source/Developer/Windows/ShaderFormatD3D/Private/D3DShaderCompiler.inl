@@ -675,7 +675,7 @@ bool RemoveUnusedInterpolators(
 					TArray<FString> RemoveErrors;
 					FString ModifiedShaderSource = PreprocessedShaderSource;
 					FString ModifiedEntryPointName = Input.EntryPointName;
-					if (RemoveUnusedInputs(ModifiedShaderSource, CompileData.ShaderInputs, ModifiedEntryPointName, RemoveErrors))
+					if (UE::HlslParser::RemoveUnusedInputs(ModifiedShaderSource, CompileData.ShaderInputs, ModifiedEntryPointName, RemoveErrors))
 					{
 						Output = OriginalOutput;
 						

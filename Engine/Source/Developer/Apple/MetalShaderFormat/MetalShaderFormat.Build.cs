@@ -15,6 +15,7 @@ public class MetalShaderFormat : ModuleRules
 				"Core",
 				"RenderCore",
 				"ShaderCompilerCommon",
+				"HlslParser",
 				"ShaderPreprocessor",
 				"FileUtilities",
 				"RHI"

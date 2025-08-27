@@ -15,6 +15,11 @@ public class ShaderCompilerCommon : ModuleRules
 				"TargetPlatform",
 			}
 			);
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"HlslParser",
+			}
+			);
 		if (Target.bCompileAgainstEngine)
 		{
 			PublicDependencyModuleNames.AddRange(

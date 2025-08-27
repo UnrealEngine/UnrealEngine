@@ -384,7 +384,7 @@ extern SHADERCOMPILERCOMMON_API void ParseHLSLTypeName(const TCHAR* SearchString
 extern SHADERCOMPILERCOMMON_API FStringView FindNextHLSLDefinitionOfType(FStringView Typename, FStringView StartPos);
 
 // Structure to hold forward declarations for a specific scope/namespace chain for the HlslParser
-struct FScopedDeclarations
+struct UE_DEPRECATED(5.7, "FScopedDeclarations has been moved into internal module HlslParser and is no longer supported as public interface.") FScopedDeclarations
 {
 	FScopedDeclarations(TConstArrayView<FStringView> InScope, TConstArrayView<FStringView> InSymbols)
 		: Scope(InScope)
@@ -395,43 +395,31 @@ struct FScopedDeclarations
 	TConstArrayView<FStringView> Symbols;
 };
 
-extern SHADERCOMPILERCOMMON_API bool RemoveUnusedOutputs(
-	FString& InOutSourceCode,
-	TConstArrayView<FStringView> InUsedOutputs,
-	TConstArrayView<FStringView> InExceptions,
-	TConstArrayView<FScopedDeclarations> InScopedDeclarations,
-	FString& InOutEntryPoint,
-	TArray<FString>& OutErrors
-);
+UE_DEPRECATED(5.7, "RemoveUnusedOutputs() has been moved into internal module HlslParser and is no longer supported as public interface.")
+inline bool RemoveUnusedOutputs(...)
+{
+	return false; // dummy
+}
 
-extern SHADERCOMPILERCOMMON_API bool RemoveUnusedOutputs(FString& InOutSourceCode, const TArray<FString>& InUsedOutputs, const TArray<FString>& InExceptions, FString& InOutEntryPoint, TArray<FString>& OutErrors);
-
-extern SHADERCOMPILERCOMMON_API bool RemoveUnusedInputs(
-	FString& InOutSourceCode,
-	TConstArrayView<FStringView> InUsedInputs,
-	TConstArrayView<FScopedDeclarations> InScopedDeclarations,
-	FString& InOutEntryPoint,
-	TArray<FString>& OutErrors
-);
-
-extern SHADERCOMPILERCOMMON_API bool RemoveUnusedInputs(FString& InOutSourceCode, const TArray<FString>& InUsedInputs, FString& InOutEntryPoint, TArray<FString>& OutErrors);
+UE_DEPRECATED(5.7, "RemoveUnusedInputs() has been moved into internal module HlslParser and is no longer supported as public interface.")
+inline bool RemoveUnusedInputs(...)
+{
+	return false; // dummy
+}
 
 // Shader input/output parameter storage classes. Naming adopted from SPIR-V nomenclature.
-enum class EShaderParameterStorageClass
+enum class UE_DEPRECATED(5.7, "EShaderParameterStorageClass has been moved into internal module HlslParser and is no longer supported as public interface.") EShaderParameterStorageClass
 {
 	Input,
 	Output,
 };
 
 // Returns the semantic names of all individual entry point parameters (i.e. all structure fields are inlined)
-extern SHADERCOMPILERCOMMON_API bool FindEntryPointParameters(
-	const FString& InSourceCode,
-	const FString& InEntryPoint,
-	EShaderParameterStorageClass ParameterStorageClass,
-	TConstArrayView<FScopedDeclarations> InScopedDeclarations,
-	TArray<FString>& OutParameterSemantics,
-	TArray<FString>& OutErrors
-);
+UE_DEPRECATED(5.7, "FindEntryPointParameters() has been moved into internal module HlslParser and is no longer supported as public interface.")
+inline bool FindEntryPointParameters(...)
+{
+	return false; //dummy
+}
 
 extern SHADERCOMPILERCOMMON_API bool ConvertFromFP32ToFP16(FString& InOutSourceCode, TArray<FString>& OutErrors);
 

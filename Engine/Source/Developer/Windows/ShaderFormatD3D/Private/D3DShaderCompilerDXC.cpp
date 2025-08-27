@@ -46,6 +46,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 #include "DXCUtils.inl"
+#include "HlslParserInternal.h"
 #include "D3DShaderCompiler.inl"
 
 static bool IsGlobalConstantBufferSupported(const FShaderTarget& Target)

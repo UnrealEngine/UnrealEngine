@@ -9,8 +9,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Set.h"
-#include "Developer/ShaderCompilerCommon/Private/HlslParser.h"
-#include "Developer/ShaderCompilerCommon/Private/HlslAST.h"
+#include "Developer/HlslParser/Private/HlslParser.h"
+#include "Developer/HlslParser/Private/HlslAST.h"
 #include "Hash/xxhash.h"
 
 class Error;

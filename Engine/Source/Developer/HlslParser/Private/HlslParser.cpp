@@ -5,8 +5,10 @@
 =============================================================================*/
 
 #include "HlslParser.h"
+#include "HlslParserInternal.h"
+#include "HlslAST.h"
+#include "HlslLexer.h"
 #include "HlslExpressionParser.inl"
-#include "ShaderCompilerCommon.h"
 #include "Misc/Optional.h"
 
 namespace CrossCompiler
@@ -31,7 +33,7 @@ namespace CrossCompiler
 	class FHlslParser
 	{
 	public:
-		FHlslParser(FLinearAllocator* InAllocator, FCompilerMessages& InCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations);
+		FHlslParser(FLinearAllocator* InAllocator, FCompilerMessages& InCompilerMessages, TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations);
 		FHlslScanner Scanner;
 		FCompilerMessages& CompilerMessages;
 		FSymbolScope GlobalScope;
@@ -2379,7 +2381,7 @@ Done:
 		} GStaticInitializer;
 	}
 
-	FHlslParser::FHlslParser(FLinearAllocator* InAllocator, FCompilerMessages& InCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations) :
+	FHlslParser::FHlslParser(FLinearAllocator* InAllocator, FCompilerMessages& InCompilerMessages, TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations) :
 		Scanner(InCompilerMessages),
 		CompilerMessages(InCompilerMessages),
 		GlobalScope(InAllocator, nullptr, FSymbolScope::EType::Global),
@@ -2388,7 +2390,7 @@ Done:
 	{
 		CurrentScope = &GlobalScope;
 
-		for (const FScopedDeclarations& ScopedDeclarations : InScopedDeclarations)
+		for (const UE::HlslParser::FScopedDeclarations& ScopedDeclarations : InScopedDeclarations)
 		{
 			TArray<FCreateSymbolScope> ScopeStack;
 
@@ -2411,7 +2413,7 @@ Done:
 
 	namespace Parser
 	{
-		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, TCallback* Callback, void* CallbackData)
+		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations, TCallback* Callback, void* CallbackData)
 		{
 			CrossCompiler::FNodeContainer Container;
 
@@ -2425,7 +2427,7 @@ Done:
 			return bSuccess;
 		}
 
-		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, TFunction< void(CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)> Function)
+		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations, TFunction< void(CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)> Function)
 		{
 			CrossCompiler::FNodeContainer Container;
 
@@ -2439,7 +2441,7 @@ Done:
 			return bSuccess;
 		}
 
-		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, CrossCompiler::FNodeContainer& OutContainer)
+		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations, CrossCompiler::FNodeContainer& OutContainer)
 		{
 			FHlslParser Parser(&OutContainer.Allocator, OutCompilerMessages, InScopedDeclarations);
 			if (!Parser.Scanner.Lex(Input, Filename))

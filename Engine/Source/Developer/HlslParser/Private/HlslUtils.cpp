@@ -8,7 +8,7 @@
 #include "Misc/ScopeLock.h"
 #include "HlslAST.h"
 #include "HlslParser.h"
-#include "ShaderCompilerCommon.h"
+#include "HlslParserInternal.h"
 
 #if WITH_LOW_LEVEL_TESTS
 #include "Tests/TestHarnessAdapter.h"
@@ -964,6 +964,9 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 	}
 };
 
+namespace UE::HlslParser
+{
+
 bool RemoveUnusedOutputs(FString& InOutSourceCode,
 	TConstArrayView<FStringView> InUsedOutputs,
 	TConstArrayView<FStringView> InExceptions,
@@ -1015,6 +1018,8 @@ bool RemoveUnusedOutputs(FString& InOutSourceCode, const TArray<FString>& InUsed
 	const TArray<FStringView> Exceptions(MakeArrayView(InExceptions));
 	return RemoveUnusedOutputs(InOutSourceCode, UsedOutputs, Exceptions, {}, EntryPoint, OutErrors);
 }
+
+} // namespace CrossCompiler
 
 struct FRemoveUnusedInputs : FRemoveAlgorithm
 {
@@ -1388,6 +1393,9 @@ struct FRemoveUnusedInputs : FRemoveAlgorithm
 	}
 };
 
+namespace UE::HlslParser
+{
+
 bool RemoveUnusedInputs(FString& InOutSourceCode,
 	TConstArrayView<FStringView> InUsedInputs,
 	TConstArrayView<FScopedDeclarations> InScopedDeclarations,
@@ -1443,6 +1451,8 @@ bool RemoveUnusedInputs(FString& InOutSourceCode, const TArray<FString>& InInput
 	return RemoveUnusedInputs(InOutSourceCode, Inputs, {}, EntryPoint, OutErrors);
 }
 
+} // namespace UE::HlslParser
+
 struct FFindEntryPointParameters
 {
 	FString EntryPoint;
@@ -1454,9 +1464,9 @@ struct FFindEntryPointParameters
 
 	TArray<FString> FoundSemantics;
 
-	FFindEntryPointParameters(const FStringView& EntryPoint, EShaderParameterStorageClass SemanticsStorageClass) :
+	FFindEntryPointParameters(const FStringView& EntryPoint, UE::HlslParser::EShaderParameterStorageClass SemanticsStorageClass) :
 		EntryPoint(EntryPoint),
-		bFindOutputSemantics(SemanticsStorageClass == EShaderParameterStorageClass::Output),
+		bFindOutputSemantics(SemanticsStorageClass == UE::HlslParser::EShaderParameterStorageClass::Output),
 		bSuccess(false),
 		Allocator(nullptr)
 	{
@@ -1626,6 +1636,9 @@ struct FFindEntryPointParameters
 	}
 };
 
+namespace UE::HlslParser
+{
+
 bool FindEntryPointParameters(
 	const FString& InSourceCode,
 	const FString& InEntryPoint,
@@ -1669,6 +1682,32 @@ bool FindEntryPointParameters(
 	OutErrors = MoveTemp(Data.Errors);
 	return false;
 }
+
+bool ForEachHlslIdentifier(const FString& InSourceCode, const FString& InFilename, const TFunction<bool(FStringView)>& InIdentifierCallback)
+{
+	CrossCompiler::FCompilerMessages Messages;
+	CrossCompiler::FHlslScanner Scanner(Messages);
+	if (!Scanner.Lex(InSourceCode, InFilename))
+	{
+		return false;
+	}
+
+	while (Scanner.HasMoreTokens())
+	{
+		if (const CrossCompiler::FHlslToken* HlslToken = Scanner.GetCurrentToken())
+		{
+			if (HlslToken->Token == CrossCompiler::EHlslToken::Identifier)
+			{
+				InIdentifierCallback(HlslToken->String);
+			}
+		}
+		Scanner.Advance();
+	}
+
+	return true;
+}
+
+} // namespace CrossCompiler
 
 struct FConvertFP32ToFP16 {
 	FString Filename;
@@ -2257,7 +2296,7 @@ bool InlineFunction(FString& InOutSourceCode, FString& InOutEntryPoint, const FS
 	CrossCompiler::FNodeContainer ShaderNodes;
 
 	CrossCompiler::FCompilerMessages CompilerMessages;
-	TArray<FScopedDeclarations> ScopedDeclarations;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
 	if (!CrossCompiler::Parser::Parse(InOutSourceCode, TEXT("inliner.hlsl"), CompilerMessages, ScopedDeclarations, ShaderNodes))
 	{
 		for (const auto& Message : CompilerMessages.MessageList)
@@ -2471,7 +2510,7 @@ static TArray<FString> GetShaderInputSemantics(const FString& ShaderSource, cons
 	TArray<FString> Result;
 
 	CrossCompiler::FCompilerMessages CompilerMessages;
-	TArray<FScopedDeclarations> ScopedDeclarations;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
 	CrossCompiler::Parser::Parse(ShaderSource, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
 		[&Result, &EntryPoint](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
 		{
@@ -2578,7 +2617,7 @@ float4 main(float4 A : TEXCOORD0, float4 B : TEXCOORD1) : SV_Target
 	ParametersToKeep.Add(TEXT("TEXCOORD1"));
 
 	TArray<FString> Errors;
-	const bool bSuccess = RemoveUnusedInputs(ShaderCodeString, ParametersToKeep, EntryPoint, Errors);
+	const bool bSuccess = UE::HlslParser::RemoveUnusedInputs(ShaderCodeString, ParametersToKeep, EntryPoint, Errors);
 	for (const FString& Message : Errors)
 	{
 		ADD_ERROR(Message);
@@ -2611,7 +2650,7 @@ float4 main(FPSInputs Inputs) : SV_Target
 	ParametersToKeep.Add(TEXT("TEXCOORD1"));
 
 	TArray<FString> Errors;
-	const bool bSuccess = RemoveUnusedInputs(ShaderCodeString, ParametersToKeep, EntryPoint, Errors);
+	const bool bSuccess = UE::HlslParser::RemoveUnusedInputs(ShaderCodeString, ParametersToKeep, EntryPoint, Errors);
 	for (const FString& Message : Errors)
 	{
 		ADD_ERROR(Message);
@@ -2645,7 +2684,7 @@ float4 main(FPSInputs Inputs, float4 C : TEXCOORD2) : SV_Target
 	ParametersToKeep.Add(TEXT("TEXCOORD2"));
 
 	TArray<FString> Errors;
-	const bool bSuccess = RemoveUnusedInputs(ShaderCodeString, ParametersToKeep, EntryPoint, Errors);
+	const bool bSuccess = UE::HlslParser::RemoveUnusedInputs(ShaderCodeString, ParametersToKeep, EntryPoint, Errors);
 	for (const FString& Message : Errors)
 	{
 		ADD_ERROR(Message);
@@ -2705,7 +2744,7 @@ float4 bar(float Param_A, float Param_B, float4 Param_C)
 	FString Result;
 
 	CrossCompiler::FCompilerMessages CompilerMessages;
-	TArray<FScopedDeclarations> ScopedDeclarations;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
 	CrossCompiler::Parser::Parse(ShaderCodeString, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
 		[&Result, &EntryPoint](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
 		{
