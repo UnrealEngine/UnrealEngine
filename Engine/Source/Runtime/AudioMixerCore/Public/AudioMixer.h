@@ -815,8 +815,8 @@ namespace Audio
 
 		//~ Begin IAudioMixerPlatformInterface
 		UE_API virtual bool RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason) override;
-		UE_API virtual void LockDeviceSwap() override { DeviceSwapCriticalSection.Lock(); }
-		UE_API virtual void UnlockDeviceSwap() override { DeviceSwapCriticalSection.Unlock(); }
+		virtual void LockDeviceSwap() override { DeviceSwapCriticalSection.Lock(); }
+		virtual void UnlockDeviceSwap() override { DeviceSwapCriticalSection.Unlock(); }
 		UE_API virtual bool CheckAudioDeviceChange() override;
 		UE_API virtual bool MoveAudioStreamToNewAudioDevice() override;
 		UE_API virtual void ResumePlaybackOnNewDevice() override;
