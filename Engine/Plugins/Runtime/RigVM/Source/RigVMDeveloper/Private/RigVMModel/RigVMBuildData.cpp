@@ -896,7 +896,7 @@ TArray<FRigVMGraphFunctionIdentifier> URigVMBuildData::GetAllFunctionIdentifiers
 		}
 		if (!PublicGraphFunctionsString.IsEmpty())
 		{
-			const FArrayProperty* Property = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
+			const FArrayProperty* Property = CastField<FArrayProperty>(AssetData.GetClass()->FindPropertyByName(PublicGraphFunctionsName));
 			if (Property)
 			{
 				TArray<FRigVMGraphFunctionHeader> PublicFunctions;
