@@ -5,12 +5,17 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterPipeline.h"
+#include "MetaHumanCharacterAssetEditor.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 
+#include "Editor.h"
 #include "EngineAnalytics.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "GeneralProjectSettings.h"
+
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Tools/UAssetEditor.h"
 
 namespace UE::MetaHuman::Analytics
 {
@@ -31,11 +36,34 @@ namespace UE::MetaHuman::Analytics
 			return AnonymizeString(Name.ToString());
 		}
 
+		FGuid TryGetSessionIdForCharacter(const UMetaHumanCharacter* InMetaHumanCharacter)
+		{
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			if (IAssetEditorInstance* AssetEditorInstance = AssetEditorSubsystem->FindEditorForAsset(const_cast<UObject*>(Cast<const UObject>(InMetaHumanCharacter)), false))
+			{
+				if (UAssetEditor* AssetEditor = static_cast<UAssetEditor*>(AssetEditorInstance))
+				{
+					UMetaHumanCharacterAssetEditor* MetaHumanAssetEditor = static_cast<UMetaHumanCharacterAssetEditor*>(AssetEditor);
+					{
+						return MetaHumanAssetEditor->GetSessionGuid();
+					}
+				}
+			}
+			return {};
+		}
+
+		void SetSessionIdForCharacter(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
+		{
+			FString SessionId = TryGetSessionIdForCharacter(InMetaHumanCharacter).ToString();
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SessionId"), SessionId));
+		}
+
 		void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
 		{
 			FPrimaryAssetId PrimaryAssetId(*InMetaHumanCharacter->GetPathName(), InMetaHumanCharacter->GetFName());
 			const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
-			const FString ProjectInfoStr = GetDefault<UGeneralProjectSettings>()->ProjectVersion / FApp::GetProjectName();
+			const UGeneralProjectSettings* GeneralProjectSettings = GetDefault<UGeneralProjectSettings>();
+			const FString ProjectInfoStr = GeneralProjectSettings->ProjectID.ToString();
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), AnonymizeString(ProjectInfoStr / PrimaryAssetIdStr)));
 		}
 
@@ -73,7 +101,8 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 	const FString EventNameStr = TEXT(#EventName);\
 	if (!FEngineAnalytics::IsAvailable()) return;\
 	TArray<FAnalyticsEventAttribute> EventAttributes;\
-	StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
+	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
 
 
 #define END_RECORD_EVENT()\
@@ -87,11 +116,21 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 	if (!FEngineAnalytics::IsAvailable()) return;\
 	TArray<FAnalyticsEventAttribute> EventAttributes;\
 	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
+	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);\
 	FinishRecordEvent(EventNameStr, EventAttributes);\
 }
 
 	DEFINE_RECORD_EVENT(New, NewCharacter);
 	DEFINE_RECORD_EVENT(OpenEditor, OpenCharacterEditor);
+
+	void RecordCloseCharacterEditorEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		if (!FEngineAnalytics::IsAvailable()) return; 
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+		SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
+		FinishRecordEvent("CloseCharacterEditor", EventAttributes);
+	}
 
 	BEGIN_RECORD_EVENT(Build, BuildPipelineCharacter, const TSubclassOf<UMetaHumanCharacterPipeline> InMaybePipeline)
 	{

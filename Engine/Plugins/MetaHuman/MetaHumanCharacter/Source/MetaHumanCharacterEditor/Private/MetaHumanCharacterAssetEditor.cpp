@@ -4,6 +4,11 @@
 #include "MetaHumanCharacterEditorToolkit.h"
 #include "MetaHumanCharacter.h"
 
+UMetaHumanCharacterAssetEditor::UMetaHumanCharacterAssetEditor()
+{
+	EditorSessionGuid = FGuid::NewGuid();
+}
+
 void UMetaHumanCharacterAssetEditor::GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit)
 {
 	OutObjectsToEdit.Add(ObjectToEdit);

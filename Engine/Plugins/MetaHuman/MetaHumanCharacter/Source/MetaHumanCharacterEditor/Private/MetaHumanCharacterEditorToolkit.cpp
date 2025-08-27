@@ -271,7 +271,7 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 
 	if (UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
 	{
-		//TODO: UE::MetaHuman::Analytics::RecordCloseCharacterEditorEvent(MetaHumanCharacter);
+		UE::MetaHuman::Analytics::RecordCloseCharacterEditorEvent(MetaHumanCharacter);
 
 		// OnClose is called twice for the same character, so only remove if currently editing it
 		if (UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(MetaHumanCharacter))
