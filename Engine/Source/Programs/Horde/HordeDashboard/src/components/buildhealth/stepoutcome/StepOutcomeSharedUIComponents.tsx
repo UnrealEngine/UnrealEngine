@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Spinner, SpinnerSize } from "@fluentui/react";
+import { mergeStyleSets, Spinner, SpinnerSize } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { observer } from "mobx-react-lite";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
@@ -19,6 +19,12 @@ export const sharedBorderStyle = {
         borderBottom: `1px solid rgba(80, 80, 80, 1)`
     }
 };
+
+export const stepOutcomeTableClasses = mergeStyleSets({
+    root: {
+        maxWidth: "min(85vw, 2400px)",
+    },
+});
 
 // #endregion -- Styles --
 

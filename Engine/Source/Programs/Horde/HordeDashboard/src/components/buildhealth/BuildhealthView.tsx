@@ -14,6 +14,7 @@ import { BuildHealthDataHandler, DataHandlerRefreshRequest, expandRefreshRequest
 import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
 import { BuildHealthOptionsController, BuildHealthOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan } from "./BuildHealthOptions";
 import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
+import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
 
 // #region -- Dropdown Components --
 
@@ -547,7 +548,7 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
                     <Stack styles={{ root: { width: "100%" } }}>
                         <Stack horizontal styles={{ root: { minHeight: '85vh' } }} >
                             <BuildHealthSidebar handler={handler} buildHealthOptions={buildHealthController} />
-                            <Stack id="parent-buildhealth-stepoutcome" grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "1128px", position: "relative", border: `${modeColors.content} solid 2px` }}>
+                            <Stack id="parent-buildhealth-stepoutcome" className={stepOutcomeTableClasses.root} grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "1200px", position: "relative", border: `${modeColors.content} solid 2px` }}>
                                 <StepOutcomeView filter={filter} />
                             </Stack>
                         </Stack>

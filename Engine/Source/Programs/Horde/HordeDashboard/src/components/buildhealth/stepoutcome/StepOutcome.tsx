@@ -5,9 +5,9 @@ import { Text } from '@fluentui/react/lib/Text';
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useState } from 'react';
 import { StepOutcomeD3Table } from "./StepOutcomeD3Component";
-import { StepOutcomeDataHandler, StepOutcomeFilters } from "./StepOutcomeDataHandler";
+import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, StepOutcomeDataHandler, StepOutcomeFilters } from "./StepOutcomeDataHandler";
 import { StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
-import { sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { sharedBorderStyle, stepOutcomeTableClasses } from "./StepOutcomeSharedUIComponents";
 import { toDate } from "./StepOutcomeUtilities";
 
 // #region -- View Components --
@@ -142,19 +142,50 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
 /**
  * React Component that acts as a observable binder for data handler updates, and allows for easy swapping of other table types.
  */
-const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ handler, onCellSelected }) => {
+const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ handler, filters, onCellSelected }) => {
     handler.updated;
+    const [dataCount, setDataCount] = useState(() => handler.StepOutcomeTableData.dataCount);
+
+    useEffect(() => {
+        setDataCount(handler.StepOutcomeTableData.dataCount);
+    }), [handler.StepOutcomeTableData.dataCount];
+
+    const [header, subHeader, subSubHeader] = prettyPrintStepOutcomeFiltersSummary(filters);
 
     return (
         <Stack>
             {handler.isInFullDataRefresh ? (
-                <Spinner size={SpinnerSize.large} />
+                <Spinner style={{ paddingTop: 16 }} size={SpinnerSize.large} />
             ) :
-                <StepOutcomeD3Table
-                    stepOutcomeTable={handler.StepOutcomeTableData}
-                    handler={handler}
-                    onCellSelected={onCellSelected}
-                />
+                <Stack>
+                    {dataCount > 0 ? (
+                        <Stack>
+                            <Stack horizontalAlign="center" styles={{ root: { paddingTop: 8, paddingBottom: 8 } }}>
+                                <Text styles={{ root: { fontWeight: 'bold' } }}>{header}</Text>
+                                <Text >{subHeader} - {subSubHeader}</Text>
+                            </Stack>
+                            <StepOutcomeD3Table
+                                stepOutcomeTable={handler.StepOutcomeTableData}
+                                handler={handler}
+                                onCellSelected={onCellSelected}
+                            />
+                        </Stack>
+                    ) : (
+                        <Text style={{ display: "block", paddingTop: 16, textAlign: "center" }}>
+                            {!handler.isInitialRefresh ? (
+                                <>
+                                    No results were found with the currently selected filters:
+                                    <br />
+                                    <pre style={{ textAlign: "left", display: "inline-block", marginTop: "8px" }}>
+                                        {prettyPrintStepOutcomeFilters(filters)}
+                                    </pre>
+                                </>
+                            ) : (
+                                <>Please select filters and run a search to see results.</>
+                            )}
+                        </Text>
+                    )}
+                </Stack>
             }
         </Stack>
     );
@@ -189,7 +220,7 @@ export const StepOutcomeView: React.FC<StepOutcomeViewProps> = ({ filter, refres
 
     return (
         <Stack>
-            <Stack>
+            <Stack key="step-outcome-table">
                 {selectedItem && (<StepOutcomeFocusModal item={selectedItem} onDismiss={() => setSelectedItem(null)} />)}
                 <StepOutcomeTableComponent handler={handler} filters={filter} onCellSelected={setSelectedItem} />
             </Stack>

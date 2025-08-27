@@ -10,6 +10,66 @@ import { action, computed, makeObservable, observable, runInAction } from "mobx"
 // #region -- API Data Types & Utilities --
 
 /**
+ * Utility function to create a formatted string of the StepOutcomeFilters object for messaging.
+ * @param filters The filters object to use in creating the string.
+ * @returns A formated string representation of the StepOutcomeFilters.
+ */
+export function prettyPrintStepOutcomeFilters(filters: StepOutcomeFilters): string {
+    const parts: string[] = [];
+
+    parts.push(`Streams: ${filters.streams.join(", ") || "(none)"}`);
+
+    const start = filters.jobHistorySpan.start.toISOString().split("T")[0];
+    const end = filters.jobHistorySpan.end ? filters.jobHistorySpan.end.toISOString().split("T")[0] : "(ongoing)";
+
+    parts.push(`Job History: ${start} → ${end}`);
+
+    if (filters.jobs?.length) {
+        parts.push(`Jobs: ${filters.jobs.join(", ")}`);
+    }
+
+    if (filters.steps?.length) {
+        parts.push(`Steps: ${filters.steps.join(", ")}`);
+    }
+
+    if (filters.maxJobCount !== undefined) {
+        parts.push(`Max Job Count: ${filters.maxJobCount}`);
+    }
+
+    return parts.join("\n");
+}
+
+/**
+ * Utility function to create a formatted string of the StepOutcomeFilters object for table summary.
+ * @param filters The filters object to use in creating the strings.
+ * @returns A three string representation of the filter as a summary: header, sub header, secondary sub header.
+ */
+export function prettyPrintStepOutcomeFiltersSummary(filters: StepOutcomeFilters): [string, string, string] {
+    // Header: Stream(s)
+    const header = `Streams: ${filters.streams.join(", ") || "(none)"}`;
+
+    // Subheader: Job(s) - Steps
+    const jobs = filters.jobs?.length
+        ? (filters.jobs.length > 3 ? "(many)" : filters.jobs.join(", "))
+        : "(all jobs)";
+
+    const steps = filters.steps?.length
+        ? (filters.steps.length > 3 ? "(many)" : filters.steps.join(", "))
+        : "(all steps)";
+
+    const subHeader = `Jobs: ${jobs} - Steps: ${steps}`;
+
+    // Sub-subheader: Last N Days
+    const start = filters.jobHistorySpan.start;
+    const end = filters.jobHistorySpan.end || new Date();
+    const diffTime = Math.abs(end.getTime() - start.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const subSubHeader = `Last ${diffDays} day${diffDays > 1 ? "s" : ""}`;
+
+    return [header, subHeader, subSubHeader];
+}
+
+/**
  * Data structure that controls the filtering & queries of the Data Handler.
  * @todo UE-309726 - This data structure can be simplified to reduce duplication, and reduce the need for the internal container to decode.
  */
@@ -137,7 +197,7 @@ export class StepOutcomeDataHandler extends PollBase {
             }
         }
 
-        console.info(`Retrieved ${this.jobData.length} results for StepOutcome query.`);
+        console.info(`Retrieved ${this.jobData.length} job instance results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
         this.setUpdated();
@@ -154,12 +214,12 @@ export class StepOutcomeDataHandler extends PollBase {
      * Will populate the provided stepOutcomeTableEntry's issue data field,
      * @param stepOutcomeTableEntry The step outcome table entry to attempt to populate with issue data.
      */
-    async populateStepOutcomeTableEntryIssueData(stepOutcomeTableEntry : StepOutcomeTableEntry, onCompleteCallback? : (boolean) => void) : Promise<void> {
-        let unresolvedIssueQuery : IssueQuery = {jobId: stepOutcomeTableEntry.jobId, stepId : stepOutcomeTableEntry.stepResponse.id, resolved:false}
+    async populateStepOutcomeTableEntryIssueData(stepOutcomeTableEntry: StepOutcomeTableEntry, onCompleteCallback?: (boolean) => void): Promise<void> {
+        let unresolvedIssueQuery: IssueQuery = { jobId: stepOutcomeTableEntry.jobId, stepId: stepOutcomeTableEntry.stepResponse.id, resolved: false }
         const unresolvedIssueResults = await backend.getIssues(unresolvedIssueQuery);
         stepOutcomeTableEntry.issuesData = unresolvedIssueResults;
 
-        let resolvedIssueQuery : IssueQuery = {jobId: stepOutcomeTableEntry.jobId, stepId : stepOutcomeTableEntry.stepResponse.id, resolved:true}
+        let resolvedIssueQuery: IssueQuery = { jobId: stepOutcomeTableEntry.jobId, stepId: stepOutcomeTableEntry.stepResponse.id, resolved: true }
         const resolvedIssueResults = await backend.getIssues(resolvedIssueQuery);
         stepOutcomeTableEntry.issuesData.push(...resolvedIssueResults);
 
@@ -170,6 +230,15 @@ export class StepOutcomeDataHandler extends PollBase {
     // #endregion -- Interface --
 
     // #region -- Public API  --
+
+    /**
+     * Gets whether the handler has yet to initiate the initial refresh.
+     * @returns True if the handler has not issued a initial refresh, false otherwise.
+     */
+    @computed
+    get isInitialRefresh(): boolean {
+        return this.intialRefresh;
+    }
 
     /**
      * Gets whether an full data refresh is occurring.

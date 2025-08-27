@@ -452,7 +452,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             <div id="d3-container"
                 ref={containerRef}
                 style={{
-                    maxHeight: '85vh',
+                    maxHeight: '83vh',
                     overflow: 'auto'
                 }}
             />

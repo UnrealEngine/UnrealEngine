@@ -120,6 +120,8 @@ export type StepNameHeader = {
 export class StepOutcomeTable {
     // #region -- Public Members --
 
+    dataCount: number = 0;
+
     /**
      * Change column headers.
      */
@@ -167,6 +169,7 @@ export class StepOutcomeTable {
      * Resets the table data. This will remove all data from the container.
      */
     reset(): void {
+        this.dataCount = 0;
         this.tableEntries = [];
         this.stepNameRowHeaders = [];
         this.stepRowLookup.clear();
@@ -225,7 +228,7 @@ export class StepOutcomeTable {
             });
             return;
         }
-
+        this.dataCount++;
         this.tableEntries[insertionRow][insertionCol] = tableEntry;
     }
 
