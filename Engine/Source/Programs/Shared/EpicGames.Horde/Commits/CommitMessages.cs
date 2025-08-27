@@ -50,6 +50,11 @@ namespace EpicGames.Horde.Commits
 		public string Description { get; set; }
 
 		/// <summary>
+		/// Date/time that change was committed
+		/// </summary>
+		public DateTime DateUtc{ get; set; }
+
+		/// <summary>
 		/// Tags for this commit
 		/// </summary>
 		public List<CommitTag>? Tags { get; set; }
@@ -62,11 +67,12 @@ namespace EpicGames.Horde.Commits
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public GetCommitResponse(GetThinUserInfoResponse authorInfo, string description)
+		public GetCommitResponse(GetThinUserInfoResponse authorInfo, string description, DateTime dateUtc)
 		{
 			Author = authorInfo.Name;
 			AuthorInfo = authorInfo;
 			Description = description;
+			DateUtc = dateUtc;
 		}
 	}
 }

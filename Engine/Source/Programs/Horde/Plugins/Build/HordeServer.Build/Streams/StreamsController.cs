@@ -226,7 +226,7 @@ namespace HordeServer.Streams
 
 		static GetCommitResponse CreateGetCommitResponse(ICommit commit, IUser author, IReadOnlyList<CommitTag>? tags, IReadOnlyList<string>? files)
 		{
-			GetCommitResponse response = new GetCommitResponse(author.ToThinApiResponse(), commit.Description) { Id = commit.Id };
+			GetCommitResponse response = new GetCommitResponse(author.ToThinApiResponse(), commit.Description, commit.DateUtc) { Id = commit.Id };
 			if (tags != null)
 			{
 				response.Tags = new List<CommitTag>(tags);
@@ -235,6 +235,7 @@ namespace HordeServer.Streams
 			{
 				response.Files = new List<string>(files);
 			}
+
 			return response;
 		}
 
