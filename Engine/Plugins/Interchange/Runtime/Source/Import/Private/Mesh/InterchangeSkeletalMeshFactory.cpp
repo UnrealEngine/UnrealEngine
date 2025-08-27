@@ -1657,6 +1657,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 			}
 		}
 		
+		PayloadsPerLodIndex.Remove(LodIndex);
 		
 		CurrentLodIndex++;
 	}
@@ -2397,6 +2398,11 @@ void UInterchangeSkeletalMeshFactory::FinalizeObject_GameThread(const FSetupObje
 		//Release the skeletal mesh async properties
 		LockEvent->Trigger();
 	}
+#if WITH_EDITORONLY_DATA
+	//Clear the skeletal mesh descriptions to free memory.
+	//Note that we cannot do this earlier due to the MeshDescriptions being used when building the skeletal mesh.
+	SkeletalMesh->ClearAllMeshDescriptions();
+#endif
 #endif //WITH_EDITOR
 }
 

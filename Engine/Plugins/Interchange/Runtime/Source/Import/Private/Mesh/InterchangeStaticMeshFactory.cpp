@@ -936,16 +936,16 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 		}
 	}
 	FMeshBudgetProjectSettingsUtils::SetLodGroupForStaticMesh(StaticMesh);
-#endif
 
-#if WITH_EDITOR
 	if (bReimport)
 	{
 		UStaticMesh::RemoveUnusedMaterialSlots(StaticMesh);
 	}
 
+#if WITH_EDITORONLY_DATA
 	// Clear the mesh descriptions to free memory, we don't need them anymore since all the meshes have been committed at this point.
 	StaticMesh->ClearMeshDescriptions();
+#endif
 #endif
 
 	ImportAssetResult.ImportedObject = StaticMesh;
