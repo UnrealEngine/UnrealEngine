@@ -221,8 +221,7 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 	const FString PublicGraphFunctionsString = InAssetData.GetTagValueRef<FString>(TEXT("PublicGraphFunctions"));
 	if(!PublicGraphFunctionsString.IsEmpty())
 	{
-		static const FName FunctionsPropertyName = TEXT("PublicGraphFunctions");
-		const FArrayProperty* PublicGraphFunctionsProperty = CastField<FArrayProperty>(InAssetData.GetClass()->FindPropertyByName(FunctionsPropertyName));
+		const FArrayProperty* PublicGraphFunctionsProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
 		PublicGraphFunctionsProperty->ImportText_Direct(*PublicGraphFunctionsString, &Result, nullptr, EPropertyPortFlags::PPF_None);
 	}
 	return Result;
