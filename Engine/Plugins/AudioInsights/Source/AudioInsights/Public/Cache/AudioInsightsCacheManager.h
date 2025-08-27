@@ -25,6 +25,7 @@ namespace UE::Audio::Insights
 
 		UE_API uint32 GetUsedCacheSize() const;
 		UE_API uint32 GetMaxCacheSize() const;
+		UE_API uint32 GetNumChunks() const;
 
 		// Find the closest message to a timestamp in the cache for a specific message type
 		// Will look backwards from the chosen timestamp until a message is found
@@ -167,6 +168,9 @@ namespace UE::Audio::Insights
 			constexpr double Start = 0.0;
 			IterateOverRange<T>(MessageID, Start, GetCacheEndTimeStamp(), OnMessageFunc, ID);
 		}
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnChunkOverwritten, double /*NewStartTimestamp*/);
+		FOnChunkOverwritten OnChunkOverwritten;
 
 	private:
 		void CreateCache();

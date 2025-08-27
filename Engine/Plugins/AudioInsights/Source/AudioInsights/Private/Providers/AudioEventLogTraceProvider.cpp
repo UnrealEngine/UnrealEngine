@@ -17,6 +17,26 @@
 
 namespace UE::Audio::Insights
 {
+	FAudioEventLogTraceProvider::FAudioEventLogTraceProvider()
+		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioEventLogDashboardEntry>>(GetName_Static())
+	{
+#if WITH_EDITOR
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		CacheManager.OnChunkOverwritten.AddRaw(this, &FAudioEventLogTraceProvider::OnCacheChunkOverwritten);
+#endif // WITH_EDITOR
+	}
+
+	FAudioEventLogTraceProvider::~FAudioEventLogTraceProvider()
+	{
+#if WITH_EDITOR
+		if (FModuleManager::Get().IsModuleLoaded("AudioInsights"))
+		{
+			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+			CacheManager.OnChunkOverwritten.RemoveAll(this);
+		}
+#endif // WITH_EDITOR
+	}
+
 	UE::Trace::IAnalyzer* FAudioEventLogTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
 	{
 		class FAudioEventLogTraceAnalyzer : public FTraceAnalyzerBase
@@ -93,6 +113,9 @@ namespace UE::Audio::Insights
 
 		PlayOrderToActorInfoMap.Empty();
 
+		CacheStartTimestamp = 0.0;
+		bCacheChunksUpdated = false;
+
 		return new FAudioEventLogTraceAnalyzer(AsShared(), InSession);
 	}
 
@@ -136,10 +159,55 @@ namespace UE::Audio::Insights
 		ProcessMessageQueue<FAudioEventLogMessage>(TraceMessages.AudioEventLogMessages, AddEntryFunc,
 		[](const FAudioEventLogMessage& Msg, TSharedPtr<FAudioEventLogDashboardEntry>* OutEntry)
 		{
-			// Do nothing - this provider does not clear or alter entries once they are in the log
+			// Do nothing
 		});
 
 		return true;
+	}
+
+	bool FAudioEventLogTraceProvider::ProcessManuallyUpdatedEntries()
+	{
+#if WITH_EDITOR
+		if (!bCacheChunksUpdated)
+		{
+			return false;
+		}
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		const uint32 HalfNumChunks = CacheManager.GetNumChunks() > 1 ? CacheManager.GetNumChunks() / 2 : 1;
+
+		bool bAnyEntriesRemoved = false;
+		for (auto& [DeviceID, MessageIDToDashboardEntryMap] : DeviceDataMap)
+		{
+			TArray<uint32> MessagesToRemove;
+			MessagesToRemove.Reserve(MessageIDToDashboardEntryMap.Num() / HalfNumChunks); // Reserve 2x average num messages per chunk to give us some wiggle room
+
+			for (auto& [MessageID, DashboardEntry] : MessageIDToDashboardEntryMap)
+			{
+				if (DashboardEntry->Timestamp < CacheStartTimestamp)
+				{
+					MessagesToRemove.Add(MessageID);
+				}
+				else
+				{
+					break;
+				}
+			}
+
+			for (const uint32 MessageID : MessagesToRemove)
+			{
+				MessageIDToDashboardEntryMap.Remove(MessageID);
+			}
+
+			bAnyEntriesRemoved = bAnyEntriesRemoved || MessagesToRemove.Num() > 0;
+		}
+
+		bCacheChunksUpdated = false;
+
+		return bAnyEntriesRemoved;
+#else
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	TSharedPtr<FAudioEventLogDashboardEntry> FAudioEventLogTraceProvider::CreateNewEntry(const FAudioEventLogMessage& Msg)
@@ -190,6 +258,14 @@ namespace UE::Audio::Insights
 
 		return Entry;
 	}
+
+#if WITH_EDITOR
+	void FAudioEventLogTraceProvider::OnCacheChunkOverwritten(const double NewCacheStartTimestamp)
+	{
+		CacheStartTimestamp = NewCacheStartTimestamp;
+		bCacheChunksUpdated = true;
+	}
+#endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

@@ -41,6 +41,8 @@ namespace UE::Audio::Insights
 			}
 
 			NextChunk.AddMessageToChunk(Message);
+
+			OnChunkOverwritten.Broadcast(GetCacheStartTimeStamp());
 		}
 		else
 		{
@@ -88,6 +90,11 @@ namespace UE::Audio::Insights
 	uint32 FAudioInsightsCacheManager::GetMaxCacheSize() const
 	{
 		return CacheManagerPrivate::MaxChunkSize * CacheManagerPrivate::NumChunks;
+	}
+
+	uint32 FAudioInsightsCacheManager::GetNumChunks() const
+	{
+		return CacheManagerPrivate::NumChunks;
 	}
 
 	void FAudioInsightsCacheManager::CreateCache()

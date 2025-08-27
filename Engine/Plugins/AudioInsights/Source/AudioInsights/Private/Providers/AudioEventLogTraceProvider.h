@@ -11,20 +11,22 @@ namespace UE::Audio::Insights
 		, public TSharedFromThis<FAudioEventLogTraceProvider>
 	{
 	public:
-		FAudioEventLogTraceProvider()
-			: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioEventLogDashboardEntry>>(GetName_Static())
-		{
-		}
+		FAudioEventLogTraceProvider();
+		virtual ~FAudioEventLogTraceProvider();
 
-		virtual ~FAudioEventLogTraceProvider() = default;
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 
 		static FName GetName_Static();
 
 	private:
 		virtual bool ProcessMessages() override;
+		virtual bool ProcessManuallyUpdatedEntries() override;
 
 		TSharedPtr<FAudioEventLogDashboardEntry> CreateNewEntry(const FAudioEventLogMessage& Msg);
+
+#if WITH_EDITOR
+		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
+#endif // WITH_EDITOR
 
 		FAudioEventLogMessages TraceMessages;
 
@@ -35,5 +37,8 @@ namespace UE::Audio::Insights
 		};
 
 		TMap<uint32, FActorInformation> PlayOrderToActorInfoMap;
+
+		double CacheStartTimestamp = 0.0;
+		bool bCacheChunksUpdated = false;
 	};
 } // namespace UE::Audio::Insights
