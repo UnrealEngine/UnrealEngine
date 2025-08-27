@@ -701,7 +701,7 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 
 	FGraphEventArray RemappingStableKeysTasks;
 	int32 NumRemappingTasks = FPlatformMisc::NumberOfWorkerThreadsToSpawn();	// match the number of working threads, but essentially can be any number
-	int32 NumKeysPerTask = SavedStableKeys.Num() / NumRemappingTasks;
+	int32 NumKeysPerTask = FMath::Max(SavedStableKeys.Num() / NumRemappingTasks, 1);
 
 	for (int32 FirstKey = 0; FirstKey < SavedStableKeys.Num();)
 	{
