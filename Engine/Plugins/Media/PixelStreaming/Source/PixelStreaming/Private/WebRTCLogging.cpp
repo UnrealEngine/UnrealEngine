@@ -5,6 +5,12 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 
+// Start WebRTC Includes
+#include "PreWebRTCApi.h"
+#include "rtc_base/logging.h"
+#include "PostWebRTCApi.h"
+// End WebRTC Includes
+
 DECLARE_LOG_CATEGORY_EXTERN(LogPixelStreamingWebRTC, Log, All);
 DEFINE_LOG_CATEGORY(LogPixelStreamingWebRTC);
 

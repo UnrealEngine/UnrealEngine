@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "RivermaxBoundaryMonitor.h"
+#include "RivermaxFrameManager.h"
 #include "Streams/RivermaxInputStream.h"
 #include "RivermaxManager.h"
 #include "Streams/RivermaxOutVideoStream.h"

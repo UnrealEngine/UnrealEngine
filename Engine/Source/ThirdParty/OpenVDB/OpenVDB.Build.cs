@@ -24,7 +24,6 @@ public class OpenVDB : ModuleRules
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
 		PublicDefinitions.Add("OPENVDB_STATICLIB");
-		PublicDefinitions.Add("NOMINMAX");
 
 		string LibPostfix = bDebug ? "_d" : "";
 
