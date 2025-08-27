@@ -393,8 +393,14 @@ public:
 	ENGINE_API void SetSpline(const FSpline& InSpline);
 	ENGINE_API void SetSpline(const FSplineCurves& InSplineCurves);
 
-	UE_EXPERIMENTAL(5.7, "Spline change notification is experimental while the API is under active development.")
-	FSimpleMulticastDelegate& GetOnSplineSet() { return OnSplineSet; }
+	UE_EXPERIMENTAL(5.7, "Spline change notifications are experimental while the API is under active development.")
+	FSimpleMulticastDelegate& GetOnSplineChanged() { return OnSplineChanged; }
+
+	UE_EXPERIMENTAL(5.7, "Spline update notifications are experimental while the API is under active development.")
+	FSimpleMulticastDelegate& GetOnSplineUpdated() { return OnSplineUpdated; }
+
+	UE_EXPERIMENTAL(5.7, "Spline display setting change notifications are experimental while the API is under active development.")
+	FSimpleMulticastDelegate& GetOnSplineDisplayChanged() { return OnSplineDisplayChanged; }
 	
 	/** Reset all spline data to match the current state of SplineCurves */
 	void SynchronizeSplines() { SetSpline(WarninglessSplineCurves()); }
@@ -991,7 +997,14 @@ protected:
 	/** Returns the length of the specified spline segment up to the parametric value given */
 	ENGINE_API float GetSegmentLength(const int32 Index, const float Param = 1.0f) const;
 
-	FSimpleMulticastDelegate OnSplineSet;
+	/** Delegate broadcast any time the spline is mutated. */
+	FSimpleMulticastDelegate OnSplineChanged;
+
+	/** Delegate broadcast any time UpdateSpline is called (regardless of whether or not the spline has changed). */
+	FSimpleMulticastDelegate OnSplineUpdated;
+
+	/** Delegate broadcast any time the spline's visualization properties have changed. */
+	FSimpleMulticastDelegate OnSplineDisplayChanged;
 	
 private:
 	
