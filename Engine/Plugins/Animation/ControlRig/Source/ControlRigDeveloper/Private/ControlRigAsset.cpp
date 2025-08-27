@@ -1902,10 +1902,13 @@ void IControlRigAssetInterface::ClearTransientControls()
 			UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
 			if (InstancedControlRig)
 			{
-				if(!InstancedControlRig->GetHierarchy()->GetTransientControls().IsEmpty())
+				if (URigHierarchy* InstanceHierarchy = InstancedControlRig->GetHierarchy())
 				{
-					bHasAnyTransientControls = true;
-					break;
+					if(!InstanceHierarchy->GetTransientControls().IsEmpty())
+					{
+						bHasAnyTransientControls = true;
+						break;
+					}
 				}
 			}
 		}

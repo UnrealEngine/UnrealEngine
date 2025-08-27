@@ -1015,11 +1015,14 @@ bool UControlRig::Execute(const FName& InEventName)
 	// allow access to the default hierarchy to allow to reset
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+		if (PublicContext.Hierarchy)
 		{
-			if(URigHierarchy* DefaultHierarchy = CDO->GetHierarchy())
+			if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
 			{
-				PublicContext.Hierarchy->DefaultHierarchyPtr = DefaultHierarchy;
+				if(URigHierarchy* DefaultHierarchy = CDO->GetHierarchy())
+				{
+					PublicContext.Hierarchy->DefaultHierarchyPtr = DefaultHierarchy;
+				}
 			}
 		}
 	}
