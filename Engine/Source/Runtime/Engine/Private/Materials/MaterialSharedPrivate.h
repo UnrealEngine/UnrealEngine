@@ -11,6 +11,8 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 #include "SceneTypes.h"
@@ -90,6 +92,12 @@ namespace UE::MaterialTranslatorUtils
 
 	// Returns the value type of a texture property with the specified texture value type, e.g. MCT_Float3 for Volume textures.
 	EMaterialValueType GetTexturePropertyValueType(EMaterialValueType TextureType);
+
+	// Maps the specified position origin to its corresponding EWorldPositionIncludedOffsets value with an include offsets option.
+	EWorldPositionIncludedOffsets GetWorldPositionTypeWithOrigin(EPositionOrigin PositionOrigin, bool IncludeOffsets = true);
+
+	// Returns a human readable name (en-US) for the specified position origin enumeration value.
+	FName GetWorldPositionInputName(EPositionOrigin PositionOrigin);
 
 	// Final compile validation logic, run at the end of translation to HLSL.
 	void FinalCompileValidation(

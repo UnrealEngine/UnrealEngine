@@ -6,6 +6,7 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "Engine/Texture.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
 
@@ -35,6 +36,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ScreenTexture: return TEXT("ScreenTexture");
 		case VK_ShadingModel: return TEXT("ShadingModel");
 		case VK_TextureObject: return TEXT("TextureObject");
+		case VK_RuntimeVirtualTextureObject: return TEXT("RuntimeVirtualTextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Composite: return TEXT("Composite");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
@@ -101,6 +103,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ScreenTexture: return sizeof(FScreenTexture);
 		case VK_ShadingModel: return sizeof(FShadingModel);
 		case VK_TextureObject: return sizeof(FTextureObject);
+		case VK_RuntimeVirtualTextureObject: return sizeof(FRuntimeVirtualTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
@@ -441,11 +444,15 @@ bool FValue::EqualsConstant(FVector4f TestValue) const
 	}
 }
 
-UTexture* FValue::GetTexture() const
+UObject* FValue::GetTextureObject() const
 {
 	if (const FTextureObject* TextureObject = As<FTextureObject>())
 	{
 		return TextureObject->Texture;
+	}
+	if (const FRuntimeVirtualTextureObject* RVTextureObject = As<FRuntimeVirtualTextureObject>())
+	{
+		return RVTextureObject->RVTexture;
 	}
 	return nullptr;
 }
@@ -454,11 +461,15 @@ int32 FValue::GetUniformParameterIndex() const
 {
 	if (const MIR::FTextureObject* TextureObject = As<MIR::FTextureObject>())
 	{
-		return (int32)TextureObject->Analysis_UniformParameterIndex;
+		return TextureObject->Analysis_UniformParameterIndex;
+	}
+	if (const MIR::FRuntimeVirtualTextureObject* RVTextureObject = As<MIR::FRuntimeVirtualTextureObject>())
+	{
+		return RVTextureObject->Analysis_UniformParameterIndex;
 	}
 	if (const MIR::FUniformParameter* UniformParameter = As<MIR::FUniformParameter>())
 	{
-		return (int32)UniformParameter->Analysis_UniformParameterIndex;
+		return UniformParameter->Analysis_UniformParameterIndex;
 	}
 	return INDEX_NONE;
 }

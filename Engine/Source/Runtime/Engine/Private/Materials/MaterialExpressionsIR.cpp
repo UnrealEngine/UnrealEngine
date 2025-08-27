@@ -5,6 +5,7 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "MaterialIRInternal.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
@@ -1267,20 +1268,6 @@ static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
 	}
 }
 
-// Returns this value's texture sampler type if it has one (SAMPLERTYPE_MAX otherwise).
-static EMaterialSamplerType GetValueMaterialSamplerType(FValueRef Value)
-{
-	if (auto TextureObject = MIR::As<MIR::FTextureObject>(Value))
-	{
-		return TextureObject->SamplerType;
-	}
-	else if (auto UniformParameter = MIR::As<MIR::FUniformParameter>(Value))
-	{
-		return UniformParameter->SamplerType;
-	}
-	return SAMPLERTYPE_MAX;
-}
-
 static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
 	FValueRef TextureRead{};
@@ -1292,7 +1279,7 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 			return TextureRead;
 		}
 
-		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), Expr->SamplerSource, GetValueMaterialSamplerType(Texture));
+		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), { Expr->SamplerSource });
 	}
 	else
 	{
@@ -1312,22 +1299,22 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 		switch (Expr->MipValueMode)
 		{
 			case TMVM_None:
-				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, Expr->SamplerSource, GetValueMaterialSamplerType(Texture));
+				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, { Expr->SamplerSource });
 				break;
 		
 			case TMVM_MipBias:
-				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, GetValueMaterialSamplerType(Texture));
+				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { Expr->SamplerSource });
 				break;
 		
 			case TMVM_MipLevel:
-				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, GetValueMaterialSamplerType(Texture));
+				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { Expr->SamplerSource });
 				break;
 
 			case TMVM_Derivative:
 			{
 				FValueRef TexCoordsDdx = Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type);
 				FValueRef TexCoordsDdy = Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type);
-				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Expr->SamplerSource, GetValueMaterialSamplerType(Texture));
+				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, { Expr->SamplerSource });
 				break;
 			}
 		}
@@ -1375,10 +1362,28 @@ static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionT
 
 void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 {
-	FValueRef TextureValue = BuildTextureValue(Em, this);
+	FValueRef TextureValue = Em.TryInput(&TextureObject);
+	if (!TextureValue)
+	{
+		if (!Texture)
+		{
+			Em.Error(TEXT("No texture specified for this expression."));
+			return;
+		}
+
+		TextureValue = Em.TextureObject(Texture.Get(), SamplerType);
+	}
+
 	UE_MIR_CHECKPOINT(Em);
 
-	BuildTextureSampleExpression(Em, this, TextureValue, Em.GetTextureFromValue(TextureValue)->GetMaterialType());
+	UObject* DefaultTexture = Em.GetTextureFromValue(TextureValue);
+	if (!DefaultTexture)
+	{
+		Em.Error(TEXT("Missing texture object from input"));
+		return;
+	}
+
+	BuildTextureSampleExpression(Em, this, TextureValue, MIR::Internal::GetTextureMaterialValueType(DefaultTexture));
 }
 
 // Inherits from UMaterialExpressionTextureSample, but uses different particle specific UVs, and optionally supports blending two different texture samples.
@@ -1387,7 +1392,7 @@ void UMaterialExpressionParticleSubUV::Build(MIR::FEmitter& Em)
 	FValueRef TextureValue = BuildTextureValue(Em, this);
 	UE_MIR_CHECKPOINT(Em);
 
-	EMaterialValueType TextureType = Em.GetTextureFromValue(TextureValue)->GetMaterialType();
+	EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(Em.GetTextureFromValue(TextureValue));
 
 	// Although the parent UMaterialExpressionTextureSample class includes an automatic view mip bias flag, it is specifically ignored by ParticleSubUV.
 	const bool bAutomaticViewMipBias = false;
@@ -1556,7 +1561,17 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 			? UE::Shader::EPreshaderOpcode::TexelSize
 			: UE::Shader::EPreshaderOpcode::TextureSize;
 
-	Em.Output(0, Em.PreshaderParameter(PreshaderOpcode, TextureValue));
+	UObject* SourceParameterTexture = Em.GetTextureFromValue(TextureValue);
+	if (!SourceParameterTexture)
+	{
+		Em.Error(TEXT("Missing default texture from source parameter"));
+		return;
+	}
+
+	const EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(SourceParameterTexture);
+	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
+
+	Em.Output(0, Em.PreshaderParameter(MIR::FType::FromMaterialValueType(PropertyType), PreshaderOpcode, TextureValue));
 }
 
 #if WITH_EDITOR
@@ -1602,8 +1617,7 @@ void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
 				Em.TextureObject(Texture, ExpectedSamplerType),
 				Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
 				false,
-				SSM_FromTextureAsset,
-				ExpectedSamplerType
+				{ SSM_FromTextureAsset, ExpectedSamplerType }
 			)
 		);
 	}
@@ -1644,13 +1658,306 @@ void UMaterialExpressionFontSampleParameter::Build(MIR::FEmitter& Em)
 				TextureParameter,
 				Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
 				false,
-				SSM_FromTextureAsset,
-				ExpectedSamplerType
+				{ SSM_FromTextureAsset, ExpectedSamplerType }
 			)
 		);
 	}
 }
 #endif
+
+#if WITH_EDITOR
+
+static MIR::FValueRef BuildVirtualTextureWorldToUV(MIR::FEmitter& Em, MIR::FValueRef WorldPositionValue, MIR::FValueRef P0, MIR::FValueRef P1, MIR::FValueRef P2, EPositionOrigin PositionOrigin)
+{
+	return Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TEXTVIEW("VirtualTextureWorldToUV($0, $1, $2, $3)"), { WorldPositionValue, P0, P1, P2 });
+}
+
+static MIR::FValueRef BuildConstantVector(MIR::FEmitter& Em, TArrayView<float> InConstants)
+{
+	switch (InConstants.Num())
+	{
+	case 1:
+		return Em.ConstantFloat(InConstants[0]);
+	case 2:
+		return Em.ConstantFloat2(FVector2f{ InConstants[0], InConstants[1] });
+	case 3:
+		return Em.ConstantFloat3(FVector3f{ InConstants[0], InConstants[1], InConstants[2] });
+	case 4:
+		return Em.ConstantFloat4(FVector4f{ InConstants[0], InConstants[1], InConstants[2], InConstants[3] });
+	default:
+		UE_MIR_UNREACHABLE();
+	}
+}
+
+static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset);
+
+static FValueRef EmitTransformVectorBase(
+	MIR::FEmitter& Em, FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
+	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue);
+
+static FValueRef BuildVirtualTextureUnpack(MIR::FEmitter& Em, FValueRef SampleCode0, FValueRef SampleCode1, FValueRef SampleCode2, FValueRef P0, EVirtualTextureUnpackType UnpackType)
+{
+	switch (UnpackType)
+	{
+	case EVirtualTextureUnpackType::BaseColorYCoCg:		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackBaseColorYCoCg($0)"), { SampleCode0 });
+	case EVirtualTextureUnpackType::NormalBC3:			return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackNormalBC3($0)"), { SampleCode1 });
+	case EVirtualTextureUnpackType::NormalBC5:			return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackNormalBC5($0)"), { SampleCode1 });
+	case EVirtualTextureUnpackType::NormalBC3BC3:		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackNormalBC3BC3($0, $1)"), { SampleCode0, SampleCode1 });
+	case EVirtualTextureUnpackType::NormalBC5BC1:		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackNormalBC5BC1($0, $1)"), { SampleCode1, SampleCode2 });
+	case EVirtualTextureUnpackType::HeightR16:			return Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("VirtualTextureUnpackHeight($0, $1)"), { SampleCode0, P0 });
+	case EVirtualTextureUnpackType::DisplacementR16:	return Em.Swizzle(SampleCode0, MIR::EVectorComponent::X);
+	case EVirtualTextureUnpackType::NormalBGR565:		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackNormalBGR565($0)"), { SampleCode1 });
+	case EVirtualTextureUnpackType::BaseColorSRGB:		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("VirtualTextureUnpackBaseColorSRGB($0)"), { SampleCode0 });
+	default:											UE_MIR_UNREACHABLE();
+	}
+}
+
+void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
+{
+	if (!UseVirtualTexturing(Em.GetShaderPlatform()))
+	{
+		Em.Errorf(TEXT("Virtual texturing not supported on platform '%s'"), *ShaderPlatformToPlatformName(Em.GetShaderPlatform()).ToString());
+		return;
+	}
+
+	// Is this a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter?
+	const bool bIsParameter = IsParameter();
+
+	// Check validity of current virtual texture
+	FString TextureValidityError;
+	const bool bIsVirtualTextureValid = ValidateVirtualTextureParameters(TextureValidityError);
+	if (!bIsVirtualTextureValid)
+	{
+		Em.Error(*TextureValidityError);
+		if (!VirtualTexture)
+		{
+			return;
+		}
+	}
+
+	// Compile the texture object references
+	const int32 TextureLayerCount = URuntimeVirtualTexture::GetLayerCount(MaterialType);
+	check(TextureLayerCount <= RuntimeVirtualTexture::MaxTextureLayers);
+
+	MIR::FValueRef TextureObjects[RuntimeVirtualTexture::MaxTextureLayers];
+	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
+	{
+		const int32 PageTableLayerIndex = bSinglePhysicalSpace ? 0 : TexureLayerIndex;
+
+		if (bIsParameter)
+		{
+			FMaterialParameterMetadata Metadata;
+			GetParameterValue(Metadata);
+			TextureObjects[TexureLayerIndex] = Em.Parameter(GetParameterName(), Metadata, SAMPLERTYPE_VirtualMasks, TexureLayerIndex, PageTableLayerIndex);
+		}
+		else
+		{
+			TextureObjects[TexureLayerIndex] = Em.RuntimeVirtualTextureObject(VirtualTexture, SAMPLERTYPE_VirtualMasks, TexureLayerIndex, PageTableLayerIndex);
+		}
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+
+	// Compile the runtime virtual texture uniforms
+	MIR::FValueRef Uniforms[ERuntimeVirtualTextureShaderUniform_Count];
+
+	for (int32 UniformIndex = 0; UniformIndex < ERuntimeVirtualTextureShaderUniform_Count; ++UniformIndex)
+	{
+		const UE::Shader::EValueType UniformType = URuntimeVirtualTexture::GetUniformParameterType(UniformIndex);
+		Uniforms[UniformIndex] = Em.PreshaderParameter(
+			MIR::FType::FromShaderType(UniformType), UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform,
+			TextureObjects[0], MIR::FPreshaderParameterPayload{ .UniformIndex = UniformIndex });
+	}
+
+	// Compile the coordinates
+	// We use the virtual texture world space transform by default
+	if (Coordinates.GetTracedInput().Expression != nullptr && WorldPosition.GetTracedInput().Expression != nullptr)
+	{
+		Em.Error(TEXT("Only one of 'Coordinates' and 'WorldPosition' can be used"));
+	}
+
+	MIR::FValueRef CoordinateValue = Em.TryInput(&Coordinates);
+	if (!CoordinateValue)
+	{
+		MIR::FValueRef WorldPositionValue;
+		if (WorldPosition.GetTracedInput().Expression != nullptr)
+		{
+			WorldPositionValue = Em.Input(&WorldPosition);
+		}
+		else
+		{
+			WorldPositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+			ensure(WorldPositionValue);
+		}
+
+		if (WorldPositionValue)
+		{
+			if (WorldPositionOriginType == EPositionOrigin::Absolute)
+			{
+				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
+				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
+				MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
+				CoordinateValue = BuildVirtualTextureWorldToUV(Em, WorldPositionValue, P0, P1, P2, EPositionOrigin::Absolute);
+			}
+			else if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+			{
+				//TODO: optimize by calculating translated world to VT directly.
+				//This requires some more work as the transform is currently fed in through a preshader variable, which is cached.
+				MIR::FValueRef AbsWorldPosIndex = EmitTransformVectorBase(Em, WorldPositionValue, EMaterialCommonBasis::MCB_TranslatedWorld, EMaterialCommonBasis::MCB_World, true, {}, {});
+
+				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
+				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
+				MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
+				CoordinateValue = BuildVirtualTextureWorldToUV(Em, AbsWorldPosIndex, P0, P1, P2, EPositionOrigin::Absolute);
+			}
+			else
+			{
+				checkNoEntry();
+			}
+		}
+	}
+
+	// Compile the mip level for the current mip value mode
+	ETextureMipValueMode TextureMipLevelMode = TMVM_None;
+	MIR::FValueRef MipValue0Value;
+	MIR::FValueRef MipValue1Value;
+	const bool bMipValueExpressionValid = MipValue.GetTracedInput().Expression != nullptr;
+
+	if (MipValueMode == RVTMVM_MipLevel)
+	{
+		TextureMipLevelMode = TMVM_MipLevel;
+		MipValue0Value = bMipValueExpressionValid ? Em.Input(&MipValue) : Em.ConstantFloat(0.0f);
+	}
+	else if (MipValueMode == RVTMVM_MipBias)
+	{
+		TextureMipLevelMode = TMVM_MipBias;
+		MipValue0Value = bMipValueExpressionValid ? Em.Input(&MipValue) : Em.ConstantFloat(0.0f);
+	}
+	else if (MipValueMode == RVTMVM_DerivativeUV || MipValueMode == RVTMVM_DerivativeWorld)
+	{
+		if (DDX.GetTracedInput().Expression == nullptr || DDY.GetTracedInput().Expression == nullptr)
+		{
+			Em.Error(TEXT("Derivative MipValueMode requires connected DDX and DDY pins."));
+		}
+
+		TextureMipLevelMode = TMVM_Derivative;
+		MIR::FValueRef Ddx = Em.Input(&DDX);
+		MIR::FValueRef Ddy = Em.Input(&DDY);
+
+		if (MipValueMode == RVTMVM_DerivativeUV)
+		{
+			MipValue0Value = Ddx;
+			MipValue1Value = Ddy;
+		}
+		else if (MipValueMode == RVTMVM_DerivativeWorld)
+		{
+			MIR::FValueRef UDdx = Em.Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
+			MIR::FValueRef VDdx = Em.Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
+			MipValue0Value = Em.Vector2(UDdx, VDdx);
+
+			MIR::FValueRef UDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
+			MIR::FValueRef VDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
+			MipValue1Value = Em.Vector2(UDdy, VDdy);
+		}
+	}
+	else if (MipValueMode == RVTMVM_RecalculateDerivatives)
+	{
+		// Calculate derivatives from world position.
+		// This is legacy/hidden, and is better implemented in the material graph using RVTMVM_DerivativeWorld.
+		TextureMipLevelMode = TMVM_Derivative;
+
+		MIR::FValueRef WorldPos = Em.ExternalInput(MIR::EExternalInput::WorldPosition_CameraRelative);
+		MIR::FValueRef WorldPositionDdx = Em.AnalyticalPartialDerivative(WorldPos, MIR::EDerivativeAxis::X);
+		MIR::FValueRef UDdx = Em.Dot(WorldPositionDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
+		MIR::FValueRef VDdx = Em.Dot(WorldPositionDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
+		MipValue0Value = Em.Vector2(UDdx, VDdx);
+
+		MIR::FValueRef WorldPositionDdy = Em.AnalyticalPartialDerivative(WorldPos, MIR::EDerivativeAxis::Y);
+		MIR::FValueRef UDdy = Em.Dot(WorldPositionDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
+		MIR::FValueRef VDdy = Em.Dot(WorldPositionDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
+		MipValue1Value = Em.Vector2(UDdy, VDdy);
+	}
+
+	// We can support disabling feedback for MipLevel mode.
+	const bool bForceEnableFeedback = TextureMipLevelMode != TMVM_MipLevel;
+
+	// Compile the texture sample code
+	constexpr bool bAutomaticMipViewBias = true;
+
+	const MIR::FTextureSampleBaseAttributes SampleAttributes
+	{
+		.SamplerSourceMode = GetSamplerSourceMode(),
+		.SamplerType = SAMPLERTYPE_VirtualMasks,
+		.bEnableFeedback = bEnableFeedback || bForceEnableFeedback,
+		.bIsAdaptive = bAdaptive
+	};
+
+	MIR::FValueRef SampleCodeValues[RuntimeVirtualTexture::MaxTextureLayers];
+	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
+	{
+		switch (TextureMipLevelMode)
+		{
+			case TMVM_None:
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSample(TextureObjects[TexureLayerIndex], CoordinateValue, bAutomaticMipViewBias, SampleAttributes);
+				break;
+
+			case TMVM_MipBias:
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleBias(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, SampleAttributes);
+				break;
+
+			case TMVM_MipLevel:
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleLevel(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, SampleAttributes);
+				break;
+
+			case TMVM_Derivative:
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleGrad(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, MipValue1Value, bAutomaticMipViewBias, SampleAttributes);
+				break;
+
+			default:
+				UE_MIR_UNREACHABLE();
+		}
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+
+	// Compile unpacking code
+	for (int32 OutputIndex = 0; OutputIndex < 8; ++OutputIndex)
+	{
+		// Calculate the virtual texture layer and sampling/unpacking functions for this output
+		// Fallback to a sensible default value if the output isn't valid for the bound virtual texture
+		FRuntimeVirtualTextureUnpackProperties UnpackProperties;
+		if (!GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
+		{
+			Em.Errorf(TEXT("Failed to retrieve unpack properties from RuntimeVirtualTexture for output pin %d"), OutputIndex);
+			return;
+		}
+
+		if (UnpackProperties.ConstantVector.IsEmpty())
+		{
+			if (UnpackProperties.UnpackType != EVirtualTextureUnpackType::None)
+			{
+				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldHeightUnpack];
+				Em.Output(OutputIndex,
+					BuildVirtualTextureUnpack(Em, SampleCodeValues[0], SampleCodeValues[1], SampleCodeValues[2], P0, UnpackProperties.UnpackType));
+			}
+			else
+			{
+				Em.Output(OutputIndex,
+					Em.Swizzle(SampleCodeValues[UnpackProperties.UnpackTarget], MIR::FSwizzleMask(
+						(UnpackProperties.UnpackMask     ) & 1,
+						(UnpackProperties.UnpackMask >> 1) & 1,
+						(UnpackProperties.UnpackMask >> 2) & 1,
+						(UnpackProperties.UnpackMask >> 3) & 1)));
+			}
+		}
+		else
+		{
+			Em.Output(OutputIndex, BuildConstantVector(Em, UnpackProperties.ConstantVector));
+		}
+	}
+}
+
+#endif // WITH_EDITOR
 
 void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 {

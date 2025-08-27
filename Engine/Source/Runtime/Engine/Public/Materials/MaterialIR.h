@@ -13,6 +13,8 @@
 
 struct FMaterialExternalCodeDeclaration;
 
+class URuntimeVirtualTexture;
+
 namespace MIR
 {
 
@@ -103,6 +105,7 @@ enum EValueKind
 	VK_ScreenTexture,
 	VK_ShadingModel,
 	VK_TextureObject,
+	VK_RuntimeVirtualTextureObject,
 	VK_UniformParameter,
 
 	// Instructions
@@ -241,10 +244,10 @@ struct FValue
 	// Returns whether this value equals the given constant vector.
 	bool EqualsConstant(FVector4f Value) const;
 
-	// Returns the UTexture object if this value is of type FTextureObject. Returns null otherwise.
-	UTexture* GetTexture() const;
+	// Returns the UTexture or URuntimeVirtualTexture object if this value is of type FTextureObject or FRuntimeVirtualTextureObject. Returns null otherwise.
+	UObject* GetTextureObject() const;
 
-	// Returns the uniform parameter index if this value is of type FTextureObject or FUniformParameter. Retunrs INDEX_NONE otherwise.
+	// Returns the uniform parameter index if this value is of type FTextureObject, FRuntimeVirtualTextureObject, or FUniformParameter. Returns INDEX_NONE otherwise.
 	int32 GetUniformParameterIndex() const;
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
@@ -514,14 +517,40 @@ struct FTextureObject : TValue<VK_TextureObject>
 	int32 Analysis_UniformParameterIndex;
 };
 
+// It represents a runtime virtual texture (RVT) object value. Those *do not* extend UTexture so they have their own MIR value.
+struct FRuntimeVirtualTextureObject : TValue<VK_RuntimeVirtualTextureObject>
+{
+	// The runtime virtual texture object.
+	URuntimeVirtualTexture* RVTexture;
+
+	// The sampler type associated to this RVT object.
+	EMaterialSamplerType SamplerType;
+
+	// Field to explicitly assign a VT stack layer index (INDEX_NONE if unset). Regular VTs are assigned these indices automatically.
+	int32 VTLayerIndex : 16;
+
+	// Field to explicitly assign a VT page table index. Regular VTs are assigned these indices automatically.
+	int32 VTPageTableIndex : 16;
+
+	// Index of this parameter in the uniform expression set.
+	// Note: This field is automatically set by the builder.
+	int32 Analysis_UniformParameterIndex;
+};
+
 // It represents a material uniform parameter.
 struct FUniformParameter: TValue<VK_UniformParameter>
 {
 	// Index of the parameter as registered in the module.
 	uint32 ParameterIdInModule;
 
-	// Eventual sampler type to use to sample this parameter's texture (if it is one)
+	// Eventual sampler type to use to sample this parameter's texture (if it is one).
 	EMaterialSamplerType SamplerType;
+
+	// Field to explicitly assign a VT stack layer index (INDEX_NONE if unset). Regular VTs are assigned these indices automatically.
+	int32 VTLayerIndex : 16;
+
+	// Field to explicitly assign a VT page table index. Regular VTs are assigned these indices automatically.
+	int32 VTPageTableIndex : 16;
 
 	// Index of this parameter in the uniform expression set
 	// Note: This field is automatically set by the builder.
@@ -961,7 +990,8 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 	bool bUseAnisoSampler : 1;
 };
 
-struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 4>
+// This instruction reads a virtual texture (VT) page table and is allocated alongside VT sampling instructions.
+struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 {
 	// The texture object to load the page table for.
 	FValue* TextureObject;
@@ -975,11 +1005,14 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 4>
 	// Optional. The analytical partial derivative of the coordinates along the Y axis.
 	FValue* TexCoordDdy;
 
+	// Used with TMVM_MipBias and TMVM_MipLevel.
+	FValue* MipValue;
+
 	// Index of the virtual texture slot. This is determined in the analysis stage.
 	int32 VTStackIndex : 16;
 
-	// Index of the VT layer within the stack. This is determined in the analysis stage.
-	int32 VTLayerIndex : 16;
+	// Index of the VT page table. This is determined in the analysis stage.
+	int32 VTPageTableIndex : 16;
 
 	// Index of the VT feedback request. This is determined in the analysis stage.
 	int32 VTFeedbackRequestIndex : 16;
@@ -990,8 +1023,14 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 4>
 	// Texture address mode for V axis.
 	TextureAddress AddressV : 8;
 
+	// Specifies the sampler function to read the page table, i.e. TextureLoadVirtualPageTable(), TextureLoadVirtualPageTableGrad(), or TextureLoadVirtualPageTableLevel().
+	ETextureMipValueMode MipValueMode : 3;
+
 	// Enables VT texture sampling feedback
 	bool bEnableFeedback : 1;
+
+	// Determines whether adaptive or regular VT page table loads will be emitted, i.e. TextureLoadVirtualPageTable*() or TextureLoadVirtualPageTableAdaptive*().
+	bool bIsAdaptive : 1;
 };
 
 // Utility value for selecting a different value based on the execution stage.
@@ -1139,6 +1178,12 @@ struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
 	int32 	Index;
 };
 
+struct FPreshaderParameterPayload
+{
+	// Uniform index for RVTs. Only used for UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform.
+	int32 UniformIndex;
+};
+
 struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 {
 	// Argument that points to the source parameter this dynamic parameter depends on.
@@ -1149,6 +1194,9 @@ struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 
 	// Index into UMaterialInterface::GetReferencedTextures() pointing to the source parameter's texture.
 	int32 TextureIndex;
+
+	// Payload data that depends on the opcode.
+	FPreshaderParameterPayload Payload;
 
 	// Offset into the preshader buffer of the material resource.
 	uint32 Analysis_PreshaderOffset;

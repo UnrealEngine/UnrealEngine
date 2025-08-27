@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Materials/MaterialExpression.h"
 #include "UObject/ObjectMacros.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -65,6 +66,37 @@ enum ERuntimeVirtualTextureTextureAddressMode : int
 	RVTTA_Wrap UMETA(DisplayName = "Wrap"),
 
 	RVTTA_MAX,
+};
+
+enum class EVirtualTextureUnpackType
+{
+	None,
+	BaseColorYCoCg,
+	NormalBC3,
+	NormalBC5,
+	NormalBC3BC3,
+	NormalBC5BC1,
+	HeightR16,
+	NormalBGR565,
+	BaseColorSRGB,
+	DisplacementR16,
+};
+
+struct FRuntimeVirtualTextureUnpackProperties
+{
+	bool bIsBaseColorValid : 1 = false;
+	bool bIsSpecularValid : 1 = false;
+	bool bIsRoughnessValid : 1 = false;
+	bool bIsNormalValid : 1 = false;
+	bool bIsWorldHeightValid : 1 = false;
+	bool bIsMaskValid : 1 = false;
+	bool bIsMask4Valid : 1 = false;
+	bool bIsDisplacementValid : 1 = false;
+
+	uint32 UnpackTarget = 0;
+	uint32 UnpackMask = 0;
+	EVirtualTextureUnpackType UnpackType = EVirtualTextureUnpackType::None;
+	TArray<float, TInlineAllocator<4>> ConstantVector;
 };
 
 /** Material expression for sampling from a runtime virtual texture. */
@@ -132,6 +164,9 @@ class UMaterialExpressionRuntimeVirtualTextureSample : public UMaterialExpressio
 	/** Init settings that affect shader compilation and need to match the current VirtualTexture */
 	ENGINE_API bool InitVirtualTextureDependentSettings();
 
+	/** Returns the sampler source mode for the respective TextureAddressMode value. */
+	ESamplerSourceMode GetSamplerSourceMode() const;
+
 protected:
 	/** Initialize the output pins. */
 	ENGINE_API void InitOutputs();
@@ -144,9 +179,19 @@ protected:
 	ENGINE_API virtual void PostLoad() override;
 	FExpressionInput* GetInput(int32 InputIndex) override;
 	ENGINE_API virtual FName GetInputName(int32 InputIndex) const override;
+	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+
+	/** Returns true if this material expression has a valid virtual texture object that matches the parameters of this expression. */
+	bool ValidateVirtualTextureParameters(FString& OutError) const;
+
+	/** Returns true if this is a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter. */
+	bool IsParameter() const;
+
+	bool GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const;
+
 public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 

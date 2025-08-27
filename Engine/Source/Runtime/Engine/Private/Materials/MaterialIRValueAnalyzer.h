@@ -50,6 +50,8 @@ struct FMaterialIRValueAnalyzer
 		bool bGenerateFeedback{};
 		TextureAddress AddressU{ TA_MAX };
 		TextureAddress AddressV{ TA_MAX };
+		MIR::FValue* MipValue{};
+		ETextureMipValueMode MipValueMode{ TMVM_None };
 	};
 
 	// Resets the analyzer to process a new translation run.

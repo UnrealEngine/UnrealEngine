@@ -16,6 +16,7 @@
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionViewProperty.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 
 
 namespace UE
@@ -42,20 +43,6 @@ enum EMaterialForceCastFlags
 	MFCF_ForceCast		= 1<<0,	// Used by caller functions as a helper
 	MFCF_ExactMatch		= 1<<2, // If flag set skips the cast on an exact match, else skips on a compatible match
 	MFCF_ReplicateValue	= 1<<3	// Replicates a Float1 value when up-casting, else appends zero
-};
-
-enum class EVirtualTextureUnpackType
-{
-	None,
-	BaseColorYCoCg,
-	NormalBC3,
-	NormalBC5,
-	NormalBC3BC3,
-	NormalBC5BC1,
-	HeightR16,
-	NormalBGR565,
-	BaseColorSRGB,
-	DisplacementR16,
 };
 
 /** What type of compiler is this? Used by material expressions that select input based on compile context */

@@ -21,6 +21,7 @@
 #include "Engine/Font.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "VT/RuntimeVirtualTexture.h"
 #include "UObject/Package.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -142,18 +143,18 @@ static void AnalyzeInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHL
 	}
 }
 
-static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, int32 TextureUniformIndex, bool bGenerateFeedback)
+static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback)
 {
 	// Try to find matching VT stack entry
-	const uint64 CoordinateHash = CityHash64(reinterpret_cast<const char*>(&VTPageTableRead.TexCoord), sizeof(void*));
-
 	for (int32 VTStackIndex = 0; VTStackIndex < Analyzer.VTStacks.Num(); ++VTStackIndex)
 	{
 		const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
 		if (VTStack.TexCoord == VTPageTableRead.TexCoord &&
 			VTStack.bGenerateFeedback == bGenerateFeedback &&
 			VTStack.AddressU == VTPageTableRead.AddressU &&
-			VTStack.AddressV == VTPageTableRead.AddressV)
+			VTStack.AddressV == VTPageTableRead.AddressV &&
+			VTStack.MipValue == VTPageTableRead.MipValue &&
+			VTStack.MipValueMode == VTPageTableRead.MipValueMode)
 		{
 			return VTStackIndex;
 		}
@@ -165,25 +166,27 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 	VTStack.bGenerateFeedback = bGenerateFeedback;
 	VTStack.AddressU = VTPageTableRead.AddressU;
 	VTStack.AddressV = VTPageTableRead.AddressV;
+	VTStack.MipValue = VTPageTableRead.MipValue;
+	VTStack.MipValueMode = VTPageTableRead.MipValueMode;
 
 	return Analyzer.CompilationOutput->UniformExpressionSet.AddVTStack(INDEX_NONE);
 }
 
-static int32 RegisterTextureParameter(FMaterialIRValueAnalyzer& Analyzer, UTexture* Texture, const FHashedMaterialParameterInfo& ParameterInfo, uint8 VTLayerIndex = 0xFF)
+static int32 RegisterTextureParameter(FMaterialIRValueAnalyzer& Analyzer, UObject* Texture, const FHashedMaterialParameterInfo& ParameterInfo, int32 VTLayerIndex = INDEX_NONE)
 {
 	check(Texture);
+	check(VTLayerIndex == INDEX_NONE || (VTLayerIndex >= 0 && VTLayerIndex < UINT8_MAX));
 
-	FMaterialTextureParameterInfo TextureParameterInfo
+	const FMaterialTextureParameterInfo TextureParameterInfo
 	{
 		.ParameterInfo = ParameterInfo,
 		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(Texture),
 		.SamplerSource = SSM_FromTextureAsset,
-		.VirtualTextureLayerIndex = VTLayerIndex,
+		.VirtualTextureLayerIndex = static_cast<uint8>(VTLayerIndex == INDEX_NONE ? UINT8_MAX : VTLayerIndex),
 	};
-
 	check(TextureParameterInfo.TextureIndex != INDEX_NONE);
 
-	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(Texture->GetMaterialType());
+	const EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(MIR::Internal::GetTextureMaterialValueType(Texture));
 
 	return Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
 }
@@ -197,13 +200,22 @@ static void AccessTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextur
 	}
 }
 
+static void AccessRuntimeVirtualTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FRuntimeVirtualTextureObject* RVTextureObject)
+{
+	if (RVTextureObject->Analysis_UniformParameterIndex == INDEX_NONE)
+	{
+		const FHashedMaterialParameterInfo ParameterInfo{ RVTextureObject->RVTexture->GetFName(), EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
+		RVTextureObject->Analysis_UniformParameterIndex = RegisterTextureParameter(Analyzer, RVTextureObject->RVTexture, ParameterInfo, RVTextureObject->VTLayerIndex);
+	}
+}
+
 static void AccessTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* UniformParameter)
 {
 	if (UniformParameter->Analysis_UniformParameterIndex == INDEX_NONE)
 	{
 		const FMaterialParameterValue& ParameterValue = Analyzer.Module->GetParameterMetadata(UniformParameter->ParameterIdInModule).Value;
-		UTexture* Texture = Cast<UTexture>(ParameterValue.AsTextureObject());
-		UniformParameter->Analysis_UniformParameterIndex = RegisterTextureParameter(Analyzer, Texture, Analyzer.Module->GetParameterInfo(UniformParameter->ParameterIdInModule));
+		const FHashedMaterialParameterInfo& ParameterInfo = Analyzer.Module->GetParameterInfo(UniformParameter->ParameterIdInModule);
+		UniformParameter->Analysis_UniformParameterIndex = RegisterTextureParameter(Analyzer, ParameterValue.AsTextureObject(), ParameterInfo, UniformParameter->VTLayerIndex);
 	}
 }
 
@@ -213,6 +225,10 @@ static void AccessTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Textu
 	{
 		AccessTextureObject(Analyzer, TextureObject);
 	}
+	else if (MIR::FRuntimeVirtualTextureObject* RVTextureObject = TextureValue->As<MIR::FRuntimeVirtualTextureObject>())
+	{
+		AccessRuntimeVirtualTextureObject(Analyzer, RVTextureObject);
+	}
 	else if (MIR::FUniformParameter* UniformParameter = TextureValue->As<MIR::FUniformParameter>())
 	{
 		AccessTextureUniformParameter(Analyzer, UniformParameter);
@@ -221,6 +237,32 @@ static void AccessTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Textu
 	{
 		UE_MIR_UNREACHABLE();
 	}
+}
+
+static int32 GetVTLayerIndex(MIR::FValue* TextureObject)
+{
+	if (MIR::FRuntimeVirtualTextureObject* RVTextureObject = TextureObject->As<MIR::FRuntimeVirtualTextureObject>())
+	{
+		return RVTextureObject->VTLayerIndex;
+	}
+	if (MIR::FUniformParameter* UniformParameter = TextureObject->As<MIR::FUniformParameter>())
+	{
+		return UniformParameter->VTLayerIndex;
+	}
+	return INDEX_NONE;
+}
+
+static int32 GetPageTableLayerIndex(MIR::FValue* TextureObject)
+{
+	if (MIR::FRuntimeVirtualTextureObject* RVTextureObject = TextureObject->As<MIR::FRuntimeVirtualTextureObject>())
+	{
+		return RVTextureObject->VTPageTableIndex;
+	}
+	if (MIR::FUniformParameter* UniformParameter = TextureObject->As<MIR::FUniformParameter>())
+	{
+		return UniformParameter->VTPageTableIndex;
+	}
+	return INDEX_NONE;
 }
 
 static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
@@ -234,18 +276,28 @@ static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MI
 	// Only support GPU feedback from pixel shader
 	const bool bGenerateFeedback = VTPageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
 
-	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, TextureUniformIndex, bGenerateFeedback);
+	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, bGenerateFeedback);
 
 	VTPageTableRead->VTStackIndex = VTStackIndex;
 	VTPageTableRead->VTFeedbackRequestIndex = INDEX_NONE;
 
-	// Acquire VT layer
-	int32 VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
-	if (VTLayerIndex == INDEX_NONE)
+	// Check if VT layer is already known. Otherwise, acquire VT layer
+	int32 VTLayerIndex = GetVTLayerIndex(VTPageTableRead->TextureObject);
+	if (VTLayerIndex != INDEX_NONE)
 	{
-		VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
+		// The layer index in the VT stack is already known, so fetch the page table from the texture object and assign it to the VT stack
+		VTPageTableRead->VTPageTableIndex = GetPageTableLayerIndex(VTPageTableRead->TextureObject);
+		Analyzer.CompilationOutput->UniformExpressionSet.SetVTLayer(VTStackIndex, VTLayerIndex, TextureUniformIndex);
 	}
-	VTPageTableRead->VTLayerIndex = VTLayerIndex;
+	else
+	{
+		VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
+		if (VTLayerIndex == INDEX_NONE)
+		{
+			VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
+		}
+		VTPageTableRead->VTPageTableIndex = VTLayerIndex;
+	}
 
 	// Acquire VT feedback request index
 	if (bGenerateFeedback)
@@ -565,8 +617,11 @@ static void AnalyzeTextureRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FTexture
 }
 
 // Returns the next available offset into the preshader buffer for a float vector with the specified number of components (1-4).
-static uint32 NextGlobalComponentOffset(FMaterialIRValueAnalyzer& Analyzer, uint32 NumComponents, bool bAreComponentsDouble = false)
+static uint32 NextGlobalComponentOffset(FMaterialIRValueAnalyzer& Analyzer, const MIR::FPrimitive& PrimitiveType)
 {
+	const uint32 NumComponents = PrimitiveType.NumComponents();
+	const bool bAreComponentsDouble = PrimitiveType.IsDouble();
+
 	// Following code calculates GlobalComponentOffset.
 	// GlobalComponentOffset is the i-th component in the array of float4s that make the uniform buffer.
 	// For example a GlobalComponentOffset of 13 references PreshaderBuffer[3].y.
@@ -659,8 +714,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	// Only int, float and LWC parameters supported for now
 	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
 
-	const uint32 NumComponents = PrimitiveType.NumComponents();
-	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, NumComponents, PrimitiveType.IsDouble());
+	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, PrimitiveType);
 
 	// Add the parameter evaluation to the uniform data
 	UniformExpressionSet.AddNumericParameterEvaluation(Parameter->Analysis_UniformParameterIndex, GlobalComponentOffset);
@@ -671,7 +725,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		FMaterialInsights::FUniformParameterAllocationInsight ParamInsight;
 		ParamInsight.BufferSlotIndex = GlobalComponentOffset / 4;
 		ParamInsight.BufferSlotOffset = GlobalComponentOffset % 4;
-		ParamInsight.ComponentsCount = NumComponents;
+		ParamInsight.ComponentsCount = PrimitiveType.NumComponents();
 		ParamInsight.ParameterName = ParameterInfo.Name;
 
 		switch (PrimitiveType.ScalarKind)
@@ -720,11 +774,10 @@ static void AnalyzePreshaderParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::F
 	// Only int, float and LWC parameters supported for now
 	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
 
-	const uint32 NumComponents = PrimitiveType.NumComponents();
-	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, NumComponents);
+	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, PrimitiveType);
 
 	UniformExpressionSet.WriteUniformPreshaderEntry(
-		GlobalComponentOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Float, NumComponents),
+		GlobalComponentOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Float, PrimitiveType.NumComponents()),
 		[Parameter, SourceParameterName](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
 		{
 			const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
@@ -733,7 +786,11 @@ static void AnalyzePreshaderParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::F
 			{
 			case UE::Shader::EPreshaderOpcode::TextureSize:
 			case UE::Shader::EPreshaderOpcode::TexelSize:
-				UniformPreshaderData.WriteOpcode(Parameter->Opcode).Write(HashedSourceParameterInfo).Write((int32)Parameter->TextureIndex);
+				UniformPreshaderData.WriteOpcode(Parameter->Opcode).Write(HashedSourceParameterInfo).Write(Parameter->TextureIndex);
+				break;
+
+			case UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform:
+				UniformPreshaderData.WriteOpcode(Parameter->Opcode).Write(HashedSourceParameterInfo).Write(Parameter->TextureIndex).Write(Parameter->Payload.UniformIndex);
 				break;
 
 			default:
@@ -789,11 +846,11 @@ void FMaterialIRValueAnalyzer::Setup(UMaterial* InMaterial, FMaterialIRModule* I
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
 	#define EXPAND_CASE(ValueType, ...) \
-	case MIR::VK_##ValueType: \
-	{ \
-		Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value) , ## __VA_ARGS__); \
-		break; \
-	}
+		case MIR::VK_##ValueType: \
+		{ \
+			Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value) , ## __VA_ARGS__); \
+			break; \
+		}
 
 	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
 	switch (Value->Kind)

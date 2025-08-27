@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MaterialShared.h"
+#include "MaterialSharedPrivate.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/StatsTrace.h"
@@ -5948,6 +5949,28 @@ FString SceneTextureIdToHLSLString(ESceneTextureId TexId)
 	{
 		return FString::Printf(TEXT("%d"), TexId);
 	}
+}
+
+EWorldPositionIncludedOffsets GetWorldPositionTypeWithOrigin(EPositionOrigin PositionOrigin, bool IncludeOffsets)
+{
+	switch (PositionOrigin)
+	{
+	case EPositionOrigin::Absolute: return IncludeOffsets ? WPT_Default : WPT_ExcludeAllShaderOffsets;
+	case EPositionOrigin::CameraRelative: return IncludeOffsets ? WPT_CameraRelative : WPT_CameraRelativeNoOffsets;
+	default: checkNoEntry();
+	}
+	return WPT_Default;
+}
+
+FName GetWorldPositionInputName(EPositionOrigin PositionOrigin)
+{
+	switch (PositionOrigin)
+	{
+	case EPositionOrigin::CameraRelative: return TEXT("Translated World Position");
+	case EPositionOrigin::Absolute: return TEXT("World Position");
+	default: checkNoEntry();
+	}
+	return FName();
 }
 
 // FMaterialResource::IsTranslucencyAfterDOFEnabled

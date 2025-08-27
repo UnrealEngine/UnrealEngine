@@ -5,6 +5,7 @@
 #include "Engine/Font.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "VT/RuntimeVirtualTexture.h"
 #include "MaterialDomain.h"
 #include "MaterialIRInternal.h"
 #include "Materials/Material.h"
@@ -420,6 +421,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(Value)); break;
 			case MIR::VK_ShadingModel: LowerShadingModel(static_cast<const MIR::FShadingModel*>(Value)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(Value)); break;
+			case MIR::VK_RuntimeVirtualTextureObject: LowerRuntimeVirtualTextureObject(static_cast<const MIR::FRuntimeVirtualTextureObject*>(Value)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(Value)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
@@ -779,14 +781,18 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		LowerTextureReference(TextureObject->Texture->GetMaterialType(), TextureObject->Analysis_UniformParameterIndex);
 	}
 
+	void LowerRuntimeVirtualTextureObject(const MIR::FRuntimeVirtualTextureObject* RVTextureObject)
+	{
+		LowerTextureReference(MCT_TextureVirtual, RVTextureObject->Analysis_UniformParameterIndex);
+	}
+
 	void LowerUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
-		if (UniformParameter->Type.IsTexture())
+		if (UniformParameter->Type.IsTexture() || UniformParameter->Type.IsRuntimeVirtualTexture())
 		{
-			UTexture* TextureObject = GetTextureFromUniformParameter(UniformParameter);
+			UObject* TextureObject = GetTextureFromUniformParameter(UniformParameter);
 			check(TextureObject);
-			EMaterialValueType TextureType = TextureObject->GetMaterialType();
-			LowerTextureReference(TextureType, UniformParameter->Analysis_UniformParameterIndex);
+			LowerTextureReference(MIR::Internal::GetTextureMaterialValueType(TextureObject), UniformParameter->Analysis_UniformParameterIndex);
 		}
 		else
 		{
@@ -1651,17 +1657,17 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		LowerTextureMaterialType(TextureObject->Texture->GetMaterialType());
 	}
 
-	UTexture* GetTextureFromUniformParameter(const MIR::FUniformParameter* UniformParameter)
+	UObject* GetTextureFromUniformParameter(const MIR::FUniformParameter* UniformParameter) const
 	{
 		const FMaterialParameterValue& TextureParameter = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule).Value;
-		return Cast<UTexture>(TextureParameter.AsTextureObject());
+		return TextureParameter.AsTextureObject();
 	}
 
 	void LowerTextureParameterType(const MIR::FUniformParameter* UniformParameter)
 	{
-		UTexture* TextureObject = GetTextureFromUniformParameter(UniformParameter);
-		check(TextureObject);
-		LowerTextureMaterialType(TextureObject->GetMaterialType());
+		UObject* Texture = GetTextureFromUniformParameter(UniformParameter);
+		check(Texture);
+		LowerTextureMaterialType(MIR::Internal::GetTextureMaterialValueType(Texture));
 	}
 
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
@@ -1669,6 +1675,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		switch (TextureRead->TextureObject->Kind)
 		{
 			case MIR::EValueKind::VK_TextureObject: LowerTextureType(TextureRead->TextureObject->As<MIR::FTextureObject>()); break;
+			case MIR::EValueKind::VK_RuntimeVirtualTextureObject: LowerTextureMaterialType(MCT_TextureVirtual); break;
 			case MIR::EValueKind::VK_UniformParameter: LowerTextureParameterType(TextureRead->TextureObject->As<MIR::FUniformParameter>()); break;
 			default: UE_MIR_UNREACHABLE();
 		}
@@ -1710,8 +1717,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		const int32 VirtualTextureIndex = TextureRead->TextureObject->GetUniformParameterIndex();
 		check(VirtualTextureIndex >= 0);
 
-		const int32 VTLayerIndex = VTPageTableResult->VTLayerIndex;
-
 		// Sampling function
 		Printer << TEXTVIEW("TextureVirtualSample");
 
@@ -1736,7 +1741,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 
 		Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
-			<< ListSeparator << VTLayerIndex
+			<< ListSeparator << VTPageTableResult->VTPageTableIndex
 			<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << TEXT("Material.VTPackedUniform[") << VirtualTextureIndex << TEXTVIEW("]") << TEXTVIEW(")")
 			<< EndArgs;
 	}
@@ -1750,7 +1755,11 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << TEXTVIEW("(");
 		}
 
-		checkf(TextureRead->TextureObject->Type.IsTexture(), TEXT("Invalid texture object type"));
+		checkf(
+			TextureRead->TextureObject->Type.IsTexture() ||
+			TextureRead->TextureObject->Type.IsRuntimeVirtualTexture(),
+			TEXT("Invalid texture object type")
+		);
 
 		if (IsVirtualSamplerType(TextureRead->SamplerType))
 		{
@@ -1771,40 +1780,88 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	{
 		using namespace UE::MaterialTranslatorUtils;
 
-		FStringView VTPageTableReadFunctionName = TEXTVIEW("TextureLoadVirtualPageTable");
-
 		const bool bHasDerivativeTexCoords = VTPageTableRead->TexCoordDdx != nullptr && VTPageTableRead->TexCoordDdy != nullptr;
 
+		// Construct VT page table load function name 'TextureLoadVirtualPageTable [ Adaptive ] [ * | Grad | Level ]'
+		Printer << TEXTVIEW("TextureLoadVirtualPageTable");
+		if (VTPageTableRead->bIsAdaptive)
+		{
+			Printer << TEXTVIEW("Adaptive");
+		}
+
+		switch (VTPageTableRead->MipValueMode)
+		{
+			case TMVM_None: [[fallthrough]];
+			case TMVM_MipBias: if (bHasDerivativeTexCoords) { Printer << TEXTVIEW("Grad"); } break;
+			case TMVM_MipLevel: Printer << TEXTVIEW("Level"); break;
+			case TMVM_Derivative: Printer << TEXTVIEW("Grad"); break;
+			default: UE_MIR_UNREACHABLE();
+		}
+
+		// Lower common parameters that are shared across all VT page table load functions
 		Printer
-			<< VTPageTableReadFunctionName << (bHasDerivativeTexCoords ? TEXTVIEW("Grad") : TEXTVIEW(""))
 			<< BeginArgs
 			<< ListSeparator << TEXTVIEW("VIRTUALTEXTURE_PAGETABLE_") << VTPageTableRead->VTStackIndex
 			<< ListSeparator << TEXTVIEW("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_") << VTPageTableRead->VTStackIndex << TEXTVIEW(")")
 			<< ListSeparator << LowerValue(VTPageTableRead->TexCoord)
 			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressU) }
-			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressV) };
+			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressV) }
+			;
 
-		if (bHasDerivativeTexCoords)
+		// Lower additional parameters depening on VT page table load function
+		switch (VTPageTableRead->MipValueMode)
 		{
-			Printer
-				<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
-				<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
-		}
-		else
-		{
-			constexpr float MipBias = 0.0f;
-			Printer << ListSeparator << MipBias;
+			case TMVM_None:
+				if (bHasDerivativeTexCoords)
+				{
+					Printer
+						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
+						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
+				}
+				else
+				{
+					constexpr float kZeroMipBias = 0.0f;
+					Printer << ListSeparator << kZeroMipBias;
+				}
+				break;
+
+			case TMVM_MipBias:
+				if (bHasDerivativeTexCoords)
+				{
+					Printer
+						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
+						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
+				}
+				else
+				{
+					check(VTPageTableRead->MipValue);
+					Printer << ListSeparator << LowerValue(VTPageTableRead->MipValue);
+				}
+				break;
+
+			case TMVM_MipLevel:
+				check(VTPageTableRead->MipValue);
+				Printer << ListSeparator << LowerValue(VTPageTableRead->MipValue);
+				break;
+
+			case TMVM_Derivative:
+				check(bHasDerivativeTexCoords);
+				Printer
+					<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
+					<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
+				break;
 		}
 
 		Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
 
-		// VT feedback
+		// Lower final arguments for VT feedback
 		const bool bGenerateFeedback = VTPageTableRead->VTFeedbackRequestIndex != INDEX_NONE;
 		if (bGenerateFeedback)
 		{
 			Printer
 				<< ListSeparator << VTPageTableRead->VTFeedbackRequestIndex << TEXTVIEW("u + LIGHTMAP_VT_ENABLED")
-				<< ListSeparator << TEXTVIEW("Parameters.VirtualTextureFeedback");
+				<< ListSeparator << TEXTVIEW("Parameters.VirtualTextureFeedback")
+				;
 		}
 
 		Printer << EndArgs;
@@ -1812,6 +1869,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerSamplerType(EMaterialSamplerType SamplerType, bool& bOutSamplerNeedsBrackets)
 	{
+		bOutSamplerNeedsBrackets = true;
+
 		switch (SamplerType)
 		{
 			case SAMPLERTYPE_External:
@@ -1862,8 +1921,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			default:
 				UE_MIR_UNREACHABLE();
 		}
-
-		bOutSamplerNeedsBrackets = true;
 	}
 
 	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)

@@ -23,6 +23,7 @@ enum class ETypeKind : uint8
 	
 	ShadingModel,			// Dynamically specified material shading model.
 	Texture,				// A texture object.
+	RuntimeVirtualTexture,	// A runtime virtual texture object.
 	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
 	VTPageTableResult,		// A virtual texture page table lookup result.
@@ -188,6 +189,9 @@ struct FType
 
 	// Returns the Texture object type.
 	static FType MakeTexture();
+
+	// Returns the RuntimeVirtualTexture object type.
+	static FType MakeRuntimeVirtualTexture();
 	
 	// Returns the SubstrateData object type.
 	static FType MakeSubstrateData();
@@ -246,8 +250,11 @@ struct FType
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
-	// Returns whether this type is a Texture2D object.
+	// Returns whether this type is a Texture object.
 	bool IsTexture() const { return Kind == ETypeKind::Texture; }
+
+	// Returns whether this type is a RuntimeVirtualTexture object.
+	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture; }
 
 	// Returns whether this type is a SubstrateData object.
 	bool IsSubstrateData() const { return Kind == ETypeKind::SubstrateData; }

@@ -18,6 +18,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		case ETypeKind::Aggregate: return TEXT("Aggregate");
 		case ETypeKind::ShadingModel: return TEXT("ShadingModel");
 		case ETypeKind::Texture: return TEXT("Texture");
+		case ETypeKind::RuntimeVirtualTexture: return TEXT("RuntimeVirtualTexture");
 		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
 		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
 		case ETypeKind::VTPageTableResult: return TEXT("VTPageTableResult");
@@ -130,7 +131,7 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
-		case EMaterialParameterType::RuntimeVirtualTexture: UE_MIR_TODO();
+		case EMaterialParameterType::RuntimeVirtualTexture: return FType::MakeRuntimeVirtualTexture();
 		case EMaterialParameterType::SparseVolumeTexture: UE_MIR_TODO();
 		case EMaterialParameterType::StaticSwitch: return FType::MakeBoolScalar();
 		default: UE_MIR_UNREACHABLE();
@@ -191,6 +192,13 @@ FType FType::MakeTexture()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::Texture;
+	return Type;
+}
+
+FType FType::MakeRuntimeVirtualTexture()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::RuntimeVirtualTexture;
 	return Type;
 }
 

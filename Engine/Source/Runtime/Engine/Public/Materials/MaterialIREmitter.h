@@ -36,6 +36,7 @@ struct FSwizzleMask
 	FSwizzleMask(EVectorComponent X, EVectorComponent Y);
 	FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorComponent Z);
 	FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorComponent Z, EVectorComponent W);
+	FSwizzleMask(bool bMaskX, bool bMaskY, bool bMaskZ, bool bMaskW);
 
 	// Pushes a component to this swizzle mask.
 	void Append(EVectorComponent Component);
@@ -165,6 +166,23 @@ struct FFunctionHLSLDesc
 	uint32 GetNumParameters() const { return NumInputOnlyParams + NumInputOutputParams + NumOutputOnlyParams; }
 };
 
+// Helper structure to simplify passing attributes to texture sampling emitter functions that share the same attributes.
+struct FTextureSampleBaseAttributes
+{
+	// Specifies which sampler source mode to use. By default SSM_FromTextureAsset.
+	ESamplerSourceMode SamplerSourceMode { SSM_FromTextureAsset };
+	
+	// Specifies Which sampler type to use. By default SAMPLERTYPE_MAX which implies the sampler type is fetched from the texture object.
+	// See SamplerType field in FTextureObject, FRuntimeVirtualTextureObject, and FUniformParameter.
+	EMaterialSamplerType SamplerType { SAMPLERTYPE_MAX };
+
+	// Specifies whether to enable virtual texture sampling feedback. This is only used for pixel shaders. Enabled by default.
+	bool bEnableFeedback : 1 { true };
+
+	// True if adaptive VT sampling is used. Only used for virtual textures.
+	bool bIsAdaptive : 1 { false };
+};
+
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
 // It is primarily used within UMaterialExpression::Build() implementations to lower the
 // high-level semantics of a material expression into corresponding lower-level MIR nodes.
@@ -239,8 +257,8 @@ public:
 	// Returns the type of the i-th attribute in the given material aggregate.
 	FType GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
 
-	// Returns the UTexture of the specified texture object or uniform parameter.
-	UTexture* GetTextureFromValue(MIR::FValueRef Texture);
+	// Returns the UTexture or URuntimeVirtualTexture of the specified texture object or uniform parameter.
+	UObject* GetTextureFromValue(MIR::FValueRef Texture);
 
 	/*-------------------------------- Input management --------------------------------*/
 
@@ -403,11 +421,14 @@ public:
 	// Emits a texture object value of fiven sampler type and returns it.
 	FValueRef TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
 
-	// Emits a material parameter value with given name, metadata and sampler type (if it is a texture) and returns it.
-	FValueRef Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType = SAMPLERTYPE_Color);
+	// Emits a runtime virtual texture object value.
+	FValueRef RuntimeVirtualTextureObject(URuntimeVirtualTexture* RVTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex);
+
+	// Emits a material parameter value with given name, metadata, sampler type (if it's a texture) and optional parameters for RVT layer index and page table index.
+	FValueRef Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType = SAMPLERTYPE_Color, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = INDEX_NONE);
 
 	// Emits a preshader parameter value with given opcode.
-	FValueRef PreshaderParameter(UE::Shader::EPreshaderOpcode Opcode, FValueRef SourceParameter);
+	FValueRef PreshaderParameter(FType Type, UE::Shader::EPreshaderOpcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});
 
 	// Emits a custom primitive data value with given index.
 	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
@@ -525,63 +546,63 @@ public:
 
 	// Emits a texture gather instruction.
 	// 
-	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	// @param Texture The texture to sample. Must be of type MIR::FTextureObject, MIR::FRuntimeVirtualTextureObject, or MIR::FUniformParameter.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param GatherMode What channel to gather (any ::GatherXXX value).
-	// @param SamplerSourceMode Which sampler source mode to use.
-	// @param SamplerType Which sampler type to use.
-	FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleBaseAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction.
 	// 
-	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	// @param Texture The texture to sample. Must be of type MIR::FTextureObject, MIR::FRuntimeVirtualTextureObject, or MIR::FUniformParameter.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param SamplerSourceMode Which sampler source mode to use.
-	// @param SamplerType Which sampler type to use.
-	FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with a manually given mip level.
 	// 
-	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	// @param Texture The texture to sample. Must be of type MIR::FTextureObject, MIR::FRuntimeVirtualTextureObject, or MIR::FUniformParameter.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param MipLevel Which mip level to use for this sample.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param SamplerSourceMode Which sampler source mode to use.
-	// @param SamplerType Which sampler type to use.
-	FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with bias added to the automatically selected mip level.
 	// 
-	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	// @param Texture The texture to sample. Must be of type MIR::FTextureObject, MIR::FRuntimeVirtualTextureObject, or MIR::FUniformParameter.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param MipBias The bias to add to the automatically selected mip level.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param SamplerSourceMode Which sampler source mode to use.
-	// @param SamplerType Which sampler type to use.
-	FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
 	
 	// Emits a texture sample instruction using user provided partial derivatives.
 	// 
-	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	// @param Texture The texture to sample. Must be of type MIR::FTextureObject, MIR::FRuntimeVirtualTextureObject, or MIR::FUniformParameter.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
 	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param SamplerSourceMode Which sampler source mode to use.
-	// @param SamplerType Which sampler type to use.
-	FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
 
 	// Emits the virtual texture page load instruction.
 	//
-	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid virtual texture.
+	// @param Texture The texture to sample. Must be of type MIR::FTextureObject, MIR::FRuntimeVirtualTextureObject, or MIR::FUniformParameter.
 	// @param AddressU Texture address mode for the U-coordinate.
 	// @param AddressV Texture address mode for the V-coordinate.
 	// @param TexCoord The UV coordinates at which to sample the virtual texture.
 	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
 	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
 	// @param bEnableFeedback Specifies whether to enable virtual texture sampling feedback. This is only used for pixel shaders. Enabled by default.
-	FValueRef VTPageTableLoad(FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord, FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, bool bEnableFeedback = true);
+	// @param bIsAdaptive Specifies whether the page table instruction corresponds to an adaptive RVT.
+	// @param MipValueMode Specifies the MIP value mode. This determines what page table load function in the shader will be emitted, i.e. TextureLoadVirtualPageTable(), TextureLoadVirtualPageTableLevel(), etc..
+	// @param MipValue Optional value for an explicit MIP level or bias.
+	FValueRef VTPageTableLoad(
+		FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord,
+		FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, bool bEnableFeedback = true, bool bIsAdaptive = false, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {});
 	
 	// Emits the partial derivative of given value.
 	// This function differentiates the given value with respect to the given axis.

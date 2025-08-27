@@ -753,28 +753,6 @@ int32 CompileSubstrateBlendFunction(FMaterialCompiler* Compiler, const int32 A, 
 	return INDEX_NONE;
 }
 
-extern EWorldPositionIncludedOffsets GetWorldPositionTypeWithOrigin(EPositionOrigin PositionOrigin, bool IncludeOffsets = true)
-{
-	switch (PositionOrigin)
-	{
-	case EPositionOrigin::Absolute: return IncludeOffsets ? WPT_Default : WPT_ExcludeAllShaderOffsets;
-	case EPositionOrigin::CameraRelative: return IncludeOffsets ? WPT_CameraRelative : WPT_CameraRelativeNoOffsets;
-	default: checkNoEntry();
-	}
-	return WPT_Default;
-}
-
-extern FName GetWorldPositionInputName(EPositionOrigin PositionOrigin)
-{
-	switch (PositionOrigin)
-	{
-	case EPositionOrigin::CameraRelative: return TEXT("Translated World Position");
-	case EPositionOrigin::Absolute: return TEXT("World Position");
-	default: checkNoEntry();
-	}
-	return FName();
-}
-
 void FMaterialExpressionCollection::AddExpression(UMaterialExpression* InExpression)
 {
 	Expressions.AddUnique(InExpression);
@@ -3185,6 +3163,22 @@ bool UMaterialExpressionRuntimeVirtualTextureSample::InitVirtualTextureDependent
 	return bChanged;
 }
 
+ESamplerSourceMode UMaterialExpressionRuntimeVirtualTextureSample::GetSamplerSourceMode() const
+{
+	// Convert texture address mode to matching sampler source mode.
+	// Would be better if ESamplerSourceMode had a Mirror enum that we could also use...
+	switch (TextureAddressMode)
+	{
+	case RVTTA_Clamp:
+		return SSM_Clamp_WorldGroupSettings;
+	case RVTTA_Wrap:
+		return SSM_Wrap_WorldGroupSettings;
+	case RVTTA_MAX:
+		break;
+	}
+	return SSM_Clamp_WorldGroupSettings;
+}
+
 void UMaterialExpressionRuntimeVirtualTextureSample::InitOutputs()
 {
 #if WITH_EDITORONLY_DATA
@@ -3242,7 +3236,7 @@ FName UMaterialExpressionRuntimeVirtualTextureSample::GetInputName(int32 InputIn
 	switch (InputIndex)
 	{
 	case 1:
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	case 2:
 		if (MipValueMode == RVTMVM_MipLevel)
 		{
@@ -3324,18 +3318,19 @@ void UMaterialExpressionRuntimeVirtualTextureSample::PostEditChangeProperty(FPro
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+bool UMaterialExpressionRuntimeVirtualTextureSample::IsParameter() const
 {
-	// Is this a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter?
-	const bool bIsParameter = HasAParameterName() && GetParameterName().IsValid() && !GetParameterName().IsNone();
+	return HasAParameterName() && GetParameterName().IsValid() && !GetParameterName().IsNone();
+}
 
-	// Check validity of current virtual texture
-	bool bIsVirtualTextureValid = VirtualTexture != nullptr;
-	if (!bIsVirtualTextureValid)
+bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParameters(FString& OutError) const
+{
+	if (!VirtualTexture)
 	{
-		if (bIsParameter)
+		if (IsParameter())
 		{
-			return Compiler->Error(TEXT("Missing input Virtual Texture"));
+			OutError = TEXT("Missing input Virtual Texture");
+			return false;
 		}
 	}
 	else if (VirtualTexture->GetMaterialType() != MaterialType)
@@ -3344,167 +3339,206 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 		FString MaterialTypeDisplayName = Enum->GetDisplayNameTextByValue((int64)MaterialType).ToString();
 		FString TextureTypeDisplayName = Enum->GetDisplayNameTextByValue((int64)VirtualTexture->GetMaterialType()).ToString();
 
-		Compiler->Errorf(TEXT("%Material type is '%s', should be '%s' to match %s"),
+		OutError = FString::Printf(TEXT("Material type is '%s', should be '%s' to match %s"),
 			*MaterialTypeDisplayName,
 			*TextureTypeDisplayName,
 			*VirtualTexture->GetName());
 
-		bIsVirtualTextureValid = false;
+		return false;
 	}
 	else if (VirtualTexture->GetSinglePhysicalSpace() != bSinglePhysicalSpace)
 	{
-		Compiler->Errorf(TEXT("%Page table packing is '%d', should be '%d' to match %s"),
+		OutError = FString::Printf(TEXT("Page table packing is '%d', should be '%d' to match %s"),
 			bSinglePhysicalSpace ? 1 : 0,
 			VirtualTexture->GetSinglePhysicalSpace() ? 1 : 0,
 			*VirtualTexture->GetName());
 
-		bIsVirtualTextureValid = false;
+		return false;
 	}
 	else if ((VirtualTexture->GetAdaptivePageTable()) != bAdaptive)
 	{
-		Compiler->Errorf(TEXT("Adaptive page table is '%d', should be '%d' to match %s"),
+		OutError = FString::Printf(TEXT("Adaptive page table is '%d', should be '%d' to match %s"),
 			bAdaptive ? 1 : 0,
 			VirtualTexture->GetAdaptivePageTable() ? 1 : 0,
 			*VirtualTexture->GetName());
 
-		bIsVirtualTextureValid = false;
+		return false;
 	}
 
-	// Calculate the virtual texture layer and sampling/unpacking functions for this output
-	// Fallback to a sensible default value if the output isn't valid for the bound virtual texture
-	uint32 UnpackTarget = 0;
-	uint32 UnpackMask = 0;
-	EVirtualTextureUnpackType UnpackType = EVirtualTextureUnpackType::None;
+	return true;
+}
 
-	bool bIsBaseColorValid = false;
-	bool bIsSpecularValid = false;
-	bool bIsRoughnessValid = false;
-	bool bIsNormalValid = false;
-	bool bIsWorldHeightValid = false;
-	bool bIsMaskValid = false;
-	bool bIsMask4Valid = false;
-	bool bIsDisplacementValid = false;
+bool UMaterialExpressionRuntimeVirtualTextureSample::GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const
+{
+	Output = FRuntimeVirtualTextureUnpackProperties{};
 
 	switch (MaterialType)
 	{
-	case ERuntimeVirtualTextureMaterialType::BaseColor: bIsBaseColorValid = true; break;
-	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: bIsBaseColorValid = bIsNormalValid = bIsRoughnessValid = true; break;
-	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: bIsRoughnessValid = bIsBaseColorValid = bIsNormalValid = bIsSpecularValid = true; break;
-	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: bIsRoughnessValid = bIsBaseColorValid = bIsNormalValid = bIsSpecularValid = true; break;
-	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: bIsRoughnessValid = bIsBaseColorValid = bIsNormalValid = bIsSpecularValid = bIsMaskValid = true; break;
-	case ERuntimeVirtualTextureMaterialType::Mask4: bIsMask4Valid = true; break;
-	case ERuntimeVirtualTextureMaterialType::WorldHeight: bIsWorldHeightValid = true; break;
-	case ERuntimeVirtualTextureMaterialType::Displacement: bIsDisplacementValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor: Output.bIsBaseColorValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsRoughnessValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = Output.bIsMaskValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::Mask4: Output.bIsMask4Valid = true; break;
+	case ERuntimeVirtualTextureMaterialType::WorldHeight: Output.bIsWorldHeightValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::Displacement: Output.bIsDisplacementValid = true; break;
 	}
 
 	switch (OutputIndex)
 	{
-	case 0: 
-		if (bIsVirtualTextureValid && bIsBaseColorValid)
+	case 0:
+		if (bIsVirtualTextureValid && Output.bIsBaseColorValid)
 		{
 			switch (MaterialType)
 			{
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: UnpackType = EVirtualTextureUnpackType::BaseColorYCoCg; break;
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: UnpackType = EVirtualTextureUnpackType::BaseColorSRGB; break;
-			default: UnpackTarget = 0; UnpackMask = 0x7; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackType = EVirtualTextureUnpackType::BaseColorYCoCg; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackType = EVirtualTextureUnpackType::BaseColorSRGB; break;
+			default: Output.UnpackTarget = 0; Output.UnpackMask = 0x7; break;
 			}
 		}
 		else
 		{
-			return Compiler->Constant3(0.f, 0.f, 0.f);
+			Output.ConstantVector = { 0.f, 0.f, 0.f };
 		}
 		break;
 	case 1:
-		if (bIsVirtualTextureValid && bIsSpecularValid)
+		if (bIsVirtualTextureValid && Output.bIsSpecularValid)
 		{
 			switch (MaterialType)
 			{
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:  UnpackTarget = 1; UnpackMask = 0x1; break;
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: UnpackTarget = 2; UnpackMask = 0x1; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackTarget = 1; Output.UnpackMask = 0x1; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackTarget = 2; Output.UnpackMask = 0x1; break;
 			}
 		}
 		else
 		{
-			return Compiler->Constant(0.5f);
+			Output.ConstantVector = { 0.5f };
 		}
 		break;
 	case 2:
-		if (bIsVirtualTextureValid && bIsRoughnessValid)
+		if (bIsVirtualTextureValid && Output.bIsRoughnessValid)
 		{
 			switch (MaterialType)
 			{
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: UnpackTarget = 1; UnpackMask = 0x2; break;
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: UnpackTarget = 1; UnpackMask = 0x2; break;
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: UnpackTarget = 2; UnpackMask = 0x2; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackTarget = 1; Output.UnpackMask = 0x2; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackTarget = 1; Output.UnpackMask = 0x2; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackTarget = 2; Output.UnpackMask = 0x2; break;
 			}
 		}
 		else
 		{
-			return Compiler->Constant(0.5f);
+			Output.ConstantVector = { 0.5f };
 		}
 		break;
 	case 3:
-		if (bIsVirtualTextureValid && bIsNormalValid)
+		if (bIsVirtualTextureValid && Output.bIsNormalValid)
 		{
 			switch (MaterialType)
 			{
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: UnpackType = EVirtualTextureUnpackType::NormalBGR565; break;
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: UnpackType = EVirtualTextureUnpackType::NormalBC3BC3; break;
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: UnpackType = EVirtualTextureUnpackType::NormalBC5BC1; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackType = EVirtualTextureUnpackType::NormalBGR565; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackType = EVirtualTextureUnpackType::NormalBC3BC3; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackType = EVirtualTextureUnpackType::NormalBC5BC1; break;
 			}
 		}
 		else
 		{
-			return Compiler->Constant3(0.f, 0.f, 1.f);
+			Output.ConstantVector = { 0.f, 0.f, 1.f };
 		}
 		break;
 	case 4:
-		if (bIsVirtualTextureValid && bIsWorldHeightValid)
+		if (bIsVirtualTextureValid && Output.bIsWorldHeightValid)
 		{
-			UnpackType = EVirtualTextureUnpackType::HeightR16;
+			Output.UnpackType = EVirtualTextureUnpackType::HeightR16;
 		}
 		else
 		{
-			return Compiler->Constant(0.f);
+			Output.ConstantVector = { 0.f };
 		}
 		break;
 	case 5:
-		if (bIsVirtualTextureValid && bIsMaskValid)
+		if (bIsVirtualTextureValid && Output.bIsMaskValid)
 		{
-			UnpackTarget = 2; UnpackMask = 0x8;
+			Output.UnpackTarget = 2; Output.UnpackMask = 0x8;
 		}
 		else
 		{
-			return Compiler->Constant(1.f);
+			Output.ConstantVector = { 1.f };
 		}
 		break;
 	case 6:
-		if (bIsVirtualTextureValid && bIsDisplacementValid)
+		if (bIsVirtualTextureValid && Output.bIsDisplacementValid)
 		{
-			UnpackType = EVirtualTextureUnpackType::DisplacementR16;
+			Output.UnpackType = EVirtualTextureUnpackType::DisplacementR16;
 		}
 		else
 		{
-			return Compiler->Constant(0.f);
+			Output.ConstantVector = { 0.f };
 		}
 		break;
 	case 7:
-		if (bIsVirtualTextureValid && bIsMask4Valid)
+		if (bIsVirtualTextureValid && Output.bIsMask4Valid)
 		{
-			UnpackTarget = 0; UnpackMask = 0xf; break;
+			Output.UnpackTarget = 0; Output.UnpackMask = 0xf;
 		}
 		else
 		{
-			return Compiler->Constant4(0.f, 0.f, 0.f, 0.f);
+			Output.ConstantVector = { 0.f, 0.f, 0.f, 0.f };
 		}
+		break;
 	default:
+		return false;
+	}
+	return true;
+}
+
+int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	// Is this a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter?
+	const bool bIsParameter = IsParameter();
+
+	// Check validity of current virtual texture
+	FString TextureValidityError;
+	const bool bIsVirtualTextureValid = ValidateVirtualTextureParameters(TextureValidityError);
+	if (!bIsVirtualTextureValid)
+	{
+		Compiler->Error(*TextureValidityError);
+		if (!VirtualTexture)
+		{
+			return INDEX_NONE;
+		}
+	}
+
+	// Calculate the virtual texture layer and sampling/unpacking functions for this output
+	// Fallback to a sensible default value if the output isn't valid for the bound virtual texture
+	FRuntimeVirtualTextureUnpackProperties UnpackProperties;
+	if (!GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
+	{
 		return INDEX_NONE;
 	}
+
+	if (!UnpackProperties.ConstantVector.IsEmpty())
+	{
+		switch (UnpackProperties.ConstantVector.Num())
+		{
+		case 1:
+			return Compiler->Constant(UnpackProperties.ConstantVector[0]);
+		case 3:
+			return Compiler->Constant3(UnpackProperties.ConstantVector[0], UnpackProperties.ConstantVector[1], UnpackProperties.ConstantVector[2]);
+		case 4:
+			return Compiler->Constant4(UnpackProperties.ConstantVector[0], UnpackProperties.ConstantVector[1], UnpackProperties.ConstantVector[2], UnpackProperties.ConstantVector[3]);
+		default:
+			checkNoEntry();
+		}
+	}
 	
+	const uint32 UnpackTarget = UnpackProperties.UnpackTarget;
+	const uint32 UnpackMask = UnpackProperties.UnpackMask;
+	const EVirtualTextureUnpackType UnpackType = UnpackProperties.UnpackType;
+
 	// Compile the texture object references
 	const int32 TextureLayerCount = URuntimeVirtualTexture::GetLayerCount(MaterialType);
 	check(TextureLayerCount <= RuntimeVirtualTexture::MaxTextureLayers);
@@ -3562,7 +3596,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 		}
 		else
 		{
-			WorldPositionIndex = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+			WorldPositionIndex = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 			ensure(WorldPositionIndex != INDEX_NONE);
 		}
 		
@@ -3651,23 +3685,11 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 		MipValue1Index = Compiler->AppendVector(UDdy, VDdy);
 	}
 
-	// Convert texture address mode to matching sampler source mode.
-	// Would be better if ESamplerSourceMode had a Mirror enum that we could also use...
-	ESamplerSourceMode SamplerSourceMode = SSM_Clamp_WorldGroupSettings;
-	switch (TextureAddressMode)
-	{
-	case RVTTA_Clamp:
-		SamplerSourceMode = SSM_Clamp_WorldGroupSettings;
-		break;
-	case RVTTA_Wrap:
-		SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
-		break;
-	}
-
 	// We can support disabling feedback for MipLevel mode.
 	const bool bForceEnableFeedback = TextureMipLevelMode != TMVM_MipLevel;
 
 	// Compile the texture sample code
+	const ESamplerSourceMode SamplerSourceMode = GetSamplerSourceMode();
 	const bool bAutomaticMipViewBias = true;
 	int32 SampleCodeIndex[RuntimeVirtualTexture::MaxTextureLayers] = { INDEX_NONE };
 	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
@@ -18704,7 +18726,7 @@ FName UMaterialExpressionDistanceToNearestSurface::GetInputName(int32 InputIndex
 {
 	if (GetInput(InputIndex) == &Position)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -18734,7 +18756,7 @@ int32 UMaterialExpressionDistanceToNearestSurface::Compile(class FMaterialCompil
 	}
 	else 
 	{
-		PositionArg = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
 	return Compiler->DistanceToNearestSurface(PositionArg, WorldPositionOriginType);
@@ -18754,7 +18776,7 @@ FName UMaterialExpressionDistanceFieldGradient::GetInputName(int32 InputIndex) c
 {
 	if (GetInput(InputIndex) == &Position)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -18784,7 +18806,7 @@ int32 UMaterialExpressionDistanceFieldGradient::Compile(class FMaterialCompiler*
 	}
 	else 
 	{
-		PositionArg = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
 	return Compiler->DistanceFieldGradient(PositionArg, WorldPositionOriginType);
@@ -18803,7 +18825,7 @@ FName UMaterialExpressionDistanceFieldApproxAO::GetInputName(int32 InputIndex) c
 {
 	if (GetInput(InputIndex) == &Position)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -18833,7 +18855,7 @@ int32 UMaterialExpressionDistanceFieldApproxAO::Compile(class FMaterialCompiler*
 	}
 	else
 	{
-		PositionArg = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
 	int32 NormalArg = INDEX_NONE;
@@ -18867,7 +18889,7 @@ FName UMaterialExpressionSamplePhysicsVectorField::GetInputName(int32 InputIndex
 {
 	if (GetInput(InputIndex) == &WorldPosition)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -18897,7 +18919,7 @@ int32 UMaterialExpressionSamplePhysicsVectorField::Compile(class FMaterialCompil
 	}
 	else
 	{
-		PositionArg = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
 	return Compiler->SamplePhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Vector, static_cast<uint8>(FieldTarget));
@@ -18916,7 +18938,7 @@ FName UMaterialExpressionSamplePhysicsScalarField::GetInputName(int32 InputIndex
 {
 	if (GetInput(InputIndex) == &WorldPosition)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -18946,7 +18968,7 @@ int32 UMaterialExpressionSamplePhysicsScalarField::Compile(class FMaterialCompil
 	}
 	else
 	{
-		PositionArg = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
 	return Compiler->SamplePhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Scalar, static_cast<uint8>(FieldTarget));
@@ -18965,7 +18987,7 @@ FName UMaterialExpressionSamplePhysicsIntegerField::GetInputName(int32 InputInde
 {
 	if (GetInput(InputIndex) == &WorldPosition)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -18995,7 +19017,7 @@ int32 UMaterialExpressionSamplePhysicsIntegerField::Compile(class FMaterialCompi
 	}
 	else
 	{
-		PositionArg = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
 	return Compiler->SamplePhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Integer, static_cast<uint8>(FieldTarget));
@@ -19696,7 +19718,7 @@ FName UMaterialExpressionAtmosphericFogColor::GetInputName(int32 InputIndex) con
 {
 	if (GetInput(InputIndex) == &WorldPosition)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -20113,7 +20135,7 @@ FName UMaterialExpressionSkyAtmosphereLightIlluminance::GetInputName(int32 Input
 {
 	if (GetInput(InputIndex) == &WorldPosition)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -20142,7 +20164,7 @@ int32 UMaterialExpressionSkyAtmosphereLightIlluminance::Compile(class FMaterialC
 	}
 	else
 	{
-		WorldPositionInput = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		WorldPositionInput = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 	return Compiler->SkyAtmosphereLightIlluminance(WorldPositionInput, WorldPositionOriginType, LightIndex);
 }
@@ -20244,7 +20266,7 @@ FName UMaterialExpressionSkyAtmosphereAerialPerspective::GetInputName(int32 Inpu
 {
 	if (GetInput(InputIndex) == &WorldPosition)
 	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
+		return UE::MaterialTranslatorUtils::GetWorldPositionInputName(WorldPositionOriginType);
 	}
 
 	return Super::GetInputName(InputIndex);
@@ -20273,7 +20295,7 @@ int32 UMaterialExpressionSkyAtmosphereAerialPerspective::Compile(class FMaterial
 	}
 	else
 	{
-		WorldPositionInput = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+		WorldPositionInput = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 	return Compiler->SkyAtmosphereAerialPerspective(WorldPositionInput, WorldPositionOriginType);
 }

@@ -7,7 +7,10 @@
 #if WITH_EDITOR
 
 namespace MIR::Internal {
- 
+
+// Returns the material value tpye of the specified UTexture or URuntimeVirtualTexture.
+EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
+
 //
 EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialValueType Type);
 
