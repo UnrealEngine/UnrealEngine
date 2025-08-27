@@ -41,9 +41,17 @@ public:
 	UFUNCTION(BlueprintCallable, FieldNotify, DisplayName = "Get Input Viewmodels", Category = "MetaSound Viewmodel")
 	UE_API virtual TArray<UMetaSoundInputViewModel*> GetInputViewModels() const;
 
-	// Contains MetaSound Output ViewModels for each output of the initialized MetaSound.
+	// Returns the input viewmodel with the given name if it exists, else returns nullptr.
+	UFUNCTION(BlueprintCallable, DisplayName = "Find Input Viewmodel", Category = "MetaSound Viewmodel")
+	UE_API UMetaSoundInputViewModel* FindInputViewModel(const FName InputViewModelName) const;
+
+	// Contains MetaSound Output Viewmodels for each output of the initialized MetaSound.
 	UFUNCTION(BlueprintCallable, FieldNotify, DisplayName = "Get Output Viewmodels", Category = "MetaSound Viewmodel")
 	UE_API virtual TArray<UMetaSoundOutputViewModel*> GetOutputViewModels() const;
+
+	// Returns the output viewmodel with the given name if it exists, else returns nullptr.
+	UFUNCTION(BlueprintCallable, DisplayName = "Find Output Viewmodel", Category = "MetaSound Viewmodel")
+	UE_API UMetaSoundOutputViewModel* FindOutputViewModel(const FName OutputViewModelName) const;
 
 	// Initializes the viewmodel using the given MetaSound asset.
 	UFUNCTION(BlueprintCallable, DisplayName = "Initialize MetaSound", Category = "Audio|MetaSound Viewmodel")

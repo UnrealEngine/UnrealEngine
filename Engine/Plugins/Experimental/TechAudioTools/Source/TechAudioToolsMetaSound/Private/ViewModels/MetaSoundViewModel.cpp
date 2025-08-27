@@ -18,11 +18,21 @@ TArray<UMetaSoundInputViewModel*> UMetaSoundViewModel::GetInputViewModels() cons
 	return InputViewModelsArray;
 }
 
+UMetaSoundInputViewModel* UMetaSoundViewModel::FindInputViewModel(const FName InputViewModelName) const
+{
+	return InputViewModels.FindRef(InputViewModelName);
+}
+
 TArray<UMetaSoundOutputViewModel*> UMetaSoundViewModel::GetOutputViewModels() const
 {
 	TArray<TObjectPtr<UMetaSoundOutputViewModel>> OutputViewModelsArray;
 	OutputViewModels.GenerateValueArray(OutputViewModelsArray);
 	return OutputViewModelsArray;
+}
+
+UMetaSoundOutputViewModel* UMetaSoundViewModel::FindOutputViewModel(const FName OutputViewModelName) const
+{
+	return OutputViewModels.FindRef(OutputViewModelName);
 }
 
 void UMetaSoundViewModel::InitializeMetaSound(const TScriptInterface<IMetaSoundDocumentInterface> InMetaSound)
@@ -219,7 +229,7 @@ void UMetaSoundViewModel::SetOutputIsConstructorPin(const FName& OutputName, con
 
 void UMetaSoundViewModel::OnInputAdded(const FName VertexName, FName DataType)
 {
-	if (Builder)
+	if (Builder && !InputViewModels.Contains(VertexName))
 	{
 		const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
@@ -289,7 +299,7 @@ void UMetaSoundViewModel::OnInputIsConstructorPinChanged(const FName VertexName,
 
 void UMetaSoundViewModel::OnOutputAdded(const FName VertexName, FName DataType)
 {
-	if (Builder)
+	if (Builder && !OutputViewModels.Contains(VertexName))
 	{
 		const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
