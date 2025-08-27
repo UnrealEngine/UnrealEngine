@@ -62,8 +62,12 @@ public:
 	DECLARE_DELEGATE(FNewProjectScreenRequested)
 
 	SLATE_BEGIN_ARGS(SProjectBrowser)
+		: _ShowHeaderBar(true)
+		, _AllowScrolling(true)
 	{}
-	SLATE_ARGUMENT(FProjectSelectionChanged, OnSelectionChanged);
+		SLATE_ARGUMENT(bool, ShowHeaderBar)
+		SLATE_ARGUMENT(bool, AllowScrolling)
+		SLATE_ARGUMENT(FProjectSelectionChanged, OnSelectionChanged);
 	SLATE_END_ARGS()
 
 public:

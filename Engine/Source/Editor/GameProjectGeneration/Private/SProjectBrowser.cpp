@@ -378,6 +378,10 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 		.OnContextMenuOpening(this, &SProjectBrowser::OnGetContextMenuContent)
 		.OnMouseButtonDoubleClick(this, &SProjectBrowser::HandleProjectItemDoubleClick)
 		.OnSelectionChanged(this, &SProjectBrowser::HandleProjectViewSelectionChanged)
+		.AllowOverscroll(InArgs._AllowScrolling ? EAllowOverscroll::Yes : EAllowOverscroll::No)
+		.ConsumeMouseWheel(InArgs._AllowScrolling ? EConsumeMouseWheel::Always : EConsumeMouseWheel::Never)
+		.ScrollbarVisibility(InArgs._AllowScrolling ? EVisibility::Visible : EVisibility::Collapsed)
+		.WheelScrollMultiplier(InArgs._AllowScrolling ? GetGlobalScrollAmount() : 0.f)
 		.ItemHeight(ProjectBrowserDefs::ProjectTileHeight+9)
 		.ItemWidth(ProjectBrowserDefs::ProjectTileWidth+9);
 
@@ -430,7 +434,9 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(SHorizontalBox)	
+			SNew(SHorizontalBox)
+			.Visibility(InArgs._ShowHeaderBar ? EVisibility::Visible : EVisibility::Collapsed)
+
 			+ SHorizontalBox::Slot()
 			.Padding(FMargin(0, 0, 5.f, 5))
 			.VAlign(VAlign_Center)

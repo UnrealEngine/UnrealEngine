@@ -73,6 +73,7 @@ public:
 		void SetupSourceControlStyles();
 		void SetupAutomationStyles();
 		void SetupUMGEditorStyles();
+		void SetupHomeScreenStyles();
 		void SetupMyBlueprintStyles();
 		void SetupStatusBarStyle();
 		void SetupColorPickerStyle();

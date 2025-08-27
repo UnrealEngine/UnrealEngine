@@ -58,7 +58,10 @@ public:
 
 	/** Creates a new class dialog for creating classes based on the passed-in class. */
 	virtual TSharedRef<class SWidget> CreateNewClassDialog(const UClass* InClass);
-	
+
+	/** Creates the project browser widget */
+	virtual TSharedRef<class SWidget> CreateProjectBrowser(bool bInShowHeaderBar = true, bool bInAllowScrolling = true);
+
 	/** 
 	 * Opens a dialog to add code files to the current project. 
 	 *

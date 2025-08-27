@@ -18,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "SNewClassDialog.h"
+#include "SProjectBrowser.h"
 #include "SProjectDialog.h"
 #include "Styling/SlateBrush.h"
 #include "TemplateCategory.h"
@@ -65,6 +66,11 @@ TSharedRef<class SWidget> FGameProjectGenerationModule::CreateGameProjectDialog(
 TSharedRef<class SWidget> FGameProjectGenerationModule::CreateNewClassDialog(const UClass* InClass)
 {
 	return SNew(SNewClassDialog).Class(InClass);
+}
+
+TSharedRef<SWidget> FGameProjectGenerationModule::CreateProjectBrowser(bool bInShowHeaderBar, bool bInAllowScrolling)
+{
+	return SNew(SProjectBrowser).ShowHeaderBar(bInShowHeaderBar).AllowScrolling(bInAllowScrolling);
 }
 
 void FGameProjectGenerationModule::OpenAddCodeToProjectDialog(const FAddToProjectConfig& Config)

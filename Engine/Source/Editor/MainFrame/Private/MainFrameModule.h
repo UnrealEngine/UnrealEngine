@@ -13,6 +13,10 @@
 #include "Misc/CompilationResult.h"
 #include "Interfaces/IEditorMainFrameProvider.h"
 
+class SWebBrowser;
+class IWebBrowserWindow;
+class UHomeScreenWeb;
+
 /** 
  * Utility class, which hooks into the editor's main window startup and 
  * supplies a project dialog window if the project hasn't been set. 
@@ -243,6 +247,9 @@ private:
 	// Handles launching code accessor
 	void HandleCodeAccessorLaunching( );
 
+	// Spawns the home screen tab
+	TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
+
 	// Reset delegate
 	void ClearDelayedShowMainFrameDelegate()
 	{
@@ -306,4 +313,13 @@ private:
 
 	// Set to true if we are in the middle of recreating the default layout because a previous load attempt failed
 	bool bIsReCreatingDefaultLayoutAsFallback = false;
+
+	// Bridge object for browser navigation
+	static TStrongObjectPtr<UHomeScreenWeb> WebObject;
+
+	// Web browser window instance
+	static TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
+
+	// Web browser widget instance
+	static TSharedPtr<SWebBrowser> WebBrowser;
 };

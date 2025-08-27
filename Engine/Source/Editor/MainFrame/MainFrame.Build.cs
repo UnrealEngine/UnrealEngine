@@ -21,6 +21,7 @@ public class MainFrame : ModuleRules
 				"ApplicationCore",
 				"Engine",
 				"EngineSettings",
+				"HTTP",
 				"InputCore",
 				"RHI",
 				"RenderCore",
@@ -45,6 +46,7 @@ public class MainFrame : ModuleRules
 				"InterchangeCore",
 				"InterchangeEngine",
 				"ToolWidgets",
+				"WebBrowser",
 			}
 		);
 

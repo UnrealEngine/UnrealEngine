@@ -36,8 +36,65 @@
 #include "ProfilingDebugging/StallDetector.h"
 #include "Interfaces/IEditorMainFrameProvider.h"
 
+// HomeScreen Includes
+#include "HomeScreen/HomeScreenWeb.h"
+#include "HomeScreen/SHomeScreen.h" 
+#include "IWebBrowserSingleton.h"
+#include "IWebBrowserWindow.h"
+#include "SWebBrowser.h"
+#include "ToolMenus.h"
+#include "WebBrowserModule.h"
+#include "Widgets/Docking/SDockTab.h"
+
 DEFINE_LOG_CATEGORY(LogMainFrame);
 #define LOCTEXT_NAMESPACE "FMainFrameModule"
+
+#if WITH_EDITOR
+TStrongObjectPtr<UHomeScreenWeb> FMainFrameModule::WebObject = nullptr;
+TSharedPtr<IWebBrowserWindow> FMainFrameModule::WebBrowserWindow = nullptr;
+TSharedPtr<SWebBrowser> FMainFrameModule::WebBrowser = nullptr;
+#endif
+
+namespace UE::Editor::HomeScreen
+{
+	static FAutoConsoleVariable CVarEnableHomeScreen(
+	TEXT("HomeScreen.EnableHomeScreen"),
+	false,
+	TEXT("Whether or not to enable the new HomeScreen.")
+);
+
+	void SetEnableHomeScreenFromCmdLine()
+	{
+		const auto OriginalCmdLine = FCommandLine::GetOriginal();
+		FString OutValue;
+		if (FParse::Value(OriginalCmdLine, TEXT("-HomeScreen.EnableHomeScreen="), OutValue); OutValue == TEXT("1"))
+		{
+			CVarEnableHomeScreen->Set(true);
+		}
+	}
+
+	static FDelayedAutoRegisterHelper EnableHomeScreenCVarRegistration(
+		EDelayedRegisterRunPhase::FileSystemReady,
+		[]()
+		{
+			SetEnableHomeScreenFromCmdLine();
+		});
+
+	static bool IsHomeScreenEnabled()
+	{
+		static bool bIsHomeScreenEnabled = false;
+		UE_CALL_ONCE([&]()
+		{
+			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("HomeScreen.EnableHomeScreen")))
+			{
+				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
+				bIsHomeScreenEnabled = CVar->GetBool();
+			}
+		});
+
+		return bIsHomeScreenEnabled;
+	}
+}
 
 static FAutoConsoleCommand ResizeMainFrameCommand(
 	TEXT("Editor.ResizeMainFrame"),
@@ -616,12 +673,40 @@ void FMainFrameModule::StartupModule( )
 	HotReloadModule.OnModuleCompilerFinished().AddRaw( this, &FMainFrameModule::HandleLevelEditorModuleCompileFinished );
 	FCoreUObjectDelegates::ReloadCompleteDelegate.AddRaw( this, &FMainFrameModule::HandleReloadFinished );
 
-#if WITH_EDITOR
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 	SourceCodeAccessModule.OnLaunchingCodeAccessor().AddRaw( this, &FMainFrameModule::HandleCodeAccessorLaunching );
 	SourceCodeAccessModule.OnDoneLaunchingCodeAccessor().AddRaw( this, &FMainFrameModule::HandleCodeAccessorLaunched );
 	SourceCodeAccessModule.OnOpenFileFailed().AddRaw( this, &FMainFrameModule::HandleCodeAccessorOpenFileFailed );
-#endif
+
+	// HomeScreen Registration
+		if (UE::Editor::HomeScreen::IsHomeScreenEnabled())
+    	{
+    		FGlobalTabmanager::Get()->RegisterTabSpawner(
+    			"HomeScreen", FOnSpawnTab::CreateRaw(this, &FMainFrameModule::SpawnHomeScreenWindow))
+    			.SetAutoGenerateMenuEntry(false)
+    			.SetMenuType(ETabSpawnerMenuType::Hidden)
+    			.SetDisplayName(FText::GetEmpty());
+    
+    		// Register menu extension
+    		UToolMenus::RegisterStartupCallback(
+    			FSimpleMulticastDelegate::FDelegate::CreateLambda([] ()
+    				{
+    					UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools");
+    
+    					FToolMenuSection& Section = Menu->AddSection("HomeScreenSection", FText::FromString("Home Screen"));
+    					Section.AddMenuEntry(
+    						"HomeScreen",
+    						FText::FromString("Home Screen"),
+    						FText::FromString("Opens the Home Screen tab"),
+    						FSlateIcon(FAppStyle::GetAppStyleSetName(), "HomeScreen.Home"),
+    						FUIAction(FExecuteAction::CreateLambda([] ()
+    							{
+    								FGlobalTabmanager::Get()->TryInvokeTab(FTabId("HomeScreen"));
+    							}))
+    					);
+    				})
+    		);
+    	}
 
 	ModuleCompileStartTime = 0.0f;
 
@@ -653,7 +738,6 @@ void FMainFrameModule::ShutdownModule( )
 		HotReloadModule.OnModuleCompilerFinished().RemoveAll( this );
 	}
 
-#if WITH_EDITOR
 	if(FModuleManager::Get().IsModuleLoaded("SourceCodeAccess"))
 	{
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::GetModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
@@ -661,8 +745,11 @@ void FMainFrameModule::ShutdownModule( )
 		SourceCodeAccessModule.OnDoneLaunchingCodeAccessor().RemoveAll( this );
 		SourceCodeAccessModule.OnOpenFileFailed().RemoveAll( this );
 	}
-#endif
 
+	// Clean up static object/widget used for the HomeScreen Tab
+	WebObject.Reset();
+	WebBrowserWindow.Reset();
+	WebBrowser.Reset();
 	ProjectDialogProvider.UnRegister();
 }
 
@@ -864,6 +951,54 @@ void FMainFrameModule::HandleCodeAccessorLaunching()
 	CodeAccessorNotificationPtr.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
 }
 
+TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs)
+{
+	if (!WebObject.IsValid())
+	{
+		WebObject = TStrongObjectPtr(NewObject<UHomeScreenWeb>());
+	}
+
+	if (!WebBrowserWindow.IsValid())
+	{
+		IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+		if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserModuleNotAvailable", "Failed to load the plugin. Please enable Web WebBrowserWindow in the plugin manager to use the Web Panels."));
+		}
+		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
+
+		FCreateBrowserWindowSettings WindowSettings;
+		WindowSettings.InitialURL = TEXT("https://editor-website.ol.epicgames.net/en-US");
+		WindowSettings.bUseTransparency = true;
+		WindowSettings.BrowserFrameRate = 60;
+
+		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+	}
+
+	if (!WebBrowser.IsValid())
+	{
+		SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
+		.ShowControls(false)
+		.SupportsTransparency(true)
+		.ShowControls(false)
+		.ShowAddressBar(false);
+
+		constexpr bool bIsPermanent = true;
+		WebBrowser->BindUObject(TEXT("uebridge"), WebObject.Get(), bIsPermanent);
+		WebBrowserWindow->Reload();
+	}
+
+	TSharedRef<SDockTab> HomeScreenTab = SNew(SDockTab)
+	.TabRole(ETabRole::MajorTab)
+	.IconColor(FStyleColors::White.GetSpecifiedColor())
+	.ContentPadding(FMargin(0));
+
+	HomeScreenTab->SetTabIcon(FAppStyle::Get().GetBrush("HomeScreen.Home"));
+
+	HomeScreenTab->SetContent(SNew(SHomeScreen, WebBrowser, TWeakObjectPtr(WebObject.Get())));
+
+	return HomeScreenTab;
+}
 
 void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)
 {
