@@ -53,7 +53,7 @@ void SSequenceValidatorResultEntry::Construct(const FArguments& InArgs)
 
 	TSharedPtr<FSequenceValidationResult> Item = WeakItem.Pin();
 
-	if (Item->GetChildren().Num() > 0)
+	if (Item && Item->GetChildren().Num() > 0)
 	{
 		if (!ResultBox)
 		{
