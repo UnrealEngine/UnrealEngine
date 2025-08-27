@@ -680,6 +680,9 @@ struct FRigPhysicsJointData
 
 	friend FArchive& operator<<(FArchive& Ar, FRigPhysicsJointData& Data);
 
+	UPROPERTY(EditAnywhere, Category = Joint)
+	bool bEnabled = true;
+
 	// The auto-calculated offset of the parent frame from the parent body places it at the 
 	// location of the child body relative to the parent body in the initial pose.
 	UPROPERTY(EditAnywhere, Category = Joint)

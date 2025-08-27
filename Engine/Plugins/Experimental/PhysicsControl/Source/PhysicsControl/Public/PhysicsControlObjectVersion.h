@@ -36,6 +36,7 @@ struct FPhysicsControlObjectVersion
 		ControlRigBodyIncludeInChecksForReset,
 		ControlRigWorldCollision,
 		ControlRigCentreOfMassNudge,
+		ControlRigJointEnabled,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

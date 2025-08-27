@@ -94,6 +94,10 @@ FArchive& operator <<(FArchive& Ar, FAngularDriveConstraint& Data)
 //======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsJointData& Data)
 {
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigJointEnabled)
+	{
+		Ar << Data.bEnabled;
+	}
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) < FPhysicsControlObjectVersion::ControlRigSeparateOutJointFromBody)
 	{
 		bool bEnable;

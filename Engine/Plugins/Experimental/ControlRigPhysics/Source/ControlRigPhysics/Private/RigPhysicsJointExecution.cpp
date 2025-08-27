@@ -83,6 +83,21 @@ FRigUnit_HierarchyGetJointData_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetJointEnabled_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		Component->JointData.bEnabled = bEnabled;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetJointDriveData_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

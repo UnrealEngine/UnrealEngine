@@ -385,23 +385,6 @@ static void SetCommonProperties(const FRigPhysicsCollisionShape& Shape, FKShapeE
 }
 
 //======================================================================================================================
-static Chaos::EJointMotionType GetMotionTypeFromLimitValue(const float Value)
-{
-	if (Value > 0.0f)
-	{
-		return Chaos::EJointMotionType::Limited;
-	}
-	else if (Value < 0.0f)
-	{
-		return Chaos::EJointMotionType::Free;
-	}
-	else
-	{
-		return Chaos::EJointMotionType::Locked;
-	}
-}
-
-//======================================================================================================================
 static bool CreateGeometry(
 	const FRigPhysicsCollision&               Collision,
 	const FRigPhysicsDynamics*                Dynamics,
@@ -1092,9 +1075,12 @@ void FRigPhysicsSimulation::UpdateJointPrePhysics(
 		const FRigPhysicsJointData& JointData = PhysicsJointComponent->JointData;
 		const FRigPhysicsDriveData& DriveData = PhysicsJointComponent->DriveData;
 
+		Constraint->SetConstraintEnabled(JointData.bEnabled);
+
 		Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
 		ImmediatePhysics::UpdateJointSettingsFromLinearDriveConstraint(DriveData.LinearDriveConstraint, Settings);
 		ImmediatePhysics::UpdateJointSettingsFromAngularDriveConstraint(DriveData.AngularDriveConstraint, Settings);
+
 		Constraint->SetSettings(Settings);
 
 		// Now set the actual target

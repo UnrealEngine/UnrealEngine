@@ -106,6 +106,27 @@ struct FRigUnit_HierarchyGetJointData : public FRigUnit_PhysicsBase
 	FRigPhysicsJointData JointData;
 };
 
+USTRUCT(meta = (DisplayName = "Set Physics Joint Enabled", Varying))
+struct FRigUnit_HierarchySetJointEnabled : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetJointEnabled()
+	{
+		PhysicsJointComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsJointComponentKey.Name = FRigPhysicsJointComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey;
+
+	UPROPERTY(meta = (Input))
+	bool bEnabled;
+};
+
 // Sets the joint drive for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Drive Properties", Varying))
 struct FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
@@ -171,7 +192,6 @@ struct FRigUnit_HierarchySetJointDriveUseSkeletalAnimation : public FRigUnit_Phy
 	UPROPERTY(meta = (Input))
 	bool bUseSkeletalAnimation = true;
 };
-
 
 // Helper to simplify creation of joint data for a typical articulation (i.e. locked linear motion,
 // but with an angular limit)
