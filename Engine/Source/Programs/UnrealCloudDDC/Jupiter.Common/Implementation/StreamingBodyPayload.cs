@@ -198,9 +198,16 @@ namespace Jupiter.Common.Implementation
 		public async Task<IBufferedPayload> CreateFromStreamAsync(Stream s, long contentLength, string debugPrefix, CancellationToken cancellationToken)
 		{
 			// blob is small enough to fit into memory we just read it as is
-			if (contentLength < _options.CurrentValue.MemoryBufferSize)
+			try
 			{
-				return await MemoryBufferedPayload.CreateAsync(_tracer, s, cancellationToken);
+				if (contentLength < _options.CurrentValue.MemoryBufferSize)
+				{
+					return await MemoryBufferedPayload.CreateAsync(_tracer, s, cancellationToken);
+				}
+			}
+			catch (OutOfMemoryException)
+			{
+				// if we fail to allocate the memory buffered payload we fallback to backing it on the filesystem
 			}
 
 			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, cancellationToken);
