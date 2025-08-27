@@ -1,5 +1,5 @@
 // Copyright Epic Games Tools LLC
-//   Licenced under the Unreal Engine EULA 
+//   Licenced under the Unreal Engine EULA
 
 #include "BinkMovieStreamer.h"
 
@@ -16,14 +16,14 @@
 
 DEFINE_LOG_CATEGORY(LogBinkMoviePlayer);
 
-FBinkMovieStreamer::FBinkMovieStreamer() 
+FBinkMovieStreamer::FBinkMovieStreamer()
 	: bnk()
 {
 	MovieViewport = MakeShareable(new FMovieViewport());
 	PlaybackType = MT_Normal;
 }
 
-FBinkMovieStreamer::~FBinkMovieStreamer() 
+FBinkMovieStreamer::~FBinkMovieStreamer()
 {
 	CloseMovie();
 	Cleanup();
@@ -32,50 +32,49 @@ FBinkMovieStreamer::~FBinkMovieStreamer()
 	TextureFreeList.Empty();
 }
 
-bool FBinkMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMoviePlaybackType> inPlaybackType) 
+bool FBinkMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMoviePlaybackType> inPlaybackType)
 {
-	if (MoviePaths.Num() == 0) 
+	if (MoviePaths.Num() == 0)
 	{
 		return false;
 	}
 	MovieIndex = -1;
 	PlaybackType = inPlaybackType;
 	StoredMoviePaths = MoviePaths;
-	OpenNextMovie();
-	return true;
+	return OpenNextMovie();
 }
 
-FString FBinkMovieStreamer::GetMovieName() 
+FString FBinkMovieStreamer::GetMovieName()
 {
 	return StoredMoviePaths.IsValidIndex(MovieIndex) ? StoredMoviePaths[MovieIndex] : TEXT("");
 }
 
-bool FBinkMovieStreamer::IsLastMovieInPlaylist() 
+bool FBinkMovieStreamer::IsLastMovieInPlaylist()
 {
 	return MovieIndex == StoredMoviePaths.Num() -1;
 }
 
-void FBinkMovieStreamer::ForceCompletion() 
+void FBinkMovieStreamer::ForceCompletion()
 {
 	CloseMovie();
 }
 
-bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime) 
+bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
 	// Loops through all movies while not valid
-	if (!bnk) 
+	if (!bnk)
 	{
 		CloseMovie();
-		if (MovieIndex < StoredMoviePaths.Num() - 1) 
+		if (MovieIndex < StoredMoviePaths.Num() - 1)
 		{
 			OpenNextMovie();
-		} 
-		else if (PlaybackType != MT_Normal) 
+		}
+		else if (PlaybackType != MT_Normal)
 		{
 			MovieIndex = PlaybackType == MT_LoadingLoop ? StoredMoviePaths.Num() - 2 : -1;
 			OpenNextMovie();
-		} 
-		else 
+		}
+		else
 		{
 			return true;
 		}
@@ -83,35 +82,35 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 
 	BINKPLUGININFO bpinfo = {};
 	BinkPluginInfo(bnk, &bpinfo);
-	if (bpinfo.PlaybackState == 3) 
+	if (bpinfo.PlaybackState == 3)
 	{
 		CloseMovie();
-		if (MovieIndex < StoredMoviePaths.Num() - 1) 
+		if (MovieIndex < StoredMoviePaths.Num() - 1)
 		{
 			OpenNextMovie();
-		} 
-		else if (PlaybackType != MT_Normal) 
+		}
+		else if (PlaybackType != MT_Normal)
 		{
 			MovieIndex = PlaybackType == MT_LoadingLoop ? StoredMoviePaths.Num() - 2 : -1;
 			OpenNextMovie();
-		} 
-		else 
+		}
+		else
 		{
 			return true;
 		}
 	}
-	if (!bnk) 
+	if (!bnk)
 	{
 		return false;
 	}
 
 	FSlateTexture2DRHIRef* CurrentTexture = Texture.Get();
-	if(CurrentTexture) 
+	if(CurrentTexture)
 	{
-		FVector2D destUpperLeft = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationUpperLeft; 
+		FVector2D destUpperLeft = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationUpperLeft;
 		FVector2D destLowerRight = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationLowerRight;
 
-		if( !CurrentTexture->IsInitialized() ) 
+		if( !CurrentTexture->IsInitialized() )
 		{
 			CurrentTexture->InitResource(RHICmdList);
 		}
@@ -171,22 +170,22 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		BinkPluginProcessBinks(0);
 		BinkPluginDraw(1, 0);
 
-		MovieViewport->SetTexture(Texture);	
+		MovieViewport->SetTexture(Texture);
 	}
 
 	return false;
 }
 
-void FBinkMovieStreamer::Cleanup() 
+void FBinkMovieStreamer::Cleanup()
 {
 	FlushRenderingCommands();
-	for( int32 TextureIndex = 0; TextureIndex < TextureFreeList.Num(); ++TextureIndex ) 
+	for( int32 TextureIndex = 0; TextureIndex < TextureFreeList.Num(); ++TextureIndex )
 	{
 		BeginReleaseResource( TextureFreeList[TextureIndex].Get() );
 	}
 }
 
-bool FBinkMovieStreamer::OpenNextMovie() 
+bool FBinkMovieStreamer::OpenNextMovie()
 {
 	MovieIndex++;
 	check(StoredMoviePaths.Num() > 0 && MovieIndex < StoredMoviePaths.Num());
@@ -201,11 +200,11 @@ bool FBinkMovieStreamer::OpenNextMovie()
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-	FString MoviePathTbl[] = 
+	FString MoviePathTbl[] =
 	{
 		StoredMoviePaths[MovieIndex] + TEXT(".bk2")
 	};
-	for (int i = 0; i < sizeof(MoviePathTbl) / sizeof(MoviePathTbl[0]) && !bnk; ++i) 
+	for (int i = 0; i < sizeof(MoviePathTbl) / sizeof(MoviePathTbl[0]) && !bnk; ++i)
 	{
 		FString FullMoviePath = BINKMOVIEPATH + MoviePathTbl[i];
 #if PLATFORM_ANDROID
@@ -217,9 +216,9 @@ bool FBinkMovieStreamer::OpenNextMovie()
 		int64 FileOffset = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*FullMoviePath);
 		FString FileRootPath = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*FullMoviePath);
 
-		if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*FullMoviePath)) 
+		if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*FullMoviePath))
 		{
-			if (JNIEnv* env = FAndroidApplication::GetJavaEnv()) 
+			if (JNIEnv* env = FAndroidApplication::GetJavaEnv())
 			{
 				extern struct android_app* GNativeAndroidApp;
 				jclass clazz = env->GetObjectClass(GNativeAndroidApp->activity->clazz);
@@ -231,27 +230,27 @@ bool FBinkMovieStreamer::OpenNextMovie()
 				env->ReleaseStringUTFChars((jstring)result, apkPath);
 			}
 		}
-		else 
+		else
 		{
 			bnk = BinkPluginOpen(TCHAR_TO_ANSI(*FileRootPath), soundTrack, soundTrackStart, bufferMode, FileOffset);
 		}
 #else
 		FString ExternalPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FullMoviePath);
-		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ExternalPath)) 
+		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ExternalPath))
 		{
-#if PLATFORM_WINDOWS 
+#if PLATFORM_WINDOWS
 			bnk = BinkPluginOpenUTF16((unsigned short*)*ExternalPath, soundTrack, soundTrackStart, bufferMode, 0);
 #else
 			bnk = BinkPluginOpen(TCHAR_TO_ANSI(*ExternalPath), soundTrack, soundTrackStart, bufferMode, 0);
 #endif
 		}
-		if (!bnk) 
+		if (!bnk)
 		{
 			FString CookPath = *BinkUE4CookOnTheFlyPath(FPaths::ConvertRelativePathToFull(BINKMOVIEPATH), *MoviePathTbl[i]);
 			ExternalPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FullMoviePath);
-			if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ExternalPath)) 
+			if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ExternalPath))
 			{
-#if PLATFORM_WINDOWS 
+#if PLATFORM_WINDOWS
 				bnk = BinkPluginOpenUTF16((unsigned short *)*ExternalPath, soundTrack, soundTrackStart, bufferMode, 0);
 #else
 				bnk = BinkPluginOpen(TCHAR_TO_ANSI(*ExternalPath), soundTrack, soundTrackStart, bufferMode, 0);
@@ -260,7 +259,7 @@ bool FBinkMovieStreamer::OpenNextMovie()
 		}
 #endif
 	}
-	if (!bnk) 
+	if (!bnk)
 	{
 		return false;
 	}
@@ -271,30 +270,30 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	VideoDimensions.X = bpinfo.Width;
 	VideoDimensions.Y = bpinfo.Height;
 
-	if( VideoDimensions.X > 0 && VideoDimensions.Y > 0 ) 
+	if( VideoDimensions.X > 0 && VideoDimensions.Y > 0 )
 	{
 		EPixelFormat pixelFmt = bink_force_pixel_format == PF_Unknown ? (EPixelFormat)GetDefault<UBinkMoviePlayerSettings>()->BinkPixelFormat : bink_force_pixel_format;
-		if( TextureFreeList.Num() > 0 ) 
+		if( TextureFreeList.Num() > 0 )
 		{
 			Texture = TextureFreeList.Pop();
 
-			if( Texture->GetWidth() != VideoDimensions.X || Texture->GetHeight() != VideoDimensions.Y ) 
+			if( Texture->GetWidth() != VideoDimensions.X || Texture->GetHeight() != VideoDimensions.Y )
 			{
 				FSlateTexture2DRHIRef *ref = Texture.Get();
-				ENQUEUE_RENDER_COMMAND(UpdateMovieTexture)([ref,VideoDimensions](FRHICommandListImmediate& RHICmdList) 
+				ENQUEUE_RENDER_COMMAND(UpdateMovieTexture)([ref,VideoDimensions](FRHICommandListImmediate& RHICmdList)
 				{
 					ref->Resize( VideoDimensions.X, VideoDimensions.Y );
 				});
 			}
-		} 
-		else 
+		}
+		else
 		{
 			const bool bCreateEmptyTexture = true;
 			Texture = MakeShareable(new FSlateTexture2DRHIRef(VideoDimensions.X, VideoDimensions.Y, pixelFmt, NULL, TexCreate_RenderTargetable, bCreateEmptyTexture));
 			FSlateTexture2DRHIRef *ref = Texture.Get();
 
-			ENQUEUE_RENDER_COMMAND(InitMovieTexture)([ref](FRHICommandListImmediate& RHICmdList) 
-			{ 
+			ENQUEUE_RENDER_COMMAND(InitMovieTexture)([ref](FRHICommandListImmediate& RHICmdList)
+			{
 				ref->InitResource(RHICmdList);
 			});
 		}
@@ -302,20 +301,20 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	return true;
 }
 
-void FBinkMovieStreamer::CloseMovie() 
+void FBinkMovieStreamer::CloseMovie()
 {
-	if (GetMoviePlayer() != nullptr) 
+	if (GetMoviePlayer() != nullptr)
 	{
 		BroadcastCurrentMovieClipFinished(GetMovieName());
 	}
 
-	if (Texture.IsValid()) 
+	if (Texture.IsValid())
 	{
 		TextureFreeList.Add(Texture);
 		MovieViewport->SetTexture(NULL);
 		Texture.Reset();
 	}
-	if(bnk) 
+	if(bnk)
 	{
 		BinkPluginClose(bnk);
 		bnk = NULL;

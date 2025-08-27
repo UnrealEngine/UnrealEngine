@@ -63,9 +63,7 @@ bool FMediaFoundationMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnu
 
 	MovieViewport->SetTexture(nullptr);
 
-	OpenNextMovie();
-
-	return true;
+	return OpenNextMovie();
 }
 
 void FMediaFoundationMovieStreamer::ForceCompletion()
@@ -238,7 +236,7 @@ bool FMediaFoundationMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float 
 	return false;
 }
 
-FString FMediaFoundationMovieStreamer::GetMovieName() 
+FString FMediaFoundationMovieStreamer::GetMovieName()
 {
 	return StoredMoviePaths.IsValidIndex(MovieIndex) ? StoredMoviePaths[MovieIndex] : TEXT("");
 }
@@ -260,7 +258,7 @@ bool FMediaFoundationMovieStreamer::OpenNextMovie()
 	FString MoviePath = FPaths::ProjectContentDir() + TEXT("Movies/") + StoredMoviePaths[MovieIndex];
 
 	SampleGrabberCallback = new FSampleGrabberCallback(TextureData);
-	
+
 	VideoPlayer = new FVideoPlayer();
 	FIntPoint VideoDimensions = VideoPlayer->OpenFile(MoviePath, SampleGrabberCallback, bUseSound);
 
@@ -405,7 +403,7 @@ HRESULT FVideoPlayer::Invoke(IMFAsyncResult* AsyncResult)
 	case MESessionClosed:
 		bFinishedAndClose = true;
 		break;
-	
+
 	case MESessionTopologySet:
 		if (!SUCCEEDED(EventStatus))
 		{
@@ -455,7 +453,7 @@ HRESULT FVideoPlayer::Invoke(IMFAsyncResult* AsyncResult)
 			return S_OK;
 		}
 	}
-	
+
 	return S_OK;
 }
 
@@ -489,7 +487,7 @@ FIntPoint FVideoPlayer::OpenFile(const FString& FilePath, class FSampleGrabberCa
 		{
 			HResult = Source->QueryInterface(IID_PPV_ARGS(&MediaSource));
 			Source->Release();
-			
+
 			OutDimensions = SetPlaybackTopology(SampleGrabberCallback, bUseSound);
 		}
 		else
@@ -497,7 +495,7 @@ FIntPoint FVideoPlayer::OpenFile(const FString& FilePath, class FSampleGrabberCa
 			UE_LOG(LogWindowsMoviePlayer, Log, TEXT("Unable to load movie: %s"), *PathPlusExt );
 			MovieIsFinished.Set(1);
 		}
-		
+
 	}
 
 	return OutDimensions;
@@ -548,11 +546,11 @@ FIntPoint FVideoPlayer::SetPlaybackTopology(FSampleGrabberCallback* SampleGrabbe
 	FIntPoint OutDimensions = FIntPoint(ForceInit);
 
 	HRESULT HResult = S_OK;
-	
+
 	IMFPresentationDescriptor* PresentationDesc = NULL;
 	HResult = MediaSource->CreatePresentationDescriptor(&PresentationDesc);
 	check(SUCCEEDED(HResult));
-	
+
 	IMFTopology* Topology = NULL;
 	HResult = MFCreateTopology(&Topology);
 	check(SUCCEEDED(HResult));
@@ -579,7 +577,7 @@ FIntPoint FVideoPlayer::SetPlaybackTopology(FSampleGrabberCallback* SampleGrabbe
 
 		StreamDesc->Release();
 	}
-	
+
 	HResult = MediaSession->SetTopology(0, Topology);
 	check(SUCCEEDED(HResult));
 
@@ -594,7 +592,7 @@ FIntPoint FVideoPlayer::AddStreamToTopology(IMFTopology* Topology, IMFPresentati
 	FIntPoint OutDimensions = FIntPoint(ForceInit);
 
 	HRESULT HResult = S_OK;
-	
+
 	IMFActivate* SinkActivate = NULL;
 	{
 		IMFMediaTypeHandler* Handler = NULL;
@@ -637,7 +635,7 @@ FIntPoint FVideoPlayer::AddStreamToTopology(IMFTopology* Topology, IMFPresentati
 		}
 		else if (MajorType == MFMediaType_Video)
 		{
-			
+
 			IMFMediaType* OutputType = NULL;
 			HResult = Handler->GetCurrentMediaType(&OutputType);
 			check(SUCCEEDED(HResult));
@@ -681,21 +679,21 @@ FIntPoint FVideoPlayer::AddStreamToTopology(IMFTopology* Topology, IMFPresentati
 					check(SUCCEEDED(HResult));
 
 					VideoTrackFormat.SampleFormat = EMediaTextureSampleFormat::CharYUY2;
-					
+
 					int32 AlignedOutputX = VideoTrackFormat.OutputDim.X;
-					
-					if ((SourceVideoSubType == MFVideoFormat_H264) || (SourceVideoSubType == MFVideoFormat_H264_ES)) 
+
+					if ((SourceVideoSubType == MFVideoFormat_H264) || (SourceVideoSubType == MFVideoFormat_H264_ES))
 					{
 						AlignedOutputX = Align(AlignedOutputX, 16);
 					}
-					
+
 					int32 SampleStride = AlignedOutputX * 2; // 2 bytes per pixel
 
 					if (SampleStride < 0)
 					{
 						SampleStride = -SampleStride;
 					}
-					
+
 					VideoTrackFormat.BufferDim = FIntPoint(AlignedOutputX / 2, VideoTrackFormat.OutputDim.Y); // 2 pixels per texel
 					VideoTrackFormat.BufferStride = SampleStride;
 				}
@@ -704,7 +702,7 @@ FIntPoint FVideoPlayer::AddStreamToTopology(IMFTopology* Topology, IMFPresentati
 			HResult = InputType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
 			check(SUCCEEDED(HResult));
 			HResult = MFCreateSampleGrabberSinkActivate(InputType, SampleGrabberCallback, &SinkActivate);
-		
+
 			check(SUCCEEDED(HResult));
 			SAFE_RELEASE(InputType);
 
@@ -715,7 +713,7 @@ FIntPoint FVideoPlayer::AddStreamToTopology(IMFTopology* Topology, IMFPresentati
 
 		SAFE_RELEASE(Handler);
 	}
-	
+
 	IMFTopologyNode* SourceNode = NULL;
 	{
 		HResult = MFCreateTopologyNode(MF_TOPOLOGY_SOURCESTREAM_NODE, &SourceNode);
@@ -729,7 +727,7 @@ FIntPoint FVideoPlayer::AddStreamToTopology(IMFTopology* Topology, IMFPresentati
 		HResult = Topology->AddNode(SourceNode);
 		check(SUCCEEDED(HResult));
 	}
-	
+
 	IMFTopologyNode* OutputNode = NULL;
 	{
 		HResult = MFCreateTopologyNode(MF_TOPOLOGY_OUTPUT_NODE, &OutputNode);
