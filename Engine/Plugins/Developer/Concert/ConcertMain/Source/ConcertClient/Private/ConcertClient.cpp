@@ -1084,7 +1084,10 @@ void FConcertClient::StopDiscovery()
 		return;
 	}
 
-	ServerDiscoveryThread->Stop();
+	if (ServerDiscoveryThread)
+	{
+		ServerDiscoveryThread->Stop();		
+	}
 	
 	if (DiscoveryTick.IsValid())
 	{
