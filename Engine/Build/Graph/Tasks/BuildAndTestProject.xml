@@ -190,7 +190,7 @@
 	</Do>
 
 	<!-- Test configs -->
-	<Include Script="Inc/TestConfigs.xml"/>
+	<Include Script="Inc/TestConfigs.xml" IgnoreDuplicateIncludes="true"/>
 	<Do If="'$(TestConfigList)' == ''">
 		<Expand Name="AddTestConfig" TestConfigName=""/>
 	</Do>
