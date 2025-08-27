@@ -861,8 +861,16 @@ int64 LLMMallocTotal = 0;
 void* LLMAlloc(size_t Size)
 {
     void* Ptr = MmapWithTag(nullptr, Size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, MmapTag::LLMAlloc, 0);
-
-    LLMMallocTotal += Size;
+	if (Ptr == MAP_FAILED)
+	{
+		const int ErrNo = errno;
+		UE_LOG(LogHAL, Error, TEXT("mmap(Size=%llu) failed with errno = %d (%s)"), Size,
+			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
+	}
+	else
+	{
+		LLMMallocTotal += Size;
+	}
     
     return Ptr;
 }
