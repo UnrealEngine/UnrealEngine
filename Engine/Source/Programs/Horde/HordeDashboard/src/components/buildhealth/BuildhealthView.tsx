@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, Label, Stack, TooltipHost } from "@fluentui/react";
+import { ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, IDropdownStyles, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
 import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
@@ -95,114 +95,143 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         }
     });
 
-    const groups = Array.from(gset).sort((a, b) => a.localeCompare(b));
+    // #region -- Data Memos --
 
-    const doptions: IDropdownOption<BuildHealthOptionData>[] = [];
+    const doptions = useMemo(() => {
+        const gset: Set<string> = new Set();
 
-    groups.forEach(group => {
-        if (group !== "__nogroup") {
-            doptions.push({
-                key: `group_${group}`,
-                text: group,
-                itemType: DropdownMenuItemType.Header
-            });
-        }
+        param.items.forEach(item => gset.add(item.group ?? "__nogroup"));
 
-        param.items.forEach(item => {
-            if (item.group === group) {
-                const key = item.id;
-                doptions.push({
-                    key: key,
-                    data: item,
-                    text: item.text
+        const groups = Array.from(gset).sort((a, b) => a.localeCompare(b));
+
+        const options: IDropdownOption<BuildHealthOptionData>[] = [];
+
+        groups.forEach(group => {
+            if (group !== "__nogroup") {
+                options.push({
+                    key: `group_${group}`,
+                    text: group,
+                    itemType: DropdownMenuItemType.Header,
                 });
             }
+            param.items.forEach(item => {
+                if ((item.group ?? "__nogroup") === group) {
+                    options.push({
+                        key: item.id,
+                        text: item.text,
+                        data: item,
+                    });
+                }
+            });
         });
-    });
+
+        return options;
+    }, [param.items]);
+
+    const memoizedSelectedKeys = useMemo(() => selectedKeys, [selectedKeys]);
+
+    // #endregion -- Data Memos --
+
+    // #region -- Style Memos --
+
+    const dropdownStyles: Partial<IDropdownStyles> = useMemo(() => ({
+        dropdown: { width: 300 },
+        callout: {
+            selectors: {
+                [".ms-Callout-main"]: {
+                    padding: "4px 4px 12px 12px",
+                    overflow: "auto" as "auto",
+                },
+            },
+        },
+        dropdownItemHeader: { fontSize: 12, color: modeColors.text },
+        dropdownOptionText: { fontSize: 12 },
+        dropdownItem: {
+            minHeight: 18,
+            lineHeight: 18,
+            selectors: {
+                [".ms-Checkbox-checkbox"]: {
+                    width: 14,
+                    height: 14,
+                    fontSize: 11,
+                },
+            },
+        },
+        dropdownItemSelected: {
+            minHeight: 18,
+            lineHeight: 18,
+            backgroundColor: "inherit",
+            selectors: {
+                [".ms-Checkbox-checkbox"]: {
+                    width: 14,
+                    height: 14,
+                    fontSize: 11,
+                },
+            },
+        },
+    }), [modeColors.text]);
+
+    // #endregion -- Style Memos --
+
+    // #region -- Dropdown Callbacks --
+
+    const renderItem = useCallback((item, defaultRender) => {
+        let castedOption = item as IDropdownOption<BuildHealthOptionData>;
+        if (!castedOption || !defaultRender) return null;
+
+        if (!castedOption.data) {
+            return defaultRender(item);
+        }
+        return (
+            <TooltipHost key={`tooltip_${castedOption.text}`} content={
+                <div>
+                    <Stack>
+                        <Label>{castedOption.data?.group}</Label>
+                    </Stack>
+                    <Stack>
+                        {castedOption.text}
+                    </Stack>
+                </div>
+            }
+                directionalHint={DirectionalHint.rightCenter}
+                calloutProps={{
+                    styles: {
+                        root: { maxWidth: 600 }
+                    }
+                }}
+            >
+                {defaultRender(item)}
+            </TooltipHost>
+        );
+    }, []);
+
+    const handleChange = useCallback((_ev, option) => {
+        const castedOption = option as IDropdownOption<BuildHealthOptionData>;
+        if (!castedOption) return;
+        onChange(castedOption);
+    }, [onChange]);
+
+    const handleDismiss = useCallback(() => {
+        handler.requestHierarchicalRefresh(request);
+        buildHealthOptions.synchronizeDerivedKeys();
+    }, [handler, request, buildHealthOptions]);
+
+    // #endregion -- Dropdown Callbacks --
 
     return (
-        <Dropdown id={changeVersion.toString() + key}
+        <Dropdown
+            id={changeVersion.toString() + key}
             key={key}
             label={param.label}
-            placeholder={"Select options"}
+            placeholder="Select options"
             options={doptions}
-            selectedKeys={selectedKeys}
+            selectedKeys={memoizedSelectedKeys}
             dropdownWidth={400}
-            calloutProps={{
-                directionalHint: DirectionalHint.rightCenter
-            }}
-            styles={{
-                dropdown: { width: 300 },
-                callout: {
-                    selectors: {
-                        ".ms-Callout-main": {
-                            padding: "4px 4px 12px 12px",
-                            overflow: "auto",
-                        }
-                    }
-                },
-                dropdownItemHeader: { fontSize: 12, color: modeColors.text },
-                dropdownOptionText: { fontSize: 12 },
-                dropdownItem: {
-                    minHeight: 18, lineHeight: 18, selectors: {
-                        '.ms-Checkbox-checkbox': {
-                            width: 14,
-                            height: 14,
-                            fontSize: 11
-                        }
-                    }
-                },
-                dropdownItemSelected: {
-                    minHeight: 18, lineHeight: 18, backgroundColor: "inherit",
-                    selectors: {
-                        '.ms-Checkbox-checkbox': {
-                            width: 14,
-                            height: 14,
-                            fontSize: 11
-                        }
-                    }
-                }
-            }}
-            onRenderItem={(item, defaultRender) => {
-                let castedOption = item as IDropdownOption<BuildHealthOptionData>;
-                if (!castedOption || !defaultRender) return null;
-
-                if (!castedOption.data) {
-                    return defaultRender(item);
-                }
-                return (
-                    <TooltipHost key={`tooltip_${castedOption.text}`} content={
-                        <div>
-                            <Stack>
-                                <Label>{castedOption.data?.group}</Label>
-                            </Stack>
-                            <Stack>
-                                {castedOption.text}
-                            </Stack>
-                        </div>
-                    }
-                        directionalHint={DirectionalHint.rightCenter}
-                        calloutProps={{
-                            styles: {
-                                root: { maxWidth: 600 }
-                            }
-                        }}
-                    >
-                        {defaultRender(item)}
-                    </TooltipHost>
-                );
-            }}
-            onChange={(_ev, option) => {
-                let castedOption = option as IDropdownOption<BuildHealthOptionData>;
-                if (!castedOption) {
-                    return;
-                }
-                onChange(castedOption);
-            }}
-            onDismiss={() => {
-                handler.requestHierarchicalRefresh(request);
-                buildHealthOptions.synchronizeDerivedKeys();
-            }}
+            calloutProps={{ directionalHint: DirectionalHint.rightCenter }}
+            styles={dropdownStyles}
+            onRenderItem={renderItem}
+            onChange={handleChange}
+            onDismiss={handleDismiss}
             multiSelect
         />);
 };

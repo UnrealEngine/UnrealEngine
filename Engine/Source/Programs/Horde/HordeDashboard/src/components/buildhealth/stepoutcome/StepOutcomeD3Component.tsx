@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
 import { ChangeHeader, encodeStepNameFromStepNameHeader, INVALID_CHANGELIST, StepNameHeader, StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import { getCellStyle, IncrementalRefreshIndicatorPanel, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { getHordeTheme } from "horde/styles/theme";
 
 // #region -- Styles --
 
@@ -99,6 +100,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
     const containerRef = useRef<HTMLDivElement>(null);
     const { modeColors, _hordeClasses, _detailClasses } = getHordeStyling();
+    const theme = getHordeTheme();
 
     const scaffold = useRef<{
         wrapper: d3.Selection<HTMLDivElement, unknown, null, undefined>;
@@ -133,6 +135,8 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         const tbody = table.append("tbody");
 
         // Add tool tip div; will be used throughout.
+        d3.selectAll(".d3-tooltip").remove();
+
         const tooltip = d3.select("body")
             .append("div")
             .attr("class", "d3-tooltip")
@@ -173,6 +177,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("max-width", "320px");
 
         scaffold.current = { wrapper, table, thead, theaderrow, tbody, tooltip };
+
+        return () => {
+            d3.selectAll(".d3-tooltip").remove();
+        };
     }, []);
 
     // Dependency array use effect for stepOutcomeTable data.
@@ -198,6 +206,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("border", `1px solid ${modeColors.background}`)
             .text(d => d.change === INVALID_CHANGELIST ? (d.date ?? "") : d.change)
             .on("mouseover", function (_event, d) {
+                d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
                 const entry = d as unknown as ChangeHeader;
 
                 if (entry && entry.change !== INVALID_CHANGELIST) {
@@ -223,6 +232,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             })
             .on("mouseout", function () {
                 scaffold.current!.tooltip.style("opacity", 0);
+                d3.select(this).style("background-color", modeColors.content);
             });
 
         const rows = scaffold.current.tbody.selectAll("tr")
@@ -280,6 +290,8 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             tr.selectAll("th.stream").each(function (stepNameHeader: StepNameHeader) {
                 const th = d3.select(this);
                 th.on("mouseover", (event: MouseEvent) => {
+                    d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
+
                     const tooltipContent = document.createElement("div");
                     tooltipContent.style.paddingLeft = "4px";
 
@@ -293,6 +305,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
                 th.on("mouseout", () => {
                     scaffold.current!.tooltip.style("opacity", 0);
+                    d3.select(this).style("background-color", modeColors.content);
                 });
             });
 
@@ -301,12 +314,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
         // Accessability row highlights.
         rows.on("mouseover", function () {
-            d3.select(this)
-                .style("background-color", modeColors.content);
+            d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
         })
             .on("mouseout", function () {
-                d3.select(this)
-                    .style("background-color", null);
+                d3.select(this).style("background-color", null);
             });
 
         // Add the first "step name" column item.
@@ -332,6 +343,8 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("box-sizing", "border-box")
                 .text(d => `${d.stepName}`)
                 .on("mouseover", function (_event, stepNameHeader) {
+                    d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
+
                     const castedStepNameHeader = stepNameHeader as unknown as StepNameHeader;
                     const tooltipContent = document.createElement("div");
                     tooltipContent.style.paddingLeft = "4px";
@@ -350,6 +363,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 })
                 .on("mouseout", function () {
                     scaffold.current!.tooltip.style("opacity", 0);
+                    d3.select(this).style("background-color", modeColors.content);
                 });
         });
 
