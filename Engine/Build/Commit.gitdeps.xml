@@ -107663,8 +107663,8 @@
     <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material.uasset" Hash="46287b23bd85e793d7715f4f5b70fec94db04a17" />
     <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_Lake.uasset" Hash="641f7fab3905e55ebcb3391dd66926bf47191ebd" />
     <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River.uasset" Hash="3b1efc407362182d4a22738be6d710c48c3a2e96" />
-    <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_Niagara.uasset" Hash="4f79007a955bbc5d4f439649ec06de7fd20a72eb" />
-    <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_Niagara_Cached.uasset" Hash="62121fdd31d2610256c26ba0980d40a7c07f1631" />
+    <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_Niagara.uasset" Hash="8167903c823feb0d57f877bab3699b2085d9bb44" />
+    <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_Niagara_Cached.uasset" Hash="3af8b433f3243dfcc4533f2632870aebb5136ead" />
     <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_Spline.uasset" Hash="360ce62e65075a4039bd4dd814a4c0ea24ad49bb" />
     <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_To_Lake_Transition.uasset" Hash="1bee81573e2754277c5589e9ab7fdce83ff25586" />
     <File Name="Engine/Plugins/Experimental/WaterAdvanced/Content/Niagara/Materials/SW_Water_Material_River_To_Lake_Transition_Spline.uasset" Hash="8c2de506c6ad9f29712f55f1b60aeb24414ee246" />
@@ -165226,6 +165226,7 @@
     <Blob Hash="3af59527ef4373734d2b54c6f9c856f38fa9d2bd" Size="305502" PackHash="95fdd52b8a45b4758ed46f79c623939e8d8126b9" PackOffset="1175396" />
     <Blob Hash="3af5a9a98c51ff4883f37c14796d7573d35b57aa" Size="708608" PackHash="27af6a3ef65d7e42a64c80e964d013d41fe0e4c9" PackOffset="1239560" />
     <Blob Hash="3af7168af897d662b065f8a3cb649c4663efcf45" Size="19968" PackHash="0ad9e199511cc232c5bc7e0d3d203b568aa449fa" PackOffset="1584648" />
+    <Blob Hash="3af8b433f3243dfcc4533f2632870aebb5136ead" Size="8643" PackHash="eeb2f7ef6b1a419c34c02612fa2f26a945ef61b7" PackOffset="8609" />
     <Blob Hash="3af8e9ccc6838ef785cb7c2250f6bb586f9c2a0f" Size="5227" PackHash="241007d8dddba22e90dcc8537f024903866c88fc" PackOffset="1509805" />
     <Blob Hash="3af9303f75934d346c5fb2d382a3f7e72291e033" Size="198971" PackHash="cdd92e1e53952f1561c7ac61a7b3ea3f0804ce4e" PackOffset="239879" />
     <Blob Hash="3af94e4161af123311ccb14a334e7c5f6a21656b" Size="7937" PackHash="570e5288c171175eaa1a1122e4abef56749e7229" PackOffset="491552" />
@@ -171810,7 +171811,6 @@
     <Blob Hash="4f7697130ea3f8140ac4b4ed90ff93740478e728" Size="22314520" PackHash="56f4745d2e8a68114995cad27ea6d4ec28481790" PackOffset="8" />
     <Blob Hash="4f776679abe40390db377989b8bb87af6ade0535" Size="14955" PackHash="a9f3c14fa9b7f05cf047229b838fce3195e489f5" PackOffset="9893" />
     <Blob Hash="4f77867e7e430e4fcb6acdaa767ddbfdb49982f6" Size="80" PackHash="a40c2da9bc751e5ef872e3cc681149619ad2d0f4" PackOffset="1144304" />
-    <Blob Hash="4f79007a955bbc5d4f439649ec06de7fd20a72eb" Size="7787" PackHash="3c8591afed549b81e365dc709c05b22e41fe0833" PackOffset="288216" />
     <Blob Hash="4f792ed26cf27937c730b240c3a44becbb4cade4" Size="4261" PackHash="112b59c78a3a73ef538c114fa5da9cc610531e9d" PackOffset="190915" />
     <Blob Hash="4f7936eedde54716359606a02dc656b96f55da39" Size="482" PackHash="d693bc28d3b45ddda98e6199fe06b728c23440fd" PackOffset="4654" />
     <Blob Hash="4f799874210d7ccfbb76ddfcd9814a5bce4454f6" Size="206494" PackHash="9a5b6917a50bd5845ce68c4df90f28f9ec5c9c6d" PackOffset="8" />
@@ -177561,7 +177561,6 @@
     <Blob Hash="620e50667b8ee1527d292a78067bec465e51ece8" Size="8803" PackHash="cb325b5ec62b7f2ff48dddaa51eda86ff0fa27ad" PackOffset="2045955" />
     <Blob Hash="620f00f903f06efee8f18d006bead250cc85e16d" Size="72954" PackHash="aab6630da996595e2ef0e5f2639fe8e1aa45e343" PackOffset="69940" />
     <Blob Hash="620fcebe9dd82069030eb9370025eec44404e24d" Size="100352" PackHash="833d497473cf81d39bdf9c82c98b8e3af343fe09" PackOffset="1931272" />
-    <Blob Hash="62121fdd31d2610256c26ba0980d40a7c07f1631" Size="7829" PackHash="3c8591afed549b81e365dc709c05b22e41fe0833" PackOffset="296003" />
     <Blob Hash="621274171b7e97b4d96dd94446938b2d8a216c11" Size="15076" PackHash="2f874086fe60dbc1a33d248b8b9aebc4f7d2d3e1" PackOffset="65210" />
     <Blob Hash="62127ccf85bedc5b99d529f7c820322f4dba2541" Size="150445" PackHash="5882b4f76aa487f16874bf17538e0e54a6af26eb" PackOffset="668532" />
     <Blob Hash="621509423311f6c612ea57cfaaf2bf4ada942605" Size="49152" PackHash="4415b2eb58202af8bfdc2a560eb19eeefdcb2a27" PackOffset="2029896" />
@@ -187465,6 +187464,7 @@
     <Blob Hash="8166237b22bd66900c97aff73b2762e69721a3b3" Size="529" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="500629" />
     <Blob Hash="81668d5ca93997cc58b3be4af87dde0efb48bdde" Size="172" PackHash="2907298140eae9d6d4401e4d48545d34f801fdc8" PackOffset="1800412" />
     <Blob Hash="8166b1544fe687975366708ef9f3ee029435ce22" Size="6588" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1741142" />
+    <Blob Hash="8167903c823feb0d57f877bab3699b2085d9bb44" Size="8601" PackHash="eeb2f7ef6b1a419c34c02612fa2f26a945ef61b7" PackOffset="8" />
     <Blob Hash="8167af671f23637b7485d9965f6ab79995fbb5a5" Size="18595" PackHash="f3b7b85a14b6fb2f9b5dcde637e36e6d9e8b76dc" PackOffset="853386" />
     <Blob Hash="8168066c1507ed7397ef97e258bcd2cc0bd43daa" Size="20000" PackHash="6c631dd30b34ffa396974cb5d8ffa9a2a64290ba" PackOffset="2067800" />
     <Blob Hash="8169f713d5efeb8e407d0beae2c7502f559e2ae7" Size="2616" PackHash="2414a56ed7c61497ce149a9bcc0b1983ffae755f" PackOffset="23632" />
@@ -237737,6 +237737,7 @@
     <Pack Hash="ee9e0f3ea8b15e8c55647bd95353955e37058287" Size="2089018" CompressedSize="778548" RemotePath="UnrealEngine-44395959" />
     <Pack Hash="ee9f7a8bfc44efda2de55f0a91ca47e59a016db4" Size="1857458" CompressedSize="589187" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="eeaec6ca71f3714c096d2028e8675ee3f29fbaf8" Size="2073673" CompressedSize="240958" RemotePath="UnrealEngine-40643096" />
+    <Pack Hash="eeb2f7ef6b1a419c34c02612fa2f26a945ef61b7" Size="17252" CompressedSize="5012" RemotePath="UnrealEngine-45221930" />
     <Pack Hash="eeb3246bbd97de621bcf1fc0fad093d345f767db" Size="2083152" CompressedSize="779091" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="eeb463ea9fcd5ee7af5cb6c99438a07054d8effb" Size="1569646" CompressedSize="1429097" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="eebdc23213826c7f851e59a54c9518224837c68a" Size="1716680" CompressedSize="541808" RemotePath="UnrealEngine-25357016" />
