@@ -113,6 +113,8 @@ bool UNiagaraDataInterfaceAudioPlayer::InitPerInstanceData(void* PerInstanceData
 
 void UNiagaraDataInterfaceAudioPlayer::DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
+	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_Audio);
+
 	FAudioPlayerInterface_InstanceData* InstData = (FAudioPlayerInterface_InstanceData*)PerInstanceData;
 	for (const auto& Entry : InstData->PersistentAudioMapping)
 	{
@@ -126,6 +128,8 @@ void UNiagaraDataInterfaceAudioPlayer::DestroyPerInstanceData(void* PerInstanceD
 
 bool UNiagaraDataInterfaceAudioPlayer::PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
 {
+	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_Audio);
+
 	FAudioPlayerInterface_InstanceData* PIData = static_cast<FAudioPlayerInterface_InstanceData*>(PerInstanceData);
 	if (!PIData)
 	{
@@ -192,6 +196,8 @@ FAudioParameter ConvertVariableToAudioParam(const FNiagaraVariable& NiagaraVaria
 
 bool UNiagaraDataInterfaceAudioPlayer::PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
 {
+	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_Audio);
+
 	FAudioPlayerInterface_InstanceData* PIData = static_cast<FAudioPlayerInterface_InstanceData*>(PerInstanceData);
 	UNiagaraSystem* System = SystemInstance->GetSystem();
 	UWorld* World = SystemInstance->GetWorldManager()->GetWorld();

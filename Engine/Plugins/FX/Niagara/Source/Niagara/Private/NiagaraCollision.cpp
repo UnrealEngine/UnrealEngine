@@ -26,6 +26,7 @@ static FAutoConsoleVariableRef CVarNiagaraCollisionEnabled(
 void FNiagaraDICollisionQueryBatch::DispatchQueries()
 {
 	check(IsInGameThread());
+	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_Collision);
 
 	// swap the buffers, and use our new read buffer for issuing all of our accumulated queries now that we're on the main thread
 	FlipBuffers();
@@ -60,6 +61,7 @@ void FNiagaraDICollisionQueryBatch::DispatchQueries()
 void FNiagaraDICollisionQueryBatch::CollectResults()
 {
 	check(IsInGameThread());
+	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_Collision);
 
 	// locks are not used here because we assume that the per instance ticking is done from the main thread
 	if (CollisionWorld)
@@ -147,6 +149,8 @@ bool FNiagaraDICollisionQueryBatch::PerformQuery(FVector StartPos, FVector EndPo
 	}
 
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraCollision);
+	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_Collision);
+
 	FCollisionQueryParams QueryParams(TraceTagName, StatId, false);
 	QueryParams.OwnerTag = CollisionTagName;
 	QueryParams.bFindInitialOverlaps = false;
