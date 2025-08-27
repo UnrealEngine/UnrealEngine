@@ -4,7 +4,6 @@
 
 #include "VPUtilitiesModule.h"
 
-#include "CompositingElement.h"
 #include "Components/PostProcessComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -260,7 +259,6 @@ const FVPFullScreenUserWidget_PostProcessBase* UVPFullScreenUserWidget::GetPostP
 {
 	switch (Type)
 	{
-	case EVPWidgetDisplayType::Composure: // Fall-through
 	case EVPWidgetDisplayType::PostProcessWithBlendMaterial: return &PostProcessDisplayTypeWithBlendMaterial;
 	case EVPWidgetDisplayType::PostProcessSceneViewExtension: return &PostProcessWithSceneViewExtensions;
 		
@@ -320,11 +318,11 @@ bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
 		{
 			bWasAdded = ViewportDisplayType.Display(InWorld, Widget, MoveTemp(GetDpiScaleAttribute));
 		}
-		else if ((CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial) || (CurrentDisplayType == EVPWidgetDisplayType::Composure))
+		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial)
 		{
-			bWasAdded = PostProcessDisplayTypeWithBlendMaterial.Display(InWorld, Widget, (CurrentDisplayType == EVPWidgetDisplayType::Composure), MoveTemp(GetDpiScaleAttribute));
+			bWasAdded = PostProcessDisplayTypeWithBlendMaterial.Display(InWorld, Widget, MoveTemp(GetDpiScaleAttribute));
 		}
-		else if ((CurrentDisplayType == EVPWidgetDisplayType::PostProcessSceneViewExtension) || (CurrentDisplayType == EVPWidgetDisplayType::Composure))
+		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessSceneViewExtension)
 		{
 			bWasAdded = PostProcessWithSceneViewExtensions.Display(InWorld, Widget, MoveTemp(GetDpiScaleAttribute));
 		}
@@ -335,40 +333,6 @@ bool UVPFullScreenUserWidget::Display(UWorld* InWorld)
 			FWorldDelegates::OnWorldCleanup.AddUObject(this, &UVPFullScreenUserWidget::OnWorldCleanup);
 
 			VPFullScreenUserWidgetPrivate::FWorldCleanupListener::Get()->AddWidget(this);
-
-			// If we are using Composure as our output, then send the WidgetRenderTarget to each one
-			if (CurrentDisplayType == EVPWidgetDisplayType::Composure)
-			{
-				static const FName TextureCompClassName("BP_TextureRTCompElement_C");
-				static const FName TextureInputPropertyName("TextureRTInput");
-
-				for (ACompositingElement* Layer : PostProcessDisplayTypeWithBlendMaterial.ComposureLayerTargets)
-				{
-					if (Layer && (Layer->GetClass()->GetFName() == TextureCompClassName))
-					{
-						FProperty* TextureInputProperty = Layer->GetClass()->FindPropertyByName(TextureInputPropertyName);
-						if (TextureInputProperty)
-						{
-							FObjectProperty* TextureInputObjectProperty = CastField<FObjectProperty>(TextureInputProperty);
-							if (TextureInputObjectProperty)
-							{
-								UTextureRenderTarget2D** DestTextureRT2D = TextureInputProperty->ContainerPtrToValuePtr<UTextureRenderTarget2D*>(Layer);
-								if (DestTextureRT2D)
-								{
-									TextureInputObjectProperty->SetObjectPropertyValue(DestTextureRT2D, PostProcessDisplayTypeWithBlendMaterial.WidgetRenderTarget);
-#if WITH_EDITOR
-									Layer->RerunConstructionScripts();
-#endif // WITH_EDITOR
-								}
-							}
-						}
-					}
-					else if (Layer)
-					{
-						UE_LOG(LogVPUtilities, Warning, TEXT("VPFullScreenUserWidget - ComposureLayerTarget entry '%s' is not the correct class '%s'"), *Layer->GetName(), *TextureCompClassName.ToString());
-					}
-				}
-			}
 		}
 	}
 
@@ -388,7 +352,7 @@ void UVPFullScreenUserWidget::Hide()
 		{
 			ViewportDisplayType.Hide(WorldInstance);
 		}
-		else if ((CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial) || (CurrentDisplayType == EVPWidgetDisplayType::Composure))
+		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial)
 		{
 			PostProcessDisplayTypeWithBlendMaterial.Hide(WorldInstance);
 		}
@@ -414,7 +378,7 @@ void UVPFullScreenUserWidget::Tick(float DeltaSeconds)
 		{
 			Hide();
 		}
-		else if ((CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial) || (CurrentDisplayType == EVPWidgetDisplayType::Composure))
+		else if (CurrentDisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial)
 		{
 			PostProcessDisplayTypeWithBlendMaterial.Tick(CurrentWorld, DeltaSeconds);
 		}

@@ -57,10 +57,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "Composure",
-			"Enabled": true
-		},
-		{
 			"Name": "VPRoles",
 			"Enabled": true
 		},

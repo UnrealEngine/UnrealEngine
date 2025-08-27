@@ -464,7 +464,7 @@ void UVCamOutputProviderBase::RestoreOutput()
 bool UVCamOutputProviderBase::NeedsForceLockToViewport() const
 {
 	// The widget is displayed via a post process material, which is applied to the camera's post process settings, hence anything will only be visible when locked.
-	return DisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial || DisplayType == EVPWidgetDisplayType::Composure;
+	return DisplayType == EVPWidgetDisplayType::PostProcessWithBlendMaterial;
 }
 
 void UVCamOutputProviderBase::NotifyAboutComponentChange()

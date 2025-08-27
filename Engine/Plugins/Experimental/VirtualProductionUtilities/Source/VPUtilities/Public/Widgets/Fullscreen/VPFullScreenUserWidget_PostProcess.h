@@ -5,7 +5,7 @@
 #include "VPFullScreenUserWidget_PostProcessBase.h"
 #include "VPFullScreenUserWidget_PostProcess.generated.h"
 
-class ACompositingElement;
+class AActor;
 class UPostProcessComponent;
 
 /**
@@ -15,16 +15,26 @@ USTRUCT()
 struct FVPFullScreenUserWidget_PostProcess : public FVPFullScreenUserWidget_PostProcessBase
 {
 	GENERATED_BODY()
-	
+
+#if WITH_EDITORONLY_DATA
 	/** List of composure layers that are expecting to use the WidgetRenderTarget. */
-	UPROPERTY(EditAnywhere, Category= PostProcess)
-	TArray<TObjectPtr<ACompositingElement>> ComposureLayerTargets;
+	UE_DEPRECATED(5.7, "Composure layers are no longer supported on the VP Full screen user widget.")		
+	UPROPERTY()
+	TArray<TObjectPtr<AActor>> ComposureLayerTargets;
+#endif
 	
 	FVPFullScreenUserWidget_PostProcess();
 
 	void SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource);
+
+	bool Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale);
 	
-	bool Display(UWorld* World, UUserWidget* Widget, bool bInRenderToTextureOnly, TAttribute<float> InDPIScale);
+	UE_DEPRECATED(5.7, "bInRenderToTextureOnly parameter is deprecated and use method call without that parameter.")
+	bool Display(UWorld* World, UUserWidget* Widget, bool bInRenderToTextureOnly, TAttribute<float> InDPIScale)
+	{
+		return Display(World, Widget, InDPIScale);
+	}
+	
 	virtual void Hide(UWorld* World) override;
 	void Tick(UWorld* World, float DeltaSeconds);
 
@@ -38,9 +48,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PostProcessMaterialInstance;
 
-	/** Only render to the UTextureRenderTarget2D - do not output to the final viewport. */
-	bool bRenderToTextureOnly;
-	
 	/**
 	 * Optional. Some object that contains a FPostProcessSettings property. These settings will be used for PostProcessMaterialInstance.
 	 * E.g. VCam uses this to use post process from a specific cine camera.

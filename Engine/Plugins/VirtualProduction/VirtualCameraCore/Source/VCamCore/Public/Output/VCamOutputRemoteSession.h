@@ -18,9 +18,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output")
 	int32 PortNumber = IRemoteSessionModule::kDefaultPort;
 
-	/** If using the output from a Composure Output Provider, specify it here */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output")
-	int32 FromComposureOutputProviderIndex = INDEX_NONE;
+	UE_DEPRECATED(5.7, "Using composure as an output provider is no longer supported. You can specify a final render target directly on the output provider.")
+	UPROPERTY()
+	int32 FromComposureOutputProviderIndex_DEPRECATED = INDEX_NONE;
 
 	UVCamOutputRemoteSession();
 

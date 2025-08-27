@@ -2,8 +2,6 @@
 
 #include "Output/VCamOutputRemoteSession.h"
 
-#include "Output/VCamOutputComposure.h"
-
 #include "Engine/GameInstance.h"
 #include "Engine/GameEngine.h"
 #include "Channels/RemoteSessionImageChannel.h"
@@ -193,18 +191,10 @@ void UVCamOutputRemoteSession::OnImageChannelCreated(TWeakPtr<IRemoteSessionChan
 		FMediaCaptureOptions Options;
 		Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
 
-		// If we are rendering from a ComposureOutputProvider, get the requested render target and use that instead of the viewport
-		if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(GetOtherOutputProviderByIndex(FromComposureOutputProviderIndex)))
+		if (FinalOutputRenderTarget)
 		{
-			if (ComposureProvider->FinalOutputRenderTarget)
-			{
-				MediaCapture->CaptureTextureRenderTarget2D(ComposureProvider->FinalOutputRenderTarget, Options);
-				UE_LOG(LogVCamOutputProvider, Log, TEXT("ImageChannel callback - MediaCapture set with ComposureRenderTarget"));
-			}
-			else
-			{
-				UE_LOG(LogVCamOutputProvider, Warning, TEXT("ImageChannel callback - Composure usage was requested, but the specified ComposureOutputProvider has no FinalOutputRenderTarget set"));
-			}
+			MediaCapture->CaptureTextureRenderTarget2D(FinalOutputRenderTarget, Options);
+			UE_LOG(LogVCamOutputProvider, Log, TEXT("ImageChannel callback - MediaCapture set with TextureRenderTarget2D"));
 		}
 		else
 		{
@@ -228,29 +218,9 @@ void UVCamOutputRemoteSession::OnInputChannelCreated(TWeakPtr<IRemoteSessionChan
 		{
 			TSharedPtr<SVirtualWindow> InputWindow;
 			
-			// If we are rendering from a ComposureOutputProvider, we need to get the InputWindow from that UMG, not the one in the RemoteSessionOutputProvider
-			if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(GetOtherOutputProviderByIndex(FromComposureOutputProviderIndex)))
-			{
-				if (UVPFullScreenUserWidget* ComposureUMGWidget = ComposureProvider->GetUMGWidget())
-				{
-					const EVPWidgetDisplayType WidgetDisplayType = ComposureUMGWidget->GetDisplayType(GetWorld());
-					if (ensure(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(WidgetDisplayType)))
-					{
-						InputWindow = ComposureUMGWidget->GetPostProcessDisplayTypeSettingsFor(WidgetDisplayType)->GetSlateWindow();
-						UE_LOG(LogVCamOutputProvider, Log, TEXT("InputChannel callback - Routing input to active viewport with Composure UMG"));
-					}
-				}
-				else
-				{
-					UE_LOG(LogVCamOutputProvider, Warning, TEXT("InputChannel callback - Composure usage was requested, but the specified ComposureOutputProvider has no UMG set"));
-				}
-			}
-			else
-			{
-				checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(DisplayType), TEXT("DisplayType not set up correctly in constructor!"));
-				InputWindow = GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(DisplayType)->GetSlateWindow();
-				UE_LOG(LogVCamOutputProvider, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
-			}
+			checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(DisplayType), TEXT("DisplayType not set up correctly in constructor!"));
+			InputWindow = GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(DisplayType)->GetSlateWindow();
+			UE_LOG(LogVCamOutputProvider, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
 
 			InputChannel->SetPlaybackWindow(InputWindow, nullptr);
 			InputChannel->TryRouteTouchMessageToWidget(true);
@@ -376,10 +346,8 @@ void UVCamOutputRemoteSession::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	if (Property && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
 		static FName NAME_PortNumber = GET_MEMBER_NAME_CHECKED(UVCamOutputRemoteSession, PortNumber);
-		static FName NAME_FromComposureOutputProviderIndex = GET_MEMBER_NAME_CHECKED(UVCamOutputRemoteSession, FromComposureOutputProviderIndex);
 
-		if ((Property->GetFName() == NAME_PortNumber) ||
-			(Property->GetFName() == NAME_FromComposureOutputProviderIndex))
+		if ((Property->GetFName() == NAME_PortNumber))
 		{
 			if (IsActive())
 			{

@@ -2,8 +2,6 @@
 
 #include "Output/VCamOutputMediaOutput.h"
 
-#include "Output/VCamOutputComposure.h"
-
 UVCamOutputMediaOutput::UVCamOutputMediaOutput()
 {
 	DisplayType = EVPWidgetDisplayType::PostProcessWithBlendMaterial;
@@ -32,16 +30,9 @@ void UVCamOutputMediaOutput::StartCapturing()
 			Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
 
 			// If we are rendering from a ComposureOutputProvider, get the requested render target and use that instead of the viewport
-			if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(GetOtherOutputProviderByIndex(FromComposureOutputProviderIndex)))
+			if (FinalOutputRenderTarget)
 			{
-				if (ComposureProvider->FinalOutputRenderTarget)
-				{
-					MediaCapture->CaptureTextureRenderTarget2D(ComposureProvider->FinalOutputRenderTarget, Options);
-				}
-				else
-				{
-					UE_LOG(LogVCamOutputProvider, Warning, TEXT("MediaOutput mode - Composure usage was requested, but the specified ComposureOutputProvider has no FinalOutputRenderTarget set"));
-				}
+					MediaCapture->CaptureTextureRenderTarget2D(FinalOutputRenderTarget, Options);
 			}
 			else
 			{
@@ -85,10 +76,8 @@ void UVCamOutputMediaOutput::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	if (Property && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
 		static FName NAME_OutputConfig = GET_MEMBER_NAME_CHECKED(UVCamOutputMediaOutput, OutputConfig);
-		static FName NAME_FromComposureOutputProviderIndex = GET_MEMBER_NAME_CHECKED(UVCamOutputMediaOutput, FromComposureOutputProviderIndex);
 
-		if ((Property->GetFName() == NAME_OutputConfig) ||
-			(Property->GetFName() == NAME_FromComposureOutputProviderIndex))
+		if ((Property->GetFName() == NAME_OutputConfig))
 		{
 			if (IsActive())
 			{

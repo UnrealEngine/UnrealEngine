@@ -41,26 +41,13 @@ void FVPFullScreenUserWidget_PostProcess::SetCustomPostProcessSettingsSource(TWe
 	}
 }
 
-bool FVPFullScreenUserWidget_PostProcess::Display(UWorld* World, UUserWidget* Widget, bool bInRenderToTextureOnly, TAttribute<float> InDPIScale)
+bool FVPFullScreenUserWidget_PostProcess::Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
 {
-	bRenderToTextureOnly = bInRenderToTextureOnly;
-
-	bool bOk = CreateRenderer(World, Widget, MoveTemp(InDPIScale));
-	if (!bRenderToTextureOnly)
-	{
-		bOk &= InitPostProcessComponent(World);
-	}
-
-	return bOk;
+	return CreateRenderer(World, Widget, MoveTemp(InDPIScale));
 }
 
 void FVPFullScreenUserWidget_PostProcess::Hide(UWorld* World)
 {
-	if (!bRenderToTextureOnly)
-	{
-		ReleasePostProcessComponent();
-	}
-
 	FVPFullScreenUserWidget_PostProcessBase::Hide(World);
 }
 

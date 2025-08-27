@@ -180,8 +180,31 @@ public:
 	static FName GetTargetViewportPropertyName()	{ return GET_MEMBER_NAME_CHECKED(UVCamOutputProviderBase, TargetViewport); }
 	static FName GetUMGClassPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UVCamOutputProviderBase, UMGClass); }
 
+	/** Get the current TexturRenderTarget2D for the output provider. This value can be null. */
+	UFUNCTION(BlueprintGetter)
+	UTextureRenderTarget2D* GetFinalOutputRenderTarget() const
+	{
+		return FinalOutputRenderTarget;
+	}
+
+	/** Set the current TexturRenderTarget2D for the output provider. Null values are allowed. */
+	UFUNCTION(BlueprintSetter)
+	void SetFinalOutputRenderTarget(UTextureRenderTarget2D* InFinalOuputRenderTarget)
+	{
+		FinalOutputRenderTarget = InFinalOuputRenderTarget;
+	}
+
 protected:
-	
+	/**
+	 * TextureRenderTarget2D asset that contains the final output.
+	 * 
+	 * If specified, this render target will be output by the provider. This allows you to do custom compositing before outputting happens. The
+	 * details depend on the output provider subclass implementation. For example, the pixel streaming output provider outputs the viewport by
+	 * default. If FinalOutputRenderTarget is specified, the specified render target is streamed instead of the viewport.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintGetter=GetFinalOutputRenderTarget, BlueprintSetter=SetFinalOutputRenderTarget, Category = "Output")
+	TObjectPtr<UTextureRenderTarget2D> FinalOutputRenderTarget = nullptr;
+
 	/** Defines how the overlay widget should be added to the viewport. This should set as early as possible: in the constructor. */
 	UPROPERTY(Transient)
 	EVPWidgetDisplayType DisplayType = EVPWidgetDisplayType::Inactive;
@@ -237,7 +260,7 @@ protected:
 	virtual void PostReapplyViewport() {}
 	
 	UVPFullScreenUserWidget* GetUMGWidget() const { return UMGWidget; }
-	
+
 private:
 	
 	/** If set, this output provider will execute every frame */

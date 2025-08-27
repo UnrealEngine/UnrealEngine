@@ -12,12 +12,12 @@ public class VCamCore : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
-				"Composure",
 				"Core",
 				"CinematicCamera",
 				"DeveloperSettings",
 				"EnhancedInput",
 				"RemoteSession",
+				"LiveLinkInterface",
 				"VPUtilities"
 			});
 		
@@ -28,7 +28,6 @@ public class VCamCore : ModuleRules
 				"Engine",
 				"UMG",
 				"GameplayTags",
-				"LiveLinkInterface",
 				"MediaIOCore",
 				"InputCore",
 				"RenderCore",

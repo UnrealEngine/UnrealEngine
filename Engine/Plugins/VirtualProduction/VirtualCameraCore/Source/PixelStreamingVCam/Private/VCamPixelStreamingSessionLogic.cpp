@@ -5,7 +5,6 @@
 #include "BuiltinProviders/VCamPixelStreamingSession.h"
 #include "IDecoupledOutputProviderModule.h"
 #include "Media/PixelStreamingMediaOutput.h"
-#include "Output/VCamOutputComposure.h"
 #include "VCamComponent.h"
 #include "VCamPixelStreamingSubsystem.h"
 
@@ -332,11 +331,7 @@ namespace UE::PixelStreamingVCam
 		if (Property && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 		{
 			const FName PropertyName = Property->GetFName();
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UVCamPixelStreamingSession, FromComposureOutputProviderIndex))
-			{
-				This->SetActive(false);
-			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UVCamPixelStreamingSession, bAutoSetLiveLinkSubject))
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UVCamPixelStreamingSession, bAutoSetLiveLinkSubject))
 			{
 				Private::ConditionallySetLiveLinkSubjectToThis(*This);
 			}
@@ -448,18 +443,10 @@ namespace UE::PixelStreamingVCam
 		Options.OverrunAction = EMediaCaptureOverrunAction::Skip;
 		Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
 
-		// If we are rendering from a ComposureOutputProvider, get the requested render target and use that instead of the viewport
-		if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(WeakThisUObjectPtr->GetOtherOutputProviderByIndex(WeakThisUObjectPtr->FromComposureOutputProviderIndex)))
+		if (UTextureRenderTarget2D* FinalOutput = WeakThisUObjectPtr->GetFinalOutputRenderTarget())
 		{
-			if (ComposureProvider->FinalOutputRenderTarget)
-			{
-				MediaCapture->CaptureTextureRenderTarget2D(ComposureProvider->FinalOutputRenderTarget, Options);
-				UE_LOG(LogPixelStreamingVCam, Log, TEXT("PixelStreaming set with ComposureRenderTarget"));
-			}
-			else
-			{
-				UE_LOG(LogPixelStreamingVCam, Warning, TEXT("PixelStreaming Composure usage was requested, but the specified ComposureOutputProvider has no FinalOutputRenderTarget set"));
-			}
+			MediaCapture->CaptureTextureRenderTarget2D(FinalOutput, Options);
+			UE_LOG(LogPixelStreamingVCam, Log, TEXT("PixelStreaming set with CaptureTextureRenderTarget2D"));
 		}
 		else
 		{
@@ -478,32 +465,9 @@ namespace UE::PixelStreamingVCam
 		{
 			TSharedPtr<SVirtualWindow> InputWindow;
 
-			// If we are rendering from a ComposureOutputProvider, we need to get the InputWindow from that UMG, not the one in the PixelStreamingOutputProvider
-
-			UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(This->GetOtherOutputProviderByIndex(This->FromComposureOutputProviderIndex));
-
-			if (ComposureProvider && ComposureProvider->IsActive())
-			{
-				if (UVPFullScreenUserWidget* ComposureUMGWidget = ComposureProvider->GetUMGWidget())
-				{
-					const EVPWidgetDisplayType WidgetDisplayType = ComposureUMGWidget->GetDisplayType(This->GetWorld());
-					if (ensure(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(WidgetDisplayType)))
-					{
-						InputWindow = ComposureUMGWidget->GetPostProcessDisplayTypeSettingsFor(WidgetDisplayType)->GetSlateWindow();
-						UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport with Composure UMG"));
-					}
-				}
-				else
-				{
-					UE_LOG(LogPixelStreamingVCam, Warning, TEXT("InputChannel callback - Composure usage was requested, but the specified ComposureOutputProvider has no UMG set"));
-				}
-			}
-			else
-			{
-				checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(EVPWidgetDisplayType::PostProcessSceneViewExtension), TEXT("DisplayType not set up correctly in constructor!"));
-				InputWindow = This->GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(EVPWidgetDisplayType::PostProcessSceneViewExtension)->GetSlateWindow();
-				UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
-			}
+			checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(EVPWidgetDisplayType::PostProcessSceneViewExtension), TEXT("DisplayType not set up correctly in constructor!"));
+			InputWindow = This->GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(EVPWidgetDisplayType::PostProcessSceneViewExtension)->GetSlateWindow();
+			UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
 
 			if (ensure(MediaOutput))
 			{
