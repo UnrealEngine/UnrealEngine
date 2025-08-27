@@ -5,6 +5,8 @@
 
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelAsset)
+
 #if WITH_EDITOR
 
 void UNiagaraDataChannelAsset::PreEditChange(class FProperty* PropertyAboutToChange)

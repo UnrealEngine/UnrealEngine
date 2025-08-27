@@ -8,6 +8,8 @@
 
 #include "Curve/PolygonIntersectionUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPolygon2DOperation)
+
 #define LOCTEXT_NAMESPACE "PCGPolygon2DOperation"
 
 #if WITH_EDITOR

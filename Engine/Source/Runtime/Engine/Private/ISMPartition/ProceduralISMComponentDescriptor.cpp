@@ -7,6 +7,8 @@
 #include "Serialization/ArchiveCrc32.h"
 #include "VT/RuntimeVirtualTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProceduralISMComponentDescriptor)
+
 FProceduralISMComponentDescriptor::FProceduralISMComponentDescriptor()
 	: NumInstances(0)
 	, NumCustomFloats(0)

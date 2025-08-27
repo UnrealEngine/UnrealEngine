@@ -5,6 +5,8 @@
 
 #include "AutomatedPerfTestControllerBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProfileGoSubsystem)
+
 void UProfileGoSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);

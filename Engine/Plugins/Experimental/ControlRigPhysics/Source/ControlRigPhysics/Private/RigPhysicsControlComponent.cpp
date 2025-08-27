@@ -4,6 +4,8 @@
 #include "PhysicsControlObjectVersion.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsControlComponent)
 void FRigPhysicsControlComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);

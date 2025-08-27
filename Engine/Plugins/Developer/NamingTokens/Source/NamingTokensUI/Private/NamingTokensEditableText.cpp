@@ -5,6 +5,8 @@
 #include "NamingTokensStringSyntaxHighlighterMarshaller.h"
 #include "SNamingTokensEditableTextBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokensEditableText)
+
 UNamingTokensEditableText::UNamingTokensEditableText()
 {
 	ArgumentStyle = FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultArgumentStyle();

@@ -2,6 +2,8 @@
 
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTextureTag)
+
 UMaterialCacheVirtualTextureTag::UMaterialCacheVirtualTextureTag(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	// Pack default layers

@@ -9,6 +9,8 @@
 
 #include "Serialization/ArchiveCrc32.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPolygon2DInteriorData)
+
 void UPCGPolygon2DInteriorSurfaceData::Initialize(FPCGContext* Context, const UPCGPolygon2DData* InPolygonData)
 {
 	check(InPolygonData);

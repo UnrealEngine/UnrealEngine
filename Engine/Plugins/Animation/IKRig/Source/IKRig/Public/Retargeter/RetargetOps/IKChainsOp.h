@@ -246,7 +246,7 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
-	UE_API virtual bool HasDebugDrawing() override { return true; };
+	virtual bool HasDebugDrawing() override { return true; };
 	
 	UE_API void SaveDebugData(
 		const FIKRetargetProcessor& InProcessor,

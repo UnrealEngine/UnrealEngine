@@ -10,6 +10,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Utils/PCGLogErrors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExtractAttribute)
+
 #define LOCTEXT_NAMESPACE "PCGExtractAttributeElement"
 
 void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAttributeParams& Params)

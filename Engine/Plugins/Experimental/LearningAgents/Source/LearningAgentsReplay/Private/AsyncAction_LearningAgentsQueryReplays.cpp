@@ -6,6 +6,8 @@
 #include "LearningAgentsReplaySubsystem.h"
 #include "Templates/Greater.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncAction_LearningAgentsQueryReplays)
+
 UAsyncAction_LearningAgentsQueryReplays::UAsyncAction_LearningAgentsQueryReplays(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

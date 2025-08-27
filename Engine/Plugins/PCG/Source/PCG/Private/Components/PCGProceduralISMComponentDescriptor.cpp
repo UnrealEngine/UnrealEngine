@@ -4,6 +4,8 @@
 
 #include "MeshSelectors/PCGISMDescriptor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponentDescriptor)
+
 FPCGProceduralISMComponentDescriptor& FPCGProceduralISMComponentDescriptor::operator=(const FPCGSoftISMComponentDescriptor& Other)
 {
 	FProceduralISMComponentDescriptor::operator=(static_cast<const FSoftISMComponentDescriptor&>(Other));

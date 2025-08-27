@@ -6,6 +6,8 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystemCollection)
+
 const TArray<TObjectPtr<UNiagaraSystem>>& FNiagaraSystemCollectionData::GetSystems()const
 {
 	check(IsInGameThread());

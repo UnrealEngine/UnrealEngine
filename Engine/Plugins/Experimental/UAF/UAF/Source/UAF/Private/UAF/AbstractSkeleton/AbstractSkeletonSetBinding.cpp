@@ -6,6 +6,8 @@
 
 // Bone Bindings
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetBinding)
+
 bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FName SetName)
 {
 	if (!SetCollection->HasSet(SetName) && SetName != NAME_None)

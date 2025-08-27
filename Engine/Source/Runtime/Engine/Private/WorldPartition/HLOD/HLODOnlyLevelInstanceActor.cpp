@@ -6,6 +6,8 @@
 #include "LevelInstance/LevelInstanceComponent.h"
 #include "WorldPartition/LevelInstance/LevelInstanceActorDesc.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODOnlyLevelInstanceActor)
+
 AWorldPartitionHLODOnlyLevelInstance::AWorldPartitionHLODOnlyLevelInstance(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, LevelInstanceActorGuid(this)

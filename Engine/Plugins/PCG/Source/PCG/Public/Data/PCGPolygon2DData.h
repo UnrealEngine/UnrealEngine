@@ -110,7 +110,7 @@ public:
 	// ~Begin UPCGPolyLineData interface - all these functions will return world space information (e.g. including scale, ...) unless specified
 	virtual FTransform GetTransform() const override { return Transform; }
 	PCG_API virtual int GetNumSegments() const override;
-	PCG_API virtual int GetNumVertices() const override { return GetNumSegments(); }
+	virtual int GetNumVertices() const override { return GetNumSegments(); }
 	PCG_API virtual double GetSegmentLength(int SegmentIndex) const override;
 	PCG_API virtual FVector GetLocationAtAlpha(float Alpha) const override;
 	PCG_API virtual FTransform GetTransformAtAlpha(float Alpha) const override;

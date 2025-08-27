@@ -29,7 +29,7 @@ struct FLayeredMoveInstanceGroup
 	UE_API FLayeredMoveInstanceGroup();
 	UE_API FLayeredMoveInstanceGroup& operator=(const FLayeredMoveInstanceGroup& Other);
 	UE_API bool operator==(const FLayeredMoveInstanceGroup& Other) const;
-	UE_API bool operator!=(const FLayeredMoveInstanceGroup& Other) const { return !operator==(Other); }
+	bool operator!=(const FLayeredMoveInstanceGroup& Other) const { return !operator==(Other); }
 
 	/** Checks only whether there are matching LayeredMoves, but NOT necessarily identical states of each move */
 	UE_API bool HasSameContents(const FLayeredMoveInstanceGroup& Other) const;
@@ -51,7 +51,7 @@ struct FLayeredMoveInstanceGroup
 	UE_API void QueueLayeredMove(const TSharedPtr<FLayeredMoveInstance>& Move);
 	
 	/** @return True if there are any active or queued moves in this group */
-	UE_API bool HasAnyMoves() const { return (!ActiveMoves.IsEmpty() || !QueuedMoves.IsEmpty()); }
+	bool HasAnyMoves() const { return (!ActiveMoves.IsEmpty() || !QueuedMoves.IsEmpty()); }
 	
 	/** @return True if there is at least one layered move that's either active or queued and is associated with the provided logic or data type */
 	template <typename MoveElementT UE_REQUIRES(std::is_base_of_v<FLayeredMoveInstancedData, MoveElementT> || std::is_base_of_v<ULayeredMoveLogic, MoveElementT>)>

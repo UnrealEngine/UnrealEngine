@@ -3,6 +3,8 @@
 #include "Tracks/MovieSceneTextTrack.h"
 #include "Sections/MovieSceneTextSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTextTrack)
+
 UMovieSceneTextTrack::UMovieSceneTextTrack()
 {
 }

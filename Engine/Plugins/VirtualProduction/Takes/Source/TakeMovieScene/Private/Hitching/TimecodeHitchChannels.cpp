@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Hitching/TimecodeHitchChannels.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TimecodeHitchChannels)
 
 void FTakeMovieSceneHitchTimecodeCurves::Set(
 	TArray<FFrameNumber> Times, TArray<int32> Hours, TArray<int32> Minutes, TArray<int32> Seconds, TArray<int32> Frames

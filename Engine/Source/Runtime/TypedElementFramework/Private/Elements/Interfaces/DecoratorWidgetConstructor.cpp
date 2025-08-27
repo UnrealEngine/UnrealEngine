@@ -2,6 +2,8 @@
 
 #include "Elements/Interfaces/DecoratorWidgetConstructor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DecoratorWidgetConstructor)
+
 FTedsDecoratorWidgetConstructor::FTedsDecoratorWidgetConstructor(const UScriptStruct* InTypeInfo)
 	: FTedsWidgetConstructorBase(InTypeInfo)
 {

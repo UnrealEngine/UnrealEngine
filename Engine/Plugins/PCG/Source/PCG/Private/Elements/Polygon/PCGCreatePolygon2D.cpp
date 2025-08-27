@@ -12,6 +12,8 @@
 #include "CompGeom/PolygonTriangulation.h"
 #include "Curve/PolygonOffsetUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreatePolygon2D)
+
 TArray<FPCGPinProperties> UPCGCreatePolygon2DSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;

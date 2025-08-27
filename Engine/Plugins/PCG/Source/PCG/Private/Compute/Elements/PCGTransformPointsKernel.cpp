@@ -10,6 +10,8 @@
 
 #include "ShaderCompilerCore.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTransformPointsKernel)
+
 #define LOCTEXT_NAMESPACE "PCGTransformPointsKernel"
 
 bool UPCGTransformPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const

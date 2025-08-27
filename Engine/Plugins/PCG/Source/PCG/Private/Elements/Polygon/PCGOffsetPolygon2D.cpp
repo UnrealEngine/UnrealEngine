@@ -8,6 +8,8 @@
 
 #include "Curve/PolygonOffsetUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGOffsetPolygon2D)
+
 bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGOffsetPolygonElement::Execute);

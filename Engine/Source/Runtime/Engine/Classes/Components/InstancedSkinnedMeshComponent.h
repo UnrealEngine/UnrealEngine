@@ -293,7 +293,7 @@ private:
 
 public:
 	UE_DEPRECATED(5.7, "Method removed.")
-	ENGINE_API void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc) {}
+	void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc) {}
 };
 
 /** Helper class used to preserve state across blueprint re-instancing */

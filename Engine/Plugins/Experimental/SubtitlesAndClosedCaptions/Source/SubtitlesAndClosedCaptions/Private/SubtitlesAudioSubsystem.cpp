@@ -5,6 +5,8 @@
 #include "ActiveSound.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesAudioSubsystem)
+
 void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSound)
 {
 	USoundBase* Sound = ActiveSound.GetSound();

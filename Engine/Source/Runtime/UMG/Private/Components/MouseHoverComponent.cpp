@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MouseHoverComponent)
+
 class SMouseHoverWidget : public SCompoundWidget
 {
 public:

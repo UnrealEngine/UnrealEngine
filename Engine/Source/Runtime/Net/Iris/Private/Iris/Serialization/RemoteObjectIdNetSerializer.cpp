@@ -5,6 +5,8 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "UObject/RemoteObjectTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RemoteObjectIdNetSerializer)
+
 namespace UE::Net
 {
 

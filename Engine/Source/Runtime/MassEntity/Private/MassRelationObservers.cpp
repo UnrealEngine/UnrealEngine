@@ -8,6 +8,8 @@
 //-----------------------------------------------------------------------------
 // UMassRelationObserver
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassRelationObservers)
 UMassRelationObserver::UMassRelationObserver()
 	: EntityQuery(*this)
 {

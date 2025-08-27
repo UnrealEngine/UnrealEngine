@@ -93,10 +93,10 @@ public:
 	 * @return false if the patch is marked as disabled and therefore can't affect the landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API virtual bool IsEnabled() const { return bIsEnabled; }
+	virtual bool IsEnabled() const { return bIsEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API double GetPriority() const { return Priority; }
+	double GetPriority() const { return Priority; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API void SetPriority(double PriorityIn);

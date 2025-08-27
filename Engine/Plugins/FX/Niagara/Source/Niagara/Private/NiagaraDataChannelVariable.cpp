@@ -2,6 +2,8 @@
 
 #include "NiagaraDataChannelVariable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelVariable)
+
 bool FNiagaraDataChannelVariable::Serialize(FArchive& Ar)
 {
 	if (FNiagaraVariableBase::Serialize(Ar))

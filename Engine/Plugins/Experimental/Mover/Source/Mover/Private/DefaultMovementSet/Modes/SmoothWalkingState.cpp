@@ -2,6 +2,8 @@
 
 #include "SmoothWalkingState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SmoothWalkingState)
+
 UScriptStruct* FSmoothWalkingState::GetScriptStruct() const
 { 
 	return StaticStruct(); 

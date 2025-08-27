@@ -218,7 +218,7 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
-	IKRIG_API virtual bool HasDebugDrawing() override { return true; };
+	virtual bool HasDebugDrawing() override { return true; };
 	
 	FTransform CurrentPelvisTransform;
 	static IKRIG_API FCriticalSection DebugDataMutex;

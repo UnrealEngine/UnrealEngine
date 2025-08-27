@@ -6,6 +6,8 @@
 #include "Misc/CoreDelegates.h"
 #include "MassExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassChildOf)
+
 namespace UE::Mass
 {
 	namespace Relations

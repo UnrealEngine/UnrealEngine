@@ -2,6 +2,8 @@
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonLabelBinding)
+
 #if WITH_EDITOR
 
 bool UAbstractSkeletonLabelBinding::BindBoneToLabel(const TObjectPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName BoneName, const FName Label)

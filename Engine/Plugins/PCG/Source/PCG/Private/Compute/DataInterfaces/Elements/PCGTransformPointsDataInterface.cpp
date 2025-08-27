@@ -18,6 +18,8 @@
 #include "Algo/Find.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTransformPointsDataInterface)
+
 #define LOCTEXT_NAMESPACE "PCGTransformPointsDataInterface"
 
 void UPCGTransformPointsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const

@@ -12,6 +12,8 @@
 #endif
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsJointComponent)
 void FRigPhysicsJointComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);

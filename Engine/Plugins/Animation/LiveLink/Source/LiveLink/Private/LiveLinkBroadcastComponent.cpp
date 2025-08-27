@@ -19,6 +19,8 @@
 #include "Roles/LiveLinkTransformTypes.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkBroadcastComponent)
+
 ULiveLinkBroadcastComponent::ULiveLinkBroadcastComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;

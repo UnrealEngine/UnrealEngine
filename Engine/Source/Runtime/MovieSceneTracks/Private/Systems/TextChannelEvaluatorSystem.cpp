@@ -7,6 +7,8 @@
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "EntitySystem/MovieSceneEvalTimeSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextChannelEvaluatorSystem)
+
 DECLARE_CYCLE_STAT(TEXT("MovieScene: Evaluate text channels"), MovieSceneEval_EvaluateTextChannelTask, STATGROUP_MovieSceneECS);
 
 namespace UE::MovieScene::Private

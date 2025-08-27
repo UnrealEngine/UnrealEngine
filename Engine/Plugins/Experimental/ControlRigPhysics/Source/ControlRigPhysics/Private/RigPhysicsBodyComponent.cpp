@@ -13,6 +13,8 @@
 #endif
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsBodyComponent)
 void FRigPhysicsBodyComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);

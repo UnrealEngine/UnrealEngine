@@ -4,6 +4,8 @@
 #include "MassEntityManager.h"
 #include "MassRelationObservers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityRelations)
+
 namespace UE::Mass
 {
 	//-----------------------------------------------------------------------------

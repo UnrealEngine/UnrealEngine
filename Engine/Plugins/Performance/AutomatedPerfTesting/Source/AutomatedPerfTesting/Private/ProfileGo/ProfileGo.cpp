@@ -52,6 +52,8 @@
 
 
 // Incrementally stream in textures to smooth out memory spikes
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProfileGo)
 static int32 GStreamResourcesIterationCount = 15;
 
 // Delta used for setting up the timer rate, and the delta to pass into the streaming system. 

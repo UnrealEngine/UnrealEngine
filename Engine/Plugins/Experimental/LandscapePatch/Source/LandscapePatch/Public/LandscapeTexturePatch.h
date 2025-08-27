@@ -275,13 +275,13 @@ public:
 	 * the landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API virtual FVector2D GetUnscaledCoverage() const { return FVector2D(UnscaledPatchCoverage); }
+	virtual FVector2D GetUnscaledCoverage() const { return FVector2D(UnscaledPatchCoverage); }
 
 	/**
 	 * Set the patch coverage (see GetUnscaledCoverage for description).
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API virtual void SetUnscaledCoverage(FVector2D Coverage) { UnscaledPatchCoverage = Coverage; }
+	virtual void SetUnscaledCoverage(FVector2D Coverage) { UnscaledPatchCoverage = Coverage; }
 
 	/**
 	 * When using an internal texture, gives size in unscaled world coordinates of the patch in the world,
@@ -297,7 +297,7 @@ public:
 	 * of any used texture assets (if the source mode is texture asset).
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API virtual FVector2D GetResolution() const { return FVector2D(ResolutionX, ResolutionY); }
+	virtual FVector2D GetResolution() const { return FVector2D(ResolutionX, ResolutionY); }
 
 	/**
 	 * Sets the resolution of the currently used internal texture or render target. Has no effect
@@ -320,7 +320,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API void SetFalloff(float FalloffIn) 
+	void SetFalloff(float FalloffIn) 
 	{
 		if (Falloff != FalloffIn)
 		{
@@ -330,7 +330,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API void SetFalloffMode(ELandscapeTexturePatchFalloffMode FalloffModeIn) 
+	void SetFalloffMode(ELandscapeTexturePatchFalloffMode FalloffModeIn) 
 	{
 		if (FalloffMode != FalloffModeIn)
 		{
@@ -343,7 +343,7 @@ public:
 	 * Determines how the height patch is blended into the existing terrain.
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API void SetBlendMode(ELandscapeTexturePatchBlendMode BlendModeIn) 
+	void SetBlendMode(ELandscapeTexturePatchBlendMode BlendModeIn) 
 	{
 		if (BlendMode != BlendModeIn)
 		{
@@ -355,7 +355,7 @@ public:
 	// Height related functions:
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API virtual ELandscapeTexturePatchSourceMode GetHeightSourceMode() const { return HeightSourceMode; }
+	virtual ELandscapeTexturePatchSourceMode GetHeightSourceMode() const { return HeightSourceMode; }
 
 	/**
 	 * Changes source mode. There are currently no API guarantees regarding the initialization of the
@@ -403,7 +403,7 @@ public:
 	 * used depends on the patch blend mode (see SetBlendMode).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API void SetUseAlphaChannelForHeight(bool bUse)
+	void SetUseAlphaChannelForHeight(bool bUse)
 	{
 		if (bUseTextureAlphaForHeight != bUse)
 		{
@@ -417,7 +417,7 @@ public:
 	 * are translated into heights when applying to landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API void SetHeightEncodingMode(ELandscapeTextureHeightPatchEncoding EncodingMode)
+	void SetHeightEncodingMode(ELandscapeTextureHeightPatchEncoding EncodingMode)
 	{
 		if (HeightEncoding != EncodingMode)
 		{
@@ -445,7 +445,7 @@ public:
 	 * Set how zero height is interpreted, see comments in ELandscapeTextureHeightPatchZeroHeightMeaning.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API void SetZeroHeightMeaning(ELandscapeTextureHeightPatchZeroHeightMeaning ZeroHeightMeaningIn)
+	void SetZeroHeightMeaning(ELandscapeTextureHeightPatchZeroHeightMeaning ZeroHeightMeaningIn)
 	{ 
 		if (ZeroHeightMeaning != ZeroHeightMeaningIn)
 		{

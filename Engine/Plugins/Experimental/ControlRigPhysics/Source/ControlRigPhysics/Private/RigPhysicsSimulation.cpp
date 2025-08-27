@@ -47,6 +47,8 @@
 
 #include "Logging/LogMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSimulation)
+
 DEFINE_LOG_CATEGORY(LogRigPhysics);
 
 TAutoConsoleVariable<float> CVarControlRigPhysicsFixedTimeStepOverride(

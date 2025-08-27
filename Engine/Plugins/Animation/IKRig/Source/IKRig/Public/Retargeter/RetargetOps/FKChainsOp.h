@@ -336,7 +336,7 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
-	IKRIG_API virtual bool HasDebugDrawing() override { return true; };
+	virtual bool HasDebugDrawing() override { return true; };
 	
 	IKRIG_API void SaveDebugData(const TArray<FTransform>& OutTargetGlobalPose);
 	TArray<FFKChainDebugData> AllChainsDebugData;

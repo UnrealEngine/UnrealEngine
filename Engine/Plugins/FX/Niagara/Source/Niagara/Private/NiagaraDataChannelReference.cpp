@@ -4,6 +4,8 @@
 #include "NiagaraDataChannelAsset.h"
 #include "NiagaraDataChannel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelReference)
+
 const FNDCAccessContextInst& FNiagaraDataChannelReference::GetAccessContext()const
 {
 	InitAccessContext();

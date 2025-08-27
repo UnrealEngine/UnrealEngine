@@ -10,6 +10,8 @@
 #include "GameFramework/Character.h"
 #include "Misc/LargeWorldRenderPosition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannel_GameplayBurst)
+
 namespace NDCGameplayBurst_Local
 {
 	[[nodiscard]] inline int64 GetCellCoordAsInt64(double CellCoord)

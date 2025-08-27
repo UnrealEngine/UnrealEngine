@@ -19,7 +19,7 @@ public:
 	PCG_API FPCGProceduralISMComponentDescriptor& operator=(const FPCGSoftISMComponentDescriptor& Other);
 
 	PCG_API bool operator==(const FPCGProceduralISMComponentDescriptor& Other) const;
-	PCG_API bool operator!=(const FPCGProceduralISMComponentDescriptor& Other) const { return !(*this == Other); }
+	bool operator!=(const FPCGProceduralISMComponentDescriptor& Other) const { return !(*this == Other); }
 
 	friend inline uint32 GetTypeHash(const FPCGProceduralISMComponentDescriptor& Key)
 	{

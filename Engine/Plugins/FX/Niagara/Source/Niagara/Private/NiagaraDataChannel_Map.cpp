@@ -9,6 +9,8 @@
 #include "NiagaraDataChannelData.h"
 #include "NiagaraFunctionLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannel_Map)
+
 namespace NDCMapLocal
 {
 	int32 EntryPoolInitialSize = 0;

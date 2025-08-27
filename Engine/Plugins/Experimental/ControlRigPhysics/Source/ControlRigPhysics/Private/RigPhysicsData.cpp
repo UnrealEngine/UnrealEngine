@@ -6,6 +6,8 @@
 #include "Chaos/ChaosConstraintSettings.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsData)
 FArchive& ArchiveConstraintBaseParams(FArchive& Ar, FConstraintBaseParams& Data)
 {
 	Ar << Data.Stiffness;

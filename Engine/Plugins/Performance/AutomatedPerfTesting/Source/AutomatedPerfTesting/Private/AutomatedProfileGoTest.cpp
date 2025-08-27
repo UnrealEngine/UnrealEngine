@@ -21,6 +21,8 @@
 #include "ProfileGo/ProfileGo.h"
 #include "ProfileGo/ProfileGoSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedProfileGoTest)
+
 static FAutoConsoleCommandWithWorldAndArgs ProfileGoConsoleCommand(
 	TEXT("apt.profilego"),
 	TEXT("Moved to the specified profiling spot"),

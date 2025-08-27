@@ -6,6 +6,8 @@
 #include "UObject/Package.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTextChannel)
+
 #if WITH_EDITOR
 void FMovieSceneTextChannel::SetPackage(UPackage* InPackage)
 {

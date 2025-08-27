@@ -5,6 +5,8 @@
 #include "MoverLog.h"
 #include "MoveLibrary/MovementMixer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LayeredMoveGroup)
+
 FLayeredMoveInstanceGroup::FLayeredMoveInstanceGroup()
 	: ResidualClamping(-1.f)
 	, bApplyResidualVelocity(false)

@@ -2,6 +2,8 @@
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonLabelCollection)
+
 #if WITH_EDITOR
 
 bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel)

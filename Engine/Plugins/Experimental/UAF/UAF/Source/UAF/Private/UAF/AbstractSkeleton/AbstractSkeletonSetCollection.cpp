@@ -3,6 +3,8 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/AbstractSkeleton/Utils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetCollection)
+
 bool UAbstractSkeletonSetCollection::AddSet(const FName InSetName, const FName InParentSetName)
 {
 	if (HasSet(InSetName))

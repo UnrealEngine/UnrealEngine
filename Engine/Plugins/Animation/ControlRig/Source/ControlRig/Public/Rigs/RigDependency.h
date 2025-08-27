@@ -35,7 +35,7 @@ struct FEmptyRigDependenciesProvider : public IRigDependenciesProvider
 	virtual ~FEmptyRigDependenciesProvider() override = default;
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
 	UE_API virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const;
-	UE_API virtual void InvalidateCache() {}
+	virtual void InvalidateCache() {}
 };
 
 /**

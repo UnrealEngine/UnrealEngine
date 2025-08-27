@@ -29,7 +29,7 @@ public:
 
 	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ENGINE_API virtual ~FProceduralISMComponentDescriptor() = default;
+	virtual ~FProceduralISMComponentDescriptor() = default;
 	FProceduralISMComponentDescriptor(const FProceduralISMComponentDescriptor&) = default;
 	FProceduralISMComponentDescriptor(FProceduralISMComponentDescriptor&&) = default;
 	FProceduralISMComponentDescriptor& operator=(const FProceduralISMComponentDescriptor&) = default;

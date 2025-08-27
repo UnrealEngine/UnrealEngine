@@ -176,9 +176,9 @@ public:
 
 protected:
 
-	GAMEPLAYCAMERAS_API virtual void OnActivate(const FCameraEvaluationContextActivateParams& Params) {}
-	GAMEPLAYCAMERAS_API virtual void OnDeactivate(const FCameraEvaluationContextDeactivateParams& Params) {}
-	GAMEPLAYCAMERAS_API virtual void OnAddReferencedObjects(FReferenceCollector& Collector) {}
+	virtual void OnActivate(const FCameraEvaluationContextActivateParams& Params) {}
+	virtual void OnDeactivate(const FCameraEvaluationContextDeactivateParams& Params) {}
+	virtual void OnAddReferencedObjects(FReferenceCollector& Collector) {}
 
 	FCameraSystemEvaluator* GetPrivateCameraSystemEvaluator() const { return CameraSystemEvaluator; }
 

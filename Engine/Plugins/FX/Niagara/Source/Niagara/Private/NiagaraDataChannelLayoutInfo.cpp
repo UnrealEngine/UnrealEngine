@@ -3,6 +3,8 @@
 #include "NiagaraDataChannelLayoutInfo.h"
 #include "NiagaraDataChannel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelLayoutInfo)
+
 void FNiagaraDataChannelGameDataLayout::Init(TConstArrayView<FNiagaraDataChannelVariable> Variables)
 {
 	VariableIndices.Reset();

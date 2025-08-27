@@ -12,6 +12,8 @@
 #include "Engine/Engine.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "NiagaraDataChannels"
 
 UNiagaraDataChannelLibrary::UNiagaraDataChannelLibrary(const FObjectInitializer& ObjectInitializer)

@@ -4,6 +4,8 @@
 #include "Channels/MovieSceneTextChannel.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTextSection)
+
 UMovieSceneTextSection::UMovieSceneTextSection(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {

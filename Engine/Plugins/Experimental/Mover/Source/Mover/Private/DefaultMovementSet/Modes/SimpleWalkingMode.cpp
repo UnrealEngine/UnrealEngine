@@ -5,6 +5,8 @@
 #include "MoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleWalkingMode)
+
 void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
                                                    FProposedMove& OutProposedMove) const
 {

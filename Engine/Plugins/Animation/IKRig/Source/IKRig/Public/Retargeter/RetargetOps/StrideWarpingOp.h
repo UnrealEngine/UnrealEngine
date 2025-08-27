@@ -161,7 +161,7 @@ struct FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
-	IKRIG_API virtual bool HasDebugDrawing() override { return true; };
+	virtual bool HasDebugDrawing() override { return true; };
 	
 	FTransform DebugStrideWarpingFrame;
 	static UE_API FCriticalSection DebugDataMutex;

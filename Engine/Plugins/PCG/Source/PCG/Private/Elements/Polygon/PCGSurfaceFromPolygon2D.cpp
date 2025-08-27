@@ -6,6 +6,8 @@
 #include "Data/PCGPolygon2DData.h"
 #include "Data/PCGPolygon2DInteriorData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSurfaceFromPolygon2D)
+
 TArray<FPCGPinProperties> UPCGCreateSurfaceFromPolygon2DSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;

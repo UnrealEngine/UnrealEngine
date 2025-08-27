@@ -13,6 +13,8 @@
 #include "Curve/PolygonIntersectionUtils.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGClipPaths)
+
 #define LOCTEXT_NAMESPACE "PCGClipPathsElement"
 
 #if WITH_EDITOR

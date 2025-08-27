@@ -8,6 +8,8 @@
 #include "ITimeManagementModule.h"
 #include "Misc/App.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TimecodeRegressionProvider)
+
 bool UTimecodeRegressionProvider::SupportsTimestep(UEngineCustomTimeStep* InTimestep)
 {
 	return InTimestep && InTimestep->Implements<UClockedTimeStep>();

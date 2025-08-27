@@ -2,6 +2,8 @@
 
 #include "Hitching/FrameHitchSceneDecoration.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FrameHitchSceneDecoration)
+
 TOptional<UE::TakeMovieScene::FFrameHitchData> UFrameHitchSceneDecoration::Evaluate(const FFrameTime& InFrameTime) const
 {
 	const TOptional<FTimecode> Target = TargetTimecode.Evaluate(InFrameTime);

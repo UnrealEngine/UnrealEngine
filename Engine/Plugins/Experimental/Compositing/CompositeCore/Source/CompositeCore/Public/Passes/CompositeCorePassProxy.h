@@ -244,10 +244,10 @@ public:
 	UE_API FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs);
 
 	/** Virtual destructor */
-	UE_API virtual ~FCompositeCorePassProxy() = default;
+	virtual ~FCompositeCorePassProxy() = default;
 
 	/** Render-thread add pass method to override. */
-	UE_API virtual UE::CompositeCore::FPassTexture Add(
+	virtual UE::CompositeCore::FPassTexture Add(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const UE::CompositeCore::FPassInputArray& Inputs,

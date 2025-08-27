@@ -5,6 +5,8 @@
 #include "Components/SceneComponent.h"
 #include "NiagaraComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelAccessContext)
+
 FNDCSpawnedSystemRef::FNDCSpawnedSystemRef(UNiagaraComponent* Component)
 	: SpawnedSystem(Component)
 {

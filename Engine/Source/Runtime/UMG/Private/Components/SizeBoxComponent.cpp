@@ -10,6 +10,8 @@
 
 #include "UMGPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SizeBoxComponent)
+
 float USizeBoxComponent::GetWidthOverride() const
 {
 	return WidthOverride;

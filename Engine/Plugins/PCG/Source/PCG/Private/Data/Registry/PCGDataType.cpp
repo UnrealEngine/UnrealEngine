@@ -21,6 +21,8 @@
 #include "Data/PCGVolumeData.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataType)
+
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfo, UPCGData)
 PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS(FPCGDataTypeInfoOther)
 

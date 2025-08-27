@@ -17,11 +17,11 @@ class ITargetPlatform;
 class FTransformProviderRenderProxy
 {
 public:
-	ENGINE_API FTransformProviderRenderProxy()
+	FTransformProviderRenderProxy()
 	{
 	}
 
-	ENGINE_API virtual ~FTransformProviderRenderProxy()
+	virtual ~FTransformProviderRenderProxy()
 	{
 	}
 

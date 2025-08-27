@@ -53,17 +53,17 @@ struct FLayeredMoveInstancedData
 	//@todo DanH: If we're already using a macro, might as well put the boilerplate virtuals in here
 	USING_PARAMS(FLayeredMoveActivationParams);
 	
-	UE_API FLayeredMoveInstancedData() {}
+	FLayeredMoveInstancedData() {}
 	virtual ~FLayeredMoveInstancedData() {}
 	// Checks if 
 	UE_API bool operator==(const FLayeredMoveInstancedData& Other) const;
-	UE_API bool operator!=(const FLayeredMoveInstancedData& Other) const { return !operator==(Other); }
+	bool operator!=(const FLayeredMoveInstancedData& Other) const { return !operator==(Other); }
 
 	/** @return A newly allocated copy of this FLayeredMoveInstancedData. Must be overridden by child classes */
-	UE_API virtual FLayeredMoveInstancedData* Clone() const { return new FLayeredMoveInstancedData(*this); }
+	virtual FLayeredMoveInstancedData* Clone() const { return new FLayeredMoveInstancedData(*this); }
 
 	/** @return The UScriptStruct describing this struct. Must be overridden by child classes */
-	UE_API virtual UScriptStruct* GetScriptStruct() const { return StaticStruct(); }
+	virtual UScriptStruct* GetScriptStruct() const { return StaticStruct(); }
 	
 	/** @return True if this move data is identical to OtherData. OtherData is guaranteed to be safe to cast to the implementing type. */
 	UE_API virtual bool Equals(const FLayeredMoveInstancedData& OtherData) const;
@@ -76,9 +76,9 @@ struct FLayeredMoveInstancedData
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) {}
 
 	/** Is this move considered to "have" a given gameplay tag? */
-	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return false; }
+	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return false; }
 	
-	UE_API double GetStartSimTimeMs() const { return StartSimTimeMs; }
+	double GetStartSimTimeMs() const { return StartSimTimeMs; }
 
 	/**
 	 * This move will expire after a set amount of time if > 0. If 0, it will be ticked only once, regardless of time step. It will need to be manually ended if < 0.
@@ -128,9 +128,9 @@ public:
 
 	UScriptStruct* GetInstancedDataType() const { return InstancedDataStructType; }
 	
-	UE_API const FLayeredMoveFinishVelocitySettings& GetFinishVelocitySettings() const { return FinishVelocitySettings; }
-	UE_API EMoveMixMode GetMixMode() const { return MixMode; }
-	UE_API uint8 GetPriority() const { return Priority; }
+	const FLayeredMoveFinishVelocitySettings& GetFinishVelocitySettings() const { return FinishVelocitySettings; }
+	EMoveMixMode GetMixMode() const { return MixMode; }
+	uint8 GetPriority() const { return Priority; }
 
 	// Helper function for validating move data when passing data and logic to/from BP
 	static bool ValidateMoveDataGetSet(const UObject* ObjectValidatingData, const ULayeredMoveLogic* MoveLogic, const FStructProperty* MoveDataProperty, const uint8* MoveDataPtr, FFrame& StackFrame);
@@ -157,9 +157,9 @@ protected:
 	UFUNCTION(BlueprintNativeEvent)
 	UE_API bool IsFinished(const FMoverTimeStep& TimeStep, const UMoverBlackboard* SimBlackboard);
 	
-	UE_API virtual void OnStart_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) {}
-	UE_API virtual void OnEnd_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) {}
-	UE_API virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) { return false; }
+	virtual void OnStart_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) {}
+	virtual void OnEnd_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) {}
+	virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) { return false; }
 	UE_API virtual bool IsFinished_Implementation(const FMoverTimeStep& TimeStep, const UMoverBlackboard* SimBlackboard);
 	
 	/** Accessor to the FLayeredMoveInstancedData established for the execution of a virtual move logic function */
@@ -241,11 +241,11 @@ struct FLayeredMoveInstance
 	UE_API FLayeredMoveInstance(const TSharedRef<FLayeredMoveInstancedData>& InMoveData, ULayeredMoveLogic* InMoveLogic = nullptr);
 	
 	/** TArray::FindByKey() enablers */
-	UE_API bool operator==(const TSubclassOf<ULayeredMoveLogic>& LogicClass) const { return MoveLogic && MoveLogic->IsA(LogicClass); }
-	UE_API bool operator==(const UScriptStruct* MoveDataType) const { return InstanceMoveData->GetScriptStruct()->IsChildOf(MoveDataType); }
+	bool operator==(const TSubclassOf<ULayeredMoveLogic>& LogicClass) const { return MoveLogic && MoveLogic->IsA(LogicClass); }
+	bool operator==(const UScriptStruct* MoveDataType) const { return InstanceMoveData->GetScriptStruct()->IsChildOf(MoveDataType); }
 
-	UE_API bool HasLogic() const { return MoveLogic != nullptr; }
-	UE_API const UClass* GetLogicClass() const { return MoveLogic->GetClass(); }
+	bool HasLogic() const { return MoveLogic != nullptr; }
+	const UClass* GetLogicClass() const { return MoveLogic->GetClass(); }
 	
 	UE_API void StartMove(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) const;
 	UE_API bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) const;
@@ -254,11 +254,11 @@ struct FLayeredMoveInstance
 
 	UE_API const FLayeredMoveFinishVelocitySettings& GetFinishVelocitySettings() const;
 	UE_API EMoveMixMode GetMixMode() const;
-	UE_API uint8 GetPriority() const { return MoveLogic->GetPriority(); }
-	UE_API double GetStartingTimeMs() const { return InstanceMoveData->GetStartSimTimeMs(); }
+	uint8 GetPriority() const { return MoveLogic->GetPriority(); }
+	double GetStartingTimeMs() const { return InstanceMoveData->GetStartSimTimeMs(); }
 	
 	UE_API FLayeredMoveInstance Clone() const;
-	UE_API UScriptStruct* GetDataStructType() const { return InstanceMoveData->GetScriptStruct(); }
+	UScriptStruct* GetDataStructType() const { return InstanceMoveData->GetScriptStruct(); }
 	void AddReferencedObjects(FReferenceCollector& Collector) const { InstanceMoveData->AddReferencedObjects(Collector); } 
 
 	UE_API void NetSerialize(FArchive& Ar);

@@ -16,6 +16,8 @@
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPolygon2DData)
+
 #define LOCTEXT_NAMESPACE "PCGPolygon2DData"
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPolygon2D, UPCGPolygon2DData)

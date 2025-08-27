@@ -63,7 +63,7 @@ public:
 	 * @param OutReason Deny reason. Set only when returning false.
 	 * @return True when new state is acceptable, false otherwise.
 	 */
-	TRACELOG_API virtual bool OnToggle(bool bNewState, const TCHAR** OutReason) { return true; }
+	virtual bool OnToggle(bool bNewState, const TCHAR** OutReason) { return true; }
 
 	/**
 	 * Allows channels to act post state change. At this point it is possible to emit
@@ -71,7 +71,7 @@ public:
 	 *
 	 * @param bNewState New state for the channel
 	 */
-	TRACELOG_API virtual void OnToggled(bool bNewState) {}
+	virtual void OnToggled(bool bNewState) {}
 
 	/**
 	 * Toggles the channel state (on/off). If the channel could not be toggled an optional

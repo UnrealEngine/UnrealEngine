@@ -529,8 +529,8 @@ public:	// Queries
 	MOVER_API UMoverBlackboard* GetSimBlackboard_Mutable() const;
 
 
-	MOVER_API URollbackBlackboard* GetRollbackBlackboard() const { return RollbackBlackboard.Get(); }
-	MOVER_API URollbackBlackboard_InternalWrapper* GetRollbackBlackboard_Internal() const { return RollbackBlackboard_InternalWrapper.Get(); }
+	URollbackBlackboard* GetRollbackBlackboard() const { return RollbackBlackboard.Get(); }
+	URollbackBlackboard_InternalWrapper* GetRollbackBlackboard_Internal() const { return RollbackBlackboard_InternalWrapper.Get(); }
 
 	/** Find settings object by type. Returns null if there is none of that type */
 	const IMovementSettingsInterface* FindSharedSettings(const UClass* ByType) const { return FindSharedSettings_Mutable(ByType); }

@@ -8,6 +8,8 @@
 #include "Slate/SObjectWidget.h"
 #include "Types/ReflectionMetadata.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationUIComponent)
+
 namespace UIComponent::Private
 {
 UUserWidget* FindNearestUserWidget(TWeakPtr<SWidget> Widget)

@@ -4,6 +4,8 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "Systems/TextChannelEvaluatorSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTextPropertySystem)
+
 UMovieSceneTextPropertySystem::UMovieSceneTextPropertySystem(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {

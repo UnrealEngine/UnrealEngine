@@ -2,6 +2,8 @@
 
 #include "SimpleSpringState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleSpringState)
+
 UScriptStruct* FSimpleSpringState::GetScriptStruct() const
 { 
 	return StaticStruct(); 

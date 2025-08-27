@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Actor/ActorElementTedsTypedElementBridgeInterface.h"
 
 #include "DataStorage/Features.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorElementTedsTypedElementBridgeInterface)
 
 FTedsRowHandle UActorElementTedsTypedElementBridgeInterface::GetRowHandle(const FTypedElementHandle& InElementHandle) const
 {

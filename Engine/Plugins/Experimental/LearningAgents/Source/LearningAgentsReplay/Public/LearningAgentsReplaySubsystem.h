@@ -6,13 +6,15 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "LearningAgentsReplaySubsystem.generated.h"
 
+#define UE_API LEARNINGAGENTSREPLAY_API
+
 class UDemoNetDriver;
 class APlayerController;
 class ULocalPlayer;
 
 /** An available replay for display in the UI */
-UCLASS(BlueprintType)
-class LEARNINGAGENTSREPLAY_API ULearningAgentsReplayListEntry : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class ULearningAgentsReplayListEntry : public UObject
 {
 	GENERATED_BODY()
 
@@ -41,8 +43,8 @@ public:
 };
 
 /** Results of querying for replays list of results for the UI */
-UCLASS(BlueprintType)
-class LEARNINGAGENTSREPLAY_API ULearningAgentsReplayList : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class ULearningAgentsReplayList : public UObject
 {
 	GENERATED_BODY()
 
@@ -52,48 +54,48 @@ public:
 };
 
 /** Subsystem to handle recording/loading replays. Exposes functionality to Blueprints */
-UCLASS()
-class LEARNINGAGENTSREPLAY_API ULearningAgentsReplaySubsystem : public UGameInstanceSubsystem
+UCLASS(MinimalAPI)
+class ULearningAgentsReplaySubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	ULearningAgentsReplaySubsystem();
+	UE_API ULearningAgentsReplaySubsystem();
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 	UFUNCTION()
-	void OnDemoPlayStarted();
+	UE_API void OnDemoPlayStarted();
 
 	/** Returns true if this platform supports replays at all */
 	UFUNCTION(BlueprintCallable, Category = Replays, BlueprintPure = false)
-	static bool DoesPlatformSupportReplays();
+	static UE_API bool DoesPlatformSupportReplays();
 
 	/** Loads the appropriate map and plays a replay */
 	UFUNCTION(BlueprintCallable, Category=Replays)
-	void PlayReplay(ULearningAgentsReplayListEntry* Replay);
+	UE_API void PlayReplay(ULearningAgentsReplayListEntry* Replay);
 	
 	/** Stops the current active recording */
 	UFUNCTION(BlueprintCallable, Category=Replays)
-	void StopRecordingReplay();
+	UE_API void StopRecordingReplay();
 
 	/** Starts recording a client replay, and handles any file cleanup needed */
 	UFUNCTION(BlueprintCallable, Category = Replays)
-	void RecordClientReplay(APlayerController* PlayerController);
+	UE_API void RecordClientReplay(APlayerController* PlayerController);
 
 	/** Move forward or back in currently playing replay */
 	UFUNCTION(BlueprintCallable, Category=Replays)
-	void SeekInActiveReplay(float TimeInSeconds);
+	UE_API void SeekInActiveReplay(float TimeInSeconds);
 
 	/** Gets length of current replay */
 	UFUNCTION(BlueprintCallable, Category = Replays, BlueprintPure = false)
-	float GetReplayLengthInSeconds() const;
+	UE_API float GetReplayLengthInSeconds() const;
 
 	/** Gets current playback time */
 	UFUNCTION(BlueprintCallable, Category=Replays, BlueprintPure=false)
-	float GetReplayCurrentTime() const;
+	UE_API float GetReplayCurrentTime() const;
 
 private:
 	TSharedPtr<INetworkReplayStreamer> CurrentReplayStreamer;
@@ -101,6 +103,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<ULocalPlayer> LocalPlayerDeletingReplays;
 
-	UDemoNetDriver* GetDemoDriver() const;
+	UE_API UDemoNetDriver* GetDemoDriver() const;
 };
 
+#undef UE_API

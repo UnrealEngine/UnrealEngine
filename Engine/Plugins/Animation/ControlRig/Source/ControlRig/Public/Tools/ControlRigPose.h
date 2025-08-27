@@ -149,7 +149,7 @@ public:
 
 	UE_DEPRECATED(5.7, "Function is no longer needed.")
 	UFUNCTION(BlueprintCallable, Category = "Pose")
-	UE_API void SetUpMirrorMatchTable(UControlRig* InControlRig){};
+	void SetUpMirrorMatchTable(UControlRig* InControlRig){};
 
 
 	UFUNCTION(BlueprintPure, Category = "Pose")

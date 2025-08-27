@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsDepthMapComponent)
+
 ULearningAgentsDepthMapComponent::ULearningAgentsDepthMapComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
