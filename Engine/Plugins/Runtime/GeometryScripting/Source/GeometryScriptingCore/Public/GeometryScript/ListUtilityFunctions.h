@@ -311,7 +311,7 @@ public:
 	static UE_API void ClearColorList(UPARAM(ref) FGeometryScriptColorList& ColorList, FLinearColor ClearColor);
 
 	/**
-	* Populates a Scalar List with values that corresponds to the 0, 1, 2, or 3 channel of a Color List.
+	* Populates a Scalar List with values that correspond to the 0, 1, 2, or 3 channel of a Color List.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta=(ScriptMethod))
 	static UE_API void ExtractColorListChannel(FGeometryScriptColorList ColorList, FGeometryScriptScalarList& ScalarList, int32 ChannelIndex = 0);
@@ -321,6 +321,56 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta=(ScriptMethod))
 	static UE_API void ExtractColorListChannels(FGeometryScriptColorList ColorList, FGeometryScriptVectorList& VectorList, int32 XChannelIndex = 0, int32 YChannelIndex = 1, int32 ZChannelIndex = 2);
+
+	/**
+	 * Populates a Scalar List with values that correspond to the U or V component of a UV List.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod))
+	static UE_API void ExtractUVListComponent(FGeometryScriptUVList UVList, FGeometryScriptScalarList& ScalarList, int32 ComponentIndex = 0);
+
+	/**
+	 * Populates a Scalar List with values that correspond to the X Y or Z component of a Vector List.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod))
+	static UE_API void ExtractVectorListComponent(FGeometryScriptVectorList VectorList, FGeometryScriptScalarList& ScalarList, int32 ComponentIndex = 0);
+
+	/**
+	 * Populates a UV List with values that correspond to the X Y or Z component of a Vector List.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod, DisplayName = "Extract Vector List Components As UVs"))
+	static UE_API void ExtractVectorListComponentsAsUVs(FGeometryScriptVectorList VectorList, FGeometryScriptUVList& UVList, 
+		int32 UComponentIndex = 0, int32 VComponentIndex = 1);
+
+	/** Sets the specified Color Channel of the Color List from the corresponding values in the Scalar List, resizing Color List as needed */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod))
+	static UE_API void SetColorListChannelFromScalars(UPARAM(ref) FGeometryScriptColorList& ColorList, FGeometryScriptScalarList ScalarList,
+		int32 ColorChannel = 0, FLinearColor DefaultColor = FLinearColor::Black);
+
+	/** Sets the specified Color Channels of the Color List from the corresponding values in the UV List, resizing Color List as needed */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod, DisplayName = "Set Color List Channels From UVs"))
+	static UE_API void SetColorListChannelsFromUVs(UPARAM(ref) FGeometryScriptColorList& ColorList, FGeometryScriptUVList UVList,
+		int32 UToChannelIndex = 0, int32 VToChannelIndex = 1, FLinearColor DefaultColor = FLinearColor::Black);
+
+	/** Sets the specified Color Channels of the Color List from the corresponding values in the Vector List, resizing Color List as needed */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod))
+	static UE_API void SetColorListChannelsFromVectors(UPARAM(ref) FGeometryScriptColorList& ColorList, FGeometryScriptVectorList VectorList,
+		int32 XToChannelIndex = 0, int32 YToChannelIndex = 1, int32 ZToChannelIndex = 2, FLinearColor DefaultColor = FLinearColor::Black);
+
+	/** Sets the specified Component of the UV List from the corresponding values in the Scalar List, resizing UV List as needed */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod))
+	static UE_API void SetUVListComponentFromScalars(UPARAM(ref) FGeometryScriptUVList& UVList, FGeometryScriptScalarList ScalarList, 
+		int32 UVComponent = 0, FVector2D DefaultUV = FVector2D::ZeroVector);
+
+	/** Sets the specified Component of the Vector List from the corresponding values in the Scalar List, resizing Vector List as needed */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod))
+	static UE_API void SetVectorListComponentFromScalars(UPARAM(ref) FGeometryScriptVectorList& VectorList, FGeometryScriptScalarList ScalarList, 
+		int32 VectorComponent = 0, FVector DefaultVector = FVector::ZeroVector);
+	
+	/** Sets the specified Components of the Vector List from the corresponding values in the UV List, resizing Vector List as needed */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|ListUtils", meta = (ScriptMethod, DisplayName = "Set Vector List Components From UVs"))
+	static UE_API void SetVectorListComponentsFromUVs(UPARAM(ref) FGeometryScriptVectorList& VectorList, FGeometryScriptUVList UVList,
+		int32 UToVectorComponent = 0, int32 VToVectorComponent = 1, FVector DefaultVector = FVector::ZeroVector);
+
 
 };
 
