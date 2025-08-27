@@ -575,11 +575,6 @@ bool FMaterialPropertyHelpers::ShouldCreateChildPropertiesForParameter(UDEditorP
 		// Static component mask has a checkbox for each channel
 		return false;
 	}
-	else if (UDEditorVectorParameterValue* VectorParam = Cast<UDEditorVectorParameterValue>(Parameter))
-	{
-		// Vector channel mask ahs a dropdown for each channel
-		return !VectorParam->bIsUsedAsChannelMask;
-	}
 
 	return true;
 }
@@ -748,7 +743,8 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 			TSharedPtr<SWidget> ValueWidget;
 			PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget);
 
-			PropertyRow.CustomWidget(true)
+			const bool bShowChildren = true;
+			PropertyRow.CustomWidget(bShowChildren)
 				.NameContent()
 				[
 					ParameterValueProperty->CreatePropertyNameWidget()
@@ -823,7 +819,8 @@ void FMaterialPropertyHelpers::SetPropertyRowVectorChannelMaskParameterWidget(ID
 	FOnPropertyComboBoxValueSelected SetMaskValue = FOnPropertyComboBoxValueSelected::CreateStatic(&FMaterialPropertyHelpers::SetVectorChannelMaskValue, ParameterValueProperty, Parameter, (UObject*)MaterialEditorParameters);
 
 	// Widget replaces color picker with combo box
-	PropertyRow.CustomWidget()
+	const bool bShowChildren = true;
+	PropertyRow.CustomWidget(bShowChildren)
 		.NameContent()
 		[
 			ParameterValueProperty->CreatePropertyNameWidget()

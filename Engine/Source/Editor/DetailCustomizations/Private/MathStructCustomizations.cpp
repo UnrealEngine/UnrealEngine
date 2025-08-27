@@ -62,6 +62,12 @@ void FMathStructCustomization::CustomizeHeader(TSharedRef<class IPropertyHandle>
 
 void FMathStructCustomization::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
+	// Grab children if CustomizeHeader was never run (e.g. vector mask params in the material editor)
+	if (SortedChildHandles.Num() == 0)
+	{
+		GetSortedChildren(StructPropertyHandle, SortedChildHandles);
+	}
+
 	for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
 	{
 		TSharedRef<IPropertyHandle> ChildHandle = SortedChildHandles[ChildIndex];
