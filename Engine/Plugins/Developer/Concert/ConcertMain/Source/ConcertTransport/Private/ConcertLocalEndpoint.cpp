@@ -669,6 +669,11 @@ void FConcertLocalEndpoint::ProcessEndpointDiscovery(const FConcertMessageContex
 			);
 		}
 	}
+	else
+	{
+		// We received a message from the remote endpoint, make sure we update our last receipt time. 
+		RemoteEndpoint->UpdateLastMessageReceivedTime(ConcertContext.UtcNow);
+	}
 }
 
 void FConcertLocalEndpoint::ProcessReliableHandshake(const FConcertMessageContext& ConcertContext)

@@ -16,6 +16,7 @@ class FConcertPendingConnection;
 class FConcertClientJoinSessionTask;
 class FConcertClientCreateSessionTask;
 class FAsyncTaskNotification;
+class FConcertClientServerDiscoveryThread;
 
 class FConcertClientPaths
 {
@@ -122,15 +123,6 @@ private:
 	/** */
 	void OnEndFrame();
 
-	/** Remove server from the known server list when they haven't discovered them for a while */
-	void TimeoutDiscovery(const FDateTime& UtcNow);
-
-	/** Broadcast a message to discover Concert servers */
-	void SendDiscoverServersEvent();
-	
-	/** Handle any answers from Concert server to our search queries */
-	void HandleServerDiscoveryEvent(const FConcertMessageContext& Context);
-
 	/** Create a Concert client session based on the session information provided. The future is set when the client connection is established or has failed. */
 	TFuture<EConcertResponseCode> CreateClientSession(const FConcertSessionInfo& SessionInfo);
 
@@ -152,17 +144,12 @@ private:
 	/** Count of the number of times the discovery has been enabled */
 	uint32 DiscoveryCount;
 
-	/** Ticker for Discovering Concert Servers */
+	/** Ticker for interfacing with the discovery thread. */
 	FTSTicker::FDelegateHandle DiscoveryTick;
 
-	struct FKnownServer
-	{
-		FDateTime LastDiscoveryTime;
-		FConcertServerInfo ServerInfo;
-	};
-	/** Map of discovered Concert Servers */
-	TMap<FGuid, FKnownServer> KnownServers;
-
+	/** Unique pointer to the discovery thread runnable. */
+	TUniquePtr<FConcertClientServerDiscoveryThread> ServerDiscoveryThread;
+		
 	/** Holds a delegate to be invoked when the server list was updated. */
 	FSimpleMulticastDelegate ServersUpdatedDelegate;
 
