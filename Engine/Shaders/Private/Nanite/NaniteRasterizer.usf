@@ -378,6 +378,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 	const bool bEvaluateWPO = (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
 #endif
 	const bool bReverseWindingOrder = ReverseWindingOrder(NaniteView, PrimitiveData, InstanceData);
+	const bool bIsFirstPerson = IsFirstPerson_FromFlags(PrimitiveData.Flags);
 
 #if NANITE_VERTEX_PROGRAMMABLE || NANITE_PIXEL_PROGRAMMABLE
 	ResolvedView = ResolveView(NaniteView);
@@ -697,14 +698,19 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 		float3 WorldPositionOffset = 0.0f;
 	#if NANITE_VERTEX_PROGRAMMABLE
 		BRANCH
-		if (bEvaluateWPO)
+		if (bEvaluateWPO || bIsFirstPerson)
 		{
 			MaterialShader.InitVertexParameters(InputVert);
+		}
+		BRANCH
+		if (bEvaluateWPO)
+		{
 			WorldPositionOffset = MaterialShader.EvaluateWorldPositionOffset();
 		}
 	#endif
 
-		const float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz + WorldPositionOffset;
+		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz + WorldPositionOffset;
+		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld);
 		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), NaniteView.TranslatedWorldToClip );
 
 		GroupVerts[VertIndex] = CalculateSubpixelCoordinates( Raster, PointClip ).xyz;
@@ -1901,7 +1907,8 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 		WorldPositionOffset = MaterialShader.EvaluateWorldPositionOffset();
 	}
 
-	const float3 PointTranslatedWorld = DFTransformLocalToTranslatedWorld(InputVert.Position, InstanceData.LocalToWorld, NaniteView.PreViewTranslation).xyz + WorldPositionOffset;
+	float3 PointTranslatedWorld = DFTransformLocalToTranslatedWorld(InputVert.Position, InstanceData.LocalToWorld, NaniteView.PreViewTranslation).xyz + WorldPositionOffset;
+	MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld);
 	float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), NaniteView.TranslatedWorldToClip );
 #if VIRTUAL_TEXTURE_TARGET
 	PointClip.xy = NaniteView.ClipSpaceScaleOffset.xy * PointClip.xy + NaniteView.ClipSpaceScaleOffset.zw * PointClip.w;

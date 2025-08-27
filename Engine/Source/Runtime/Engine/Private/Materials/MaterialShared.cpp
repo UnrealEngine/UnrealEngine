@@ -5799,6 +5799,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bHasMaterialCacheOutput = InMaterial->HasMaterialCacheOutput();
 	bIsUsedWithStaticMesh = InMaterial->IsUsedWithStaticMesh();
 	bIsTranslucentSurfaceLighting = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting; // get lighting mode for mobile translucent receive CSM 
+	bHasFirstPersonInterpolation = InMaterial->HasFirstPersonOutput();
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)

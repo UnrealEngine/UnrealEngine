@@ -114,6 +114,27 @@ float GetGlobalClipPlaneDistance(FNaniteView NaniteView, float3 TranslatedWorldP
 	return dot(NaniteView.TranslatedGlobalClipPlane, float4(TranslatedWorldPosition, 1.0f));
 }
 
+void ApplyFirstPersonTransformToBounds(FNaniteView NaniteView, FInstanceSceneData InstanceData, inout float3 BoundsCenter, inout float3 BoundsExtent)
+{
+	const float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
+	const float4x4 TranslatedWorldToLocal = DFFastToTranslatedWorld(InstanceData.WorldToLocal, NaniteView.PreViewTranslation);
+	const float4x4 WorldToDeformedWorld = float4x4(
+		NaniteView.FirstPersonTransform[0], 0.0f,
+		NaniteView.FirstPersonTransform[1], 0.0f,
+		NaniteView.FirstPersonTransform[2], 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f);
+	const float4x4 LocalToDeformedLocal = mul(mul(LocalToTranslatedWorld, WorldToDeformedWorld), TranslatedWorldToLocal);
+
+	const float3 FirstPersonBoxCenter = mul(float4(BoundsCenter, 1.0f), LocalToDeformedLocal).xyz;
+	const float3 FirstPersonBoxExtent = abs(BoundsExtent.x * LocalToDeformedLocal[0].xyz) + abs(BoundsExtent.y * LocalToDeformedLocal[1].xyz) + abs(BoundsExtent.z * LocalToDeformedLocal[2].xyz);
+
+	// Create final bounds as a union of the bounds before and after the first person transform. Materials can lerp the first person effect on per-vertex basis, so we need to be conservative here.
+	const float3 BoxMin = min(BoundsCenter - BoundsExtent, FirstPersonBoxCenter - FirstPersonBoxExtent);
+	const float3 BoxMax = max(BoundsCenter + BoundsExtent, FirstPersonBoxCenter + FirstPersonBoxExtent);
+	BoundsCenter = (BoxMin + BoxMax) * 0.5f;
+	BoundsExtent = BoxMax - BoundsCenter;
+}
+
 struct FBoxCull
 {
 	FNaniteView	NaniteView;

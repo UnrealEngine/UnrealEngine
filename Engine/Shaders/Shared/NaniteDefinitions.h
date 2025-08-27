@@ -233,11 +233,12 @@
 #define NANITE_MATERIAL_FLAG_CAST_SHADOW					0x200
 #define NANITE_MATERIAL_FLAG_VERTEX_UVS						0x400
 #define NANITE_MATERIAL_FLAG_VOXEL							0x800
+#define NANITE_MATERIAL_FLAG_FIRST_PERSON_LERP				0x1000
 
 #define NANITE_TRANSCODE_PASS_INDEPENDENT					0
 #define NANITE_TRANSCODE_PASS_PARENT_DEPENDENT				1
 
-#define NANITE_MATERIAL_VERTEX_PROGRAMMABLE_FLAGS			(NANITE_MATERIAL_FLAG_WORLD_POSITION_OFFSET | NANITE_MATERIAL_FLAG_DISPLACEMENT | NANITE_MATERIAL_FLAG_VERTEX_UVS)
+#define NANITE_MATERIAL_VERTEX_PROGRAMMABLE_FLAGS			(NANITE_MATERIAL_FLAG_WORLD_POSITION_OFFSET | NANITE_MATERIAL_FLAG_DISPLACEMENT | NANITE_MATERIAL_FLAG_VERTEX_UVS | NANITE_MATERIAL_FLAG_FIRST_PERSON_LERP)
 #define NANITE_MATERIAL_PIXEL_PROGRAMMABLE_FLAGS			(NANITE_MATERIAL_FLAG_PIXEL_DEPTH_OFFSET | NANITE_MATERIAL_FLAG_PIXEL_DISCARD)
 
 // Fixed Function Bin IDs
@@ -375,6 +376,7 @@ struct FNaniteMaterialFlags
 	bool bCastShadow;
 	bool bVertexUVs;
 	bool bVoxel;
+	bool bFirstPersonLerp;
 
 	bool bVertexProgrammable;
 	bool bPixelProgrammable;
@@ -395,6 +397,7 @@ INLINE_ATTR FNaniteMaterialFlags UnpackNaniteMaterialFlags(UINT_TYPE Packed)
 	MaterialFlags.bCastShadow = (Packed & NANITE_MATERIAL_FLAG_CAST_SHADOW) != 0u;
 	MaterialFlags.bVertexUVs = (Packed & NANITE_MATERIAL_FLAG_VERTEX_UVS) != 0u;
 	MaterialFlags.bVoxel = (Packed & NANITE_MATERIAL_FLAG_VOXEL) != 0u;
+	MaterialFlags.bFirstPersonLerp = (Packed & NANITE_MATERIAL_FLAG_FIRST_PERSON_LERP) != 0u;
 	MaterialFlags.bVertexProgrammable = (Packed & NANITE_MATERIAL_VERTEX_PROGRAMMABLE_FLAGS) != 0u;
 	MaterialFlags.bPixelProgrammable = (Packed & NANITE_MATERIAL_PIXEL_PROGRAMMABLE_FLAGS) != 0u;
 	return MaterialFlags;
@@ -402,7 +405,7 @@ INLINE_ATTR FNaniteMaterialFlags UnpackNaniteMaterialFlags(UINT_TYPE Packed)
 
 INLINE_ATTR bool IsNaniteMaterialVertexProgrammable(FNaniteMaterialFlags MaterialFlags)
 {
-	return MaterialFlags.bWorldPositionOffset || MaterialFlags.bDisplacement || MaterialFlags.bVertexUVs;
+	return MaterialFlags.bWorldPositionOffset || MaterialFlags.bDisplacement || MaterialFlags.bVertexUVs || MaterialFlags.bFirstPersonLerp;
 }
 
 INLINE_ATTR bool IsNaniteMaterialPixelProgrammable(FNaniteMaterialFlags MaterialFlags)
@@ -477,6 +480,11 @@ INLINE_ATTR UINT_TYPE PackNaniteMaterialBitFlags(FNaniteMaterialFlags Flags)
 	if (Flags.bVoxel)
 	{
 		MaterialBitFlags |= NANITE_MATERIAL_FLAG_VOXEL;
+	}
+
+	if (Flags.bFirstPersonLerp)
+	{
+		MaterialBitFlags |= NANITE_MATERIAL_FLAG_FIRST_PERSON_LERP;
 	}
 
 	return MaterialBitFlags;

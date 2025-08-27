@@ -81,7 +81,8 @@ struct FPackedView
 	FVector3f		PrevPreViewTranslationHZBHigh;
 	uint32			FirstPersonTransformRow2Z;
 	FVector3f		PrevPreViewTranslationHZBLow;
-	uint32			Padding1;
+	uint32			PrevFirstPersonTransformRow2Z;
+	FUintVector4	PrevFirstPersonTransformRowsExceptRow2Z; // Packed into half floats
 	FVector2f		DynamicDepthCullRange;
 	uint32			LightingChannelMask;
 	int32			SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
@@ -398,7 +399,7 @@ public:
 		const bool bPixelProgrammable = IsPixelProgrammable(MaterialParameters);
 		const bool bHasVertexUVs = bPixelProgrammable && (MaterialParameters.bHasVertexInterpolator || MaterialParameters.NumCustomizedUVs > 0);
 		const bool bHasTessellation = (!bHWRasterShader && MaterialParameters.bIsTessellationEnabled);
-		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bHasMaterialCacheOutput;
+		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bHasMaterialCacheOutput || MaterialParameters.bHasFirstPersonInterpolation;
 	}
 
 	static bool IsVertexProgrammable(uint32 MaterialBitFlags)
@@ -554,6 +555,7 @@ struct FNaniteRasterPipeline
 	bool bFixedDisplacementFallback : 1 = false;
 	bool bCastShadow : 1 = false;
 	bool bVertexUVs : 1 = false;
+	bool bFirstPersonLerp : 1 = false;
 
 	static FNaniteRasterPipeline GetFixedFunctionPipeline(uint8 BinMask);
 

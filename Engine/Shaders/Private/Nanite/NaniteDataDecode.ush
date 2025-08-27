@@ -193,6 +193,7 @@ struct FNaniteView
 	FDFMatrix	PrevClipToWorld;
 
 	float3x3	FirstPersonTransform;
+	float3x3	PrevFirstPersonTransform;
 
 	float4		TranslatedGlobalClipPlane;
 
@@ -973,6 +974,10 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y       ),
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z >> 16u),
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.FirstPersonTransformRow2Z));
+	NaniteView.PrevFirstPersonTransform = float3x3(
+		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.x), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.y),
+		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.z), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.z >> 16u),
+		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.w), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRow2Z));
 	
 	NaniteView.SceneRendererPrimaryViewId	= PackedView.SceneRendererPrimaryViewId;
 	NaniteView.DynamicDepthCullRange 		= PackedView.DynamicDepthCullRange;
@@ -1032,6 +1037,7 @@ FNaniteView GetNaniteView( uint ViewIndex )
 	NaniteView.LightingChannelMask	= 0x1;
 
 	NaniteView.FirstPersonTransform			= (float3x3)LocalView.FirstPersonTransform;
+	NaniteView.PrevFirstPersonTransform		= (float3x3)LocalView.PrevFirstPersonTransform;
 	NaniteView.SceneRendererPrimaryViewId	= LocalView.GPUSceneViewId;
 
 #else // !NANITE_USE_VIEW_UNIFORM_BUFFER

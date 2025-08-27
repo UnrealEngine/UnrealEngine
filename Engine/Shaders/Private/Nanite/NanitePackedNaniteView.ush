@@ -53,7 +53,8 @@ struct FPackedNaniteView
 	float3		PrevPreViewTranslationHZBHigh;
 	uint		FirstPersonTransformRow2Z;
 	float3		PrevPreViewTranslationHZBLow;
-	uint		Padding1;
+	uint		PrevFirstPersonTransformRow2Z;
+	uint4		PrevFirstPersonTransformRowsExceptRow2Z; // Packed into half floats
 	float2		DynamicDepthCullRange;
 	uint		LightingChannelMask;
 	int			SceneRendererPrimaryViewId;

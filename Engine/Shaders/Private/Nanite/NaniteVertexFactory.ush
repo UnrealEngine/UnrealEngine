@@ -276,6 +276,8 @@ struct FNaniteVertTransforms
 	float3x3 PrevLocalToWorldNoScale;
 	float3x3 WorldToLocalVector;
 	float3x3 PrevWorldToLocalVector;
+	float3x3 TranslatedWorldToFirstPerson;
+	float3x3 PrevTranslatedWorldToFirstPerson;
 };
 
 struct FNaniteTransformedVert
@@ -331,22 +333,26 @@ FNaniteVertTransforms CalculateNaniteVertexTransforms(FInstanceSceneData Instanc
 	Transforms.PrevLocalToWorldNoScale		= PrevLocalToWorldNoScale;
 	Transforms.WorldToLocalVector			= WorldToLocalVector;
 	Transforms.PrevWorldToLocalVector		= PrevWorldToLocalVector;
+	Transforms.TranslatedWorldToFirstPerson = NaniteView.FirstPersonTransform;
+	Transforms.PrevTranslatedWorldToFirstPerson = NaniteView.PrevFirstPersonTransform;
 
 	return Transforms;
 }
 
-HLSL_STATIC_ASSERT(sizeof(FNaniteVertTransforms) == 336, "Unexpected size of FNaniteVertTransforms. Update WaveReadLaneAt to reflect changes.");
+HLSL_STATIC_ASSERT(sizeof(FNaniteVertTransforms) == 408, "Unexpected size of FNaniteVertTransforms. Update WaveReadLaneAt to reflect changes.");
 FNaniteVertTransforms WaveReadLaneAt(FNaniteVertTransforms In, uint SrcIndex)
 {
 	FNaniteVertTransforms Result;
 
-	Result.LocalToTranslatedWorld		= WaveReadLaneAtMatrix(In.LocalToTranslatedWorld,		SrcIndex);
-	Result.PrevLocalToTranslatedWorld	= WaveReadLaneAtMatrix(In.PrevLocalToTranslatedWorld,	SrcIndex);
-	Result.TranslatedWorldToClip		= WaveReadLaneAtMatrix(In.TranslatedWorldToClip,		SrcIndex);
-	Result.LocalToWorldNoScale			= WaveReadLaneAtMatrix(In.LocalToWorldNoScale,			SrcIndex);
-	Result.PrevLocalToWorldNoScale		= WaveReadLaneAtMatrix(In.PrevLocalToWorldNoScale,		SrcIndex);
-	Result.WorldToLocalVector			= WaveReadLaneAtMatrix(In.WorldToLocalVector,			SrcIndex);
-	Result.PrevWorldToLocalVector		= WaveReadLaneAtMatrix(In.PrevWorldToLocalVector,		SrcIndex);
+	Result.LocalToTranslatedWorld			= WaveReadLaneAtMatrix(In.LocalToTranslatedWorld,			SrcIndex);
+	Result.PrevLocalToTranslatedWorld		= WaveReadLaneAtMatrix(In.PrevLocalToTranslatedWorld,		SrcIndex);
+	Result.TranslatedWorldToClip			= WaveReadLaneAtMatrix(In.TranslatedWorldToClip,			SrcIndex);
+	Result.LocalToWorldNoScale				= WaveReadLaneAtMatrix(In.LocalToWorldNoScale,				SrcIndex);
+	Result.PrevLocalToWorldNoScale			= WaveReadLaneAtMatrix(In.PrevLocalToWorldNoScale,			SrcIndex);
+	Result.WorldToLocalVector				= WaveReadLaneAtMatrix(In.WorldToLocalVector,				SrcIndex);
+	Result.PrevWorldToLocalVector			= WaveReadLaneAtMatrix(In.PrevWorldToLocalVector,			SrcIndex);
+	Result.TranslatedWorldToFirstPerson		= WaveReadLaneAtMatrix(In.TranslatedWorldToFirstPerson,		SrcIndex);
+	Result.PrevTranslatedWorldToFirstPerson = WaveReadLaneAtMatrix(In.PrevTranslatedWorldToFirstPerson,	SrcIndex);
 
 	return Result;
 }
@@ -363,9 +369,38 @@ float4 GetNaniteClipPosition(in FNaniteView NaniteView, in FMaterialVertexParame
 #endif // MATERIAL_CACHE
 }
 
+struct FNaniteFirstPersonOffsets
+{
+	float3 WorldOffset;
+	float3 PrevWorldOffset;
+	float3 LocalOffset;
+	float3 PrevLocalOffset;
+};
+
+FNaniteFirstPersonOffsets GetNaniteFirstPersonOffsets(FNaniteVertTransforms Transforms, FMaterialVertexParameters VertexParameters, float3 WorldPositionOffset, FMaterialVertexParameters PrevVertexParameters, float3 PrevWorldPositionOffset)
+{
+	FNaniteFirstPersonOffsets Result = (FNaniteFirstPersonOffsets)0;
+	
+	const float3 TranslatedWorldPosition = VertexParameters.WorldPosition + WorldPositionOffset;
+	const float3 PrevTranslatedWorldPosition = PrevVertexParameters.WorldPosition + PrevWorldPositionOffset;
+	const float InterpolationAlpha = GetMaterialFirstPersonInterpolationAlpha(VertexParameters);
+	const float PrevInterpolationAlpha = GetMaterialPreviousFirstPersonInterpolationAlpha(PrevVertexParameters);
+
+	Result.WorldOffset = mul(TranslatedWorldPosition, Transforms.TranslatedWorldToFirstPerson) - TranslatedWorldPosition;
+	Result.PrevWorldOffset = mul(PrevTranslatedWorldPosition, Transforms.PrevTranslatedWorldToFirstPerson) - PrevTranslatedWorldPosition;
+	Result.WorldOffset *= InterpolationAlpha;
+	Result.PrevWorldOffset *= PrevInterpolationAlpha;
+	Result.LocalOffset = mul(Result.WorldOffset, Transforms.WorldToLocalVector);
+	Result.PrevLocalOffset = mul(Result.PrevWorldOffset, Transforms.PrevWorldToLocalVector);
+
+	return Result;
+}
+
 template<uint N>
 void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FNaniteVertTransforms Transforms, bool bEvaluateWPO, FNanitePostDeformVertex InVerts[N], inout FNaniteTransformedVert OutVerts[N])
 {
+	const bool bIsFirstPerson = IsFirstPerson_FromFlags(PrimitiveData.Flags);
+
 #if USES_WORLD_POSITION_OFFSET
 	#if ALWAYS_EVALUATE_WORLD_POSITION_OFFSET
 		bEvaluateWPO = true;
@@ -406,6 +441,18 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			OutVerts[i].PrevPointPostDeform	= InVerts[i].PrevPosition + PrevLocalOffset;
 			OutVerts[i].PointWorld			= VertexParameters.WorldPosition + WorldPositionOffset;
 			OutVerts[i].PointWorld_NoOffset	= VertexParameters.WorldPosition;
+
+		#if SUPPORT_FIRST_PERSON_RENDERING
+			BRANCH
+			if (bIsFirstPerson)
+			{
+				const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, WorldPositionOffset, PrevVertexParameters, PrevWorldPositionOffset);
+				OutVerts[i].PointPostDeform += FPOffsets.LocalOffset;
+				OutVerts[i].PrevPointPostDeform += FPOffsets.PrevLocalOffset;
+				OutVerts[i].PointWorld += FPOffsets.WorldOffset;
+			}
+		#endif // SUPPORT_FIRST_PERSON_RENDERING
+
 			OutVerts[i].PointClip			= GetNaniteClipPosition(NaniteView, VertexParameters, PrimitiveData, Transforms, InVerts[i], OutVerts[i].PointWorld);
 
 		#if NUM_TEX_COORD_INTERPOLATORS
@@ -425,7 +472,10 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			FMaterialVertexParameters VertexParameters = MakeInitializedMaterialVertexParameters();
 			SetVertexParameterInstanceData(VertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 			SetVertexParameterAttributeData(VertexParameters, InVerts[i], Transforms.LocalToTranslatedWorld, Transforms.LocalToWorldNoScale);
-			
+		#if ENABLE_NEW_HLSL_GENERATOR && ((NANITE_VERTEX_PROGRAMMABLE && SUPPORT_FIRST_PERSON_RENDERING) || NUM_TEX_COORD_INTERPOLATORS)
+			EvaluateVertexMaterialAttributes(VertexParameters);
+		#endif
+
 			OutVerts[i].VertIndex			= InVerts[i].VertIndex;
 			OutVerts[i].Color				= InVerts[i].Color;
 			OutVerts[i].SplineDist			= InVerts[i].SplineDist;
@@ -434,14 +484,30 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
 			OutVerts[i].PointPostDeform		= InVerts[i].Position;
 			OutVerts[i].PrevPointPostDeform	= InVerts[i].PrevPosition;
-			OutVerts[i].PointWorld			= mul(float4(OutVerts[i].PointPostDeform, 1), Transforms.LocalToTranslatedWorld).xyz;
-			OutVerts[i].PointWorld_NoOffset	= OutVerts[i].PointWorld;
+			OutVerts[i].PointWorld			= VertexParameters.WorldPosition;
+			OutVerts[i].PointWorld_NoOffset	= VertexParameters.WorldPosition;
+			
+		#if SUPPORT_FIRST_PERSON_RENDERING
+			BRANCH
+			if (bIsFirstPerson)
+			{
+				FMaterialVertexParameters PrevVertexParameters = MakeInitializedMaterialVertexParameters();
+				SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
+				SetVertexParameterAttributeData(PrevVertexParameters, InVerts[i], Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale);
+			#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
+				EvaluateVertexMaterialAttributes(PrevVertexParameters);
+			#endif
+
+				const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, /*WorldPositionOffset*/ 0.0f, PrevVertexParameters, /*PrevWorldPositionOffset*/ 0.0f);
+				OutVerts[i].PointPostDeform += FPOffsets.LocalOffset;
+				OutVerts[i].PrevPointPostDeform += FPOffsets.PrevLocalOffset;
+				OutVerts[i].PointWorld += FPOffsets.WorldOffset;
+			}
+		#endif // SUPPORT_FIRST_PERSON_RENDERING
+			
 			OutVerts[i].PointClip			=  GetNaniteClipPosition(NaniteView, VertexParameters, PrimitiveData, Transforms, InVerts[i], OutVerts[i].PointWorld);
 
 		#if NUM_TEX_COORD_INTERPOLATORS
-		#if ENABLE_NEW_HLSL_GENERATOR
-			EvaluateVertexMaterialAttributes(VertexParameters);
-		#endif
 			GetMaterialCustomizedUVs(VertexParameters, OutVerts[i].CustomizedUVs);
 			GetCustomInterpolators(VertexParameters, OutVerts[i].CustomizedUVs);
 		#endif
@@ -503,6 +569,8 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 	const float3 NormalWorld = mul(float4(InVert.TangentBasis.TangentZ, 0), Transforms.LocalToTranslatedWorld).xyz;
 	Vert.NormalClip = mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 
+	const bool bIsFirstPerson = IsFirstPerson_FromFlags(PrimitiveData.Flags);
+
 #if USES_WORLD_POSITION_OFFSET
 	#if ALWAYS_EVALUATE_WORLD_POSITION_OFFSET
 		bEvaluateWPO = true;
@@ -533,6 +601,18 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 		Vert.PrevPointPostDeform = InVert.PrevPosition + PrevLocalOffset;
 		Vert.PointWorld = VertexParameters.WorldPosition + WorldPositionOffset;
 		Vert.PointWorld_NoOffset = VertexParameters.WorldPosition;
+		
+	#if SUPPORT_FIRST_PERSON_RENDERING
+		BRANCH
+		if (bIsFirstPerson)
+		{
+			const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, WorldPositionOffset, PrevVertexParameters, PrevWorldPositionOffset);
+			Vert.PointPostDeform += FPOffsets.LocalOffset;
+			Vert.PrevPointPostDeform += FPOffsets.PrevLocalOffset;
+			Vert.PointWorld += FPOffsets.WorldOffset;
+		}
+	#endif // SUPPORT_FIRST_PERSON_RENDERING
+		
 		Vert.PointClip = mul(float4(Vert.PointWorld, 1), Transforms.TranslatedWorldToClip);
 
 	#if NUM_TEX_COORD_INTERPOLATORS
@@ -543,20 +623,40 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 	else
 #endif // USES WORLD_POSITION_OFFSET
 	{
-		Vert.PointPostDeform = InVert.Position;
-		Vert.PrevPointPostDeform = InVert.PrevPosition;
-		Vert.PointWorld = mul(float4(Vert.PointPostDeform, 1), Transforms.LocalToTranslatedWorld).xyz;
-		Vert.PointWorld_NoOffset = Vert.PointWorld;
-		Vert.PointClip = mul(float4(Vert.PointWorld, 1), Transforms.TranslatedWorldToClip);
-
-	#if NUM_TEX_COORD_INTERPOLATORS
 		FMaterialVertexParameters VertexParameters = MakeInitializedMaterialVertexParameters();
 		SetVertexParameterInstanceData(VertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 		SetVertexParameterAttributeData(VertexParameters, InVert, Transforms.LocalToTranslatedWorld, Transforms.LocalToWorldNoScale);
 
-	#if ENABLE_NEW_HLSL_GENERATOR
+	#if ENABLE_NEW_HLSL_GENERATOR && ((NANITE_VERTEX_PROGRAMMABLE && SUPPORT_FIRST_PERSON_RENDERING) || NUM_TEX_COORD_INTERPOLATORS)
 		EvaluateVertexMaterialAttributes(VertexParameters);
 	#endif
+
+		Vert.PointPostDeform = InVert.Position;
+		Vert.PrevPointPostDeform = InVert.PrevPosition;
+		Vert.PointWorld = VertexParameters.WorldPosition;
+		Vert.PointWorld_NoOffset = VertexParameters.WorldPosition;
+		
+	#if SUPPORT_FIRST_PERSON_RENDERING
+		BRANCH
+		if (bIsFirstPerson)
+		{
+			FMaterialVertexParameters PrevVertexParameters = MakeInitializedMaterialVertexParameters();
+			SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
+			SetVertexParameterAttributeData(PrevVertexParameters, InVert, Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale);
+		#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
+			EvaluateVertexMaterialAttributes(PrevVertexParameters);
+		#endif
+
+			const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, /*WorldPositionOffset*/ 0.0f, PrevVertexParameters, /*PrevWorldPositionOffset*/ 0.0f);
+			Vert.PointPostDeform += FPOffsets.LocalOffset;
+			Vert.PrevPointPostDeform += FPOffsets.PrevLocalOffset;
+			Vert.PointWorld += FPOffsets.WorldOffset;
+		}
+	#endif // SUPPORT_FIRST_PERSON_RENDERING
+		
+		Vert.PointClip = mul(float4(Vert.PointWorld, 1), Transforms.TranslatedWorldToClip);
+
+	#if NUM_TEX_COORD_INTERPOLATORS
 		GetMaterialCustomizedUVs(VertexParameters, Vert.CustomizedUVs);
 		GetCustomInterpolators(VertexParameters, Vert.CustomizedUVs);
 	#endif

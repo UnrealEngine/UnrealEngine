@@ -23,6 +23,7 @@ struct FMaterialRelevance
 			uint32 SubstrateClosureCountMask : 8;
 
 			// 32 bits
+			uint8 CustomDepthStencilUsageMask : 2;
 			uint8 bOpaque : 1;
 			uint8 bMasked : 1;
 			uint8 bDistortion : 1;
@@ -46,14 +47,13 @@ struct FMaterialRelevance
 			uint8 bUsesSkyMaterial : 1;
 			uint8 bUsesSingleLayerWaterMaterial : 1;
 			uint8 bHasVolumeMaterialDomain : 1;
-			uint8 CustomDepthStencilUsageMask : 2;
 			uint8 bUsesDistanceCullFade : 1;
 			uint8 bDisableDepthTest : 1;
 			uint8 bUsesAnisotropy : 1;
 			uint8 bIsLightFunctionAtlasCompatible : 1;
 			uint8 bSamplesMaterialCache : 1;
 			uint8 bHasMaterialCacheOutput : 1;
-			// 1bit free
+			uint8 bUsesFirstPersonInterpolation : 1;
 		};
 		uint64 Raw;
 	};

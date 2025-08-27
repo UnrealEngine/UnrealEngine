@@ -1531,7 +1531,8 @@ static uint32 PackMaterialBitFlags(
 	Flags.bCastShadow			= RasterPipeline.bCastShadow;
 
 	const bool bPixelProgrammable = IsNaniteMaterialPixelProgrammable(Flags);
-	Flags.bVertexUVs = bMaterialHasProgrammableVertexUVs && bPixelProgrammable;
+	Flags.bVertexUVs			= bMaterialHasProgrammableVertexUVs && bPixelProgrammable;
+	Flags.bFirstPersonLerp		= RasterMaterial.HasFirstPersonOutput();
 
 	return PackNaniteMaterialBitFlags(Flags);
 }

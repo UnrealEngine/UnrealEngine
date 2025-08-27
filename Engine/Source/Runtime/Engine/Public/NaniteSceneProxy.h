@@ -255,7 +255,7 @@ public:
 		{
 			const bool bEnableWPO = (bEvaluateWPO && MaterialRelevance.bUsesWorldPositionOffset);
 			const bool bEnableVertexUVs = MaterialRelevance.bUsesCustomizedUVs && IsPixelProgrammableRaster();
-			return bEnableWPO || bEnableVertexUVs || MaterialRelevance.bUsesDisplacement;
+			return bEnableWPO || bEnableVertexUVs || MaterialRelevance.bUsesDisplacement || MaterialRelevance.bUsesFirstPersonInterpolation;
 		}
 
 		inline bool IsPixelProgrammableRaster() const

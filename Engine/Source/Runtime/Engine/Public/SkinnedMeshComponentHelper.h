@@ -197,7 +197,5 @@ template <typename T>
 bool FSkinnedMeshComponentHelper::ShouldNaniteSkin(const T& InComponent)
 {
 	const EShaderPlatform ShaderPlatform = InComponent.GetScene() ? InComponent.GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
-	const bool bIsFirstPersonRelevant = InComponent.IsFirstPersonRelevant();
-	return USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData(InComponent) && !bIsFirstPersonRelevant;
+	return USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData(InComponent);
 }

@@ -564,6 +564,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bIsLightFunctionAtlasCompatible = MaterialResource->MaterialIsLightFunctionAtlasCompatible_GameThread();
 	MaterialRelevance.bSamplesMaterialCache = MaterialResource->SamplesMaterialCache();
 	MaterialRelevance.bHasMaterialCacheOutput = MaterialResource->HasMaterialCacheOutput();
+	MaterialRelevance.bUsesFirstPersonInterpolation = MaterialResource->HasFirstPersonOutput();
 
 	return MaterialRelevance;
 }

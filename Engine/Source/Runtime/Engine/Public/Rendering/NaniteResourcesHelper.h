@@ -118,9 +118,7 @@ namespace Nanite
 		const bool bForceFallback = false;
 #endif
 
-		// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
-		const bool bIsFirstPersonRelevant = Component.IsFirstPersonRelevant();
-		if (bForceFallback || Component.IsDisallowNanite() || Component.IsForceDisableNanite() || bIsFirstPersonRelevant)
+		if (bForceFallback || Component.IsDisallowNanite() || Component.IsForceDisableNanite())
 		{
 			// Regardless of the static mesh asset supporting Nanite, this component does not want Nanite to be used
 			return false;

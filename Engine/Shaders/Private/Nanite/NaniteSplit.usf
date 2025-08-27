@@ -202,6 +202,13 @@ uint FSplitTask::Run()
 	// NOTE: always extend the bounds if any material ignores the Enable WPO flag
 	BoundsExtent += GetLocalMaxWPOExtent( PrimitiveData, InstanceData, bWPOEnabled );
 
+#if SUPPORT_FIRST_PERSON_RENDERING
+	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0)
+	{
+		ApplyFirstPersonTransformToBounds(NaniteView, InstanceData, BoundsCenter, BoundsExtent);
+	}
+#endif // SUPPORT_FIRST_PERSON_RENDERING
+
 	FBoxCull Cull;
 	Cull.Init( NaniteView, BoundsCenter, BoundsExtent, InstanceData.NonUniformScale, InstanceDynamicData.LocalToTranslatedWorld, InstanceDynamicData.PrevLocalToTranslatedWorld );
 	Cull.Distance();

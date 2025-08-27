@@ -627,6 +627,7 @@ uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, b
 
 	const bool bPixelProgrammable = IsNaniteMaterialPixelProgrammable(Flags);
 	Flags.bVertexUVs = bMaterialHasProgrammableVertexUVs && bPixelProgrammable;
+	Flags.bFirstPersonLerp = Material.HasFirstPersonOutput();
 
 	const uint32 PackedFlags = PackNaniteMaterialBitFlags(Flags);
 	return ((BoundTargetMask & 0xFFu) << 24u) | (PackedFlags & 0x00FFFFFFu);
@@ -1969,6 +1970,7 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	HashKey.MaterialFlags |= bFixedDisplacementFallback		? 0x80u : 0x0u;
 	HashKey.MaterialFlags |= bVertexUVs						? 0x100u : 0x0u;
 	HashKey.MaterialFlags |= bVoxel							? 0x200u : 0x0u;
+	HashKey.MaterialFlags |= bFirstPersonLerp				? 0x400u : 0x0u;
 	HashKey.MaterialHash   = FHashKey::PointerHash(RasterMaterial);
 
 	if (bDisplacementEnabled)
