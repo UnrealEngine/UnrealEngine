@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/OpenWrapper.h"
 #include "HAL/Platform.h"
 #include "MTAccessDetector.h"
 #include "Misc/AssertionMacros.h"
@@ -237,14 +238,20 @@ private:
 	{
 		// We explicitly copy the state here for the case that `this` was stack
 		// allocated and has already died before the on-abort is hit.
-		AutoRTFM::OnAbort([State = this->State] { ReleaseAccess(State); });
+		AutoRTFM::OnAbort([State = AutoRTFM::TOpenWrapper{this->State}]
+		{
+			ReleaseAccess(State.Object);
+		});
 	}
 
 	UE_FORCEINLINE_HINT void RegisterOnCommitRelease() const
 	{
 		// We explicitly copy the state here for the case that `this` was stack
 		// allocated and has already died before the on-abort is hit.
-		AutoRTFM::OnCommit([State = this->State] { ReleaseAccess(State); });
+		AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
+		{
+			ReleaseAccess(State.Object);
+		});
 	}
 
 	// The state held for calls made when in a transaction.

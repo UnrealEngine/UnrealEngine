@@ -6,6 +6,7 @@
 #include "Async/RecursiveMutex.h"
 
 #if UE_AUTORTFM
+#include "AutoRTFM/OpenWrapper.h"
 #include "Templates/SharedPointer.h"
 #endif
 
@@ -55,15 +56,15 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-abort is hit.
-			AutoRTFM::OnAbort([State = this->State]
+			AutoRTFM::OnAbort([State = AutoRTFM::TOpenWrapper{this->State}]
 			{
-				ensure(0 != State->TransactionalLockCount);
+				ensure(0 != State.Object->TransactionalLockCount);
 
-				State->TransactionalLockCount -= 1;
+				State.Object->TransactionalLockCount -= 1;
 
-				if (0 == State->TransactionalLockCount)
+				if (0 == State.Object->TransactionalLockCount)
 				{
-					State->Mutex.Unlock();
+					State.Object->Mutex.Unlock();
 				}
 			});
 		}
@@ -80,15 +81,15 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 		{
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-commit is hit.
-			AutoRTFM::OnCommit([State = this->State]
+			AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
 			{
-				ensure(0 != State->TransactionalLockCount);
+				ensure(0 != State.Object->TransactionalLockCount);
 
-				State->TransactionalLockCount -= 1;
+				State.Object->TransactionalLockCount -= 1;
 
-				if (0 == State->TransactionalLockCount)
+				if (0 == State.Object->TransactionalLockCount)
 				{
-					State->Mutex.Unlock();
+					State.Object->Mutex.Unlock();
 				}
 			});
 		}

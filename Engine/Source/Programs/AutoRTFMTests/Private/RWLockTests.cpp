@@ -493,3 +493,29 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 		});
 	}
 }
+
+TEST_CASE("Benchmarks.TransactionallySafeRWLock")
+{
+	// Disable memory validation as it can affect benchmark results.
+	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+
+	BENCHMARK("Transactional.ReadLockWriteLock")
+	{
+		for (int I = 0; I < 100; I++)
+		{
+			AutoRTFM::Testing::Commit([]
+			{
+				FTransactionallySafeRWLock RWLock;
+				for (int J = 0; J < 100; J++)
+				{
+					{
+						UE::TReadScopeLock ReadLock{RWLock};
+					}
+					{
+						UE::TWriteScopeLock WriteLock{RWLock};
+					}
+				}
+			});
+		}
+	};
+}

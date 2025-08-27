@@ -4,8 +4,10 @@
 
 #include "Async/SharedMutex.h"
 #include "AutoRTFM.h"
+#include "Templates/SharedPointerFwd.h"
 
 #if UE_AUTORTFM
+#include "AutoRTFM/OpenWrapper.h"
 #include "Templates/SharedPointer.h"
 #endif
 
@@ -94,9 +96,9 @@ struct FTransactionallySafeSharedMutexDefinition
 
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-abort is hit.
-			UE_AUTORTFM_ONABORT(State = this->State)
+			UE_AUTORTFM_ONABORT(State = AutoRTFM::TOpenWrapper{this->State})
 			{
-				State->Unlock();
+				State.Object->Unlock();
 			};
 		}
 		else
@@ -112,9 +114,9 @@ struct FTransactionallySafeSharedMutexDefinition
 		{
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-commit is hit.
-			UE_AUTORTFM_ONCOMMIT(State = this->State)
+			UE_AUTORTFM_ONCOMMIT(State = AutoRTFM::TOpenWrapper{this->State})
 			{
-				State->Unlock();
+				State.Object->Unlock();
 			};
 		}
 		else
@@ -152,9 +154,9 @@ struct FTransactionallySafeSharedMutexDefinition
 			{
 				// We explicitly copy the state here for the case that `this` was stack
 				// allocated and has already died before the on-abort is hit.
-				UE_AUTORTFM_ONABORT(State = this->State)
+				UE_AUTORTFM_ONABORT(State = AutoRTFM::TOpenWrapper{this->State})
 				{
-					State->Unlock();
+					State.Object->Unlock();
 				};
 			}
 

@@ -4,6 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "AutoRTFM.h"
+#include "AutoRTFM/OpenWrapper.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE
@@ -222,10 +223,10 @@ private:
 
 		// Capture State instead of 'this' as State is a TSharedPtr which can outlive this 
 		// FTransactionallySafeMutex.
-		AutoRTFM::OnAbort([State = this->State]
+		AutoRTFM::OnAbort([State = AutoRTFM::TOpenWrapper{this->State}]
 		{
-			State->MutexUnlock();
-			State->ResetTransactionState();
+			State.Object->MutexUnlock();
+			State.Object->ResetTransactionState();
 		});
 	}
 	
@@ -239,17 +240,17 @@ private:
 
 			// Capture State instead of 'this' as State is a TSharedPtr which can outlive this 
 			// FTransactionallySafeMutex.
-			AutoRTFM::OnCommit([State = this->State]
+			AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
 			{
 				// If the transaction's lock count is negative (more unlocks than locks), or the 
 				// underlying mutex was locked and then re-balanced to an unlocked state, unlock
 				// the underlying mutex.
-				if (State->TransactionalLockCount < 0 ||
-					(State->bTransactionallyLocked && State->TransactionalLockCount == 0))
+				if (State.Object->TransactionalLockCount < 0 ||
+					(State.Object->bTransactionallyLocked && State.Object->TransactionalLockCount == 0))
 				{
-					State->MutexUnlock();
+					State.Object->MutexUnlock();
 				}
-				State->ResetTransactionState();
+				State.Object->ResetTransactionState();
 			});
 		}
 	}
