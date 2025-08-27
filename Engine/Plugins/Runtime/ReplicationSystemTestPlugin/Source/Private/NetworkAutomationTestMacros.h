@@ -22,6 +22,10 @@ class FTestEnsureScope : public FEnsureScope
 {
 public:
 	FTestEnsureScope();
+	~FTestEnsureScope();
+
+private:
+	bool bIgnoreDebugger;
 };
 
 enum ETestResult

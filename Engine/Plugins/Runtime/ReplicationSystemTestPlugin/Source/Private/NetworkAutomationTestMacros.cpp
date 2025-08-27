@@ -7,6 +7,8 @@
 
 DEFINE_LOG_CATEGORY(LogNetworkAutomationTest);
 
+extern CORE_API bool GIgnoreDebugger;
+
 namespace UE::Net
 {
 
@@ -17,8 +19,15 @@ FTestEnsureScope::FTestEnsureScope()
 		UE_LOG(LogNetworkAutomationTest, Display, TEXT("Ensure condition failed: %hs\n%s\n"), Args.Expression, Args.Message);
 		return true;
 	}
-  ) 
+  )
+, bIgnoreDebugger(GIgnoreDebugger)
 {
+	GIgnoreDebugger = true;
+}
+
+FTestEnsureScope::~FTestEnsureScope()
+{
+	GIgnoreDebugger = bIgnoreDebugger;
 }
 
 FTestResult::FTestResult()
