@@ -1375,6 +1375,8 @@ namespace Gauntlet
 						Device = new TargetDeviceNull(string.Format("Null{0}", Role.RoleType));
 					}
 
+					Role.PreConfigureDevice?.Invoke(Device);
+
 					IEnumerable<UnrealSessionRole> OtherRoles = SortedRoles.Where(R => R != Role);
 
 					// create a config from the build source (this also applies the role options)
@@ -1401,8 +1403,6 @@ namespace Gauntlet
 							{
                                 Device.CleanArtifacts(AppConfig);
                             }
-
-							Role.PreConfigureDevice?.Invoke(Device);
 
 							Install = Device.InstallApplication(AppConfig);
 							IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success);
@@ -1661,6 +1661,8 @@ namespace Gauntlet
 						RolesToConfigs.Remove(Role);
 						RolesToInstalls.Remove(Role);
 
+						Role.PreConfigureDevice?.Invoke(Device);
+
 						// Create the app config
 						IEnumerable<UnrealSessionRole> OtherRoles = SessionRoles.Where(Other => Other != Role);
 						AppConfig = BuildSource.CreateConfiguration(Role, OtherRoles);
@@ -1678,8 +1680,6 @@ namespace Gauntlet
 						{
 							Device.CleanArtifacts(AppConfig);
 						}
-
-						Role.PreConfigureDevice?.Invoke(Device);
 
 						if (AppConfig.SkipInstall)
 						{
