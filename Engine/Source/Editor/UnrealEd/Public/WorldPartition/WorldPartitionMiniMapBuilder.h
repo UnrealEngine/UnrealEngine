@@ -20,6 +20,9 @@ public:
 	virtual bool RequiresCommandletRendering() const override { return true; }
 	virtual ELoadingMode GetLoadingMode() const override { return ELoadingMode::IterativeCells2D; }
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWarmupTickDelegate, UWorld*);
+	static UNREALED_API FOnWarmupTickDelegate OnWarmupTick;
+
 protected:
 	UNREALED_API virtual bool PreRun(UWorld* World, FPackageSourceControlHelper& PackageHelper) override;
 	UNREALED_API virtual bool RunInternal(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper) override;
