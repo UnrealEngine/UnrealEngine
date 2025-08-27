@@ -17,17 +17,37 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	ENGINE_API void InitializeFromStaticMeshComponent(const UStaticMeshComponent*);
 
-	UStaticMesh* StaticMesh = nullptr;
 	TArrayView<TObjectPtr<UMaterialInterface>>	OverrideMaterials;
-	TObjectPtr<class UMaterialInterface> OverlayMaterial;
-	float OverlayMaterialMaxDrawDistance = 0.0f;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
+	TArray<UMaterialCacheVirtualTexture*> MaterialCacheTextures;
+
+	TArrayView<FStaticMeshComponentLODInfo> LODData;
+
+	UStaticMesh* StaticMesh = nullptr;
+	UBodySetup* BodySetup = nullptr;
+	UObject* LODParentPrimitive = nullptr;
+	UTexture* MeshPaintTexture = nullptr;
+	const Nanite::FResources* NaniteResources = nullptr;
+
+	TObjectPtr<UMaterialInterface> OverlayMaterial;
+	FMaterialRelevance MaterialRelevance;
+
+	float OverlayMaterialMaxDrawDistance = 0.0f;
+	float NanitePixelProgrammableDistance = 0.0f;
+
+	float DistanceFieldSelfShadowBias = 0;
+	float DistanceFieldIndirectShadowMinVisibility = 0.1f;
 
 	int32 ForcedLodModel = 0;
 	int32 MinLOD = 0;
 	int32 WorldPositionOffsetDisableDistance = 0;
-	float NanitePixelProgrammableDistance = 0.0f;
-	
+	int32 StaticLightMapResolution = 0;
+	int32 MeshPaintTextureCoordinateIndex = 0;
+	int32 MaterialCacheTextureCoordinateIndex = 0;
+
+	//@todo: share color selection logic according to mobility with USMC?
+	FColor	WireframeColor = FColor(0, 255, 255, 255);
+
 	uint32 bReverseCulling : 1 = false;
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	uint32 bDrawMeshCollisionIfComplex : 1;
@@ -38,20 +58,18 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	uint32 bCastDistanceFieldIndirectShadow : 1;
 	uint32 bOverrideDistanceFieldSelfShadowBias : 1;
-	uint32 bEvaluateWorldPositionOffsetInRayTracing :1;
-	uint32 bSortTriangles :1;
+	uint32 bEvaluateWorldPositionOffsetInRayTracing : 1;
+	uint32 bSortTriangles : 1;
 
 	uint32 bDisplayNaniteFallbackMesh : 1;
 	uint32 bDisallowNanite : 1;
 	uint32 bForceDisableNanite : 1;
 	uint32 bForceNaniteForMasked : 1;
 
-	uint32 bUseProvidedMaterialRelevance:1;
-	uint32 bUseProvidedCollisionResponseContainer:1;
+	uint32 bUseProvidedMaterialRelevance : 1;
+	uint32 bUseProvidedCollisionResponseContainer : 1;
 
-	float DistanceFieldSelfShadowBias = 0;
-	float DistanceFieldIndirectShadowMinVisibility = 0.1f;
-	int32 StaticLightMapResolution = 0;
+	TOptional<FCollisionResponseContainer> CollisionResponseContainer;
 
 	ELightmapType LightmapType = ELightmapType::Default;
 
@@ -65,26 +83,6 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	float TextureStreamingTransformScale = 1.0f;
 #endif
-
-	const Nanite::FResources* NaniteResources = nullptr;
-
-	TArrayView<FStaticMeshComponentLODInfo> LODData;
-
-	FMaterialRelevance MaterialRelevance;
-
-	UTexture* MeshPaintTexture = nullptr;
-	int32 MeshPaintTextureCoordinateIndex = 0;
-
-	TArray<UMaterialCacheVirtualTexture*> MaterialCacheTextures;
-	int32 MaterialCacheTextureCoordinateIndex = 0;
-
-	UBodySetup* BodySetup = nullptr;
-	UObject* LODParentPrimitive = nullptr;
-
-	TOptional<FCollisionResponseContainer> CollisionResponseContainer;
-
-	//@todo: share color selection logic according to mobility with USMC?
-	FColor	WireframeColor = FColor(0, 255, 255, 255);
 
 	bool IsReverseCulling() const
 	{

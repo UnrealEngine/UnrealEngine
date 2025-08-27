@@ -10,83 +10,29 @@
 
 struct FPrimitiveSceneProxyDesc
 {	
-	FPrimitiveSceneProxyDesc()
-	{
-		CastShadow = false;
-		bReceivesDecals = true;
-		bOnlyOwnerSee = false;
-		bOwnerNoSee = false;
-		bLevelInstanceEditingState = false;
-		bUseViewOwnerDepthPriorityGroup = false;
-		bVisibleInReflectionCaptures = true;
-		bVisibleInRealTimeSkyCaptures = true;
-		bVisibleInRayTracing = true;
-		bRenderInDepthPass = true;
-		bRenderInMainPass = true;
-		bTreatAsBackgroundForOcclusion = false;
-		bCastDynamicShadow = true;
-		bCastStaticShadow = true;
-		bEmissiveLightSource = false;
-		bAffectDynamicIndirectLighting = true;
-		bAffectIndirectLightingWhileHidden = false;
-		bAffectDistanceFieldLighting = true;
-		bCastVolumetricTranslucentShadow = false;
-		bCastContactShadow = true;
-		bCastHiddenShadow = false;
-		bCastShadowAsTwoSided = false;
-		bSelfShadowOnly = false;
-		bCastInsetShadow = false;
-		bCastCinematicShadow = false;
-		bCastFarShadow = false;
-		bLightAttachmentsAsGroup = false;
-		bSingleSampleShadowFromStationaryLights = false;
-		bUseAsOccluder = false;
-		bSelectable = true;
-		bHasPerInstanceHitProxies = false;
-		bUseEditorCompositing = false;
-		bIsBeingMovedByEditor = false;
-		bReceiveMobileCSMShadows = true;
-		bRenderCustomDepth = false;
-		bVisibleInSceneCaptureOnly = false;
-		bHiddenInSceneCapture = false;
-		bForceMipStreaming = false;
-		bRayTracingFarField = false;
-		bIsVisible = true;
-		bIsVisibleEditor = true;
-		bSelected = false;
-		bIndividuallySelected = false;
-		bCollisionEnabled = false;
-		bIsHidden = false;
-		bIsHiddenEd = false;
-		bSupportsWorldPositionOffsetVelocity = true;
-		bIsOwnerEditorOnly = false;
-		bIsInstancedStaticMesh = false;
-		bHoldout = false;
-		bIsFirstPerson = false;
-		bIsFirstPersonWorldSpaceRepresentation = false;
-		bLumenHeightfield = false;
-
-		bHasStaticLighting = false;
-		bHasValidSettingsForStaticLighting = false;
-		bIsPrecomputedLightingValid = false;
-		bShadowIndirectOnly = false;
-		bShouldRenderProxyFallbackToDefaultMaterial = false;
-		bShouldRenderSelected = false;
-		bWantsEditorEffects = false;
-
-#if WITH_EDITOR
-		bIsOwnedByFoliage = false;
-#endif
-	}
-
+	ENGINE_API FPrimitiveSceneProxyDesc();
 	ENGINE_API FPrimitiveSceneProxyDesc(const UPrimitiveComponent*);
+	ENGINE_API virtual ~FPrimitiveSceneProxyDesc();
 
 	ENGINE_API void InitializeFromPrimitiveComponent(const UPrimitiveComponent*);
-	
-	UE_DEPRECATED(5.5, "Use InitializeFromPrimitiveComponent instead.")
-	void InitializeFrom(const UPrimitiveComponent* InComponent) { InitializeFromPrimitiveComponent(InComponent); }
 
-	virtual ~FPrimitiveSceneProxyDesc() = default;
+	UObject* Component = nullptr;
+	UObject* Owner = nullptr;
+	UWorld* World = nullptr;
+
+	TArrayView<URuntimeVirtualTexture*>  RuntimeVirtualTextures;
+
+	// Only used by actors for now, explicitly intended to be moved to the FPrimitiveSceneProxy
+	mutable TArray<uint32> ActorOwners;
+	const FCustomPrimitiveData* CustomPrimitiveData = nullptr;
+	FSceneInterface* Scene = nullptr;
+	IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
+
+	const UObject* AdditionalStatObjectPtr = nullptr;
+
+	uint64 HiddenEditorViews = 0;
+
+	TStatId StatId;
 
 	uint32 CastShadow : 1;
 	uint32 bReceivesDecals : 1;
@@ -154,25 +100,28 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bIsOwnedByFoliage:1;
 #endif
 
-
-
-	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
 	int32 TranslucencySortPriority = 0;
 	float TranslucencySortDistanceOffset = 0.0f;
-	ELightmapType LightmapType = ELightmapType::Default;
-	TEnumAsByte<enum ESceneDepthPriorityGroup> ViewOwnerDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World;
 	int32 CustomDepthStencilValue = 0;
-	ERendererStencilMask CustomDepthStencilWriteMask = ERendererStencilMask::ERSM_Default;
+
 	FLightingChannels LightingChannels;
 	ERayTracingGroupCullingPriority RayTracingGroupCullingPriority = ERayTracingGroupCullingPriority::CP_4_DEFAULT;
-	TEnumAsByte<EIndirectLightingCacheQuality> IndirectLightingCacheQuality = EIndirectLightingCacheQuality::ILCQ_Point;	
 	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Auto;
 
-	TEnumAsByte<enum ESceneDepthPriorityGroup> DepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World;
+	TEnumAsByte<ESceneDepthPriorityGroup> ViewOwnerDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World;
+	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
+	TEnumAsByte<EIndirectLightingCacheQuality> IndirectLightingCacheQuality = EIndirectLightingCacheQuality::ILCQ_Point;
+	TEnumAsByte<ESceneDepthPriorityGroup> DepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World;
 	
+	ELightmapType LightmapType = ELightmapType::Default;
+	ERendererStencilMask CustomDepthStencilWriteMask = ERendererStencilMask::ERSM_Default;
+	ERuntimeVirtualTextureMainPassType VirtualTextureRenderPassType = ERuntimeVirtualTextureMainPassType::Exclusive;
 	int8 VirtualTextureLodBias = 0;
-	int32 VirtualTextureCullMips = 0;
 	int8 VirtualTextureMinCoverage = 0;
+
+	int32 VirtualTextureCullMips = 0;
+	float VirtualTextureMainPassMaxDrawDistance = 0.0f;
+
 	FPrimitiveComponentId ComponentId;
 	int32 VisibilityId = 0;
 	float CachedMaxDrawDistance = 0.0f;
@@ -181,100 +130,208 @@ struct FPrimitiveSceneProxyDesc
 	int32 RayTracingGroupId = FPrimitiveSceneProxy::InvalidRayTracingGroupId;
 
 	ERHIFeatureLevel::Type FeatureLevel;
-	
-	UObject* Component = nullptr; 
-	UObject* Owner = nullptr;
-	UWorld* World = nullptr;	
 
-	// Only used by actors for now, explicitly intended to be moved to the FPrimitiveSceneProxy
-	mutable TArray<uint32> ActorOwners;	
-	const FCustomPrimitiveData* CustomPrimitiveData = nullptr;
-	FSceneInterface* Scene = nullptr;
-	IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
-
-	uint64 HiddenEditorViews = 0;	
+#if MESH_DRAW_COMMAND_STATS
+	FName MeshDrawCommandStatsCategory;
+#endif
 
 #if WITH_EDITOR
 	FColor OverlayColor = FColor(EForceInit::ForceInitToZero);
 #endif
-#if MESH_DRAW_COMMAND_STATS
-	FName MeshDrawCommandStatsCategory;
-	FName GetMeshDrawCommandStatsCategory() const { return MeshDrawCommandStatsCategory; }
-#endif //!MESH_DRAW_COMMAND_STATS
 
+	bool IsVisible() const
+	{
+		return bIsVisible;
+	}
 
-	const FCustomPrimitiveData& GetCustomPrimitiveData() const { check(CustomPrimitiveData); return *CustomPrimitiveData; }
-	bool IsVisible()  const { return bIsVisible; }
-	bool IsVisibleEditor() const { return bIsVisibleEditor; }
-	bool ShouldRenderSelected() const { return bShouldRenderSelected; }
-	bool IsComponentIndividuallySelected() const { return bIndividuallySelected; }
-	ESceneDepthPriorityGroup GetStaticDepthPriorityGroup() const { return DepthPriorityGroup; }
-	bool HasStaticLighting() const { return bHasStaticLighting; } 
-	bool IsCollisionEnabled() const { return bCollisionEnabled; }
-	bool IsPrecomputedLightingValid() const { return false; }
-	bool HasValidSettingsForStaticLighting() const { return bHasValidSettingsForStaticLighting; } 
-	bool GetShadowIndirectOnly() const { return bShadowIndirectOnly; }
-	int32 GetRayTracingGroupId() const { return RayTracingGroupId; }
-	FSceneInterface* GetScene()  const { return Scene; }
-	bool GetLevelInstanceEditingState() const { return bLevelInstanceEditingState; }
+	bool IsVisibleEditor() const
+	{
+		return bIsVisibleEditor;
+	}
 
-	bool IsFirstPersonRelevant() const { return bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation; }
+	bool ShouldRenderSelected() const
+	{
+		return bShouldRenderSelected;
+	}
 
-	UE_DEPRECATED(5.6, "Use FPrimitiveSceneProxyDesc::IsFirstPersonRelevant() instead.")
-	bool IsStaticMeshFirstPersonRelevant() const { return IsFirstPersonRelevant(); }
+	bool IsComponentIndividuallySelected() const
+	{
+		return bIndividuallySelected;
+	}
 
-	UObject* GetOwner() const { return Owner; }	
-	template<class T>
-	T* GetOwner() const { return Cast<T>(Owner); }	
+	ESceneDepthPriorityGroup GetStaticDepthPriorityGroup() const
+	{
+		return DepthPriorityGroup;
+	}
 
-	ULevel* GetLevel() const { return  Owner ? Owner->GetTypedOuter<ULevel>() : nullptr; }
+	bool HasStaticLighting() const
+	{
+		return bHasStaticLighting;
+	}
 
-	UE_DEPRECATED(5.6, "Use GetLevel instead.")
-	ULevel* GetComponentLevel() const { return GetLevel(); }
+	bool IsCollisionEnabled() const
+	{
+		return bCollisionEnabled;
+	}
 
-	FString GetPathName() const { return Component->GetPathName(); }
-	
-	bool IsHidden() const { return bIsHidden; }
-	bool IsOwnerEditorOnly() const { return bIsOwnerEditorOnly; }
+	bool IsPrecomputedLightingValid() const
+	{
+		return false;
+	}
 
-#if WITH_EDITOR
-	bool IsHiddenEd() const { return bIsHiddenEd; }
-	uint64 GetHiddenEditorViews() const { return HiddenEditorViews; }
-	bool IsOwnedByFoliage() const { return bIsOwnedByFoliage; }	
-#endif
-	
-	const UObject* AdditionalStatObjectPtr = nullptr;
+	bool HasValidSettingsForStaticLighting() const
+	{
+		return bHasValidSettingsForStaticLighting;
+	}
+
+	bool GetShadowIndirectOnly() const
+	{
+		return bShadowIndirectOnly;
+	}
+
+	bool GetLevelInstanceEditingState() const
+	{
+		return bLevelInstanceEditingState;
+	}
+
+	bool IsHidden() const
+	{
+		return bIsHidden;
+	}
+
+	bool IsOwnerEditorOnly() const
+	{
+		return bIsOwnerEditorOnly;
+	}
+
+	bool ShouldRenderProxyFallbackToDefaultMaterial() const
+	{
+		return bShouldRenderProxyFallbackToDefaultMaterial;
+	}
+
+	bool SupportsWorldPositionOffsetVelocity() const
+	{
+		return bSupportsWorldPositionOffsetVelocity;
+	}
+
+	bool IsFirstPersonRelevant() const
+	{
+		return bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation;
+	}
+
+	int32 GetRayTracingGroupId() const
+	{
+		return RayTracingGroupId;
+	}
+
+	FSceneInterface* GetScene() const
+	{
+		return Scene;
+	}
+
+	const FCustomPrimitiveData& GetCustomPrimitiveData() const
+	{
+		check(CustomPrimitiveData);
+		return *CustomPrimitiveData;
+	}
+
+	TArrayView<URuntimeVirtualTexture*> GetRuntimeVirtualTextures() const
+	{
+		return RuntimeVirtualTextures;
+	}
+
+	ERuntimeVirtualTextureMainPassType GetVirtualTextureRenderPassType() const
+	{
+		return VirtualTextureRenderPassType;
+	}
+
+	float GetVirtualTextureMainPassMaxDrawDistance() const
+	{
+		return VirtualTextureMainPassMaxDrawDistance;
+	}
+
 	const UObject* AdditionalStatObject() const
 	{
 		return AdditionalStatObjectPtr;
 	}
 
-	TStatId StatId;
 	TStatId GetStatID(bool bForDeferredUse = false) const
 	{
 		return StatId;
 	}
 
-	TArrayView<URuntimeVirtualTexture*>  RuntimeVirtualTextures;
-	ERuntimeVirtualTextureMainPassType VirtualTextureRenderPassType = ERuntimeVirtualTextureMainPassType::Exclusive;
+	IPrimitiveComponent* GetPrimitiveComponentInterface() const
+	{
+		return PrimitiveComponentInterface;
+	}
 
-	TArrayView<URuntimeVirtualTexture*> const& GetRuntimeVirtualTextures() const { return RuntimeVirtualTextures; }
-	ERuntimeVirtualTextureMainPassType GetVirtualTextureRenderPassType() const { return VirtualTextureRenderPassType; }
-	float VirtualTextureMainPassMaxDrawDistance = 0.0f;
-	float GetVirtualTextureMainPassMaxDrawDistance() const { return VirtualTextureMainPassMaxDrawDistance; }
-	
-	bool ShouldRenderProxyFallbackToDefaultMaterial() const { return bShouldRenderProxyFallbackToDefaultMaterial; }
-	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const;
-
-	bool SupportsWorldPositionOffsetVelocity() const { return bSupportsWorldPositionOffsetVelocity; }
-
-	IPrimitiveComponent* GetPrimitiveComponentInterface() const { return PrimitiveComponentInterface; }	
-
-	UWorld* GetWorld() const 
+	UWorld* GetWorld() const
 	{
 		check(World);
 		return World;
 	}
 
-	FPrimitiveComponentId GetPrimitiveSceneId() const { return ComponentId; }
+	FPrimitiveComponentId GetPrimitiveSceneId() const
+	{
+		return ComponentId;
+	}
+
+	UObject* GetOwner() const
+	{
+		return Owner;
+	}
+
+	template<class T>
+	T* GetOwner() const
+	{
+		return Cast<T>(GetOwner());
+	}
+
+	ULevel* GetLevel() const
+	{
+		return  Owner ? Owner->GetTypedOuter<ULevel>() : nullptr;
+	}
+
+	FString GetPathName() const
+	{
+		return Component->GetPathName();
+	}
+	
+#if WITH_EDITOR
+	bool IsHiddenEd() const
+	{
+		return bIsHiddenEd;
+	}
+
+	uint64 GetHiddenEditorViews() const
+	{
+		return HiddenEditorViews;
+	}
+
+	bool IsOwnedByFoliage() const
+	{
+		return bIsOwnedByFoliage;
+	}
+#endif
+
+#if MESH_DRAW_COMMAND_STATS
+	FName GetMeshDrawCommandStatsCategory() const
+	{
+		return MeshDrawCommandStatsCategory;
+	}
+#endif
+
+	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const;
+
+	UE_DEPRECATED(5.6, "Use FPrimitiveSceneProxyDesc::IsFirstPersonRelevant() instead.")
+	bool IsStaticMeshFirstPersonRelevant() const
+	{
+		return IsFirstPersonRelevant();
+	}
+
+	UE_DEPRECATED(5.6, "Use GetLevel instead.")
+	ULevel* GetComponentLevel() const
+	{
+		return GetLevel();
+	}
 };
