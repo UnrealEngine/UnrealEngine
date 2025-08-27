@@ -827,6 +827,8 @@ void BuildRayTracingInstanceBuffer(
 
 void FRayTracingInstanceBufferBuilder::Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation)
 {
+	checkf(Instances.IsEmpty(), TEXT("RayTracingInstanceBufferBuilder was already initialized."));
+
 	Instances = InInstances;
 	PreViewTranslation = InPreViewTranslation;
 

@@ -1766,8 +1766,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 	RayTracingSBT.ResetMissAndCallableShaders();
 
-	RayTracingScene.Reset();
-
 	for (FViewInfo& View : Views)
 	{
 		if (IStereoRendering::IsStereoEyeView(View) && IStereoRendering::IsASecondaryView(View))

@@ -235,17 +235,17 @@ private:
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 
-		FRDGBufferRef InstanceBuffer;
-		FRDGBufferRef BuildScratchBuffer;
+		FRDGBufferRef InstanceBuffer = nullptr;
+		FRDGBufferRef BuildScratchBuffer = nullptr;
 
 		// Feedback		
-		FRDGBufferRef InstanceHitCountBuffer;
+		FRDGBufferRef InstanceHitCountBuffer = nullptr;
 		FRDGBufferUAVRef InstanceHitCountBufferUAV;
-		FRDGBufferRef AccelerationStructureIndexBuffer;
+		FRDGBufferRef AccelerationStructureIndexBuffer = nullptr;
 
 		TRefCountPtr<FRDGPooledBuffer> RayTracingScenePooledBuffer;
-		FRDGBufferRef RayTracingSceneBufferRDG;
-		FRDGBufferSRVRef RayTracingSceneBufferSRV;
+		FRDGBufferRef RayTracingSceneBufferRDG = nullptr;
+		FRDGBufferSRVRef RayTracingSceneBufferSRV = nullptr;
 
 		FRDGBufferRef InstanceExtraDataBuffer = nullptr;
 
@@ -260,7 +260,7 @@ private:
 		uint32 GetCachedInstanceSectionSize();
 
 		// Feedback
-		FRDGBufferRef GeometryHandleBuffer;
+		FRDGBufferRef GeometryHandleBuffer = nullptr;
 		TArray<int32> GeometryHandles;
 
 		// Special data for debugging purposes
@@ -319,7 +319,7 @@ private:
 
 	const uint32 MaxReadbackBuffers = 4;
 
-	FRDGBufferRef InstanceStatsBuffer;
+	FRDGBufferRef InstanceStatsBuffer = nullptr;
 
 	TArray<FFeedbackReadbackData> FeedbackReadback;
 	uint32 FeedbackReadbackWriteIndex = 0;

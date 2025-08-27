@@ -4680,6 +4680,13 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		}
 	});
 
+#if RHI_RAYTRACING
+	GraphBuilder.AddPostExecuteCallback([this]
+		{
+			Scene->RayTracingScene.Reset();;
+		});
+#endif // RHI_RAYTRACING
+
 	// Sync all mesh pass setup tasks prior to starting RDG execution.
 	FGraphEventArray TasksToWait;
 
