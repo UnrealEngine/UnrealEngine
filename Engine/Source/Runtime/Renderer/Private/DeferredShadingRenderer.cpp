@@ -1084,19 +1084,9 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	{
 		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
 
-		for (FViewInfo& View : Views)
-		{
-			if (View.AddDynamicRayTracingMeshBatchTaskList.IsEmpty())
-			{
-				continue;
-			}
-
-			// need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
-			// since they can request new materials that need to be included in RTPSO 
-			UE::Tasks::Wait(View.AddDynamicRayTracingMeshBatchTaskList);
-
-			View.AddDynamicRayTracingMeshBatchTaskList.Empty();
-		}
+		// need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
+		// since they can request new materials that need to be included in RTPSO 
+		RayTracing::WaitForDynamicBindings(RayTracingGatherInstancesTaskData);
 	}
 
 	bool bIsUsingFallbackRTPSO = false;
@@ -1943,16 +1933,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				}
 			}
 
-			const int32 ReferenceViewIndex = 0;
-			FViewInfo& ReferenceView = Views[ReferenceViewIndex];
+			InitViewTaskDatas.RayTracingGatherInstances = RayTracing::CreateGatherInstancesTaskData(Allocator, *Scene, Views.Num());
 
-			InitViewTaskDatas.RayTracingGatherInstances = RayTracing::CreateGatherInstancesTaskData(
-				Allocator,
-				*Scene,
-				ReferenceView,
-				ViewFamily,
-				GetViewPipelineState(ReferenceView).DiffuseIndirectMethod,
-				GetViewPipelineState(ReferenceView).ReflectionsMethod);
+			for (FViewInfo& View : Views)
+			{
+				const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+
+				RayTracing::AddView(*InitViewTaskDatas.RayTracingGatherInstances, View, ViewPipelineState.DiffuseIndirectMethod, ViewPipelineState.ReflectionsMethod);
+			}
 
 			RayTracing::BeginGatherInstances(*InitViewTaskDatas.RayTracingGatherInstances, InitViewTaskDatas.VisibilityTaskData->GetFrustumCullTask());
 		}
