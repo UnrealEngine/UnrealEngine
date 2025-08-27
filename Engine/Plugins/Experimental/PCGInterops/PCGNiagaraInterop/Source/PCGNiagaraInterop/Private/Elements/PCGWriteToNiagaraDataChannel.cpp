@@ -198,6 +198,11 @@ bool FPCGWriteToNiagaraDataChannelElement::ExecuteInternal(FPCGContext* InContex
 						{
 							NiagaraWriter->WriteData(NiagaraVar, Index, FLinearColor{ InValue });
 						}
+						else if constexpr (std::is_same_v<NiagaraType, bool>)
+						{
+							// Need to use the FNiagaraBool struct
+							NiagaraWriter->WriteData(NiagaraVar, Index, FNiagaraBool(InValue));
+						}
 						else
 						{
 							NiagaraWriter->WriteData(NiagaraVar, Index, InValue);
