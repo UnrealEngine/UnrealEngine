@@ -110,7 +110,7 @@ namespace Gauntlet
 		/// <summary>
 		/// Allows for individual roles to configure their associated Target device before build installation
 		/// </summary>
-		public ConfigureDeviceHandler PreConfigureDevice;
+		public PreConfigureDeviceHandler PreConfigureDevice;
 
 		/// <summary>
 		/// Allows for individual roles to configure their associated Target device after build installation and AppInstall creation
@@ -1375,7 +1375,7 @@ namespace Gauntlet
 						Device = new TargetDeviceNull(string.Format("Null{0}", Role.RoleType));
 					}
 
-					Role.PreConfigureDevice?.Invoke(Device);
+					Role.PreConfigureDevice?.Invoke(Device, Role);
 
 					IEnumerable<UnrealSessionRole> OtherRoles = SortedRoles.Where(R => R != Role);
 
@@ -1661,7 +1661,7 @@ namespace Gauntlet
 						RolesToConfigs.Remove(Role);
 						RolesToInstalls.Remove(Role);
 
-						Role.PreConfigureDevice?.Invoke(Device);
+						Role.PreConfigureDevice?.Invoke(Device, Role);
 
 						// Create the app config
 						IEnumerable<UnrealSessionRole> OtherRoles = SessionRoles.Where(Other => Other != Role);

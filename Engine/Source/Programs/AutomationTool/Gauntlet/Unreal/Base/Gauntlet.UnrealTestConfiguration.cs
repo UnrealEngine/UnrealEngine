@@ -373,6 +373,11 @@ namespace Gauntlet
 	}
 
 	/// <summary>
+	/// Delegate for role device pre-configuration
+	/// </summary>
+	public delegate void PreConfigureDeviceHandler(ITargetDevice Device, UnrealSessionRole Role);
+
+	/// <summary>
 	/// Delegate for role device configuration
 	/// </summary>
 	public delegate void ConfigureDeviceHandler(ITargetDevice Device);
@@ -496,7 +501,7 @@ namespace Gauntlet
 		/// <summary>
 		/// Allows for individual roles to configure their associated Target device before build installation
 		/// </summary>
-		public ConfigureDeviceHandler PreConfigureDevice;
+		public PreConfigureDeviceHandler PreConfigureDevice;
 
 		/// <summary>
 		/// Allows for individual roles to configure their associated Target device after build installation and AppInstall creation
