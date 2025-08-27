@@ -10,11 +10,11 @@
 #include "VerseVM/VVMUnreachable.h"
 
 #ifndef PLATFORM_COMPILER_IWYU
-	#define PLATFORM_COMPILER_IWYU 0
+#define PLATFORM_COMPILER_IWYU 0
 #endif
 
 // TODO: replace the not-yet-implemented-everywhere std::to_chars with a portable implementation.
-#define HAS_FP_CHARCONV (PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_COMPILER_IWYU )
+#define HAS_FP_CHARCONV (PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_COMPILER_IWYU)
 
 #if HAS_FP_CHARCONV
 #include <charconv>
