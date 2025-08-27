@@ -37,6 +37,7 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectThreadContext.h"
 
 #if WITH_EDITOR
 #include "EditorSubsystem.h"
@@ -1746,6 +1747,24 @@ void CollectGarbage(int32 Generations)
 			}
 		}
 	}
+}
+
+bool CanTickPython()
+{
+	// Do not tick into Python while Python is already running on the stack
+	// Doing so could cause re-entrancy issues and confuse exception handling
+	if (UE::Python::Private::GIsRunningUserScript)
+	{
+		return false;
+	}
+
+	// Do not tick into Python when it may not be safe to call back into C++
+	if (GIsSavingPackage || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 }

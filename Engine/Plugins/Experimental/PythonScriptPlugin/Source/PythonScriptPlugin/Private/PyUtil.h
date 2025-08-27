@@ -681,6 +681,9 @@ namespace PyUtil
 	 * @see https://github.com/python/cpython/blob/main/InternalDocs/garbage_collector.md#optimization-generations
 	 */
 	void CollectGarbage(int32 Generations = 2);
+
+	/** Return true if it's currently considered safe to invoke Python from tick handlers */
+	bool CanTickPython();
 }
 
 #endif	// WITH_PYTHON

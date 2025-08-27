@@ -7,7 +7,7 @@
 #include "PyUtil.h"
 #include "PyWrapperBasic.h"
 #include "PyPtr.h"
-#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/UObjectIterator.h"
 #include "Delegates/DelegateCombinations.h"
@@ -33,6 +33,9 @@ UObjectRedirector* CreatePythonTypeLegacyRedirector(const FString& ShortName, co
 
 /** Python type for FPyDelegateHandle */
 extern PyTypeObject PyDelegateHandleType;
+
+/** Python type for FPyTickerDelegateHandle */
+extern PyTypeObject PyTickerDelegateHandleType;
 
 /** Python type for FPyScopedSlowTask */
 extern PyTypeObject PyScopedSlowTaskType;
@@ -68,6 +71,18 @@ struct FPyDelegateHandle : public TPyWrapperBasic<FDelegateHandle, FPyDelegateHa
 
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyDelegateHandle* CastPyObject(PyObject* InPyObject);
+};
+
+/** Type for all Unreal exposed FTSTicker::FDelegateHandle instances */
+struct FPyTickerDelegateHandle : public TPyWrapperBasic<FTSTicker::FDelegateHandle, FPyTickerDelegateHandle>
+{
+	typedef TPyWrapperBasic<FTSTicker::FDelegateHandle, FPyTickerDelegateHandle> Super;
+
+	/** Create and initialize a new wrapper instance from the given native instance */
+	static FPyTickerDelegateHandle* CreateInstance(const FTSTicker::FDelegateHandle& InValue);
+
+	/** Cast the given Python object to this wrapped type (returns a new reference) */
+	static FPyTickerDelegateHandle* CastPyObject(PyObject* InPyObject);
 };
 
 /** Type used to create and managed a scoped slow task in Python */
@@ -368,6 +383,7 @@ struct FPyUFunctionDef
 };
 
 typedef TPyPtr<FPyDelegateHandle> FPyDelegateHandlePtr;
+typedef TPyPtr<FPyTickerDelegateHandle> FPyTickerDelegateHandlePtr;
 typedef TPyPtr<FPyScopedSlowTask> FPyScopedSlowTaskPtr;
 typedef TPyPtr<FPyObjectIterator> FPyObjectIteratorPtr;
 typedef TPyPtr<FPyClassIterator> FPyClassIteratorPtr;
