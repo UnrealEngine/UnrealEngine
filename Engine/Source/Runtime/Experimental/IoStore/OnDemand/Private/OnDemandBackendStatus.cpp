@@ -103,7 +103,6 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, FBackendStatus::EFlags St
 	AppendIf(FBackendStatus::EFlags::CacheEnabled, TEXT("CacheEnabled"));
 	AppendIf(FBackendStatus::EFlags::HttpEnabled, TEXT("HttpEnabled"));
 	AppendIf(FBackendStatus::EFlags::HttpBulkOptionalDisabled, TEXT("HttpBulkOptionalDisabled"));
-	AppendIf(FBackendStatus::EFlags::AbandonCache, TEXT("AbandonCache"));
 
 	return Sb;
 }
