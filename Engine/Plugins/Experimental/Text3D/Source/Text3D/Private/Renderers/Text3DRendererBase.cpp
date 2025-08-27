@@ -3,13 +3,13 @@
 #include "Renderers/Text3DRendererBase.h"
 
 #include "Extensions/Text3DCharacterExtensionBase.h"
-#include "Extensions/Text3DFormatStyleExtensionBase.h"
 #include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DLayoutEffectBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
-#include "Extensions/Text3DTemplateExtensionBase.h"
+#include "Extensions/Text3DStyleExtensionBase.h"
+#include "Extensions/Text3DTokenExtensionBase.h"
 #include "GameFramework/Actor.h"
 #include "Logs/Text3DLogs.h"
 #include "Settings/Text3DProjectSettings.h"
@@ -109,8 +109,8 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 
 	TArray<UText3DExtensionBase*, TInlineAllocator<6>> Extensions
 	{
-		Text3DComponent->GetTemplateExtension(),
-		Text3DComponent->GetFormatStyleExtension(),
+		Text3DComponent->GetTokenExtension(),
+		Text3DComponent->GetStyleExtension(),
 		Text3DComponent->GetCharacterExtension(),
 		Text3DComponent->GetGeometryExtension(),
 		Text3DComponent->GetLayoutExtension(),

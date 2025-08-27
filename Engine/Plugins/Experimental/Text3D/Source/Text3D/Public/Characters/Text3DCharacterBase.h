@@ -35,6 +35,12 @@ public:
 	const UE::Text3D::Geometry::FCachedFontFaceGlyphHandle& GetFontFaceGlyphHandle() const;
 	void SetFontFaceGlyphHandle(const UE::Text3D::Geometry::FCachedFontFaceGlyphHandle& InHandle);
 
+	void SetStyleTag(FName InStyle);
+	FName GetStyleTag() const
+	{
+		return StyleTag;
+	}
+
 	uint32 GetGlyphIndex() const;
 	const FText3DCachedMesh* GetGlyphMesh() const;
 	void GetGlyphMeshBoundsAndOffset(FBox& OutBounds, FVector& OutOffset) const;
@@ -109,4 +115,7 @@ protected:
 
 	/** Handle to the current glyph mesh this character represents */
 	UE::Text3D::Geometry::FCachedFontFaceGlyphHandle FontFaceGlyphHandle;
+
+	/** Tag used to identify the custom style applied to this character */
+	FName StyleTag = NAME_None;
 };

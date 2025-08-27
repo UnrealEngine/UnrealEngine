@@ -91,7 +91,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Material)
 	{
-		using namespace UE::Text3D::Materials;
+		using namespace UE::Text3D::Material;
 
 		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
 
@@ -109,7 +109,14 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 						continue;
 					}
 
-					UMaterialInterface* Material = MaterialExtension->GetMaterial(static_cast<EText3DGroupType>(GroupIndex));
+					const EText3DGroupType GroupType = static_cast<EText3DGroupType>(GroupIndex);
+					const FName StyleTag = InCharacter->GetStyleTag();
+
+					FMaterialParameters Parameters;
+					Parameters.Group = GroupType;
+					Parameters.Tag = StyleTag;
+
+					UMaterialInterface* Material = MaterialExtension->GetMaterial(Parameters);
 
 					if (Material != StaticMeshComponent->GetMaterial(MaterialIndex))
 					{
@@ -239,14 +246,16 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			UStaticMeshComponent* MeshComponent = nullptr;
 			if (!CharacterMeshesPool.IsEmpty())
 			{
-				MeshComponent = CharacterMeshes.Add_GetRef(CharacterMeshesPool.Pop());
+				MeshComponent = CharacterMeshesPool.Pop();
 			}
-			else
+
+			if (!MeshComponent)
 			{
 				const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(TEXT("CharacterMesh")));
 				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
-				CharacterMeshes.Add(MeshComponent);
 			}
+
+			CharacterMeshes.Add(MeshComponent);
 
 			Actor->AddOwnedComponent(MeshComponent);
 			MeshComponent->RegisterComponent();

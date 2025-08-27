@@ -26,8 +26,10 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 	const FString& Text,
 	const TSharedPtr<FTextLayout>& TextLayout,
 	const TSharedPtr<FRichTextLayoutMarshaller>& TextMarshaller,
-	TArray<FShapedGlyphLine>& OutShapedLines)
+	TArray<UE::Text3D::Layout::FGlyphLine>& OutShapedLines)
 {
+	using namespace UE::Text3D::Layout;
+
 	// @todo: Restore when dependency on SlateApplication is removed. Currently this means text meshes won't be created on the server.
 	// @see: UE-211843
 	if (!FSlateApplication::IsInitialized())
@@ -52,7 +54,7 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 	// @note: mimics FSlateTextLayout::OnPaint
 	for (const FTextLayout::FLineView& Line : LineViews)
 	{
-		FShapedGlyphLine& ShapedLine = OutShapedLines.AddDefaulted_GetRef();
+		FGlyphLine& ShapedLine = OutShapedLines.AddDefaulted_GetRef();
 		ShapedLine.TextDirection = Line.TextBaseDirection;
 
 		for (const TSharedRef<ILayoutBlock>& Block : Line.Blocks)
@@ -73,12 +75,16 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 				BlockTextContext.TextDirection
 			);
 
-			ShapedLine.GlyphsToRender.Append(ShapedGlyphSequence->GetGlyphsToRender());
+			for (const FShapedGlyphEntry& ShapedGlyphEntry : ShapedGlyphSequence->GetGlyphsToRender())
+			{
+				FGlyphEntry& GlyphEntry = ShapedLine.Glyphs.Add_GetRef(ShapedGlyphEntry);
+				GlyphEntry.StyleTag = StyleTag;
+			}
 		}
 
 		if (ShapedLine.TextDirection == TextBiDi::ETextDirection::RightToLeft)
 		{
-			Algo::Reverse(ShapedLine.GlyphsToRender);
+			Algo::Reverse(ShapedLine.Glyphs);
 		}
 	}
 }

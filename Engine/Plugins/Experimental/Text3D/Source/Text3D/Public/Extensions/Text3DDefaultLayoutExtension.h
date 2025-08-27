@@ -8,6 +8,11 @@
 class FRichTextLayoutMarshaller;
 class FText3DLayout;
 
+namespace UE::Text3D::Layout
+{
+	struct FGlyphText;
+}
+
 UCLASS(MinimalAPI)
 class UText3DDefaultLayoutExtension : public UText3DLayoutExtensionBase
 {
@@ -144,6 +149,7 @@ public:
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
+	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;
 #endif
 	//~ End UObject
@@ -211,7 +217,7 @@ private:
 	FVector TextScale = FVector::ZeroVector;
 
 	/** Caches the last result of ShapedText, to allow faster updates of layout changes. */
-	TSharedPtr<FText3DShapedGlyphText> ShapedText;
+	TSharedPtr<UE::Text3D::Layout::FGlyphText> GlyphText;
 
 	/** Stores the text layout calculated by the TextLayoutMarshaller. */
 	TSharedPtr<FText3DLayout> TextLayout;

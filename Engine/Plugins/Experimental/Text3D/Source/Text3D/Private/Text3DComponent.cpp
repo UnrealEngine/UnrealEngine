@@ -6,13 +6,13 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Extensions/Text3DDefaultCharacterExtension.h"
-#include "Extensions/Text3DDefaultFormatStyleExtension.h"
 #include "Extensions/Text3DDefaultGeometryExtension.h"
 #include "Extensions/Text3DDefaultLayoutExtension.h"
 #include "Extensions/Text3DDefaultMaterialExtension.h"
 #include "Extensions/Text3DDefaultRenderingExtension.h"
+#include "Extensions/Text3DDefaultStyleExtension.h"
 #include "Extensions/Text3DLayoutEffectBase.h"
-#include "Extensions/Text3DDefaultTemplateExtension.h"
+#include "Extensions/Text3DDefaultTokenExtension.h"
 #include "Fonts/CompositeFont.h"
 #include "Internationalization/Regex.h"
 #include "Logs/Text3DLogs.h"
@@ -23,7 +23,6 @@
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 #include "Renderers/Text3DRendererBase.h"
 #include "Settings/Text3DProjectSettings.h"
-#include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponentVersion.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectGlobals.h"
@@ -50,8 +49,8 @@ UText3DComponent::UText3DComponent()
 	TextRendererClass = UText3DStaticMeshesRenderer::StaticClass();
 
 	// Extensions
-	TemplateExtension = CreateDefaultSubobject<UText3DTemplateExtensionBase, UText3DDefaultTemplateExtension>(TEXT("TemplateExtension"));
-	FormatStyleExtension = CreateDefaultSubobject<UText3DFormatStyleExtensionBase, UText3DDefaultFormatStyleExtension>(TEXT("FormatStyleExtension"));
+	TokenExtension = CreateDefaultSubobject<UText3DTokenExtensionBase, UText3DDefaultTokenExtension>(TEXT("TemplateExtension"));
+	StyleExtension = CreateDefaultSubobject<UText3DStyleExtensionBase, UText3DDefaultStyleExtension>(TEXT("StyleExtension"));
 	MaterialExtension = CreateDefaultSubobject<UText3DMaterialExtensionBase, UText3DDefaultMaterialExtension>(TEXT("MaterialExtension"));
 	GeometryExtension = CreateDefaultSubobject<UText3DGeometryExtensionBase, UText3DDefaultGeometryExtension>(TEXT("GeometryExtension"));
 	LayoutExtension = CreateDefaultSubobject<UText3DLayoutExtensionBase, UText3DDefaultLayoutExtension>(TEXT("LayoutExtension"));
@@ -100,11 +99,6 @@ void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmed
 {
 	if (InFlags != EText3DRendererFlags::None)
 	{
-		if (IsTemplate(RF_ClassDefaultObject))
-		{
-			return;
-		}
-
 		if (bInImmediate)
 		{
 			Rebuild(InFlags);
@@ -442,16 +436,24 @@ void UText3DComponent::ForceUpdateText()
 	SetText(FText::GetEmpty());
 	SetText(PrevText);
 }
+
+void UText3DComponent::OpenProjectSettings()
+{
+	if (const UText3DProjectSettings* TextSettings = UText3DProjectSettings::Get())
+	{
+		TextSettings->OpenEditorSettingsWindow();
+	}
+}
 #endif
 
 const FText& UText3DComponent::GetFormattedText() const
 {
-	if (const UText3DTemplateExtensionBase* Extension = GetTemplateExtension())
+	if (const UText3DTokenExtensionBase* Extension = GetTokenExtension())
 	{
 		return Extension->GetFormattedText();
 	}
 
-	return FText::GetEmpty();
+	return Text;
 }
 
 void UText3DComponent::SetText(const FText& Value)
@@ -539,7 +541,9 @@ UMaterialInterface* UText3DComponent::GetBackMaterial() const
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->GetMaterial(EText3DGroupType::Back);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Back;
+		return MaterialExtension->GetMaterial(Parameters);
 	}
 
 	return nullptr;
@@ -549,7 +553,9 @@ UMaterialInterface* UText3DComponent::GetExtrudeMaterial() const
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->GetMaterial(EText3DGroupType::Extrude);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Extrude;
+		return MaterialExtension->GetMaterial(Parameters);
 	}
 
 	return nullptr;
@@ -559,7 +565,9 @@ UMaterialInterface* UText3DComponent::GetBevelMaterial() const
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->GetMaterial(EText3DGroupType::Bevel);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Bevel;
+		return MaterialExtension->GetMaterial(Parameters);
 	}
 
 	return nullptr;
@@ -569,7 +577,9 @@ UMaterialInterface* UText3DComponent::GetFrontMaterial() const
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->GetMaterial(EText3DGroupType::Front);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Front;
+		return MaterialExtension->GetMaterial(Parameters);
 	}
 
 	return nullptr;
@@ -579,7 +589,9 @@ void UText3DComponent::SetFrontMaterial(UMaterialInterface* Value)
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->SetMaterial(EText3DGroupType::Front, Value);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Front;
+		return MaterialExtension->SetMaterial(Parameters, Value);
 	}
 }
 
@@ -587,7 +599,9 @@ void UText3DComponent::SetBevelMaterial(UMaterialInterface* Value)
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->SetMaterial(EText3DGroupType::Bevel, Value);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Bevel;
+		return MaterialExtension->SetMaterial(Parameters, Value);
 	}
 }
 
@@ -595,7 +609,9 @@ void UText3DComponent::SetExtrudeMaterial(UMaterialInterface* Value)
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->SetMaterial(EText3DGroupType::Extrude, Value);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Extrude;
+		return MaterialExtension->SetMaterial(Parameters, Value);
 	}
 }
 
@@ -603,7 +619,9 @@ void UText3DComponent::SetBackMaterial(UMaterialInterface* Value)
 {
 	if (MaterialExtension)
 	{
-		return MaterialExtension->SetMaterial(EText3DGroupType::Back, Value);
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = EText3DGroupType::Back;
+		return MaterialExtension->SetMaterial(Parameters, Value);
 	}
 }
 
@@ -622,24 +640,24 @@ UText3DRendererBase* UText3DComponent::GetTextRenderer() const
 	return TextRenderer;
 }
 
-UText3DTemplateExtensionBase* UText3DComponent::GetTemplateExtension(TSubclassOf<UText3DTemplateExtensionBase> InExtensionClass)
+UText3DTokenExtensionBase* UText3DComponent::GetTokenExtension(TSubclassOf<UText3DTokenExtensionBase> InExtensionClass)
 {
-	if (!TemplateExtension || !InExtensionClass.Get())
+	if (!TokenExtension || !InExtensionClass.Get())
 	{
 		return nullptr;
 	}
 
-	return TemplateExtension->IsA(InExtensionClass.Get()) ? TemplateExtension : nullptr;
+	return TokenExtension->IsA(InExtensionClass.Get()) ? TokenExtension : nullptr;
 }
 
-UText3DFormatStyleExtensionBase* UText3DComponent::GetFormatStyleExtension(TSubclassOf<UText3DFormatStyleExtensionBase> InExtensionClass)
+UText3DStyleExtensionBase* UText3DComponent::GetStyleExtension(TSubclassOf<UText3DStyleExtensionBase> InExtensionClass)
 {
-	if (!FormatStyleExtension || !InExtensionClass.Get())
+	if (!StyleExtension || !InExtensionClass.Get())
 	{
 		return nullptr;
 	}
 
-	return FormatStyleExtension->IsA(InExtensionClass.Get()) ? FormatStyleExtension : nullptr;
+	return StyleExtension->IsA(InExtensionClass.Get()) ? StyleExtension : nullptr;
 }
 
 UText3DLayoutExtensionBase* UText3DComponent::GetLayoutExtension(TSubclassOf<UText3DLayoutExtensionBase> InExtensionClass)
@@ -1023,7 +1041,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 	{
 		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
 		{
-			UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
 		}
 
 		QueueRebuild(InUpdateFlags);
@@ -1034,12 +1052,14 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 	{
 		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
 		{
-			UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while building text. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while building text. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
 		}
 
 		QueueRebuild(InUpdateFlags);
 		return;
 	}
+
+	EnumRemoveFlags(UpdateFlags, InUpdateFlags);
 
 	bIsUpdatingText = true;
 

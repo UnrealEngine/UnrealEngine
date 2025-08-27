@@ -8,36 +8,39 @@
 
 class FFreeTypeFace;
 struct FShapedGlyphLine;
-struct FT_FaceRec_;
 
-/** Contains text metrics with sufficient information to fetch and transform each line. */
-struct FText3DShapedGlyphText
+namespace UE::Text3D::Layout
 {
-	static bool IsValidGlyph(const FShapedGlyphEntry& InGlyph);
+	/** Contains text metrics with sufficient information to fetch and transform each line. */
+	struct FGlyphText
+	{
+		/** Check if a glyph is valid and visible (can be rendered) */
+		static bool IsValidGlyph(const FGlyphEntry& InGlyph);
 
-	FText3DShapedGlyphText();
+		FGlyphText();
 
-	void Reset();
-	void CalculateWidth();
+		void Reset();
+		void CalculateWidth();
 
-	/** Individual character kerning */
-	TArray<float> Kernings;
+		/** Individual character kerning */
+		TArray<float> Kernings;
 
-	/** Individual character font faces */
-	TArray<TSharedPtr<FFreeTypeFace>> FontFaces;
+		/** Individual character font faces */
+		TArray<TSharedPtr<FFreeTypeFace>> FontFaces;
 
-	/** General tracking for all characters */
-	float Tracking;
+		/** General tracking for all characters */
+		float Tracking;
 
-	/** Spacing between words */
-	float WordSpacing;
+		/** Spacing between words */
+		float WordSpacing;
 
-	/** Maximum width allowed */
-	float MaxWidth;
+		/** Maximum width allowed */
+		float MaxWidth;
 
-	/** Whether to wrap words */
-	bool bWrap;
+		/** Whether to wrap words */
+		bool bWrap;
 
-	/** Lines calculated based on current text */
-	TArray<FShapedGlyphLine> Lines;
-};
+		/** Lines calculated based on current text */
+		TArray<FGlyphLine> Lines;
+	};
+}

@@ -11,6 +11,7 @@ enum class EText3DMaterialBlendMode : uint8;
 class UFontFace;
 class UFont;
 class UMaterial;
+class UText3DStyleSet;
 
 /** Settings for Text3D plugin */
 UCLASS(MinimalAPI, Config=Text3D, meta=(DisplayName="Text3D"))
@@ -63,7 +64,7 @@ public:
 	UText3DProjectSettings();
 
 	TEXT3D_API UMaterial* GetDefaultMaterial() const;
-
+	TEXT3D_API UText3DStyleSet* GetDefaultStyleSet() const;
 	TEXT3D_API UFont* GetFallbackFont() const;
 	TEXT3D_API UFontFace* GetFallbackFontFace() const;
 	TEXT3D_API const FString& GetFontDirectory() const;
@@ -107,9 +108,13 @@ protected:
 	/** Default custom material used on Text */
 	UPROPERTY(Config, EditAnywhere, Category="Text3D")
 	TSoftObjectPtr<UMaterial> DefaultMaterial;
-	
-	/** Font used when the selected font is unavailable */
+
+	/** Default style rules to apply on a new Text3D instance */
 	UPROPERTY(Config, EditAnywhere, Category="Text3D")
+	TSoftObjectPtr<UText3DStyleSet> DefaultStyleSet;
+	
+	/** Default font used on new instance or when the selected font is unavailable */
+	UPROPERTY(Config, EditAnywhere, DisplayName="Default Font", Category="Text3D")
 	TSoftObjectPtr<UFont> FallbackFont;
 
 	/** Font face used as fallback when no font faces are found */

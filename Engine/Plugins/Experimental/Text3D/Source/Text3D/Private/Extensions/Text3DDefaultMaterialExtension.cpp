@@ -4,11 +4,14 @@
 
 #include "Engine/Texture2D.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
+#include "Extensions/Text3DStyleExtensionBase.h"
 #include "Logs/Text3DLogs.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/EnumerateRange.h"
 #include "Settings/Text3DProjectSettings.h"
+#include "Styles/Text3DStyleBase.h"
 #include "Text3DComponent.h"
 #include "UObject/Package.h"
 
@@ -283,87 +286,136 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 		return EText3DExtensionResult::Active;
 	}
 
-	if (Style == EText3DMaterialStyle::Custom || Style == EText3DMaterialStyle::Invalid)
+	const UText3DComponent* Text3DComponent = GetText3DComponent();
+
+	if (Style != EText3DMaterialStyle::Custom && Style != EText3DMaterialStyle::Invalid)
 	{
-		return EText3DExtensionResult::Finished;
+		UMaterialInstanceDynamic* DynFrontMaterial = FindOrAdd(EText3DGroupType::Front);
+		UMaterialInstanceDynamic* DynBackMaterial = FindOrAdd(EText3DGroupType::Back);
+		UMaterialInstanceDynamic* DynExtrudeMaterial = FindOrAdd(EText3DGroupType::Extrude);
+		UMaterialInstanceDynamic* DynBevelMaterial = FindOrAdd(EText3DGroupType::Bevel);
+
+		if (!DynFrontMaterial || !DynBackMaterial || !DynExtrudeMaterial || !DynBevelMaterial)
+		{
+			UE_LOG(LogText3D, Error, TEXT("Failed to retrieve dynamic material in Text3D material extension"))
+			return EText3DExtensionResult::Failed;
+		}
+
+		TArray<UMaterialInstanceDynamic*> Materials
+		{
+			DynFrontMaterial,
+			DynBackMaterial,
+			DynExtrudeMaterial,
+			DynBevelMaterial
+		};
+
+		switch (Style)
+		{
+		case EText3DMaterialStyle::Solid:
+			DynFrontMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, FrontColor);
+			DynBackMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, BackColor);
+			DynExtrudeMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, ExtrudeColor);
+			DynBevelMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, BevelColor);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 0);
+			break;
+		case EText3DMaterialStyle::Gradient:
+			SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientColorA, GradientColorA);
+			SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientColorB, GradientColorB);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientOffset, GradientOffset);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientSmoothness, GradientSmoothness);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientRotation, GradientRotation);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 1);
+			break;
+		case EText3DMaterialStyle::Texture:
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::TexturedUTiling, TextureTiling.X);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::TexturedVTiling, TextureTiling.Y);
+			SetTextureParameter(Materials, UText3DProjectSettings::FMaterialParameters::MainTexture, TextureAsset);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 2);
+			break;
+		default:
+			break;
+		}
+
+		if (BlendMode == EText3DMaterialBlendMode::Translucent || Style == EText3DMaterialStyle::Gradient)
+		{
+			const FBox LocalBounds = Text3DComponent->GetBounds();
+			const FVector LocalBoundsExtent = Text3DComponent->GetRelativeRotation().UnrotateVector(LocalBounds.GetSize());
+
+			const UText3DLayoutExtensionBase* LayoutExtension = Text3DComponent->GetLayoutExtension();
+
+			if (!LayoutExtension)
+			{
+				UE_LOG(LogText3D, Warning, TEXT("Invalid layout extension retrieved in material extension, cannot proceed."))
+				return EText3DExtensionResult::Failed;
+			}
+
+			const FVector LineLocation = LayoutExtension->GetLineLocation(0);
+			const FVector TextScaleFactor = LayoutExtension->GetTextScale() * Text3DComponent->GetComponentScale();
+			const FVector BoundsSizeScaled = LocalBoundsExtent / TextScaleFactor;
+
+			SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsOrigin, LineLocation);
+			SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsSize, BoundsSizeScaled);
+		}
+
+		if (BlendMode == EText3DMaterialBlendMode::Translucent)
+		{
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Opacity, Opacity);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskEnabled, bUseMask ? 1 : 0);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskOffset, MaskOffset);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskRotation, MaskRotation);
+			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskSmoothness, MaskSmoothness);
+		}
+
+		FrontMaterial = DynFrontMaterial;
+		BackMaterial = DynBackMaterial;
+		ExtrudeMaterial = DynExtrudeMaterial;
+		BevelMaterial = DynBevelMaterial;
 	}
 
-	UMaterialInstanceDynamic* DynFrontMaterial = FindOrAdd(EText3DGroupType::Front);
-	UMaterialInstanceDynamic* DynBackMaterial = FindOrAdd(EText3DGroupType::Back);
-	UMaterialInstanceDynamic* DynExtrudeMaterial = FindOrAdd(EText3DGroupType::Extrude);
-	UMaterialInstanceDynamic* DynBevelMaterial = FindOrAdd(EText3DGroupType::Bevel);
-
-	if (!DynFrontMaterial || !DynBackMaterial || !DynExtrudeMaterial || !DynBevelMaterial)
+	if (!MaterialOverrides.IsEmpty())
 	{
-		UE_LOG(LogText3D, Error, TEXT("Failed to retrieve dynamic material in Text3D material extension"))
-		return EText3DExtensionResult::Failed;
+		const UText3DStyleExtensionBase* StyleExtension = Text3DComponent->GetStyleExtension();
+
+		if (!StyleExtension)
+		{
+			UE_LOG(LogText3D, Warning, TEXT("Invalid style extension retrieved in material extension, cannot proceed."))
+			return EText3DExtensionResult::Failed;
+		}
+
+		for (FText3DMaterialOverride& MaterialOverride : MaterialOverrides)
+		{
+			if (const UText3DStyleBase* StyleRule = StyleExtension->GetStyle(MaterialOverride.Tag))
+			{
+				if (StyleRule->GetOverrideFrontColor())
+				{
+					UMaterialInterface* Material = MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)];
+
+					if (!Material)
+					{
+						Material = FindOrAdd(EText3DGroupType::Front, MaterialOverride.Tag);
+					}
+
+					if (UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(Material))
+					{
+						const FLinearColor SolidColor = StyleRule->GetFrontColor();
+						DynamicMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, SolidColor);
+						DynamicMaterial->SetScalarParameterValue(UText3DProjectSettings::FMaterialParameters::Mode, 0);
+						DynamicMaterial->SetScalarParameterValue(UText3DProjectSettings::FMaterialParameters::Opacity, Opacity);
+					}
+
+					MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)] = Material;
+				}
+				else
+				{
+					MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)] = FrontMaterial;
+				}
+
+				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Bevel)] = BevelMaterial;
+				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Extrude)] = ExtrudeMaterial;
+				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Back)] = BackMaterial;
+			}
+		}
 	}
-
-	TArray<UMaterialInstanceDynamic*> Materials
-	{
-		DynFrontMaterial,
-		DynBackMaterial,
-		DynExtrudeMaterial,
-		DynBevelMaterial
-	};
-
-	switch (Style)
-	{
-	case EText3DMaterialStyle::Solid:
-		DynFrontMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, FrontColor);
-		DynBackMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, BackColor);
-		DynExtrudeMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, ExtrudeColor);
-		DynBevelMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, BevelColor);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 0);
-		break;
-	case EText3DMaterialStyle::Gradient:
-		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientColorA, GradientColorA);
-		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientColorB, GradientColorB);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientOffset, GradientOffset);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientSmoothness, GradientSmoothness);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::GradientRotation, GradientRotation);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 1);
-		break;
-	case EText3DMaterialStyle::Texture:
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::TexturedUTiling, TextureTiling.X);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::TexturedVTiling, TextureTiling.Y);
-		SetTextureParameter(Materials, UText3DProjectSettings::FMaterialParameters::MainTexture, TextureAsset);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 2);
-		break;
-	default:
-		break;
-	}
-
-	if (BlendMode == EText3DMaterialBlendMode::Translucent || Style == EText3DMaterialStyle::Gradient)
-	{
-		const UText3DComponent* Text3DComponent = GetText3DComponent();
-
-		const FBox LocalBounds = Text3DComponent->GetBounds();
-		const FVector LocalBoundsExtent = Text3DComponent->GetRelativeRotation().UnrotateVector(LocalBounds.GetSize());
-
-		const UText3DLayoutExtensionBase* LayoutExtension = Text3DComponent->GetLayoutExtension();
-		const FVector LineLocation = LayoutExtension->GetLineLocation(0);
-
-		const FVector TextScaleFactor = LayoutExtension->GetTextScale() * Text3DComponent->GetComponentScale();
-		const FVector BoundsSizeScaled = LocalBoundsExtent / TextScaleFactor;
-
-		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsOrigin, LineLocation);
-		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsSize, BoundsSizeScaled);
-	}
-
-	if (BlendMode == EText3DMaterialBlendMode::Translucent)
-	{
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Opacity, Opacity);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskEnabled, bUseMask ? 1 : 0);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskOffset, MaskOffset);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskRotation, MaskRotation);
-		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskSmoothness, MaskSmoothness);
-	}
-
-	FrontMaterial = DynFrontMaterial;
-	BackMaterial = DynBackMaterial;
-	ExtrudeMaterial = DynExtrudeMaterial;
-	BevelMaterial = DynBevelMaterial;
 
 	return EText3DExtensionResult::Finished;
 }
@@ -373,9 +425,30 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PostRendererUpdate(const
 	return EText3DExtensionResult::Active;
 }
 
-void UText3DDefaultMaterialExtension::SetMaterial(EText3DGroupType InGroup, UMaterialInterface* InMaterial)
+void UText3DDefaultMaterialExtension::SetMaterial(const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)
 {
-	switch (InGroup)
+	if (!InParameters.Tag.IsNone())
+	{
+		FText3DMaterialOverride* MaterialOverride = MaterialOverrides.FindByPredicate([&InParameters](const FText3DMaterialOverride& InMaterialOverride)
+		{
+			return InMaterialOverride.Tag.IsEqual(InParameters.Tag);
+		});
+
+		if (MaterialOverride)
+		{
+			const int32 Index = static_cast<int32>(InParameters.Group);
+
+			if (MaterialOverride->Materials[Index] != InMaterial)
+			{
+				MaterialOverride->Materials[Index] = InMaterial;
+				OnMaterialOptionsChanged();
+			}
+
+			return;
+		}
+	}
+
+	switch (InParameters.Group)
 	{
 	case EText3DGroupType::Front:
 		SetFrontMaterial(InMaterial);
@@ -394,28 +467,90 @@ void UText3DDefaultMaterialExtension::SetMaterial(EText3DGroupType InGroup, UMat
 	}
 }
 
-UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGroupType InGroup)
+UMaterialInterface* UText3DDefaultMaterialExtension::GetMaterial(const UE::Text3D::Material::FMaterialParameters& InParameters) const
 {
+	if (!InParameters.Tag.IsNone())
+	{
+		const FText3DMaterialOverride* MaterialOverride = MaterialOverrides.FindByPredicate([&InParameters](const FText3DMaterialOverride& InMaterialOverride)
+		{
+			return InMaterialOverride.Tag.IsEqual(InParameters.Tag);
+		});
+
+		const int32 MaterialIndex = static_cast<int32>(InParameters.Group);
+		if (MaterialOverride && MaterialOverride->Materials.IsValidIndex(MaterialIndex))
+		{
+			if (const TObjectPtr<UMaterialInterface> Material = MaterialOverride->Materials[MaterialIndex])
+			{
+				return Material;
+			}
+		}
+	}
+
+	switch (InParameters.Group)
+	{
+	case EText3DGroupType::Front:
+		return FrontMaterial;
+		break;
+	case EText3DGroupType::Bevel:
+		return BevelMaterial;
+		break;
+	case EText3DGroupType::Extrude:
+		return ExtrudeMaterial;
+		break;
+	case EText3DGroupType::Back:
+		return BackMaterial;
+		break;
+	default:
+		return nullptr;
+	}
+}
+
+int32 UText3DDefaultMaterialExtension::GetMaterialCount() const
+{
+	return static_cast<int32>(EText3DGroupType::TypeCount) * (MaterialOverrides.Num() + 1); 
+}
+
+void UText3DDefaultMaterialExtension::GetMaterialNames(TArray<FName>& OutNames) const
+{
+	OutNames.Reset(GetMaterialCount());
+
+	// Default
+	OutNames.Add(NAME_None);
+	Algo::Transform(MaterialOverrides, OutNames, [](const FText3DMaterialOverride& InMaterialOverride)
+	{
+		return InMaterialOverride.Tag;
+	});
+}
+
+UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGroupType InGroup, FName InTag)
+{
+	using namespace UE::Text3D::Material;
+
 	const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get();
 	check(!!Text3DSettings);
 
 	const FText3DMaterialKey MaterialKey(BlendMode, bIsUnlit);
 	UMaterial* ParentMaterial = Text3DSettings->GetBaseMaterial(MaterialKey);
 
-	if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(InGroup)))
+	if (InTag.IsNone())
 	{
-		if (DynMat->GetBaseMaterial() == ParentMaterial)
+		FMaterialParameters Parameters;
+		Parameters.Group = InGroup;
+		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
 		{
-			return DynMat;
+			if (DynMat->GetBaseMaterial() == ParentMaterial)
+			{
+				return DynMat;
+			}
+		}
+
+		if (Style == EText3DMaterialStyle::Custom || Style == EText3DMaterialStyle::Invalid)
+		{
+			return nullptr;
 		}
 	}
 
-	if (Style == EText3DMaterialStyle::Custom || Style == EText3DMaterialStyle::Invalid)
-	{
-		return nullptr;
-	}
-
-	FText3DMaterialGroupKey GroupKey(MaterialKey, InGroup, Style);
+	FText3DMaterialGroupKey GroupKey(MaterialKey, InGroup, InTag);
 	if (const TObjectPtr<UMaterialInstanceDynamic>* Material = GroupDynamicMaterials.Find(GroupKey))
 	{
 		return *Material;
@@ -426,6 +561,14 @@ UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGrou
 	GroupDynamicMaterials.Emplace(GroupKey, DynamicMaterial);
 
 	return DynamicMaterial;
+}
+
+UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::Find(EText3DGroupType InGroup, FName InTag) const
+{
+	const FText3DMaterialKey MaterialKey(BlendMode, bIsUnlit);
+	const FText3DMaterialGroupKey GroupKey(MaterialKey, InGroup, InTag);
+	const TObjectPtr<UMaterialInstanceDynamic>* Material = GroupDynamicMaterials.Find(GroupKey);
+	return Material ? *Material : nullptr;
 }
 
 void UText3DDefaultMaterialExtension::SetVectorParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, FVector InValue)
@@ -477,24 +620,54 @@ void UText3DDefaultMaterialExtension::OnCustomMaterialChanged()
 	OnMaterialOptionsChanged();
 }
 
-UMaterialInterface* UText3DDefaultMaterialExtension::GetMaterial(EText3DGroupType InGroup) const
+void UText3DDefaultMaterialExtension::ClearMaterialOverrides()
 {
-	switch (InGroup)
+	MaterialOverrides.Empty();
+}
+
+void UText3DDefaultMaterialExtension::RegisterMaterialOverride(FName InTag)
+{
+	if (!InTag.IsNone())
 	{
-	case EText3DGroupType::Front:
-		return FrontMaterial;
-		break;
-	case EText3DGroupType::Bevel:
-		return BevelMaterial;
-		break;
-	case EText3DGroupType::Extrude:
-		return ExtrudeMaterial;
-		break;
-	case EText3DGroupType::Back:
-		return BackMaterial;
-		break;
-	default:
-		return nullptr;
+		FText3DMaterialOverride MaterialOverride
+		{
+			.Tag = InTag
+		};
+
+		MaterialOverride.Materials.SetNum(static_cast<int32>(EText3DGroupType::TypeCount));
+
+		MaterialOverrides.AddUnique(MaterialOverride);
+	}
+}
+
+void UText3DDefaultMaterialExtension::ForEachMaterial(TFunctionRef<bool(const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface*)> InFunctor) const
+{
+	// Base materials
+	using namespace UE::Text3D::Material;
+
+	FMaterialParameters Params;
+	for (int32 Index = 0; Index < static_cast<int32>(EText3DGroupType::TypeCount); Index++)
+	{
+		const EText3DGroupType GroupType = static_cast<EText3DGroupType>(Index);
+		Params.Group = GroupType;
+		if (!InFunctor(Params, GetMaterial(Params)))
+		{
+			return;
+		}
+	}
+
+	// Override materials
+	for (const FText3DMaterialOverride& MaterialOverride : MaterialOverrides)
+	{
+		Params.Tag = MaterialOverride.Tag;
+		for (TConstEnumerateRef<TObjectPtr<UMaterialInterface>> Material : EnumerateRange(MaterialOverride.Materials))
+		{
+			Params.Group = static_cast<EText3DGroupType>(Material.GetIndex());
+			if (!InFunctor(Params, *Material))
+			{
+				return;
+			}
+		}
 	}
 }
 
@@ -596,5 +769,11 @@ void UText3DDefaultMaterialExtension::PostEditChangeProperty(FPropertyChangedEve
 	{
 		OnMaterialOptionsChanged();
 	}
+}
+
+void UText3DDefaultMaterialExtension::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OnMaterialOptionsChanged();
 }
 #endif

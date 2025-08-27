@@ -13,12 +13,12 @@ class UFont;
 class UMaterialInterface;
 class UText3DCharacterBase;
 class UText3DCharacterExtensionBase;
-class UText3DFormatStyleExtensionBase;
 class UText3DGeometryExtensionBase;
 class UText3DLayoutEffectBase;
 class UText3DLayoutExtensionBase;
 class UText3DMaterialExtensionBase;
-class UText3DTemplateExtensionBase;
+class UText3DStyleExtensionBase;
+class UText3DTokenExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
 struct FTypefaceEntry;
@@ -31,7 +31,7 @@ UCLASS(MinimalAPI
 class UText3DComponent : public USceneComponent
 {
 	// Needed to support older API (see FormatText)
-	friend class UText3DDefaultTemplateExtension;
+	friend class UText3DDefaultTokenExtension;
 
 	GENERATED_BODY()
 
@@ -273,31 +273,31 @@ public:
 	TEXT3D_API UText3DRendererBase* GetTextRenderer() const;
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
-	UText3DTemplateExtensionBase* GetTemplateExtension(TSubclassOf<UText3DTemplateExtensionBase> InExtensionClass);
+	UText3DTokenExtensionBase* GetTokenExtension(TSubclassOf<UText3DTokenExtensionBase> InExtensionClass);
 	
-	UText3DTemplateExtensionBase* GetTemplateExtension() const
+	UText3DTokenExtensionBase* GetTokenExtension() const
 	{
-		return TemplateExtension;
+		return TokenExtension;
 	}
 	
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DTemplateExtensionBase>::Value)>
-	T* GetCastedTemplateExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DTokenExtensionBase>::Value)>
+	T* GetCastedTokenExtension() const
 	{
-		return Cast<T>(TemplateExtension);
+		return Cast<T>(TokenExtension);
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
-	UText3DFormatStyleExtensionBase* GetFormatStyleExtension(TSubclassOf<UText3DFormatStyleExtensionBase> InExtensionClass);
+	UText3DStyleExtensionBase* GetStyleExtension(TSubclassOf<UText3DStyleExtensionBase> InExtensionClass);
 	
-	UText3DFormatStyleExtensionBase* GetFormatStyleExtension() const
+	UText3DStyleExtensionBase* GetStyleExtension() const
 	{
-		return FormatStyleExtension;
+		return StyleExtension;
 	}
 	
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DFormatStyleExtensionBase>::Value)>
-	T* GetCastedFormatStyleExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DStyleExtensionBase>::Value)>
+	T* GetCastedStyleExtension() const
 	{
-		return Cast<T>(FormatStyleExtension);
+		return Cast<T>(StyleExtension);
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
@@ -431,8 +431,13 @@ protected:
 	/** Legacy : used to resolve font by their names */
 	TEXT3D_API void SetFontByName(const FString& InFontName);
 
+	/** Refresh text to force update render state */
 	UFUNCTION(CallInEditor, Category="Utilities")
 	void ForceUpdateText();
+
+	/** Open Text project settings editor window */
+	UFUNCTION(CallInEditor, Category="Utilities")
+	void OpenProjectSettings();
 #endif
 
 	/** Get the type faces supported for the current font */
@@ -475,11 +480,11 @@ protected:
 	UPROPERTY(EditAnywhere, Getter = "GetEnforceUpperCase", Setter = "SetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Template", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UText3DTemplateExtensionBase> TemplateExtension;
+	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Token", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UText3DTokenExtensionBase> TokenExtension;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Style", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UText3DFormatStyleExtensionBase> FormatStyleExtension;
+	TObjectPtr<UText3DStyleExtensionBase> StyleExtension;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Character", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DCharacterExtensionBase> CharacterExtension;

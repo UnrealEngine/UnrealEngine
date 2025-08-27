@@ -4,17 +4,17 @@
 
 #include "Text3DExtensionBase.h"
 #include "Text3DTypes.h"
-#include "Text3DTemplateExtensionBase.generated.h"
+#include "Text3DTokenExtensionBase.generated.h"
 
 /** Extension that handles text transformation */
 UCLASS(MinimalAPI, Abstract)
-class UText3DTemplateExtensionBase : public UText3DExtensionBase
+class UText3DTokenExtensionBase : public UText3DExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UText3DTemplateExtensionBase()
-		: UText3DExtensionBase(UE::Text3D::Priority::Template)
+	UText3DTokenExtensionBase()
+		: UText3DExtensionBase(UE::Text3D::Priority::Token)
 	{}
 
 	/** Get the transformed text */

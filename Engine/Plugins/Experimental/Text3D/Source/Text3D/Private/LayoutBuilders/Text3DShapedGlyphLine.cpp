@@ -2,15 +2,15 @@
 
 #include "LayoutBuilders/Text3DShapedGlyphLine.h"
 
-float FShapedGlyphLine::GetWidthAdvance(const int32 InIndex, const float InKerning, const float InWordSpacing) const
+float UE::Text3D::Layout::FGlyphLine::GetWidthAdvance(const int32 InIndex, const float InKerning, const float InWordSpacing) const
 {
-	check(InIndex >= 0 && InIndex < GlyphsToRender.Num());
+	check(InIndex >= 0 && InIndex < Glyphs.Num());
 
-	const FShapedGlyphEntry& Glyph = GlyphsToRender[InIndex];
-	float Advance = Glyph.XOffset + Glyph.XAdvance;
+	const FGlyphEntry& Glyph = Glyphs[InIndex];
+	float Advance = Glyph.Entry.XOffset + Glyph.Entry.XAdvance;
 
 	const bool bFirstCharacter = InIndex == 0;
-	const bool bLastCharacter = InIndex == GlyphsToRender.Num() - 1;
+	const bool bLastCharacter = InIndex == Glyphs.Num() - 1;
 	const bool bSkipCharacter = TextDirection == TextBiDi::ETextDirection::RightToLeft ? bLastCharacter : bFirstCharacter;
 
 	if (!bSkipCharacter)
@@ -18,7 +18,7 @@ float FShapedGlyphLine::GetWidthAdvance(const int32 InIndex, const float InKerni
 		// @note: as per FSlateElementBatcher::BuildShapedTextSequence, per Glyph Kerning isn't used
 		Advance += InKerning;
 
-		if (!Glyph.bIsVisible)
+		if (!Glyph.Entry.bIsVisible)
 		{
 			Advance += InWordSpacing;
 		}

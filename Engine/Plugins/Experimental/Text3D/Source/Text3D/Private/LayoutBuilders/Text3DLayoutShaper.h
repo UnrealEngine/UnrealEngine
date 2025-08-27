@@ -12,6 +12,11 @@ class FTextLayout;
 struct FShapedGlyphLine;
 struct FTextBlockStyle;
 
+namespace UE::Text3D::Layout
+{
+	struct FGlyphLine;
+}
+
 /** A singleton that handles shaping operations and writes the result to a provided TextLayout. */
 class FText3DLayoutShaper final
 {
@@ -29,7 +34,7 @@ public:
 		const FString& Text,
 		const TSharedPtr<FTextLayout>& TextLayout,
 		const TSharedPtr<FRichTextLayoutMarshaller>& TextMarshaller,
-		TArray<FShapedGlyphLine>& OutShapedLines);
+		TArray<UE::Text3D::Layout::FGlyphLine>& OutShapedLines);
 
 private:
 	struct FPrivateToken { explicit FPrivateToken() = default; };

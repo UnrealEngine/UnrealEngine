@@ -3,19 +3,20 @@
 #pragma once
 
 #include "Containers/Set.h"
-#include "Text3DTemplateExtensionBase.h"
-#include "Text3DDefaultTemplateExtension.generated.h"
+#include "Text3DTokenExtensionBase.h"
+#include "Text3DDefaultTokenExtension.generated.h"
 
-class UText3DTemplateBase;
+class UText3DTokenBase;
 
 UCLASS(MinimalAPI)
-class UText3DDefaultTemplateExtension : public UText3DTemplateExtensionBase
+class UText3DDefaultTokenExtension : public UText3DTokenExtensionBase
 {
 	GENERATED_BODY()
 
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
+	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
@@ -30,11 +31,11 @@ protected:
 	//~ End UText3DExtensionBase
 
 	/**
-	 * Define your templates and use them in text like this {MyTemplate},
-	 * {MyTemplate} will be swapped by the content of the template called MyTemplate
+	 * Define your tokens and use them in text like this {MyCustomToken},
+	 * {MyCustomToken} will be swapped by the content of the token called MyCustomToken
 	 */
-	UPROPERTY(EditInstanceOnly, Instanced, Category="Template", NoClear, meta=(AllowPrivateAccess="true"))
-	TSet<TObjectPtr<UText3DTemplateBase>> Templates;
+	UPROPERTY(EditInstanceOnly, Instanced, Category="Token", NoClear, meta=(AllowPrivateAccess="true"))
+	TArray<TObjectPtr<UText3DTokenBase>> Tokens;
 
 	UPROPERTY(Transient)
 	FText FormattedText;

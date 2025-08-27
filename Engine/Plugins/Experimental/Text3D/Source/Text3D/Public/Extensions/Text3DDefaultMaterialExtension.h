@@ -240,6 +240,7 @@ protected:
 	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;
+	virtual void PostEditUndo() override;
 #endif
 	//~ End UObject
 
@@ -249,11 +250,17 @@ protected:
 	//~ End UText3DExtensionBase
 
 	//~ Begin UText3DMaterialExtensionBase
-	virtual void SetMaterial(EText3DGroupType InGroup, UMaterialInterface* InMaterial) override;
-	virtual UMaterialInterface* GetMaterial(EText3DGroupType InGroup) const override;
+	virtual void SetMaterial(const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial) override;
+	virtual UMaterialInterface* GetMaterial(const UE::Text3D::Material::FMaterialParameters& InParameters) const override;
+	virtual void ClearMaterialOverrides() override;
+	virtual void RegisterMaterialOverride(FName InTag) override;
+	virtual void ForEachMaterial(TFunctionRef<bool(const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface*)> InFunctor) const override;
+	virtual int32 GetMaterialCount() const override;
+	virtual void GetMaterialNames(TArray<FName>& OutNames) const override;
 	//~ End UText3DMaterialExtensionBase
 
-	UMaterialInstanceDynamic* FindOrAdd(EText3DGroupType InGroup);
+	UMaterialInstanceDynamic* FindOrAdd(EText3DGroupType InGroup, FName InTag = NAME_None);
+	UMaterialInstanceDynamic* Find(EText3DGroupType InGroup, FName InTag = NAME_None) const;
 	void SetVectorParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, FVector InValue);
 	void SetVectorParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, FLinearColor InValue);
 	void SetScalarParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, float InValue);
@@ -338,6 +345,10 @@ protected:
 	/** Material for the back part */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="!bUseSingleMaterial && Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UMaterialInterface> BackMaterial;
+
+	/** Additional overrides defined for specific group */
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<FText3DMaterialOverride> MaterialOverrides;
 
 	/** Cached group dynamic materials created during session based on their options */
 	UPROPERTY(Transient, DuplicateTransient)

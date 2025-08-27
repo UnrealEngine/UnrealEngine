@@ -5,7 +5,7 @@
 #include "Containers/Array.h"
 #include "UObject/NameTypes.h"
 
-namespace UE::Text3D::Materials
+namespace UE::Text3D::Material
 {
 	static const TArray<FLazyName> SlotNames =
 	{

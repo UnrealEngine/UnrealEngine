@@ -33,7 +33,7 @@ void FText3DGlyph::Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaul
 
 	auto AddMaterial = [](UStaticMesh* InMesh, UMaterialInterface* InMaterial, int32 InIndex)
 	{
-		using namespace UE::Text3D::Materials;
+		using namespace UE::Text3D::Material;
 
 		check(SlotNames.IsValidIndex(InIndex))
 

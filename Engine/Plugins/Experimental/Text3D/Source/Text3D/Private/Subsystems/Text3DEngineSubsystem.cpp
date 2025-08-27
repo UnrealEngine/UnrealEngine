@@ -166,10 +166,13 @@ uint32 FText3DFontFaceCache::GetFontFaceHash(const TSharedPtr<FFreeTypeFace>& In
 {
 	if (const FT_Face Face = InFontFace->GetFace())
 	{
-		const FString FaceFamily(Face->family_name);
-		const FString FaceStyle(Face->style_name);
-		const int32 FaceIndex = Face->face_index;
-		return HashCombine(HashCombine(GetTypeHash(FaceFamily), GetTypeHash(FaceStyle)), FaceIndex);
+		if (Face->family_name != nullptr && Face->style_name != nullptr)
+		{
+			const FString FaceFamily(Face->family_name);
+			const FString FaceStyle(Face->style_name);
+			const int32 FaceIndex = Face->face_index;
+			return HashCombine(HashCombine(GetTypeHash(FaceFamily), GetTypeHash(FaceStyle)), FaceIndex);
+		}
 	}
 
 	return 0;

@@ -44,6 +44,11 @@ void UText3DCharacterBase::SetFontFaceGlyphHandle(const UE::Text3D::Geometry::FC
 	FontFaceGlyphHandle = InHandle;
 }
 
+void UText3DCharacterBase::SetStyleTag(FName InStyle)
+{
+	StyleTag = InStyle;
+}
+
 uint32 UText3DCharacterBase::GetGlyphIndex() const
 {
 	return FontFaceGlyphHandle.GetGlyphIndex();

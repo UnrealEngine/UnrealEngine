@@ -88,10 +88,18 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollection
 
 			const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
 
-			UMaterialInterface* FrontMaterial = MaterialExtension->GetMaterial(EText3DGroupType::Front);
-			UMaterialInterface* BackMaterial = MaterialExtension->GetMaterial(EText3DGroupType::Back);
-			UMaterialInterface* ExtrudeMaterial = MaterialExtension->GetMaterial(EText3DGroupType::Extrude);
-			UMaterialInterface* BevelMaterial = MaterialExtension->GetMaterial(EText3DGroupType::Bevel);
+			UE::Text3D::Material::FMaterialParameters Parameters;
+			Parameters.Group = EText3DGroupType::Front;
+			UMaterialInterface* FrontMaterial = MaterialExtension->GetMaterial(Parameters);
+
+			Parameters.Group = EText3DGroupType::Back;
+			UMaterialInterface* BackMaterial = MaterialExtension->GetMaterial(Parameters);
+
+			Parameters.Group = EText3DGroupType::Extrude;
+			UMaterialInterface* ExtrudeMaterial = MaterialExtension->GetMaterial(Parameters);
+
+			Parameters.Group = EText3DGroupType::Bevel;
+			UMaterialInterface* BevelMaterial = MaterialExtension->GetMaterial(Parameters);
 
 			MaterialHandles.Init(nullptr, static_cast<int32>(EText3DGroupType::TypeCount));
 			MaterialHandles[static_cast<int32>(EText3DGroupType::Front)] = FrontMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(FrontMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;

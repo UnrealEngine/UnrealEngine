@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Misc/EnumClassFlags.h"
+#include "UObject/ObjectPtr.h"
 #include "Text3DTypes.generated.h"
 
 class UDynamicMesh;
+class UMaterialInterface;
 class UStaticMesh;
 class UWorld;
 struct FText3DFontFaceCache;
@@ -73,6 +76,7 @@ enum class EText3DOutlineType : uint8
 	Fill
 };
 
+UENUM()
 enum class EText3DGroupType : uint8
 {
 	Front = 0,
@@ -193,17 +197,17 @@ struct FText3DMaterialGroupKey
 	GENERATED_BODY()
 
 	FText3DMaterialGroupKey() = default;
-	explicit FText3DMaterialGroupKey(FText3DMaterialKey InKey, EText3DGroupType InGroup, EText3DMaterialStyle InStyle)
+	explicit FText3DMaterialGroupKey(FText3DMaterialKey InKey, EText3DGroupType InGroup, FName InTag)
 		: Key(InKey)
 		, Group(InGroup)
-		, Style(InStyle)
+		, Tag(InTag)
 	{}
 
 	bool operator==(const FText3DMaterialGroupKey& Other) const
 	{
 		return Key == Other.Key
 			&& Group == Other.Group
-			&& Style == Other.Style;
+			&& Tag == Other.Tag;
 	}
 
 	bool operator!=(const FText3DMaterialGroupKey& Other) const
@@ -213,16 +217,22 @@ struct FText3DMaterialGroupKey
 
 	friend uint32 GetTypeHash(const FText3DMaterialGroupKey& InMaterialSettings)
 	{
-		return HashCombineFast(HashCombineFast(GetTypeHash(InMaterialSettings.Key), GetTypeHash(InMaterialSettings.Group)), GetTypeHash(InMaterialSettings.Style));
+		return HashCombineFast(
+			HashCombineFast(GetTypeHash(InMaterialSettings.Key), GetTypeHash(InMaterialSettings.Group)),
+			GetTypeHash(InMaterialSettings.Tag)
+		);
 	}
 
+	/** Defines what the material specs are */
 	UPROPERTY()
 	FText3DMaterialKey Key;
 
+	/** Defines to which group this material is applied */
 	EText3DGroupType Group = EText3DGroupType::Front;
 
+	/** Defines a tag to differentiate materials by style */
 	UPROPERTY()
-	EText3DMaterialStyle Style = EText3DMaterialStyle::Invalid;
+	FName Tag = NAME_None;
 };
 
 USTRUCT()
@@ -290,11 +300,39 @@ struct FText3DCachedMesh
 	uint32 RefCount = 0;
 };
 
+USTRUCT()
+struct FText3DMaterialOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Tag = NAME_None;
+
+	/** Materials where index = EText3DGroupType */
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	bool operator==(const FText3DMaterialOverride& Other) const
+	{
+		return Tag == Other.Tag;
+	}
+
+	bool operator!=(const FText3DMaterialOverride& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend uint32 GetTypeHash(const FText3DMaterialOverride& InElement)
+	{
+		return GetTypeHash(InElement.Tag);
+	}
+};
+
 namespace UE::Text3D
 {
 	namespace Priority
 	{
-		static constexpr uint16 Template = 0;
+		static constexpr uint16 Token = 0;
 		static constexpr uint16 Geometry = 1;
 		static constexpr uint16 Style = 2;
 		static constexpr uint16 Layout = 3;
@@ -360,6 +398,18 @@ namespace UE::Text3D
 			uint32 FontFaceHash = 0;
 			uint32 GlyphIndex = 0;
 			uint32 GlyphMeshHash = 0;
+		};
+	}
+
+	namespace Material
+	{
+		struct FMaterialParameters
+		{
+			/** Tag used to identify a material section, none = default */
+			FName Tag = NAME_None;
+
+			/** Group used to identify an entry in the material section */
+			EText3DGroupType Group = EText3DGroupType::Front;
 		};
 	}
 }

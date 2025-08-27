@@ -6,6 +6,7 @@
 #include "Engine/FontFace.h"
 #include "Materials/Material.h"
 #include "Modules/ModuleManager.h"
+#include "Styles/Text3DStyleSet.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -49,6 +50,11 @@ UText3DProjectSettings* UText3DProjectSettings::GetMutable()
 UMaterial* UText3DProjectSettings::GetDefaultMaterial() const
 {
 	return DefaultMaterial.LoadSynchronous();
+}
+
+UText3DStyleSet* UText3DProjectSettings::GetDefaultStyleSet() const
+{
+	return DefaultStyleSet.LoadSynchronous();
 }
 
 UFont* UText3DProjectSettings::GetFallbackFont() const

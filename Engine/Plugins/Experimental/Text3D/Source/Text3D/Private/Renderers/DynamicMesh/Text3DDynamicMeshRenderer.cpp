@@ -116,7 +116,7 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Material)
 	{
-		using namespace UE::Text3D::Materials;
+		using namespace UE::Text3D::Material;
 
 		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
 
@@ -124,7 +124,14 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 		{
 			for (const int32 MaterialSlot : GlyphMeshData[InIndex].MaterialSlots)
 			{
-				UMaterialInterface* Material = MaterialExtension->GetMaterial(static_cast<EText3DGroupType>(MaterialSlot - (InIndex * SlotNames.Num())));
+				const FName StyleTag = InCharacter->GetStyleTag();
+				const EText3DGroupType GroupType = static_cast<EText3DGroupType>(MaterialSlot - (InIndex * SlotNames.Num()));
+
+				FMaterialParameters Parameters;
+				Parameters.Group = GroupType;
+				Parameters.Tag = StyleTag;
+
+				UMaterialInterface* Material = MaterialExtension->GetMaterial(Parameters);
 
 				if (Material != DynamicMeshComponent->GetMaterial(MaterialSlot))
 				{
@@ -296,7 +303,7 @@ void UText3DDynamicMeshRenderer::AppendGlyphMesh(FScopedMeshEditor& InMeshEditor
 				for (const TPair<int32, int32>& FromToPair : FromToMap)
 				{
 					InEditMesh.SetTriangleGroup(FromToPair.Value, InIndex);
-					const int32 MaterialID = (InIndex * UE::Text3D::Materials::SlotNames.Num()) + MaterialAttribute->GetValue(FromToPair.Value);
+					const int32 MaterialID = (InIndex * UE::Text3D::Material::SlotNames.Num()) + MaterialAttribute->GetValue(FromToPair.Value);
 					MaterialAttribute->SetValue(FromToPair.Value, MaterialID);
 					MaterialSlots.AddUnique(MaterialID);
 				}

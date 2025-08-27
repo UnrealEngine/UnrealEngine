@@ -59,15 +59,20 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 	{
 		for (int32 CharacterIndex = 0; CharacterIndex < FMath::Abs(RemainingCharacterCount); ++CharacterIndex)
 		{
+			UText3DCharacterBase* TextCharacter = nullptr;
+
 			if (!TextCharactersPool.IsEmpty())
 			{
-				TextCharacters.Add(TextCharactersPool.Pop());
+				TextCharacter = TextCharactersPool.Pop();
 			}
-			else
+
+			if (!TextCharacter)
 			{
 				const FName ObjectName = MakeUniqueObjectName(this, UText3DDefaultCharacter::StaticClass(), FName(TEXT("Char")));
-				TextCharacters.Add(NewObject<UText3DCharacterBase>(this, UText3DDefaultCharacter::StaticClass(), ObjectName, RF_NoFlags));
+				TextCharacter = NewObject<UText3DCharacterBase>(this, UText3DDefaultCharacter::StaticClass(), ObjectName, RF_NoFlags);
 			}
+
+			TextCharacters.Add(TextCharacter);
 		}
 	}
 
