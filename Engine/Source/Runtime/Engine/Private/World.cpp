@@ -6045,6 +6045,7 @@ void UWorld::BeginPlay()
 	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
 	{
 		WorldSubsystem->OnWorldBeginPlay(*this);
+		WorldSubsystem->EnsureHasCalledBeginPlay();
 	});
 
 	AGameModeBase* const GameMode = GetAuthGameMode();
@@ -10293,6 +10294,7 @@ void UWorld::PostInitializeSubsystems()
 	SubsystemCollection.ForEachSubsystem([](UWorldSubsystem* WorldSubsystem)
 	{
 		WorldSubsystem->PostInitialize();
+		WorldSubsystem->EnsureHasCalledPostInitialize();
 	});
 }
 

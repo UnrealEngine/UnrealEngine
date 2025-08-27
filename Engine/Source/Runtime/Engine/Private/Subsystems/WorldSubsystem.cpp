@@ -41,6 +41,47 @@ bool UWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) con
 	return WorldType == EWorldType::Game || WorldType == EWorldType::Editor || WorldType == EWorldType::PIE;
 }
 
+void UWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	//run relevant functions we may have missed if we are initialized after the world has set up
+	if (UWorld* World = GetWorld())
+	{
+		if (!bHasCalledPostInitialize && World->bIsWorldInitialized)
+		{
+			PostInitialize();
+			EnsureHasCalledPostInitialize();
+		}
+
+		if (!bHasCalledBeginPlay && World->HasBegunPlay())
+		{
+			OnWorldBeginPlay(*World);
+			EnsureHasCalledBeginPlay();
+		}
+	}
+}
+
+void UWorldSubsystem::PostInitialize()
+{
+	ensureAlwaysMsgf(!bHasCalledPostInitialize, TEXT("PostInitialize has already been called for subsystem %s"), *GetClass()->GetName());
+	bHasCalledPostInitialize = true;
+}
+
+void UWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	ensureAlwaysMsgf(!bHasCalledBeginPlay, TEXT("OnWorldBeginPlay has already been called for subsystem %s"), *GetClass()->GetName());
+	bHasCalledBeginPlay = true;
+}
+
+void UWorldSubsystem::EnsureHasCalledPostInitialize() const
+{
+	ensureAlwaysMsgf(bHasCalledPostInitialize, TEXT("PostInitialize has not been called for subsystem %s"), *GetClass()->GetName());
+}
+void UWorldSubsystem::EnsureHasCalledBeginPlay() const
+{
+	ensureAlwaysMsgf(bHasCalledBeginPlay, TEXT("OnWorldBeginPlay has not been called for subsystem %s"), *GetClass()->GetName());
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UWorldSubsystem::UpdateStreamingState()
 {
@@ -92,6 +133,7 @@ void UTickableWorldSubsystem::Tick(float DeltaTime)
 
 void UTickableWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	Super::Initialize(Collection);
 	check(!bInitialized);
 	bInitialized = true;
 
@@ -101,6 +143,7 @@ void UTickableWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UTickableWorldSubsystem::Deinitialize()
 {
+	Super::Deinitialize();
 	check(bInitialized);
 	bInitialized = false;
 

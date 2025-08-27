@@ -121,6 +121,8 @@ bool UGPULightmassSettings::CanEditChange(const FProperty* InProperty) const
 
 void UGPULightmassSubsystem::PostInitialize()
 {
+	Super::PostInitialize();
+
 	UWorld* World = Cast<UWorld>(GetOuter());
 	
 	if (!World) return;

@@ -29,14 +29,20 @@ public:
 
 	ENGINE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
+	/** 
+	* Initializes the world subsystem.  
+	* Will execute PostInitialize if the world has already been Initialize
+	* Will execute OnWorldBeginPlay if the world has already begun play*/
+	ENGINE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
 	/** Called once all UWorldSubsystems have been initialized */
-	virtual void PostInitialize() {}
+	ENGINE_API virtual void PostInitialize();
 
 	/** Called once all UWorldSubsystems are about to be deinitialized */
 	virtual void PreDeinitialize() {}
 	
 	/** Called when world is ready to start gameplay before the game mode transitions to the correct state and call BeginPlay on all actors */
-	virtual void OnWorldBeginPlay(UWorld& InWorld) {}
+	ENGINE_API virtual void OnWorldBeginPlay(UWorld& InWorld);
 
 	/** Called when world is ready to stop gameplay before the game mode transitions to the correct state and call EndPlay on all actors */
 	virtual void OnWorldEndPlay(UWorld& InWorld) {}
@@ -44,11 +50,18 @@ public:
 	/** Called after world components (e.g. line batcher and all level components) have been updated */
 	virtual void OnWorldComponentsUpdated(UWorld& World) {}
 
+	ENGINE_API void EnsureHasCalledPostInitialize() const;
+
+	ENGINE_API void EnsureHasCalledBeginPlay() const;
+
 	UE_DEPRECATED(5.5, "Implement IStreamingWorldSubsystemInterface instead.")
 	ENGINE_API virtual void UpdateStreamingState();
 
 protected:
 	ENGINE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const;
+
+	bool bHasCalledPostInitialize : 1 = false;
+	bool bHasCalledBeginPlay : 1 = false;
 };
 
 /**

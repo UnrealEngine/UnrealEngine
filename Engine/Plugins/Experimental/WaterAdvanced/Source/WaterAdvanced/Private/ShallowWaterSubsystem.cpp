@@ -115,6 +115,8 @@ void UShallowWaterSubsystem::PostInitialize()
 
 void UShallowWaterSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
+	Super::OnWorldBeginPlay(InWorld);
+
 	TArray<ULocalPlayer*> LocalPlayers = InWorld.GetGameInstance() != nullptr ? InWorld.GetGameInstance()->GetLocalPlayers() : TArray<ULocalPlayer*>();
 	
 	// we don't support split screen
