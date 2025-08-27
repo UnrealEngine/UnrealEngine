@@ -10,6 +10,7 @@
 #include "Containers/RingBuffer.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
+#include "DebugCommands.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -194,6 +195,10 @@ FString FOnDemandContainer::UniqueName() const
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandIoStore::FOnDemandIoStore()
 {
+#if !UE_BUILD_SHIPPING
+	DebugCommands = MakeUnique<FOnDemandDebugCommands>(this);
+#endif // !UE_BUILD_SHIPPING
+
 	HttpClient = MakeUnique<FOnDemandHttpThread>();
 	Installer = MakeUnique<FOnDemandContentInstaller>(*this, *HttpClient);
 	FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FOnDemandIoStore::OnEncryptionKeyAdded);

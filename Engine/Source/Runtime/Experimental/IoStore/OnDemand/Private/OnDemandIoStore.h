@@ -27,6 +27,7 @@ using FSharedContainerHeader		= TSharedPtr<FIoContainerHeader>;
 namespace UE::IoStore
 {
 
+class FOnDemandDebugCommands;
 class FOnDemandContentInstaller;
 class FOnDemandHttpThread;
 struct FOnDemandEndpointConfig;
@@ -406,12 +407,17 @@ private:
 											TArray<FSharedOnDemandContainer>& Out);
 	static FIoStatus						SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
 
+#if !UE_BUILD_SHIPPING
+	TUniquePtr<FOnDemandDebugCommands>		DebugCommands;
+#endif // !UE_BUILD_SHIPPING
+
 	TUniquePtr<FOnDemandHttpThread>			HttpClient;
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedStreamingBackend					StreamingBackend;
 	FSharedHttpIoBackend					HttpIoBackend;
+
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>		Containers;

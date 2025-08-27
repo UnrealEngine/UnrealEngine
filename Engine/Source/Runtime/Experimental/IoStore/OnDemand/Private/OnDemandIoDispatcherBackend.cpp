@@ -36,7 +36,6 @@
 #include "OnDemandIoStore.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "Statistics.h"
-#include "String/Numeric.h"
 #include "Tasks/Task.h"
 #include "ThreadSafeIntrusiveQueue.h"
 
@@ -694,10 +693,6 @@ private:
 	int32 WaitForCompleteRequestTasks(float WaitTimeSeconds, float PollTimeSeconds);
 	void OnThreadTickIdle();
 
-#if UE_IAS_DEBUG_CONSOLE_CMDS
-	void RunRequestTest(const TArray<FString>& Args) const;
-#endif // UE_IAS_DEBUG_CONSOLE_CMDS
-
 	FOnDemandIoStore& IoStore;
 	FOnDemandHttpThread& HttpClient;
 	TUniquePtr<IIasCache> Cache;
@@ -747,18 +742,6 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 
 #if UE_IAS_DEBUG_CONSOLE_CMDS
 	DynamicConsoleCommands.Emplace(
-	IConsoleManager::Get().RegisterConsoleCommand(
-		TEXT("ias.InvokeHttpFailure"),
-		TEXT("Marks the current ias http connections as failed and forcing them  to try to reconnect"),
-		FConsoleCommandDelegate::CreateLambda([this]()
-			{
-				UE_LOG(LogIas, Display, TEXT("User invoked http error via 'ias.InvokeHttpFailure'"));
-				FHostGroupManager::Get().DisconnectAll();
-			}),
-		ECVF_Default)
-	);
-
-	DynamicConsoleCommands.Emplace(
 		IConsoleManager::Get().RegisterConsoleCommand(
 			TEXT("ias.AbandonCache"),
 			TEXT("Simulate code calling FOnDemandIoBackend::AbandonCache()"),
@@ -769,15 +752,6 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 				}),
 			ECVF_Default)
 	);
-
-	DynamicConsoleCommands.Emplace(
-		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("ias.RunRequestTest"),
-			TEXT("[optional Number of requests to make] Creates a number of requests for chunks that can be found in that IAS system"),
-			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FOnDemandIoBackend::RunRequestTest),
-			ECVF_Default)
-	);
-
 #endif // UE_IAS_DEBUG_CONSOLE_CMDS
 }
 
@@ -1398,49 +1372,6 @@ int32 FOnDemandIoBackend::WaitForCompleteRequestTasks(float WaitTimeSeconds, flo
 
 	return ChunkRequests.Num();
 }
-
-#if UE_IAS_DEBUG_CONSOLE_CMDS
-void FOnDemandIoBackend::RunRequestTest(const TArray<FString>& Args) const
-{
-	int32 NumToRequest = 1000;
-
-	if (Args.Num() > 1)
-	{
-		UE_LOG(LogIas, Error, TEXT("Too many args for 'ias.RequestTestCount'"));
-		return;
-	}
-	else if (Args.Num() == 1)
-	{
-		int32 ArgValue = TCString<TCHAR>::Atoi(*Args[0]);
-
-		if (!UE::String::IsNumericOnlyDigits(Args[0]) || ArgValue <= 0)
-		{
-			UE_LOG(LogIas, Error, TEXT("Invalid arg for 'ias.RequestTestCount', value must be a postive integer"));
-			return;
-		}
-
-		NumToRequest = ArgValue;
-	}
-
-	UE_LOG(LogIas, Display, TEXT("Running IAS Request Test with %d requests..."), NumToRequest);
-
-	TArray<FIoChunkId> RequestIds = IoStore.DebugFindStreamingChunkIds(NumToRequest);
-
-	FIoBatch IoBatch;
-	for (const FIoChunkId& Id : RequestIds)
-	{
-		IoBatch.Read(Id, FIoReadOptions(), IoDispatcherPriority_Medium);
-	}
-
-	const double StartTime = FPlatformTime::Seconds();
-
-	IoBatch.IssueWithCallback([StartTime]()
-		{
-			const double TotalTime = FPlatformTime::Seconds() - StartTime;
-			UE_LOG(LogIas, Display, TEXT("IAS Request Test took %.3f(s)"), TotalTime);
-		});
-}
-#endif // UE_IAS_DEBUG_CONSOLE_CMDS
 
 TSharedPtr<IOnDemandIoDispatcherBackend> MakeOnDemandIoDispatcherBackend(
 	const FOnDemandEndpointConfig& Config,
