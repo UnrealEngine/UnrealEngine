@@ -120,7 +120,14 @@ struct FMutableMaterialPlaceholder
 
 		bool operator<(const FMutableMaterialPlaceHolderParam& Other) const
 		{
-			return Type < Other.Type || ParamName.CompareIndexes(Other.ParamName);
+			if (Type != Other.Type)
+			{
+				return Type < Other.Type;
+			}
+			else
+			{
+				return ParamName.LexicalLess(Other.ParamName);
+			}
 		}
 
 		bool operator==(const FMutableMaterialPlaceHolderParam& Other) const = default;
