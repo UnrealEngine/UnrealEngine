@@ -1246,7 +1246,7 @@ namespace Gauntlet
 			}
 		}
 
-		private bool TryGetDevicesReservationService(ITargetDevice Device, out IDeviceReservationService OutService)
+		public bool TryGetDevicesReservationService(ITargetDevice Device, out IDeviceReservationService OutService)
 		{
 			OutService = null;
 

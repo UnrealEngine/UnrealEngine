@@ -410,5 +410,31 @@ namespace Gauntlet
 				Reservation.ReportDeviceError(DeviceURL, ServiceDeviceInfo[MatchingDevice].Name, ErrorMessage);
 			}
 		}
+
+		/// <summary>
+		/// Returns a list of the tags on the device, if any
+		/// </summary>
+		/// <param name="Device">The device who's tags will be polled</param>
+		/// <returns>An array containg all tags on the device</returns>
+		public List<string> GetDeviceTags(ITargetDevice Device)
+		{
+			if (ServiceDeviceInfo.TryGetValue(Device, out DeviceDefinition Definition))
+			{
+				return Definition.Tags ?? [];
+			}
+
+			return [];
+		}
+
+		/// <summary>
+		/// Checks if a device has a tag
+		/// </summary>
+		/// <param name="Device">The device who's tags will be observed</param>
+		/// <param name="Tag">Name of the tag to look for</param>
+		/// <returns>True if the device has the provided Tag</returns>
+		public bool DeviceHasTag(ITargetDevice Device, string Tag)
+		{
+			return GetDeviceTags(Device).Contains(Tag, StringComparer.OrdinalIgnoreCase);
+		}
 	}
 }
