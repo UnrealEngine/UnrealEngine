@@ -6,24 +6,80 @@
 #include "PCGContext.h"
 #include "Components/PCGProceduralISMComponent.h"
 
-bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext, AActor* InTargetActor, const FPCGProceduralISMComponentDescriptor& InDesc, uint64 InSettingsUID)
+#include "Engine/StaticMesh.h"
+#include "Components/PrimitiveComponent.h"
+
+FPrimitiveSceneProxy* FPCGPrimitiveFactoryPISMC::GetSceneProxy(int32 InPrimitiveIndex) const
+{
+	if (ensure(Components.IsValidIndex(InPrimitiveIndex)))
+	{
+		return Components[InPrimitiveIndex].IsValid() ? Components[InPrimitiveIndex]->GetSceneProxy() : nullptr;
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+int32 FPCGPrimitiveFactoryPISMC::GetNumInstances(int32 InPrimitiveIndex) const
+{
+	return NumInstances.IsValidIndex(InPrimitiveIndex) ? NumInstances[InPrimitiveIndex] : -1;
+}
+
+bool FPCGPrimitiveFactoryPISMC::IsRenderStateCreated() const
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Component : Components)
+	{
+		if (Component.IsValid() && !Component->GetSceneProxy())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FPCGPrimitiveFactoryPISMC::Initialize(FParameters&& InParameters)
+{
+	Descriptors = InParameters.Descriptors;
+	TargetActor = InParameters.TargetActor;
+}
+
+bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 {
 	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
 	check(SourceComponent);
 
 	FPCGProceduralISMCBuilderParameters Params;
-	Params.Descriptor = InDesc;
 	Params.bAllowDescriptorChanges = false;
 
-	UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(InTargetActor, SourceComponent, InSettingsUID, Params);
-
-	if (ManagedComponent)
+	while (NumPrimitivesProcessed < Descriptors.Num())
 	{
-		Component = ManagedComponent->GetComponent();
-		NumInstances = InDesc.NumInstances;
+		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
 
-		ManagedComponent->SetCrc(InContext->DependenciesCrc);
+		Params.Descriptor = Desc;
+
+		UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, /*InSettingsUID=*/0, Params);
+
+		if (ManagedComponent)
+		{
+			Components.Add(ManagedComponent->GetComponent());
+			NumInstances.Add(Desc.NumInstances);
+			MeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
+		}
+
+		++NumPrimitivesProcessed;
+
+		if (NumPrimitivesProcessed < Descriptors.Num() && InContext->AsyncState.ShouldStop())
+		{
+			return false;
+		}
 	}
 
-	return ManagedComponent != nullptr;
+	return NumPrimitivesProcessed == Descriptors.Num();
+}
+
+FBox FPCGPrimitiveFactoryPISMC::GetMeshBounds(int32 InPrimitiveIndex) const
+{
+	return ensure(MeshBounds.IsValidIndex(InPrimitiveIndex)) ? MeshBounds[InPrimitiveIndex] : FBox();
 }

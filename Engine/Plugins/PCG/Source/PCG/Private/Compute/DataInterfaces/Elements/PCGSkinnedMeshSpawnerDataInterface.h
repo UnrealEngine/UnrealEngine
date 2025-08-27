@@ -86,8 +86,6 @@ public:
 
 	bool bStaticMeshesLoaded = false;
 
-	int32 NumPrimitivesProcessed = 0;
-
 	bool bPrimitivesSetUp = false;
 
 	/** Number of primitives created during primitive setup. */

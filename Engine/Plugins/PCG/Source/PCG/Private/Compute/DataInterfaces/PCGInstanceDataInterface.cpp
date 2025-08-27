@@ -161,48 +161,38 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 		return true;
 	}
 
-	if (!ensure(FoundPrimitives->PrimitiveFactories.Num() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
+	TSharedPtr<IPCGRuntimePrimitiveFactory>& Factory = FoundPrimitives->PrimitiveFactory;
+	if (!Factory)
 	{
-		// Last resort - should be clamped earlier during setup and not come to this.
-		FoundPrimitives->PrimitiveFactories.SetNum(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+		return true;
 	}
 
-	bool bAllReady = true;
-
-	for (TSharedPtr<IPCGRuntimePrimitiveFactory>& Factory : FoundPrimitives->PrimitiveFactories)
-	{
-		if (ensure(Factory))
-		{
-			// This can tick the creation of the render proxy for some factories so call on all factories rather than early'ing out.
-			bAllReady &= Factory->IsRenderStateCreated();
-		}
-	}
-
-	if (!bAllReady)
+	if (!Factory->IsRenderStateCreated())
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("FPCGInstanceDataProvider: One or more scene proxies were not ready. Will try again on the next tick."));
 		return false;
 	}
 
 	NumInstancesAllPrimitives = 0;
-	Primitives.Reserve(FoundPrimitives->PrimitiveFactories.Num());
 
-	for (TSharedPtr<IPCGRuntimePrimitiveFactory> Factory : FoundPrimitives->PrimitiveFactories)
+	int32 NumPrimitives = Factory->GetNumPrimitives();
+	if (NumPrimitives > PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
 	{
-		if (!ensure(Factory))
-		{
-			continue;
-		}
+		UE_LOG(LogPCG, Error, TEXT("FPCGInstanceDataProvider: %d primitives provided which is more than the maximum limit (%d), some primitives will not be created."),
+			NumPrimitives, PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+		NumPrimitives = PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER;
+	}
 
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
-		{
-			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
-			check(SceneProxy);
+	Primitives.Reserve(NumPrimitives);
 
-			const int32 NumInstances = Factory->GetNumInstances(PrimitiveIndex);
-			Primitives.Add(FPCGPrimitiveAndNumInstances(SceneProxy, NumInstances));
-			NumInstancesAllPrimitives += NumInstances;
-		}
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
+	{
+		FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
+		check(SceneProxy);
+
+		const int32 NumInstances = Factory->GetNumInstances(PrimitiveIndex);
+		Primitives.Add(FPCGPrimitiveAndNumInstances(SceneProxy, NumInstances));
+		NumInstancesAllPrimitives += NumInstances;
 	}
 
 	NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;

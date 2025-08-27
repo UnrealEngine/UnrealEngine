@@ -48,7 +48,7 @@ public:
 
 	void CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding);
 
-	/** Setup Procedural ISMCs. Returns true if at least one component was set up. */
+	/** Setup primitives. Returns true if at least one component was set up. */
 	virtual bool SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding);
 
 public:
@@ -90,8 +90,6 @@ public:
 	bool bRegisteredPrimitives = false;
 
 	bool bStaticMeshesLoaded = false;
-
-	int32 NumPrimitivesProcessed = 0;
 
 	bool bPrimitivesSetUp = false;
 

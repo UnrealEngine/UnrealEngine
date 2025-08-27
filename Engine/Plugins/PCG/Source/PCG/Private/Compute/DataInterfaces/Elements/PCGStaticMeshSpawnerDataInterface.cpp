@@ -26,6 +26,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawnerDataInterface)
@@ -455,7 +456,6 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	PrimitiveDescriptors.Empty();
 	CustomFloatCount = 0;
 	bPrimitivesSetUp = false;
-	NumPrimitivesProcessed = 0;
 	NumPrimitivesSetup = 0;
 	bRegisteredPrimitives = false;
 	bStaticMeshesLoaded = false;
@@ -721,6 +721,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)
 {
+	if (PrimitiveDescriptors.IsEmpty())
+	{
+		return true;
+	}
+
 	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(ProducerKernel->GetSettings());
 
 	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
@@ -735,31 +740,49 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		return true;
 	}
 
-	while (NumPrimitivesProcessed < PrimitiveDescriptors.Num())
+	// Ensure SMs are compiled, required to prevent ensure when partially built SM is accessed later in FastGeo code.
+	for (const FPCGProceduralISMComponentDescriptor& Desc : PrimitiveDescriptors)
 	{
-		const FPCGProceduralISMComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesProcessed];
-
-		TSharedPtr<FPCGPrimitiveFactoryPISMC> Factory = MakeShared<FPCGPrimitiveFactoryPISMC>();
-		
-		if (Factory->Create(InContext, TargetActor, Desc, Settings->UID))
-		{
-			Primitives->PrimitiveFactories.Add(Factory);
-
-			if (Settings->bApplyMeshBoundsToPoints)
-			{
-				PrimitiveMeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
-			}
-
-			++NumPrimitivesSetup;
-		}
-
-		++NumPrimitivesProcessed;
-
-		if (NumPrimitivesProcessed < PrimitiveDescriptors.Num() && InContext->AsyncState.ShouldStop())
+		if (Desc.StaticMesh->IsCompiling())
 		{
 			return false;
 		}
 	}
+
+	TSharedPtr<IPCGPrimitiveFactoryISMBase> Factory;
+
+	if (!Primitives->PrimitiveFactory)
+	{
+		Factory = MakeShared<FPCGPrimitiveFactoryPISMC>();
+
+		Primitives->PrimitiveFactory = Factory;
+
+		IPCGPrimitiveFactoryISMBase::FParameters Params;
+		Params.Descriptors = PrimitiveDescriptors;
+		Params.TargetActor = TargetActor;
+
+		Factory->Initialize(MoveTemp(Params));
+	}
+	else
+	{
+		Factory = StaticCastSharedPtr<IPCGPrimitiveFactoryISMBase>(Primitives->PrimitiveFactory);
+	}
+
+	if (!Factory->Create(InContext))
+	{
+		// Not finished, continue next tick.
+		return false;
+	}
+
+	if (Settings->bApplyMeshBoundsToPoints)
+	{
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
+		{
+			PrimitiveMeshBounds.Add(Factory->GetMeshBounds(PrimitiveIndex));
+		}
+	}
+
+	NumPrimitivesSetup = Factory->GetNumPrimitives();
 
 	return true;
 }

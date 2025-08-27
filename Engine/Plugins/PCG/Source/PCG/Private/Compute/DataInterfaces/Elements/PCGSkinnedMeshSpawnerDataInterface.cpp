@@ -446,7 +446,6 @@ void UPCGSkinnedMeshSpawnerDataProvider::Reset()
 	PrimitiveDescriptors.Empty();
 	CustomFloatCount = 0;
 	bPrimitivesSetUp = false;
-	NumPrimitivesProcessed = 0;
 	NumPrimitivesSetup = 0;
 	bRegisteredPrimitives = false;
 	bStaticMeshesLoaded = false;
@@ -636,6 +635,11 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 
 bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)
 {
+	if (PrimitiveDescriptors.IsEmpty())
+	{
+		return true;
+	}
+
 	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(ProducerKernel->GetSettings());
 
 	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
@@ -650,31 +654,40 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 		return true;
 	}
 
-	while (NumPrimitivesProcessed < PrimitiveDescriptors.Num())
+	TSharedPtr<FPCGPrimitiveFactoryISKMC> Factory;
+
+	if (!Primitives->PrimitiveFactory)
 	{
-		const FPCGSoftSkinnedMeshComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesProcessed];
+		Factory = MakeShared<FPCGPrimitiveFactoryISKMC>();
 
-		TSharedPtr<FPCGPrimitiveFactoryISKMC> Primitive = MakeShared<FPCGPrimitiveFactoryISKMC>();
+		Primitives->PrimitiveFactory = Factory;
 
-		if (Primitive->Create(InContext, TargetActor, Desc, Settings->UID, Settings->GetSettingsCrc()))
+		FPCGPrimitiveFactoryISKMC::FParameters Params;
+		Params.Descriptors = PrimitiveDescriptors;
+		Params.TargetActor = TargetActor;
+
+		Factory->Initialize(MoveTemp(Params));
+	}
+	else
+	{
+		Factory = StaticCastSharedPtr<FPCGPrimitiveFactoryISKMC>(Primitives->PrimitiveFactory);
+	}
+
+	if (!Factory->Create(InContext))
+	{
+		// Not finished, continue next tick.
+		return false;
+	}
+
+	if (Settings->bApplyMeshBoundsToPoints)
+	{
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
 		{
-			Primitives->PrimitiveFactories.Add(Primitive);
-
-			if (Settings->bApplyMeshBoundsToPoints)
-			{
-				PrimitiveMeshBounds.Add(Desc.SkinnedAsset->GetBounds().GetBox());
-			}
-
-			++NumPrimitivesSetup;
-		}
-
-		++NumPrimitivesProcessed;
-
-		if (NumPrimitivesProcessed < PrimitiveDescriptors.Num() && InContext->AsyncState.ShouldStop())
-		{
-			return false;
+			PrimitiveMeshBounds.Add(Factory->GetMeshBounds(PrimitiveIndex));
 		}
 	}
+
+	NumPrimitivesSetup = Factory->GetNumPrimitives();
 
 	return true;
 }

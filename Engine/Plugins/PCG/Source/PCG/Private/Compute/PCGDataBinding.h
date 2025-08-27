@@ -24,7 +24,7 @@ struct FPCGSpawnerPrimitives
 {
 	GENERATED_BODY()
 
-	TArray<TSharedPtr<IPCGRuntimePrimitiveFactory>> PrimitiveFactories;
+	TSharedPtr<IPCGRuntimePrimitiveFactory> PrimitiveFactory;
 
 	TArray<FBox> PrimitiveMeshBounds;
 
