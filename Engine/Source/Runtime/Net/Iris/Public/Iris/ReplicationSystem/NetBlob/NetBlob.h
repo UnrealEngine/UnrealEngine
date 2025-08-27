@@ -35,7 +35,7 @@ enum class ENetBlobFlags : uint32
 	/** Used for FRawDataNetBlob derived classes to avoid duplicate serialization when splitting large blob. */
 	RawDataNetBlob = Reliable << 1U,
 
-	/** Used to indicate that this blob have ObjectReferences that might have to be exported. */
+	/** Used to indicate that this blob have ObjectReferences or NetTokens that might have to be exported. */
 	HasExports = RawDataNetBlob << 1U,
 
 	/** The blob should respect delivery order with respect to other Ordered blobs, including Reliable ones. Unreliable ordered blobs will only be sent once. */

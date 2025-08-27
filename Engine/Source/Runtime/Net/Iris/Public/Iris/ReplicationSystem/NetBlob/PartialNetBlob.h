@@ -75,7 +75,8 @@ private:
 		FNetBlobCreationInfo CreationInfo;
 		FNetBlobCreationInfo OriginalCreationInfo;
 		FNetBlob* OriginalBlob;
-		TArrayView<const FNetToken> NetTokensPendingExport;
+		TConstArrayView<FNetObjectReference> ObjectReferencesPendingExport;
+		TConstArrayView<FNetToken> NetTokensPendingExport;
 		const uint32* Payload;
 		uint32 PayloadBitCount;
 		uint32 PartBitCount;
@@ -93,6 +94,7 @@ private:
 	uint16 PayloadBitCount = 0;
 	// Use uint32 for guaranteed FNetBitStreamReader/Writer compatibility
 	TArray<uint32> Payload;
+	TArray<FNetObjectReference, TInlineAllocator<2>> ObjectReferenceExportsArray;
 	TArray<FNetToken, TInlineAllocator<4>> NetTokenExportsArray;
 
 	FNetDebugName DebugName;

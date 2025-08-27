@@ -31,14 +31,7 @@ FPartialNetBlob::FPartialNetBlob(const FNetBlobCreationInfo& CreationInfo)
 
 TArrayView<const FNetObjectReference> FPartialNetBlob::GetNetObjectReferenceExports() const
 {
-	if (IsFirstPart() && OriginalBlob.IsValid())
-	{
-		return OriginalBlob->CallGetNetObjectReferenceExports();
-	}
-	else
-	{
-		return MakeArrayView<const FNetObjectReference>(nullptr, 0);			
-	}
+	return MakeConstArrayView<>(ObjectReferenceExportsArray);
 }
 
 TArrayView<const FNetToken> FPartialNetBlob::GetNetTokenExports() const
@@ -241,6 +234,7 @@ bool FPartialNetBlob::SplitNetBlob(FNetSerializationContext& Context, const FNet
 		PayloadSplitParams.PartBitCount = MaxPartBitCount;
 		if (Private::FNetExportContext* ExportContext = Context.GetExportContext())
 		{			
+			PayloadSplitParams.ObjectReferencesPendingExport = MakeConstArrayView<>(ExportContext->GetBatchExports().ReferencesPendingExportInCurrentBatch);
 			PayloadSplitParams.NetTokensPendingExport = MakeConstArrayView<>(ExportContext->GetBatchExports().NetTokensPendingExportInCurrentBatch);
 		}
 
@@ -293,10 +287,11 @@ void FPartialNetBlob::SplitPayload(const FPartialNetBlob::FPayloadSplitParams& S
 		PartialBlob->PartCount = static_cast<uint16>(PartialBlobCount);
 		PartialBlob->SequenceFlags = (bIsFirstPart ? ESequenceFlags::IsFirstPart : ESequenceFlags::None);
 		PartialBlob->SequenceNumber = SequenceNumber++;
-		if (bIsFirstPart && (SplitParams.NetTokensPendingExport.Num() || EnumHasAnyFlags(SplitParams.OriginalCreationInfo.Flags, ENetBlobFlags::HasExports)))
+		if (bIsFirstPart && (!SplitParams.ObjectReferencesPendingExport.IsEmpty() || !SplitParams.NetTokensPendingExport.IsEmpty()))
 		{
 			PartialBlob->OriginalBlob = SplitParams.OriginalBlob;
 			PartialBlob->CreationInfo.Flags |= ENetBlobFlags::HasExports;
+			PartialBlob->ObjectReferenceExportsArray.Append(SplitParams.ObjectReferencesPendingExport);
 			PartialBlob->NetTokenExportsArray.Append(SplitParams.NetTokensPendingExport);
 		}
 
