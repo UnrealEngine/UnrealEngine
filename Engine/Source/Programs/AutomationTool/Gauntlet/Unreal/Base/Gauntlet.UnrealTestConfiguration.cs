@@ -494,7 +494,12 @@ namespace Gauntlet
 		public string MapOverride { get; set; }
 
 		/// <summary>
-		/// Role device configuration
+		/// Allows for individual roles to configure their associated Target device before build installation
+		/// </summary>
+		public ConfigureDeviceHandler PreConfigureDevice;
+
+		/// <summary>
+		/// Allows for individual roles to configure their associated Target device after build installation and AppInstall creation
 		/// </summary>
 		public ConfigureDeviceHandler ConfigureDevice;
 
