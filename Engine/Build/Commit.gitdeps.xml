@@ -106938,6 +106938,7 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Source/UAF/UAF.natvis" Hash="5a7a99721471220ca949d4328db43c7999867875" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimGraph/Content/Internal/S_SingleGraph.uasset" Hash="15edeb790eeab5cca29b2884c16a0da947d3eacf" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAFTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Materials/M_UI_DefaultLoading.uasset" Hash="d2ef4fc214370ce968d9d023db634bbcac92f1d7" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Materials/T_Icon_Warning_32.uasset" Hash="f5dc921e2ea3e0f72e203462c496bf724a21848f" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Widgets/WBP_UIF_Button.uasset" Hash="1e3e67818e57de63a9c926476634c85a3ea5d3ab" />
