@@ -325,11 +325,6 @@ namespace EpicGames.Horde.Streams
 		string? UserName { get; }
 
 		/// <summary>
-		/// Password to use to log into the workspace
-		/// </summary>
-		string? Password { get; }
-
-		/// <summary>
 		/// Identifier to distinguish this workspace from other workspaces. Defaults to the workspace type name.
 		/// </summary>
 		string? Identifier { get; }

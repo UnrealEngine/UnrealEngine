@@ -324,9 +324,6 @@ namespace EpicGames.Horde.Streams
 		public string? UserName { get; set; }
 
 		/// <inheritdoc/>
-		string? IWorkspaceType.Password => throw new NotSupportedException();
-
-		/// <inheritdoc/>
 		public string? Identifier { get; set; }
 
 		/// <inheritdoc/>

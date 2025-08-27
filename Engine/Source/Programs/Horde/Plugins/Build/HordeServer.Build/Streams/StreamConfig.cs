@@ -751,9 +751,6 @@ namespace HordeServer.Streams
 		public string? UserName { get; set; }
 
 		/// <inheritdoc/>
-		public string? Password { get; set; }
-
-		/// <inheritdoc/>
 		public string? Identifier { get; set; }
 
 		/// <inheritdoc/>
