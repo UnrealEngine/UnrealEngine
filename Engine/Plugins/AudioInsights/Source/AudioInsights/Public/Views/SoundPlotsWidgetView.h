@@ -37,9 +37,7 @@ namespace UE::Audio::Insights
 		UE_API void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries);
 		UE_API void UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
 
-#if !WITH_EDITOR
 		UE_API void UpdatePlotSelection(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries);
-#endif // !WITH_EDITOR
 
 	private:
 		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
@@ -61,6 +59,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+		void OnTimeControlMethodReset();
 
 		TSharedRef<SWidget> MakePlotsWidget();
 		void ConstructPlotsWidgetContents();

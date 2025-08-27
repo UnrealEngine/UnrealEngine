@@ -69,6 +69,7 @@ namespace UE::Audio::Insights
 	{
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundPlotsWidgetView::OnTimingViewTimeMarkerChanged);
+		AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSoundPlotsWidgetView::OnTimeControlMethodReset);
 
 #if WITH_EDITOR
 		FEditorDelegates::PostPIEStarted.AddSP(this, &FSoundPlotsWidgetView::OnPIEStarted);
@@ -90,12 +91,10 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
 	{
-#if !WITH_EDITOR
 		if (GameState == EGameState::ControlledByTimemarker && !bTimeMarkerMoved)
 		{
 			return;
 		}
-#endif // !WITH_EDITOR
 
 		if (DataViewEntries.IsEmpty() || GameState == EGameState::Paused)
 		{
@@ -200,7 +199,6 @@ namespace UE::Audio::Insights
 		}
 	}
 
-#if !WITH_EDITOR
 	void FSoundPlotsWidgetView::UpdatePlotSelection(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
 	{
 		using namespace FSoundPlotsWidgetViewPrivate;
@@ -228,7 +226,6 @@ namespace UE::Audio::Insights
 			}
 		}
 	}
-#endif // !WITH_EDITOR
 
 	void FSoundPlotsWidgetView::OnAnalysisStarting(const double Timestamp)
 	{
@@ -302,6 +299,12 @@ namespace UE::Audio::Insights
 		CurrentTimestamp = InTimeMarker;
 		GameState = EGameState::ControlledByTimemarker;
 		bTimeMarkerMoved = true;
+	}
+
+	void FSoundPlotsWidgetView::OnTimeControlMethodReset()
+	{
+		GameState = EGameState::Running;
+		bTimeMarkerMoved = false;
 	}
 
 	TSharedRef<SWidget> FSoundPlotsWidgetView::MakePlotsWidget()
@@ -524,6 +527,10 @@ namespace UE::Audio::Insights
 					(*LatestTimestamp)->Add(SourceId);
 				}
 			}
+			else if (GameState == EGameState::ControlledByTimemarker)
+			{
+				DataPoints->Empty(DataPoints->Num());
+			}
 
 			auto DataFunc = GetPlotColumnDataFunc(ColumnName);
 			if (!DataFunc.IsSet())
@@ -545,7 +552,11 @@ namespace UE::Audio::Insights
 					double* LatestColumnTimestep = (*LatestTimestampMap)->Find(SourceId);
 					if (LatestColumnTimestep)
 					{
-						if (Timestamp <= *LatestColumnTimestep)
+						if (DataPoints->IsEmpty())
+						{
+							*LatestColumnTimestep = Timestamp;
+						}
+						else if (Timestamp <= *LatestColumnTimestep)
 						{
 							continue;
 						}
@@ -556,18 +567,21 @@ namespace UE::Audio::Insights
 					}
 				}
 
-#if WITH_EDITOR
-				CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
-				const double DataPointTime = Timestamp - BeginTimestamp;
-#else
 				if (GameState != EGameState::ControlledByTimemarker)
 				{
 					CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 				}
 
+#if WITH_EDITOR
+				const double DataPointTime = Timestamp - BeginTimestamp;
+#else
 				const double DataPointTime = Timestamp;
 #endif // WITH_EDITOR
-				DataPoints->Emplace(DataPointTime, UnitConversionFunc.IsSet() ? UnitConversionFunc(Value) : Value);
+
+				if (DataPointTime >= 0.0)
+				{
+					DataPoints->Emplace(DataPointTime, UnitConversionFunc.IsSet() ? UnitConversionFunc(Value) : Value);
+				}
 			}
 		}
 
@@ -768,7 +782,7 @@ namespace UE::Audio::Insights
 
 		const bool bAnyMessageReceived = CurrentTimestamp != TNumericLimits<double>::Lowest();
 
-		if (GameState != EGameState::Paused && bAnyMessageReceived)
+		if (GameState != EGameState::Paused && GameState != EGameState ::ControlledByTimemarker && bAnyMessageReceived)
 		{
 			const double RelativeCurrentTime = CurrentTime - BeginTimestamp;
 			TimestampsDiff = RelativeCurrentTime - (CurrentTimestamp - BeginTimestamp);

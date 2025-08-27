@@ -114,11 +114,7 @@ namespace UE::Audio::Insights
 		{
 			const FSoundDashboardEntry& SoundEntry = CastEntry(InEntry);
 
-#if WITH_EDITOR
-			return SoundEntry.bIsVisible && (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT);
-#else
 			return SoundEntry.bIsVisible && ((bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT) || SoundEntry.bForceKeepEntryAlive);
-#endif // WITH_EDITOR
 		}
 
 		FSlateColor GetIconColor(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
@@ -786,6 +782,7 @@ namespace UE::Audio::Insights
 		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 
 		const TSharedPtr<FSoundTraceProvider> SoundsTraceProvider = MakeShared<FSoundTraceProvider>();
+		SoundsTraceProvider->OnProcessPlotData.AddRaw(this, &FSoundDashboardViewFactory::ProcessPlotData);
 
 		AudioInsightsTraceModule.AddTraceProvider(SoundsTraceProvider);
 
@@ -806,6 +803,12 @@ namespace UE::Audio::Insights
 
 	FSoundDashboardViewFactory::~FSoundDashboardViewFactory()
 	{
+		const TSharedPtr<FSoundTraceProvider> Provider = FindProvider<FSoundTraceProvider>();
+		if (Provider.IsValid())
+		{
+			Provider->OnProcessPlotData.RemoveAll(this);
+		}
+
 		FSoundDashboardCommands::Unregister();
 
 #if WITH_EDITOR
@@ -1427,11 +1430,7 @@ namespace UE::Audio::Insights
 			.RenderOpacity_Lambda([Item]
 			{
 				const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
-#if WITH_EDITOR
-				return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? 1.0f : 0.25f;
-#else
 				return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT && !SoundDashboardEntry.bForceKeepEntryAlive ? 1.0f : 0.25f;
-#endif // WITH_EDITOR
 			})
 			.Visibility_Lambda([this, Item]()
 			{
@@ -1453,11 +1452,7 @@ namespace UE::Audio::Insights
 				const int32 NumUnpinnedChildren = GetNumChildrenWithoutPinEntryType(*Item, FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry, bShowRecentlyStoppedSounds);
 
 				const bool bRowShouldBeVisible = SoundEntry.bIsVisible 
-#if WITH_EDITOR
-												&& (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT)
-#else
 												&& ((bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT) || SoundEntry.bForceKeepEntryAlive)
-#endif // WITH_EDITOR
 												&& SoundEntry.PinnedEntryType != FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry 
 												&& (!IsCategoryItem(*Item) || (NumUnpinnedChildren > 0));
 
@@ -1518,9 +1513,17 @@ namespace UE::Audio::Insights
 			return bEntryTypePassesFilter;
 		});
 
-		if (InReason == FTraceTreeDashboardViewFactory::EProcessReason::EntriesUpdated && FilteredEntriesListView.IsValid())
+		if (InReason == FTraceTreeDashboardViewFactory::EProcessReason::EntriesUpdated)
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
+#if WITH_EDITOR
+			const FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+			if (AudioInsightsModule.GetTimingViewExtender().GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
+			{
+				return;
+			}
+#endif // WITH_EDITOR
+
+			ProcessPlotData();
 		}
 	}
 
@@ -1706,12 +1709,10 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataTreeViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{
-#if !WITH_EDITOR
 		if (FilteredEntriesListView.IsValid())
 		{
 			OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
 		}
-#endif // !WITH_EDITOR
 	}
 
 	FReply FSoundDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
@@ -3183,6 +3184,14 @@ namespace UE::Audio::Insights
 
 				OriginalSoundEntry.bIsPlotActive = bShowPlot;
 			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::ProcessPlotData()
+	{
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
 		}
 	}
 
