@@ -109,8 +109,8 @@ struct FComponentInstanceMapping
 
 	static FComponentInstanceMapping Make(uint32 ComponentIndex, uint32 InstanceStart, uint32 InstanceCount)
 	{
-		checkf((ComponentIndex & ~kComponentIndexMask) == 0, TEXT("ComponentIdx exceeds %u bits"), kComponentIndexBits);
-		checkf((InstanceCount & ~kItemCountMask) == 0, TEXT("FItem::Make: ItemCount exceeds %u bits"), kItemCountBits);
+		checkf((ComponentIndex & ~kComponentIndexMask) == 0, TEXT("ComponentIndex exceeds %u bits"), kComponentIndexBits);
+		checkf((InstanceCount & ~kItemCountMask) == 0, TEXT("InstanceCount exceeds %u bits"), kItemCountBits);
 		FComponentInstanceMapping Mapping;
 		Mapping.A = ((ComponentIndex & kComponentIndexMask) << kComponentIndexShift) | (InstanceCount & kItemCountMask);
 		Mapping.B = InstanceStart; // full 32-bit Start
@@ -170,7 +170,7 @@ struct FActorInstanceMappingsRef
 
 	static FActorInstanceMappingsRef MakeMappingInline(uint32 ComponentIndex, uint32 InstanceStart, uint32 InstanceCount)
 	{
-		checkf((ComponentIndex & ~kComponentIndexMask) == 0, TEXT("ComponentIndex exceeds %u bits"), kComponentIndexShift);
+		checkf((ComponentIndex & ~kComponentIndexMask) == 0, TEXT("ComponentIndex exceeds %u bits"), kComponentIndexBits);
 		checkf((InstanceCount & ~kItemCountMask) == 0, TEXT("InstanceCount exceeds %u bits"), kItemCountBits);
 		FActorInstanceMappingsRef Mapping;
 		Mapping.A = kInlineTagMask

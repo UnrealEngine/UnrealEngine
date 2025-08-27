@@ -168,18 +168,25 @@ void UWorldPartitionHLODModifierMeshDestruction::EndHLODBuild(TArray<UActorCompo
 		};
 		TArray<FISMActorMapping> ISMActorMapping;
 
+		TArray<UHLODInstancedStaticMeshComponent*> DestructibleHLODISMCs;
+
 		// Build the full ISM to actor mapping by retrieving the mapping data from the UHLODInstancedStaticMeshComponent components
-		for (uint32 ComponentIndex = 0; ComponentIndex < (uint32)HLODISMCs.Num(); ComponentIndex++)
+		for (UHLODInstancedStaticMeshComponent* Component : HLODISMCs)
 		{
-			UHLODInstancedStaticMeshComponent* Component = HLODISMCs[ComponentIndex];
 			for (const FISMComponentBatcher::FComponentToInstancesMapping& ComponentToInstancesMapping : Component->GetSourceComponentsToInstancesMap())
 			{
 				const UActorComponent* SourceComponent = ComponentToInstancesMapping.Component;
 				const AActor* SourceActor = SourceComponent->GetOwner();
 				if (SourceActor->Implements<UWorldPartitionDestructibleInHLODInterface>())
 				{
+					// Add component to the destructible HLOD ISMC array if it wasn't already added
+					if (DestructibleHLODISMCs.IsEmpty() || DestructibleHLODISMCs.Last() != Component)
+					{
+						DestructibleHLODISMCs.Add(Component);
+					}
+
 					uint32 ActorIndex = DestructibleActors.AddUnique(SourceActor->GetFName());
-					ISMActorMapping.Emplace(ActorIndex, ComponentIndex, ComponentToInstancesMapping.InstancesStart, ComponentToInstancesMapping.InstancesCount);
+					ISMActorMapping.Emplace(ActorIndex, DestructibleHLODISMCs.Num() - 1, ComponentToInstancesMapping.InstancesStart, ComponentToInstancesMapping.InstancesCount);
 				}
 			}
 		}
@@ -202,6 +209,7 @@ void UWorldPartitionHLODModifierMeshDestruction::EndHLODBuild(TArray<UActorCompo
 		});
 
 		// Fold entries with the same ActorIndex and ComponentIndex, and adjust the InstancingStart & InstancingCount
+		if (!ISMActorMapping.IsEmpty())
 		{
 			int32 Write = 0; // index of the current output slot
 
@@ -239,7 +247,7 @@ void UWorldPartitionHLODModifierMeshDestruction::EndHLODBuild(TArray<UActorCompo
 			ISMActorMapping.SetNum(Write + 1, EAllowShrinking::No);
 		}
 
-		PackedISMData.ISMCs = HLODISMCs;
+		PackedISMData.ISMCs = DestructibleHLODISMCs;
 
 		// Build the optimal representation of those mapping into our FHLODInstancingPackedMappingData structure
 		int32 CurrentIndex = 0;
