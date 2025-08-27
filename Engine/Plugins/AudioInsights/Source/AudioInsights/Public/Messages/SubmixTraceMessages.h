@@ -3,6 +3,9 @@
 
 #include "Providers/AudioMeterProvider.h"
 #include "Messages/AnalyzerMessageQueue.h"
+#if WITH_EDITOR
+#include "Sound/AudioSettings.h"
+#endif // WITH_EDITOR
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
 
@@ -42,10 +45,12 @@ namespace UE::Audio::Insights
 
 			EventData.GetString("Name", Name);
 			NumChannels = EventData.GetValue<int32>("NumChannels");
+			bIsMainSubmix = EventData.GetValue<bool>("IsMainSubmix");
 		}
 
 		FString Name;
 		int32 NumChannels = 0;
+		bool bIsMainSubmix = false;
 	};
 
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
@@ -127,6 +132,15 @@ namespace UE::Audio::Insights
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return SubmixId != static_cast<uint32>(INDEX_NONE); }
 
+		bool IsMainSubmix() const
+		{
+#if !WITH_EDITOR
+			return bIsMainSubmix;
+#else
+			return GetDefault<UAudioSettings>() && (FSoftObjectPath(Name) == GetDefault<UAudioSettings>()->MasterSubmix);
+#endif
+		}
+
 		uint32 SubmixId = INDEX_NONE;
 		double Timestamp = 0.0;
 
@@ -134,5 +148,8 @@ namespace UE::Audio::Insights
 
 		FString Name;
 		bool bHasActivity = false;
+#if !WITH_EDITOR
+		bool bIsMainSubmix = false;
+#endif // !WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights

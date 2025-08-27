@@ -191,6 +191,7 @@ namespace UE::Audio::Insights
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.Name = Msg.Name;
 				EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
+				EntryRef.bIsMainSubmix = Msg.bIsMainSubmix;
 			}
 		});
 #endif // !WITH_EDITOR
@@ -373,6 +374,7 @@ namespace UE::Audio::Insights
 
 				Entry->Name = *SubmixLoadedCachedMessage.Name;
 				Entry->AudioMeterInfo->NumChannels = SubmixLoadedCachedMessage.NumChannels;
+				Entry->bIsMainSubmix = SubmixLoadedCachedMessage.bIsMainSubmix;
 			});
 		}
 

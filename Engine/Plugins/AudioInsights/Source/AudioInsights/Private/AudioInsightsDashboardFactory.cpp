@@ -192,6 +192,7 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
 
 		for (const auto& [FactoryName, Factory] : DashboardViewFactories)
@@ -218,6 +219,12 @@ namespace UE::Audio::Insights
 				}
 				break;
 
+				case EDefaultDashboardTabStack::AudioAnalyzerRack:
+				{
+					AudioAnalyzerRackTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
 				case EDefaultDashboardTabStack::Plots:
 				{
 					PlotsTabStack->AddTab(FactoryName, ETabState::OpenedTab);
@@ -231,13 +238,14 @@ namespace UE::Audio::Insights
 
 		AnalysisTabStack->SetForegroundTab(FName("Sounds"));
 
-		return FTabManager::NewLayout("AudioDashboard_Layout_v1")
+		return FTabManager::NewLayout("AudioDashboard_Layout_v2")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
 			->SetOrientation(Orient_Vertical)
 			->Split
 			(
+				// Left column
 				FTabManager::NewSplitter()
 				->SetOrientation(Orient_Horizontal)
 				->Split
@@ -245,6 +253,8 @@ namespace UE::Audio::Insights
 					LogTabStack
 					->SetSizeCoefficient(0.25f)
 				)
+
+				// Middle column
 				->Split
 				(
 					// Top
@@ -281,6 +291,13 @@ namespace UE::Audio::Insights
 							)
 						)
 					)
+				)
+
+				// Right column
+				->Split
+				(
+					AudioAnalyzerRackTabStack
+					->SetSizeCoefficient(0.25f)
 				)
 			)
 		);

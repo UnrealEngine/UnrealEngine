@@ -134,6 +134,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixAlivePing)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(int32, NumChannels)
+	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
 UE_TRACE_EVENT_END()
 
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
@@ -397,7 +398,8 @@ namespace Audio
 					<< SubmixAlivePing.SubmixId(GetTypeHash(InSubmix->GetPathName()))
 					<< SubmixAlivePing.Timestamp(FPlatformTime::Cycles64())
 					<< SubmixAlivePing.Name(*InSubmix->GetPathName())
-					<< SubmixAlivePing.NumChannels(InSubmix->NumChannels);
+					<< SubmixAlivePing.NumChannels(InSubmix->NumChannels)
+					<< SubmixAlivePing.IsMainSubmix(InSubmix == GetMainSubmix());
 			};
 
 			Submixes.Iterate([this, &TraceSubmixLoadedMessage](const FSubmixMap::FPair& SubmixPair)

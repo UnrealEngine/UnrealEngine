@@ -23,22 +23,6 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FSubmixDashboardEntry&>(InData);
 		};
-
-		void SendSubmixEnvelopeFollowerCVar(const bool bInIsSubmixChecked, const FString& InSubmixName)
-		{
-#if WITH_EDITOR
-			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
-#else
-			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
-#endif // WITH_EDITOR
-
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
-
-			const FString SubmixCommandStr = FString::Printf(TEXT("au.%sSubmixEnvelopeFollower_AD%d %s"), bInIsSubmixChecked ? TEXT("Start") : TEXT("Stop"), AudioDeviceId, *InSubmixName);
-			
-			IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
-			AudioInsightsTraceModule.ExecuteConsoleCommand(SubmixCommandStr);
-		}
 	}
 
 	FSubmixDashboardViewFactory::FSubmixDashboardViewFactory()
@@ -134,7 +118,7 @@ namespace UE::Audio::Insights
 
 			if (bIsSubmixChecked)
 			{
-				SendSubmixEnvelopeFollowerCVar(bIsSubmixChecked, SubmixDashboardEntry.GetDisplayName().ToString());
+				SendSubmixEnvelopeFollowerCVar(bIsSubmixChecked, SubmixDashboardEntry);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 			}
 
@@ -162,7 +146,7 @@ namespace UE::Audio::Insights
 							*FoundSubmixCheckedState = bIsChecked;
 						}
 
-						SendSubmixEnvelopeFollowerCVar(bIsChecked, SubmixDashboardEntry.GetDisplayName().ToString());
+						SendSubmixEnvelopeFollowerCVar(bIsChecked, SubmixDashboardEntry);
 
 						if (bIsChecked)
 						{
@@ -261,6 +245,31 @@ namespace UE::Audio::Insights
 		}
 
 		return DashboardWidget->AsShared();
+	}
+
+	void FSubmixDashboardViewFactory::SendSubmixEnvelopeFollowerCVar(const bool bEnableEnvelopeFollower, const FSubmixDashboardEntry& SubmixDashboardEntry)
+	{
+#if !WITH_EDITOR
+		if (SubmixDashboardEntry.IsMainSubmix() && !bEnableEnvelopeFollower)
+		{
+			// Don't disable envelope follower on main submix.
+			return;
+		}
+#endif // !WITH_EDITOR
+
+		const FString InSubmixName = SubmixDashboardEntry.GetDisplayName().ToString();
+#if WITH_EDITOR
+		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
+#else
+		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
+#endif // WITH_EDITOR
+
+		const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
+
+		const FString SubmixCommandStr = FString::Printf(TEXT("au.%sSubmixEnvelopeFollower_AD%d %s"), bEnableEnvelopeFollower ? TEXT("Start") : TEXT("Stop"), AudioDeviceId, *InSubmixName);
+
+		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
+		AudioInsightsTraceModule.ExecuteConsoleCommand(SubmixCommandStr);
 	}
 
 	const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& FSubmixDashboardViewFactory::GetColumns() const

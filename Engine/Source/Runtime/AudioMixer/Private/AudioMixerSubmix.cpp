@@ -65,6 +65,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixLoaded)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(int32, NumChannels)
+	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SubmixHasActivity)
@@ -285,7 +286,8 @@ namespace Audio
 				<< SubmixLoaded.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
 				<< SubmixLoaded.Timestamp(FPlatformTime::Cycles64())
 				<< SubmixLoaded.Name(*OwningSubmixObject->GetPathName())
-				<< SubmixLoaded.NumChannels(NumChannels);
+				<< SubmixLoaded.NumChannels(NumChannels)
+				<< SubmixLoaded.IsMainSubmix(InSoundSubmix == &MixerDevice->GetMainSubmixObject());
 		}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}

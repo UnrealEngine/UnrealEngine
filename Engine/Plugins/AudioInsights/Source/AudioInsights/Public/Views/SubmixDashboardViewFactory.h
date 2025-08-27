@@ -8,6 +8,7 @@
 
 namespace UE::Audio::Insights
 {
+	struct FSubmixDashboardEntry;
 	class FSubmixTraceProvider;
 
 	class FSubmixDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
@@ -21,6 +22,8 @@ namespace UE::Audio::Insights
 		UE_API virtual FSlateIcon GetIcon() const override;
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+
+		UE_API static void SendSubmixEnvelopeFollowerCVar(const bool bEnableEnvelopeFollower, const FSubmixDashboardEntry& SubmixDashboardEntry);
 
 	protected:
 		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& InColumnName) override;
