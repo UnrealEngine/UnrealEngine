@@ -534,15 +534,7 @@ public:
 		// Initialize the materials from the base skeletal mesh
 		for (const FSkeletalMaterial& Material : BaseSkeletalMesh->GetMaterials())
 		{
-			FNaniteAssemblyDataBuilder::FMaterialInfo NewMaterial = Material;
-			// NOTE: Must change the slot name because USD just uses the index string as an FName,
-			// which causes skel mesh sections to merge
-			// if (!bMergeMaterialSlotsBySlotName)
-			{
-				const FName SlotName = Material.MaterialInterface ? Material.MaterialInterface->GetFName() : NAME_None;
-				NewMaterial.MaterialSlotName = NewMaterial.ImportedMaterialSlotName = SlotName;
-			}
-			Builder.AddMaterial(NewMaterial);
+			Builder.AddMaterialSlot(Material.MaterialInterface);
 		}
 
 		SetupCommonTasks();
@@ -609,38 +601,25 @@ protected:
 		{
 			ForEachPartMeshMaterial(
 				PartMesh,
-				[this, PartIndex](int32 LocalMaterialIndex, const FNaniteAssemblyDataBuilder::FMaterialInfo& PartMaterial)
+				[this, PartIndex](int32 LocalMaterialIndex, const TObjectPtr<UMaterialInterface>& PartMaterial)
 				{
-					TFunction<bool(const FNaniteAssemblyDataBuilder::FMaterialInfo&)> Criteria;
-					if (Context->bMergeIdenticalMaterialSlots)
-					{
-						Criteria = [&PartMaterial](const FNaniteAssemblyDataBuilder::FMaterialInfo& ExistingMaterial)
-							{
-								return ExistingMaterial.MaterialInterface == PartMaterial.MaterialInterface;
-							};
-					}
+					int32 MaterialIndex = INDEX_NONE;
+
 					// TODO: We should probably add more control to the import options than just a bool (i.e. merge by index,
 					// slot name, identical materials, or append)
-					//else if (bMergeMaterialSlotsBySlotName)
-					//{
-					//	Criteria = [&PartMaterial] (const FNaniteAssemblyDataBuilder::FMaterialInfo& ExistingMaterial)
-					//	{
-					//		return ExistingMaterial.MaterialSlotName == PartMaterial.MaterialSlotName;
-					//	};
-					//}
-
-					int32 MaterialIndex = bool(Criteria) ? Builder.GetMaterials().IndexOfByPredicate(Criteria) : INDEX_NONE;
+					if (Context->bMergeIdenticalMaterialSlots)
+					{
+						MaterialIndex = Builder.GetMaterialSlots().IndexOfByPredicate(
+							[&PartMaterial](const FNaniteAssemblyDataBuilder::FMaterialSlot& ExistingMaterial)
+							{
+								return ExistingMaterial.Material == PartMaterial;
+							}
+						);
+					}
+					
 					if (MaterialIndex == INDEX_NONE)
 					{
-						FNaniteAssemblyDataBuilder::FMaterialInfo NewMaterial = PartMaterial;
-						// NOTE: Must change the slot name because USD just uses the index string as an FName,
-						// which causes skel mesh sections to merge
-						// if (!bMergeMaterialSlotsBySlotName)
-						{
-							const FName SlotName = PartMaterial.MaterialInterface ? PartMaterial.MaterialInterface->GetFName() : NAME_None;
-							NewMaterial.MaterialSlotName = NewMaterial.ImportedMaterialSlotName = SlotName;
-						}
-						MaterialIndex = Builder.AddMaterial(NewMaterial);
+						MaterialIndex = Builder.AddMaterialSlot(PartMaterial);
 					}
 
 					Builder.RemapPartMaterial(PartIndex, LocalMaterialIndex, MaterialIndex);
@@ -657,14 +636,14 @@ protected:
 		{
 			for (const FSkeletalMaterial& SkeletalMaterial : CastChecked<USkeletalMesh>(MeshObject)->GetMaterials())
 			{
-				Func(LocalMaterialIndex++, FNaniteAssemblyDataBuilder::FMaterialInfo(SkeletalMaterial));
+				Func(LocalMaterialIndex++, SkeletalMaterial.MaterialInterface);
 			}
 		}
 		else
 		{
 			for (const FStaticMaterial& StaticMaterial : CastChecked<UStaticMesh>(MeshObject)->GetStaticMaterials())
 			{
-				Func(LocalMaterialIndex++, FNaniteAssemblyDataBuilder::FMaterialInfo(StaticMaterial));
+				Func(LocalMaterialIndex++, StaticMaterial.MaterialInterface);
 			}
 		}
 	}

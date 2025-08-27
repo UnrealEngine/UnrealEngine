@@ -14,25 +14,22 @@
 class FNaniteAssemblyDataBuilder
 {
 public:
-	// Simple interface to unify FStaticMaterial and FSkeletalMaterial for the builder's purposes
-	struct FMaterialInfo : public FStaticMaterial
+	struct FMaterialSlot
 	{
-		FMaterialInfo() = default;
-		ENGINE_API FMaterialInfo(const FStaticMaterial& StaticMaterial);
-		ENGINE_API FMaterialInfo(const FSkeletalMaterial& SkeletalMaterial);
-
-		ENGINE_API operator FSkeletalMaterial() const;
+		int32 MaterialSlotGroup = INDEX_NONE;
+		TObjectPtr<UMaterialInterface> Material;
 	};
 
 	friend FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder& Builder);
 
-	FNaniteAssemblyDataBuilder() {}
+	FNaniteAssemblyDataBuilder() { Reset(); }
+	ENGINE_API void Reset();
 	
 	const FNaniteAssemblyData& GetData() const { return AssemblyData; }
 
-	ENGINE_API int32 AddPart(const FSoftObjectPath& MeshPath);
+	ENGINE_API int32 AddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup = 0);
 	ENGINE_API int32 FindPart(const FSoftObjectPath& MeshPath);
-	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& MeshPath);
+	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup = 0);
 	
 	ENGINE_API int32 AddNode(
 		int32 PartIndex,
@@ -41,27 +38,70 @@ public:
 		TArrayView<const FNaniteAssemblyBoneInfluence> AttachWeights = {}
 	);
 
-	const TArray<FMaterialInfo>& GetMaterials() const { return Materials; };
-	int32 AddMaterial(const FMaterialInfo& MaterialInfo) { return Materials.Add(MaterialInfo); }
-	ENGINE_API void SetNumMaterials(int32 NumMaterials);
-	ENGINE_API void SetMaterial(int32 MaterialIndex, const FMaterialInfo& MaterialInfo);
-		
+	ENGINE_API int32 AddMaterialSlotGroup();
+	const int32 NumMaterialSlotGroups() const { return MaterialSlotGroups.Num(); }
+	const TArray<FMaterialSlot>& GetMaterialSlots(int32 MaterialSlotGroup = 0) const { return MaterialSlotGroups[MaterialSlotGroup]; };
+
+	int32 AddMaterialSlot(int32 MaterialSlotGroup, TObjectPtr<UMaterialInterface> Material = {})
+	{
+		return MaterialSlotGroups[MaterialSlotGroup].Add( { MaterialSlotGroup, Material });
+	}
+	int32 AddMaterialSlot(TObjectPtr<UMaterialInterface> Material = {}) { return AddMaterialSlot(0, Material); }
+	
+	ENGINE_API void SetNumMaterialSlots(int32 MaterialSlotGroup, int32 NumMaterialSlots);
+	void SetNumMaterialSlots(int32 NumMaterialSlots) { SetNumMaterialSlots(0, NumMaterialSlots); }
+
+	void SetMaterial(int32 MaterialSlotGroup, int32 MaterialSlotIndex, TObjectPtr<UMaterialInterface> Material)
+	{
+		MaterialSlotGroups[MaterialSlotGroup][MaterialSlotIndex].Material = Material;
+	}
+	void SetMaterial(int32 MaterialSlotIndex, TObjectPtr<UMaterialInterface> Material) { SetMaterial(0, MaterialSlotIndex, Material); }
+
 	ENGINE_API void RemapPartMaterial(int32 PartIndex, int32 LocalMaterialIndex, int32 MaterialIndex);
 	ENGINE_API void RemapBaseMeshMaterial(int32 LocalMaterialIndex, int32 MaterialIndex);
 
-	ENGINE_API void ApplyToStaticMesh(UStaticMesh& TargetMesh, bool bFinalizeMesh = true);
-	ENGINE_API void ApplyToSkeletalMesh(USkeletalMesh& TargetMesh);
+	ENGINE_API bool ApplyToStaticMesh(
+		UStaticMesh& TargetMesh,
+		const UStaticMesh::FCommitMeshDescriptionParams& CommitParams = UStaticMesh::FCommitMeshDescriptionParams()
+	);
+	
+	ENGINE_API bool ApplyToSkeletalMesh(
+		USkeletalMesh& TargetMesh,
+		const USkeletalMesh::FCommitMeshDescriptionParams& CommitParams = USkeletalMesh::FCommitMeshDescriptionParams()
+	);
 
 private:
+	int32 RemapBaseMaterialIndex(int32 MaterialIndex, int32 NumMaterialSlots);
+	void FinalizeMaterialSlots(
+		const TArray<FName>& PreviousNames,
+		FNaniteAssemblyData& InOutData,
+		FMeshDescription& InOutMeshDescription,
+		TArray<FMaterialSlot>& OutMaterialSlots,
+		TArray<FName>& OutSlotNames
+	);
+
+private:
+	using FMaterialSlotGroup = TArray<FMaterialSlot>;
+
 	FNaniteAssemblyData AssemblyData;
-	TArray<FMaterialInfo> Materials;
+	TArray<FMaterialSlotGroup> MaterialSlotGroups;
+	TArray<int32> PartMaterialSlotGroups;
 	TArray<int32> BaseMeshMaterialRemap;
 };
+
+inline FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder::FMaterialSlot& Slot)
+{
+	Ar << Slot.MaterialSlotGroup;
+	Ar << Slot.Material;
+
+	return Ar;
+}
 
 inline FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder& Builder)
 {
 	Ar << Builder.AssemblyData;
-	Ar << Builder.Materials;
+	Ar << Builder.MaterialSlotGroups;
+	Ar << Builder.PartMaterialSlotGroups;
 	Ar << Builder.BaseMeshMaterialRemap;
 
 	return Ar;

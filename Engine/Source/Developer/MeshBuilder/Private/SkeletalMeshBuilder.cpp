@@ -308,9 +308,11 @@ public:
 		// sections for any unrepresented materials.
 		for (const Nanite::FMeshDataSection& FallbackSection : NaniteFallbackMeshSections)
 		{
+			int32 MaxOriginalDataSectionIndex = -1;
 			if (LODModel.Sections.FindByPredicate(
-				[&FallbackSection](const FSkelMeshSection& Section)
+				[&MaxOriginalDataSectionIndex, &FallbackSection](const FSkelMeshSection& Section)
 				{
+					MaxOriginalDataSectionIndex = FMath::Max(MaxOriginalDataSectionIndex, Section.OriginalDataSectionIndex);
 					return Section.MaterialIndex == FallbackSection.MaterialIndex;
 				}) == nullptr)
 			{
@@ -322,7 +324,7 @@ public:
 				NewSection.bDisabled 					= true;
 				NewSection.bCastShadow					= EnumHasAnyFlags(FallbackSection.Flags, Nanite::EMeshDataSectionFlags::CastShadow);
 				NewSection.bVisibleInRayTracing			= EnumHasAnyFlags(FallbackSection.Flags, Nanite::EMeshDataSectionFlags::VisibleInRayTracing);
-				NewSection.OriginalDataSectionIndex		= LODModel.Sections.Num() - 1;
+				NewSection.OriginalDataSectionIndex		= MaxOriginalDataSectionIndex + 1;
 				NewSection.ChunkedParentSectionIndex	= INDEX_NONE;
 				NewSection.CorrespondClothAssetIndex	= INDEX_NONE;
 			}
