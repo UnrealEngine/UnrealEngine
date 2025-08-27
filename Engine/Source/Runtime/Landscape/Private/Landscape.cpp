@@ -5948,10 +5948,17 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 				* During an auto conversion the proxy edit layer data is flattened and moved to the default edit layer
 			*/
 
-			const bool bProxyHasNoLayersContentPostLoad = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::PostLoad_NoEditLayers;
-			const bool bProxyHasBeenAutoConverted = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
 			const bool bIsLandscapeActor = Proxy == LandscapeActor;
 
+			// Some ALandscape actors in a WP setup may be serialized with bHasLayersContent == false but have existing edit layer data
+			if (bIsLandscapeActor && !LandscapeActor->GetEditLayersConst().IsEmpty())
+			{
+				Proxy->HadLayersContentAtPostLoadState = ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
+			}
+
+			const bool bProxyHasNoLayersContentPostLoad = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::PostLoad_NoEditLayers;
+			const bool bProxyHasBeenAutoConverted = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
+			
 			// If the LandscapeActor did not support edit layers we need to run a full auto conversion
 			if (bIsLandscapeActor && bProxyHasNoLayersContentPostLoad && !bProxyHasBeenAutoConverted)
 			{

@@ -8279,7 +8279,7 @@ bool ALandscapeProxy::LandscapeImportHeightmapFromRenderTarget(UTextureRenderTar
 	uint64 StartCycle = FPlatformTime::Cycles64();
 
 	ALandscape* Landscape = GetLandscapeActor();
-	ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
+	ULandscapeInfo* LandscapeInfo = Landscape ? Landscape->GetLandscapeInfo() : nullptr;
 	if (Landscape == nullptr || LandscapeInfo == nullptr)
 	{
 		FMessageLog("Blueprint").Error(LOCTEXT("LandscapeImportHeightmapFromRenderTarget_NullLandscape", "LandscapeImportHeightmapFromRenderTarget: Landscape must be non-null."));
