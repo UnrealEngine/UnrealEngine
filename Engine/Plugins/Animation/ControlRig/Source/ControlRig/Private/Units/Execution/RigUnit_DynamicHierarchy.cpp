@@ -23,7 +23,7 @@ bool FRigUnit_DynamicHierarchyBase::IsValidToRunInContext(
 
 	if(bAllowOnlyConstructionEvent)
 	{
-		if(!InExecuteContext.IsRunningConstructionEvent())
+		if(!InExecuteContext.IsRunningAConstructionEvent())
 		{
 			if(OutErrorMessage)
 			{
@@ -225,8 +225,8 @@ FRigUnit_SwitchParent_Execute()
 				return;
 			}
 
-			// during construction event also change the initial weights
-			if(ExecuteContext.IsRunningConstructionEvent())
+			// during construction and post-construction events also change the initial weights
+			if(ExecuteContext.IsRunningAConstructionEvent())
 			{
 				if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, true, true, NoDependencyProvider, &FailureReason))
 				{
@@ -299,8 +299,8 @@ FRigUnit_HierarchySetParentWeights_Execute()
 
 	ExecuteContext.Hierarchy->SetParentWeightArray(ChildElement, Weights, false, true);
 
-	// during construction event also change the initial weights
-	if(ExecuteContext.IsRunningConstructionEvent())
+	// during construction and post-construction events also change the initial weights
+	if(ExecuteContext.IsRunningAConstructionEvent())
 	{
 		ExecuteContext.Hierarchy->SetParentWeightArray(ChildElement, Weights, true, true);
 	}

@@ -172,9 +172,9 @@ public:
 	}
 
 	/**
-	 * Returns true if the event currently running is considered a construction event
+	 * Returns true if the event currently running is considered a construction or post-construction event
 	 */
-	bool IsRunningConstructionEvent() const;
+	bool IsRunningAConstructionEvent() const;
 
 	/**
 	 * Returns true if this context is used on a module currently

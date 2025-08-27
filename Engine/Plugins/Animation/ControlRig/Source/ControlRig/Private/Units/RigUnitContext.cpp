@@ -7,7 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnitContext)
 
-bool FControlRigExecuteContext::IsRunningConstructionEvent() const
+bool FControlRigExecuteContext::IsRunningAConstructionEvent() const
 {
 	return GetEventName() == FRigUnit_PrepareForExecution::EventName ||
 		GetEventName() == FRigUnit_PostPrepareForExecution::EventName;

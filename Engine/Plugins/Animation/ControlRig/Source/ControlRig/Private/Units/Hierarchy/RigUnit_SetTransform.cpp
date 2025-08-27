@@ -93,8 +93,8 @@ FRigUnit_SetTransform_Execute()
 #if WITH_EDITOR
 			if(bInitial)
 			{
-				// provide some user feedback when changing initial transforms during forward solve
-				if(ExecuteContext.GetEventName() == FRigUnit_BeginExecution::EventName)
+				// provide some user feedback when changing initial transforms out of a construction event
+				if(!ExecuteContext.IsRunningAConstructionEvent())
 				{
 					UE_CONTROLRIG_RIGUNIT_LOG_MESSAGE(TEXT("Changing initial transforms during %s is not recommended."), *ExecuteContext.GetEventName().ToString());
 				}
@@ -107,7 +107,7 @@ FRigUnit_SetTransform_Execute()
 				FTransform TransformMutable = Value;
 				FRigUnit_SetControlOffset::StaticExecute(ExecuteContext, CachedIndex.GetKey().Name, TransformMutable, Space, CachedIndex);
 				
-				if (ExecuteContext.GetEventName() == FRigUnit_PrepareForExecution::EventName)
+				if(ExecuteContext.IsRunningAConstructionEvent())
 				{
 					Hierarchy->SetLocalTransformByIndex(CachedIndex, FTransform::Identity, true, bPropagateToChildren);
 					Hierarchy->SetLocalTransformByIndex(CachedIndex, FTransform::Identity, false, bPropagateToChildren);
@@ -145,7 +145,7 @@ FRigUnit_SetTransform_Execute()
 				{
 					Hierarchy->SetGlobalTransformByIndex(CachedIndex, WeightedTransform, bInitial, bPropagateToChildren);
 
-					if (bInitial && ExecuteContext.GetEventName() == FRigUnit_PrepareForExecution::EventName)
+					if (bInitial && ExecuteContext.IsRunningAConstructionEvent())
 					{
 						Hierarchy->SetGlobalTransformByIndex(CachedIndex, WeightedTransform, false, bPropagateToChildren);
 					}
@@ -155,7 +155,7 @@ FRigUnit_SetTransform_Execute()
 				{
 					Hierarchy->SetLocalTransformByIndex(CachedIndex, WeightedTransform, bInitial, bPropagateToChildren);
 
-					if (bInitial && ExecuteContext.GetEventName() == FRigUnit_PrepareForExecution::EventName)
+					if (bInitial && ExecuteContext.IsRunningAConstructionEvent())
 					{
 						Hierarchy->SetLocalTransformByIndex(CachedIndex, WeightedTransform, false, bPropagateToChildren);
 					}
