@@ -20,7 +20,7 @@ namespace UE
 		public:
 			FPcpMapExpressionImpl() = default;
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			FSdfLayerOffset LayerOffset;
 #endif
 
@@ -28,7 +28,7 @@ namespace UE
 			explicit FPcpMapExpressionImpl(const pxr::PcpMapExpression& InPcpMapExpression)
 				: PxrPcpMapExpression(InPcpMapExpression)
 			{
-#if ENABLE_USD_DEBUG_PATH && USE_USD_SDK
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH && USE_USD_SDK
 				const pxr::SdfLayerOffset& PcpMapToParent = PxrPcpMapExpression->GetTimeOffset();
 				LayerOffset = FSdfLayerOffset{PcpMapToParent.GetOffset(), PcpMapToParent.GetScale()};
 #endif
@@ -37,7 +37,7 @@ namespace UE
 			explicit FPcpMapExpressionImpl(pxr::PcpMapExpression&& InPcpMapExpression)
 				: PxrPcpMapExpression(MoveTemp(InPcpMapExpression))
 			{
-#if ENABLE_USD_DEBUG_PATH && USE_USD_SDK
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH && USE_USD_SDK
 				const pxr::SdfLayerOffset& PcpMapToParent = PxrPcpMapExpression->GetTimeOffset();
 				LayerOffset = FSdfLayerOffset{PcpMapToParent.GetOffset(), PcpMapToParent.GetScale()};
 #endif

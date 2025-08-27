@@ -29,7 +29,7 @@ namespace UE
 
 #if USE_USD_SDK
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			FString DebugPath;
 			FString DebugLayerPath;
 #endif
@@ -37,7 +37,7 @@ namespace UE
 			explicit FSdfPrimSpecImpl(const pxr::SdfPrimSpecHandle& InSdfPrimSpec)
 				: PxrSdfPrimSpec(InSdfPrimSpec)
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				SetupDebugMembers();
 #endif
 			}
@@ -45,12 +45,12 @@ namespace UE
 			explicit FSdfPrimSpecImpl(pxr::SdfPrimSpecHandle&& InSdfPrimSpec)
 				: PxrSdfPrimSpec(MoveTemp(InSdfPrimSpec))
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				SetupDebugMembers();
 #endif
 			}
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			void SetupDebugMembers()
 			{
 				if (pxr::SdfPrimSpecHandle ValidSpec = PxrSdfPrimSpec.Get())

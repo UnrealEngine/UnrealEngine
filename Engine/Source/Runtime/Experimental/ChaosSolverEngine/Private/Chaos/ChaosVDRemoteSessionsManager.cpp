@@ -208,7 +208,7 @@ void FChaosVDRemoteSessionsManager::ShutdownMessagingSystem()
 
 void FChaosVDRemoteSessionsManager::Initialize()
 {
-#if !WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING
+#if !defined(WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING) || !WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING
 	InitializeMessagingSystem(IMessagingModule::Get().GetDefaultBus());
 #endif
 

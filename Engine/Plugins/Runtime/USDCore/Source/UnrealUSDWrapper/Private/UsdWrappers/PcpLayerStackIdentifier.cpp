@@ -20,7 +20,7 @@ namespace UE
 		public:
 			FPcpLayerStackIdentifierImpl() = default;
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			FString DebugRootLayerIdentifier;
 			FString DebugSessionLayerIdentifier;
 #endif
@@ -29,7 +29,7 @@ namespace UE
 			explicit FPcpLayerStackIdentifierImpl(const pxr::PcpLayerStackIdentifier& InPcpLayerStackIdentifier)
 				: PxrPcpLayerStackIdentifier(InPcpLayerStackIdentifier)
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				if (PxrPcpLayerStackIdentifier->rootLayer)
 				{
 					DebugRootLayerIdentifier = FString{UTF8_TO_TCHAR(PxrPcpLayerStackIdentifier->rootLayer->GetIdentifier().c_str())};
@@ -44,7 +44,7 @@ namespace UE
 			explicit FPcpLayerStackIdentifierImpl(pxr::PcpLayerStackIdentifier&& InPcpLayerStackIdentifier)
 				: PxrPcpLayerStackIdentifier(MoveTemp(InPcpLayerStackIdentifier))
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				if (PxrPcpLayerStackIdentifier->rootLayer)
 				{
 					DebugRootLayerIdentifier = FString{UTF8_TO_TCHAR(PxrPcpLayerStackIdentifier->rootLayer->GetIdentifier().c_str())};

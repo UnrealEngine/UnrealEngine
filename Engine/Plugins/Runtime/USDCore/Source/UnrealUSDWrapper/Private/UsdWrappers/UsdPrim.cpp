@@ -35,13 +35,13 @@ namespace UE
 
 #if USE_USD_SDK
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			FString DebugPath;
 #endif
 			explicit FUsdPrimImpl(const pxr::UsdPrim& InUsdPrim)
 				: PxrUsdPrim(InUsdPrim)
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				DebugPath = FString{UTF8_TO_TCHAR(PxrUsdPrim.Get().GetPrimPath().GetString().c_str())};
 #endif
 			}
@@ -49,7 +49,7 @@ namespace UE
 			explicit FUsdPrimImpl(pxr::UsdPrim&& InUsdPrim)
 				: PxrUsdPrim(MoveTemp(InUsdPrim))
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				DebugPath = FString{UTF8_TO_TCHAR(PxrUsdPrim.Get().GetPrimPath().GetString().c_str())};
 #endif
 			}

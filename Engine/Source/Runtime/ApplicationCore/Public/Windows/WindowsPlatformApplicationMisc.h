@@ -39,6 +39,6 @@ struct FWindowsPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	/** End Windows platform only */
 };
 
-#if WINDOWS_USE_FEATURE_APPLICATIONMISC_CLASS
+#if defined(WINDOWS_USE_FEATURE_APPLICATIONMISC_CLASS) && WINDOWS_USE_FEATURE_APPLICATIONMISC_CLASS
 typedef FWindowsPlatformApplicationMisc FPlatformApplicationMisc;
 #endif

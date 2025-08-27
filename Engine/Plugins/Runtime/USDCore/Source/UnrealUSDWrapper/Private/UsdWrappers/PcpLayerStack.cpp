@@ -22,7 +22,7 @@ namespace UE
 		public:
 			FPcpLayerStackImpl() = default;
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			FPcpLayerStackIdentifier DebugIdentifier;
 #endif
 

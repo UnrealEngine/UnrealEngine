@@ -21,13 +21,13 @@ namespace UE
 
 #if USE_USD_SDK
 
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 			FString DebugPath;
 #endif
 			explicit FSdfPathImpl(const pxr::SdfPath& InSdfPath)
 				: PxrSdfPath(InSdfPath)
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				DebugPath = FString(UTF8_TO_TCHAR(PxrSdfPath.Get().GetString().c_str()));
 #endif
 			}
@@ -35,7 +35,7 @@ namespace UE
 			explicit FSdfPathImpl(pxr::SdfPath&& InSdfPath)
 				: PxrSdfPath(MoveTemp(InSdfPath))
 			{
-#if ENABLE_USD_DEBUG_PATH
+#if defined(ENABLE_USD_DEBUG_PATH) && ENABLE_USD_DEBUG_PATH
 				DebugPath = FString(UTF8_TO_TCHAR(PxrSdfPath.Get().GetString().c_str()));
 #endif
 			}
