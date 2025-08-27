@@ -6069,13 +6069,15 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 							else
 							{
 								UE_LOG(LogPakFile, Warning, TEXT("Failed to mount optional segment extension IoStore container \"%s\" [%s]"), *OptionalSegmentUtocPath, *MountResult.Status().ToString());
+								FCoreDelegates::PakFileMountFailedDelegate.Broadcast(OptionalSegmentUtocPath);
 							}
 						}
 #endif
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Warning, TEXT("Failed to mount IoStore container \"%s\" [%s]"), *UtocPath, *MountResult.Status().ToString());
+						UE_LOG(LogPakFile, Warning, TEXT("Failed to mount IoStore container \"%s\" [%s]"), *UtocPath, *MountResult.Status().ToString()); 
+						FCoreDelegates::PakFileMountFailedDelegate.Broadcast(InPakFilename);
 					}
 				}
 				else
@@ -6084,6 +6086,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 					{
 						IoStoreSuccess = FIoStatus(EIoErrorCode::NotFound, TEXT("utoc not found"));
 						UE_LOG(LogPakFile, Warning, TEXT("IoStore container \"%s\" not found"), *UtocPath);
+						FCoreDelegates::PakFileMountFailedDelegate.Broadcast(UtocPath);
 					}
 					else
 					{

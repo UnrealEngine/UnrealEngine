@@ -494,6 +494,70 @@ static FAutoConsoleCommand CmdRunCommandlet(
 	);
 #endif
 
+#if defined(WITH_LAUNCHERCHECK) && defined(WITH_LAUNCHERCHECK_PAKVERIFY) && WITH_LAUNCHERCHECK && WITH_LAUNCHERCHECK_PAKVERIFY
+struct FPakValidator
+{
+	explicit FPakValidator() :
+		bPakMountFailed(false)
+	{
+		Handle = FCoreDelegates::PakFileMountFailedDelegate.AddLambda([this](const FString&) { bPakMountFailed = true; });
+	}
+
+	~FPakValidator()
+	{
+		FCoreDelegates::PakFileMountFailedDelegate.Remove(Handle);
+	}
+
+	bool HasPakMountFailed() const { return bPakMountFailed; }
+
+	static void HandlePakMountError()
+	{
+		bool bRunVerifyInstallation = false;
+		if (ILauncherCheckModule::Get().WasRanFromLauncher())
+		{
+			bRunVerifyInstallation = FMessageDialog::Open(
+				EAppMsgCategory::Error,
+				EAppMsgType::YesNo,
+				EAppReturnType::No,
+				LOCTEXT("Error.CorruptInstall.VerifyLauncher", "Corrupt files detected. \n\nDo you want to verify your installation?"),
+				LOCTEXT("Error.CorruptInstall.Title", "Corrupt files detected")
+			) == EAppReturnType::Yes;
+		}
+		else
+		{
+			FMessageDialog::Open(
+				EAppMsgCategory::Error,
+				EAppMsgType::Ok,
+				LOCTEXT("Error.CorruptInstall", "Corrupt files detected. Please verify your installation."),
+				LOCTEXT("Error.CorruptInstall.Title", "Corrupt files detected")
+			);
+		}
+
+		if (bRunVerifyInstallation)
+		{
+			ILauncherCheckModule::Get().RunLauncher(ELauncherAction::AppVerifyInstallation);
+			RequestEngineExit(TEXT("Corrupt files detected; running verify in launcher"));
+		}
+		else
+		{
+			RequestEngineExit(TEXT("Corrupt files detected; exiting"));
+		}
+	}
+
+private:
+	FDelegateHandle Handle;
+	bool bPakMountFailed;
+};
+
+#else
+struct FPakValidator 
+{
+	static void HandlePakMountError() {}
+	bool HasPakMountFailed() const { return false; }
+};
+
+#endif
+
 #if WITH_APPLICATION_CORE
 static TUniquePtr<FOutputDeviceConsole>	GScopedLogConsole;
 #endif
@@ -859,8 +923,14 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 #endif
 	if (UE::IsUsingZenPakFileStreaming() || !NetworkPlatformFile)
 	{
+		FPakValidator Validator;
 		IPlatformFile* PlatformFile = ConditionallyCreateFileWrapper(TEXT("PakFile"), CurrentPlatformFile, CmdLine);
-		if (PlatformFile)
+		if (Validator.HasPakMountFailed())
+		{
+			FPakValidator::HandlePakMountError();
+			return false;
+		}
+		else if (PlatformFile)
 		{
 			CurrentPlatformFile = PlatformFile;
 			FPlatformFileManager::Get().SetPlatformFile(*CurrentPlatformFile);
@@ -1757,7 +1827,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #endif
 	FCoreDelegates::OnSamplingInput.AddStatic(UpdateGInputTime);
 
-#if defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK
+#if defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK && !WITH_EDITOR
 	if (ILauncherCheckModule::Get().WasRanFromLauncher() == false)
 	{
 		// Tell Launcher to run us instead

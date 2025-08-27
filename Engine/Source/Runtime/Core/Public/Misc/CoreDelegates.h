@@ -154,6 +154,9 @@ public:
 	// After an attempt to mount all pak files, but none wre found, this is called
 	static CORE_API TMulticastDelegate<void()> NoPakFilesMountedDelegate;
 
+	// Called when a pak file cannot be mounted
+	static CORE_API TMulticastDelegate<void(const FString&)> PakFileMountFailedDelegate;
+
 	// When a file is opened for read from a pak file.
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* PakFile, const TCHAR* FileName)>& GetOnFileOpenedForReadFromPakFile();
 
