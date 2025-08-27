@@ -45,6 +45,7 @@ protected:
 
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
+	UE_API virtual bool GetWriteBeautyPassToDisk() const override;
 	// ~UMovieGraphImagePassBaseNode Interface
 
 public:
@@ -66,6 +67,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bWriteAllSamples : 1;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bIncludeBeautyRenderInOutput : 1;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_AdditionalPostProcessMaterials : 1;
 
@@ -133,6 +137,14 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "View Mode", meta=(EditCondition="bOverride_ViewModeIndex", InvalidEnumValues = "VMI_PathTracing,VMI_VisualizeBuffer,VMI_Unknown"))
 	TEnumAsByte<EViewModeIndex> ViewModeIndex;
+
+	/**
+	 * Whether the main beauty pass should be written to disk.
+	 *
+	 * If just Post Process Material passes should be written to disk, turn this off. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", meta=(EditCondition="bOverride_bIncludeBeautyRenderInOutput"))
+	bool bIncludeBeautyRenderInOutput;
 
 	/**
 	* An array of additional post-processing materials to run after the frame is rendered. Using this feature may add a notable amount of render time.

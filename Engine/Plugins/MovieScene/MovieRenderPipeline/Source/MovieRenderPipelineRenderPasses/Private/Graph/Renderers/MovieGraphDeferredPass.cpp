@@ -129,6 +129,9 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	FramesToDelayPostSubmission = RenderPassNode ? RenderPassNode->GetCoolingDownFrameCount() : 0;
 	RemainingCooldownReadbackFrames = FramesToDelayPostSubmission;
 
+	// The user may request that the beauty pass isn't written to disk (sometimes used if only PPM passes are desired).
+	bWriteBeautyPassToDisk = ParentNode->GetWriteBeautyPassToDisk();
+
 	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Initialized Renderer: %s Layer: %s TileCount[%d, %d]/[%d, %d] AutoExposurePass: %d HighRes: %d PageToSystem: %d TotalSceneViewStateReferences: %d"),
 		*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, ParentNode->GetTileCount().X, ParentNode->GetTileCount().Y, TileCountWithHistory.X, TileCountWithHistory.Y,
 		bHasAutoExposurePass, ParentNode->GetEnableHighResolutionTiling(), ParentNode->GetEnablePageToSystemMemory(), NumSceneViewStateReferencesAllocated);
@@ -160,8 +163,11 @@ void FMovieGraphDeferredPass::GatherOutputPasses(UMovieGraphEvaluatedConfig* InC
 {
 	FMovieGraphImagePassBase::GatherOutputPasses(InConfig,OutExpectedPasses);
 	
-	// Add our pre-calculated identifier
-	OutExpectedPasses.Add(RenderDataIdentifier);
+	// Add our pre-calculated identifier if we're writing out the beauty pass.
+	if (bWriteBeautyPassToDisk)
+	{
+		OutExpectedPasses.Add(RenderDataIdentifier);
+	}
 
 	if (const UMovieGraphImagePassBaseNode* ParentNode = GetParentNode(InConfig))
 	{
@@ -467,6 +473,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
 					SampleState.bForceLosslessCompression = ParentNodeThisFrame->GetForceLosslessCompression();
 					SampleState.bAllowsCompositing = ParentNodeThisFrame->GetAllowsCompositing();
+					SampleState.bIsBeautyPass = true;
 					SampleState.SceneCaptureSource = SceneCaptureSource;
 					SampleState.CompositingSortOrder = 10;
 					SampleState.RenderLayerIndex = LayerData.LayerIndex;
@@ -477,7 +484,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				MetadataHelper::UpdateSpatialSampleMetadata(SceneViewInitOptions, SampleState.AdditionalFileMetadata);
 
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
-				bool bDiscardOutput = (InTimeData.bDiscardOutput || ShouldDiscardOutput(ViewFamily, CameraInfo)) && !SampleState.bWriteSampleToDisk;
+				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;
 
 				if (UMovieGraphImagePassBaseNode* ParentNode = GetParentNode(InFrameTraversalContext.Time.EvaluatedConfig))
 				{
@@ -494,7 +501,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 						// If we're not going to keep the output for the main pass then we don't want to create forwarding endpoints,
 						// as they'll read back data for the discarded main pass results and then try to pass them on.
-						if (bDiscardOutput)
+						if (!bRenderPass)
 						{
 							continue;
 						}
@@ -522,6 +529,9 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 						// Some Post Process materials may need lossless compression in order to preserve the data properly.
 						PassSampleState.bForceLosslessCompression = PostProcessPass.bUseLosslessCompression;
+
+						// PPM passes are never the beauty pass.
+						PassSampleState.bIsBeautyPass = false;
 
 						// Give a lower priority to materials so they show up after the main pass in multi-layer exrs.
 						PassSampleState.CompositingSortOrder = SampleState.CompositingSortOrder + 1;
@@ -555,6 +565,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				}
 
 				// Data may not be something we actually want to read back and write to disk after rendering.
+				const bool bDiscardOutput = !bRenderPass || !bWriteBeautyPassToDisk;
 				if (bDiscardOutput)
 				{
 					continue;

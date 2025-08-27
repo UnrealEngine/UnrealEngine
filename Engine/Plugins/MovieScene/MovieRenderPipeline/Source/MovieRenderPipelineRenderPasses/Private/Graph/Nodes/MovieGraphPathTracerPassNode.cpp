@@ -26,6 +26,7 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 	, bWriteAllSamples(false)
 	, bDisableToneCurve(false)
 	, bAllowOCIO(true)
+	, bIncludeBeautyRenderInOutput(true)
 	, TileCount(1)
 {
 	RendererName = TEXT("PathTraced");
@@ -234,6 +235,11 @@ bool UMovieGraphPathTracerRenderPassNode::GetAllowOCIO() const
 bool UMovieGraphPathTracerRenderPassNode::GetAllowDenoiser() const
 {
 	return bEnableDenoiser;
+}
+
+bool UMovieGraphPathTracerRenderPassNode::GetWriteBeautyPassToDisk() const
+{
+	return bIncludeBeautyRenderInOutput;
 }
 
 FEngineShowFlags UMovieGraphPathTracerRenderPassNode::GetShowFlags() const

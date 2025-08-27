@@ -406,6 +406,7 @@ namespace UE::MovieGraph
 			, bFetchFromAccumulator(false)
 			, bCompositeOnOtherRenders(false)
 			, bAllowsCompositing(true)
+			, bIsBeautyPass(false)
 			, OverscanFraction(0.f)
 			, CompositingSortOrder(0)
 			, RenderLayerIndex(0)
@@ -459,6 +460,9 @@ namespace UE::MovieGraph
 
 		/** Set this to false if this pass should not allow other passes to be composited onto it. */
 		bool bAllowsCompositing;
+
+		/** Whether this sample represents a sample in the main beauty pass. */
+		bool bIsBeautyPass;
 
 		/** When using high-res tiling, how many pixels does each tile overlap the adjacent tiles (on each side)? This should be zero if not using tiling. */
 		FIntPoint OverlappedPad;

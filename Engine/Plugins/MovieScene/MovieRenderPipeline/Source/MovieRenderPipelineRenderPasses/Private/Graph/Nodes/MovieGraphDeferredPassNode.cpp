@@ -19,6 +19,7 @@ UMovieGraphDeferredRenderPassNode::UMovieGraphDeferredRenderPassNode()
 	, bDisableToneCurve(false)
 	, bAllowOCIO(true)
 	, ViewModeIndex(VMI_Lit)
+	, bIncludeBeautyRenderInOutput(true)
 	, bEnableHighResolutionTiling(false)
 	, TileCount(1)
 	, OverlapPercentage(0.f)
@@ -88,6 +89,11 @@ FSlateIcon UMovieGraphDeferredRenderPassNode::GetIconAndTint(FLinearColor& OutCo
 EViewModeIndex UMovieGraphDeferredRenderPassNode::GetViewModeIndex() const
 {
 	return ViewModeIndex;
+}
+
+bool UMovieGraphDeferredRenderPassNode::GetWriteBeautyPassToDisk() const
+{
+	return bIncludeBeautyRenderInOutput;
 }
 
 bool UMovieGraphDeferredRenderPassNode::GetWriteAllSamples() const

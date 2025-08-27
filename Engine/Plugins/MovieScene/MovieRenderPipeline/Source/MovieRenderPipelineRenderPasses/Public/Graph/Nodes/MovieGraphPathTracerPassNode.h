@@ -56,14 +56,14 @@ public:
 	UE_API virtual bool GetDisableToneCurve() const override;
 	UE_API virtual bool GetAllowOCIO() const override;
 	UE_API virtual bool GetAllowDenoiser() const override;
-	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const;
+	UE_API virtual bool GetWriteBeautyPassToDisk() const override;
+	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	UE_API virtual FEngineShowFlags GetShowFlags() const override;
 	UE_API virtual bool GetEnableHighResolutionTiling() const override;
 	UE_API virtual FIntPoint GetTileCount() const override;
 	UE_API virtual float GetTileOverlapPercentage() const override;
 	UE_API virtual bool GetEnablePageToSystemMemory() const override;
 	UE_API virtual bool GetEnableHistoryPerTile() const override;
-
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphSettingNode Interface
@@ -130,6 +130,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bWriteAllSamples : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bIncludeBeautyRenderInOutput : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_AdditionalPostProcessMaterials : 1;
@@ -243,6 +246,14 @@ public:
 	/** Whether the render should include indirect volume lighting contributions. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lighting Components", DisplayName = "Indirect Volume", meta = (EditCondition = "bOverride_bLightingComponents_IncludeIndirectVolume"))
 	bool bLightingComponents_IncludeIndirectVolume = true;
+
+	/**
+	 * Whether the main beauty pass should be written to disk.
+	 *
+	 * If just Post Process Material passes should be written to disk, turn this off. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", meta=(EditCondition="bOverride_bIncludeBeautyRenderInOutput"))
+	bool bIncludeBeautyRenderInOutput;
 
 	/**
 	* An array of additional post-processing materials to run after the frame is rendered. Using this feature may add a notable amount of render time.

@@ -139,7 +139,7 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		}
 		
 		// Write this frame's beauty pass, and pass along other passes so the encoder can composite them
-		if (RenderPassData.Key.SubResourceName == TEXT("beauty"))
+		if (Payload->bIsBeautyPass)
 		{
 			TArray<FMovieGraphPassData> CompositesForThisCamera;
 			for (FMovieGraphPassData& CompositePass : CompositedPasses)

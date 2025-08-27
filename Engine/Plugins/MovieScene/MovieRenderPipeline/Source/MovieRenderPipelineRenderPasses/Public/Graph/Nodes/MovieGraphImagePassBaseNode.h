@@ -76,6 +76,9 @@ public:
 	/** Whether this pass allows other passes to be composited on it. */
 	virtual bool GetAllowsCompositing() const { return true; }
 
+	/** Whether this node's beauty pass should be written to disk. For some nodes, this will have no effect because there is no "beauty" pass. */
+	virtual bool GetWriteBeautyPassToDisk() const { return true; }
+
 	/** Whether lossless compression must be forced on for this node. */
 	virtual bool GetForceLosslessCompression() const { return false; }
 	
