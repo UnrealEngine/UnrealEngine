@@ -7,6 +7,7 @@
 #include "Logging/TokenizedMessage.h"
 #include "Misc/FrameTime.h"
 #include "Misc/Optional.h"
+#include "SequenceValidationRule.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -31,9 +32,10 @@ public:
 	{}
 
 	/** Creates a new validation result for the given object, with the given severity. */
-	FSequenceValidationResult(EMessageSeverity::Type InSeverity, UObject* InTarget)
+	FSequenceValidationResult(EMessageSeverity::Type InSeverity, UObject* InTarget, const FSequenceValidationRuleInfo& InRuleInfo)
 		: Severity(InSeverity)
 		, WeakTarget(InTarget)
+		, RuleInfo(InRuleInfo)
 	{}
 
 	/** Creates a new validation result with the given severity and message. */
@@ -43,15 +45,17 @@ public:
 	{}
 
 	/** Creates a new validation result with the given severity and message, for the given object. */
-	FSequenceValidationResult(EMessageSeverity::Type InSeverity, UObject* InTarget, const FText& InUserMessage)
+	FSequenceValidationResult(EMessageSeverity::Type InSeverity, UObject* InTarget, const FText& InUserMessage, const FSequenceValidationRuleInfo& InRuleInfo)
 		: Severity(InSeverity)
 		, WeakTarget(InTarget)
 		, UserMessage(InUserMessage)
+		, RuleInfo(InRuleInfo)
 	{}
 
 public:
 
 	EMessageSeverity::Type GetSeverity() const { return Severity; }
+	const FSequenceValidationRuleInfo& GetRuleInfo() const { return RuleInfo; }
 
 	SEQUENCEVALIDATOR_API bool GetSubSectionTrail(TArray<UMovieSceneSubSection*>& OutTrail) const;
 	SEQUENCEVALIDATOR_API void SetSubSectionTrail(TArrayView<UMovieSceneSubSection*> InTrail);
@@ -96,6 +100,7 @@ private:
 	TWeakObjectPtr<> WeakTarget;
 	FText UserMessage;
 	TOptional<FFrameTime> LocalTime;
+	FSequenceValidationRuleInfo RuleInfo;
 };
 
 /**

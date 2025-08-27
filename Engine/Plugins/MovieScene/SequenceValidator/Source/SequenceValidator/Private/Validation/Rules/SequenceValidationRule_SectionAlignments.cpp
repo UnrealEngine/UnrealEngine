@@ -104,8 +104,9 @@ struct FSectionAlignmentsValidationVisitor : public UE::MovieScene::ISequenceVis
 
 public:
 
-	FSectionAlignmentsValidationVisitor(TArrayView<FImportantFrameTime> InImportantTimes, FSequenceValidationResults& OutResults)
-		: ImportantTimes(InImportantTimes)
+	FSectionAlignmentsValidationVisitor(const FSequenceValidationRuleInfo& InRuleInfo, TArrayView<FImportantFrameTime> InImportantTimes, FSequenceValidationResults& OutResults)
+		: RuleInfo(InRuleInfo)
+		, ImportantTimes(InImportantTimes)
 		, Results(OutResults)
 	{
 	}
@@ -188,7 +189,7 @@ private:
 
 		if (bDoWarn)
 		{
-			TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget);
+			TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget, RuleInfo);
 			NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 			NewResult->SetLocalTime(InTime);
 			NewResult->SetUserMessage(FText::Format(
@@ -200,6 +201,7 @@ private:
 
 private:
 
+	FSequenceValidationRuleInfo RuleInfo;
 	FFrameTime Threshold;
 	TArray<FImportantFrameTime> ImportantTimes;
 	TArray<UMovieSceneSubSection*> CurrentSubSectionTrail;
@@ -212,6 +214,7 @@ FSequenceValidationRuleInfo FSequenceValidationRule_SectionAlignments::MakeRuleI
 	RuleInfo.RuleName = LOCTEXT("RuleName", "Section Alignments");
 	RuleInfo.RuleDescription = LOCTEXT("RuleDescription", "Check that sections are not off by a couple frames from notable frames.");
 	RuleInfo.RuleFactory = FOnCreateSequenceValidationRule::CreateLambda([]() { return MakeShared<FSequenceValidationRule_SectionAlignments>(); });
+	RuleInfo.RuleColor = FSequenceValidationRule::GetRuleColor(RuleInfo.RuleName);
 	return RuleInfo;
 }
 
@@ -241,7 +244,7 @@ void FSequenceValidationRule_SectionAlignments::OnRun(const UMovieSceneSequence*
 	VisitParams.bVisitSections = true;
 	VisitParams.bVisitTracks = true;
 
-	FSectionAlignmentsValidationVisitor Validator(ImportantTimes, OutResults);
+	FSectionAlignmentsValidationVisitor Validator(MakeRuleInfo(), ImportantTimes, OutResults);
 	Validator.Initialize(InSequence);
 	UE::MovieScene::VisitSequence(const_cast<UMovieSceneSequence*>(InSequence), VisitParams, Validator);
 }

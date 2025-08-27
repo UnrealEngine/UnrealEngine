@@ -27,6 +27,7 @@ private:
 
 	FText GetRuleName() const;
 	FText GetRuleDescription() const;
+	FSlateColor GetColorAndOpacity() const;
 	ECheckBoxState IsRuleEnabled() const;
 	void OnRuleEnabledChanged(ECheckBoxState CheckState) const;
 
@@ -53,7 +54,8 @@ void SSequenceValidatorRuleEntry::Construct(const FArguments& InArgs, const TSha
 		.VAlign(VAlign_Center)
 		[
 			SNew(SImage)
-			.Image(ValidatorStyle->GetBrush("ValidationRule"))
+			.Image(ValidatorStyle->GetBrush("ValidationRule.Rule"))
+			.ColorAndOpacity(this, &SSequenceValidatorRuleEntry::GetColorAndOpacity)
 		]
 		+SHorizontalBox::Slot()
 		.Padding(8.f, 4.f)
@@ -61,6 +63,7 @@ void SSequenceValidatorRuleEntry::Construct(const FArguments& InArgs, const TSha
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()
+			.Padding(2.f, 4.f)
 			[
 				SNew(STextBlock)
 				.Text(this, &SSequenceValidatorRuleEntry::GetRuleName)
@@ -68,10 +71,13 @@ void SSequenceValidatorRuleEntry::Construct(const FArguments& InArgs, const TSha
 				.ToolTipText(this, &SSequenceValidatorRuleEntry::GetRuleDescription)
 			]
 			+SVerticalBox::Slot()
+			.Padding(2.f, 4.f)
+			.AutoHeight()
 			[
 				SNew(STextBlock)
 				.Text(this, &SSequenceValidatorRuleEntry::GetRuleDescription)
 				.TextStyle(ValidatorStyle, "ValidatorRule.RuleDescriptionText")
+				.AutoWrapText(true)
 			]
 		]
 		+SHorizontalBox::Slot()
@@ -108,6 +114,15 @@ FText SSequenceValidatorRuleEntry::GetRuleDescription() const
 	return FText::GetEmpty();
 }
 
+FSlateColor SSequenceValidatorRuleEntry::GetColorAndOpacity() const
+{
+	if (TSharedPtr<FSequenceValidationRuleInfo> Item = WeakItem.Pin())
+	{
+		return Item->RuleColor;
+	}
+	return FSlateColor::UseForeground();
+}
+
 ECheckBoxState SSequenceValidatorRuleEntry::IsRuleEnabled() const
 {
 	if (TSharedPtr<FSequenceValidationRuleInfo> Item = WeakItem.Pin())
@@ -137,10 +152,29 @@ void SSequenceValidatorRules::Construct(const FArguments& InArgs)
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Margin(4.f)
-			.Text(LOCTEXT("RulesTitle", "Rules"))
-			.TextStyle(ValidatorStyle, "SequenceValidator.PanelTitleText")
+			SNew(SBorder)
+			.Padding(0.f)
+			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8.f, 4.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(ValidatorStyle->GetBrush("SequenceValidator.RulesTitleIcon"))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(0.f, 4.f)
+				.FillWidth(1.f)
+				[
+					SNew(STextBlock)
+					.Margin(4.f)
+					.Text(LOCTEXT("RulesTitle", "Rules"))
+					.TextStyle(ValidatorStyle, "SequenceValidator.PanelTitleText")
+				]
+			]
 		]
 		+SVerticalBox::Slot()
 		.FillHeight(1.f)

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Internationalization/Text.h"
+#include "Styling/SlateColor.h"
 #include "Templates/SharedPointer.h"
 
 class UMovieSceneSequence;
@@ -26,7 +27,10 @@ struct FSequenceValidationRuleInfo
 	FOnCreateSequenceValidationRule RuleFactory;
 	/** Whether this rule is enabled. */
 	bool bIsEnabled = true;
+	/** Color to display in the UI */
+	FSlateColor RuleColor = FSlateColor::UseForeground();
 };
+
 
 /**
  * Base class for a validation rule that can be run on a sequence.
@@ -41,6 +45,9 @@ public:
 public:
 
 	void Run(const UMovieSceneSequence* InSequence, FSequenceValidationResults& OutResults) const;
+
+	// Get the color for the rule from an internal palette
+	static FSlateColor GetRuleColor(const FText& InRuleName);
 
 protected:
 

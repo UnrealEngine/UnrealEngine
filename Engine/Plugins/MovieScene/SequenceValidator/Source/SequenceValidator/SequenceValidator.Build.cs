@@ -25,6 +25,7 @@ public class SequenceValidator : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
+				"ToolWidgets",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 			}

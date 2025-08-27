@@ -45,6 +45,8 @@ public:
 	void Queue(UMovieSceneSequence* InSequence);
 	/** Add the given root sequences to the queue. */
 	void Queue(TArrayView<UMovieSceneSequence*> InSequences);
+	/** Remove a sequence from the queue. */
+	void Delete(UMovieSceneSequence* InSequence);
 	/** Clears the current queue. */
 	void ClearQueue();
 

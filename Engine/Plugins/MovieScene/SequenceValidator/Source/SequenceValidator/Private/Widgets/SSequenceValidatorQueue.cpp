@@ -4,7 +4,10 @@
 
 #include "AssetThumbnail.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "IContentBrowserSingleton.h"
+#include "SequenceValidatorCommands.h"
 #include "SequenceValidatorStyle.h"
+#include "SPositiveActionButton.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Validation/SequenceValidator.h"
 #include "Widgets/SBoxPanel.h"
@@ -131,10 +134,44 @@ void SSequenceValidatorQueue::Construct(const FArguments& InArgs)
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Margin(4.f)
-			.Text(LOCTEXT("QueueTitle", "Queue"))
-			.TextStyle(ValidatorStyle, "SequenceValidator.PanelTitleText")
+			SNew(SBorder)
+			.Padding(0.f)
+			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(8.f, 4.f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(ValidatorStyle->GetBrush("SequenceValidator.QueueTitleIcon"))
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(0.f, 4.f)
+					.FillWidth(1.f)
+					[
+						SNew(STextBlock)
+						.Margin(4.f)
+						.Text(LOCTEXT("QueueTitle", "Queue"))
+						.TextStyle(ValidatorStyle, "SequenceValidator.PanelTitleText")
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.Padding(8.f, 8.f)
+				[
+					SNew(SPositiveActionButton)
+					.Text(LOCTEXT("AddSequence_Label", "Add"))
+					.ToolTipText(LOCTEXT("AddSequence_ToolTip", "Add a sequence to the queue"))
+					.OnGetMenuContent(this, &SSequenceValidatorQueue::GenerateAddSequenceMenu)
+				]
+			]
 		]
 		+SVerticalBox::Slot()
 		.FillHeight(1.f)
@@ -142,14 +179,100 @@ void SSequenceValidatorQueue::Construct(const FArguments& InArgs)
 			SAssignNew(ListView, SListView<UMovieSceneSequence*>)
 			.ListItemsSource(&ItemSource)
 			.OnGenerateRow(this, &SSequenceValidatorQueue::OnListGenerateItemRow)
+			.OnContextMenuOpening(this, &SSequenceValidatorQueue::GetContextMenuContent)
 		]
 	];
+}
+
+
+TSharedRef<SWidget> SSequenceValidatorQueue::GenerateAddSequenceMenu()
+{
+	FAssetPickerConfig PickerConfig;
+	PickerConfig.bAllowNullSelection = false;
+	PickerConfig.bFocusSearchBoxWhenOpened = true;
+	PickerConfig.Filter.bRecursiveClasses = true;
+	PickerConfig.Filter.ClassPaths.Add(UMovieSceneSequence::StaticClass()->GetClassPathName());
+	PickerConfig.SelectionMode = ESelectionMode::Single;
+	PickerConfig.InitialAssetViewType = EAssetViewType::List;
+	PickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SSequenceValidatorQueue::OnAddSequence);
+	PickerConfig.OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &SSequenceValidatorQueue::OnAddSequences);
+
+	return IContentBrowserSingleton::Get().CreateAssetPicker(PickerConfig);
+}
+
+void SSequenceValidatorQueue::OnAddSequence(const FAssetData& SelectedAsset)
+{
+	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(SelectedAsset.GetAsset()))
+	{
+		Validator->Queue(Sequence);
+	}
+
+	RequestListRefresh();
+}
+
+void SSequenceValidatorQueue::OnAddSequences(const TArray<FAssetData>& ActivatedAssets, EAssetTypeActivationMethod::Type ActivationMethod)
+{
+	for (const FAssetData& AssetData : ActivatedAssets)
+	{
+		if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(AssetData.GetAsset()))
+		{
+			Validator->Queue(Sequence);
+		}
+	}
+
+	RequestListRefresh();
+}
+
+void SSequenceValidatorQueue::DeleteSequences()
+{
+	for (UMovieSceneSequence* Sequence : ListView->GetSelectedItems())
+	{
+		Validator->Delete(Sequence);
+	}
+	RequestListRefresh();
+}
+
+void SSequenceValidatorQueue::ClearQueue()
+{
+	Validator->ClearQueue();
+
+	RequestListRefresh();
 }
 
 TSharedRef<ITableRow> SSequenceValidatorQueue::OnListGenerateItemRow(UMovieSceneSequence* Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(SSequenceValidatorQueueEntry, OwnerTable)
 		.Item(Item);
+}
+
+TSharedPtr<SWidget> SSequenceValidatorQueue::GetContextMenuContent()
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+	MenuBuilder.BeginSection("Edit");
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DeleteFromQueue", "Delete from Queue"),
+		LOCTEXT("DeleteFromQueue_Tooltip", "Delete the selected sequences from the queue"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SSequenceValidatorQueue::DeleteSequences),
+			FCanExecuteAction::CreateLambda([this] { return ListView->GetNumItemsSelected() > 0; })
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ClearQueue", "Clear Queue"),
+		LOCTEXT("ClearQueue_Tooltip", "Clear all the sequences from the queue"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SSequenceValidatorQueue::ClearQueue)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 void SSequenceValidatorQueue::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)

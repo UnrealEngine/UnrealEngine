@@ -308,6 +308,11 @@ void FSequenceValidator::Queue(TArrayView<UMovieSceneSequence*> InSequences)
 	}
 }
 
+void FSequenceValidator::Delete(UMovieSceneSequence* InSequence)
+{
+	ValidationQueue.Remove(InSequence);
+}
+
 void FSequenceValidator::ClearQueue()
 {
 	ValidationQueue.Reset();

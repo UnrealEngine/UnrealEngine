@@ -20,8 +20,9 @@ class FWholeSectionRangeVisitor : public UE::MovieScene::ISequenceVisitor
 
 public:
 
-	FWholeSectionRangeVisitor(FSequenceValidationResults& OutResults)
-		: Results(OutResults)
+	FWholeSectionRangeVisitor(const FSequenceValidationRuleInfo& InRuleInfo, FSequenceValidationResults& OutResults)
+		: RuleInfo(InRuleInfo)
+		, Results(OutResults)
 	{
 	}
 
@@ -65,7 +66,7 @@ private:
 
 	void AddWarning(UMovieSceneSection* Section, FFrameTime LocalTime)
 	{
-		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, Section);
+		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, Section, RuleInfo);
 		NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 		NewResult->SetLocalTime(LocalTime);
 		NewResult->SetUserMessage(LOCTEXT("WholeFrameWarningFmt", "Section bound is not on a whole frame."));
@@ -74,6 +75,7 @@ private:
 
 private:
 
+	FSequenceValidationRuleInfo RuleInfo;
 	TArray<UMovieSceneSubSection*> CurrentSubSectionTrail;
 	FSequenceValidationResults& Results;
 };
@@ -84,6 +86,7 @@ FSequenceValidationRuleInfo FSequenceValidationRule_WholeSectionRanges::MakeRule
 	RuleInfo.RuleName = LOCTEXT("RuleName", "Whole Section Ranges");
 	RuleInfo.RuleDescription = LOCTEXT("RuleDescription", "Check that sections start and end on whole frames.");
 	RuleInfo.RuleFactory = FOnCreateSequenceValidationRule::CreateLambda([]() { return MakeShared<FSequenceValidationRule_WholeSectionRanges>(); });
+	RuleInfo.RuleColor = FSequenceValidationRule::GetRuleColor(RuleInfo.RuleName);
 	return RuleInfo;
 }
 
@@ -96,7 +99,7 @@ void FSequenceValidationRule_WholeSectionRanges::OnRun(const UMovieSceneSequence
 	VisitParams.bVisitTracks = true;
 	VisitParams.bVisitSections = true;
 
-	FWholeSectionRangeVisitor Visitor(OutResults);
+	FWholeSectionRangeVisitor Visitor(MakeRuleInfo(), OutResults);
 	UE::MovieScene::VisitSequence(const_cast<UMovieSceneSequence*>(InSequence), VisitParams, Visitor);
 }
 

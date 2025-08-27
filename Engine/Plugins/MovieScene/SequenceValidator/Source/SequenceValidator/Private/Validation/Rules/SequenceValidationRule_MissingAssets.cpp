@@ -27,8 +27,9 @@ struct FMissingAssetsValidationVisitor : public UE::MovieScene::ISequenceVisitor
 
 public:
 
-	FMissingAssetsValidationVisitor(FSequenceValidationResults& OutResults)
-		: Results(OutResults)
+	FMissingAssetsValidationVisitor(const FSequenceValidationRuleInfo& InRuleInfo, FSequenceValidationResults& OutResults)
+		: RuleInfo(InRuleInfo)
+		, Results(OutResults)
 	{
 	}
 
@@ -93,7 +94,7 @@ private:
 
 	void WarnAbout(FSequenceValidationResults& OutResults, UObject* InTarget = nullptr)
 	{
-		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget);
+		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget, RuleInfo);
 		NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 		NewResult->SetUserMessage(FText::Format(
 			LOCTEXT("MissingAssetWarningFmt", "Section {0} has a missing asset."),
@@ -103,6 +104,7 @@ private:
 
 private:
 
+	FSequenceValidationRuleInfo RuleInfo;
 	TArray<UMovieSceneSubSection*> CurrentSubSectionTrail;
 	FSequenceValidationResults& Results;
 };
@@ -113,6 +115,7 @@ FSequenceValidationRuleInfo FSequenceValidationRule_MissingAssets::MakeRuleInfo(
 	RuleInfo.RuleName = LOCTEXT("RuleName", "Missing Assets");
 	RuleInfo.RuleDescription = LOCTEXT("RuleDescription", "Check that animations, audio, subsequences, camera cuts, attach/path sections reference valid assets.");
 	RuleInfo.RuleFactory = FOnCreateSequenceValidationRule::CreateLambda([]() { return MakeShared<FSequenceValidationRule_MissingAssets>(); });
+	RuleInfo.RuleColor = FSequenceValidationRule::GetRuleColor(RuleInfo.RuleName);
 	return RuleInfo;
 }
 
@@ -126,7 +129,7 @@ void FSequenceValidationRule_MissingAssets::OnRun(const UMovieSceneSequence* InS
 	VisitParams.bVisitSubSequences = true;
 	VisitParams.bVisitSections = true;
 
-	FMissingAssetsValidationVisitor Validator(OutResults);
+	FMissingAssetsValidationVisitor Validator(MakeRuleInfo(), OutResults);
 	Validator.Initialize(InSequence);
 	UE::MovieScene::VisitSequence(const_cast<UMovieSceneSequence*>(InSequence), VisitParams, Validator);
 }

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IAssetTypeActions.h"
 #include "MovieSceneSequence.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -33,7 +34,14 @@ protected:
 
 private:
 
+	TSharedRef<SWidget> GenerateAddSequenceMenu();
+	void OnAddSequence(const FAssetData& SelectedAsset);
+	void OnAddSequences(const TArray<FAssetData>& ActivatedAssets, EAssetTypeActivationMethod::Type ActivationMethod);
+	void DeleteSequences();
+	void ClearQueue();
+
 	TSharedRef<ITableRow> OnListGenerateItemRow(UMovieSceneSequence* Item, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedPtr<SWidget> GetContextMenuContent();
 
 	void UpdateItemSource();
 

@@ -5,10 +5,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Views/ITypedTableView.h"
-#include "IContentBrowserSingleton.h"
 #include "MovieSceneSequence.h"
 #include "SequenceValidatorCommands.h"
 #include "SequenceValidatorStyle.h"
+#include "SPrimaryButton.h"
 #include "ToolMenus.h"
 #include "Validation/SequenceValidator.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -28,7 +28,6 @@ namespace UE::Sequencer
 
 const FName SSequenceValidator::WindowName(TEXT("SequenceValidator"));
 const FName SSequenceValidator::MenubarName(TEXT("SequenceValidator.Menubar"));
-const FName SSequenceValidator::ToolbarName(TEXT("SequenceValidator.Toolbar"));
 
 void SSequenceValidator::RegisterTabSpawners()
 {
@@ -78,7 +77,6 @@ void SSequenceValidator::Construct(const FArguments& InArgs)
 
 	// Build all UI elements.
 	TSharedRef<SWidget> MenubarContents = ConstructMenubar();
-	TSharedRef<SWidget> ToolbarContents = ConstructToolbar(CommandList);
 
 	// Main layout.
 	ChildSlot
@@ -90,45 +88,55 @@ void SSequenceValidator::Construct(const FArguments& InArgs)
 			MenubarContents
 		]
 		+SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			ToolbarContents
-		]
-		+SVerticalBox::Slot()
 		.Padding(2.0)
 		.FillHeight(1.f)
 		[
 			SNew(SSplitter)
 			.Orientation(Orient_Horizontal)
 			+SSplitter::Slot()
-			[
-				SAssignNew(QueueWidget, SSequenceValidatorQueue)
-				.Validator(Validator)
-			]
-			+SSplitter::Slot()
+			.Value(0.4)
 			[
 				SNew(SSplitter)
 				.Orientation(Orient_Vertical)
-				+SSplitter::Slot()
+				+ SSplitter::Slot()
+				[
+					SAssignNew(QueueWidget, SSequenceValidatorQueue)
+					.Validator(Validator)
+				]
+				+ SSplitter::Slot()
 				[
 					SAssignNew(RulesWidget, SSequenceValidatorRules)
 					.Validator(Validator)
 				]
-				+SSplitter::Slot()
-				[
-					SAssignNew(ResultsWidget, SSequenceValidatorResults)
-					.Validator(Validator)
-				]
+			]
+			+SSplitter::Slot()
+			.Value(0.6)
+			[
+				SAssignNew(ResultsWidget, SSequenceValidatorResults)
+				.Validator(Validator)
 			]
 		]
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.Padding(4.f, 8.f)
 			[
 				SNew(STextBlock)
 				.Text(this, &SSequenceValidator::GetValidationStatusText)
+			]
+
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.Padding(4.f, 8.f)
+			[
+				SNew(SPrimaryButton)
+				.Text(LOCTEXT("StartValidation", "Start Validation"))
+				.ToolTipText(LOCTEXT("StartValidationTooltip", "Start validating the sequences in the queue"))
+				.OnClicked(FOnClicked::CreateLambda([this]() { StartValidation(); return FReply::Handled(); }))
+				.IsEnabled_Lambda([this]() -> bool { return this->CanStartValidation(); })
 			]
 		]
 	];
@@ -147,91 +155,6 @@ TSharedRef<SWidget> SSequenceValidator::ConstructMenubar()
 
 	FToolMenuContext MenubarContext;
 	return ToolMenus->GenerateWidget(SSequenceValidator::MenubarName, MenubarContext);
-}
-
-TSharedRef<SWidget> SSequenceValidator::ConstructToolbar(TSharedRef<FUICommandList> InCommandList)
-{
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	if (!ToolMenus->IsMenuRegistered(SSequenceValidator::ToolbarName))
-	{
-		FToolMenuOwnerScoped ToolMenuOwnerScope(this);
-
-		UToolMenu* Toolbar = ToolMenus->RegisterMenu(
-				SSequenceValidator::ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
-
-		const FSequenceValidatorCommands& Commands = FSequenceValidatorCommands::Get();
-		TSharedRef<FSequenceValidatorStyle> ValidatorStyle = FSequenceValidatorStyle::Get();
-
-		FToolMenuSection& QueueSection = Toolbar->FindOrAddSection(TEXT("Queue"));
-		QueueSection.AddEntry(FToolMenuEntry::InitComboButton(
-			TEXT("Add"),
-			FUIAction(),
-			FNewToolMenuWidget::CreateStatic(&SSequenceValidator::GenerateAddSequenceMenu),
-			LOCTEXT("AddSequence_Label", "Add"),
-			LOCTEXT("AddSequence_ToolTip", "Add a sequence to the queue"),
-			FSlateIcon(ValidatorStyle->GetStyleSetName(), "SequenceValidator.QueueSequence")
-		));
-
-		FToolMenuSection& ValidationSection = Toolbar->FindOrAddSection(TEXT("Validation"));
-		ValidationSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.StartValidation));
-	}
-
-	FToolMenuContext ToolbarContext(InCommandList, TSharedPtr<FExtender>());
-
-	USequenceValidatorMenuContext* Context = NewObject<USequenceValidatorMenuContext>();
-	Context->ValidatorWidget = SharedThis(this);
-	ToolbarContext.AddObject(Context);
-
-	return ToolMenus->GenerateWidget(SSequenceValidator::ToolbarName, ToolbarContext);
-}
-
-TSharedRef<SWidget> SSequenceValidator::GenerateAddSequenceMenu(const FToolMenuContext& Context)
-{
-	TSharedPtr<SSequenceValidator> This;
-	if (USequenceValidatorMenuContext* ValidatorContext = Context.FindContext<USequenceValidatorMenuContext>())
-	{
-		This = ValidatorContext->ValidatorWidget.Pin();
-	}
-
-	if (!This)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FAssetPickerConfig PickerConfig;
-	PickerConfig.bAllowNullSelection = false;
-	PickerConfig.bFocusSearchBoxWhenOpened = true;
-	PickerConfig.Filter.bRecursiveClasses = true;
-	PickerConfig.Filter.ClassPaths.Add(UMovieSceneSequence::StaticClass()->GetClassPathName());
-	PickerConfig.SelectionMode = ESelectionMode::Single;
-	PickerConfig.InitialAssetViewType = EAssetViewType::List;
-	PickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(This.Get(), &SSequenceValidator::OnAddSequence);
-	PickerConfig.OnAssetsActivated = FOnAssetsActivated::CreateSP(This.Get(), &SSequenceValidator::OnAddSequences);
-
-	return IContentBrowserSingleton::Get().CreateAssetPicker(PickerConfig);
-}
-
-void SSequenceValidator::OnAddSequence(const FAssetData& SelectedAsset)
-{
-	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(SelectedAsset.GetAsset()))
-	{
-		Validator->Queue(Sequence);
-	}
-
-	QueueWidget->RequestListRefresh();
-}
-
-void SSequenceValidator::OnAddSequences(const TArray<FAssetData>& ActivatedAssets, EAssetTypeActivationMethod::Type ActivationMethod)
-{
-	for (const FAssetData& AssetData : ActivatedAssets)
-	{
-		if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(AssetData.GetAsset()))
-		{
-			Validator->Queue(Sequence);
-		}
-	}
-
-	QueueWidget->RequestListRefresh();
 }
 
 void SSequenceValidator::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)

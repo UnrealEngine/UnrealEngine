@@ -35,6 +35,7 @@ public:
 private:
 
 	const FSlateBrush* GetIcon() const;
+	FSlateColor GetColorAndOpacity() const;
 	FText GetMessage() const;
 
 private:
@@ -46,26 +47,83 @@ void SSequenceValidatorResultEntry::Construct(const FArguments& InArgs)
 {
 	WeakItem = InArgs._Item;
 
+	TSharedRef<FSequenceValidatorStyle> ValidatorStyle = FSequenceValidatorStyle::Get();
+
+	TSharedPtr<SHorizontalBox> ResultBox;
+
+	TSharedPtr<FSequenceValidationResult> Item = WeakItem.Pin();
+
+	if (Item->GetChildren().Num() > 0)
+	{
+		if (!ResultBox)
+		{
+			ResultBox = SNew(SHorizontalBox);
+		}
+
+		// Add all the rules once at the parent level
+		TSet<FString> RuleInfoNames;
+		for (TSharedPtr<FSequenceValidationResult> Child : Item->GetChildren())
+		{
+			const FSequenceValidationRuleInfo& RuleInfo = Child->GetRuleInfo();
+			if (RuleInfo.RuleName.IsEmpty() || RuleInfoNames.Contains(RuleInfo.RuleName.ToString()))
+			{
+				continue;
+			}
+			RuleInfoNames.Add(RuleInfo.RuleName.ToString());
+
+			ResultBox->AddSlot()
+			.Padding(FMargin(4, 0.f, 0.f, 0.f))
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Image(ValidatorStyle->GetBrush("ValidationRule.Rule"))
+				.ColorAndOpacity_Lambda([RuleInfo]{ return RuleInfo.RuleColor; })
+			];
+		}
+
+		if (RuleInfoNames.Num() == 0)
+		{
+			ResultBox->AddSlot()
+			.Padding(FMargin(4, 0.f, 0.f, 0.f))
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Image(ValidatorStyle->GetBrush("ValidationResult.Pass"))
+			];
+		}
+	}
+
 	ChildSlot
-	.Padding(0, 3, 5, 0)
+	.Padding(0, 4, 5, 4)
 	.VAlign(VAlign_Center)
 	[
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
+		.Padding(2, 2)
 		[
 			SNew(SImage)
 			.Image(this, &SSequenceValidatorResultEntry::GetIcon)
-			.ColorAndOpacity(FSlateColor::UseForeground())
+			.ColorAndOpacity(this, &SSequenceValidatorResultEntry::GetColorAndOpacity)
 		]
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
-		.Padding(2, 0)
+		.Padding(2, 2)
 		[
 			SNew(STextBlock)
 			.Text(this, &SSequenceValidatorResultEntry::GetMessage)
+			.AutoWrapText(true)
+		]
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.Padding(2, 2)
+		[
+			ResultBox.IsValid()
+				? ResultBox.ToSharedRef()
+				: SNullWidget::NullWidget
 		]
 	];
 }
@@ -93,6 +151,16 @@ const FSlateBrush* SSequenceValidatorResultEntry::GetIcon() const
 		}
 	}
 	return nullptr;
+}
+
+FSlateColor SSequenceValidatorResultEntry::GetColorAndOpacity() const
+{
+	if (TSharedPtr<FSequenceValidationResult> Item = WeakItem.Pin())
+	{
+		return Item->GetRuleInfo().RuleColor;
+	}
+
+	return FSlateColor::UseForeground();
 }
 
 FText SSequenceValidatorResultEntry::GetMessage() const
@@ -126,10 +194,29 @@ void SSequenceValidatorResults::Construct(const FArguments& InArgs)
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Margin(4.f)
-			.Text(LOCTEXT("ResultsTitle", "Results"))
-			.TextStyle(ValidatorStyle, "SequenceValidator.PanelTitleText")
+			SNew(SBorder)
+			.Padding(0.f)
+			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8.f, 4.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(ValidatorStyle->GetBrush("SequenceValidator.ResultsTitleIcon"))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(0.f, 4.f)
+				.FillWidth(1.f)
+				[
+					SNew(STextBlock)
+					.Margin(4.f)
+					.Text(LOCTEXT("ResultsTitle", "Results"))
+					.TextStyle(ValidatorStyle, "SequenceValidator.PanelTitleText")
+				]
+			]
 		]
 		+SVerticalBox::Slot()
 		.FillHeight(1.f)
@@ -263,7 +350,22 @@ void SSequenceValidatorResults::Tick(const FGeometry& AllottedGeometry, const do
 
 		for (FTreeItemPtr Item : ItemSource)
 		{
-			TreeView->SetItemExpansion(Item, true);
+			// Collapse any items that fully passed validation
+			bool bPassed = true;
+			if (Item->GetChildren().Num() > 0)
+			{
+				for (TSharedPtr<FSequenceValidationResult> Child : Item->GetChildren())
+				{
+					const FSequenceValidationRuleInfo& RuleInfo = Child->GetRuleInfo();
+					if (!RuleInfo.RuleName.IsEmpty())
+					{
+						bPassed = false;
+						break;
+					}
+				}
+			}
+
+			TreeView->SetItemExpansion(Item, !bPassed);
 		}
 	}
 }

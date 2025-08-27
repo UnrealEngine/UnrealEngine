@@ -27,7 +27,6 @@ public:
 
 	static const FName WindowName;
 	static const FName MenubarName;
-	static const FName ToolbarName;
 
 	static void RegisterTabSpawners();
 	static TSharedRef<SDockTab> SpawnSequenceValidator(const FSpawnTabArgs& Args);
@@ -49,11 +48,6 @@ protected:
 private:
 
 	TSharedRef<SWidget> ConstructMenubar();
-	TSharedRef<SWidget> ConstructToolbar(TSharedRef<FUICommandList> InCommandList);
-
-	static TSharedRef<SWidget> GenerateAddSequenceMenu(const FToolMenuContext& Context);
-	void OnAddSequence(const FAssetData& SelectedAsset);
-	void OnAddSequences(const TArray<FAssetData>& ActivatedAssets, EAssetTypeActivationMethod::Type ActivationMethod);
 
 	void StartValidation();
 	bool CanStartValidation() const;
