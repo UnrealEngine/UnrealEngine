@@ -1998,6 +1998,10 @@ public:
 	template<typename FReal>
 	[[nodiscard]] static bool LineBoxIntersection( const UE::Math::TBox<FReal>& Box, const UE::Math::TVector<FReal>& Start, const UE::Math::TVector<FReal>& End, const UE::Math::TVector<FReal>& Direction, const UE::Math::TVector<FReal>& OneOverDirection );
 
+	/** Determines whether a line intersects a 2D box. */
+	template<typename FReal>
+	[[nodiscard]] static bool LineBoxIntersection2D( const UE::Math::TBox2<FReal>& Box, const UE::Math::TVector2<FReal>& Start, const UE::Math::TVector2<FReal>& End );
+
 	/* Swept-Box vs Box test */
 	static CORE_API bool LineExtentBoxIntersection(const FBox& inBox, const FVector& Start, const FVector& End, const FVector& Extent, FVector& HitLocation, FVector& HitNormal, float& HitTime);
 
