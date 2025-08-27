@@ -197,14 +197,22 @@ constexpr uint64 CompileTimeHashString(const char* String)
 
 namespace UE::UnifiedError
 {
-	
-	namespace DetailsTypes
+
+	enum class EDetailFilter : uint8
 	{
-		inline constexpr int32 IERROR_DETAILS_TYPE = 1;
-		inline constexpr int32 STATIC_ERROR_DETAILS_TYPE = 2;
-		inline constexpr int32 DYNAMIC_ERROR_DETAILS_TYPE = 3;
-		inline constexpr int32 FIRST_CUSTOM_DETAILS_TYPE = 4;
-	}
+		IncludeInSerialize = 1 << 0, // included when we serialize the details objects, almost every details should have this flag
+		IncludeInAnalytics = 1 << 1, // what details objects to include when we are creating events for analytics
+		IncludeInContextLogMessage = 1 << 2, // what details objects are included when the log message includes context objects on the string
+		IncludeInLogMessage = 1 << 3, // which details objects are included when we log a message without context objects included
+		// append here
+
+
+		// standard values
+		Default = IncludeInSerialize | IncludeInContextLogMessage,
+		None = 0x00,
+		All = 0xff
+	};
+	ENUM_CLASS_FLAGS(EDetailFilter);
 
 	namespace ErrorRegistry
 	{
@@ -254,8 +262,7 @@ namespace UE::UnifiedError
 		virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
 		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const =0;
 
-
-		virtual bool ShouldIncludeInContextMessage() const { return true; }
+		virtual bool ShouldInclude(const EDetailFilter DetailFilter) const { return EnumHasAnyFlags( EDetailFilter::Default, DetailFilter); }
 	};
 
 
@@ -329,18 +336,20 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const override;
 
+		virtual bool ShouldInclude(const EDetailFilter DetailFilter) const override { return EnumHasAnyFlags(DetailFilter, ~EDetailFilter::IncludeInAnalytics); }
 	};
 
+	CORE_API void SerializeForLog(FCbWriter& Writer, const class FError& Error);
 
 	template<typename T>
 	class TErrorDetails : public FDynamicErrorDetails
 	{
 	public:
 		TErrorDetails() {}
-		TErrorDetails(T&& InErrorDetail, bool bInAppendContextToMessage)
+		TErrorDetails(T&& InErrorDetail, const EDetailFilter InDetailFilterMask = EDetailFilter::Default)
 		{
 			ErrorDetail = MoveTemp(InErrorDetail);
-			bAppendContextToMessage = bInAppendContextToMessage;
+			DetailFilterMask = InDetailFilterMask;
 		}
 		/*TErrorDetails(T&& InErrorDetail, TRefCountPtr<const IErrorDetails> InInnerErrorDetails) : FDynamicErrorDetails(InInnerErrorDetails)
 		{
@@ -387,9 +396,11 @@ namespace UE::UnifiedError
 			return TErrorStructFeatures<T>::GetErrorDetailsLogEntryNameAsString();
 		}
 
+		virtual bool ShouldInclude(const EDetailFilter InDetailFilter) const override { return EnumHasAnyFlags(InDetailFilter, DetailFilterMask); }
+
 	private:
 		T ErrorDetail;
-		bool bAppendContextToMessage = false;
+		EDetailFilter DetailFilterMask = EDetailFilter::Default;
 		
 	public:
 		const T& GetErrorContext() const
@@ -404,7 +415,7 @@ namespace UE::UnifiedError
 
 		virtual const FText GetErrorFormatString(const FError& Error) const override
 		{
-			if (bAppendContextToMessage)
+			if (EnumHasAnyFlags(DetailFilterMask, EDetailFilter::IncludeInLogMessage))
 			{
 				return FText::Join(FText::FromString(" "), FDynamicErrorDetails::GetErrorFormatString(Error), FText::FromString(FUtf8String::Printf("{%s}", GetErrorDetailsTypeNameForLog().GetData())));
 			}
@@ -465,9 +476,9 @@ namespace UE::UnifiedError
 		CORE_API FText GetFormatErrorText() const;
 
 		template<typename T>
-		void PushErrorContext(T&& InErrorStruct, bool bShouldAppendToErrorMessage = false)
+		void PushErrorContext(T&& InErrorStruct, const EDetailFilter& InDetailFilter = EDetailFilter::Default)
 		{
-			PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct), bShouldAppendToErrorMessage)));
+			PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct), InDetailFilter)));
 		}
 
 		template<typename T>
@@ -495,7 +506,7 @@ namespace UE::UnifiedError
 
 		CORE_API void AppendFormatString(FText&& InFormatString);
 
-		CORE_API void SerializeDetailsForLog(FCbWriter& Writer) const;
+		CORE_API FString SerializeToJsonForAnalytics() const;
 
 		UE_FORCEINLINE_HINT bool IsValid() const
 		{
@@ -509,6 +520,11 @@ namespace UE::UnifiedError
 			ErrorDetails = nullptr;
 		}
 	private:
+
+		friend CORE_API void SerializeForLog(FCbWriter& Writer, const FError& Error);
+
+		void SerializeDetails(FCbWriter& Writer, const EDetailFilter DetailFilter, bool bIncludeRoot = true) const;
+		FString SerializeToJsonString(const EDetailFilter DetailFilter) const;
 
 		const FManditoryErrorDetails* GetManditoryErrorDetails() const;
 
@@ -606,7 +622,8 @@ namespace UE::UnifiedError
 		virtual uint32 Release() const final { return 10; }
 		virtual uint32 GetRefCount() const final { return 10; }
 
-		virtual bool ShouldIncludeInContextMessage() const { return false; }
+		
+		virtual bool ShouldInclude(const EDetailFilter Filter) const override { return EnumHasAnyFlags(Filter, EDetailFilter::Default); }
 	};
 
 
@@ -639,7 +656,7 @@ namespace UE::UnifiedError
 		Writer.AddString(PropertyName, Value.ToString());
 	}
 
-	CORE_API void SerializeForLog(FCbWriter& Writer, const FError& Error);
+	
 
 } // namespace UnifiedError
 

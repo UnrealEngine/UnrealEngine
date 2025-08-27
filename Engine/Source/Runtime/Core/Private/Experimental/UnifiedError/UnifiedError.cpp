@@ -4,6 +4,7 @@
 #include "Containers/AnsiString.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/Internationalization.h"
+#include "Serialization/CompactBinarySerialization.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
 
@@ -107,7 +108,7 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 		const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
 		while (DetailsIt != nullptr)
 		{
-			if (DetailsIt->ShouldIncludeInContextMessage())
+			if (!DetailsIt->ShouldInclude(EDetailFilter::IncludeInContextLogMessage))
 			{
 				AdditionalContext.Add(FText::FromString(FUtf8String::Printf("(%s:{%s})", DetailsIt->GetErrorDetailsTypeNameForLog().GetData(), DetailsIt->GetErrorDetailsTypeNameForLog().GetData())));
 				
@@ -131,23 +132,24 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 #endif
 	TCbWriter<1024> Writer;
 
-	SerializeDetailsForLog(Writer);
+	SerializeDetails(Writer, EDetailFilter::IncludeInSerialize);
 	FUtf8StringBuilderBase OutputMessage;
 
 	return Template.FormatToText(Writer.Save());
 }
 
-
-void FError::SerializeDetailsForLog(FCbWriter& Writer) const
+void FError::SerializeDetails(FCbWriter& Writer, const EDetailFilter DetailFilter, bool bIncludeRoot) const
 {
 	const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
 	while (DetailsIt != nullptr)
 	{
-		Writer.SetName(DetailsIt->GetErrorDetailsTypeNameForLog());
-		DetailsIt->SerializeToCb(Writer, *this);
-
+		if (DetailsIt->ShouldInclude(DetailFilter))
+		{
+			Writer.SetName(DetailsIt->GetErrorDetailsTypeNameForLog());
+			DetailsIt->SerializeToCb(Writer, *this);
+		}
 		const IErrorDetails* Next = DetailsIt->GetInnerErrorDetails().GetReference();
-		if (Next == nullptr)
+		if (Next == nullptr && bIncludeRoot)
 		{
 			// the last one contains some special information we want to reference by name
 			Writer.SetName(ANSITEXTVIEW("Root"));
@@ -155,6 +157,27 @@ void FError::SerializeDetailsForLog(FCbWriter& Writer) const
 		}
 		DetailsIt = Next;
 	}
+}
+
+FString FError::SerializeToJsonString(const EDetailFilter DetailFilter) const
+{
+	FCbWriter Writer;
+	// Writer.SetName(ANSITEXTVIEW("FError"));
+	Writer.BeginObject();
+	SerializeDetails(Writer, DetailFilter);
+	Writer.EndObject();
+
+	// SerializeBasicToCb(Writer, UTF8TEXTVIEW("AppendFormatString"), AppendFormatString);
+
+	TStringBuilder<256> Text;
+	CompactBinaryToJson(Writer.Save(), Text);
+	return Text.ToString();
+}
+
+
+FString FError::SerializeToJsonForAnalytics() const
+{
+	return SerializeToJsonString(EDetailFilter::IncludeInAnalytics);	
 }
 
 int32 FError::GetErrorCode() const
@@ -196,7 +219,7 @@ public:
 		return FText::Join(FText::FromString(" "), InnerFormatString, AppendFormatString);
 	}
 
-	virtual bool ShouldIncludeInContextMessage() const { return false; }
+	virtual bool ShouldInclude(const EDetailFilter Filter) const { return EnumHasAnyFlags(Filter, EDetailFilter::Default & ~EDetailFilter::IncludeInContextLogMessage); }
 };
 
 
@@ -216,7 +239,7 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 	// what I have to do 
 	TCbWriter<1024> InnerWriter;
 
-	Error.SerializeDetailsForLog(InnerWriter);
+	Error.SerializeDetails(InnerWriter, EDetailFilter::IncludeInSerialize);
 
 	FText FormatText = FText::Join(FText::FromString(":"), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), Error.GetFormatErrorText());
 #if USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE
