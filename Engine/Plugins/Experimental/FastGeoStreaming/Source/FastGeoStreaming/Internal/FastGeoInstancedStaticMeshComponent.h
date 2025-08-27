@@ -77,10 +77,6 @@ private:
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
 	FBox NavigationBounds;
-	float InstanceLODDistanceScale = 1.f;
-	int32 InstanceStartCullDistance = 0;
-	int32 InstanceEndCullDistance = 0;
-	uint8 bUseGpuLodSelection : 1 = false;
 	FInstancedStaticMeshSceneProxyDesc SceneProxyDesc{};
 
 	// Transient data

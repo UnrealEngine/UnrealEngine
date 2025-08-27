@@ -8,6 +8,7 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoSkinnedMeshComponent.h"
 #include "FastGeoInstancedSkinnedMeshComponent.h"
+#include "FastGeoProceduralISMComponent.h"
 
 class ULevel;
 class UFastGeoContainer;
@@ -24,15 +25,11 @@ public:
 	typedef IFastGeoElement Super;
 
 	/** Static type identifier for this element class */
-	static const FFastGeoElementType Type;
+	FASTGEOSTREAMING_API static const FFastGeoElementType Type;
 
-	FFastGeoComponentCluster(UFastGeoContainer* InOwner = nullptr, FName InName = NAME_None, FFastGeoElementType InType = Type);
+	FASTGEOSTREAMING_API FFastGeoComponentCluster(UFastGeoContainer* InOwner = nullptr, FName InName = NAME_None, FFastGeoElementType InType = Type);
 
-#if WITH_EDITOR
 	FFastGeoComponentCluster(const FFastGeoComponentCluster& InOther);
-#else
-	FFastGeoComponentCluster(const FFastGeoComponentCluster& InOther) = delete;
-#endif
 
 	virtual ~FFastGeoComponentCluster() {}
 	virtual void OnRegister() {}
@@ -40,16 +37,17 @@ public:
 	virtual void Serialize(FArchive& Ar);
 	virtual bool IsVisible() const { return true; }
 
-	UFastGeoContainer* GetOwnerContainer() const;
+	FASTGEOSTREAMING_API UFastGeoContainer* GetOwnerContainer() const;
 	ULevel* GetLevel() const;
-	FFastGeoComponent* GetComponent(uint32 InComponentTypeID, int32 InComponentIndex);
+	FASTGEOSTREAMING_API FFastGeoComponent* GetComponent(uint32 InComponentTypeID, int32 InComponentIndex);
 	const FString& GetName() const { return Name; }
 	int32 GetComponentClusterIndex() const { return ComponentClusterIndex; }
 	void UpdateVisibility();
 
-#if WITH_EDITOR
-	bool HasComponents() const;
+	FASTGEOSTREAMING_API bool HasComponents() const;
 	virtual FFastGeoComponent& AddComponent(FFastGeoElementType InComponentType);
+
+#if WITH_EDITOR
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) {}
 #endif
 
@@ -89,6 +87,7 @@ protected:
 	TArray<FFastGeoInstancedStaticMeshComponent> InstancedStaticMeshComponents;
 	TArray<FFastGeoSkinnedMeshComponent> SkinnedMeshComponents;
 	TArray<FFastGeoInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponents;
+	TArray<FFastGeoProceduralISMComponent> ProceduralISMComponents;
 
 	template <typename ThisType, typename TComponent, typename TFunc>
 	static void ForEachComponent(ThisType* Self, TFunc&& InFunc)
@@ -119,6 +118,7 @@ protected:
 		ForEachArray(Self->InstancedStaticMeshComponents);
 		ForEachArray(Self->SkinnedMeshComponents);
 		ForEachArray(Self->InstancedSkinnedMeshComponents);
+		ForEachArray(Self->ProceduralISMComponents);
 	}
 
 	template <typename ThisType, typename TComponent, typename TFunc>
@@ -157,7 +157,8 @@ protected:
 		return ForEachArray(Self->StaticMeshComponents) &&
 			   ForEachArray(Self->InstancedStaticMeshComponents) &&
 			   ForEachArray(Self->SkinnedMeshComponents) &&
-			   ForEachArray(Self->InstancedSkinnedMeshComponents);
+			   ForEachArray(Self->InstancedSkinnedMeshComponents) &&
+			   ForEachArray(Self->ProceduralISMComponents);
 	}
 
 private:

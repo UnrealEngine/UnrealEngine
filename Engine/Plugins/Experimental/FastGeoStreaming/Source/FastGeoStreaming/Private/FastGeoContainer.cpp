@@ -178,8 +178,8 @@ void UFastGeoContainer::Register()
 		InitializeDynamicProperties(true);
 #endif
 		UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(this);
-		const bool bApplyWorldTransform = WorldPartition->HasInstanceTransform();
-		const FTransform& Transform = WorldPartition->GetInstanceTransform();
+		const bool bApplyWorldTransform = WorldPartition && WorldPartition->HasInstanceTransform();
+		const FTransform& Transform = WorldPartition ? WorldPartition->GetInstanceTransform() : FTransform::Identity;
 		ForEachComponentCluster([bApplyWorldTransform , &Transform, this](FFastGeoComponentCluster& ComponentCluster)
 		{
 			ComponentCluster.OnRegister();
@@ -529,7 +529,6 @@ bool UFastGeoContainer::IsReadyForFinishDestroy()
 	return bResult;
 }
 
-#if WITH_EDITOR
 void UFastGeoContainer::AddComponentCluster(FFastGeoComponentCluster* ComponentCluster)
 {
 	FFastGeoComponentCluster* NewComponentCluster;
@@ -545,6 +544,7 @@ void UFastGeoContainer::AddComponentCluster(FFastGeoComponentCluster* ComponentC
 	}
 }
 
+#if WITH_EDITOR
 void UFastGeoContainer::CreateEditorProxyObjects()
 {
 	ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
@@ -571,6 +571,7 @@ void UFastGeoContainer::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		ComponentCluster.PreSave(ObjectSaveContext);
 	});
 }
+#endif
 
 class FFastGeoGatherFastGeoContainerAssetRefsArchive : public FArchive
 {
@@ -641,14 +642,15 @@ void UFastGeoContainer::OnCreated()
 	// Initialize component clusters & components dynamic properties
 	InitializeDynamicProperties(GetLevel()->GetWorld()->IsGameWorld());
 
+#if WITH_EDITOR
 	// In editor, we need a UObject representation of the components for some operations
 	CreateEditorProxyObjects();
+#endif
 
 	// Collect references in order to avoid garbage collection of objects that may now be unreferenced
 	// The fast geo container will hold onto those objects if necessary.
 	CollectAssetReferences();
 }
-#endif
 
 void UFastGeoContainer::Serialize(FArchive& Ar)
 {

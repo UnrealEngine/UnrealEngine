@@ -16,7 +16,6 @@ FFastGeoComponentCluster::FFastGeoComponentCluster(UFastGeoContainer* InOwner, F
 {
 }
 
-#if WITH_EDITOR
 FFastGeoComponentCluster::FFastGeoComponentCluster(const FFastGeoComponentCluster& InOther)
 	: Super(InOther.ElementType)
 {
@@ -27,8 +26,8 @@ FFastGeoComponentCluster::FFastGeoComponentCluster(const FFastGeoComponentCluste
 	InstancedStaticMeshComponents = InOther.InstancedStaticMeshComponents;
 	SkinnedMeshComponents = InOther.SkinnedMeshComponents;
 	InstancedSkinnedMeshComponents = InOther.InstancedSkinnedMeshComponents;
+	ProceduralISMComponents = InOther.ProceduralISMComponents;
 }
-#endif
 
 FArchive& operator<<(FArchive& Ar, FFastGeoComponentCluster& ComponentCluster)
 {
@@ -44,6 +43,7 @@ void FFastGeoComponentCluster::Serialize(FArchive& Ar)
 	Ar << InstancedStaticMeshComponents;
 	Ar << SkinnedMeshComponents;
 	Ar << InstancedSkinnedMeshComponents;
+	Ar << ProceduralISMComponents;
 }
 
 void FFastGeoComponentCluster::InitializeDynamicProperties()
@@ -88,6 +88,10 @@ FFastGeoComponent* FFastGeoComponentCluster::GetComponent(uint32 InComponentType
 	else if (FFastGeoSkinnedMeshComponent::Type.IsSameTypeID(InComponentTypeID))
 	{
 		return SkinnedMeshComponents.IsValidIndex(InComponentIndex) ? &SkinnedMeshComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoProceduralISMComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return ProceduralISMComponents.IsValidIndex(InComponentIndex) ? &ProceduralISMComponents[InComponentIndex] : nullptr;
 	}
 	check(false);
 	return nullptr;
@@ -209,7 +213,6 @@ void FFastGeoComponentCluster::UpdateVisibility_Internal(TArray<FFastGeoPrimitiv
 	}
 }
 
-#if WITH_EDITOR
 FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType InComponentType)
 {
 	FFastGeoComponent* NewComponent = nullptr;
@@ -230,6 +233,10 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 	{
 		NewComponent = &InstancedSkinnedMeshComponents.Emplace_GetRef(InstancedSkinnedMeshComponents.Num());
 	}
+	else if (InComponentType == FFastGeoProceduralISMComponent::Type)
+	{
+		NewComponent = &ProceduralISMComponents.Emplace_GetRef(ProceduralISMComponents.Num());
+	}
 	else
 	{
 		unimplemented(); // Should never be reached, missing type handling
@@ -240,6 +247,5 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 
 bool FFastGeoComponentCluster::HasComponents() const
 {
-	return InstancedStaticMeshComponents.Num() > 0 || StaticMeshComponents.Num() > 0 || InstancedSkinnedMeshComponents.Num() > 0 || SkinnedMeshComponents.Num() > 0;
+	return InstancedStaticMeshComponents.Num() > 0 || StaticMeshComponents.Num() > 0 || InstancedSkinnedMeshComponents.Num() > 0 || SkinnedMeshComponents.Num() > 0 || ProceduralISMComponents.Num() > 0;
 }
-#endif

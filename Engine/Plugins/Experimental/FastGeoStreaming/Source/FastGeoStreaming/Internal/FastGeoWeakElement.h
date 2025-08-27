@@ -52,6 +52,8 @@ private:
 class FWeakFastGeoComponent
 {
 public:
+	FWeakFastGeoComponent() = default;
+
 	FWeakFastGeoComponent(FFastGeoComponent* InComponent)
 	{
 		if (FFastGeoComponentCluster* ComponentCluster = InComponent ? InComponent->GetOwnerComponentCluster() : nullptr)
@@ -59,6 +61,10 @@ public:
 			ComponentClusterWeak = ComponentCluster;
 			ComponentTypeID = InComponent->GetTypeID();
 			ComponentIndex = InComponent->GetComponentIndex();
+		}
+		else
+		{
+			ensure(!InComponent);
 		}
 	}
 

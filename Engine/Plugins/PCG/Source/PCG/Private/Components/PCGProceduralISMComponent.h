@@ -5,6 +5,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "PCGManagedResource.h"
 
+#include "Components/PCGProceduralISMComponentDescriptor.h"
+
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
 #include "InstanceDataSceneProxy.h"
@@ -23,7 +25,6 @@ class UPCGComponent;
 class UPCGManagedProceduralISMComponent;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FPCGContext;
-struct FPCGSoftISMComponentDescriptor;
 struct FPrimitiveSceneDesc;
 struct FPrimitiveSceneProxyDesc;
 
@@ -44,6 +45,8 @@ public:
 	virtual void OnUnregister() override;
 	//~End UActorComponent Interface
 #endif
+
+	void InitFromDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor);
 
 	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
 	int32 GetNumInstances() const { return NumInstances; }
@@ -175,169 +178,6 @@ protected:
 	UE_DEPRECATED(5.6, "Use SetBounds to set world-space bounds instead.")
 	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC", meta = (DeprecatedProperty, DeprecationMessage = "Use SetBounds to set world-space bounds instead."))
 	void SetLocalBounds(const FBox& InWorldBounds) {}
-};
-
-/** Struct that holds properties that can be used to initialize Procedural ISM Components. */
-USTRUCT()
-struct FPCGProceduralISMComponentDescriptor
-{
-	GENERATED_BODY()
-
-public:
-	FPCGProceduralISMComponentDescriptor();
-
-	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FPCGProceduralISMComponentDescriptor() = default;
-	FPCGProceduralISMComponentDescriptor(const FPCGProceduralISMComponentDescriptor&) = default;
-	FPCGProceduralISMComponentDescriptor(FPCGProceduralISMComponentDescriptor&&) = default;
-	FPCGProceduralISMComponentDescriptor& operator=(const FPCGProceduralISMComponentDescriptor&) = default;
-	FPCGProceduralISMComponentDescriptor& operator=(FPCGProceduralISMComponentDescriptor&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	FPCGProceduralISMComponentDescriptor& operator=(const FPCGSoftISMComponentDescriptor& Other);
-
-	virtual void InitComponent(UPCGProceduralISMComponent* InProceduralISMComponent) const;
-
-	virtual void InitFrom(UPCGProceduralISMComponent* InProceduralISMComponent);
-
-	virtual uint32 ComputeHash() const;
-
-	bool operator!=(const FPCGProceduralISMComponentDescriptor& Other) const;
-	bool operator==(const FPCGProceduralISMComponentDescriptor& Other) const;
-
-	friend inline uint32 GetTypeHash(const FPCGProceduralISMComponentDescriptor& Key)
-	{
-		return Key.GetTypeHash();
-	}
-
-	uint32 GetTypeHash() const
-	{
-		if (Hash == 0)
-		{
-			ComputeHash();
-		}
-		return Hash;
-	}
-
-public:
-	UPROPERTY()
-	mutable uint32 Hash = 0;
-
-	UPROPERTY()
-	TSoftObjectPtr<UStaticMesh> StaticMesh = nullptr;
-
-	UPROPERTY()
-	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
-
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> OverlayMaterial;
-
-	UPROPERTY()
-	TArray<TObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
-
-	UPROPERTY()
-	int32 NumInstances;
-
-	UPROPERTY()
-	int32 NumCustomFloats;
-
-	UPROPERTY()
-	FBox WorldBounds;
-
-	UPROPERTY()
-	int32 InstanceMinDrawDistance;
-
-	UPROPERTY()
-	int32 InstanceStartCullDistance;
-
-	UPROPERTY()
-	int32 InstanceEndCullDistance;
-
-	UPROPERTY()
-	TArray<FName> ComponentTags;
-
-	UPROPERTY()
-	TEnumAsByte<EComponentMobility::Type> Mobility;
-		
-	UPROPERTY()
-	ERuntimeVirtualTextureMainPassType VirtualTextureRenderPassType;
-	
-	UPROPERTY()
-	FLightingChannels LightingChannels;
-
-	UPROPERTY()
-	ERendererStencilMask CustomDepthStencilWriteMask;
-
-	UPROPERTY()
-	int32 VirtualTextureCullMips;
-
-	UPROPERTY()
-	int32 TranslucencySortPriority;
-
-	UPROPERTY()
-	int32 CustomDepthStencilValue;
-
-	UPROPERTY()
-	uint8 bVisibleInRayTracing : 1;
-
-	UPROPERTY()
-	int32 RayTracingGroupId;
-
-	UPROPERTY()
-	ERayTracingGroupCullingPriority RayTracingGroupCullingPriority;
-
-	UPROPERTY()
-	uint8 bCastShadow : 1;
-
-	UPROPERTY()
-	uint8 bEmissiveLightSource : 1;
-		
-	UPROPERTY()
-	uint8 bCastDynamicShadow : 1;
-
-	UPROPERTY()
-	uint8 bCastStaticShadow : 1;
-
-	UPROPERTY()
-	uint8 bCastContactShadow : 1;
-
-	UPROPERTY()
-	uint8 bCastShadowAsTwoSided : 1;
-
-	UPROPERTY()
-	uint8 bCastHiddenShadow : 1;
-
-	UPROPERTY()
-	uint8 bReceivesDecals : 1;
-
-	UPROPERTY()
-	uint8 bUseAsOccluder : 1;
-
-	UPROPERTY()
-	uint8 bRenderCustomDepth : 1;
-
-	UPROPERTY()
-	uint8 bEvaluateWorldPositionOffset : 1;
-
-	UPROPERTY()
-	uint8 bReverseCulling : 1;
-
-	UPROPERTY()
-	int32 WorldPositionOffsetDisableDistance;
-
-	UPROPERTY()
-	int32 NanitePixelProgrammableDistance;
-
-	UPROPERTY()
-	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior;
-
-	UPROPERTY()
-	TEnumAsByte<enum EDetailMode> DetailMode;
-
-	UE_DEPRECATED(5.6, "Use WorldBounds instead.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WorldBounds instead."))
-	FBox LocalBounds;
 };
 
 struct FPCGProceduralISMCBuilderParameters

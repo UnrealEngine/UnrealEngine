@@ -127,10 +127,8 @@ public:
 	virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 	//~End IPhysicsBodyInstanceOwnerResolver
 
-#if WITH_EDITOR
 	void OnCreated();
 	void AddComponentCluster(FFastGeoComponentCluster* ComponentCluster);
-#endif
 
 	void InitializeDynamicProperties(bool bInitForPlay = false);
 
@@ -191,8 +189,8 @@ private:
 
 #if WITH_EDITOR
 	void CreateEditorProxyObjects();
-	void CollectAssetReferences();
 #endif
+	void CollectAssetReferences();
 	void SerializeComponentClusters(FArchive& Ar);
 	void RegisterToNavigationSystem();
 	void UnregisterFromNavigationSystem();

@@ -76,6 +76,7 @@ public:
 
 	FFastGeoPrimitiveComponent(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
 	virtual ~FFastGeoPrimitiveComponent() = default;
+	FFastGeoPrimitiveComponent(const FFastGeoPrimitiveComponent& Other);
 
 	TArray<URuntimeVirtualTexture*> const& GetRuntimeVirtualTextures() const { return RuntimeVirtualTextures; }
 	bool IsFirstPersonRelevant() const;

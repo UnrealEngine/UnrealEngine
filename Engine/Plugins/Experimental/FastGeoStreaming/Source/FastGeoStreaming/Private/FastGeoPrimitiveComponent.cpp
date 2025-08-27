@@ -64,6 +64,40 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(int32 InComponentIndex, F
 {
 }
 
+FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveComponent& Other)
+	: FFastGeoComponent(Other)
+	, LocalTransform(Other.LocalTransform)
+	, WorldTransform(Other.WorldTransform)
+	, LocalBounds(Other.LocalBounds)
+	, WorldBounds(Other.WorldBounds)
+	, bIsVisible(Other.bIsVisible)
+	, bStaticWhenNotMoveable(Other.bStaticWhenNotMoveable)
+	, bFillCollisionUnderneathForNavmesh(Other.bFillCollisionUnderneathForNavmesh)
+	, bRasterizeAsFilledConvexVolume(Other.bRasterizeAsFilledConvexVolume)
+	, bCanEverAffectNavigation(Other.bCanEverAffectNavigation)
+	, CustomPrimitiveData(Other.CustomPrimitiveData)
+	, DetailMode(Other.DetailMode)
+	, bHasCustomNavigableGeometry(Other.bHasCustomNavigableGeometry)
+	, BodyInstance(Other.BodyInstance)
+	, RuntimeVirtualTextures(Other.RuntimeVirtualTextures)
+	, BodyInstanceOwner(Other.BodyInstanceOwner)
+	, PrimitiveSceneData(Other.PrimitiveSceneData)
+	, AsyncTermBodyPayload(Other.AsyncTermBodyPayload)
+	, ProxyState(Other.ProxyState)
+	, bRenderStateDirty(Other.bRenderStateDirty)
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	, MaterialPSOPrecacheRequestIDs(Other.MaterialPSOPrecacheRequestIDs)
+	, LatestPSOPrecacheJobSet(Other.LatestPSOPrecacheJobSet)
+#endif
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	LatestPSOPrecacheJobSetCompleted.store(Other.LatestPSOPrecacheJobSetCompleted.load());
+	bPSOPrecacheCalled.store(Other.bPSOPrecacheCalled.load());
+	bPSOPrecacheRequired.store(Other.bPSOPrecacheRequired.load());
+	PSOPrecacheRequestPriority.store(Other.PSOPrecacheRequestPriority.load());
+#endif
+}
+
 void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -288,7 +322,7 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	static FName NAME_FastGeoPrimitiveComponent(TEXT("FastGeoPrimitiveComponent"));
 	SceneProxyDesc.MeshDrawCommandStatsCategory = NAME_FastGeoPrimitiveComponent;
 #endif
-	check(SceneProxyDesc.bIsInstancedStaticMesh == this->IsA<FFastGeoInstancedStaticMeshComponent>());
+	check(SceneProxyDesc.bIsInstancedStaticMesh == (this->IsA<FFastGeoInstancedStaticMeshComponent>() || this->IsA<FFastGeoProceduralISMComponent>()));
 	UpdateVisibility();
 }
 
