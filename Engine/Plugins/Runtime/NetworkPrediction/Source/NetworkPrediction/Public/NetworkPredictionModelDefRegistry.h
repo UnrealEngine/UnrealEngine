@@ -11,12 +11,12 @@
 // This ID is used as indices into the various NP service arrays
 class FNetworkPredictionModelDefRegistry
 {
+	// Declaring this as private to help avoid sidestepping singleton
+	FNetworkPredictionModelDefRegistry() = default;
+	
 public:
 
-	static FNetworkPredictionModelDefRegistry& Get()
-	{
-		return Singleton;
-	}
+	NETWORKPREDICTION_API static FNetworkPredictionModelDefRegistry& Get();
 
 	template<typename ModelDef>
 	void RegisterType()
@@ -38,38 +38,9 @@ public:
 		ModelDefList.Emplace(TypeInfo);
 	}
 
-	void FinalizeTypes()
-	{
-		if (bFinalized)
-		{
-			return;
-		}
-
-		bFinalized = true;
-		ModelDefList.Sort([](const FTypeInfo& LHS, const FTypeInfo& RHS) -> bool
-		{
-			if (LHS.SortPriority == RHS.SortPriority)
-			{
-				UE_LOG(LogNetworkPrediction, Log, TEXT("ModelDefs %s and %s have same sort priority. Using lexical sort as backup"), LHS.Name, RHS.Name);
-				int32 StrCmpResult = FCString::Strcmp(LHS.Name, RHS.Name);
-				npEnsureMsgf(StrCmpResult != 0, TEXT("Duplicate ModelDefs appear to have been registered."));
-				return StrCmpResult > 0;
-			}
-
-			return LHS.SortPriority < RHS.SortPriority; 
-		});
-
-		int32 Count = 1;
-		for (FTypeInfo& TypeInfo : ModelDefList)
-		{
-			*TypeInfo.IDPtr = Count++;
-		}
-	}
+	void FinalizeTypes();
 
 private:
-
-	NETWORKPREDICTION_API static FNetworkPredictionModelDefRegistry Singleton;
-
 	struct FTypeInfo
 	{
 		bool operator==(const FModelDefId* OtherIDPtr) const
