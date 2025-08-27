@@ -106,6 +106,9 @@ struct FGameplayAttribute
 	/** Returns true if this is one of the special attributes defined on the AbilitySystemComponent itself */
 	UE_API bool IsSystemAttribute() const;
 
+	/** Returns whether a property is able to represent a Gameplay Attribute. Does not check whether the property is owned by an attribute set. **/
+	static UE_API bool IsSupportedProperty(const FProperty* Prop);
+
 	/** Returns true if the variable associated with Property is of type FGameplayAttributeData or one of its subclasses */
 	static UE_API bool IsGameplayAttributeDataProperty(const FProperty* Property);
 
@@ -356,10 +359,8 @@ struct FAttributeSetInitterDiscreteLevels : public FAttributeSetInitter
 	UE_API virtual void ApplyAttributeDefault(UAbilitySystemComponent* AbilitySystemComponent, FGameplayAttribute& InAttribute, FName GroupName, int32 Level) const override;
 
 	UE_API virtual TArray<float> GetAttributeSetValues(UClass* AttributeSetClass, FProperty* AttributeProperty, FName GroupName) const override;
+
 private:
-
-	bool IsSupportedProperty(FProperty* Property) const;
-
 	struct FAttributeDefaultValueList
 	{
 		void AddPair(FProperty* InProperty, float InValue)

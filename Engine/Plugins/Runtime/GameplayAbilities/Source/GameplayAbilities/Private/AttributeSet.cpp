@@ -54,23 +54,20 @@ void FGameplayAttributeData::SetBaseValue(float NewValue)
 
 FGameplayAttribute::FGameplayAttribute(FProperty *NewProperty)
 {
-	// we allow numeric properties and gameplay attribute data properties for now
-	// @todo deprecate numeric properties
-	Attribute = CastField<FNumericProperty>(NewProperty);
-	AttributeOwner = nullptr;
-
-	if (!Attribute.Get())
+	if (FGameplayAttribute::IsSupportedProperty(NewProperty))
 	{
-		if (IsGameplayAttributeDataProperty(NewProperty))
-		{
-			Attribute = NewProperty;
-		}
+		Attribute = NewProperty;
+		AttributeOwner = Attribute->GetOwnerStruct();
+		Attribute->GetName(AttributeName);
 	}
-
-	if (Attribute.Get())
+	else
 	{
- 		AttributeOwner = Attribute->GetOwnerStruct();
- 		Attribute->GetName(AttributeName);
+		// Non-null property passed in that's incompatible.
+		ensureMsgf(!NewProperty, TEXT("Tried to construct FGameplayAttribute with invalid property '%s' of type '%s'. Treating as invalid attribute."), *NewProperty->GetName(), *NewProperty->GetClass()->GetName());
+
+		Attribute = nullptr;
+		AttributeOwner = nullptr;
+		AttributeName = "";
 	}
 }
 
@@ -223,6 +220,13 @@ FGameplayAttributeData* FGameplayAttribute::GetGameplayAttributeDataChecked(UAtt
 bool FGameplayAttribute::IsSystemAttribute() const
 {
 	return GetAttributeSetClass()->IsChildOf(UAbilitySystemComponent::StaticClass());
+}
+
+bool FGameplayAttribute::IsSupportedProperty(const FProperty* Property)
+{
+	// FGameplayAttributeData is preferred. Floating point properties are supported for legacy reasons.
+	// @todo: Deprecate numeric properties and only allow FGameplayAttributeData.
+	return Property && (FGameplayAttribute::IsGameplayAttributeDataProperty(Property) || (Property->IsA<FNumericProperty>() && CastField<FNumericProperty>(Property)->IsFloatingPoint()));
 }
 
 bool FGameplayAttribute::IsGameplayAttributeDataProperty(const FProperty* Property)
@@ -411,11 +415,7 @@ void UAttributeSet::GetAttributesFromSetClass(const TSubclassOf<UAttributeSet>& 
 {
 	for (TFieldIterator<FProperty> It(AttributeSetClass); It; ++It)
 	{
-		if (FFloatProperty* FloatProperty = CastField<FFloatProperty>(*It))
-		{
-			Attributes.Add(FGameplayAttribute(FloatProperty));
-		}
-		else if (FGameplayAttribute::IsGameplayAttributeDataProperty(*It))
+		if (FGameplayAttribute::IsSupportedProperty(*It))
 		{
 			Attributes.Add(FGameplayAttribute(*It));
 		}
@@ -620,9 +620,14 @@ void FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData(const TArray<UC
 
 			// Find the FProperty
 			FProperty* Property = FindFProperty<FProperty>(*Set, *AttributeName);
-			if (!IsSupportedProperty(Property))
+			if (!Property)
 			{
-				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %s (row: %s)"), *AttributeName, *RowName);
+				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %s (row: %s): Property not found"), *AttributeName, *RowName);
+				continue;
+			}
+			else if (!FGameplayAttribute::IsSupportedProperty(Property))
+			{
+				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %s (row: %s): Property type '%s' incompatible. Must be FGameplayAttributeData or a floating point type."), *AttributeName, *RowName, *Property->GetClass()->GetName());
 				continue;
 			}
 
@@ -800,10 +805,3 @@ TArray<float> FAttributeSetInitterDiscreteLevels::GetAttributeSetValues(UClass* 
 	}
 	return AttributeSetValues;
 }
-
-
-bool FAttributeSetInitterDiscreteLevels::IsSupportedProperty(FProperty* Property) const
-{
-	return (Property && (CastField<FNumericProperty>(Property) || FGameplayAttribute::IsGameplayAttributeDataProperty(Property)));
-}
-
