@@ -163,7 +163,7 @@ private:
 	FMovieSceneControlRigSpaceBaseKey DefaultValue;
 
 	UPROPERTY()
-	bool bHasDefaultValue;
+	bool bHasDefaultValue = false;
 	
 	friend struct FControlRigSpaceChannelHelpers;
 };
