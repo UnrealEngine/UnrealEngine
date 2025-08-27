@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable, runInAction } from "mobx";
-import { PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TemplateRefData, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TemplateRefData, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
@@ -19,6 +19,7 @@ type BuildHealthQueryParams = {
     templateIds: string[];
     stepNames: string[];
     timeSpanKey: string;
+    includePreflight: boolean;
 };
 
 /**
@@ -85,12 +86,15 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
         const raw = searchParams.get(TIME_SPAN_URL_PARAM);
         return raw ? LZString.decompressFromEncodedURIComponent(raw) ?? "" : "";
     })();
-    
+
     if (!JobHistoryTimeSpans.some(ts => ts.key === timeSpanKey)) {
         timeSpanKey = DEFAULT_JOB_HISTORY_TIME_SPAN.key;
     }
 
-    return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey };
+    // Read from URLSearchParams
+    const includePreflight = (searchParams.get(INCLUDE_PREFLIGHT_PARAM) ? LZString.decompressFromEncodedURIComponent(searchParams.get(INCLUDE_PREFLIGHT_PARAM)!) : "false") === "true";
+
+    return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey, includePreflight };
 }
 
 /**
@@ -103,6 +107,10 @@ export async function loadBuildHealthOptionsFromParams(
     params: BuildHealthQueryParams,
     options: BuildHealthOptionsController,
     handler: BuildHealthDataHandler) {
+
+    runInAction(() => {
+        options.setIncludePreflight(params.includePreflight);
+    })
 
     if (params.timeSpanKey) {
         runInAction(() => {
@@ -201,6 +209,7 @@ export class BuildHealthOptionsState {
     @observable enabledTemplates: Record<string, string> = {};
     @observable enabledSteps: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
+    @observable includePreflight: boolean = false;
 
     // #endregion -- User Selected Options --
 
@@ -353,6 +362,16 @@ export class BuildHealthOptionsController {
     }
 
     /**
+     * Sets whether to filter out preflight jobs, or not.
+     * @param includePreflight True to include preflight job instances, false otherwise.
+     */
+    @action
+    setIncludePreflight(includePreflight: boolean) {
+        this.state.includePreflight = includePreflight;
+        this.setOptionsChanged();
+    }
+
+    /**
       * Clear all the projects tracked by the options.
       * @param cascade Whether to cascade this down to dependent options.
       */
@@ -431,6 +450,7 @@ export class BuildHealthOptionsController {
         const jobs = this.state.stepOutcomeEnabledJobKeys.join(",");
         const steps = this.state.stepOutcomeEnabledStepKeys.join(",");
         const lastTimeRange = this.state.jobHistoryTimeSpan.key.toString();
+        const includePreflight = this.state.includePreflight;
 
         if (!projects.length) return params;
 
@@ -439,6 +459,7 @@ export class BuildHealthOptionsController {
         params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
         params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
         params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
+        params.set(INCLUDE_PREFLIGHT_PARAM, LZString.compressToEncodedURIComponent(String(includePreflight)));
 
         return params;
     }

@@ -79,6 +79,7 @@ export interface StepOutcomeFilters {
     jobs?: string[];
     steps?: string[];
     maxJobCount?: number;
+    includePreflights: boolean;
 }
 
 // #endregion -- API Data Types & Utilities --
@@ -88,7 +89,7 @@ export interface StepOutcomeFilters {
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
 export class StepOutcomeDataHandler extends PollBase {
-    private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,batches,preflightDescription,cancellationReason";
+    private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,batches,preflightCommitId,preflightDescription,cancellationReason";
     private readonly MAX_JOB_COUNT_DEFAULT = 150;
 
     // #region -- Private Members -- 
@@ -181,6 +182,12 @@ export class StepOutcomeDataHandler extends PollBase {
         for (const streamResult of results) {
             // Process all job responses
             for (const jobResponse of streamResult) {
+                // Filter preflights as appropriate
+                if(!this.activeFilter.includePreflights && (jobResponse.preflightChange || jobResponse.preflightDescription ))
+                {
+                    continue;
+                }
+
                 const batchResponses = jobResponse.batches ?? [];
                 for (const batch of batchResponses) {
                     for (const step of batch.steps) {

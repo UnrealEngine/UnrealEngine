@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, IDropdownStyles, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
+import { Checkbox, ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, IDropdownStyles, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
 import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -473,6 +473,7 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
 const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions }) {
     const { hordeClasses } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
+    const [includePreflight, setIncludePreflight] = useState(() => buildHealthOptions.state.includePreflight)
 
     const updateJobHistoryTimeSpan = (_ev, option) => {
         const select = option as TimeSpan;
@@ -480,9 +481,18 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         buildHealthOptions.setJobHistoryTimeSpan(select);
     };
 
+    const updateIncludePreflight = (isChecked) => {
+        setIncludePreflight(isChecked);
+        buildHealthOptions.setIncludePreflight(isChecked);
+    }
+
     useEffect(() => {
         setTimeSpanKey(buildHealthOptions.state.jobHistoryTimeSpan.key);
     }, [buildHealthOptions.state.jobHistoryTimeSpan.key]);
+
+    useEffect(() => {
+        setIncludePreflight(buildHealthOptions.state.includePreflight);
+    }, [buildHealthOptions.state.includePreflight]);
 
     let timeComboWidth = 180;
 
@@ -510,6 +520,13 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                                 buildHealthOptions.synchronizeDerivedKeys();
                             }}
                         />
+                        <TooltipHost content="Include preflights in the job history results, or not.">
+                            <Checkbox
+                                label="Include Preflights"
+                                checked={includePreflight}
+                                onChange={(_, isChecked) => updateIncludePreflight(!!isChecked)}
+                            />
+                        </TooltipHost>
                     </Stack>
                 </Stack>
             </Stack>
@@ -529,12 +546,14 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         streams: buildHealthState.stepOutcomeEnabledStreamKeys,
         jobs: buildHealthState.stepOutcomeEnabledJobKeys,
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
-        jobHistorySpan: { start: buildHealthState.startDate, end: buildHealthState.endDate }
+        jobHistorySpan: { start: buildHealthState.startDate, end: buildHealthState.endDate },
+        includePreflights: buildHealthState.includePreflight
     }), [
         buildHealthState.stepOutcomeEnabledStreamKeys,
         buildHealthState.stepOutcomeEnabledJobKeys,
         buildHealthState.stepOutcomeEnabledStepKeys,
-        { start: buildHealthState.startDate, end: buildHealthState.endDate }
+        { start: buildHealthState.startDate, end: buildHealthState.endDate },
+        buildHealthState.includePreflight
     ]);
 
     return (
