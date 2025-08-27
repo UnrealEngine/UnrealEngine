@@ -503,7 +503,7 @@ void FAnimNextModuleInstance::Trace()
 
 const UAnimNextModule* FAnimNextModuleInstance::GetModule() const
 {
-	return CastChecked<UAnimNextModule>(Asset);
+	return CastChecked<UAnimNextModule>(Asset, ECastCheckedType::NullAllowed);
 }
 
 #if WITH_EDITOR

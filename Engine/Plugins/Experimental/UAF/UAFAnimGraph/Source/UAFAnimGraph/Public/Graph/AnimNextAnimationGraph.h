@@ -94,6 +94,9 @@ public:
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	UE_API virtual void BeginDestroy() override;
+#endif
 #if WITH_EDITORONLY_DATA
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif
@@ -106,6 +109,10 @@ public:
 private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise
 	UE_API bool LoadFromArchiveBuffer(const TArray<uint8>& SharedDataArchiveBuffer);
+
+#if WITH_EDITOR
+	void OnPreForceDeleteObjects(const TArray<UObject*>& ObjectsToDelete);
+#endif
 
 #if WITH_EDITORONLY_DATA
 	// During graph compilation, if we have existing graph instances, we freeze them by releasing their memory before thawing them

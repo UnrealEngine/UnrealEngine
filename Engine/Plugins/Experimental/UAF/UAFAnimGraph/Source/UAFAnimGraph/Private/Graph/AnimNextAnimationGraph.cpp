@@ -20,7 +20,8 @@
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 #include "RigVMBlueprintGeneratedClass.h"
 
-#if WITH_EDITOR	
+#if WITH_EDITOR
+#include "Editor.h"
 #include "Engine/ExternalAssetDependencyGatherer.h"
 REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UAnimNextAnimationGraph);
 #endif // WITH_EDITOR
@@ -33,6 +34,13 @@ UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& Objec
 	: Super(ObjectInitializer)
 {
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
+
+#if WITH_EDITOR
+	if (!IsTemplate())
+	{
+		FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UAnimNextAnimationGraph::OnPreForceDeleteObjects);
+	}
+#endif
 }
 
 TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams) const
@@ -98,6 +106,18 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(con
 
 	return InstanceImpl;
 }
+
+#if WITH_EDITOR
+void UAnimNextAnimationGraph::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (!IsTemplate())
+	{
+		FEditorDelegates::OnPreForceDeleteObjects.RemoveAll(this);
+	}
+}
+#endif
 
 void UAnimNextAnimationGraph::Serialize(FArchive& Ar)
 {
@@ -205,6 +225,25 @@ bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InShare
 		return false;
 	}
 }
+
+#if WITH_EDITOR
+void UAnimNextAnimationGraph::OnPreForceDeleteObjects(const TArray<UObject*>& ObjectsToDelete)
+{
+	if (!ObjectsToDelete.Contains(this))
+	{
+		// Not deleting this graph instance
+		return;
+	}
+
+	FScopeLock Lock(&GraphInstancesLock);
+
+	TSet<FAnimNextGraphInstance*> GraphInstancesCopy = GraphInstances;
+	for (FAnimNextGraphInstance* GraphInstance : GraphInstancesCopy)
+	{
+		GraphInstance->Release();
+	}
+}
+#endif
 
 #if WITH_EDITORONLY_DATA
 void UAnimNextAnimationGraph::FreezeGraphInstances()

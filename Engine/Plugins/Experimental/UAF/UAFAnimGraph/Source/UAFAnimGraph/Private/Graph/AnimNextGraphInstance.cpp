@@ -59,7 +59,7 @@ bool FAnimNextGraphInstance::IsValid() const
 
 const UAnimNextAnimationGraph* FAnimNextGraphInstance::GetAnimationGraph() const
 {
-	return CastChecked<UAnimNextAnimationGraph>(Asset);
+	return CastChecked<UAnimNextAnimationGraph>(Asset, ECastCheckedType::NullAllowed);
 }
 
 FName FAnimNextGraphInstance::GetEntryPoint() const
