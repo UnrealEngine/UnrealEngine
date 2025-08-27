@@ -1109,7 +1109,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
 	}
 
-	UMovieScene* MovieScene = SequenceAsset->GetMovieScene();
+	UMovieScene* MovieScene = SequenceAsset ? SequenceAsset->GetMovieScene() : nullptr;
 	if (MovieScene)
 	{
 		MovieScene->SetClockSource(CachedClockSource);
