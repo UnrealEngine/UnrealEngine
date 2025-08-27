@@ -272,14 +272,6 @@ void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailL
 
 	ImportExportCategory.AddProperty(PropertyHandle_ExportEditLayer).Visibility(MakeAttributeLambda([this]()
 	{
-		if (ULandscapeInfo* LandscapeInfo = GetEditorMode()->CurrentToolTarget.LandscapeInfo.Get())
-		{
-			if (!LandscapeInfo->CanHaveLayersContent())
-			{
-				return EVisibility::Collapsed;
-			}
-		}
-
 		return FLandscapeEditorDetailCustomization_ImportExport::GetImportExportVisibility(false);
 	}));
 

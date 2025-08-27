@@ -220,10 +220,7 @@ void FEdModeLandscape::UpdateToolModes()
 	ToolMode_Manage->ValidTools.Add(TEXT("ResizeLandscape"));
 	ToolMode_Manage->ValidTools.Add(TEXT("Splines"));
 	ToolMode_Manage->ValidTools.Add(TEXT("ImportExport"));
-	if (CanHaveLandscapeLayersContent())
-	{
-		ToolMode_Manage->ValidTools.Add(TEXT("BlueprintBrush"));
-	}
+	ToolMode_Manage->ValidTools.Add(TEXT("BlueprintBrush"));
 	
 	// Restore
 	FName* PreviousToolName = PreviousTools.Find(ToolMode_Manage->ToolModeName);
@@ -235,10 +232,7 @@ void FEdModeLandscape::UpdateToolModes()
 
 	FLandscapeToolMode* ToolMode_Sculpt = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Sculpt"), ELandscapeToolTargetTypeFlags::Heightmap | ELandscapeToolTargetTypeFlags::Visibility);
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Sculpt"));
-	if (CanHaveLandscapeLayersContent())
-	{
-		ToolMode_Sculpt->ValidTools.Add(TEXT("Erase"));
-	}
+	ToolMode_Sculpt->ValidTools.Add(TEXT("Erase"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Smooth"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Flatten"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Ramp"));
@@ -289,12 +283,6 @@ TSharedRef<FUICommandList> FEdModeLandscape::GetUICommandList() const
 {
 	check(Toolkit.IsValid());
 	return Toolkit->GetToolkitCommands();
-}
-
-void FEdModeLandscape::OnCanHaveLayersContentChanged()
-{
-	RefreshDetailPanel();
-	UpdateToolModes();
 }
 
 void FEdModeLandscape::PostUpdateLayerContent()
@@ -348,7 +336,7 @@ void FEdModeLandscape::SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo)
 
 			// Only update the selected edit layer index for the initial landscape, 
 			// this avoids setting the last saved index to 0 when switching between existing landscapes
-			if (bIsInitialLandscapeInfo && CanHaveLandscapeLayersContent())
+			if (bIsInitialLandscapeInfo)
 			{
 				SetSelectedEditLayer(0);
 			}
@@ -506,11 +494,8 @@ void FEdModeLandscape::Enter()
 		if (ALandscape* Landscape = GetLandscape())
 		{
 			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
-			if (Landscape->HasLayersContent())
-			{
-				Landscape->RequestSplineLayerUpdate();
-				Landscape->RequestLayersContentUpdateForceAll();
-			}
+			Landscape->RequestSplineLayerUpdate();
+			Landscape->RequestLayersContentUpdateForceAll();
 		}
 	}
 
@@ -2500,6 +2485,7 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 			FName CurrentToolName = CurrentTool != nullptr ? CurrentTool->GetToolName() : FName();
 			SetLandscapeInfo(LandscapeList[0].Info);
 			CurrentIndex = 0;
+			SetSelectedEditLayer(0);
 
 			UpdateLayerUsageInformation();
 						
@@ -2516,10 +2502,6 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 			SetCurrentTool("NewLandscape");
 		}
 	}
-	else if (!HasValidLandscapeEditLayerSelection())
-	{
-		SetSelectedEditLayer(0);
-	}
 
 	if (!CanEditCurrentTarget())
 	{
@@ -2533,11 +2515,6 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 bool FEdModeLandscape::IsGridBased() const
 {
 	return GetWorld()->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
-}
-
-bool FEdModeLandscape::HasValidLandscapeEditLayerSelection() const
-{
-	return !CanHaveLandscapeLayersContent() || GetCurrentEditLayerConst();
 }
 
 void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& InLandscapeInfo)
@@ -2594,20 +2571,16 @@ bool FEdModeLandscape::CanEditCurrentTarget(FText* Reason) const
 	{
 		if (!Proxy)
 		{
-            LocalReason = NSLOCTEXT("UnrealEd", "LandscapeNotFound", "No Landscape found.");
-			return false;
-		}
-		
-		if (Proxy->HasLayersContent())
-		{
-			LocalReason = NSLOCTEXT("UnrealEd", "LandscapeActorNotLoaded", "Landscape actor is not loaded. It is needed to do layer editing.");
+           		LocalReason = NSLOCTEXT("UnrealEd", "LandscapeNotFound", "No Landscape found.");
 			return false;
 		}
 
+		LocalReason = NSLOCTEXT("UnrealEd", "LandscapeActorNotLoaded", "Landscape actor is not loaded. An edit layer landscape is required for editing.");
+		return false;
 	}
 	
 	// To edit a Landscape with layers all components need to be registered
-	if(Proxy && Proxy->HasLayersContent() && !CurrentToolTarget.LandscapeInfo->AreAllComponentsRegistered())
+	if(Proxy && !CurrentToolTarget.LandscapeInfo->AreAllComponentsRegistered())
 	{
 		LocalReason = NSLOCTEXT("UnrealEd", "LandscapeMissingComponents", "Landscape has some unregistered components (hidden levels).");
 		return false;
@@ -2822,11 +2795,6 @@ void FEdModeLandscape::OnLandscapeMaterialChangedDelegate(ALandscapeProxy* InPro
 void FEdModeLandscape::RequestUpdateLayerUsageInformation()
 {
 	bNeedsUpdateLayerUsageInformation = true;
-
-	if (CurrentToolTarget.LandscapeInfo.IsValid() && !CurrentToolTarget.LandscapeInfo->CanHaveLayersContent())
-	{
-		UpdateLayerUsageInformation(); // do it synchronously when not in edit layers mode
-	}
 }
 
 void FEdModeLandscape::UpdateLayerUsageInformation(TWeakObjectPtr<ULandscapeLayerInfoObject>* LayerInfoObjectThatChanged)
@@ -3724,51 +3692,38 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 					}
 				};
 
-				if (HasLandscapeLayersContent())
+				int32 HeightCount = 0;
+
+				for (const ULandscapeEditLayerBase* OldEditLayer : OldLandscape->GetEditLayersConst())
 				{
-					int32 HeightCount = 0;
+					FScopedSetLandscapeEditingLayer Scope(OldLandscape, OldEditLayer->GetGuid());
 
-					for (const ULandscapeEditLayerBase* OldEditLayer : OldLandscape->GetEditLayersConst())
-					{
-						FScopedSetLandscapeEditingLayer Scope(OldLandscape, OldEditLayer->GetGuid());
-
-						TArray<uint16> HeightData;
-						TArray<FLandscapeImportLayerInfo> ImportMaterialLayerInfos;
-
-						ExtractHeightmapWeightmapContent(HeightData, ImportMaterialLayerInfos);
-
-						HeightCount = FMath::Max(HeightCount, HeightData.Num());
-						HeightDataPerLayers.Add(OldEditLayer->GetGuid(), MoveTemp(HeightData));
-						ImportMaterialLayerInfosPerLayers.Add(OldEditLayer->GetGuid(), MoveTemp(ImportMaterialLayerInfos));
-					}
-
-					TArray<uint16> DefaultHeightData;
-					DefaultHeightData.AddUninitialized(HeightCount);
-
-					uint16 DefaultValue = LandscapeDataAccess::GetTexHeight(0.f);
-
-					// Initialize blank heightmap data
-					for (int32 i = 0; i < DefaultHeightData.Num(); i++)
-					{
-						DefaultHeightData[i] = DefaultValue;
-					}
-
-					HeightDataPerLayers.Add(FGuid(), DefaultHeightData);
-
-					TArray<FLandscapeImportLayerInfo> EmptyImportLayer;
-					ImportMaterialLayerInfosPerLayers.Add(FGuid(), EmptyImportLayer);
-				}
-				else
-				{
 					TArray<uint16> HeightData;
 					TArray<FLandscapeImportLayerInfo> ImportMaterialLayerInfos;
 
 					ExtractHeightmapWeightmapContent(HeightData, ImportMaterialLayerInfos);
 
-					HeightDataPerLayers.Add(FGuid(), MoveTemp(HeightData));
-					ImportMaterialLayerInfosPerLayers.Add(FGuid(), MoveTemp(ImportMaterialLayerInfos));
+					HeightCount = FMath::Max(HeightCount, HeightData.Num());
+					HeightDataPerLayers.Add(OldEditLayer->GetGuid(), MoveTemp(HeightData));
+					ImportMaterialLayerInfosPerLayers.Add(OldEditLayer->GetGuid(), MoveTemp(ImportMaterialLayerInfos));
 				}
 
+				TArray<uint16> DefaultHeightData;
+				DefaultHeightData.AddUninitialized(HeightCount);
+
+				uint16 DefaultValue = LandscapeDataAccess::GetTexHeight(0.f);
+
+				// Initialize blank heightmap data
+				for (int32 i = 0; i < DefaultHeightData.Num(); i++)
+				{
+					DefaultHeightData[i] = DefaultValue;
+				}
+
+				HeightDataPerLayers.Add(FGuid(), DefaultHeightData);
+
+				TArray<FLandscapeImportLayerInfo> EmptyImportLayer;
+				ImportMaterialLayerInfosPerLayers.Add(FGuid(), EmptyImportLayer);
+				
 				if (!bResample)
 				{
 					NewMinX = 0;
@@ -3784,7 +3739,6 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.OverrideLevel = OldLandscape->GetLevel();
 			NewLandscape = OldLandscape->GetWorld()->SpawnActor<ALandscape>(Location, OldLandscape->GetActorRotation(), SpawnParams);
-			NewLandscape->bCanHaveLayersContent = OldLandscape->bCanHaveLayersContent;
 			NewLandscape->bAreNewLandscapeActorsSpatiallyLoaded = OldLandscape->bAreNewLandscapeActorsSpatiallyLoaded;
 			NewLandscape->bIncludeGridSizeInNameForLandscapeActors = OldLandscape->bIncludeGridSizeInNameForLandscapeActors;
 			NewLandscape->bUseGeneratedLandscapeSplineMeshesActors = OldLandscape->bUseGeneratedLandscapeSplineMeshesActors;
@@ -3804,10 +3758,7 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
  			NewLandscape->SetLandscapeGuid(FGuid(), /* bValidateGuid= */ false);
 
 			TArrayView<const FLandscapeLayer> LandscapeLayers;
-			if (CanHaveLandscapeLayersContent())
-			{
-				LandscapeLayers = OldLandscape->GetLayersConst();
-			} 
+			LandscapeLayers = OldLandscape->GetLayersConst();
 			NewLandscape->Import(FGuid::NewGuid(), NewMinX, NewMinY, NewMaxX, NewMaxY, NumSubsections, SubsectionSizeQuads, HeightDataPerLayers, *OldLandscape->ReimportHeightmapFilePath, ImportMaterialLayerInfosPerLayers, ELandscapeImportAlphamapType::Additive, LandscapeLayers);
 
 			ULandscapeInfo* NewLandscapeInfo = NewLandscape->GetLandscapeInfo();
@@ -3989,21 +3940,9 @@ ELandscapeEditingState FEdModeLandscape::GetEditingState() const
 	return ELandscapeEditingState::Enabled;
 }
 
-bool FEdModeLandscape::CanHaveLandscapeLayersContent() const
-{
-	ALandscape* Landscape = GetLandscape();
-	return Landscape != nullptr ? Landscape->CanHaveLayersContent() : false;
-}
-
-bool FEdModeLandscape::HasLandscapeLayersContent() const
-{
-	ALandscape* Landscape = GetLandscape();	
-	return Landscape != nullptr ? Landscape->HasLayersContent() : false;
-}
-
 bool FEdModeLandscape::HasSplinesEditLayer() const
 {
-	if (ALandscape* Landscape = GetLandscape(); Landscape != nullptr && CanHaveLandscapeLayersContent())
+	if (ALandscape* Landscape = GetLandscape(); Landscape != nullptr)
 	{
 		const ULandscapeEditLayerBase* SplinesLayer = Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
 		return SplinesLayer != nullptr;
@@ -4025,9 +3964,7 @@ void FEdModeLandscape::SetSelectedEditLayer(int32 InLayerIndex)
 		Landscape->SetSelectedEditLayerIndex(InLayerIndex);
 		const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(InLayerIndex);
 
-		if (Landscape->HasLayersContent() 
-			&& ensure(EditLayer)
-			&& EditLayer->IsA<ULandscapeEditLayerSplines>())
+		if (EditLayer && EditLayer->IsA<ULandscapeEditLayerSplines>())
 		{
 			SetCurrentToolMode("ToolMode_Manage", false);
 			SetCurrentTool(FName("Splines"));
@@ -4167,7 +4104,7 @@ const ULandscapeEditLayerBase* FEdModeLandscape::GetCurrentEditLayerConst() cons
 
 void FEdModeLandscape::AutoUpdateDirtyLandscapeSplines()
 {
-	if (HasLandscapeLayersContent() && GEditor->IsTransactionActive())
+	if (GEditor->IsTransactionActive())
 	{
 		// Only auto-update if a layer is reserved for landscape splines
 		ALandscape* Landscape = GetLandscape();
@@ -4181,67 +4118,64 @@ void FEdModeLandscape::AutoUpdateDirtyLandscapeSplines()
 
 bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const ULandscapeEditLayerBase* InLayer /*= nullptr*/)
 {
-	if (CanHaveLandscapeLayersContent())
+	ALandscape* Landscape = GetLandscape();
+	const ULandscapeEditLayerBase* TargetLayer = InLayer ? InLayer : GetCurrentEditLayerConst();
+	if (!TargetLayer)
 	{
-		ALandscape* Landscape = GetLandscape();
-		const ULandscapeEditLayerBase* TargetLayer = InLayer ? InLayer : GetCurrentEditLayerConst();
-		if (!TargetLayer)
+		if (Reason)
 		{
-			if (Reason)
-			{
-				*Reason = NSLOCTEXT("UnrealEd", "LandscapeInvalidLayer", "No layer selected. You must first chose a layer to work on.");
-			}
-			return false;
+			*Reason = NSLOCTEXT("UnrealEd", "LandscapeInvalidLayer", "No layer selected. You must first chose a layer to work on.");
 		}
+		return false;
+	}
 
-		check(TargetLayer != nullptr);
-		if (!TargetLayer->IsVisible())
+	check(TargetLayer != nullptr);
+	if (!TargetLayer->IsVisible())
+	{
+		if (Reason)
 		{
-			if (Reason)
-			{
-				*Reason = NSLOCTEXT("UnrealEd", "LandscapeLayerHidden", "Painting or sculpting in a hidden layer is not allowed.");
-			}
-			return false;
+			*Reason = NSLOCTEXT("UnrealEd", "LandscapeLayerHidden", "Painting or sculpting in a hidden layer is not allowed.");
 		}
-		else if (TargetLayer->IsLocked())
+		return false;
+	}
+	else if (TargetLayer->IsLocked())
+	{
+		if (Reason)
 		{
-			if (Reason)
-			{
-				*Reason = NSLOCTEXT("UnrealEd", "LandscapeLayerLocked", "This layer is locked. You must unlock it before you can work on this layer.");
-			}
-			return false;
+			*Reason = NSLOCTEXT("UnrealEd", "LandscapeLayerLocked", "This layer is locked. You must unlock it before you can work on this layer.");
 		}
-		else if (CurrentTool)
+		return false;
+	}
+	else if (CurrentTool)
+	{
+		// Special case for the splines tool, which is supported on the splines layer : 
+		if (CurrentTool != (FLandscapeTool*)SplinesTool)
 		{
-			// Special case for the splines tool, which is supported on the splines layer : 
-			if (CurrentTool != (FLandscapeTool*)SplinesTool)
-			{
-				if (Landscape && (TargetLayer == Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass())))
-				{
-					if (Reason)
-					{
-						*Reason = NSLOCTEXT("UnrealEd", "LandscapeLayerReservedForSplines", "This layer is reserved for Landscape Splines.");
-					}
-					return false;
-				}
-
-				if (!TargetLayer->SupportsEditingTools())
-				{
-					if (Reason)
-					{
-						*Reason = FText::Format(NSLOCTEXT("UnrealEd", "LandscapeLayerEditLayerDoesntSupportEditing", "This layer's type ({0}) doesn't support direct editing."), TargetLayer->GetClass()->GetDisplayNameText());
-					}
-					return false;
-				}
-			}
-			if (CurrentTool->GetToolName() == FName("Retopologize"))
+			if (Landscape && (TargetLayer == Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass())))
 			{
 				if (Reason)
 				{
-					*Reason = FText::Format(NSLOCTEXT("UnrealEd", "LandscapeLayersNoSupportForRetopologize", "{0} Tool is not available with the Landscape Edit Layer System and will be entirely deprecated for all landscape types in UE5.6."), CurrentTool->GetDisplayName());
+					*Reason = NSLOCTEXT("UnrealEd", "LandscapeLayerReservedForSplines", "This layer is reserved for Landscape Splines.");
 				}
 				return false;
 			}
+
+			if (!TargetLayer->SupportsEditingTools())
+			{
+				if (Reason)
+				{
+					*Reason = FText::Format(NSLOCTEXT("UnrealEd", "LandscapeLayerEditLayerDoesntSupportEditing", "This layer's type ({0}) doesn't support direct editing."), TargetLayer->GetClass()->GetDisplayNameText());
+				}
+				return false;
+			}
+		}
+		if (CurrentTool->GetToolName() == FName("Retopologize"))
+		{
+			if (Reason)
+			{
+				*Reason = FText::Format(NSLOCTEXT("UnrealEd", "LandscapeLayersNoSupportForRetopologize", "{0} Tool is not available with the Landscape Edit Layer System and will be entirely deprecated for all landscape types in UE5.7."), CurrentTool->GetDisplayName());
+			}
+			return false;
 		}
 	}
 
@@ -4274,20 +4208,9 @@ bool FEdModeLandscape::CanEditTargetLayer(FText* Reason /*=nullptr*/, const ULan
 
 void FEdModeLandscape::UpdateLandscapeSplines(bool bUpdateOnlySelected /* = false*/)
 {
-	if (HasLandscapeLayersContent())
+	if (ALandscape* Landscape = GetLandscape())
 	{
-		ALandscape* Landscape = GetLandscape();
-		if (Landscape)
-		{
-			Landscape->UpdateLandscapeSplines(GetCurrentLayerGuid(), bUpdateOnlySelected);
-		}
-	}
-	else
-	{
-		if (CurrentToolTarget.LandscapeInfo.IsValid())
-		{
-			CurrentToolTarget.LandscapeInfo->ApplySplines(bUpdateOnlySelected);
-		}
+		Landscape->UpdateLandscapeSplines(GetCurrentLayerGuid(), bUpdateOnlySelected);
 	}
 }
 

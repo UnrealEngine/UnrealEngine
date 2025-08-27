@@ -451,66 +451,9 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 			}
 												
 			Component->RequestHeightmapUpdate();
-			if (!Component->GetLandscapeProxy()->HasLayersContent())
-			{
-				// See if we need to adjust the bounds. Note we never shrink the bounding box at this point
-				bool bUpdateBoxSphereBounds = false;
-
-				if (InUpdateBounds)
-				{
-					float MinLocalZ = LandscapeDataAccess::GetLocalHeight(MinHeight);
-					float MaxLocalZ = LandscapeDataAccess::GetLocalHeight(MaxHeight);
-
-					if (MinLocalZ < Component->CachedLocalBox.Min.Z)
-					{
-						Component->CachedLocalBox.Min.Z = MinLocalZ;
-						bUpdateBoxSphereBounds = true;
-					}
-					if (MaxLocalZ > Component->CachedLocalBox.Max.Z)
-					{
-						Component->CachedLocalBox.Max.Z = MaxLocalZ;
-						bUpdateBoxSphereBounds = true;
-					}
-
-					if (bUpdateBoxSphereBounds)
-					{
-						Component->UpdateComponentToWorld();
-					}
-				}
-
-				// Update mipmaps
-
-				// Work out how many mips should be calculated directly from one component's data.
-				// The remaining mips are calculated on a per texture basis.
-				// eg if subsection is 7x7 quads, we need one 3 mips total: (8x8, 4x4, 2x2 verts)
-				if (InGenerateMips)
-				{
-					int32 BaseNumMips = FMath::CeilLogTwo(SubsectionSizeQuads + 1);
-					TArray<FColor*> MipData;
-					MipData.AddUninitialized(BaseNumMips);
-					MipData[0] = HeightmapTextureData;
-					for (int32 MipIdx = 1; MipIdx < BaseNumMips; MipIdx++)
-					{
-						MipData[MipIdx] = (FColor*)TexDataInfo->GetMipData(MipIdx);
-					}
-					Component->GenerateHeightmapMips(MipData, ComponentX1, ComponentY1, ComponentX2, ComponentY2, TexDataInfo);
-
-					if (InUpdateCollision)
-					{
-						// Update collision
-						Component->UpdateCollisionHeightData(
-							MipData[Component->CollisionMipLevel],
-							Component->SimpleCollisionMipLevel > Component->CollisionMipLevel ? MipData[Component->SimpleCollisionMipLevel] : nullptr,
-							ComponentX1, ComponentY1, ComponentX2, ComponentY2, bUpdateBoxSphereBounds,
-							XYOffsetMipData);
-					}
-				}
-			}
-			else
-			{
-				// In Layer, cumulate dirty collision region (will be used next time UpdateCollisionHeightData is called)
-				Component->UpdateDirtyCollisionHeightData(FIntRect(ComponentX1, ComponentY1, ComponentX2, ComponentY2));
-			}
+			// In Edit Layer based landscapes, cumulate dirty collision region (will be used next time UpdateCollisionHeightData is called)
+			Component->UpdateDirtyCollisionHeightData(FIntRect(ComponentX1, ComponentY1, ComponentX2, ComponentY2));
+			
 		}
 	}
 
@@ -1802,41 +1745,7 @@ void ULandscapeComponent::DeleteLayerInternal(ULandscapeLayerInfoObject* LayerIn
 		}
 	}
 
-	// Update the shaders for this component
-	if (!Component->GetLandscapeProxy()->HasLayersContent())
-	{
-		Component->UpdateMaterialInstances();
-		Component->EditToolRenderData.UpdateDebugColorMaterial(Component);
-		Component->UpdateEditToolRenderData();
-	}
 	Component->RequestWeightmapUpdate();
-	
-	// Update dominant layer info stored in collision component
-	if (!Component->GetLandscapeProxy()->HasLayersContent())
-	{
-		TArray<FColor*> CollisionWeightmapMipData;
-		for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-		{
-			CollisionWeightmapMipData.Add((FColor*)LandscapeEdit.GetTextureDataInfo(ComponentWeightmapTextures[WeightmapIdx])->GetMipData(Component->CollisionMipLevel));
-		}
-		TArray<FColor*> SimpleCollisionWeightmapMipData;
-		if (Component->SimpleCollisionMipLevel > Component->CollisionMipLevel)
-		{
-			for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-			{
-				SimpleCollisionWeightmapMipData.Add((FColor*)LandscapeEdit.GetTextureDataInfo(ComponentWeightmapTextures[WeightmapIdx])->GetMipData(Component->SimpleCollisionMipLevel));
-			}
-		}
-		Component->UpdateCollisionLayerData(
-			CollisionWeightmapMipData.GetData(),
-			Component->SimpleCollisionMipLevel > Component->CollisionMipLevel ? SimpleCollisionWeightmapMipData.GetData() : nullptr);
-
-		ULandscapeHeightfieldCollisionComponent* LocalCollisionComponent = Component->GetCollisionComponent();
-		if (LocalCollisionComponent)
-		{
-			LocalCollisionComponent->RecreateCollision();
-		}
-	}
 }
 
 void FLandscapeEditDataInterface::DeleteLayer(ULandscapeLayerInfoObject* LayerInfo)
@@ -1852,7 +1761,7 @@ void FLandscapeEditDataInterface::DeleteLayer(ULandscapeLayerInfoObject* LayerIn
 		Component->DeleteLayerInternal(LayerInfo, *this, GetEditLayer());
 	}
 
-	if (LandscapeInfo->LandscapeActor.IsValid() && LandscapeInfo->LandscapeActor->HasLayersContent())
+	if (LandscapeInfo->LandscapeActor.IsValid())
 	{
 		LandscapeInfo->LandscapeActor->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All);
 	}
@@ -2019,42 +1928,7 @@ void ULandscapeComponent::FillLayer(ULandscapeLayerInfoObject* LayerInfo, FLands
 		}
 	}
 
-	// Update the shaders for this component
-	if (!Component->GetLandscapeProxy()->HasLayersContent())
-	{
-		Component->InvalidateLightingCache();
-		Component->UpdateMaterialInstances();
-		Component->EditToolRenderData.UpdateDebugColorMaterial(Component);
-		Component->UpdateEditToolRenderData();
-	}
 	Component->RequestWeightmapUpdate();
-
-	// Update dominant layer info stored in collision component
-	if (!Component->GetLandscapeProxy()->HasLayersContent())
-	{
-		TArray<FColor*> CollisionWeightmapMipData;
-		for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-		{
-			CollisionWeightmapMipData.Add((FColor*)LandscapeEdit.GetTextureDataInfo(ComponentWeightmapTextures[WeightmapIdx])->GetMipData(Component->CollisionMipLevel));
-		}
-		TArray<FColor*> SimpleCollisionWeightmapMipData;
-		if (Component->SimpleCollisionMipLevel > Component->CollisionMipLevel)
-		{
-			for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-			{
-				SimpleCollisionWeightmapMipData.Add((FColor*)LandscapeEdit.GetTextureDataInfo(ComponentWeightmapTextures[WeightmapIdx])->GetMipData(Component->SimpleCollisionMipLevel));
-			}
-		}
-		Component->UpdateCollisionLayerData(
-			CollisionWeightmapMipData.GetData(),
-			Component->SimpleCollisionMipLevel > Component->CollisionMipLevel ? SimpleCollisionWeightmapMipData.GetData() : nullptr);
-
-		ULandscapeHeightfieldCollisionComponent* LocalCollisionComponent = Component->GetCollisionComponent();
-		if (LocalCollisionComponent)
-		{
-			LocalCollisionComponent->RecreateCollision();
-		}
-	}
 
 	Proxy->ValidateProxyLayersWeightmapUsage();
 }
@@ -2105,7 +1979,7 @@ void FLandscapeEditDataInterface::FillLayer(ULandscapeLayerInfoObject* LayerInfo
 		}
 	}
 
-	if (LandscapeInfo->LandscapeActor.IsValid() && LandscapeInfo->LandscapeActor->HasLayersContent())
+	if (LandscapeInfo->LandscapeActor.IsValid())
 	{
 		LandscapeInfo->LandscapeActor->RequestLayersContentUpdateForceAll();
 	}
@@ -2302,46 +2176,9 @@ void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLa
 
 		// Remove the layer
 		ComponentWeightmapLayerAllocations.RemoveAt(FromLayerIdx);
-
-		if (!GetLandscapeProxy()->HasLayersContent())
-		{
-			// Update the shaders for this component
-			UpdateMaterialInstances();
-
-			EditToolRenderData.UpdateDebugColorMaterial(this);
-			UpdateEditToolRenderData();
-		}
 	}
 
 	RequestWeightmapUpdate();
-
-	if (!LandscapeEdit.HasLandscapeLayersContent())
-	{
-		// Update dominant layer info stored in collision component
-		TArray<FColor*> CollisionWeightmapMipData;
-		for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-		{
-			CollisionWeightmapMipData.Add((FColor*)LandscapeEdit.GetTextureDataInfo(ComponentWeightmapTextures[WeightmapIdx])->GetMipData(CollisionMipLevel));
-		}
-		TArray<FColor*> SimpleCollisionWeightmapMipData;
-		if (SimpleCollisionMipLevel > CollisionMipLevel)
-		{
-			for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-			{
-				SimpleCollisionWeightmapMipData.Add((FColor*)LandscapeEdit.GetTextureDataInfo(ComponentWeightmapTextures[WeightmapIdx])->GetMipData(SimpleCollisionMipLevel));
-			}
-		}
-		UpdateCollisionLayerData(
-			CollisionWeightmapMipData.GetData(),
-			SimpleCollisionMipLevel > CollisionMipLevel ? SimpleCollisionWeightmapMipData.GetData() : nullptr);
-
-
-		if(ULandscapeHeightfieldCollisionComponent* CollisionComp = GetCollisionComponent())
-		{
-			CollisionComp->RecreateCollision();
-		}
-	}
-
 	GetLandscapeProxy()->ValidateProxyLayersWeightmapUsage();
 }
 
@@ -2358,7 +2195,7 @@ void FLandscapeEditDataInterface::ReplaceLayer(ULandscapeLayerInfoObject* FromLa
 		}
 	};
 
-	if (LandscapeInfo->LandscapeActor.IsValid() && LandscapeInfo->LandscapeActor->HasLayersContent())
+	if (LandscapeInfo->LandscapeActor.IsValid())
 	{
 		LandscapeInfo->LandscapeActor->Modify(GetShouldDirtyPackage());
 		LandscapeInfo->LandscapeActor->ReplaceLayerSubstractiveBlendStatus(FromLayerInfo, ToLayerInfo, GetShouldDirtyPackage());
@@ -2878,13 +2715,6 @@ void FLandscapeEditDataInterface::SetAlphaData(ULandscapeLayerInfoObject* const 
 				UpdateLayerIdx = ComponentWeightmapLayerAllocations.Num();
 				new (ComponentWeightmapLayerAllocations) FWeightmapLayerAllocationInfo(LayerInfo);
 				Component->ReallocateWeightmaps(/*DataInterface =*/this, GetEditLayer(), /*bInSaveToTransactionBuffer = */true, /*bool bInForceReallocate = */false, /*InTargetProxy = */nullptr, /*InRestrictSharingToComponents = */nullptr);
-
-				if (!Component->GetLandscapeProxy()->HasLayersContent())
-				{
-					Component->UpdateMaterialInstances();
-					Component->EditToolRenderData.UpdateDebugColorMaterial(Component);
-					Component->UpdateEditToolRenderData();
-				}
 				Component->RequestWeightmapUpdate();
 			}
 
@@ -3160,46 +2990,6 @@ void FLandscapeEditDataInterface::SetAlphaData(ULandscapeLayerInfoObject* const 
 				}
 			}
 
-			if (!Component->GetLandscapeProxy()->HasLayersContent())
-			{
-				// Update mipmaps
-				CollisionWeightmapMipData.Reset();
-				CollisionWeightmapMipData.AddUninitialized(ComponentWeightmapTextures.Num());
-				for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-				{
-					UTexture2D* const WeightmapTexture = ComponentWeightmapTextures[WeightmapIdx];
-
-					const int32 NumMips = WeightmapTexture->Source.GetNumMips();
-					WeightmapTextureMipData.Reset();
-					WeightmapTextureMipData.AddUninitialized(NumMips);
-					for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
-					{
-						FColor* const MipData = (FColor*)TexDataInfos[WeightmapIdx]->GetMipData(MipIdx);
-						WeightmapTextureMipData[MipIdx] = MipData;
-					}
-					CollisionWeightmapMipData[WeightmapIdx] = WeightmapTextureMipData[Component->CollisionMipLevel];
-
-					ULandscapeComponent::UpdateWeightmapMips(ComponentNumSubsections, SubsectionSizeQuads, WeightmapTexture, WeightmapTextureMipData, ComponentX1, ComponentY1, ComponentX2, ComponentY2, TexDataInfos[WeightmapIdx]);
-					WeightmapTextureMipData.Reset();
-				}
-
-				if (Component->SimpleCollisionMipLevel > Component->CollisionMipLevel)
-				{
-					for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-					{
-						SimpleCollisionWeightmapMipData.Add((FColor*)TexDataInfos[WeightmapIdx]->GetMipData(Component->SimpleCollisionMipLevel));
-					}
-				}
-
-				// Update dominant layer info stored in collision component
-				Component->UpdateCollisionLayerData(
-					CollisionWeightmapMipData.GetData(),
-					Component->SimpleCollisionMipLevel > Component->CollisionMipLevel ? SimpleCollisionWeightmapMipData.GetData() : nullptr,
-					ComponentX1, ComponentY1, ComponentX2, ComponentY2);
-				CollisionWeightmapMipData.Reset();
-				SimpleCollisionWeightmapMipData.Reset();
-			}
-
 			// Check if we need to remove weightmap allocations for layers that were completely painted away
 			bool bRemovedLayer = false;
 			for (int32 LayerIdx = 0; LayerIdx < ComponentWeightmapLayerAllocations.Num(); LayerIdx++)
@@ -3221,12 +3011,6 @@ void FLandscapeEditDataInterface::SetAlphaData(ULandscapeLayerInfoObject* const 
 
 			if (bRemovedLayer)
 			{
-				if (!Component->GetLandscapeProxy()->HasLayersContent())
-				{
-					Component->UpdateMaterialInstances();
-					Component->EditToolRenderData.UpdateDebugColorMaterial(Component);
-					Component->UpdateEditToolRenderData();
-				}
 				Component->RequestWeightmapUpdate();
 			}
 
@@ -3332,13 +3116,6 @@ void FLandscapeEditDataInterface::SetAlphaData(const TSet<ULandscapeLayerInfoObj
 						ComponentWeightmapLayerAllocations.Emplace(LayerInfoNeedingAllocation);
 					}
 					Component->ReallocateWeightmaps(/*DataInterface =*/this, GetEditLayer(), /*bInSaveToTransactionBuffer = */true, /*bool bInForceReallocate = */false, /*InTargetProxy = */nullptr, /*InRestrictSharingToComponents = */nullptr);
-					
-					if (!Component->GetLandscapeProxy()->HasLayersContent())
-					{
-						Component->UpdateMaterialInstances();
-						Component->EditToolRenderData.UpdateDebugColorMaterial(Component);
-						Component->UpdateEditToolRenderData();
-					}
 					Component->RequestWeightmapUpdate();
 				}
 			}
@@ -3449,46 +3226,6 @@ void FLandscapeEditDataInterface::SetAlphaData(const TSet<ULandscapeLayerInfoObj
 				}
 			}
 
-			if (!Component->GetLandscapeProxy()->HasLayersContent())
-			{
-				// Update mipmaps
-				CollisionWeightmapMipData.Reset();
-				CollisionWeightmapMipData.AddUninitialized(ComponentWeightmapTextures.Num());
-				for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-				{
-					UTexture2D* const WeightmapTexture = ComponentWeightmapTextures[WeightmapIdx];
-
-					const int32 NumMips = WeightmapTexture->Source.GetNumMips();
-					WeightmapTextureMipData.Reset();
-					WeightmapTextureMipData.AddUninitialized(NumMips);
-					for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
-					{
-						FColor* const MipData = (FColor*)TexDataInfos[WeightmapIdx]->GetMipData(MipIdx);
-						WeightmapTextureMipData[MipIdx] = MipData;
-					}
-					CollisionWeightmapMipData[WeightmapIdx] = WeightmapTextureMipData[Component->CollisionMipLevel];
-
-					ULandscapeComponent::UpdateWeightmapMips(ComponentNumSubsections, SubsectionSizeQuads, WeightmapTexture, WeightmapTextureMipData, ComponentX1, ComponentY1, ComponentX2, ComponentY2, TexDataInfos[WeightmapIdx]);
-					WeightmapTextureMipData.Reset();
-				}
-
-				if (Component->SimpleCollisionMipLevel > Component->CollisionMipLevel)
-				{
-					for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapTextures.Num(); WeightmapIdx++)
-					{
-						SimpleCollisionWeightmapMipData.Add((FColor*)TexDataInfos[WeightmapIdx]->GetMipData(Component->SimpleCollisionMipLevel));
-					}
-				}
-
-				// Update dominant layer info stored in collision component
-				Component->UpdateCollisionLayerData(
-					CollisionWeightmapMipData.GetData(),
-					Component->SimpleCollisionMipLevel > Component->CollisionMipLevel ? SimpleCollisionWeightmapMipData.GetData() : nullptr,
-					ComponentX1, ComponentY1, ComponentX2, ComponentY2);
-				CollisionWeightmapMipData.Reset();
-				SimpleCollisionWeightmapMipData.Reset();
-			}
-
 			// Check if we need to remove weightmap allocations for layers that were completely painted away
 			bool bRemovedLayer = false;
 			for (int32 LayerIdx = 0; LayerIdx < ComponentWeightmapLayerAllocations.Num(); LayerIdx++)
@@ -3510,12 +3247,6 @@ void FLandscapeEditDataInterface::SetAlphaData(const TSet<ULandscapeLayerInfoObj
 
 			if (bRemovedLayer)
 			{
-				if (!Component->GetLandscapeProxy()->HasLayersContent())
-				{
-					Component->UpdateMaterialInstances();
-					Component->EditToolRenderData.UpdateDebugColorMaterial(Component);
-					Component->UpdateEditToolRenderData();
-				}
 				Component->RequestWeightmapUpdate();
 			}
 
@@ -5650,15 +5381,16 @@ const ALandscape* FLandscapeEditDataInterface::GetTargetLandscape() const
 	return LandscapeInfo ? LandscapeInfo->LandscapeActor.Get() : nullptr;
 }
 
+// Deprecated 
 bool FLandscapeEditDataInterface::CanHaveLandscapeLayersContent() const
 {
-	return LandscapeInfo ? LandscapeInfo->CanHaveLayersContent() : false;
+	return true;
 }
 
+// Deprecated 
 bool FLandscapeEditDataInterface::HasLandscapeLayersContent() const
 {
-	const ALandscape* Landscape = GetTargetLandscape();
-	return Landscape ? Landscape->HasLayersContent() : false;
+	return true;
 }
 
 void FLandscapeEditDataInterface::GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, FVector2D* Data, int32 Stride)

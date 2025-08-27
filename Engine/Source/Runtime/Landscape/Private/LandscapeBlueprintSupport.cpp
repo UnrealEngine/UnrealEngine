@@ -25,7 +25,7 @@ void ALandscapeProxy::EditorApplySpline(USplineComponent* InSplineComponent, flo
 		if (ALandscape* Landscape = GetLandscapeInfo()->LandscapeActor.Get())
 		{
 			const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(EditLayerName);
-			if (Landscape->HasLayersContent() && (EditLayer == nullptr))
+			if (EditLayer == nullptr)
 			{
 				UE_LOG(LogLandscape, Error, TEXT("Invalid landscape edit layer name (\"%s\") for Edit Layers-enabled landscape. Cannot apply spline. "), *EditLayerName.ToString());
 				return;

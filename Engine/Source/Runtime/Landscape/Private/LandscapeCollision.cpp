@@ -2486,39 +2486,6 @@ void ULandscapeMeshCollisionComponent::Serialize(FArchive& Ar)
 	}
 }
 
-#if WITH_EDITOR
-void ULandscapeHeightfieldCollisionComponent::PostEditImport()
-{
-	Super::PostEditImport();
-
-	if (!GetLandscapeProxy()->HasLayersContent())
-	{
-		// Reinitialize physics after paste
-		if (CollisionSizeQuads > 0)
-		{
-			RecreateCollision();
-		}
-	}
-}
-
-void ULandscapeHeightfieldCollisionComponent::PostEditUndo()
-{
-	Super::PostEditUndo();
-
-    // Landscape Layers are updates are delayed and done in  ALandscape::TickLayers
-	if (!GetLandscapeProxy()->HasLayersContent())
-	{
-		// Reinitialize physics after undo
-		if (CollisionSizeQuads > 0)
-		{
-			RecreateCollision();
-		}
-
-		FNavigationSystem::UpdateComponentData(*this);
-	}
-}
-#endif // WITH_EDITOR
-
 bool ULandscapeHeightfieldCollisionComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
 	return ShowFlags.Landscape;

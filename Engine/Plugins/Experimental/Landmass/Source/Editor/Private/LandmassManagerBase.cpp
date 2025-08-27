@@ -47,9 +47,9 @@ void ALandmassManagerBase::SetTargetLandscape(ALandscape* InTargetLandscape)
 			return;
 		}
 
-		if (!InTargetLandscape->CanHaveLayersContent())
+		if (InTargetLandscape->IsTemplate())
 		{
-			UE_LOG(LandmassManager, Warning, TEXT("Landscape target for Landmass Brush manager did not have edit layers enabled. Unable to attach manager."));
+			UE_LOG(LandmassManager, Warning, TEXT("Landscape target for Landmass Brush manager is a template. Unable to attach manager."));
 			SetOwningLandscape(nullptr);
 		}
 	}

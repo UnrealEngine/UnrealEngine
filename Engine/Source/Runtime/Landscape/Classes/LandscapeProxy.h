@@ -85,6 +85,14 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLandscapeProxyFixupSharedDataDelegate, A
 
 // ----------------------------------------------------------------------------------
 
+enum class ELandscapeEditLayerContentState : uint8
+{
+	Undefined = 0,
+	PostLoad_HadEditLayers,
+	PostLoad_NoEditLayers,
+	AutoConvertedToEditLayers
+};
+
 USTRUCT()
 struct FLandscapeTargetLayerSettings
 {
@@ -950,14 +958,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 HLODMeshSourceLOD;
 #endif
 
-	/** Flag that tell if we have some layers content **/
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	UPROPERTY()
-	bool bHasLayersContent;
+	bool bHasLayersContent_DEPRECATED = false;
 
-	/** Because bHasLayersContent can be stomped by the FixupSharedData copying layers over from the parent LandscapeActor,
-	  * we preserve the initial state of bHasLayersContent until we get to registration and can apply upgrade steps
-	  **/
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	TOptional<bool> HadLayersContentAtPostLoadTime;
+
+	/** Tracks the has edit layer state of a proxy through load and registration */
+	ELandscapeEditLayerContentState HadLayersContentAtPostLoadState = ELandscapeEditLayerContentState::Undefined;
 
 	UE_DEPRECATED(5.6, "This has been replaced by the per-platform CVar landscape.HeightmapCompressionMode")
 	UPROPERTY()
@@ -1544,21 +1553,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* Only works in the editor
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Landscape Import Heightmap from RenderTarget", Keywords = "Push RenderTarget to Landscape Heightmap", UnsafeDuringActorConstruction = "true"), Category = Rendering)
-	bool LandscapeImportHeightmapFromRenderTarget(UTextureRenderTarget2D* InRenderTarget, bool InImportHeightFromRGChannel = false);
+	bool LandscapeImportHeightmapFromRenderTarget(UTextureRenderTarget2D* InRenderTarget, bool InImportHeightFromRGChannel = false, int32 InEditLayerIndex = 0);
 
 	/**
 	* Overwrites a landscape weightmap with render target data
 	* Only works in the editor
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Landscape Import Weightmap from RenderTarget", Keywords = "Push RenderTarget to Landscape Weightmap", UnsafeDuringActorConstruction = "true"), Category = Rendering)
-	bool LandscapeImportWeightmapFromRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName);
+	bool LandscapeImportWeightmapFromRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName, int32 InEditLayerIndex = 0);
 
-	
-	/**
-	* Output a landscape weightmap to a render target
-	* Only works in the editor
-	*/
-	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Landscape Export Weightmap to RenderTarget", Keywords = "Push Landscape Weightmap to RenderTarget", UnsafeDuringActorConstruction = "true"), Category = Rendering)
+	UE_DEPRECATED(5.7, "Deprecating placeholder function. Not needed after non-edit layer landscape deprecation. ")
+	UFUNCTION()
 	bool LandscapeExportWeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName);
 
 	DECLARE_EVENT(ALandscape, FLandscapeMaterialChangedDelegate);
@@ -1570,12 +1575,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Will tell if the landscape proxy as some content related to the layer system */
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual bool HasLayersContent() const;
-	
-	/** Will tell if the landscape proxy can have some content related to the layer system */
+
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API bool CanHaveLayersContent() const;
 
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool InCheckComponentDataIntegrity = false);
 
 	FAsyncWorkMonitor& GetAsyncWorkMonitor() { return AsyncWorkMonitor; }

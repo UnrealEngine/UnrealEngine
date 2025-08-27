@@ -644,21 +644,6 @@ public:
 		TSet<ULandscapeComponent*> Components;
 		if (LandscapeEdit.GetComponentsInRegion(DestMinX, DestMinY, DestMaxX, DestMaxY, &Components) && Components.Num() > 0)
 		{
-			if (!EdMode->HasLandscapeLayersContent())
-			{
-				ALandscapeProxy::InvalidateGeneratedComponentData(Components);
-				for (ULandscapeComponent* Component : Components)
-				{
-					// Recreate collision for modified components and update the navmesh
-					ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent();
-					if (CollisionComponent)
-					{
-						CollisionComponent->RecreateCollision();
-						FNavigationSystem::UpdateComponentData(*CollisionComponent);
-					}
-				}
-			}
-
 			EdMode->UpdateLayerUsageInformation();
 		}
 	}

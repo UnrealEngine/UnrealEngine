@@ -235,13 +235,6 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 		
 	];
 
-	TSharedRef<IPropertyHandle> PropertyHandle_CanHaveLayersContent = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, bCanHaveLayersContent));
-	NewLandscapeCategory.AddProperty(PropertyHandle_CanHaveLayersContent).Visibility(MakeAttributeLambda([]()
-	{
-		const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
-		return Settings->InRestrictiveMode() ? EVisibility::Hidden : EVisibility::Visible;
-	}));
-
 	TSharedRef<IPropertyHandle> PropertyHandle_FlipYAxis = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, bFlipYAxis));
 	NewLandscapeCategory.AddProperty(PropertyHandle_FlipYAxis).Visibility(MakeAttributeLambda([]()
 	{ 
@@ -1102,11 +1095,9 @@ void FLandscapeEditorDetailCustomization_NewLandscape::AddComponents(ULandscapeI
 	const bool bHasXYOffset = false;
 	ALandscape* Landscape = InLandscapeInfo->LandscapeActor.Get();
 
-	bool bHasLandscapeLayersContent = Landscape && Landscape->HasLayersContent();
-
 	for (ULandscapeComponent* NewComponent : NewComponents)
 	{
-		if (bHasLandscapeLayersContent)
+		if (Landscape)
 		{
 			TArray<ULandscapeComponent*> ComponentsUsingHeightmap;
 			ComponentsUsingHeightmap.Add(NewComponent);
@@ -1123,18 +1114,7 @@ void FLandscapeEditorDetailCustomization_NewLandscape::AddComponents(ULandscapeI
 		NewComponent->UpdateCachedBounds();
 		NewComponent->UpdateBounds();
 		NewComponent->MarkRenderStateDirty();
-
-		if (!bHasLandscapeLayersContent)
-		{
-			ULandscapeHeightfieldCollisionComponent* CollisionComp = NewComponent->GetCollisionComponent();
-			if (CollisionComp && !bHasXYOffset)
-			{
-				CollisionComp->MarkRenderStateDirty();
-				CollisionComp->RecreateCollision();
-			}
-		}
 	}
-
 
 	if (Landscape)
 	{
@@ -1226,7 +1206,6 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 	const FVector Offset = FTransform(UISettings->NewLandscape_Rotation, FVector::ZeroVector, UISettings->NewLandscape_Scale).TransformVector(FVector(-UISettings->NewLandscape_ComponentCount.X * QuadsPerComponent / 2.0, -UISettings->NewLandscape_ComponentCount.Y * QuadsPerComponent / 2.0, 0.0));
 	
 	ALandscape* Landscape = LandscapeEdMode->GetWorld()->SpawnActor<ALandscape>(UISettings->NewLandscape_Location + Offset, UISettings->NewLandscape_Rotation);
-	Landscape->bCanHaveLayersContent = UISettings->bCanHaveLayersContent;
 	Landscape->LandscapeMaterial = UISettings->NewLandscape_Material.Get();
 	Landscape->SetActorRelativeScale3D(UISettings->NewLandscape_Scale);
 

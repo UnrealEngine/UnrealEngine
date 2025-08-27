@@ -136,7 +136,7 @@ void FLandscapeToolKit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost)
 	MAP_MODE("ToolMode_Paint");
 #undef MAP_MODE
 
-#define MAP_TOOL(ToolName) CommandList->MapAction(NameToCommandMap.FindChecked("Tool_" ToolName), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeTool, FName(ToolName)), FCanExecuteAction::CreateSP(this, &FLandscapeToolKit::IsToolEnabled, FName(ToolName)), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsToolActive, FName(ToolName)), FIsActionButtonVisible::CreateSP(this, &FLandscapeToolKit::IsToolAvailable, FName(ToolName))));
+#define MAP_TOOL(ToolName) CommandList->MapAction(NameToCommandMap.FindChecked("Tool_" ToolName), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeTool, FName(ToolName)), FCanExecuteAction::CreateSP(this, &FLandscapeToolKit::IsToolEnabled, FName(ToolName)), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsToolActive, FName(ToolName))));
 	MAP_TOOL("NewLandscape");
 	MAP_TOOL("ResizeLandscape");
 	MAP_TOOL("ImportExport");
@@ -431,7 +431,8 @@ bool FLandscapeToolKit::IsToolEnabled(FName ToolName) const
 
 		if (ToolName == "Retopologize")
 		{
-			return UE::Landscape::Private::bEnableRetopoTool && !LandscapeEdMode->CanHaveLandscapeLayersContent();
+			// TODO [jared.ritchie] this temporarily hides tool but need to fully remove landscape's retopologize tool / XY offset texture
+			return false;
 		}
 
 		// Other tools are available if there is an existing landscape.
@@ -442,21 +443,6 @@ bool FLandscapeToolKit::IsToolEnabled(FName ToolName) const
 	}
 
 	return false;
-}
-
-bool FLandscapeToolKit::IsToolAvailable(FName ToolName) const
-{
-	// Hide Tools that are available in Edit Layers only
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr)
-	{
-		if ((ToolName == "BlueprintBrush" || ToolName == "Erase") && !LandscapeEdMode->CanHaveLandscapeLayersContent())
-		{
-			return false;
-		}
-	}
-
-	return true;
 }
 
 bool FLandscapeToolKit::IsToolActive(FName ToolName) const
@@ -782,14 +768,6 @@ bool FLandscapeToolKit::GetIsPropertyVisibleFromProperty(const FProperty& Proper
 				return false;
 			}
 		}
-		if (Property.HasMetaData("ShowForLandscapeLayerSystem"))
-		{
-			if (!LandscapeEdMode->HasLandscapeLayersContent())
-			{
-				return false;
-			}
-		}
-
 		return true;
 	}
 

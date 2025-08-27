@@ -360,7 +360,8 @@ public:
 	virtual ELandscapeToolTargetType GetLandscapeToolTargetType() const override;
 	virtual const ULandscapeEditLayerBase* GetLandscapeSelectedLayer() const override;
 	virtual ULandscapeLayerInfoObject* GetSelectedLandscapeLayerInfo() const override;
-	virtual void OnCanHaveLayersContentChanged() override;
+	// Deprecated
+	virtual void OnCanHaveLayersContentChanged() final {};
 
 	/** FGCObject interface */
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -546,9 +547,6 @@ public:
 	bool IsGridBased() const;
 
 	// Edit Layers
-	bool HasValidLandscapeEditLayerSelection() const;
-	bool CanHaveLandscapeLayersContent() const;
-	bool HasLandscapeLayersContent() const;
 	bool HasSplinesEditLayer() const;
 	int32 GetLayerCount() const;
 	void SetSelectedEditLayer(int32 InLayerIndex);

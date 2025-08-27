@@ -317,9 +317,9 @@ void ALandscapePatchManager::SetTargetLandscape(ALandscape* InTargetLandscape)
 			return;
 		}
 
-		if (!InTargetLandscape->CanHaveLayersContent())
+		if (InTargetLandscape->IsTemplate())
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("Landscape target for patch manager did not have edit layers enabled. Unable to attach manager."));
+			UE_LOG(LogLandscapePatch, Warning, TEXT("Landscape target for patch manager is a template. Unable to attach manager."));
 			SetOwningLandscape(nullptr);
 		}
 	}

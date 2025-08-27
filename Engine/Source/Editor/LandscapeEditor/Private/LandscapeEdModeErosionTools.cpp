@@ -83,7 +83,7 @@ public:
 		}
 
 		ALandscape* Landscape = this->LandscapeInfo->LandscapeActor.Get();
-		bool bCombinedLayerOperation = UISettings->bCombinedLayersOperation && Landscape && Landscape->HasLayersContent();
+		bool bCombinedLayerOperation = UISettings->bCombinedLayersOperation && Landscape;
 
 		// Get list of verts to update
 		FLandscapeBrushData BrushInfo = Brush->ApplyBrush(InteractorPositions);
@@ -340,7 +340,7 @@ public:
 		}
 
 		ALandscape* Landscape = this->LandscapeInfo->LandscapeActor.Get();
-		bool bCombinedLayerOperation = UISettings->bCombinedLayersOperation && Landscape && Landscape->HasLayersContent();
+		bool bCombinedLayerOperation = UISettings->bCombinedLayersOperation && Landscape;
 
 		// Get list of verts to update
 		FLandscapeBrushData BrushInfo = Brush->ApplyBrush(InteractorPositions);

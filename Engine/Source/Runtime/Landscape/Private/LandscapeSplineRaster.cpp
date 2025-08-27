@@ -292,7 +292,7 @@ void RasterizeHeight(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, FLandsc
 	check(Landscape != nullptr);
 
 	bool bIsEditingLayerReservedForSplines = false;
-	if (Landscape->CanHaveLayersContent())
+	if (!Landscape->IsTemplate())
 	{
 		const ULandscapeEditLayerBase* EditingLayer = Landscape->GetEditLayerConst(Landscape->GetEditingLayer());
 		check(EditingLayer != nullptr);
@@ -791,32 +791,14 @@ bool ULandscapeInfo::ApplySplinesInternal(bool bOnlySelected, TScriptInterface<I
 	}
 
 	LandscapeEdit.Flush();
-		
-	if (!CanHaveLayersContent())
-	{
-		ALandscapeProxy::InvalidateGeneratedComponentData(ModifiedComponents);
-	}
 
 	for (ULandscapeComponent* Component : ModifiedComponents)
 	{	
-		if (Component->GetLandscapeProxy()->HasLayersContent())
+		Component->RequestHeightmapUpdate();
+		Component->RequestWeightmapUpdate();
+		if (OutModifiedComponents)
 		{
-			Component->RequestHeightmapUpdate();
-			Component->RequestWeightmapUpdate();
-			if (OutModifiedComponents)
-			{
-				OutModifiedComponents->Add(Component);
-			}
-		}
-		else
-		{
-			// Recreate collision for modified components and update the navmesh
-			ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent();
-			if (CollisionComponent)
-			{
-				CollisionComponent->RecreateCollision();
-				FNavigationSystem::UpdateComponentData(*CollisionComponent);
-			}
+			OutModifiedComponents->Add(Component);
 		}
 	}
 	
@@ -910,20 +892,6 @@ namespace LandscapeSplineRaster
 		}
 
 		LandscapeEdit.Flush();
-
-		if (!LandscapeProxy->HasLayersContent())
-		{
-			for (ULandscapeComponent* Component : ModifiedComponents)
-			{
-				// Recreate collision for modified components and update the navmesh
-				ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent();
-				if (CollisionComponent)
-				{
-					CollisionComponent->RecreateCollision();
-					FNavigationSystem::UpdateComponentData(*CollisionComponent);
-				}
-			}
-		}
 	}
 
 	static bool LineIntersect(const FVector2D& L1Start, const FVector2D& L1End, const FVector2D& L2Start, const FVector2D& L2End, FVector2D& Intersect, float Tolerance = KINDA_SMALL_NUMBER)

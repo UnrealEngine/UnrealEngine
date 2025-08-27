@@ -649,20 +649,11 @@ public:
 			HeightCache.SetCachedData(X1, Y1, X2, Y2, Data);
 			HeightCache.Flush();
 
-			ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get();
-
-			bool bHasLandscapeLayersContent = Landscape && Landscape->HasLayersContent();
-
-			if (bHasLandscapeLayersContent)
+			if (ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get())
 			{
-				check(Landscape != nullptr); // Landscape actor is required if layer system is enabled
-
 				Landscape->RequestLayersInitialization();
-			}
 
-			for (ULandscapeComponent* NewComponent : NewComponents)
-			{
-				if (bHasLandscapeLayersContent)
+				for (ULandscapeComponent* NewComponent : NewComponents)
 				{
 					TArray<ULandscapeComponent*> ComponentsUsingHeightmap;
 					ComponentsUsingHeightmap.Add(NewComponent);
@@ -673,74 +664,13 @@ public:
 						TMap<UTexture2D*, UTexture2D*> CreatedHeightmapTextures;
 						NewComponent->AddDefaultLayerData(EditLayer->GetGuid(), ComponentsUsingHeightmap, CreatedHeightmapTextures);
 					}
+					
+					// Update Collision
+					NewComponent->UpdateCachedBounds();
+					NewComponent->UpdateBounds();
+					NewComponent->MarkRenderStateDirty();
 				}
 
-				// Update Collision
-				NewComponent->UpdateCachedBounds();
-				NewComponent->UpdateBounds();
-				NewComponent->MarkRenderStateDirty();
-
-				if (!bHasLandscapeLayersContent)
-				{
-					ULandscapeHeightfieldCollisionComponent* CollisionComp = NewComponent->GetCollisionComponent();
-					if (CollisionComp && !bHasXYOffset)
-					{
-						CollisionComp->MarkRenderStateDirty();
-						CollisionComp->RecreateCollision();
-					}
-				}
-			}
-
-			// Add/update "add collision" around the newly added components
-			if (!bHasLandscapeLayersContent)
-			{
-				// Top row
-				int32 ComponentIndexY = ComponentIndexY1 - 1;
-				for (int32 ComponentIndexX = ComponentIndexX1 - 1; ComponentIndexX <= ComponentIndexX2 + 1; ++ComponentIndexX)
-				{
-					if (!LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY)))
-					{
-						LandscapeInfo->UpdateAddCollision(FIntPoint(ComponentIndexX, ComponentIndexY));
-					}
-				}
-
-				// Sides
-				for (ComponentIndexY = ComponentIndexY1; ComponentIndexY <= ComponentIndexY2; ++ComponentIndexY)
-				{
-					// Left
-					int32 ComponentIndexX = ComponentIndexX1 - 1;
-					if (!LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY)))
-					{
-						LandscapeInfo->UpdateAddCollision(FIntPoint(ComponentIndexX, ComponentIndexY));
-					}
-
-					// Right
-					ComponentIndexX = ComponentIndexX1 + 1;
-					if (!LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY)))
-					{
-						LandscapeInfo->UpdateAddCollision(FIntPoint(ComponentIndexX, ComponentIndexY));
-					}
-				}
-
-				// Bottom row
-				ComponentIndexY = ComponentIndexY2 + 1;
-				for (int32 ComponentIndexX = ComponentIndexX1 - 1; ComponentIndexX <= ComponentIndexX2 + 1; ++ComponentIndexX)
-				{
-					if (!LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY)))
-					{
-						LandscapeInfo->UpdateAddCollision(FIntPoint(ComponentIndexX, ComponentIndexY));
-					}
-				}
-			}
-
-			for (ALandscapeProxy* ModifiedProxy : ModifiedProxies)
-			{
-				// Make sure the proxy has an appropriate value for bHasLayersContent after this component creation : 
-				ModifiedProxy->UpdateCachedHasLayersContent();
-			}
-
-			if (Landscape)
-			{
 				GEngine->BroadcastOnActorMoved(Landscape);
 			}
 		}

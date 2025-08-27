@@ -57,9 +57,9 @@ void ALandmassErosionBrushBase::SetTargetLandscape(ALandscape* InTargetLandscape
 			return;
 		}
 
-		if (!InTargetLandscape->CanHaveLayersContent())
+		if (InTargetLandscape->IsTemplate())
 		{
-			UE_LOG(LandmassErosionBrush, Warning, TEXT("Landscape target for Landmass Erosion Brush did not have edit layers enabled. Unable to attach manager."));
+			UE_LOG(LandmassErosionBrush, Warning, TEXT("Landscape target for Landmass Erosion Brush is a template. Unable to attach manager."));
 			SetOwningLandscape(nullptr);
 		}
 	}
@@ -88,7 +88,7 @@ void ALandmassErosionBrushBase::FindAndAssignLandscape()
 
 	for (TActorIterator<ALandscape> LandscapeIterator(GetWorld()); LandscapeIterator; ++LandscapeIterator)
 	{
-		if (LandscapeIterator->CanHaveLayersContent())
+		if (!LandscapeIterator->IsTemplate())
 		{
 			SetTargetLandscape(*LandscapeIterator);
 			break;

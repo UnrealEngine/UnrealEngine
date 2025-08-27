@@ -679,5 +679,8 @@ FORTNITE_MAIN_VERSION(SpecializeBloomIntensity, 221)
 // Add support for world partition actor component descriptors
 FORTNITE_MAIN_VERSION(WorldPartitionActorComponentDesc, 222)
 
+// Migrate Non-Edit layer landscapes to use the edit layer (ULandscapeEditLayer) system
+FORTNITE_MAIN_VERSION(MigrateLandscapeNonEditLayerToEditLayer, 223)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

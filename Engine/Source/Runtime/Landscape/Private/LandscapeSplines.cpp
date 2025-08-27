@@ -120,7 +120,7 @@ struct FLandscapeFixSplines
 							}
 						});
 
-						if (Pair.Value->LandscapeActor.IsValid() && Pair.Value->LandscapeActor->HasLayersContent())
+						if (Pair.Value->LandscapeActor.IsValid() && !Pair.Value->LandscapeActor->IsTemplate())
 						{
 							Pair.Value->LandscapeActor->RequestSplineLayerUpdate();
 						}

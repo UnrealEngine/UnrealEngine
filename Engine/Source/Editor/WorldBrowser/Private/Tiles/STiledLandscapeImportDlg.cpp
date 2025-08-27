@@ -98,21 +98,6 @@ void STiledLandscapeImportDlg::Construct(const FArguments& InArgs, TSharedPtr<SW
 					.ToolTipText(LOCTEXT("TiledLandscapeImport_FlipYAxisToolTip", "Whether tile Y coordinate should be flipped (Make sure 'Flip Y-Axis Orientation' option is switched off in World Machine) "))
 				]
 
-				// Enable edit layers
-				+SUniformGridPanel::Slot(0, 2)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("TiledLandscapeImport_EnableEditLayers", "Enable Edit Layers"))
-				]
-				+SUniformGridPanel::Slot(1, 2)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SCheckBox)
-					.IsChecked(this, &STiledLandscapeImportDlg::GetEditLayersState)
-					.OnCheckStateChanged(this, &STiledLandscapeImportDlg::OnEditLayersStateChanged)
-					.ToolTipText(LOCTEXT("TiledLandscapeImport_EditLayersToolTip", "Whether landscape edit layers should be enabled"))
-				]
 				// Tiles origin offset
 				+SUniformGridPanel::Slot(0, 3)
 				.VAlign(VAlign_Center)
@@ -429,16 +414,6 @@ ECheckBoxState STiledLandscapeImportDlg::GetFlipYAxisState() const
 void STiledLandscapeImportDlg::OnFlipYAxisStateChanged(ECheckBoxState NewState)
 {
 	ImportSettings.bFlipYAxis = (NewState == ECheckBoxState::Checked);
-}
-
-ECheckBoxState STiledLandscapeImportDlg::GetEditLayersState() const
-{
-	return ImportSettings.bEditLayersEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-void STiledLandscapeImportDlg::OnEditLayersStateChanged(ECheckBoxState NewState)
-{
-	ImportSettings.bEditLayersEnabled = (NewState == ECheckBoxState::Checked);
 }
 
 void STiledLandscapeImportDlg::OnSetImportConfiguration(TSharedPtr<FTileImportConfiguration> InTileConfig, ESelectInfo::Type SelectInfo)

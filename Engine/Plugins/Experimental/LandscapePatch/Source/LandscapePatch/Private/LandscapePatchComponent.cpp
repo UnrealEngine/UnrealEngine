@@ -212,7 +212,7 @@ void ULandscapePatchComponent::CheckForErrors()
 	if (EditLayerGuid.IsValid())
 	{
 		const ULandscapeEditLayerBase* LocalEditLayer = nullptr;
-		if (!Landscape.IsValid() || !Landscape->CanHaveLayersContent() || (LocalEditLayer = Landscape->GetEditLayerConst(EditLayerGuid)) == nullptr)
+		if (!Landscape.IsValid() || Landscape->IsTemplate() || (LocalEditLayer = Landscape->GetEditLayerConst(EditLayerGuid)) == nullptr)
 		{
 			FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
@@ -244,21 +244,7 @@ void ULandscapePatchComponent::CheckForErrors()
 
 	if (!PatchManager.IsValid() && !EditLayerGuid.IsValid())
 	{
-		if (Landscape.IsValid() && !Landscape->CanHaveLayersContent())
-		{
-			FMessageLog("MapCheck").Warning()
-			->AddToken(FUObjectToken::Create(this))
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("LandscapeEditLayersNotEnabled", "The patch points "
-				"to a landscape that does not have edit layers enabled. (Package: {Package}, Actor: {Actor}). "
-				"Fix individually or run LandscapePatch.FixPatchBindings."), GetPackageAndActorArgs())))
-			->AddToken(FActionToken::Create(FixPatchBindingsText, FText(),
-				FOnActionTokenExecuted::CreateWeakLambda(this, [this]() 
-			{
-				const FScopedTransaction Transaction(FixPatchBindingsTransactionName);
-				FixBindings();
-			})));
-		}
-		else if (Landscape.IsValid())
+		if (Landscape.IsValid())
 		{
 			FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
@@ -918,7 +904,7 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 		return true;
 	}
 
-	if (!LandscapeIn->CanHaveLayersContent())
+	if (LandscapeIn->IsTemplate())
 	{
 		ResetPatchManager();
 		ResetEditLayer();
@@ -995,7 +981,7 @@ bool ULandscapePatchComponent::BindToAnyLandscape()
 
 	for (TActorIterator<ALandscape> LandscapeIterator(World); LandscapeIterator; ++LandscapeIterator)
 	{
-		if (LandscapeIterator->CanHaveLayersContent() && BindToLandscape(*LandscapeIterator))
+		if (BindToLandscape(*LandscapeIterator))
 		{
 			return true;
 		}

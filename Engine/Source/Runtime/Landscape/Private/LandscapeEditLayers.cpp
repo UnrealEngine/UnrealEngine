@@ -2536,6 +2536,16 @@ bool ALandscape::AllowSelectiveRenderEditLayers() const
 		   CVarLandscapeSelectiveRenderEditLayers.GetValueOnGameThread();
 }
 
+bool ALandscape::GetIsPendingEditLayerConversion() const
+{
+	return bIsPendingEditLayerConversion;
+}
+
+void ALandscape::SetIsPendingEditLayerConversion(bool bInIsPendingEditLayerConversion)
+{
+	bIsPendingEditLayerConversion = bInIsPendingEditLayerConversion;
+}
+
 bool ALandscape::CreateLayersRenderingResource(bool bInForceLayerResourceReset)
 {
 	ULandscapeInfo* Info = GetLandscapeInfo();
@@ -2694,38 +2704,33 @@ bool ALandscape::CreateLayersRenderingResource(bool bInForceLayerResourceReset)
 	return true;
 }
 
-void ALandscape::ToggleCanHaveLayersContent()
+void ALandscape::ConvertNonEditLayerLandscape()
 {
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
-	if (InLayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
+	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
-		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal call to ToggleCanHaveLayersContent during UpdateLayersContent."));
+		UE_LOG(LogLandscape, Error, TEXT("Attempting to make illegal call to ConvertNonEditLayerLandscape during UpdateLayersContent."));
 		return;
 	}
-	check(InLayerUpdateCount == 0);
+	check(LayerUpdateCount == 0);
 
-	// TODO: All the toggle functions (handling edit layers) should ideally run before updating bCanHaveLayersContent
-	bCanHaveLayersContent = !bCanHaveLayersContent;
-
-	if (!bCanHaveLayersContent)
+	// If this landscape already has edit-layers it cannot be converted again
+	if (!LandscapeEditLayers.IsEmpty())
 	{
-		check(!LandscapeEditLayers.IsEmpty());
-		ReleaseLayersRenderingResource();
-		DeleteLayers();
-		check(SelectedEditLayerIndex == INDEX_NONE);
-	}
-	else
-	{
-		check(LandscapeEditLayers.IsEmpty());
-		CreateDefaultLayer();
-		CopyOldDataToDefaultLayer();
-		check(SelectedEditLayerIndex == 0);
+		UE_LOG(LogLandscape, Warning, TEXT("Attempting to ConvertNonEditLayerLandscape on a landscape with edit-layer data."));
+		return;
 	}
 
-	if (LandscapeEdMode)
-	{
-		LandscapeEdMode->OnCanHaveLayersContentChanged();
-	}
+	CreateDefaultLayer();
+	check(SelectedEditLayerIndex == 0);
+
+	// This will only copy data from proxies that have completed the registration process
+	CopyOldDataToDefaultLayer();
+}
+ 
+// Deprecated
+void ALandscape::ToggleCanHaveLayersContent()
+{
 }
 
 void ALandscape::ReleaseLayersRenderingResource()
@@ -2834,6 +2839,7 @@ void ALandscape::CopyOldDataToDefaultLayer()
 		return;
 	}
 
+	// This will only copy data from proxies that have completed the registration process
 	Info->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 	{
 		CopyOldDataToDefaultLayer(Proxy);
@@ -2850,9 +2856,9 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 		return;
 	}
 
-	if (InProxy->LandscapeComponents.IsEmpty())
+	// No data to migrate or proxy has not finished registration
+	if (InProxy->LandscapeComponents.IsEmpty() || !InProxy->bIsLandscapeActorRegisteredWithLandscapeInfo)
 	{
-		// No data to migrate, we can early-out to avoid modifying the proxy:
 		return;
 	}
 
@@ -2877,6 +2883,9 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 
 		if (ensure(LayerData != nullptr && LayerData->IsInitialized()))
 		{
+			// If this component has data on the default edit layer it should not be copied again
+			check(LayerData->WeightmapData.LayerAllocations.Num() == 0);
+
 			// Heightmap
 			UTexture2D* ComponentHeightmap = Component->GetHeightmap();
 
@@ -2993,6 +3002,10 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 			Allocation.Free();
 		}
 	}
+
+	// Data is only copied for proxies with valid components
+	// After copying, ensure the InProxy's components are valid and have an edit layer in their LayersData map (Default edit layer)
+	check(!InProxy->LandscapeComponents.IsEmpty() && (InProxy->LandscapeComponents[0] != nullptr) && InProxy->LandscapeComponents[0]->HasLayersData());
 }
 
 void ALandscape::UpdateProxyLayersWeightmapUsage()
@@ -11786,24 +11799,20 @@ void ALandscape::ResolveLayersWeightmapTexture(
 	InvalidateGeneratedComponentData(ChangedComponents, bInvalidateLightingCache);
 }
 
+// Deprecated
 bool ALandscape::HasLayersContent() const
 {
-	return LandscapeEditLayers.Num() > 0;
+	return true;
 }
 
+// Deprecated
 void ALandscape::UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity)
 {
-	Super::UpdateCachedHasLayersContent(bInCheckComponentDataIntegrity);
-
-	// For consistency with the ALandscape::HasLayersContent() override above, make sure the cached bHasLayersContent boolean is also valid when we have at least one edit layer : 
-	//  Otherwise, as ALandscapeProxy::UpdateCachedHasLayersContent relies on the presence of landscape components and in distributed landscape setups (one ALandscape + multiple ALandscapeStreamingProxy),  
-	//  the "parent" ALandscape actor doesn't have any landscape component, hence it would have bHasLayersContent erroneously set to false (while ALandscape::HasLayersContent() would actually return true!)
-	bHasLayersContent |= ALandscape::HasLayersContent();
 }
 
 void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate, bool bInForceLayerResourceReset)
 {
-	if (!CanHaveLayersContent())
+	if (IsTemplate())
 	{
 		return;
 	}
@@ -11820,7 +11829,7 @@ void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate, bool 
 
 void ALandscape::RequestSplineLayerUpdate()
 {
-	if (HasLayersContent() && FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()) != nullptr)
+	if (!IsTemplate() && FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()) != nullptr)
 	{
 		bSplineLayerUpdateRequested = true;
 	}
@@ -11839,7 +11848,7 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 		return;
 	}
 
-	if (!CanHaveLayersContent())
+	if (IsTemplate())
 	{
 		return;
 	}
@@ -12155,7 +12164,7 @@ bool ALandscape::CanUpdateLayersContent() const
 	UWorld* World = GetWorld();
 	ULandscapeSubsystem* Subsystem = World ? GetWorld()->GetSubsystem<ULandscapeSubsystem>() : nullptr;
 
-	return FApp::CanEverRender() && (LandscapeInfo != nullptr) && CanHaveLayersContent() &&
+	return FApp::CanEverRender() && (LandscapeInfo != nullptr) && !IsTemplate() &&
 		LandscapeInfo->AreAllComponentsRegistered() && LandscapeInfo->SupportsLandscapeEditing() &&
 		Subsystem && Subsystem->GetTextureStreamingManager();
 }
@@ -12290,14 +12299,14 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_UpdateLayersContent);
 
 	// Detect any attempt to re-enter.  If called from blueprint, log an error and return early instead of asserting.
-	if (InLayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
+	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
 		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal re-entrant call to UpdateLayersContent."));
 		return;
 	}
 
-	check(InLayerUpdateCount == 0);
-	InLayerUpdateCount++;
+	check(LayerUpdateCount == 0);
+	LayerUpdateCount++;
 
 	bool bHideNotifications = true;
 	ON_SCOPE_EXIT
@@ -12317,7 +12326,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 			FLandscapeEditLayerReadback::GarbageCollectTasks();
 		}
 
-		InLayerUpdateCount--;
+		LayerUpdateCount--;
 	};
 
 	// Note : no early-out allowed before this : even if not actually updating edit layers, we need to poll our resources in order to make sure we register to streaming events when needed: 
@@ -12701,8 +12710,6 @@ uint32 ALandscape::UpdateAfterReadbackResolves(const TArrayView<FLandscapeEditLa
 
 void ALandscape::InitializeLayers()
 {
-	check(HasLayersContent());
-
 	if (CreateLayersRenderingResource(bLandscapeLayersForceResourceReset))
 	{
 		InitializeLandscapeLayersWeightmapUsage();
@@ -12828,40 +12835,21 @@ void ALandscapeProxy::FinishDestroy()
 }
 
 #if WITH_EDITOR
+// Deprecated
 bool ALandscapeProxy::CanHaveLayersContent() const
 {
-	if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-	{
-		return false;
-	}
-
-	if (const ALandscape* LandscapeActor = GetLandscapeActor())
-	{
-		return LandscapeActor->bCanHaveLayersContent;
-	}
-
-	return false;
+	return true;
 }
 
+// Deprecated
 bool ALandscapeProxy::HasLayersContent() const
 {
-	return bHasLayersContent || (GetLandscapeActor() != nullptr && GetLandscapeActor()->HasLayersContent());
+	return true;
 }
 
+// Deprecated
 void ALandscapeProxy::UpdateCachedHasLayersContent(bool InCheckComponentDataIntegrity)
 {
-	// TODO: do we need to update the texture types here?
-
-	// In the case of InCheckComponentDataIntegrity we will loop through all components to make sure they all have the same state and in the other case we will assume that the 1st component represent the state of all the others.
-	bHasLayersContent = (!LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr)) ? LandscapeComponents[0]->HasLayersData() : false;
-
-	if (InCheckComponentDataIntegrity)
-	{
-		for (const ULandscapeComponent* Component : LandscapeComponents)
-		{
-			check((Component == nullptr) || (bHasLayersContent == Component->HasLayersData()));
-		}
-	}
 }
 
 namespace
@@ -13011,8 +12999,6 @@ bool ALandscapeProxy::AddLayer(const FGuid& InLayerGuid)
 		}
 	}
 
-	UpdateCachedHasLayersContent();
-
 	if (bModified)
 	{
 		InitializeLayerWithEmptyContent(InLayerGuid);
@@ -13050,8 +13036,6 @@ void ALandscapeProxy::DeleteLayer(const FGuid& InLayerGuid)
 			}
 		}
 	}
-
-	UpdateCachedHasLayersContent();
 }
 
 void ALandscapeProxy::InitializeLayerWithEmptyContent(const FGuid& InLayerGuid)
@@ -13169,7 +13153,7 @@ bool ALandscape::IsUpToDate() const
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (CanHaveLayersContent() && GetWorld() != nullptr && !GetWorld()->IsGameWorld())
+	if (!IsTemplate() && GetWorld() != nullptr && !GetWorld()->IsGameWorld())
 	{
 		return LayerContentUpdateModes == 0 && !FLandscapeEditLayerReadback::HasWork();
 	}
@@ -13472,30 +13456,44 @@ TArray<const FLandscapeLayer*> ALandscape::GetLayersOfTypeConst(const TSubclassO
 	return Result;
 }
 
+// Deprecated
 void ALandscape::DeleteLayers()
 {
-	SelectedEditLayerIndex = INDEX_NONE;
+}
 
+void ALandscape::CollapseEditLayers()
+{
+	if (IsTemplate())
+	{
+		return;
+	}
+
+	// Remove all existing edit layers
 	for (int32 LayerIndex = LandscapeEditLayers.Num() - 1; LayerIndex >= 0; --LayerIndex)
 	{
 		DeleteLayer(LayerIndex);
 	}
+
+	// Create a new empty layer since all landscapes require >= 1 layer
+	CreateDefaultLayer();
+	CopyOldDataToDefaultLayer();
+	check(SelectedEditLayerIndex == 0);
 }
 
 bool ALandscape::DeleteLayer(int32 InLayerIndex)
 {
-	// ToggleCanHaveLayers sets the bCanHaveLayers flag before calling DeleteLayers()
-	// When toggling from an layer to a non-layer state, HasLayersContent becomes false but this function still needs to run
-	// ensure Selected Index is INDEX_NONE in this case
-	ensure(HasLayersContent() || SelectedEditLayerIndex == INDEX_NONE);
+	if (IsTemplate())
+	{
+		return false;
+	}
 
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
-	if (InLayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
+	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
 		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal call to DeleteLayer during UpdateLayersContent."));
 		return false;
 	}
-	check(InLayerUpdateCount == 0);
+	check(LayerUpdateCount == 0);
 
 	const FLandscapeLayer* LayerStruct = GetLayerConst(InLayerIndex);
 	if (!LayerStruct)
@@ -13507,7 +13505,7 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 	// If the layer to delete is below the current selected layer index, shift the selected index down
 	// Ignore index update when toggling from an layer to a non-layer state 
-	if (HasLayersContent() && SelectedEditLayerIndex >= InLayerIndex)
+	if (SelectedEditLayerIndex >= InLayerIndex)
 	{
 		if (LandscapeEditLayers.IsValidIndex(InLayerIndex - 1))
 		{
@@ -13806,8 +13804,6 @@ void ALandscape::ClearEditLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeCo
 
 void ALandscape::ClearEditLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeToolTargetTypeFlags InClearMode, bool bMarkPackageDirty)
 {
-	ensure(HasLayersContent());
-
 	const ULandscapeEditLayerBase* EditLayer = GetEditLayerConst(InLayerGuid);
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 	if (!LandscapeInfo || !EditLayer)
@@ -13992,7 +13988,7 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpdateOnlySelected, bool bInForceUpdateAllCompoments)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_UpdateLandscapeSplines);
-	check(CanHaveLayersContent());
+	check(!IsTemplate());
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 	const ULandscapeEditLayerBase* SplinesEditLayer = FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
 	FGuid TargetLayerGuid = (SplinesEditLayer != nullptr) ? SplinesEditLayer->GetGuid() : InTargetLayer;
@@ -14070,7 +14066,7 @@ FScopedSetLandscapeEditingLayer::FScopedSetLandscapeEditingLayer(ALandscape* InL
 	: Landscape(InLandscape)
 	, CompletionCallback(MoveTemp(InCompletionCallback))
 {
-	if (Landscape.IsValid() && Landscape.Get()->CanHaveLayersContent())
+	if (Landscape.IsValid() && !Landscape.Get()->IsTemplate())
 	{
 		PreviousLayerGUID = Landscape->GetEditingLayer();
 		Landscape->SetEditingLayer(InLayerGUID);
@@ -14079,7 +14075,7 @@ FScopedSetLandscapeEditingLayer::FScopedSetLandscapeEditingLayer(ALandscape* InL
 
 FScopedSetLandscapeEditingLayer::~FScopedSetLandscapeEditingLayer()
 {
-	if (Landscape.IsValid() && Landscape.Get()->CanHaveLayersContent())
+	if (Landscape.IsValid() && !Landscape.Get()->IsTemplate())
 	{
 		Landscape->SetEditingLayer(PreviousLayerGUID);
 		if (CompletionCallback)
@@ -14091,7 +14087,7 @@ FScopedSetLandscapeEditingLayer::~FScopedSetLandscapeEditingLayer()
 
 void ALandscape::SetEditingLayer(const FGuid& InLayerGuid)
 {
-	ensure(CanHaveLayersContent());
+	ensure(!IsTemplate());
 
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 	if (!LandscapeInfo)
@@ -14117,14 +14113,14 @@ const FGuid& ALandscape::GetEditingLayer() const
 
 void ALandscape::SetSelectedEditLayerIndex(const int32 InEditLayerIndex)
 {
-	check(CanHaveLayersContent() ? LandscapeEditLayers.IsValidIndex(InEditLayerIndex) : InEditLayerIndex == INDEX_NONE);
+	check(LandscapeEditLayers.IsValidIndex(InEditLayerIndex) && !IsTemplate());
 	SelectedEditLayerIndex = InEditLayerIndex;
 }
 
 const int32 ALandscape::GetSelectedEditLayerIndex() const
 {
 	// When edit layers are not supported, index should always be NONE
-	check(CanHaveLayersContent() ? LandscapeEditLayers.IsValidIndex(SelectedEditLayerIndex) : SelectedEditLayerIndex == INDEX_NONE);
+	check(LandscapeEditLayers.IsValidIndex(SelectedEditLayerIndex) && !IsTemplate());
 	return SelectedEditLayerIndex;
 }
 
@@ -14135,7 +14131,7 @@ bool ALandscape::IsMaxLayersReached() const
 
 void ALandscape::CreateDefaultLayer()
 {
-	if (!CanHaveLayersContent())
+	if (IsTemplate())
 	{
 		return;
 	}
@@ -14149,7 +14145,7 @@ void ALandscape::CreateDefaultLayer()
 FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer& InOtherLayer)
 {
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (!LandscapeInfo || !CanHaveLayersContent())
+	if (!LandscapeInfo || IsTemplate())
 	{
 		return nullptr;
 	}
@@ -14192,14 +14188,14 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass, bool bInIgnoreLayerCountLimit)
 {
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
-	if (InLayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
+	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
 		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal call to CreateLayer during UpdateLayersContent."));
 		return INDEX_NONE;
 	}
-	check(InLayerUpdateCount == 0);
+	check(LayerUpdateCount == 0);
 
-	if ((!bInIgnoreLayerCountLimit && IsMaxLayersReached()) || !CanHaveLayersContent())
+	if ((!bInIgnoreLayerCountLimit && IsMaxLayersReached()) || IsTemplate())
 	{
 		return INDEX_NONE;
 	}
@@ -14254,7 +14250,7 @@ void ALandscape::OnLayerCreatedInternal(ULandscapeEditLayerBase* EditLayer)
 void ALandscape::AddLayersToProxy(ALandscapeProxy* InProxy)
 {
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (!LandscapeInfo || !CanHaveLayersContent())
+	if (!LandscapeInfo || IsTemplate())
 	{
 		return;
 	}
@@ -14467,7 +14463,7 @@ void ALandscape::OnLayerInfoSplineFalloffModulationChanged(ULandscapeLayerInfoOb
 	}
 
 	ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get();
-	if (!Landscape || !Landscape->HasLayersContent())
+	if (!Landscape || IsTemplate())
 	{
 		return;
 	}

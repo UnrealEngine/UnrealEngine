@@ -1659,7 +1659,6 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 	bGenerateOverlapEvents = false;
 #if WITH_EDITORONLY_DATA
 	MaxPaintedLayersPerComponent = 0;
-	bHasLayersContent = false;
 	HLODTextureSizePolicy = ELandscapeHLODTextureSizePolicy::SpecificSize;
 	HLODTextureSize = 256;
 	HLODMeshSourceLODPolicy = ELandscapeHLODMeshSourceLODPolicy::LowestDetailLOD;
@@ -3111,15 +3110,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	// In case we're a landscape with edit layers but we actually lack a layer (e.g. it was removed by the test above, because its edit layer class is unknown), let's create one all the same 
-	//  because we're always supposed to have at least 1 : 
-	if (CanHaveLayersContent())
+	bool bIsEditLayerLandscape = true;
+
+	// Non-edit layer landscapes are marked for auto-conversion in ALandscapeProxy::PostLoad. Run validations on serialized edit layer landscapes only
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MigrateLandscapeNonEditLayerToEditLayer)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bIsEditLayerLandscape = bCanHaveLayersContent_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	// In case we're a landscape with edit layers but we actually lack a layer (e.g. it was removed by the test above, because its edit layer class is unknown),
+	// Create a default layer because we're always supposed to have at least 1, then copy over relevant data if needed :
+	if (bIsEditLayerLandscape)
 	{
 		if (LandscapeEditLayers.IsEmpty())
 		{
 			// Create a default layer
 			CreateDefaultLayer();
-			ensure(!LandscapeEditLayers.IsEmpty());
 		}
 
 		// Ensure a valid edit layer is selected post load
@@ -3127,6 +3135,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			SetSelectedEditLayerIndex(0);
 		}
+
+		ensure(!LandscapeEditLayers.IsEmpty());
 	}
 #endif // WITH_EDITOR
 
@@ -4252,7 +4262,7 @@ bool ULandscapeInfo::UpdateLayerInfoMap(ALandscapeProxy* Proxy /*= nullptr*/, bo
 	if (GIsEditor)
 	{
 		ALandscape* Landscape = LandscapeActor.Get();
-		if (Landscape && Landscape->HasLayersContent())
+		if (Landscape && !Landscape->IsTemplate())
 		{
 			Landscape->RequestLayersInitialization(/*bInRequestContentUpdate*/false, /*bInForceLayerResourceReset*/false);
 		}
@@ -4342,18 +4352,23 @@ void ALandscapeProxy::PostLoad()
 		}
 	}
 
-	// Fix up bHasLayersContent if needed : there was a point where there was a missing call (when adding new components) that was leading to  it not being 
-	//  properly updated even though there was some layer content. We need to fix it now, so that we don't attempt to migrate data from non-edit layers to 
-	//  edit layers later on, since that would stomp the edit layer data : 
-	if (!bHasLayersContent && !LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr) && LandscapeComponents[0]->HasLayersData())
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MigrateLandscapeNonEditLayerToEditLayer)
 	{
-		bHasLayersContent = true;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Fix up bHasLayersContent_DEPRECATED if needed : there was a point where there was a missing call (when adding new components) that was leading to  it not being 
+		//  properly updated even though there was some layer content. We need to fix it now, so that we don't attempt to migrate data from non-edit layers to 
+		//  edit layers later on, since that would stomp the edit layer data : 
+		if (!bHasLayersContent_DEPRECATED && !LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr) && LandscapeComponents[0]->HasLayersData())
+		{
+			bHasLayersContent_DEPRECATED = true;
+		}
+
+		// save the load time state of layers content before doing anything else (specifically FixupSharedData can stomp it)
+		check(HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::Undefined);
+		HadLayersContentAtPostLoadState = bHasLayersContent_DEPRECATED ? ELandscapeEditLayerContentState::PostLoad_HadEditLayers : ELandscapeEditLayerContentState::PostLoad_NoEditLayers;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif // WITH_EDITOR
-
-	// save the load time state of layers content before doing anything else (specifically FixupSharedData can stomp it)
-	check(!HadLayersContentAtPostLoadTime.IsSet());
-	HadLayersContentAtPostLoadTime = bHasLayersContent;
 
 	Super::PostLoad();
 
@@ -5865,7 +5880,6 @@ bool ULandscapeInfo::IsRegistered(const ALandscapeProxy* Proxy) const
 	return bResult;
 }
 
-
 // this function contains all of the registration code that requires the ALandscape actor to be present
 void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Proxy, bool bMapCheck)
 {
@@ -5914,24 +5928,69 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 		{
 			Proxy->FixupWeightmaps();
 		}
+		
+		// All proxy data fixup is complete - CopyOldDataToDefaultLayer will only migrate data once this flag is set
+		Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
 
-		Proxy->UpdateCachedHasLayersContent(true);
-
-		if (Proxy->HadLayersContentAtPostLoadTime.IsSet())
 		{
-			bool bHasLayersContentBefore = Proxy->HadLayersContentAtPostLoadTime.GetValue();
-			check(Proxy->WeightmapFixupVersion == Proxy->CurrentVersion);
-			const bool bNeedOldDataMigration = !bHasLayersContentBefore && CanHaveLayersContent();
-			if (bNeedOldDataMigration && LandscapeActor->HasLayersContent())
+			/*
+			Automatically enable edit layers for non-edit layer landscapes here (since FixupSharedData can stomp updates in PostLoad)
+
+			There are two possibilities for the ALandscape on registration
+			1. ALandscape has layers content -> No conversion needed
+			2. ALandscape does not have layers content -> Trigger full auto conversion to an edit layer based landscape
+
+			There are two possibilities for any ALandscapeProxy on registration
+			1. Proxy does not have layers content -> Proxy needs to copy data to default edit layer
+				* Conditions - the entire landscape had edit layers disabled, or edit layers were enabled and serialized only on the ALandscape in a WP setup
+			2. Proxy has layers content -> If ALandscape does not support layers content on load, copy data to the default edit layer
+				* Conditions - the entire landscape had edit layers enabled, or edit layers are enabled and serialized on just the ALandscapeProxy in a WP setup
+				* During an auto conversion the proxy edit layer data is flattened and moved to the default edit layer
+			*/
+
+			const bool bProxyHasNoLayersContentPostLoad = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::PostLoad_NoEditLayers;
+			const bool bProxyHasBeenAutoConverted = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
+			const bool bIsLandscapeActor = Proxy == LandscapeActor;
+
+			// If the LandscapeActor did not support edit layers we need to run a full auto conversion
+			if (bIsLandscapeActor && bProxyHasNoLayersContentPostLoad && !bProxyHasBeenAutoConverted)
 			{
-				LandscapeActor->CopyOldDataToDefaultLayer(Proxy);
-				Proxy->HadLayersContentAtPostLoadTime = false;
+				LandscapeActor->SetIsPendingEditLayerConversion(bProxyHasNoLayersContentPostLoad);
+			}
+
+			// Proxies are registered many times (on Undo), but conversion can only happen once on initial load
+			if (!LandscapeActor->IsTemplate() && !bProxyHasBeenAutoConverted && (LandscapeActor->GetIsPendingEditLayerConversion() || bProxyHasNoLayersContentPostLoad))
+			{
+				if (bIsLandscapeActor)
+				{
+					UE_LOG(LogLandscape, Log, TEXT("RegisterLandscapeActorWithProxyInternal: Automatically enabling edit layers on ALandscape: %s"), *Proxy->GetFullName());
+
+					// Create a default edit layer and copy the ALandscape data
+					// Streaming proxy data gets copied as proxies complete registration
+					LandscapeActor->ConvertNonEditLayerLandscape();
+				}
+				else
+				{
+					UE_LOG(LogLandscape, Log, TEXT("RegisterLandscapeActorWithProxyInternal: Automatically enabling edit layers on Proxy: %s"), *Proxy->GetFullName());
+
+					// As proxies are registered, copy the data to edit layer based landscape. Proxies with edit layer data will be flattened to the default layer
+					// Proxy data should not be copied before this point in registration to ensure data is fixed up
+					LandscapeActor->CopyOldDataToDefaultLayer(Proxy);
+				}
+
+				Proxy->RemoveXYOffsets();
+				Proxy->ValidateProxyLayersWeightmapUsage();
+
+				// Mark the proxy dirty to display the 'Requires Save' warning to the user
+				MarkObjectDirty(/*InObject = */ Proxy, /*bInForceResave =*/ true, /*InLandscapeOverride =*/ Landscape);
+				Proxy->HadLayersContentAtPostLoadState = ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
 			}
 		}
+
+		// Landscape needs to have edit layers by end of registration
+		check((Proxy != LandscapeActor) || !LandscapeActor->GetEditLayers().IsEmpty());
 	}
 #endif // WITH_EDITOR
-
-	Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
 }
 
 void ULandscapeInfo::RegisterActor(ALandscapeProxy* Proxy, bool bMapCheck, bool bUpdateAllAddCollisions)

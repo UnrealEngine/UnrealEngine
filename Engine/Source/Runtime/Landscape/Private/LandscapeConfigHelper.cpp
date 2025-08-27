@@ -93,7 +93,7 @@ ALandscapeProxy* FLandscapeConfigHelper::FindOrAddLandscapeStreamingProxy(UActor
 bool FLandscapeConfigHelper::ChangeGridSize(ULandscapeInfo* InLandscapeInfo, uint32 InNewGridSizeInComponents, TSet<AActor*>& OutActorsToDelete)
 {
 	check(InLandscapeInfo);
-
+	check(!InLandscapeInfo->IsTemplate());
 	const uint32 GridSize = InLandscapeInfo->GetGridSize(InNewGridSizeInComponents);
 	
 	InLandscapeInfo->LandscapeActor->Modify();
@@ -234,10 +234,7 @@ bool FLandscapeConfigHelper::ChangeGridSize(ULandscapeInfo* InLandscapeInfo, uin
 		OutActorsToDelete.Add(ProxyToDelete);
 	}
 
-	if (InLandscapeInfo->CanHaveLayersContent())
-	{
-		InLandscapeInfo->ForceLayersFullUpdate();
-	}
+	InLandscapeInfo->ForceLayersFullUpdate();
 
 	return true;
 }
@@ -346,73 +343,48 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 	TArray<uint16> NewHeightData;
 	TArray<uint8> NewWeightData;
 
-	if (!NewLandscapeInfo->LandscapeActor->bCanHaveLayersContent)
+	TArray<FColor> HeightInitData;
+	HeightInitData.SetNum(FMath::Square(HeightmapSize));
+	const uint16 DefaultHeight = LandscapeDataAccess::GetTexHeight(0.f);
+	FColor DefaultPackedHeight = LandscapeDataAccess::PackHeight(DefaultHeight);
+	for (int32 Index = 0; Index < HeightInitData.Num(); ++Index)
 	{
-		InComponent->HeightmapScaleBias = FVector4(1.0f / (float)HeightmapSize, 1.0f / (float)HeightmapSize, 0.0f, 0.0f);
-		InComponent->SetHeightmap(InComponent->GetLandscapeProxy()->CreateLandscapeTexture(HeightmapSize, HeightmapSize, TEXTUREGROUP_Terrain_Heightmap, TSF_BGRA8));
+		HeightInitData[Index] = DefaultPackedHeight;
+	}
+	InComponent->InitHeightmapData(HeightInitData, false);
 
-		ExtractLandscapeData(InLandscapeInfo, InRegion, FGuid(), SrcHeightData, SrcWeightData);
+	for (const ULandscapeEditLayerBase* LandscapeEditLayer : InLandscapeInfo->LandscapeActor->GetEditLayersConst())
+	{
+		check(LandscapeEditLayer != nullptr);
+		if (!LandscapeEditLayer->NeedsPersistentTextures())
+		{
+			continue;
+		}
 
+		TMap<UTexture2D*, UTexture2D*> CreatedTextures;
+		InComponent->AddDefaultLayerData(LandscapeEditLayer->GetGuid(), { InComponent }, CreatedTextures);
+
+		// No need to copy the persistent textures if they are not manually edited (e.g. fully procedural layers with persistent textures : e.g. the splines layer) :
+		if (!LandscapeEditLayer->SupportsEditingTools())
+		{
+			continue;
+		}
+
+		SrcWeightData.Empty();
+		ExtractLandscapeData(InLandscapeInfo, InRegion, LandscapeEditLayer->GetGuid(), SrcHeightData, SrcWeightData);
 		CopyData(SrcHeightData, NewHeightData, InRegion, NewRegion, bInResample);
 
+		FScopedSetLandscapeEditingLayer LayerScope(NewLandscapeInfo->LandscapeActor.Get(), LandscapeEditLayer->GetGuid());
 		{
 			FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
 			LandscapeEdit.SetHeightData(NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewHeightData.GetData(), 0, false);
 		}
 
-		
 		for (const FLandscapeImportLayerInfo& Layer : SrcWeightData)
 		{
-			FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
 			CopyData(Layer.LayerData, NewWeightData, InRegion, NewRegion, bInResample);
+			FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
 			LandscapeEdit.SetAlphaData(Layer.LayerInfo, NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewWeightData.GetData(), 0);
-		}
-	}
-	else
-	{
-		TArray<FColor> HeightInitData;
-		HeightInitData.SetNum(FMath::Square(HeightmapSize));
-		const uint16 DefaultHeight = LandscapeDataAccess::GetTexHeight(0.f);
-		FColor DefaultPackedHeight = LandscapeDataAccess::PackHeight(DefaultHeight);
-		for (int32 Index = 0; Index < HeightInitData.Num(); ++Index)
-		{
-			HeightInitData[Index] = DefaultPackedHeight;
-		}
-		InComponent->InitHeightmapData(HeightInitData, false);
-
-		for (const ULandscapeEditLayerBase* LandscapeEditLayer : InLandscapeInfo->LandscapeActor->GetEditLayersConst())
-		{		
-			check(LandscapeEditLayer != nullptr);
-			if (!LandscapeEditLayer->NeedsPersistentTextures())
-			{
-				continue;
-			}
-
-			TMap<UTexture2D*, UTexture2D*> CreatedTextures;
-			InComponent->AddDefaultLayerData(LandscapeEditLayer->GetGuid(), { InComponent }, CreatedTextures);
-
-			// No need to copy the persistent textures if they are not manually edited (e.g. fully procedural layers with persistent textures : e.g. the splines layer) :
-			if (!LandscapeEditLayer->SupportsEditingTools())
-			{
-				continue;
-			}
-
-			SrcWeightData.Empty();
-			ExtractLandscapeData(InLandscapeInfo, InRegion, LandscapeEditLayer->GetGuid(), SrcHeightData, SrcWeightData);
-			CopyData(SrcHeightData, NewHeightData, InRegion, NewRegion, bInResample);
-
-			FScopedSetLandscapeEditingLayer LayerScope(NewLandscapeInfo->LandscapeActor.Get(), LandscapeEditLayer->GetGuid());
-			{
-				FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
-				LandscapeEdit.SetHeightData(NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewHeightData.GetData(), 0, false);
-			}
-
-			for (const FLandscapeImportLayerInfo& Layer : SrcWeightData)
-			{
-				CopyData(Layer.LayerData, NewWeightData, InRegion, NewRegion, bInResample);
-				FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
-				LandscapeEdit.SetAlphaData(Layer.LayerInfo, NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewWeightData.GetData(), 0);
-			}
 		}
 	}
 }
@@ -496,7 +468,7 @@ ULandscapeInfo* FLandscapeConfigHelper::ChangeConfiguration(ULandscapeInfo* InLa
 	check(InLandscapeInfo);
 	ALandscape* OldLandscape = InLandscapeInfo->LandscapeActor.Get();
 	check(OldLandscape);
-
+	check(!OldLandscape->IsTemplate());
 	UWorld* World = OldLandscape->GetWorld();
 	UActorPartitionSubsystem* ActorPartitionSubsystem = World->GetSubsystem<UActorPartitionSubsystem>();
 	FLandscapeConfig OldConfig(InLandscapeInfo);
@@ -568,16 +540,12 @@ ULandscapeInfo* FLandscapeConfigHelper::ChangeConfiguration(ULandscapeInfo* InLa
 	NewLandscape->NumSubsections = InNewConfig.ComponentNumSubsections;
 	NewLandscape->SubsectionSizeQuads = InNewConfig.SubsectionSizeQuads;	
 	NewLandscape->SetActorRelativeScale3D(NewScale);
-	
+
 	// Copy Layer Data
-	if (OldLandscape->HasLayersContent())
+	for (const FLandscapeLayer& OldLayer : OldLandscape->GetLayersConst())
 	{
-		NewLandscape->bCanHaveLayersContent = true;
-		for (const FLandscapeLayer& OldLayer : OldLandscape->GetLayersConst())
-		{
-			const FLandscapeLayer* NewLayer = NewLandscape->DuplicateLayerAndMoveBrushes(OldLayer);
-			check((NewLayer == nullptr) || (NewLayer->EditLayer != nullptr)); // it's possible DuplicateLayerAndMoveBrushes fails (e.g. max number of layers reached), but if not, we should always have an EditLayer
-		}
+		const FLandscapeLayer* NewLayer = NewLandscape->DuplicateLayerAndMoveBrushes(OldLayer);
+		check((NewLayer == nullptr) || (NewLayer->EditLayer != nullptr)); // it's possible DuplicateLayerAndMoveBrushes fails (e.g. max number of layers reached), but if not, we should always have an EditLayer
 	}
 		
 	ULandscapeInfo* NewLandscapeInfo = NewLandscape->CreateLandscapeInfo();
@@ -634,16 +602,8 @@ ULandscapeInfo* FLandscapeConfigHelper::ChangeConfiguration(ULandscapeInfo* InLa
 		}
 	}
 
-	if (NewLandscapeInfo->CanHaveLayersContent())
-	{
-		NewLandscapeInfo->ForceLayersFullUpdate();
-	}
-	else
-	{
-		FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
-		LandscapeEdit.RecalculateNormals();
-	}
-
+	NewLandscapeInfo->ForceLayersFullUpdate();
+	
 	// Do as last step so that components have a collision component
 	MoveFoliageToLandscape(InLandscapeInfo, NewLandscapeInfo);
 

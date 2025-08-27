@@ -234,8 +234,6 @@ public:
 	virtual bool NeedsLoadForServer() const override;
 	virtual void ExportCustomProperties(FOutputDevice& Out, uint32 Indent) override;
 	virtual void ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn) override;
-	virtual void PostEditImport() override;
-	virtual void PostEditUndo() override;
 	//~ End UObject Interface.
 		
 	/**  We speculatively async load collision object from DDC to remove hitch when streaming */

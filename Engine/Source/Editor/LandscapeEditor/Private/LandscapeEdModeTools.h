@@ -866,58 +866,9 @@ struct FXYOffsetmapAccessor
 					NewHeights[X - X1 + (Y - Y1) * (X2 - X1 + 1)] = LandscapeDataAccess::GetTexHeight(static_cast<float>(Data[(X - X1 + (Y - Y1) * (X2 - X1 + 1))].Z));
 				}
 			}
-						
-			// Notify foliage to move any attached instances
-			bool bUpdateFoliage = false;
-			bool bUpdateNormals = false;
-			
-			if (!LandscapeEdit->HasLandscapeLayersContent())
-			{
-				ALandscapeProxy::InvalidateGeneratedComponentData(Components);
 
-				bUpdateNormals = true;
-				for (ULandscapeComponent* Component : Components)
-				{
-					ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent();
-					if (CollisionComponent && AInstancedFoliageActor::HasFoliageAttached(CollisionComponent))
-					{
-						bUpdateFoliage = true;
-						break;
-					}
-				}
-			}
-
-			if (bUpdateFoliage)
-			{
-				// Calculate landscape local-space bounding box of old data, to look for foliage instances.
-				TArray<ULandscapeHeightfieldCollisionComponent*> CollisionComponents;
-				CollisionComponents.Empty(Components.Num());
-				TArray<FBox> PreUpdateLocalBoxes;
-				PreUpdateLocalBoxes.Empty(Components.Num());
-
-				for (ULandscapeComponent* Component : Components)
-				{
-					CollisionComponents.Add(Component->GetCollisionComponent());
-					PreUpdateLocalBoxes.Add(FBox(FVector((float)X1, (float)Y1, Component->CachedLocalBox.Min.Z), FVector((float)X2, (float)Y2, Component->CachedLocalBox.Max.Z)));
-				}
-
-				// Update landscape.
-				LandscapeEdit->SetXYOffsetData(X1, Y1, X2, Y2, Data, 0); // XY Offset always need to be update before the height update
-				LandscapeEdit->SetHeightData(X1, Y1, X2, Y2, NewHeights.GetData(), 0, bUpdateNormals);
-
-				// Snap foliage for each component.
-				for (int32 Index = 0; Index < CollisionComponents.Num(); ++Index)
-				{
-					ULandscapeHeightfieldCollisionComponent* CollisionComponent = CollisionComponents[Index];
-					CollisionComponent->SnapFoliageInstances(PreUpdateLocalBoxes[Index].TransformBy(LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().ToMatrixWithScale()).ExpandBy(1.0f));
-				}
-			}
-			else
-			{
-				// No foliage, just update landscape.
-				LandscapeEdit->SetXYOffsetData(X1, Y1, X2, Y2, Data, 0); // XY Offset always need to be update before the height update
-				LandscapeEdit->SetHeightData(X1, Y1, X2, Y2, NewHeights.GetData(), 0, bUpdateNormals);
-			}
+			LandscapeEdit->SetXYOffsetData(X1, Y1, X2, Y2, Data, 0); // XY Offset always need to be update before the height update
+			LandscapeEdit->SetHeightData(X1, Y1, X2, Y2, NewHeights.GetData(), 0, /*InCalcNormals=*/ false);
 		}
 	}
 
@@ -1020,7 +971,7 @@ public:
 		{
 			LandscapeInfo = InLandscapeInfo;
 			Landscape = LandscapeInfo ? LandscapeInfo->LandscapeActor.Get() : nullptr;
-			bCombinedLayerOperation = Landscape && Landscape->HasLayersContent() && InCombinedLayerOperation && bTargetIsHeightmap;
+			bCombinedLayerOperation = Landscape && InCombinedLayerOperation && bTargetIsHeightmap;
 			if (bCombinedLayerOperation)
 			{
 				int32 I = 0;
@@ -1228,28 +1179,6 @@ struct FFullWeightmapAccessor
 	{
 	}
 
-	~FFullWeightmapAccessor()
-	{
-		if (!LandscapeEdit.HasLandscapeLayersContent())
-		{
-			// Recreate collision for modified components to update the physical materials
-			for (ULandscapeComponent* Component : ModifiedComponents)
-			{
-				ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent();
-				if (CollisionComponent)
-				{
-					CollisionComponent->RecreateCollision();
-
-					// We need to trigger navigation mesh build, in case user have painted holes on a landscape
-					if (LandscapeInfo->GetLayerInfoIndex(ALandscapeProxy::VisibilityLayer) != INDEX_NONE)
-					{
-						FNavigationSystem::UpdateComponentData(*CollisionComponent);
-					}
-				}
-			}
-		}
-	}
-
 	void SetEditLayer(const FGuid& InEditLayerGUID)
 	{
 		LandscapeEdit.SetEditLayer(InEditLayerGUID);
@@ -1277,11 +1206,6 @@ struct FFullWeightmapAccessor
 		TSet<ULandscapeComponent*> Components;
 		if (LandscapeEdit.GetComponentsInRegion(X1, Y1, X2, Y2, &Components))
 		{
-			if (!LandscapeEdit.HasLandscapeLayersContent())
-			{
-				ALandscapeProxy::InvalidateGeneratedComponentData(Components);
-				ModifiedComponents.Append(Components);
-			}
 			LandscapeEdit.SetAlphaData(DirtyLayerInfos, X1, Y1, X2, Y2, Data, 0, PaintingRestriction);
 		}
 		DirtyLayerInfos.Empty();
@@ -1544,7 +1468,7 @@ public:
 
 	virtual bool ShouldUpdateEditingLayer() const 
 	{ 
-		return AffectsEditLayers() && EdMode->CanHaveLandscapeLayersContent();
+		return AffectsEditLayers();
 	}
 
 	virtual ELandscapeLayerUpdateMode GetBeginToolContentUpdateFlag() const

@@ -202,8 +202,8 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	Customization_AlphaBrush = MakeShareable(new FLandscapeEditorDetailCustomization_AlphaBrush);
 	Customization_AlphaBrush->CustomizeDetails(DetailBuilder);
 
-	// Hide Layers/LayersBrushStack when New Landscape tab is active
-	if (LandscapeEdMode->CanHaveLandscapeLayersContent() && LandscapeEdMode->CurrentTool->GetToolName() != FName("NewLandscape"))
+	// Hide BlueprintTool/Layers/LayersBrushStack when New Landscape tab is active
+	if (LandscapeEdMode->CurrentTool->GetToolName() != FName("NewLandscape"))
 	{
 		// Blueprint tool
 		Customization_Blueprint = MakeShareable(new FLandscapeEditorDetailCustomization_Blueprint);

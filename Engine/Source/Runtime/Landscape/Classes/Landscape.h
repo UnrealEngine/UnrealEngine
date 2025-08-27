@@ -396,7 +396,9 @@ public:
 	void RegisterLandscapeEdMode(ILandscapeEdModeInterface* InLandscapeEdMode) { LandscapeEdMode = InLandscapeEdMode; }
 	void UnregisterLandscapeEdMode() { LandscapeEdMode = nullptr; }
 	bool HasLandscapeEdMode() const { return LandscapeEdMode != nullptr; }
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual bool HasLayersContent() const override;
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity) override;
 	LANDSCAPE_API void RequestSplineLayerUpdate();
 	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true, bool bInForceLayerResourceReset = true);
@@ -496,7 +498,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API bool DeleteLayer(int32 InLayerIndex);
 	LANDSCAPE_API void CollapseLayer(int32 InLayerIndex);
 	void CollapseLayerIntermediateRender(int32 InLayerIndex);
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated. Use CollapseEditLayers to replace all existing layers with a new default layer.")
 	LANDSCAPE_API void DeleteLayers();
+	LANDSCAPE_API void CollapseEditLayers();
 	LANDSCAPE_API void SetEditingLayer(const FGuid& InLayerGuid = FGuid());
 	LANDSCAPE_API void SetGrassUpdateEnabled(bool bInGrassUpdateEnabled);
 	LANDSCAPE_API const FGuid& GetEditingLayer() const;
@@ -529,6 +533,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void ReleaseLayersRenderingResource();
 	void ClearDirtyData(ULandscapeComponent* InLandscapeComponent);
 	
+	LANDSCAPE_API void ConvertNonEditLayerLandscape();
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated. Use ConvertNonEditLayerLandscape to convert to non-edit layer landscapes to edit layer based landscapes.")
 	LANDSCAPE_API void ToggleCanHaveLayersContent();
 	LANDSCAPE_API void ForceUpdateLayersContent(bool bIntermediateRender = false);
 
@@ -565,6 +571,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API FName GenerateUniqueLayerName(FName InName = NAME_None) const;
 
 	UE_INTERNAL LANDSCAPE_API bool AllowSelectiveRenderEditLayers() const;
+
+	bool GetIsPendingEditLayerConversion() const;
+	void SetIsPendingEditLayerConversion(bool bInPendingEditLayerConversion);
 
 private:
 	FLandscapeLayer* GetLayerInternal(int32 InLayerIndex);
@@ -687,8 +696,9 @@ public:
 	UPROPERTY()
 	bool bIncludeGridSizeInNameForLandscapeActors = false;
 
-	UPROPERTY(EditAnywhere, Category=Landscape)
-	bool bCanHaveLayersContent = false;
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	UPROPERTY()
+	bool bCanHaveLayersContent_DEPRECATED = false;
 
 	/*
 	 * If true, WorldPartitionLandscapeSplineMeshesBuilder is responsible of generating partitioned actors of type ALandscapeSplineMeshesActor that will contain all landscape spline/controlpoints static meshes. 
@@ -831,8 +841,11 @@ private:
 	bool bHasWarnedAboutInvalidShadingModel = false;
 
 	// Counter to detect re-entrance
-	uint32 InLayerUpdateCount = 0;
+	uint32 LayerUpdateCount = 0;
 #endif
+
+	/** If true, edit layers were not supported on load. All proxies must copy data to the default edit layer during registration */
+	bool bIsPendingEditLayerConversion = false;
 };
 
 #if WITH_EDITOR

@@ -183,7 +183,7 @@ void ALandmassActor::FindOrSpawnManager()
 
 	for (TActorIterator<ALandscape> LandscapeIterator(GetWorld()); LandscapeIterator; ++LandscapeIterator)
 	{
-		if (LandscapeIterator->CanHaveLayersContent())
+		if (BrushManager && !LandscapeIterator->IsTemplate())
 		{
 			BrushManager->SetTargetLandscape(*LandscapeIterator);
 			break;
