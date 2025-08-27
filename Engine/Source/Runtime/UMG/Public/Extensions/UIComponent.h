@@ -12,6 +12,7 @@
 
 #include "UIComponent.generated.h"
 
+class UEdGraph;
 class UWidget;
 class SWidget;
 
@@ -51,6 +52,11 @@ public:
 	UMG_API void Destruct();
 
 	/**
+	 * Called when a graph owned by the user widget is renamed.
+	 */
+	UMG_API virtual void GraphRenamed(UEdGraph* Graph, const FName& OldName, const FName& NewName);
+
+	/**
 	 * Returns the Owner Widget this component is attached to.
 	 *  @returns The owner widget
 	*/
@@ -78,6 +84,7 @@ protected:
 	UMG_API virtual void OnPreConstruct(bool bIsDesignTime);
 	UMG_API virtual void OnConstruct();
 	UMG_API virtual void OnDestruct();
+	UMG_API virtual void OnGraphRenamed(UEdGraph* Graph, const FName& OldName, const FName& NewName);
 
 private:
 	UPROPERTY(transient, DuplicateTransient)

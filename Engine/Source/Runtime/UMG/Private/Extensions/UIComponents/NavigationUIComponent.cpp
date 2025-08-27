@@ -107,6 +107,18 @@ void UNavigationUIComponent::OnDestruct()
 	OnNavigationExitedDelegate.Clear();
 }
 
+void UNavigationUIComponent::OnGraphRenamed(UEdGraph* Graph, const FName& OldName, const FName& NewName)
+{
+	if (OnNavigationEntered == OldName)
+	{
+		OnNavigationEntered = NewName;
+	}
+	if (OnNavigationExited == OldName)
+	{
+		OnNavigationExited = NewName;
+	}
+}
+
 void UNavigationUIComponent::HandleNavigationTransition(const FNavigationTransition& NavigationTransition)
 {
 	// Forward slate navigation transition to user provided functions via component delegates

@@ -25,6 +25,7 @@ class UNavigationUIComponent : public UUIComponent
 private:
 	virtual void OnConstruct() override;
 	virtual void OnDestruct() override;
+	virtual void OnGraphRenamed(UEdGraph* Graph, const FName& OldName, const FName& NewName) override;
 
 	void HandleNavigationTransition(const FNavigationTransition& NavigationTransition);
 public:

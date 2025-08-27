@@ -15,7 +15,6 @@
 #include "Animation/UMGSequencePlayer.h"
 
 #include "Kismet2/StructureEditorUtils.h"
-
 #include "Kismet2/CompilerResultsLog.h"
 #include "Binding/PropertyBinding.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -28,6 +27,9 @@
 #include "UObject/ObjectSaveContext.h"
 #include "WidgetGraphSchema.h"
 #include "UMGEditorProjectSettings.h"
+
+#include "Extensions/UIComponent.h"
+#include "UIComponentWidgetBlueprintExtension.h"
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
@@ -753,13 +755,33 @@ void UWidgetBlueprint::NotifyGraphRenamed(class UEdGraph* Graph, FName OldName, 
 {
 	Super::NotifyGraphRenamed(Graph, OldName, NewName);
 	
+	const TObjectPtr<UBlueprintExtension>* UIComponentExtensionPtr = GetExtensions().FindByPredicate([](const UBlueprintExtension* Other) {
+		return Other && Other->GetClass() == UUIComponentWidgetBlueprintExtension::StaticClass(); 
+	});
+
+	UUIComponentWidgetBlueprintExtension* UIComponentExtension = nullptr;
+	if (UIComponentExtensionPtr)
+	{
+		UIComponentExtension = CastChecked<UUIComponentWidgetBlueprintExtension>(*UIComponentExtensionPtr);
+	}
+
 	// Update any explicit widget bindings.
-	WidgetTree->ForEachWidget([OldName, NewName](UWidget* Widget) {
+	WidgetTree->ForEachWidget([Graph, OldName, NewName, UIComponentExtension](UWidget* Widget) {
 		if (Widget->Navigation)
 		{
 			Widget->Navigation->SetFlags(RF_Transactional);
 			Widget->Navigation->Modify();
 			Widget->Navigation->TryToRenameBinding(OldName, NewName);
+		}
+
+		if (UIComponentExtension != nullptr)
+		{
+			for (UUIComponent* Component : UIComponentExtension->GetComponentsFor(Widget))
+			{
+				Component->SetFlags(RF_Transactional);
+				Component->Modify();
+				Component->GraphRenamed(Graph, OldName, NewName);
+			}
 		}
 	});
 }

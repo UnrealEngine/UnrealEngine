@@ -38,6 +38,11 @@ void UUIComponent::Destruct()
 	OnDestruct();
 }
 
+void UUIComponent::GraphRenamed(UEdGraph* Graph, const FName& OldName, const FName& NewName)
+{
+	OnGraphRenamed(Graph, OldName, NewName);
+}
+
 TWeakObjectPtr<UWidget> UUIComponent::GetOwner() const
 {
 	return Owner;
@@ -59,6 +64,11 @@ void UUIComponent::OnConstruct()
 }
 
 void UUIComponent::OnDestruct()
+{
+
+}
+
+void UUIComponent::OnGraphRenamed(UEdGraph* Graph, const FName& OldName, const FName& NewName)
 {
 
 }
