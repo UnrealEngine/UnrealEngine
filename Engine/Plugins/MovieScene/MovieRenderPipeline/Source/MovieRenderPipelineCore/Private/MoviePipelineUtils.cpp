@@ -649,7 +649,7 @@ namespace MoviePipeline
 							{
 								if (BindingTrack->HasSection(*Section))
 								{
-									BindingName = Binding.GetName();
+									BindingName = Node->MovieScene.Get()->GetObjectDisplayName(Binding.GetObjectGuid()).ToString();
 									break;
 								}
 							}
@@ -725,22 +725,7 @@ namespace MoviePipeline
 
 				if (OwningSequence && OwningSequence->GetMovieScene())
 				{
-					const FMovieSceneBinding* Binding = OwningSequence->GetMovieScene()->FindBinding(CameraObjectBindingId.GetGuid());
-					if (Binding)
-					{
-						if (const FMovieSceneSpawnable* Spawnable = OwningSequence->GetMovieScene()->FindSpawnable(Binding->GetObjectGuid()))
-						{
-							InnerName = Spawnable->GetName();
-						}
-						else if (const FMovieScenePossessable* Posssessable = OwningSequence->GetMovieScene()->FindPossessable(Binding->GetObjectGuid()))
-						{
-							InnerName = Posssessable->GetName();
-						}
-						else
-						{
-							InnerName = Binding->GetName();
-						}
-					}
+					InnerName = OwningSequence->GetMovieScene()->GetObjectDisplayName(CameraObjectBindingId.GetGuid()).ToString();
 				}
 			}
 		}

@@ -303,7 +303,7 @@ FGuid UMovieScene::AddSpawnable( const FString& Name, UObject& ObjectTemplate )
 	check(Spawnables.IsValidIndex(NewSpawnableIndex));
 
 	// Add a new binding (sorted) so that tracks can be added to it
-	int32 NewBindingIndex = InsertSorted(ObjectBindings, FMovieSceneBinding(Spawnables[NewSpawnableIndex].GetGuid(), Spawnables[NewSpawnableIndex].GetName()));
+	int32 NewBindingIndex = InsertSorted(ObjectBindings, FMovieSceneBinding(Spawnables[NewSpawnableIndex].GetGuid()));
 
 	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnBindingAdded, ObjectBindings[NewBindingIndex]);
 
@@ -394,7 +394,7 @@ FGuid UMovieScene::AddPossessable( const FString& Name, UClass* Class )
 	int32 NewPossessableIndex = InsertSorted(Possessables, FMovieScenePossessable(Name, Class));
 	check(Possessables.IsValidIndex(NewPossessableIndex));
 	// Add a new binding so that tracks can be added to it
-	int32 NewBindingIndex = InsertSorted(ObjectBindings, FMovieSceneBinding(Possessables[NewPossessableIndex].GetGuid(), Possessables[NewPossessableIndex].GetName()));
+	int32 NewBindingIndex = InsertSorted(ObjectBindings, FMovieSceneBinding(Possessables[NewPossessableIndex].GetGuid()));
 	check(ObjectBindings.IsValidIndex(NewBindingIndex));
 	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnBindingAdded, ObjectBindings[NewBindingIndex]);
 
@@ -546,29 +546,28 @@ FMovieScenePossessable& UMovieScene::GetPossessable( const int32 Index )
 }
 
 
-FText UMovieScene::GetObjectDisplayName(const FGuid& ObjectId)
+FText UMovieScene::GetObjectDisplayName(const FGuid& ObjectId) const
 {
 #if WITH_EDITORONLY_DATA
-	FText* Result = ObjectsToDisplayNames.Find(ObjectId.ToString());
+	const FText* Result = ObjectsToDisplayNames.Find(ObjectId.ToString());
 
 	if (Result && !Result->IsEmpty())
 	{
 		return *Result;
 	}
 
-	FMovieSceneSpawnable* Spawnable = FindSpawnable(ObjectId);
-
-	if (Spawnable != nullptr)
+	int32 SpawnableIndex = IndexOfSpawnable(ObjectId);
+	if (SpawnableIndex != INDEX_NONE)
 	{
-		return FText::FromString(Spawnable->GetName());
+		return FText::FromString(Spawnables[SpawnableIndex].GetName());
 	}
 
-	FMovieScenePossessable* Possessable = FindPossessable(ObjectId);
-
-	if (Possessable != nullptr)
+	int32 PossessableIndex = IndexOfPossessable(ObjectId);
+	if (PossessableIndex != INDEX_NONE)
 	{
-		return FText::FromString(Possessable->GetName());
+		return FText::FromString(Possessables[PossessableIndex].GetName());
 	}
+
 #endif
 	return FText::GetEmpty();
 }
@@ -1661,7 +1660,6 @@ void UMovieScene::ReplaceBinding(const FGuid& OldGuid, const FGuid& NewGuid, con
 	if (FMovieSceneBinding* Binding = FindBinding(OldGuid))
 	{
 		Binding->SetObjectGuid_Private(NewGuid);
-		Binding->SetName(Name);
 
 		// Replace directly changes the guid, so force a sort here
 		ObjectBindings.Sort();

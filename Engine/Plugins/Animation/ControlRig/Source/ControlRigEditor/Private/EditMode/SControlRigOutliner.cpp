@@ -1280,24 +1280,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 			FGuid Id = Sequencer->FindCachedObjectId(*Object, Sequencer->GetFocusedTemplateID());
 			if (UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene())
 			{
-				const FString* Name = nullptr;
-				if (FMovieSceneSpawnable* Spawnable = MovieScene->FindSpawnable(Id))
-				{
-					Name = &Spawnable->GetName();
-				}
-				else if (FMovieScenePossessable* Possesable = MovieScene->FindPossessable(Id))
-				{
-					Name = &Possesable->GetName();
-				}
-				else if (FMovieSceneBinding* Binding = MovieScene->FindBinding(Id))
-				{
-					Name = &Binding->GetName();
-				}
-
-				if (Name && !Name->IsEmpty())
-				{
-					InOutName = *Name;
-				}
+				InOutName = MovieScene->GetObjectDisplayName(Id).ToString();
 			}
 		}
 	};

@@ -543,11 +543,10 @@ void FMovieSceneObjectCache::UpdateBindings(const FGuid& InGuid, TSharedRef<cons
 		const int32 EndIndex = Algo::Unique(Bindings->Objects);
 		if (EndIndex < NumBoundObjects)
 		{
-			FMovieSceneBinding* Binding = Sequence->GetMovieScene()->FindBinding(InGuid);
-			FString BindingName = Binding ? Binding->GetName() : TEXT("<invalid binding>");
+			FText ObjectDisplayName = Sequence->GetMovieScene()->GetObjectDisplayName(InGuid);
 			UE_LOG(LogMovieScene, Warning, TEXT("Found %d duplicate object(s) while resolving binding %s (%s) in %s"),
 					NumBoundObjects - EndIndex, 
-					*BindingName, *LexToString(InGuid), 
+					*ObjectDisplayName.ToString(), *LexToString(InGuid), 
 					*Sequence->GetPathName());
 			Bindings->Objects.SetNum(EndIndex);
 		}

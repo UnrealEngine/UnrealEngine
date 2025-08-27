@@ -324,8 +324,9 @@ void UMovieSceneSequence::OptimizeForCook()
 		
 		if (bRemoveObject)
 		{
-			UE_LOG(LogMovieScene, Display, TEXT("Removing muted object: %s from: %s"), *Bindings[ObjectBindingIndex].GetName(), *GetPathName());
 			FGuid GuidToRemove = Bindings[ObjectBindingIndex].GetObjectGuid();
+			FText ObjectDisplayName = MovieScene->GetObjectDisplayName(GuidToRemove);
+			UE_LOG(LogMovieScene, Display, TEXT("Removing muted object: %s from: %s"), *ObjectDisplayName.ToString(), *GetPathName());
 			MovieScene->RemoveSpawnable(GuidToRemove);
 			MovieScene->RemovePossessable(GuidToRemove);
 		}

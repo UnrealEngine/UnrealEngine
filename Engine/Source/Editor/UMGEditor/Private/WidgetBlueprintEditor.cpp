@@ -2701,11 +2701,12 @@ void FWidgetBlueprintEditor::OnMovieSceneBindingsPasted(const TArray<FMovieScene
 	for (const FMovieSceneBinding& BindingPasted : BindingsPasted)
 	{
 		FMovieScenePossessable* Possessable = AnimationSequence->GetMovieScene()->FindPossessable(BindingPasted.GetObjectGuid());
+		FText BindingPastedName = AnimationSequence->GetMovieScene()->GetObjectDisplayName(BindingPasted.GetObjectGuid());
 		if (Possessable && !Possessable->GetParent().IsValid())
 		{
 			for (FObjectAndDisplayName& BindableObject : BindableObjects)
 			{
-				if (BindableObject.DisplayName.ToString() == BindingPasted.GetName())
+				if (BindableObject.DisplayName.EqualTo(BindingPastedName))
 				{
 					AnimationSequence->BindPossessableObject(BindingPasted.GetObjectGuid(), *BindableObject.Object, BindingContext);			
 					break;
@@ -2718,6 +2719,7 @@ void FWidgetBlueprintEditor::OnMovieSceneBindingsPasted(const TArray<FMovieScene
 	for (const FMovieSceneBinding& BindingPasted : BindingsPasted)
 	{
 		FMovieScenePossessable* Possessable = AnimationSequence->GetMovieScene()->FindPossessable(BindingPasted.GetObjectGuid());
+		FText BindingPastedName = AnimationSequence->GetMovieScene()->GetObjectDisplayName(BindingPasted.GetObjectGuid());
 		if (Possessable && Possessable->GetParent().IsValid())
 		{
 			for (FObjectAndDisplayName& BindableObject : BindableObjects)
@@ -2734,7 +2736,7 @@ void FWidgetBlueprintEditor::OnMovieSceneBindingsPasted(const TArray<FMovieScene
 					}
 
 					// Special case for canvas slots, they need to be added again
-					if (BindableObject.Object->GetFName().ToString() == BindingPasted.GetName())
+					if (BindableObject.Object->GetFName() == BindingPastedName.ToString())
 					{
 						// Create handle, to rebind correctly
 						ActiveSequencer->GetHandleToObject(BindableObject.Object);

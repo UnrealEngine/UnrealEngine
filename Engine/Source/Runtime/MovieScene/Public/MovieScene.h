@@ -793,7 +793,7 @@ public:
 	 * @param ObjectId The object identifier.
 	 * @return The object's display name.
 	 */
-	MOVIESCENE_API FText GetObjectDisplayName(const FGuid& ObjectId);
+	MOVIESCENE_API FText GetObjectDisplayName(const FGuid& ObjectId) const;
 
 	/** Get the playback time range of this movie scene, relative to its 0-time offset. */
 	TRange<FFrameNumber> GetPlaybackRange() const

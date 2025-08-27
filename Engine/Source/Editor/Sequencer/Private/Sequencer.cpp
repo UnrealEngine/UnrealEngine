@@ -9469,9 +9469,10 @@ void FixSortingOrders(FMovieSceneBinding* InBinding, const UMovieScene* MovieSce
 {
 	// Fix the sorting orders if InBinding is going to conflict with any of the existing bindings (ie. same class and same name)
 	TOptional<int32> MaxSortingOrder;
+	FText InBindingName = MovieScene->GetObjectDisplayName(InBinding->GetObjectGuid());
 	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 	{
-		if (&Binding != InBinding && Binding.GetName() == InBinding->GetName())
+		if (&Binding != InBinding && MovieScene->GetObjectDisplayName(Binding.GetObjectGuid()).EqualTo(InBindingName))
 		{
 			if (MaxSortingOrder.IsSet())
 			{

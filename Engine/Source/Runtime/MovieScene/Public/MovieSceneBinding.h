@@ -36,12 +36,10 @@ private:
 	 * Creates and initializes a new instance.
 	 *
 	 * @param InObjectGuid
-	 * @param InBindingName
 	 * @param InTracks
 	 */
-	FMovieSceneBinding(const FGuid& InObjectGuid, const FString& InBindingName, const TArray<UMovieSceneTrack*>& InTracks)
+	FMovieSceneBinding(const FGuid& InObjectGuid, const TArray<UMovieSceneTrack*>& InTracks)
 		: ObjectGuid(InObjectGuid)
-		, BindingName(InBindingName)
 		, Tracks(InTracks)
 #if WITH_EDITORONLY_DATA
 		, SortingOrder(-1)
@@ -52,11 +50,9 @@ private:
 	 * Creates and initializes a new instance.
 	 *
 	 * @param InObjectGuid
-	 * @param InBindingName
 	 */
-	FMovieSceneBinding(const FGuid& InObjectGuid, const FString& InBindingName)
+	FMovieSceneBinding(const FGuid& InObjectGuid)
 		: ObjectGuid(InObjectGuid)
-		, BindingName(InBindingName)
 #if WITH_EDITORONLY_DATA
 		, SortingOrder(-1)
 #endif
@@ -88,21 +84,11 @@ public:
 		return ObjectGuid;
 	}
 
-	/**
-	 * Set display name of the binding
-	 */
-	void SetName(const FString& InBindingName)
-	{
-		BindingName = InBindingName;
-	} 
+	UE_DEPRECATED(5.7, "SetName is deprecated. Use SetName on FMovieScenePossessable or FMovieSceneSpawnable")
+	void SetName(const FString& InBindingName) { } 
 
-	/**
-	 * @return The display name of the binding
-	 */
-	const FString& GetName() const
-	{
-		return BindingName;
-	}
+	UE_DEPRECATED(5.7, "GetName is deprecated. Use GetName on FMovieScenePossessable or FMovieSceneSpawnable")
+	const FString& GetName() const { return BindingName_DEPRECATED; }
 
 	/**
 	 * Adds a new track to this binding
@@ -177,7 +163,7 @@ private:
 	
 	/** Display name */
 	UPROPERTY()
-	FString BindingName;
+	FString BindingName_DEPRECATED;
 
 	/** All tracks in this binding */
 	UPROPERTY(Instanced)

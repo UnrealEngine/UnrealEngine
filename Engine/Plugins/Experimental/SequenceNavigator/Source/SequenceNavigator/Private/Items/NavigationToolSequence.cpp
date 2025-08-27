@@ -724,13 +724,13 @@ TArray<FMovieSceneBinding> FNavigationToolSequence::GetSortedBindings() const
 
 	TArray<FMovieSceneBinding> Bindings = MovieScene->GetBindings();
 
-	Bindings.Sort([](const FMovieSceneBinding& InA, const FMovieSceneBinding& InB)
+	Bindings.Sort([MovieScene](const FMovieSceneBinding& InA, const FMovieSceneBinding& InB)
 		{
 			const int32 SortingOrderA = InA.GetSortingOrder();
 			const int32 SortingOrderB = InB.GetSortingOrder();
 			if (SortingOrderA == SortingOrderB)
 			{
-				return InA.GetName() < InB.GetName();
+				return MovieScene->GetObjectDisplayName(InA.GetObjectGuid()).ToString() < MovieScene->GetObjectDisplayName(InB.GetObjectGuid()).ToString();
 			}
 			return SortingOrderA < SortingOrderB;
 		});
