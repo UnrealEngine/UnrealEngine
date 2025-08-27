@@ -182,23 +182,32 @@ static TArray<FCatchupTimeRange> AnalyzeCatchupZones(
 }
 }
 	
-TOptional<FTimecodeHitchData> AnalyseHitches(ISequencer& InSequencer)
+TValueOrError<FTimecodeHitchData, FHitchAnalysisErrorInfo> AnalyseHitches(ISequencer& InSequencer)
 {
 	UMovieSceneSequence* RootSequence = InSequencer.GetRootMovieSceneSequence();
 	UMovieScene* MovieScene = RootSequence->GetMovieScene();
 	UFrameHitchSceneDecoration* Decoration = MovieScene->FindDecoration<UFrameHitchSceneDecoration>();
 	if (!Decoration)
 	{
-		return {};
+		return MakeError(FHitchAnalysisErrorInfo{ EHitchAnalysisError::NoData });
+	}
+
+	// For now, analysis of mismatching frame rates is not supported. 
+	if (Decoration->RecordFrameRate != Decoration->TimecodeProviderFrameRate)
+	{
+		return MakeError(FHitchAnalysisErrorInfo{
+			EHitchAnalysisError::FrameRateMismatch,
+			FFrameRateMismatchData{ Decoration->RecordFrameRate, Decoration->TimecodeProviderFrameRate }
+		});
 	}
 	
 	const FFrameRate Rate = InSequencer.GetFocusedTickResolution();
-	Private::FAnalyzedMarkers Markers = Private::AnalyzeSkippedTimecodes(*Decoration, Rate, Decoration->FrameRate.Numerator);
-	return FTimecodeHitchData
+	Private::FAnalyzedMarkers Markers = Private::AnalyzeSkippedTimecodes(*Decoration, Rate, Decoration->RecordFrameRate.Numerator);
+	return MakeValue(FTimecodeHitchData
 	{
 		MoveTemp(Markers.Skipped), MoveTemp(Markers.Repeated),
 		Private::AnalyzeCatchupZones(*Decoration, Rate),
-	};
+	});
 }
 
 bool HasHitchData(ISequencer& InSequencer)

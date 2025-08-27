@@ -11,7 +11,7 @@ class FExtender;
 
 namespace UE::TakeRecorder
 {
-class FHitchVisualizationViewModel;
+class FHitchViewModel_AnalyzedData;
 	
 /**
  * Builds an extender for the Sequencer view options adding:

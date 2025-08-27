@@ -8,6 +8,7 @@
 #include "LevelSequence.h"
 #include "MovieScene.h"
 #include "Recorder/TakeRecorder.h"
+#include "Recorder/TakeRecorderSubsystem.h"
 #include "TakeRecorderSources.h"
 #include "TakesCoreLog.h"
 
@@ -125,7 +126,11 @@ void FFrameHitchDecorationRecorder::OnRecordingStopped(UTakeRecorder* TakeRecord
 	Decoration->ActualTimecode.Set(
 		MoveTemp(ActualData.Times), MoveTemp(ActualData.Hours), MoveTemp(ActualData.Minutes), MoveTemp(ActualData.Seconds), MoveTemp(ActualData.Frames)
 		);
-	Decoration->FrameRate = TargetData.TCRate; 
+	Decoration->TimecodeProviderFrameRate = TargetData.TCRate;
+	
+	// We don't expect the target frame rate to have been changed since the start of the recording because the UI disables the frame rate from being edited.
+	// Should that change in the future, simply set this when recording starts.
+	Decoration->RecordFrameRate = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>()->GetFrameRate();
 }
 }
 

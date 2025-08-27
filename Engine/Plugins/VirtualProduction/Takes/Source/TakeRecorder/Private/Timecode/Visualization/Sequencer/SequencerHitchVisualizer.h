@@ -12,7 +12,7 @@ class ISequencer;
 
 namespace UE::TakeRecorder
 {
-class FHitchVisualizationViewModel;
+class FHitchViewModel_AnalyzedData;
 
 /** Hooks into Sequencer and extends the UI to visualize hitches. */
 class FSequencerHitchVisualizer : public FNoncopyable

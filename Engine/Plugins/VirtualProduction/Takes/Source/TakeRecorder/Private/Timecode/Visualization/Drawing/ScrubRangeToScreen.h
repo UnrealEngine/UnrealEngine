@@ -21,7 +21,13 @@ struct FScrubRangeToScreen : FSequencerTimeSliderController::FScrubRangeToScreen
 	/** FrameTime -> local Widget Space */
 	float FrameToLocalX(const FFrameTime& InFrameTime) const
 	{
-		const double Seconds = InFrameTime.FrameNumber / FrameRate; 
+		return FrameToLocalX(InFrameTime.FrameNumber);
+	}
+	
+	/** FrameTime -> local Widget Space */
+	float FrameToLocalX(const FFrameNumber& InFrameNumber) const
+	{
+		const double Seconds = InFrameNumber / FrameRate; 
 		return InputToLocalX(Seconds);
 	}
 };

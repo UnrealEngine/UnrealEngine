@@ -4,10 +4,11 @@
 
 #if WITH_EDITOR
 
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
-#include "Timecode/Visualization/Drawing/HitchHoverInfo.h"
+#include "Widgets/SToolTip.h"
 
 class ISequencer;
 class IToolTip;
@@ -15,22 +16,33 @@ struct FFrameTime;
 
 namespace UE::TakeRecorder
 {
-struct FTimecodeHitchData;
+class FHitchViewModel;
 
-/** Responsible for generating a tooltip based on the currently hovered visualization UI. */
-class FHitchTooltipShower : public FNoncopyable
+/** Responsible for showing and hiding a tooltip based on the currently hovered visualization UI. */
+template<typename THoverState>
+class THitchTooltipShower : public FNoncopyable
 {
 public:
-
-	explicit FHitchTooltipShower(const TWeakPtr<ISequencer> InWeakSequencer)
-		: WeakSequencer(InWeakSequencer)
-	{}
 	
 	/** @return Whether tooltips are allowed to be shown currently. */
-	bool CanShowTooltips() const;
+	bool CanShowTooltips() const
+	{
+		FSlateApplication& SlateApplication = FSlateApplication::Get();
+		return SlateApplication.GetAllowTooltips() && SlateApplication.GetPressedMouseButtons().IsEmpty();
+	}
 	
 	/** Shows a visualization tooltip if currently hovering */
-	void UpdateTooltipState(const FTimecodeHitchData& HitchData, const FHitchHoverInfo& InHoverInfo);
+	void UpdateTooltipState(const THoverState& InHoverInfo, const TAttribute<FText>& InTooltipText)
+	{
+		if (InHoverInfo.IsHovered() && CanShowTooltips())
+		{
+			RecreateIfContentChanged(InHoverInfo, InTooltipText);
+		}
+		else
+		{
+			TooltipState.Reset();
+		}
+	}
 
 	/** Ensures the tooltip is hidden. */
 	void ClearTooltip()
@@ -39,27 +51,46 @@ public:
 	}
 
 private:
-
-	/** Used to convert frame times to display strings. */
-	const TWeakPtr<ISequencer> WeakSequencer;
 	
 	struct FTooltipState
 	{
 		/** The hovered UI elements when the tooltip was overriden. */
-		const FHitchHoverInfo HoverInfo;
+		const THoverState HoverInfo;
 
 		/** The hitch visualization tooltip we've temporarily spawned. */
 		const TSharedPtr<IToolTip> OurTooltip;
 
-		explicit FTooltipState(const FHitchHoverInfo& InHoverInfo, const FText& InTooltipTex);
-		~FTooltipState();
+		explicit FTooltipState(const THoverState& InHoverInfo, const TAttribute<FText>& InTooltipText)
+			: HoverInfo(InHoverInfo)
+			, OurTooltip(SNew(SToolTip)
+				.Text(InTooltipText)
+				.IsInteractive(true) // We need to set the tooltip as interactive as otherwise the tooltip is immediately hidden next frame via widget search
+				.OnSetInteractiveWindowLocation_Lambda([](FVector2D& OutPosition){ OutPosition =  FSlateApplication::Get().GetCursorPos(); })
+				)
+		{
+			FSlateApplication& SlateApplication = FSlateApplication::Get();
+			SlateApplication.SpawnToolTip(OurTooltip.ToSharedRef(), SlateApplication.GetCursorPos());
+		}
+		
+		~FTooltipState()
+		{
+			FSlateApplication& SlateApplication = FSlateApplication::Get();
+			SlateApplication.CloseToolTip();
+		}
 	};
 
 	/** Active tooltip override. Cleans up the tooltip on destruction. */
 	TOptional<FTooltipState> TooltipState;
 
 	/** (Re-)creates the tooltip if the hover a UI element is hovered. If the hovered UI has changed since last time, the tooltip is recreated. */
-	void RecreateIfContentChanged(const FTimecodeHitchData& HitchData, const FHitchHoverInfo& InHoverInfo, const ISequencer& InSequence);
+	void RecreateIfContentChanged(const THoverState& InHoverInfo, const TAttribute<FText>& InTooltipText)
+	{
+		const bool bNeedsTooltip = !TooltipState || InHoverInfo != TooltipState->HoverInfo;
+		if (bNeedsTooltip)
+		{
+			TooltipState.Emplace(InHoverInfo, InTooltipText);
+		}
+	}
 };
 }
 #endif

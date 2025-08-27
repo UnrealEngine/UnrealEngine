@@ -70,12 +70,51 @@ struct FTimecodeHitchData
 	}
 };
 
+enum class EHitchAnalysisError : uint8
+{
+	/** There was no UFrameHitchSceneDecoration attached, so we skipped analysis.  */
+	NoData,
+
+	/**
+	 * Take Recorder's record frame rate did not match the frame rate of underlying timecode provider.
+	 * 
+	 * For now, analysis is only supported when the frame rates are equal.
+	 * 
+	 * It's technically possible to implement but we just didn't implement it, yet. To implement, we need to change the timecode that is expected each
+	 * frame. For example, if the timecode provider is 48 FPS and TR 24 FPS, example frames we may expect would be
+	 * - frame 1 -> 17:42:42:05,
+	 * - frame 2 -> 17:42:42:07,
+	 * - frame 3 -> 17:42:42:09, etc.
+	 */
+	FrameRateMismatch,
+
+	Num
+};
+
+struct FFrameRateMismatchData
+{
+	/** Frame rate that TR recorded at. */
+	FFrameRate TakeRecorderRate;
+	/** Frame rate that the timecode provider had during recording. */
+	FFrameRate TimecodeRate;
+};
+	
+struct FHitchAnalysisErrorInfo
+{
+	/** The reason why analysis failed. */
+	EHitchAnalysisError Reason;
+
+	/** Set if Reason == FrameRateMismatch. */
+	TOptional<FFrameRateMismatchData> MismatchInfo;
+};
+
 /**
  * Tries to find the required tracks for analysing hitches, and then analyses them.
  * @return Analyzed hitch data if required tracks were found.
  */
-TOptional<FTimecodeHitchData> AnalyseHitches(ISequencer& InSequencer);
+TValueOrError<FTimecodeHitchData, FHitchAnalysisErrorInfo> AnalyseHitches(ISequencer& InSequencer);
 
 /** @return Whether there is any hitch data that can be analyzed. */
 bool HasHitchData(ISequencer& InSequencer);
+
 }

@@ -1,15 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VisualizationDrawingUtils.h"
+#include "AnalyzedHitchUIDrawingUtils.h"
 
-#include "HitchHoverInfo.h"
+#include "EHitchDrawFlags.h"
 #include "HitchVisualizationStyle.h"
 #include "Misc/FrameTime.h"
 #include "Rendering/DrawElementTypes.h"
 #include "ScrubRangeToScreen.h"
+#include "Timecode/Visualization/Drawing/AnalyzedHitchUIHoverInfo.h"
 #include "Timecode/Visualization/HitchAnalysis.h"
 
-namespace UE::TakeRecorder
+namespace UE::TakeRecorder::HitchVisualizationUI
 {
 namespace Private
 {
@@ -167,7 +168,7 @@ static void DrawCatchupZones(
 }
 	
 int32 DrawTimeSliderArea(
-	const FTimecodeHitchData& InData, const FHitchHoverInfo& InHoverInfo, const FScrubRangeToScreen& InRangeToScreen,
+	const FTimecodeHitchData& InData, const FAnalyzedHitchUIHoverInfo& InHoverInfo, const FScrubRangeToScreen& InRangeToScreen,
 	const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId,
 	EHitchDrawFlags InFlags
 	)
@@ -198,7 +199,7 @@ int32 DrawTimeSliderArea(
 }
 
 int32 DrawTrackArea(
-	const FTimecodeHitchData& InData, const FHitchHoverInfo& InHoverInfo, const FScrubRangeToScreen& InRangeToScreen,
+	const FTimecodeHitchData& InData, const FAnalyzedHitchUIHoverInfo& InHoverInfo, const FScrubRangeToScreen& InRangeToScreen,
 	const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId,
 	EHitchDrawFlags InFlags
 	)
@@ -311,7 +312,7 @@ static TOptional<int32> ComputeHoverState_Catchup(
 	return {};
 }
 
-static FHitchHoverInfo ComputeHoverState(
+static FAnalyzedHitchUIHoverInfo ComputeHoverState(
 	const FVector2f& InAbsoluteCursorPos, const FTimecodeHitchData& InData, const FScrubRangeToScreen& InRangeToScreen,
 	const FGeometry& InAllottedGeometry,
 	EHitchDrawFlags InFlags, EHoverCheckFlags InAreas
@@ -319,7 +320,7 @@ static FHitchHoverInfo ComputeHoverState(
 {
 	using namespace Private;
 	
-	FHitchHoverInfo HoverInfo;
+	FAnalyzedHitchUIHoverInfo HoverInfo;
 	const FHitchVisualizationStyle Style;
 
 	if (EnumHasAnyFlags(InFlags, EHitchDrawFlags::DrawSkippedTimecodeMarkers))
@@ -351,13 +352,13 @@ static FHitchHoverInfo ComputeHoverState(
 }
 }
 
-FHitchHoverInfo ComputeHoverStateForTimeSliderArea(
+FAnalyzedHitchUIHoverInfo ComputeHoverStateForTimeSliderArea(
 	const FVector2f& InAbsoluteCursorPos,
 	const FTimecodeHitchData& InData, const FScrubRangeToScreen& InRangeToScreen,
 	const FGeometry& InAllottedGeometry, EHitchDrawFlags InFlags
 )
 {
-	const FHitchHoverInfo Info = ComputeHoverState(InAbsoluteCursorPos, InData, InRangeToScreen, InAllottedGeometry, InFlags,
+	const FAnalyzedHitchUIHoverInfo Info = ComputeHoverState(InAbsoluteCursorPos, InData, InRangeToScreen, InAllottedGeometry, InFlags,
 		Private::EHoverCheckFlags::All
 		);
 	return Info;

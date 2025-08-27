@@ -3,7 +3,8 @@
 #if WITH_EDITOR
 #include "SequencerHitchVisualizer.h"
 
-#include "HitchVisualizationViewModel.h"
+#include "HitchViewModel_AnalyzedData.h"
+#include "HitchViewModel_MismatchedFrameRate.h"
 #include "ISequencerModule.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MovieScene.h"
@@ -58,8 +59,8 @@ void FSequencerHitchVisualizer::OnSequencerCreated(TSharedRef<ISequencer> InSequ
 {
 	using namespace UE::Sequencer;
 
-	TOptional<FTimecodeHitchData> AnalyzedData = AnalyseHitches(*InSequencer);
-	if (!AnalyzedData)
+	const TValueOrError<FTimecodeHitchData, FHitchAnalysisErrorInfo> AnalysisResult = AnalyseHitches(*InSequencer);
+	if (AnalysisResult.HasError() && AnalysisResult.GetError().Reason == EHitchAnalysisError::NoData)
 	{
 		return;
 	}
@@ -70,9 +71,16 @@ void FSequencerHitchVisualizer::OnSequencerCreated(TSharedRef<ISequencer> InSequ
 		const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 		return Sequencer && HasHitchData(*Sequencer);
 	});
-	const TSharedRef<FHitchVisualizationViewModel> Model = MakeShared<FHitchVisualizationViewModel>(InSequencer, *AnalyzedData, CanPaint);
-	InSequencer->GetViewModel()->GetEditorPanels().AddChild(Model);
-	CustomizedSequencers.Add(InSequencer);
+	
+	FViewModelChildren Panels = InSequencer->GetViewModel()->GetEditorPanels();
+	if (AnalysisResult.HasValue())
+	{
+		Panels.AddChild(MakeShared<FHitchViewModel_AnalyzedData>(InSequencer, AnalysisResult.GetValue(), CanPaint));
+	}
+	else
+	{
+		Panels.AddChild(MakeShared<FHitchViewModel_MismatchedFrameRate>(InSequencer, *AnalysisResult.GetError().MismatchInfo, CanPaint));
+	}
 
 	InSequencer->GetCommandBindings()->MapAction(
 		FTakeRecorderCommands::Get().ClearRecordingIntegrityData,

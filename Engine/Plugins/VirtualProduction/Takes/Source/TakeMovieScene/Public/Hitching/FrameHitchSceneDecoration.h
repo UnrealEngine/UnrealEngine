@@ -26,10 +26,17 @@ public:
 	UPROPERTY()
 	FTakeMovieSceneHitchTimecodeCurves ActualTimecode;
 
-	/** The frame rate at which was recorded. Determines the number of frames per second in the FTimecode. */
+	/** The frame rate the timecode provider was set up with. Determines the number of frames per second in TargetTimecode & ActualTimecode. */
 	UPROPERTY()
-	FFrameRate FrameRate;
-
+	FFrameRate TimecodeProviderFrameRate;
+	
+	/**
+	 * The frame rate Take Recorder was set up with. Users may (intentionally) set up the provider and sequencer to record at different rates.
+	 * This information is important for analyzing hitches later as it affects the timecode we should expect each frame.
+	 */
+	UPROPERTY()
+	FFrameRate RecordFrameRate;
+	
 	/** Evaluates the curve data at the specified time. */
 	TAKEMOVIESCENE_API TOptional<UE::TakeMovieScene::FFrameHitchData> Evaluate(const FFrameTime& InFrameTime) const;
 };

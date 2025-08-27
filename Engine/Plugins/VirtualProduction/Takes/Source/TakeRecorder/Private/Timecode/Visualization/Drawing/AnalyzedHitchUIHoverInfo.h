@@ -9,9 +9,10 @@ namespace UE::TakeRecorder
 {
 /**
  * Information about which hitch visualization geometry is hovered.
+ * This is relevant only for when there is hitch analysis data.
  * Only one of the optionals is set at any time.
  */
-struct FHitchHoverInfo
+struct FAnalyzedHitchUIHoverInfo
 {
 	/** Index to the FTimecodeHitchData::SkippedTimecodeMarkers that should be drawn as set. */
 	TOptional<int32> SkippedMarkerIndex;
@@ -21,8 +22,8 @@ struct FHitchHoverInfo
 
 	/** Index to the FTimecodeHitchData::RepeatedTimecodeMarkers that should be drawn as hovered. */
 	TOptional<int32> CatchupTimeIndex;
-
-	/** Clears the hover state. */
+	
+	/** Resets this info so nothing is hovered. */
 	void Reset()
 	{
 		SkippedMarkerIndex.Reset();
@@ -35,14 +36,14 @@ struct FHitchHoverInfo
 	/** @return Whether anything is hovered */
 	operator bool() const { return IsHovered(); }
 
-	friend bool operator==(const FHitchHoverInfo& Left, const FHitchHoverInfo& Right)
+	friend bool operator==(const FAnalyzedHitchUIHoverInfo& Left, const FAnalyzedHitchUIHoverInfo& Right)
 	{
 		return Left.SkippedMarkerIndex == Right.SkippedMarkerIndex
 			&& Left.RepeatedMarkerIndex == Right.RepeatedMarkerIndex
 			&& Left.CatchupTimeIndex == Right.CatchupTimeIndex;
 	}
 
-	friend bool operator!=(const FHitchHoverInfo& Left, const FHitchHoverInfo& Right)
+	friend bool operator!=(const FAnalyzedHitchUIHoverInfo& Left, const FAnalyzedHitchUIHoverInfo& Right)
 	{
 		return !(Left == Right);
 	}

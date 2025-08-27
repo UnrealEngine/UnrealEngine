@@ -13,7 +13,7 @@
 #include "TakeRecorderCommands.h"
 #include "TakeRecorderHitchVisualizationSettings.h"
 #include "Templates/SharedPointer.h"
-#include "Timecode/Visualization/Sequencer/HitchVisualizationViewModel.h"
+#include "Timecode/Visualization/Sequencer/HitchViewModel_AnalyzedData.h"
 
 #define LOCTEXT_NAMESPACE "FHitchVisualizerInSequencer"
 

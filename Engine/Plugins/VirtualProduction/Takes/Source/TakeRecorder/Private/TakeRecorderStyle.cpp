@@ -226,6 +226,11 @@ FTakeRecorderStyle::FTakeRecorderStyle()
 	Set("Hitching.CatchupZone.Normal", WarningColor); 
 	Set("Hitching.CatchupZone.Hovered", WarningColor_Hovered); 
 	Set("Hitching.CatchupZone.Icon", new FSlateColorBrush(FLinearColor::White)); // The colour does not matter - we'll tint it in the drawing code.
+
+	Set("Hitching.MismatchedFrameRate.Normal", WarningColor); 
+	Set("Hitching.MismatchedFrameRate.Hovered", WarningColor_Hovered); 
+	Set("Hitching.MismatchedFrameRate.Icon", new IMAGE_BRUSH_SVG("AlertTriangleSolid", Icon16x16));
+	Set("Hitching.MismatchedFrameRate.Offset", FVector2f(4.f, 4.f));
 	
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
