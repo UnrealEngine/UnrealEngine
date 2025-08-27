@@ -1890,6 +1890,11 @@ namespace PerfSummaries
 
 		public void AddDiffRows(bool bSortColumnsByDiff, double columnDiffDisplayThreshold, bool bInShowOnlyDiffRows, bool bDiffRowsAlternating)
 		{
+			// We can't add diff rows unless we have at least 2 rows
+			if (rowCount < 2)
+			{
+				return;
+			}
 			diffRowFrequency = bDiffRowsAlternating ? DiffRowFrequency.Alternating : DiffRowFrequency.AfterEachPair;
 			bShowOnlyDiffRows = bInShowOnlyDiffRows;
 			for (int i=0; i<columns.Count; i++)
