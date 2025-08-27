@@ -111,6 +111,31 @@ struct FPSOPrecacheRequestResult
 	FGraphEventRef AsyncCompileEvent;
 };
 
+// Statistics about PSOs created at runtime, including stats for PSOs which took over a pre-defined threshold to be created. 
+// These only track PSOs requested by the renderer on the critical path (not from background precaching).
+// Note that while slow PSO creation times usually result in a hitch at runtime, it's not a 1-to-1 correlation.
+// There are cases where multiple PSOs are slow in a single frame and therefore cause a single hitch, and cases
+// where a PSO might not be slow enough to cause a visible hitch for a certain frame (depending on the threshold).
+struct FPSORuntimeCreationStats
+{
+	// The total number of PSOs created after a request by the renderer. Does not include PSOs created from background precaching.
+	uint32 TotalPSOCreations = 0;
+
+	// The number of compute and graphics PSOs that took too long to create.
+	uint32 ComputePSOHitches = 0;
+	uint32 GraphicsPSOHitches = 0;
+
+	// How many of the PSOs that took too long to create were previously precached in the background.
+	uint32 PreviouslyPrecachedPSOHitches = 0;
+
+	// How many of the PSOs that too long to create were previously precached in the background and are suspected to have hit a full compilation again.
+	// These use a higher threshold and usually indicate the driver cache is being missed or is not working.
+	uint32 SuspectedUnhealthyDriverCachePSOHitches = 0;
+
+	// Whether the driver cache is suspected to be unhealthy due to the number of very long creation times for precached PSO (controlled by a configurable threshold).
+	bool bDriverCacheSuspectedUnhealthy = false;
+};
+
 extern RHI_API void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader);
 extern RHI_API void SetGraphicsPipelineStateCheckApply(FRHICommandList& RHICmdList, const FGraphicsPipelineStateInitializer& Initializer, uint32 StencilRef, bool bApplyAdditionalState = true);
 extern RHI_API void SetGraphicsPipelineState(FRHICommandList& RHICmdList, const FGraphicsPipelineStateInitializer& Initializer, uint32 StencilRef, EApplyRendertargetOption ApplyFlags = EApplyRendertargetOption::CheckApply, bool bApplyAdditionalState = true);
@@ -200,6 +225,9 @@ namespace PipelineStateCache
 
 	/* Set all subsequent high priority requests to highest priority, useful in non-interactive scenarios where maximum PSO throughput is preferable. */
 	extern RHI_API void						PrecachePSOsBoostToHighestPriority(bool bForceHighest);
+
+	/* Return stats on PSOs created at runtime, including slow PSO creation stats. */
+	extern RHI_API FPSORuntimeCreationStats	GetPSORuntimeCreationStats();
 
 	/* Reset the PSO hitch tracking counters */
 	extern RHI_API void						ResetPSOHitchTrackingStats();
