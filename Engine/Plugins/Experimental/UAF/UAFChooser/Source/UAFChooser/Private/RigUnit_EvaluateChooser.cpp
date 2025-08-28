@@ -9,6 +9,8 @@
 
 static void RunChooserHelper(TConstArrayView<TObjectPtr<UObject>> ContextObjects, FStructView ContextStruct, TObjectPtr<UChooserTable> Chooser, TObjectPtr<UObject>& OutResult)
 {
+	OutResult = nullptr;
+	
 	if ((!ContextObjects.IsEmpty() || ContextStruct.IsValid()) && Chooser != nullptr)
 	{
 		FChooserEvaluationContext ChooserContext;
