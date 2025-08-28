@@ -39,6 +39,9 @@ enum class EIoErrorCode
 	PendingHostGroup,
 	Timeout,
 	DeleteError,
+	OutOfDiskSpace,
+	FileSeekError,
+	FileFlushError,
 	Last
 };
 
