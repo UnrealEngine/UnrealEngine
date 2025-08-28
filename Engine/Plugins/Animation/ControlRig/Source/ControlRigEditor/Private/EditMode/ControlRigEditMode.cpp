@@ -3291,6 +3291,8 @@ void FControlRigEditMode::IncreaseShapeSize()
 {
 	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->GizmoScale += 0.1f;
+	Settings->SaveConfig();
+
 	GetModeManager()->SetWidgetScale(Settings->GizmoScale);
 }
 
@@ -3298,6 +3300,8 @@ void FControlRigEditMode::DecreaseShapeSize()
 {
 	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->GizmoScale -= 0.1f;
+	Settings->SaveConfig();
+
 	GetModeManager()->SetWidgetScale(Settings->GizmoScale);
 }
 
@@ -3635,12 +3639,13 @@ void FControlRigEditMode::ToggleManipulators()
 	{
 		UControlRigEditModeSettings* Settings = GetMutableSettings();
 		Settings->bHideControlShapes = !Settings->bHideControlShapes;
+		Settings->SaveConfig();
 	}
 }
 
 void FControlRigEditMode::ToggleModuleManipulators()
 {
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 
 	if (!AreEditingControlRigDirectly() && !Settings->bHideControlShapes)
 	{
@@ -3687,6 +3692,7 @@ void FControlRigEditMode::ToggleAllManipulators()
 {	
 	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->bHideControlShapes = !Settings->bHideControlShapes;
+	Settings->SaveConfig();
 
 	//turn on all if in level editor in case any where off
 	if (!AreEditingControlRigDirectly() && Settings->bHideControlShapes)
@@ -3713,6 +3719,8 @@ void FControlRigEditMode::ToggleControlsAsOverlay()
 {
 	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
+	Settings->SaveConfig();
+
 	OnSettingsChanged(Settings);
 }
 
@@ -6454,6 +6462,7 @@ void FControlRigEditMode::SetOnlySelectRigControls(bool Val)
 {
 	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->bOnlySelectRigControls = Val;
+	Settings->SaveConfig();
 }
 
 bool FControlRigEditMode::GetOnlySelectRigControls()const

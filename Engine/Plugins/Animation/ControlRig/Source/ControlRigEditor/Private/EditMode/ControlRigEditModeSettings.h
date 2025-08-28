@@ -24,7 +24,7 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 		, bHideControlShapes(false)
 		, bShowAllProxyControls(false)
 		, bShowControlsAsOverlay(false)
-		, bDisplayAxesOnSelection(false)
+		, bDisplayAxesOnSelection(true)
 		, AxisScale(10.f)
 		, bCoordSystemPerWidgetMode(true)
 		, bOnlySelectRigControls(false)

@@ -151,6 +151,7 @@ void OnToolbarAxesScaleChanged(float InValue)
 	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
 	{
 		Settings->AxisScale = InValue;
+		Settings->SaveConfig();
 	}
 }
 
@@ -3056,6 +3057,7 @@ void FControlRigBaseEditor::HandleToggleToolbarDrawAxesOnSelection()
 	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
 	{
 		Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
+		Settings->SaveConfig();
 	}
 }
 
@@ -3085,6 +3087,7 @@ void FControlRigBaseEditor::HandleToggleToolbarDrawNulls()
 	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
 	{
 		Settings->bDisplayNulls = !Settings->bDisplayNulls;
+		Settings->SaveConfig();
 	}
 }
 
@@ -3114,6 +3117,7 @@ void FControlRigBaseEditor::HandleToggleToolbarDrawSockets()
 	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
 	{
 		Settings->bDisplaySockets = !Settings->bDisplaySockets;
+		Settings->SaveConfig();
 	}
 }
 
