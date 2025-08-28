@@ -3970,6 +3970,12 @@ void USceneComponent::Serialize(FArchive& Ar)
 	{
 		Ar << ComponentToWorld;
 		Ar << Bounds;
+		if (Ar.IsLoading())
+		{
+			// Freshen rotation cache (which would not have been serialized/copied), with our current transform
+			RelativeRotationCache.RotatorToQuat(RelativeRotation);
+			WorldRotationCache.QuatToRotator(ComponentToWorld.GetRotation());
+		}
 
 		AttachChildren.Append(RestoreChildren);
 		if (Ar.IsLoading() && !SceneComponentCVars::bAllowRemoteAttachedChildren)
