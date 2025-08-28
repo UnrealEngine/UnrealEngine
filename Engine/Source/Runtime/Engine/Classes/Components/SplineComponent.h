@@ -903,6 +903,13 @@ public:
 	ENGINE_API bool SupportsAttributes() const;
 
 	/**
+	 * Remove an attribute channel.
+	 * @param PropertyName The name of the channel to remove.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
+	ENGINE_API bool RemovePropertyChannel(FName PropertyName);
+	
+	/**
 	 * Get the number of attribute values in a specified attribute channel.
 	 * @param PropertyName The name of the attribute channel.
 	 * @return The number of attribute values in the specified channel.

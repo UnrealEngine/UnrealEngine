@@ -77,6 +77,7 @@ struct FSpline
 	// Non-Templated functions
 	bool SupportsAttributes() const { return IsNew(); }
 	ENGINE_API bool HasAttributeChannel(FName AttributeName) const;
+	ENGINE_API bool RemoveAttributeChannel(FName AttributeName) const;
 	ENGINE_API TArray<FName> GetFloatPropertyChannels() const;
 	ENGINE_API TArray<FName> GetVectorPropertyChannels() const;
 

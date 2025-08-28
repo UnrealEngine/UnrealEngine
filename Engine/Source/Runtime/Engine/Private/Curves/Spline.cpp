@@ -1210,6 +1210,16 @@ bool FSpline::HasAttributeChannel(FName AttributeName) const
 	return false;
 }
 
+bool FSpline::RemoveAttributeChannel(FName AttributeName) const
+{
+	if (NewData && SupportsAttributes())
+	{
+		return NewData->RemoveAttributeChannel(AttributeName);
+	}
+
+	return false;
+}
+
 TArray<FName> FSpline::GetFloatPropertyChannels() const
 {
 	TArray<FName> ChannelNames;

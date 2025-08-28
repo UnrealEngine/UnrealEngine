@@ -831,6 +831,16 @@ bool USplineComponent::SupportsAttributes() const
 	return UE::SplineComponent::ShouldUseSplineCurves() == false && Spline.SupportsAttributes();
 }
 
+bool USplineComponent::RemovePropertyChannel(FName PropertyName)
+{
+	if (UE::SplineComponent::ShouldUseSplineCurves() == false && Spline.SupportsAttributes())
+	{
+		return Spline.RemoveAttributeChannel(PropertyName);
+	}
+
+	return false;
+}
+
 void USplineComponent::CreateFloatPropertyChannel(FName PropertyName)
 {
 	CreatePropertyChannel<float>(GetSplinePointsMetadata(), Spline, PropertyName);
