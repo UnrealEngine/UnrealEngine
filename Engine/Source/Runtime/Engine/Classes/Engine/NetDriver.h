@@ -2518,6 +2518,9 @@ private:
 	/** Stores the list of objects to replicate into the replay stream. This should be a TUniquePtr, but it appears the generated.cpp file needs the full definition of the pointed-to type. */
 	TSharedPtr<FNetworkObjectList> NetworkObjects;
 
+	/** Transient ConsiderList only used inside ServerReplicateActors. It's a member so that it can be easily updated between transactions when bReplicateTransactionally is true to remove stale entries. */
+	TArray<FNetworkObjectInfo*> CurrentConsiderList;
+
 	/** Set to "Lagging" on the server when all client connections are near timing out. We are lagging on the client when the server connection is near timed out. */
 	ENetworkLagState::Type LagState;
 
