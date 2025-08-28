@@ -87,9 +87,9 @@ public:
 	// Get or create a NetObjectReference from the object identifed by path relative to outer
 	FNetObjectReference GetOrCreateObjectReference(const FString& ObjectPath, const UObject* Outer);
 
-	// Add reference for dynamically spawned object
-	void AddRemoteReference(FNetRefHandle RefHandle, const UObject* Object);
-
+	// Bind a nethandle and the object reference cache on the client
+	void BindRemoteReference(FNetRefHandle RefHandle, const UObject* Object);
+	
 	// Add reference for pre-registered object (client)
 	void AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object);
 

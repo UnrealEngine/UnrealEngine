@@ -980,12 +980,6 @@ void UObjectReplicationBridge::RegisterRemoteInstance(FNetRefHandle RefHandle, U
 	constexpr bool bBindInstanceProtocol = false;
 	InternalAttachInstanceToNetRefHandle(RefHandle, bBindInstanceProtocol, InstanceProtocol, Instance, FNetHandle());
 
-	// Dynamic references needs to be promoted to find the instantiated object
-	if (RefHandle.IsDynamic())
-	{
-		GetObjectReferenceCache()->AddRemoteReference(RefHandle, Instance);
-	}
-
 	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("RegisterRemoteInstance %s %s with ProtocolId:0x%" UINT64_x_FMT), *PrintObjectFromNetRefHandle(RefHandle), ToCStr(Instance->GetName()), Protocol->ProtocolIdentifier);
 }
 
@@ -1141,6 +1135,12 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 
 		// Release instance protocol from the uniquePtr as it is now successfully bound to the handle
 		(void)InstanceProtocol.Release();
+
+		// Dynamic objects or static objects that request it need to update the object cache
+		if (CreateResult.NetRefHandle.IsDynamic() || EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::BindStaticObjectInReferenceCache))
+		{
+			GetObjectReferenceCache()->BindRemoteReference(CreateResult.NetRefHandle, InstancePtr);
+		}
 
 		const UNetObjectFactory::FPostInstantiationContext PostContext
 		{ 
