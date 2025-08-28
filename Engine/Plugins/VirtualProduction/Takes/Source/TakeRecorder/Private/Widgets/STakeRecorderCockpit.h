@@ -79,6 +79,9 @@ private:
 	
 private:
 
+	/** @return When Hitch Protection is enabled, the widget that warns the user when recorded at FPS mismatches the timecode provider's FPS */
+	TSharedRef<SWidget> MakeHitchProtectionMismatchedFrameRateWarningIcon();
+
 	EVisibility GetTakeWarningVisibility() const;
 	FText GetTakeWarningText() const;
 
