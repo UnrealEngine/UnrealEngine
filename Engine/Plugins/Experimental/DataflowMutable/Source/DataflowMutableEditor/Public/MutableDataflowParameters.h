@@ -2,7 +2,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-// #include "UObject/ObjectMacros.h"
 
 #include "MutableDataflowParameters.generated.h"
 
@@ -17,41 +16,41 @@ struct FMutableParameterBase
 
 	virtual ~FMutableParameterBase() = default;
 	
-	UPROPERTY(EditAnywhere, Category = "Mutable");
-	FString ParameterName;
+	UPROPERTY(EditAnywhere, Category = "Mutable")
+	FString Name;
 	
 	bool operator== (const FMutableParameterBase& Other) const
 	{
-		return this->ParameterName.ToLower() == Other.ParameterName.ToLower();
+		return this->Name.ToLower() == Other.Name.ToLower();
 	}
 };
 
 
-USTRUCT(BlueprintType, Meta = (Experimental))
+USTRUCT(BlueprintType, meta = (Experimental))
 struct FMutableSkeletalMeshParameter : public FMutableParameterBase
 {
 	GENERATED_USTRUCT_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Mutable");
+	UPROPERTY(EditAnywhere, Category = "Mutable")
 	TObjectPtr<USkeletalMesh> Mesh;
 };
 
 
-USTRUCT(BlueprintType, Meta = (Experimental))
+USTRUCT(BlueprintType, meta = (Experimental))
 struct FMutableTextureParameter : public FMutableParameterBase
 {
 	GENERATED_USTRUCT_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Mutable");
+	UPROPERTY(EditAnywhere, Category = "Mutable")
 	TObjectPtr<UTexture2D> Texture;
 };
 
 
-USTRUCT(BlueprintType, Meta = (Experimental))
+USTRUCT(BlueprintType, meta = (Experimental))
 struct FMutableMaterialParameter : public FMutableParameterBase
 {
 	GENERATED_USTRUCT_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Mutable");
+	UPROPERTY(EditAnywhere, Category = "Mutable")
 	TObjectPtr<UMaterialInterface> Material;
 };

@@ -8,87 +8,6 @@
 #include "MutableDataflowParameters.h"
 
 
-FCOInstanceMeshParameterNode::FCOInstanceMeshParameterNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&ParameterName);
-	RegisterInputConnection(&SkeletalMesh);
-
-	RegisterOutputConnection(&MeshParameter);
-}
-
-
-void FCOInstanceMeshParameterNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	FMutableSkeletalMeshParameter Output;
-	Output.ParameterName = GetValue(Context, &ParameterName);
-	Output.Mesh = GetValue(Context, &SkeletalMesh);
-
-	if (!Output.ParameterName.IsEmpty())
-	{
-		SetValue(Context, Output, &MeshParameter);
-	}
-	else
-	{
-		Context.Warning(TEXT("The generated Mesh Parameter is not valid. Make sure all fields are set."), this);
-	}
-}
-
-
-FCOInstanceTextureParameterNode::FCOInstanceTextureParameterNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&ParameterName);
-	RegisterInputConnection(&Texture);
-
-	RegisterOutputConnection(&TextureParameter);
-}
-
-
-void FCOInstanceTextureParameterNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	FMutableTextureParameter Output;
-	Output.ParameterName = GetValue(Context, &ParameterName);
-	Output.Texture = GetValue(Context, &Texture);
-
-	if (!Output.ParameterName.IsEmpty())
-	{
-		SetValue(Context, Output, &TextureParameter);
-	}
-	else
-	{
-		Context.Warning(TEXT("The generated Texture Parameter is not valid. Make sure all fields are set."), this);
-	}
-}
-
-
-FCOInstanceMaterialParameterNode::FCOInstanceMaterialParameterNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&ParameterName);
-	RegisterInputConnection(&Material);
-
-	RegisterOutputConnection(&MaterialParameter);
-}
-
-
-void FCOInstanceMaterialParameterNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	FMutableMaterialParameter Output;
-	Output.ParameterName = GetValue(Context, &ParameterName);
-	Output.Material = GetValue(Context, &Material);
-
-	if (!Output.ParameterName.IsEmpty())
-	{
-		SetValue(Context, Output, &MaterialParameter);
-	}
-	else
-	{
-		Context.Warning(TEXT("The generated Material Parameter is not valid. Make sure all fields are set."), this);
-	}
-}
-
-
 FCOInstanceGetComponentMesh::FCOInstanceGetComponentMesh(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: Super(InParam, InGuid)
 {
@@ -103,37 +22,23 @@ void FCOInstanceGetComponentMesh::Evaluate(UE::Dataflow::FContext& Context, cons
 {
 	const TArray<FMutableGeneratedResource> InputGeneratedResources = GetValue(Context, &GeneratedResources);
 	const FString TargetComponentName = GetValue(Context, &ComponentName);
-	
+
+	TObjectPtr<USkeletalMesh> OutputSkeletalMesh = nullptr;
 	if (!TargetComponentName.IsEmpty())
 	{
 		for (const FMutableGeneratedResource& Resource : InputGeneratedResources)
 		{
 			if (Resource.ComponentName.Equals(TargetComponentName))
 			{
-				SetValue(Context, Resource.SkeletalMesh, &ComponentSkeletalMesh);
-				return;
+				OutputSkeletalMesh = Resource.SkeletalMesh;
+				break;
 			}
 		}
 	}
 	
-	// No component was found with the provided name
-	SetValue(Context, TObjectPtr<USkeletalMesh>{}, &ComponentSkeletalMesh);
+	SetValue(Context, OutputSkeletalMesh, &ComponentSkeletalMesh);
 }
 
-
-void FCOInstanceGetComponentMesh::OnPropertyChanged(UE::Dataflow::FContext& Context,
-	const FPropertyChangedEvent& InPropertyChangedEvent)
-{
-	FDataflowNode::OnPropertyChanged(Context, InPropertyChangedEvent);
-
-	if (const FProperty* ModifiedProperty = InPropertyChangedEvent.Property)
-	{
-		if (ModifiedProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FCOInstanceGetComponentMesh, ComponentName))
-		{
-			Invalidate();
-		}
-	}
-}
 
 
 FCOInstanceGeneratorNode::FCOInstanceGeneratorNode(const UE::Dataflow::FNodeParameters& InParam,FGuid InGuid)
@@ -292,7 +197,7 @@ void FCOInstanceGeneratorNode::CacheNodeInputs(UE::Dataflow::FContext& Context)
 		{
 			if (CachedTextureParameters.Contains(TextureParameter))
 			{
-				Context.Warning(FString::Printf( TEXT("Multiple Texture Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *TextureParameter.ParameterName), this);
+				Context.Warning(FString::Printf( TEXT("Multiple Texture Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *TextureParameter.Name), this);
 				continue;
 			}
 		
@@ -307,7 +212,7 @@ void FCOInstanceGeneratorNode::CacheNodeInputs(UE::Dataflow::FContext& Context)
 		{
 			if (CachedSkeletalMeshParameters.Contains(MeshParameter))
 			{
-				Context.Warning(FString::Printf( TEXT("Multiple Skeletal Mesh Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *MeshParameter.ParameterName), this);
+				Context.Warning(FString::Printf( TEXT("Multiple Skeletal Mesh Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *MeshParameter.Name), this);
 				continue;
 			}
 		
@@ -322,7 +227,7 @@ void FCOInstanceGeneratorNode::CacheNodeInputs(UE::Dataflow::FContext& Context)
 		{
 			if (CachedMaterialParameters.Contains(MaterialParameter))
 			{
-				Context.Warning(FString::Printf( TEXT("Multiple Material Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *MaterialParameter.ParameterName), this);
+				Context.Warning(FString::Printf( TEXT("Multiple Material Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *MaterialParameter.Name), this);
 				continue;
 			}
 		
@@ -341,7 +246,7 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 	// Texture Parameters
 	for (const FMutableTextureParameter& TextureParameter : CachedTextureParameters)
 	{
-		const FString ParameterName = TextureParameter.ParameterName;
+		const FString ParameterName = TextureParameter.Name;
 		if (Instance.ContainsTextureParameter(ParameterName))
 		{
 			Instance.SetTextureParameterSelectedOption(ParameterName, TextureParameter.Texture);
@@ -351,7 +256,7 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 	// Mesh Parameters
 	for (const FMutableSkeletalMeshParameter& MeshParameter : CachedSkeletalMeshParameters)
 	{
-		const FString ParameterName = MeshParameter.ParameterName;
+		const FString ParameterName = MeshParameter.Name;
 		if (Instance.ContainsSkeletalMeshParameter(ParameterName))
 		{
 			Instance.SetSkeletalMeshParameterSelectedOption(ParameterName, MeshParameter.Mesh);
@@ -361,7 +266,7 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 	// Material parameters
 	for (const FMutableMaterialParameter& MaterialParameter : CachedMaterialParameters)
 	{
-		const FString ParameterName = MaterialParameter.ParameterName;
+		const FString ParameterName = MaterialParameter.Name;
 		if (Instance.ContainsMaterialParameter(ParameterName))
 		{
 			Instance.SetMaterialParameterSelectedOption(ParameterName, MaterialParameter.Material);				
