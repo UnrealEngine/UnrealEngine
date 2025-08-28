@@ -326,7 +326,7 @@ TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal(
 
 TAutoConsoleVariable<int32> CVarMarkCoarsePagesLocal(
 	TEXT("r.Shadow.Virtual.MarkCoarsePagesLocal"),
-	1,
+	2,
 	TEXT("Marks coarse pages in local light virtual shadow maps so that low resolution data is available everywhere.\n")
 	TEXT(" 0 - Disabled\n")
 	TEXT(" 1 - (default) Always mark the last mip level.\n")
