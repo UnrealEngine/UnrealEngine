@@ -42,6 +42,8 @@ FSequencerHitchVisualizer::FSequencerHitchVisualizer()
 		FOnSequencerCreated::FDelegate::CreateRaw(this, &FSequencerHitchVisualizer::OnSequencerCreated)
 		);
 	SequencerModule.GetViewMenuExtensibilityManager()->AddExtender(ViewOptionsExtender);
+
+	ExtendSequencerTimeSliderContextMenu();
 }
 
 FSequencerHitchVisualizer::~FSequencerHitchVisualizer()

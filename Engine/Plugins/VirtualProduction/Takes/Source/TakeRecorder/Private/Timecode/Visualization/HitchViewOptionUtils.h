@@ -21,6 +21,8 @@ class FHitchViewModel_AnalyzedData;
  */
 TSharedRef<FExtender> ExtendSequencerViewOptionsWithHitchVisualization();
 
+void ExtendSequencerTimeSliderContextMenu();
+
 /** Handles the FTakeRecorderCommands::Get().ClearRecordingIntegrityData. */
 void Execute_ClearRecordingIntegrityData(TWeakPtr<ISequencer> InSequencer);
 /** Whether FTakeRecorderCommands::Get().ClearRecordingIntegrityData can be executed, i.e. movie scene is not read-only. */
