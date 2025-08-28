@@ -18,25 +18,17 @@ namespace CrossCompiler
 			}
 			else
 			{
-				for (const auto* Dimension : ArraySize)
+				for (const FExpression* Dimension : ArraySize)
 				{
-					Writer << (TCHAR)'[';
+					Writer << TEXT('[');
 					if (Dimension)
 					{
 						Dimension->Write(Writer);
 					}
-					Writer << (TCHAR)']';
+					Writer << TEXT(']');
 				}
 			}
 		}
-
-#if 0
-		FNode::FNode()/* :
-			Prev(nullptr),
-			Next(nullptr)*/
-		{
-		}
-#endif // 0
 
 		FNode::FNode(FLinearAllocator* Allocator, const FSourceInfo& InInfo) :
 			SourceInfo(InInfo),
@@ -48,10 +40,9 @@ namespace CrossCompiler
 
 		void FASTWriter::DoIndent()
 		{
-			int32 N = Indent;
-			while (--N >= 0)
+			for (int32 TabIndex = 0; TabIndex < Indent; ++TabIndex)
 			{
-				(*this) << (TCHAR)'\t';
+				(*this) << TEXT('\t');
 			}
 		}
 
@@ -64,7 +55,7 @@ namespace CrossCompiler
 					Attr->Write(Writer);
 				}
 
-				Writer << (TCHAR)' ';
+				Writer << TEXT(' ');
 			}
 		}
 
@@ -279,15 +270,15 @@ namespace CrossCompiler
 				break;
 
 			case EOperators::TypeCast:
-				Writer << (TCHAR)'(';
+				Writer << TEXT('(');
 				TypeSpecifier->Write(Writer);
-				Writer << TEXT(")");
+				Writer << TEXT(')');
 				break;
 
 			default:
 				Writer << TEXT("*MISSING_");
 				Writer << (uint32)Operator;
-				Writer << (TCHAR)'*';
+				Writer << TEXT('*');
 				checkf(0, TEXT("Unhandled AST Operator %d!"), (uint32)Operator);
 				break;
 			}
@@ -298,7 +289,7 @@ namespace CrossCompiler
 			switch (Operator)
 			{
 			case EOperators::Conditional:
-				Writer << (TCHAR)'(';
+				Writer << TEXT('(');
 				Expressions[0]->Write(Writer);
 				Writer << TEXT(" ? ");
 				Expressions[1]->Write(Writer);
@@ -318,7 +309,7 @@ namespace CrossCompiler
 			default:
 				Writer << TEXT("*MISSING_");
 				Writer << (uint32)Operator;
-				Writer << (TCHAR)'*';
+				Writer << TEXT('*');
 				checkf(0, TEXT("Unhandled AST Operator %d!"), (int32)Operator);
 				break;
 			}
@@ -338,24 +329,9 @@ namespace CrossCompiler
 
 		FExpression::~FExpression()
 		{
-			for (auto* Expr : Expressions)
+			for (FExpression* Expr : Expressions)
 			{
-				if (Expr)
-				{
-					delete Expr;
-				}
-			}
-
-			for (int32 Index = 0; Index < Expressions.Num(); ++Index)
-			{
-				if (Expressions[Index])
-				{
-					delete Expressions[Index];
-				}
-				else
-				{
-					break;
-				}
+				delete Expr;
 			}
 		}
 
@@ -370,7 +346,7 @@ namespace CrossCompiler
 
 			if (Writer.ExpressionScope != 0 && Operator != EOperators::FieldSelection)
 			{
-				Writer << (TCHAR)'(';
+				Writer << TEXT('(');
 			}
 
 			if (Expressions.Num() != 0)
@@ -392,7 +368,7 @@ namespace CrossCompiler
 				break;
 
 			case EOperators::FieldSelection:
-				Writer << (TCHAR)'.';
+				Writer << TEXT('.');
 				Writer << Identifier;
 				break;
 
@@ -402,7 +378,7 @@ namespace CrossCompiler
 
 			if (Writer.ExpressionScope != 0 && Operator != EOperators::FieldSelection)
 			{
-				Writer << (TCHAR)')';
+				Writer << TEXT(')');
 			}
 		}
 
@@ -422,30 +398,30 @@ namespace CrossCompiler
 				}
 				else
 				{
-					Writer << (TCHAR)'(';
+					Writer << TEXT('(');
 					Expressions[0]->Write(Writer);
-					Writer << (TCHAR)')';
+					Writer << TEXT(')');
 				}
-				Writer << (TCHAR)'[';
+				Writer << TEXT('[');
 				Expressions[1]->Write(Writer);
-				Writer << (TCHAR)']';
+				Writer << TEXT(']');
 				break;
 
 			default:
 				if (Writer.ExpressionScope != 0 && !IsAssignmentOperator(Operator))
 				{
-					Writer << (TCHAR)'(';
+					Writer << TEXT('(');
 				}
 				++Writer.ExpressionScope;
 				Expressions[0]->Write(Writer);
-				Writer << (TCHAR)' ';
+				Writer << TEXT(' ');
 				WriteOperator(Writer);
-				Writer << (TCHAR)' ';
+				Writer << TEXT(' ');
 				Expressions[1]->Write(Writer);
 				--Writer.ExpressionScope;
 				if (Writer.ExpressionScope != 0 && !IsAssignmentOperator(Operator))
 				{
-					Writer << (TCHAR)')';
+					Writer << TEXT(')');
 				}
 				break;
 			}
@@ -465,11 +441,11 @@ namespace CrossCompiler
 			default:
 				return false;
 
-			case EOperators::LogicOr:	OutValue = LHS || RHS; break;
-			case EOperators::LogicAnd:	OutValue = LHS && RHS; break;
+			case EOperators::LogicOr:	OutValue = LHS != 0 || RHS != 0; break;
+			case EOperators::LogicAnd:	OutValue = LHS != 0 && RHS != 0; break;
 			case EOperators::BitOr:		OutValue = LHS | RHS; break;
 			case EOperators::BitXor:	OutValue = LHS ^ RHS; break;
-			case EOperators::BitAnd:	OutValue = LHS ^ RHS; break;
+			case EOperators::BitAnd:	OutValue = LHS & RHS; break;
 			case EOperators::Equal:		OutValue = LHS == RHS; break;
 			case EOperators::NEqual:	OutValue = LHS != RHS; break;
 			case EOperators::Less:		OutValue = LHS < RHS; break;
@@ -502,10 +478,7 @@ namespace CrossCompiler
 
 		FExpressionStatement::~FExpressionStatement()
 		{
-			if (Expression)
-			{
-				delete Expression;
-			}
+			delete Expression;
 		}
 
 		FCompoundStatement::FCompoundStatement(FLinearAllocator* InAllocator, const FSourceInfo& InInfo) :
@@ -518,7 +491,7 @@ namespace CrossCompiler
 		{
 			Writer.DoIndent();
 			Writer << TEXT("{\n");
-			for (auto* Statement : Statements)
+			for (FNode* Statement : Statements)
 			{
 				FASTWriterIncrementScope Scope(Writer);
 				Statement->Write(Writer);
@@ -529,7 +502,7 @@ namespace CrossCompiler
 
 		FCompoundStatement::~FCompoundStatement()
 		{
-			for (auto* Statement : Statements)
+			for (FNode* Statement : Statements)
 			{
 				delete Statement;
 			}
@@ -662,7 +635,7 @@ namespace CrossCompiler
 
 		FFunction::~FFunction()
 		{
-			for (auto* Param : Parameters)
+			for (FNode* Param : Parameters)
 			{
 				delete Param;
 			}
@@ -711,10 +684,7 @@ namespace CrossCompiler
 
 		FJumpStatement::~FJumpStatement()
 		{
-			if (OptionalExpression)
-			{
-				delete OptionalExpression;
-			}
+			delete OptionalExpression;
 		}
 
 		FSelectionStatement::FSelectionStatement(FLinearAllocator* InAllocator, const FSourceInfo& InInfo) :
@@ -745,10 +715,7 @@ namespace CrossCompiler
 		{
 			delete Condition;
 			delete ThenStatement;
-			if (ElseStatement)
-			{
-				delete ElseStatement;
-			}
+			delete ElseStatement;
 		}
 
 		FTypeSpecifier::FTypeSpecifier(FLinearAllocator* InAllocator, const FSourceInfo& InInfo) :
@@ -759,7 +726,6 @@ namespace CrossCompiler
 			TextureMSNumSamples(1),
 			PatchSize(0),
 			bIsArray(false),
-			//bIsUnsizedArray(false),
 			ArraySize(nullptr)
 		{
 		}
@@ -779,44 +745,37 @@ namespace CrossCompiler
 				Writer << TypeName;
 				if (TextureMSNumSamples > 1)
 				{
-					Writer << (TCHAR)'<';
+					Writer << TEXT('<');
 					Writer << InnerType;
 					Writer << TEXT(", ");
 					Writer << (uint32)TextureMSNumSamples;
-					Writer << (TCHAR)'>';
+					Writer << TEXT('>');
 				}
 				else if (InnerType && *InnerType)
 				{
-					Writer << (TCHAR)'<';
+					Writer << TEXT('<');
 					Writer << InnerType;
-					Writer << (TCHAR)'>';
+					Writer << TEXT('>');
 				}
 			}
 
 			if (bIsArray)
 			{
-				Writer << TEXT("[ ");
+				Writer << TEXT('[');
 
 				if (ArraySize)
 				{
 					ArraySize->Write(Writer);
 				}
 
-				printf("]");
+				Writer << TEXT(']');
 			}
 		}
 
 		FTypeSpecifier::~FTypeSpecifier()
 		{
-			if (Structure)
-			{
-				delete Structure;
-			}
-
-			if (ArraySize)
-			{
-				delete ArraySize;
-			}
+			delete Structure;
+			delete ArraySize;
 		}
 
 		FCBufferDeclaration::FCBufferDeclaration(FLinearAllocator* InAllocator, const FSourceInfo& InInfo) :
@@ -831,12 +790,12 @@ namespace CrossCompiler
 			Writer.DoIndent();
 			Writer << TEXT("cbuffer ");
 			Writer << Name;
-			Writer << (TCHAR)'\n';
+			Writer << TEXT('\n');
 
 			Writer.DoIndent();
 			Writer << TEXT("{\n");
 
-			for (auto* Declaration : Declarations)
+			for (FNode* Declaration : Declarations)
 			{
 				FASTWriterIncrementScope Scope(Writer);
 				Declaration->Write(Writer);
@@ -848,7 +807,7 @@ namespace CrossCompiler
 
 		FCBufferDeclaration::~FCBufferDeclaration()
 		{
-			for (auto* Decl : Declarations)
+			for (FNode* Decl : Declarations)
 			{
 				delete Decl;
 			}
@@ -899,12 +858,12 @@ namespace CrossCompiler
 			if (NoInterpolatorType)
 			{
 				Writer << NoInterpolatorType;
-				Writer << (TCHAR)' ';
+				Writer << TEXT(' ');
 			}
 			if (NoPerspectiveType)
 			{
 				Writer << NoPerspectiveType;
-				Writer << (TCHAR)' ';
+				Writer << TEXT(' ');
 			}
 			if (bSample)
 			{
@@ -919,7 +878,7 @@ namespace CrossCompiler
 			if (PrimitiveType)
 			{
 				Writer << PrimitiveType;
-				Writer << (TCHAR)' ';
+				Writer << TEXT(' ');
 			}
 		}
 
@@ -1028,15 +987,11 @@ namespace CrossCompiler
 
 		FDeclaration::~FDeclaration()
 		{
-			for (auto* Expr : ArraySize)
+			for (FExpression* Expr : ArraySize)
 			{
 				delete Expr;
 			}
-
-			if (Initializer)
-			{
-				delete Initializer;
-			}
+			delete Initializer;
 		}
 
 		FDeclaratorList::FDeclaratorList(FLinearAllocator* InAllocator, const FSourceInfo& InInfo) :
@@ -1061,7 +1016,7 @@ namespace CrossCompiler
 			}
 
 			bool bFirst = true;
-			for (auto* Decl : Declarations)
+			for (FNode* Decl : Declarations)
 			{
 				if (bFirst)
 				{
@@ -1091,7 +1046,7 @@ namespace CrossCompiler
 		{
 			delete Type;
 
-			for (auto* Decl : Declarations)
+			for (FNode* Decl : Declarations)
 			{
 				delete Decl;
 			}
@@ -1112,7 +1067,7 @@ namespace CrossCompiler
 			default: break;
 			}
 			bool bFirst = true;
-			for (auto* Expr : Expressions)
+			for (FExpression* Expr : Expressions)
 			{
 				if (bFirst)
 				{
@@ -1148,7 +1103,7 @@ namespace CrossCompiler
 		{
 			WriteAttributes(Writer);
 			Type->Write(Writer);
-			Writer << (TCHAR)' ' << Identifier;
+			Writer << TEXT(' ') << Identifier;
 
 			WriteOptionArraySize(Writer, bIsArray, ArraySize);
 
@@ -1184,15 +1139,12 @@ namespace CrossCompiler
 		{
 			delete Type;
 
-			for (auto* Expr : ArraySize)
+			for (FExpression* Expr : ArraySize)
 			{
 				delete Expr;
 			}
 
-			if (DefaultValue)
-			{
-				delete DefaultValue;
-			}
+			delete DefaultValue;
 		}
 
 		FIterationStatement::FIterationStatement(FLinearAllocator* InAllocator, const FSourceInfo& InInfo, EIterationType InType) :
@@ -1215,7 +1167,7 @@ namespace CrossCompiler
 				Writer << TEXT("for (");
 				if (InitStatement)
 				{
-					auto* DeclList = InitStatement->AsDeclaratorList();
+					FDeclaratorList* DeclList = InitStatement->AsDeclaratorList();
 					if (DeclList)
 					{
 						DeclList->WriteNoEOL(Writer);
@@ -1295,24 +1247,10 @@ namespace CrossCompiler
 
 		FIterationStatement::~FIterationStatement()
 		{
-			if (InitStatement)
-			{
-				delete InitStatement;
-			}
-			if (Condition)
-			{
-				delete Condition;
-			}
-
-			if (RestExpression)
-			{
-				delete RestExpression;
-			}
-
-			if (Body)
-			{
-				delete Body;
-			}
+			delete InitStatement;
+			delete Condition;
+			delete RestExpression;
+			delete Body;
 		}
 
 		FFunctionExpression::FFunctionExpression(FLinearAllocator* InAllocator, const FSourceInfo& InInfo, FExpression* InCallee) :
@@ -1324,9 +1262,9 @@ namespace CrossCompiler
 		void FFunctionExpression::Write(FASTWriter& Writer) const
 		{
 			Callee->Write(Writer);
-			Writer << (TCHAR)'(';
+			Writer << TEXT('(');
 			bool bFirst = true;
-			for (auto* Expr : Expressions)
+			for (FExpression* Expr : Expressions)
 			{
 				if (bFirst)
 				{
@@ -1410,10 +1348,7 @@ namespace CrossCompiler
 
 		FCaseLabel::~FCaseLabel()
 		{
-			if (TestExpression)
-			{
-				delete TestExpression;
-			}
+			delete TestExpression;
 		}
 
 
@@ -1450,12 +1385,9 @@ namespace CrossCompiler
 		FCaseStatement::~FCaseStatement()
 		{
 			delete Labels;
-			for (auto* Statement : Statements)
+			for (FNode* Statement : Statements)
 			{
-				if (Statement)
-				{
-					delete Statement;
-				}
+				delete Statement;
 			}
 		}
 
@@ -1467,7 +1399,7 @@ namespace CrossCompiler
 
 		void FCaseLabelList::Write(FASTWriter& Writer) const
 		{
-			for (auto* Label : Labels)
+			for (FCaseLabel* Label : Labels)
 			{
 				Label->Write(Writer);
 			}
@@ -1475,7 +1407,7 @@ namespace CrossCompiler
 
 		FCaseLabelList::~FCaseLabelList()
 		{
-			for (auto* Label : Labels)
+			for (FCaseLabel* Label : Labels)
 			{
 				delete Label;
 			}
@@ -1489,7 +1421,7 @@ namespace CrossCompiler
 
 		void FCaseStatementList::Write(FASTWriter& Writer) const
 		{
-			for (auto* Case : Cases)
+			for (FCaseStatement* Case : Cases)
 			{
 				Case->Write(Writer);
 			}
@@ -1497,7 +1429,7 @@ namespace CrossCompiler
 
 		FCaseStatementList::~FCaseStatementList()
 		{
-			for (auto* Case : Cases)
+			for (FCaseStatement* Case : Cases)
 			{
 				delete Case;
 			}
@@ -1531,7 +1463,7 @@ namespace CrossCompiler
 				Writer.DoIndent();
 				Writer << TEXT("{\n");
 
-				for (auto* Member : Members)
+				for (FNode* Member : Members)
 				{
 					FASTWriterIncrementScope Scope(Writer);
 					Member->Write(Writer);
@@ -1544,7 +1476,7 @@ namespace CrossCompiler
 
 		FStructSpecifier::~FStructSpecifier()
 		{
-			for (auto* Member : Members)
+			for (FNode* Member : Members)
 			{
 				delete Member;
 			}
@@ -1563,11 +1495,11 @@ namespace CrossCompiler
 			Writer << Name;
 
 			bool bFirst = true;
-			for (auto* Arg : Arguments)
+			for (FAttributeArgument* Arg : Arguments)
 			{
 				if (bFirst)
 				{
-					Writer << (TCHAR)'(';
+					Writer << TEXT('(');
 					bFirst = false;
 				}
 				else
@@ -1588,7 +1520,7 @@ namespace CrossCompiler
 
 		FAttribute::~FAttribute()
 		{
-			for (auto* Arg : Arguments)
+			for (FAttributeArgument* Arg : Arguments)
 			{
 				delete Arg;
 			}
@@ -1609,18 +1541,15 @@ namespace CrossCompiler
 			}
 			else
 			{
-				Writer << (TCHAR)'"';
+				Writer << TEXT('"');
 				Writer << StringArgument;
-				Writer << (TCHAR)'"';
+				Writer << TEXT('"');
 			}
 		}
 
 		FAttributeArgument::~FAttributeArgument()
 		{
-			if (ExpressionArgument)
-			{
-				delete ExpressionArgument;
-			}
+			delete ExpressionArgument;
 		}
 	}
 }

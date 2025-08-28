@@ -1186,7 +1186,6 @@ namespace CrossCompiler
 				return 2;
 
 			case EHlslToken::Question:
-				check(0);
 				return 3;
 
 			case EHlslToken::OrOr:
@@ -1321,15 +1320,15 @@ namespace CrossCompiler
 		check(*OutExpression);
 		do
 		{
-			auto* Token = Scanner.GetCurrentToken();
-			int32 Precedence = GetPrecedence(Token);
+			const FHlslToken* Token = Scanner.GetCurrentToken();
+			const int32 Precedence = GetPrecedence(Token);
 			if (!Token || !IsBinaryOperator(Token) || Precedence < MinPrec || (!bAllowAssignment && IsAssignmentOperator(Token)) || IsSequenceOperator(Token) || (OutTernaryExpression && *OutTernaryExpression))
 			{
 				break;
 			}
 
 			Scanner.Advance();
-			auto NextMinPrec = IsRightAssociative(Token) ? Precedence : Precedence + 1;
+			const int32 NextMinPrec = IsRightAssociative(Token) ? Precedence : Precedence + 1;
 			AST::FExpression* RHSExpression = nullptr;
 			AST::FExpression* RHSTernaryExpression = nullptr;
 			Result = ComputeExpr(Scanner, NextMinPrec, /*Info,*/ SymbolScope, ExpressionFlags, Allocator, &RHSExpression, &RHSTernaryExpression);
@@ -1342,7 +1341,7 @@ namespace CrossCompiler
 				break;
 			}
 			check(RHSExpression);
-			auto BinaryOperator = AST::TokenToASTOperator(Token->Token);
+			const AST::EOperators BinaryOperator = AST::TokenToASTOperator(Token->Token);
 			*OutExpression = new(Allocator) AST::FBinaryExpression(Allocator, BinaryOperator, *OutExpression, RHSExpression, Token->SourceInfo);
 			if  (RHSTernaryExpression)
 			{
@@ -1464,7 +1463,7 @@ namespace CrossCompiler
 			else if (NewStartListToken != EHlslToken::Invalid && Token->Token == NewStartListToken)
 			{
 				Scanner.Advance();
-				check(0);
+				checkNoEntry();
 /*
 				auto* SubExpression = new(Allocator) AST::FInitializerListExpression(Allocator, Token->SourceInfo);
 				auto Result = ParseExpressionList(EndListToken, Scanner, SymbolScope, NewStartListToken, Allocator, SubExpression);

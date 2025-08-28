@@ -388,7 +388,6 @@ namespace CrossCompiler
 		bool MatchIntegerLiteral();
 		const FHlslToken* PeekToken(uint32 LookAhead = 0) const;
 		const FHlslToken* GetCurrentToken() const;
-		const FHlslToken* GetCurrentTokenAndAdvance();
 		void Advance() {++CurrentToken;}
 
 		void SourceError(const FString& Error);

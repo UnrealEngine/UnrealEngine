@@ -1125,6 +1125,7 @@ namespace CrossCompiler
 	void FHlslScanner::Clear(const FString& Filename)
 	{
 		Tokens.Empty();
+		SourceFilenames.Empty();
 		SourceFilenames.Add(new FString(Filename));
 	}
 
@@ -1273,18 +1274,6 @@ namespace CrossCompiler
 		{
 			return &Tokens[CurrentToken];
 		}
-
-		return nullptr;
-	}
-
-	const FHlslToken* FHlslScanner::GetCurrentTokenAndAdvance()
-	{
-		if (CurrentToken < (uint32)Tokens.Num())
-		{
-			auto* Return = &Tokens[CurrentToken];
-			Advance();
-		}
-
 		return nullptr;
 	}
 
@@ -1298,7 +1287,7 @@ namespace CrossCompiler
 	{
 		if (CurrentToken < (uint32)Tokens.Num())
 		{
-			const auto& Token = Tokens[CurrentToken];
+			const FHlslToken& Token = Tokens[CurrentToken];
 			check(Token.SourceInfo.Filename);
 			CompilerMessages.SourceError(Token.SourceInfo, *Error);
 		}
@@ -1310,7 +1299,7 @@ namespace CrossCompiler
 
 	void FTokenizer::ProcessDirective(FTokenizer& Tokenizer, FCompilerMessages& CompilerMessages, FHlslScanner& Scanner)
 	{
-		check(Tokenizer.Peek() == '#');
+		check(Tokenizer.Peek() == TEXT('#'));
 		if (Tokenizer.MatchString(MATCH_TARGET(TEXT("#line"))))
 		{
 			Tokenizer.SkipWhitespaceInLine();

@@ -113,6 +113,7 @@ static inline TCHAR* GetNonDigitSemanticPrefix(CrossCompiler::FLinearAllocator* 
 
 static inline TCHAR* MakeIndexedSemantic(CrossCompiler::FLinearAllocator* Allocator, const TCHAR* Semantic, uint32 Index)
 {
+	check(Semantic);
 	FString Out = FString::Printf(TEXT("%s%d"), Semantic, Index);
 	return Allocator->Strdup(Out);
 }
@@ -840,33 +841,35 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 
 								CopyMember(MemberDeclaration, DestPrefix, SourcePrefix, BodyContext.PostInstructions);
 							}
-
-							for (uint32 Index = 0; Index < ArrayLength; ++Index)
+							else
 							{
-								TCHAR* ElementSemantic = MakeIndexedSemantic(Allocator, ElementSemanticPrefix, StartIndex + Index);
-								if (IsSemanticUsed(ElementSemantic))
+								for (uint32 Index = 0; Index < ArrayLength; ++Index)
 								{
-									auto* NewMemberDeclaration = new(Allocator) FDeclaration(Allocator, MemberDeclaration->SourceInfo);
-									NewMemberDeclaration->Semantic = new(Allocator) FSemanticSpecifier(Allocator, ElementSemantic, MemberDeclaration->SourceInfo);
-									NewMemberDeclaration->Identifier = FIdentifier::New(Allocator, FString::Printf(TEXT("%s_%d"), MemberDeclaration->Identifier->GetData(), Index));
+									TCHAR* ElementSemantic = MakeIndexedSemantic(Allocator, ElementSemanticPrefix, StartIndex + Index);
+									if (IsSemanticUsed(ElementSemantic))
+									{
+										auto* NewMemberDeclaration = new(Allocator) FDeclaration(Allocator, MemberDeclaration->SourceInfo);
+										NewMemberDeclaration->Semantic = new(Allocator) FSemanticSpecifier(Allocator, ElementSemantic, MemberDeclaration->SourceInfo);
+										NewMemberDeclaration->Identifier = FIdentifier::New(Allocator, FString::Printf(TEXT("%s_%d"), MemberDeclaration->Identifier->GetData(), Index));
 
-									// Add member to struct
-									auto* NewDeclaratorList = new(Allocator) FDeclaratorList(Allocator, MemberDeclarator->SourceInfo);
-									NewDeclaratorList->Type = CloneType(MemberDeclarator->Type);
-									NewDeclaratorList->Declarations.Add(NewMemberDeclaration);
-									DestStruct->Members.Add(NewDeclaratorList);
+										// Add member to struct
+										auto* NewDeclaratorList = new(Allocator) FDeclaratorList(Allocator, MemberDeclarator->SourceInfo);
+										NewDeclaratorList->Type = CloneType(MemberDeclarator->Type);
+										NewDeclaratorList->Declarations.Add(NewMemberDeclaration);
+										DestStruct->Members.Add(NewDeclaratorList);
 
-									FString LHSElement = FString::Printf(TEXT("%s.%s"), DestPrefix, NewMemberDeclaration->Identifier->GetData());
-									FString RHSElement = FString::Printf(TEXT("%s.%s[%d]"), SourcePrefix, MemberDeclaration->Identifier->GetData(), Index);
+										FString LHSElement = FString::Printf(TEXT("%s.%s"), DestPrefix, NewMemberDeclaration->Identifier->GetData());
+										FString RHSElement = FString::Printf(TEXT("%s.%s[%d]"), SourcePrefix, MemberDeclaration->Identifier->GetData(), Index);
 
-									auto* LHS = MakeIdentifierExpression(Allocator, *LHSElement, SourceInfo);
-									auto* RHS = MakeIdentifierExpression(Allocator, *RHSElement, SourceInfo);
-									auto* Assignment = new(Allocator) FBinaryExpression(Allocator, EOperators::Assign, LHS, RHS, SourceInfo);
-									BodyContext.PostInstructions.Add(new(Allocator) FExpressionStatement(Allocator, Assignment, SourceInfo));
-								}
-								else
-								{
-									RemovedSemantics.Add(ElementSemantic);
+										auto* LHS = MakeIdentifierExpression(Allocator, *LHSElement, SourceInfo);
+										auto* RHS = MakeIdentifierExpression(Allocator, *RHSElement, SourceInfo);
+										auto* Assignment = new(Allocator) FBinaryExpression(Allocator, EOperators::Assign, LHS, RHS, SourceInfo);
+										BodyContext.PostInstructions.Add(new(Allocator) FExpressionStatement(Allocator, Assignment, SourceInfo));
+									}
+									else
+									{
+										RemovedSemantics.Add(ElementSemantic);
+									}
 								}
 							}
 						}
@@ -1698,7 +1701,11 @@ bool ForEachHlslIdentifier(const FString& InSourceCode, const FString& InFilenam
 		{
 			if (HlslToken->Token == CrossCompiler::EHlslToken::Identifier)
 			{
-				InIdentifierCallback(HlslToken->String);
+				// Report identifier to callback and stop iterating once the callback returns false
+				if (!InIdentifierCallback(HlslToken->String))
+				{
+					break;
+				}
 			}
 		}
 		Scanner.Advance();
@@ -2044,8 +2051,6 @@ bool PrettyPrintHlslParser(FString& InOutSourceCode, TArray<FString>& OutErrors)
 	for (auto& Message : Messages.MessageList)
 	{
 		OutErrors.Add(Message.Message);
-		//#todo-rco: 
-		check(0);
 	}
 
 	InOutSourceCode = Out;

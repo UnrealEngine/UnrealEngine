@@ -102,20 +102,17 @@ namespace CrossCompiler
 		struct FASTWriter
 		{
 			FString& Output;
-			int32 Indent;
-			int32 ExpressionScope;
+			int32 Indent = 0;
+			int32 ExpressionScope = 0;
 
 			FASTWriter(FString& FinalOutput) :
-				Output(FinalOutput),
-				Indent(0),
-				ExpressionScope(0)
+				Output(FinalOutput)
 			{
 			}
 
 			// Construct from another to go back to unindented writing
 			FASTWriter(FASTWriter& IndentedWriter) :
-				Output(IndentedWriter.Output),
-				Indent(0)
+				Output(IndentedWriter.Output)
 			{
 			}
 
@@ -211,7 +208,7 @@ namespace CrossCompiler
 		struct FASTWriterSkipExpressionScope
 		{
 			FASTWriter& Writer;
-			int32 OriginalScope;
+			int32 OriginalScope = 0;
 
 			FASTWriterSkipExpressionScope(FASTWriter& InWriter) :
 				Writer(InWriter)
@@ -229,7 +226,7 @@ namespace CrossCompiler
 		struct FASTWriterClearIndentScope
 		{
 			FASTWriter& Writer;
-			int32 OriginalIndent;
+			int32 OriginalIndent = 0;
 
 			FASTWriterClearIndentScope(FASTWriter& InWriter) :
 				Writer(InWriter)
@@ -609,7 +606,6 @@ namespace CrossCompiler
 			FSemanticSpecifier* Semantic;
 
 			bool bIsArray;
-			//bool bIsUnsizedArray;
 
 			TLinearArray<FExpression*> ArraySize;
 
@@ -689,7 +685,6 @@ namespace CrossCompiler
 			int32 PatchSize;
 			bool bPrecise = false;
 			bool bIsArray;
-			//bool bIsUnsizedArray;
 			FExpression* ArraySize;
 		};
 
