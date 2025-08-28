@@ -612,13 +612,7 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	}
 
 	/** Forcibly sets the number of instances of a given tag */
-	inline void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
-	{
-		if (GameplayTagCountContainer.SetTagCount(Tag, NewCount, TagRepState))
-		{
-			OnTagUpdated(Tag, NewCount > 0);
-		}
-	}
+	void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None);
 
 	/** Update the number of instances of a given tag and calls callback */
 	inline void UpdateTagMap(const FGameplayTag& BaseTag, int32 CountDelta, EGameplayTagReplicationState TagRepState)
