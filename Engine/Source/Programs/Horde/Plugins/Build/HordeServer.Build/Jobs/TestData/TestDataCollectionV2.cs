@@ -339,6 +339,9 @@ namespace HordeServer.Jobs.TestData
 			[BsonIgnoreIfNull, BsonElement("ef")]
 			public string? ErrorFingerprint { get; set; }
 
+			[BsonIgnoreIfNull, BsonElement("tg")]
+			public IReadOnlyList<TestTagId>? Tags { get; set; }
+
 			[BsonRequired, BsonElement("jid")]
 			public JobId JobId { get; set; }
 
@@ -744,6 +747,8 @@ namespace HordeServer.Jobs.TestData
 				public bool? HasWarning { get; set; }
 				[BsonIgnoreIfNull, BsonElement("eventStreamPath")]
 				public string? EventStreamPath { get; set; }
+				[BsonIgnoreIfNull, BsonElement("tags")]
+				public List<string>? Tags { get; set; }
 			}
 
 			[BsonRequired, BsonElement("summary")]
@@ -808,6 +813,8 @@ namespace HordeServer.Jobs.TestData
 					sessionDoc.StartDateTime = startDateTime;
 				}
 				sessionDoc.Duration = TimeSpan.FromSeconds(testSession.Summary.TimeElapseSec);
+				// tags
+				sessionDoc.Tags = tags?.Select(t => t.Id).ToList();
 
 				// phase session
 				List<TestPhaseSessionDocument> phaseSessions = new();
@@ -831,6 +838,8 @@ namespace HordeServer.Jobs.TestData
 						phaseDoc.StartDateTime = startDateTime;
 					}
 					phaseDoc.Duration = TimeSpan.FromSeconds(phase.TimeElapseSec);
+					// tags
+					phaseDoc.Tags = tags?.Where(tag => phase.Tags?.Contains(tag.Name) ?? false).Select(tag => tag.Id).ToList();
 
 					phaseSessions.Add(phaseDoc);
 				}

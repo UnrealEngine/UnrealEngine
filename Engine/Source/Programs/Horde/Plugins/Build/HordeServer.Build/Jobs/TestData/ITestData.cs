@@ -520,6 +520,11 @@ namespace HordeServer.Jobs.TestData
 		string? ErrorFingerprint { get; }
 
 		/// <summary>
+		/// The tags associated with the phase session
+		/// </summary>
+		IReadOnlyList<TestTagId>? Tags { get; }
+
+		/// <summary>
 		/// The associated stream
 		/// </summary>
 		StreamId StreamId { get; }

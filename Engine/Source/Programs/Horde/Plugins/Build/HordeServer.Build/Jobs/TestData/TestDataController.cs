@@ -854,6 +854,7 @@ namespace HordeServer.Jobs.TestData
 					SessionId = testData.SessionId.ToString(),
 					Outcome = testData.Outcome,
 					HasWarning = testData.HasWarning,
+					TagIds = testData.Tags?.Select(t => t.ToString()).ToArray(),
 					ErrorFingerprint = testData.ErrorFingerprint,
 					EventStreamPath = testData.EventStreamPath
 				});

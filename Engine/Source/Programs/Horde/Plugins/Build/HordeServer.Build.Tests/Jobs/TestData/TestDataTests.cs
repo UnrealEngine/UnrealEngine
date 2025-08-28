@@ -436,6 +436,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			List<GetTestSessionResponse> sessions = testSessionResult.Value;
 			Assert.AreEqual(6, sessions.Count);
 			Assert.AreEqual(TestOutcome.Failure, sessions[0].Outcome);
+			Assert.IsTrue(sessions[0].TagIds?.All(id => tags.Any(t => t.Id == id)));
 
 			GetPhaseSessionsRequest phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = streamIds.ToList(), PhaseIds = tests.SelectMany(t => t.Phases.Select(p => p.Id)).ToList() };
 			ActionResult<List<GetTestPhaseSessionResponse>> phaseSessionResult = await TestDataController.GetTestPhaseSessionsV2Async(phaseSessionRequest);
@@ -444,6 +445,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			List<GetTestPhaseSessionResponse> phaseSessions = phaseSessionResult.Value;
 			Assert.AreEqual(15, phaseSessions.Count);
 			Assert.AreEqual(TestPhaseOutcome.Failed, phaseSessions.First(p => p.PhaseRef == phaseId).Outcome);
+			Assert.IsTrue(phaseSessions.Any(s => s.TagIds?.All(id => tags.Any(t => t.Id == id)) ?? false));
 
 			// Get the sessions for one phase in one stream
 			phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = [streamIds[0]], PhaseIds = [tests[0].Phases[0].Id] };
@@ -853,6 +855,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			@"                        ""dateTime"": ""2025-03-03T18:08:08"",",
 			@"                        ""timeElapseSec"": 0.008163903,",
 			@"                        ""outcome"": ""Success"",",
+			@"                        ""tags"": [""Group""],",
 			@"                        ""deviceKeys"": [",
 			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
 			@"                        ]",
@@ -864,6 +867,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			@"                        ""timeElapseSec"": 0.1961886,",
 			@"                        ""outcome"": ""Failed"",",
 			@"                        ""errorFingerprint"": ""a6efc189"",",
+			@"                        ""tags"": [""Engine""],",
 			@"                        ""deviceKeys"": [",
 			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
 			@"                        ],",
@@ -934,6 +938,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			@"                        ""dateTime"": ""2025-03-03T18:08:08"",",
 			@"                        ""timeElapseSec"": 0.008163903,",
 			@"                        ""outcome"": ""Success"",",
+			@"                        ""tags"": [""Parser""],",
 			@"                        ""deviceKeys"": [",
 			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
 			@"                        ]",
@@ -945,6 +950,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			@"                        ""timeElapseSec"": 0.1961886,",
 			@"                        ""outcome"": ""Failed"",",
 			@"                        ""errorFingerprint"": ""a6efc189"",",
+			@"                        ""tags"": [""Engine""],",
 			@"                        ""deviceKeys"": [",
 			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
 			@"                        ],",
