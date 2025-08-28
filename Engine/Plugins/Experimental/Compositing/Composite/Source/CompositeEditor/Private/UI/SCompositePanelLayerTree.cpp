@@ -47,6 +47,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnLayerAdded, const UClass*)
 	
 	SLATE_BEGIN_ARGS(SCompositePanelLayerTreeToolbar) {}
+		SLATE_ATTRIBUTE(bool, CanAddLayer)
 		SLATE_ATTRIBUTE(bool, CanPilotCamera)
 		SLATE_ATTRIBUTE(bool, IsPilotingCamera)
 		SLATE_EVENT(FOnPilotCameraToggled, OnPilotCameraToggled)
@@ -80,6 +81,7 @@ public:
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 					.Text(LOCTEXT("AddMediaButtonLabel", "Add"))
 					.ToolTipText(LOCTEXT("AddMediaButtonToolTip", "Add new composite layer to the selected composite actor"))
+					.IsEnabled(InArgs._CanAddLayer)
 					.OnGetMenuContent(this, &SCompositePanelLayerTreeToolbar::GetAddMenuContent)
 				]
 
@@ -749,6 +751,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 		.Padding(8.0f, 8.0f, 8.0f, 4.0f)
 		[
 			SAssignNew(Toolbar, SCompositePanelLayerTreeToolbar)
+			.CanAddLayer(this, &SCompositePanelLayerTree::CanAddLayer)
 			.CanPilotCamera(this, &SCompositePanelLayerTree::CanPilotCamera)
 			.IsPilotingCamera(this, &SCompositePanelLayerTree::IsPilotingCamera)
 			.OnPilotCameraToggled(this, &SCompositePanelLayerTree::OnPilotCameraToggled)
@@ -1078,6 +1081,11 @@ void SCompositePanelLayerTree::RefreshAndExpandTreeView()
 			TreeView->SetItemExpansion(FilteredCompositeActorTreeItems[Index], true);
 		}
 	}
+}
+
+bool SCompositePanelLayerTree::CanAddLayer() const
+{
+	return TreeView.IsValid() && !TreeView->GetSelectedItems().IsEmpty();
 }
 
 bool SCompositePanelLayerTree::CanPilotCamera() const

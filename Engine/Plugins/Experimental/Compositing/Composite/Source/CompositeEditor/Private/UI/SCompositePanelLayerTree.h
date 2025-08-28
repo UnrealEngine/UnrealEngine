@@ -84,6 +84,9 @@ private:
 	/** Refreshes the tree view and expands all tree view items */
 	void RefreshAndExpandTreeView();
 
+	/** Gets whether it is possible to add a layer based on active selection or lack thereof. */
+	bool CanAddLayer() const;
+
 	/** Gets whether the currently selected composite actor has a camera that can be piloted */
 	bool CanPilotCamera() const;
 
