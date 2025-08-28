@@ -251,7 +251,8 @@ USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, F
 
 	const FTriangleArray& Triangles = SourceGroomingMesh->GetMeshDescription(0)->Triangles();
 	// TODO - this is a simple placeholder test to be replaced with some more in-depth topological comparison of some kind.
-	if (Triangles.Num() != 64094)
+	// The tri counts below correspond to the valid head skel meshes provided with the MH grooms in /MetaHumanCharacter/Optional/Grooms/GroomMesh
+	if (Triangles.Num() != 64094 && Triangles.Num() != 53018)
 	{
 		// 3005 Geometry mismatch, groom can not be bound to target geometry - check that source mesh can bind to MH mesh (do we need to include archetype MH mesh for that?)
 		Report->AddError({
