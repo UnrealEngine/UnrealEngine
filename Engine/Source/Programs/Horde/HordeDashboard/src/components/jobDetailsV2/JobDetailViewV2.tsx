@@ -21,6 +21,7 @@ import { SummaryPanel } from "./JobDetailViewSummary";
 import { JobOperations } from "./JobOperationsBar";
 import { StepDetailView } from "./StepDetailView";
 import userInactivity from "horde/backend/UserInactivity";
+import { ErrorView } from "horde/components/error/ErrorView.tsx";
 
 class BreadcrumbDataView extends JobDataView {
 
@@ -342,7 +343,7 @@ const ScrollRestore: React.FC<{ jobDetails: JobDetailsV2, scrollRef: React.RefOb
 }
 
 
-const DetailsView: React.FC<{ jobDetails: JobDetailsV2 }> = ({ jobDetails }) => {
+const DetailsView: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDetails }) => {
 
    const windowSize = useWindowSize();
    const scrollRef = useRef<HTMLDivElement>(null);
@@ -352,6 +353,10 @@ const DetailsView: React.FC<{ jobDetails: JobDetailsV2 }> = ({ jobDetails }) => 
 
    const details = jobDetails;
 
+   if (jobDetails.updated) { } // Reference an observable value to ensure component is reloaded
+   if (jobDetails?.jobError) {
+      return <ErrorView title="Unable to load job" description="Verify job and stream exists and potentially your internet connection." reason={jobDetails.jobError} />;
+   }
 
    const centerAlign = vw / 2 - 720 /*890*/;
    const key = `windowsize_jobdetail_view_${windowSize.width}_${windowSize.height}`;
@@ -391,7 +396,7 @@ const DetailsView: React.FC<{ jobDetails: JobDetailsV2 }> = ({ jobDetails }) => 
          </Stack>
       </Stack>
    </Stack>
-};
+});
 
 export const JobDetailViewV2: React.FC = () => {
 
