@@ -78,23 +78,10 @@ struct FReplicationBridgeSerializationContext
 	bool bIsDestructionInfo;
 };
 
+//------------------------------------------------------------------------
 
-
-UCLASS(Transient, MinimalAPI)
-class UReplicationBridge : public UObject
+namespace UE::Net
 {
-	GENERATED_BODY()
-
-protected:
-	using FNetHandle = UE::Net::FNetHandle;
-	using FNetRefHandle = UE::Net::FNetRefHandle;
-	using FNetDependencyInfoArray = UE::Net::FNetDependencyInfoArray;
-
-public:
-	IRISCORE_API UReplicationBridge();
-	IRISCORE_API virtual ~UReplicationBridge();
-
-
 	/** The destruction info needed to replicate the destruction event later. */
 	struct FDestructionParameters
 	{
@@ -117,6 +104,28 @@ public:
 		InsertAtStart,
 	};
 
+} // end namespace UE::Net
+
+//------------------------------------------------------------------------
+/**
+ * Base replication bridge
+ * Should only be used by internal Iris classes, public access should be restricted to the UObjectReplicationBridge.
+ */
+UCLASS(Transient, MinimalAPI)
+class UReplicationBridge : public UObject
+{
+	GENERATED_BODY()
+
+protected:
+	using FNetHandle = UE::Net::FNetHandle;
+	using FNetRefHandle = UE::Net::FNetRefHandle;
+	using FNetDependencyInfoArray = UE::Net::FNetDependencyInfoArray;
+
+public:
+	IRISCORE_API UReplicationBridge();
+	IRISCORE_API virtual ~UReplicationBridge();
+
+
 	/**
 	* Stop replicating the NetObject associated with the handle and mark the handle to be destroyed.
 	* If EEndReplication::TearOff is set the remote instance will be Torn-off rather than being destroyed on the receiving end, after the call, any state changes will not be replicated
@@ -127,7 +136,7 @@ public:
 	IRISCORE_API void StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags);
 
 	/** Store destruction info for the referenced object. */
-	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const FDestructionParameters& Parameters);
+	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const UE::Net::FDestructionParameters& Parameters);
 
 	/** Returns true if the handle is replicated. */
 	IRISCORE_API bool IsReplicatedHandle(FNetRefHandle Handle) const;
@@ -240,7 +249,7 @@ protected:
 	IRISCORE_API void InternalDestroyNetObject(FNetRefHandle Handle);
 	
 	/** Add SubObjectHandle as SubObject to OwnerHandle. */
-	IRISCORE_API void InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, ESubObjectInsertionOrder InsertionOrder);
+	IRISCORE_API void InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder);
 
 	inline UE::Net::Private::FReplicationProtocolManager* GetReplicationProtocolManager() const { return ReplicationProtocolManager; }
 	inline UReplicationSystem* GetReplicationSystem() const { return ReplicationSystem; }
@@ -346,12 +355,12 @@ private:
 	void DestroyGlobalNetHandle(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex);
 	void ClearNetPushIds(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex);
 
-	friend UReplicationSystem;
 	friend UE::Net::Private::FReplicationSystemImpl;
 	friend UE::Net::Private::FReplicationSystemInternal;
 	friend UE::Net::Private::FReplicationWriter;
 	friend UE::Net::Private::FReplicationReader;
 	friend UObjectReplicationBridge;
+	friend UReplicationSystem;
 
 	UReplicationSystem* ReplicationSystem;
 	UE::Net::Private::FReplicationProtocolManager* ReplicationProtocolManager;

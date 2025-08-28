@@ -260,7 +260,7 @@ FTestWorldInstance::FContext FTestWorldInstance::GetTestContext() const
 {
 #if UE_WITH_IRIS
 	UReplicationSystem* RepSystem = GetNetDriver() ? GetNetDriver()->GetReplicationSystem() : nullptr;
-	UObjectReplicationBridge* RepBridge  = RepSystem ? RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>() : nullptr;
+	UObjectReplicationBridge* RepBridge  = RepSystem ? RepSystem->GetReplicationBridge() : nullptr;
 #endif
 
 	return FContext

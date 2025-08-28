@@ -14,7 +14,7 @@
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGroups.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
-#include "Iris/ReplicationSystem/ReplicationBridge.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/Prioritization/ReplicationPrioritization.h"
 #include "Iris/ReplicationSystem/ReplicationProtocolManager.h"
@@ -70,9 +70,9 @@ public:
 
 	FObjectReferenceCache& GetObjectReferenceCache() { return ObjectReferenceCache; }
 
-	void SetReplicationBridge(UReplicationBridge* InReplicationBridge) { ReplicationBridge = InReplicationBridge; }
-	UReplicationBridge* GetReplicationBridge() const { return ReplicationBridge; }
-	UReplicationBridge* GetReplicationBridge(FNetRefHandle Handle) const { return ReplicationBridge; }
+	void SetReplicationBridge(UObjectReplicationBridge* InReplicationBridge) { ReplicationBridge = InReplicationBridge; }
+	UObjectReplicationBridge* GetReplicationBridge() const { return ReplicationBridge; }
+	UObjectReplicationBridge* GetReplicationBridge(FNetRefHandle Handle) const { return ReplicationBridge; }
 
 	void SetIrisObjectReferencePackageMap(UIrisObjectReferencePackageMap* InIrisObjectReferencePackageMap) { IrisObjectReferencePackageMap = InIrisObjectReferencePackageMap; }
 	UIrisObjectReferencePackageMap* GetIrisObjectReferencePackageMap() { return IrisObjectReferencePackageMap; }
@@ -179,7 +179,7 @@ private:
 	FDirtyNetObjectTracker DirtyNetObjectTracker;
 	FReplicationStateStorage ReplicationStateStorage;
 	FReplicationStateDescriptorRegistry ReplicationStateDescriptorRegistry;
-	UReplicationBridge* ReplicationBridge;
+	UObjectReplicationBridge* ReplicationBridge;
 	UIrisObjectReferencePackageMap* IrisObjectReferencePackageMap;
 	FChangeMaskCache ChangeMaskCache;
 	FReplicationConnections Connections;

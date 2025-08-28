@@ -352,7 +352,6 @@ enum class ECreateReplicationChangelistMgrFlags;
 enum class EEngineNetworkRuntimeFeatures : uint16;
 #if UE_WITH_IRIS
 class UReplicationSystem;
-class UReplicationBridge;
 namespace UE::Net
 {
 	class FNetObjectGroupHandle;

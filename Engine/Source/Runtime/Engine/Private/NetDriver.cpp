@@ -992,7 +992,7 @@ FNetworkObjectInfo* UNetDriver::FindNetworkObjectInfo(const AActor* InActor)
 #if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
-		if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 		{
 			const UE::Net::FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(InActor);
 			
@@ -4310,7 +4310,7 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel, 
 					const UE::Net::FNetObjectReference Reference = Bridge->GetOrCreateObjectReference(ThisActor);
 					if (Reference.GetRefHandle().IsValid() && Reference.GetRefHandle().IsStatic())
 					{
-						const UReplicationBridge::FDestructionParameters Params
+						const UE::Net::FDestructionParameters Params
 						{ 
 							.Location = ThisActor->GetActorLocation(), 
 							.Level = ThisActor->GetLevel(), 
@@ -4675,7 +4675,7 @@ void UNetDriver::NotifyActorTearOff(AActor* Actor)
 #if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
-		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 		{
 			// Set the actor to be torn-off during the next update of the replication system
 			const UE::Net::FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(Actor);
@@ -4709,7 +4709,7 @@ void UNetDriver::ForceNetUpdate(AActor* Actor)
 #if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
-		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 		{
 			const UE::Net::FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(Actor);
 			ReplicationSystem->ForceNetUpdate(ActorRefHandle);
@@ -6570,7 +6570,7 @@ void UNetDriver::DrawNetDriverDebug()
 	const FBox BoxExpansion = FBox(&Extent, 1);
 
 #if UE_WITH_IRIS
-		const UObjectReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>() : nullptr;
+	const UObjectReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
 #endif
 
 	for (FActorIterator It(LocalWorld); It; ++It)
@@ -6833,7 +6833,7 @@ void UNetDriver::CreateReplicatedStaticActorDestructionInfo(ULevel* Level, const
 		if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
 		{
 			// Add explicit destruction info for this object
-			const UReplicationBridge::FDestructionParameters Params
+			const UE::Net::FDestructionParameters Params
 			{
 				.Location = Info.DestroyedPosition,
 				.Level = Level,				
@@ -7274,7 +7274,7 @@ bool UNetDriver::InitReplicationBridgeClass()
 
 	if (!ReplicationBridgeClassName.IsEmpty())
 	{
-		ReplicationBridgeClass = LoadClass<UReplicationBridge>(nullptr, *ReplicationBridgeClassName, nullptr, LOAD_None, nullptr);
+		ReplicationBridgeClass = LoadClass<UObjectReplicationBridge>(nullptr, *ReplicationBridgeClassName, nullptr, LOAD_None, nullptr);
 		if (ReplicationBridgeClass == nullptr)
 		{
 			UE_LOG(LogNet, Error, TEXT("Failed to load class '%s'"), *ReplicationBridgeClassName);
@@ -7326,7 +7326,7 @@ void UNetDriver::DisallowReplicationOfAllLevelGroupsForConnection(UE::Net::FConn
 		return;
 	}
 
-	const UReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
+	const UObjectReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
 	if (Bridge == nullptr)
 	{
 		return;
@@ -7347,7 +7347,7 @@ void UNetDriver::UpdateGroupFilterStatusForAllLevelsForConnection(UE::Net::FConn
 		return;
 	}
 
-	const UReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
+	const UObjectReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
 	if (Bridge == nullptr)
 	{
 		return;
@@ -7387,7 +7387,7 @@ void UNetDriver::UpdateGroupFilterStatusForAllLevelsForAllConnections()
 		return;
 	}
 
-	const UReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
+	const UObjectReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
 	if (Bridge == nullptr)
 	{
 		return;
@@ -9075,7 +9075,7 @@ UE::Net::FNetIDVariant UNetDriver::CreateNetIDForObject(UObject* Object)
 	{
 		if (ReplicationSystem)
 		{
-			UObjectReplicationBridge* ObjectBridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
+			UObjectReplicationBridge* ObjectBridge = ReplicationSystem->GetReplicationBridge();
 			if (ObjectBridge)
 			{
 				FNetRefHandle AllocatedRefHandle = ObjectBridge->PreRegisterNewObjectReferenceHandle(Object);
@@ -9111,7 +9111,7 @@ void UNetDriver::AssignNetIDToObject(UE::Net::FNetIDVariant NetID, const UObject
 		{
 			if (ReplicationSystem)
 			{
-				UObjectReplicationBridge* ObjectBridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
+				UObjectReplicationBridge* ObjectBridge = ReplicationSystem->GetReplicationBridge();
 				if (ObjectBridge)
 				{
 					ObjectBridge->PreRegisterObjectWithReferenceHandle(Object, NetID.GetVariant().Get<UE::Net::FNetRefHandle>());

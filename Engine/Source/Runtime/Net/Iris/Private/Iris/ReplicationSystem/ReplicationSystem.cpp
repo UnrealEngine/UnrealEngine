@@ -16,7 +16,7 @@
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 
 #include "Iris/ReplicationSystem/ChangeMaskCache.h"
-#include "Iris/ReplicationSystem/ReplicationBridge.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationReader.h"
 #include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
@@ -1400,7 +1400,7 @@ UObject* UReplicationSystem::GetConnectionUserData(uint32 ConnectionId) const
 	return nullptr;
 }
 
-UReplicationBridge* UReplicationSystem::GetReplicationBridge() const
+UObjectReplicationBridge* UReplicationSystem::GetReplicationBridge() const
 {
 	return Impl->ReplicationSystemInternal.GetReplicationBridge();
 }

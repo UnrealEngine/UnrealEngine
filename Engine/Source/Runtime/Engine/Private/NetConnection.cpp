@@ -1719,7 +1719,7 @@ FNetLevelVisibilityTransactionId UNetConnection::UpdateLevelStreamStatusChangedT
 		{
 			if (const ULevel* Level = LevelObject->GetLoadedLevel())
 			{
-				const UReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
+				const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
 				if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetLevelGroup(Level); GroupHandle.IsValid())
 				{
 					ReplicationSystem->SetGroupFilterStatus(GroupHandle, GetConnectionHandle().GetParentConnectionId(), UE::Net::ENetFilterStatus::Disallow);
@@ -1875,7 +1875,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 				const ULevel* Level = VisibilityResult.StreamingLevel ? VisibilityResult.StreamingLevel->GetLoadedLevel() : nullptr;
 				if (Level)
 				{
-					const UReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
+					const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
 					if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetLevelGroup(Level); GroupHandle.IsValid())
 					{
 						ReplicationSystem->SetGroupFilterStatus(GroupHandle, GetConnectionHandle().GetParentConnectionId(), UE::Net::ENetFilterStatus::Allow);
@@ -1973,7 +1973,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 					// $IRIS: $TODO: Implement forced scope-update for a group/connection to ensure that we treat replicated objects as destroyed if the filter status of a level is disabled/enabled on the same frame
 					// The reason for this is that the client currently destroys the instances rather then managing this through the replication system
 					// If we implement a way to re-instantiate instances on the client we might be able to persist the state
-					const UReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
+					const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
 					if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetLevelGroup(Level); GroupHandle.IsValid())
 					{
 						ReplicationSystem->SetGroupFilterStatus(GroupHandle, GetConnectionHandle().GetParentConnectionId(), UE::Net::ENetFilterStatus::Disallow);

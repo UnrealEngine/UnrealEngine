@@ -28,7 +28,7 @@ class UNetBlobHandler;
 class UNetDriver;
 class UNetObjectFilter;
 class UNetObjectPrioritizer;
-class UReplicationBridge;
+class UObjectReplicationBridge;
 class UReplicationSystem;
 namespace UE::Net
 {
@@ -79,7 +79,7 @@ public:
 	struct FReplicationSystemParams
 	{
 		/** The replication bridge that allows communication between the replication system and the game engine  */
-		UReplicationBridge* ReplicationBridge = nullptr;
+		UObjectReplicationBridge* ReplicationBridge = nullptr;
 
 		/** 
 		 * The maximum amount of netobjects that can be registered to the replication system 
@@ -376,8 +376,8 @@ public:
 	/** Resets all set RPCSendPolicy flags */
 	IRISCORE_API void ResetRPCSendPolicyFlags();
 
-	/** @return The UReplicationBridge that was passed with the system creation parameters. */
-	IRISCORE_API UReplicationBridge* GetReplicationBridge() const;
+	/** @return The UObjectReplicationBridge that was passed with the system creation parameters. */
+	IRISCORE_API UObjectReplicationBridge* GetReplicationBridge() const;
 
 	/** @return The UReplicationBridge that was passed with the system creation parameters. Will return nullptr if it cannot be cast to the desired type. */
 	template<typename T>
@@ -781,7 +781,7 @@ private:
 	FDelegateHandle PostGarbageCollectHandle;
 
 	UPROPERTY(transient)
-	TObjectPtr<UReplicationBridge> ReplicationBridge;
+	TObjectPtr<UObjectReplicationBridge> ReplicationBridge;
 
 	double ElapsedTime = 0;
 	uint32 Id;

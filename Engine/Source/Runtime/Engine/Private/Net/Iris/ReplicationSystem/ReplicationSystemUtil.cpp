@@ -280,7 +280,7 @@ void FReplicationSystemUtil::BeginReplicationForActorComponentSubObject(UActorCo
 							{ 
 								.RootObjectHandle = ActorRefHandle,
 								.InsertRelativeToSubObjectHandle = ActorComponentRefHandle,
-								.InsertionOrder = UReplicationBridge::ESubObjectInsertionOrder::ReplicateWith
+								.InsertionOrder = ESubObjectInsertionOrder::ReplicateWith
 							};
 							const FNetRefHandle SubObjectRefHandle = Bridge->StartReplicatingSubObject(SubObject, Params);
 							if (SubObjectRefHandle.IsValid() && NetCondition != ELifetimeCondition::COND_None)
@@ -338,7 +338,7 @@ void FReplicationSystemUtil::SetNetConditionForActorSubObject(const AActor* Acto
 		{
 			if (ReplicationSystem->IsServer())
 			{
-				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 				{
 					const FNetRefHandle SubObjectRefHandle = Bridge->GetReplicatedRefHandle(SubObject);
 					if (SubObjectRefHandle.IsValid())
@@ -423,7 +423,7 @@ void FReplicationSystemUtil::RemoveDependentActor(const AActor* Parent, AActor* 
 	{
 		if (ReplicationSystem->IsServer())
 		{
-			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 			{
 				const FNetRefHandle ParentRefHandle = Bridge->GetReplicatedRefHandle(ParentHandle);
 				if (ParentRefHandle.IsValid())
@@ -456,7 +456,7 @@ void FReplicationSystemUtil::SetNetConditionForActorComponent(const UActorCompon
 		{
 			if (ReplicationSystem->IsServer())
 			{
-				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 				{
 					const FNetRefHandle ActorComponentRefHandle = Bridge->GetReplicatedRefHandle(ActorComponent);
 					if (ActorComponentRefHandle.IsValid())
@@ -496,7 +496,7 @@ void FReplicationSystemUtil::NotifyActorDormancyChange(UReplicationSystem* Repli
 	const ENetDormancy Dormancy = Actor->NetDormancy;
 	const bool bIsPendingDormancy = (Dormancy > DORM_Awake);
 
-	if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+	if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 	{
 		const FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(Actor);
 		if (ActorRefHandle.IsValid())
@@ -541,7 +541,7 @@ void FReplicationSystemUtil::FlushNetDormancy(UReplicationSystem* ReplicationSys
 	const FNetHandle ActorHandle = GetNetHandle(Actor);
 	if (ActorHandle.IsValid())
 	{
-		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 		{
 			const FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(ActorHandle);
 			if (ActorRefHandle.IsValid())
@@ -561,7 +561,7 @@ void FReplicationSystemUtil::UpdateSubObjectGroupMemberships(const UObject* SubO
 		{
 			if (ReplicationSystem->IsServer())
 			{
-				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 				{
 					FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(SubObject);
 					if (RefHandle.IsValid())
@@ -621,7 +621,7 @@ void FReplicationSystemUtil::SetReplicationCondition(FNetHandle NetHandle, ERepl
 	{
 		if (ReplicationSystem->IsServer())
 		{
-			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 			{
 				FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(NetHandle);
 				if (RefHandle.IsValid())
@@ -645,7 +645,7 @@ void FReplicationSystemUtil::SetStaticPriority(const AActor* Actor, float Priori
 	{
 		if (ReplicationSystem->IsServer())
 		{
-			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 			{
 				const FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(ActorHandle);
 				ReplicationSystem->SetStaticPriority(ActorRefHandle, Priority);
@@ -666,7 +666,7 @@ void FReplicationSystemUtil::SetCullDistanceOverride(const AActor* Actor, float 
 	{
 		if (ReplicationSystem->IsServer())
 		{
-			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 			{
 				FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(ActorHandle);
 				if (RefHandle.IsValid())
@@ -690,7 +690,7 @@ void FReplicationSystemUtil::ClearCullDistanceOverride(const AActor* Actor)
 	{
 		if (ReplicationSystem->IsServer())
 		{
-			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 			{
 				FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(ActorHandle);
 				if (RefHandle.IsValid())
@@ -714,7 +714,7 @@ void FReplicationSystemUtil::SetPollFrequency(const UObject* Object, float PollF
 	{
 		if (ReplicationSystem->IsServer())
 		{
-			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+			if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
 			{
 				FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(NetHandle);
 				if (RefHandle.IsValid())
@@ -726,6 +726,6 @@ void FReplicationSystemUtil::SetPollFrequency(const UObject* Object, float PollF
 	});
 }
 
-}
+} // end namespace UE::Net
 
 #endif

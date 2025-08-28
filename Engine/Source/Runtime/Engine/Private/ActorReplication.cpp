@@ -1083,7 +1083,7 @@ void AActor::UpdateOwningNetConnection()
 	using namespace UE::Net;
 
 	UReplicationSystem* ReplicationSystem = FReplicationSystemUtil::GetReplicationSystem(this);
-	UObjectReplicationBridge* ObjectReplicationBridge = (ReplicationSystem ? ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>() : nullptr);
+	UObjectReplicationBridge* ObjectReplicationBridge = (ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr);
 	if (ObjectReplicationBridge == nullptr)
 	{
 		return;

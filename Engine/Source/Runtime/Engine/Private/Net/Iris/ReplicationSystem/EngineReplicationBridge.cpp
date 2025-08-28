@@ -508,7 +508,7 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReaso
 	// Store destruction info of static actors so their destruction can be replicated when a client loads their level in the future.
 	if (bIsServer && bIsObjectDestroyed && RefHandle.IsStatic())
 	{
-		const UObjectReplicationBridge::FDestructionParameters EndReplicationParameters
+		const UE::Net::FDestructionParameters EndReplicationParameters
 		{
 			.Location = Actor->GetActorLocation(),
 			.Level = Actor->GetLevel(),
