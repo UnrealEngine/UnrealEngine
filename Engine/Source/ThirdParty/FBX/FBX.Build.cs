@@ -37,7 +37,9 @@ public class FBX : ModuleRules
 				FBxDllDependencyPath = "$(TargetOutputDir)/libfbxsdk.dll";
 			}
 
-			if (Target.LinkType != TargetLinkType.Monolithic)
+			// libxml2-md.lib currently has a 'main' symbol which causes issues when compiling monolithic console applications with clang
+			// TODO: reevalulate this clang hack if the FBX library is updated
+			if (Target.LinkType != TargetLinkType.Monolithic || (Target.WindowsPlatform.Compiler.IsClang() && Target.bIsBuildingConsoleApplication))
 			{
 				PublicAdditionalLibraries.Add(FBxLibPath + "libfbxsdk.lib");
 
