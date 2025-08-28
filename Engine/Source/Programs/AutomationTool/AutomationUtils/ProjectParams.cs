@@ -319,6 +319,7 @@ namespace AutomationTool
 			this.DLCOverrideStagedSubDir = InParams.DLCOverrideStagedSubDir;
 			this.DLCOverrideCryptoSettings = InParams.DLCOverrideCryptoSettings;
 			this.DLCOverrideEncryptionKeyGuid = InParams.DLCOverrideEncryptionKeyGuid;
+			this.StageOnlyCookedLocalizationForGameFeatures = InParams.StageOnlyCookedLocalizationForGameFeatures;
 			this.DiffCookedContentPath = InParams.DiffCookedContentPath;
             this.AdditionalBuildOptions = InParams.AdditionalBuildOptions;
             this.AdditionalCookerOptions = InParams.AdditionalCookerOptions;
@@ -554,6 +555,7 @@ namespace AutomationTool
 			bool? DLCPakPluginFile = null,
 			bool? DLCActLikePatch = null,
 			bool? DLCSkipNamedPak = null,
+			bool? StageOnlyCookedLocalizationForGameFeatures = null,
 			bool? CrashReporter = null,
 			bool? DedicatedServer = null,
 			bool? Client = null,
@@ -781,6 +783,8 @@ namespace AutomationTool
 			this.DLCSkipNamedPak = GetParamValueIfNotSpecified(Command, DLCSkipNamedPak, this.DLCSkipNamedPak, "DLCSkipNamedPak");
 			this.DLCOverrideCookedSubDir = ParseParamValueIfNotSpecified(Command, DLCOverrideCookedSubDir, "DLCOverrideCookedSubDir", null);
 			this.DLCOverrideStagedSubDir = ParseParamValueIfNotSpecified(Command, DLCOverrideStagedSubDir, "DLCOverrideStagedSubDir", null);
+
+			this.StageOnlyCookedLocalizationForGameFeatures = GetParamValueIfNotSpecified(Command, StageOnlyCookedLocalizationForGameFeatures, this.StageOnlyCookedLocalizationForGameFeatures, "StageOnlyCookedLocalizationForGameFeatures");
 
 			this.SkipCook = GetParamValueIfNotSpecified(Command, SkipCook, this.SkipCook, "skipcook");
 			if (this.SkipCook)
@@ -1995,7 +1999,13 @@ namespace AutomationTool
 		/// <summary>
 		/// When true the DLC Name will not be added to the generated pak files.
 		/// </summary>
-		public bool DLCSkipNamedPak;
+		public bool DLCSkipNamedPak = false;
+
+		/// <summary>
+		/// When true only the GameFeaturePlugins that are cooked will have thier GameFeaturePlugin data staged.
+		/// This check is performed by looking for a cooked GameFeatureData asset within the GameFeaturePlugin expected folder.
+		/// </summary>
+		public bool StageOnlyCookedLocalizationForGameFeatures = false;
 
 		/// <summary>
 		/// After cook completes diff the cooked content against another cooked content directory.
