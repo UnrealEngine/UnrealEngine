@@ -355,6 +355,11 @@ void UFont::GetStringHeightAndWidth( const TCHAR *Text, int32& Height, int32& Wi
 	Height = FMath::CeilToInt( TotalHeight );
 }
 
+FSlateFontInfo UFont::GetLegacySlateFontInfo() const
+{
+	return FSlateFontInfo(this, static_cast<float>(LegacyFontSize), LegacyFontName);
+}
+
 void UFont::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);

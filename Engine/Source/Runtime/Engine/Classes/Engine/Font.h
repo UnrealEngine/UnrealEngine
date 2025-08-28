@@ -219,10 +219,7 @@ public:
 	}
 
 	/** Get the info needed to use this UFont with Slate, using the fallback data for legacy Canvas APIs */
-	inline FSlateFontInfo GetLegacySlateFontInfo() const
-	{
-		return FSlateFontInfo(this, static_cast<float>(LegacyFontSize), LegacyFontName);
-	}
+	ENGINE_API FSlateFontInfo GetLegacySlateFontInfo() const;
 
 	/**
 	 * Returns the size of the object/ resource for display to artists/ LDs in the Editor.
