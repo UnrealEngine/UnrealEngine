@@ -571,6 +571,8 @@ int32 FMotoSynthEngine::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 	// Don't do anything if we're not enabled
 	if (!IsMotoSynthEngineEnabled())
 	{
+		FMemory::Memzero(OutAudio, sizeof(float) * NumSamples);
+		
 		return NumSamples;
 	}
 
