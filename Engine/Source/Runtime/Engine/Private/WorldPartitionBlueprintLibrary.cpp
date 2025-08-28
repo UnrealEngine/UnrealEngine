@@ -100,6 +100,8 @@ bool UWorldPartitionBlueprintLibrary::GetActorDescs(const UActorDescContainerIns
 
 	for (UActorDescContainerInstance::TConstIterator<> Iterator(InContainerInstance); Iterator; ++Iterator)
 	{
+		OutActorDescs.Emplace(**Iterator);
+
 		if (Iterator->IsChildContainerInstance())
 		{
 			FWorldPartitionActorDesc::FContainerInstance ContainerInstance;
@@ -112,10 +114,6 @@ bool UWorldPartitionBlueprintLibrary::GetActorDescs(const UActorDescContainerIns
 				bResult = false;
 			}
 		}
-		else
-		{
-			OutActorDescs.Emplace(**Iterator);
-		}
 	}
 
 	return bResult;
@@ -124,6 +122,8 @@ bool UWorldPartitionBlueprintLibrary::GetActorDescs(const UActorDescContainerIns
 bool UWorldPartitionBlueprintLibrary::HandleIntersectingActorDesc(const FWorldPartitionActorDescInstance* ActorDescInstance, const FBox& InBox, TArray<FActorDesc>& OutActorDescs)
 {
 	bool bResult = true;
+
+	OutActorDescs.Emplace(*ActorDescInstance);
 
 	if (ActorDescInstance->IsChildContainerInstance())
 	{
@@ -137,11 +137,7 @@ bool UWorldPartitionBlueprintLibrary::HandleIntersectingActorDesc(const FWorldPa
 			bResult = false;
 		}
 	}
-	else
-	{
-		OutActorDescs.Emplace(*ActorDescInstance);
-	}
-
+	
 	return bResult;
 }
 
