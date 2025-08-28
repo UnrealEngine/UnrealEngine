@@ -3035,7 +3035,7 @@ class FInterpreter
 		REQUIRE_CONCRETE(SuperClassValue);
 		VClass& SuperClass = SuperClassValue.StaticCast<VClass>();
 
-		VFunction* FunctionWithSelf = nullptr;
+		VValue FunctionWithSelf;
 		VArchetype* CurrentArchetype = &SuperClass.GetArchetype();
 		while (CurrentArchetype && !FunctionWithSelf)
 		{
@@ -3043,7 +3043,7 @@ class FInterpreter
 			CurrentArchetype = CurrentArchetype->NextArchetype.Get(Context).DynamicCast<VArchetype>();
 		}
 		V_DIE_UNLESS(FunctionWithSelf);
-		DEF(Op.Dest, *FunctionWithSelf);
+		DEF(Op.Dest, FunctionWithSelf);
 
 		return {FOpResult::Return};
 	}

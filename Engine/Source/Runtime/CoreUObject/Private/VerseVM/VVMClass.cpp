@@ -119,7 +119,7 @@ void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 	}
 }
 
-VFunction* VArchetype::LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject)
+VValue VArchetype::LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject)
 {
 	// TODO: (yiliang.siew) This should probably be improved with inline caching or a hashtable instead for constructors
 	// with lots of entries.
@@ -130,14 +130,19 @@ VFunction* VArchetype::LoadFunction(FAllocationContext Context, VUniqueString& F
 		{
 			continue;
 		}
-		if (VFunction* Procedure = Entries[Index].Value.Get().DynamicCast<VFunction>(); Procedure && !Procedure->HasSelf())
+		// At this point `(super:)`/captures for the scope should already be filled in.
+		if (VFunction* Function = Entries[Index].Value.Get().DynamicCast<VFunction>(); Function && !Function->HasSelf())
 		{
-			// At this point `(super:)`/captures for the scope should already be filled in.
-			VFunction& NewFunction = Procedure->Bind(Context, SelfObject);
-			return &NewFunction;
+			VFunction& NewFunction = Function->Bind(Context, SelfObject);
+			return NewFunction;
+		}
+		if (VNativeFunction* NativeFunction = Entries[Index].Value.Get().DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
+		{
+			VNativeFunction& NewNativeFunction = NativeFunction->Bind(Context, SelfObject);
+			return NewNativeFunction;
 		}
 	}
-	return nullptr;
+	return VValue();
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VClass)

@@ -120,8 +120,8 @@ struct VArchetype : VCell
 	static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	/// This loads the method that matches the given name. If it does not exist, returns `nullptr`.
-	COREUOBJECT_API VFunction* LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
+	/// This loads the method that matches the given name. If it does not exist, returns `VValue()`.
+	COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
 private:
 	static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
