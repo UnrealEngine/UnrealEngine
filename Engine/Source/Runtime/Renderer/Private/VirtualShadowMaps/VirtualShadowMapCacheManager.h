@@ -227,7 +227,6 @@ struct FVirtualShadowMapArrayFrameData
 	TRefCountPtr<FRDGPooledBuffer>				ProjectionData;
 	TRefCountPtr<FRDGPooledBuffer>				PhysicalPageLists;
 	TRefCountPtr<IPooledRenderTarget>			PageRequestFlags;
-	TRefCountPtr<IPooledRenderTarget>			PageReceiverMasks;
 	TRefCountPtr<FRDGPooledBuffer>				NanitePerformanceFeedback;
 	TRefCountPtr<FRDGPooledBuffer>				ThrottleBuffer;
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;

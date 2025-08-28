@@ -268,10 +268,10 @@ static FAutoConsoleVariableDeprecated CVarVSMShowStats_Deprecated(TEXT("r.Shadow
 
 static TAutoConsoleVariable<float> CVarPageDilationBorderSizeDirectional(
 	TEXT("r.Shadow.Virtual.PageDilationBorderSizeDirectional"),
-	0.05f,
+	0.0f,
 	TEXT("If a screen pixel falls within this fraction of a page border for directional lights, the adacent page will also be mapped.")
 	TEXT("Higher values can reduce page misses at screen edges or disocclusions, but increase total page counts."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<float> CVarFirstPersonPixelRequestBias(
@@ -301,10 +301,10 @@ TAutoConsoleVariable<float> CVarMaxDOFResolutionBias(
 
 static TAutoConsoleVariable<float> CVarPageDilationBorderSizeLocal(
 	TEXT("r.Shadow.Virtual.PageDilationBorderSizeLocal"),
-	0.05f,
+	0.0f,
 	TEXT("If a screen pixel falls within this fraction of a page border for local lights, the adacent page will also be mapped.")
 	TEXT("Higher values can reduce page misses at screen edges or disocclusions, but increase total page counts."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<int32> CVarMarkPixelPages(
@@ -2308,9 +2308,13 @@ void FVirtualShadowMapArray::BeginMarkPages(
 			// Directional goes before local so that if local receiver masks are disabled we don't need to allocate them
 			// NOTE: One extra for the single page entries
 			int32 NumDirectionalPageReceiverMaskEntriesRequired = NumDirectionalShadowMaps + 1;
-			const uint32 NumPageReceiverMaskRows = FMath::DivideAndRoundUp((uint32)NumDirectionalPageReceiverMaskEntriesRequired, NumPageTablesEntriesPerRow);
+			uint32 NumPageReceiverMaskRows = FMath::DivideAndRoundUp((uint32)NumDirectionalPageReceiverMaskEntriesRequired, NumPageTablesEntriesPerRow);
+
+			// Special but common case with a single directional light; we don't need to allocate a full row if we only have one
+			uint32 RowEntries = (NumPageReceiverMaskRows == 1) ? NumDirectionalPageReceiverMaskEntriesRequired : NumPageTablesEntriesPerRow;
+
 			// Each page stores 2x2 masks, each representing a 4x4 tile
-			FIntPoint PageReceiverMaskTextureSize(2U * NumPageTablesEntriesPerRow * VSM_PAGE_TABLE_TEX2D_SIZE_X, 2U * NumPageReceiverMaskRows * VSM_PAGE_TABLE_TEX2D_SIZE_Y);
+			FIntPoint PageReceiverMaskTextureSize(2U * RowEntries * VSM_PAGE_TABLE_TEX2D_SIZE_X, 2U * NumPageReceiverMaskRows * VSM_PAGE_TABLE_TEX2D_SIZE_Y);
 
 			// TODO: should be uint16 - but atomics prevent this
 			PageReceiverMasksRDG = GraphBuilder.CreateTexture(

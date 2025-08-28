@@ -28,14 +28,14 @@ static TAutoConsoleVariable<int32>  CVarForceInvalidateDirectionalVSM(
 
 static TAutoConsoleVariable<float> CVarVirtualShadowMapResolutionLodBiasDirectional(
 	TEXT( "r.Shadow.Virtual.ResolutionLodBiasDirectional" ),
-	-0.5f,
+	0.0f,
 	TEXT( "Bias applied to LOD calculations for directional lights. -1.0 doubles resolution, 1.0 halves it and so on." ),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<float> CVarVirtualShadowMapResolutionLodBiasDirectionalMoving(
 	TEXT( "r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving" ),
-	0.5f,
+	0.0f,
 	TEXT( "Bias applied to LOD calculations for directional lights that are moving. -1.0 doubles resolution, 1.0 halves it and so on.\n" )
 	TEXT( "The bias transitions smoothly back to ResolutionLodBiasDirectional as the light transitions to non-moving, see 'r.Shadow.Scene.LightActiveFrameCount'." ),
 	ECVF_Scalability | ECVF_RenderThreadSafe
@@ -144,7 +144,7 @@ static TAutoConsoleVariable<bool> CVarVSMClipmapCullDynamicTightly(
 
 static TAutoConsoleVariable<bool> CVarVSMUseReceiverMaskDirectional(
 	TEXT("r.Shadow.Virtual.UseReceiverMaskDirectional"),
-	false,
+	true,
 	TEXT("Use receiver page masks with directional lights. This enables much more effective culling especially at lower resolutions."),	
 	ECVF_RenderThreadSafe
 );
