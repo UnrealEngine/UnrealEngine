@@ -87,10 +87,6 @@ UPackage::FOnPackageDirtyStateChanged UPackage::PackageDirtyStateChangedEvent;
  */
 UPackage::FOnPackageMarkedDirty UPackage::PackageMarkedDirtyEvent;
 
-#if WITH_METADATA
-UPackage::FOnMetaDataTransferRequestedDelegate UPackage::OnMetaDataTransferRequestedDelegate;
-#endif
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Silence deprecation warnings for deprecated CookedHash and LinkerSave members
 FSavePackageResultStruct::FSavePackageResultStruct()
 	: Result(ESavePackageResult::Error), TotalFileSize(0), SerializedPackageFlags(0)

@@ -15,15 +15,11 @@
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraRecentAndFavoritesManager.h"
-#include "UserAssetTagEditorUtilities.h"
-#include "Assets/TaggedAssetBrowserConfiguration.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Widgets/STaggedAssetBrowser.h"
-#include "Widgets/STaggedAssetBrowserCreateAssetWindow.h"
-#include "Widgets/AssetBrowser/SNiagaraAddEmitterToSystemWindow.h"
+#include "Widgets/AssetBrowser/SNiagaraAssetBrowser.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEmitterFactoryNew)
 
@@ -41,66 +37,37 @@ UNiagaraEmitterFactoryNew::UNiagaraEmitterFactoryNew(const FObjectInitializer& O
 }
 
 bool UNiagaraEmitterFactoryNew::ConfigureProperties()
-{	
-	TArray<FAssetData> SelectedAssetData;
+{
+	IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+	TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
+
+	SNiagaraAssetBrowser::FArguments AssetBrowserArgs;
+	AssetBrowserArgs.AvailableClasses({UNiagaraEmitter::StaticClass()})
+	.RecentAndFavoritesList(FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList())
+	.EmptySelectionMessage(LOCTEXT("EmptyEmitterFactorySelectionMessage", "Select an emitter as a starting point for your new emitter.\n"));
+
+	SNiagaraAssetBrowserWindow::FArguments AssetBrowserWindowArgs;
+	AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs)
+	.WindowTitle(LOCTEXT("EmitterAssetBrowserWindowTitle", "Create Niagara Emitter - Select an emitter as a base"));
 	
-	FSoftObjectPath Path = GetDefault<UNiagaraEditorSettings>()->EmitterAssetWizardConfiguration;
-    UObject* ConfigUObject = Path.TryLoad();
-	if(UTaggedAssetBrowserConfiguration* ConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ConfigUObject))
+	TSharedRef<SNiagaraCreateAssetWindow> CreateAssetBrowserWindow = SNew(SNiagaraCreateAssetWindow, *UNiagaraEmitter::StaticClass()).AssetBrowserWindowArgs(AssetBrowserWindowArgs);
+	
+	FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
+
+	if(CreateAssetBrowserWindow->ShouldProceedWithAction() == false)
 	{
-		FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
-		DefaultDetailsTabConfiguration.bUseDefaultDetailsTab = true;
-		DefaultDetailsTabConfiguration.EmptySelectionMessage = LOCTEXT("EmptyEmitterFactorySelectionMessage", "Select an emitter as a starting point for your new emitter.\n");
- 
-		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
-
-		STaggedAssetBrowser::FInterfaceOverrideProfiles OverrideProfiles;
-		OverrideProfiles.AssetViewOptionsProfileName = FName("TaggedAssetBrowser");
-		OverrideProfiles.DefaultFilterMenuExpansion = EAssetTypeCategories::FX;
-		OverrideProfiles.FilterBarSaveName = FName("TaggedAssetBrowser.NiagaraEmitterFactory");
-		
-		STaggedAssetBrowser::FArguments AssetBrowserArgs;
-		AssetBrowserArgs
-			.AvailableClasses({ UNiagaraEmitter::StaticClass() })
-			.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration)
-			.InterfaceOverrideProfiles(OverrideProfiles)
-			.RecentAndFavoritesList(FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList())
-			.OnAdditionalShouldFilterAsset_UObject(this, &UNiagaraEmitterFactoryNew::OnAdditionalShouldFilterAsset)
-			.OnGetExtraFrontendFilters_UObject(this, &UNiagaraEmitterFactoryNew::OnGetExtraFrontendFilters)
-			.OnExtendAddFilterMenu_UObject(this, &UNiagaraEmitterFactoryNew::OnExtendAddFilterMenu);
-
-		SWindow::FArguments WindowArgs;
-		WindowArgs.Title(LOCTEXT("EmitterAssetBrowserWindowTitle", "Create Niagara Emitter - Select an emitter as a base"));
-		WindowArgs.SupportsMaximize(false);
-		WindowArgs.SupportsMinimize(false);
-		WindowArgs.ClientSize(FVector2D(1400, 750));
-		WindowArgs.SizingRule(ESizingRule::UserSized);
-		
-		STaggedAssetBrowserWindow::FArguments AssetBrowserWindowArgs;
-		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
-		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
-		
-		TSharedRef<STaggedAssetBrowserCreateAssetWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserCreateAssetWindow, *ConfigurationAsset, *UNiagaraEmitter::StaticClass())
-			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
-		
-		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
-
-		if(CreateAssetBrowserWindow->ShouldProceedWithAction() == false)
-		{
-			return false;	
-		}
-
-		SelectedAssetData = CreateAssetBrowserWindow->GetSelectedAssets();
+		return false;	
 	}
-	
-	// Give the minimal emitter a chance to be selected if the user chose 'Minimal Emitter'
+
+	TArray<FAssetData> SelectedAssetData = CreateAssetBrowserWindow->GetSelectedAssets();
+
+	// Give the default empty emitter a chance to be selected if the user chose 'Empty Emitter'
 	if(SelectedAssetData.Num() == 0)
 	{
-		FSoftObjectPath MinimalEmitter = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
-		if(MinimalEmitter.IsValid() && MinimalEmitter.IsAsset())
+		FSoftObjectPath DefaultEmptyEmitter = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
+		if(DefaultEmptyEmitter.IsValid() && DefaultEmptyEmitter.IsAsset())
 		{
-			SelectedAssetData.Add(FAssetData(MinimalEmitter.TryLoad()));
+			SelectedAssetData.Add(FAssetData(DefaultEmptyEmitter.TryLoad()));
 		}
 	}
 
@@ -164,21 +131,22 @@ UObject* UNiagaraEmitterFactoryNew::FactoryCreateNew(UClass* Class, UObject* InP
 
 	UNiagaraEmitter* NewEmitter;
 
-	if (EmitterToCopy.IsValid())
+	if (EmitterToCopy != nullptr)
 	{
 		if (bUseInheritance)
 		{
-			NewEmitter = UNiagaraEmitter::CreateWithParentAndOwner(FVersionedNiagaraEmitter(EmitterToCopy.Get(), EmitterToCopy->GetExposedVersion().VersionGuid), InParent, Name, Flags);
+			NewEmitter = UNiagaraEmitter::CreateWithParentAndOwner(FVersionedNiagaraEmitter(EmitterToCopy, EmitterToCopy->GetExposedVersion().VersionGuid), InParent, Name, Flags);
 		}
 		else
 		{
-			NewEmitter = Cast<UNiagaraEmitter>(StaticDuplicateObject(EmitterToCopy.Get(), InParent, Name, Flags, Class));
+			NewEmitter = Cast<UNiagaraEmitter>(StaticDuplicateObject(EmitterToCopy, InParent, Name, Flags, Class));
 			NewEmitter->SetUniqueEmitterName(Name.GetPlainNameString());
 			NewEmitter->DisableVersioning(EmitterToCopy->GetExposedVersion().VersionGuid);
 		}
 
 		NewEmitter->bIsInheritable = true;
 		NewEmitter->TemplateAssetDescription = FText();
+		NewEmitter->AssetTags.Empty();
 		NewEmitter->Category = FText();
 	}
 	else
@@ -274,54 +242,6 @@ void UNiagaraEmitterFactoryNew::InitializeEmitter(UNiagaraEmitter* NewEmitter, b
 		EmitterData->bDeterminism = false; // NOTE: Default to non-determinism
 		EmitterData->SpawnScriptProps.Script->SetUsage(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
 	}
-}
-
-bool UNiagaraEmitterFactoryNew::OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const
-{
-	const UNiagaraEditorSettings* Settings = GetDefault<UNiagaraEditorSettings>();
-	if(Settings->IsAllowedAssetInNiagaraAssetBrowser(AssetData) == false)
-	{
-		return true;
-	}
-	
-	if(Settings->IsAllowedAssetByClassUsage(AssetData) == false)
-	{
-		return true;
-	}
-
-	return false;
-}
-
-void UNiagaraEmitterFactoryNew::OnExtendAddFilterMenu(UToolMenu* ToolMenu) const
-{
-	for (FToolMenuSection& Section : ToolMenu->Sections)
-	{
-		Section.Blocks.RemoveAll([](FToolMenuEntry& ToolMenuEntry)
-		{
-			return ToolMenuEntry.Name == FName("Common");
-		});
-	}
-	
-	TArray<FName> SectionsToKeep { FName("FilterBarAdvanced"), FName("FilterBarResetFilters"), FName("FX Filters"), FName("AssetFilterBarFilterAdvancedAsset"), FName("Niagara Filters"), FName("Niagara Tags") };
-	ToolMenu->Sections.RemoveAll([&SectionsToKeep](FToolMenuSection& ToolMenuSection)
-	{
-		return SectionsToKeep.Contains(ToolMenuSection.Name) == false;
-	});
-}
-
-TArray<TSharedRef<FFrontendFilter>> UNiagaraEmitterFactoryNew::OnGetExtraFrontendFilters() const
-{
-	TArray<TSharedRef<FFrontendFilter>> Result;
-	
-	TSharedRef<FFrontendFilterCategory> NiagaraAdditionalFiltersCategory = MakeShared<FFrontendFilterCategory>(LOCTEXT("NiagaraPropertyFilterCategoryLabel", "Niagara Filters"), LOCTEXT("NiagaraAdditionalFiltersTooltip", "Additional filters for filtering Niagara assets"));
-	
-	Result.Add(MakeShared<FFrontendFilter_NiagaraEmitterInheritance>(true, NiagaraAdditionalFiltersCategory));
-	Result.Add(MakeShared<FFrontendFilter_NiagaraEmitterInheritance>(false, NiagaraAdditionalFiltersCategory));
-	
-	Result.Add(MakeShared<FFrontendFilter_NiagaraSystemEffectType>(true, NiagaraAdditionalFiltersCategory));
-	Result.Add(MakeShared<FFrontendFilter_NiagaraSystemEffectType>(false, NiagaraAdditionalFiltersCategory));
-
-	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

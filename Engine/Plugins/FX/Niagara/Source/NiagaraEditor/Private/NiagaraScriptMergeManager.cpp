@@ -2474,9 +2474,9 @@ void FNiagaraScriptMergeManager::DiffEmitterSummary(const UNiagaraEmitterEditorD
 
 	DiffResults.NewShouldShowSummaryViewValue = OtherEditorData->ShouldShowSummaryView();
 	
-	TArray<const UHierarchyElement*> AddedItemsInOther;
-	TArray<const UHierarchyElement*> RemovedItemsInBase;
-	TArray<const UHierarchySection*> AddedSections;
+	TArray<UHierarchyElement*> AddedItemsInOther;
+	TArray<UHierarchyElement*> RemovedItemsInBase;
+	TArray<UHierarchySection*> AddedSections;
 	
 	UHierarchyRoot* BaseRoot = BaseEditorData->GetSummaryRoot();
 	UHierarchyRoot* OtherRoot = OtherEditorData->GetSummaryRoot();	
@@ -2494,13 +2494,13 @@ void FNiagaraScriptMergeManager::DiffEmitterSummary(const UNiagaraEmitterEditorD
 	
 	DiffResults.AddedSummaryEntriesInOther.Append(SummaryItemDiff.AddedOtherValues);
 	
-	TConstArrayView<const TObjectPtr<UHierarchySection>> BaseSections = BaseRoot->GetSectionData();
-	TConstArrayView<const TObjectPtr<UHierarchySection>> OtherSections = OtherRoot->GetSectionData();
+	TArray<UHierarchySection*> BaseSections = BaseRoot->GetSectionData();
+	TArray<UHierarchySection*> OtherSections = OtherRoot->GetSectionData();
 
-	for (const UHierarchySection* OtherSection : OtherSections)
+	for (UHierarchySection* OtherSection : OtherSections)
 	{
 		FHierarchyElementIdentity OtherSectionIdentity = OtherSection->GetPersistentIdentity();
-		if(!BaseSections.ContainsByPredicate([OtherSectionIdentity](const UHierarchySection* BaseSection)
+		if(!BaseSections.ContainsByPredicate([OtherSectionIdentity](UHierarchySection* BaseSection)
 		{
 			return BaseSection->GetPersistentIdentity() == OtherSectionIdentity;
 		}))
@@ -3736,7 +3736,7 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::ApplyE
 		BaseRoot->DuplicateSectionFromOtherRoot(*AddedOtherSection);
 	}
 
-	for (const UHierarchyElement* AddedInput : DiffResults.AddedSummaryEntriesInOther)
+	for (UHierarchyElement* AddedInput : DiffResults.AddedSummaryEntriesInOther)
 	{
 		if (UHierarchyElement* SummaryItemParent = AddedInput->GetTypedOuter<UHierarchyElement>())
 		{
@@ -3757,21 +3757,10 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::ApplyE
 					{
 						UHierarchyElement* NewChild = BaseRoot->CopyAndAddItemAsChild(*AddedInput);
 						NewChild->GetChildrenMutable().Empty();
-
-						if(FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = NewChild->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>())
+						// for root level category, we have to fixup the section objects they point to as after duplicating them they will still point to the original section
+						if(UHierarchyCategory* AsCategory = Cast<UHierarchyCategory>(NewChild))
 						{
-							if(SectionAssociation->Section.IsValid())
-							{
-								const TObjectPtr<UHierarchySection>* NewSection = BaseRoot->GetSectionData().FindByPredicate([OriginalSection = SectionAssociation->Section](UHierarchySection* SectionCandidate)
-									{
-										return SectionCandidate->GetSectionName().IsEqual(OriginalSection->GetSectionName());
-									});
-
-								if(NewSection)
-								{
-									SectionAssociation->Section = (*NewSection);
-								}
-							}
+							AsCategory->FixupSectionLinkage();
 						}
 					}				
 				}

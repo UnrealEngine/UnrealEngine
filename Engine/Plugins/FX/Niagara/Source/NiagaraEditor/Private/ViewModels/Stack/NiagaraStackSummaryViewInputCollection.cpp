@@ -564,7 +564,7 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 
 void UNiagaraStackSummaryViewCollection::GetSectionsInternal(TArray<FNiagaraStackSection>& OutStackSections) const
 {
-	TConstArrayView<const TObjectPtr<UHierarchySection>> HierarchySections = GetHierarchySections();
+	const TArray<UHierarchySection*>& HierarchySections = GetHierarchySections();
 
 	TMap<const UHierarchySection*, TArray<UHierarchyCategory*>> SectionToCategoryMap;
 
@@ -576,13 +576,7 @@ void UNiagaraStackSummaryViewCollection::GetSectionsInternal(TArray<FNiagaraStac
 	
 	for(UHierarchyCategory* TopLevelHierarchyCategories : HierarchyCategories)
 	{
-		if(const FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = TopLevelHierarchyCategories->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>())
-		{
-			if(SectionAssociation->Section.IsValid())
-			{
-				SectionToCategoryMap.FindOrAdd(SectionAssociation->Section.Get()).Add(TopLevelHierarchyCategories);	
-			}
-		}
+		SectionToCategoryMap.FindOrAdd(TopLevelHierarchyCategories->GetSection()).Add(TopLevelHierarchyCategories);
 	}
 	
 	for(const UHierarchySection* HierarchySection : HierarchySections)
@@ -603,14 +597,14 @@ void UNiagaraStackSummaryViewCollection::GetSectionsInternal(TArray<FNiagaraStac
 	}
 }
 
-TConstArrayView<const TObjectPtr<UHierarchySection>> UNiagaraStackSummaryViewCollection::GetHierarchySections() const
+const TArray<UHierarchySection*>& UNiagaraStackSummaryViewCollection::GetHierarchySections() const
 {
 	if (GetEmitterViewModel().IsValid())
 	{
 		return GetEmitterViewModel()->GetEditorData().GetSummarySections();
 	}
 
-	static TArray<const TObjectPtr<UHierarchySection>> Dummy;
+	static TArray<UHierarchySection*> Dummy;
 	return Dummy;
 }
 

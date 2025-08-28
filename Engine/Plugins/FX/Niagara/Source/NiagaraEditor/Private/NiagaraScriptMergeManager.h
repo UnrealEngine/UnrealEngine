@@ -404,8 +404,8 @@ struct FNiagaraEmitterDiffResults
 	TArray<TSharedRef<FNiagaraRendererMergeAdapter>> ModifiedBaseRenderers;
 	TArray<TSharedRef<FNiagaraRendererMergeAdapter>> ModifiedOtherRenderers;
 
-	TArray<const UHierarchyElement*> AddedSummaryEntriesInOther;	
-	TArray<const UHierarchySection*> AddedSummarySectionsInOther;
+	TArray<UHierarchyElement*> AddedSummaryEntriesInOther;	
+	TArray<UHierarchySection*> AddedSummarySectionsInOther;
 
 	TOptional<bool> NewShouldShowSummaryViewValue;
 	

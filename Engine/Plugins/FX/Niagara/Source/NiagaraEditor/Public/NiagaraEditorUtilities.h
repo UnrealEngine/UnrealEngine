@@ -513,6 +513,36 @@ namespace FNiagaraEditorUtilities
 		}
 	}
 
+	namespace AssetBrowser
+	{
+		enum EAssetTagSectionSource
+		{		
+			NiagaraInternal,
+			Project,
+			Other
+		};
+		
+		struct FStructuredAssetTagDefinitionLookupData
+		{
+			UNiagaraAssetTagDefinitions* DefinitionsAsset;
+			TArray<FNiagaraAssetTagDefinition> AssetTagDefinitions;
+			EAssetTagSectionSource Source;
+		};
+
+		
+		/** Returns a fully sorted array of tag definitions. Sorted by [Source.AssetSortOrder.(Optionally)TagNames].
+		 * If not sorted by tag names, the order defined in the asset is used. Sorting by tag names makes sense for flat lists. */
+		TArray<FStructuredAssetTagDefinitionLookupData> GetStructuredSortedAssetTagDefinitions(bool bSortTagsByName = false);
+		/** Same as above, but returns a flat list. If end result is not sorted, the order is [Source.AssetSorderOrder.OriginalTagOrder]. */
+		TArray<FNiagaraAssetTagDefinition> GetFlatSortedAssetTagDefinitions(bool bSortEndResultTagsByName = false);
+
+		const FNiagaraAssetTagDefinition& FindTagDefinitionForReference(const FNiagaraAssetTagDefinitionReference& Reference);
+
+		/* Expects a UNiagaraAssetTagDefinition asset */
+		EAssetTagSectionSource GetAssetTagDefinitionSource(const FAssetData& AssetData);
+		FText GetAssetTagSectionNameFromSource(EAssetTagSectionSource Source);
+	}
+
 	namespace HierarchyEditor
 	{		
 		namespace Scripts

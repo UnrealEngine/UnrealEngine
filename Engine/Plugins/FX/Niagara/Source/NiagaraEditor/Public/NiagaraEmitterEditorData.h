@@ -45,7 +45,7 @@ public:
 	NIAGARAEDITOR_API void ToggleShowSummaryView();
 	
 	UHierarchyRoot* GetSummaryRoot() const { return SummaryViewRoot; }
-	TConstArrayView<const TObjectPtr<UHierarchySection>> GetSummarySections() const;
+	const TArray<UHierarchySection*>& GetSummarySections() const;
 
 	UTexture2D* GetThumbnail() const { return EmitterThumbnail; }
 	void SetThumbnail(UTexture2D* InThumbnail) { EmitterThumbnail = InThumbnail; OnPersistentDataChanged().Broadcast(); }

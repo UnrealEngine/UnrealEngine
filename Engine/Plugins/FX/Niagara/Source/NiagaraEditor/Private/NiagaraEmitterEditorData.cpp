@@ -91,14 +91,10 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 		for(FNiagaraStackSection& StackSection : SummarySections_DEPRECATED)
 		{
 			FText SectionDisplayName = StackSection.SectionDisplayName.IsEmptyOrWhitespace() ? FText::FromName(StackSection.SectionIdentifier) : StackSection.SectionDisplayName;
-			UHierarchySection* Section = NewObject<UHierarchySection>(SummaryViewRoot, UHierarchySection::StaticClass());
-			Section->SetSectionNameAsText(SectionDisplayName);
-			
+			UHierarchySection* Section = SummaryViewRoot->AddSection(SectionDisplayName);
 			FHierarchyElementIdentity SectionIdentity;
 			SectionIdentity.Names.Add(StackSection.SectionIdentifier);
 			Section->SetIdentity(SectionIdentity);
-			
-			SummaryViewRoot->GetSectionDataMutable().Insert(Section, 0);
 			
 			Sections.Add(StackSection.SectionIdentifier, Section);
 			
@@ -106,11 +102,8 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 			{
 				FName CategoryName = FName(CategoryIdentity.ToString());
 				UHierarchyCategory* HierarchyCategory = SummaryViewRoot->AddChild<UHierarchyCategory>();
+				HierarchyCategory->SetSection(Section);
 				HierarchyCategory->SetCategoryName(CategoryName);
-				
-				FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = HierarchyCategory->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
-				SectionAssociation->Section = Section;
-				
 				IdentityCategoryMap.Add(CategoryName, HierarchyCategory);
 				SectionCategoryMapping.Add(CategoryName, Section->GetSectionName());
 			}
@@ -505,7 +498,7 @@ FSimpleMulticastDelegate& UNiagaraEmitterEditorData::OnSummaryViewStateChanged()
 	return OnSummaryViewStateChangedDelegate;
 }
 
-TConstArrayView<const TObjectPtr<UHierarchySection>> UNiagaraEmitterEditorData::GetSummarySections() const
+const TArray<UHierarchySection*>& UNiagaraEmitterEditorData::GetSummarySections() const
 {
 	return SummaryViewRoot->GetSectionData();
 }

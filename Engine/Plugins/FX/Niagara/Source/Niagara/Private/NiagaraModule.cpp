@@ -40,7 +40,6 @@
 #include "Particles/FXBudget.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/UObjectGlobals.h"
-#include "NiagaraAssetTagDefinitions.h"
 
 #include "DataInterface/NiagaraDataInterfaceDataChannelCommon.h"
 #include "DataInterface/NiagaraDataInterfaceDataChannelWrite.h"
@@ -67,7 +66,6 @@ static FAutoConsoleVariableRef CVarLogCompileIdGeneration(
 float INiagaraModule::EngineGlobalSpawnCountScale = 1.0f;
 float INiagaraModule::EngineGlobalSystemCountScale = 1.0f;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FNiagaraAssetTagDefinition INiagaraModule::LightweightTagDefinition = {
 	LOCTEXT("LightweightDisplayName", "Lightweight")
 	, (int32) (ENiagaraAssetLibraryAssetTypes::Systems)
@@ -107,7 +105,6 @@ const FNiagaraAssetTagDefinition INiagaraModule::DeprecatedTagDefinition = {
 	, ENiagaraAssetTagDefinitionImportance::Internal
 	, FLinearColor::Black
 	, FGuid(0xF1F2F2FB, 0x50C64AF9, 0xB6BCE631, 0x32C4CC61)};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 std::atomic<bool> INiagaraModule::bDataChannelRefreshRequested = false;
 
@@ -515,9 +512,7 @@ void INiagaraModule::StartupModule()
 #endif
 #endif
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RegisterInternalAssetTagDefinitions();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &INiagaraModule::OnPostEngineInit);
 	FCoreDelegates::OnPreExit.AddRaw(this, &INiagaraModule::OnPreExit);
@@ -609,13 +604,6 @@ void INiagaraModule::RefreshDataChannels()
 				WorldMan.GetDataChannelManager().RefreshDataChannels();
 			});
 	}
-}
-
-const TArray<const FNiagaraAssetTagDefinition*>& INiagaraModule::GetInternalAssetTagDefinitions() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return InternalAssetTagDefinitions;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void INiagaraModule::OnPostGarbageCollect()
@@ -1922,14 +1910,12 @@ FSHAHash FNiagaraEmitterParameters::GetStructHash()
 
 void INiagaraModule::RegisterInternalAssetTagDefinitions()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// All internal tags have to be manually assigned a unique and stable guid so that names can be changed without affecting assigned assets.
 	InternalAssetTagDefinitions.Add(&TemplateTagDefinition);
 	InternalAssetTagDefinitions.Add(&LightweightTagDefinition);
 	InternalAssetTagDefinitions.Add(&LearningContentTagDefinition);
 	InternalAssetTagDefinitions.Add(&HiddenAssetTagDefinition);
 	InternalAssetTagDefinitions.Add(&DeprecatedTagDefinition);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if NIAGARA_PERF_BASELINES

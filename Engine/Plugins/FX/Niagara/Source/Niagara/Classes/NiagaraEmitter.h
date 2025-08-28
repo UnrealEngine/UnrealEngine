@@ -10,6 +10,7 @@
 #include "NiagaraMessageDataBase.h"
 #include "NiagaraMessageStore.h"
 #include "INiagaraMergeManager.h"
+#include "NiagaraAssetTagDefinitions.h"
 #include "NiagaraEffectType.h"
 #include "NiagaraEmitterBase.h"
 #include "NiagaraDataInterfaceEmitterBinding.h"
@@ -24,7 +25,6 @@
 
 #include "NiagaraEmitter.generated.h"
 
-struct FNiagaraAssetTagDefinitionReference;
 class UNiagaraScratchPadContainer;
 class UMaterial;
 class UNiagaraEmitter;
@@ -746,6 +746,9 @@ private:
 public:
 	
 #if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<FNiagaraAssetTagDefinitionReference> AssetTags;
+
 	/** If an emitter is inheritable, new emitters based on an inheritable emitter, or Niagara Systems using an inheritable emitter, will automatically inherit changes made to the original emitter. */
 	UPROPERTY(EditAnywhere, Category = "Asset Options", AssetRegistrySearchable)
 	bool bIsInheritable = true;
@@ -880,9 +883,6 @@ public:
 	/** Use property in struct returned from GetEmitterData() instead */ 
 	UPROPERTY(meta = (DeprecatedProperty))
 	uint32 MaxGPUParticlesSpawnPerFrame_DEPRECATED;
-
-	UPROPERTY(meta = (DeprecatedProperty))
-	TArray<FNiagaraAssetTagDefinitionReference> AssetTags_DEPRECATED;
 #endif
 	
 	NIAGARA_API void UpdateEmitterAfterLoad();

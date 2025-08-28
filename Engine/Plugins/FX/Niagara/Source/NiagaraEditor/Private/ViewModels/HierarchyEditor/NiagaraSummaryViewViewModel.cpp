@@ -243,7 +243,7 @@ void FNiagaraFunctionViewModel::RefreshChildrenDataInternal()
 	RefreshChildrenInputs(false);
 }
 
-void FNiagaraFunctionViewModel::RefreshChildrenInputs(bool bClearCache)
+void FNiagaraFunctionViewModel::RefreshChildrenInputs(bool bClearCache) const
 {
 	TWeakObjectPtr<UNiagaraNodeFunctionCall> FunctionNodeWeak = GetFunctionCallNode();
 	if(FunctionNodeWeak.IsValid())
@@ -322,7 +322,7 @@ void FNiagaraFunctionViewModel::RefreshChildrenInputs(bool bClearCache)
 
 				for(const FNiagaraVariable& Variable : AssignmentNode->GetAssignmentTargets())
 				{
-					const bool bChildExists = GetData()->GetChildren().ContainsByPredicate([Variable, bClearCache, this](UHierarchyElement* Candidate)
+					const bool bChildExists = GetDataMutable()->GetChildrenMutable().ContainsByPredicate([Variable, bClearCache, this](UHierarchyElement* Candidate)
 					{
 						if(UNiagaraHierarchyAssignmentInput* AssignmentInput = Cast<UNiagaraHierarchyAssignmentInput>(Candidate))
 						{
@@ -359,6 +359,16 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraFunctionViewModel::C
 	}
 	
 	return FHierarchyItemViewModel::CanDropOnInternal(NiagaraHierarchyItemViewModelBase, ItemDropZone);
+}
+
+const UHierarchySection* FNiagaraFunctionViewModel::GetSectionInternal() const
+{
+	if(bIsForHierarchy)
+	{
+		return nullptr;
+	}
+
+	return Section.IsValid() ? Section.Get() : nullptr;
 }
 
 FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraModuleInputViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
@@ -894,6 +904,11 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyRendererVie
 	return CanEditResults;
 }
 
+const UHierarchySection* FNiagaraHierarchyRendererViewModel::GetSectionInternal() const
+{
+	return Section.IsValid() ? Section.Get() : nullptr;
+}
+
 FString FNiagaraHierarchyEmitterPropertiesViewModel::ToString() const
 {
 	return TEXT("Emitter Properties");
@@ -915,6 +930,11 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyEmitterProp
 	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
 	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("EmitterPropertiesIsFromBaseEmitter", "These emitter properties were added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
+}
+
+const UHierarchySection* FNiagaraHierarchyEmitterPropertiesViewModel::GetSectionInternal() const
+{
+	return Section.IsValid() ? Section.Get() : nullptr;
 }
 
 FString FNiagaraHierarchyEventHandlerViewModel::ToString() const
@@ -1017,6 +1037,16 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyEventHandle
 	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
 	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("EventHandlerIsFromBaseEmitter", "This event handler was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
+}
+
+const UHierarchySection* FNiagaraHierarchyEventHandlerViewModel::GetSectionInternal() const
+{
+	if(Section.IsValid())
+	{
+		return Section.Get();
+	}
+
+	return nullptr;
 }
 
 UNiagaraRendererProperties* FNiagaraHierarchyRendererViewModel::GetRendererProperties() const
@@ -1224,6 +1254,11 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchySimStageVie
 	return CanEditResults;
 }
 
+const UHierarchySection* FNiagaraHierarchySimStageViewModel::GetSectionInternal() const
+{
+	return Section.IsValid() ? Section.Get() : nullptr;
+}
+
 FString FNiagaraHierarchySimStagePropertiesViewModel::ToString() const
 {
 	return GetSimStage()->SimulationStageName.ToString().Append(" Properties");
@@ -1380,86 +1415,12 @@ void UNiagaraSummaryViewViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot
 	TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = EmitterViewModelWeak.Pin();
 
 	TArray<UHierarchyElement*> NewItems;
-	TArray<UHierarchySection*> Sections;
+	TArray<UHierarchySection*> NewSections;
 	
 	FunctionCallCache.Empty();
-
-	const FName EmitterSpawnSectionName = "Emitter Spawn";
-	const FName EmitterUpdateSectionName = "Emitter Update";
-	const FName ParticleSpawnSectionName = "Particle Spawn";
-	const FName ParticleUpdateSectionName = "Particle Update";
-	const FName EventsSectionName = "Events";
-	const FName SimStagesSectionName = "Sim Stages";
-	const FName RenderersSectionName = "Renderers";
-	
-	TMap<ENiagaraScriptUsage, FName> ScriptUsageSectionNameMap;
-	ScriptUsageSectionNameMap.Add(ENiagaraScriptUsage::EmitterSpawnScript, EmitterSpawnSectionName);
-	ScriptUsageSectionNameMap.Add(ENiagaraScriptUsage::EmitterUpdateScript, EmitterUpdateSectionName);
-	ScriptUsageSectionNameMap.Add(ENiagaraScriptUsage::ParticleSpawnScript, ParticleSpawnSectionName);
-	ScriptUsageSectionNameMap.Add(ENiagaraScriptUsage::ParticleUpdateScript, ParticleUpdateSectionName);
-
-	TMap<FName, FName> ScriptUsageSectionIconMap;
-	ScriptUsageSectionIconMap.Add(ScriptUsageSectionNameMap[ENiagaraScriptUsage::EmitterSpawnScript], "NiagaraEditor.Emitter.SpawnIcon");
-	ScriptUsageSectionIconMap.Add(ScriptUsageSectionNameMap[ENiagaraScriptUsage::EmitterUpdateScript], "NiagaraEditor.Emitter.UpdateIcon");
-	ScriptUsageSectionIconMap.Add(ScriptUsageSectionNameMap[ENiagaraScriptUsage::ParticleSpawnScript], "NiagaraEditor.Particle.SpawnIcon");
-	ScriptUsageSectionIconMap.Add(ScriptUsageSectionNameMap[ENiagaraScriptUsage::ParticleUpdateScript], "NiagaraEditor.Particle.UpdateIcon");
-	ScriptUsageSectionIconMap.Add(EventsSectionName, "NiagaraEditor.EventIcon");
-	ScriptUsageSectionIconMap.Add(SimStagesSectionName, "NiagaraEditor.SimulationStageIcon");
-	ScriptUsageSectionIconMap.Add(RenderersSectionName, "NiagaraEditor.RenderIcon");
-
-	TMap<FName, TSharedPtr<FHierarchySectionViewModel>> SectionViewModelMap;
-
-	auto CreateAndInitializeSectionData = [this, SourceRoot, &Sections](FName SectionName) -> UHierarchySection*
-	{
-		UHierarchySection* Section = nullptr;
-
-		auto* FoundHierarchySection = SourceRoot->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
-		{
-			return Candidate->GetSectionName().IsEqual(SectionName);
-		});
-
-		if(FoundHierarchySection == nullptr)
-		{
-			Section = SourceRoot->AddChild<UHierarchySection>(GetSectionDataClass(), INDEX_NONE);
-			Section->SetSectionName(SectionName);
-		}
-		else
-		{
-			Section = *FoundHierarchySection;
-		}
-
-		ensure(Section);
-		Sections.Add(Section);
-		return Section;
-	};
-
-	TMap<ENiagaraScriptUsage, UHierarchySection*> ScriptUsageSectionMap;
-	for(auto& SectionNamePair : ScriptUsageSectionNameMap)
-	{
-		ScriptUsageSectionMap.Add(SectionNamePair.Key, CreateAndInitializeSectionData(SectionNamePair.Value));
-	}
-	
-	CreateAndInitializeSectionData(EventsSectionName);
-	CreateAndInitializeSectionData(SimStagesSectionName);
-	CreateAndInitializeSectionData(RenderersSectionName);
-
-	// We create the view models now
-	SourceRootViewModel->SyncViewModelsToData();
-	
-	TArray<TSharedPtr<FHierarchySectionViewModel>> SectionViewModels;
-	SourceRootViewModel->GetChildrenViewModelsForType<UHierarchySection, FHierarchySectionViewModel>(SectionViewModels);
-
-	for(TSharedPtr<FHierarchySectionViewModel> SectionViewModel : SectionViewModels)
-	{
-		SectionViewModelMap.Add(SectionViewModel->GetSectionName(), SectionViewModel);
-	}
-
-	// Now we set their images
-	for(const auto& SectionViewModelMapEntry : SectionViewModelMap)
-	{
-		SectionViewModelMapEntry.Value->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush(ScriptUsageSectionIconMap[SectionViewModelMapEntry.Key]));
-	}
-	
+		
+	// we keep track of all category items (modules etc.) belonging to a certain usage so we can set the sections later 
+	TMap<ENiagaraScriptUsage, TArray<UNiagaraHierarchyModule*>> UsageMap;
 	// we keep track of renderers & sim stages here for the same reasons
 	TArray<UNiagaraHierarchyRenderer*> HierarchyRenderers;
 	TArray<UNiagaraHierarchySimStage*> HierarchySimStages;
@@ -1479,7 +1440,8 @@ void UNiagaraSummaryViewViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot
 	NewItems.Add(EmitterProperties);
 	
 	// We create hierarchy modules here. We attempt to maintain as many previous elements as possible in order to maintain UI state
-	for(UNiagaraNodeFunctionCall* ModuleNode : FNiagaraStackGraphUtilities::GetAllModuleNodes(EmitterViewModel.ToSharedRef()))
+	TArray<UNiagaraNodeFunctionCall*> ModuleNodes = FNiagaraStackGraphUtilities::GetAllModuleNodes(EmitterViewModel.ToSharedRef());
+	for(UNiagaraNodeFunctionCall* ModuleNode : ModuleNodes)
 	{
 		// we skip over sim stage modules here as we want to add them to their respective sim stage group items instead
 		if(SimStageModules.Contains(ModuleNode) || EventHandlerModules.Contains(ModuleNode))
@@ -1487,111 +1449,332 @@ void UNiagaraSummaryViewViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot
 			continue;
 		}
 		
-		ENiagaraScriptUsage ScriptUsage = FNiagaraStackGraphUtilities::GetOutputNodeUsage(*ModuleNode);
+		UNiagaraHierarchyModule* HierarchyModule = SourceRoot->AddChild<UNiagaraHierarchyModule>();		
+		HierarchyModule->Initialize(*ModuleNode);		
 		
-		if(TSharedPtr<FHierarchyElementViewModel> ParentElement = SectionViewModelMap[ScriptUsageSectionNameMap[ScriptUsage]])
-		{
-			UNiagaraHierarchyModule* HierarchyModule = ScriptUsageSectionMap[ScriptUsage]->AddChild<UNiagaraHierarchyModule>();		
-			HierarchyModule->Initialize(*ModuleNode);		
-		
-			NewItems.Add(HierarchyModule);
-		}
+		NewItems.Add(HierarchyModule);
+		UsageMap.FindOrAdd(FNiagaraStackGraphUtilities::GetOutputNodeUsage(*ModuleNode)).Add(HierarchyModule);
 	}
-	
-	for(const FNiagaraEventScriptProperties& ScriptPropertiesItem : EmitterViewModel->GetEmitter().GetEmitterData()->GetEventHandlers())
+
+	const TArray<FNiagaraEventScriptProperties> ScriptProperties = EmitterViewModel->GetEmitter().GetEmitterData()->GetEventHandlers();
+	for(const FNiagaraEventScriptProperties& ScriptPropertiesItem : ScriptProperties)
 	{
 		UNiagaraHierarchyEventHandler* HierarchyEventHandler = nullptr;
 		FHierarchyElementIdentity EventHandlerIdentity;
 		EventHandlerIdentity.Guids.Add(ScriptPropertiesItem.Script->GetUsageId());
 		EventHandlerIdentity.Guids.Add(ScriptPropertiesItem.SourceEmitterID);
-		
-		if(TSharedPtr<FHierarchyElementViewModel> ParentElement = SectionViewModelMap[EventsSectionName])
+
+		auto* FoundItem = SourceRoot->GetChildrenMutable().FindByPredicate([EventHandlerIdentity](UHierarchyElement* ItemBase)
 		{
-			auto* FoundItem = ParentElement->GetDataMutable()->GetChildrenMutable().FindByPredicate([EventHandlerIdentity](UHierarchyElement* ItemBase)
-			{
-				return ItemBase->GetPersistentIdentity() == EventHandlerIdentity;
-			});
-			
-			if(FoundItem == nullptr)		
-			{
-				HierarchyEventHandler = ParentElement->GetDataMutable()->AddChild<UNiagaraHierarchyEventHandler>();
-				HierarchyEventHandler->Initialize(ScriptPropertiesItem);
-			}
-			else
-			{
-				HierarchyEventHandler = CastChecked<UNiagaraHierarchyEventHandler>(*FoundItem);
-			}
-			
-			NewItems.Add(HierarchyEventHandler);
-			HierarchyEventHandlers.Add(HierarchyEventHandler);
+			return ItemBase->GetPersistentIdentity() == EventHandlerIdentity;
+		});
+		
+		if(FoundItem == nullptr)		
+		{
+			HierarchyEventHandler = SourceRoot->AddChild<UNiagaraHierarchyEventHandler>();
+			HierarchyEventHandler->Initialize(ScriptPropertiesItem);
 		}
+		else
+		{
+			HierarchyEventHandler = CastChecked<UNiagaraHierarchyEventHandler>(*FoundItem);
+		}
+		
+		NewItems.Add(HierarchyEventHandler);
+		HierarchyEventHandlers.Add(HierarchyEventHandler);
 	}
 
 	// We add sim stages here
-	for(UNiagaraSimulationStageBase* SimStage : EmitterViewModel->GetEmitter().GetEmitterData()->GetSimulationStages())
+	const TArray<UNiagaraSimulationStageBase*>& SimStages = EmitterViewModel->GetEmitter().GetEmitterData()->GetSimulationStages();
+	for(UNiagaraSimulationStageBase* SimStage : SimStages)
 	{
 		UNiagaraHierarchySimStage* HierarchySimStage = nullptr;
 		FHierarchyElementIdentity SimStageID;
 		SimStageID.Guids.Add(SimStage->GetMergeId());
 
-		if(TSharedPtr<FHierarchyElementViewModel> ParentElement = SectionViewModelMap[SimStagesSectionName])
+		auto* FoundItem = SourceRoot->GetChildrenMutable().FindByPredicate([SimStageID](UHierarchyElement* ItemBase)
 		{
-			auto* FoundItem = ParentElement->GetDataMutable()->GetChildrenMutable().FindByPredicate([SimStageID](UHierarchyElement* ItemBase)
-			{
-				return ItemBase->GetPersistentIdentity() == SimStageID;
-			});
-			
-			if(FoundItem == nullptr)		
-			{
-				HierarchySimStage = ParentElement->GetDataMutable()->AddChild<UNiagaraHierarchySimStage>();
-				HierarchySimStage->Initialize(*SimStage);
-			}
-			else
-			{
-				HierarchySimStage = CastChecked<UNiagaraHierarchySimStage>(*FoundItem);
-			}
-			
-			NewItems.Add(HierarchySimStage);
-			HierarchySimStages.Add(HierarchySimStage);
+			return ItemBase->GetPersistentIdentity() == SimStageID;
+		});
+		
+		if(FoundItem == nullptr)		
+		{
+			HierarchySimStage = SourceRoot->AddChild<UNiagaraHierarchySimStage>();
+			HierarchySimStage->Initialize(*SimStage);
 		}
+		else
+		{
+			HierarchySimStage = CastChecked<UNiagaraHierarchySimStage>(*FoundItem);
+		}
+		
+		NewItems.Add(HierarchySimStage);
+		HierarchySimStages.Add(HierarchySimStage);
 	}
 	
 	// We create hierarchy renderers here
-	for(UNiagaraRendererProperties* RendererProperties : EmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers())
+	const TArray<UNiagaraRendererProperties*>& Renderers = EmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers();
+	for(UNiagaraRendererProperties* RendererProperties : Renderers)
 	{
 		UNiagaraHierarchyRenderer* HierarchyRenderer = nullptr;
 		FHierarchyElementIdentity RendererIdentity;
 		RendererIdentity.Guids.Add(RendererProperties->GetMergeId());
 
-		if(TSharedPtr<FHierarchyElementViewModel> ParentElement = SectionViewModelMap[RenderersSectionName])
+		auto* FoundItem = SourceRoot->GetChildrenMutable().FindByPredicate([RendererIdentity](UHierarchyElement* ItemBase)
 		{
-			auto* FoundItem = ParentElement->GetDataMutable()->GetChildrenMutable().FindByPredicate([RendererIdentity](UHierarchyElement* ItemBase)
-			{
-				return ItemBase->GetPersistentIdentity() == RendererIdentity;
-			});
-			
-			if(FoundItem == nullptr)		
-			{
-				HierarchyRenderer = ParentElement->GetDataMutable()->AddChild<UNiagaraHierarchyRenderer>();
-				HierarchyRenderer->Initialize(*RendererProperties);
-			}
-			else
-			{
-				HierarchyRenderer = CastChecked<UNiagaraHierarchyRenderer>(*FoundItem);
-			}
-			
-			NewItems.Add(HierarchyRenderer);
-			HierarchyRenderers.Add(HierarchyRenderer);
+			return ItemBase->GetPersistentIdentity() == RendererIdentity;
+		});
+		
+		if(FoundItem == nullptr)		
+		{
+			HierarchyRenderer = SourceRoot->AddChild<UNiagaraHierarchyRenderer>();
+			HierarchyRenderer->Initialize(*RendererProperties);
+		}
+		else
+		{
+			HierarchyRenderer = CastChecked<UNiagaraHierarchyRenderer>(*FoundItem);
+		}
+		
+		NewItems.Add(HierarchyRenderer);
+		HierarchyRenderers.Add(HierarchyRenderer);
+	}
+
+	SourceRoot->GetChildrenMutable().Empty();
+	SourceRoot->GetChildrenMutable().Append(NewItems);
+
+	// we force a sync so we can access the section data for the source items
+	SourceRootViewModel->SyncViewModelsToData();
+	
+	// Now we create a section for each usage case that has at least one element and link up the respective sections
+	UHierarchySection* EmitterSpawnSection = nullptr;
+	if(UsageMap.Contains(ENiagaraScriptUsage::EmitterSpawnScript))
+	{
+		FText SectionName = FText::FromString("Emitter Spawn");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			EmitterSpawnSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			EmitterSpawnSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(EmitterSpawnSection);
+
+		for(UNiagaraHierarchyModule* Module : UsageMap[ENiagaraScriptUsage::EmitterSpawnScript])
+		{
+			TSharedPtr<FNiagaraFunctionViewModel> ModuleViewModel = StaticCastSharedPtr<FNiagaraFunctionViewModel>(SourceRootViewModel->FindViewModelForChild(Module));
+			ModuleViewModel->SetSection(*EmitterSpawnSection);
 		}
 	}
-	
+
+	UHierarchySection* EmitterUpdateSection = nullptr;
+	if(UsageMap.Contains(ENiagaraScriptUsage::EmitterUpdateScript))
+	{
+		FText SectionName = FText::FromString("Emitter Update");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			EmitterUpdateSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			EmitterUpdateSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(EmitterUpdateSection);
+
+		for(UNiagaraHierarchyModule* Module : UsageMap[ENiagaraScriptUsage::EmitterUpdateScript])
+		{
+			TSharedPtr<FNiagaraFunctionViewModel> ModuleViewModel = StaticCastSharedPtr<FNiagaraFunctionViewModel>(SourceRootViewModel->FindViewModelForChild(Module));
+			ModuleViewModel->SetSection(*EmitterUpdateSection);
+		}
+	}
+
+	UHierarchySection* ParticleSpawnSection = nullptr;
+	if(UsageMap.Contains(ENiagaraScriptUsage::ParticleSpawnScript))
+	{
+		FText SectionName = FText::FromString("Particle Spawn");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			ParticleSpawnSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			ParticleSpawnSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(ParticleSpawnSection);
+
+		for(UNiagaraHierarchyModule* Module : UsageMap[ENiagaraScriptUsage::ParticleSpawnScript])
+		{
+			TSharedPtr<FNiagaraFunctionViewModel> ModuleViewModel = StaticCastSharedPtr<FNiagaraFunctionViewModel>(SourceRootViewModel->FindViewModelForChild(Module));
+			ModuleViewModel->SetSection(*ParticleSpawnSection);
+		}
+	}
+
+	UHierarchySection* ParticleUpdateSection = nullptr;
+	if(UsageMap.Contains(ENiagaraScriptUsage::ParticleUpdateScript))
+	{
+		FText SectionName = FText::FromString("Particle Update");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			ParticleUpdateSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			ParticleUpdateSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(ParticleUpdateSection);
+
+		for(UNiagaraHierarchyModule* Module : UsageMap[ENiagaraScriptUsage::ParticleUpdateScript])
+		{
+			TSharedPtr<FNiagaraFunctionViewModel> ModuleViewModel = StaticCastSharedPtr<FNiagaraFunctionViewModel>(SourceRootViewModel->FindViewModelForChild(Module));
+			ModuleViewModel->SetSection(*ParticleUpdateSection);
+		}
+	}
+
+	UHierarchySection* EventHandlerSection = nullptr;
+	if(HierarchyEventHandlers.Num() > 0)
+	{
+		FText SectionName = FText::FromString("Events");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			EventHandlerSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			EventHandlerSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(EventHandlerSection);
+
+		for(UNiagaraHierarchyEventHandler* EventHandler : HierarchyEventHandlers)
+		{
+			TSharedPtr<FNiagaraHierarchyEventHandlerViewModel> EventHandlerViewModel = StaticCastSharedPtr<FNiagaraHierarchyEventHandlerViewModel>(SourceRootViewModel->FindViewModelForChild(EventHandler));
+			EventHandlerViewModel->SetSection(*EventHandlerSection);
+		}
+	}
+
+	UHierarchySection* SimulationStagesSection = nullptr;
+	if(HierarchySimStages.Num() > 0)
+	{
+		FText SectionName = FText::FromString("Sim Stages");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			SimulationStagesSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			SimulationStagesSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(SimulationStagesSection);
+
+		for(UNiagaraHierarchySimStage* SimStage : HierarchySimStages)
+		{
+			TSharedPtr<FNiagaraHierarchySimStageViewModel> SimStageViewModel = StaticCastSharedPtr<FNiagaraHierarchySimStageViewModel>(SourceRootViewModel->FindViewModelForChild(SimStage));
+			SimStageViewModel->SetSection(*SimulationStagesSection);
+		}
+	}
+
+	UHierarchySection* RenderersSection = nullptr; 
+	if(HierarchyRenderers.Num() > 0)
+	{
+		FText SectionName = FText::FromString("Renderers");
+		auto* FoundHierarchySection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->GetSectionDataMutable().FindByPredicate([SectionName](UHierarchySection* Candidate)
+		{
+			return Candidate->GetSectionNameAsText().EqualTo(SectionName);
+		});
+		
+		if(FoundHierarchySection == nullptr)
+		{
+			RenderersSection = SourceRootViewModel->GetDataMutable<UHierarchyRoot>()->AddSection(SectionName);
+		}
+		else
+		{
+			RenderersSection = *FoundHierarchySection;
+		}
+
+		NewSections.Add(RenderersSection);
+		
+		for(UNiagaraHierarchyRenderer* Renderer : HierarchyRenderers)
+		{
+			TSharedPtr<FNiagaraHierarchyRendererViewModel> RendererViewModel = StaticCastSharedPtr<FNiagaraHierarchyRendererViewModel>(SourceRootViewModel->FindViewModelForChild(Renderer));
+			RendererViewModel->SetSection(*RenderersSection);
+		}
+	}
+
+	// this will implicitly sort the sections as well as get rid of outdated ones
+	SourceRoot->GetSectionDataMutable().Empty();
+	SourceRoot->GetSectionDataMutable().Append(NewSections);
+
+	// force a sync so we have the view models for the sections available
 	SourceRootViewModel->SyncViewModelsToData();
 
-	for(TSharedPtr<FHierarchySectionViewModel> SectionViewModel : SectionViewModels)
+	for(TSharedPtr<FHierarchySectionViewModel> SectionViewModel : SourceRootViewModel->GetSectionViewModels())
 	{
-		if(SectionViewModel->GetChildren().Num() == 0)
+		if(EmitterSpawnSection != nullptr && SectionViewModel->GetData() == EmitterSpawnSection)
 		{
-			SectionViewModel->Delete();
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Emitter.SpawnIcon"));
+		}
+
+		if(EmitterUpdateSection != nullptr && SectionViewModel->GetData() == EmitterUpdateSection)
+		{
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Emitter.UpdateIcon"));
+		}
+
+		if(ParticleSpawnSection != nullptr && SectionViewModel->GetData() == ParticleSpawnSection)
+		{
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Particle.SpawnIcon"));
+		}
+
+		if(ParticleUpdateSection != nullptr && SectionViewModel->GetData() == ParticleUpdateSection)
+		{
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Particle.UpdateIcon"));
+		}
+
+		if(EventHandlerSection != nullptr && SectionViewModel->GetData() == EventHandlerSection)
+		{
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.EventIcon"));
+		}
+
+		if(SimulationStagesSection != nullptr && SectionViewModel->GetData() == SimulationStagesSection)
+		{
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.SimulationStageIcon"));
+		}
+
+		if(RenderersSection != nullptr && SectionViewModel->GetData() == RenderersSection)
+		{
+			SectionViewModel->SetSectionImage(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.RenderIcon"));
 		}
 	}
 }

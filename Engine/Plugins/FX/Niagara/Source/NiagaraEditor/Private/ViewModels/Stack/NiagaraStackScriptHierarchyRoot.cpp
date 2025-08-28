@@ -54,23 +54,23 @@ void UNiagaraStackScriptHierarchyRoot::FinalizeInternal()
 	Super::FinalizeInternal();
 }
 
-TConstArrayView<const TObjectPtr<UHierarchySection>> UNiagaraStackScriptHierarchyRoot::GerHierarchySectionData() const
+const TArray<UHierarchySection*>& UNiagaraStackScriptHierarchyRoot::GetSections() const
 {
 	if(OwningFunctionCallNode->GetCalledUsage() == ENiagaraScriptUsage::Module)
 	{
 		return GetScriptParameterHierarchyRoot()->GetSectionData();
 	}
-
-	static TArray<const TObjectPtr<UHierarchySection>> Dummy;
+	
+	static TArray<UHierarchySection*> Dummy;
 	return Dummy;
 }
 
-const UHierarchySection* UNiagaraStackScriptHierarchyRoot::GetActiveHierarchySection() const
+const UHierarchySection* UNiagaraStackScriptHierarchyRoot::GetActiveSection() const
 {
 	return ActiveSection.IsValid() ? ActiveSection.Get() : nullptr;
 }
 
-void UNiagaraStackScriptHierarchyRoot::SetActiveHierarchySection(const UHierarchySection* InActiveSection)
+void UNiagaraStackScriptHierarchyRoot::SetActiveSection(const UHierarchySection* InActiveSection)
 {
 	ActiveSection = InActiveSection;
 	
@@ -210,9 +210,9 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 		}
 	}
 	
-	for(const UHierarchyElement* ChildElement : GetScriptParameterHierarchyRoot()->GetChildren())
+	for(const UHierarchyElement* ChildHierarchyItem : GetScriptParameterHierarchyRoot()->GetChildren())
 	{
-		if(const UNiagaraHierarchyScriptParameter* HierarchyParameter = Cast<UNiagaraHierarchyScriptParameter>(ChildElement))
+		if(const UNiagaraHierarchyScriptParameter* HierarchyParameter = Cast<UNiagaraHierarchyScriptParameter>(ChildHierarchyItem))
 		{
 			TOptional<FNiagaraVariable> InputVariableCandidate = HierarchyParameter->GetVariable();
 
@@ -249,11 +249,11 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 			NewChildren.AddUnique(InputChild);
 		}
 		
-		if(const UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(ChildElement))
+		if(const UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(ChildHierarchyItem))
 		{
 			// Try to find an already existing category to reuse
 			UNiagaraStackScriptHierarchyCategory* StackCategory = FindCurrentChildOfTypeByPredicate<UNiagaraStackScriptHierarchyCategory>(CurrentChildren,
-				[&](UNiagaraStackScriptHierarchyCategory* CurrentCategory) { return CurrentCategory->GetHierarchyCategory() == ChildElement; });
+				[&](UNiagaraStackScriptHierarchyCategory* CurrentCategory) { return CurrentCategory->GetHierarchyCategory() == ChildHierarchyItem; });
 
 			if (StackCategory == nullptr)
 			{
@@ -305,7 +305,7 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 
 const UHierarchySection* UNiagaraStackScriptHierarchyRoot::FindSectionByName(FName SectionName)
 {
-	const TObjectPtr<UHierarchySection>* FoundSection = GerHierarchySectionData().FindByPredicate([SectionName](const UHierarchySection* SectionCandidate)
+	UHierarchySection* const* FoundSection = GetSections().FindByPredicate([SectionName](UHierarchySection* SectionCandidate)
 	{
 		return SectionCandidate->GetSectionName() == SectionName;
 	});
@@ -327,9 +327,7 @@ bool UNiagaraStackScriptHierarchyRoot::FilterByActiveSection(const UNiagaraStack
 
 	if(const UNiagaraStackScriptHierarchyCategory* StackHierarchyCategory = Cast<UNiagaraStackScriptHierarchyCategory>(&Child))
 	{
-		const UHierarchyCategory* HierarchyCategory = StackHierarchyCategory->GetHierarchyCategory();
-		const FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = HierarchyCategory->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
-		if(SectionAssociation && SectionAssociation->Section == ActiveSection)
+		if(StackHierarchyCategory->GetHierarchyCategory()->GetSection() == ActiveSection)
 		{
 			return true;
 		}
@@ -373,7 +371,7 @@ bool UNiagaraStackScriptHierarchyRoot::GetCanExpand() const
 
 bool UNiagaraStackScriptHierarchyRoot::GetShouldShowInStack() const
 {
-	return GerHierarchySectionData().Num() > 0 || bShouldDisplayLabel;
+	return GetSections().Num() > 0 || bShouldDisplayLabel;
 }
 
 int32 UNiagaraStackScriptHierarchyRoot::GetChildIndentLevel() const

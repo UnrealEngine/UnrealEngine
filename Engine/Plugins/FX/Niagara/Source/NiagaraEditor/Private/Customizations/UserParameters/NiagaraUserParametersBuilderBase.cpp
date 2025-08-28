@@ -171,10 +171,9 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 	{
 		if(const UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Child))
 		{
-			const FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = HierarchyCategory->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
-			if(SectionAssociation && SectionAssociation->Section.IsValid())
+			if(HierarchyCategory->GetSection() != nullptr)
 			{
-				SectionCategoryMap.FindOrAdd(SectionAssociation->Section.Get()).Add(HierarchyCategory);	
+				SectionCategoryMap.FindOrAdd(HierarchyCategory->GetSection()).Add(HierarchyCategory);	
 			}
 		}
 	}
@@ -185,7 +184,7 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 		TSharedRef<SWrapBox> SectionsBox = SNew(SWrapBox).UseAllottedSize(true);
 
 		// maps don't guarantee order, so we iterate over the original section data instead
-		for(const TObjectPtr<UHierarchySection>& Section : Root->GetSectionData())
+		for(auto& Section : Root->GetSectionData())
 		{
 			// if the map doesn't contain at the entry, it means there are 0 categories for that section, so we skip it
 			if(!SectionCategoryMap.Contains(Section))
@@ -231,8 +230,8 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 							[
 								SNew(STextBlock)
 								.TextStyle(FAppStyle::Get(), "SmallText")
-								.Text_UObject(Section.Get(), &UHierarchySection::GetSectionNameAsText)
-								.ToolTipText_UObject(Section.Get(), &UHierarchySection::GetTooltip)
+								.Text_UObject(Section, &UHierarchySection::GetSectionNameAsText)
+								.ToolTipText_UObject(Section, &UHierarchySection::GetTooltip)
 							]
 						]
 					];
@@ -283,16 +282,7 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 	{		
 		if(const UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Child))
 		{
-			const UHierarchySection* Section = nullptr;
-			if(const FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = HierarchyCategory->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>())
-			{
-				if(SectionAssociation->Section.IsValid())
-				{
-					Section = SectionAssociation->Section.Get();
-				}
-			}
-			
-			if((ActiveSection == nullptr || Section == ActiveSection) && HierarchyCategory->DoesOneChildExist<UNiagaraHierarchyUserParameter>(true))
+			if((ActiveSection == nullptr || HierarchyCategory->GetSection() == ActiveSection) && HierarchyCategory->DoesOneChildExist<UNiagaraHierarchyUserParameter>(true))
 			{
 				GenerateCategory(ChildrenBuilder, *HierarchyCategory);
 			}

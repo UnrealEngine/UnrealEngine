@@ -18,6 +18,7 @@
 #include "NiagaraVersionedObject.h"
 #include "HAL/CriticalSection.h"
 #include "VectorVM.h"
+#include "NiagaraAssetTagDefinitions.h"
 
 #include "NiagaraScript.generated.h"
 
@@ -642,6 +643,9 @@ public:
 	 *  Should be short and concise. */
 	UPROPERTY(EditAnywhere, Category = Script)
 	FText InlineOverviewDisplayName;
+
+	UPROPERTY(EditAnywhere, Category = "Asset Options")
+	TArray<FNiagaraAssetTagDefinitionReference> AssetTagDefinitionReferences;
 
 	/** If true, this script will be added to a 'Suggested' category at the top of menus during searches */
 	UPROPERTY(AssetRegistrySearchable, EditAnywhere, Category = Script)

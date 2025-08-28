@@ -4366,16 +4366,13 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 	for(const FNiagaraStackSection& StackSection : OwnerData.InputSections_DEPRECATED)
 	{
 		FText SectionDisplayName = StackSection.SectionDisplayName.IsEmptyOrWhitespace() ? FText::FromName(StackSection.SectionIdentifier) : StackSection.SectionDisplayName;
-		UHierarchySection* HierarchySection = NewObject<UHierarchySection>(ParameterRoot, UHierarchySection::StaticClass());
-		HierarchySection->SetSectionNameAsText(SectionDisplayName);
+		UHierarchySection* HierarchySection = ParameterRoot->AddSection(SectionDisplayName);
 		HierarchySection->SetTooltip(StackSection.Tooltip);
 
 		FHierarchyElementIdentity SectionIdentity;
 		SectionIdentity.Names.Add(StackSection.SectionIdentifier);
 		HierarchySection->SetIdentity(SectionIdentity);
 			
-		ParameterRoot->GetSectionDataMutable().Insert(HierarchySection, 0);
-		
 		HierarchySections.Add(StackSection.SectionIdentifier, HierarchySection);
 
 		for(const FText& CategoryIdentity : StackSection.Categories)
@@ -4388,11 +4385,8 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 				
 			FName CategoryName = FName(CategoryIdentity.ToString());
 			UNiagaraHierarchyScriptCategory* HierarchyCategory = ParameterRoot->AddChild<UNiagaraHierarchyScriptCategory>();
+			HierarchyCategory->SetSection(HierarchySection);
 			HierarchyCategory->SetCategoryName(CategoryName);
-			
-			FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = HierarchyCategory->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
-			SectionAssociation->Section = HierarchySection;
-			
 			IdentityCategoryMap.Add(CategoryName, HierarchyCategory);
 			SectionCategoryMapping.Add(CategoryName, HierarchySection->GetSectionName());
 		}
