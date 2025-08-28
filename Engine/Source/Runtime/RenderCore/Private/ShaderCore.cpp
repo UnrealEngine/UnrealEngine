@@ -957,6 +957,38 @@ bool GetShaderSymbolPathOverride(FString& OutPathOverride, FName ShaderFormat)
 	return false;
 }
 
+bool GetShaderFileNameOverride(FString& OutFileNameOverride, const TCHAR* Cvar, FName ShaderFormat)
+{
+	FString OutFileName;
+	const FShaderSymbolSettingHelper SymbolFileNameOverride(Cvar);
+	if (SymbolFileNameOverride.GetString(OutFileName, ShaderFormat))
+	{
+		if (!OutFileName.IsEmpty())
+		{
+			// Allow the user to specify the location of the per-platform string.
+			OutFileName = OutFileName.Replace(TEXT("{Platform}"), *ShaderFormat.ToString(), ESearchCase::IgnoreCase);
+
+			// Allow adding name of the DLC if any to differentiate cooks, and one or more optional formatting dashes
+			FString DLCName;
+			FParse::Value(FCommandLine::Get(), TEXT("-dlcname="), DLCName);
+			OutFileName = OutFileName.Replace(TEXT("{?DLC-}"), DLCName.IsEmpty() ? TEXT("") : TEXT("-"), ESearchCase::IgnoreCase);
+			OutFileName = OutFileName.Replace(TEXT("{DLC}"), *DLCName, ESearchCase::IgnoreCase);
+
+			// Sanitize for safety
+			OutFileName.TrimStartAndEndInline();
+			OutFileName = FPaths::MakeValidFileName(OutFileName, TEXT('_'));
+		}
+	}
+
+	if (OutFileName.IsEmpty())
+	{
+		return false;
+	}
+
+	OutFileNameOverride = OutFileName;
+	return true;
+}
+
 EWriteShaderSymbols GetWriteShaderSymbolsOptions(FName ShaderFormat)
 {
 	static const FShaderSymbolSettingHelper WriteSymbolsZip(TEXT("r.Shaders.WriteSymbols.Zip"));
