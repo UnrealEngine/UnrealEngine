@@ -6,29 +6,18 @@ namespace UE::MetaHuman
 {
 
 FFrameNumberTransformer::FFrameNumberTransformer() :
-	SourceFrameRate(FFrameRate(1, 1)),
-	TargetFrameRate(FFrameRate(1, 1))
+	FFrameNumberTransformer::FFrameNumberTransformer(FFrameRate(1, 1), FFrameRate(1, 1), 0)
 {
 }
 
 FFrameNumberTransformer::FFrameNumberTransformer(const int32 InFrameNumberOffset) :
-	SourceFrameRate(FFrameRate(1, 1)),
-	TargetFrameRate(FFrameRate(1, 1)),
-	FrameNumberOffset(InFrameNumberOffset)
+	FFrameNumberTransformer::FFrameNumberTransformer(FFrameRate(1, 1), FFrameRate(1, 1), InFrameNumberOffset)
 {
 }
 
 FFrameNumberTransformer::FFrameNumberTransformer(FFrameRate InSourceFrameRate, FFrameRate InTargetFrameRate) :
-	SourceFrameRate(MoveTemp(InSourceFrameRate)),
-	TargetFrameRate(MoveTemp(InTargetFrameRate))
+	FFrameNumberTransformer::FFrameNumberTransformer(MoveTemp(InSourceFrameRate), MoveTemp(InTargetFrameRate), 0)
 {
-	const double Ratio = FMath::Abs(SourceFrameRate.AsDecimal() / TargetFrameRate.AsDecimal());
-
-	if (!FMath::IsNearlyZero(Ratio))
-	{
-		SkipFactor = Ratio;
-		DuplicationFactor = 1.0 / Ratio;
-	}
 }
 
 FFrameNumberTransformer::FFrameNumberTransformer(FFrameRate InSourceFrameRate, FFrameRate InTargetFrameRate, const int32 InFrameNumberOffset) :
@@ -36,12 +25,20 @@ FFrameNumberTransformer::FFrameNumberTransformer(FFrameRate InSourceFrameRate, F
 	TargetFrameRate(MoveTemp(InTargetFrameRate)),
 	FrameNumberOffset(InFrameNumberOffset)
 {
-	const double Ratio = FMath::Abs(SourceFrameRate.AsDecimal() / TargetFrameRate.AsDecimal());
+	const double SourceFrameRateDecimal = SourceFrameRate.AsDecimal();
+	const double TargetFrameRateDecimal = TargetFrameRate.AsDecimal();
 
-	if (!FMath::IsNearlyZero(Ratio))
+	if (ensure(!FMath::IsNearlyZero(TargetFrameRateDecimal)))
 	{
-		SkipFactor = Ratio;
-		DuplicationFactor = 1.0 / Ratio;
+		const double FrameRateRatio = SourceFrameRateDecimal / TargetFrameRateDecimal;
+		const double AbsoluteFrameRateRatio = FMath::Abs(FrameRateRatio);
+
+		if (ensure(!FMath::IsNearlyZero(AbsoluteFrameRateRatio)))
+		{
+			SkipFactor = FMath::RoundToInt32(AbsoluteFrameRateRatio);
+			const double DuplicationFactorRatio = 1.0 / AbsoluteFrameRateRatio;
+			DuplicationFactor = FMath::RoundToInt32(DuplicationFactorRatio);
+		}
 	}
 }
 
