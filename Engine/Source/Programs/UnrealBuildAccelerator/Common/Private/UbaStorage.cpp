@@ -362,9 +362,28 @@ namespace uba
 			}
 		}
 
+		// Returns the number of failed open file attempts. If this is equal to maxOpenFileAttempts no file has been opened successfully.
+		auto TryOpenFileSequentialRead = [this](const tchar* fileName, FileHandle& outHandle, int maxOpenFileAttempts) -> int
+			{
+				UBA_ASSERT(maxOpenFileAttempts > 0);
+				int numFailedOpenFileAttempts = 0;
+				while (!OpenFileSequentialRead(m_logger, fileName, outHandle) && ++numFailedOpenFileAttempts < maxOpenFileAttempts)
+				{
+					// Delay next attempt for 100 milliseconds to open the file in case of a race condition
+					Sleep(100);
+				}
+				return numFailedOpenFileAttempts;
+			};
+
 		FileHandle readHandle;
-		if (!OpenFileSequentialRead(m_logger, fileName, readHandle))
-			return m_logger.Error(TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data);
+		constexpr int maxOpenFileAttempts = 5;
+		if (int numFailedOpenFileAttempts = TryOpenFileSequentialRead(fileName, readHandle, maxOpenFileAttempts))
+		{
+			if (numFailedOpenFileAttempts == maxOpenFileAttempts)
+				return m_logger.Error(TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data);
+			else
+				m_logger.Warning(TC("[WriteCasFileNoCheck] First attempts (%d) to open file %s for read failed; This may indicate a race condition"), numFailedOpenFileAttempts, fileName);
+		}
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, readHandle); });
 
 		u64 readFileSize = 0;

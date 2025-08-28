@@ -355,9 +355,11 @@ void FUbaJobProcessor::StartUba()
 	int32 FolderIndex = 0;
 	while (true)
 	{
-		RootDir = FString::Printf(TEXT("%s/%s/%u"), *FUbaControllerModule::GetTempDir(), TEXT("UbaControllerStorageDir"), FolderIndex);
+		RootDir = FPaths::Combine(*FUbaControllerModule::GetTempDir(), TEXT("UbaControllerStorageDir"), FString::FromInt(FolderIndex));
 		if (Uba_GetExclusiveAccess(TCHAR_TO_UBASTRING(*RootDir)))
+		{
 			break;
+		}
 		++FolderIndex;
 	}
 	IFileManager::Get().MakeDirectory(*RootDir, true);
