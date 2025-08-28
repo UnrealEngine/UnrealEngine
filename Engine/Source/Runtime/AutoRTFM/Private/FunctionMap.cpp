@@ -7,7 +7,6 @@
 #include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "FunctionMapInlines.h"
-#include "StdLibSupport.h"
 #include "Utils.h"
 
 #include <cinttypes>
@@ -328,13 +327,6 @@ void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where)
 				return ClosedFn;
 			}
 		}
-	}
-
-	// Check the temporary, old standard library mappings.
-	// This will be removed in the near future.
-	if (void* ClosedFn = LookupStdLibFunctionAndEnsureIfFound(OpenFn))
-	{
-		return ClosedFn;
 	}
 
 	AUTORTFM_MUST_TAIL return FunctionMapReportError(OpenFn, Where);
