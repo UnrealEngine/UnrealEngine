@@ -444,7 +444,7 @@ protected:
 	/** True if this material write anisotropy material property */
 	uint32 bUsesAnisotropy : 1;
 
-	/** True is Substrate is enabled */
+	/** True whether Substrate is enabled */
 	uint32 bSubstrateEnabled : 1;
 
 	/** True if the material is detected as a Substrate material at compile time.

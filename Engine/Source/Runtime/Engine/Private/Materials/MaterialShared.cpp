@@ -5735,6 +5735,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(true);
 	if (Substrate::IsSubstrateEnabled())
 	{
+		bIsSubstrateMaterial = InMaterial->IsSubstrateMaterial();
 		bHasDiffuseAlbedoConnected  = InMaterial->HasMaterialPropertyConnected(MP_DiffuseColor);
 		bHasF0Connected = InMaterial->HasMaterialPropertyConnected(MP_SpecularColor);
 		bHasBaseColorConnected = InMaterial->HasMaterialPropertyConnected(MP_BaseColor);

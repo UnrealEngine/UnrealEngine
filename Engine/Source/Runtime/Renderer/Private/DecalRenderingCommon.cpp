@@ -131,7 +131,7 @@ namespace DecalRendering
 	FDecalBlendDesc ComputeDecalBlendDesc(EShaderPlatform Platform, FMaterialShaderParameters const& MaterialShaderParameters)
 	{
 		FDecalBlendDesc Desc;
-		if (Substrate::IsSubstrateEnabled())
+		if (Substrate::IsSubstrateEnabled() && MaterialShaderParameters.bIsSubstrateMaterial)
 		{
 			const bool bUseDiffuseAlbedoAndF0 = 
 				MaterialShaderParameters.bHasDiffuseAlbedoConnected || 
