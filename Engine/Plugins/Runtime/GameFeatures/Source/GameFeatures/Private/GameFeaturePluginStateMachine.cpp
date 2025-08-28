@@ -108,6 +108,10 @@ namespace UE::GameFeatures
 		false,
 		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
 
+	/*extern*/ TAutoConsoleVariable<bool> CVarAllowMissingOnDemandDependencies(TEXT("GameFeaturePlugin.AllowMissingOnDemandDependencies"),
+		false,
+		TEXT("Don't fail on missing on demand (IAD) asset dependencies"));
+
 	bool ShouldDeferLocalizationDataLoad()
 	{
 		// Note: We don't defer localization data loading in the editor, as the editor only needs to mount plugins to use them
@@ -2982,6 +2986,10 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			if (Options.bDoNotDownload)
 			{
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::DoNotDownload;
+			}
+			if (UE::GameFeatures::CVarAllowMissingOnDemandDependencies.GetValueOnGameThread())
+			{
+				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::AllowMissingDependencies;
 			}
 
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(

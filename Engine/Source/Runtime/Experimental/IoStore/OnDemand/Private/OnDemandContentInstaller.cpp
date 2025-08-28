@@ -587,7 +587,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			}
 		}
 
-		if (MissingCount > 0) 
+		if (MissingCount > 0 && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies))
 		{
 			Request.ErrorCode	= EIoErrorCode::UnknownChunkID;
 			Request.ErrorReason	= FString::Printf(TEXT("Missing chunk(s), Count=%u, ContentHandle='%s'"),

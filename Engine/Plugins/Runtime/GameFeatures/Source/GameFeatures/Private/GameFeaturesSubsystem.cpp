@@ -3435,6 +3435,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));
 			}
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
+			if (UE::GameFeatures::CVarAllowMissingOnDemandDependencies.GetValueOnGameThread())
+			{
+				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::AllowMissingDependencies;
+			}
 
 			InstallArgs.ContentHandle = IoStoreContentHandles[i];
 

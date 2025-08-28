@@ -180,15 +180,17 @@ using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 enum class EOnDemandInstallOptions
 {
 	/** No additional options. */
-	None					= 0,
+	None						= 0,
 	/** Trigger callback on game thread. */
-	CallbackOnGameThread	= 1 << 0,
+	CallbackOnGameThread		= 1 << 0,
 	/** Follow soft references when gathering packages to install. */
-	InstallSoftReferences	= 1 << 1,
+	InstallSoftReferences		= 1 << 1,
 	/** Install optional bulk data. */
-	InstallOptionalBulkData = 1 << 2,
+	InstallOptionalBulkData		= 1 << 2,
 	/** Do not install any data, only succeed if all data is already cached. */
-	DoNotDownload			= 1 << 3,
+	DoNotDownload				= 1 << 3,
+	/** Do not return an error if missing iochunk dependencies are missing. */
+	AllowMissingDependencies	= 1 << 4
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 

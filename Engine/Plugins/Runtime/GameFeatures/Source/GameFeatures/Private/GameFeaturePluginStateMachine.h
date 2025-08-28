@@ -15,6 +15,11 @@ struct FComponentRequestHandle;
 enum class EInstallBundleResult : uint32;
 enum class EInstallBundleReleaseResult : uint32;
 
+namespace UE::GameFeatures
+{
+	extern TAutoConsoleVariable<bool> CVarAllowMissingOnDemandDependencies;
+}
+
 /*
 *************** GameFeaturePlugin state machine graph ***************
 Descriptions for each state are below in EGameFeaturePluginState.
