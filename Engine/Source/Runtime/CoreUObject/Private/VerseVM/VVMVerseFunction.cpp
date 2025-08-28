@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMVerseFunction.h"
+#include "VerseVM/Inline/VVMEnterVMInline.h"
 
 #if WITH_VERSE_BPVM
 #include "VerseVM/VVMPackageName.h"
@@ -25,11 +26,48 @@ void UVerseFunction::AddReferencedObjects(UObject* InThis, FReferenceCollector& 
 	UVerseFunction* This = static_cast<UVerseFunction*>(InThis);
 	Collector.AddReferencedVerseValue(This->Callee);
 }
+
+namespace
+{
+DEFINE_FUNCTION(InvokeCalleeThunk)
+{
+	Verse::FOpResult OpResult{Verse::FOpResult::Error};
+
+	AutoRTFM::Open([&] {
+		// TODO: Marshal arguments
+		Verse::VFunction::Args ArgValues;
+		P_FINISH;
+
+		Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+		UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
+		Verse::VValue Self(Context);
+
+		// Invoke the callee
+		RunningContext.EnterVM([RunningContext, ThisFunction, Self, &ArgValues, &OpResult] {
+			Verse::VValue Callee = ThisFunction->Callee.Get();
+			if (Verse::VFunction* Function = Callee.DynamicCast<Verse::VFunction>())
+			{
+				OpResult = Function->InvokeWithSelf(RunningContext, Self, MoveTemp(ArgValues));
+			}
+			else if (Verse::VNativeFunction* NativeFunction = Callee.DynamicCast<Verse::VNativeFunction>())
+			{
+				OpResult = NativeFunction->Thunk(RunningContext, Self, ArgValues);
+			}
+		});
+	});
+
+	// TODO: Marshal return value and handle other outcomes
+	ensure(OpResult.IsReturn());
+}
+} // namespace
 #endif
 
-#if WITH_VERSE_BPVM
 void UVerseFunction::Bind()
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	SetNativeFunc(&InvokeCalleeThunk);
+#endif
+#if WITH_VERSE_BPVM
 	if (EnumHasAnyFlags(FunctionFlags, FUNC_Native) && EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::UHTTaskUpdate))
 	{
 		UClass* OwnerClass = GetOwnerClass();
@@ -51,8 +89,10 @@ void UVerseFunction::Bind()
 	}
 
 	UFunction::Bind();
+#endif
 }
 
+#if WITH_VERSE_BPVM
 bool UVerseFunction::TryBindingCoroutine()
 {
 	UClass* TaskClass = GetOwnerClass();

@@ -616,40 +616,6 @@ VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 	return CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
 }
 
-namespace
-{
-DEFINE_FUNCTION(InvokeCalleeThunk)
-{
-	Verse::FOpResult OpResult{Verse::FOpResult::Error};
-
-	AutoRTFM::Open([&] {
-		// TODO: Marshal arguments
-		Verse::VFunction::Args ArgValues;
-		P_FINISH;
-
-		FRunningContext VMContext{FRunningContextPromise{}};
-		UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
-		Verse::VValue Self(Context);
-
-		// Invoke the callee
-		VMContext.EnterVM([VMContext, ThisFunction, Self, &ArgValues, &OpResult] {
-			Verse::VValue Callee = ThisFunction->Callee.Get();
-			if (Verse::VFunction* Function = Callee.DynamicCast<Verse::VFunction>())
-			{
-				OpResult = Function->InvokeWithSelf(VMContext, Self, MoveTemp(ArgValues));
-			}
-			else if (Verse::VNativeFunction* NativeFunction = Callee.DynamicCast<Verse::VNativeFunction>())
-			{
-				OpResult = NativeFunction->Thunk(VMContext, Self, ArgValues);
-			}
-		});
-	});
-
-	// TODO: Marshal return value and handle other outcomes
-	ensure(OpResult.IsReturn());
-}
-} // namespace
-
 UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee)
 {
 	VUniqueString* Name = nullptr;
@@ -681,9 +647,9 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 	ensure(!StaticFindObjectFast(UVerseFunction::StaticClass(), UeClass, FunctionName));
 	UVerseFunction* CalleeFunction = NewObject<UVerseFunction>(UeClass, FunctionName);
 	CalleeFunction->FunctionFlags |= FUNC_Public | FUNC_Native;
-	CalleeFunction->SetNativeFunc(&InvokeCalleeThunk);
 	CalleeFunction->InitializeDerivedMembers();
 	CalleeFunction->Callee.Set(Context, Callee);
+	CalleeFunction->Bind();
 	return CalleeFunction;
 }
 

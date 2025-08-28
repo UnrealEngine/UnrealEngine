@@ -54,10 +54,10 @@ public:
 	Verse::TWriteBarrier<Verse::VValue> Callee;
 #endif
 
-#if WITH_VERSE_BPVM
 	virtual void Bind() override;
 
 private:
+#if WITH_VERSE_BPVM
 	bool TryBindingCoroutine();
 #endif
 };
