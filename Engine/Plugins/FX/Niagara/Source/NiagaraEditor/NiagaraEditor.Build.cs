@@ -54,8 +54,7 @@ public class NiagaraEditor : ModuleRules
 				"SparseVolumeTexture",
 				"PlacementMode",
 				"EngineSettings",
-				"EditorConfig",
-				"UserAssetTagsEditor"
+				"EditorConfig"
 			}
 		);
 
@@ -91,7 +90,8 @@ public class NiagaraEditor : ModuleRules
 				"ToolWidgets",
 				"Sequencer",
 				"DataHierarchyEditor", 
-				"MediaAssets"
+				"MediaAssets",
+				"UserAssetTagsEditor"
             }
         );
 

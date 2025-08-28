@@ -152,6 +152,12 @@ namespace UE::UserAssetTags::ViewModels
 	FHierarchyElementViewModel::FResultWithUserFeedback FFilterViewModel_Root::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone)
 	{
 		FResultWithUserFeedback Results(true);
+
+		// We don't allow sections to be dropped on the root directly
+		if(DraggedElement->GetData()->IsA<UHierarchySection>() && ItemDropZone == EItemDropZone::OntoItem)
+		{
+			return false;
+		}
 		
 		FDataHierarchyElementMetaData_SectionAssociation SectionAssociation = DraggedElement->GetData()->FindMetaDataOfTypeOrDefault<FDataHierarchyElementMetaData_SectionAssociation>();
 		if(SectionAssociation.Section != HierarchyViewModel->GetActiveHierarchySectionViewModel()->GetSectionData())
@@ -160,7 +166,7 @@ namespace UE::UserAssetTags::ViewModels
 			Results.UserFeedback = FText::FormatOrdered(BaseMessage, DraggedElement->ToStringAsText(), HierarchyViewModel->GetActiveHierarchySectionViewModel()->GetSectionNameAsText());	
 		}
 		
-		return true;
+		return Results;
 	}
 
 	UObject* FFilterViewModel_Root::GetObjectForEditing()

@@ -1105,6 +1105,12 @@ bool FHierarchyElementViewModel::IsExpandedByDefault() const
 
 FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyElementViewModel::CanDropOn(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone)
 {
+	TOptional<FResultWithUserFeedback> CanDropOnOverrideResult = CanDropOnOverride(DraggedElement, ItemDropZone);
+	if(CanDropOnOverrideResult.IsSet())
+	{
+		return CanDropOnOverrideResult.GetValue();
+	}
+	
 	// Editability check
 	{
 		FResultWithUserFeedback Results = IsEditableByUser();
@@ -1185,12 +1191,12 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyElementViewModel::
 		}
 	}
 	
-	return Results;;
+	return Results;
 }
 
 void FHierarchyElementViewModel::OnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone)
 {
-	if(OnDroppedOnOverride(DroppedItem, ItemDropZone))
+	if(OnDroppedOnOverride(DroppedItem, ItemDropZone).IsSet())
 	{
 		return;
 	}
@@ -1358,8 +1364,8 @@ void FHierarchyRootViewModel::Initialize()
 
 FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyRootViewModel::CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType)
 {
-	// The root generally accepts items and categories, not sections
-	FResultWithUserFeedback Results(InHierarchyElementType->IsChildOf<UHierarchyItem>() || InHierarchyElementType->IsChildOf<UHierarchyCategory>());
+	// The root generally accepts items and categories as children; sections are not handled as typical children, but they are considered as such for this function.
+	FResultWithUserFeedback Results(InHierarchyElementType->IsChildOf<UHierarchyItem>() || InHierarchyElementType->IsChildOf<UHierarchyCategory>() || InHierarchyElementType->IsChildOf<UHierarchySection>());
 	return Results;
 }
 
@@ -1367,6 +1373,12 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyRootViewModel::Can
 {
 	FResultWithUserFeedback Results(true);
 
+	// We don't allow sections to be dropped on the root directly. This disables the Root Drop Zone while still allowing the drop between sections
+	if(DraggedElement->GetData()->IsA<UHierarchySection>() && ItemDropZone == EItemDropZone::OntoItem)
+	{
+		return false;
+	}
+	
 	// If we are not in the All section, we only accept categories to drop directly on the root
 	if(HierarchyViewModel->GetActiveHierarchySectionViewModel()->IsAllSection() == false && !DraggedElement->GetData()->IsA<UHierarchyCategory>())
 	{
@@ -1586,7 +1598,7 @@ bool FHierarchySectionViewModel::CanDeleteInternal()
 	return IsForHierarchy() && !IsAllSection();
 }
 
-bool FHierarchySectionViewModel::OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedElementViewModel, EItemDropZone ItemDropZone)
+TOptional<bool> FHierarchySectionViewModel::OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedElementViewModel, EItemDropZone ItemDropZone)
 {
 	if(DroppedElementViewModel->GetData()->IsA<UHierarchySection>())
 	{
