@@ -47,6 +47,11 @@ public:
 	{
 		return ArrayNum;
 	}
+	/** @return The number of elements the array can hold before reallocation. */
+	[[nodiscard]] FORCEINLINE int32 Max() const
+	{
+		return ArrayMax;
+	}
 	void InsertZeroed( int32 Index, int32 Count, int32 NumBytesPerElement, uint32 AlignmentOfElement )
 	{
 		Insert( Index, Count, NumBytesPerElement, AlignmentOfElement );
