@@ -26,6 +26,10 @@ FMalloc* MemoryTrace_Create(FMalloc* InMalloc)
 			ArgV[ArgC++] = Arg;
 			Arg = nullptr; // getdelim will allocate buffer for next Arg
 		}
+		if (Arg != nullptr)
+		{
+			free(Arg);
+		}
 		fclose(CmdLineFile);
 
 		FMalloc* OutMalloc = MemoryTrace_CreateInternal(InMalloc, ArgC, ArgV);

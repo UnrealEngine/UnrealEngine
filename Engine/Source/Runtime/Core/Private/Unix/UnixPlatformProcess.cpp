@@ -2261,6 +2261,10 @@ uint32 FUnixPlatformProcess::FProcEnumInfo::GetParentPID() const
 	sprintf(Buf, "/proc/%d/stat", GetPID());
 	
 	FILE* FilePtr = fopen(Buf, "r");
+	if (FilePtr == nullptr)
+	{
+		return 1;
+	}
 	if (fscanf(FilePtr, "%d %s %c %d", &DummyNumber, Buf, &DummyChar, &ParentPID) != 4)
 	{
 		ParentPID = 1;

@@ -22,6 +22,10 @@ bool FEventLoopNotifierSocket::Init()
 
 	// TODO: Investigate if it's possible to use pipe or IPPROTO_RAW, or socketpair instead
 	FileDescriptorListener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (FileDescriptorListener == INVALID_SOCKET)
+	{
+		return false;
+	}
 	sockaddr_in AddrIn;
 	memset(&AddrIn, 0, sizeof(AddrIn));
 	AddrIn.sin_family = AF_INET;
@@ -57,6 +61,12 @@ bool FEventLoopNotifierSocket::Init()
 	getsockname(FileDescriptorListener, &Addr, &AddrLen);
 
 	FileDescriptorRead = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (FileDescriptorRead == INVALID_SOCKET)
+	{
+		close(FileDescriptorListener);
+		FileDescriptorListener = INVALID_SOCKET;
+		return false;
+	}
 	if (connect(FileDescriptorRead, &Addr, sizeof(Addr)) == SOCKET_RESULT_FAILED)
 	{
 		close(FileDescriptorListener);
