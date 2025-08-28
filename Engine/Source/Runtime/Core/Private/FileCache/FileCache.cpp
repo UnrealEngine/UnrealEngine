@@ -264,11 +264,6 @@ public:
 	void Evict(CacheLineID Line);
 
 private:
-	void CheckForSizeRequestComplete();
-
-	CacheSlotID AcquireSlotAndReadLine(FFileCache& Cache, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority);
-	void ReadLine(FFileCache& Cache, CacheSlotID SlotID, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority, const FGraphEventRef& CompletionEvent);
-
 	struct FPendingRequest
 	{
 		FGraphEventRef Event;
@@ -278,6 +273,18 @@ private:
 		CacheSlotID SlotID;
 		FPendingRequest PendingRequest;
 	};
+	struct FValidLineInfo
+	{
+		FLineInfo& LineInfo;
+		bool bWasValid = false;
+	};
+
+
+	void CheckForSizeRequestComplete();
+
+	FValidLineInfo AcquireSlotAndReadLine(FFileCache& Cache, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority);
+	void ReadLine(FFileCache& Cache, CacheSlotID SlotID, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority, const FGraphEventRef& CompletionEvent);
+
 	TMap<int32, FLineInfo> LineInfos;
 
 	int64 BaseOffset;
@@ -686,14 +693,24 @@ void FFileCacheHandle::ReadLine(FFileCache& Cache, CacheSlotID SlotID, CacheLine
 	InnerHandle->ReadRequest(LineOffsetInFile, LineSizeInFile, Priority, &ReadCallbackFunction, CacheSlotMemory);
 }
 
-CacheSlotID FFileCacheHandle::AcquireSlotAndReadLine(FFileCache& Cache, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority)
+FFileCacheHandle::FValidLineInfo FFileCacheHandle::AcquireSlotAndReadLine(FFileCache& Cache, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority)
 {
 	SCOPED_LOADTIMER(FFileCacheHandle_AcquireSlotAndReadLine);
+
+	// Check if there's a valid line already and return that
+	{
+		FLineInfo& LineInfo = LineInfos.FindOrAdd(LineID.Get());
+		if (LineInfo.SlotID.IsValid())
+		{
+			return { LineInfo, true };
+		}
+	}
 
 	// no valid slot for this line, grab a new slot from cache and start a read request
 	CacheSlotID SlotID = Cache.AcquireAndLockSlot(this, LineID);
 
 	FLineInfo& LineInfo = LineInfos.FindOrAdd(LineID.Get());
+	LineInfo.SlotID = SlotID;
 	if (LineInfo.PendingRequest.Event)
 	{
 		// previous async request/event (if any) should be completed, if this is back in the free list
@@ -718,7 +735,7 @@ CacheSlotID FFileCacheHandle::AcquireSlotAndReadLine(FFileCache& Cache, CacheLin
 			TStatId(), SizeRequestEvent);
 	}
 
-	return SlotID;
+	return { LineInfo, false };
 }
 
 IMemoryReadStreamRef FFileCacheHandle::ReadData(FGraphEventArray& OutCompletionEvents, int64 InOffset, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority)
@@ -760,14 +777,12 @@ IMemoryReadStreamRef FFileCacheHandle::ReadData(FGraphEventArray& OutCompletionE
 	bool bHasPendingSlot = false;
 	for (CacheLineID LineID = StartLine; LineID.Get() <= EndLine.Get(); ++LineID)
 	{
-		FLineInfo& LineInfo = LineInfos.FindOrAdd(LineID.Get());
-		if (!LineInfo.SlotID.IsValid())
+		FValidLineInfo ValidLineInfo = AcquireSlotAndReadLine(Cache, LineID, Priority);
+
+		FLineInfo& LineInfo = ValidLineInfo.LineInfo;
+		if (ValidLineInfo.bWasValid)
 		{
-			// no valid slot for this line, grab a new slot from cache and start a read request
-			LineInfo.SlotID = AcquireSlotAndReadLine(Cache, LineID, Priority);
-		}
-		else
-		{
+			// if it was already valid lock the slot for reading
 			Cache.LockSlot(LineInfo.SlotID);
 		}
 
@@ -845,12 +860,13 @@ FGraphEventRef FFileCacheHandle::PreloadData(const FFileCachePreloadEntry* Prelo
 		CurrentLine = CacheLineID(FMath::Max(CurrentLine.Get(), StartLine.Get()));
 		while (CurrentLine.Get() <= EndLine.Get() && Cache.NumFreeSlots > 0)
 		{
-			FLineInfo& LineInfo = LineInfos.FindOrAdd(CurrentLine.Get());
+			FValidLineInfo ValidLineInfo = AcquireSlotAndReadLine(Cache, CurrentLine, Priority);
+
+			FLineInfo& LineInfo = ValidLineInfo.LineInfo;
 			
-			if (!LineInfo.SlotID.IsValid())
+			// line info was not valid and just created, grab a new slot from cache and start a read request
+			if (!ValidLineInfo.bWasValid)
 			{
-				// no valid slot for this line, grab a new slot from cache and start a read request
-				LineInfo.SlotID = AcquireSlotAndReadLine(Cache, CurrentLine, Priority);
 				LockedSlots.Add(LineInfo.SlotID);
 			}
 

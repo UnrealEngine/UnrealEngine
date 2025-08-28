@@ -499,6 +499,7 @@ namespace PinHelpers
 	// Don't need bWasTrashed's name because it is transient
 #endif
 	static EPinResolveResult ImportText_PinReference(const TCHAR*& Buffer, UEdGraphPin*& PinRef, int32 ArrayIdx, UEdGraphPin* RequestingPin, EPinResolveType ResolveType);
+	static void ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinData>& UnresolvedPinData, bool bStrictValidation = true);
 }
 
 /////////////////////////////////////////////////////
@@ -1642,7 +1643,7 @@ void UEdGraphPin::ResolveAllPinReferences()
 		UEdGraphPin** TargetPin = Node->Pins.FindByPredicate([&LocalGuid](const UEdGraphPin* Pin) { return Pin && Pin->PinId == LocalGuid; });
 		if (TargetPin)
 		{
-			ResolveReferencesToPin(*TargetPin);
+			PinHelpers::ResolveReferencesToPin(*TargetPin, Iter->Value);
 		}
 	}
 	PinHelpers::UnresolvedPins.Reset();
@@ -2002,56 +2003,60 @@ void UEdGraphPin::ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidatio
 	TArray<FUnresolvedPinData>* UnresolvedPinData = PinHelpers::UnresolvedPins.Find(ResolveId);
 	if (UnresolvedPinData)
 	{
-		for (const FUnresolvedPinData& PinData : *UnresolvedPinData)
-		{
-			UEdGraphPin* ReferencingPin = PinData.ReferencingPin;
-			switch (PinData.ResolveType)
-			{
-			case EPinResolveType::LinkedTo:
-				if (ensure(ReferencingPin->LinkedTo.Num() > PinData.ArrayIdx))
-				{
-					ReferencingPin->LinkedTo[PinData.ArrayIdx] = Pin;
-				}
-				if (PinData.bResolveSymmetrically)
-				{
-					if (ensure(!Pin->LinkedTo.Contains(ReferencingPin)))
-					{
-						Pin->LinkedTo.Add(ReferencingPin);
-					}
-				}
-				if (bStrictValidation)
-				{
-#if WITH_EDITOR
-					// When in the middle of a transaction the LinkedTo lists will be in an 
-					// indeterminate state. After PostEditUndo runs we could validate LinkedTo
-					// coherence.
-					ensureAlways(Pin->LinkedTo.Contains(ReferencingPin) || GEditor->Trans->IsObjectTransacting(Pin->GetOwningNode()));
-#else
-					ensureAlways(Pin->LinkedTo.Contains(ReferencingPin));
-#endif//WITH_EDITOR
-				}
-				break;
-
-			case EPinResolveType::SubPins:
-				ReferencingPin->SubPins[PinData.ArrayIdx] = Pin;
-				break;
-
-			case EPinResolveType::ParentPin:
-				ReferencingPin->ParentPin = Pin;
-				break;
-
-			case EPinResolveType::ReferencePassThroughConnection:
-				ReferencingPin->ReferencePassThroughConnection = Pin;
-				break;
-
-			case EPinResolveType::OwningNode:
-			default:
-				checkf(0, TEXT("Unhandled ResolveType %d"), (int32)PinData.ResolveType);
-				break;
-			}
-		}
-
+		PinHelpers::ResolveReferencesToPin(Pin, *UnresolvedPinData, bStrictValidation);
 		PinHelpers::UnresolvedPins.Remove(ResolveId);
+	}
+}
+
+void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinData>& UnresolvedPinData, bool bStrictValidation)
+{
+	for (const FUnresolvedPinData& PinData : UnresolvedPinData)
+	{
+		UEdGraphPin* ReferencingPin = PinData.ReferencingPin;
+		switch (PinData.ResolveType)
+		{
+		case EPinResolveType::LinkedTo:
+			if (ensure(ReferencingPin->LinkedTo.Num() > PinData.ArrayIdx))
+			{
+				ReferencingPin->LinkedTo[PinData.ArrayIdx] = Pin;
+			}
+			if (PinData.bResolveSymmetrically)
+			{
+				if (ensure(!Pin->LinkedTo.Contains(ReferencingPin)))
+				{
+					Pin->LinkedTo.Add(ReferencingPin);
+				}
+			}
+			if (bStrictValidation)
+			{
+#if WITH_EDITOR
+				// When in the middle of a transaction the LinkedTo lists will be in an 
+				// indeterminate state. After PostEditUndo runs we could validate LinkedTo
+				// coherence.
+				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin) || GEditor->Trans->IsObjectTransacting(Pin->GetOwningNode()));
+#else
+				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin));
+#endif//WITH_EDITOR
+			}
+			break;
+
+		case EPinResolveType::SubPins:
+			ReferencingPin->SubPins[PinData.ArrayIdx] = Pin;
+			break;
+
+		case EPinResolveType::ParentPin:
+			ReferencingPin->ParentPin = Pin;
+			break;
+
+		case EPinResolveType::ReferencePassThroughConnection:
+			ReferencingPin->ReferencePassThroughConnection = Pin;
+			break;
+
+		case EPinResolveType::OwningNode:
+		default:
+			checkf(0, TEXT("Unhandled ResolveType %d"), (int32)PinData.ResolveType);
+			break;
+		}
 	}
 }
 
