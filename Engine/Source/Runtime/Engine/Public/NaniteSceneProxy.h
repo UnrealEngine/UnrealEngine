@@ -505,6 +505,8 @@ public:
 	ENGINE_API virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* PDI) override;
 	ENGINE_API virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 
+	ENGINE_API virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override;
+
 #if NANITE_ENABLE_DEBUG_RENDERING
 	/** Sets up a collision FMeshBatch for a specific LOD and element. */
 	ENGINE_API virtual bool GetCollisionMeshElement(
@@ -605,6 +607,9 @@ protected:
 	uint32 MeshPaintTextureCoordinateIndex : 2;
 
 	const UStaticMesh* StaticMesh = nullptr;
+
+	/** Untransformed bounds of the static mesh */
+	FBoxSphereBounds StaticMeshBounds;
 
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
@@ -769,6 +774,8 @@ public:
 #endif
 	ENGINE_API virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* PDI) override;
 	ENGINE_API virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+
+	ENGINE_API virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override;
 
 	virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
 

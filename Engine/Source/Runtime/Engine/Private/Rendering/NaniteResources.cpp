@@ -794,6 +794,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 , MeshInfo(ProxyDesc)
 , RenderData(ProxyDesc.GetStaticMesh()->GetRenderData())
 , StaticMesh(ProxyDesc.GetStaticMesh())
+, StaticMeshBounds(ProxyDesc.GetStaticMesh()->GetBounds())
 #if NANITE_ENABLE_DEBUG_RENDERING
 , Owner(ProxyDesc.GetOwner())
 , LightMapResolution(ProxyDesc.GetStaticLightMapResolution())
@@ -1632,6 +1633,11 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 	}
 #endif // NANITE_ENABLE_DEBUG_RENDERING
 #endif // WITH_EDITOR
+}
+
+void FSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
+{
+	OutBounds = StaticMeshBounds;
 }
 
 #if NANITE_ENABLE_DEBUG_RENDERING
@@ -2748,6 +2754,11 @@ void FSkinnedSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 		}
 	}
 #endif
+}
+
+void FSkinnedSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
+{
+	OutBounds = PreSkinnedLocalBounds;
 }
 
 void FSkinnedSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
