@@ -4834,19 +4834,6 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 	return false;
 }
 
-#if UE_ENABLE_DEBUG_DRAWING
-bool FSceneRenderer::ShouldCompositeDebugPrimitivesInPostProcess(const FViewInfo& View)
-{
-	if (View.DebugSimpleElementCollector.HasAnyPrimitives())
-	{
-		//If we have primitives to draw, check we aren't forcing debug view modes off.
-		static bool bIsForceDisabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ForceDebugViewModes"))->GetValueOnAnyThread() == 2;
-		return !bIsForceDisabled && View.Family->EngineShowFlags.CompositeDebugPrimitives;
-	}
-	return false;
-}
-#endif
-
 void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList)
 {
 	// Use a bit array to prevent primitives from being updated more than once.

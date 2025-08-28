@@ -878,6 +878,7 @@ END_SHADER_PARAMETER_STRUCT()
 static void RenderInstanceOcclusionCullingDebug(
 	FRHICommandList& RHICmdList,
 	const FViewInfo& View,
+	const FIntRect& ViewRect,
 	FOcclusionInstanceCullingDebugParameters* PassParameters,
 	int32 NumInstances)
 {
@@ -887,14 +888,14 @@ static void RenderInstanceOcclusionCullingDebug(
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-	FIntVector4 ViewRect = FIntVector4(View.ViewRect.Min.X, View.ViewRect.Min.Y, View.ViewRect.Max.X, View.ViewRect.Max.Y);
-	RHICmdList.SetViewport(ViewRect.X, ViewRect.Y, 0.0f, ViewRect.Z, ViewRect.W, 1.0f);
+	RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GInstanceCullingOcclusionQueryBox.VertexDeclaration;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI(); // No depth test or write
-	GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI(); // Premultiplied
+	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+	GraphicsPSOInit.DepthStencilAccess = FExclusiveDepthStencil::DepthWrite_StencilNop;
+	GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_SourceAlpha, BF_DestAlpha>::GetRHI();
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 	GraphicsPSOInit.PrimitiveType = PT_LineList;
 
@@ -911,17 +912,17 @@ static void RenderInstanceOcclusionCullingDebug(
 	RHICmdList.DrawIndexedPrimitive(GInstanceCullingOcclusionQueryBox.IndexBuffer, 0, 0, 24, 36, 12, NumInstances);
 }
 
-void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, FSceneTextures& SceneTextures)
+void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, const FIntRect& ViewRect, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth)
 {
 	if (!IsCompatibleWithView(View) || !InstanceOcclusionQueryBuffer)
 	{
 		return;
 	}
 
+	check(SceneColor);
+
 	const uint32 ViewMask = FindOrAddViewSlot(View);
 
-	FRDGTextureRef SceneColor = View.GetSceneTextures().Color.Target;
-	FRDGTextureRef SceneDepth = View.GetSceneTextures().Depth.Target;
 	FRDGBufferRef InstanceOcclusionQueryBufferRDG = GraphBuilder.RegisterExternalBuffer(InstanceOcclusionQueryBuffer);
 
 	FRDGTextureRef DepthTexture = View.GetSceneTextures().Depth.Target;
@@ -932,8 +933,6 @@ void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuild
 	const int32 NumInstances = GPUScene.GetNumInstances();
 	const FGPUSceneResourceParameters GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 
-	const FIntPoint ViewRectSize = View.ViewRect.Size();
-
 	FOcclusionInstanceCullingDebugParameters* PassParameters = GraphBuilder.AllocParameters<FOcclusionInstanceCullingDebugParameters>();
 
 	PassParameters->VS.OcclusionSlop = OCCLUSION_SLOP;
@@ -943,17 +942,19 @@ void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuild
 	PassParameters->VS.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 	PassParameters->VS.ViewMask = ViewMask;
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepth,
-		ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction,
-		FExclusiveDepthStencil::DepthRead_StencilNop);
+	if (SceneDepth)
+	{
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepth,
+			ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction,
+			FExclusiveDepthStencil::DepthWrite_StencilNop);
+	}
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("InstanceCullingOcclusionQueryRenderer_Draw"),
 		PassParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
-		[PassParameters, NumInstances, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[PassParameters, NumInstances, &View, ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			RenderInstanceOcclusionCullingDebug(RHICmdList, View, PassParameters, NumInstances);
+			RenderInstanceOcclusionCullingDebug(RHICmdList, View, ViewRect, PassParameters, NumInstances);
 		});
-
 }
 

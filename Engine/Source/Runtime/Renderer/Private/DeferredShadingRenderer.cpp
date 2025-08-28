@@ -3699,15 +3699,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			ShadingEnergyConservation::Debug(GraphBuilder, View, SceneTextures);
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries
-			&& Scene->InstanceCullingOcclusionQueryRenderer)
-		{
-			for (FViewInfo& View : Views)
-			{
-				Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, SceneTextures);
-			}
-		}
-
 		if (!bHasRayTracedOverlay && ViewFamily.EngineShowFlags.LightShafts)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderLightShaftBloom);

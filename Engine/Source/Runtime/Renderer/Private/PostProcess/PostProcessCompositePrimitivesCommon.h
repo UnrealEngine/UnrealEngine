@@ -24,9 +24,14 @@ public:
 	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
 	{
 		const int32 SampleCount = PermutationVector.Get<FSampleCountDimension>();
+		const bool bMSAADontResolve = PermutationVector.Get<FMSAADontResolve>();
 
 		// Only use permutations with valid MSAA sample counts.
 		if (!FMath::IsPowerOfTwo(SampleCount))
+		{
+			return false;
+		}
+		if (!RHISupportsMSAA(Platform) && (SampleCount > 1 || bMSAADontResolve))
 		{
 			return false;
 		}
@@ -78,9 +83,6 @@ struct FCompositePrimitiveInputs
 // Constructs a new view suitable for rendering debug primitives.
 const FViewInfo* CreateCompositePrimitiveView(const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples);
 
-FRDGTextureRef CreateCompositeDepthTexture(FRDGBuilder& GraphBuilder, FIntPoint Extent, uint32 NumMSAASamples);
-
-
 void TemporalUpscaleDepthPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -98,5 +100,71 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 	uint32 NumMSAASamples,
 	bool bForceDrawColor = false,
 	bool bUseMetalPlatformHDRDecode = false);
+
+
+class FCompositePostProcessPrimitivesPS : public FCompositePrimitiveShaderBase
+{
+public:
+	class FWriteDepth : SHADER_PERMUTATION_BOOL("WRITE_DEPTH");
+					
+	using FPermutationDomain = TShaderPermutationDomain<FWriteDepth, FSampleCountDimension, FMSAADontResolve>;
+			
+	DECLARE_GLOBAL_SHADER(FCompositePostProcessPrimitivesPS);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePostProcessPrimitivesPS, FCompositePrimitiveShaderBase);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Color)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Depth)
+		SHADER_PARAMETER_ARRAY(FVector4f, SampleOffsetArray, [FCompositePrimitiveShaderBase::kMSAASampleCountMax])
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState,  UndistortingDisplacementSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesDepth)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesColor)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState,  ColorSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState,  DepthSampler)
+
+		SHADER_PARAMETER(FScreenTransform, PassSvPositionToViewportUV)
+		SHADER_PARAMETER(FScreenTransform, ViewportUVToColorUV)
+		SHADER_PARAMETER(FScreenTransform, ViewportUVToDepthUV)
+		SHADER_PARAMETER(uint32, bOpaqueEditorGizmo)
+		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
+		SHADER_PARAMETER(FVector2f, DepthTextureJitter)
+		SHADER_PARAMETER(uint32, bProcessAlpha)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
+	{
+		const int32 SampleCount = PermutationVector.Get<FSampleCountDimension>();
+		const bool bMSAADontResolve = PermutationVector.Get<FMSAADontResolve>();
+
+		// Only use permutations with valid MSAA sample counts.
+		if (!FMath::IsPowerOfTwo(SampleCount))
+		{
+			return false;
+		}
+		if (!RHISupportsMSAA(Platform) && (SampleCount > 1 || bMSAADontResolve))
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return ShouldCompilePermutation(PermutationVector, Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FCompositePrimitiveShaderBase::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+};
 
 #endif //#if UE_ENABLE_DEBUG_DRAWING

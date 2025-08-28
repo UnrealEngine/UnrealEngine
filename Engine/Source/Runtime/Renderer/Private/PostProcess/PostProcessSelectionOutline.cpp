@@ -63,16 +63,27 @@ public:
 		return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
 	}
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
 	{
-		FPermutationDomain CurrentPermutation(Parameters.PermutationId);
-		FCompositePrimitiveShaderBase::FPermutationDomain EditorPrimitiveShaderDomain = CurrentPermutation.Get<FCompositePrimitiveShaderBase::FPermutationDomain>();
-		bool bIsHDR = CurrentPermutation.Get<FSelectionOutlineHDRDim>();
-		if (bIsHDR && !SupportHDR(Parameters.Platform))
+		FCompositePrimitiveShaderBase::FPermutationDomain EditorPrimitiveShaderDomain = PermutationVector.Get<FCompositePrimitiveShaderBase::FPermutationDomain>();
+		bool bIsHDR = PermutationVector.Get<FSelectionOutlineHDRDim>();
+		if (bIsHDR && !SupportHDR(Platform))
 		{
 			return false;
 		}
-		return FCompositePrimitiveShaderBase::ShouldCompilePermutation(EditorPrimitiveShaderDomain, Parameters.Platform);
+
+		if (!IsPCPlatform(Platform))
+		{
+			return false;
+		}
+
+		return FCompositePrimitiveShaderBase::ShouldCompilePermutation(EditorPrimitiveShaderDomain, Platform);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return ShouldCompilePermutation(PermutationVector, Parameters.Platform);
 	}
 };
 

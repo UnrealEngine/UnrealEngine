@@ -306,7 +306,7 @@ void ResolveEditorPrimitiveColor(int2 PixelPos, out float4 OutColor, out float O
 	OutColor.rgb *= OutColor.a;
 }
 
-void MainCompositeEditorPrimitivesPS(
+void MainCompositePostProcessPrimitivesPS(
 	float4 SvPosition : SV_POSITION,
 #if MSAA_DONT_RESOLVE && MSAA_SAMPLE_COUNT > 1
 	uint TargetSampleIndex : SV_SampleIndex,

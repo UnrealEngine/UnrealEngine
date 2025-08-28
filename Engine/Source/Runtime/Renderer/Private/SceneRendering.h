@@ -2244,9 +2244,6 @@ public:
 	* @return true if compositing is needed
 	*/
 	static bool ShouldCompositeEditorPrimitives(const FViewInfo& View);
-#if UE_ENABLE_DEBUG_DRAWING
-	static bool ShouldCompositeDebugPrimitivesInPostProcess(const FViewInfo& View);
-#endif
 
 	/** Apply the ResolutionFraction on ViewSize, taking into account renderer's requirements. */
 	static FIntPoint ApplyResolutionFraction(

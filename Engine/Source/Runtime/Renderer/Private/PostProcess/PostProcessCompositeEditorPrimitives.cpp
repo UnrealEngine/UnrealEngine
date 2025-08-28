@@ -2,6 +2,12 @@
 
 #include "PostProcess/PostProcessCompositeEditorPrimitives.h"
 
+#if UE_ENABLE_DEBUG_DRAWING
+
+IMPLEMENT_GLOBAL_SHADER(FCompositePostProcessPrimitivesPS, "/Engine/Private/PostProcessCompositePrimitives.usf", "MainCompositePostProcessPrimitivesPS", SF_Pixel);
+
+#endif //UE_ENABLE_DEBUG_DRAWING
+
 #if WITH_EDITOR
 #include "EditorPrimitivesRendering.h"
 #include "MeshPassProcessor.inl"
@@ -15,68 +21,19 @@
 
 namespace
 {
-class FCompositeEditorPrimitivesPS : public FCompositePrimitiveShaderBase
+struct FEditorPrimitivesDrawingContext
 {
-public:
-	class FWriteDepth : SHADER_PERMUTATION_BOOL("WRITE_DEPTH");
-					
-	using FPermutationDomain = TShaderPermutationDomain<FWriteDepth, FSampleCountDimension, FMSAADontResolve>;
-			
-	DECLARE_GLOBAL_SHADER(FCompositeEditorPrimitivesPS);
-	SHADER_USE_PARAMETER_STRUCT(FCompositeEditorPrimitivesPS, FCompositePrimitiveShaderBase);
+	// View at UnscaledViewRect size, with TAA jitter disabled, exposure set for post-tonemapper, ...
+	const FViewInfo* EditorView = nullptr;
 
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Color)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Depth)
-		SHADER_PARAMETER_ARRAY(FVector4f, SampleOffsetArray, [FCompositePrimitiveShaderBase::kMSAASampleCountMax])
+	// EditorPrimitives* textures, at UnscaledViewRect size
+	FRDGTextureRef EditorPrimitiveColor = nullptr;
+	FRDGTextureRef EditorPrimitiveDepth = nullptr;
 
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,  UndistortingDisplacementSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesDepth)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesColor)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,  ColorSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,  DepthSampler)
-
-		SHADER_PARAMETER(FScreenTransform, PassSvPositionToViewportUV)
-		SHADER_PARAMETER(FScreenTransform, ViewportUVToColorUV)
-		SHADER_PARAMETER(FScreenTransform, ViewportUVToDepthUV)
-		SHADER_PARAMETER(uint32, bOpaqueEditorGizmo)
-		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
-		SHADER_PARAMETER(FVector2f, DepthTextureJitter)
-		SHADER_PARAMETER(uint32, bProcessAlpha)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
-	{
-		const int32 SampleCount = PermutationVector.Get<FSampleCountDimension>();
-		// Only use permutations with valid MSAA sample counts.
-		if (!FMath::IsPowerOfTwo(SampleCount))
-		{
-		   return false;
-		}
-
-		return IsPCPlatform(Platform);
-	}
-	   
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-	   const FPermutationDomain PermutationVector(Parameters.PermutationId);
-	   return ShouldCompilePermutation(PermutationVector, Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
+	bool bCompositeAnyNonNullDepth;
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeEditorPrimitivesPS, "/Engine/Private/PostProcessCompositePrimitives.usf", "MainCompositeEditorPrimitivesPS", SF_Pixel);
 
-
-void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
+static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
 {
 	// Always depth test against other editor primitives
 	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
@@ -125,7 +82,7 @@ void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, 
 	View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false, 1.0f);
 }
 
-void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
+static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
 {
 	const auto FeatureLevel = View.GetFeatureLevel();
 	const auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
@@ -163,7 +120,7 @@ void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdList, co
 	View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false, 1.0f, EBlendModeFilter::Translucent);
 }
 
-void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
+static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
 {
 	const auto FeatureLevel = View.GetFeatureLevel();
 	const auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
@@ -241,6 +198,106 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEditorPrimitivesPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FScreenPassTexture& SceneColor,
+	const FScreenPassTexture& SceneDepth)
+{
+	check(SceneColor.IsValid());
+	check(SceneDepth.IsValid());
+
+	const FSceneTextures& SceneTextures = View.GetSceneTextures();
+	const uint32 NumMSAASamples = SceneTextures.Config.EditorPrimitiveNumSamples;
+	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, SceneColor.ViewRect, NumMSAASamples);	
+
+	// Load the color target if it already exists.
+	bool bProducedByPriorPass = HasBeenProduced(SceneTextures.EditorPrimitiveColor);
+	FIntPoint Extent = SceneColor.Texture->Desc.Extent;
+	FRDGTextureRef EditorPrimitiveColor = SceneTextures.EditorPrimitiveColor;
+	FRDGTextureRef EditorPrimitiveDepth = SceneTextures.EditorPrimitiveDepth;
+
+	bool bViewIsScaled = View.ViewRect.Size() != EditorView->ViewRect.Size();
+	bool bSceneDepthIsScaled = SceneColor.ViewRect != SceneDepth.ViewRect;
+
+	if (bProducedByPriorPass)
+	{
+		// Upscaling EditorPrimitiveColor is not supported.
+		ensure(!bViewIsScaled);
+	}
+
+	// If the view is scaled, use fresh textures with the correct size for the editor viewport
+	if (bViewIsScaled || bSceneDepthIsScaled)
+	{
+		FRDGTextureDesc EditorPrimitiveColorDesc = EditorPrimitiveColor->Desc;
+		FRDGTextureDesc EditorPrimitiveDepthDesc = EditorPrimitiveDepth->Desc;
+
+		EditorPrimitiveColorDesc.Extent = Extent;
+		EditorPrimitiveDepthDesc.Extent = Extent;
+		EditorPrimitiveDepthDesc.AliasableFormats.Add(PF_X24_G8); // could this go into SceneTextures?
+
+		if (bViewIsScaled)
+		{
+			EditorPrimitiveColor = GraphBuilder.CreateTexture(EditorPrimitiveColorDesc, TEXT("Editor.PrimitivesColor"));
+		}
+		EditorPrimitiveDepth = GraphBuilder.CreateTexture(EditorPrimitiveDepthDesc, TEXT("Editor.PrimitivesDepth"));
+
+		bProducedByPriorPass = false;
+	}
+
+	const FScreenPassTextureViewport EditorPrimitivesViewport(EditorPrimitiveColor, SceneColor.ViewRect);
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, EditorPrimitives, "InitializeEditorPrimitivesTextures %dx%d MSAA=%d",
+						 EditorPrimitivesViewport.Rect.Width(),
+						 EditorPrimitivesViewport.Rect.Height(),
+						 NumMSAASamples);
+	RDG_GPU_STAT_SCOPE(GraphBuilder, EditorPrimitives);
+
+	// The editor primitive composition pass is also used when rendering VMI_WIREFRAME in order to use MSAA.
+	// So we need to check whether the editor primitives are enabled inside this function.
+	// Similarly, MeshEdges is also wireframe, but as a separate pre-pass.
+	if (View.Family->EngineShowFlags.CompositeEditorPrimitives || View.Family->EngineShowFlags.MeshEdges)
+	{
+		FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
+
+		// Populate depth if a prior pass did not already do it.
+		if (!bProducedByPriorPass)
+		{
+			FScreenPassTexture UpsampledDepth = SceneDepth;
+
+			if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
+			{
+				TemporalUpscaleDepthPass(GraphBuilder,
+										 *EditorView,
+										 SceneColor,
+										 UpsampledDepth,
+										 SceneDepthJitter);
+			}
+
+			PopulateDepthPass(GraphBuilder,
+							  *EditorView,
+							  SceneColor,
+							  UpsampledDepth,
+							  EditorPrimitiveColor,
+							  EditorPrimitiveDepth,
+							  SceneDepthJitter,
+							  NumMSAASamples);
+		}	
+		
+		FScreenPassRenderTarget EditorPrimitiveColorRT(EditorPrimitiveColor, EditorPrimitivesViewport.Rect, ERenderTargetLoadAction::ELoad);
+		FScreenPassRenderTarget EditorPrimitiveDepthRT(EditorPrimitiveDepth, EditorPrimitivesViewport.Rect, ERenderTargetLoadAction::ELoad);
+		ComposeMeshEdges(GraphBuilder, View, EditorPrimitiveColorRT, EditorPrimitiveDepthRT);
+	}
+
+	FEditorPrimitivesDrawingContext Result {};
+	Result.EditorView = EditorView;
+	Result.bCompositeAnyNonNullDepth = bProducedByPriorPass && !View.Family->EngineShowFlags.MeshEdges;
+	Result.EditorPrimitiveColor = EditorPrimitiveColor;
+	Result.EditorPrimitiveDepth = EditorPrimitiveDepth;
+
+	return Result;
+}
+
 FScreenPassTexture AddEditorPrimitivePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -250,43 +307,14 @@ FScreenPassTexture AddEditorPrimitivePass(
 	check(Inputs.SceneColor.IsValid());
 	check(Inputs.SceneDepth.IsValid());
 	check(Inputs.BasePassType != FCompositePrimitiveInputs::EBasePassType::MAX);
+	
+	FEditorPrimitivesDrawingContext Context = InitializeEditorPrimitivesTextures(GraphBuilder, View, Inputs.SceneColor, Inputs.SceneDepth);
 
-	const FSceneTextures& SceneTextures = View.GetSceneTextures();
-	const uint32 NumMSAASamples = SceneTextures.Config.EditorPrimitiveNumSamples;
-	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, Inputs.SceneColor.ViewRect, NumMSAASamples);
+	FRDGTextureRef EditorPrimitiveColor = Context.EditorPrimitiveColor;
+	FRDGTextureRef EditorPrimitiveDepth = Context.EditorPrimitiveDepth;
 
-	// Load the color target if it already exists.
-	bool bProducedByPriorPass = HasBeenProduced(SceneTextures.EditorPrimitiveColor);
-	FIntPoint Extent = Inputs.SceneColor.Texture->Desc.Extent;
-	FRDGTextureRef EditorPrimitiveColor;
-	FRDGTextureRef EditorPrimitiveDepth;
-	if (bProducedByPriorPass)
-	{
-		EditorPrimitiveColor = SceneTextures.EditorPrimitiveColor;
-	}
-	else
-	{
-		const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
-			Extent,
-			PF_B8G8R8A8,
-			FClearValueBinding::Transparent,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable,
-			1,
-			NumMSAASamples);
-
-		EditorPrimitiveColor = GraphBuilder.CreateTexture(ColorDesc, TEXT("Editor.PrimitivesColor"));
-	}
-
-	if (bProducedByPriorPass && Inputs.SceneColor.ViewRect == Inputs.SceneDepth.ViewRect)
-	{
-		EditorPrimitiveDepth = SceneTextures.EditorPrimitiveDepth;
-	}
-	else
-	{
-		EditorPrimitiveDepth = CreateCompositeDepthTexture(GraphBuilder, Extent, NumMSAASamples);
-		//bProducedByPriorPass no longer true as this pass had to create a depth texture for temporal upscaling
-		bProducedByPriorPass = false;
-	}
+	const FViewInfo* EditorView = Context.EditorView;
+	const uint32 NumMSAASamples = EditorPrimitiveColor->Desc.NumSamples;
 	
 	// Substrate data might not be produced in certain case (e.g., path-tracer). In such a case we force generate 
 	// them with a simple clear to please validation.
@@ -296,7 +324,6 @@ FScreenPassTexture AddEditorPrimitivePass(
 		AddClearRenderTargetPass(GraphBuilder, View.SubstrateViewData.SceneData->TopLayerTexture, ClearInfo);
 	}
 
-	// Load the color target if it already exists.
 	const FScreenPassTextureViewport EditorPrimitivesViewport(EditorPrimitiveColor, Inputs.SceneColor.ViewRect);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, EditorPrimitives, "CompositeEditorPrimitives %dx%d MSAA=%d",
@@ -309,36 +336,8 @@ FScreenPassTexture AddEditorPrimitivePass(
 	FScreenPassTexture SceneDepth = Inputs.SceneDepth;
 	FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
 
-	// The editor primitive composition pass is also used when rendering VMI_WIREFRAME in order to use MSAA.
-	// So we need to check whether the editor primitives are enabled inside this function.
-	if (View.Family->EngineShowFlags.CompositeEditorPrimitives || View.Family->EngineShowFlags.MeshEdges)
+	if (View.Family->EngineShowFlags.CompositeEditorPrimitives)
 	{
-		// Populate depth if a prior pass did not already do it.
-		if (!bProducedByPriorPass)
-		{
-			if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
-			{
-				TemporalUpscaleDepthPass(GraphBuilder,
-					*EditorView,
-					Inputs.SceneColor,
-					SceneDepth,
-					SceneDepthJitter);
-			}
-
-			PopulateDepthPass(GraphBuilder,
-				*EditorView,
-				Inputs.SceneColor,
-				SceneDepth,
-				EditorPrimitiveColor,
-				EditorPrimitiveDepth,
-				SceneDepthJitter,
-				NumMSAASamples);
-		}	
-		
-		FScreenPassRenderTarget EditorPrimitiveColorRT(EditorPrimitiveColor, EditorPrimitivesViewport.Rect, ERenderTargetLoadAction::ELoad);
-		FScreenPassRenderTarget EditorPrimitiveDepthRT(EditorPrimitiveDepth, EditorPrimitivesViewport.Rect, ERenderTargetLoadAction::ELoad);
-		ComposeMeshEdges(GraphBuilder, View, EditorPrimitiveColorRT, EditorPrimitiveDepthRT);
-
 		// Draws the editors opaque primitives
 		{
 			FEditorPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FEditorPrimitivesPassParameters>();
@@ -410,7 +409,7 @@ FScreenPassTexture AddEditorPrimitivePass(
 
 		const bool bOpaqueEditorGizmo = View.Family->EngineShowFlags.OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.Wireframe;
 
-		FCompositeEditorPrimitivesPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeEditorPrimitivesPS::FParameters>();
+		FCompositePostProcessPrimitivesPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePostProcessPrimitivesPS::FParameters>();
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		bool bOutputIsMSAA = Output.Texture->Desc.NumSamples > 1;
@@ -452,7 +451,7 @@ FScreenPassTexture AddEditorPrimitivePass(
 			FScreenPassTextureViewport(SceneDepth), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
 		
 		PassParameters->bOpaqueEditorGizmo = bOpaqueEditorGizmo;
-		PassParameters->bCompositeAnyNonNullDepth = bProducedByPriorPass && !View.Family->EngineShowFlags.MeshEdges;
+		PassParameters->bCompositeAnyNonNullDepth = Context.bCompositeAnyNonNullDepth;
 		PassParameters->DepthTextureJitter = SceneDepthJitter;
 		PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
 
@@ -462,12 +461,12 @@ FScreenPassTexture AddEditorPrimitivePass(
 			PassParameters->SampleOffsetArray[i].Y = GetMSAASampleOffsets(NumMSAASamples, i).Y;
 		}
 
-		FCompositeEditorPrimitivesPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FCompositeEditorPrimitivesPS::FSampleCountDimension>(NumMSAASamples);
-		PermutationVector.Set<FCompositeEditorPrimitivesPS::FMSAADontResolve>(bOutputIsMSAA);
-		PermutationVector.Set<FCompositeEditorPrimitivesPS::FWriteDepth>(DepthOutput.IsValid());
+		FCompositePostProcessPrimitivesPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCompositePostProcessPrimitivesPS::FSampleCountDimension>(NumMSAASamples);
+		PermutationVector.Set<FCompositePostProcessPrimitivesPS::FMSAADontResolve>(bOutputIsMSAA);
+		PermutationVector.Set<FCompositePostProcessPrimitivesPS::FWriteDepth>(DepthOutput.IsValid());
 
-		TShaderMapRef<FCompositeEditorPrimitivesPS> PixelShader(View.ShaderMap, PermutationVector);
+		TShaderMapRef<FCompositePostProcessPrimitivesPS> PixelShader(View.ShaderMap, PermutationVector);
 		
 		FRHIDepthStencilState* DepthStencilState = nullptr;
 		if (DepthOutput.IsValid())

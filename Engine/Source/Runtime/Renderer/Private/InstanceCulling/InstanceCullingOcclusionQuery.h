@@ -30,7 +30,7 @@ public:
 	/**
 	* Render object bounding boxes, color-coded based on visibility
 	*/
-	void RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, FSceneTextures& SceneTextures);
+	void RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, const FIntRect& ViewRect, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth);
 
 	/**
 	* Mark blocks of occlusion query buffer entries as visible in all views.

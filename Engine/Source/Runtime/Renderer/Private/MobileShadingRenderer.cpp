@@ -82,6 +82,7 @@
 #include "DistanceFieldLightingShared.h"
 #include "DepthCopy.h"
 #include "SingleLayerWaterRendering.h"
+#include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 
 uint32 GetShadowQuality();
 
@@ -1548,15 +1549,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		{
 			RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures);
 		}
-	
-		if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries
-			&& Scene->InstanceCullingOcclusionQueryRenderer)
-		{
-			for (FViewInfo& View : Views)
-			{
-				Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, SceneTextures);
-			}
-		}
 
 		if (ViewFamily.bResolveScene)
 		{
@@ -1848,7 +1840,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
 		
 #if UE_ENABLE_DEBUG_DRAWING
-		if ((!IsMobileHDR() || bTonemapSubpass) && FSceneRenderer::ShouldCompositeDebugPrimitivesInPostProcess(View))
+		if ((!IsMobileHDR() || bTonemapSubpass) && IsDebugPrimitivePassEnabled(View))
 		{
 			// Draw debug primitives after translucency for LDR as we do not have a post processing pass
 			RenderMobileDebugPrimitives(RHICmdList, View);
@@ -1874,6 +1866,13 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 			RenderMobileCustomResolve(RHICmdList, View, NumMSAASamples, SceneTextures);
 		}
 	});
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene->InstanceCullingOcclusionQueryRenderer)
+	{
+		Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, View.ViewRect, SceneTextures.Color.Resolve, nullptr);
+	}
+#endif
 	
 	// resolve MSAA depth
 	if (!GRHISupportsDepthStencilResolve && !bIsFullDepthPrepassEnabled)

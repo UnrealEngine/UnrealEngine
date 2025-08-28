@@ -318,20 +318,20 @@ void DebugMainPS(
 	case IVS_Hidden:
 		// Definitely invisible due to HZB test.
 		// No occlusion query performed.
-		OutColor = float4(0.1, 0.0, 0.0, 0.0); // red
+		OutColor = float4(1.0, 0.0, 0.0, 0.5); // red
 		break;
 	case IVS_Visible:
 		// Definitely visible due to near plane intersection or other heuristics.
 		// No occlusion query performed.
-		OutColor = float4(0.1, 0.1, 0.0, 0.0); // yellow
+		OutColor = float4(1.0, 1.0, 0.0, 0.5); // yellow
 		break;
 	case IVS_PossiblyVisible:
 		// Visible due to occlusion query.
-		OutColor = float4(0.0, 0.025, 0.0, 0.0); // green
+		OutColor = float4(0.0, 1.0, 0.0, 0.2); // green
 		break;
 	case IVS_Incompatible:
 		// Invisible due to occlusion query.
-		OutColor = float4(0.25, 0.0, 0.25, 0.0); // magenta
+		OutColor = float4(1.0, 0.0, 1.0, 0.5); // magenta
 		break;
 	default:
 		OutColor = (float4)0;
