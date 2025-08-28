@@ -139,6 +139,8 @@ public:
 		, _ScrollBarStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
 		, _PreventThrottling(false)
 		, _WheelScrollMultiplier(GetGlobalScrollAmount())
+		, _ShadowBoxStyle()
+		, _bEnableShadowBoxStyle(false)
 		, _OnItemToString_Debug()
 		, _OnEnteredBadState()
 		, _HandleGamepadEvents(true)
@@ -214,6 +216,10 @@ public:
 		SLATE_ARGUMENT( bool, PreventThrottling )
 
 		SLATE_ARGUMENT( float, WheelScrollMultiplier );
+
+		SLATE_STYLE_ARGUMENT(FScrollBoxStyle, ShadowBoxStyle)
+
+		SLATE_ARGUMENT(bool, bEnableShadowBoxStyle)
 
 		/** Assign this to get more diagnostics from the list view. */
 		SLATE_EVENT(FOnItemToString_Debug, OnItemToString_Debug)
@@ -292,6 +298,9 @@ public:
 		this->bShouldStackHierarchyHeaders = InArgs._ShouldStackHierarchyHeaders;
 
 		this->SetStyle(InArgs._TreeViewStyle);
+
+		this->SetShadowBoxStyle(InArgs._ShadowBoxStyle);
+		this->bShouldUseShadowBoxStyle = InArgs._bEnableShadowBoxStyle;
 
 		this->MaxPinnedItems = InArgs._MaxPinnedItems;
 		this->DefaultMaxPinnedItems = InArgs._MaxPinnedItems;

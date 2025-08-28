@@ -1170,7 +1170,9 @@ TSharedRef<SWidget> SContentBrowser::CreatePathView(const FContentBrowserConfig*
 		.PluginPathFilters(PluginPathFilters)
 		.OwningContentBrowserName(InstanceName)
 		.AllowClassesFolder(Config != nullptr ? Config->bCanShowClasses : true)
-		.CanShowDevelopersFolder(Config != nullptr ? Config->bCanShowDevelopersFolder : true);
+		.CanShowDevelopersFolder(Config != nullptr ? Config->bCanShowDevelopersFolder : true)
+		.ShadowBoxStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBoxNoShadow"))
+		.bEnableShadowBoxStyle(true);
 
 	TSharedRef<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> ViewWidget =
 		SAssignNew(
@@ -1181,7 +1183,9 @@ TSharedRef<SWidget> SContentBrowser::CreatePathView(const FContentBrowserConfig*
 			LegacyContentSourceWidgets->PathViewPtr.ToSharedRef())
 			.Label(FText::FromString(FApp::GetProjectName()))
 			.ExpandedByDefault(true) // The path area, unlike the favorites and collection areas, are expanded by default (unless overridden)
-			.OnExpansionChanged(this, &SContentBrowser::SetPathViewExpanded);
+			.OnExpansionChanged(this, &SContentBrowser::SetPathViewExpanded)
+			.ShadowBoxStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorderNoShadow"))
+			.bEnableShadowBoxStyle(true);
 
 	return ViewWidget;
 }

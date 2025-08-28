@@ -1023,7 +1023,9 @@ void SPathView::Construct( const FArguments& InArgs )
 					  .AllowInvisibleItemSelection(true)
 					  .OnSelectionChanged(this, &SPathView::TreeSelectionChanged)
 					  .OnContextMenuOpening(this, &SPathView::MakePathViewContextMenu)
-					  .ClearSelectionOnClick(false);
+					  .ClearSelectionOnClick(false)
+					  .ShadowBoxStyle(InArgs._ShadowBoxStyle)
+					  .bEnableShadowBoxStyle(InArgs._bEnableShadowBoxStyle);
 
 	SearchPtr = InArgs._ExternalSearch;
 	if (!SearchPtr)

@@ -422,6 +422,7 @@ namespace UE::Editor::ContentBrowser::Private
 						[
 							BodyScrollableWidget->GetScrollWidget()
 						]
+						.Style(InArgs._bEnableShadowBoxStyle ? InArgs._ShadowBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder"))
 					]
 				]
 

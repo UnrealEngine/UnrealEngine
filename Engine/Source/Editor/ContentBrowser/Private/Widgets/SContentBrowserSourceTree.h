@@ -137,6 +137,7 @@ namespace UE::Editor::ContentBrowser::Private
 	public:
 		SLATE_BEGIN_ARGS(SContentBrowserSourceTreeArea)
 			: _IsEmpty(false)
+			, _bEnableShadowBoxStyle(false)
 		{ }
 			/** Label to display in the header, ie. "Favorites" */
 			SLATE_ATTRIBUTE(FText, Label)
@@ -152,6 +153,12 @@ namespace UE::Editor::ContentBrowser::Private
 
 			/** (Optional) default state for area expansion. */
 			SLATE_ARGUMENT(bool, ExpandedByDefault)
+
+			/** (Optional) override for STreeView ScrollBorder style */
+			SLATE_STYLE_ARGUMENT(FScrollBorderStyle, ShadowBoxStyle)
+			
+			/** (Optional) If true, ScrollBorder will use the style set in BodyScrollBorderStyle */
+			SLATE_ARGUMENT(bool, bEnableShadowBoxStyle)
 
 			/** Called when the area is expanded or collapsed */
 			SLATE_EVENT(FOnBooleanValueChanged, OnExpansionChanged)

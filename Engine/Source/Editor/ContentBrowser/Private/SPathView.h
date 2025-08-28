@@ -72,7 +72,8 @@ public:
 	DECLARE_DELEGATE( FOnFrontendPluginFilterChanged );
 
 	SLATE_BEGIN_ARGS( SPathView )
-		: _InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAll)
+		: _bEnableShadowBoxStyle(false)
+		, _InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAll)
 		, _FocusSearchBoxWhenOpened(true)
 		, _ShowTreeTitle(false)
 		, _SearchBarVisibility(EVisibility::Visible)
@@ -90,6 +91,12 @@ public:
 
 		/** Content displayed to the left of the search bar */
 		SLATE_NAMED_SLOT( FArguments, SearchContent )
+
+		/** Shadow box style used for the STreeView if bEnableShadowBoxStyle is true */
+		SLATE_ARGUMENT(const FScrollBoxStyle*, ShadowBoxStyle)
+		
+		/** If true, overriding shadow box style of STreeView is enabled */
+		SLATE_ARGUMENT(bool, bEnableShadowBoxStyle)
 
 		/** Called when a tree paths was selected */
 		SLATE_EVENT( FOnContentBrowserItemSelectionChanged, OnItemSelectionChanged )
