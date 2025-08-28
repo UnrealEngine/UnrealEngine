@@ -7,6 +7,7 @@
 #include "Engine/Texture2D.h"
 #include "Materials/Material.h"
 #include "UIFLocalSettings.h"
+#include "UIFLog.h"
 
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
@@ -169,6 +170,10 @@ UObject* UUIFrameworkImageBlock::ProcessResourceObject()
 				if (BaseMaterial->IsUIMaterial())
 				{
 					Result = ResourceObject;
+				}
+				else
+				{
+					UE_LOG(LogUIFramework, Error, TEXT("Can't use material for material_block %s. The material domain is not set to \"User Interface\""), *GetName(), *BaseMaterial->GetName());
 				}
 			}
 		}
