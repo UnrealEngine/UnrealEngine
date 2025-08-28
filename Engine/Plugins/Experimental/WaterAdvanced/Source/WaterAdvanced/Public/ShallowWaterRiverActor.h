@@ -126,6 +126,9 @@ public:
 	bool bUseCapture = true;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
+	bool bRecursivelyAddAttachedActors = false;
+
+	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> BottomContourLandscapeActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")

@@ -729,6 +729,15 @@ void UShallowWaterRiverComponent::AddActorsToRawArray(const TArray<TSoftObjectPt
 					return true;
 				});
 		}
+		else if (bRecursivelyAddAttachedActors)
+		{
+			TArray<AActor*> Meshes;
+			CurrActorRawPtr->GetAttachedActors(Meshes);
+			for (AActor* AttachedMesh : Meshes)
+			{
+				BottomContourActorsRawPtr.Add(AttachedMesh);
+			}
+		}
 		else
 		{
 			BottomContourActorsRawPtr.Add(CurrActorRawPtr);
