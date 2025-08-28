@@ -3290,6 +3290,12 @@ void UKismetMathLibrary::Quat_EnforceShortestArcWith(FQuat& A, const FQuat& B)
 }
 
 KISMET_MATH_INLINE
+FQuat UKismetMathLibrary::Quat_GetShortestArcWith(const FQuat& A, const FQuat& B)
+{
+	return A.GetShortestArcWith(B);
+}
+
+KISMET_MATH_INLINE
 FVector UKismetMathLibrary::Quat_Euler(const FQuat& Q)
 {
 	return Q.Euler();
@@ -3398,6 +3404,18 @@ KISMET_MATH_INLINE
 FRotator UKismetMathLibrary::Quat_Rotator(const FQuat& Q)
 {
 	return Q.Rotator();
+}
+
+KISMET_MATH_INLINE
+FVector UKismetMathLibrary::Quat_ToRotationVector(const FQuat& Q)
+{
+	return FMath::RadiansToDegrees(Q.ToRotationVector());
+}
+
+KISMET_MATH_INLINE
+FQuat UKismetMathLibrary::Quat_MakeFromRotationVector(const FVector& V)
+{
+	return FQuat::MakeFromRotationVector(FMath::DegreesToRadians(V));
 }
 
 KISMET_MATH_INLINE

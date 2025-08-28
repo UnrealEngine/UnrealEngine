@@ -2813,6 +2813,10 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Ensure Shortest Arc To (Quat)", ScriptMethod = "EnsureShortestArcTo"), Category = "Math|Quat")
 	static UE_INL_API void Quat_EnforceShortestArcWith(UPARAM(ref) FQuat& A, const FQuat& B);
 
+	/** Returns the version of this quaternion that represents the shortest rotation angle to the other quaternion */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Get Shortest Arc To (Quat)", ScriptMethod = "GetShortestArcTo"), Category = "Math|Quat")
+	static UE_INL_API FQuat Quat_GetShortestArcWith(const FQuat& A, const FQuat& B);
+
 	/**	Convert a Quaternion into floating-point Euler angles (in degrees). */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Euler (Quat)", ScriptMethod = "Euler"), Category = "Math|Quat")
 	static UE_INL_API FVector Quat_Euler(const FQuat& Q);
@@ -2825,7 +2829,7 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Exp (Quat)", ScriptMethod = "Exp"), Category = "Math|Quat")
 	static UE_INL_API FQuat Quat_Exp(const FQuat& Q);
 
-	/** Get the angle of this quaternion */
+	/** Get the angle of this quaternion in radians */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Angle (Quat)", ScriptMethod = "GetAngle"), Category = "Math|Quat")
 	static UE_INL_API float Quat_GetAngle(const FQuat& Q);
 
@@ -2916,6 +2920,22 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	/** Converts to Quaternion representation of this Rotator. */
 	UFUNCTION(BlueprintPure, meta=(DisplayName = "ToQuaternion (Rotator)", CompactNodeTitle = "->", ScriptMethod = "Quaternion", Keywords="cast convert", BlueprintAutocast), Category="Math|Conversions")
 	static UE_INL_API FQuat Conv_RotatorToQuaternion(FRotator InRot);
+
+	/**
+	 * Get the rotation vector corresponding to this quaternion. 
+	 * The direction of the vector represents the rotation axis, 
+	 * and the magnitude the angle in degrees.
+	 */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Rotation Vector (Quat)", ScriptMethod = "ToRotationVector"), Category = "Math|Quat")
+	static UE_INL_API FVector Quat_ToRotationVector(const FQuat& Q);
+
+	/**
+	 * Constructs a quaternion corresponding to the rotation vector. 
+	 * The direction of the vector represents the rotation axis, 
+	 * and the magnitude the angle in degrees.
+	 */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Make from Rotation Vector (Quat)", ScriptMethod = "MakeFromRotationVector"), Category = "Math|Quat")
+	static UE_INL_API FQuat Quat_MakeFromRotationVector(const FVector& V);
 
 	/**
 	 * Get the length of the quaternion.
