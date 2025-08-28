@@ -87,6 +87,15 @@ void URigVMBlueprint::BeginDestroy()
 	Clear();
 }
 
+void URigVMBlueprint::UpdateSupportedEventNames()
+{
+	SupportedEventNames.Reset();
+	if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultsObject()))
+	{
+		SupportedEventNames = CDO->GetSupportedEvents();
+	}
+}
+
 UObject* URigVMBlueprint::GetDefaultsObject()
 {
 	if (GeneratedClass)

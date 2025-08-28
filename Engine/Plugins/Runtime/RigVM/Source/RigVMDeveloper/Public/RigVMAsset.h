@@ -396,7 +396,8 @@ protected:
 	virtual bool& IsReferencedObjectPathsStored() = 0;
 	virtual void SetReferencedObjectPathsStored(bool bValue) { IsReferencedObjectPathsStored() = bValue; }
 	virtual TArray<FSoftObjectPath>& GetReferencedObjectPaths() = 0;
-	virtual TArray<FName>& GetSupportedEventNames() = 0;
+	virtual TArray<FName> GetSupportedEventNames() = 0;
+	virtual void UpdateSupportedEventNames() = 0;
 	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() = 0;
 	virtual void NotifyGraphRenamedSuper(class UEdGraph* Graph, FName OldName, FName NewName) = 0;
 	virtual URigVMHost* CreateRigVMHostSuper(UObject* InOuter) = 0;

@@ -1136,12 +1136,7 @@ void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	GetRigVMClient()->PreSave(ObjectSaveContext);
 
-	GetSupportedEventNames().Reset();
-	if (URigVM* VM = GetVM(true))
-	{
-		GetSupportedEventNames() = VM->GetEntryNames();
-	}
-	
+	UpdateSupportedEventNames();
 	if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = GetRigVMClientHost()->GetRigVMGraphFunctionHost())
 	{
 		FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore();

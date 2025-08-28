@@ -147,7 +147,8 @@ protected:
 	virtual TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() override { return FunctionGraphs; }
 	virtual bool& IsReferencedObjectPathsStored() override { return ReferencedObjectPathsStored; }
 	virtual TArray<FSoftObjectPath>& GetReferencedObjectPaths() override { return ReferencedObjectPaths; }
-	virtual TArray<FName>& GetSupportedEventNames() override { return SupportedEventNames; }
+	virtual TArray<FName> GetSupportedEventNames() override { return SupportedEventNames; }
+	virtual void UpdateSupportedEventNames() override;
 	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() override { return FunctionReferenceNodeData; }
 	virtual void NotifyGraphRenamedSuper(class UEdGraph* Graph, FName OldName, FName NewName) override { UBlueprint::NotifyGraphRenamed(Graph, OldName, NewName); }
 	virtual UObject* GetDefaultsObject() override;
