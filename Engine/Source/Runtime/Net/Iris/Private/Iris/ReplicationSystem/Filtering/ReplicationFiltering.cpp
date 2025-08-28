@@ -1454,11 +1454,13 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 					continue;
 				}
 
-				FNetObjectFilteringParams FilteringParams;
-				FilteringParams.OutAllowedObjects = AllowedObjects;
-				FilteringParams.FilteringInfos = MakeArrayView(NetObjectFilteringInfos);
-				FilteringParams.ConnectionId = ConnId;
-				FilteringParams.View = Connections->GetReplicationView(ConnId);
+				FNetObjectFilteringParams FilteringParams{
+					.OutAllowedObjects = AllowedObjects,
+					.FilteringInfos = MakeArrayView(NetObjectFilteringInfos),
+					.StateBuffers = nullptr,
+					.ConnectionId = ConnId,
+					.View = Connections->GetReplicationView(ConnId),
+					.GroupFilteredOutObjects = ReplicationSystem->GetReplicationSystemInternal()->GetFiltering().GetGroupFilteredOutObjects(ConnId)};
 
 				// Execute the filter here
 				Info.Filter->Filter(FilteringParams);

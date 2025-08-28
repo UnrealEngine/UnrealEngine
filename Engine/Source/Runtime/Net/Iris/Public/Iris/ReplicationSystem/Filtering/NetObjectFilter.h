@@ -69,6 +69,9 @@ struct FNetObjectFilteringParams
 
 	/** The view associated with the connection and its sub-connections that objects are filtered for. */
 	UE::Net::FReplicationView View;
+
+	/** List of objects that have been filtered out by groups for the ConnectionId */
+	const UE::Net::FNetBitArrayView GroupFilteredOutObjects;
 };
 
 /**
