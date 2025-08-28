@@ -480,12 +480,18 @@ public:
     CFunction* _ArrayCallOp{nullptr};
     CFunction* _ArrayRefCallOp{nullptr};
 
-    CFunction* _MapRefCallOp{nullptr};
+    CFunction* _MapRefCallOp0{nullptr};
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    CFunction* _MapRefCallOp1{nullptr};
+#endif
     CFunction* _MapLength{nullptr};
     CFunction* _MapConcatenateMaps{nullptr};
 
     CFunction* _WeakMapCallOp{nullptr};
-    CFunction* _WeakMapRefCallOp{nullptr};
+    CFunction* _WeakMapRefCallOp0{nullptr};
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    CFunction* _WeakMapRefCallOp1{nullptr};
+#endif
     CFunction* _WeakMapOp{nullptr};
 
     CFunction* _LogicQueryOp{nullptr};

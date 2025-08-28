@@ -862,19 +862,32 @@ const CTypeBase* CExprPointerToReference::GetResultType(const CSemanticProgram& 
 {
     const CTypeBase* Result = Program.GetDefaultUnknownType();
 
-    if (Operand())
+    if (!Operand())
     {
-        const CTypeBase* OperandResultType = Operand()->GetResultType(Program);
-
-        if (const CPointerType* OperandPointerType = OperandResultType ? OperandResultType->GetNormalType().AsNullable<CPointerType>() : nullptr)
-        {
-            Result = &const_cast<CSemanticProgram&>(Program).GetOrCreateReferenceType(
-                OperandPointerType->NegativeValueType(),
-                OperandPointerType->PositiveValueType());
-        }
+        return Result;
     }
-
-    return Result;
+    const CTypeBase* OperandResultType = Operand()->GetResultType(Program);
+    if (!OperandResultType)
+    {
+        return Result;
+    }
+    const CPointerType* OperandPointerType = OperandResultType->GetNormalType().AsNullable<CPointerType>();
+    if (!OperandPointerType)
+    {
+        return Result;
+    }
+    const CTypeBase* NegativeValueType;
+    if (_bWritable)
+    {
+        NegativeValueType = OperandPointerType->NegativeValueType();
+    }
+    else
+    {
+        NegativeValueType = &Program._falseType;
+    }
+    return &const_cast<CSemanticProgram&>(Program).GetOrCreateReferenceType(
+        NegativeValueType,
+        OperandPointerType->PositiveValueType());
 }
 
 //=======================================================================================

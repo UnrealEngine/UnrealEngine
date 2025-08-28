@@ -1377,31 +1377,65 @@ void CSemanticProgram::PopulateCoreAPI()
     // Map generics
     //
     {
-        _MapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
-        TSRef<CTypeVariable> KeyType = _MapRefCallOp->CreateTypeVariable(
+        // tuple(ref([t]u, [comparable]v), t) -> ref(u, v)
+        _MapRefCallOp0 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> KeyType = _MapRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("t"),
             &ComparableSubtypeType,
             &ComparableSubtypeType);
-        TSRef<CTypeVariable> ValueType = _MapRefCallOp->CreateTypeVariable(
+        TSRef<CTypeVariable> ValueNegativeType = _MapRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("u"),
             _typeType,
             _typeType);
-        CMapType& MapType = GetOrCreateMapType(KeyType.Get(), ValueType.Get());
-        CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapType, &MapType);
+        TSRef<CTypeVariable> ValuePositiveType = _MapRefCallOp0->CreateTypeVariable(
+            _Symbols->AddChecked("v"),
+            _typeType,
+            _typeType);
+        CMapType& MapNegativeType = GetOrCreateMapType(KeyType.Get(), ValueNegativeType.Get());
+        CMapType& MapPositiveType = GetOrCreateMapType(&_comparableType, ValuePositiveType.Get());
+        CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapNegativeType, &MapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
-            GetOrCreateReferenceType(ValueType.Get(), ValueType.Get()),
+            GetOrCreateReferenceType(ValueNegativeType.Get(), ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
-            {KeyType.Get(), ValueType.Get()},
+            {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
-        _MapRefCallOp->_NegativeType = &FunctionType;
-        _MapRefCallOp->_Signature = SSignature(FunctionType, {
-            _MapRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
-            _MapRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())
+        _MapRefCallOp0->_NegativeType = &FunctionType;
+        _MapRefCallOp0->_Signature = SSignature(FunctionType, {
+            _MapRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
+            _MapRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())
         });
-        _MapRefCallOp->SetAccessLevel({SAccessLevel::EKind::Public});
-        _MapRefCallOp->AddAttributeClass(_intrinsicClass);
+        _MapRefCallOp0->SetAccessLevel({SAccessLevel::EKind::Public});
+        _MapRefCallOp0->AddAttributeClass(_intrinsicClass);
     }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    {
+        // tuple(ref([false]false, [comparable]v), comparable) -> ref(false, v)
+        _MapRefCallOp1 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> ValuePositiveType = _MapRefCallOp1->CreateTypeVariable(
+            _Symbols->AddChecked("v"),
+            _typeType,
+            _typeType);
+        CMapType& MapNegativeType = GetOrCreateMapType(&_falseType, &_falseType);
+        CMapType& MapPositiveType = GetOrCreateMapType(&_comparableType, ValuePositiveType.Get());
+        CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapNegativeType, &MapPositiveType);
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            GetOrCreateTupleType({&MapReferenceType, &_comparableType}),
+            GetOrCreateReferenceType(&_falseType, ValuePositiveType.Get()),
+            ConvergesReadsDecidesPredictsEffectSet,
+            {ValuePositiveType.Get()},
+            true);
+        _MapRefCallOp1->_NegativeType = &FunctionType;
+        _MapRefCallOp1->_Signature = SSignature(FunctionType, {
+            _MapRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
+            _MapRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Key"), &_comparableType)
+        });
+        _MapRefCallOp1->SetAccessLevel({SAccessLevel::EKind::Public});
+        _MapRefCallOp1->AddAttributeClass(_intrinsicClass);
+        _MapRefCallOp1->_LowerIdenticalFunction = _MapRefCallOp0;
+    }
+#endif
 
     {
         _MapLength = CreateIntrinsicFunction(
@@ -1441,6 +1475,13 @@ void CSemanticProgram::PopulateCoreAPI()
     // Weak map generics
     //
     {
+        // TODO
+        // Ideally
+        // tuple([comparable]u, comparable) -> u
+        // except the intrinsic doesn't unbox the comparable key, and the
+        // actual type of
+        // tuple(t[u], t) -> u
+        // often avoids boxing.  This doesn't matter for the new VM.
         _WeakMapCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _WeakMapCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
@@ -1466,37 +1507,72 @@ void CSemanticProgram::PopulateCoreAPI()
     }
 
     {
-        _WeakMapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
-        TSRef<CTypeVariable> KeyType = _WeakMapRefCallOp->CreateTypeVariable(
+        // tuple(ref(weak_map(t, u), weak_map(comparable, v)), t) -> ref(u, v)
+        _WeakMapRefCallOp0 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> KeyType = _WeakMapRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("t"),
             &ComparableSubtypeType,
             &ComparableSubtypeType);
-        TSRef<CTypeVariable> ValueType = _WeakMapRefCallOp->CreateTypeVariable(
+        TSRef<CTypeVariable> ValueNegativeType = _WeakMapRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("u"),
             _typeType,
             _typeType);
-        CMapType& MapType = GetOrCreateWeakMapType(*KeyType, *ValueType);
-        CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapType, &MapType);
+        TSRef<CTypeVariable> ValuePositiveType = _WeakMapRefCallOp0->CreateTypeVariable(
+            _Symbols->AddChecked("v"),
+            _typeType,
+            _typeType);
+        CMapType& WeakMapNegativeType = GetOrCreateWeakMapType(*KeyType, *ValueNegativeType);
+        CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(_comparableType, *ValuePositiveType);
+        CReferenceType& WeakMapReferenceType = GetOrCreateReferenceType(&WeakMapNegativeType, &WeakMapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
-            GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
-            GetOrCreateReferenceType(ValueType.Get(), ValueType.Get()),
+            GetOrCreateTupleType({&WeakMapReferenceType, KeyType.Get()}),
+            GetOrCreateReferenceType(ValueNegativeType.Get(), ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
-            {KeyType.Get(), ValueType.Get()},
+            {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
-        _WeakMapRefCallOp->_NegativeType = &FunctionType;
-        _WeakMapRefCallOp->_Signature = SSignature(FunctionType, {
-            _WeakMapRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
-            _WeakMapRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())});
-        _WeakMapRefCallOp->SetAccessLevel({SAccessLevel::EKind::Public});
-        _WeakMapRefCallOp->AddAttributeClass(_intrinsicClass);
+        _WeakMapRefCallOp0->_NegativeType = &FunctionType;
+        _WeakMapRefCallOp0->_Signature = SSignature(FunctionType, {
+            _WeakMapRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Map"), &WeakMapReferenceType),
+            _WeakMapRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())
+        });
+        _WeakMapRefCallOp0->SetAccessLevel({ SAccessLevel::EKind::Public });
+        _WeakMapRefCallOp0->AddAttributeClass(_intrinsicClass);
     }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    {
+        // tuple(ref(weak_map(false, false), weak_map(comparable, v)), comparable) -> ref(false, v)
+        _WeakMapRefCallOp1 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> ValuePositiveType = _WeakMapRefCallOp1->CreateTypeVariable(
+            _Symbols->AddChecked("v"),
+            _typeType,
+            _typeType);
+        CMapType& WeakMapNegativeType = GetOrCreateWeakMapType(_falseType, _falseType);
+        CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(_comparableType, *ValuePositiveType);
+        CReferenceType& WeakMapReferenceType = GetOrCreateReferenceType(&WeakMapNegativeType, &WeakMapPositiveType);
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            GetOrCreateTupleType({&WeakMapReferenceType, &_comparableType}),
+            GetOrCreateReferenceType(&_falseType, ValuePositiveType.Get()),
+            ConvergesReadsDecidesPredictsEffectSet,
+            {ValuePositiveType.Get()},
+            true);
+        _WeakMapRefCallOp1->_NegativeType = &FunctionType;
+        _WeakMapRefCallOp1->_Signature = SSignature(FunctionType, {
+            _WeakMapRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Map"), &WeakMapReferenceType),
+            _WeakMapRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Key"), &_comparableType)
+        });
+        _WeakMapRefCallOp1->SetAccessLevel({ SAccessLevel::EKind::Public });
+        _WeakMapRefCallOp1->AddAttributeClass(_intrinsicClass);
+        _WeakMapRefCallOp1->_LowerIdenticalFunction = _WeakMapRefCallOp0;
+    }
+#endif
 
     {
         // @code
         // weak_map(t:subtype(comparable), u:type) := intrinsic{}
         // @endcode
         _WeakMapOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._FuncNameWeakMap);
-        
+
         auto [ExplicitKeyType, KeyType, NegativeKeyType] = CreateExplicitTypeParam(
             _WeakMapOp,
             _Symbols->AddChecked("KeyType"),

@@ -1535,8 +1535,6 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase&);
 }
-
-
 }  // namespace uLang
 
 #undef UE_API

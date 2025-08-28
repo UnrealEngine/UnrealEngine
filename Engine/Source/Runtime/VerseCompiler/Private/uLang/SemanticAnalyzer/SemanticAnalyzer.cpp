@@ -10916,7 +10916,7 @@ private:
     //-------------------------------------------------------------------------------------------------
     struct SOverload
     {
-        const CDefinition* _Definition;
+        const CFunction* _Definition;
         const TArray<SInstantiatedTypeVariable> _InstantiatedTypeVariables;
         const CFunctionType* _FunctionType;
         const CTypeBase* _NegativeReturnType;
@@ -10995,26 +10995,6 @@ private:
             StringBuilder.Append(DescribeAmbiguousDefinition(*Definition));
         }
         return StringBuilder.MoveToString();
-    }
-
-    //-------------------------------------------------------------------------------------------------
-    template<typename Allocator>
-    static CUTF8String FormatOverloadList(const TArrayG<const CDefinition*, Allocator>& Definitions)
-    {
-        TArrayG<SOverload, Allocator> Overloads;
-        Overloads.Reserve(Definitions.Num());
-        for (const CDefinition* Definition : Definitions)
-        {
-            if (const CFunction* Function = Definition->AsNullable<CFunction>())
-            {
-                Overloads.Add(SOverload{Function, {}, Function->_Signature.GetFunctionType(), nullptr});
-            }
-            else
-            {
-                Overloads.Add(SOverload{Definition, {}, nullptr, nullptr});
-            }
-        }
-        return FormatOverloadList(Overloads);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -11442,7 +11422,7 @@ private:
         {
             return false;
         }
-        if (Class._ConstructorEffects != EffectSets::Computes)
+        if (Class._GeneralizedClass->_ConstructorEffects != EffectSets::Computes)
         {
             return false;
         }
@@ -11453,7 +11433,7 @@ private:
     {
         if (const CReferenceType* ReferenceType = Type.AsNullable<CReferenceType>())
         {
-            return IsDeeplyMutable(ReferenceType->PositiveValueType());
+            return IsDeeplyMutable(ReferenceType->NegativeValueType());
         }
         if (const CClass* Class = Type.AsNullable<CClass>())
         {
@@ -11735,25 +11715,13 @@ private:
             if (DataDefinition->IsVar())
             {
                 TSRef<CExpressionBase> IdentifierData = Result;
-                Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result)));
-
                 if (ExprCtx.SetContext == InSetContext && !DataDefinition->IsVarWritableFrom(*_Context._Scope))
                 {
-                    TSRef<CExpressionBase> PointerToReference = Result;
-                    Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
-                    EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
-                    {
-                        if (DataDefinition->GetType())
-                        {
-                            const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
-                            const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
-                            Result->SetResultType(DataPointerType.PositiveValueType());
-                        }
-                        else
-                        {
-                            Result->SetResultType(_Program->GetDefaultUnknownType());
-                        }
-                    });
+                    Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ false));
+                }
+                else
+                {
+                    Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ true));
                 }
 
                 if (ExprCtx.SetContext == NotInSetContext)
@@ -12246,10 +12214,6 @@ private:
                         NegativeArrayType = &_Program->GetOrCreateReferenceType(PositiveArrayType, NegativeArrayType);
                     }
                     AssertConstrain(ContextResultType, NegativeArrayType);
-                    if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
-                    {
-                        Context = Move(DecayedContext);
-                    }
                     // HACK: make the postfix dot operators work for arrays and maps without exposing too much postfix dot operator power to abuse.
                     CSymbol PostfixOperatorName = VerifyAddSymbol(Identifier, CUTF8String("operator'array.%s'", Identifier._Symbol.AsCString()));
                     Definitions = _Program->_VerseModule->ResolveDefinition(PostfixOperatorName);
@@ -12268,10 +12232,6 @@ private:
                         NegativeMapType = &_Program->GetOrCreateReferenceType(PositiveMapType, NegativeMapType);
                     }
                     AssertConstrain(ContextResultType, NegativeMapType);
-                    if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
-                    {
-                        Context = Move(DecayedContext);
-                    }
                     // HACK: make the postfix dot operators work for arrays and maps without exposing too much postfix dot operator power to abuse.
                     CSymbol PostfixOperatorName = VerifyAddSymbol(Identifier, CUTF8String("operator'map.%s'", Identifier._Symbol.AsCString()));
                     Definitions = _Program->_VerseModule->ResolveDefinition(PostfixOperatorName);
@@ -12280,33 +12240,59 @@ private:
                 else
                 {
                     CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(Identifier._Symbol, EMemberOrigin::InheritedOrOriginal, SimplifiedQualifier, _Context._Package));
-                    for (const SResolvedDefinition& ResolvedDefn : Definitions)
+                    for (auto&& [ResolvedDefinition, _] : Definitions)
                     {
-                        const CTypeBase* PositiveScopeType = ResolvedDefn._Definition->_EnclosingScope.ScopeAsType();
+                        const CTypeBase* PositiveScopeType = ResolvedDefinition->_EnclosingScope.ScopeAsType();
                         if (!PositiveScopeType)
                         {
                             continue;
                         }
                         const CNormalType& PositiveNormalScopeType = PositiveScopeType->GetNormalType();
-                        const CTypeBase* NegativeScopeType;
-                        if (const CClass* PositiveScopeClass = PositiveNormalScopeType.AsNullable<CClass>())
+
+                        const CNormalType* NegativeNormalScopeType;
+
+                        if (ContextReferenceType)
                         {
-                            NegativeScopeType = PositiveScopeClass->_NegativeClass;
-                        }
-                        else if (const CInterface* PositiveScopeInterface = PositiveNormalScopeType.AsNullable<CInterface>())
-                        {
-                            NegativeScopeType = PositiveScopeInterface->_NegativeInterface;
+                            SmallDefinitionArray NegativeDefinitions = ContextReferenceType->NegativeValueType()->GetNormalType().FindInstanceMember(
+                                Identifier._Symbol,
+                                EMemberOrigin::InheritedOrOriginal,
+                                SimplifiedQualifier,
+                                _Context._Package);
+                            auto EqualsResolvedPrototypeDefinition = [&](const CDefinition* NegativeDefinition) {
+                                return NegativeDefinition->GetPrototypeDefinition() == ResolvedDefinition->GetPrototypeDefinition();
+                            };
+                            if (CDefinition** NegativeDefinition = NegativeDefinitions.FindByPredicate(EqualsResolvedPrototypeDefinition))
+                            {
+                                const CTypeBase* NegativeScopeType = (*NegativeDefinition)->_EnclosingScope.ScopeAsType();
+                                ULANG_ASSERT(NegativeScopeType);
+                                NegativeNormalScopeType = &NegativeScopeType->GetNormalType();
+                            }
+                            else
+                            {
+                                NegativeNormalScopeType = &_Program->_falseType;
+                            }
                         }
                         else
                         {
-                            NegativeScopeType = PositiveScopeType;
+                            NegativeNormalScopeType = &PositiveNormalScopeType;
                         }
+
+                        if (const CClass* PositiveScopeClass = NegativeNormalScopeType->AsNullable<CClass>())
+                        {
+                            NegativeNormalScopeType = PositiveScopeClass->_NegativeClass;
+                        }
+                        else if (const CInterface* PositiveScopeInterface = NegativeNormalScopeType->AsNullable<CInterface>())
+                        {
+                            NegativeNormalScopeType = PositiveScopeInterface->_NegativeInterface;
+                        }
+
                         if (ContextReferenceType)
                         {
-                            NegativeScopeType = &_Program->GetOrCreateReferenceType(PositiveScopeType, NegativeScopeType);
+                            NegativeNormalScopeType = &_Program->GetOrCreateReferenceType(&PositiveNormalScopeType, NegativeNormalScopeType);
                         }
+
                         // Do not use `AssertConstrain`.  When `Constrain` fails, an error has already been issued.
-                        Constrain(ContextResultType, NegativeScopeType);
+                        (void)Constrain(ContextResultType, NegativeNormalScopeType);
                     }
                     if (ExprCtx.ResultContext == ResultIsCalled)
                     {
@@ -12317,18 +12303,17 @@ private:
 
                         if (Definitions.IsEmpty())
                         {
-                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &SimplifiedQualifier](const CLogicalScope& LogicalScope)
+                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &SimplifiedQualifier](const CLogicalScope& LogicalScope) {
+                                if (LogicalScope.GetKind() != CScope::EKind::Module)
                                 {
-                                    if (LogicalScope.GetKind() != CScope::EKind::Module)
-                                    {
-                                        return EVisitResult::Continue;
-                                    }
-                                    else
-                                    {
-                                        OutOfScopeDefinitions = LogicalScope.ResolveDefinition(ExtensionName, SimplifiedQualifier, _Context._Package);
-                                        return OutOfScopeDefinitions.Num() ? EVisitResult::Stop : EVisitResult::Continue;
-                                    }
-                                });
+                                    return EVisitResult::Continue;
+                                }
+                                else
+                                {
+                                    OutOfScopeDefinitions = LogicalScope.ResolveDefinition(ExtensionName, SimplifiedQualifier, _Context._Package);
+                                    return OutOfScopeDefinitions.Num() ? EVisitResult::Stop : EVisitResult::Continue;
+                                }
+                            });
                         }
                     }
                 }
@@ -13488,33 +13473,38 @@ private:
         const CTypeBase* ExtensionArgumentsType,
         TArrayG<SOverload, TInlineElementAllocator<4>>& ResolvedOverloads)
     {
+        TSet<const CFunction*> OverloadSet;
         // Gather the list of overloads that match the provided arguments.
         for (const CFunction* OverloadedFunction : FunctionOverloads)
         {
             auto [OverloadedInstTypeVariables, OverloadedFunctionType, OverloadedNegativeReturnType] = Instantiate(*OverloadedFunction);
+            if (!OverloadedFunctionType)
+            {
+                continue;
+            }
+            const CTypeBase* Type1;
             if (!ExtensionArgumentsType || OverloadedFunction->_ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::Function)
             {
-                if (OverloadedFunctionType && Matches(&ArgumentsType, &OverloadedFunctionType->GetParamsType()))
-                {
-                    ResolvedOverloads.Add(SOverload{
-                        OverloadedFunction,
-                        OverloadedInstTypeVariables,
-                        OverloadedFunctionType,
-                        OverloadedNegativeReturnType });
-                }
+                Type1 = &ArgumentsType;
             }
             else
             {
-                if (OverloadedFunctionType && Matches(ExtensionArgumentsType, &OverloadedFunctionType->GetParamsType()))
-                {
-                    ResolvedOverloads.Add(SOverload{
-                        OverloadedFunction,
-                        OverloadedInstTypeVariables,
-                        OverloadedFunctionType,
-                        OverloadedNegativeReturnType });
-                }
+                Type1 = ExtensionArgumentsType;
+            }
+            const CTypeBase* Type2 = &OverloadedFunctionType->GetParamsType();
+            if (OverloadedFunctionType && Matches(Type1, Type2))
+            {
+                OverloadSet.Insert(OverloadedFunction);
+                ResolvedOverloads.Add(SOverload{
+                    OverloadedFunction,
+                    OverloadedInstTypeVariables,
+                    OverloadedFunctionType,
+                    OverloadedNegativeReturnType});
             }
         }
+        ResolvedOverloads.RemoveAllSwap([&](const SOverload& ResolvedOverload) {
+            return OverloadSet.Contains(ResolvedOverload._Definition->_LowerIdenticalFunction);
+        });
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -19762,6 +19752,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    [[nodiscard]]
     bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2)
     {
         return SemanticTypeUtils::Constrain(Type1, Type2, _Context._Package->_UploadedAtFNVersion);

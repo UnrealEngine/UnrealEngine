@@ -1992,7 +1992,11 @@ public:
 class CExprPointerToReference : public CExprUnaryOp
 {
 public:
-    CExprPointerToReference(TSRef<CExpressionBase>&& Variable) : CExprUnaryOp(Move(Variable)) {}
+    CExprPointerToReference(TSRef<CExpressionBase>&& Variable, bool bWritable = true)
+        : CExprUnaryOp(Move(Variable))
+        , _bWritable(bWritable)
+    {
+    }
 
     //~ Begin CExpressionBase interface
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
@@ -2001,6 +2005,9 @@ public:
     UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     //~ End CExpressionBase interface
+
+private:
+    bool _bWritable;
 };
 
 /**
