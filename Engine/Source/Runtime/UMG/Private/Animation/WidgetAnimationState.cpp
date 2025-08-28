@@ -532,12 +532,23 @@ void FWidgetAnimationState::Play(const FWidgetAnimationStatePlayParams& PlayPara
 	TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
 	if (Runner)
 	{
-		const FMovieSceneContext FirstContext = PlaybackManager.UpdateAtCurrentTime();
-		Runner->QueueUpdate(
-				FirstContext, 
+		// Generate a full context for this start using Update rather than UpdateAtCurrentTime.
+		// This is so we update the 'previous' time to the start time so we don't evaluate it again during our first tick
+		FMovieScenePlaybackManager::FContexts StartContexts;
+		PlaybackManager.Update(0, StartContexts);
+
+		// We should just have a single context
+		ensure(StartContexts.Num() == 1);
+		if (StartContexts.Num() > 0)
+		{
+			FMovieSceneContext& FirstContext(StartContexts[0]);
+
+			Runner->QueueUpdate(
+				FirstContext,
 				SharedPlaybackState->GetRootInstanceHandle(),
 				FSimpleDelegate::CreateSP(this, &FWidgetAnimationState::OnBegunPlay),
 				ERunnerUpdateFlags::Flush);
+		}
 	}
 
 #if !NO_LOGGING

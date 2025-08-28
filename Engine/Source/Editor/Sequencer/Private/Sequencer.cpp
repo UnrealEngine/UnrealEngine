@@ -3328,7 +3328,7 @@ void FSequencer::UpdatePlaybackRange()
 		}
 
 		// When the playback range is determined by the section bounds, don't mark the change in the playback range otherwise the scene will be marked dirty
-		if (!NewBounds.IsDegenerate())
+		if (!NewBounds.IsDegenerate() && !NewBounds.IsEmpty())
 		{
 			// Playback ranges should always have exclusive upper bounds
 			if (NewBounds.GetUpperBound().IsInclusive())
