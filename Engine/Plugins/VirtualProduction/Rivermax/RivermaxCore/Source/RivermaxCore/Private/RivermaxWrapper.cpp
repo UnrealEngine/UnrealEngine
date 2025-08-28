@@ -18,7 +18,6 @@ namespace UE::RivermaxCore::Private
 
         FunctionList->rmx_get_version_numbers = reinterpret_cast<PFNRMX_GET_VERSION_NUMBERS>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_get_version_numbers_v1")));
         FunctionList->rmx_get_version_string = reinterpret_cast<PFNRMX_GET_VERSION_STRING>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_get_version_string_v1")));
-        FunctionList->rmx_mark_cpu_for_affinity = reinterpret_cast<PFNRMX_MARK_CPU_FOR_AFFINITY>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_mark_cpu_for_affinity")));
         FunctionList->rmx_set_cpu_affinity = reinterpret_cast<PFNRMX_SET_CPU_AFFINITY>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_cpu_affinity_v1")));
         FunctionList->rmx_enable_system_signal_handling = reinterpret_cast<PFNRMX_ENABLE_SYSTEM_SIGNAL_HANDLING>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_enable_system_signal_handling_v1")));
         FunctionList->rmx_init_lib_param = reinterpret_cast<PFNRMX_INIT_LIB_PARAM>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init_lib_param_v1")));
@@ -27,7 +26,6 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_set_lib_param_forced = reinterpret_cast<PFNRMX_SET_LIB_PARAM_FORCED>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_lib_param_forced_v1")));
         FunctionList->rmx_apply_lib_param = reinterpret_cast<PFNRMX_APPLY_LIB_PARAM>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_apply_lib_param_v1")));
         FunctionList->_rmx_init = reinterpret_cast<PFN_RMX_INIT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("_rmx_init")));
-        FunctionList->rmx_init = reinterpret_cast<PFNRMX_INIT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init")));
         FunctionList->rmx_cleanup = reinterpret_cast<PFNRMX_CLEANUP>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_cleanup_v1")));
         FunctionList->rmx_get_device_list = reinterpret_cast<PFNRMX_GET_DEVICE_LIST>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_get_device_list_v1")));
         FunctionList->rmx_free_device_list = reinterpret_cast<PFNRMX_FREE_DEVICE_LIST>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_free_device_list_v1")));
@@ -40,13 +38,7 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_get_device_id = reinterpret_cast<PFNRMX_GET_DEVICE_ID>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_get_device_id_v1")));
         FunctionList->rmx_get_device_serial_number = reinterpret_cast<PFNRMX_GET_DEVICE_SERIAL_NUMBER>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_get_device_serial_number_v1")));
         FunctionList->rmx_retrieve_device_iface = reinterpret_cast<PFNRMX_RETRIEVE_DEVICE_IFACE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_retrieve_device_iface_v1")));
-        FunctionList->rmx_retrieve_device_iface_ipv4 = reinterpret_cast<PFNRMX_RETRIEVE_DEVICE_IFACE_IPV4>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_retrieve_device_iface_ipv4")));
-        FunctionList->rmx_clear_device_capabilities_enquiry = reinterpret_cast<PFNRMX_CLEAR_DEVICE_CAPABILITIES_ENQUIRY>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_clear_device_capabilities_enquiry_v1")));
-        FunctionList->rmx_mark_device_capability_for_enquiry = reinterpret_cast<PFNRMX_MARK_DEVICE_CAPABILITY_FOR_ENQUIRY>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_mark_device_capability_for_enquiry")));
         FunctionList->rmx_enquire_device_capabilities = reinterpret_cast<PFNRMX_ENQUIRE_DEVICE_CAPABILITIES>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_enquire_device_capabilities_v1")));
-        FunctionList->rmx_is_device_capability_supported = reinterpret_cast<PFNRMX_IS_DEVICE_CAPABILITY_SUPPORTED>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_is_device_capability_supported")));
-        FunctionList->rmx_clear_device_config_attributes = reinterpret_cast<PFNRMX_CLEAR_DEVICE_CONFIG_ATTRIBUTES>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_clear_device_config_attributes")));
-        FunctionList->rmx_set_device_config_attribute = reinterpret_cast<PFNRMX_SET_DEVICE_CONFIG_ATTRIBUTE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_device_config_attribute")));
         FunctionList->rmx_apply_device_config = reinterpret_cast<PFNRMX_APPLY_DEVICE_CONFIG>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_apply_device_config_v1")));
         FunctionList->rmx_revert_device_config = reinterpret_cast<PFNRMX_REVERT_DEVICE_CONFIG>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_revert_device_config_v1")));
         FunctionList->rmx_init_user_clock = reinterpret_cast<PFNRMX_INIT_USER_CLOCK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init_user_clock_v1")));
@@ -60,7 +52,6 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_get_time = reinterpret_cast<PFNRMX_GET_TIME>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_get_time_v1")));
         FunctionList->rmx_init_sockaddr_in = reinterpret_cast<PFNRMX_INIT_SOCKADDR_IN>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init_sockaddr_in_v1")));
         FunctionList->rmx_resolve_sockaddr = reinterpret_cast<PFNRMX_RESOLVE_SOCKADDR>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_resolve_sockaddr_v1")));
-        FunctionList->rmx_sockaddr_as_sockaddr = reinterpret_cast<PFNRMX_SOCKADDR_AS_SOCKADDR>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_sockaddr_as_sockaddr")));
         FunctionList->rmx_sockaddr_to_std_sockaddr = reinterpret_cast<PFNRMX_SOCKADDR_TO_STD_SOCKADDR>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_sockaddr_to_std_sockaddr_v1")));
         FunctionList->rmx_init_event_channel = reinterpret_cast<PFNRMX_INIT_EVENT_CHANNEL>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init_event_channel_v1")));
         FunctionList->rmx_set_event_channel_handle = reinterpret_cast<PFNRMX_SET_EVENT_CHANNEL_HANDLE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_event_channel_handle_v1")));
@@ -78,7 +69,6 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_input_enable_stream_option = reinterpret_cast<PFNRMX_INPUT_ENABLE_STREAM_OPTION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_enable_stream_option_v1")));
         FunctionList->rmx_input_set_mem_sub_block_count = reinterpret_cast<PFNRMX_INPUT_SET_MEM_SUB_BLOCK_COUNT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_set_mem_sub_block_count_v1")));
         FunctionList->rmx_input_set_entry_size_range = reinterpret_cast<PFNRMX_INPUT_SET_ENTRY_SIZE_RANGE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_set_entry_size_range_v1")));
-        FunctionList->rmx_input_set_entry_uniform_size = reinterpret_cast<PFNRMX_INPUT_SET_ENTRY_UNIFORM_SIZE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_set_entry_uniform_size")));
         FunctionList->rmx_input_determine_mem_layout = reinterpret_cast<PFNRMX_INPUT_DETERMINE_MEM_LAYOUT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_determine_mem_layout_v1")));
         FunctionList->rmx_input_get_mem_capacity_in_packets = reinterpret_cast<PFNRMX_INPUT_GET_MEM_CAPACITY_IN_PACKETS>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_mem_capacity_in_packets_v1")));
         FunctionList->rmx_input_get_mem_block_buffer = reinterpret_cast<PFNRMX_INPUT_GET_MEM_BLOCK_BUFFER>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_mem_block_buffer_v1")));
@@ -96,16 +86,7 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_input_init_chunk_handle = reinterpret_cast<PFNRMX_INPUT_INIT_CHUNK_HANDLE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_init_chunk_handle_v1")));
         FunctionList->rmx_input_get_next_chunk = reinterpret_cast<PFNRMX_INPUT_GET_NEXT_CHUNK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_next_chunk_v2")));
         FunctionList->rmx_input_get_chunk_completion = reinterpret_cast<PFNRMX_INPUT_GET_CHUNK_COMPLETION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_chunk_completion_v1")));
-        FunctionList->rmx_input_get_completion_ptr = reinterpret_cast<PFNRMX_INPUT_GET_COMPLETION_PTR>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_completion_ptr")));
-        FunctionList->rmx_input_get_completion_chunk_size = reinterpret_cast<PFNRMX_INPUT_GET_COMPLETION_CHUNK_SIZE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_completion_chunk_size")));
-        FunctionList->rmx_input_get_completion_seqn_first = reinterpret_cast<PFNRMX_INPUT_GET_COMPLETION_SEQN_FIRST>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_completion_seqn_first")));
-        FunctionList->rmx_input_get_completion_flag = reinterpret_cast<PFNRMX_INPUT_GET_COMPLETION_FLAG>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_completion_flag")));
-        FunctionList->rmx_input_get_completion_timestamp_first = reinterpret_cast<PFNRMX_INPUT_GET_COMPLETION_TIMESTAMP_FIRST>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_completion_timestamp_first")));
-        FunctionList->rmx_input_get_completion_timestamp_last = reinterpret_cast<PFNRMX_INPUT_GET_COMPLETION_TIMESTAMP_LAST>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_completion_timestamp_last")));
         FunctionList->rmx_input_get_packet_info = reinterpret_cast<PFNRMX_INPUT_GET_PACKET_INFO>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_packet_info_v1")));
-        FunctionList->rmx_input_get_packet_size = reinterpret_cast<PFNRMX_INPUT_GET_PACKET_SIZE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_packet_size")));
-        FunctionList->rmx_input_get_packet_flow_tag = reinterpret_cast<PFNRMX_INPUT_GET_PACKET_FLOW_TAG>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_packet_flow_tag")));
-        FunctionList->rmx_input_get_packet_timestamp = reinterpret_cast<PFNRMX_INPUT_GET_PACKET_TIMESTAMP>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_input_get_packet_timestamp")));
         FunctionList->rmx_output_media_init = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_INIT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_init_v1")));
         FunctionList->rmx_output_media_set_sdp = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_SET_SDP>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_set_sdp_v1")));
         FunctionList->rmx_output_media_set_idx_in_sdp = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_SET_IDX_IN_SDP>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_set_idx_in_sdp_v1")));
@@ -133,11 +114,6 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_output_media_init_chunk_handle = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_INIT_CHUNK_HANDLE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_init_chunk_handle_v1")));
         FunctionList->rmx_output_media_set_chunk_packet_count = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_SET_CHUNK_PACKET_COUNT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_set_chunk_packet_count_v1")));
         FunctionList->rmx_output_media_get_next_chunk = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_GET_NEXT_CHUNK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_get_next_chunk_v1")));
-        FunctionList->rmx_output_media_get_chunk_strides = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_GET_CHUNK_STRIDES>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_get_chunk_strides")));
-        FunctionList->rmx_output_media_get_chunk_packet_sizes = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_GET_CHUNK_PACKET_SIZES>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_get_chunk_packet_sizes")));
-        FunctionList->rmx_output_media_set_chunk_option = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_SET_CHUNK_OPTION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_set_chunk_option")));
-        FunctionList->rmx_output_media_clear_chunk_option = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_CLEAR_CHUNK_OPTION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_clear_chunk_option")));
-        FunctionList->rmx_output_media_clear_chunk_all_options = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_CLEAR_CHUNK_ALL_OPTIONS>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_clear_chunk_all_options")));
         FunctionList->rmx_output_media_mark_chunk_for_tracking = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_MARK_CHUNK_FOR_TRACKING>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_mark_chunk_for_tracking_v1")));
         FunctionList->rmx_output_media_commit_chunk = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_COMMIT_CHUNK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_commit_chunk_v1")));
         FunctionList->rmx_output_media_poll_for_completion = reinterpret_cast<PFNRMX_OUTPUT_MEDIA_POLL_FOR_COMPLETION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_media_poll_for_completion_v1")));
@@ -163,9 +139,6 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_output_gen_init_chunk_handle = reinterpret_cast<PFNRMX_OUTPUT_GEN_INIT_CHUNK_HANDLE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_init_chunk_handle_v1")));
         FunctionList->rmx_output_gen_get_next_chunk = reinterpret_cast<PFNRMX_OUTPUT_GEN_GET_NEXT_CHUNK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_get_next_chunk_v1")));
         FunctionList->rmx_output_gen_set_chunk_remote_addr = reinterpret_cast<PFNRMX_OUTPUT_GEN_SET_CHUNK_REMOTE_ADDR>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_set_chunk_remote_addr_v1")));
-        FunctionList->rmx_output_gen_set_chunk_option = reinterpret_cast<PFNRMX_OUTPUT_GEN_SET_CHUNK_OPTION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_set_chunk_option")));
-        FunctionList->rmx_output_gen_clear_chunk_option = reinterpret_cast<PFNRMX_OUTPUT_GEN_CLEAR_CHUNK_OPTION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_clear_chunk_option")));
-        FunctionList->rmx_output_gen_clear_chunk_all_options = reinterpret_cast<PFNRMX_OUTPUT_GEN_CLEAR_CHUNK_ALL_OPTIONS>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_clear_chunk_all_options")));
         FunctionList->rmx_output_gen_append_packet_to_chunk = reinterpret_cast<PFNRMX_OUTPUT_GEN_APPEND_PACKET_TO_CHUNK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_append_packet_to_chunk_v1")));
         FunctionList->rmx_output_gen_mark_chunk_for_tracking = reinterpret_cast<PFNRMX_OUTPUT_GEN_MARK_CHUNK_FOR_TRACKING>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_mark_chunk_for_tracking_v1")));
         FunctionList->rmx_output_gen_commit_chunk = reinterpret_cast<PFNRMX_OUTPUT_GEN_COMMIT_CHUNK>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_gen_commit_chunk_v1")));
@@ -174,10 +147,8 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_output_get_chunk_count = reinterpret_cast<PFNRMX_OUTPUT_GET_CHUNK_COUNT>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_get_chunk_count_v1")));
         FunctionList->rmx_output_update_dscp = reinterpret_cast<PFNRMX_OUTPUT_UPDATE_DSCP>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_update_dscp_v1")));
         FunctionList->rmx_output_update_ecn = reinterpret_cast<PFNRMX_OUTPUT_UPDATE_ECN>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_update_ecn_v1")));
-        FunctionList->rmx_output_get_completion_user_token = reinterpret_cast<PFNRMX_OUTPUT_GET_COMPLETION_USER_TOKEN>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_get_completion_user_token")));
-        FunctionList->rmx_output_get_completion_timestamp = reinterpret_cast<PFNRMX_OUTPUT_GET_COMPLETION_TIMESTAMP>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_output_get_completion_timestamp")));
 
-        // Check if all functions were loaded succesfully.
+        // Check if all functions were loaded successfully.
         bool bHasLoadedFunctions = true;
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_get_version_numbers;
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_get_version_string;
