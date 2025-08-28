@@ -243,6 +243,23 @@ struct FGetSessionByName
 	};
 };
 
+struct FGetSessionName
+{
+	static constexpr TCHAR Name[] = TEXT("GetSessionName");
+
+	struct Params
+	{
+		/** Id handle for the session to be retrieved the name from */
+		FOnlineSessionId SessionId;
+	};
+
+	struct Result
+	{
+		/** Session name */
+		FName SessionName;
+	};
+};
+
 struct FGetSessionById
 {
 	static constexpr TCHAR Name[] = TEXT("GetSessionById");
@@ -514,6 +531,9 @@ struct FRemoveSessionMember
 		/** Id handle for the local user which will perform the action */
 		FAccountId LocalAccountId;
 
+		/** Id handle for the user to be kicked */
+		FAccountId TargetAccountId; // TODO: Can we consider adding this parameter ?
+
 		/** Local name for the session */
 		FName SessionName;
 	};
@@ -703,6 +723,14 @@ public:
 	 * return
 	 */
 	virtual TOnlineResult<FGetSessionByName> GetSessionByName(FGetSessionByName::Params&& Params) const = 0;
+
+	/**
+	 * Gets the name of the session with the given id handle.
+	 *
+	 * @params Parameters for the GetSessionName call
+	 * return
+	 */
+	virtual TOnlineResult<FGetSessionName> GetSessionName(FGetSessionName::Params&& Params) const = 0;
 
 	/**
 	 * Gets a reference to the session with the given id handle.
@@ -957,6 +985,15 @@ BEGIN_ONLINE_STRUCT_META(FGetSessionById::Result)
 	ONLINE_STRUCT_FIELD(FGetSessionById::Result, Session)
 END_ONLINE_STRUCT_META()
 
+BEGIN_ONLINE_STRUCT_META(FGetSessionName::Params)
+	ONLINE_STRUCT_FIELD(FGetSessionName::Params, SessionId)
+END_ONLINE_STRUCT_META()
+
+BEGIN_ONLINE_STRUCT_META(FGetSessionName::Result)
+	ONLINE_STRUCT_FIELD(FGetSessionName::Result, SessionName)
+END_ONLINE_STRUCT_META()
+
+
 BEGIN_ONLINE_STRUCT_META(FGetPresenceSession::Params)
 	ONLINE_STRUCT_FIELD(FGetPresenceSession::Params, LocalAccountId)
 END_ONLINE_STRUCT_META()
@@ -1062,6 +1099,7 @@ END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FRemoveSessionMember::Params)
 	ONLINE_STRUCT_FIELD(FRemoveSessionMember::Params, LocalAccountId),
+	ONLINE_STRUCT_FIELD(FRemoveSessionMember::Params, TargetAccountId),
 	ONLINE_STRUCT_FIELD(FRemoveSessionMember::Params, SessionName)
 END_ONLINE_STRUCT_META()
 
@@ -1125,8 +1163,8 @@ BEGIN_ONLINE_STRUCT_META(FSessionCreated)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FSessionJoined)
-ONLINE_STRUCT_FIELD(FSessionCreated, LocalAccountId),
-ONLINE_STRUCT_FIELD(FSessionCreated, SessionId)
+ONLINE_STRUCT_FIELD(FSessionJoined, LocalAccountId),
+ONLINE_STRUCT_FIELD(FSessionJoined, SessionId)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FSessionLeft)

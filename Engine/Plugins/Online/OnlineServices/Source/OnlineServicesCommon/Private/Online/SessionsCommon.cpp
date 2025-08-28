@@ -119,6 +119,7 @@ namespace UE::Online {
 
 		RegisterCommand(&FSessionsCommon::GetAllSessions);
 		RegisterCommand(&FSessionsCommon::GetSessionByName);
+		RegisterCommand(&FSessionsCommon::GetSessionName);
 		RegisterCommand(&FSessionsCommon::GetSessionById);
 		RegisterCommand(&FSessionsCommon::GetPresenceSession);
 		RegisterCommand(&FSessionsCommon::IsPresenceSession);
@@ -186,6 +187,19 @@ namespace UE::Online {
 			return TOnlineResult<FGetSessionByName>(GetMutableSessionByNameResult.GetErrorValue());
 		}	
 	}
+
+	TOnlineResult<FGetSessionName> FSessionsCommon::GetSessionName(FGetSessionName::Params&& Params) const
+	{
+		if (const FName* SessionName = LocalSessionsByName.FindKey(Params.SessionId))
+		{
+			return TOnlineResult<FGetSessionName>({ *SessionName });
+		}
+		else
+		{
+			return TOnlineResult<FGetSessionName>(Errors::NotFound());
+		}
+	}
+	
 
 	TOnlineResult<FGetSessionById> FSessionsCommon::GetSessionById(FGetSessionById::Params&& Params) const
 	{
