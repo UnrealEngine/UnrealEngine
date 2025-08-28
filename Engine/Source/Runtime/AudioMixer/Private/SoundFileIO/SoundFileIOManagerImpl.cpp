@@ -1425,10 +1425,19 @@ namespace Audio
 
 			SoundFileCount BulkDataLength = BulkData.Num();
 
-			// If we need more room, we add it here.
+			// If we need more room, we add it here. 
 			int64 NumExtraBytesNeeded = (CurrentIndexBytes + NumBytes) - BulkDataLength;
+
+			if (BulkData.Num() + NumExtraBytesNeeded > INT32_MAX)
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while writing bytes, file too large... skipping"));
+
+				return ESoundFileError::Type::INVALID_DATA;
+			}
+
 			if (NumExtraBytesNeeded > 0)
 			{
+				check(BulkData.Num() + NumExtraBytesNeeded <= INT32_MAX);
 				BulkData.AddUninitialized(NumExtraBytesNeeded);
 			}
 

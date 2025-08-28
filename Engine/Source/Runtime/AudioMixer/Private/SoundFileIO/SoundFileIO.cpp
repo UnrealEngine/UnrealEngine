@@ -148,6 +148,7 @@ namespace Audio::SoundFileUtils
 		}
 
 		SoundFileCount SamplesWritten = 0;
+		SoundFileCount TotalSamplesRead = InputSamplesRead;
 
 		while (InputSamplesRead == ProcessBuffer.Num())
 		{
@@ -173,6 +174,15 @@ namespace Audio::SoundFileUtils
 				{
 					ProcessBuffer[Sample] = FMath::Clamp(ProcessBuffer[Sample], -1.0f, 1.0f);
 				}
+			}
+
+			TotalSamplesRead += InputSamplesRead;
+
+			if (TotalSamplesRead > static_cast<SoundFileCount>(INT32_MAX))
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while converting audio to wav, file too large... skipping"));
+
+				return false;
 			}
 		}
 
