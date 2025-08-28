@@ -175,6 +175,12 @@ namespace SlateIM
 		Image(FAppStyle::Get().GetBrush(ImageStyleName), ColorAndOpacity, DesiredSize);
 	}
 
+	void Image(const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
+	{
+		static FSlateBrush DefaultBrush;
+		Image(&DefaultBrush, ColorAndOpacity, DesiredSize);
+	}
+
 #if WITH_ENGINE
 	struct FPinnedImageResource
 	{

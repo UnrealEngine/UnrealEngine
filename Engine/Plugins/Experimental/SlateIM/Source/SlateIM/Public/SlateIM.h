@@ -370,6 +370,13 @@ namespace SlateIM
 	 * @param DesiredSize (optional) Override the desired size to display the brush at
 	 */
 	SLATEIM_API void Image(const FName ImageStyleName, const FSlateColor& ColorAndOpacity = FLinearColor::White, FVector2D DesiredSize = FVector2D::ZeroVector);
+	/**
+	 * Display a colored box
+	 * 
+	 * @param ColorAndOpacity The color to display
+	 * @param DesiredSize (optional) Override the desired size to display the box at
+	 */
+	SLATEIM_API void Image(const FSlateColor& ColorAndOpacity, FVector2D DesiredSize = FVector2D::ZeroVector);
 #if WITH_ENGINE
 	/**
 	 * Display a texture
