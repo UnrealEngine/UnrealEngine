@@ -922,7 +922,6 @@ TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExpo
 			{
 				NodesWithNoIncomingEdges.HeapPush(ToNode, NodeSorter);
 			}
-			EdgeIt.RemoveCurrent();
 		}
 	}
 	check(LoadOrder.Num() == NodeCount);

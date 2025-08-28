@@ -233,16 +233,16 @@ void FindVirtualizedPayloadsAndTrailers(const TArray<FString>& PackagePaths, TMa
 		{
 			const FString& PackageName = PackagePaths[Index];
 
-	UE::FPackageTrailer Trailer;
-	if (UE::FPackageTrailer::TryLoadFromFile(PackageName, Trailer))
-	{
-		const TArray<FIoHash> VirtualizedPayloads = Trailer.GetPayloads(UE::EPayloadStorageType::Virtualized);
-		if (!VirtualizedPayloads.IsEmpty())
-		{
-			Context.Packages.Emplace(PackageName, MoveTemp(Trailer));
-			Context.Payloads.Append(VirtualizedPayloads);
-		}
-	}
+			UE::FPackageTrailer Trailer;
+			if (UE::FPackageTrailer::TryLoadFromFile(PackageName, Trailer))
+			{
+				const TArray<FIoHash> VirtualizedPayloads = Trailer.GetPayloads(UE::EPayloadStorageType::Virtualized);
+				if (!VirtualizedPayloads.IsEmpty())
+				{
+					Context.Packages.Emplace(PackageName, MoveTemp(Trailer));
+					Context.Payloads.Append(VirtualizedPayloads);
+				}
+			}
 		});
 
 	for (const FTaskContext& Context : TaskContext)
@@ -250,8 +250,6 @@ void FindVirtualizedPayloadsAndTrailers(const TArray<FString>& PackagePaths, TMa
 		OutPackages.Append(Context.Packages);
 		OutPayloads.Append(Context.Payloads);
 	}
-
-	OutPayloads.CompactStable();
 }
 
 TArray<FPullRequest> ToRequestArray(TConstArrayView<FIoHash> IdentifierArray)

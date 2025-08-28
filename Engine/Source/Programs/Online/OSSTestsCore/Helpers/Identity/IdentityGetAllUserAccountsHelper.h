@@ -25,12 +25,17 @@ struct FIdentityGetAllUserAccountsStep : public FTestPipeline::FStep
 	{
 		IOnlineIdentityPtr OnlineIdentityPtr = OnlineSubsystem->GetIdentityInterface();
 
-		UserAccounts = OnlineIdentityPtr->GetAllUserAccounts();
+		TArray<TSharedPtr<FUserOnlineAccount>> UserAccounts = OnlineIdentityPtr->GetAllUserAccounts();
 		REQUIRE(!UserAccounts.IsEmpty());
 
-		for (size_t Idx = 0; Idx < UserAccounts.Num(); ++Idx)
+		for (const FUniqueNetIdPtr UniqueNetId : *UserUniqueNetIds)
 		{
-			CHECK(UserAccounts[Idx]->GetUserId()->ToString() == (*UserUniqueNetIds)[Idx]->ToString());
+			const FString UniqueName = UniqueNetId->ToString();
+			const bool bUserAccountExists = UserAccounts.ContainsByPredicate([&UniqueName](const TSharedPtr<FUserOnlineAccount>& UserAccount)
+				{
+					return UserAccount->GetUserId()->ToString() == UniqueName;
+				});
+			CHECK(bUserAccountExists);
 		}
 
 		StateSaver(UserAccounts);
@@ -39,7 +44,6 @@ struct FIdentityGetAllUserAccountsStep : public FTestPipeline::FStep
 	}
 
 protected:
-	TArray<TSharedPtr<FUserOnlineAccount>> UserAccounts;
 	TArray<FUniqueNetIdPtr>* UserUniqueNetIds = nullptr;
 	TFunction<void(TArray<TSharedPtr<FUserOnlineAccount>>)> StateSaver;
 };

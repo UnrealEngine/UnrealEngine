@@ -221,11 +221,19 @@ void AActor::DestroyConstructedComponents()
 		GetPackage()->MarkPackageDirty();
 	}
 
-	// When a constructed component is destroyed, it is removed from this set. We compact the set to ensure any newly-constructed components
-	// will get added back into the set contiguously, so that the iteration order remains stable after re-running actor construction scripts.
+	// When a constructed component is destroyed, it is removed from this set. We rebuild it from the original set to compact
+	// the set and ensure that the iteration order remains stable after re-running actor construction scripts.
 	if (PreviouslyAttachedComponents.Num() > OwnedComponents.Num())
 	{
-		OwnedComponents.CompactStable();
+		TSet<TObjectPtr<UActorComponent>> OldComponents = MoveTemp(OwnedComponents);
+		OwnedComponents.Reserve(OldComponents.Num());
+		for (UActorComponent* Component : PreviouslyAttachedComponents)
+		{
+			if (OldComponents.Contains(Component))
+			{
+				OwnedComponents.Add(Component);
+			}
+		}
 	}
 }
 

@@ -540,14 +540,7 @@ bool UAssetRegUtilCommandlet::GeneratePartiallyUpdatedOrderFile(const FString& O
 	}
 
 	// Remove deleted files from old order file lines
-	for (auto OldOrderFileIter = OldOrderFileLineSet.CreateIterator(); OldOrderFileIter; ++OldOrderFileIter)
-	{
-		if (!NewOrderFileLineSet.Contains(*OldOrderFileIter))
-		{
-			OldOrderFileIter.RemoveCurrent();
-		}
-	}
-	OldOrderFileLineSet.CompactStable();
+	OldOrderFileLineSet = OldOrderFileLineSet.Difference(NewOrderFileLineSet);
 
 	// Add new files to old order file lines
 	int LastFoundIndexInOldFileLines = -1;

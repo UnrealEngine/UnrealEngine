@@ -1283,9 +1283,10 @@ void UNetDriver::UpdateUnmappedObjects()
 			TArray<FNetworkGUID> UnmappedGuids;
 			TArray<FNetworkGUID> NewlyMappedGuids;
 
-			for (auto It = ImportedNetGuidsRef.CreateIterator(); It; ++It)
+			auto ImportedNetGuidsIter = ImportedNetGuidsRef.CreateIterator();
+			for (; ImportedNetGuidsIter; ++ImportedNetGuidsIter)
 			{
-				const FNetworkGUID NetworkGuid = *It;
+				const FNetworkGUID& NetworkGuid = *ImportedNetGuidsIter;
 				bool bMappedOrBroken = false;
 
 				if (GetNetGuidCache()->GetObjectFromNetGUID(NetworkGuid, false) != nullptr)
@@ -1318,8 +1319,6 @@ void UNetDriver::UpdateUnmappedObjects()
 					bMappedOrBroken = true;
 				}
 
-				It.RemoveCurrent();
-
 				if (!bMappedOrBroken)
 				{
 					const FNetworkGUID OuterGUID = GetNetGuidCache()->GetOuterNetGUID(NetworkGuid);
@@ -1349,6 +1348,24 @@ void UNetDriver::UpdateUnmappedObjects()
 				}
 			}
 
+			// If there are any that were left unprocessed, then re-create the set with them at the beginning
+			if (ImportedNetGuidsIter)
+			{
+				TSet<FNetworkGUID> DeferredGuids;
+				DeferredGuids.Reserve(ImportedNetGuidsRef.Num());
+
+				for (; ImportedNetGuidsIter; ++ImportedNetGuidsIter)
+				{
+					DeferredGuids.Add(*ImportedNetGuidsIter);
+				}
+
+				Swap(ImportedNetGuidsRef, DeferredGuids);
+			}
+			else
+			{
+				ImportedNetGuidsRef.Empty();
+			}
+
 			// attempt to resolve dependent guids next tick (outer is now mapped)
 			for (const FNetworkGUID& NetGuid : NewlyMappedGuids)
 			{
@@ -1364,7 +1381,6 @@ void UNetDriver::UpdateUnmappedObjects()
 			// any tested guids that could not yet be mapped are added back to the list
 			if (UnmappedGuids.Num())
 			{
-				ImportedNetGuidsRef.CompactStable();
 				ImportedNetGuidsRef.Append(UnmappedGuids);
 			}
 
