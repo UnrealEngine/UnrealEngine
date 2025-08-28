@@ -997,6 +997,12 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromInstance(
 		return FMovieSceneBindingProxy();
 	}
 
+	if (!ObjectToSpawn)
+	{
+		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromInstance requires a valid ObjectToSpawn"));
+		return FMovieSceneBindingProxy();
+	}
+
 	UE::Sequencer::FCreateBindingParams Params;
 	Params.BindingNameOverride = ObjectToSpawn->GetName();
 	Params.bSpawnable = true;
@@ -1023,6 +1029,12 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromClass(UMo
 	if (FocusedSequence != Sequence)
 	{
 		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromClass requires that the requested sequence %s be open in the editor"), *GetNameSafe(Sequence));
+		return FMovieSceneBindingProxy();
+	}
+
+	if (!ClassToSpawn)
+	{
+		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromInstance requires a valid ClassToSpawn"));
 		return FMovieSceneBindingProxy();
 	}
 
