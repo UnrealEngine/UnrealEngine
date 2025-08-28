@@ -203,7 +203,6 @@ Name | Description
 `cluster` | `string`<br>Name of the Perforce server cluster to use
 `serverAndPort` | `string`<br>The Perforce server and port (eg. perforce:1666)
 `userName` | `string`<br>User to log into Perforce with (defaults to buildmachine)
-`password` | `string`<br>Password to use to log into the workspace
 `identifier` | `string`<br>Identifier to distinguish this workspace from other workspaces. Defaults to the workspace type name.
 `stream` | `string`<br>Override for the stream to sync
 `view` | `string[]`<br>Custom view for the workspace
