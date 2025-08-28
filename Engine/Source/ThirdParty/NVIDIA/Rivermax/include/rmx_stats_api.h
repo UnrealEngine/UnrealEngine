@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2023-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
  * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
@@ -152,6 +152,7 @@ const rmx_stats_tx_queue_handle *rmx_stats_get_tx_queue_handle(const rmx_stats_m
  */
 __export
 const rmx_stats_rx_queue_handle *rmx_stats_get_rx_queue_handle(const rmx_stats_message *message);
+
 //-----------------------------------------------------------------------------
 /**@} StatDataHandle */
 
@@ -503,7 +504,7 @@ uint64_t rmx_stats_get_tx_queue_avg_transmission_delay_ns(const rmx_stats_tx_que
  * @return size_t Number of RX packets
  */
 __export
-size_t rmx_stats_get_rx_queue_num_packets(const rmx_stats_rx_queue_handle * handle);
+size_t rmx_stats_get_rx_queue_num_packets(const rmx_stats_rx_queue_handle *handle);
 
 /**
  * @brief Get number of RX bytes from RX queue statistics message
@@ -511,7 +512,7 @@ size_t rmx_stats_get_rx_queue_num_packets(const rmx_stats_rx_queue_handle * hand
  * @return size_t Number of RX bytes
  */
 __export
-size_t rmx_stats_get_rx_queue_num_bytes(const rmx_stats_rx_queue_handle * handle);
+size_t rmx_stats_get_rx_queue_num_bytes(const rmx_stats_rx_queue_handle *handle);
 
 /**
  * @brief Get number of used strides from RX queue statistics message
@@ -519,7 +520,7 @@ size_t rmx_stats_get_rx_queue_num_bytes(const rmx_stats_rx_queue_handle * handle
  * @return size_t Number of used strides
  */
 __export
-uint32_t rmx_stats_get_rx_queue_used_strides(const rmx_stats_rx_queue_handle * handle);
+uint32_t rmx_stats_get_rx_queue_used_strides(const rmx_stats_rx_queue_handle *handle);
 
 /**
  * @brief Get number of wqe strides from RX queue statistics message
@@ -527,7 +528,7 @@ uint32_t rmx_stats_get_rx_queue_used_strides(const rmx_stats_rx_queue_handle * h
  * @return size_t Number of wqe strides
  */
 __export
-uint32_t rmx_stats_get_rx_queue_wqe_strides(const rmx_stats_rx_queue_handle * handle);
+uint32_t rmx_stats_get_rx_queue_wqe_strides(const rmx_stats_rx_queue_handle *handle);
 
 /**
  * @brief Get number of RX crc errors from RX queue statistics message
@@ -535,7 +536,7 @@ uint32_t rmx_stats_get_rx_queue_wqe_strides(const rmx_stats_rx_queue_handle * ha
  * @return size_t Number of RX crc errors
  */
 __export
-size_t rmx_stats_get_rx_queue_crc_errors(const rmx_stats_rx_queue_handle * handle);
+size_t rmx_stats_get_rx_queue_crc_errors(const rmx_stats_rx_queue_handle *handle);
 
 //-----------------------------------------------------------------------------
 /**@} StatSessionRxQueue */

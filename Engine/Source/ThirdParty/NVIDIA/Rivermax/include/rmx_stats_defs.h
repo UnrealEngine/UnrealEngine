@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2023-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
  * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
@@ -47,15 +47,14 @@ typedef struct rmx_stats_consumer_v1 {
  * @brief statistics message type
  * @memberof StatMessageHandle
  */
-
 typedef enum {
     RMX_STATS_SESSION_START = 1,
     RMX_STATS_SESSION_STOP = 2,
     RMX_STATS_SESSION_RUN = 3,
     RMX_STATS_TX_QUEUE = 4,
     RMX_STATS_RX_QUEUE = 5,
-    RMX_STATS_TIME = 6,
-    RMX_STATS_LAST
+    RMX_STATS_TIMESTAMP = 6,
+    RMX_STATS_LAST,
 } rmx_stats_type;
 
 typedef enum {
@@ -175,6 +174,13 @@ typedef struct rmx_stats_rx_queue rmx_stats_rx_queue_handle;
 #define rmx_stats_consumer_pop_message                    rmx_stats_consumer_pop_message_v1
 #define rmx_stats_destroy_consumer                        rmx_stats_destroy_consumer_v1
 /** @endcond */
+
+/**
+ * @section Deprecated Names
+ * These pre-defined symbols provide source-level backward compatibility for older API names.
+ * This section maps the deprecated names to the new ones.
+ */
+#define RMX_STATS_TIME RMX_STATS_TIMESTAMP
 
 #endif /* RMX_STATS_DEFS_H_ */
 

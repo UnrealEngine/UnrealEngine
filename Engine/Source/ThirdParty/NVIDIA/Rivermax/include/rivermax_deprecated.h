@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2017-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2017-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
  * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
@@ -1461,6 +1461,8 @@ rmax_status_t rmax_in_detach_flow(rmax_stream_id id, const struct rmax_in_flow_a
  * @note This function will block until min_chunk_size_in_strides packets arrive or processes is
  *     interrupted by signal.
  * @note Calling this function without attach will return RMAX_ERR_NO_ATTACH.
+ *     If there are packets remaining in the input buffer after detach, they
+ *     will still be processed as usual.
  * @note Call can return a failure code but still contain data:
  *      e.g. if Rivermax detected a checksum issue it will return RMAX_ERR_CHECKSUM_ISSUE
  *      but all packets up to this packet will contain valid data.

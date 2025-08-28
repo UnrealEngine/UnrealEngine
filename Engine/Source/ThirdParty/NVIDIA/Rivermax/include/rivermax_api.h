@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2023-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
  * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
@@ -1009,6 +1009,9 @@ rmx_status rmx_input_attach_flow(rmx_stream_id id,
  * @param[in] id   A stream id, obtained by @ref rmx_input_create_stream
  * @param[in] flow A network flow descriptor
  * @return Status code as defined by @ref rmx_status
+ * @remark Detaching a network flow means that no more packets that match this
+ *         flow will be received. This operation does not affect packets
+ *         already received by the network card.
  * @see rmx_input_flow
  */
 __export
@@ -1066,13 +1069,18 @@ void rmx_input_init_chunk_handle(rmx_input_chunk_handle *handle,
  * @remarks The chunk details can be obtained
  *          via @ref rmx_input_get_chunk_completion and, if configured,
  *          via @ref rmx_input_get_packet_info (the latter is optional)
- * @warning Calling this API without attach will result in getting
- *          status #RMX_NO_ATTACH
  * @warning The chunk details remains valid only until the next call
  *          of @ref rmx_input_get_next_chunk
  * @note    The function busy-waits until either the minimal amount of packets
  *          set by @ref rmx_input_set_completion_moderation arrives or
  *          the processes is interrupted by a signal
+ * @note    This call always returns packets in the arrival order.
+ * @note    The location of a packet in the receive buffer depends on the
+ *          configured input stream options: if no ordering option is enabled
+ *          then it will be placed into the circular buffer in the arrival
+ *          order, if #RMX_INPUT_STREAM_RTP_SEQN_PLACEMENT_ORDER or
+ *          #RMX_INPUT_STREAM_RTP_EXT_SEQN_PLACEMENT_ORDER is enabled then it
+ *          will be placed according to its sequence number.
  * @note    The call can return an error code, and still have data arrived,
  *          e.g. if Rivermax detects a checksum issue, it
  *          returns #RMX_CHECKSUM_ISSUE, but all the packets that
@@ -1113,7 +1121,11 @@ size_t rmx_input_get_completion_chunk_size(const rmx_input_completion *completio
 }
 
 /** @return The first SEQN within the acquired chunk
+ *  @note This parameter is valid only if input stream was created with
+ *        #RMX_INPUT_STREAM_RTP_SEQN_PLACEMENT_ORDER or with
+ *        #RMX_INPUT_STREAM_RTP_EXT_SEQN_PLACEMENT_ORDER input option enabled.
  *  @see rmx_input_completion
+ *  @see rmx_input_enable_stream_option
  */
 __RMX_INLINE
 uint32_t rmx_input_get_completion_seqn_first(const rmx_input_completion *completion)

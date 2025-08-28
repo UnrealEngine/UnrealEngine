@@ -11,6 +11,7 @@ namespace UE::RivermaxCore::Private
 
     typedef const rmx_version * (*PFNRMX_GET_VERSION_NUMBERS)(void);
     typedef const char * (*PFNRMX_GET_VERSION_STRING)(void);
+    typedef void (*PFNRMX_MARK_CPU_FOR_AFFINITY)(uint64_t * bitmask, size_t core_number);
     typedef rmx_status (*PFNRMX_SET_CPU_AFFINITY)(const uint64_t * bitmask, size_t core_count);
     typedef rmx_status (*PFNRMX_ENABLE_SYSTEM_SIGNAL_HANDLING)(void);
     typedef void (*PFNRMX_INIT_LIB_PARAM)(rmx_lib_param * descriptor);
@@ -19,6 +20,7 @@ namespace UE::RivermaxCore::Private
     typedef void (*PFNRMX_SET_LIB_PARAM_FORCED)(rmx_lib_param * descriptor);
     typedef rmx_status (*PFNRMX_APPLY_LIB_PARAM)(rmx_lib_param * descriptor);
     typedef rmx_status (*PFN_RMX_INIT)(const rmx_version * policy);
+    typedef rmx_status (*PFNRMX_INIT)(void);
     typedef rmx_status (*PFNRMX_CLEANUP)(void);
     typedef size_t (*PFNRMX_GET_DEVICE_LIST)(rmx_device_list ** list);
     typedef void (*PFNRMX_FREE_DEVICE_LIST)(rmx_device_list * list);
@@ -31,7 +33,13 @@ namespace UE::RivermaxCore::Private
     typedef uint32_t (*PFNRMX_GET_DEVICE_ID)(const rmx_device * device);
     typedef const char * (*PFNRMX_GET_DEVICE_SERIAL_NUMBER)(const rmx_device * device);
     typedef rmx_status (*PFNRMX_RETRIEVE_DEVICE_IFACE)(rmx_device_iface * device_iface, const rmx_ip_addr * ip);
+    typedef rmx_status (*PFNRMX_RETRIEVE_DEVICE_IFACE_IPV4)(rmx_device_iface * device_iface, const struct in_addr * ip);
+    typedef void (*PFNRMX_CLEAR_DEVICE_CAPABILITIES_ENQUIRY)(rmx_device_capabilities * caps);
+    typedef void (*PFNRMX_MARK_DEVICE_CAPABILITY_FOR_ENQUIRY)(rmx_device_capabilities * caps, rmx_device_capability capability);
     typedef rmx_status (*PFNRMX_ENQUIRE_DEVICE_CAPABILITIES)(const rmx_device_iface * device_iface, rmx_device_capabilities * caps);
+    typedef bool (*PFNRMX_IS_DEVICE_CAPABILITY_SUPPORTED)(const rmx_device_capabilities * caps, rmx_device_capability capability);
+    typedef void (*PFNRMX_CLEAR_DEVICE_CONFIG_ATTRIBUTES)(rmx_device_config * config);
+    typedef void (*PFNRMX_SET_DEVICE_CONFIG_ATTRIBUTE)(rmx_device_config * config, rmx_device_config_attribute attribute);
     typedef rmx_status (*PFNRMX_APPLY_DEVICE_CONFIG)(const rmx_device_iface * device_iface, rmx_device_config * config);
     typedef rmx_status (*PFNRMX_REVERT_DEVICE_CONFIG)(const rmx_device_iface * device_iface, rmx_device_config * config);
     typedef void (*PFNRMX_INIT_USER_CLOCK)(rmx_user_clock_params * params);
@@ -45,6 +53,7 @@ namespace UE::RivermaxCore::Private
     typedef rmx_status (*PFNRMX_GET_TIME)(rmx_time_type type, uint64_t * time);
     typedef rmx_status (*PFNRMX_INIT_SOCKADDR_IN)(rmx_sockaddr * addr, const struct sockaddr_in * src);
     typedef rmx_status (*PFNRMX_RESOLVE_SOCKADDR)(rmx_sockaddr * addr, const rmx_device_iface * device_iface);
+    typedef struct sockaddr * (*PFNRMX_SOCKADDR_AS_SOCKADDR)(const rmx_sockaddr * addr);
     typedef rmx_status (*PFNRMX_SOCKADDR_TO_STD_SOCKADDR)(struct sockaddr * dst, const rmx_sockaddr * src);
     typedef void (*PFNRMX_INIT_EVENT_CHANNEL)(rmx_event_channel_params * params, rmx_stream_id id);
     typedef void (*PFNRMX_SET_EVENT_CHANNEL_HANDLE)(rmx_event_channel_params * params, rmx_event_channel_handle * handle);
@@ -62,6 +71,7 @@ namespace UE::RivermaxCore::Private
     typedef void (*PFNRMX_INPUT_ENABLE_STREAM_OPTION)(rmx_input_stream_params * params, rmx_input_option option);
     typedef void (*PFNRMX_INPUT_SET_MEM_SUB_BLOCK_COUNT)(rmx_input_stream_params * params, size_t count);
     typedef void (*PFNRMX_INPUT_SET_ENTRY_SIZE_RANGE)(rmx_input_stream_params * params, size_t sub_block_id, size_t min_size, size_t max_size);
+    typedef void (*PFNRMX_INPUT_SET_ENTRY_UNIFORM_SIZE)(rmx_input_stream_params * params, size_t sub_block_id, size_t size);
     typedef rmx_status (*PFNRMX_INPUT_DETERMINE_MEM_LAYOUT)(rmx_input_stream_params * params);
     typedef size_t (*PFNRMX_INPUT_GET_MEM_CAPACITY_IN_PACKETS)(const rmx_input_stream_params * params);
     typedef rmx_mem_region * (*PFNRMX_INPUT_GET_MEM_BLOCK_BUFFER)(rmx_input_stream_params * params, size_t sub_block_id);
@@ -79,7 +89,16 @@ namespace UE::RivermaxCore::Private
     typedef void (*PFNRMX_INPUT_INIT_CHUNK_HANDLE)(rmx_input_chunk_handle * handle, rmx_stream_id id);
     typedef rmx_status (*PFNRMX_INPUT_GET_NEXT_CHUNK)(rmx_input_chunk_handle * handle);
     typedef const rmx_input_completion * (*PFNRMX_INPUT_GET_CHUNK_COMPLETION)(rmx_input_chunk_handle * handle);
+    typedef const void * (*PFNRMX_INPUT_GET_COMPLETION_PTR)(const rmx_input_completion * completion, size_t sub_block_id);
+    typedef size_t (*PFNRMX_INPUT_GET_COMPLETION_CHUNK_SIZE)(const rmx_input_completion * completion);
+    typedef uint32_t (*PFNRMX_INPUT_GET_COMPLETION_SEQN_FIRST)(const rmx_input_completion * completion);
+    typedef bool (*PFNRMX_INPUT_GET_COMPLETION_FLAG)(const rmx_input_completion * completion, rmx_input_completion_flag flag);
+    typedef uint64_t (*PFNRMX_INPUT_GET_COMPLETION_TIMESTAMP_FIRST)(const rmx_input_completion * completion);
+    typedef uint64_t (*PFNRMX_INPUT_GET_COMPLETION_TIMESTAMP_LAST)(const rmx_input_completion * completion);
     typedef const rmx_input_packet_info * (*PFNRMX_INPUT_GET_PACKET_INFO)(rmx_input_chunk_handle * handle, size_t packet_id);
+    typedef size_t (*PFNRMX_INPUT_GET_PACKET_SIZE)(const rmx_input_packet_info * info, size_t sub_block_id);
+    typedef uint32_t (*PFNRMX_INPUT_GET_PACKET_FLOW_TAG)(const rmx_input_packet_info * info);
+    typedef uint64_t (*PFNRMX_INPUT_GET_PACKET_TIMESTAMP)(const rmx_input_packet_info * info);
     typedef void (*PFNRMX_OUTPUT_MEDIA_INIT)(rmx_output_media_stream_params * params);
     typedef void (*PFNRMX_OUTPUT_MEDIA_SET_SDP)(rmx_output_media_stream_params * params, const char * sdp);
     typedef void (*PFNRMX_OUTPUT_MEDIA_SET_IDX_IN_SDP)(rmx_output_media_stream_params * params, size_t media_block_idx);
@@ -107,6 +126,11 @@ namespace UE::RivermaxCore::Private
     typedef void (*PFNRMX_OUTPUT_MEDIA_INIT_CHUNK_HANDLE)(rmx_output_media_chunk_handle * handle, rmx_stream_id id);
     typedef void (*PFNRMX_OUTPUT_MEDIA_SET_CHUNK_PACKET_COUNT)(rmx_output_media_chunk_handle * handle, size_t packets_in_chunk);
     typedef rmx_status (*PFNRMX_OUTPUT_MEDIA_GET_NEXT_CHUNK)(rmx_output_media_chunk_handle * handle);
+    typedef void * (*PFNRMX_OUTPUT_MEDIA_GET_CHUNK_STRIDES)(rmx_output_media_chunk_handle * handle, size_t sub_block_id);
+    typedef uint16_t * (*PFNRMX_OUTPUT_MEDIA_GET_CHUNK_PACKET_SIZES)(rmx_output_media_chunk_handle * handle, size_t sub_block_id);
+    typedef void (*PFNRMX_OUTPUT_MEDIA_SET_CHUNK_OPTION)(const rmx_output_media_chunk_handle * handle, rmx_output_commit_option option);
+    typedef void (*PFNRMX_OUTPUT_MEDIA_CLEAR_CHUNK_OPTION)(const rmx_output_media_chunk_handle * handle, rmx_output_commit_option option);
+    typedef void (*PFNRMX_OUTPUT_MEDIA_CLEAR_CHUNK_ALL_OPTIONS)(const rmx_output_media_chunk_handle * handle);
     typedef rmx_status (*PFNRMX_OUTPUT_MEDIA_MARK_CHUNK_FOR_TRACKING)(const rmx_output_media_chunk_handle * handle, uint64_t token);
     typedef rmx_status (*PFNRMX_OUTPUT_MEDIA_COMMIT_CHUNK)(const rmx_output_media_chunk_handle * handle, uint64_t time);
     typedef rmx_status (*PFNRMX_OUTPUT_MEDIA_POLL_FOR_COMPLETION)(const rmx_output_media_chunk_handle * handle);
@@ -132,6 +156,9 @@ namespace UE::RivermaxCore::Private
     typedef void (*PFNRMX_OUTPUT_GEN_INIT_CHUNK_HANDLE)(rmx_output_gen_chunk_handle * handle, rmx_stream_id id);
     typedef rmx_status (*PFNRMX_OUTPUT_GEN_GET_NEXT_CHUNK)(rmx_output_gen_chunk_handle * handle);
     typedef void (*PFNRMX_OUTPUT_GEN_SET_CHUNK_REMOTE_ADDR)(rmx_output_gen_chunk_handle * handle, const struct sockaddr * addr);
+    typedef void (*PFNRMX_OUTPUT_GEN_SET_CHUNK_OPTION)(rmx_output_gen_chunk_handle * handle, rmx_output_commit_option option);
+    typedef void (*PFNRMX_OUTPUT_GEN_CLEAR_CHUNK_OPTION)(rmx_output_gen_chunk_handle * handle, rmx_output_commit_option option);
+    typedef void (*PFNRMX_OUTPUT_GEN_CLEAR_CHUNK_ALL_OPTIONS)(rmx_output_gen_chunk_handle * handle);
     typedef rmx_status (*PFNRMX_OUTPUT_GEN_APPEND_PACKET_TO_CHUNK)(rmx_output_gen_chunk_handle * handle, const rmx_mem_region * sub_blocks, size_t count);
     typedef rmx_status (*PFNRMX_OUTPUT_GEN_MARK_CHUNK_FOR_TRACKING)(const rmx_output_gen_chunk_handle * handle, uint64_t token);
     typedef rmx_status (*PFNRMX_OUTPUT_GEN_COMMIT_CHUNK)(rmx_output_gen_chunk_handle * handle, uint64_t time);
@@ -140,11 +167,14 @@ namespace UE::RivermaxCore::Private
     typedef rmx_status (*PFNRMX_OUTPUT_GET_CHUNK_COUNT)(rmx_stream_id id, size_t * count);
     typedef rmx_status (*PFNRMX_OUTPUT_UPDATE_DSCP)(rmx_stream_id id, uint8_t dscp);
     typedef rmx_status (*PFNRMX_OUTPUT_UPDATE_ECN)(rmx_stream_id id, uint8_t ecn);
+    typedef uint64_t (*PFNRMX_OUTPUT_GET_COMPLETION_USER_TOKEN)(const rmx_output_chunk_completion * completion);
+    typedef uint64_t (*PFNRMX_OUTPUT_GET_COMPLETION_TIMESTAMP)(const rmx_output_chunk_completion * completion);
 
     struct RIVERMAX_API_FUNCTION_LIST
     {
         PFNRMX_GET_VERSION_NUMBERS rmx_get_version_numbers;
         PFNRMX_GET_VERSION_STRING rmx_get_version_string;
+        PFNRMX_MARK_CPU_FOR_AFFINITY rmx_mark_cpu_for_affinity;
         PFNRMX_SET_CPU_AFFINITY rmx_set_cpu_affinity;
         PFNRMX_ENABLE_SYSTEM_SIGNAL_HANDLING rmx_enable_system_signal_handling;
         PFNRMX_INIT_LIB_PARAM rmx_init_lib_param;
@@ -153,6 +183,7 @@ namespace UE::RivermaxCore::Private
         PFNRMX_SET_LIB_PARAM_FORCED rmx_set_lib_param_forced;
         PFNRMX_APPLY_LIB_PARAM rmx_apply_lib_param;
         PFN_RMX_INIT _rmx_init;
+        PFNRMX_INIT rmx_init;
         PFNRMX_CLEANUP rmx_cleanup;
         PFNRMX_GET_DEVICE_LIST rmx_get_device_list;
         PFNRMX_FREE_DEVICE_LIST rmx_free_device_list;
@@ -165,7 +196,13 @@ namespace UE::RivermaxCore::Private
         PFNRMX_GET_DEVICE_ID rmx_get_device_id;
         PFNRMX_GET_DEVICE_SERIAL_NUMBER rmx_get_device_serial_number;
         PFNRMX_RETRIEVE_DEVICE_IFACE rmx_retrieve_device_iface;
+        PFNRMX_RETRIEVE_DEVICE_IFACE_IPV4 rmx_retrieve_device_iface_ipv4;
+        PFNRMX_CLEAR_DEVICE_CAPABILITIES_ENQUIRY rmx_clear_device_capabilities_enquiry;
+        PFNRMX_MARK_DEVICE_CAPABILITY_FOR_ENQUIRY rmx_mark_device_capability_for_enquiry;
         PFNRMX_ENQUIRE_DEVICE_CAPABILITIES rmx_enquire_device_capabilities;
+        PFNRMX_IS_DEVICE_CAPABILITY_SUPPORTED rmx_is_device_capability_supported;
+        PFNRMX_CLEAR_DEVICE_CONFIG_ATTRIBUTES rmx_clear_device_config_attributes;
+        PFNRMX_SET_DEVICE_CONFIG_ATTRIBUTE rmx_set_device_config_attribute;
         PFNRMX_APPLY_DEVICE_CONFIG rmx_apply_device_config;
         PFNRMX_REVERT_DEVICE_CONFIG rmx_revert_device_config;
         PFNRMX_INIT_USER_CLOCK rmx_init_user_clock;
@@ -179,6 +216,7 @@ namespace UE::RivermaxCore::Private
         PFNRMX_GET_TIME rmx_get_time;
         PFNRMX_INIT_SOCKADDR_IN rmx_init_sockaddr_in;
         PFNRMX_RESOLVE_SOCKADDR rmx_resolve_sockaddr;
+        PFNRMX_SOCKADDR_AS_SOCKADDR rmx_sockaddr_as_sockaddr;
         PFNRMX_SOCKADDR_TO_STD_SOCKADDR rmx_sockaddr_to_std_sockaddr;
         PFNRMX_INIT_EVENT_CHANNEL rmx_init_event_channel;
         PFNRMX_SET_EVENT_CHANNEL_HANDLE rmx_set_event_channel_handle;
@@ -196,6 +234,7 @@ namespace UE::RivermaxCore::Private
         PFNRMX_INPUT_ENABLE_STREAM_OPTION rmx_input_enable_stream_option;
         PFNRMX_INPUT_SET_MEM_SUB_BLOCK_COUNT rmx_input_set_mem_sub_block_count;
         PFNRMX_INPUT_SET_ENTRY_SIZE_RANGE rmx_input_set_entry_size_range;
+        PFNRMX_INPUT_SET_ENTRY_UNIFORM_SIZE rmx_input_set_entry_uniform_size;
         PFNRMX_INPUT_DETERMINE_MEM_LAYOUT rmx_input_determine_mem_layout;
         PFNRMX_INPUT_GET_MEM_CAPACITY_IN_PACKETS rmx_input_get_mem_capacity_in_packets;
         PFNRMX_INPUT_GET_MEM_BLOCK_BUFFER rmx_input_get_mem_block_buffer;
@@ -213,7 +252,16 @@ namespace UE::RivermaxCore::Private
         PFNRMX_INPUT_INIT_CHUNK_HANDLE rmx_input_init_chunk_handle;
         PFNRMX_INPUT_GET_NEXT_CHUNK rmx_input_get_next_chunk;
         PFNRMX_INPUT_GET_CHUNK_COMPLETION rmx_input_get_chunk_completion;
+        PFNRMX_INPUT_GET_COMPLETION_PTR rmx_input_get_completion_ptr;
+        PFNRMX_INPUT_GET_COMPLETION_CHUNK_SIZE rmx_input_get_completion_chunk_size;
+        PFNRMX_INPUT_GET_COMPLETION_SEQN_FIRST rmx_input_get_completion_seqn_first;
+        PFNRMX_INPUT_GET_COMPLETION_FLAG rmx_input_get_completion_flag;
+        PFNRMX_INPUT_GET_COMPLETION_TIMESTAMP_FIRST rmx_input_get_completion_timestamp_first;
+        PFNRMX_INPUT_GET_COMPLETION_TIMESTAMP_LAST rmx_input_get_completion_timestamp_last;
         PFNRMX_INPUT_GET_PACKET_INFO rmx_input_get_packet_info;
+        PFNRMX_INPUT_GET_PACKET_SIZE rmx_input_get_packet_size;
+        PFNRMX_INPUT_GET_PACKET_FLOW_TAG rmx_input_get_packet_flow_tag;
+        PFNRMX_INPUT_GET_PACKET_TIMESTAMP rmx_input_get_packet_timestamp;
         PFNRMX_OUTPUT_MEDIA_INIT rmx_output_media_init;
         PFNRMX_OUTPUT_MEDIA_SET_SDP rmx_output_media_set_sdp;
         PFNRMX_OUTPUT_MEDIA_SET_IDX_IN_SDP rmx_output_media_set_idx_in_sdp;
@@ -241,6 +289,11 @@ namespace UE::RivermaxCore::Private
         PFNRMX_OUTPUT_MEDIA_INIT_CHUNK_HANDLE rmx_output_media_init_chunk_handle;
         PFNRMX_OUTPUT_MEDIA_SET_CHUNK_PACKET_COUNT rmx_output_media_set_chunk_packet_count;
         PFNRMX_OUTPUT_MEDIA_GET_NEXT_CHUNK rmx_output_media_get_next_chunk;
+        PFNRMX_OUTPUT_MEDIA_GET_CHUNK_STRIDES rmx_output_media_get_chunk_strides;
+        PFNRMX_OUTPUT_MEDIA_GET_CHUNK_PACKET_SIZES rmx_output_media_get_chunk_packet_sizes;
+        PFNRMX_OUTPUT_MEDIA_SET_CHUNK_OPTION rmx_output_media_set_chunk_option;
+        PFNRMX_OUTPUT_MEDIA_CLEAR_CHUNK_OPTION rmx_output_media_clear_chunk_option;
+        PFNRMX_OUTPUT_MEDIA_CLEAR_CHUNK_ALL_OPTIONS rmx_output_media_clear_chunk_all_options;
         PFNRMX_OUTPUT_MEDIA_MARK_CHUNK_FOR_TRACKING rmx_output_media_mark_chunk_for_tracking;
         PFNRMX_OUTPUT_MEDIA_COMMIT_CHUNK rmx_output_media_commit_chunk;
         PFNRMX_OUTPUT_MEDIA_POLL_FOR_COMPLETION rmx_output_media_poll_for_completion;
@@ -266,6 +319,9 @@ namespace UE::RivermaxCore::Private
         PFNRMX_OUTPUT_GEN_INIT_CHUNK_HANDLE rmx_output_gen_init_chunk_handle;
         PFNRMX_OUTPUT_GEN_GET_NEXT_CHUNK rmx_output_gen_get_next_chunk;
         PFNRMX_OUTPUT_GEN_SET_CHUNK_REMOTE_ADDR rmx_output_gen_set_chunk_remote_addr;
+        PFNRMX_OUTPUT_GEN_SET_CHUNK_OPTION rmx_output_gen_set_chunk_option;
+        PFNRMX_OUTPUT_GEN_CLEAR_CHUNK_OPTION rmx_output_gen_clear_chunk_option;
+        PFNRMX_OUTPUT_GEN_CLEAR_CHUNK_ALL_OPTIONS rmx_output_gen_clear_chunk_all_options;
         PFNRMX_OUTPUT_GEN_APPEND_PACKET_TO_CHUNK rmx_output_gen_append_packet_to_chunk;
         PFNRMX_OUTPUT_GEN_MARK_CHUNK_FOR_TRACKING rmx_output_gen_mark_chunk_for_tracking;
         PFNRMX_OUTPUT_GEN_COMMIT_CHUNK rmx_output_gen_commit_chunk;
@@ -274,6 +330,8 @@ namespace UE::RivermaxCore::Private
         PFNRMX_OUTPUT_GET_CHUNK_COUNT rmx_output_get_chunk_count;
         PFNRMX_OUTPUT_UPDATE_DSCP rmx_output_update_dscp;
         PFNRMX_OUTPUT_UPDATE_ECN rmx_output_update_ecn;
+        PFNRMX_OUTPUT_GET_COMPLETION_USER_TOKEN rmx_output_get_completion_user_token;
+        PFNRMX_OUTPUT_GET_COMPLETION_TIMESTAMP rmx_output_get_completion_timestamp;
     };
 
     bool LoadLibraryFunctions(RIVERMAX_API_FUNCTION_LIST *FunctionList, void *LibraryHandle);

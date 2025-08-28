@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2023-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
  * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
@@ -15,19 +15,10 @@
 
 #ifdef __linux__
 #include <netinet/in.h>
-#ifndef __export
-#define __export
-#endif
-#define OVERLAPPED void
-#else
+#elif defined(_WIN32)
 #include <winsock2.h>
-#ifndef __export
-#ifdef _USRDLL
-#define __export __declspec(dllexport)
 #else
-#define __export __declspec(dllimport)
-#endif
-#endif
+#error "Unsupported platform"
 #endif
 
 #if __cplusplus < 201103L
@@ -38,6 +29,20 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+
+#ifndef __export
+#if defined(RMAX_LINK_STATIC) || !defined(_MSC_VER)
+#define __export
+#elif defined(_USRDLL)
+#define __export __declspec(dllexport)
+#else
+#define __export __declspec(dllimport)
+#endif
+#endif
+
+#ifndef _WIN32
+#define OVERLAPPED void
+#endif
 
 /** Deprecation decorator */
 #if defined(__DOXYGEN_ONLY__)
@@ -73,8 +78,8 @@
 
 /** Current library version */
 #define RMX_VERSION_MAJOR  1
-#define RMX_VERSION_MINOR  60
-#define RMX_VERSION_PATCH  6
+#define RMX_VERSION_MINOR  71
+#define RMX_VERSION_PATCH  30
 
 /** @brief Status codes */
 typedef enum {
@@ -422,7 +427,7 @@ typedef enum {
     RMX_INPUT_STREAM_RTP_SEQN_PLACEMENT_ORDER       = 0,
 
     /**
-     * When set, Input Stream will locate the  incoming
+     * When set, Input Stream will locate the incoming
      * packets according to RTP extended sequence number */
     RMX_INPUT_STREAM_RTP_EXT_SEQN_PLACEMENT_ORDER   = 1,
 
@@ -766,7 +771,7 @@ typedef struct rmx_lib_param_v1 {
 #define rmx_input_detach_flow                                rmx_input_detach_flow_v1
 #define rmx_input_set_completion_moderation                  rmx_input_set_completion_moderation_v1
 #define rmx_input_init_chunk_handle                          rmx_input_init_chunk_handle_v1
-#define rmx_input_get_next_chunk                             rmx_input_get_next_chunk_v1
+#define rmx_input_get_next_chunk                             rmx_input_get_next_chunk_v2
 #define rmx_input_get_chunk_completion                       rmx_input_get_chunk_completion_v1
 #define rmx_input_get_packet_info                            rmx_input_get_packet_info_v1
 #define rmx_output_media_init                                rmx_output_media_init_v1
