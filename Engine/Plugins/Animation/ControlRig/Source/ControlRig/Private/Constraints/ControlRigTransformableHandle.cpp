@@ -260,7 +260,10 @@ FTransform UTransformableControlHandle::GetGlobalTransform() const
 	const FTransform& ComponentTransform = BoundComponent->GetComponentTransform();
 	if (TransformableHandleUtils::SkipTicking())
 	{
-		TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh(), GetEvaluationTask() );
+		if (!ControlRig->IsEvaluating())
+		{
+			TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh(), GetEvaluationTask() );
+		}
 		return Cache * ComponentTransform;
 	}
 
