@@ -40,8 +40,11 @@ enum class EIoErrorCode
 	Timeout,
 	DeleteError,
 	OutOfDiskSpace,
-	FileSeekError,
-	FileFlushError,
+	FileSeekFailed,
+	FileFlushFailed,
+	FileMoveFailed,
+	FileCloseFailed,
+	FileCorrupt,
 	Last
 };
 
