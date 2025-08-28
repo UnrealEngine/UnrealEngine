@@ -147,7 +147,7 @@ void MainPixelShader(
 	OutCoverage = DiscardMaterialWithPixelCoverage(MaterialParameters, PixelMaterialInputs);
 #else
 
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 	const bool bThinTranslucentMaterial = false;
 
 	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();

@@ -96,10 +96,8 @@ namespace DecalRendering
 	FDecalBlendDesc ComputeDecalBlendDesc(EShaderPlatform Platform, const FMaterial& Material)
 	{
 		FDecalBlendDesc Desc;
-		if (Substrate::IsSubstrateEnabled())
+		if (Substrate::IsSubstrateEnabled() && Material.IsSubstrateMaterial())
 		{
-			check(Material.IsSubstrateMaterial());
-
 			const bool bUseDiffuseAlbedoAndF0 =
 				Material.HasMaterialPropertyConnected(EMaterialProperty::MP_DiffuseColor) ||	// This is used for Substrate Slab using (DiffuseAlbedo | F0) parameterization
 				Material.HasMaterialPropertyConnected(EMaterialProperty::MP_SpecularColor);	// This is used for Substrate Slab using (DiffuseAlbedo | F0) parameterization

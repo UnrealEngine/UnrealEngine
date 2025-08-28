@@ -70,7 +70,7 @@ struct FDecalData
 FDecalData GetDecalData(FPixelMaterialInputs PixelMaterialInputs, FMaterialPixelParameters MaterialParameters)
 {
 	FDecalData Result = (FDecalData)0;
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 	FSubstratePixelHeader SubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
 
 	if (SubstrateHeader.SubstrateTree.BSDFCount > 0)

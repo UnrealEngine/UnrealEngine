@@ -330,7 +330,7 @@ void MainPS(
 	// we need to stick to 0.0f as the default value.
 	float Alpha = 0.0f;
 	float3 EmissiveColor = 0.0f;
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 
 	// Post process node forces a single unlit BSDF. We get the raw data from the Substrate post process node from the raw BSDF on the tree.
 	FSubstratePixelHeader SubstratePixelHeader = Parameters.GetFrontSubstrateHeader();

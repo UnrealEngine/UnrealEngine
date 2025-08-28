@@ -124,7 +124,7 @@ void MainPixelShader(
 	OutCoverage = DiscardMaterialWithPixelCoverage(MaterialParameters, PixelMaterialInputs);
 #endif
 
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 #if SUBSTRATE_GBUFFER_FORMAT==0
 		// Write legacy anisotropty data from Substrate
 

@@ -109,7 +109,7 @@ FSampleCloudMaterialResult SampleCloudMaterial(FDFVector3 AbsoluteWorldPosition,
 
 	FSampleCloudMaterialResult Result = (FSampleCloudMaterialResult)0;
 
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	Result.Extinction = ColorToMATVEC(VOLUMETRICFOGCLOUD_EXTINCTION(BSDF));
 	Result.Albedo     = ColorToMATVEC(VOLUMETRICFOGCLOUD_ALBEDO(BSDF));

@@ -145,7 +145,7 @@ void FPixelShaderInOut_MainPS(
 	}
 #endif
 
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 	FSubstratePixelHeader SubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
 	const float MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
 	SubstrateHeader.IrradianceAO.MaterialAO = MaterialAO;

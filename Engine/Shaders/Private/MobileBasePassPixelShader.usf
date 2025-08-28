@@ -417,7 +417,7 @@ void Main(
 
 	half Opacity = GetMaterialOpacity(PixelMaterialInputs);
 	
-#if !SUBSTRATE_ENABLED
+#if !TEMPLATE_USES_SUBSTRATE
 	// Store the results in local variables and reuse instead of calling the functions multiple times.
 	half3 BaseColor = max(GetMaterialBaseColorRaw(PixelMaterialInputs), 0.0); // UE-226780 Instead of using GetMaterialBaseColor which does saturate, use max() to avoid driver issue on Adreno V@05xx
 	half Metallic = GetMaterialMetallic(PixelMaterialInputs);
@@ -455,10 +455,10 @@ void Main(
 		SubsurfaceProfile = SubsurfaceData.a;
 	}
 	#endif
-#endif // !SUBSTRATE_ENABLED
+#endif // !TEMPLATE_USES_SUBSTRATE
 
 
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	// Initialise a Substrate header with normal in registers
 	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
 	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
@@ -469,7 +469,7 @@ void Main(
 #endif 
 #endif
 
-#if SUBSTRATE_ENABLED && SUBSTRATE_INLINE_SINGLELAYERWATER
+#if TEMPLATE_USES_SUBSTRATE && SUBSTRATE_INLINE_SINGLELAYERWATER
 	SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLWATER);
 
 	// Override GBuffer data with Substrate SLW water BSDF to run forward shadfing code.
@@ -502,7 +502,7 @@ void Main(
 		{
 			float2 BufferUV = SvPositionToBufferUV(SvPosition);
 
-		#if SUBSTRATE_ENABLED 
+		#if TEMPLATE_USES_SUBSTRATE
 			#if SUBSTRATE_INLINE_SHADING && !SUBSTRATE_OPTIMIZED_UNLIT
 			const FSubstrateDBuffer SubstrateBufferData = SubstrateGetDBufferData(BufferUV, ValidDBufferTargetMask, EyeIndex);
 			ApplyDBufferData(SubstrateBufferData, SubstratePixelHeader, SubstrateData);
@@ -510,7 +510,7 @@ void Main(
 		#else
 			FDBufferData DBufferData = GetDBufferData(BufferUV, ValidDBufferTargetMask, EyeIndex);
 			ApplyDBufferData(DBufferData, MaterialParameters.WorldNormal, SubsurfaceColor, Roughness, BaseColor, Metallic, Specular);
-		#endif // SUBSTRATE_ENABLED
+		#endif // TEMPLATE_USES_SUBSTRATE
 			
 			MaterialParameters.ReflectionVector = ReflectionAboutCustomWorldNormal(MaterialParameters, MaterialParameters.WorldNormal, false);
 		}
@@ -519,7 +519,7 @@ void Main(
 #endif
 
 
-#if !SUBSTRATE_ENABLED || SUBSTRATE_INLINE_SINGLELAYERWATER
+#if !TEMPLATE_USES_SUBSTRATE || SUBSTRATE_INLINE_SINGLELAYERWATER
 	const half BaseMaterialCoverageOverWater = Opacity;
 	const half WaterVisibility = 1.0 - BaseMaterialCoverageOverWater;
 	// Fade out diffuse as this will be handled by the single scattering lighting. when over the water surface.
@@ -612,7 +612,7 @@ void Main(
 	const FShadingOcclusion ShadingOcclusion = ApplyBentNormal(MaterialParameters.CameraVector, InputBentNormal, GetWorldBentNormalZero(MaterialParameters), GBuffer.Roughness, GBuffer.GBufferAO);
 	GBuffer.GBufferAO = AOMultiBounce(Luminance(GBuffer.SpecularColor), ShadingOcclusion.SpecOcclusion).g;
 
-#endif // !SUBSTRATE_ENABLED || SUBSTRATE_INLINE_SINGLELAYERWATER
+#endif // !TEMPLATE_USES_SUBSTRATE || SUBSTRATE_INLINE_SINGLELAYERWATER
 
 	VTPageTableResult LightmapVTPageTableResult = (VTPageTableResult)0.0f;
 #if LIGHTMAP_VT_ENABLED
@@ -630,7 +630,7 @@ void Main(
 	StoreVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback, 0, LightmapVTPageTableResult.PackedRequest, LightmapVTPageTableResult.PendingMips);
 #endif
 
-#if SUBSTRATE_ENABLED && !SUBSTRATE_INLINE_SINGLELAYERWATER
+#if TEMPLATE_USES_SUBSTRATE && !SUBSTRATE_INLINE_SINGLELAYERWATER
 	
 	float3 Color = 0;
 	float3 DualBlendSurfaceLuminancePostCoverage = 0.0f;
@@ -1024,7 +1024,7 @@ void Main(
 	#endif // SUBSTRATE_TRANSLUCENT_MATERIAL
 	}
 
-#else // SUBSTRATE_ENABLED
+#else // TEMPLATE_USES_SUBSTRATE
 
 	half IndirectIrradiance = 0;
 	half3 DiffuseIndirectLighting = 0;
@@ -1243,10 +1243,10 @@ void Main(
 
 #endif// DEFERRED_SHADING_PATH
 
-#endif // SUBSTRATE_ENABLED
+#endif // TEMPLATE_USES_SUBSTRATE
 
 
-#if !SUBSTRATE_ENABLED || SUBSTRATE_INLINE_SINGLELAYERWATER
+#if !TEMPLATE_USES_SUBSTRATE || SUBSTRATE_INLINE_SINGLELAYERWATER
 
 #if !MATERIAL_SHADINGMODEL_UNLIT
 	half3 Color = DirectLighting.TotalLight;
@@ -1273,7 +1273,8 @@ void Main(
 
 	Color += Emissive;
 
-#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !SUBSTRATE_ENABLED
+	// This logic matches MaterialRequiresColorTransmittanceBlending
+#if (MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_DUAL_SRC_BLENDING || MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT) && !TEMPLATE_USES_SUBSTRATE
 	half3 DualBlendSurfaceLuminancePostCoverage = 0.0f;
 	half3 DualBlendSurfaceTransmittancePreCoverage = 1.0f;
 	half DualBlendSurfaceCoverage = 1.0f;
@@ -1335,7 +1336,7 @@ void Main(
 			OutColor.a = uint((Mask + 0.25f) * 4.0f) / 4.0f;
 		#endif
 	#endif
-#endif // SUBSTRATE_ENABLED
+#endif // TEMPLATE_USES_SUBSTRATE
 
 #if HAS_SCENE_DEPTH_AUX_OUTPUT
 	OutSceneDepthAux = SvPosition.z;

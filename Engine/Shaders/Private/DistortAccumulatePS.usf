@@ -93,7 +93,7 @@ void Main(
 	FMaterialRefractionData RefractionData = GetMaterialRefraction(PixelMaterialInputs);
 
 
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 
 	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
 	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();

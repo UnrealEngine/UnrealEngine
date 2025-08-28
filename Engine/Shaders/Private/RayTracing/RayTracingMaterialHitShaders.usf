@@ -419,27 +419,7 @@ void GetMaterialPayload(
 #else // SUBSTRATE_GBUFFER_FORMAT==1
 {
 
-#if !SUBSTRATE_ENABLED
-	// Store the results in local variables and reuse instead of calling the functions multiple times.
-	half3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
-	half  Metallic = GetMaterialMetallic(PixelMaterialInputs);
-	half  Specular = GetMaterialSpecular(PixelMaterialInputs);
-	half  Roughness = GetMaterialRoughness(PixelMaterialInputs);
-	half  IOR = GetRefractionIor(PixelMaterialInputs);
-	half3 EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
-	half3 WorldNormal = normalize(MaterialParameters.WorldNormal);
-	half  Opacity = GetMaterialOpacity(PixelMaterialInputs);
-	half4 CustomData = half4(GetMaterialCustomData0(PixelMaterialInputs), GetMaterialCustomData1(PixelMaterialInputs), 0, 0);
-	half4 SubsurfaceData = GetMaterialSubsurfaceData(PixelMaterialInputs);
-	half4 ClothData = float4(SubsurfaceData.rgb, CustomData.x);
-
-	half3 WorldTangent = 0.0f;
-	half  Anisotropy = 0.0f;
-	#if MATERIAL_USES_ANISOTROPY
-		  WorldTangent = CalculateAnisotropyTangent(MaterialParameters, PixelMaterialInputs);
-		  Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
-	#endif
-#else 
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 	// Here are in the case SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
 
 	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
@@ -478,6 +458,26 @@ void GetMaterialPayload(
 #endif
 
 	Payload.ShadingModelID = Export.ShadingModelID; // Override the shading model using the one from Substrate
+#else 
+	// Store the results in local variables and reuse instead of calling the functions multiple times.
+	half3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
+	half  Metallic = GetMaterialMetallic(PixelMaterialInputs);
+	half  Specular = GetMaterialSpecular(PixelMaterialInputs);
+	half  Roughness = GetMaterialRoughness(PixelMaterialInputs);
+	half  IOR = GetRefractionIor(PixelMaterialInputs);
+	half3 EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
+	half3 WorldNormal = normalize(MaterialParameters.WorldNormal);
+	half  Opacity = GetMaterialOpacity(PixelMaterialInputs);
+	half4 CustomData = half4(GetMaterialCustomData0(PixelMaterialInputs), GetMaterialCustomData1(PixelMaterialInputs), 0, 0);
+	half4 SubsurfaceData = GetMaterialSubsurfaceData(PixelMaterialInputs);
+	half4 ClothData = float4(SubsurfaceData.rgb, CustomData.x);
+
+	half3 WorldTangent = 0.0f;
+	half  Anisotropy = 0.0f;
+#if MATERIAL_USES_ANISOTROPY
+	WorldTangent = CalculateAnisotropyTangent(MaterialParameters, PixelMaterialInputs);
+	Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
+#endif
 #endif
 
 	/**

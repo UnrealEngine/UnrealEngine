@@ -2103,9 +2103,14 @@ bool FMaterialResource::HasDisplacementConnected() const
 
 bool FMaterialResource::IsSubstrateMaterial() const
 {
-	// We no longer support both types of material (Substrate and non Substrate) so no need to check if FrontMaterial is plugged in.
-	// We simply consider all material as Substrate when Substrate is enabled.
-	return Substrate::IsSubstrateEnabled();
+	const bool bSubstrateEnabled						= Substrate::IsSubstrateEnabled();
+	const bool bSubstrateHiddenMaterialAssetConversion	= Substrate::IsHiddenMaterialAssetConversionEnabled();
+	const bool bIsSubstrateBlendableGBufferEnabled		= Substrate::IsSubstrateBlendableGBufferEnabled(GetShaderPlatform());
+
+	// Material not using Substrate code must be reported as non-substrate because the translucent blend mode needs to be different. Must match bSubstrateMaterialUsesLegacyMaterialCompilation from HLSLMaterialTranslator.
+	const bool bIsSubstrateMaterialCompiledAsLegacy		= bSubstrateEnabled && bSubstrateHiddenMaterialAssetConversion && bIsSubstrateBlendableGBufferEnabled && !HasMaterialPropertyConnected(MP_FrontMaterial);
+
+	return bSubstrateEnabled && !bIsSubstrateMaterialCompiledAsLegacy;
 }
 
 bool FMaterialResource::HasMaterialPropertyConnected(EMaterialProperty In) const

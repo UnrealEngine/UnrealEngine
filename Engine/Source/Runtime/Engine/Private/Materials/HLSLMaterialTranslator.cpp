@@ -721,8 +721,10 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 ,	bIsFullyRough(0)
 ,	bAllowCodeChunkGeneration(true)
 ,	bUsesAnisotropy(false)
+,	bSubstrateEnabled(false)
 ,	bMaterialIsSubstrate(false)
 ,	bUseRootNodeToSubstrateHiddenConversion(false)
+,	bSubstrateHiddenMaterialAssetConversion(false)
 ,	bUsesCurvature(false)
 ,	bUsesPerInstanceFadeAmount(false)
 ,	bCullIntermediateUniformExpressions(GCullIntermediateUniformExpressions)
@@ -1427,8 +1429,8 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	//
 	// Process the Substrate tree representing the material topology.
 	//
-	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-	const bool bSubstrateHiddenMaterialAssetConversion = Substrate::IsHiddenMaterialAssetConversionEnabled();
+	bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+	bSubstrateHiddenMaterialAssetConversion = Substrate::IsHiddenMaterialAssetConversionEnabled();
 	UMaterialExpression* FrontMaterialExpr = nullptr;
 	int32 FrontMaterialOutputIndex = INDEX_NONE;
 
@@ -1471,6 +1473,55 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	FExpressionInput* CustomTangent = &NullInput;
 
 	bUseRootNodeToSubstrateHiddenConversion = bSubstrateEnabled && bSubstrateHiddenMaterialAssetConversion && !FrontMaterialExpr;
+
+	// If bSubstrateMaterialUsesLegacyMaterialCompilation logic is changed, then FMaterialResource::IsSubstrateMaterial must be updated.
+	const bool bSubstrateMaterialUsesLegacyMaterialCompilation = bUseRootNodeToSubstrateHiddenConversion && Substrate::IsSubstrateBlendableGBufferEnabled(Platform);
+	if (bSubstrateMaterialUsesLegacyMaterialCompilation)
+	{
+		// In this case we use the legacy material shader: faster to compile and less instructions (no substrate conversion)
+		bSubstrateEnabled = false;
+		bSubstrateHiddenMaterialAssetConversion = false;
+		bUseRootNodeToSubstrateHiddenConversion = false;
+
+		// Still set some Substrate material compilation output that are needed at runtime.
+		FMaterialShadingModelField MaterialShadingModels = GetCompiledShadingModels();
+		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateClosureCount = 1;
+		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateUintPerPixel = 0;
+		if (MaterialShadingModels.HasOnlyShadingModel(MSM_DefaultLit))
+		{
+			MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SIMPLE;
+		}
+		else
+		{
+			if (MaterialShadingModels.HasShadingModel(MSM_Cloth))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Fuzz;
+			}
+			else if (MaterialShadingModels.HasShadingModel(MSM_ClearCoat))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat;
+			}
+			else if (MaterialShadingModels.HasShadingModel(MSM_Eye))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Eye;
+			}
+			else if (MaterialShadingModels.HasShadingModel(MSM_Hair))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Hair;
+			}
+
+			if (MaterialShadingModels.HasAnyShadingModel({ MSM_Subsurface,MSM_SubsurfaceProfile,MSM_TwoSidedFoliage,MSM_Eye,MSM_PreintegratedSkin }))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::SSS;
+			}
+		}
+	}
+
 	if (bUseRootNodeToSubstrateHiddenConversion)
 	{
 		UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
@@ -2003,6 +2054,11 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	bUsesAnisotropy = IsMaterialPropertyUsed(MP_Anisotropy, Chunk[MP_Anisotropy], FLinearColor(0, 0, 0, 0), 1);
 	MaterialCompilationOutput.bUsesAnisotropy = bUsesAnisotropy;
+	if (bSubstrateMaterialUsesLegacyMaterialCompilation && bUsesAnisotropy)
+	{
+		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
+		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Anisotropy;
+	}
 
 	/**
 	 * A material is not compatible with the atlas if 
@@ -2654,7 +2710,6 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 {
 	check(InPlatform == GetShaderPlatform());
 
-	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 	bool bMaterialRequestsDualSourceBlending = false;
 
 	if (EnvironmentDefines->bNeedsParticlePosition)
@@ -13942,7 +13997,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			if (CompilationContextIndex == ESubstrateCompilationContext::SCC_Default)
 			{
 				// Only write those data for the default material
-				Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SubstrateMaterialComplexity.SubstrateMaterialType();
+				Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SubstrateMaterialComplexity.SubstrateMaterialType(); 
 				Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateClosureCount = SubstrateMaterialEffectiveClosureCount;
 				Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateUintPerPixel = uint8(FMath::Clamp(RequestedSizeInUint, 0u, 0xFF));
 				Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = SubstrateMaterialBsdfFeatures;
@@ -15962,7 +16017,6 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	EShaderPlatform InPlatform = GetShaderPlatform();
 	*EnvironmentDefines = {};
 
-	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 	bool bMaterialRequestsDualSourceBlending = false;
 
 	EnvironmentDefines->bNeedsParticlePosition = bNeedsParticlePosition || Material->ShouldGenerateSphericalParticleNormals() || bUsesSphericalParticleOpacity;
@@ -16157,13 +16211,13 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	EnvironmentDefines->bUseRootNodeToSubstrateHiddenConversion = bUseRootNodeToSubstrateHiddenConversion;
 
 	// Substrate requests dual source blending only for BLEND_TranslucentColoredTransmittance
-	bMaterialRequestsDualSourceBlending |= bMaterialIsSubstrate && Material->GetBlendMode() == EBlendMode::BLEND_TranslucentColoredTransmittance;
+	bMaterialRequestsDualSourceBlending |= EnvironmentDefines->bMaterialIsSubstrate && Material->GetBlendMode() == EBlendMode::BLEND_TranslucentColoredTransmittance;
 
 	// if duals source blending (colored transmittance) is not supported on a platform, it will fall back to standard alpha blending (grey scale transmittance)
 	EnvironmentDefines->bDualSourceColorBlendingEnabled = Material->IsDualBlendingEnabled();
-	EnvironmentDefines->bSubstratePremultipliedAlphaOpacityOverridden = bMaterialIsSubstrate && bOpacityPropertyIsUsed;
+	EnvironmentDefines->bSubstratePremultipliedAlphaOpacityOverridden = EnvironmentDefines->bMaterialIsSubstrate && bOpacityPropertyIsUsed;
 
-	if (bMaterialIsSubstrate)
+	if (EnvironmentDefines->bMaterialIsSubstrate)
 	{
 		EnvironmentDefines->bSubstrateUsesConversionFromLegacy = bSubstrateUsesConversionFromLegacy;
 		EnvironmentDefines->bSubstrateMaterialOutputOpaqueRoughRefractions = bSubstrateOutputsOpaqueRoughRefractions;

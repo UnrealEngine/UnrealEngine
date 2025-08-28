@@ -6,7 +6,8 @@
 
 #define THIN_TRANSLUCENT_USE_DOTNV_THICKNESS 1
 
-#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+// This logic matches MaterialRequiresColorTransmittanceBlending
+#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT || MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_DUAL_SRC_BLENDING
 void AccumulateThinTranslucentModel(inout float3 DualBlendSurfaceLuminancePostCoverage,
 								inout float3 DualBlendSurfaceTransmittancePreCoverage,
 								inout float DualBlendSurfaceCoverage,

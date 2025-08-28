@@ -157,7 +157,7 @@ half4 GetMaterialColor( VertexToPixelInterpolants InVertex, float2 MeshUV, float
 
 	half4 OutColor;
 	
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 
 	// UI node forces a single unlit BSDF. We get the raw data from the Substrate UI node from the raw BSDF on the tree.
 	FSubstratePixelHeader SubstratePixelHeader = Parameters.GetFrontSubstrateHeader();
