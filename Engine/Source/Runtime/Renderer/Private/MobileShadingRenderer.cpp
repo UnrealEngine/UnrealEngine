@@ -1216,6 +1216,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
 	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);
 
+	::Substrate::PreInitViews(*Scene);
+
 	FSceneTextures::InitializeViewFamily(GraphBuilder, ViewFamily, FamilySize);
 	FSceneTextures& SceneTextures = GetActiveSceneTextures();
 
@@ -1619,6 +1621,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	OnRenderFinish(GraphBuilder, ViewFamilyTexture);
 
 	QueueSceneTextureExtractions(GraphBuilder, SceneTextures);
+
+	::Substrate::PostRender(*Scene);
 
 	if (Scene->InstanceCullingOcclusionQueryRenderer)
 	{
