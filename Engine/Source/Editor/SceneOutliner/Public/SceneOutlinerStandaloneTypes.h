@@ -70,8 +70,7 @@ public:
 	/** ID representing a generic tree item */
 	FSceneOutlinerTreeItemID(const FUniqueID& CustomID) : Type(EType::UniqueID)
 	{
-		// placement new not necessary for simple value type
-		*reinterpret_cast<FUniqueID*>(Data) = CustomID;
+		new (Data) FUniqueID(CustomID);
 		CachedHash = CalculateTypeHash();
 	}
 
