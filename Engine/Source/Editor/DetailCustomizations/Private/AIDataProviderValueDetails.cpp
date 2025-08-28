@@ -130,7 +130,7 @@ void FAIDataProviderValueDetails::OnBindingChanged()
 			ensureAlwaysMsgf(false, TEXT("We expect UEnvQueryNode::PostEditChangeProperty to prevent "
 				"copying an incompatible provider value on top of an existing one before calling NotifyAssetUpdate and refreshing the details."));
 			DataBindingProperty->ResetToDefault();
-			DefaultValueProperty->ResetToDefault();
+			DataFieldProperty->ResetToDefault();
 		}
 	}
 }
