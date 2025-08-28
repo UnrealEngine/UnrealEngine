@@ -600,6 +600,11 @@ private:
 		bool bAnyDisabled = false;
 		for (const TObjectPtr<UCompositePassBase>& Pass : AllPassesOfType)
 		{
+			if (!IsValid(Pass))
+			{
+				continue;
+			}
+			
 			if (Pass->IsEnabled())
 			{
 				bAnyEnabled = true;
@@ -828,6 +833,8 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	OnLayoutChanged = InArgs._OnLayoutChanged;
 
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCompositePassTree::OnObjectPropertyChanged);
+	
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
 	
@@ -900,6 +907,11 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 	];
 
 	FillPassTreeItems();
+}
+
+SCompositePassTree::~SCompositePassTree()
+{
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
 FReply SCompositePassTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1126,6 +1138,11 @@ ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 		
 		for (const TObjectPtr<UCompositePassBase>& Pass : PassList)
 		{
+			if (!IsValid(Pass))
+			{
+				continue;
+			}
+			
 			if (Pass->IsEnabled())
 			{
 				bAnyPassesEnabled = true;
@@ -1402,6 +1419,27 @@ FSlateColor SCompositePassTree::GetFilterStatusColor() const
 	return FSlateColor::UseForeground();
 }
 
+void SCompositePassTree::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (!Plate.IsValid())
+	{
+		return;
+	}
+
+	if (InObject != Plate.Get())
+	{
+		return;
+	}
+
+	const FName PropName = InPropertyChangedEvent.GetPropertyName();
+	if (PropName == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses) ||
+		PropName == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, ScenePasses) ||
+		PropName == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses))
+	{
+		FillPassTreeItems();
+	}
+}
+
 void SCompositePassTree::CopySelectedItems()
 {
 	TArray<UObject*> ObjectsToCopy;
@@ -1545,6 +1583,9 @@ void SCompositePassTree::PasteSelectedItems()
 		
 		PassesToSelect.Add(PassTypeToPasteAt, TArray<int32>());
 		
+		FProperty* PassListProperty = GetPassListProperty(PassTypeToPasteAt);
+		Plate->PreEditChange(PassListProperty);
+		
 		for (UCompositePassBase* PassToPaste : Factory.CompositePasses)
 		{
 			UCompositePassBase* NewPass = DuplicateObject(PassToPaste, Plate.Get());
@@ -1554,6 +1595,9 @@ void SCompositePassTree::PasteSelectedItems()
 			++IndexToPasteAt;
 		}
 
+		FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
+		Plate->PostEditChangeProperty(PropertyChangedEvent);
+		
 		constexpr bool bRefreshTree = false;
 		RefreshPassType(PassTypeToPasteAt, bRefreshTree);
 	}
@@ -1649,6 +1693,9 @@ void SCompositePassTree::DeleteSelectedItems()
 			// Delete the passes in reverse order so that indices don't get messed up as we delete
 			TArray<int32>& PassIndicesToDelete = PassesToDeleteByType.Value;
 			PassIndicesToDelete.Sort();
+
+			FProperty* PassListProperty = GetPassListProperty(PassType);
+			Plate->PreEditChange(PassListProperty);
 			
 			for (int32 Index = PassIndicesToDelete.Num() - 1; Index >= 0; --Index)
 			{
@@ -1656,6 +1703,9 @@ void SCompositePassTree::DeleteSelectedItems()
 			}
 
 			PassList.Shrink();
+			
+			FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
+			Plate->PostEditChangeProperty(PropertyChangedEvent);
 			
 			constexpr bool bRefreshTreeView = false;
 			RefreshPassType(PassType, bRefreshTreeView);

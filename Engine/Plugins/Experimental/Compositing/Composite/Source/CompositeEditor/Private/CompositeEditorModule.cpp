@@ -14,7 +14,9 @@
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerShadowReflection.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -116,12 +118,23 @@ void FCompositeEditorModule::RegisterCustomizations()
 		UCompositeLayerPlate::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlateCustomization::MakeInstance)
 	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerShadowReflection::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerShadowReflectionCustomization::MakeInstance)
+	);
 }
 
 void FCompositeEditorModule::UnregisterCustomizations()
 {
-	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyModule.UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
+	if (UObjectInitialized() && !IsEngineExitRequested())
+	{
+		if (FPropertyEditorModule* PropertyModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
+		}
+	}
 }
 
 IMPLEMENT_MODULE(FCompositeEditorModule, CompositeEditor)

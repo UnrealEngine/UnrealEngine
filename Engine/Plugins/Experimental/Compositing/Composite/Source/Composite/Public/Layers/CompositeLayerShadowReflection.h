@@ -72,6 +72,8 @@ private:
 	/** List of reflection & shadow caster actors. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
 	TArray<TObjectPtr<AActor>> Actors;
+
+	friend class FCompositeLayerShadowReflectionCustomization;
 };
 
 #undef UE_API

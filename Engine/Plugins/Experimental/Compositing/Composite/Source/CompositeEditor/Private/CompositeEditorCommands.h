@@ -6,7 +6,7 @@
 #include "Styling/AppStyle.h"
 
 /**
- * 
+ * UI commands for actions that are specific to Composite editor
  */
 class FCompositeEditorCommands : public TCommands<FCompositeEditorCommands>
 {
@@ -23,4 +23,5 @@ public:
 
 public:
 	TSharedPtr<FUICommandInfo> Enable;
+	TSharedPtr<FUICommandInfo> RemoveActor;
 };

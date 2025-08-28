@@ -62,6 +62,8 @@ public:
 
 	void Construct(const FArguments& InArgs, const TWeakObjectPtr<UCompositeLayerPlate>& InPlate);
 
+	virtual ~SCompositePassTree() override;
+	
 	// SWidget interface
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	// End of SWidget interface
@@ -116,8 +118,11 @@ private:
 
 	/** Gets status text color based on selection and active filter */
 	FSlateColor GetFilterStatusColor() const;
+
+	/** Raised when a property on the object has changed */
+	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 	
-	/** Generic command callbacks to handle copy, cut, paste, delete, and rename */
+	/** Generic command callbacks to handle copy, cut, paste, delete, and enable */
 	void CopySelectedItems();
 	bool CanCopySelectedItems();
 	void CutSelectedItems();

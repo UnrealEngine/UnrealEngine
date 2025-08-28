@@ -76,7 +76,7 @@ private:
 	void FillCompositeActorTreeItem(FCompositeActorTreeItemPtr& InOutTreeItem);
 
 	/** Refreshes the child tree elements for the specified composite actor */
-	void RefreshCompositeActorLayers(ACompositeActor* InCompositeActor, bool bRefreshTree = true);
+	void RefreshCompositeActorLayers(ACompositeActor* InCompositeActor, bool bRefreshTree = true, bool bPreserveSelection = false);
 
 	/** Selects the specified layers of a composite actor in the tree view */
 	void SelectCompositeActorLayers(ACompositeActor* InCompositeActor, const TArray<int32>& InLayersToSelect);

@@ -205,6 +205,8 @@ private:
 
 	/** Cached number of valid scene passes. */
 	int32 CachedValidScenePasses = 0;
+
+	friend class FCompositeLayerPlateCustomization;
 };
 
 #undef UE_API
