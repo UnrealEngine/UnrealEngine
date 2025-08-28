@@ -144,8 +144,9 @@ bool FEaseCurveEditorExtension::IsButtonEnabled() const
 {
 	if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance())
 	{
-		return ToolInstance->HasCachedKeysToEase()
-			&& ToolInstance->GetSelectionError() == EEaseCurveToolError::None;
+		// In order to apply operations on keys other than cubic weighted, we skip checking
+		// ToolInstance->GetSelectionError() == EEaseCurveToolError::None
+		return ToolInstance->HasCachedKeysToEase();
 	}
 	return false;
 }
