@@ -664,7 +664,7 @@ namespace RayTracing
 		{
 			FViewInfo& View = *Views[ViewIndex];
 
-			RayTracingInstanceCollector.AddViewMeshArrays(&View, &View.DynamicPrimitiveCollector);
+			RayTracingInstanceCollector.AddViewMeshArrays(&View, &View.RayTracingDynamicPrimitiveCollector);
 
 			bAnyViewRequiresTranslucentGeometry |= ViewSceneOptions[ViewIndex]->bTranslucentGeometry;
 		}
