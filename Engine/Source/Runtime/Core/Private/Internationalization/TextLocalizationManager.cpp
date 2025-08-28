@@ -943,16 +943,23 @@ void FTextLocalizationManager::RegisterPolyglotTextData(TArrayView<const FPolygl
 			// Work out which culture to use - this is typically the current language unless we're in the 
 			// editor where the game localization preview affects the language we use for game text
 			FString CultureName;
-			if (PolyglotTextData.GetCategory() != ELocalizedTextSourceCategory::Game || !GIsEditor)
+#if WITH_EDITOR
+			if (PolyglotTextData.GetCategory() == ELocalizedTextSourceCategory::Game)
+			{
+				if (bIsGameLocalizationPreviewEnabled)
+				{
+					CultureName = GetConfiguredGameLocalizationPreviewLanguage();
+				}
+				else if (!GIsEditor || ShouldForceLoadGameLocalization())
+				{
+					CultureName = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				}
+			}
+			else
+#endif
 			{
 				CultureName = FInternationalization::Get().GetCurrentLanguage()->GetName();
 			}
-#if WITH_EDITOR
-			else if (bIsGameLocalizationPreviewEnabled)
-			{
-				CultureName = GetConfiguredGameLocalizationPreviewLanguage();
-			}
-#endif
 
 			if (!CultureName.IsEmpty())
 			{
