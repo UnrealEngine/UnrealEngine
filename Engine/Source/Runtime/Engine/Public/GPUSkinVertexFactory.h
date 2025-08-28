@@ -306,7 +306,29 @@ public:
 		}
 	};
 
-	FGPUBaseSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory);
+	struct FInitializer
+	{
+		ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
+		uint32 NumBones = 0;
+		uint32 BoneOffset = 0;
+		uint32 NumVertices = 0;
+		uint32 BaseVertexIndex = 0;
+		bool bUsedForPassthroughVertexFactory = false;
+	};
+
+	FGPUBaseSkinVertexFactory(const FInitializer& Initializer);
+
+	UE_DEPRECATED(5.7, "Use FInitializer instead")
+	FGPUBaseSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory)
+		: FGPUBaseSkinVertexFactory(FInitializer
+		{
+			  .FeatureLevel    = InFeatureLevel
+			, .NumBones        = InNumBones
+			, .NumVertices     = InNumVertices
+			, .BaseVertexIndex = InBaseVertexIndex
+			, .bUsedForPassthroughVertexFactory = bInUsedForPassthroughVertexFactory
+		})
+	{}
 
 	virtual ~FGPUBaseSkinVertexFactory() {}
 
@@ -339,6 +361,11 @@ public:
 	uint32 GetNumBones() const
 	{
 		return NumBones;
+	}
+
+	uint32 GetBoneOffset() const
+	{
+		return BoneOffset;
 	}
 
 	uint32 GetNumVertices() const
@@ -464,6 +491,7 @@ protected:
 
 private:
 	uint32 NumBones;
+	uint32 BoneOffset;
 	uint32 BoneBufferSize;
 	uint32 NumVertices;
 	uint32 BaseVertexIndex;
@@ -478,17 +506,21 @@ class TGPUSkinVertexFactory : public FGPUBaseSkinVertexFactory
 	DECLARE_VERTEX_FACTORY_TYPE(TGPUSkinVertexFactory<BoneInfluenceType>);
 
 public:
-	/**
-	 * Constructor presizing bone matrices array to used amount.
-	 *
-	 * @param	InBoneMatrices	Reference to shared bone matrices array.
-	 */
+	TGPUSkinVertexFactory(const FInitializer& Initializer)
+		: FGPUBaseSkinVertexFactory(Initializer)
+	{}
+
+	UE_DEPRECATED(5.7, "Use FInitializer instead")
 	TGPUSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: FGPUBaseSkinVertexFactory(InFeatureLevel, InNumBones, InNumVertices, InBaseVertexIndex, bInUsedForPassthroughVertexFactory)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{}
 
 	virtual GPUSkinBoneInfluenceType GetBoneInfluenceType() const override
-	{ return BoneInfluenceType; }
+	{
+		return BoneInfluenceType;
+	}
 
 	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 	static bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
@@ -516,6 +548,7 @@ protected:
 class FGPUBaseSkinAPEXClothVertexFactory
 {
 public:
+
 	struct ClothShaderType
 	{
 		ClothShaderType()
@@ -668,14 +701,17 @@ public:
 		return 0;
 	}
 
-	/**
-	 * Constructor presizing bone matrices array to used amount.
-	 *
-	 * @param	InBoneMatrices	Reference to shared bone matrices array.
-	 */
+	TGPUSkinAPEXClothVertexFactory(const FGPUBaseSkinVertexFactory::FInitializer& Initializer, uint32 NumInfluencesPerVertex)
+		: FGPUBaseSkinAPEXClothVertexFactory(NumInfluencesPerVertex)
+		, TGPUSkinVertexFactory<BoneInfluenceType>(Initializer)
+	{}
+
+	UE_DEPRECATED(5.7, "Use FInitializer instead")
 	TGPUSkinAPEXClothVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, uint32 InNumInfluencesPerVertex, bool bInUsedForPassthroughVertexFactory)
 		: FGPUBaseSkinAPEXClothVertexFactory(InNumInfluencesPerVertex)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, TGPUSkinVertexFactory<BoneInfluenceType>(InFeatureLevel, InNumBones, InNumVertices, InBaseVertexIndex, bInUsedForPassthroughVertexFactory)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{}
 
 	/**

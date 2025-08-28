@@ -31,7 +31,7 @@ class FLightSceneProxy;
 class FPrimitiveDrawInterface;
 class FPrimitiveSceneInfo;
 class FStaticPrimitiveDrawInterface;
-class FSkeletalMeshSceneProxyBase;
+class FSkinningSceneExtensionProxy;
 class HHitProxy;
 class UPrimitiveComponent;
 class URuntimeVirtualTexture;
@@ -949,7 +949,7 @@ public:
 		return false;
 	}
 
-	virtual FSkeletalMeshSceneProxyBase* GetSkeletalMeshProxy()
+	virtual FSkinningSceneExtensionProxy* GetSkinningSceneExtensionProxy() const
 	{
 		return nullptr;
 	}

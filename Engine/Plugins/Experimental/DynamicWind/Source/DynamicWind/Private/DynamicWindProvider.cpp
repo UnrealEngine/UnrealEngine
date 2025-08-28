@@ -256,9 +256,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	
 	const uint32 BonesPerGroup = FDynamicWindEvalCS::BonesPerGroup;
 	uint32 BlockCount = 0;
-	for (const FUintVector2& Indirection : Context.Indirections)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FSkeletonBatch& SkeletonBatch = Context.SkeletonBatches[Indirection.X];
+		const FSkeletonBatch& SkeletonBatch = Context.SkeletonBatches[Indirection.Index];
 		const uint32 TransformCount = SkeletonBatch.MaxBoneTransforms;
 		BlockCount += FMath::DivideAndRoundUp(TransformCount, BonesPerGroup) * SkeletonBatch.UniqueAnimationCount;
 	}
@@ -295,9 +295,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			}
 
 			uint32 BlockWrite = 0;
-			for (const FUintVector2& Indirection : Indirections)
+			for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
 			{
-				const FSkeletonBatch& SkinnedAnimationBatch = SkeletonBatches[Indirection.X];
+				const FSkeletonBatch& SkinnedAnimationBatch = SkeletonBatches[Indirection.Index];
 
 				const uint32 TransformCount = SkinnedAnimationBatch.MaxBoneTransforms;
 				const uint32 UniqueAnimationCount = SkinnedAnimationBatch.UniqueAnimationCount;
@@ -305,7 +305,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				const uint32 FullBlockCount = TransformCount / BonesPerGroup;
 				const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
 
-				uint32 DstTransformOffset = Indirection.Y;
+				uint32 DstTransformOffset = Indirection.TransformOffset;
 
 				FSetElementId SkeletonId = SkeletonLookup.FindId(SkinnedAnimationBatch.SkeletonGuid);
 

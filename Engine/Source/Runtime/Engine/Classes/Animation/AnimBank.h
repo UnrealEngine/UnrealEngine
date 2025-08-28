@@ -622,7 +622,7 @@ public:
 	virtual const uint32 GetUniqueAnimationCount() const override;
 	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
-	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
+	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
 	virtual void DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy) override;
 	virtual bool IsCompiling() const override;
 
@@ -641,14 +641,14 @@ class FAnimBankDataRenderProxy : public FTransformProviderRenderProxy
 	friend class UAnimBankData;
 
 public:
-	ENGINE_API FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene);
+	ENGINE_API FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene);
 	ENGINE_API virtual ~FAnimBankDataRenderProxy();
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	ENGINE_API virtual void DestroyRenderThreadResources() override;
 	ENGINE_API virtual const TConstArrayView<uint64> GetProviderData(bool& bOutValid) const override;
 
 private:
-	FSkeletalMeshSceneProxyBase* SceneProxy = nullptr;
+	FSkinningSceneExtensionProxy* SceneProxy = nullptr;
 	TObjectPtr<const class USkinnedAsset> SkinnedAsset = nullptr;
 	FSceneInterface& Scene;
 	TArray<uint64> AnimBankIds;

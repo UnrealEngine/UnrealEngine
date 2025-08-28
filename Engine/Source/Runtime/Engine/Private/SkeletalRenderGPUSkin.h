@@ -22,6 +22,8 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MeshDeformerGeometry.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "InstancedSkinnedMeshSceneProxy.h"
+#include "Animation/AnimBank.h"
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
@@ -89,6 +91,8 @@ public:
 	TConstArrayView<FMatrix44f> GetPreviousReferenceToLocal(EGPUSkinCacheEntryMode Mode) const;
 	TConstArrayView<FMatrix44f> GetReferenceToLocal(EGPUSkinCacheEntryMode Mode) const;
 	int32 GetLODIndex(EGPUSkinCacheEntryMode Mode) const;
+
+	void BuildBoneTransforms(FDynamicSkelMeshObjectDataGPUSkin* PreviousDynamicData);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
 	/** component space bone transforms*/
@@ -384,8 +388,8 @@ public:
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
-	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
-	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override;
+	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
+	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;
 	virtual bool GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const override;
 	
 	FMeshDeformerGeometry& GetDeformerGeometry(int32 LODIndex);
@@ -513,6 +517,7 @@ private:
 		ERHIFeatureLevel::Type FeatureLevel,
 		FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 		uint32 NumBones,
+		uint32 BoneOffset,
 		uint32 BaseVertexIndex,
 		bool bUsedForPassthroughVertexFactory);
 
@@ -710,6 +715,80 @@ private:
 
 	friend FSkeletalMeshUpdater;
 	friend FSkeletalMeshUpdatePacketGPUSkin;
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+class FInstancedSkeletalMeshObjectGPUSkin : public FSkeletalMeshObject
+{
+public:
+	FInstancedSkeletalMeshObjectGPUSkin(
+		const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc,
+		FSkeletalMeshRenderData* InRenderData,
+		ERHIFeatureLevel::Type InFeatureLevel);
+
+	FInstancedSkeletalMeshObjectGPUSkin(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+
+	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
+	virtual void ReleaseResources() override;
+
+	virtual void Update(
+		int32 LODIndex,
+		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+		const FPrimitiveSceneProxy* InSceneProxy,
+		const USkinnedAsset* InSkinnedAsset,
+		const FMorphTargetWeightMap& InActiveMorphTargets,
+		const TArray<float>& MorphTargetWeights,
+		EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
+		const FExternalMorphWeightData& InExternalMorphWeightData) override
+	{}
+
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) override;
+
+	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+
+	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+
+	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override { return nullptr; }
+
+	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override { return {}; }
+
+	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override { return {}; }
+
+	virtual int32 GetLOD() const override { return 0; }
+
+	virtual bool HaveValidDynamicData() const override { return false; }
+
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+
+	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
+
+	virtual bool IsGPUSkinMesh() const override { return true; }
+
+#if RHI_RAYTRACING
+	// TODO: Support skinning in ray tracing (currently representing with static geometry)
+	virtual const FRayTracingGeometry* GetStaticRayTracingGeometry() const override;
+#endif
+
+private:
+	struct FSkeletalMeshObjectLOD
+	{
+		FSkeletalMeshRenderData* RenderData;
+		FLocalVertexFactory	LocalVertexFactory;
+		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
+		int32 LODIndex;
+		ERHIFeatureLevel::Type FeatureLevel;
+		bool bInitialized = false;
+		bool bStaticRayTracingGeometryInitialized = false;
+
+		FSkeletalMeshObjectLOD(ERHIFeatureLevel::Type InFeatureLevel, FSkeletalMeshRenderData* InRenderData, int32 InLOD);
+
+		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo);
+		void ReleaseResources();
+	};
+
+	TObjectPtr<UTransformProviderData> TransformProvider;
+	TArray<FSkeletalMeshObjectLOD> LODs;
 };
 
 class FGPUMorphUpdateCS : public FGlobalShader

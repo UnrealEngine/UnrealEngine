@@ -267,6 +267,12 @@ public:
 		return Result;
 	}
 
+	template <typename T>
+	TArrayView<T> Add_GetRef(uint32 Index, uint32 Num = 1)
+	{
+		return MakeArrayView(reinterpret_cast<T*>(Add_GetRef(Index, Num)), Num);
+	}
+
 	void* Set_GetRef(uint32 ElementIndex, uint32 ElementScatterOffset, uint32 Num = 1)
 	{
 		checkSlow(ElementIndex + Num <= MaxScatters);
@@ -278,6 +284,12 @@ public:
 			ScatterData[ElementIndex + i] = ElementScatterOffset + i;
 		}
 		return UploadData + ElementIndex * NumBytesPerElement;
+	}
+
+	template <typename T>
+	TArrayView<T> Set_GetRef(uint32 Index, uint32 ElementScatterOffset, uint32 Num = 1)
+	{
+		return MakeArrayView(reinterpret_cast<T*>(Set_GetRef(Index, ElementScatterOffset, Num)), Num);
 	}
 
 	/**

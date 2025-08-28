@@ -3,6 +3,7 @@
 #include "SkeletalRenderNanite.h"
 #include "Animation/MeshDeformerInstance.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "RenderUtils.h"
 #include "SkeletalRender.h"
 #include "GPUSkinCache.h"
@@ -671,12 +672,12 @@ TArray<FTransform>* FSkeletalMeshObjectNanite::GetComponentSpaceTransforms() con
 	}
 }
 
-const TArray<FMatrix44f>& FSkeletalMeshObjectNanite::GetReferenceToLocalMatrices() const
+TConstArrayView<FMatrix44f> FSkeletalMeshObjectNanite::GetReferenceToLocalMatrices() const
 {
 	return DynamicData->ReferenceToLocal;
 }
 
-const TArray<FMatrix44f>& FSkeletalMeshObjectNanite::GetPrevReferenceToLocalMatrices() const
+TConstArrayView<FMatrix44f> FSkeletalMeshObjectNanite::GetPrevReferenceToLocalMatrices() const
 {
 	// Too many revisions between previous / current to be useful. Fall back to current.
 	if (DynamicData->RevisionNumber - DynamicData->PreviousRevisionNumber > 1)
@@ -774,6 +775,8 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 			const bool bUsedForPassthroughVertexFactory = true;
 			const FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
 
+			uint32 BoneOffset = 0;
+
 			for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
 			{
 				FSkeletalMeshObjectGPUSkin::CreateVertexFactory(
@@ -784,8 +787,11 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 					InFeatureLevel,
 					VertexAttributeMask,
 					Section.BoneMap.Num(),
+					BoneOffset,
 					Section.BaseVertexIndex,
 					bUsedForPassthroughVertexFactory);
+
+				BoneOffset += Section.BoneMap.Num();
 			}
 		});
 	}
@@ -838,4 +844,135 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::UpdateSkinWeights(const 
 
 	FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 	MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+FInstancedSkeletalMeshObjectNanite::FInstancedSkeletalMeshObjectNanite(
+	const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc,
+	FSkeletalMeshRenderData* InRenderData,
+	ERHIFeatureLevel::Type InFeatureLevel)
+	: FSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel)
+	, TransformProvider(InMeshDesc.TransformProvider)
+{
+	for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
+	{
+		LODs.Emplace(InFeatureLevel, InRenderData, LODIndex);
+	}
+
+	InitResources(InMeshDesc);
+}
+
+void FInstancedSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
+{
+	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
+	{
+		FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
+
+		if (LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
+		{
+			const FSkelMeshComponentLODInfo* InitLODInfo = nullptr;
+
+			if (InMeshDesc.LODInfo.IsValidIndex(LODIndex))
+			{
+				InitLODInfo = &InMeshDesc.LODInfo[LODIndex];
+			}
+
+			LOD.InitResources(InitLODInfo);
+		}
+	}
+}
+
+void FInstancedSkeletalMeshObjectNanite::ReleaseResources()
+{
+	for (FSkeletalMeshObjectLOD& LOD : LODs)
+	{
+		LOD.ReleaseResources();
+	}
+}
+
+#if RHI_RAYTRACING
+const FRayTracingGeometry* FInstancedSkeletalMeshObjectNanite::GetStaticRayTracingGeometry() const
+{
+	const int32 RayTracingLODIndex = GetRayTracingLOD();
+	return &LODs[RayTracingLODIndex].RenderData->LODRenderData[RayTracingLODIndex].StaticRayTracingGeometry;
+}
+#endif
+
+void FInstancedSkeletalMeshObjectNanite::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(LODs.GetAllocatedSize());
+}
+
+FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObjectNanite::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
+{
+	return new FInstancedSkinningSceneExtensionProxy(TransformProvider, this, InSkinnedAsset, bAllowScaling);
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+FInstancedSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::FSkeletalMeshObjectLOD(
+	ERHIFeatureLevel::Type InFeatureLevel,
+	FSkeletalMeshRenderData* InRenderData,
+	int32 InLOD)
+	: RenderData(InRenderData)
+	, VertexFactory(InFeatureLevel, "FInstancedSkeletalMeshObjectNaniteLOD")
+	, LODIndex(InLOD)
+{}
+
+void FInstancedSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo)
+{
+	check(RenderData);
+	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
+
+	FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+
+#if RHI_RAYTRACING
+	if (IsRayTracingEnabled() && RenderData->bSupportRayTracing)
+	{
+		// TODO: Support skinning in ray tracing (currently representing with static geometry)
+		RenderData->InitStaticRayTracingGeometry(LODIndex);
+
+		bStaticRayTracingGeometryInitialized = true;
+
+		FLocalVertexFactory* VertexFactoryPtr = &VertexFactory;
+		FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
+		FStaticMeshVertexBuffer* StaticMeshVertexBufferPtr = &LODData.StaticVertexBuffers.StaticMeshVertexBuffer;
+
+		ENQUEUE_RENDER_COMMAND(InitSkeletalMeshStaticSkinVertexFactory)(UE::RenderCommandPipe::SkeletalMesh,
+			[VertexFactoryPtr, PositionVertexBufferPtr, StaticMeshVertexBufferPtr](FRHICommandList& RHICmdList)
+		{
+			FLocalVertexFactory::FDataType Data;
+			PositionVertexBufferPtr->InitResource(RHICmdList);
+			StaticMeshVertexBufferPtr->InitResource(RHICmdList);
+
+			PositionVertexBufferPtr->BindPositionVertexBuffer(VertexFactoryPtr, Data);
+			StaticMeshVertexBufferPtr->BindTangentVertexBuffer(VertexFactoryPtr, Data);
+			StaticMeshVertexBufferPtr->BindPackedTexCoordVertexBuffer(VertexFactoryPtr, Data);
+			StaticMeshVertexBufferPtr->BindLightMapVertexBuffer(VertexFactoryPtr, Data, 0);
+
+			VertexFactoryPtr->SetData(RHICmdList, Data);
+			VertexFactoryPtr->InitResource(RHICmdList);
+		});
+	}
+#endif
+
+	bInitialized = true;
+}
+
+void FInstancedSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::ReleaseResources()
+{
+	check(RenderData);
+
+	bInitialized = false;
+
+	BeginReleaseResource(&VertexFactory, &UE::RenderCommandPipe::SkeletalMesh);
+
+#if RHI_RAYTRACING
+	if (bStaticRayTracingGeometryInitialized)
+	{
+		RenderData->ReleaseStaticRayTracingGeometry(LODIndex);
+	}
+#endif
 }

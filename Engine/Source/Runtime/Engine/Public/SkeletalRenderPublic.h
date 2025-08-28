@@ -28,6 +28,7 @@ struct FRWBuffer;
 class FGPUSkinCacheEntry;
 class FMeshDeformerGeometry;
 class FRayTracingGeometry;
+class FSkinningSceneExtensionProxy;
 class FRHICommandList;
 class FRDGBuilder;
 namespace Nanite
@@ -161,13 +162,13 @@ public:
 	 *	Get the array of refpose->local matrices
 	 *	Not safe to hold this reference between frames, because it exists in dynamic data passed from main thread.
 	 */
-	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const = 0;
+	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const = 0;
 
 	/**
 	 *	Get the array of previous refpose->local matrices
 	 *	Not safe to hold this reference between frames, because it exists in dynamic data passed from main thread.
 	 */
-	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const
+	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const
 	{
 		// Not implemented
 		checkNoEntry();
@@ -187,6 +188,8 @@ public:
 		checkNoEntry();
 		return nullptr;
 	}
+
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
 
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.
@@ -252,7 +255,7 @@ public:
 	 * List of sections to be rendered based on instance weight usage. Full swap of weights will render with its own sections.
 	 * @return Sections to iterate over for rendering
 	 */
-	const TArray<FSkelMeshRenderSection>& GetRenderSections(int32 InLODIndex) const;
+	ENGINE_API const TArray<FSkelMeshRenderSection>& GetRenderSections(int32 InLODIndex) const;
 
 	/**
 	 * Update the hidden material section flags for an LOD entry

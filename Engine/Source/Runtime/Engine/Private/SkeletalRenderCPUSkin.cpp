@@ -462,7 +462,7 @@ TArray<FTransform>* FSkeletalMeshObjectCPUSkin::GetComponentSpaceTransforms() co
 	}
 }
 
-const TArray<FMatrix44f>& FSkeletalMeshObjectCPUSkin::GetReferenceToLocalMatrices() const
+TConstArrayView<FMatrix44f> FSkeletalMeshObjectCPUSkin::GetReferenceToLocalMatrices() const
 {
 	return DynamicData->ReferenceToLocal;
 }

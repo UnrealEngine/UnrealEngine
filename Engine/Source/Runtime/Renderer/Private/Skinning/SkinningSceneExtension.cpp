@@ -10,6 +10,7 @@
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "UnifiedBuffer.h"
 #include "Animation/Skeleton.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 
 static int32 GSkinningBuffersTransformDataMinSizeBytes = 4 * 1024;
 static FAutoConsoleVariableRef CVarSkinningBuffersTransformDataMinSizeBytes(
@@ -121,7 +122,11 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+		return true;
+#else
 		return DoesPlatformSupportNanite(Parameters.Platform);
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -152,7 +157,11 @@ IMPLEMENT_SCENE_EXTENSION(FSkinningSceneExtension);
 
 bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 {
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+	return true;
+#else
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
+#endif
 }
 
 FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
@@ -184,8 +193,12 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 			false /* Use skeleton batching */
 		);
 
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+		SetEnabled(true);
+#else
 		const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
 		SetEnabled(bNaniteEnabled);
+#endif
 	}
 }
 
@@ -340,6 +353,12 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 		// The current assumption is that skinned primitive counts should be fairly low, and heavy
 		// instancing would be used. If we need a ton of primitives, revisit this algorithm.
 
+		struct FOffsets
+		{
+			uint32 TransformOffset;
+			uint32 HierarchyOffset;
+		};
+
 		// Skeleton
 		if (BatchHeaderData.Num() > 0)
 		{
@@ -348,7 +367,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			ResetRanges(SkeletonProviderIds, SkeletonRanges);
 
 			TArrayView<FSkeletonBatch> Batches = GraphBuilder.AllocPODArrayView<FSkeletonBatch>(BatchHeaderData.Num());
-			TArrayView<uint32> TransformOffsets = GraphBuilder.AllocPODArrayView<uint32>(BatchHeaderData.Num());
+			TArrayView<FOffsets> Offsets = GraphBuilder.AllocPODArrayView<FOffsets>(BatchHeaderData.Num());
 
 			uint32 TotalOffset = 0;
 			uint32 TotalBatches = 0;
@@ -375,7 +394,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 					.UniqueAnimationCount = Header.UniqueAnimationCount
 				};
 
-				TransformOffsets[TotalBatches] = Header.TransformBufferOffset;
+				Offsets[TotalBatches].TransformOffset = Header.TransformBufferOffset;
+				Offsets[TotalBatches].HierarchyOffset = Header.HierarchyBufferOffset;
 
 				++TotalBatches;
 			}
@@ -391,7 +411,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 
 			uint32 TotalBatchIndices = 0;
 
-			TArrayView<FUintVector2> BatchIndices = GraphBuilder.AllocPODArrayView<FUintVector2>(IndirectionCount);
+			TArrayView<FSkinningTransformProvider::FProviderIndirection> BatchIndices = GraphBuilder.AllocPODArrayView<FSkinningTransformProvider::FProviderIndirection>(IndirectionCount);
 			for (auto& [HeaderDataCacheKey, Header] : BatchHeaderData)
 			{
 				const FGuid ProviderId = HeaderDataCacheKey.TransformProviderId;
@@ -400,7 +420,11 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				{
 					if (ProviderId == Range.Id)
 					{
-						BatchIndices[Range.Offset + Range.Count] = FUintVector2(TotalBatchIndices, TransformOffsets[TotalBatchIndices] * sizeof(FCompressedBoneTransform));
+						BatchIndices[Range.Offset + Range.Count] = FSkinningTransformProvider::FProviderIndirection(
+							TotalBatchIndices,
+							Offsets[TotalBatchIndices].TransformOffset * sizeof(FCompressedBoneTransform),
+							Offsets[TotalBatchIndices].HierarchyOffset * sizeof(uint32)
+						);
 						++Range.Count;
 						break;
 					}
@@ -416,12 +440,13 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 
 			FSkinningTransformProvider::FProviderContext Context(
 				TConstArrayView<FPrimitiveSceneInfo*>{},
-				TConstArrayView<FSkeletalMeshSceneProxyBase*>{},
+				TConstArrayView<FSkinningSceneExtensionProxy*>{},
 				BatchIndices,
 				Batches,
 				CurrentDeltaTime,
 				GraphBuilder,
-				Parameters.BoneTransforms->GetParent()
+				Parameters.BoneTransforms->GetParent(),
+				Parameters.BoneHierarchy
 			);
 
 			TransformProvider->Broadcast(SkeletonRanges, Context);
@@ -438,8 +463,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			ResetRanges(PrimitiveProviderIds, PrimitiveRanges);
 
 			TArrayView<FPrimitiveSceneInfo*> Primitives = GraphBuilder.AllocPODArrayView<FPrimitiveSceneInfo*>(HeaderDataIndices.Num());
-			TArrayView<FSkeletalMeshSceneProxyBase*> Proxies = GraphBuilder.AllocPODArrayView<FSkeletalMeshSceneProxyBase*>(HeaderDataIndices.Num());
-			TArrayView<uint32> TransformOffsets = GraphBuilder.AllocPODArrayView<uint32>(HeaderDataIndices.Num());
+			TArrayView<FSkinningSceneExtensionProxy*> Proxies = GraphBuilder.AllocPODArrayView<FSkinningSceneExtensionProxy*>(HeaderDataIndices.Num());
+			TArrayView<FOffsets> Offsets = GraphBuilder.AllocPODArrayView<FOffsets>(HeaderDataIndices.Num());
 
 			uint32 TotalOffset = 0;
 
@@ -465,7 +490,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				PrimitivesToRangeIndex[PrimitiveCount] = RangeIndex;
 				Primitives[PrimitiveCount] = Header.PrimitiveSceneInfo;
 				Proxies[PrimitiveCount] = Header.Proxy;
-				TransformOffsets[PrimitiveCount] = Header.TransformBufferOffset;
+				Offsets[PrimitiveCount].TransformOffset = Header.TransformBufferOffset;
+				Offsets[PrimitiveCount].HierarchyOffset = Header.HierarchyBufferOffset;
 
 				++PrimitiveCount;
 			}
@@ -479,11 +505,15 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				Range.Count = 0;
 			}
 
-			TArrayView<FUintVector2> PrimitiveIndices = GraphBuilder.AllocPODArrayView<FUintVector2>(IndirectionCount);
+			TArrayView<FSkinningTransformProvider::FProviderIndirection> PrimitiveIndices = GraphBuilder.AllocPODArrayView<FSkinningTransformProvider::FProviderIndirection>(IndirectionCount);
 			for (uint32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 			{
 				FSkinningTransformProvider::FProviderRange& Range = PrimitiveRanges[PrimitivesToRangeIndex[PrimitiveIndex]];
-				PrimitiveIndices[Range.Offset + Range.Count] = FUintVector2(PrimitiveIndex, TransformOffsets[PrimitiveIndex] * sizeof(FCompressedBoneTransform));
+				PrimitiveIndices[Range.Offset + Range.Count] = FSkinningTransformProvider::FProviderIndirection(
+					PrimitiveIndex,
+					Offsets[PrimitiveIndex].TransformOffset * sizeof(FCompressedBoneTransform),
+					Offsets[PrimitiveIndex].HierarchyOffset * sizeof(uint32)
+				);
 				++Range.Count;
 			}
 
@@ -494,7 +524,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				TConstArrayView<FSkeletonBatch>(),
 				CurrentDeltaTime,
 				GraphBuilder,
-				Parameters.BoneTransforms->GetParent()
+				Parameters.BoneTransforms->GetParent(),
+				Parameters.BoneHierarchy
 			);
 
 			TransformProvider->Broadcast(PrimitiveRanges, Context);
@@ -735,7 +766,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 						continue;
 					}
 
-					FSkeletalMeshSceneProxyBase* Proxy = PrimitiveSceneInfo->Proxy->GetSkeletalMeshProxy();
+					FSkinningSceneExtensionProxy* Proxy = PrimitiveSceneInfo->Proxy->GetSkinningSceneExtensionProxy();
 					if (!Proxy)
 					{
 						continue;
@@ -744,15 +775,17 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 
 					FHeaderData NewHeader;
-					NewHeader.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+					NewHeader.InstanceSceneDataOffset     = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
 					NewHeader.NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-					NewHeader.ProviderId = Proxy->GetTransformProviderId();
-					NewHeader.PrimitiveSceneInfo = PrimitiveSceneInfo;
-					NewHeader.Proxy = Proxy;
-					NewHeader.MaxTransformCount = Proxy->GetMaxBoneTransformCount();
-					NewHeader.MaxInfluenceCount = Proxy->GetMaxBoneInfluenceCount();
-					NewHeader.UniqueAnimationCount = Proxy->GetUniqueAnimationCount();
-					NewHeader.bHasScale = Proxy->HasScale();
+					NewHeader.ProviderId                  = Proxy->GetTransformProviderId();
+					NewHeader.PrimitiveSceneInfo          = PrimitiveSceneInfo;
+					NewHeader.Proxy                       = Proxy;
+					NewHeader.MaxTransformCount           = Proxy->GetMaxBoneTransformCount();
+					NewHeader.MaxHierarchyCount           = Proxy->GetMaxBoneHierarchyCount();
+					NewHeader.MaxObjectSpaceCount         = Proxy->GetMaxBoneObjectSpaceCount();
+					NewHeader.MaxInfluenceCount           = Proxy->GetMaxBoneInfluenceCount();
+					NewHeader.UniqueAnimationCount        = Proxy->GetUniqueAnimationCount();
+					NewHeader.bHasScale                   = Proxy->HasScale();
 
 					SceneData->HeaderData.EmplaceAt(PersistentIndex, NewHeader);
 
@@ -776,7 +809,7 @@ static bool IsValidSkinnedSceneInfo(const FPrimitiveSceneInfo* SceneInfo)
 		return false;
 	}
 
-	if (!SceneInfo->Proxy->GetSkeletalMeshProxy())
+	if (!SceneInfo->Proxy->GetSkinningSceneExtensionProxy())
 	{
 		return false;
 	}
@@ -797,6 +830,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			FHeaderData& Data = SceneData->HeaderData[HeaderDataIndex];
 
 			Data.MaxTransformCount		= Data.Proxy->GetMaxBoneTransformCount();
+			Data.MaxHierarchyCount		= Data.Proxy->GetMaxBoneHierarchyCount();
+			Data.MaxObjectSpaceCount	= Data.Proxy->GetMaxBoneObjectSpaceCount();
 			Data.MaxInfluenceCount		= Data.Proxy->GetMaxBoneInfluenceCount();
 			Data.UniqueAnimationCount	= Data.Proxy->GetUniqueAnimationCount();
 
@@ -830,14 +865,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 						const uint32 ObjectSpaceFloatCount = Data.Proxy->GetObjectSpaceFloatCount();
 
-						checkf(Data.ObjectSpaceBufferCount == (Data.MaxTransformCount * ObjectSpaceFloatCount),
-							TEXT("Mismatch between ObjectSpaceBufferCount=%d and (MaxTransformCount * ObjectSpaceFloatCount)=%d for mesh %s with skeleton %s."),
-							Data.ObjectSpaceBufferCount, (Data.MaxTransformCount * ObjectSpaceFloatCount),
+						checkf(Data.ObjectSpaceBufferCount == (Data.MaxObjectSpaceCount * ObjectSpaceFloatCount),
+							TEXT("Mismatch between ObjectSpaceBufferCount=%d and (MaxObjectSpaceCount * ObjectSpaceFloatCount)=%d for mesh %s with skeleton %s."),
+							Data.ObjectSpaceBufferCount, (Data.MaxObjectSpaceCount * ObjectSpaceFloatCount),
 							*SkinnedAssetName, *SkeletonName);
 
-						checkf(Data.HierarchyBufferCount == Data.MaxTransformCount,
-							TEXT("Mismatch between HierarchyBufferCount=%d and MaxTransformCount=%d for mesh %s with skeleton %s."),
-							Data.HierarchyBufferCount, Data.MaxTransformCount,
+						checkf(Data.HierarchyBufferCount == Data.MaxHierarchyCount,
+							TEXT("Mismatch between HierarchyBufferCount=%d and MaxHierarchyCount=%d for mesh %s with skeleton %s."),
+							Data.HierarchyBufferCount, Data.MaxHierarchyCount,
 							*SkinnedAssetName, *SkeletonName);
 
 						checkf(Data.TransformBufferCount == (Data.UniqueAnimationCount * Data.MaxTransformCount * 2u),
@@ -853,7 +888,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 			bool bRequireUpload = false;
 
-			const uint32 ObjectSpaceNeededSize = Data.MaxTransformCount * Data.Proxy->GetObjectSpaceFloatCount();
+			const uint32 ObjectSpaceNeededSize = Data.MaxObjectSpaceCount * Data.Proxy->GetObjectSpaceFloatCount();
 			if (ObjectSpaceNeededSize != Data.ObjectSpaceBufferCount)
 			{
 				if (Data.ObjectSpaceBufferCount > 0)
@@ -870,7 +905,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 
-			const uint32 HierarchyNeededSize = Data.MaxTransformCount;
+			const uint32 HierarchyNeededSize = Data.MaxHierarchyCount;
 			if (HierarchyNeededSize != Data.HierarchyBufferCount)
 			{
 				if (Data.HierarchyBufferCount > 0)
@@ -1034,37 +1069,39 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		auto UploadHierarchyData = [this](const FHeaderData& Data)
 		{
-			TConstArrayView<uint32> BoneHierarchy = Data.Proxy->GetBoneHierarchy();
-			TConstArrayView<float> BoneObjectSpace = Data.Proxy->GetBoneObjectSpace();
-
-			const uint32 FloatCount = Data.Proxy->GetObjectSpaceFloatCount();
-			check(BoneHierarchy.Num() == Data.MaxTransformCount);
-			check(BoneObjectSpace.Num() == Data.MaxTransformCount * FloatCount);
-			check(SceneData->Uploader.IsValid());
-
 			// Bone Hierarchy
+			if (Data.MaxHierarchyCount > 0)
 			{
+				TConstArrayView<uint32> BoneHierarchy = Data.Proxy->GetBoneHierarchy();
+				check(BoneHierarchy.Num() == Data.MaxHierarchyCount);
+				check(SceneData->Uploader.IsValid());
+
 				auto UploadData = SceneData->Uploader->BoneHierarchyUploader.AddMultiple_GetRef(
 					Data.HierarchyBufferOffset,
 					Data.HierarchyBufferCount
 				);
 
 				uint32* DstBoneHierarchyPtr = UploadData.GetData();
-				for (int32 BoneIndex = 0; BoneIndex < Data.MaxTransformCount; ++BoneIndex)
+				for (int32 BoneIndex = 0; BoneIndex < Data.MaxHierarchyCount; ++BoneIndex)
 				{
 					DstBoneHierarchyPtr[BoneIndex] = BoneHierarchy[BoneIndex];
 				}
 			}
 
 			// Bone Object Space
+			if (Data.MaxObjectSpaceCount > 0)
 			{
+				TConstArrayView<float> BoneObjectSpace = Data.Proxy->GetBoneObjectSpace();
+				const uint32 FloatCount = Data.Proxy->GetObjectSpaceFloatCount();
+				check(BoneObjectSpace.Num() == Data.MaxObjectSpaceCount * FloatCount);
+
 				auto UploadData = SceneData->Uploader->BoneObjectSpaceUploader.AddMultiple_GetRef(
 					Data.ObjectSpaceBufferOffset,
 					Data.ObjectSpaceBufferCount
 				);
 
 				float* DstBoneObjectSpacePtr = UploadData.GetData();
-				for (uint32 BoneFloatIndex = 0; BoneFloatIndex < (Data.MaxTransformCount * FloatCount); ++BoneFloatIndex)
+				for (uint32 BoneFloatIndex = 0; BoneFloatIndex < (Data.MaxObjectSpaceCount * FloatCount); ++BoneFloatIndex)
 				{
 					DstBoneObjectSpacePtr[BoneFloatIndex] = BoneObjectSpace[BoneFloatIndex];
 				}
@@ -1086,7 +1123,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				Data.TransformBufferCount
 			);
 
-			check(Data.UniqueAnimationCount* Data.MaxTransformCount * 2u == Data.TransformBufferCount);
+			check(Data.UniqueAnimationCount * Data.MaxTransformCount * 2u == Data.TransformBufferCount);
 
 			FCompressedBoneTransform* DstCurrentBoneTransformsPtr = UploadData.GetData();
 			FCompressedBoneTransform* DstPreviousBoneTransformsPtr = DstCurrentBoneTransformsPtr + Data.MaxTransformCount;
@@ -1258,14 +1295,13 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 {
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FRenderer_UpdateViewData, FColor::Silver);
 
-	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
-	FSceneCullingRenderer& SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>();
-	if (!SceneCullingRenderer.IsEnabled())
+	FSceneCullingRenderer* SceneCullingRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
+	if (!SceneCullingRenderer || !SceneCullingRenderer->IsEnabled())
 	{
 		return;
 	}
 
-	FInstanceHierarchyParameters InstanceHierarchyParameters = SceneCullingRenderer.GetShaderParameters(GraphBuilder);
+	FInstanceHierarchyParameters InstanceHierarchyParameters = SceneCullingRenderer->GetShaderParameters(GraphBuilder);
 	int32 NumAllocatedChunks = InstanceHierarchyParameters.NumAllocatedChunks;
 	// Create a buffer with enough space for all chunks
 	FRDGBufferRef InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumAllocatedChunks), TEXT("Skinning.UpdateViewData.WorkGroups"));
@@ -1359,9 +1395,9 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 	// TODO: Optimize further
 
 	uint32 BlockCount = 0;
-	for (const FUintVector2& Indirection : Context.Indirections)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
 		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
 		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 		BlockCount += FMath::DivideAndRoundUp(TransformCount * AnimationCount, TransformsPerGroup);
@@ -1376,15 +1412,15 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 	FTransformBlockHeader* BlockHeaders = GraphBuilder.AllocPODArray<FTransformBlockHeader>(BlockCount);
 
 	uint32 BlockWrite = 0;
-	for (const FUintVector2& Indirection : Context.Indirections)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.X];
-		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.Index];
+		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
 		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
 		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 		const uint32 TotalTransformCount = TransformCount * AnimationCount;
 
-		uint32 TransformWrite = Indirection.Y;
+		uint32 TransformWrite = Indirection.TransformOffset;
 
 		const uint32 FullBlockCount = TotalTransformCount / TransformsPerGroup;
 		for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
@@ -1444,9 +1480,9 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 
 	uint32 GlobalTransformCount = 0;
 
-	for (const FUintVector2& Indirection : Context.Indirections)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
 		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
 		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 		GlobalTransformCount += (TransformCount * AnimationCount) * 2; // Current and Previous
@@ -1462,68 +1498,100 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	FRDGScatterUploadBuilder* Builder = FRDGScatterUploadBuilder::Create(GraphBuilder);
 
 	Builder->AddPass(GraphBuilder, TransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
-		[Indirections = Context.Indirections, Primitives = Context.Primitives, Proxies = Context.Proxies] (FRDGScatterUploader& ScatterUploader)
+		[Indirections = Context.Indirections, Proxies = Context.Proxies] (FRDGScatterUploader& ScatterUploader)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransformsTask);
 
-		for (const FUintVector2& Indirection : Indirections)
+		for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
 		{
-			const FPrimitiveSceneInfo* Primitive = Primitives[Indirection.X];
-			const FSkeletalMeshSceneProxyBase* Proxy = Proxies[Indirection.X];
+			const FSkinningSceneExtensionProxy* Proxy = Proxies[Indirection.Index];
 
-			const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
-			const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
-			const uint32 FrameTransformCount = (TransformCount * AnimationCount);
-			const uint32 TotalTransformCount = FrameTransformCount * 2; // Current and Previous
+			const uint32 MaxTransformCount = Proxy->GetMaxBoneTransformCount();
+			const uint32 MaxTotalTransformCount = MaxTransformCount * 2u; // Current and Previous
 
-			// Fetch bone transforms from mesh object and upload to GPU (3x4 transposed)
-			TConstArrayView<FMatrix44f> SrcCurrentTransformsArray  = Proxy->GetMeshObject()->GetReferenceToLocalMatrices();
-			TConstArrayView<FMatrix44f> SrcPreviousTransformsArray = Proxy->GetMeshObject()->GetPrevReferenceToLocalMatrices();
+			const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
+			TConstArrayView<FMatrix44f> SrcCurrentTransforms  = MeshObject->GetReferenceToLocalMatrices();
+			TConstArrayView<FMatrix44f> SrcPreviousTransforms = MeshObject->GetPrevReferenceToLocalMatrices();
 
-			const bool bHasValidCurrentTransforms  = SrcCurrentTransformsArray.Num()  == FrameTransformCount;
-			const bool bHasValidPreviousTransforms = SrcPreviousTransformsArray.Num() == FrameTransformCount;
+			const int32 DstTransformIndex = Indirection.TransformOffset / sizeof(FCompressedBoneTransform);
 
-			int32 DstTransformIndex = Indirection.Y / sizeof(FCompressedBoneTransform);
-
-			if (bHasValidCurrentTransforms)
+			if (!SrcCurrentTransforms.IsEmpty())
 			{
-				const FMatrix44f* SrcCurrentTransforms  = SrcCurrentTransformsArray.GetData();
-				const FMatrix44f* SrcPreviousTransforms = bHasValidPreviousTransforms ? SrcPreviousTransformsArray.GetData() : nullptr;
+				if (Proxy->UseSectionBoneMap())
+				{
+					const int32 LODIndex = MeshObject->GetLOD();
+					TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
 
-				const uint32 AnimationTransformStride = TransformCount * 2u;
+					int32 NumBones = 0;
+					for (const FSkelMeshRenderSection& Section : Sections)
+					{
+						if (Section.IsValid())
+						{
+							NumBones += Section.BoneMap.Num();
+						}
+					}
 
-				for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
+					{
+						TArrayView<FCompressedBoneTransform> DstCurrentTransforms = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(DstTransformIndex, NumBones);
+						int32 TransformIndex = 0;
+
+						for (const FSkelMeshRenderSection& Section : Sections)
+						{
+							if (Section.IsValid())
+							{
+								for (FBoneIndexType BoneIndex : Section.BoneMap)
+								{
+									StoreCompressedBoneTransform(&DstCurrentTransforms[TransformIndex++], SrcCurrentTransforms[BoneIndex]);
+								}
+							}
+						}
+					}
+
+					if (!SrcPreviousTransforms.IsEmpty())
+					{
+						TArrayView<FCompressedBoneTransform> DstCurrentTransforms = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(DstTransformIndex + MaxTransformCount, NumBones);
+						int32 TransformIndex = 0;
+
+						for (const FSkelMeshRenderSection& Section : Sections)
+						{
+							if (Section.IsValid())
+							{
+								for (FBoneIndexType BoneIndex : Section.BoneMap)
+								{
+									StoreCompressedBoneTransform(&DstCurrentTransforms[TransformIndex++], SrcPreviousTransforms[BoneIndex]);
+								}
+							}
+						}
+					}
+				}
+				else
 				{
 					{
-						FCompressedBoneTransform* DstCurrentTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex, TransformCount);
+						TArrayView<FCompressedBoneTransform> DstCurrentTransforms = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(DstTransformIndex, MaxTransformCount);
 
-						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
+						for (uint32 TransformIndex = 0; TransformIndex < MaxTransformCount; ++TransformIndex)
 						{
 							StoreCompressedBoneTransform(&DstCurrentTransforms[TransformIndex], SrcCurrentTransforms[TransformIndex]);
 						}
 					}
 
-					if (bHasValidPreviousTransforms)
+					if (!SrcPreviousTransforms.IsEmpty())
 					{
-						FCompressedBoneTransform* DstPreviousTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex + TransformCount, TransformCount);
+						TArrayView<FCompressedBoneTransform> DstPreviousTransforms = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(DstTransformIndex + MaxTransformCount, MaxTransformCount);
 
-						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
+						for (uint32 TransformIndex = 0; TransformIndex < MaxTransformCount; ++TransformIndex)
 						{
 							StoreCompressedBoneTransform(&DstPreviousTransforms[TransformIndex], SrcPreviousTransforms[TransformIndex]);
 						}
 					}
-
-					SrcCurrentTransforms  += AnimationTransformStride;
-					SrcPreviousTransforms += AnimationTransformStride;
-					DstTransformIndex     += AnimationTransformStride;
 				}
 			}
 			else
 			{
-				FCompressedBoneTransform* DstTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex, TotalTransformCount);
+				FCompressedBoneTransform* DstTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex, MaxTotalTransformCount);
 
 				// Data is invalid, replace with reference pose
-				for (uint32 TransformIndex = 0; TransformIndex < TotalTransformCount; ++TransformIndex)
+				for (uint32 TransformIndex = 0; TransformIndex < MaxTotalTransformCount; ++TransformIndex)
 				{
 					SetCompressedBoneTransformIdentity(DstTransforms[TransformIndex]);
 				}

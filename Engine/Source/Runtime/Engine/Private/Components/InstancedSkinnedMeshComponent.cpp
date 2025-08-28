@@ -16,13 +16,15 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SceneInterface.h"
-#include "SkeletalRenderPublic.h"
+#include "SkeletalRenderNanite.h"
+#include "SkeletalRenderGPUSkin.h"
 #include "SkinningDefinitions.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "InstanceData/InstanceUpdateChangeSet.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
 #include "InstancedSkinnedMeshComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
+#include "InstancedSkinnedMeshSceneProxy.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -30,7 +32,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedSkinnedMeshComponent)
 
-static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose(
+TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose(
 	TEXT("r.InstancedSkinnedMeshes.ForceRefPose"),
 	0,
 	TEXT("Whether to force ref pose for instanced skinned meshes"),
@@ -52,584 +54,9 @@ static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesAnimationBounds(
 	ECVF_RenderThreadSafe
 );
 
-class FInstancedSkinnedMeshSceneProxy : public Nanite::FSkinnedSceneProxy
+static FSkeletalMeshObject* CreateInstancedSkeletalMeshObjectFunction(void* UserData, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 {
-public:
-	using Super = Nanite::FSkinnedSceneProxy;
-
-	FInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, UInstancedSkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData)
-		: FInstancedSkinnedMeshSceneProxy(MaterialAudit, FInstancedSkinnedMeshSceneProxyDesc(InComponent), InRenderData)
-	{
-	}
-
-	FInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
-		: Super(MaterialAudit, InMeshDesc, InRenderData, false /* bAllowScale */)
-		, TransformProviderData(InMeshDesc.TransformProvider)
-		, AnimationMinScreenSize(InMeshDesc.AnimationMinScreenSize)
-	{
-#if WITH_EDITOR
-		const bool bSupportInstancePicking = HasPerInstanceHitProxies() && SMInstanceElementDataUtil::SMInstanceElementsEnabled();
-		HitProxyMode = bSupportInstancePicking ? EHitProxyMode::PerInstance : EHitProxyMode::MaterialSection;
-
-		if (HitProxyMode == EHitProxyMode::PerInstance)
-		{
-			bHasSelectedInstances = InMeshDesc.SelectedInstances.Find(true) != INDEX_NONE;
-			if (bHasSelectedInstances)
-			{
-				// If we have selected indices, mark scene proxy as selected.
-				SetSelection_GameThread(true);
-			}
-		}
-#endif
-
-		InstanceMinDrawDistance = InMeshDesc.InstanceMinDrawDistance;
-		InstanceStartCullDistance = InMeshDesc.InstanceStartCullDistance;
-		InstanceEndCullDistance = InMeshDesc.InstanceEndCullDistance;
-
-		InstanceDataSceneProxy = InMeshDesc.InstanceDataSceneProxy;
-		SetupInstanceSceneDataBuffers(InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
-
-		// Note: ideally this would be picked up from the Flags.bHasPerInstanceDynamicData above, but that path is not great at the moment.
-		bAlwaysHasVelocity = true;
-
-		// Set instanced skinned mesh bool
-		bInstancedSkinnedMesh = true;
-
-		// ISKM doesn't currently support skinning in ray tracing geometry
-		bDynamicRayTracingGeometry = false;
-
-		const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
-		if (!bForceRefPose && GetSkinnedAsset() && TransformProviderData != nullptr && TransformProviderData->IsEnabled())
-		{
-			TransformProviderId  = TransformProviderData->GetTransformProviderID();
-			UniqueAnimationCount = TransformProviderData->GetUniqueAnimationCount();
-			bUseSkeletonBatching = TransformProviderData->UsesSkeletonBatching();
-		}
-		else
-		{
-			SetRefPoseTransformProvider();
-		}
-	}
-
-	void SetRefPoseTransformProvider()
-	{
-		UniqueAnimationCount = 1;
-		bUseSkeletonBatching = false;
-
-		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-		TransformProviderId = RefPoseProviderId;
-	}
-
-	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override
-	{
-		if (TransformProviderData != nullptr && TransformProviderData->GetTransformProviderID() == TransformProviderId)
-		{
-			TransformProviderProxy = TransformProviderData->CreateRenderThreadResources(this, GetScene(), RHICmdList);
-		}
-		else
-		{
-			TransformProviderProxy = nullptr;
-		}
-		Super::CreateRenderThreadResources(RHICmdList);
-	}
-
-	virtual void DestroyRenderThreadResources() override
-	{
-		if (TransformProviderProxy != nullptr)
-		{
-			TransformProviderData->DestroyRenderThreadResources(TransformProviderProxy);
-			TransformProviderProxy = nullptr;
-		}
-
-		Super::DestroyRenderThreadResources();
-	}
-
-	// FSkinnedSceneProxy interface
-	virtual const TConstArrayView<uint64> GetAnimationProviderData(bool& bOutValid) const override
-	{
-		if (TransformProviderProxy != nullptr)
-		{
-			return TransformProviderProxy->GetProviderData(bOutValid);
-		}
-
-		bOutValid = false;
-		return {};
-	}
-
-#if RHI_RAYTRACING
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override
-	{
-		static const auto RayTracingInstancedSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
-
-		if (RayTracingInstancedSkeletalMeshesCVar && RayTracingInstancedSkeletalMeshesCVar->GetValueOnRenderThread() <= 0)
-		{
-			return ERayTracingPrimitiveFlags::Exclude;
-		}
-
-		return Nanite::FSkinnedSceneProxy::GetCachedRayTracingInstance(RayTracingInstance);
-	}
-#endif
-
-	virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const override
-	{
-		if (InstanceEndCullDistance > 0)
-		{
-			OutCullRange = FVector2f(float(InstanceMinDrawDistance), float(InstanceEndCullDistance));
-			return true;
-		}
-		else
-		{
-			OutCullRange = FVector2f(0.0f);
-			return false;
-		}
-	}
-
-	virtual void SetInstanceCullDistance_RenderThread(float StartCullDistance, float EndCullDistance) override
-	{
-		InstanceStartCullDistance = StartCullDistance;
-		InstanceEndCullDistance = EndCullDistance;
-	}
-
-	virtual FInstanceDataUpdateTaskInfo *GetInstanceDataUpdateTaskInfo() const override
-	{
-		return InstanceDataSceneProxy ? InstanceDataSceneProxy->GetUpdateTaskInfo() : nullptr;
-	}
-
-public:
-	// FPrimitiveSceneProxy interface.
-	virtual SIZE_T GetTypeHash() const override
-	{
-		static size_t UniquePointer;
-		return reinterpret_cast<size_t>(&UniquePointer);
-	}
-
-	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
-
-private:
-	TObjectPtr<class UTransformProviderData> TransformProviderData;
-	FTransformProviderRenderProxy* TransformProviderProxy = nullptr;
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
-	float AnimationMinScreenSize = 0.0f;
-	uint32 InstanceMinDrawDistance = 0;
-	uint32 InstanceStartCullDistance = 0;
-	uint32 InstanceEndCullDistance = 0;
-};
-
-/** 
-* Stores the updated matrices needed to skin the verts.
-* Created by the game thread and sent to the rendering thread as an update 
-*/
-class FInstancedSkinnedMeshData
-{
-public:
-	FInstancedSkinnedMeshData(
-		const USkinnedAsset* InSkinnedAsset,
-		TObjectPtr<UTransformProviderData> InTransformProviderData,
-		int32 InLODIndex,
-		EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode
-	);
-
-	virtual ~FInstancedSkinnedMeshData();
-
-	// Current reference pose to local space transforms
-	TArray<FMatrix44f> ReferenceToLocal;
-
-	// Previous reference pose to local space transforms
-	TArray<FMatrix44f> PrevReferenceToLocal;
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
-	// Component space bone transforms
-	TArray<FTransform> ComponentSpaceTransforms;
-#endif
-
-	// Current LOD for bones being updated
-	int32 LODIndex;
-
-	// Returns the size of memory allocated by render data
-	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
-
-private:
-
-	enum class ETransformsToUpdate
-	{
-		Current,
-		Previous,
-	};
-};
-
-FInstancedSkinnedMeshData::FInstancedSkinnedMeshData(
-	const USkinnedAsset* InSkinnedAsset,
-	TObjectPtr<UTransformProviderData> InTransformProviderData,
-	int32 InLODIndex,
-	EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode
-)
-:	LODIndex(InLODIndex)
-{
-	int32 BoneCount = InSkinnedAsset->GetSkeleton() ? InSkinnedAsset->GetSkeleton()->GetReferenceSkeleton().GetRawBoneNum() : 0;
-	ReferenceToLocal.SetNumUninitialized(BoneCount);
-	for (int32 TransformIndex = 0; TransformIndex < BoneCount; ++TransformIndex)
-	{
-		ReferenceToLocal[TransformIndex].SetIdentity();
-	}
-
-	PrevReferenceToLocal = ReferenceToLocal;
-
-#if 0
-	UpdateRefToLocalMatrices(ReferenceToLocal, InComponent, InRenderData, LODIndex);
-	UpdateBonesRemovedByLOD(ReferenceToLocal, InComponent, ETransformsToUpdate::Current);
-
-	switch (InPreviousBoneTransformUpdateMode)
-	{
-	case EPreviousBoneTransformUpdateMode::None:
-		// Use previously uploaded buffer
-		// TODO: Nanite-Skinning, optimize scene extension upload to keep cached GPU representation using PreviousBoneTransformRevisionNumber
-		// For now we'll just redundantly update and upload previous transforms
-		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InComponent, InRenderData, LODIndex);
-		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InComponent, ETransformsToUpdate::Previous);
-		break;
-
-	case EPreviousBoneTransformUpdateMode::UpdatePrevious:
-		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InComponent, InRenderData, LODIndex);
-		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InComponent, ETransformsToUpdate::Previous);
-		break;
-
-	case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
-		// TODO: Nanite-Skinning likely possible we can just return ReferenceToLocal here rather than cloning it into previous
-		// Need to make sure it's safe when next update mode = None
-		PrevReferenceToLocal = ReferenceToLocal;
-		break;
-	}
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	ComponentSpaceTransforms = InComponent->GetComponentSpaceTransforms();
-#endif
-#endif
-}
-
-FInstancedSkinnedMeshData::~FInstancedSkinnedMeshData() = default;
-
-void FInstancedSkinnedMeshData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ReferenceToLocal.GetAllocatedSize());
-}
-
-class FInstancedSkinnedMeshObject : public FSkeletalMeshObject
-{
-public:
-	FInstancedSkinnedMeshObject(const FSkinnedMeshSceneProxyDesc& InMeshDesc, TObjectPtr<UTransformProviderData> InTransformProvider, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-		: FSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel)
-		, TransformProvider(InTransformProvider)
-	{
-		for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
-		{
-			LODs.Emplace(InFeatureLevel, InRenderData, LODIndex);
-		}
-
-		InitResources(InMeshDesc);
-	}
-
-	FInstancedSkinnedMeshObject(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-	: FInstancedSkinnedMeshObject(FSkinnedMeshSceneProxyDesc(InComponent), CastChecked<UInstancedSkinnedMeshComponent>(InComponent)->TransformProvider, InRenderData, InFeatureLevel)
-	{
-	}
-
-	virtual ~FInstancedSkinnedMeshObject()
-	{
-	}
-
-	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override
-	{
-		for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
-		{
-			FInstancedSkinnedMeshObjectLOD& LOD = LODs[LODIndex];
-
-			// Skip LODs that have their render data stripped
-			if (LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
-			{
-				const FSkelMeshComponentLODInfo* InitLODInfo = nullptr;
-				if (InMeshDesc.LODInfo.IsValidIndex(LODIndex))
-				{
-					InitLODInfo = &InMeshDesc.LODInfo[LODIndex];
-				}
-
-				LOD.InitResources(InitLODInfo);
-			}
-		}
-	}
-
-	virtual void ReleaseResources() override
-	{
-		for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
-		{
-			FInstancedSkinnedMeshObjectLOD& LOD = LODs[LODIndex];
-			LOD.ReleaseResources();
-		}
-	}
-	
-	virtual void Update(
-		int32 LODIndex,
-		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
-		const FPrimitiveSceneProxy* InSceneProxy,
-		const USkinnedAsset* InSkinnedAsset,
-		const FMorphTargetWeightMap& InActiveMorphTargets,
-		const TArray<float>& MorphTargetWeights,
-		EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
-		const FExternalMorphWeightData& InExternalMorphWeightData) override
-	{
-		// Create the new dynamic data for use by the rendering thread
-		// this data is only deleted when another update is sent
-		TUniquePtr<FInstancedSkinnedMeshData> NewDynamicData = MakeUnique<FInstancedSkinnedMeshData>(InSkinnedAsset, TransformProvider, LODIndex, PreviousBoneTransformUpdateMode);
-
-		uint64 FrameNumberToPrepare = GFrameCounter;
-		uint32 RevisionNumber = 0;
-
-		if (InSceneProxy)
-		{
-			RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
-		}
-
-		// Queue a call to update this data
-		{
-			FInstancedSkinnedMeshObject* MeshObject = this;
-			ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
-				[MeshObject, FrameNumberToPrepare, RevisionNumber, NewDynamicData=MoveTemp(NewDynamicData)](FRHICommandList& RHICmdList) mutable
-				{
-					FScopeCycleCounter Context(MeshObject->GetStatId());
-					MeshObject->UpdateDynamicData_RenderThread(RHICmdList, MoveTemp(NewDynamicData), FrameNumberToPrepare, RevisionNumber);
-				}
-			);
-		}
-	}
-
-	void UpdateDynamicData_RenderThread(
-		FRHICommandList& RHICmdList,
-		TUniquePtr<FInstancedSkinnedMeshData>&& InDynamicData,
-		uint64 FrameNumberToPrepare,
-		uint32 RevisionNumber
-	)
-	{
-		// Update with new data
-		DynamicData = MoveTemp(InDynamicData);
-		check(DynamicData);
-
-		check(IsInParallelRenderingThread());
-	}
-
-	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override
-	{
-		check(LODs.IsValidIndex(LODIndex));
-		// TODO: Support skinning in ray tracing (currently representing with static geometry)
-		return nullptr;
-	}
-
-	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override
-	{
-		check(LODs.IsValidIndex(LODIndex));
-		return &LODs[LODIndex].VertexFactory;
-	}
-
-	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override
-	{
-	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (DynamicData)
-		{
-			return &(DynamicData->ComponentSpaceTransforms);
-		}
-		else
-	#endif
-		{
-			return nullptr;
-		}
-	}
-
-	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override
-	{
-		return DynamicData->ReferenceToLocal;
-	}
-
-	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override
-	{
-		return DynamicData->PrevReferenceToLocal;
-	}
-
-	virtual int32 GetLOD() const override
-	{
-		// WorkingMinDesiredLODLevel can be a LOD that's not loaded, so need to clamp it to the first loaded LOD
-		return 0;
-		//return FMath::Max<int32>(WorkingMinDesiredLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
-		/*if (DynamicData)
-		{
-			return DynamicData->LODIndex;
-		}
-		else
-		{
-			return 0;
-		}*/
-	}
-
-	virtual bool HaveValidDynamicData() const override
-	{
-		return (DynamicData != nullptr);
-	}
-
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override
-	{
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
-
-		if (DynamicData)
-		{
-			DynamicData->GetResourceSizeEx(CumulativeResourceSize);
-		}
-
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(LODs.GetAllocatedSize());
-
-		for (int32 Index = 0; Index < LODs.Num(); ++Index)
-		{
-			LODs[Index].GetResourceSizeEx(CumulativeResourceSize);
-		}
-	}
-
-	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override
-	{
-		for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
-		{
-			FInstancedSkinnedMeshObjectLOD& LOD = LODs[LODIndex];
-
-			// Skip LODs that have their render data stripped
-			if (LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
-			{
-				const FSkelMeshComponentLODInfo* UpdateLODInfo = nullptr;
-				if (InLODInfo.IsValidIndex(LODIndex))
-				{
-					UpdateLODInfo = &InLODInfo[LODIndex];
-				}
-
-				LOD.UpdateSkinWeights(UpdateLODInfo);
-			}
-		}
-	}
-
-	virtual bool IsNaniteMesh() const override { return true; }
-
-#if RHI_RAYTRACING
-	// TODO: Support skinning in ray tracing (currently representing with static geometry)
-	virtual const FRayTracingGeometry* GetStaticRayTracingGeometry() const override
-	{
-		const int32 RayTracingLODIndex = GetRayTracingLOD();
-		return &LODs[RayTracingLODIndex].RenderData->LODRenderData[RayTracingLODIndex].StaticRayTracingGeometry;
-	}
-#endif
-
-private:
-	TUniquePtr<FInstancedSkinnedMeshData> DynamicData;
-
-	struct FInstancedSkinnedMeshObjectLOD
-	{
-		FSkeletalMeshRenderData* RenderData;
-		FLocalVertexFactory	VertexFactory;
-		int32 LODIndex;
-		bool bInitialized;
-
-		/**
-		* Whether InitStaticRayTracingGeometry(...) was called during initialization,
-		* so ReleaseStaticRayTracingGeometry(...) must be called when releasing resources.
-		*/
-		bool bStaticRayTracingGeometryInitialized;
-
-		FInstancedSkinnedMeshObjectLOD(ERHIFeatureLevel::Type InFeatureLevel, FSkeletalMeshRenderData* InRenderData, int32 InLOD)
-		: RenderData(InRenderData)
-		, VertexFactory(InFeatureLevel, "FInstancedSkinnedMeshObjectLOD")
-		, LODIndex(InLOD)
-		, bInitialized(false)
-		, bStaticRayTracingGeometryInitialized(false)
-		{
-		}
-
-		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo)
-		{
-			check(RenderData);
-			check(RenderData->LODRenderData.IsValidIndex(LODIndex));
-
-			FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-
-		#if RHI_RAYTRACING
-			if (IsRayTracingEnabled() && RenderData->bSupportRayTracing)
-			{
-				// TODO: Support skinning in ray tracing (currently representing with static geometry)
-				RenderData->InitStaticRayTracingGeometry(LODIndex);
-
-				bStaticRayTracingGeometryInitialized = true;
-
-				FLocalVertexFactory* VertexFactoryPtr = &VertexFactory;
-				FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
-				FStaticMeshVertexBuffer* StaticMeshVertexBufferPtr = &LODData.StaticVertexBuffers.StaticMeshVertexBuffer;
-
-				ENQUEUE_RENDER_COMMAND(InitSkeletalMeshStaticSkinVertexFactory)(UE::RenderCommandPipe::SkeletalMesh,
-					[VertexFactoryPtr, PositionVertexBufferPtr, StaticMeshVertexBufferPtr](FRHICommandList& RHICmdList)
-					{
-						FLocalVertexFactory::FDataType Data;
-						PositionVertexBufferPtr->InitResource(RHICmdList);
-						StaticMeshVertexBufferPtr->InitResource(RHICmdList);
-
-						PositionVertexBufferPtr->BindPositionVertexBuffer(VertexFactoryPtr, Data);
-						StaticMeshVertexBufferPtr->BindTangentVertexBuffer(VertexFactoryPtr, Data);
-						StaticMeshVertexBufferPtr->BindPackedTexCoordVertexBuffer(VertexFactoryPtr, Data);
-						StaticMeshVertexBufferPtr->BindLightMapVertexBuffer(VertexFactoryPtr, Data, 0);
-
-						VertexFactoryPtr->SetData(RHICmdList, Data);
-						VertexFactoryPtr->InitResource(RHICmdList);
-					});
-			}
-		#endif
-
-			bInitialized = true;
-		}
-
-		void ReleaseResources()
-		{
-			check(RenderData);
-
-			bInitialized = false;
-
-			BeginReleaseResource(&VertexFactory, &UE::RenderCommandPipe::SkeletalMesh);
-
-#if RHI_RAYTRACING
-			if (bStaticRayTracingGeometryInitialized)
-			{
-				RenderData->ReleaseStaticRayTracingGeometry(LODIndex);
-			}
-#endif
-		}
-
-		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-		{
-		}
-
-		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* InLODInfo)
-		{
-			check(RenderData);
-			check(RenderData->LODRenderData.IsValidIndex(LODIndex));
-
-			//FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-			//MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);
-		}
-	};
-
-	TObjectPtr<UTransformProviderData> TransformProvider;
-	TArray<FInstancedSkinnedMeshObjectLOD> LODs;
-
-	mutable int32 CachedLOD;
-};
-
-static FSkeletalMeshObject* CreateInstancedSkinnedMeshObjectFn(void* UserData, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-{
-	if (InComponent->ShouldNaniteSkin())
-	{
-		return ::new FInstancedSkinnedMeshObject(InComponent, InRenderData, InFeatureLevel);
-	}
-
-	return nullptr;
+	return FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(FInstancedSkinnedMeshSceneProxyDesc(Cast<UInstancedSkinnedMeshComponent>(InComponent)), InRenderData, InFeatureLevel);
 }
 
 UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(FVTableHelper& Helper)
@@ -966,10 +393,7 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 	ComponentDesc.PrimitiveLocalToWorld = GetRenderMatrix();
 	ComponentDesc.ComponentMobility = Mobility;
 
-	const FReferenceSkeleton& RefSkeleton = GetSkinnedAsset()->GetRefSkeleton();
-	uint32 MaxBoneTransformCount = RefSkeleton.GetRawBoneNum();
-
-	ComponentDesc.BuildChangeSet = [&, MaxBoneTransformCount, MeshBounds = ComponentDesc.MeshBounds](FInstanceUpdateChangeSet& ChangeSet)
+	ComponentDesc.BuildChangeSet = [&, MeshBounds = ComponentDesc.MeshBounds](FInstanceUpdateChangeSet& ChangeSet)
 	{
 		// publish data
 		ChangeSet.GetTransformWriter().Gather([&](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
@@ -981,7 +405,7 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 				const uint32 AnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
 				if (bValidTransformProvider && AnimationIndex < UniqueAnimationCount)
 				{
-					return AnimationIndex * MaxBoneTransformCount * 2u;
+					return AnimationIndex * 2u;
 				}
 
 				return 0u;
@@ -1114,7 +538,7 @@ void UInstancedSkinnedMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuild
 
 void UInstancedSkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
-	MeshObjectFactory = &CreateInstancedSkinnedMeshObjectFn;
+	MeshObjectFactory = &CreateInstancedSkeletalMeshObjectFunction;
 	Super::CreateRenderState_Concurrent(Context);
 }
 
@@ -1160,7 +584,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 
 	GetOrCreateInstanceDataSceneProxy();
 
-	Result = CreateSceneProxy(FInstancedSkinnedMeshSceneProxyDesc(this), bHideSkin, ShouldNaniteSkin(), IsEnabled(), ComputeMinLOD());
+	Result = FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(FInstancedSkinnedMeshSceneProxyDesc(this), bHideSkin, ShouldNaniteSkin(), IsEnabled(), ComputeMinLOD());
 
 	// Unclear exactly how this is supposed to work with a non-instanced proxy - will be interesting...
 	// If GPU-only flag set, instance data is entirely GPU driven, don't upload from CPU.
@@ -1204,9 +628,6 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 					PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? 0 : InstanceData[AddedAtIndex].AnimationIndex,
 					/*bWorldSpace*/false
 				);
-
-				// added via the property editor, so we will want to interactively work with instances
-				//bHasPerInstanceHitProxies = true;
 			}
 			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 			{
@@ -1353,7 +774,6 @@ void UInstancedSkinnedMeshComponent::ApplyComponentInstanceData(struct FInstance
 
 FBoxSphereBounds UInstancedSkinnedMeshComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
-	//SCOPE_CYCLE_COUNTER(STAT_CalcSkelMeshBounds);
 	if (PrimitiveBoundsOverride.IsValid)
 	{
 		return PrimitiveBoundsOverride.InverseTransformBy(GetComponentTransform().Inverse() * LocalToWorld);
@@ -1371,8 +791,6 @@ void UInstancedSkinnedMeshComponent::SetSkinnedAssetCallback()
 
 void UInstancedSkinnedMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* TickFunction)
 {
-	//SCOPE_CYCLE_COUNTER(STAT_RefreshBoneTransforms);
-
 	// Can't do anything without a SkinnedAsset
 	if (!GetSkinnedAsset())
 	{
@@ -1385,16 +803,9 @@ void UInstancedSkinnedMeshComponent::RefreshBoneTransforms(FActorComponentTickFu
 		return;
 	}
 
-	// We need the mesh space bone transforms now for renderer to get delta from ref pose:
-	//FillComponentSpaceTransforms();
-	//FinalizeBoneTransform();
-
-	//UpdateChildTransforms();
 	UpdateBounds();
 	MarkRenderTransformDirty();
 	MarkRenderDynamicDataDirty();
-
-	//bNeedsRefreshTransform = false;
 }
 
 void UInstancedSkinnedMeshComponent::SetNumGPUInstances(int32 InCount)
@@ -1696,54 +1107,6 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	}
 #endif
 	return true;
-}
-
-FSkeletalMeshObject* UInstancedSkinnedMeshComponent::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, TObjectPtr<UTransformProviderData> InTransformProvider, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-{
-	return ::new FInstancedSkinnedMeshObject(InMeshDesc, InTransformProvider, InRenderData, InFeatureLevel);
-}
-
-FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex)
-{
-	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	FPrimitiveSceneProxy* Result = nullptr;
-	FSkeletalMeshRenderData* SkelMeshRenderData = Desc.GetSkinnedAsset()->GetResourceForRendering();
-
-	FSkeletalMeshObject* MeshObject = Desc.MeshObject;
-
-	// Only create a scene proxy for rendering if properly initialized
-	if (SkelMeshRenderData &&
-		SkelMeshRenderData->LODRenderData.IsValidIndex(Desc.PredictedLODLevel) &&
-		!bHideSkin &&
-		MeshObject)
-	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
-		{
-			if (bShouldNaniteSkin && bIsEnabled)
-			{
-				Nanite::FMaterialAudit NaniteMaterials{};
-				const bool bSetMaterialUsageFlags = true;
-				Nanite::FNaniteResourcesHelper::AuditMaterials(&Desc, NaniteMaterials, bSetMaterialUsageFlags);
-
-				const bool bForceNaniteForMasked = false;
-				const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Desc.GetWorld(), bForceNaniteForMasked);
-				if (NaniteMaterials.IsValid(bIsMaskingAllowed))
-				{
-					Result = ::new FInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
-				}
-			}
-
-			if (Result == nullptr)
-			{
-				Result = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, bHideSkin, MinLODIndex);
-			}
-		}
-	}
-
-	return Result;
 }
 
 TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedSkinnedMeshComponent::GetOrCreateInstanceDataSceneProxy()

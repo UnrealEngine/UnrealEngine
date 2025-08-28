@@ -354,7 +354,7 @@ void GetTranslucencyVolumeLighting(
 			// Force unshadowed if we read outside the valid area of the shadowmap atlas
 			// This can happen if the particle system's bounds don't match its visible area
 			FLATTEN
-			if (any(ShadowUVs < TranslucentSelfShadow.ShadowUVMinMax.xy || ShadowUVs > TranslucentSelfShadow.ShadowUVMinMax.zw))
+			if (any(or(ShadowUVs < TranslucentSelfShadow.ShadowUVMinMax.xy, ShadowUVs > TranslucentSelfShadow.ShadowUVMinMax.zw)))
 			{
 				SelfShadowing = 1;
 			}

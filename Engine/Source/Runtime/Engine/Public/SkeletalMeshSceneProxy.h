@@ -4,7 +4,7 @@
 
 #include "PrimitiveSceneProxy.h"
 #include "SkeletalMeshTypes.h"
-#include "SkeletalMeshSceneProxyBase.h"
+#include "SkinningSceneExtensionProxy.h"
 
 /*-----------------------------------------------------------------------------
 FSkeletalMeshSceneProxy
@@ -19,7 +19,6 @@ struct FSkinnedMeshSceneProxyDesc;
  */
 class FSkeletalMeshSceneProxy
 	: public FPrimitiveSceneProxy
-	, public FSkeletalMeshSceneProxyBase
 {
 public:
 	ENGINE_API SIZE_T GetTypeHash() const override;
@@ -44,6 +43,7 @@ public:
 	ENGINE_API virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
 
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
+	ENGINE_API virtual void DestroyRenderThreadResources() override;
 
 #if RHI_RAYTRACING
 	ENGINE_API virtual bool HasRayTracingRepresentation() const override;
@@ -52,7 +52,7 @@ public:
 
 	virtual bool IsRayTracingStaticRelevant() const override
 	{
-		return bRenderStatic;
+		return bRayTraceStatic;
 	}
 
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
@@ -78,6 +78,18 @@ public:
 	const TArray<uint16>& GetSortedShadowBoneIndices() const
 	{
 		return ShadowCapsuleBoneIndices;
+	}
+
+	ENGINE_API FSkinningSceneExtensionProxy* GetSkinningSceneExtensionProxy() const override;
+
+	FSkeletalMeshObject* GetMeshObject() const
+	{
+		return MeshObject;
+	}
+
+	USkinnedAsset* GetSkinnedAsset() const
+	{
+		return SkinnedAsset;
 	}
 
 	/**
@@ -137,15 +149,19 @@ public:
 	UE_DEPRECATED(5.6, "GetCachedGeometry now requires a GraphBuilder.")
 	bool GetCachedGeometry(struct FCachedGeometry& OutCachedGeometry) const { return false; }
 
-	const FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
-
 protected:
 	AActor* Owner;
-	FSkeletalMeshRenderData* SkeletalMeshRenderData;
+	FSkeletalMeshObject* MeshObject;
+	USkinnedAsset* SkinnedAsset;
+	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
+	FSkeletalMeshRenderData* RenderData;
 	int32 ClampedLODIndex;
+	uint8  NumLODs = 1u;
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	class UPhysicsAsset* PhysicsAssetForDebug;
-	
+#endif
+
 	UMaterialInterface* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
@@ -161,10 +177,18 @@ protected:
 	uint8 bIsCPUSkinned : 1;
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
+#if RHI_RAYTRACING
+	uint8 bRayTraceStatic : 1;
+#endif
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	uint8 bDrawDebugSkeleton:1;
 #endif
 	uint8 bAllowDynamicMeshBounds:1;
+#if WITH_EDITOR
+	bool bHasSelectedInstances = false;
+#else
+	static const bool bHasSelectedInstances = false;
+#endif
 	TEnumAsByte<ERHIFeatureLevel::Type> FeatureLevel;
 
 	bool bMaterialsNeedMorphUsage_GameThread;

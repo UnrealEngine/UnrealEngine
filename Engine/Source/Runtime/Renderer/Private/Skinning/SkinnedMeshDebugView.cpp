@@ -156,9 +156,9 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 			continue;
 		}
 
-		FSkeletalMeshSceneProxyBase* Proxy = SceneInfo->Proxy->GetSkeletalMeshProxy();
+		FSkinningSceneExtensionProxy* Proxy = SceneInfo->Proxy->GetSkinningSceneExtensionProxy();
 
-		if (!Proxy)
+		if (!Proxy || Proxy->UseSectionBoneMap())
 		{
 			continue;
 		}

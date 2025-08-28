@@ -307,7 +307,7 @@ void FOptimusSkeletonWithQuatsDataProviderProxy::CacheRefToLocalQuats(TArray<FQu
 		return;
 	}
 
-	const TArray<FMatrix44f>& RefToLocalMatrices = SkeletalMeshObject->GetReferenceToLocalMatrices();
+	TConstArrayView<FMatrix44f> RefToLocalMatrices = SkeletalMeshObject->GetReferenceToLocalMatrices();
 	const int32 NumQuats = RefToLocalMatrices.Num();
 	OutRefToLocalQuats.SetNumUninitialized(NumQuats);
 

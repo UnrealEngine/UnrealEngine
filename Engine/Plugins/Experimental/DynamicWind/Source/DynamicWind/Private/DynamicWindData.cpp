@@ -40,7 +40,7 @@ bool UDynamicWindData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& 
 	return false;
 }
 
-FTransformProviderRenderProxy* UDynamicWindData::CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+FTransformProviderRenderProxy* UDynamicWindData::CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
 {
 	FDynamicWindDataRenderProxy* ProviderProxy = new FDynamicWindDataRenderProxy(this, SceneProxy, Scene);
 	ProviderProxy->CreateRenderThreadResources(RHICmdList);
@@ -53,7 +53,7 @@ void UDynamicWindData::DestroyRenderThreadResources(FTransformProviderRenderProx
 	delete ProviderProxy;
 }
 
-FDynamicWindDataRenderProxy::FDynamicWindDataRenderProxy(UDynamicWindData* BankData, FSkeletalMeshSceneProxyBase* InSceneProxy, FSceneInterface& InScene)
+FDynamicWindDataRenderProxy::FDynamicWindDataRenderProxy(UDynamicWindData* BankData, FSkinningSceneExtensionProxy* InSceneProxy, FSceneInterface& InScene)
 : SceneProxy(InSceneProxy)
 , Scene(InScene)
 {

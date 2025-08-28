@@ -10,7 +10,11 @@ IMPLEMENT_SCENE_EXTENSION(FSkinningTransformProvider);
 
 bool FSkinningTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+	return true;
+#else
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
+#endif
 }
 
 void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches)
@@ -46,7 +50,7 @@ void FSkinningTransformProvider::UnregisterProvider(const FSkinningTransformProv
 
 void FSkinningTransformProvider::Broadcast(const TConstArrayView<FProviderRange> Ranges, FProviderContext& Context)
 {
-	const TConstArrayView<FUintVector2> IndirectionView = Context.Indirections;
+	const TConstArrayView<FSkinningTransformProvider::FProviderIndirection> IndirectionView = Context.Indirections;
 
 	for (const FTransformProvider& Provider : Providers)
 	{

@@ -133,11 +133,6 @@ void NaniteSkinningUpdateViewDataCS(uint3 GroupId : SV_GroupID, uint GroupThread
 		return;
 	}
 
-	// TODO: figure out a neat way to achieve this!
-	// Force the inclusion of the SceneUbExSkinning UB through magic*!
-	// SceneUbExSkinning.Whatever
-	// * The magic is that the shader compiler in BuildShaderFileToUniformBufferMap looks at the verbatim source file to figure out what UBs to inject, and this happens before macros are expanded or comments stripped.
-
 	if (PrimitiveData.AnimationMinScreenSize < 0.0f)
 	{
 		// infinite range, mark all views

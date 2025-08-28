@@ -84,10 +84,9 @@ TArray<FTransform>* FSkeletalMeshObjectStatic::GetComponentSpaceTransforms() con
 	return nullptr;
 }
 
-const TArray<FMatrix44f>& FSkeletalMeshObjectStatic::GetReferenceToLocalMatrices() const
+TConstArrayView<FMatrix44f> FSkeletalMeshObjectStatic::GetReferenceToLocalMatrices() const
 {
-	static TArray<FMatrix44f> ReferenceToLocalMatrices;
-	return ReferenceToLocalMatrices;
+	return {};
 }
 
 int32 FSkeletalMeshObjectStatic::GetLOD() const

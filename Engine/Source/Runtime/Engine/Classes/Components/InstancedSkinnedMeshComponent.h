@@ -282,7 +282,6 @@ private:
 	FInstanceDataManager InstanceDataManager;
 
 	friend class FInstancedSkinnedMeshSceneProxy;
-	friend class FInstancedSkinnedMeshObject;
 	friend class FInstancedSkinnedMeshComponentHelper;
 	friend struct FInstancedSkinnedMeshComponentInstanceData;
 	friend struct FInstancedSkinnedMeshSceneProxyDesc;

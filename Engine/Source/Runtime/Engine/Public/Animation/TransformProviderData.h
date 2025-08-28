@@ -9,7 +9,7 @@
 #include "TransformProviderData.generated.h"
 
 struct FRenderBounds;
-class FSkeletalMeshSceneProxyBase;
+class FSkinningSceneExtensionProxy;
 class FSceneInterface;
 class FRHICommandListBase;
 class ITargetPlatform;
@@ -69,7 +69,7 @@ public:
 		return false;
 	}
 
-	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
 	{
 		return nullptr;
 	}

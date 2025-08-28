@@ -109,12 +109,14 @@ void UDynamicWindSubsystem::RegisterSceneProxy(const Nanite::FSkinnedSceneProxy*
 		return;
 	}
 
-	if (InSkinnedProxy->GetTransformProviderId() != TransformProviderId)
+	FSkinningSceneExtensionProxy* Proxy = InSkinnedProxy->GetSkinningSceneExtensionProxy();
+
+	if (!Proxy || Proxy->GetTransformProviderId() != TransformProviderId)
 	{
 		return;
 	}
 
-	if (const USkinnedAsset* SkinnedAsset = InSkinnedProxy->GetSkinnedAsset())
+	if (const USkinnedAsset* SkinnedAsset = Proxy->GetSkinnedAsset())
 	{
 		if (!bInitialized)
 		{
@@ -133,12 +135,14 @@ void UDynamicWindSubsystem::UnregisterSceneProxy(const Nanite::FSkinnedSceneProx
 		return;
 	}
 
-	if (InSkinnedProxy->GetTransformProviderId() != TransformProviderId)
+	FSkinningSceneExtensionProxy* Proxy = InSkinnedProxy->GetSkinningSceneExtensionProxy();
+
+	if (!Proxy || Proxy->GetTransformProviderId() != TransformProviderId)
 	{
 		return;
 	}
 
-	if (const USkinnedAsset* SkinnedAsset = InSkinnedProxy->GetSkinnedAsset())
+	if (const USkinnedAsset* SkinnedAsset = Proxy->GetSkinnedAsset())
 	{
 		if (!bInitialized)
 		{

@@ -40,6 +40,7 @@ struct FBankBlockHeader
 struct FBankScatterHeader
 {
 	uint BlockLocalIndex;
+	uint BlockSrcBoneMapOffset;
 	uint BlockSrcTransformOffset;
 	uint BlockDstTransformOffset;
 	uint BlockTransformCount : 8;
@@ -61,6 +62,7 @@ struct FBankScatterHeader
 #endif
 
 #define USE_COMPRESSED_BONE_TRANSFORM	1
+#define USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE	0
 
 #if USE_COMPRESSED_BONE_TRANSFORM
 struct FCompressedBoneTransform

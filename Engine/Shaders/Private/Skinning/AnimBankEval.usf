@@ -11,6 +11,7 @@
 ByteAddressBuffer HeaderBuffer;
 ByteAddressBuffer BankBuffer;
 ByteAddressBuffer SrcTransformBuffer;
+ByteAddressBuffer SrcBoneMapBuffer;
 RWByteAddressBuffer TransformBuffer;
 
 float DeltaTime;
@@ -178,7 +179,17 @@ void BankScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 		else
 		{
 			PreviousTransform	= LoadCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, LocalTransformIndex);
-			CurrentTransform	= LoadCompressedBoneTransform(SrcTransformBuffer, BlockHeader.BlockSrcTransformOffset, LocalTransformIndex);
+
+			if (BlockHeader.BlockSrcBoneMapOffset != ~uint(0))
+			{
+				uint BoneMapOffset         = BlockHeader.BlockSrcBoneMapOffset + LocalTransformIndex * uint(sizeof(uint));
+				uint BoneMapTransformIndex = SrcBoneMapBuffer.Load<uint>(BoneMapOffset);
+				CurrentTransform           = LoadCompressedBoneTransform(SrcTransformBuffer, BlockHeader.BlockSrcTransformOffset, BoneMapTransformIndex);
+			}
+			else
+			{
+				CurrentTransform = LoadCompressedBoneTransform(SrcTransformBuffer, BlockHeader.BlockSrcTransformOffset, LocalTransformIndex);
+			}
 		}
 
 		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, LocalTransformIndex, CurrentTransform);

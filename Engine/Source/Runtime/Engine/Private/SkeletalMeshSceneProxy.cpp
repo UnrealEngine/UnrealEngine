@@ -20,6 +20,7 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "UnrealEngine.h"
 #include "MeshCardBuild.h"
+#include "SkinningDefinitions.h"
 #include "ComponentRecreateRenderStateContext.h"
 
 #if WITH_EDITOR
@@ -83,21 +84,25 @@ bool AllowLumenCardGenerationForSkeletalMeshes(EShaderPlatform Platform)
  * Constructor. 
  * @param	Component - skeletal mesh primitive being added
  */
-FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData)
-	: FSkeletalMeshSceneProxy(FSkinnedMeshSceneProxyDesc(Component), InSkelMeshRenderData, Component->GetValidMinLOD(Component->GetSkinnedAsset()->GetMinLodIdx()))
+FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InRenderData)
+	: FSkeletalMeshSceneProxy(FSkinnedMeshSceneProxyDesc(Component), InRenderData, Component->GetValidMinLOD(Component->GetSkinnedAsset()->GetMinLodIdx()))
 { }
 
-FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData)
-	: FSkeletalMeshSceneProxy(InMeshDesc, InSkelMeshRenderData, 0)
+FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
+	: FSkeletalMeshSceneProxy(InMeshDesc, InRenderData, 0)
 { }
 
-FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InClampedLODIndex)
+FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData, int32 InClampedLODIndex)
 		:	FPrimitiveSceneProxy(InMeshDesc, InMeshDesc.GetSkinnedAsset()->GetFName())
-		,	FSkeletalMeshSceneProxyBase(InMeshDesc.MeshObject, InMeshDesc.GetSkinnedAsset(), InSkelMeshRenderData, true /* bAllowScaling */)
 		,	Owner(Cast<AActor>(InMeshDesc.GetOwner()))
-		,	SkeletalMeshRenderData(InSkelMeshRenderData)
+		,	MeshObject(InMeshDesc.MeshObject)
+		,	SkinnedAsset(InMeshDesc.GetSkinnedAsset())
+		,	SceneExtensionProxy(MeshObject->CreateSceneExtensionProxy(InMeshDesc.GetSkinnedAsset(), true))
+		,	RenderData(InRenderData)
 		,	ClampedLODIndex(InClampedLODIndex)
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		,	PhysicsAssetForDebug(InMeshDesc.GetPhysicsAsset())
+#endif
 		,	OverlayMaterial(InMeshDesc.GetOverlayMaterial())
 		,	OverlayMaterialMaxDrawDistance(InMeshDesc.GetOverlayMaterialMaxDrawDistance())
 #if RHI_RAYTRACING
@@ -121,8 +126,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 #endif
 {
 	check(MeshObject);
-	check(SkeletalMeshRenderData);
-	check(SkinnedAsset);
+	check(RenderData);
 
 #if WITH_EDITOR
 	PoseWatchDynamicData = nullptr;
@@ -130,6 +134,12 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
+	bInstancedSkinnedMesh = SceneExtensionProxy && SceneExtensionProxy->UseInstancing();
+	bDoesMeshBatchesUseSceneInstanceCount = true;
+
+#if RHI_RAYTRACING
+	bRayTraceStatic = bRenderStatic || bInstancedSkinnedMesh;
+#endif
 
 	// Skeletal meshes DO deform internally, unless bRenderStatic is used to force static mesh behaviour.
 	bHasDeformableMesh = !bRenderStatic;
@@ -163,11 +173,11 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	extern bool GForceDefaultMaterial;
 	const bool bCastShadow = InMeshDesc.CastShadow;
 	bool bAnySectionCastsShadow = false;
-	LODSections.Reserve(SkeletalMeshRenderData->LODRenderData.Num());
-	LODSections.AddZeroed(SkeletalMeshRenderData->LODRenderData.Num());
-	for(int32 LODIdx=0; LODIdx < SkeletalMeshRenderData->LODRenderData.Num(); LODIdx++)
+	LODSections.Reserve(RenderData->LODRenderData.Num());
+	LODSections.AddZeroed(RenderData->LODRenderData.Num());
+	for(int32 LODIdx=0; LODIdx < RenderData->LODRenderData.Num(); LODIdx++)
 	{
-		const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIdx];
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIdx];
 		const FSkeletalMeshLODInfo& Info = *(InMeshDesc.GetSkinnedAsset()->GetLODInfo(LODIdx));
 
 		FLODSectionElements& LODSection = LODSections[LODIdx];
@@ -434,9 +444,9 @@ HHitProxy* FSkeletalMeshSceneProxy::CreateHitProxies(UPrimitiveComponent* Compon
 	{
 		if ( LODSections.Num() > 0 )
 		{
-			for ( int32 LODIndex = 0; LODIndex < SkeletalMeshRenderData->LODRenderData.Num(); LODIndex++ )
+			for ( int32 LODIndex = 0; LODIndex < RenderData->LODRenderData.Num(); LODIndex++ )
 			{
-				const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+				const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 				FLODSectionElements& LODSection = LODSections[LODIndex];
 
@@ -487,7 +497,7 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 
 		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
 		{
-			const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+			const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 			if (LODSections.Num() > 0 && LODData.GetNumVertices() > 0)
 			{
@@ -550,6 +560,8 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 					BatchElement.MaxVertexIndex = LODData.GetNumVertices() - 1;
 					BatchElement.NumPrimitives = Section.NumTriangles;
 					BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+					BatchElement.bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
+					BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
 
 					PDI->DrawMesh(MeshElement, ScreenSize);
 
@@ -590,7 +602,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
 
-	const int32 FirstLODIdx = SkeletalMeshRenderData->GetFirstValidLODIdx(SkeletalMeshRenderData->CurrentFirstLODIdx);
+	const int32 FirstLODIdx = RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx);
 	if (FirstLODIdx == INDEX_NONE)
 	{
 #if DO_CHECK
@@ -600,12 +612,12 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 	else
 	{
 		const int32 LODIndex = MeshObject->GetLOD();
-		check(LODIndex < SkeletalMeshRenderData->LODRenderData.Num());
-		const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+		check(LODIndex < RenderData->LODRenderData.Num());
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 		if (LODSections.Num() > 0 && LODIndex >= FirstLODIdx)
 		{
-			check(SkeletalMeshRenderData->LODRenderData[LODIndex].GetNumVertices() > 0);
+			check(RenderData->LODRenderData[LODIndex].GetNumVertices() > 0);
 
 			const FLODSectionElements& LODSection = LODSections[LODIndex];
 
@@ -750,7 +762,7 @@ void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const 
 
 uint8 FSkeletalMeshSceneProxy::GetCurrentFirstLODIdx_Internal() const
 {
-	return SkeletalMeshRenderData->CurrentFirstLODIdx;
+	return RenderData->CurrentFirstLODIdx;
 }
 
 FDesiredLODLevel FSkeletalMeshSceneProxy::GetDesiredLODLevel_RenderThread(const FSceneView* View) const
@@ -908,15 +920,28 @@ void FSkeletalMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& R
 	if (IsRayTracingAllowed())
 	{
 		// copy RayTracingGeometryGroupHandle from FSkeletalMeshRenderData since USkeletalMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = SkeletalMeshRenderData->RayTracingGeometryGroupHandle;
+		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
 	}
 #endif
+
+	if (SceneExtensionProxy)
+	{
+		SceneExtensionProxy->CreateRenderThreadResources(GetScene(), RHICmdList);
+	}
+}
+
+void FSkeletalMeshSceneProxy::DestroyRenderThreadResources()
+{
+	if (SceneExtensionProxy)
+	{
+		SceneExtensionProxy->DestroyRenderThreadResources();
+	}
 }
 
 #if RHI_RAYTRACING
 bool FSkeletalMeshSceneProxy::HasRayTracingRepresentation() const
 {
-	return bRenderStatic || (CVarRayTracingSupportSkeletalMeshes.GetValueOnAnyThread() != 0 && CVarRayTracingSkeletalMeshes.GetValueOnAnyThread() != 0);
+	return bRayTraceStatic || (CVarRayTracingSupportSkeletalMeshes.GetValueOnAnyThread() != 0 && CVarRayTracingSkeletalMeshes.GetValueOnAnyThread() != 0);
 }
 
 RayTracing::FGeometryGroupHandle FSkeletalMeshSceneProxy::GetRayTracingGeometryGroupHandle() const
@@ -927,13 +952,13 @@ RayTracing::FGeometryGroupHandle FSkeletalMeshSceneProxy::GetRayTracingGeometryG
 
 TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometries() const
 {
-	if (IsRayTracingEnabled() && bRenderStatic)
+	if (IsRayTracingEnabled() && bRayTraceStatic)
 	{
 		TArray<FRayTracingGeometry*> RayTracingGeometries;
-		RayTracingGeometries.AddDefaulted(SkeletalMeshRenderData->LODRenderData.Num());
-		for (int32 LODIndex = 0; LODIndex < SkeletalMeshRenderData->LODRenderData.Num(); LODIndex++)
+		RayTracingGeometries.AddDefaulted(RenderData->LODRenderData.Num());
+		for (int32 LODIndex = 0; LODIndex < RenderData->LODRenderData.Num(); LODIndex++)
 		{
-			FSkeletalMeshLODRenderData& LODRenderData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+			FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
 
 			// Skip LODs that have their render data stripped
 			if (LODRenderData.GetNumVertices() > 0)
@@ -958,7 +983,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	}
 	
 	// According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
-	if (MeshObject->GetRayTracingLOD() < SkeletalMeshRenderData->CurrentFirstLODIdx)
+	if (MeshObject->GetRayTracingLOD() < RenderData->CurrentFirstLODIdx)
 	{
 		return;
 	}
@@ -979,8 +1004,8 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 
 	// Setup materials for each segment
 	const int32 LODIndex = MeshObject->GetRayTracingLOD();
-	check(LODIndex < SkeletalMeshRenderData->LODRenderData.Num());
-	const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+	check(LODIndex < RenderData->LODRenderData.Num());
+	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 	ensure(LODSections.Num() > 0);
 	const FLODSectionElements& LODSection = LODSections[LODIndex];
@@ -1104,7 +1129,7 @@ void FSkeletalMeshSceneProxy::GetShadowShapes(FVector PreViewTranslation, TArray
 {
 	SCOPE_CYCLE_COUNTER(STAT_GetShadowShapes);
 
-	const TArray<FMatrix44f>& ReferenceToLocalMatrices = MeshObject->GetReferenceToLocalMatrices();
+	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices = MeshObject->GetReferenceToLocalMatrices();
 	const FMatrix& ProxyLocalToWorld = GetLocalToWorld();
 
 	int32 CapsuleIndex = OutCapsuleShapes.Num();
@@ -1166,6 +1191,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 			|| EngineShowFlags.VisualizeGPUSkinCache
 			|| (IsSelected() && EngineShowFlags.VertexColors)
 			|| bForceWireframe
+			|| bHasSelectedInstances
 #if WITH_EDITORONLY_DATA
 			|| MeshObject->SelectedEditorMaterial != -1
 			|| MeshObject->SelectedEditorSection != -1
@@ -1237,12 +1263,12 @@ int32 FSkeletalMeshSceneProxy::GetCurrentLODIndex()
 	}
 }
 
-
 /** 
  * Render physics asset for debug display
  */
 void FSkeletalMeshSceneProxy::DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
 {
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	const FMatrix& ProxyLocalToWorld = GetLocalToWorld();
 
 	FMatrix ScalingMatrix = ProxyLocalToWorld;
@@ -1268,6 +1294,7 @@ void FSkeletalMeshSceneProxy::DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElemen
 			}
 		}
 	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -1432,10 +1459,10 @@ bool FSkeletalMeshSceneProxy::GetMeshUVDensities(int32 LODIndex, int32 SectionIn
 	{
 		// The LOD-section data is stored per material index as it is only used for texture streaming currently.
 		const int32 MaterialIndex = LODSections[LODIndex].SectionElements[SectionIndex].UseMaterialIndex;
-		if (SkeletalMeshRenderData && SkeletalMeshRenderData->UVChannelDataPerMaterial.IsValidIndex(MaterialIndex))
+		if (RenderData && RenderData->UVChannelDataPerMaterial.IsValidIndex(MaterialIndex))
 		{
 			const float TransformScale = GetLocalToWorld().GetMaximumAxisScale();
-			const float* LocalUVDensities = SkeletalMeshRenderData->UVChannelDataPerMaterial[MaterialIndex].LocalUVDensities;
+			const float* LocalUVDensities = RenderData->UVChannelDataPerMaterial[MaterialIndex].LocalUVDensities;
 
 			WorldUVDensities.Set(
 				LocalUVDensities[0] * TransformScale,
@@ -1450,7 +1477,7 @@ bool FSkeletalMeshSceneProxy::GetMeshUVDensities(int32 LODIndex, int32 SectionIn
 }
 
 bool FSkeletalMeshSceneProxy::GetMaterialTextureScales(int32 LODIndex, int32 SectionIndex, const FMaterialRenderProxy* MaterialRenderProxy, FVector4f* OneOverScales, FIntVector4* UVChannelIndices) const
-	{
+{
 	if (LODSections.IsValidIndex(LODIndex) && LODSections[LODIndex].SectionElements.IsValidIndex(SectionIndex))
 	{
 		const UMaterialInterface* Material = LODSections[LODIndex].SectionElements[SectionIndex].Material;
@@ -1487,4 +1514,13 @@ void FSkeletalMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList
 	// OnTransformChanged is called on the following frame after FSkeletalMeshObject::Update(), thus omit '+ 1' to frame number.
 	MeshObject->SetTransform(GetLocalToWorld(), GetScene().GetFrameNumber());
 	MeshObject->RefreshClothingTransforms(GetLocalToWorld(), GetScene().GetFrameNumber());
+}
+
+FSkinningSceneExtensionProxy* FSkeletalMeshSceneProxy::GetSkinningSceneExtensionProxy() const
+{
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+	return SceneExtensionProxy.Get();
+#else
+	return nullptr;
+#endif
 }

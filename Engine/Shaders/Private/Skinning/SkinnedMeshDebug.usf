@@ -69,7 +69,7 @@ void LineVS(
 		}
 	}
 
-	const float4x4 BoneTransform = MatrixFrom4x3(LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex));
+	const float4x4 BoneTransform = MatrixFrom4x3(LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex));
 
 	float4x4 BoneObjectSpace;
 

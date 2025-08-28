@@ -20,7 +20,7 @@
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "SkeletalRenderPublic.h"
-#include "SkeletalMeshSceneProxyBase.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -1277,7 +1277,7 @@ bool UAnimBankData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& Out
 	return false;
 }
 
-FTransformProviderRenderProxy* UAnimBankData::CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+FTransformProviderRenderProxy* UAnimBankData::CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
 {
 	FAnimBankDataRenderProxy* ProviderProxy = new FAnimBankDataRenderProxy(this, SceneProxy, Scene);
 	ProviderProxy->CreateRenderThreadResources(RHICmdList);
@@ -1323,7 +1323,7 @@ bool UAnimBankData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 
 #endif
 
-FAnimBankDataRenderProxy::FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkeletalMeshSceneProxyBase* InSceneProxy, FSceneInterface& InScene)
+FAnimBankDataRenderProxy::FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkinningSceneExtensionProxy* InSceneProxy, FSceneInterface& InScene)
 : SceneProxy(InSceneProxy)
 , Scene(InScene)
 {

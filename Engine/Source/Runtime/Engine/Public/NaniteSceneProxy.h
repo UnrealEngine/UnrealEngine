@@ -10,7 +10,7 @@
 #include "RayTracingGeometry.h"
 #include "LocalVertexFactory.h"
 #include "Matrix3x4.h"
-#include "SkeletalMeshSceneProxyBase.h"
+#include "SkinningSceneExtensionProxy.h"
 
 struct FPerInstanceRenderData;
 class UStaticMeshComponent;
@@ -742,7 +742,6 @@ protected:
 
 class FSkinnedSceneProxy
 	: public FSceneProxyBase
-	, public FSkeletalMeshSceneProxyBase
 {
 public:
 	using Super = FSceneProxyBase;
@@ -787,13 +786,23 @@ public:
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
 	ENGINE_API virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
-	FSkeletalMeshSceneProxyBase* GetSkeletalMeshProxy() override
+	FSkinningSceneExtensionProxy* GetSkinningSceneExtensionProxy() const override final
 	{
 		if (IsVisibleInNanite())
 		{
-			return this;
+			return SceneExtensionProxy.Get();
 		}
 		return nullptr;
+	}
+	
+	FSkeletalMeshObject* GetMeshObject() const
+	{
+		return MeshObject;
+	}
+
+	USkinnedAsset* GetSkinnedAsset() const
+	{
+		return SkinnedAsset;
 	}
 
 	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override;
@@ -821,6 +830,9 @@ protected:
 	ENGINE_API void UpdateLumenCardsFromBounds(bool bMostlyTwoSided);
 
 	const FResources* Resources = nullptr;
+	FSkeletalMeshObject* MeshObject = nullptr;
+	USkinnedAsset* SkinnedAsset = nullptr;
+	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
 	FSkeletalMeshRenderData* RenderData = nullptr;
 
 	FBoxSphereBounds PreSkinnedLocalBounds;

@@ -94,7 +94,7 @@ private:
 	struct FHeaderData
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo	= nullptr;
-		FSkeletalMeshSceneProxyBase* Proxy      = nullptr;
+		FSkinningSceneExtensionProxy* Proxy      = nullptr;
 		FGuid ProviderId;
 		uint32 InstanceSceneDataOffset			= 0;
 		uint32 NumInstanceSceneDataEntries		= 0;
@@ -105,6 +105,8 @@ private:
 		uint32 TransformBufferOffset			= INDEX_NONE;
 		uint32 TransformBufferCount				= 0;
 		uint16 MaxTransformCount				= 0;
+		uint16 MaxHierarchyCount				= 0;
+		uint16 MaxObjectSpaceCount				= 0;
 		uint8  MaxInfluenceCount				= 0;
 		uint8  UniqueAnimationCount				= 1;
 		uint8  bHasScale : 1					= false;
@@ -116,14 +118,14 @@ private:
 			check(
 				HierarchyBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
 				TransformBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
-				ObjectSpaceBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
+				(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OFFSET_MAX) &&
 				MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX
 			);
 
 			FSkinningHeader Output;
 			Output.HierarchyBufferOffset	= HierarchyBufferOffset;
 			Output.TransformBufferOffset	= TransformBufferOffset;
-			Output.ObjectSpaceBufferOffset	= ObjectSpaceBufferOffset;
+			Output.ObjectSpaceBufferOffset	= ObjectSpaceBufferOffset != INDEX_NONE ? ObjectSpaceBufferOffset : 0;
 			Output.MaxTransformCount		= MaxTransformCount;
 			Output.MaxInfluenceCount		= MaxInfluenceCount;
 			Output.UniqueAnimationCount		= UniqueAnimationCount;

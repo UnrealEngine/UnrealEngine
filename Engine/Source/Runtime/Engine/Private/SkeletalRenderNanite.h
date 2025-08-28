@@ -17,6 +17,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MeshDeformerGeometry.h"
 #include "NaniteSceneProxy.h"
+#include "Animation/AnimBank.h"
 
 class FPrimitiveDrawInterface;
 class UMorphTarget;
@@ -125,8 +126,8 @@ public:
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
-	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
-	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override;
+	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
+	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;
 
 	virtual int32 GetLOD() const override;
 
@@ -233,4 +234,81 @@ private:
 	} BonesToRemoveCache; // GameThread Only
 
 	friend class FSkeletalMeshUpdatePacketNanite;
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+class FInstancedSkeletalMeshObjectNanite : public FSkeletalMeshObject
+{
+public:
+	FInstancedSkeletalMeshObjectNanite(
+		const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc,
+		FSkeletalMeshRenderData* InRenderData,
+		ERHIFeatureLevel::Type InFeatureLevel);
+
+	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
+	virtual void ReleaseResources() override;
+
+	virtual void Update(
+		int32 LODIndex,
+		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+		const FPrimitiveSceneProxy* InSceneProxy,
+		const USkinnedAsset* InSkinnedAsset,
+		const FMorphTargetWeightMap& InActiveMorphTargets,
+		const TArray<float>& MorphTargetWeights,
+		EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
+		const FExternalMorphWeightData& InExternalMorphWeightData) override
+	{}
+
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) override;
+
+	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override
+	{
+		return nullptr;
+	}
+
+	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override
+	{
+		check(LODs.IsValidIndex(LODIndex));
+		return &LODs[LODIndex].VertexFactory;
+	}
+
+	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override { return nullptr; }
+
+	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override { return {}; }
+
+	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override { return {}; }
+
+	virtual int32 GetLOD() const override { return 0; }
+
+	virtual bool HaveValidDynamicData() const override { return false; }
+
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+
+	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
+
+	virtual bool IsNaniteMesh() const override { return true; }
+
+#if RHI_RAYTRACING
+	// TODO: Support skinning in ray tracing (currently representing with static geometry)
+	virtual const FRayTracingGeometry* GetStaticRayTracingGeometry() const override;
+#endif
+
+private:
+	struct FSkeletalMeshObjectLOD
+	{
+		FSkeletalMeshRenderData* RenderData;
+		FLocalVertexFactory	VertexFactory;
+		int32 LODIndex;
+		bool bInitialized = false;
+		bool bStaticRayTracingGeometryInitialized = false;
+
+		FSkeletalMeshObjectLOD(ERHIFeatureLevel::Type InFeatureLevel, FSkeletalMeshRenderData* InRenderData, int32 InLOD);
+
+		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo);
+		void ReleaseResources();
+	};
+
+	TObjectPtr<UTransformProviderData> TransformProvider;
+	TArray<FSkeletalMeshObjectLOD> LODs;
 };

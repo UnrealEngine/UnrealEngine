@@ -48,7 +48,7 @@ struct FSkeletonBatchKey
 	}
 };
 
-class FSkeletalMeshSceneProxyBase;
+class FSkinningSceneExtensionProxy;
 
 class FSkinningTransformProvider : public ISceneExtension
 {
@@ -64,16 +64,30 @@ public:
 		uint32 Offset;
 	};
 
+	struct FProviderIndirection
+	{
+		FProviderIndirection(uint32 InIndex, uint32 InTransformOffset, uint32 InHierarchyOffset)
+			: Index(InIndex)
+			, TransformOffset(InTransformOffset)
+			, HierarchyOffset(InHierarchyOffset)
+		{}
+
+		uint32 Index = 0;
+		uint32 TransformOffset = 0;
+		uint32 HierarchyOffset = 0;
+	};
+
 	struct FProviderContext
 	{
 		FProviderContext(
 			const TConstArrayView<FPrimitiveSceneInfo*> InPrimitives,
-			const TConstArrayView<FSkeletalMeshSceneProxyBase*> InProxies,
-			const TConstArrayView<FUintVector2> InIndirections,
+			const TConstArrayView<FSkinningSceneExtensionProxy*> InProxies,
+			const TConstArrayView<FProviderIndirection> InIndirections,
 			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
 			float InDeltaTime,
 			FRDGBuilder& InGraphBuilder,
-			FRDGBufferRef InTransformBuffer
+			FRDGBufferRef InTransformBuffer,
+			FRDGBufferSRVRef InHierarchyBufferSRV
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
@@ -81,17 +95,19 @@ public:
 		, SkeletonBatches(InSkeletonBatches)
 		, GraphBuilder(InGraphBuilder)
 		, TransformBuffer(InTransformBuffer)
+		, HierarchyBufferSRV(InHierarchyBufferSRV)
 		, DeltaTime(InDeltaTime)
 		{
 		}
 
 		TConstArrayView<FPrimitiveSceneInfo*> Primitives;
-		TConstArrayView<FSkeletalMeshSceneProxyBase*> Proxies;
-		TConstArrayView<FUintVector2> Indirections;
+		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies;
+		TConstArrayView<FProviderIndirection> Indirections;
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
 
 		FRDGBuilder& GraphBuilder;
 		FRDGBufferRef TransformBuffer;
+		FRDGBufferSRVRef HierarchyBufferSRV;
 
 		float DeltaTime = 0.0f;
 	};

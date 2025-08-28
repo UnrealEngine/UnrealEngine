@@ -18,7 +18,7 @@ public:
 	virtual const uint32 GetUniqueAnimationCount() const override;
 	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
-	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
+	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
 	virtual void DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy) override;
 };
 
@@ -27,14 +27,14 @@ class FDynamicWindDataRenderProxy : public FTransformProviderRenderProxy
 	friend class UDynamicWindData;
 
 public:
-	DYNAMICWIND_API FDynamicWindDataRenderProxy(UDynamicWindData* BankData, FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene);
+	DYNAMICWIND_API FDynamicWindDataRenderProxy(UDynamicWindData* BankData, FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene);
 	DYNAMICWIND_API virtual ~FDynamicWindDataRenderProxy();
 	DYNAMICWIND_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	DYNAMICWIND_API virtual void DestroyRenderThreadResources() override;
 	DYNAMICWIND_API virtual const TConstArrayView<uint64> GetProviderData(bool& bOutValid) const override;
 
 private:
-	FSkeletalMeshSceneProxyBase* SceneProxy = nullptr;
+	FSkinningSceneExtensionProxy* SceneProxy = nullptr;
 	TObjectPtr<const class UDynamicWindSkeletalData> SkeletalData = nullptr;
 	FSceneInterface& Scene; 
 	uint32 UniqueAnimationCount = 0;

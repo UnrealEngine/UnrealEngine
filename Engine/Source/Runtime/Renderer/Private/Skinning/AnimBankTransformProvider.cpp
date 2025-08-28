@@ -65,14 +65,18 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+		return true;
+#else
 		return DoesPlatformSupportNanite(Parameters.Platform);
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), 64);
+		OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), BonesPerGroup);
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
@@ -98,14 +102,18 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+		return true;
+#else
 		return DoesPlatformSupportNanite(Parameters.Platform);
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), 64);
+		OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), BonesPerGroup);
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
@@ -114,6 +122,7 @@ private:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SrcTransformBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SrcBoneMapBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, TransformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -122,7 +131,11 @@ IMPLEMENT_GLOBAL_SHADER(FAnimBankScatterCS, "/Engine/Private/Skinning/AnimBankEv
 
 bool FAnimBankTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
+#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+	return true;
+#else
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
+#endif
 }
 
 void FAnimBankTransformProvider::InitExtension(FScene& InScene)
@@ -585,24 +598,23 @@ void FAnimBankTransformProvider::ScatterAnimation(
 	const uint32 BonesPerGroup = FAnimBankScatterCS::BonesPerGroup;
 
 	uint32 BlockCount = 0;
-	for (const FUintVector2& Indirection : Context.Indirections)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.X];
-		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.Index];
+		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
 		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
 		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 		BlockCount += FMath::DivideAndRoundUp(TransformCount, BonesPerGroup) * AnimationCount;
 	}
 
-	UE::HLSL::FBankScatterHeader* BlockHeaders = GraphBuilder.AllocPODArray<UE::HLSL::FBankScatterHeader>(BlockCount);
+	TArrayView<UE::HLSL::FBankScatterHeader> BlockHeaders = GraphBuilder.AllocPODArrayView<UE::HLSL::FBankScatterHeader>(BlockCount);
+	uint32 BlockWriteIndex = 0;
 
-	uint32 BlockWrite = 0;
-	for (const FUintVector2& Indirection : Context.Indirections)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.X];
-		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
 		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
-		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
+		check(Proxy->UseInstancing());
 
 		bool bIsValid = false;
 		const TConstArrayView<uint64> BankIds = Proxy->GetAnimationProviderData(bIsValid);
@@ -610,8 +622,9 @@ void FAnimBankTransformProvider::ScatterAnimation(
 
 		const uint32 FullBlockCount = TransformCount / BonesPerGroup;
 		const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
+		const bool bUseBoneMap = Proxy->UseSectionBoneMap();
 
-		uint32 DstTransformOffset = Indirection.Y;
+		uint32 DstTransformOffset = Indirection.TransformOffset;
 
 		for (const uint64 BankId : BankIds)
 		{
@@ -624,32 +637,44 @@ void FAnimBankTransformProvider::ScatterAnimation(
 			uint32 SrcTransformOffset = IdToOffsetMapping[int32(BankId)];
 
 			const bool bIsPending = (SrcTransformOffset == ~uint32(0));
-			const uint32 BlockStart = BlockWrite;
+			const uint32 BlockStart = BlockWriteIndex;
+
+			uint32 BlockBoneMapOffset = bUseBoneMap ? Indirection.HierarchyOffset : ~uint32(0);
+
+			auto WriteBlockHeaderFunction = [&SrcTransformOffset, &BlockBoneMapOffset, &DstTransformOffset, TransformCount, bUseBoneMap]
+				(UE::HLSL::FBankScatterHeader& BlockHeader, uint32 BlockIndex, uint32 BlockTransformCount) mutable
+			{
+				BlockHeader.BlockLocalIndex         = BlockIndex;
+				BlockHeader.BlockSrcTransformOffset = SrcTransformOffset;
+				BlockHeader.BlockSrcBoneMapOffset   = BlockBoneMapOffset;
+				BlockHeader.BlockDstTransformOffset = DstTransformOffset;
+				BlockHeader.BlockTransformCount     = BlockTransformCount;
+				BlockHeader.TotalTransformCount     = TransformCount;
+
+				// When using the bone map, increment the source bone map offset for each block.
+				if (bUseBoneMap)
+				{
+					BlockBoneMapOffset += (BlockTransformCount * sizeof(uint32));
+				}
+				// Otherwise increment the source transform offset for each block.
+				else
+				{
+					SrcTransformOffset += (BlockTransformCount * sizeof(FCompressedBoneTransform));
+				}
+
+				DstTransformOffset += (BlockTransformCount * sizeof(FCompressedBoneTransform));
+			};
 
 			for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
 			{
-				BlockHeaders[BlockWrite].BlockLocalIndex = BlockIndex;
-				BlockHeaders[BlockWrite].BlockSrcTransformOffset = SrcTransformOffset;
-				BlockHeaders[BlockWrite].BlockDstTransformOffset = DstTransformOffset;
-				BlockHeaders[BlockWrite].BlockTransformCount = BonesPerGroup;
-				BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
-				++BlockWrite;
-
-				SrcTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
-				DstTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
+				WriteBlockHeaderFunction(BlockHeaders[BlockWriteIndex], BlockIndex, BonesPerGroup);
+				++BlockWriteIndex;
 			}
 
 			if (PartialTransformCount > 0)
 			{
-				BlockHeaders[BlockWrite].BlockLocalIndex = FullBlockCount;
-				BlockHeaders[BlockWrite].BlockSrcTransformOffset = SrcTransformOffset;
-				BlockHeaders[BlockWrite].BlockDstTransformOffset = DstTransformOffset;
-				BlockHeaders[BlockWrite].BlockTransformCount = PartialTransformCount;
-				BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
-				++BlockWrite;
-
-				SrcTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
-				DstTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
+				WriteBlockHeaderFunction(BlockHeaders[BlockWriteIndex], FullBlockCount, PartialTransformCount);
+				++BlockWriteIndex;
 			}
 
 			if (bIsPending)
@@ -674,7 +699,7 @@ void FAnimBankTransformProvider::ScatterAnimation(
 		GraphBuilder,
 		TEXT("AnimBank.ScatterHeaders"),
 		FMath::RoundUpToPowerOfTwo(sizeof(UE::HLSL::FBankScatterHeader) * BlockCount),
-		BlockHeaders,
+		BlockHeaders.GetData(),
 		sizeof(UE::HLSL::FBankScatterHeader) * BlockCount,
 		// The buffer data is allocated above on the RDG timeline
 		ERDGInitialDataFlags::NoCopy
@@ -687,6 +712,7 @@ void FAnimBankTransformProvider::ScatterAnimation(
 	FAnimBankScatterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankScatterCS::FParameters>();
 	PassParameters->TransformBuffer = GraphBuilder.CreateUAV(Context.TransformBuffer);
 	PassParameters->SrcTransformBuffer = GraphBuilder.CreateSRV(SrcTransformBuffer);
+	PassParameters->SrcBoneMapBuffer = Context.HierarchyBufferSRV;
 	PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(ScatterBlockHeaders);
 
 	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankScatterCS>();

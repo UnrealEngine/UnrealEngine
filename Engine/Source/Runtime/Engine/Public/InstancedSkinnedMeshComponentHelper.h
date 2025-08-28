@@ -207,7 +207,7 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 template <class T>
 FSkeletalMeshObject* FInstancedSkinnedMeshComponentHelper::CreateMeshObject(const T& InComponent, const FInstancedSkinnedMeshSceneProxyDesc& InSceneProxyDesc)
 {
-	return UInstancedSkinnedMeshComponent::CreateMeshObject(InSceneProxyDesc, InComponent.GetTransformProvider(), FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(InComponent), InComponent.GetScene()->GetFeatureLevel());
+	return FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(InSceneProxyDesc, FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(InComponent), InComponent.GetScene()->GetFeatureLevel());
 }
 
 template <class T>
@@ -228,5 +228,5 @@ FPrimitiveSceneProxy* FInstancedSkinnedMeshComponentHelper::CreateSceneProxy(con
 	const int32 MinLODIndex = FSkinnedMeshComponentHelper::ComputeMinLOD(InComponent);
 	const bool bShouldNaniteSkin = FSkinnedMeshComponentHelper::ShouldNaniteSkin(InComponent);
 	const bool bEnabled = FInstancedSkinnedMeshComponentHelper::IsEnabled(InComponent);
-	return UInstancedSkinnedMeshComponent::CreateSceneProxy(InSceneProxyDesc, InComponent.bHideSkin, bShouldNaniteSkin, bEnabled, MinLODIndex);
+	return FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(InSceneProxyDesc, InComponent.bHideSkin, bShouldNaniteSkin, bEnabled, MinLODIndex);
 }

@@ -2443,8 +2443,10 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	bool bAllowScaling
 )
 : FSceneProxyBase(InMeshDesc)
-, FSkeletalMeshSceneProxyBase(InMeshDesc.MeshObject, InMeshDesc.GetSkinnedAsset(), InRenderData, bAllowScaling)
-, Resources(SkinnedAsset->GetResourceForRendering()->NaniteResourcesPtr.Get())
+, Resources(InRenderData->NaniteResourcesPtr.Get())
+, MeshObject(InMeshDesc.MeshObject)
+, SkinnedAsset(InMeshDesc.GetSkinnedAsset())
+, SceneExtensionProxy(MeshObject->CreateSceneExtensionProxy(SkinnedAsset, bAllowScaling))
 , RenderData(InRenderData)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 , DebugDrawColor(InMeshDesc.GetDebugDrawColor())
@@ -2585,6 +2587,7 @@ FSkinnedSceneProxy::~FSkinnedSceneProxy()
 void FSkinnedSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
+	SceneExtensionProxy->CreateRenderThreadResources(GetScene(), RHICmdList);
 
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed())
@@ -2599,8 +2602,8 @@ void FSkinnedSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmd
 
 void FSkinnedSceneProxy::DestroyRenderThreadResources()
 {
+	SceneExtensionProxy->DestroyRenderThreadResources();
 	FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.Broadcast(this);
-	Super::DestroyRenderThreadResources();
 }
 
 SIZE_T FSkinnedSceneProxy::GetTypeHash() const
