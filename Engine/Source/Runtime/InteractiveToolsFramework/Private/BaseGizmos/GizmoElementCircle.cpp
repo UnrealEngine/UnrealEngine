@@ -124,7 +124,7 @@ void UGizmoElementCircle::Render(IToolsContextRenderAPI* RenderAPI, const FRende
 	}
 }
 
-FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState);
@@ -136,6 +136,7 @@ FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext
 		const FVector WorldAxis1 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis1);
 		const FVector WorldNormal = WorldAxis0 ^ WorldAxis1;
 		const double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
+		const double MinimumPixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * MinimumPixelHitDistanceThreshold;
 		double WorldRadius = CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X * Radius;
 
 		// if ray is parallel to circle, no hit
@@ -153,9 +154,14 @@ FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext
 
 			if (Result.intersects)
 			{
-				FInputRayHit RayHit(static_cast<float>(Result.parameter.Min));
-				RayHit.SetHitObject(this);
-				RayHit.HitIdentifier = PartIdentifier;
+				FInputRayHit RayHit = MakeRayHit(Result.parameter.Min, OutLineTraceOutput);
+
+				// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold)
+				WorldRadius -= PixelHitThresholdAdjust;
+				WorldRadius += MinimumPixelHitThresholdAdjust;
+				IntersectionUtil::RayCircleIntersection(RayOrigin, RayDirection, WorldCenter, WorldRadius, WorldNormal, Result);
+				OutLineTraceOutput.bIsSurfaceHit = Result.intersects;
+
 				return RayHit;
 			}
 		}
@@ -163,7 +169,7 @@ FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext
 		{
 			FPlane Plane(WorldCenter, WorldNormal);
 			double HitDepth = FMath::RayPlaneIntersectionParam(RayOrigin, RayDirection, Plane);
-			if (HitDepth < 0)
+			if (HitDepth < UE_DOUBLE_SMALL_NUMBER)
 			{
 				return FInputRayHit();
 			}
@@ -181,13 +187,16 @@ FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext
 			
 			if (Distance <= HitBuffer)
 			{
-				FInputRayHit RayHit(static_cast<float>(HitDepth));
-				RayHit.SetHitObject(this);
-				RayHit.HitIdentifier = PartIdentifier;
+				FInputRayHit RayHit = MakeRayHit(HitDepth, OutLineTraceOutput);
+
+				// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold)
+				OutLineTraceOutput.bIsSurfaceHit = Distance < FMath::Max(CurrentLineTraceState.PixelToWorldScale, MinimumPixelHitThresholdAdjust + LineThickness);
+
 				return RayHit;
 			}
 		}
 	}
+
 	return FInputRayHit();
 }
 

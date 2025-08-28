@@ -35,7 +35,7 @@ void UGizmoElementTriangleList::Render(IToolsContextRenderAPI* RenderAPI, const 
 	}
 }
 
-FInputRayHit UGizmoElementTriangleList::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementTriangleList::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	const bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Base, CurrentLineTraceState);
@@ -55,10 +55,7 @@ FInputRayHit UGizmoElementTriangleList::LineTrace(const UGizmoViewContext* ViewC
 			const FVector& C = ProjectedVertices[Index++];
 			if (Intersect(Ray, A, B, C, PixelHitThresholdAdjust, HitDepth))
 			{
-				FInputRayHit RayHit(static_cast<float>(HitDepth));
-				RayHit.SetHitObject(this);
-				RayHit.HitIdentifier = PartIdentifier;
-				return RayHit;
+				return MakeRayHit(HitDepth, OutLineTraceOutput);
 			}
 		}
 	}

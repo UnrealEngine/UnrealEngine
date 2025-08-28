@@ -2,12 +2,16 @@
  
 #include "BaseGizmos/GizmoElementCylinder.h"
 
-#include "GizmoPrivateUtil.h"
-#include "BaseGizmos/GizmoRenderingUtil.h"
+#include "Algo/ForEach.h"
 #include "BaseGizmos/GizmoMath.h"
+#include "BaseGizmos/GizmoRenderingUtil.h"
+#include "DynamicMeshBuilder.h"
+#include "GizmoPrivateUtil.h"
 #include "InputState.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveDrawingUtils.h"
+#include "SceneManagement.h"
+#include "SphereTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementCylinder)
 
@@ -102,8 +106,7 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 	}
 }
 
-
-FInputRayHit UGizmoElementCylinder::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementCylinder::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Base, CurrentLineTraceState);
@@ -113,9 +116,9 @@ FInputRayHit UGizmoElementCylinder::LineTrace(const UGizmoViewContext* ViewConte
 		bool bIntersects = false;
 		double RayParam = 0.0;
 		
-		const double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
-		const double WorldHeight = Height * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + PixelHitThresholdAdjust * 2.0;
-		const double WorldRadius = Radius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + PixelHitThresholdAdjust;
+		double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
+		double WorldHeight = Height * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + PixelHitThresholdAdjust * 2.0;
+		double WorldRadius = Radius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + PixelHitThresholdAdjust;
 		const FVector WorldDirection = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Direction);
 		const FVector LocalCenter = Direction * Height * 0.5;
 		const FVector WorldCenter = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(LocalCenter);
@@ -137,9 +140,40 @@ FInputRayHit UGizmoElementCylinder::LineTrace(const UGizmoViewContext* ViewConte
 		{
 			// add the depth bias if any
 			RayParam += DepthBias;
-			FInputRayHit RayHit(static_cast<float>(RayParam));
-			RayHit.SetHitObject(this);
-			RayHit.HitIdentifier = PartIdentifier;
+
+			FInputRayHit RayHit = MakeRayHit(RayParam, OutLineTraceOutput);
+
+			UE::Geometry::TRay<double> Ray(ClampedRayOrigin, RayDirection);
+			FVector HitPoint = Ray.PointAt(RayParam);
+
+			// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold) ...
+			// ... by negating the threshold
+			WorldHeight -= PixelHitThresholdAdjust * 2.0;
+			WorldRadius -= PixelHitThresholdAdjust;
+
+			const double MinimumPixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * MinimumPixelHitDistanceThreshold;
+			WorldHeight += MinimumPixelHitThresholdAdjust * 2.0;
+			WorldRadius += MinimumPixelHitThresholdAdjust;
+
+			// Clamp both height and radius to a minimum of PixelToWorldScale to ensure hittability
+			WorldHeight = FMath::Max(CurrentLineTraceState.PixelToWorldScale, WorldHeight);
+			WorldRadius = FMath::Max(CurrentLineTraceState.PixelToWorldScale, WorldRadius);
+
+			GizmoMath::RayCylinderIntersection(
+				WorldCenter,
+				WorldDirection,
+				WorldRadius,
+				WorldHeight,
+				ClampedRayOrigin, RayDirection,
+				bIntersects, RayParam);
+
+			// We hit the surface
+			if (bIntersects)
+			{
+				RayHit.HitDepth = RayParam + DepthBias;
+				OutLineTraceOutput.bIsSurfaceHit = true;
+			}
+
 			return RayHit;
 		}
 	}

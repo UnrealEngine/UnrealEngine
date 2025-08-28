@@ -476,6 +476,17 @@ bool UGizmoElementBase::UpdateLineTraceState(const UGizmoViewContext* ViewContex
 	return false;
 }
 
+FInputRayHit UGizmoElementBase::MakeRayHit(const double InHitDepth, FLineTraceOutput& OutLineTraceOutput)
+{
+	FInputRayHit Hit(static_cast<float>(InHitDepth));
+	Hit.SetHitObject(this);
+	Hit.HitIdentifier = PartIdentifier;
+
+	OutLineTraceOutput.HitPriority = HitPriority;
+
+	return Hit;
+}
+
 bool UGizmoElementBase::GetVisibleState() const
 {
 	return (static_cast<uint8>(ElementState) & static_cast<uint8>(EGizmoElementState::Visible));
@@ -486,6 +497,12 @@ void UGizmoElementBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderA
 	// Empty default implementation
 }
 
+FInputRayHit UGizmoElementBase::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+{
+	FLineTraceOutput Unused;
+	return LineTrace(ViewContext, LineTraceState, RayOrigin, RayDirection, Unused);
+}
+
 void UGizmoElementBase::SetVisibleState(bool bVisible)
 {
 	ElementState = (bVisible ? ElementState | EGizmoElementState::Visible : ElementState & (~EGizmoElementState::Visible));
@@ -494,6 +511,16 @@ void UGizmoElementBase::SetVisibleState(bool bVisible)
 bool UGizmoElementBase::GetHittableState() const
 {
 	return (static_cast<uint8>(ElementState) & static_cast<uint8>(EGizmoElementState::Hittable));
+}
+
+void UGizmoElementBase::SetHitPriority(const int32 InHitPriority)
+{
+	HitPriority = InHitPriority;
+}
+
+int32 UGizmoElementBase::GetHitPriority() const
+{
+	return HitPriority;
 }
 
 void UGizmoElementBase::SetHittableState(bool bHittable)
@@ -808,6 +835,16 @@ void UGizmoElementBase::SetPixelHitDistanceThreshold(float InPixelHitDistanceThr
 float UGizmoElementBase::GetPixelHitDistanceThreshold() const
 {
 	return PixelHitDistanceThreshold;
+}
+
+void UGizmoElementBase::SetMinimumPixelHitDistanceThreshold(const float InMinimumPixelHitDistanceThreshold)
+{
+	MinimumPixelHitDistanceThreshold = InMinimumPixelHitDistanceThreshold;
+}
+
+float UGizmoElementBase::GetMinimumPixelHitDistanceThreshold() const
+{
+	return MinimumPixelHitDistanceThreshold;
 }
 
 void UGizmoElementBase::SetMaterial(TWeakObjectPtr<UMaterialInterface> InMaterial, bool InOverridesChildState)

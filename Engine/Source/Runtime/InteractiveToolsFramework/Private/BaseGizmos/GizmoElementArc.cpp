@@ -184,14 +184,14 @@ void UGizmoElementArc::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTr
 		Start, End, NumSegments, UseMaterial->GetRenderProxy(), VertexColor, LineColor, CurrentLineThickness);
 }
 
-FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState);
 
 	if (bHittableViewDependent)
 	{
-		const double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
+		double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
 		const FVector WorldCenter = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(FVector::ZeroVector);
 		const FVector WorldAxis0 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis0);
 		const FVector WorldAxis1 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis1);
@@ -201,7 +201,7 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		bool bPartial = IsPartial(ViewContext, WorldCenter, WorldNormal);
 		const double PartialAngle = PartialEndAngle - PartialStartAngle;
 
-		if (bPartial && PartialAngle <= 0.0)
+		if (bPartial && PartialAngle <= UE_DOUBLE_SMALL_NUMBER)
 		{
 			return FInputRayHit();
 		}
@@ -209,7 +209,7 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		// Intersect ray with plane in which arc lies.
 		FPlane Plane(WorldCenter, WorldNormal);
 		HitDepth = FMath::RayPlaneIntersectionParam(RayOrigin, RayDirection, Plane);
-		if (HitDepth < 0.0)
+		if (HitDepth < UE_DOUBLE_SMALL_NUMBER)
 		{
 			return FInputRayHit();
 		}
@@ -221,8 +221,8 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		const double WorldOuterRadius = Radius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
 		const double WorldInnerRadius = InnerRadius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
 		const double Distance = HitVec.Length();
-		const double HitBufferMax = WorldOuterRadius + PixelHitThresholdAdjust;
-		const double HitBufferMin = WorldInnerRadius - PixelHitThresholdAdjust;
+		double HitBufferMax = WorldOuterRadius + PixelHitThresholdAdjust;
+		double HitBufferMin = WorldInnerRadius - PixelHitThresholdAdjust;
 
 		if (Distance > HitBufferMax || Distance < HitBufferMin)
 		{
@@ -234,10 +234,9 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		{
 			// Compute projected angle
 			FVector WorldBeginAxis = WorldAxis0.RotateAngleAxis(PartialStartAngle, WorldNormal).GetSafeNormal();
-			FVector HitVecNormal = HitVec.GetSafeNormal();
 			double HitAngle = UE::Geometry::VectorUtil::PlaneAngleSignedR(WorldBeginAxis, HitVec, WorldNormal); 
 
-			if (HitAngle < 0)
+			if (HitAngle < UE_DOUBLE_SMALL_NUMBER)
 			{
 				HitAngle = UE_DOUBLE_TWO_PI + HitAngle;
 			}
@@ -248,11 +247,17 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 			}
 		}
 
-		if (HitDepth >= 0.0)
+		if (HitDepth >= UE_DOUBLE_SMALL_NUMBER)
 		{
-			FInputRayHit RayHit(static_cast<float>(HitDepth));
-			RayHit.SetHitObject(this);
-			RayHit.HitIdentifier = PartIdentifier;
+			FInputRayHit RayHit = MakeRayHit(HitDepth, OutLineTraceOutput);
+
+			// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold) ...
+			PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * FMath::Max(0.0, MinimumPixelHitDistanceThreshold);
+			HitBufferMax = WorldOuterRadius + PixelHitThresholdAdjust;
+			HitBufferMin = WorldInnerRadius - PixelHitThresholdAdjust;
+
+			OutLineTraceOutput.bIsSurfaceHit = Distance <= HitBufferMax && Distance >= HitBufferMin;
+
 			return RayHit;
 		}
 	}

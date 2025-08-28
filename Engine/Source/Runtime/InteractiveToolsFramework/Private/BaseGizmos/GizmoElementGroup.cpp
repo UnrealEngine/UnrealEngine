@@ -56,7 +56,7 @@ void UGizmoElementGroupBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Re
 	}
 }
 
-FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FInputRayHit Hit;
 
@@ -65,22 +65,172 @@ FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewCont
 
 	if (bHittableViewDependent)
 	{
-		ApplyUniformConstantScaleToTransform(CurrentLineTraceState.PixelToWorldScale, CurrentLineTraceState.LocalToWorldTransform);
-
-		ForEachSubElement([this, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit](UGizmoElementBase* Element)
+		// Evaluates purely by distance (to the ray origin).
+		struct FHitEvaluatorByDistance
 		{
-			FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
-			if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
+			/** Replaces the given Existing hit with the New hit if it's a better candidate. */
+			static void UpdateHit(
+				const EGizmoElementHitSortType InSortType,
+				FInputRayHit& OutTargetOrExistingHit,
+				FLineTraceOutput& OutTargetOrExistingLineTraceOutput,
+				const FInputRayHit& InNewHit,
+				const FLineTraceOutput& InNewLineTraceOutput)
 			{
-				Hit = NewHit;
-				if (bHitOwner)
+				// Early-out if the new hit is not valid
+				if (!InNewHit.bHit)
 				{
-					Hit.SetHitObject(this);
-					Hit.HitIdentifier = PartIdentifier;
+					return;
+				}
+
+				const bool bIsExistingHitValid = OutTargetOrExistingHit.bHit;
+				bool bUseNewHit = !bIsExistingHitValid; // Use the new hit by default if the existing hit is not valid
+
+				// If the existing hit was valid, check if the new is better
+				if (bIsExistingHitValid)
+				{
+					const bool bIsNewCloserHit = InNewHit.HitDepth < OutTargetOrExistingHit.HitDepth;
+					bUseNewHit = bIsNewCloserHit;
+				}
+
+				if (bUseNewHit)
+				{
+					OutTargetOrExistingHit = InNewHit;
+					OutTargetOrExistingLineTraceOutput = InNewLineTraceOutput;
 				}
 			}
-		});
+		};
+
+		// Evaluates by priority, whether it's a surface hit (vs. within a tolerance), and by distance
+		struct FHitEvaluatorByPriority
+		{
+			/** Replaces the given Existing hit with the New hit if it's a better candidate. */
+			static void UpdateHit(
+				const EGizmoElementHitSortType InSortType,
+				FInputRayHit& OutTargetOrExistingHit,
+				FLineTraceOutput& OutTargetOrExistingLineTraceOutput,
+				const FInputRayHit& InNewHit,
+				const FLineTraceOutput& InNewLineTraceOutput)
+			{
+				// Early-out if the new hit is not valid
+				if (!InNewHit.bHit)
+				{
+					return;
+				}
+
+				const bool bIsExistingHitValid = OutTargetOrExistingHit.bHit;
+				bool bUseNewHit = !bIsExistingHitValid; // Use the new hit by default if the existing hit is not valid
+
+				// If the existing hit was valid, check if the new is better
+				if (bIsExistingHitValid)
+				{
+					const bool bTestPriority = EnumHasAnyFlags(InSortType, EGizmoElementHitSortType::Priority);
+					const bool bTestSurface = EnumHasAnyFlags(InSortType, EGizmoElementHitSortType::Surface);
+					const bool bTestClosest = EnumHasAnyFlags(InSortType, EGizmoElementHitSortType::Closest);
+
+					const int32 ExistingPriority = OutTargetOrExistingLineTraceOutput.HitPriority;
+					const int32 NewPriority = InNewLineTraceOutput.HitPriority;
+
+					const bool bIsExistingSurfaceHit = OutTargetOrExistingLineTraceOutput.bIsSurfaceHit;
+					const bool bIsNewSurfaceHit = InNewLineTraceOutput.bIsSurfaceHit || !bTestSurface;
+
+					const double ExistingHitDepth = OutTargetOrExistingHit.HitDepth;
+					const double NewHitDepth = InNewHit.HitDepth;
+
+					const auto ShouldUseNewHit = [&]() -> bool
+					{
+						// Negative priorities are ALWAYS behind positive priorities, even if exact hits.
+						if (bTestPriority && NewPriority < 0 && ExistingPriority > 0)
+						{
+							return false;
+						}
+
+						// Prefer exact surface hits
+						if (bTestSurface)
+						{
+							if (bIsNewSurfaceHit && !bIsExistingSurfaceHit)
+							{
+								// New is exact, existing wasn't, so use new
+								return true;
+							}
+
+							if (!bIsNewSurfaceHit && bIsExistingSurfaceHit)
+							{
+								// Existing hit is exact, new isn't, so keep existing
+								return false;	
+							}
+						}
+
+						// Higher priority win's (unless we already have an exact surface hit)
+						if (bTestPriority && NewPriority > ExistingPriority)
+						{
+							return !(bTestSurface && bIsExistingSurfaceHit);
+						}
+
+						// Priorities are the same, so if we're testing closest, use that
+						if (bTestClosest && (!bTestPriority || NewPriority == ExistingPriority))
+						{
+							return NewHitDepth < ExistingHitDepth;
+						}
+
+						return false;
+					};
+
+					bUseNewHit = ShouldUseNewHit();
+				}
+
+				if (bUseNewHit)
+				{
+					OutTargetOrExistingHit = InNewHit;
+					OutTargetOrExistingLineTraceOutput = InNewLineTraceOutput;
+				}
+			}
+		};
+
+		ApplyUniformConstantScaleToTransform(CurrentLineTraceState.PixelToWorldScale, CurrentLineTraceState.LocalToWorldTransform);
+
+		using FUpdateHitFunc = void(*)(
+			const EGizmoElementHitSortType InSortType,
+			FInputRayHit& OutTargetOrExistingHit,
+			FLineTraceOutput& OutTargetOrExistingLineTraceOutput,
+			const FInputRayHit& InNewHit,
+			const FLineTraceOutput& InNewLineTraceOutput);
+
+		FUpdateHitFunc UpdateHit = nullptr;
+
+		if (CurrentLineTraceState.HitSortType == EGizmoElementHitSortType::Closest)
+		{
+			UpdateHit = FHitEvaluatorByDistance::UpdateHit;
+		}
+		else // @note: Add other sort types as needed
+		{
+			UpdateHit = FHitEvaluatorByPriority::UpdateHit;
+		}
+
+		if (ensure(UpdateHit))
+		{
+			ForEachSubElement([&UpdateHit, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit, &OutLineTraceOutput](UGizmoElementBase* Element)
+			{
+				FLineTraceOutput NewLineTraceOutput;
+				const FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, NewLineTraceOutput);
+				if (!NewHit.bHit)
+				{
+					return;
+				}
+
+				UpdateHit(
+					CurrentLineTraceState.HitSortType,
+					Hit, OutLineTraceOutput,
+					NewHit, NewLineTraceOutput);
+			});
+
+			if (bHitOwner && Hit.bHit)
+			{
+				Hit.SetHitObject(this);
+				Hit.HitIdentifier = PartIdentifier;
+			}
+		}
 	}
+
 	return Hit;
 }
 

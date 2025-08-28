@@ -95,6 +95,18 @@ enum class EGizmoElementDrawType : uint8
 };
 ENUM_CLASS_FLAGS(EGizmoElementDrawType)
 
+// Used to specify the sort criteria when hit testing against multiple elements
+UENUM(Flags)
+enum class EGizmoElementHitSortType : uint8
+{
+	Closest = 1 << 0,	// Sort hits by the closest to ray origin (default)
+	Priority = 1 << 1,	// Sort hits by hit priority (see UGizmoElementBase::HitPriority)
+	Surface = 1 << 2,	// Sort hits by whether they are surface hits (not proximity hits)
+
+	PriorityThenSurfaceThenClosest = Priority | Surface | Closest, // Sort by all three listed criteria, in order
+};
+ENUM_CLASS_FLAGS(EGizmoElementHitSortType)
+
 /**
  * Used to store per-state (double) values for gizmo elements.
  * ie. line thickness multipliers.

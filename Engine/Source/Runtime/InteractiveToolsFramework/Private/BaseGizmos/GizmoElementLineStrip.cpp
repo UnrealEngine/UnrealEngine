@@ -59,7 +59,7 @@ void UGizmoElementLineStrip::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 	}
 }
 
-FInputRayHit UGizmoElementLineStrip::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementLineStrip::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	const bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Base, CurrentLineTraceState);
@@ -94,10 +94,7 @@ FInputRayHit UGizmoElementLineStrip::LineTrace(const UGizmoViewContext* ViewCont
 				const FVector& B = ProjectedVertices[Index+1];
 				if(Intersect(A, B, PixelHitThresholdAdjust, HitDepth))
 				{
-					FInputRayHit RayHit(static_cast<float>(HitDepth));
-					RayHit.SetHitObject(this);
-					RayHit.HitIdentifier = PartIdentifier;
-					return RayHit;
+					return MakeRayHit(HitDepth, OutLineTraceOutput);
 				}
 			}
 		}
@@ -109,14 +106,12 @@ FInputRayHit UGizmoElementLineStrip::LineTrace(const UGizmoViewContext* ViewCont
 				const FVector& B = ProjectedVertices[Index+1];
 				if(Intersect(A, B, PixelHitThresholdAdjust, HitDepth))
 				{
-					FInputRayHit RayHit(static_cast<float>(HitDepth));
-					RayHit.SetHitObject(this);
-					RayHit.HitIdentifier = PartIdentifier;
-					return RayHit;
+					return MakeRayHit(HitDepth, OutLineTraceOutput);
 				}
 			}
 		}
 	}
+
 	return FInputRayHit();
 }
 
