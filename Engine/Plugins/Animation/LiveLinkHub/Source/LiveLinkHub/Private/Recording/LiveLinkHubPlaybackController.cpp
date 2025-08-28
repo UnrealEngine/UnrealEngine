@@ -170,6 +170,10 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::GetPlaybackWidget()
 
 			GoToTime(CurrentTimeCopy);
 		})
+		.OnSetPlayRate_Lambda([this](float InPlayRate)
+		{
+			SetPlayRate(InPlayRate);
+		})
 		.OnExitPlayback_Lambda([this]()
 		{
 			EjectAndUnload([]() {}, nullptr, bClosePlaybackTabOnEject);
@@ -640,6 +644,7 @@ uint32 FLiveLinkHubPlaybackController::Run()
 		bIsPlaybackWaiting = true;
 		PlaybackEvent->Wait();
 		bIsPlaybackWaiting = false;
+
 		while (bIsPlaying)
 		{
 			if (IsEngineExitRequested())
@@ -659,8 +664,8 @@ uint32 FLiveLinkHubPlaybackController::Run()
 
 				auto SetPlayhead = [&]()
 				{
-					const double Delta = FPlatformTime::Seconds() - PlaybackStartTime;
-					double Position = bIsReverse ? StartTimestamp - Delta : StartTimestamp + Delta;
+					const double TimeDilatedDelta = (FPlatformTime::Seconds() - PlaybackStartTime) * PlayRate;
+					double Position = bIsReverse ? StartTimestamp - TimeDilatedDelta : StartTimestamp + TimeDilatedDelta;
 					Position = FMath::Clamp(Position, GetSelectionStartTime().AsSeconds(), GetSelectionEndTime().AsSeconds());
 					Playhead->SetValue(FQualifiedFrameTime(FFrameTime::FromDecimal(Position * GetFrameRate().Numerator), GetFrameRate()));
 				};

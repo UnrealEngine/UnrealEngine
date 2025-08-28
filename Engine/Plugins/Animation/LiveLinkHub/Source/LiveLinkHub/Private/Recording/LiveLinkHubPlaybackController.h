@@ -153,6 +153,18 @@ public:
 		bLoopPlayback.store(bInLoop);
 	}
 
+	/** Sets the play rate (time dilation multiplier) of playback. */
+	void SetPlayRate(float InPlayRate)
+	{
+		PlayRate = InPlayRate;
+		// Reset the PlaybackStartTime and playhead since we're modifying the play rate.
+		GoToTime(GetCurrentTime());
+		if (!bIsPaused)
+		{
+			BeginPlayback(bIsReverse);
+		}
+	}
+
 	/** Retrieve the current recording's name. */
 	FString GetRecordingName() const;
 	
@@ -276,6 +288,9 @@ private:
 	ILiveLinkClient* Client = nullptr;
 	/** Time that the playback started. */
 	double PlaybackStartTime = 0.0;
+	double TimeDilationAdjustedCurrentTime = 0.0;
+	std::atomic<float> PlayRate = 1;
+
 	/** Playhead for the current playback. */
 	TSharedPtr<FLiveLinkHubAtomicQualifiedFrameTime, ESPMode::ThreadSafe> Playhead;
 

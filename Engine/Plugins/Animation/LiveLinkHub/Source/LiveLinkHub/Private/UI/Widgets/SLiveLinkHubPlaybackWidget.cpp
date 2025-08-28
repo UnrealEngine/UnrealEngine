@@ -28,6 +28,8 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 	OnPreviousFrameDelegate = InArgs._OnPreviousFrame;
 	OnNextFrameDelegate = InArgs._OnNextFrame;
 
+	OnSetPlayRateDelegate = InArgs._OnSetPlayRate;
+
 	OnExitPlaybackDelegate = InArgs._OnExitPlayback;
 	OnSelectRecordingDelegate = InArgs._OnSelectRecording;
 
@@ -232,8 +234,25 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 						.Image(this, &SLiveLinkHubPlaybackWidget::GetLoopIcon)
 					]
 				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SComboButton)
+					.ContentPadding(FMargin(2.0))
+					.IsEnabled(IsPlaybackEnabled)
+					.HasDownArrow(true)
+					.OnGetMenuContent(this, &SLiveLinkHubPlaybackWidget::MakePlayRateMenuContent)
+					.ForegroundColor(FSlateColor::UseStyle())
+					.ToolTipText(LOCTEXT("PlaybackRate_Tooltip", "Change Play Rate."))
+					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+					.ButtonContent()
+					[
+						SNew(STextBlock)
+						.Text_Lambda([this]() { return FText::Format(INVTEXT("{0}x"), CachedPlayRate); })
+					]
+				]
 				+ SHorizontalBox::Slot()
-				.Padding(FMargin(12.0, 0.0, 0.0, 0.0))
+				.Padding(FMargin(4.0, 0.0, 0.0, 0.0))
 				.AutoWidth()
 				[
 					SNew(SWidgetSwitcher)
@@ -624,6 +643,12 @@ bool SLiveLinkHubPlaybackWidget::CompareDisplayFormat(EFrameNumberDisplayFormats
 	return DisplayFormat == InDisplayFormat;
 }
 
+void SLiveLinkHubPlaybackWidget::SetPlayRate(float InPlayRate)
+{
+	CachedPlayRate = FMath::Clamp(InPlayRate, 0.01, 5);
+	OnSetPlayRateDelegate.ExecuteIfBound(InPlayRate);
+}
+
 FText SLiveLinkHubPlaybackWidget::GetDisplayFormatAsText() const
 {
 	return DisplayFormat == EFrameNumberDisplayFormats::Frames ? LOCTEXT("DisplayFormat_TimeFrames", "Frames") :
@@ -713,6 +738,38 @@ TSharedRef<SWidget> SLiveLinkHubPlaybackWidget::MakePlaybackSettingsDropdown()
 		NAME_None,
 		EUserInterfaceActionType::RadioButton
 	);
+	
+	MenuBuilder.EndSection();
+	
+	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SLiveLinkHubPlaybackWidget::MakePlayRateMenuContent()
+{
+	constexpr bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+
+	const FCanExecuteAction AlwaysExecute = FCanExecuteAction::CreateLambda([]{ return true; });
+
+	MenuBuilder.BeginSection("PlayRateSection", LOCTEXT("PlayRate", "Play Rate"));
+
+	TArray<float, TInlineAllocator<6>> Values = { 0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
+
+	for (float Value : Values)
+	{
+		MenuBuilder.AddMenuEntry(
+			FText::Format(INVTEXT("{0}x"), Value),
+			FText::Format(LOCTEXT("PlayRateToolTip", "Set Play Rate to {0}x"), Value),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SLiveLinkHubPlaybackWidget::SetPlayRate, Value),
+				AlwaysExecute,
+				FIsActionChecked::CreateLambda([this, Value]() -> bool { return Value == CachedPlayRate; })
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+	}
 	
 	MenuBuilder.EndSection();
 	

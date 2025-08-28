@@ -27,6 +27,7 @@ public:
 	DECLARE_DELEGATE_RetVal(TRange<double>, FOnGetDoubleRange)
 	DECLARE_DELEGATE_RetVal(UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32>, FOnGetIntArrayRange)
 	DECLARE_DELEGATE_RetVal(float, FOnGetFloat)
+	DECLARE_DELEGATE_OneParam(FOnSetFloat, float)
 	
 	DECLARE_DELEGATE(FOnButtonPressed);
 	
@@ -43,6 +44,8 @@ public:
 	SLATE_EVENT(FOnButtonPressed, OnPreviousFrame)
 	/** When next frame is pressed. */
 	SLATE_EVENT(FOnButtonPressed, OnNextFrame)
+	/** When next frame is pressed. */
+	SLATE_EVENT(FOnSetFloat, OnSetPlayRate)
 	/** When the eject button is pressed. */
 	SLATE_EVENT(FOnButtonPressed, OnExitPlayback)
 	/** When the select recording button is pressed. */
@@ -173,6 +176,9 @@ private:
 	/** Validates the current display format is set to the given format. */
 	bool CompareDisplayFormat(EFrameNumberDisplayFormats InDisplayFormat) const;
 
+	/** Set the play rate (time dilation multiplier). */
+	void SetPlayRate(float InPlayRate);
+
 	/** Retrieve the text version of the display format. */
 	FText GetDisplayFormatAsText() const;
 	
@@ -193,6 +199,9 @@ private:
 
 	/** Create the dropdown box for playback settings. */
 	TSharedRef<SWidget> MakePlaybackSettingsDropdown();
+
+	/** Make the menu content that allows picking a play rate. */
+	TSharedRef<SWidget> MakePlayRateMenuContent();
 
 	/** The widget used for displaying upgrade notifications. */
 	TSharedRef<SWidget> MakeUpgradingWidget();
@@ -226,6 +235,9 @@ private:
 	
 	/** Delegate for going to the next frame. */
 	FOnButtonPressed OnNextFrameDelegate;
+
+	/** Delegate for setting the play rate. */
+	FOnSetFloat OnSetPlayRateDelegate;
 
 	/** Delegate for exiting the current recording. */
 	FOnButtonPressed OnExitPlaybackDelegate;
@@ -317,6 +329,9 @@ private:
 
 	/** Counter used to advance the recording while holding down left or right key. */
 	uint8 KeyDownScrubCounter = 0;
+
+	/** Cached value of the recording playback rate. */
+	float CachedPlayRate = 1.0f;
 
 	/** Number of frames to wait between advancing the frame while a key is held down.*/
 	static constexpr uint8 FramesBetweenKeyDownScrub = 3;
