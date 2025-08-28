@@ -104974,6 +104974,7 @@
     <File Name="Engine/Plugins/Experimental/DaySequence/Resources/DayNightCycle.svg" Hash="a1ebb8b2af6d123688735ccd5fa3d0c2500c4905" />
     <File Name="Engine/Plugins/Experimental/DaySequence/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/DaySequence/Resources/LightBulb.svg" Hash="3ff3fe2d92ce5f061ce203c360ef5d5a81f4da19" />
+    <File Name="Engine/Plugins/Experimental/DrawDebugLibrary/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/DynamicWind/Content/Blueprints/SkeletalDataAssetActions.uasset" Hash="2949cfa9e402157d1854ac328c863430c8d0e82f" />
     <File Name="Engine/Plugins/Experimental/DynamicWind/Resources/DynamicWind_16x.png" Hash="ff7497cacb5322416c525490554f78aeed95db56" />
     <File Name="Engine/Plugins/Experimental/DynamicWind/Resources/DynamicWind_64x.png" Hash="afe8b28079c07290c52520b7ed237bc473f7c6c1" />
