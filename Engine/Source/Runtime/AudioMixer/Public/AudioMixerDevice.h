@@ -147,7 +147,11 @@ namespace Audio
 		AUDIOMIXER_API virtual void EnableDebugAudioOutput() override;
 		AUDIOMIXER_API virtual FAudioPlatformSettings GetPlatformSettings() const override;
 		AUDIOMIXER_API virtual void RegisterSoundSubmix(USoundSubmixBase* SoundSubmix, bool bInit = true) override;
+
+		UE_DEPRECATED(5.7, "Deprecated in favor of the version of this function which takes a non-const USoundSubmix.")
 		AUDIOMIXER_API virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) override;
+		
+		AUDIOMIXER_API virtual void UnregisterSoundSubmix(USoundSubmixBase* SoundSubmix, const bool bReparentChildren) override;
 
 		AUDIOMIXER_API virtual int32 GetNumActiveSources() const override;
 
@@ -393,8 +397,9 @@ namespace Audio
 		void LoadSoundSubmix(USoundSubmixBase& SoundSubmix);
 
 		void InitSoundfieldAndEndpointDataForSubmix(const USoundSubmixBase& InSoundSubmix, FMixerSubmixPtr MixerSubmix, bool bAllowReInit);
-
-		void UnloadSoundSubmix(const USoundSubmixBase& SoundSubmix, const bool bReparentChildren);
+		
+		void UnloadSoundSubmixWithoutRemovingFromRoot(const USoundSubmixBase& SoundSubmix, const bool bReparentChildren);
+		void UnloadSoundSubmix(USoundSubmixBase& SoundSubmix, const bool bReparentChildren);
 
 		bool IsRequiredSubmixType(const USoundSubmixBase* InSubmix) const;
 		FMixerSubmixPtr GetRequiredSubmixInstance(uint32 InSubmixId) const;

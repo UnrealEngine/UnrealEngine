@@ -2175,6 +2175,14 @@ namespace Audio
 		FMixerSubmixPtr MixerSubmix = GetSubmixInstance(&InSoundSubmix).Pin();
 		if (!MixerSubmix.IsValid())
 		{
+			// We add all submixes to root, including dynamic submixes. Since the static graph is set up early (during Engine init),
+			// all of the static submixes are implicitly added to a pool of objects which are never checked for GC.
+			// Those objects are not allowed to reference objects which are eligible for GC, because they are comepletely excluded from the GC evaluation
+			// and may cause objects to GC at unexpected times (e.g. if the new submix is only referenced by the static parent, it may be immediately GC'd.
+			// Therefore, with the current implementation of dynamic submixes which creates a reference between the UObjects,
+			// we can only connect dynamic submixes to the main graph if they are rooted objects.
+			// We will remove them from root when the submix is unloaded (FMixerDevice::UnloadSoundSubmix).
+			// This will still allow the submix to be GC'd once it is no longer in use.
 			InSoundSubmix.AddToRoot();
 
 			MixerSubmix = MakeShared<FMixerSubmix, ESPMode::ThreadSafe>(this);
@@ -2237,6 +2245,32 @@ namespace Audio
 				CSV_SCOPED_TIMING_STAT(Audio, UnregisterSubmix);
 				if (SubmixToUnload.IsValid())
 				{
+					UnloadSoundSubmixWithoutRemovingFromRoot(*SubmixToUnload.Get(), bReparentChildren);
+				}
+			}, GET_STATID(STAT_AudioUnregisterSoundSubmix));
+			return;
+		}
+
+		UnloadSoundSubmixWithoutRemovingFromRoot(*InSoundSubmix, bReparentChildren);
+	}
+
+	void FMixerDevice::UnregisterSoundSubmix(USoundSubmixBase* InSoundSubmix, const bool bReparentChildren)
+	{
+		if (!InSoundSubmix || bSubmixRegistrationDisabled || IsRequiredSubmixType(InSoundSubmix))
+		{
+			return;
+		}
+
+		if (!IsInAudioThread())
+		{
+			DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.UnregisterSoundSubmix"), STAT_AudioUnregisterSoundSubmix, STATGROUP_AudioThreadCommands);
+
+			const TWeakObjectPtr<USoundSubmixBase> SubmixToUnload = InSoundSubmix;
+			FAudioThread::RunCommandOnAudioThread([this, SubmixToUnload, bReparentChildren]()
+			{
+				CSV_SCOPED_TIMING_STAT(Audio, UnregisterSubmix);
+				if (SubmixToUnload.IsValid())
+				{
 					UnloadSoundSubmix(*SubmixToUnload.Get(), bReparentChildren);
 				}
 			}, GET_STATID(STAT_AudioUnregisterSoundSubmix));
@@ -2246,7 +2280,7 @@ namespace Audio
 		UnloadSoundSubmix(*InSoundSubmix, bReparentChildren);
 	}
 
-	void FMixerDevice::UnloadSoundSubmix(const USoundSubmixBase& InSoundSubmix, const bool bReparentChildren)
+	void FMixerDevice::UnloadSoundSubmixWithoutRemovingFromRoot(const USoundSubmixBase& InSoundSubmix, const bool bReparentChildren)
 	{
 		check(IsInAudioThread());
 
@@ -2295,8 +2329,15 @@ namespace Audio
 		}
 
 		Submixes.Remove(InSoundSubmix.GetUniqueID());
+		
 	}
 
+	void FMixerDevice::UnloadSoundSubmix(USoundSubmixBase& InSoundSubmix, const bool bReparentChildren)
+	{
+		UnloadSoundSubmixWithoutRemovingFromRoot(InSoundSubmix, bReparentChildren);
+		InSoundSubmix.RemoveFromRoot();
+	}
+	
 	FMixerSubmixPtr FMixerDevice::FindSubmixInstanceByObjectId(uint32 InObjectId)
 	{
 		for (int32 i = 0; i < RequiredSubmixes.Num(); i++)

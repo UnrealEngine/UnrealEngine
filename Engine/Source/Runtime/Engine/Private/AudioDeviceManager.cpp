@@ -922,6 +922,20 @@ void FAudioDeviceManager::RegisterSoundSubmix(USoundSubmixBase* SoundSubmix)
 
 void FAudioDeviceManager::UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix)
 {
+	// const version is deprecated
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	IterateOverAllDevices(
+		[&SoundSubmix](Audio::FDeviceId, FAudioDevice* InDevice)
+		{
+			InDevice->UnregisterSoundSubmix(SoundSubmix, true);
+		}
+	);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+}
+
+void FAudioDeviceManager::UnregisterSoundSubmix(USoundSubmixBase* SoundSubmix)
+{
 	IterateOverAllDevices(
 		[&SoundSubmix](Audio::FDeviceId, FAudioDevice* InDevice)
 		{
