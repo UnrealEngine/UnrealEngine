@@ -2294,6 +2294,15 @@ bool FDerivedAudioDataCompressor::Build(TArray<uint8>& OutData)
 	return OutData.Num() > 0;
 }
 
+FString FDerivedAudioDataCompressor::GetDebugContextString() const
+{
+#if WITH_EDITORONLY_DATA
+	return CookInputs->SoundFullName;
+#else
+	return CookInputs->SoundName;
+#endif
+}
+
 /*---------------------------------------
 	USoundWave Derived Data functions
 ---------------------------------------*/

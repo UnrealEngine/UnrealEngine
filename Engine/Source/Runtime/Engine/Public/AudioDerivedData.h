@@ -97,4 +97,6 @@ public:
 	virtual bool IsBuildThreadsafe() const override;
 
 	virtual bool Build(TArray<uint8>& OutData) override;
+
+	virtual FString GetDebugContextString() const override;
 };
