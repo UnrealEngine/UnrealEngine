@@ -421,7 +421,7 @@ void UPCGSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& 
 
 FLinearColor UPCGSubgraphSettings::GetNodeTitleColor() const
 {
-	if (!IsDynamicGraph())
+	if (!IsSubgraphOverridden())
 	{
 		TOptional<FLinearColor> OverrideColor = SubgraphInstance->GetColorOverride();
 		if (OverrideColor.IsSet())
@@ -469,6 +469,11 @@ UPCGGraphInterface* UPCGSubgraphSettings::GetSubgraphInterface() const
 }
 
 bool UPCGSubgraphSettings::IsDynamicGraph() const
+{
+	return IsSubgraphOverridden();
+}
+
+bool UPCGSubgraphSettings::IsSubgraphOverridden() const
 {
 	UPCGNode* Node = Cast<UPCGNode>(GetOuter());
 

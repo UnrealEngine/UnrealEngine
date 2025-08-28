@@ -134,6 +134,8 @@ protected:
 	UE_API virtual void SetSubgraphInternal(UPCGGraphInterface* InGraph) override;
 	//~End UPCGBaseSubgraphSettings interface
 
+	bool IsSubgraphOverridden() const;
+
 public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties, Instanced, meta = (NoResetToDefault))
 	TObjectPtr<UPCGGraphInstance> SubgraphInstance;
