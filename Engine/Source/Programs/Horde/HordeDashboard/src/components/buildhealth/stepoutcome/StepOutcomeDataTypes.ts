@@ -123,6 +123,12 @@ export class StepOutcomeTable {
     dataCount: number = 0;
 
     /**
+     * Sets whether @see getDateAnchoredChanges is supported for the given data.
+     * @todo - UE-315881 will remove the need for this constraint.
+     */
+    supportsDateAnchoredChanges: boolean = true;
+
+    /**
      * Change column headers.
      */
     changeColLookup: Map<number, number> = new Map<number, number>();
@@ -312,6 +318,14 @@ export class StepOutcomeTable {
      * @returns All of the @see ChangeHeader items separated by entries that represent dates. These will have @see INVALID_CHANGELIST as their change property.
      */
     *getDateAnchoredChanges(): Generator<ChangeHeader> {
+        if (!this.supportsDateAnchoredChanges) {
+            for (const header of this.changeColHeaders) {
+                yield header;
+            }
+
+            return;
+        }
+
         let prevDay: string | null = null;
         let prevChangelist: string | null = null;
         for (let i: number = 0; i < this.changeColHeaders.length; ++i) {

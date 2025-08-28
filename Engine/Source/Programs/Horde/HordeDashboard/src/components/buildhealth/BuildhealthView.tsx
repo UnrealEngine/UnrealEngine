@@ -520,7 +520,17 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                                 buildHealthOptions.synchronizeDerivedKeys();
                             }}
                         />
-                        <TooltipHost content="Include preflights in the job history results, or not.">
+                        {/* @todo - UE-315881 will remove the need for this constraint. */}
+                        <TooltipHost content={
+                            <div style={{ maxWidth: 300 }}>
+                                <div>
+                                    Include preflights in the job history results, or not.
+                                    <p>
+                                        <i>Note: Including preflights disables date anchors in header.</i>
+                                    </p>
+                                </div>
+                            </div>
+                        }>
                             <Checkbox
                                 label="Include Preflights"
                                 checked={includePreflight}

@@ -207,6 +207,10 @@ export class StepOutcomeDataHandler extends PollBase {
         console.info(`Retrieved ${this.jobData.length} job instance results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
+        
+        // @todo - UE-315881 will remove the need for this constraint.
+        this.StepOutcomeTableData.supportsDateAnchoredChanges = !this.activeFilter.includePreflights;
+        
         this.setUpdated();
 
         runInAction(() => {
