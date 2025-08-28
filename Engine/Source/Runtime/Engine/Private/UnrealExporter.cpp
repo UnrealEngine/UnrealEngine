@@ -439,26 +439,7 @@ bool UExporter::RunAssetExportTasks(const TArray<UAssetExportTask*>& ExportTasks
 	return bSuccess;
 }
 
-int32 UExporter::ExportToFileEx( FExportToFileParams& ExportParams )
-{
-	check(ExportParams.Object);
-	UAssetExportTask* ExportTask = NewObject<UAssetExportTask>();
-	FGCObjectScopeGuard ExportTaskGuard(ExportTask);
-	ExportTask->Object = ExportParams.Object;
-	ExportTask->Exporter = ExportParams.Exporter;
-	ExportTask->Filename = ExportParams.Filename;
-	ExportTask->bSelected = ExportParams.InSelectedOnly;
-	ExportTask->bReplaceIdentical = !ExportParams.NoReplaceIdentical;
-	ExportTask->bPrompt = ExportParams.Prompt;
-	ExportTask->bUseFileArchive = ExportParams.bUseFileArchive;
-	ExportTask->bWriteEmptyFiles = ExportParams.WriteEmptyFiles;
-	ExportTask->IgnoreObjectList = ExportParams.IgnoreObjectList;
-	ExportTask->bAutomated = false;
-	return RunAssetExportTask(ExportTask) ? 1 : 0;
-}
-
 const bool UExporter::bEnableDebugBrackets = false;
-
 
 void UExporter::EmitBeginObject( FOutputDevice& Ar, UObject* Obj, uint32 PortFlags )
 {

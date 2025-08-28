@@ -212,18 +212,6 @@ public:
 		SkipFrames = InMasterCounter.SkipFrames;
 	}
 
-	UE_DEPRECATED(4.19, "Use the specific IsSynchronized_* functions to determing sync state")
-	bool IsSynchronizedWith(const FGraphTraversalCounter& InMasterCounter) const
-	{
-		return IsSynchronized_Counter(InMasterCounter);
-	}
-
-	UE_DEPRECATED(4.19, "Use the specific WasSynchronizedLast* functions to determine sync state")
-	bool WasSynchronizedInTheLastFrame(const FGraphTraversalCounter& InMasterCounter) const
-	{
-		return WasSynchronizedCounter(InMasterCounter);
-	}
-
 	/** Check whether the internal counter is synchronized between this and another counter */
 	bool IsSynchronized_Counter(const FGraphTraversalCounter& InOtherCounter) const
 	{

@@ -355,10 +355,6 @@ struct FAttenuationListenerData
 	const FSoundAttenuationSettings* AttenuationSettings;
 
 	/** Computes and returns some geometry related to the listener and the given sound transform. */
-	UE_DEPRECATED(4.25, "Use FAttenuationListenerData::Create that passes a ListenerIndex")
-	static FAttenuationListenerData Create(const FAudioDevice& AudioDevice, const FTransform& InListenerTransform, const FTransform& InSoundTransform, const FSoundAttenuationSettings& InAttenuationSettings);
-
-	/** Computes and returns some geometry related to the listener and the given sound transform. */
 	static FAttenuationListenerData Create(const FAudioDevice& AudioDevice, int32 ListenerIndex, const FTransform& InSoundTransform, const FSoundAttenuationSettings& InAttenuationSettings);
 
 private:
@@ -685,16 +681,8 @@ public:
 	 */
 	ENGINE_API void SetListener(UWorld* World, int32 InListenerIndex, const FTransform& ListenerTransform, float InDeltaSeconds);
 
-	/** Sets an override for the listener to do attenuation calculations. */
-	UE_DEPRECATED(4.25, "Use SetListenerAttenuationOverride that passes a ListenerIndex instead")
-	void SetListenerAttenuationOverride(const FVector AttenuationPosition) { SetListenerAttenuationOverride(0, AttenuationPosition); }
-
 	/** Sets an override position for the specified listener to do attenuation calculations. */
 	ENGINE_API void SetListenerAttenuationOverride(int32 ListenerIndex, const FVector AttenuationPosition);
-
-	/** Removes a listener attenuation override. */
-	UE_DEPRECATED(4.25, "Use ClearListenerAttenuationOverride that passes a ListenerIndex instead")
-	void ClearListenerAttenuationOverride() { ClearListenerAttenuationOverride(0); }
 
 	/** Removes a listener attenuation override for the specified listener. */
 	ENGINE_API void ClearListenerAttenuationOverride(int32 ListenerIndex);
@@ -1022,12 +1010,6 @@ public:
 	ENGINE_API bool LocationIsAudible(const FVector& Location, const float MaxDistance) const;
 
 	/**
-	* Checks to see if a coordinate is within a distance of the given listener
-	*/
-	UE_DEPRECATED(4.25, "Use LocationIsAudible that passes a ListenerIndex to check against a specific Listener")
-	ENGINE_API bool LocationIsAudible(const FVector& Location, const FTransform& ListenerTransform, const float MaxDistance) const;
-
-	/**
 	* Checks to see if a coordinate is within a distance of a specific listener
 	*/
 	ENGINE_API bool LocationIsAudible(const FVector& Location, int32 ListenerIndex, const float MaxDistance) const;
@@ -1036,9 +1018,6 @@ public:
 	* Returns the distance to the nearest listener from the given location
 	*/
 	ENGINE_API float GetDistanceToNearestListener(const FVector& Location) const;
-
-	UE_DEPRECATED(4.25, "Use GetDistanceSquaredToListener to check against a specific Listener")
-	ENGINE_API float GetSquaredDistanceToListener(const FVector& Location, const FTransform& ListenerTransform) const;
 
 	/**
 	* Sets OutSqDistance to the distance from location to the appropriate listener representation, depending on calling thread.
@@ -1844,16 +1823,8 @@ public:
 	/** Returns the game's delta time */
 	ENGINE_API float GetGameDeltaTime() const;
 
-	/** Whether device is using listener attenuation override or not. */
-	UE_DEPRECATED(4.25, "Use ParseAttenuation that passes a ListenerIndex instead")
-	bool IsUsingListenerAttenuationOverride() const { return IsUsingListenerAttenuationOverride(0); }
-
 	/** Returns if the specific listener is using an attenuation override position. */
 	ENGINE_API bool IsUsingListenerAttenuationOverride(int32 ListenerIndex) const;
-
-	/** Returns the listener attenuation override */
-	UE_DEPRECATED(4.25, "Use ParseAttenuation that passes a ListenerIndex instead")
-	const FVector& GetListenerAttenuationOverride() const { return GetListenerAttenuationOverride(0); }
 
 	/** Returns the listener attenuation override for the specified listener */
 	ENGINE_API const FVector& GetListenerAttenuationOverride(int32 ListenerIndex) const;
@@ -1936,13 +1907,6 @@ public:
 	ENGINE_API void SetPlatformAudioHeadroom(float PlatformHeadRoom);
 
 	ENGINE_API const TMap<FName, FActivatedReverb>& GetActiveReverb() const;
-
-	UE_DEPRECATED(4.13, "Direct access of SoundClasses is no longer allowed. Instead you should use the SoundMixClassOverride system")
-	const TMap<USoundClass*, FSoundClassProperties>& GetSoundClassPropertyMap() const
-	{
-		check(IsInAudioThread());
-		return SoundClasses;
-	}
 
 	/** Whether play when silent is enabled for all sounds associated with this audio device*/
 	bool PlayWhenSilentEnabled() const { return bAllowPlayWhenSilent; }

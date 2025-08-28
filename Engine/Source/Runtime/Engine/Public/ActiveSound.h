@@ -790,10 +790,6 @@ public:
 	static ENGINE_API void OcclusionTraceDone(const FTraceHandle& TraceHandle, FTraceDatum& TraceDatum);
 
 	/** Applies the active sound's attenuation settings to the input parse params using the given listener */
-	UE_DEPRECATED(4.25, "Use ParseAttenuation that passes a ListenerIndex instead")
-	ENGINE_API void ParseAttenuation(FSoundParseParameters& OutParseParams, const FListener& InListener, const FSoundAttenuationSettings& InAttenuationSettings);
-
-	/** Applies the active sound's attenuation settings to the input parse params using the given listener */
 	ENGINE_API void ParseAttenuation(FSoundParseParameters& OutParseParams, int32 ListenerIndex, const FSoundAttenuationSettings& InAttenuationSettings);
 
 	/** Returns whether or not sound or any active wave instances it manages are set to always play */
@@ -809,10 +805,6 @@ public:
 
 	/** Sets the amount of audio from this active sound to send to the source bus. */
 	ENGINE_API void SetSourceBusSend(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SourceBusSendInfo);
-
-	/** Updates the active sound's attenuation settings to the input parse params using the given listener */
-	UE_DEPRECATED(4.25, "Use UpdateAttenuation that passes a ListenerIndex instead")
-	ENGINE_API void UpdateAttenuation(float DeltaTime, FSoundParseParameters& ParseParams, const FListener& Listener, const FSoundAttenuationSettings* SettingsAttenuationNode = nullptr);
 
 	/** Updates the active sound's attenuation settings to the input parse params using the given listener */
 	ENGINE_API void UpdateAttenuation(float DeltaTime, FSoundParseParameters& ParseParams, int32 ListenerIndex, const FSoundAttenuationSettings* SettingsAttenuationNode = nullptr);

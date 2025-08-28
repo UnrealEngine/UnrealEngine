@@ -243,18 +243,6 @@ class UExporter : public UObject
 		bool WriteEmptyFiles;
 	};
 
-
-	/**
-	 * Export the given object to a file.  Child classes do not override this, but they do provide an Export() function
-	 * to do the resource-specific export work.
-	 * 
-	 * @param	ExportParams		The parameters for the export.
-	 *
-	 * @return	1 if the the object was successfully exported, 0 if a fatal error was encountered during export, or -1 if a non fatal error was encountered
-	 */
-	UE_DEPRECATED(4.20, "ExportToFileEx was deprecated, please use RunAssetExportTask.")
-	ENGINE_API static int32 ExportToFileEx( FExportToFileParams& ExportParams );
-
 	/**
 	* Export the given object to file.  Child classes do not override this, but they do provide an Export() function
 	* to do the resource-specific export work.

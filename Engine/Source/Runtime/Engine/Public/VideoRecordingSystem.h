@@ -90,7 +90,7 @@ public:
 	 * Initializes a new video recording.
 	 *
 	 *  By default does not start capturing, will not start again after saving and will export to the library.
-	 *  Use the RegisterVideoRecordingFinalizedDelegate to retrieve the final filepath.
+	 *  Use GetOnVideoRecordingFinalizedDelegate to retrieve the final filepath.
 	 *	
 	 * @param DestinationFileName The base name of the resulting video, without a path or extension.
 	 * @param Parameters the parameters for this recording
@@ -123,12 +123,6 @@ public:
 
 	/** Returns the current state of video recording. */
 	virtual EVideoRecordingState GetRecordingState() const = 0;
-
-	UE_DEPRECATED(4.23, "Use GetOnVideoRecordingFinalizedDelegate")
-	virtual FDelegateHandle RegisterVideoRecordingFinalizedDelegate(const FVideoRecordingFinalized::FDelegate& Delegate) { return OnVideoRecordingFinalized.Add(Delegate); };
-
-	UE_DEPRECATED(4.23, "Use GetOnVideoRecordingFinalizedDelegate")
-	virtual void UnregisterVideoRecordingFinalizedDelegate(FDelegateHandle Handle) { OnVideoRecordingFinalized.Remove(Handle); };
 
 	FVideoRecordingFinalized& GetOnVideoRecordingFinalizedDelegate()
 	{

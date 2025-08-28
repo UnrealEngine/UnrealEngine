@@ -9,10 +9,3 @@ UPreviewCollectionInterface::UPreviewCollectionInterface(const FObjectInitialize
 	: Super(ObjectInitializer)
 {
 }
-
-void IPreviewCollectionInterface::GetPreviewSkeletalMeshes(TArray<USkeletalMesh*>& OutList) const
-{
-	TArray<TSubclassOf<UAnimInstance>> AnimBP;
-	GetPreviewSkeletalMeshes(OutList, AnimBP);
-}
-

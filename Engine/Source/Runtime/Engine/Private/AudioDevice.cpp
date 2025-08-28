@@ -306,38 +306,6 @@ namespace AudioDeviceUtils
 #endif // !UE_BUILD_SHIPPING
 } // namespace <>
 
-FAttenuationListenerData FAttenuationListenerData::Create(const FAudioDevice& AudioDevice, const FTransform& InListenerTransform, const FTransform& InSoundTransform, const FSoundAttenuationSettings& InAttenuationSettings)
-{
-	// This function is deprecated as we assume the listener transform is from listener 0.  
-	FAttenuationListenerData ListenerData(InListenerTransform, InSoundTransform, InAttenuationSettings);
-
-	const FVector SoundTranslation = InSoundTransform.GetTranslation();
-	FVector ListenerToSound = SoundTranslation - InListenerTransform.GetTranslation();
-	ListenerToSound.ToDirectionAndLength(ListenerData.ListenerToSoundDir, ListenerData.ListenerToSoundDistance);
-
-	// Store the actual distance for surround-panning sources with spread (AudioMixer)
-	ListenerData.ListenerToSoundDistanceForPanning = ListenerData.ListenerToSoundDistance;
-
-	// Calculating override listener-to-sound distance and transform must
-	// be applied after distance used for panning value is calculated.
-	FVector ListenerPosition;
-	const bool bAllowAttenuationOverride = true;
-
-	if (AudioDevice.GetListenerPosition(0, ListenerPosition, bAllowAttenuationOverride))
-	{
-		ListenerData.ListenerToSoundDistance = (SoundTranslation - ListenerPosition).Size();
-		ListenerData.ListenerTransform.SetTranslation(ListenerPosition);
-	}
-
-	const FSoundAttenuationSettings& AttenuationSettings = *ListenerData.AttenuationSettings;
-	if ((AttenuationSettings.bAttenuate && AttenuationSettings.AttenuationShape == EAttenuationShape::Sphere) || AttenuationSettings.bAttenuateWithLPF)
-	{
-		ListenerData.AttenuationDistance = FMath::Max<float>(ListenerData.ListenerToSoundDistance - AttenuationSettings.AttenuationShapeExtents.X, 0.0f);
-	}
-
-	return MoveTemp(ListenerData);
-}
-
 FAttenuationListenerData FAttenuationListenerData::Create(const FAudioDevice& AudioDevice, int32 ListenerIndex, const FTransform& InSoundTransform, const FSoundAttenuationSettings& InAttenuationSettings)
 {
 	FTransform ListenerTransform;
@@ -6142,27 +6110,6 @@ bool FAudioDevice::LocationIsAudible(const FVector& Location, const float MaxDis
 	return false;
 }
 
-bool FAudioDevice::LocationIsAudible(const FVector& Location, const FTransform& ListenerTransform, const float MaxDistance) const
-{
-	// This function is deprecated as it assumes listener 0.  
-	// To check if a location is audible by any listener, use FAudioDevice::LocationIsAudible that takes a location and max distance.
-	// To check if a location is audible by a specific listener, use FAudioDevice::LocationIsAudible that additionally takes a listener index. 
-	if (MaxDistance >= MaxWorldDistanceCVar)
-	{
-		return true;
-	}
-
-	FVector ListenerTranslation;
-	const bool bAllowOverride = true;
-	if (!GetListenerPosition(0, ListenerTranslation, bAllowOverride))
-	{
-		return false;
-	}
-
-	const float MaxDistanceSquared = MaxDistance * MaxDistance;
-	return (ListenerTranslation - Location).SizeSquared() < MaxDistanceSquared;
-}
-
 bool FAudioDevice::LocationIsAudible(const FVector& Location, int32 ListenerIndex, float MaxDistance) const
 {
 	if (MaxDistance >= MaxWorldDistanceCVar)
@@ -6190,13 +6137,6 @@ float FAudioDevice::GetDistanceToNearestListener(const FVector& Location) const
 	}
 
 	return MaxWorldDistanceCVar;
-}
-
-float FAudioDevice::GetSquaredDistanceToListener(const FVector& Location, const FTransform& ListenerTransform) const
-{
-	// This function is deprecated as it does not take into account listener attenuation override position
-	FVector ListenerTranslation = ListenerTransform.GetTranslation();
-	return (ListenerTranslation - Location).SizeSquared();
 }
 
 bool FAudioDevice::GetDistanceSquaredToListener(const FVector& Location, int32 ListenerIndex, float& OutSqDistance) const

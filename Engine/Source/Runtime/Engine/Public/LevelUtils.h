@@ -121,9 +121,6 @@ public:
 	 */
 #if WITH_EDITORONLY_DATA
 	static ENGINE_API bool IsStreamingLevelVisibleInEditor(const ULevelStreaming* StreamingLevel);
-
-	UE_DEPRECATED(4.20, "Use IsStreamingLevelVisibleInEditor instead.")
-	static bool IsLevelVisible(const ULevelStreaming* StreamingLevel) { return IsStreamingLevelVisibleInEditor(StreamingLevel); }
 #endif
 
 	/**
@@ -162,16 +159,6 @@ public:
 
 	/** Transforms the level to a new world space */
 	static ENGINE_API void ApplyLevelTransform(const FApplyLevelTransformParams& TransformParams);
-
-	UE_DEPRECATED(4.24, "Use version that takes params struct")
-	static void ApplyLevelTransform( ULevel* Level, const FTransform& LevelTransform, bool bDoPostEditMove = true )
-	{
-		FApplyLevelTransformParams Params(Level, LevelTransform);
-#if WITH_EDITOR
-		Params.bDoPostEditMove = bDoPostEditMove;
-#endif
-		ApplyLevelTransform(Params);
-	}
 
 #if WITH_EDITOR
 	///////////////////////////////////////////////////////////////////////////

@@ -55,10 +55,6 @@ public:
 
 	ENGINE_API FConstPawnIterator& operator++();
 	ENGINE_API FConstPawnIterator& operator++(int);
-	UE_DEPRECATED(4.23, "Decrement operator no longer means anything on a pawn iterator")
-		FConstPawnIterator& operator--() { return *this; }
-	UE_DEPRECATED(4.23, "Decrement operator no longer means anything on a pawn iterator")
-		FConstPawnIterator& operator--(int) { return *this; }
 
 private:
 	TUniquePtr<TActorIterator<APawn>> Iterator;

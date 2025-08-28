@@ -87,9 +87,6 @@ public:
 	*/
 	ENGINE_API void UpdateCPUData(bool bDiscardData);
 
-	UE_DEPRECATED(4.25, "Please call UpdateCPUData(bool bDiscardData) instead and choose if the internal data should be discarded or not")
-	void UpdateCPUData() { UpdateCPUData(true); }
-
 #if WITH_EDITOR
 	/** Sets the bAllowCPUAccess flag and calls UpdateCPUData(). */
 	ENGINE_API void SetCPUAccessEnabled();

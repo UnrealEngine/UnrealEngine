@@ -1558,22 +1558,6 @@ struct FDynamicSpriteEmitterData : public FDynamicSpriteEmitterDataBase
 	 */
 	bool GetVertexAndIndexData(void* VertexData, void* DynamicParameterVertexData, void* FillIndexData, FParticleOrder* ParticleOrder, const FVector& InCameraPosition, const FMatrix& InLocalToWorld, uint32 InstanceFactor) const;
 
-	/**
-	 *	Retrieve the vertex and (optional) index required to render this emitter.
-	 *  This version for non-instanced platforms.
-	 *	Render-thread only
-	 *
-	 *	@param	VertexData			The memory to fill the vertex data into
-	 *	@param	FillIndexData		The index data to fill in
-	 *	@param	ParticleOrder		The (optional) particle ordering to use
-	 *	@param	InCameraPosition	The position of the camera in world space.
-	 *	@param	InLocalToWorld		Transform from local to world space.
-	 *
-	 *	@return	bool			true if successful, false if failed
-	 */
-	UE_DEPRECATED(4.25, "Non-instanced path is being removed")
-	bool GetVertexAndIndexDataNonInstanced(void* VertexData, void* DynamicParameterVertexData, void* FillIndexData, FParticleOrder* ParticleOrder, const FVector& InCameraPosition, const FMatrix& InLocalToWorld, int32 NumVerticesPerParticle) const;
-
 	/** Gathers simple lights for this emitter. */
 	virtual void GatherSimpleLights(const FParticleSystemSceneProxy* Proxy, const FSceneViewFamily& ViewFamily, FSimpleLightArray& OutParticleLights) const override;
 
