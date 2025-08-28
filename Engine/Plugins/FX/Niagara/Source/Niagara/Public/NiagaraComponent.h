@@ -112,6 +112,12 @@ private:
 	UPROPERTY(EditAnywhere, Category="Niagara")
 	TMap<FNiagaraVariableBase, FNiagaraVariant> InstanceParameterOverrides;
 
+	UPROPERTY(transient)
+	TMap<FNiagaraVariableBase, FNiagaraVariant> TemplateParameterOverridesCache;
+
+	UPROPERTY(transient)
+	TMap<FNiagaraVariableBase, FNiagaraVariant> InstanceParameterOverridesCache;
+
 	FOnSystemInstanceChanged OnSystemInstanceChangedDelegate;
 
 	FOnSynchronizedWithAssetParameters OnSynchronizedWithAssetParametersDelegate;
@@ -726,6 +732,9 @@ private:
 	NIAGARA_API void CopyParametersFromAsset(bool bResetExistingOverrideParameters = true);
 
 #if WITH_EDITOR
+	void CacheAndClearEditorParameterOverrides();
+	void CopyCachedEditorParameterOverrides();
+
 	NIAGARA_API void SetOverrideParameterStoreValue(const FNiagaraVariableBase& InKey, const FNiagaraVariant& InValue);
 	NIAGARA_API void ApplyOverridesToParameterStore();
 
