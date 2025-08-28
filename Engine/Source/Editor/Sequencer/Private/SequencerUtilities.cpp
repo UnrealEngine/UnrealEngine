@@ -3145,7 +3145,7 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 		}
 
 		// If this is the last one
-		if (Index == 0)
+		if (Index == ObjectsToPossess.Num()-1)
 		{
 			if (Sequencer)
 			{
@@ -3160,7 +3160,7 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 		}
 	}
 
-	// Should never get here - we should always hit the Index == 0 condition inside the loop
+	// Should never get here - we should always hit the Index == ObjectsToPossess.Num()-1 condition inside the loop
 	return FGuid();
 }
 

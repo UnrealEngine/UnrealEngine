@@ -36,7 +36,11 @@ namespace UE::MovieScene
 		{
 			return EPropertyAccessibility::ExplicitlyAccessible;
 		}
-
+		// Properties with a setter function are always keyable
+		if (Property.HasSetter())
+		{
+			return EPropertyAccessibility::ExplicitlyAccessible;
+		}
 		return EPropertyAccessibility::Unknown;
 	}
 }
@@ -385,6 +389,16 @@ bool FSequencerObjectChangeListener::CanKeyProperty_Internal(FCanKeyPropertyPara
 					InOutProperty = Property;
 					InOutDelegate = *DelegatePtr;
 					return true;
+				}
+				for (const FFindAnimatablePropertyChangedHandler& FindHandler : FindPropertyChangedHandlers)
+				{
+					FOnAnimatablePropertyChanged PropertyChanged = FindHandler.Execute(Property);
+					if (PropertyChanged.IsBound())
+					{
+						InOutProperty = Property;
+						InOutDelegate = MoveTemp(PropertyChanged);
+						return true;
+					}
 				}
 			}
 
