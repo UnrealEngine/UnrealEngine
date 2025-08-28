@@ -1145,7 +1145,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 	Instance->Modify();
 
 #define RECORD_WARDROBE_ITEM_WORN_EVENT()\
-	UE::MetaHuman::Analytics::RecordWardrobeItemWornEvent(SlotName, Item->AssetData.GetAsset()->GetFName())
+	UE::MetaHuman::Analytics::RecordWardrobeItemWornEvent(WardrobeToolProperties->Character, SlotName, Item->AssetData.GetAsset()->GetFName())
 
 	for (const TPair<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>>& Kvp : ItemsPerSlot)
 	{
@@ -1353,7 +1353,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHum
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to prepare asset {WardrobeItem}", GetFullNameSafe(WardrobeItem));
 	}
 
-	UE::MetaHuman::Analytics::RecordWardrobeItemPreparedEvent(Item->SlotName, Item->AssetData.GetAsset()->GetFName());
+	UE::MetaHuman::Analytics::RecordWardrobeItemPreparedEvent(WardrobeToolProperties->Character, Item->SlotName, Item->AssetData.GetAsset()->GetFName());
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::UnprepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
