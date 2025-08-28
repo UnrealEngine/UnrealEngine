@@ -379,6 +379,8 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ChildActor)
 
 	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
 	TestTrueExpr(nullptr != ChildActorComponent->GetChildActor());
+	TestFalseExpr(ChildActorComponent->GetChildActor()->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+	TestFalseExpr(ChildActorComponent->GetChildActor()->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
 
 	Result = AutoRTFM::Transact([&]
 		{

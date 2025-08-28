@@ -383,6 +383,98 @@ TEST_CASE("UObject.MarkAsReachable")
 	SetReachabilityAnalysisTimeLimit(Original);
 }
 
+TEST_CASE("UObject")
+{
+	SECTION("MarkAsGarbage")
+	{
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object->MarkAsGarbage();
+		});
+
+		REQUIRE(Object->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+		REQUIRE(Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+	}
+	
+	SECTION("ClearGarbage")
+	{
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+		Object->MarkAsGarbage();
+		REQUIRE(Object->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+		REQUIRE(Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object->ClearGarbage();
+		});
+		
+		REQUIRE(!Object->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+		REQUIRE(!Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+	}
+	
+	SECTION("MarkAsGarbage + ClearGarbage")
+	{
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object->MarkAsGarbage();
+			Object->ClearGarbage();
+		});
+
+		REQUIRE(!Object->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+		REQUIRE(!Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+	}
+	
+	SECTION("Originally Garbage -> MarkAsGarbage + Abort")
+	{
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+		Object->MarkAsGarbage();
+
+		// Check that we don't clear something as being garbage that was garbage before the transaction aborted!
+		AutoRTFM::Testing::Abort([&]
+		{
+			Object->MarkAsGarbage();
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+		REQUIRE(Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+	}
+	
+	SECTION("ClearGarbage + Abort")
+	{
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+
+		// Check that we don't mark something as garbage that wasn't garbage before the transaction aborted!
+		AutoRTFM::Testing::Abort([&]
+		{
+			Object->ClearGarbage();
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(!Object->HasAnyFlags(EObjectFlags::RF_MirroredGarbage));
+		REQUIRE(!Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+	}
+	
+	SECTION("MarkAsGarbage + Async + Abort")
+	{
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+		Object->SetInternalFlags(EInternalObjectFlags::Async);
+
+		// Check that the async flag is recovered if we abort!
+		AutoRTFM::Testing::Abort([&]
+		{
+			Object->MarkAsGarbage();
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->HasAnyInternalFlags(EInternalObjectFlags::Async));
+	}
+}
+
 TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 {
 	struct FTestAnnotation

@@ -151,7 +151,7 @@ int RunTests(int ArgC, const char* ArgV[])
 		
 		EPackageLoader GetSupportedLoaders() override
 		{
-			return EPackageLoader::LinkerLoad;
+			return EPackageLoader::Zen | EPackageLoader::LinkerLoad;
 		}
 	};
 

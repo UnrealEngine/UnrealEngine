@@ -242,21 +242,32 @@ public:
 	inline bool ThisThreadAtomicallyClearedFlag(EInternalObjectFlags FlagToClear)
 	{
 		checkf((int32(FlagToClear) & ~int32(EInternalObjectFlags_AllFlags)) == 0, TEXT("%d is not a valid internal flag value"), int32(FlagToClear));
-		bool Result = false;
+		bool bIChangedIt = false;
+
 		UE_AUTORTFM_OPEN
 		{
 			FlagToClear &= ~EInternalObjectFlags_ReachabilityFlags; // reachability flags can only be cleared by GC through *_ForGC functions
 			if (!!(FlagToClear & EInternalObjectFlags_RootFlags))
 			{
-				Result = ClearRootFlags(FlagToClear);
+				bIChangedIt = ClearRootFlags(FlagToClear);
 			}
 			else
 			{
-				Result = AtomicallyClearFlag_ForGC(FlagToClear);
+				bIChangedIt = AtomicallyClearFlag_ForGC(FlagToClear);
 			}
 		};
 
-		return Result;
+		if (bIChangedIt)
+		{
+			// If we abort we undo clearing the flags we just set because `bIChangedIt` being true tells us that we were the ones who cleared the flag.
+			// #jira SOL-8462: this could potentially undo flag changes made on a separate thread if an abort occurs.
+			UE_AUTORTFM_ONABORT(this, FlagToClear)
+			{
+				ThisThreadAtomicallySetFlag(FlagToClear);
+			};
+		}
+
+		return bIChangedIt;
 	}
 
 	/**
@@ -267,20 +278,32 @@ public:
 	inline bool ThisThreadAtomicallySetFlag(EInternalObjectFlags FlagToSet)
 	{
 		checkf((int32(FlagToSet) & ~int32(EInternalObjectFlags_AllFlags)) == 0, TEXT("%d is not a valid internal flag value"), int32(FlagToSet));
-		bool Result = false;
+		bool bIChangedIt = false;
+
 		UE_AUTORTFM_OPEN
 		{
 			FlagToSet &= ~EInternalObjectFlags_ReachabilityFlags; // reachability flags can only be cleared by GC through *_ForGC functions
 			if (!!(FlagToSet & EInternalObjectFlags_RootFlags))
 			{
-				Result = SetRootFlags(FlagToSet);
+				bIChangedIt = SetRootFlags(FlagToSet);
 			}
 			else
 			{
-				Result = AtomicallySetFlag_ForGC(FlagToSet);
+				bIChangedIt = AtomicallySetFlag_ForGC(FlagToSet);
 			}
 		};
-		return Result;
+
+		if (bIChangedIt)
+		{
+			// If we abort we undo setting the flags we just set because `bIChangedIt` being true tells us that we were the ones who set the flag.
+			// #jira SOL-8462: this could potentially undo flag changes made on a separate thread if an abort occurs.
+			UE_AUTORTFM_ONABORT(this, FlagToSet)
+			{
+				ThisThreadAtomicallyClearedFlag(FlagToSet);
+			};
+		}
+		
+		return bIChangedIt;
 	}
 
 	UE_FORCEINLINE_HINT bool HasAnyFlags(EInternalObjectFlags InFlags) const
@@ -300,11 +323,11 @@ public:
 
 	UE_FORCEINLINE_HINT void SetGarbage()
 	{
-		AtomicallySetFlag_ForGC(EInternalObjectFlags::Garbage);
+		ThisThreadAtomicallySetFlag(EInternalObjectFlags::Garbage);
 	}
 	UE_FORCEINLINE_HINT void ClearGarbage()
 	{
-		AtomicallyClearFlag_ForGC(EInternalObjectFlags::Garbage);
+		ThisThreadAtomicallyClearedFlag(EInternalObjectFlags::Garbage);
 	}
 	UE_FORCEINLINE_HINT bool IsGarbage() const
 	{
