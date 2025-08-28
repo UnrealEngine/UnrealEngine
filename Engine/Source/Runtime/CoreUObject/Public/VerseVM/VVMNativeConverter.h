@@ -41,6 +41,7 @@
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
+struct FVerseRational;
 struct FVerseValue;
 struct FVerseFunction;
 template <typename FunctionType>
@@ -171,6 +172,8 @@ struct FNativeConverter
 	{
 		return VValue(VInt(Context, Number));
 	}
+
+	static VValue ToVValue(FAllocationContext Context, const FVerseRational& Rational);
 
 	static VValue ToVValue(FAllocationContext Context, double Number)
 	{
@@ -318,6 +321,8 @@ struct FNativeConverter
 		OutNative.Value = ValueHelper.AsInt64();
 		return {FOpResult::Return};
 	}
+
+	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<FVerseRational>& OutNative);
 
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<double>& OutNative)
 	{
