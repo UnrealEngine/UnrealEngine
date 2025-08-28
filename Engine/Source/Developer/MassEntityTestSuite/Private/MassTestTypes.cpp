@@ -24,6 +24,14 @@ bool FExecutionTestBase::SetUp()
 	return true;
 }
 
+void FExecutionTestBase::TearDown()
+{
+	FAITestBase::TearDown();
+
+	EntityManager->Deinitialize();
+	EntityManager = nullptr;
+}
+
 bool FEntityTestBase::SetUp()
 {
 	FExecutionTestBase::SetUp();

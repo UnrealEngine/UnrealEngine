@@ -381,6 +381,7 @@ struct FExecutionTestBase : FAITestBase
 	bool bMakeWorldEntityManagersOwner = true;
 
 	UE_API virtual bool SetUp() override;
+	UE_API virtual void TearDown() override;
 };
 
 struct FEntityTestBase : FExecutionTestBase
