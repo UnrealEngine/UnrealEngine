@@ -16,6 +16,17 @@ namespace UE::AvaSequence
 	constexpr double SmallSubFrame = 0.00000005;
 }
 
+/** Enumeration of actions that can be performed on a sequence */
+UENUM()
+enum class EAvaSequenceActionType : uint8
+{
+	None UMETA(Hidden),
+	Play,
+	Continue,
+	Pause,
+	Stop,
+};
+
 UENUM(BlueprintType, DisplayName="Motion Design Sequence Play Mode")
 enum class EAvaSequencePlayMode : uint8
 {

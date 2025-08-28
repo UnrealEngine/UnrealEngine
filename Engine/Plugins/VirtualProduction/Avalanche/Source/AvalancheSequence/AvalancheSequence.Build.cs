@@ -26,8 +26,6 @@ public class AvalancheSequence : ModuleRules
             new string[]
             {
                 "AvalancheCore",
-                "RemoteControl",
-                "RemoteControlLogic",
                 "StateTreeModule",
             });
 

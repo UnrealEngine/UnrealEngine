@@ -223,6 +223,37 @@ TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::ContinueSequencesByTag(co
 	return SequencePlayers;
 }
 
+void AAvaSequencePlaybackActor::PauseSequence(UAvaSequence* InSequence)
+{
+	if (UAvaSequencePlayer* const Player = GetSequencePlayer(InSequence))
+	{
+		Player->Pause();
+	}
+}
+
+void AAvaSequencePlaybackActor::PauseSequencesByLabel(FName InSequenceLabel)
+{
+	PauseSequencesByLabels({ InSequenceLabel });
+}
+
+void AAvaSequencePlaybackActor::PauseSequencesByLabels(const TArray<FName>& InSequenceLabels)
+{
+	const TArray<UAvaSequencePlayer*> SequencePlayers = GetSequencePlayersByLabels(InSequenceLabels);
+	for (UAvaSequencePlayer* SequencePlayer : SequencePlayers)
+	{
+		SequencePlayer->Pause();
+	}
+}
+
+void AAvaSequencePlaybackActor::PauseSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch)
+{
+	const TArray<UAvaSequencePlayer*> SequencePlayers = GetSequencePlayersByTag(InTagHandle, bInExactMatch);
+	for (UAvaSequencePlayer* SequencePlayer : SequencePlayers)
+	{
+		SequencePlayer->Pause();
+	}
+}
+
 TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::ContinueSequencesByLabels(const TArray<FName>& InSequenceLabels)
 {
 	TArray<UAvaSequencePlayer*> SequencePlayers;
@@ -242,6 +273,29 @@ void AAvaSequencePlaybackActor::StopSequence(UAvaSequence* InSequence)
 	if (UAvaSequencePlayer* const Player = GetSequencePlayer(InSequence))
 	{
 		Player->Stop();
+	}
+}
+
+void AAvaSequencePlaybackActor::StopSequencesByLabel(FName InSequenceLabel)
+{
+	StopSequencesByLabels({ InSequenceLabel });
+}
+
+void AAvaSequencePlaybackActor::StopSequencesByLabels(const TArray<FName>& InSequenceLabels)
+{
+	const TArray<UAvaSequencePlayer*> SequencePlayers = GetSequencePlayersByLabels(InSequenceLabels);
+	for (UAvaSequencePlayer* SequencePlayer : SequencePlayers)
+	{
+		SequencePlayer->Stop();
+	}
+}
+
+void AAvaSequencePlaybackActor::StopSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch)
+{
+	const TArray<UAvaSequencePlayer*> SequencePlayers = GetSequencePlayersByTag(InTagHandle, bInExactMatch);
+	for (UAvaSequencePlayer* SequencePlayer : SequencePlayers)
+	{
+		SequencePlayer->Stop();
 	}
 }
 
@@ -354,7 +408,22 @@ TArray<UAvaSequence*> AAvaSequencePlaybackActor::GetSequencesByTag(const FAvaTag
 
 	for (UAvaSequence* Sequence : AllSequences)
 	{
-		if (Sequence && Sequence->GetSequenceTag().Overlaps(InTagHandle))
+		if (!Sequence)
+		{
+			continue;
+		}
+
+		bool bTagMatches;
+		if (bInExactMatch)
+		{
+			bTagMatches = Sequence->GetSequenceTag().MatchesExact(InTagHandle);
+		}
+		else
+		{
+			bTagMatches = Sequence->GetSequenceTag().Overlaps(InTagHandle);
+		}
+
+		if (bTagMatches)
 		{
 			OutSequences.Add(Sequence);
 		}
@@ -396,6 +465,22 @@ UAvaSequencePlayer* AAvaSequencePlaybackActor::GetSequencePlayer(const UAvaSeque
 	return nullptr;
 }
 
+TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::GetSequencePlayers(TConstArrayView<const UAvaSequence*> InSequences) const
+{
+	TArray<UAvaSequencePlayer*> SequencePlayers;
+	SequencePlayers.Reserve(InSequences.Num());
+
+	for (UAvaSequencePlayer* SequencePlayer : ActiveSequencePlayers)
+	{
+		if (SequencePlayer && InSequences.Contains(SequencePlayer->GetSequence()))
+		{
+			SequencePlayers.Add(SequencePlayer);
+		}
+	}
+
+	return SequencePlayers;
+}
+
 TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::GetSequencePlayersByLabel(FName InSequenceLabel) const
 {
 	return GetSequencePlayersByLabels({ InSequenceLabel });
@@ -403,17 +488,7 @@ TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::GetSequencePlayersByLabel
 
 TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::GetSequencePlayersByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) const
 {
-	const TArray<UAvaSequence*> Sequences = GetSequencesByTag(InTagHandle, bInExactMatch);
-
-	TArray<UAvaSequencePlayer*> SequencePlayers;
-	SequencePlayers.Reserve(Sequences.Num());
-
-	for (UAvaSequence* Sequence : Sequences)
-	{
-		SequencePlayers.Add(GetSequencePlayer(Sequence));
-	}
-
-	return SequencePlayers;
+	return GetSequencePlayers(GetSequencesByTag(InTagHandle, bInExactMatch));
 }
 
 TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::GetAllSequencePlayers() const
@@ -437,17 +512,7 @@ bool AAvaSequencePlaybackActor::HasActiveSequencePlayers() const
 
 TArray<UAvaSequencePlayer*> AAvaSequencePlaybackActor::GetSequencePlayersByLabels(const TArray<FName>& InSequenceLabels) const
 {
-	const TArray<UAvaSequence*> Sequences = GetSequencesByLabel(InSequenceLabels);
-
-	TArray<UAvaSequencePlayer*> SequencePlayers;
-	SequencePlayers.Reserve(Sequences.Num());
-
-	for (UAvaSequence* Sequence : Sequences)
-	{
-		SequencePlayers.Add(GetSequencePlayer(Sequence));
-	}
-
-	return SequencePlayers;
+	return GetSequencePlayers(GetSequencesByLabel(InSequenceLabels));
 }
 
 UAvaSequencePlayer* AAvaSequencePlaybackActor::GetOrAddSequencePlayer(UAvaSequence* InSequence)

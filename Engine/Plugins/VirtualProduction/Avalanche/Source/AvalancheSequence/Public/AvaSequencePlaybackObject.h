@@ -135,7 +135,61 @@ public:
 	UFUNCTION(BlueprintCallable, DisplayName = "Continue Sequences (by Tag)", Category = "Playback")
 	virtual TArray<UAvaSequencePlayer*> ContinueSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) = 0;
 
+	/**
+	 * Pauses all players for a given sequence
+	 * @param InSequence the sequence to pause
+	 */
+	virtual void PauseSequence(UAvaSequence* InSequence) = 0;
+
+	/**
+	 * Pauses all players for sequences that match the given label
+	 * @param InSequenceLabel the label of the sequences to pause
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = "Pause Sequences (by Label)", Category = "Playback")
+	virtual void PauseSequencesByLabel(FName InSequenceLabel) = 0;
+
+	/**
+	 * Pauses all players for sequences that match the given labels
+	 * @param InSequenceLabels the array of sequence labels to pause (must be an active sequence playing)
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = "Pause Sequences (by Labels)", Category = "Playback")
+	virtual void PauseSequencesByLabels(const TArray<FName>& InSequenceLabels) = 0;
+
+	/**
+	 * Pauses all players for sequences that match the provided tag
+	 * @param InTagHandle the tag to match
+	 * @param bInExactMatch whether to only consider sequences that match the tag exactly
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = "Pause Sequences (by Tag)", Category = "Playback")
+	virtual void PauseSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) = 0;
+
+	/**
+	 * Stops all players for a given sequence
+	 * @param InSequence the sequence to stop
+	 */
 	virtual void StopSequence(UAvaSequence* InSequence) = 0;
+
+	/**
+	 * Stops all players for sequences that match the given label
+	 * @param InSequenceLabel the label of the sequences to stop
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = "Stop Sequences (by Label)", Category = "Playback")
+	virtual void StopSequencesByLabel(FName InSequenceLabel) = 0;
+
+	/**
+	 * Stops all players for sequences that match the given labels
+	 * @param InSequenceLabels the array of sequence labels to stop (must be an active sequence playing)
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = "Stop Sequences (by Labels)", Category = "Playback")
+	virtual void StopSequencesByLabels(const TArray<FName>& InSequenceLabels) = 0;
+
+	/**
+	 * Stops all players for sequences that match the provided tag
+	 * @param InTagHandle the tag to match
+	 * @param bInExactMatch whether to only consider sequences that match the tag exactly
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = "Stop Sequences (by Tag)", Category = "Playback")
+	virtual void StopSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) = 0;
 
 	virtual void UpdateCameraCut(const UE::MovieScene::FOnCameraCutUpdatedParams& InCameraCutParams) = 0;
 
@@ -148,10 +202,16 @@ public:
 
 	virtual UAvaSequencePlayer* GetSequencePlayer(const UAvaSequence* InSequence) const = 0;
 
+	/** Retrieves the active sequence players for the given sequences, if any */
+	virtual TArray<UAvaSequencePlayer*> GetSequencePlayers(TConstArrayView<const UAvaSequence*> InSequences) const = 0;
+
+	/** Retrieves the active sequence players for the given sequences that match the given label, if any */
 	virtual TArray<UAvaSequencePlayer*> GetSequencePlayersByLabel(FName InSequenceLabel) const = 0;
 
+	/** Retrieves the active sequence players for the given sequences that match the given labels, if any */
 	virtual TArray<UAvaSequencePlayer*> GetSequencePlayersByLabels(const TArray<FName>& InSequenceLabels) const = 0;
 
+	/** Retrieves the active sequence players for the given sequences that match the given tag, if any */
 	virtual TArray<UAvaSequencePlayer*> GetSequencePlayersByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) const = 0;
 
 	/** Retrieves all Active Sequence Players */

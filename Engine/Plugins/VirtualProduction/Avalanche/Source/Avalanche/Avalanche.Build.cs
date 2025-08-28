@@ -26,6 +26,8 @@ public class Avalanche : ModuleRules
 				"GeometryScriptingCore",
 				"Niagara",
 				"RawMesh",
+				"RemoteControl",
+				"RemoteControlLogic",
 				"Text3D",
 			}
 		);
@@ -54,7 +56,6 @@ public class Avalanche : ModuleRules
 				"Projects",
 				"RHI",
 				"RawMesh",
-				"RemoteControl",
 				"RemoteControlComponents",
 				"RenderCore",
 				"Slate",

@@ -40,9 +40,17 @@ protected:
 	virtual TArray<UAvaSequencePlayer*> ContinueSequencesByLabel(FName InSequenceLabel) override;
 	virtual TArray<UAvaSequencePlayer*> ContinueSequencesByLabels(const TArray<FName>& InSequenceLabels) override;
 	virtual TArray<UAvaSequencePlayer*> ContinueSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) override;
+	virtual void PauseSequence(UAvaSequence* InSequence) override;
+	virtual void PauseSequencesByLabel(FName InSequenceLabel) override;
+	virtual void PauseSequencesByLabels(const TArray<FName>& InSequenceLabels) override;
+	virtual void PauseSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) override;
 	virtual void StopSequence(UAvaSequence* InSequence) override;
+	virtual void StopSequencesByLabel(FName InSequenceLabel) override;
+	virtual void StopSequencesByLabels(const TArray<FName>& InSequenceLabels) override;
+	virtual void StopSequencesByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) override;
 	virtual UObject* GetPlaybackContext() const override;
 	virtual UAvaSequencePlayer* GetSequencePlayer(const UAvaSequence* InSequence) const override;
+	virtual TArray<UAvaSequencePlayer*> GetSequencePlayers(TConstArrayView<const UAvaSequence*> InSequences) const override;
 	virtual TArray<UAvaSequencePlayer*> GetSequencePlayersByLabel(FName InSequenceLabel) const override;
 	virtual TArray<UAvaSequencePlayer*> GetSequencePlayersByLabels(const TArray<FName>& InSequenceLabels) const override;
 	virtual TArray<UAvaSequencePlayer*> GetSequencePlayersByTag(const FAvaTagHandle& InTagHandle, bool bInExactMatch) const override;
