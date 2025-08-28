@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "NiagaraAssetTagDefinitions.h"
 
 #include "NiagaraDataSetCompiledData.h"
 #include "NiagaraDataSetAccessor.h"
@@ -20,6 +19,7 @@
 #include "Particles/FXBudget.h"
 #include "NiagaraSystem.generated.h"
 
+struct FNiagaraAssetTagDefinitionReference;
 class FNiagaraActiveCompilation;
 class UNiagaraEffectType;
 enum class ENiagaraCullProxyMode : uint32;
@@ -493,15 +493,15 @@ public:
 	UPROPERTY()
 	ENiagaraScriptTemplateSpecification TemplateSpecification_DEPRECATED;
 
+	UPROPERTY(meta=(DeprecatedProperty))
+	TArray<FNiagaraAssetTagDefinitionReference> AssetTags_DEPRECATED;
+	
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Asset Options", AssetRegistrySearchable, DisplayName="Asset Description", meta = (SkipSystemResetOnChange = "true"))
 	FText TemplateAssetDescription;
 
 	/** Category of this system. */
 	UPROPERTY(AssetRegistrySearchable, meta = (SkipSystemResetOnChange = "true"))
 	FText Category;
-
-	UPROPERTY(meta = (SkipSystemResetOnChange = "true"))
-	TArray<FNiagaraAssetTagDefinitionReference> AssetTags;
 
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Asset Options", AssetRegistrySearchable, meta = (SkipSystemResetOnChange = "true", AllowedClasses="/Script/MediaAssets.FileMediaSource"))
 	FSoftObjectPath PreviewMoviePath;

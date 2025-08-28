@@ -81,21 +81,21 @@ EVisibility SNiagaraStackScriptHierarchyRoot::GetLabelVisibility() const
 
 ECheckBoxState SNiagaraStackScriptHierarchyRoot::IsSectionChecked(const UHierarchySection* NiagaraHierarchySection) const
 {
-	return ModuleHierarchyRoot->GetActiveSection() == NiagaraHierarchySection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return ModuleHierarchyRoot->GetActiveHierarchySection() == NiagaraHierarchySection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged(ECheckBoxState CheckBoxState, const UHierarchySection* NiagaraHierarchySection)
 {
 	if(CheckBoxState == ECheckBoxState::Checked)
 	{
-		ModuleHierarchyRoot->SetActiveSection(NiagaraHierarchySection);
+		ModuleHierarchyRoot->SetActiveHierarchySection(NiagaraHierarchySection);
 	}
 }
 
 void SNiagaraStackScriptHierarchyRoot::ConstructSectionButtons()
 {
 	SectionSelectorBox->ClearChildren();
-	for (const UHierarchySection* Section : ModuleHierarchyRoot->GetSections())
+	for (const UHierarchySection* Section : ModuleHierarchyRoot->GerHierarchySectionData())
 	{
 		SectionSelectorBox->AddSlot()
 		[

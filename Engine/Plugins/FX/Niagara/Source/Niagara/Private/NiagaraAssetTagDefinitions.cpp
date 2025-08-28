@@ -94,7 +94,7 @@ void FNiagaraAssetTagDefinitionReference::AddTagToAssetRegistryTags(FAssetRegist
 	}
 }
 
-FText UNiagaraAssetTagDefinitions::GetDisplayName() const
+FText UDEPRECATED_NiagaraAssetTagDefinitions::GetDisplayName() const
 {
 	if(DisplayName.IsEmptyOrWhitespace())
 	{
@@ -104,12 +104,12 @@ FText UNiagaraAssetTagDefinitions::GetDisplayName() const
 	return DisplayName;
 }
 
-FText UNiagaraAssetTagDefinitions::GetDescription() const
+FText UDEPRECATED_NiagaraAssetTagDefinitions::GetDescription() const
 {
 	return Description;
 }
 
-bool UNiagaraAssetTagDefinitions::DoesAssetDataContainAnyTag(const FAssetData& AssetData) const
+bool UDEPRECATED_NiagaraAssetTagDefinitions::DoesAssetDataContainAnyTag(const FAssetData& AssetData) const
 {
 	for(const FNiagaraAssetTagDefinition& AssetTagDefinition : TagDefinitions)
 	{

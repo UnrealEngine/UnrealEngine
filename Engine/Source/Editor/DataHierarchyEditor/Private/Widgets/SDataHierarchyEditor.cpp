@@ -124,6 +124,7 @@ void SHierarchySection::Construct(const FArguments& InArgs, TSharedPtr<FHierarch
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Fill)
 		[
 			SAssignNew(CheckBox, SCheckBox)
 			.Visibility(EVisibility::HitTestInvisible)
@@ -137,7 +138,14 @@ void SHierarchySection::Construct(const FArguments& InArgs, TSharedPtr<FHierarch
 				.AutoWidth()
 				.Padding(2.f)
 				[
-					SNew(SImage).Image(InSection->GetSectionImage() != nullptr ? InSection->GetSectionImage() : FStyleDefaults::GetNoBrush())
+					SNew(SBox)
+					.WidthOverride(20.f)
+					.HeightOverride(20.f)
+					.Visibility(this, &SHierarchySection::GetImageVisibility)
+					[
+						SNew(SImage)
+						.Image(this, &SHierarchySection::GetImageBrush)
+					]
 				]
 				+ SHorizontalBox::Slot()
 				[
@@ -374,6 +382,16 @@ UHierarchySection* SHierarchySection::TryGetSectionData() const
 	return Cast<UHierarchySection>(SectionViewModelWeak.Pin()->GetDataMutable());
 }
 
+const FSlateBrush* SHierarchySection::GetImageBrush() const
+{
+	return (SectionViewModelWeak.IsValid() && SectionViewModelWeak.Pin()->GetSectionImageBrush() != FAppStyle::GetNoBrush()) ? SectionViewModelWeak.Pin()->GetSectionImageBrush() : FAppStyle::GetNoBrush();
+}
+
+EVisibility SHierarchySection::GetImageVisibility() const
+{
+	return (SectionViewModelWeak.IsValid() && SectionViewModelWeak.Pin()->GetSectionImageBrush() != FAppStyle::GetNoBrush()) ? EVisibility::Visible : EVisibility::Collapsed;  
+}
+
 FText SHierarchySection::GetText() const
 {
 	return SectionViewModelWeak.IsValid() ? SectionViewModelWeak.Pin()->GetSectionNameAsText() : FText::GetEmpty();
@@ -521,7 +539,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 	HierarchyViewModel->OnRefreshHierarchyView().BindSP(this, &SDataHierarchyEditor::RefreshHierarchyView);
 	HierarchyViewModel->OnRefreshSectionsView().BindSP(this, &SDataHierarchyEditor::RefreshSectionsView);
 	HierarchyViewModel->OnHierarchySectionActivated().BindSP(this, &SDataHierarchyEditor::OnHierarchySectionActivated);
-	HierarchyViewModel->OnElementAdded().BindSP(this, &SDataHierarchyEditor::OnElementAdded);
+	HierarchyViewModel->OnHierarchyElementChanged().BindSP(this, &SDataHierarchyEditor::OnHierarchyElementChanged);
 
 	BindToHierarchyRootViewModel();
 	
@@ -837,7 +855,7 @@ SDataHierarchyEditor::~SDataHierarchyEditor()
 		HierarchyViewModel->OnRefreshHierarchyView().Unbind();
 		HierarchyViewModel->OnRefreshSectionsView().Unbind();
 		HierarchyViewModel->OnHierarchySectionActivated().Unbind();
-		HierarchyViewModel->OnElementAdded().Unbind();
+		HierarchyViewModel->OnHierarchyElementChanged().Unbind();
 
 		UnbindFromHierarchyRootViewModel();
 
@@ -925,7 +943,7 @@ FReply SDataHierarchyEditor::OnAddCategoryClicked() const
 
 FReply SDataHierarchyEditor::OnAddSectionClicked() const
 {
-	HierarchyViewModel.Get()->AddSection();
+	HierarchyViewModel.Get()->GetHierarchyRootViewModel()->AddSection();
 	return FReply::Handled();
 }
 
@@ -965,6 +983,8 @@ void SDataHierarchyEditor::RefreshSourceView(bool bFullRefresh) const
 	{
 		SourceTreeView->RequestTreeRefresh();
 	}
+	
+	ExpandEntriesByDefault(SourceTreeView);
 }
 
 void SDataHierarchyEditor::RequestRefreshSourceViewNextFrame(bool bFullRefresh)
@@ -997,6 +1017,8 @@ void SDataHierarchyEditor::RefreshHierarchyView(bool bFullRefresh) const
 	{
 		HierarchyTreeView->RequestTreeRefresh();
 	}
+	
+	ExpandEntriesByDefault(HierarchyTreeView);
 }
 
 void SDataHierarchyEditor::RequestRefreshHierarchyViewNextFrame(bool bFullRefresh)
@@ -1033,7 +1055,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 			SourceSectionBox->AddSlot()
 			.Padding(2.f)
 			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
+			.VAlign(VAlign_Fill)
 			[
 				SectionWidget.ToSharedRef()		
 			];
@@ -1051,7 +1073,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 			SourceSectionBox->AddSlot()
 			.Padding(2.f)
 			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
+			.VAlign(VAlign_Fill)
 			[
 				DefaultSourceSection.ToSharedRef()
 			];
@@ -1059,7 +1081,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 	}
 
 	HierarchySectionBox->ClearChildren();
-	for (TSharedPtr<FHierarchySectionViewModel>& HierarchySection : HierarchyViewModel->GetHierarchyRootViewModel()->GetSectionViewModels())
+	for (const TSharedPtr<FHierarchySectionViewModel>& HierarchySection : HierarchyViewModel->GetHierarchyRootViewModel()->GetSectionViewModels())
 	{
 		TSharedPtr<SHierarchySection> SectionWidget = SNew(SHierarchySection, HierarchySection)
 		.IsSectionActive_Lambda([this, HierarchySection]()
@@ -1074,7 +1096,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 		HierarchySectionBox->AddSlot()
 		.Padding(2.f)
 		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
+		.VAlign(VAlign_Fill)
 		[
 			SectionWidget.ToSharedRef()		
 		];
@@ -1093,7 +1115,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 	HierarchySectionBox->AddSlot()
 	.Padding(2.f)
 	.HAlign(HAlign_Center)
-	.VAlign(VAlign_Center)
+	.VAlign(VAlign_Fill)
 	[
 		DefaultHierarchySection.ToSharedRef()
 	];
@@ -1239,7 +1261,7 @@ TSharedRef<ITableRow> SDataHierarchyEditor::GenerateHierarchyItemRow(TSharedPtr<
 	];
 }
 
-bool SDataHierarchyEditor::FilterForSourceSection(TSharedPtr<const FHierarchyElementViewModel> ItemViewModel) const
+bool SDataHierarchyEditor::FilterForSourceSection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const
 {
 	if(ActiveSourceSection.IsValid())
 	{
@@ -1250,7 +1272,8 @@ bool SDataHierarchyEditor::FilterForSourceSection(TSharedPtr<const FHierarchyEle
 		}
 
 		// if not, we check against identical section data
-		return ActiveSourceSection.Pin()->GetData() == ItemViewModel->GetSection();
+		FDataHierarchyElementMetaData_SectionAssociation SectionAssociation = ViewModel->GetData()->FindMetaDataOfTypeOrDefault<FDataHierarchyElementMetaData_SectionAssociation>();		
+		return ActiveSourceSection.Pin()->GetSectionData() == SectionAssociation.Section;
 	}
 
 	return true;
@@ -1439,21 +1462,52 @@ bool SDataHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSour
 	return false;
 }
 
-void SDataHierarchyEditor::OnElementAdded(TSharedPtr<FHierarchyElementViewModel> AddedItem)
+void SDataHierarchyEditor::OnHierarchyElementChanged(TInstancedStruct<FHierarchyElementChangedPayload> Payload)
 {
-	// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
-	// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
-	if(AddedItem->GetData()->IsA<UHierarchyItem>() || AddedItem->GetData()->IsA<UHierarchyCategory>())
+	if(Payload.IsValid())
 	{
-		HierarchyTreeView->RequestTreeRefresh();
-		NavigateToHierarchyElement(AddedItem);
-	}
-	else if(AddedItem->GetData()->IsA<UHierarchySection>())
-	{
-		RefreshSectionsView();
-	}
+		if(Payload.GetScriptStruct() == FHierarchyElementChangedPayload_AddedElement::StaticStruct())
+		{
+			TSharedPtr<FHierarchyElementViewModel> AddedElementViewModel = Payload.GetMutablePtr<FHierarchyElementChangedPayload_AddedElement>()->AddedElementViewModel.Pin();
+			
+			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
+			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
+			if(AddedElementViewModel->GetData()->IsA<UHierarchyItem>() || AddedElementViewModel->GetData()->IsA<UHierarchyCategory>())
+			{
+				HierarchyTreeView->RequestTreeRefresh();
+				NavigateToHierarchyElement(AddedElementViewModel);
+			}
+			else if(AddedElementViewModel->GetData()->IsA<UHierarchySection>())
+			{
+				RefreshSectionsView();
+				HierarchyViewModel->SetActiveHierarchySection(StaticCastSharedPtr<FHierarchySectionViewModel>(AddedElementViewModel));
+			}
 
-	AddedItem->RequestRenamePending();
+			AddedElementViewModel->RequestRenamePending();
+		}
+
+		if(Payload.GetScriptStruct() == FHierarchyElementChangedPayload_DeletedElement::StaticStruct())
+		{
+			TSharedPtr<FHierarchyElementViewModel> DeletedElementViewModel = Payload.GetMutablePtr<FHierarchyElementChangedPayload_DeletedElement>()->DeletedElementViewModel.Pin();
+			
+			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
+			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
+			if(DeletedElementViewModel->GetData()->IsA<UHierarchyItem>() || DeletedElementViewModel->GetData()->IsA<UHierarchyCategory>())
+			{
+				HierarchyTreeView->RequestTreeRefresh();
+				NavigateToHierarchyElement(DeletedElementViewModel);
+			}
+			else if(DeletedElementViewModel->GetData()->IsA<UHierarchySection>())
+			{
+				RefreshSectionsView();
+
+				if(HierarchyViewModel->GetActiveHierarchySectionViewModel() == DeletedElementViewModel)
+				{
+					HierarchyViewModel->SetActiveHierarchySection(HierarchyViewModel->GetDefaultHierarchySectionViewModel());
+				}
+			}
+		}
+	}
 }
 
 void SDataHierarchyEditor::OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section)
@@ -1524,7 +1578,15 @@ TSharedRef<SWidget> SDataHierarchyEditor::OnGetCustomAddContent()
 
 					if(ParentViewModel->CanContain(Type).bResult)
 					{
-						ParentViewModel->AddChild(Type, FHierarchyElementIdentity());
+						TSharedPtr<FHierarchyElementViewModel> NewElementViewModel = ParentViewModel->AddChild(Type);
+
+						if(const UHierarchySection* Section = DataHierarchyEditor->HierarchyViewModel->GetActiveHierarchySectionData())
+						{
+							FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = NewElementViewModel->GetDataMutable()->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+							SectionAssociation->Section = Section;
+						}
+
+						NewElementViewModel->SyncViewModelsToData();
 					}
 				});
 				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([ContextObject, Type](const FToolMenuContext& Context)
@@ -1866,6 +1928,26 @@ TOptional<SSearchBox::FSearchResultData> SDataHierarchyEditor::GetSearchResultDa
 	return TOptional<SSearchBox::FSearchResultData>();
 }
 
+void SDataHierarchyEditor::ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const
+{
+	TArray<TSharedPtr<FHierarchyElementViewModel>> EntriesToProcess(TreeView->GetRootItems());
+	while (EntriesToProcess.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> EntryToProcess = EntriesToProcess[0];
+		EntriesToProcess.RemoveAtSwap(0);
+
+		if (EntryToProcess->IsExpandedByDefault())
+		{
+			TreeView->SetItemExpansion(EntryToProcess, true);
+			EntriesToProcess.Append(EntryToProcess->GetFilteredChildren());
+		}
+		else
+		{
+			TreeView->SetItemExpansion(EntryToProcess, false);
+		}
+	}
+}
+
 FReply SDataHierarchyEditor::HandleHierarchyRootDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent) const
 {
 	if(TSharedPtr<FHierarchyDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
@@ -1928,8 +2010,53 @@ FSlateColor SDataHierarchyEditor::GetRootIconColor() const
 	return FLinearColor(0.2f, 0.2f, 0.2f, 0.5f);
 }
 
-void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent,	FProperty* PropertyThatChanged)
+void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
+	const UObject* EditedObject = PropertyChangedEvent.GetObjectBeingEdited(0);
+
+	// We look for the view model corresponding to the edited object.
+	// The object doesn't have to be a hierarchy element, since view models can provide external elements for editing. 
+	if(EditedObject->IsA<UHierarchySection>())
+	{
+		if(SourceRootViewModel.IsValid())
+		{
+			TSharedPtr<FHierarchySectionViewModel>* FoundSourceSectionViewModel = SourceRootViewModel->GetSectionViewModels().FindByPredicate([EditedObject](TSharedPtr<FHierarchySectionViewModel> Candidate)
+				{
+					return Candidate->GetSectionData() == EditedObject;
+				});
+			
+			if(FoundSourceSectionViewModel)
+			{
+				(*FoundSourceSectionViewModel)->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+			}
+		}
+
+		TSharedPtr<FHierarchySectionViewModel>* FoundHierarchySectionViewModel = HierarchyViewModel->GetHierarchyRootViewModel()->GetSectionViewModels().FindByPredicate([EditedObject](TSharedPtr<FHierarchySectionViewModel> Candidate)
+			{
+				return Candidate->GetSectionData() == EditedObject;
+			});
+
+		if(FoundHierarchySectionViewModel)
+		{
+			(*FoundHierarchySectionViewModel)->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+		}
+	}
+	else if(EditedObject->IsA<UHierarchyElement>())
+	{
+		if(SourceRootViewModel.IsValid())
+		{
+			if(TSharedPtr<FHierarchyElementViewModel> FoundSourceViewModel = SourceRootViewModel->FindViewModelForChild(Cast<UHierarchyElement>(PropertyChangedEvent.GetObjectBeingEdited(0)), true))
+			{
+				FoundSourceViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+			}
+		}
+		
+		if(TSharedPtr<FHierarchyElementViewModel> FoundHierarchyViewModel = HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForChild(Cast<UHierarchyElement>(PropertyChangedEvent.GetObjectBeingEdited(0)), true))
+		{
+			FoundHierarchyViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+		}
+	}
+	
 	HierarchyViewModel->OnHierarchyPropertiesChanged().Broadcast();
 }
 

@@ -361,6 +361,14 @@ public:
 	UPROPERTY(config, EditAnywhere, DisplayName="Minimal Emitter", Category = Niagara, meta=(AllowedClasses="/Script/Niagara.NiagaraEmitter"))
 	FSoftObjectPath DefaultEmptyEmitter;
 
+	/** The configuration used in the Niagara Asset Wizard when creating an new Niagara Emitter or adding an emitter to a system. */
+	UPROPERTY(config, EditAnywhere, DisplayName="Emitter Asset Wizard Configuration", Category = Niagara, meta=(AllowedClasses="/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
+	FSoftObjectPath EmitterAssetWizardConfiguration;
+
+	/** The configuration used in the Niagara Asset Wizard when creating a new Niagara System. */
+	UPROPERTY(config, EditAnywhere, DisplayName="System Asset Wizard Configuration", Category = Niagara, meta=(AllowedClasses="/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
+	FSoftObjectPath SystemAssetWizardConfiguration;
+
 	/** Default material to use with new decal renderers. */
 	UPROPERTY(config, EditAnywhere, Category = "Niagara Renderer", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
 	FSoftObjectPath DefaultDecalRendererMaterial;

@@ -279,7 +279,7 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyScriptCateg
 bool FNiagaraHierarchyScriptParameterViewModel::DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const
 {
 	// GetScriptVariable checks the owning graph if it still exists
-	const UNiagaraScriptVariable* ScriptVariable = Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable();
+	const UNiagaraScriptVariable* ScriptVariable = Cast<UNiagaraHierarchyScriptParameter>(GetData())->GetScriptVariable();
 	
 	if(ScriptVariable == nullptr)
 	{

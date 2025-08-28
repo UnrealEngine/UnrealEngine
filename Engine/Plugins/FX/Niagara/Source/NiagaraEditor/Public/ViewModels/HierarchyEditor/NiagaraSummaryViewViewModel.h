@@ -192,13 +192,11 @@ struct FNiagaraFunctionViewModel : public FHierarchyItemViewModel
 	
 	bool IsFromBaseEmitter() const;
 
-	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
-
 	bool IsDynamicInput() const { return bIsDynamicInput; }
 private:	
 	virtual void Initialize() override;
 	virtual void RefreshChildrenDataInternal() override;
-	void RefreshChildrenInputs(bool bClearCache = false) const;
+	void RefreshChildrenInputs(bool bClearCache = false);
 	
 	virtual FString ToString() const override;
 
@@ -206,8 +204,9 @@ private:
 	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	virtual bool CanRenameInternal() override { return false; }
 	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
-	virtual const UHierarchySection* GetSectionInternal() const override;
-	
+
+	virtual bool IsExpandedByDefaultInternal() const override { return false; }
+
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetFunctionCallNode().IsValid(); }
 	
@@ -217,7 +216,6 @@ private:
 private:
 	FDelegateHandle OnScriptAppliedHandle;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
-	TWeakObjectPtr<UHierarchySection> Section;
 	bool bIsDynamicInput = false;
 };
 
@@ -251,7 +249,8 @@ protected:
 	void ClearCache() const;
 
 	void RefreshChildDynamicInputs(bool bClearCache = false);
-	
+
+	virtual bool IsExpandedByDefaultInternal() const override { return false; }
 	virtual FResultWithUserFeedback CanHaveChildren() const override;
 	virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;
 	virtual FResultWithUserFeedback IsEditableByUser() override;
@@ -292,6 +291,7 @@ struct FNiagaraAssignmentInputViewModel : public FHierarchyItemViewModel
 
 	void ClearCache() const;
 protected:
+	virtual bool IsExpandedByDefaultInternal() const override { return false; }
 	virtual FResultWithUserFeedback IsEditableByUser() override;
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
@@ -311,6 +311,7 @@ struct FNiagaraHierarchySummaryCategoryViewModel : public FHierarchyCategoryView
 	bool IsFromBaseEmitter() const;
 	
 protected:
+	virtual bool IsExpandedByDefaultInternal() const override { return false; }
 	virtual FResultWithUserFeedback IsEditableByUser() override;
 	
 	mutable TOptional<bool> IsFromBaseEmitterCache;
@@ -343,21 +344,18 @@ struct FNiagaraHierarchyRendererViewModel : public FHierarchyItemViewModel
 
 	UNiagaraRendererProperties* GetRendererProperties() const;
 
-	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
-
 	bool IsFromBaseEmitter() const;
 protected:
 	virtual void RefreshChildrenDataInternal() override;
+
+	virtual bool IsExpandedByDefaultInternal() const override { return false; }
 	
 	virtual FResultWithUserFeedback IsEditableByUser() override;
 	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetRendererProperties() != nullptr;}
-
-	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
@@ -370,19 +368,16 @@ struct FNiagaraHierarchyEmitterPropertiesViewModel : public FHierarchyItemViewMo
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
 
-	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
-
 	bool IsFromBaseEmitter() const;
-protected:	
+protected:
+	virtual bool IsExpandedByDefaultInternal() const override { return false; }
+
 	virtual FResultWithUserFeedback IsEditableByUser() override;
 	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return true; }
-
-	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
@@ -396,8 +391,6 @@ struct FNiagaraHierarchyEventHandlerViewModel : public FHierarchyItemViewModel
 
 	FNiagaraEventScriptProperties* GetEventScriptProperties() const;
 
-	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
-
 	bool IsFromBaseEmitter() const;
 protected:
 	virtual void RefreshChildrenDataInternal() override;
@@ -407,10 +400,7 @@ protected:
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
-
-	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
@@ -446,9 +436,7 @@ struct FNiagaraHierarchySimStageViewModel : public FHierarchyItemViewModel
 	virtual bool CanRenameInternal() override { return false; }
 
 	UNiagaraSimulationStageBase* GetSimStage() const;
-
-	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
-
+	
 	bool IsFromBaseEmitter() const;
 protected:
 	virtual void RefreshChildrenDataInternal() override;
@@ -458,10 +446,7 @@ protected:
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
-
-	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 

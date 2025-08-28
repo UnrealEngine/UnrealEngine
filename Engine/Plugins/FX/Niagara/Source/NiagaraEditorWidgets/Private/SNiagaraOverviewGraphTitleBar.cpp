@@ -8,6 +8,7 @@
 #include "ViewModels/NiagaraOverviewGraphViewModel.h"
 #include "SNiagaraScalabilityPreviewSettings.h"
 #include "SNiagaraSystemEffectTypeBar.h"
+#include "UserAssetTagEditorUtilities.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 
@@ -180,12 +181,9 @@ FText SNiagaraOverviewGraphTitleBar::GetSystemSubheaderText() const
 			{
 				if (FVersionedNiagaraEmitterData* ParentData = EmitterData->GetParent().GetEmitterData())
 				{
-					bool bIsDeprecatedAsset = EmitterData->GetParent().Emitter->AssetTags.ContainsByPredicate([](const FNiagaraAssetTagDefinitionReference& AssetTagDefinitionReferenceCandidate)
-					{
-						return AssetTagDefinitionReferenceCandidate.GetTagDefinitionReferenceGuid() == INiagaraModule::Get().DeprecatedTagDefinition.TagGuid;
-					});
+					bool bHasDeprecatedParentAsset = UE::UserAssetTags::HasUserAssetTag(EmitterData->GetParent().Emitter, "Deprecated");
 					
-					if (bIsDeprecatedAsset || ParentData->bDeprecated)
+					if (bHasDeprecatedParentAsset || ParentData->bDeprecated)
 					{
 						DeprecatedEmitterNames.Add(FText::FromName(EmitterModel->GetName()));
 					}
@@ -302,10 +300,8 @@ bool SNiagaraOverviewGraphTitleBar::IsUsingDeprecatedEmitter() const
 			{
 				if(FVersionedNiagaraEmitterData* ParentData = EmitterData->GetParent().GetEmitterData())
 				{
-					return ParentData->bDeprecated || EmitterData->GetParent().Emitter->AssetTags.ContainsByPredicate([](const FNiagaraAssetTagDefinitionReference& AssetTagDefinitionReferenceCandidate)
-					{
-						return AssetTagDefinitionReferenceCandidate.GetTagDefinitionReferenceGuid() == INiagaraModule::Get().DeprecatedTagDefinition.TagGuid;
-					});
+					bool bHasDeprecatedParentAsset = UE::UserAssetTags::HasUserAssetTag(EmitterData->GetParent().Emitter, "Deprecated");
+					return ParentData->bDeprecated || bHasDeprecatedParentAsset;
 				}
 			}
 		}

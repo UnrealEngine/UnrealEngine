@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "NiagaraSettings.h"
+
 #include "Factories/Factory.h"
+#include "NiagaraSettings.h"
+#include "FrontendFilterBase.h"
 
 #include "NiagaraEmitterFactoryNew.generated.h"
-
 
 /** A factory for niagara emitter assets. */
 UCLASS(hidecategories = Object, MinimalAPI)
@@ -13,7 +14,7 @@ class UNiagaraEmitterFactoryNew : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
-	UNiagaraEmitter* EmitterToCopy;
+	TWeakObjectPtr<UNiagaraEmitter> EmitterToCopy;
 	bool bUseInheritance;
 	bool bAddDefaultModulesAndRenderersToEmptyEmitter;
 
@@ -24,6 +25,12 @@ class UNiagaraEmitterFactoryNew : public UFactory
 
 public:
 	NIAGARAEDITOR_API static void InitializeEmitter(UNiagaraEmitter* NewEmitter, bool bAddDefaultModulesAndRenderers);
+
+private:
+	bool OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const;
+	void OnExtendAddFilterMenu(UToolMenu* ToolMenu) const;
+	TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;
+
 };
 
 

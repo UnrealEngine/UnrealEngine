@@ -631,15 +631,6 @@ void UNiagaraEmitter::PostLoad()
 		{
 			bIsInheritable = false;
 		}
-
-		if(CurrentTemplateSpecification == ENiagaraScriptTemplateSpecification::Template)
-		{			
-			AssetTags.AddUnique(INiagaraModule::TemplateTagDefinition);
-		}
-		else if(CurrentTemplateSpecification == ENiagaraScriptTemplateSpecification::Behavior)
-		{
-			AssetTags.AddUnique(INiagaraModule::LearningContentTagDefinition);
-		}
 	}
 	
 	if (MessageKeyToMessageMap_DEPRECATED.IsEmpty() == false)
@@ -658,6 +649,12 @@ void UNiagaraEmitter::PostLoad()
 	}
 #endif
 
+#if WITH_EDITORONLY_DATA	
+	if(NiagaraVer < FNiagaraCustomVersion::Type::UserAssetTagStorageInMetaData && AssetTags_DEPRECATED.Num() > 0)
+	{
+		INiagaraModule::Get().GetEditorOnlyDataUtilities().MoveUserAssetTagsToMetaData(this);
+	}
+#endif
 	const int32 UE5MainVer = GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
 	for (FVersionedNiagaraEmitterData& Data : VersionData)
@@ -1049,11 +1046,6 @@ void UNiagaraEmitter::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 	Context.AddTag(NiagaraModule.GetEditorOnlyDataUtilities().CreateClassUsageAssetRegistryTag(this));
 
-	// Asset Library Tags
-	for(const FNiagaraAssetTagDefinitionReference& Tag : AssetTags)
-	{
-		Tag.AddTagToAssetRegistryTags(Context);
-	}
 #endif
 	Super::GetAssetRegistryTags(Context);
 }

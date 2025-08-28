@@ -99,7 +99,7 @@ struct FNiagaraHierarchyScriptCategoryViewModel : public FHierarchyCategoryViewM
 
 protected:
 	// We don't sort anything to allow free authoring of UI
-	virtual void SortChildrenData() const override {}
+	virtual void SortChildrenData() override {}
 	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
 };
 
@@ -129,7 +129,7 @@ struct FNiagaraHierarchyScriptRootViewModel : public FHierarchyRootViewModel
 
 protected:
 	// We don't sort anything to allow free authoring of UI
-	virtual void SortChildrenData() const override { }
+	virtual void SortChildrenData() override { }
 };
 
 #undef UE_API
