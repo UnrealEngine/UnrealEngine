@@ -114,6 +114,9 @@ private:
 	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> SyncPolicy;
 	//~ End GC by AddReferencedObjects
 
+	/** Custom resolution to use on capture side */
+	FIntPoint CustomResolution = FIntPoint::ZeroValue;
+
 	/** Used to restart media capture in the case it falls in error */
 	bool bWasCaptureStarted = false;
 
