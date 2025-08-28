@@ -165,17 +165,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("min-width", "30px")
             .style("max-width", "30px");
 
-        // Second Column Header; (0, 1) - this sits on top of step name; guarantee the width of step name TH.
-        theaderrow.append("th")
-            .style("position", "sticky")
-            .style("z-index", "6")
-            .style("top", "0")
-            .style("left", "30px")
-            .style("background-color", modeColors.background)
-            .style("width", "320px")
-            .style("min-width", "320px")
-            .style("max-width", "320px");
-
         scaffold.current = { wrapper, table, thead, theaderrow, tbody, tooltip };
 
         return () => {
@@ -186,6 +175,59 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
     // Dependency array use effect for stepOutcomeTable data.
     useEffect(() => {
         if (!containerRef.current || !scaffold.current) return;
+
+        // Second Column Header; (0, 1) - used to display refresh time - this sits on top of step name; guarantee the width of step name TH.
+        scaffold.current.theaderrow
+            .selectAll("th.refresh-header")
+            .data([handler.lastRefreshDate])
+            .join("th")
+            .attr("class", "refresh-header")
+            .style("position", "sticky")
+            .style("z-index", "6")
+            .style("top", "0")
+            .style("left", "30px")
+            .style("background-color", modeColors.background)
+            .style("width", "320px")
+            .style("min-width", "320px")
+            .style("max-width", "320px")
+            .style("cursor", "pointer")
+            .text(d =>
+                d
+                    ? `Last Refresh: ${d.toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                        timeZoneName: 'short'
+                    })}`
+                    : ""
+            )
+            .on("mouseover", function (_event, _d) {
+                d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
+                const totalSeconds = Math.floor(handler.refreshTime / 1000);
+                const minutes = Math.floor(totalSeconds / 60);
+                const seconds = totalSeconds % 60;
+                const formatted = `${minutes}m ${seconds}s`;
+
+                const tooltipContent = document.createElement("div");
+                tooltipContent.style.paddingLeft = "4px";
+
+                const refreshRateDiv = document.createElement("div");
+                refreshRateDiv.innerHTML = `<strong>Refresh Rate:</strong><p class="${tooltipClasses.tooltipLine}">${formatted}</p><p>Click to refresh.</p>`;
+                tooltipContent.appendChild(refreshRateDiv);
+
+                attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
+            })
+            .on("mouseout", function () {
+                scaffold.current!.tooltip.style("opacity", 0);
+                d3.select(this).style("background-color", modeColors.content);
+            })
+            .on("click", (_event, _d) => {
+                if (handler.isInFullDataRefresh || handler.isInIncrementalDataRefresh) {
+                    return;
+                }
+
+                handler.poll();
+            });
 
         // Add all columns to the header row; these will be the changelists.
         scaffold.current.theaderrow.selectAll("th.col")
@@ -378,10 +420,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("background-color", d => getCellStyle(d).bgColor)
                 .style("display", "inline-block")
                 .style("text-align", "center")
-                .on("click", (event, d) => {
+                .on("click", (_event, d) => {
                     onCellClick?.(d);
                 })
-                .on("mouseover", function (event, d) {
+                .on("mouseover", function (_event, d) {
                     if (!d) return;
                     const entry = d as unknown as StepOutcomeTableEntry;
                     const tooltipContent = document.createElement("div");
@@ -445,6 +487,14 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         gridTemplateRows: 'auto',
         gridTemplateColumns: '1fr auto',
     };
+
+    // Binding to the reference of the StepOutcomeTableData is by design. Once we have performed the initial load, we want to snap to the right side.
+    // After the user regains control and can horizontally scroll, we do *not* want to snap to right anymore.
+    useEffect(() => {
+        if (containerRef.current) {
+            containerRef.current.scrollLeft = containerRef.current.scrollWidth;
+        }
+    }, [handler.StepOutcomeTableData]);
 
     return (
         <div style={gridStyle}>

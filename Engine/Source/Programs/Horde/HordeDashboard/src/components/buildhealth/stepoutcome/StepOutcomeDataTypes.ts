@@ -234,6 +234,7 @@ export class StepOutcomeTable {
             });
             return;
         }
+        
         this.dataCount++;
         this.tableEntries[insertionRow][insertionCol] = tableEntry;
     }

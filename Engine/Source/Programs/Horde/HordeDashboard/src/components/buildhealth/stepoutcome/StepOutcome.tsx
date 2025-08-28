@@ -172,7 +172,7 @@ const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ h
                         </Stack>
                     ) : (
                         <Text style={{ display: "block", paddingTop: 16, textAlign: "center" }}>
-                            {!handler.isInitialRefresh ? (
+                            {!handler.isInitialRefresh && !handler.isInFullDataRefresh && !handler.isInIncrementalDataRefresh ? (
                                 <>
                                     No results were found with the currently selected filters:
                                     <br />

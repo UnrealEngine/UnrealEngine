@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable, runInAction } from "mobx";
-import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TemplateRefData, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
 import LZString from "lz-string"
-import { useQuery } from "horde/base/utilities/hooks";
 
 // #region -- Options Utilities & Data Types --
 
@@ -52,6 +51,9 @@ export const JobHistoryTimeSpans: TimeSpan[] = [
     },
     {
         text: "Past 1 Week", key: "time_1_week", minutes: 60 * 24 * 7
+    },
+        {
+        text: "Past 2 Weeks", key: "time_2_week2", minutes: 60 * 24 * 7 * 2
     },
     {
         text: "Past 1 Month", key: "time_1_month", minutes: 60 * 24 * 31

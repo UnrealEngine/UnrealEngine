@@ -95,6 +95,9 @@ export class StepOutcomeDataHandler extends PollBase {
     // #region -- Private Members -- 
 
     @observable
+    private internalLastRefreshDate?: Date;
+
+    @observable
     private intialRefresh = true;
     @observable
     private activeRefresh: boolean = false;
@@ -216,6 +219,7 @@ export class StepOutcomeDataHandler extends PollBase {
         runInAction(() => {
             this.activeRefresh = false;
             this.intialRefresh = false;
+            this.internalLastRefreshDate = new Date();
         });
 
         return Promise.resolve();
@@ -241,6 +245,15 @@ export class StepOutcomeDataHandler extends PollBase {
     // #endregion -- Interface --
 
     // #region -- Public API  --
+
+    /**
+     * Gets the last refresh date.
+     * @return The last refresh date, if a refresh has occurred. 
+     */
+    @computed
+    get lastRefreshDate(): Date | undefined {
+        return this.internalLastRefreshDate;
+    }
 
     /**
      * Gets whether the handler has yet to initiate the initial refresh.
@@ -286,6 +299,14 @@ export class StepOutcomeDataHandler extends PollBase {
         this.activeFilter = filter;
         this.intialRefresh = true;
         this.poll();
+    }
+
+    /**
+     * Gets the current refresh cadence of the data handler.
+     * @returns The handler refresh cadence in ms.
+     */
+    get refreshTime(): number {
+        return this.pollTime;
     }
 
     /**
