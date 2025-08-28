@@ -31,6 +31,7 @@ public:
 
 	UE_API virtual TArray<FString> GetSupportedFormats() const override;
 	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	UE_API virtual EInterchangeTranslatorType GetTranslatorType() const override;
 
 	/**
 	 * Translate the associated source data into a node hold by the specified nodes container.
