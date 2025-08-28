@@ -335,7 +335,10 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> 
 	}
 #endif
 	Path = Property->GetFName();
-	Path += TypeNameBuilder.ToArray();
+	for (const UE::FPropertyTypeNameNode& Node : TypeNameBuilder)
+	{
+		Path += Node.Name;
+	}
 }
 
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& NodeID)
