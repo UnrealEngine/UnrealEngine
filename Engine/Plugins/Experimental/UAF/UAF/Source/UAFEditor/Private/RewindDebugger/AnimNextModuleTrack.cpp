@@ -214,25 +214,32 @@ bool FAnimNextModuleTrack::UpdateInternal()
 
 bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 {
+	if (InstanceId == RewindDebugger::FObjectId::InvalidId)
+	{
+		return false;
+	}
+
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-		const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
-
-		if (InstanceId != 0)
+		const FObjectInfo* AssetInfo = nullptr;
 		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+
+			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+			const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
+
 			if (const FDataInterfaceData* ModuleData = AnimNextProvider->GetDataInterfaceData(InstanceId))
 			{
-				const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(ModuleData->AssetId);
-				if (!EnumHasAnyFlags(AssetInfo.Flags, EObjectInfoFlags::TransientObject))
-				{
-					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetInfo.PathName);
-					return true;
-				}
+				AssetInfo = &GameplayProvider->GetObjectInfo(ModuleData->AssetId);
 			}
+		}
+
+		if (AssetInfo
+			&& !EnumHasAnyFlags(AssetInfo->Flags, EObjectInfoFlags::TransientObject))
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetInfo->PathName);
+			return true;
 		}
 	}
 	return false;
