@@ -169,20 +169,61 @@ void UInputRouter::HandleCapturedKeyboardInput(const FInputDeviceState& Input)
 		return;
 	}
 
-	FInputCaptureUpdate Result =
+	// Perform Capture Stealing if needed
+	bool bStoleCapture = false;
+	if (ActiveKeyboardCapture->AllowsCaptureStealing())
+	{
+		TArray<FInputCaptureRequest> CaptureRequests;
+		ActiveInputBehaviors->CollectWantsCapture(Input, CaptureRequests);
+
+		if (!CaptureRequests.IsEmpty())
+		{
+			CaptureRequests.StableSort();
+
+			const FInputCaptureRequest& TopRequest = CaptureRequests[0];
+			UInputBehavior* const TopCapture = TopRequest.Source;
+
+			if (TopCapture != ActiveKeyboardCapture)
+			{
+				if (TopCapture->GetPriority() < ActiveKeyboardCapture->GetPriority())
+				{
+					ActiveKeyboardCapture->ForceEndCapture(ActiveKeyboardCaptureData);
+
+					ActiveKeyboardCapture = nullptr;
+					ActiveKeyboardCaptureOwner = nullptr;
+					ActiveKeyboardCaptureData = FInputCaptureData();
+
+					FInputCaptureUpdate Result = TopRequest.Source->BeginCapture(Input, EInputCaptureSide::Left);
+					if (Result.State == EInputCaptureState::Begin)
+					{
+						ActiveKeyboardCapture = Result.Source;
+						ActiveKeyboardCaptureOwner = TopRequest.Owner;
+						ActiveKeyboardCaptureData = Result.Data;
+					}
+
+					bStoleCapture = true;
+				}
+			}
+		}
+	}
+
+	if (!bStoleCapture)
+	{
+		FInputCaptureUpdate Result =
 		ActiveKeyboardCapture->UpdateCapture(Input, ActiveKeyboardCaptureData);
 
-	if (Result.State == EInputCaptureState::End)
-	{
-		ActiveKeyboardCapture = nullptr;
-		ActiveKeyboardCaptureOwner = nullptr;
-		ActiveKeyboardCaptureData = FInputCaptureData();
+		if (Result.State == EInputCaptureState::End)
+		{
+			ActiveKeyboardCapture = nullptr;
+			ActiveKeyboardCaptureOwner = nullptr;
+			ActiveKeyboardCaptureData = FInputCaptureData();
+		}
+		else if (Result.State != EInputCaptureState::Continue)
+		{
+			TransactionsAPI->DisplayMessage(LOCTEXT("HandleCapturedKeyboardInputMessage", "UInteractiveToolManager::HandleCapturedKeyboardInput - unexpected capture state!"), EToolMessageLevel::Internal);
+		}
 	}
-	else if (Result.State != EInputCaptureState::Continue)
-	{
-		TransactionsAPI->DisplayMessage(LOCTEXT("HandleCapturedKeyboardInputMessage", "UInteractiveToolManager::HandleCapturedKeyboardInput - unexpected capture state!"), EToolMessageLevel::Internal);
-	}
-
+	
 	if (bAutoInvalidateOnCapture)
 	{
 		TransactionsAPI->PostInvalidation();
@@ -286,22 +327,63 @@ void UInputRouter::HandleCapturedMouseInput(const FInputDeviceState& Input)
 		return;
 	}
 
+	// Perform Capture Stealing if needed
+	bool bStoleCapture = false;
+	if (ActiveLeftCapture->AllowsCaptureStealing())
+	{
+		TArray<FInputCaptureRequest> CaptureRequests;
+		ActiveInputBehaviors->CollectWantsCapture(Input, CaptureRequests);
+
+		if (!CaptureRequests.IsEmpty())
+		{
+			CaptureRequests.StableSort();
+
+			const FInputCaptureRequest& TopRequest = CaptureRequests[0];
+			UInputBehavior* const TopCapture = TopRequest.Source;
+
+			if (TopCapture != ActiveLeftCapture)
+			{
+				if (TopCapture->GetPriority() < ActiveLeftCapture->GetPriority())
+				{
+					ActiveLeftCapture->ForceEndCapture(ActiveLeftCaptureData);
+					
+					ActiveLeftCapture = nullptr;
+					ActiveLeftCaptureOwner = nullptr;
+					ActiveLeftCaptureData = FInputCaptureData();
+
+					FInputCaptureUpdate Result = TopRequest.Source->BeginCapture(Input, EInputCaptureSide::Left);
+					if (Result.State == EInputCaptureState::Begin)
+					{
+						ActiveLeftCapture = Result.Source;
+						ActiveLeftCaptureOwner = TopRequest.Owner;
+						ActiveLeftCaptureData = Result.Data;
+					}
+
+					bStoleCapture = true;
+				}
+			}
+		}
+	}
+
 	// have active capture - give it this event
 
-	FInputCaptureUpdate Result =
+	if (!bStoleCapture)
+	{
+		FInputCaptureUpdate Result =
 		ActiveLeftCapture->UpdateCapture(Input, ActiveLeftCaptureData);
 
-	if (Result.State == EInputCaptureState::End)
-	{
-		ActiveLeftCapture = nullptr;
-		ActiveLeftCaptureOwner = nullptr;
-		ActiveLeftCaptureData = FInputCaptureData();
+		if (Result.State == EInputCaptureState::End)
+		{
+			ActiveLeftCapture = nullptr;
+			ActiveLeftCaptureOwner = nullptr;
+			ActiveLeftCaptureData = FInputCaptureData();
+		}
+		else if (Result.State != EInputCaptureState::Continue)
+		{
+			TransactionsAPI->DisplayMessage(LOCTEXT("HandleCapturedMouseInputMessage", "UInteractiveToolManager::HandleCapturedMouseInput - unexpected capture state!"), EToolMessageLevel::Internal);
+		}
 	}
-	else if (Result.State != EInputCaptureState::Continue)
-	{
-		TransactionsAPI->DisplayMessage(LOCTEXT("HandleCapturedMouseInputMessage", "UInteractiveToolManager::HandleCapturedMouseInput - unexpected capture state!"), EToolMessageLevel::Internal);
-	}
-
+	
 	if (bAutoInvalidateOnCapture)
 	{
 		TransactionsAPI->PostInvalidation();

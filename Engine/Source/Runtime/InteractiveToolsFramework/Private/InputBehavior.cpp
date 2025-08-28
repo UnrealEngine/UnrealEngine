@@ -93,3 +93,13 @@ bool UInputBehavior::WantsForceEndCapture()
 {
 	return false;
 }
+
+bool UInputBehavior::AllowsCaptureStealing()
+{
+	return CaptureStealing.IsSet() ? CaptureStealing.Get() : false;
+}
+
+void UInputBehavior::SetAllowsCaptureStealing(TAttribute<bool> InAllowsCaptureStealing)
+{
+	CaptureStealing = InAllowsCaptureStealing;
+}
