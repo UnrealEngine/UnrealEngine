@@ -11,6 +11,14 @@
 
 #include "Catch2Includes.h"
 
+static void TrashPackage(UPackage* const Package)
+{
+	// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
+	const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
+	Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	Package->SetFlags(RF_Transient);
+}
+
 TEST_CASE("UPackage.SetPackageFlagsTo")
 {
 	SECTION("Commit")
@@ -407,10 +415,7 @@ TEST_CASE("UPackage.AsyncLoading")
 		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 		REQUIRE(Package);
 			
-		// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
-		const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-		Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-		Package->SetFlags(RF_Transient);
+		TrashPackage(Package);
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -453,10 +458,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(Package);
 			
-			// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
-			const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-			Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-			Package->SetFlags(RF_Transient);
+			TrashPackage(Package);
 
 			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(ReloadedPackage);
@@ -478,10 +480,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			UPackage* const FoundPackage = FindObject<UPackage>(nullptr, *Name);
 			REQUIRE(Package == FoundPackage);
 			
-			// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
-			const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-			Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-			Package->SetFlags(RF_Transient);
+			TrashPackage(Package);
 
 			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(ReloadedPackage);
@@ -542,11 +541,8 @@ TEST_CASE("UPackage.AsyncLoading")
 			{
 				UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(Package);
-			
-				// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
-				const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-				Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-				Package->SetFlags(RF_Transient);
+
+				TrashPackage(Package);
 
 				UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(ReloadedPackage);
@@ -577,5 +573,99 @@ TEST_CASE("UPackage.AsyncLoading")
 			
 			REQUIRE(FindObject<UPackage>(nullptr, *Name2) != nullptr);
 		});
+	}
+
+	SECTION("Load With Custom Name")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FName CustomName("Wowwee");
+
+			FLoadPackageAsyncDelegate Delegate;
+
+			Delegate.BindLambda([&](const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Result)
+			{
+				REQUIRE(EAsyncLoadingResult::Succeeded == Result);
+				REQUIRE(Package->GetFName() == Name);
+				REQUIRE(CustomName == Name);
+			});
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
+		});
+	}
+
+	SECTION("Trash And Load With Custom Name")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		bool bHit = false;
+
+		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+		REQUIRE(Package);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			TrashPackage(Package);
+
+			FName CustomName("Wowwee");
+
+			FLoadPackageAsyncDelegate Delegate;
+
+			Delegate.BindLambda([&](const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Result)
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(EAsyncLoadingResult::Succeeded == Result);
+				REQUIRE(Package->GetFName() == Name);
+				REQUIRE(CustomName == Name);
+				bHit = true;
+			});
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
+		});
+
+		REQUIRE(bHit);
+	}
+
+	SECTION("First Time Load Package, Second Time Don't")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		bool bHit = false;
+
+		bool bFirst = true;
+
+		FName CustomName("Wowwee");
+
+		FLoadPackageAsyncDelegate Delegate;
+
+		Delegate.BindLambda([&](const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Result)
+		{
+			REQUIRE(!AutoRTFM::IsTransactional());
+			REQUIRE(EAsyncLoadingResult::Succeeded == Result);
+			REQUIRE(Package->GetFName() == Name);
+			REQUIRE(CustomName == Name);
+			bHit = true;
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			if (!bFirst)
+			{
+				return;
+			}
+
+			AutoRTFM::OnComplete([&] { bFirst = false; });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
+		});
+
+		FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
+
+		REQUIRE(bHit);
 	}
 }
