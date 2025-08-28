@@ -9,6 +9,19 @@ DEFINE_LOG_CATEGORY(LogAppleController);
 
 #define APPLE_CONTROLLER_DEBUG 0
 
+namespace
+{
+	// Controller Type Strings
+	static const FName UnassignedControllerTypeName = TEXT("Unassigned");
+	static const FName SiriRemoteControllerTypeName = TEXT("SiriRemote");
+	static const FName ExtendedGamepadControllerTypeName = TEXT("ExtendedGamepad");
+	static const FName XboxControllerTypeName = TEXT("Xbox Wireless Controller");
+	static const FName DualShockControllerTypeName = TEXT("PS4 Wireless Controller");
+	static const FName DualSenseControllerTypeName = TEXT("PS5 Wireless Controller");
+}
+
+FString FAppleControllerInterface::HardwareDeviceIdentifier_DefaultGamepad;
+
 TSharedRef< FAppleControllerInterface > FAppleControllerInterface::Create(  const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 {
 	return MakeShareable( new FAppleControllerInterface( InMessageHandler ) );
@@ -53,6 +66,8 @@ FAppleControllerInterface::FAppleControllerInterface( const TSharedRef< FGeneric
 		   [GCController startWirelessControllerDiscoveryWithCompletionHandler:^{ }];
 		});
 	}
+
+	HardwareDeviceIdentifier_DefaultGamepad = TEXT("Gamepad");
 }
 
 void FAppleControllerInterface::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
@@ -149,6 +164,33 @@ void FAppleControllerInterface::SetControllerType(uint32 ControllerIndex)
         Controllers[ControllerIndex].ControllerType = ControllerType::Unassigned;
         UE_LOG(LogAppleController, Warning, TEXT("Controller type is not recognized"));
     }
+}
+
+FName FAppleControllerInterface::GetControllerTypeName(const ControllerType InControllerType)
+{
+	FName ControllerTypeName = UnassignedControllerTypeName;
+	switch (InControllerType)
+	{
+		case ControllerType::SiriRemote:
+			ControllerTypeName = SiriRemoteControllerTypeName;
+			break;
+		case ControllerType::ExtendedGamepad:
+			ControllerTypeName = ExtendedGamepadControllerTypeName;
+			break;
+		case ControllerType::XboxGamepad:
+			ControllerTypeName = XboxControllerTypeName;
+			break;
+		case ControllerType::DualShockGamepad:
+			ControllerTypeName = DualShockControllerTypeName;
+			break;
+		case ControllerType::DualSenseGamepad:
+			ControllerTypeName = DualSenseControllerTypeName;
+			break;
+		default:
+			break;
+	}
+
+	return ControllerTypeName;
 }
 
 void FAppleControllerInterface::SetCurrentController(GCController* Controller)
@@ -271,6 +313,14 @@ void FAppleControllerInterface::SendControllerEvents()
 			continue;
 		}
 
+		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+		FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(Controller.PlayerIndex);
+		FInputDeviceId DeviceId = DeviceMapper.GetPrimaryInputDeviceForUser(UserId);
+		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
+		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultGamepad.
+		// TODO: Future improvement is needed to acquire them by values in the iOS input device info.
+		FInputDeviceScope InputScope(nullptr, GetControllerTypeName(Controller.ControllerType), DeviceId.GetId(), HardwareDeviceIdentifier_DefaultGamepad);
+		
 		HandleButtonGamepad(FGamepadKeyNames::FaceButtonBottom, i);
 		HandleButtonGamepad(FGamepadKeyNames::FaceButtonLeft, i);
 		HandleButtonGamepad(FGamepadKeyNames::FaceButtonRight, i);

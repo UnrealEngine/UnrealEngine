@@ -94,6 +94,7 @@ public:
 
 	const ControllerType GetControllerType(uint32 ControllerIndex);
     void SetControllerType(uint32 ControllerIndex);
+	FName GetControllerTypeName(const ControllerType InControllerType);
     
     GCControllerButtonInput* GetGCControllerButton(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
     
@@ -150,4 +151,6 @@ protected:
 	
 	// should we allow controllers to send input
 	bool bAllowControllers;
+
+	static FString HardwareDeviceIdentifier_DefaultGamepad;
 };

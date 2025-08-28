@@ -142,6 +142,8 @@ static TArray<TouchInput> TouchInputStack;
 static TArray<int32> KeyInputStack;
 
 bool FIOSInputInterface::bKeyboardInhibited = false;
+FName FIOSInputInterface::InputClassName_DefaultMobileTouch;
+FString FIOSInputInterface::HardwareDeviceIdentifier_DefaultMobileTouch;
 
 TSharedRef< FIOSInputInterface > FIOSInputInterface::Create(  const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 {
@@ -245,6 +247,9 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
 #else
     HapticFeedbackSupportLevel = 0;
 #endif
+
+	InputClassName_DefaultMobileTouch = TEXT("DefaultMobileTouch");
+	HardwareDeviceIdentifier_DefaultMobileTouch = TEXT("MobileTouch");
 }
 
 template <EIOSEventType U, EIOSEventType V>
@@ -398,6 +403,11 @@ void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray
     {
         const TouchInput& Touch = InTouchInputStack[i];
         
+		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
+		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultMobileTouch.
+		// TODO: Future improvement is needed to acquire them by values in the iOS input device info.
+		FInputDeviceScope InputScope(nullptr, InputClassName_DefaultMobileTouch, 0, HardwareDeviceIdentifier_DefaultMobileTouch);
+		
         // send input to handler
         if (Touch.Type == TouchBegan)
         {

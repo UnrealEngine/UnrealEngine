@@ -219,4 +219,7 @@ private:
         float ScrollDeltaY;
         bool bHaveMouse;
         static bool bKeyboardInhibited;
+	
+	static FName InputClassName_DefaultMobileTouch;
+	static FString HardwareDeviceIdentifier_DefaultMobileTouch;
 };
