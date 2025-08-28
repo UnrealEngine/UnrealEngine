@@ -243,6 +243,23 @@ void FSlateDrawElement::MakeDebugQuad( FSlateWindowElementList& ElementList, uin
 	Element.Init(ElementList, EElementType::ET_DebugQuad, InLayer, PaintGeometry, ESlateDrawEffect::None);
 }
 
+void FSlateDrawElement::MakeOutline(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, FLinearColor Tint, ESlateDrawEffect InDrawEffects, bool bAntialias, float Thickness)
+{
+	PaintGeometry.CommitTransformsIfUsingLegacyConstructor();
+
+	const FVector2f LocalSize = FVector2f(PaintGeometry.GetLocalSize());
+	TArray<FVector2f> OutlinePoints =
+	{
+		FVector2f::ZeroVector,
+		FVector2f(LocalSize.X, 0.f),
+		FVector2f(LocalSize.X, LocalSize.Y),
+		FVector2f(0.f, LocalSize.Y),
+		FVector2f::ZeroVector
+	};
+
+	MakeLines(ElementList, InLayer, PaintGeometry, MoveTemp(OutlinePoints), InDrawEffects, Tint, bAntialias, Thickness);
+}
+
 FSlateDrawElement& FSlateDrawElement::MakeBoxInternal(
 	FSlateWindowElementList& ElementList,
 	uint32 InLayer,
