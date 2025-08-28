@@ -12,10 +12,6 @@ class UKismetStringLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
-	/** Converts a float value to a string */
-	UE_DEPRECATED(5.0, "This method has been deprecated and will be removed. Please use FString::SanitizeFloat() or LexToSanitzedString instead.")
-	static ENGINE_API FString Conv_FloatToString(float InFloat);
-
 	/** Converts a double value to a string */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (Float)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|String")
 	static ENGINE_API FString Conv_DoubleToString(double InDouble);
@@ -112,10 +108,6 @@ class UKismetStringLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "String To Integer64", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|String")
 	static ENGINE_API int64 Conv_StringToInt64(const FString& InString);
 
-	/** Converts a string to a float value */
-	UE_DEPRECATED(5.0, "This method has been deprecated and will be removed. Please use LexFromString instead.")
-	static ENGINE_API float Conv_StringToFloat(const FString& InString);
-
 	/** Converts a string to a double value */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "String To Float", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|String")
 	static ENGINE_API double Conv_StringToDouble(const FString& InString);
@@ -139,17 +131,6 @@ class UKismetStringLibrary : public UBlueprintFunctionLibrary
 	/** Convert String Back To Color. IsValid indicates whether or not the string could be successfully converted. */
 	UFUNCTION(BlueprintPure, meta=(DisplayName = "String To Color", CompactNodeTitle = "->"), Category="Utilities|String")
 	static ENGINE_API void Conv_StringToColor(const FString& InString, FLinearColor& OutConvertedColor, bool& OutIsValid);
-
-	/** 
-	 * Converts a float->string, create a new string in the form AppendTo+Prefix+InFloat+Suffix
-	 * @param AppendTo - An existing string to use as the start of the conversion string
-	 * @param Prefix - A string to use as a prefix, after the AppendTo string
-	 * @param InFloat - The float value to convert
-	 * @param Suffix - A suffix to append to the end of the conversion string
-	 * @return A new string built from the passed parameters
-	 */
-	UE_DEPRECATED(5.0, "This method has been deprecated and will be removed. Please use FString::Printf instead.")
-	static ENGINE_API FString BuildString_Float(const FString& AppendTo, const FString& Prefix, float InFloat, const FString& Suffix);
 
 	/**
 	 * Converts a double->string, create a new string in the form AppendTo+Prefix+InDouble+Suffix

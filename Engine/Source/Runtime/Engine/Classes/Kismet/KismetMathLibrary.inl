@@ -1409,14 +1409,6 @@ void UKismetMathLibrary::BreakVector(FVector InVec, double& X, double& Y, double
 }
 
 KISMET_MATH_INLINE
-void UKismetMathLibrary::BreakVector3f(FVector3f InVec, float& X, float& Y, float& Z)
-{
-	X = InVec.X;
-	Y = InVec.Y;
-	Z = InVec.Z;
-}
-
-KISMET_MATH_INLINE
 FRotator UKismetMathLibrary::Conv_VectorToRotator(FVector InVec)
 {
 	return InVec.ToOrientationRotator();
@@ -2628,21 +2620,9 @@ bool UKismetMathLibrary::TimespanFromString(FString TimespanString, FTimespan& R
 *****************************************************************************/
 
 KISMET_MATH_INLINE
-float UKismetMathLibrary::Conv_ByteToFloat(uint8 InByte)
-{
-	return (float)InByte;
-}
-
-KISMET_MATH_INLINE
 double UKismetMathLibrary::Conv_ByteToDouble(uint8 InByte)
 {
 	return (double)InByte;
-}
-
-KISMET_MATH_INLINE
-float UKismetMathLibrary::Conv_IntToFloat(int32 InInt)
-{
-	return (float)InInt;
 }
 
 KISMET_MATH_INLINE
@@ -2736,12 +2716,6 @@ uint8 UKismetMathLibrary::Conv_BoolToByte(bool InBool)
 }
 
 KISMET_MATH_INLINE
-float UKismetMathLibrary::Conv_BoolToFloat(bool InBool)
-{
-	return InBool ? 1.0f : 0.0f;
-}
-
-KISMET_MATH_INLINE
 double UKismetMathLibrary::Conv_BoolToDouble(bool InBool)
 {
 	return InBool ? 1.0 : 0.0;
@@ -2790,12 +2764,6 @@ FLinearColor UKismetMathLibrary::Conv_ColorToLinearColor(FColor InColor)
 }
 
 KISMET_MATH_INLINE
-FVector UKismetMathLibrary::Conv_FloatToVector(float InFloat)
-{
-	return FVector(InFloat);
-}
-
-KISMET_MATH_INLINE
 FVector UKismetMathLibrary::Conv_DoubleToVector(double InDouble)
 {
 	return FVector(InDouble);
@@ -2805,12 +2773,6 @@ KISMET_MATH_INLINE
 FVector2D UKismetMathLibrary::Conv_DoubleToVector2D(double InDouble)
 {
 	return FVector2D(InDouble);
-}
-
-KISMET_MATH_INLINE
-FLinearColor UKismetMathLibrary::Conv_FloatToLinearColor(float InFloat)
-{
-	return FLinearColor(InFloat, InFloat, InFloat);
 }
 
 KISMET_MATH_INLINE

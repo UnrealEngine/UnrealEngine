@@ -212,12 +212,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Math|Random", meta=(Weight = "0.5", ScriptMethod = "RandomBoolWithWeight", ScriptMethodMutable))
 	static ENGINE_API bool RandomBoolWithWeightFromStream(const FRandomStream& RandomStream, float Weight);
 
-	UE_DEPRECATED(5.2, "Use RandomBoolWithWeightFromStream taking the FRandomStream as the first argument.")
-	static bool RandomBoolWithWeightFromStream(float Weight, const FRandomStream& RandomStream)
-	{
-		return RandomBoolWithWeightFromStream(RandomStream, Weight);
-	}
-
 	/** Returns the logical complement of the Boolean value (NOT A) */
 	UFUNCTION(BlueprintPure, meta=(DisplayName = "NOT Boolean", CompactNodeTitle = "NOT", Keywords = "! not negate"), Category="Math|Boolean")
 	static UE_INL_API bool Not_PreBool(bool A);
@@ -1310,9 +1304,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	/** Breaks a vector apart into X, Y, Z */
 	UFUNCTION(BlueprintPure, Category="Math|Vector", meta=(NativeBreakFunc))
 	static UE_INL_API void BreakVector(FVector InVec, double& X, double& Y, double& Z);
-
-	UE_DEPRECATED(5.3, "This method has been deprecated and will be removed. Use the double version instead.")
-	static UE_INL_API void BreakVector3f(FVector3f InVec, float& X, float& Y, float& Z);
 
 	/** Converts a vector to LinearColor */
 	UFUNCTION(BlueprintPure, meta=(DisplayName = "To LinearColor (Vector)", CompactNodeTitle = "->", ScriptMethod = "LinearColor", Keywords="cast convert", BlueprintAutocast), Category="Math|Conversions")
@@ -3085,10 +3076,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod = "SetRandomHue"), Category = "Math|Color")
 	static UE_INL_API void LinearColor_SetRandomHue(UPARAM(ref) FLinearColor& InOutColor);
 
-	/** Converts a float into a LinearColor, where each element is a float */
-	UE_DEPRECATED(5.2, "This method has been deprecated and will be removed. Use the double version instead.")
-	static UE_INL_API FLinearColor Conv_FloatToLinearColor(float InFloat);
-
 	/** Converts a float into a LinearColor, where each RGB element is that float */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To LinearColor (Float)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static UE_INL_API FLinearColor Conv_DoubleToLinearColor(double InDouble);
@@ -3596,16 +3583,8 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	// -- Begin K2 utilities
 
 	/** Converts a byte to a float */
-	UE_DEPRECATED(5.2, "This method has been deprecated and will be removed. Use the double version instead.")
-	static UE_INL_API float Conv_ByteToFloat(uint8 InByte);
-
-	/** Converts a byte to a float */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Float (Byte)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static UE_INL_API double Conv_ByteToDouble(uint8 InByte);
-
-	/** Converts an integer to a float */
-	UE_DEPRECATED(5.2, "This method has been deprecated and will be removed. Use the double version instead.")
-	static UE_INL_API float Conv_IntToFloat(int32 InInt);
 
 	/** Converts an integer to a float */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Float (Integer)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
@@ -3663,10 +3642,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta=(DisplayName = "To Integer (Boolean)", CompactNodeTitle = "->", Keywords="cast convert", BlueprintAutocast), Category="Math|Conversions")
 	static UE_INL_API int32 Conv_BoolToInt(bool InBool);
 
-	/** Converts a bool to a float (0.0f or 1.0f) */
-	UE_DEPRECATED(5.2, "This method has been deprecated and will be removed. Use the double version instead.")
-	static UE_INL_API float Conv_BoolToFloat(bool InBool);
-
 	/** Converts a bool to a float (0.0 or 1.0) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Float (Boolean)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static UE_INL_API double Conv_BoolToDouble(bool InBool);
@@ -3694,10 +3669,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	/** Converts an IntVector2 to a vector2D */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Vector2D (IntVector2)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static UE_INL_API FVector2D Conv_IntVector2ToVector2D(const FIntVector2& InIntVector2);
-
-	/** Converts a float into a vector, where each element is that float */
-	UE_DEPRECATED(5.2, "This method has been deprecated and will be removed. Use the double version instead.")
-	static UE_INL_API FVector Conv_FloatToVector(float InFloat);
 
 	/** Converts a double into a vector, where each element is that float */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Vector (Float)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
@@ -4193,21 +4164,9 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomInt", ScriptMethodMutable))
 	static ENGINE_API int32 RandomIntegerFromStream(const FRandomStream& Stream, int32 Max);
 
-	UE_DEPRECATED(5.2, "Use RandomIntegerFromStream taking the FRandomStream as the first argument.")
-	static int32 RandomIntegerFromStream(int32 Max, const FRandomStream& Stream)
-	{
-		return RandomIntegerFromStream(Stream, Max);
-	}
-
 	/** Return a random integer between Min and Max (>= Min and <= Max) */
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomIntInRange", ScriptMethodMutable))
 	static ENGINE_API int32 RandomIntegerInRangeFromStream(const FRandomStream& Stream, int32 Min, int32 Max);
-
-	UE_DEPRECATED(5.2, "Use RandomIntegerInRangeFromStream taking the FRandomStream as the first argument.")
-	static int32 RandomIntegerInRangeFromStream(int32 Min, int32 Max, const FRandomStream& Stream)
-	{
-		return RandomIntegerInRangeFromStream(Stream, Min, Max);
-	}
 
 	/** Returns a random bool */
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomBool", ScriptMethodMutable))
@@ -4221,12 +4180,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomFloatInRange", ScriptMethodMutable))
 	static ENGINE_API float RandomFloatInRangeFromStream(const FRandomStream& Stream, float Min, float Max);
 
-	UE_DEPRECATED(5.2, "Use RandomFloatInRangeFromStream taking the FRandomStream as the first argument.")
-	static float RandomFloatInRangeFromStream(float Min, float Max, const FRandomStream& Stream)
-	{
-		return RandomFloatInRangeFromStream(Stream, Min, Max);
-	}
-
 	/** Returns a random vector with length of 1.0 */
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomUnitVector", ScriptMethodMutable))
 	static ENGINE_API FVector RandomUnitVectorFromStream(const FRandomStream& Stream);
@@ -4235,31 +4188,13 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomPointInBoundedBox", ScriptMethodMutable))
 	static ENGINE_API FVector RandomPointInBoundingBoxFromStream(const FRandomStream& Stream, const FVector Center, const FVector HalfSize);
 
-	UE_DEPRECATED(5.2, "Use RandomPointInBoundingBoxFromStream taking the FRandomStream as the first argument.")
-	static FVector RandomPointInBoundingBoxFromStream(const FVector Center, const FVector HalfSize, const FRandomStream& Stream)
-	{
-		return RandomPointInBoundingBoxFromStream(Stream, Center, HalfSize);
-	}
-
 	/** Returns a random point within the specified bounding box. */
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(DisplayName="Random Point In Bounding Box From Stream (Box)"), meta=(ScriptMethod="RandomPointInBox", ScriptMethodMutable))
 	static ENGINE_API FVector RandomPointInBoundingBoxFromStream_Box(const FRandomStream& Stream, const FBox Box);
 
-	UE_DEPRECATED(5.2, "Use RandomPointInBoundingBoxFromStream_Box taking the FRandomStream as the first argument.")
-	static FVector RandomPointInBoundingBoxFromStream_Box(const FBox Box, const FRandomStream& Stream)
-	{
-		return RandomPointInBoundingBoxFromStream_Box(Stream, Box);
-	}
-
 	/** Create a random rotation */
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta=(ScriptMethod="RandomRotator", ScriptMethodMutable))
 	static ENGINE_API FRotator RandomRotatorFromStream(const FRandomStream& Stream, bool bRoll);
-
-	UE_DEPRECATED(5.2, "Use RandomRotatorFromStream taking the FRandomStream as the first argument.")
-	static FRotator RandomRotatorFromStream(bool bRoll, const FRandomStream& Stream)
-	{
-		return RandomRotatorFromStream(Stream, bRoll);
-	}
 
 	/** Reset a random stream */
 	UFUNCTION(BlueprintCallable, Category="Math|Random", meta=(ScriptMethod="Reset", ScriptMethodMutable))
@@ -4282,12 +4217,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category="Math|Random", meta = (Keywords = "RandomVector", ScriptMethod = "RandomUnitVectorInConeInRadians", ScriptMethodMutable))
 	static ENGINE_API FVector RandomUnitVectorInConeInRadiansFromStream(const FRandomStream& Stream, const FVector& ConeDir, float ConeHalfAngleInRadians);
 
-	UE_DEPRECATED(5.2, "Use RandomUnitVectorInConeInRadiansFromStream taking the FRandomStream as the first argument.")
-	static FVector RandomUnitVectorInConeInRadiansFromStream(const FVector& ConeDir, float ConeHalfAngleInRadians, const FRandomStream& Stream)
-	{
-		return RandomUnitVectorInConeInRadiansFromStream(Stream, ConeDir, ConeHalfAngleInRadians);
-	}
-
 	/** 
 	 * Returns a random vector with length of 1, within the specified cone, with uniform random distribution.
 	 * @param ConeDir					The base "center" direction of the cone.
@@ -4298,12 +4227,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	static FVector RandomUnitVectorInConeInDegreesFromStream(const FRandomStream& Stream, const FVector& ConeDir, float ConeHalfAngleInDegrees)
 	{
 		return RandomUnitVectorInConeInRadiansFromStream(Stream, ConeDir, FMath::DegreesToRadians(ConeHalfAngleInDegrees));
-	}
-
-	UE_DEPRECATED(5.2, "Use RandomUnitVectorInConeInDegreesFromStream taking the FRandomStream as the first argument.")
-	static FVector RandomUnitVectorInConeInDegreesFromStream(const FVector& ConeDir, float ConeHalfAngleInDegrees, const FRandomStream& Stream)
-	{
-		return RandomUnitVectorInConeInDegreesFromStream(Stream, ConeDir, ConeHalfAngleInDegrees);
 	}
 
 	/**
@@ -4317,12 +4240,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Math|Random", meta = (Keywords = "RandomVector", ScriptMethod = "RandomUnitVectorInEllipticalConeInRadians", ScriptMethodMutable))
 	static ENGINE_API FVector RandomUnitVectorInEllipticalConeInRadiansFromStream(const FRandomStream& Stream, const FVector& ConeDir, float MaxYawInRadians, float MaxPitchInRadians);
 
-	UE_DEPRECATED(5.2, "Use RandomUnitVectorInEllipticalConeInRadiansFromStream taking the FRandomStream as the first argument.")
-	static FVector RandomUnitVectorInEllipticalConeInRadiansFromStream(const FVector& ConeDir, float MaxYawInRadians, float MaxPitchInRadians, const FRandomStream& Stream)
-	{
-		return RandomUnitVectorInEllipticalConeInRadiansFromStream(Stream, ConeDir, MaxYawInRadians, MaxPitchInRadians);
-	}
-
 	/**
 	* Returns a random vector with length of 1, within the specified cone, with uniform random distribution.
 	* The shape of the cone can be modified according to the yaw and pitch angles.
@@ -4335,12 +4252,6 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	static FVector RandomUnitVectorInEllipticalConeInDegreesFromStream(const FRandomStream& Stream, const FVector& ConeDir, float MaxYawInDegrees, float MaxPitchInDegrees)
 	{
 		return RandomUnitVectorInEllipticalConeInRadiansFromStream(Stream, ConeDir, FMath::DegreesToRadians(MaxYawInDegrees), FMath::DegreesToRadians(MaxPitchInDegrees));
-	}
-
-	UE_DEPRECATED(5.2, "Use RandomUnitVectorInEllipticalConeInDegreesFromStream taking the FRandomStream as the first argument.")
-	static FVector RandomUnitVectorInEllipticalConeInDegreesFromStream(const FVector& ConeDir, float MaxYawInDegrees, float MaxPitchInDegrees, const FRandomStream& Stream)
-	{
-		return RandomUnitVectorInEllipticalConeInDegreesFromStream(Stream, ConeDir, MaxYawInDegrees, MaxPitchInDegrees);
 	}
 
 	/**

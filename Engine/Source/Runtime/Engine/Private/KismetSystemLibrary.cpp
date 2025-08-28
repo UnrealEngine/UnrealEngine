@@ -1153,18 +1153,6 @@ void UKismetSystemLibrary::SetBytePropertyByName(UObject* Object, FName Property
 	}
 }
 
-void UKismetSystemLibrary::SetFloatPropertyByName(UObject* Object, FName PropertyName, float Value)
-{
-	if(Object != NULL)
-	{
-		FFloatProperty* FloatProp = FindFProperty<FFloatProperty>(Object->GetClass(), PropertyName);
-		if(FloatProp != NULL)
-		{
-			FloatProp->SetPropertyValue_InContainer(Object, Value);
-		}		
-	}
-}
-
 void UKismetSystemLibrary::SetDoublePropertyByName(UObject* Object, FName PropertyName, double Value)
 {
 	if (Object != nullptr)

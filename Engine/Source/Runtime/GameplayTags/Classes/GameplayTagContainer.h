@@ -23,15 +23,6 @@ DECLARE_STATS_GROUP(TEXT("Gameplay Tags"), STATGROUP_GameplayTags, STATCAT_Advan
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("FGameplayTagContainer::DoesTagContainerMatch"), STAT_FGameplayTagContainer_DoesTagContainerMatch, STATGROUP_GameplayTags, GAMEPLAYTAGS_API);
 
-namespace UE_DEPRECATED(5.0, "Deprecated in favor of HasExact and related functions") EGameplayTagMatchType
-{
-	enum Type
-	{
-		Explicit,			// This will check for a match against just this tag
-		IncludeParentTags,	// This will also check for matches against all parent tags
-	};
-}
-
 UENUM(BlueprintType)
 enum class EGameplayContainerMatchType : uint8
 {
@@ -614,69 +605,6 @@ struct FGameplayTagContainer
 
 	/** An empty Gameplay Tag Container */
 	static GAMEPLAYTAGS_API const FGameplayTagContainer EmptyContainer;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.0, "Deprecated in favor of HasTag or HasTagExact")
-	inline bool HasTagFast(FGameplayTag const& TagToCheck, TEnumAsByte<EGameplayTagMatchType::Type> TagMatchType, TEnumAsByte<EGameplayTagMatchType::Type> TagToCheckMatchType) const
-	{
-		bool bResult;
-		if (TagToCheckMatchType == EGameplayTagMatchType::Explicit)
-		{
-			// Always check explicit
-			bResult = GameplayTags.Contains(TagToCheck);
-
-			if (!bResult && TagMatchType == EGameplayTagMatchType::IncludeParentTags)
-			{
-				// Check parent tags as well
-				bResult = ParentTags.Contains(TagToCheck);
-			}
-		}
-		else
-		{
-			bResult = ComplexHasTag(TagToCheck, TagMatchType, TagToCheckMatchType);
-		}
-		return bResult;
-	}
-
-	UE_DEPRECATED(5.0, "Deprecated in favor of HasTag or HasTagExact")
-	GAMEPLAYTAGS_API bool ComplexHasTag(FGameplayTag const& TagToCheck, TEnumAsByte<EGameplayTagMatchType::Type> TagMatchType, TEnumAsByte<EGameplayTagMatchType::Type> TagToCheckMatchType) const;
-
-	UE_DEPRECATED(5.0, "Deprecated in favor of HasAll and related functions")
-	inline bool DoesTagContainerMatch(const FGameplayTagContainer& OtherContainer, TEnumAsByte<EGameplayTagMatchType::Type> TagMatchType, TEnumAsByte<EGameplayTagMatchType::Type> OtherTagMatchType, EGameplayContainerMatchType ContainerMatchType) const
-	{
-		SCOPE_CYCLE_COUNTER(STAT_FGameplayTagContainer_DoesTagContainerMatch);
-		bool bResult;
-		if (OtherTagMatchType == EGameplayTagMatchType::Explicit)
-		{
-			// Start true for all, start false for any
-			bResult = (ContainerMatchType == EGameplayContainerMatchType::All);
-			for (const FGameplayTag& OtherTag : OtherContainer.GameplayTags)
-			{
-				if (HasTagFast(OtherTag, TagMatchType, OtherTagMatchType))
-				{
-					if (ContainerMatchType == EGameplayContainerMatchType::Any)
-					{
-						bResult = true;
-						break;
-					}
-				}
-				else if (ContainerMatchType == EGameplayContainerMatchType::All)
-				{
-					bResult = false;
-					break;
-				}
-			}			
-		}
-		else
-		{
-			FGameplayTagContainer OtherExpanded = OtherContainer.GetGameplayTagParents();
-			return DoesTagContainerMatch(OtherExpanded, TagMatchType, EGameplayTagMatchType::Explicit, ContainerMatchType);
-		}
-		return bResult;
-	}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 

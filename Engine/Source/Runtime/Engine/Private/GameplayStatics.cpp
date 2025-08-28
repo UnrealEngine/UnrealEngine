@@ -2585,13 +2585,6 @@ double UGameplayStatics::GetAudioTimeSeconds(const UObject* WorldContextObject)
 	return World ? World->GetAudioTimeSeconds() : 0.0;
 }
 
-void UGameplayStatics::GetAccurateRealTime(int32& Seconds, float& PartialSeconds)
-{
-	double TimeSeconds = FPlatformTime::Seconds() - GStartTime;
-	Seconds = floor(TimeSeconds);
-	PartialSeconds = TimeSeconds - double(Seconds);
-}
-
 void UGameplayStatics::GetAccurateRealTime(int32& Seconds, double& PartialSeconds)
 {
 	double TimeSeconds = FPlatformTime::Seconds() - GStartTime;

@@ -61,11 +61,6 @@ bool UKismetStringLibrary::IsEmpty(const FString& InString)
 	return InString.IsEmpty();
 }
 
-FString UKismetStringLibrary::Conv_FloatToString(float InFloat)
-{
-	return FString::SanitizeFloat(InFloat);
-}
-
 FString UKismetStringLibrary::Conv_DoubleToString(double InDouble)
 {
 	return FString::SanitizeFloat(InDouble);
@@ -190,11 +185,6 @@ int64 UKismetStringLibrary::Conv_StringToInt64(const FString& InString)
 	return FCString::Atoi64(*InString);
 }
 
-float UKismetStringLibrary::Conv_StringToFloat(const FString& InString)
-{
-	return FCString::Atof(*InString);
-}
-
 double UKismetStringLibrary::Conv_StringToDouble(const FString& InString)
 {
 	return FCString::Atod(*InString);
@@ -223,11 +213,6 @@ void UKismetStringLibrary::Conv_StringToRotator(const FString& InString, FRotato
 void UKismetStringLibrary::Conv_StringToColor(const FString& InString, FLinearColor& OutConvertedColor, bool& OutIsValid)
 {
 	OutIsValid = OutConvertedColor.InitFromString(InString);
-}
-
-FString UKismetStringLibrary::BuildString_Float(const FString& AppendTo, const FString& Prefix, float InFloat, const FString& Suffix)
-{
-	return BuildString_Double(AppendTo, Prefix, InFloat, Suffix);
 }
 
 FString UKismetStringLibrary::BuildString_Double(const FString& AppendTo, const FString& Prefix, double InDouble, const FString& Suffix)

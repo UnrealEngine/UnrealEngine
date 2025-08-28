@@ -1251,9 +1251,6 @@ public:
 	UFUNCTION(BlueprintPure, Category="Utilities|Time", meta=(WorldContext="WorldContextObject"))
 	static ENGINE_API double GetAudioTimeSeconds(const UObject* WorldContextObject);
 
-	UE_DEPRECATED(5.1, "This method has been deprecated and will be removed. Use the double version instead.")
-	static ENGINE_API void GetAccurateRealTime(int32& Seconds, float& PartialSeconds);
-
 	/** Returns time in seconds since the application was started. Unlike the other time functions this is accurate to the exact time this function is called instead of set once per frame. */
 	UFUNCTION(BlueprintPure, Category="Utilities|Time")
 	static ENGINE_API void GetAccurateRealTime(int32& Seconds, double& PartialSeconds);

@@ -894,11 +894,6 @@ void APawn::Restart()
 	RecalculateBaseEyeHeight();
 }
 
-APhysicsVolume* APawn::GetPawnPhysicsVolume() const
-{
-	return GetPhysicsVolume();
-}
-
 APhysicsVolume* APawn::GetPhysicsVolume() const
 {
 	if (const UPawnMovementComponent* MovementComponent = GetMovementComponent())

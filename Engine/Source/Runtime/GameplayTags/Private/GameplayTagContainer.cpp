@@ -646,25 +646,6 @@ bool FGameplayTagContainer::operator!=(FGameplayTagContainer const& Other) const
 	return !operator==(Other);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-bool FGameplayTagContainer::ComplexHasTag(FGameplayTag const& TagToCheck, TEnumAsByte<EGameplayTagMatchType::Type> TagMatchType, TEnumAsByte<EGameplayTagMatchType::Type> TagToCheckMatchType) const
-{
-	check(TagMatchType != EGameplayTagMatchType::Explicit || TagToCheckMatchType != EGameplayTagMatchType::Explicit);
-
-	if (TagMatchType == EGameplayTagMatchType::IncludeParentTags)
-	{
-		FGameplayTagContainer ExpandedConatiner = GetGameplayTagParents();
-		return ExpandedConatiner.HasTagFast(TagToCheck, EGameplayTagMatchType::Explicit, TagToCheckMatchType);
-	}
-	else
-	{
-		return TagToCheck.GetSingleTagContainer().DoesTagContainerMatch(*this, EGameplayTagMatchType::IncludeParentTags, EGameplayTagMatchType::Explicit, EGameplayContainerMatchType::Any);
-	}
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool FGameplayTagContainer::RemoveTagByExplicitName(const FName& TagName)
 {
 	SCOPE_CYCLE_COUNTER(STAT_FGameplayTagContainer_RemoveTagByExplicitName);

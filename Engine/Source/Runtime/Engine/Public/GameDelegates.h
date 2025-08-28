@@ -20,8 +20,6 @@ enum class EGameDelegates_SaveGame : short
 	Detail,	
 };
 
-// UE_DEPRECATED(5.0, "Use AssetManager or FModifyCookDelegate instead.")
-DECLARE_DELEGATE_OneParam(FCookModificationDelegate, TArray<FString>& /*ExtraPackagesToCook*/);
 /** Delegate to modify cooking behavior - return extra packages to cook, load up the asset registry, etc */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FModifyCookDelegate,
 	TConstArrayView<const ITargetPlatform*> /* InTargetPlatforms */, TArray<FName>& /* InOutPackagesToCook */,

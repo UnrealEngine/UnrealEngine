@@ -980,10 +980,6 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly = "true"))
 	static ENGINE_API void SetBytePropertyByName(UObject* Object, FName PropertyName, uint8 Value);
 
-	/** Set a float property by name */
-	UE_DEPRECATED(5.0, "This method has been deprecated and will be removed. Use the double version instead.")
-	static ENGINE_API void SetFloatPropertyByName(UObject* Object, FName PropertyName, float Value);
-
 	/** Set a double property by name */
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true"))
 	static ENGINE_API void SetDoublePropertyByName(UObject* Object, FName PropertyName, double Value);

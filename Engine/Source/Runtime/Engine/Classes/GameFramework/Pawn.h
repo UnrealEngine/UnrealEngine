@@ -223,10 +223,6 @@ public:
 	ENGINE_API void SetRemoteViewPitch(double NewRemoteViewPitch);
 
 	/** Return Physics Volume for this Pawn */
-	UE_DEPRECATED(5.0, "GetPawnPhysicsVolume is deprecated. Please use GetPhysicsVolume instead.")
-	ENGINE_API virtual APhysicsVolume* GetPawnPhysicsVolume() const; 
-
-	/** Return Physics Volume for this Pawn */
 	ENGINE_API virtual APhysicsVolume* GetPhysicsVolume() const override;
 
 	/** Gets the owning actor of the Movement Base Component on which the pawn is standing. */
