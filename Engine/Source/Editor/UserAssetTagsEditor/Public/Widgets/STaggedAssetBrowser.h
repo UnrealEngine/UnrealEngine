@@ -18,7 +18,7 @@ class UTaggedAssetBrowserConfiguration;
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateAssetWidget, const FAssetData& Asset)
 
 /** You can provide custom tabs to be displayed in the right column. Useful if you want to add custom content. */
-struct USERASSETTAGSEDITOR_API FTaggedAssetBrowserCustomTabInfo
+struct FTaggedAssetBrowserCustomTabInfo
 {
 	/** The title displayed in the browser. */
 	FText Title;
@@ -33,7 +33,7 @@ struct USERASSETTAGSEDITOR_API FTaggedAssetBrowserCustomTabInfo
 	FOnAssetSelected OnAssetSelected;
 };
 
-struct USERASSETTAGSEDITOR_API FDefaultDetailsTabConfiguration
+struct FDefaultDetailsTabConfiguration
 {
 	bool bUseDefaultDetailsTab = true;
 	TOptional<FText> EmptySelectionMessage;
@@ -93,6 +93,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& InTaggedAssetBrowserConfiguration);
+	
 	virtual ~STaggedAssetBrowser() override;
 
 	void RefreshBackendFilter() const;
@@ -269,10 +270,9 @@ public:
 		SLATE_ARGUMENT(STaggedAssetBrowser::FArguments, AssetBrowserArgs)
 		SLATE_ARGUMENT(SWindow::FArguments, WindowArgs)
 	SLATE_END_ARGS()
-	
+
 	void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration);
-	virtual ~STaggedAssetBrowserWindow() override {}
-	
+
 	bool HasSelectedAssets() const;
 	TArray<FAssetData> GetSelectedAssets() const;
 	

@@ -52,5 +52,8 @@ public class UserAssetTagsEditor : ModuleRules
 				// ... add any modules that your module loads dynamically here ...
 			}
 			);
+
+		PublicDefinitions.Add("UAT_USEOLDCBMENUS=0");
+		bAllowUETypesInNamespaces = true;
 	}
 }

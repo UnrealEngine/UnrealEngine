@@ -92,5 +92,3 @@ struct UE_API FDataHierarchyElementMetaData_SectionAssociation : public FDataHie
 	UPROPERTY()
 	TWeakObjectPtr<const class UHierarchySection> Section;
 };
-
-#undef UE_API

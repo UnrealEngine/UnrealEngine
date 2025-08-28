@@ -853,9 +853,8 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 
 	/** Gets executed when an item was dropped on this. */
 	void OnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone);
-	/** Lets you completely customize the OnDroppedOn behavior. Needs to a specific value if you override this. */
-	virtual TOptional<FResultWithUserFeedback> CanDropOnOverride(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) { return {}; }
-	virtual TOptional<bool> OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedElement, EItemDropZone ItemDropZone) { return {}; }
+	/** Lets you completely customize the OnDroppedOn behavior. Needs to return true if you override this. */
+	virtual bool OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) { return false; }
 	
 	/** Returns true if this element can add a new element via the add menu. */
 	FResultWithUserFeedback CanContain(TSubclassOf<UHierarchyElement> HierarchyElementType);
@@ -987,6 +986,10 @@ struct FHierarchyRootViewModel : FHierarchyElementViewModel
 
 	UE_API virtual void Initialize() override;
 
+	virtual FResultWithUserFeedback IsEditableByUser() override { return true; }
+	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;
+	UE_API virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
+
 	virtual FResultWithUserFeedback CanHaveChildren() const override { return true; }
 
 	UE_API TSharedPtr<struct FHierarchySectionViewModel> AddSection();
@@ -1000,10 +1003,7 @@ struct FHierarchyRootViewModel : FHierarchyElementViewModel
 	/** Delegates for when a section is added or removed */
 	FOnSingleSectionChanged& OnSectionAdded() { return OnSectionAddedDelegate; }
 	FOnSingleSectionChanged& OnSectionDeleted() { return OnSectionDeletedDelegate; }
-protected:
-	virtual FResultWithUserFeedback IsEditableByUser() override { return true; }
-	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;
-	UE_API virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
+
 private:
 	UE_API void PropagateOnSynced();
 	UE_API virtual void SyncViewModelsToDataInternal() override;
@@ -1052,9 +1052,9 @@ protected:
 	virtual void RenameInternal(FName NewName) override { GetDataMutable<UHierarchySection>()->SetSectionName(NewName); }
 
 	UE_API virtual bool CanDeleteInternal() override;
-	
+
 	/** We override the default dropped on behavior given sections don't actually contain children. */
-	UE_API virtual TOptional<bool> OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
+	UE_API virtual bool OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
 	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElement) override;
 	UE_API virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone) override;
 
