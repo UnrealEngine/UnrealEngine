@@ -157,17 +157,18 @@ const FPinConnectionResponse UPCGEditorGraphSchema::CanCreateConnection(const UE
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionFailed", "Unable to verify pins"));
 	}
 
-	const EPCGDataTypeCompatibilityResult Compatibility = InputPin->GetCompatibilityWithOtherPin(OutputPin);
+	FText CustomCompatiblityMessage{};
+	const EPCGDataTypeCompatibilityResult Compatibility = InputPin->GetCompatibilityWithOtherPin(OutputPin, &CustomCompatiblityMessage);
 
 	switch (Compatibility)
 	{
 	case EPCGDataTypeCompatibilityResult::RequireFilter:
-		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("ConnectionUsingFilter", "Filter data to match type"));
+		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionUsingFilter", "Filter data to match type") : CustomCompatiblityMessage);
 	case EPCGDataTypeCompatibilityResult::RequireConversion:
-		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("ConnectionConversion", "Convert data to match type"));
+		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionConversion", "Convert data to match type") : CustomCompatiblityMessage);
 	case EPCGDataTypeCompatibilityResult::NotCompatible: // fall-through
 	case EPCGDataTypeCompatibilityResult::UnknownType:
-		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionTypesIncompatible", "Pins are incompatible"));
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionTypesIncompatible", "Pins are incompatible") : CustomCompatiblityMessage);
 	case EPCGDataTypeCompatibilityResult::Compatible:// fall-through
 	default:
 		break;
@@ -256,13 +257,40 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 	else if (Compatibility == EPCGDataTypeCompatibilityResult::RequireConversion && bAddConversionNodeIfNeeded)
 	{
 		const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
-		for (const FPCGDataTypeBaseId& ID : PCGPinA->Properties.AllowedTypes.GetIds())
+
+		auto AddConversionNodes = [&Registry, PCGPinA, PCGPinB, PCGGraph, &bShouldReconstruct](const FPCGDataTypeBaseId& Id, bool bIsInput) -> bool
 		{
-			if (const FPCGDataTypeInfo* TypeInfo = Registry.GetTypeInfo(ID); TypeInfo && TypeInfo->SupportsConversion(PCGPinB->Properties.AllowedTypes))
+			const FPCGDataTypeInfo* TypeInfo = Registry.GetTypeInfo(Id);
+
+			if (bIsInput && TypeInfo && TypeInfo->AddConversionNodesTo(PCGPinA->Properties.AllowedTypes, PCGPinB->Properties.AllowedTypes, PCGGraph, PCGPinA, PCGPinB).IsSet())
 			{
-				if (TypeInfo->AddConversionNode(PCGPinB->Properties.AllowedTypes, PCGGraph, PCGPinA, PCGPinB) != nullptr)
+				bShouldReconstruct = true;
+				return true;
+			}
+			else if (!bIsInput && TypeInfo && TypeInfo->AddConversionNodesFrom(PCGPinA->Properties.AllowedTypes, PCGPinB->Properties.AllowedTypes, PCGGraph, PCGPinA, PCGPinB).IsSet())
+			{
+				bShouldReconstruct = true;
+				return true;
+			}
+
+			return false;
+		};
+
+		// Try for both pins
+		for (const FPCGDataTypeBaseId& Id : PCGPinA->Properties.AllowedTypes.GetIds())
+		{
+			if (AddConversionNodes(Id, /*bIsInput=*/ true))
+			{
+				break;
+			}
+		}
+
+		if (!bShouldReconstruct)
+		{
+			for (const FPCGDataTypeBaseId& Id : PCGPinB->Properties.AllowedTypes.GetIds())
+			{
+				if (AddConversionNodes(Id, /*bIsInput=*/ false))
 				{
-					bShouldReconstruct = true;
 					break;
 				}
 			}

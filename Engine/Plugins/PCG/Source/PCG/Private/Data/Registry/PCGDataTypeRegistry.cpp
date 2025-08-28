@@ -340,7 +340,7 @@ void FPCGDataTypeRegistry::RegisterEntry(const FPCGDataTypeBaseId& BaseID)
 
 FPCGDataTypeRegistry::~FPCGDataTypeRegistry() = default;
 
-EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType) const
+EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType, FText* OptionalOutCompatibilityMessage) const
 {
 	if (!InType.IsValid() || !OutType.IsValid())
 	{
@@ -375,7 +375,10 @@ EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDat
 				return EPCGDataTypeCompatibilityResult::UnknownType;
 			}
 
-			return InDefIt->Get().SupportsConversion(OutType) ? EPCGDataTypeCompatibilityResult::RequireConversion : EPCGDataTypeCompatibilityResult::RequireFilter;
+			const bool SupportConversion = InDefIt->Get().SupportsConversionTo(InType, OutType, /*OptionalOutConversionSettings=*/nullptr, OptionalOutCompatibilityMessage)
+				|| OutDefIt->Get().SupportsConversionFrom(InType, OutType, /*OptionalOutConversionSettings=*/nullptr, OptionalOutCompatibilityMessage);
+
+			return SupportConversion ? EPCGDataTypeCompatibilityResult::RequireConversion : EPCGDataTypeCompatibilityResult::RequireFilter;
 		}
 		else
 		{
@@ -399,7 +402,10 @@ EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDat
 		return EPCGDataTypeCompatibilityResult::UnknownType;
 	}
 
-	return InDefIt->Get().SupportsConversion(OutType) ? EPCGDataTypeCompatibilityResult::RequireConversion : EPCGDataTypeCompatibilityResult::NotCompatible;
+	const bool SupportConversion = InDefIt->Get().SupportsConversionTo(InType, OutType, /*OptionalOutConversionSettings=*/nullptr, OptionalOutCompatibilityMessage)
+		|| OutDefIt->Get().SupportsConversionFrom(InType, OutType, /*OptionalOutConversionSettings=*/nullptr, OptionalOutCompatibilityMessage);
+	
+	return SupportConversion ? EPCGDataTypeCompatibilityResult::RequireConversion : EPCGDataTypeCompatibilityResult::NotCompatible;
 }
 
 const FPCGDataTypeInfo* FPCGDataTypeRegistry::GetTypeInfo(const FPCGDataTypeBaseId& ID) const

@@ -371,7 +371,7 @@ bool UPCGPin::IsCompatible(const UPCGPin* OtherPin) const
 	return Compatibility != EPCGDataTypeCompatibilityResult::NotCompatible && Compatibility != EPCGDataTypeCompatibilityResult::UnknownType;
 }
 
-EPCGDataTypeCompatibilityResult UPCGPin::GetCompatibilityWithOtherPin(const UPCGPin* OtherPin) const
+EPCGDataTypeCompatibilityResult UPCGPin::GetCompatibilityWithOtherPin(const UPCGPin* OtherPin, FText* OptionalOutCompatibilityMessage) const
 {
 	const bool bThisIsOutputPin = IsOutputPin();
 	if (!OtherPin || bThisIsOutputPin == OtherPin->IsOutputPin())
@@ -382,7 +382,7 @@ EPCGDataTypeCompatibilityResult UPCGPin::GetCompatibilityWithOtherPin(const UPCG
 	const UPCGPin* UpstreamPin = bThisIsOutputPin ? this : OtherPin;
 	const UPCGPin* DownstreamPin = bThisIsOutputPin ? OtherPin : this;
 
-	return FPCGModule::GetConstDataTypeRegistry().IsCompatible(UpstreamPin->GetCurrentTypesID(), DownstreamPin->Properties.AllowedTypes);
+	return FPCGModule::GetConstDataTypeRegistry().IsCompatible(UpstreamPin->GetCurrentTypesID(), DownstreamPin->Properties.AllowedTypes, OptionalOutCompatibilityMessage);
 }
 
 bool UPCGPin::IsDownstreamPinTypeCompatible(const EPCGDataType UpstreamTypes) const

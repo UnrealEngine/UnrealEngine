@@ -278,7 +278,9 @@ public:
 	UE_API bool AllowsMultipleConnections() const;
 	UE_API bool AllowsMultipleData() const;
 	UE_API bool IsCompatible(const UPCGPin* OtherPin) const;
-	UE_API EPCGDataTypeCompatibilityResult GetCompatibilityWithOtherPin(const UPCGPin* OtherPin) const;
+
+	/** Query the data type registry to check if this pin is compatible with the other pin. Can also provide an optional text to have custom compatibility messages. */
+	UE_API EPCGDataTypeCompatibilityResult GetCompatibilityWithOtherPin(const UPCGPin* OtherPin, FText* OptionalOutCompatibilityMessage = nullptr) const;
 
 	/** For checking when the new node doesn't exist yet. */
 	UE_API bool IsDownstreamPinTypeCompatible(EPCGDataType UpstreamTypes) const;

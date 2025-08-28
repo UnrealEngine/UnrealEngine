@@ -426,21 +426,21 @@ namespace PCGBasePointData
 	}
 }
 
-bool FPCGDataTypeInfoPoint::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+bool FPCGDataTypeInfoPoint::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
 	// Point can convert to param
-	return Other == EPCGDataType::Param || FPCGDataTypeInfoConcrete::SupportsConversion(Other);
-}
-
-TSubclassOf<UPCGSettings> FPCGDataTypeInfoPoint::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
-{
-	if (Other == EPCGDataType::Param)
+	if (OutputType.IsSameType(EPCGDataType::Param))
 	{
-		return UPCGConvertToAttributeSetSettings::StaticClass();
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPCGConvertToAttributeSetSettings::StaticClass();
+		}
+
+		return true;
 	}
 	else
 	{
-		return FPCGDataTypeInfoConcrete::GetDefaultConversionSettings(Other);
+		return FPCGDataTypeInfoConcrete::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
 	}
 }
 

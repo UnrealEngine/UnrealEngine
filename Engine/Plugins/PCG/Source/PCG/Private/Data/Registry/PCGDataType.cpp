@@ -61,38 +61,45 @@ FString FPCGDataTypeBaseId::ToString() const
 	}
 }
 
-bool FPCGDataTypeInfo::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+
+bool FPCGDataTypeInfo::SupportsConversionFrom(const FPCGDataTypeIdentifier& InputType, const FPCGDataTypeIdentifier& ThisType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
-	// Any/Spatial/Composite can convert to concrete
-	if (Other == EPCGDataType::Concrete)
+	return false;
+}
+
+bool FPCGDataTypeInfo::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
+{
+	return false;
+}
+
+TOptional<TArray<UPCGNode*>> FPCGDataTypeInfo::AddConversionNodesFrom(const FPCGDataTypeIdentifier& InputType, const FPCGDataTypeIdentifier& ThisType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const
+{
+	TSubclassOf<UPCGSettings> SettingsClass;
+	if (SupportsConversionFrom(InputType, ThisType, &SettingsClass) && SettingsClass)
 	{
-		const EPCGDataType ThisType = GetAssociatedLegacyType();
-		return ThisType == EPCGDataType::Any || ThisType == EPCGDataType::Spatial || ThisType == EPCGDataType::Composite;
+		return TArray<UPCGNode*>{FPCGSubgraphHelpers::SpawnNodeAndConnect(InGraph, InUpstreamPin, InDownstreamPin, SettingsClass)};
 	}
 	else
 	{
-		return false;
+		return {};
 	}
 }
 
-UPCGNode* FPCGDataTypeInfo::AddConversionNode(const FPCGDataTypeIdentifier& Other, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const
+TOptional<TArray<UPCGNode*>> FPCGDataTypeInfo::AddConversionNodesTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const
 {
-	if (const TSubclassOf<UPCGSettings> SettingsClass = GetDefaultConversionSettings(Other))
+	TSubclassOf<UPCGSettings> SettingsClass;
+	if (SupportsConversionTo(ThisType, OutputType, &SettingsClass) && SettingsClass)
 	{
-		return FPCGSubgraphHelpers::SpawnNodeAndConnect(InGraph, InUpstreamPin, InDownstreamPin, SettingsClass);
+		return TArray<UPCGNode*>{FPCGSubgraphHelpers::SpawnNodeAndConnect(InGraph, InUpstreamPin, InDownstreamPin, SettingsClass)};
 	}
 	else
 	{
-		return nullptr;
+		return {};
 	}
-}
-
-TSubclassOf<UPCGSettings> FPCGDataTypeInfo::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
-{
-	return nullptr;
 }
 
 #if WITH_EDITOR
+
 FText FPCGDataTypeInfo::GetTooltip() const
 {
 	return FText{};

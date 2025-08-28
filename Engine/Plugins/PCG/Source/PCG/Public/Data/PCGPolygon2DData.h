@@ -62,8 +62,7 @@ struct FPCGDataTypeInfoPolygon2D : public FPCGDataTypeInfoPolyline
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Polygon2D);
 
-	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
-	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const override;
 };
 
 /** Data representing a single 2D polygon with a 3D transform (for spatial operations). */

@@ -68,8 +68,7 @@ struct FPCGDataTypeInfoSpatial : public FPCGDataTypeInfo
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Spatial)
 
-	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
-	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const override;
 };
 
 // Subclasses of UPCGSpatial
@@ -79,6 +78,8 @@ struct FPCGDataTypeInfoConcrete : public FPCGDataTypeInfoSpatial
 	GENERATED_BODY()
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Concrete)
+
+	PCG_API virtual bool SupportsConversionFrom(const FPCGDataTypeIdentifier& InputType, const FPCGDataTypeIdentifier& ThisType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const override;
 };
 
 USTRUCT()

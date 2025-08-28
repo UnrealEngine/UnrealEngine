@@ -237,21 +237,21 @@ UPCGPolygon2DData::UPCGPolygon2DData(const FObjectInitializer& ObjectInitializer
 	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
 }
 
-bool FPCGDataTypeInfoPolygon2D::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+bool FPCGDataTypeInfoPolygon2D::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
 	// Polygon can convert to surface
-	return Other == EPCGDataType::Surface || FPCGDataTypeInfoPolyline::SupportsConversion(Other);
-}
-
-TSubclassOf<UPCGSettings> FPCGDataTypeInfoPolygon2D::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
-{
-	if (Other == EPCGDataType::Surface)
+	if (OutputType.IsSameType(EPCGDataType::Surface))
 	{
-		return UPCGCreateSurfaceFromPolygon2DSettings::StaticClass();
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPCGCreateSurfaceFromPolygon2DSettings::StaticClass();
+		}
+
+		return true;
 	}
 	else
 	{
-		return FPCGDataTypeInfoPolyline::GetDefaultConversionSettings(Other);
+		return FPCGDataTypeInfoPolyline::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
 	}
 }
 

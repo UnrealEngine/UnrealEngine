@@ -71,10 +71,28 @@ struct FPCGDataTypeInfo
 
 	virtual EPCGDataType GetAssociatedLegacyType() const { return EPCGDataType::Any; }
 	static EPCGDataType GetStaticAssociatedLegacyType() { return EPCGDataType::Any; }
+
+	/**
+	 * Can be overriden by a type info to indicate if we can convert from InputType to ThisType.
+	 * Since we have a hierarchy of type, ThisType is by construction a child of the current type info ; But it can be a child and not the same type.
+	 * Can also return an optional simple conversion settings if the conversion is valid.
+	 * Can also provide a custom message to provide the user more information.
+	 */
+	PCG_API virtual bool SupportsConversionFrom(const FPCGDataTypeIdentifier& InputType, const FPCGDataTypeIdentifier& ThisType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings = nullptr, FText* OptionalOutCompatibilityMessage = nullptr) const;
 	
-	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const;
-	PCG_API virtual UPCGNode* AddConversionNode(const FPCGDataTypeIdentifier& Other, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const;
-	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const;
+	/**
+	 * Can be overriden by a type info to indicate if we can convert from ThisType to OutputType.
+	 * Since we have a hierarchy of type, ThisType is by construction a child of the current type info ; But it can be a child and not the same type.
+	 * Can also return an optional simple conversion settings if the conversion is valid.
+	 * Can also provide a custom message to provide the user more information.
+	 */
+	PCG_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings = nullptr, FText* OptionalOutCompatibilityMessage = nullptr) const;
+
+	/** If SupportsConversionFrom returns true, can provide a function to add conversion nodes. Returns an optional array of added nodes. */
+	PCG_API virtual TOptional<TArray<UPCGNode*>> AddConversionNodesFrom(const FPCGDataTypeIdentifier& InputType, const FPCGDataTypeIdentifier& ThisType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const;
+	
+	/** If SupportsConversionTo returns true, can provide a function to add conversion nodes. Returns an optional array of added nodes. */
+	PCG_API virtual TOptional<TArray<UPCGNode*>> AddConversionNodesTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const;
 
 #if WITH_EDITOR
 	PCG_API virtual FText GetTooltip() const;

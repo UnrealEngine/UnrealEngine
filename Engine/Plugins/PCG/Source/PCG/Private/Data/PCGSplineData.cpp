@@ -22,21 +22,21 @@
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoSpline, UPCGSplineData)
 
-bool FPCGDataTypeInfoSpline::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+bool FPCGDataTypeInfoSpline::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
 	// Spline can convert to surface
-	return Other == EPCGDataType::Surface || FPCGDataTypeInfoPolyline::SupportsConversion(Other);
-}
-
-TSubclassOf<UPCGSettings> FPCGDataTypeInfoSpline::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
-{
-	if (Other == EPCGDataType::Surface)
+	if (OutputType.IsSameType(EPCGDataType::Surface))
 	{
-		return UPCGCreateSurfaceFromSplineSettings::StaticClass();
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPCGCreateSurfaceFromSplineSettings::StaticClass();
+		}
+
+		return true;
 	}
 	else
 	{
-		return FPCGDataTypeInfoPolyline::GetDefaultConversionSettings(Other);
+		return FPCGDataTypeInfoPolyline::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
 	}
 }
 

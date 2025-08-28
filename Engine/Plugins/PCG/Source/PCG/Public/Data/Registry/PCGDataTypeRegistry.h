@@ -3,9 +3,8 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "Containers/AdderRef.h"
-
 #include "Data/Registry/PCGDataTypeIdentifier.h"
+
 #include "StructUtils/InstancedStruct.h"
 
 struct FPCGPinProperties;
@@ -61,8 +60,8 @@ public:
 	
 	~FPCGDataTypeRegistry();
 
-	/** Is it possible to connect the InType into a OutType. */
-	PCG_API EPCGDataTypeCompatibilityResult IsCompatible(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType) const;
+	/** Is it possible to connect the InType into a OutType. Can also provide an optional FText for a custom message. */
+	PCG_API EPCGDataTypeCompatibilityResult IsCompatible(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType, FText* OptionalOutCompatibilityMessage = nullptr) const;
 
 	/** Return the type info, to allow to call virtual functions. */
 	PCG_API const FPCGDataTypeInfo* GetTypeInfo(const FPCGDataTypeBaseId& ID) const;

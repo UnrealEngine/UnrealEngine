@@ -11,6 +11,7 @@
 #include "Data/PCGUnionData.h"
 #include "Elements/PCGCollapseElement.h"
 #include "Elements/PCGExecuteBlueprint.h"
+#include "Elements/PCGMakeConcreteElement.h"
 
 #include "Serialization/ArchiveCrc32.h"
 
@@ -37,25 +38,44 @@ FPCGInitializeFromDataParams::FPCGInitializeFromDataParams(const UPCGSpatialData
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoSpatial, UPCGSpatialData)
 
-bool FPCGDataTypeInfoSpatial::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+bool FPCGDataTypeInfoSpatial::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
 	// Spatial can convert to points.
-	return Other == EPCGDataType::Point || FPCGDataTypeInfo::SupportsConversion(Other);
-}
-
-TSubclassOf<UPCGSettings> FPCGDataTypeInfoSpatial::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
-{
-	if (Other == EPCGDataType::Point)
+	if (OutputType.IsSameType(EPCGDataType::Point))
 	{
-		return UPCGCollapseSettings::StaticClass();
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPCGCollapseSettings::StaticClass();
+		}
+
+		return true;
 	}
 	else
 	{
-		return FPCGDataTypeInfo::GetDefaultConversionSettings(Other);
+		return FPCGDataTypeInfo::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
 	}
 }
 
 PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS(FPCGDataTypeInfoConcrete)
+
+bool FPCGDataTypeInfoConcrete::SupportsConversionFrom(const FPCGDataTypeIdentifier& InputType, const FPCGDataTypeIdentifier& ThisType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
+{
+	if (ThisType.IsSameType(EPCGDataType::Concrete) && (InputType.IsSameType(FPCGDataTypeInfo::AsId()) || InputType.IsSameType(FPCGDataTypeInfoSpatial::AsId()) || InputType.IsSameType(FPCGDataTypeInfoComposite::AsId())))
+	{
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPCGMakeConcreteSettings::StaticClass();
+		}
+
+		return true;
+	}
+	else
+	{
+		return FPCGDataTypeInfoSpatial::SupportsConversionFrom(InputType, ThisType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
+	}
+}
+
+
 PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS(FPCGDataTypeInfoComposite)
 
 UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)

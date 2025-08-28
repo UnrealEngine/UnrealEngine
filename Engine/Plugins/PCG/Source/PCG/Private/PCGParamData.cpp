@@ -13,23 +13,25 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGParamData)
 
+#define LOCTEXT_NAMESPACE "PCGParamData"
+
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoParam, UPCGParamData)
 
-bool FPCGDataTypeInfoParam::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+bool FPCGDataTypeInfoParam::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
 	// Param can convert to points
-	return Other == EPCGDataType::Point || FPCGDataTypeInfo::SupportsConversion(Other);
-}
-
-TSubclassOf<UPCGSettings> FPCGDataTypeInfoParam::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
-{
-	if (Other == EPCGDataType::Point)
+	if (OutputType.IsSameType(EPCGDataType::Point))
 	{
-		return UPCGConvertToPointDataSettings::StaticClass();
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPCGConvertToPointDataSettings::StaticClass();
+		}
+
+		return true;
 	}
 	else
 	{
-		return FPCGDataTypeInfo::GetDefaultConversionSettings(Other);
+		return FPCGDataTypeInfo::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
 	}
 }
 
@@ -208,3 +210,5 @@ bool UPCGParamData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID
 		return Super::SetDomainFromDomainID(InDomainID, InOutSelector);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

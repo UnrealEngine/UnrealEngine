@@ -25,8 +25,7 @@ struct FPCGDataTypeInfoPoint : public FPCGDataTypeInfoConcrete
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Point)
 
-	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
-	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const override;
 };
 
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
