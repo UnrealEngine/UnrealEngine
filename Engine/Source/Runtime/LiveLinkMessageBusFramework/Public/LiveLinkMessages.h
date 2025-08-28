@@ -49,10 +49,18 @@ struct FLiveLinkPingMessage
 	UPROPERTY()
 	int32 LiveLinkVersion = 1;
 
+	// V1: 5.6 and earlier, V2: 5.7 and later.
+	UPROPERTY()
+	int32 DiscoveryProtocolVersion = 1;
+
 	// default constructor for the receiver
 	FLiveLinkPingMessage() = default;
 
-	FLiveLinkPingMessage(const FGuid& InPollRequest, int32 InLiveLinkVersion) : PollRequest(InPollRequest), LiveLinkVersion(InLiveLinkVersion) {}
+	FLiveLinkPingMessage(const FGuid& InPollRequest, int32 InLiveLinkVersion) 
+		: PollRequest(InPollRequest)
+		, LiveLinkVersion(InLiveLinkVersion)
+		, DiscoveryProtocolVersion(2) // Note: New ping messages use DiscoveryProtocol V2
+	{}
 };
 
 USTRUCT()
@@ -72,6 +80,10 @@ struct FLiveLinkPongMessage
 	UPROPERTY()
 	int32 LiveLinkVersion = 1;
 
+	// V1: 5.6 and earlier, V2: 5.7 and later.
+	UPROPERTY()
+	int32 DiscoveryProtocolVersion = 1;
+
 	UPROPERTY()
 	double CreationPlatformTime = -1.0;
 
@@ -79,9 +91,9 @@ struct FLiveLinkPongMessage
 	FLiveLinkPongMessage() = default;
 
 	UE_DEPRECATED(5.0, "This version of the FLiveLinkPongMessage constructor is deprecated. Please use the new constructor instead to ensure the LiveLinkVersion is set properly.")
-	FLiveLinkPongMessage(const FString& InProviderName, const FString& InMachineName, const FGuid& InPollRequest) : ProviderName(InProviderName), MachineName(InMachineName), PollRequest(InPollRequest), CreationPlatformTime(FPlatformTime::Seconds()) {}
+	FLiveLinkPongMessage(const FString& InProviderName, const FString& InMachineName, const FGuid& InPollRequest) : ProviderName(InProviderName), MachineName(InMachineName), PollRequest(InPollRequest), DiscoveryProtocolVersion(2), CreationPlatformTime(FPlatformTime::Seconds()) {}
 
-	FLiveLinkPongMessage(const FString& InProviderName, const FString& InMachineName, const FGuid& InPollRequest, int32 InLiveLinkVersion) : ProviderName(InProviderName), MachineName(InMachineName), PollRequest(InPollRequest), LiveLinkVersion(InLiveLinkVersion), CreationPlatformTime(FPlatformTime::Seconds()) {}
+	FLiveLinkPongMessage(const FString& InProviderName, const FString& InMachineName, const FGuid& InPollRequest, int32 InLiveLinkVersion) : ProviderName(InProviderName), MachineName(InMachineName), PollRequest(InPollRequest), LiveLinkVersion(InLiveLinkVersion), DiscoveryProtocolVersion(2), CreationPlatformTime(FPlatformTime::Seconds()) {}
 };
 
 USTRUCT()

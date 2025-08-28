@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Algo/Find.h"
 #include "Async/Async.h"
 #include "Clients/LiveLinkHubProvider.h"
 #include "Clients/LiveLinkHubUEClientInfo.h"
@@ -67,7 +68,7 @@ public:
 	virtual void RemoveAllClients() = 0;
 
 	/** Returns whether a client is in this session. */
-	virtual bool IsClientInSession(const FLiveLinkHubClientId& Client) = 0;
+	virtual bool IsClientInSession(const FLiveLinkHubClientId& Client) const = 0;
 
 	/** Get the list of clients in this session (The list of clients that can receive data from the hub) */
 	virtual TArray<FLiveLinkHubClientId> GetSessionClients() const = 0;
@@ -77,6 +78,9 @@ public:
 
 	/** Set the topology mode for this instance. */
 	virtual void SetTopologyMode(ELiveLinkTopologyMode Mode) = 0;
+
+	/** Returns whether the session config allows sending data to this client, and optionally to a specific subject. */
+	virtual bool ShouldTransmitToClient(const FLiveLinkHubClientId& Client, FLiveLinkSubjectName Subject = FLiveLinkSubjectName{}) const = 0;
 };
 
 class FLiveLinkHubSession : public ILiveLinkHubSession, public TSharedFromThis<FLiveLinkHubSession>
@@ -195,7 +199,7 @@ public:
 		}
 	}
 
-	virtual bool IsClientInSession(const FLiveLinkHubClientId& Client) override
+	virtual bool IsClientInSession(const FLiveLinkHubClientId& Client) const override
 	{
 		FReadScopeLock Locker(SessionDataLock);
 		return CachedSessionClients.Contains(Client);
@@ -218,8 +222,29 @@ public:
 
 		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider())
 		{
-			LiveLinkProvider->PostUpdateTopologyMode(Mode);
+			LiveLinkProvider->ConnectToAllDiscoveredClients();
 		}
+	}
+
+	virtual bool ShouldTransmitToClient(const FLiveLinkHubClientId& Client, FLiveLinkSubjectName Subject = FLiveLinkSubjectName{}) const override
+	{
+		if (!IsClientInSession(Client))
+		{
+			return false;
+		}
+
+		{
+			FReadScopeLock Locker(SessionDataLock);
+			if (const FLiveLinkHubUEClientInfo* ClientInfo = Algo::FindBy(SessionData->Clients, Client , &FLiveLinkHubUEClientInfo::Id))
+			{
+				if (!ClientInfo->bEnabled || ((!Subject.IsNone() && ClientInfo->DisabledSubjects.Contains(Subject))))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	void AddRestoredClient(FLiveLinkHubUEClientInfo& InOutRestoredClientInfo)

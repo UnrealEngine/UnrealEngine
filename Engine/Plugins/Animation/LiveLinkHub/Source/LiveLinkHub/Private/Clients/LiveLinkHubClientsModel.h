@@ -20,6 +20,7 @@ public:
 	{
 		Discovered, // UE client was discovered by the hub.
 		Disconnected, // Connection was lost with a client.
+		Connected, // Client goes from Discovered -> Connected
 		Reestablished, // Connection was restored with a previously disconnected client.
 		Modified // Information about a given client has changed (ie. level has changed).
 	};
@@ -45,6 +46,9 @@ public:
 
 	/** Get the name of a client. */
 	virtual FText GetClientDisplayName(FLiveLinkHubClientId InClient) const = 0;
+
+	/** Send a connection message to this discovered client. */
+	virtual void ConnectTo(FLiveLinkHubClientId InClient) = 0;
 
 	/** Get whether a client should receive livelink data. */
 	virtual bool IsClientEnabled(FLiveLinkHubClientId InClient) const = 0;

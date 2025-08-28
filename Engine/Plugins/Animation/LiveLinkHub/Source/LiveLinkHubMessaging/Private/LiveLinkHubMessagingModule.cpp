@@ -3,12 +3,17 @@
 #include "LiveLinkHubMessagingModule.h"
 
 #include "CoreMinimal.h"
+#include "IMessageInterceptor.h"
 #include "LiveLinkHubConnectionManager.h"
+#include "LiveLinkHubControlChannel.h"
 #include "LiveLinkHubMessageBusSourceFactory.h"
+#include "LiveLinkMessageBusFinder.h"
 #include "LiveLinkMessageBusSourceFactory.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 
@@ -37,17 +42,13 @@ void FLiveLinkHubMessagingModule::StartupModule()
 	
 	ConnectionManager = MakePimpl<FLiveLinkHubConnectionManager>(InstanceInfo.TopologyMode,
 		FLiveLinkHubConnectionManager::FOnGetTopologyMode::CreateRaw(this, &FLiveLinkHubMessagingModule::GetHostTopologyMode),
-		FLiveLinkHubConnectionManager::FOnGetInstanceId::CreateRaw(this, &FLiveLinkHubMessagingModule::GetInstanceId)
+		FLiveLinkHubConnectionManager::FOnGetInstanceId::CreateRaw(this, &FLiveLinkHubMessagingModule::GetInstanceId),
+		FLiveLinkHubConnectionManager::FOnDiscoveryRequest::CreateRaw(this, &FLiveLinkHubMessagingModule::OnDiscoveryRequest)
 	);
 
-	GameThreadEndpoint = FMessageEndpoint::Builder(TEXT("LiveLinkHubDiscoveryEndpoint"))
-		.Handling<FLiveLinkHubDiscoveryMessage>(this, &FLiveLinkHubMessagingModule::HandleDiscoveryMessage);
+	ControlChannel = MakeShared<FLiveLinkHubControlChannel>(FLiveLinkHubControlChannel::EChannelMode::Global);
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]() { ControlChannel->Initialize(); });
 
-	if (GameThreadEndpoint)
-	{
-		GameThreadEndpoint->Subscribe<FLiveLinkHubDisconnectMessage>();
-		GameThreadEndpoint->Subscribe<FLiveLinkHubDiscoveryMessage>();
-	}
 #endif
 
 	SourceFilterDelegate = ILiveLinkModule::Get().RegisterMessageBusSourceFilter(FOnLiveLinkShouldDisplaySource::CreateRaw(this, &FLiveLinkHubMessagingModule::OnFilterMessageBusSource));
@@ -61,6 +62,7 @@ void FLiveLinkHubMessagingModule::ShutdownModule()
 	}
 
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
+	ControlChannel.Reset();
 	ConnectionManager.Reset();
 #endif
 }
@@ -75,6 +77,16 @@ FLiveLinkHubInstanceId FLiveLinkHubMessagingModule::GetInstanceId() const
 {
 	FScopeLock Lock(&InstanceInfoLock);
 	return InstanceInfo.Id;
+}
+
+void FLiveLinkHubMessagingModule::OnDiscoveryRequest(const FMessageAddress& RemoteAddress) const
+{
+	// Just tell the LLH instance we exist so their address book has an entry for the Control Endpoint.
+	// This could probably be improved if there was some mechanism for it in MessageBus itself.
+	if (ControlChannel)
+	{
+		ControlChannel->SendBeacon(RemoteAddress);
+	}
 }
 
 void FLiveLinkHubMessagingModule::SetInstanceId(const FLiveLinkHubInstanceId& Id)
@@ -105,31 +117,9 @@ bool FLiveLinkHubMessagingModule::OnFilterMessageBusSource(UClass* FactoryClass,
 	return bValidTopologyMode && LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(InstanceInfo.TopologyMode, PollResult, InstanceInfo.Id);
 }
 
-void FLiveLinkHubMessagingModule::HandleDiscoveryMessage(const FLiveLinkHubDiscoveryMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+TSharedPtr<FLiveLinkHubControlChannel> FLiveLinkHubMessagingModule::GetControlChannel()
 {
-	// Before this annotation was added, LiveLinkHub would automatically be added, so we need to keep the previous behavior if we discovered an older LiveLinkHub instance.
-	ELiveLinkHubAutoConnectMode AutoConnectMode = ELiveLinkHubAutoConnectMode::Disabled;
-
-	if (const FString* AutoConnectModeAnnotation = Context->GetAnnotations().Find(FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation))
-	{
-		int64 AutoConnectModeValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetValueByName(**AutoConnectModeAnnotation);
-		if (AutoConnectModeValue != INDEX_NONE)
-		{
-			AutoConnectMode = (ELiveLinkHubAutoConnectMode)AutoConnectModeValue;
-		}
-	}
-
-	bool bShouldConnect = UE::LiveLink::Messaging::CanReceiveFrom(InstanceInfo.TopologyMode, Message.Mode)
-		&& LiveLinkHubConnectionManager::CanConnectTo(Message.MachineName, *Context, InstanceInfo.Id);
-	if (bShouldConnect)
-	{
-		const double MachineTimeOffset = LiveLinkMessageBusHelper::CalculateProviderMachineOffset(Message.CreationTime, Context);
-
-		TSharedPtr<FLiveLinkHubMessageBusSource> LiveLinkSource = MakeShared<FLiveLinkHubMessageBusSource>(FText::FromString(Message.ProviderName), FText::FromString(Message.MachineName), Context->GetSender(), MachineTimeOffset, InstanceInfo.Id);
-
-		ILiveLinkClient* Client = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
-		Client->AddSource(LiveLinkSource);
-	}
+	return ControlChannel;
 }
 
 FLiveLinkHubInstanceId::FLiveLinkHubInstanceId(FGuid Guid)
@@ -159,6 +149,5 @@ FString FLiveLinkHubInstanceId::ToString() const
 
 	return Visit(Overload, Id);
 }
-
 
 IMPLEMENT_MODULE(FLiveLinkHubMessagingModule, LiveLinkHubMessaging);

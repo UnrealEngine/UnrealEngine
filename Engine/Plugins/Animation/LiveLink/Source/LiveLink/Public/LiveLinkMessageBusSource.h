@@ -49,13 +49,19 @@ public:
 	UE_API virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
 	//~ End ILiveLinkSource interface
 
+	// Get this source's message bus address.
+	UE_API FMessageAddress GetAddress() const;
+
 protected:
 	// Returns the source name to uniquely identify it among the FLiveLinkMessageBusSource classes
 	UE_API virtual const FName& GetSourceName() const;
 	// This lets child classes the opportunity to add custom message handlers to the endpoint builder
 	UE_API virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
-	// Add compress payload support annotations.
+	// This lets child classes get a shared ptr of the message endpoint after it's done initializing.
+	UE_API virtual void PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint) {}
+	// Add MessageBus annotations.
 	UE_API void AddAnnotations(TMap<FName, FString>& InOutAnnotations) const;
+	// Returns whether this endpoint is currently connected.
 	bool IsMessageEndpointConnected() const { return ConnectionAddress.IsValid() && MessageEndpoint.IsValid() && MessageEndpoint->IsConnected(); }
 
 	// Initialize the static data and send it to the clients
@@ -95,6 +101,7 @@ protected:
 
 	// Start the heartbeat emitter for this connection
 	UE_API void StartHeartbeatEmitter();
+
 protected:
 	// Message bus endpoint responsible for communication with the livelink provider
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint;
@@ -113,25 +120,25 @@ protected:
 	FGuid SourceGuid;
 
 private:
-	UE_API TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> CreateAndInitializeMessageEndpoint();
+	void CreateAndInitializeMessageEndpoint();
 
 	//~ Message bus message handlers
-	UE_API void HandleHeartbeat(const FLiveLinkHeartbeatMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	UE_API void HandleClearSubject(const FLiveLinkClearSubject& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	UE_API void InternalHandleMessage(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void HandleHeartbeat(const FLiveLinkHeartbeatMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void HandleClearSubject(const FLiveLinkClearSubject& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void InternalHandleMessage(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	//~ End Message bus message handlers
 
 	// Threadsafe update of the last active time
 	inline void UpdateConnectionLastActive();
 
 	// Start discovering sources
-	UE_API void StartDiscovering();
+	void StartDiscovering();
 
 	// Stop discovering sources
-	UE_API void StopDiscovering();
+	void StopDiscovering();
 
 	// Initialize (can be used after a shutdown request)
-	UE_API void Initialize();
+	void Initialize();
 
 private:
 	// List of the roles available when the bus was opened

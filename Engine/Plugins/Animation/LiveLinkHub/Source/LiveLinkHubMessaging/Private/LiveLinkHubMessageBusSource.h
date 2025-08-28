@@ -2,49 +2,47 @@
 
 #pragma once
 
-#include "ILiveLinkHubMessagingModule.h"
-#include "LiveLinkHubMessages.h"
-#include "LiveLinkHubMessageBusSourceSettings.h"
 #include "LiveLinkMessageBusSource.h"
 
-class UWorld;
-enum class EMapChangeType : uint8;
-struct FLiveLinkClientInfoMessage;
+#include "LiveLinkHubMessageBusSourceSettings.h"
+
+class FLiveLinkHubControlChannel;
 struct FMessageAddress;
-struct FLiveLinkHubTimecodeSettings;
 
 /** LiveLink Message bus source that is connected to a livelink hub. */
-class FLiveLinkHubMessageBusSource : public FLiveLinkMessageBusSource
+class FLiveLinkHubMessageBusSource : public FLiveLinkMessageBusSource, public TSharedFromThis<FLiveLinkHubMessageBusSource>
 {
 public:
-	FLiveLinkHubMessageBusSource(const FText& InSourceType, const FText& InSourceMachineName, const FMessageAddress& InConnectionAddress, double InMachineTimeOffset, FLiveLinkHubInstanceId InInstanceId);
-	virtual ~FLiveLinkHubMessageBusSource();
+	FLiveLinkHubMessageBusSource(const FText& InSourceType, const FText& InSourceMachineName, const FMessageAddress& InConnectionAddress, double InMachineTimeOffset, int32 InDiscoveryProtocolVersion = 2);
+	/** Get the ID for this source. Only valid after ReceiveClient has been invoked. */
+	FGuid GetSourceId() const { return SourceGuid; }
+	/** Get the address of the connected provider. */
+	FMessageAddress GetConnectionAddress() const { return CachedConnectionAddress; }
+	/** The control channel to use for sending control messages to the provider. */
+	void SetControlChannel(TSharedPtr<FLiveLinkHubControlChannel> InControlChannel) { ControlChannel = MoveTemp(InControlChannel); }
 
 protected:
 	//~ Begin FLiveLinkMessageBusSource interface
+	virtual void ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid) override;
 	virtual void InitializeAndPushStaticData_AnyThread(FName SubjectName, TSubclassOf<ULiveLinkRole> SubjectRole, const FLiveLinkSubjectKey& SubjectKey, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context, UScriptStruct* MessageTypeInfo) override;
-	virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
 	virtual double GetDeadSourceTimeout() const override;
-	virtual void SendConnectMessage() override;
 	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override { return ULiveLinkHubMessageBusSourceSettings::StaticClass(); }
 	virtual bool RequestSourceShutdown() override;
+	// This lets child classes the opportunity to add custom message handlers to the endpoint builder
+	virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
+	virtual void PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint);
 	//~ End FLiveLinkMessageBusSource
 
+	// Send connect message to the provider and start the heartbeat emitter
+	virtual void SendConnectMessage() override;
+
 private:
-	/** Handle a custom time step settings message and update the engine's custom time step settings accordingly. */
-	void HandleCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	/** Handle a timecode settings message and update the engine's timecode settings accordingly. */
-	void HandleTimecodeSettings(const FLiveLinkHubTimecodeSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	/** Handle a disconnect request from the provider. */
-	void HandleDisconnectMessage(const FLiveLinkHubDisconnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	/** Send information about this UE client to the connected provider */
-	void SendClientInfoMessage();
-	/** Handler called on map changed to update the livelink hub. */
-	void OnMapChanged(UWorld* World, EMapChangeType ChangeType);
-	/** Gather information about this client to put in a client info struct. */
-	FLiveLinkClientInfoMessage CreateLiveLinkClientInfo() const;
-	/** ID of this instance if running inside LiveLinkHub. */
-	const FLiveLinkHubInstanceId InstanceId;
-	/** If this source is in the process of disconnecting. */
-	bool bDisconnecting = false;
+	/** Cached ConnectionAddress that stays valid after a call to RequestSourceShutdown. */
+	FMessageAddress CachedConnectionAddress;
+
+	/** Used to communicate with a LLH provider built before 5.7. */
+	TSharedPtr<FLiveLinkHubControlChannel> ControlChannel;
+
+	/** Keeps track of what discovery protocol the connected provider is using. */
+	int32 DiscoveryProtocolVersion = 2;
 };

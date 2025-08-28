@@ -546,6 +546,11 @@ FLiveLinkSerializedFrameData FLiveLinkProvider::SerializeAnimationData(FLiveLink
 	return SerializedFrameData;
 }
 
+int32 FLiveLinkProvider::GetSupportedLiveLinkVersion()
+{
+	return LIVELINK_SupportedVersion;
+}
+
 bool FLiveLinkProvider::HasConnection() const
 {
 	FScopeLock Lock(&CriticalSection);
@@ -664,7 +669,9 @@ void FLiveLinkProvider::CreateMessageEndpoint(FMessageEndpointBuilder& EndpointB
 		.ReceivingOnAnyThread()
 		.Handling<FLiveLinkPingMessage>(this, &FLiveLinkProvider::HandlePingMessage)
 		.Handling<FLiveLinkConnectMessage>(this, &FLiveLinkProvider::HandleConnectMessage)
-		.Handling<FLiveLinkHeartbeatMessage>(this, &FLiveLinkProvider::HandleHeartbeat);
+		.Handling<FLiveLinkHeartbeatMessage>(this, &FLiveLinkProvider::HandleHeartbeat)
+		.NotificationHandling(FOnBusNotification::CreateRaw(this, &FLiveLinkProvider::OnMessageBusNotification));
+
 
 	Subscribe<FLiveLinkPingMessage>();
 }

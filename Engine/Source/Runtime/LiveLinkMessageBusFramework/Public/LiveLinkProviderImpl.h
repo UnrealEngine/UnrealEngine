@@ -55,37 +55,41 @@ private:
 
 private:
 	//Message bus message handlers
-	UE_API void HandlePingMessage(const FLiveLinkPingMessage& Message,
-						   const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
-	UE_API void HandleHeartbeat(const FLiveLinkHeartbeatMessage& Message,
+	// Handles ping message and sends back a pong
+	void HandlePingMessage(const FLiveLinkPingMessage& Message, const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	void HandleHeartbeat(const FLiveLinkHeartbeatMessage& Message,
 						 const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
 	// End message bus message handlers
-	
-	UE_API FTrackedSubject& GetTrackedSubject(const FName& SubjectName);
 
-	UE_API void SendSubject(FName SubjectName, const struct FTrackedSubject& Subject);
+	FTrackedSubject& GetTrackedSubject(const FName& SubjectName);
 
-	UE_API void SendSubjectFrame(FName SubjectName, const struct FTrackedSubject& Subject);
+	void SendSubject(FName SubjectName, const struct FTrackedSubject& Subject);
+
+	void SendSubjectFrame(FName SubjectName, const struct FTrackedSubject& Subject);
 
 	// Get the cached data for the named subject
-	UE_API FTrackedStaticData* GetLastSubjectStaticData(const FName& SubjectName);
+	FTrackedStaticData* GetLastSubjectStaticData(const FName& SubjectName);
 
-	UE_API FTrackedFrameData* GetLastSubjectFrameData(const FName& SubjectName);
+	FTrackedFrameData* GetLastSubjectFrameData(const FName& SubjectName);
 
-	UE_API void SetLastSubjectStaticData(FName SubjectName, TSubclassOf<ULiveLinkRole> Role, FLiveLinkStaticDataStruct&& StaticData, TMap<FName, FString>&& Annotations);
+	void SetLastSubjectStaticData(FName SubjectName, TSubclassOf<ULiveLinkRole> Role, FLiveLinkStaticDataStruct&& StaticData, TMap<FName, FString>&& Annotations);
 
-	UE_API void SetLastSubjectFrameData(FName SubjectName, FLiveLinkFrameDataStruct&& FrameData, TMap<FName, FString>&& SubjectAnnotations);
+	void SetLastSubjectFrameData(FName SubjectName, FLiveLinkFrameDataStruct&& FrameData, TMap<FName, FString>&& SubjectAnnotations);
 
 	// Clear a existing track subject
-	UE_API void ClearTrackedSubject(const FName& SubjectName);
+	void ClearTrackedSubject(const FName& SubjectName);
 
 	// Get the connected addresses that should receive livelink data.
-	UE_API void GetFilteredAddresses(FName SubjectName, TArray<FMessageAddress>& Addresses);
+	void GetFilteredAddresses(FName SubjectName, TArray<FMessageAddress>& Addresses);
 
 	// Serialize animation frame data into a compressed payload to reduce throughput.
-	UE_API struct FLiveLinkSerializedFrameData SerializeAnimationData(struct FLiveLinkAnimationFrameData* AnimData);
+	struct FLiveLinkSerializedFrameData SerializeAnimationData(struct FLiveLinkAnimationFrameData* AnimData);
 
 protected:
+	// Get the minimum supported version of livelink clients that can connect to this provider.
+	UE_API static int32 GetSupportedLiveLinkVersion();
+
 	// Update connected addresses and send information to the connected source
 	UE_API void HandleConnectMessage(const FLiveLinkConnectMessage& Message, const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
 
@@ -104,6 +108,10 @@ protected:
 	// Get the cached data struct for a subject
 	UE_API TPair<UClass*, FLiveLinkStaticDataStruct*> GetLastSubjectStaticDataStruct(FName SubjectName);
 
+	// Invoked by MessageBus when a node is registered or unregistered.
+	UE_API virtual void OnMessageBusNotification(const FMessageBusNotification& Notification) {}
+
+	// Send message (only to connected addresses)
 	template<typename MessageType>
 	void SendMessage(MessageType* Message, EMessageFlags Flags = EMessageFlags::None)
 	{
@@ -120,28 +128,31 @@ protected:
 		}
 	}
 
+	// Send message to a specific address.
 	template<typename MessageType>
-	void SendMessage(MessageType* Message, const FMessageAddress& Address, EMessageFlags Flags = EMessageFlags::None)
+	void SendMessage(MessageType* Message, const FMessageAddress& Address, EMessageFlags Flags = EMessageFlags::None, const TMap<FName, FString>& Annotations = {})
 	{
 		if (!Message || !Address.IsValid())
 		{
 			return;
 		}
 
-		MessageEndpoint->Send(Message, Flags, {}, nullptr, { Address }, FTimespan::Zero(), FDateTime::MaxValue());
+		MessageEndpoint->Send(Message, Flags, Annotations, nullptr, { Address }, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
+	// Send message to a list of addresses.
 	template<typename MessageType>
-	void SendMessage(MessageType* Message, const TArray<FMessageAddress>& Addresses, EMessageFlags Flags = EMessageFlags::None)
+	void SendMessage(MessageType* Message, const TArray<FMessageAddress>& Addresses, EMessageFlags Flags = EMessageFlags::None, const TMap<FName, FString>& Annotations = {})
 	{
 		if (!Message || !Addresses.Num())
 		{
 			return;
 		}
 
-		MessageEndpoint->Send(Message, Flags, {}, nullptr, Addresses, FTimespan::Zero(), FDateTime::MaxValue());
+		MessageEndpoint->Send(Message, Flags, Annotations, nullptr, Addresses, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
+	// Broadcast message on the network.
 	template<typename MessageType>
 	void Publish(MessageType* Message)
 	{
@@ -153,6 +164,7 @@ protected:
 		MessageEndpoint->Publish(Message);
 	}
 
+	// Subscribe to a message that's been published.
 	template<typename MessageType>
 	void Subscribe()
 	{
@@ -162,11 +174,13 @@ protected:
 		}
 	}
 
+	// Get the name of this provider.
 	const FString& GetProviderName() const
 	{
 		return ProviderName;
 	}
 	
+	// Get the name of this machine.
 	const FString& GetMachineName() const
 	{
 		return MachineName;

@@ -138,10 +138,13 @@ class FLiveLinkHubConnectionManager
 public:
 	DECLARE_DELEGATE_RetVal(ELiveLinkTopologyMode, FOnGetTopologyMode);
 	DECLARE_DELEGATE_RetVal(FLiveLinkHubInstanceId, FOnGetInstanceId);
+	DECLARE_DELEGATE_OneParam(FOnDiscoveryRequest, const FMessageAddress& /** RemoteAddress */);
 
-	FLiveLinkHubConnectionManager(ELiveLinkTopologyMode InMode, FOnGetTopologyMode OnGetTopologyMode, FOnGetInstanceId OnGetInstanceId)
+
+	FLiveLinkHubConnectionManager(ELiveLinkTopologyMode InMode, FOnGetTopologyMode OnGetTopologyMode, FOnGetInstanceId OnGetInstanceId, FOnDiscoveryRequest OnDiscoveryRequest)
 		: GetTopologyModeDelegate(OnGetTopologyMode)
 		, GetInstanceIdDelegate(OnGetInstanceId)
+		, DiscoveryRequestDelegate(OnDiscoveryRequest)
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FLiveLinkHubConnectionManager::PostLoadMap);
 		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubConnectionManager::StartDiscovery);
@@ -202,17 +205,26 @@ private:
 		UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Polling discovery results."));
 
 		TArray<FProviderPollResultPtr> PollResults = ILiveLinkModule::Get().GetMessageBusDiscoveryManager().GetDiscoveryResults();
+
 		for (const FProviderPollResultPtr& PollResult : PollResults)
 		{
 			const FString* ProviderType = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
 
 			if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType)
 			{
-				const ELiveLinkTopologyMode HostMode = GetTopologyModeDelegate.Execute();
-				const FLiveLinkHubInstanceId InstanceId = GetInstanceIdDelegate.Execute();
-				if (LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(HostMode, PollResult, InstanceId))
+				if (PollResult->DiscoveryProtocolVersion > 1)
 				{
-					AddLiveLinkSource(PollResult);
+					// DiscoveryProtocolV2: This comes from a provider built 5.7 or later, we don't want to add a source just yet, we'll just send a beacon back and let the provider initiate the connection.
+					DiscoveryRequestDelegate.ExecuteIfBound(PollResult->Address);
+				}
+				else
+				{
+					const ELiveLinkTopologyMode HostMode = GetTopologyModeDelegate.Execute();
+					const FLiveLinkHubInstanceId InstanceId = GetInstanceIdDelegate.Execute();
+					if (LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(HostMode, PollResult, InstanceId))
+					{
+						AddLiveLinkSource(PollResult);
+					}
 				}
 			}
 		}
@@ -248,9 +260,8 @@ private:
 			}
 
 			ILiveLinkHubMessagingModule& HubMessagingModule = FModuleManager::GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
-			TSharedPtr<ILiveLinkSource> LiveLinkSource = MakeShared<FLiveLinkHubMessageBusSource>(FText::FromString(PollResult->Name), FText::FromString(PollResult->MachineName), PollResult->Address, PollResult->MachineTimeOffset, HubMessagingModule.GetInstanceId());
+			TSharedPtr<FLiveLinkHubMessageBusSource> LiveLinkSource = MakeShared<FLiveLinkHubMessageBusSource>(FText::FromString(PollResult->Name), FText::FromString(PollResult->MachineName), PollResult->Address, PollResult->MachineTimeOffset, PollResult->DiscoveryProtocolVersion);
 			FGuid SourceId = LiveLinkClient->AddSource(LiveLinkSource);
-
 			HubMessagingModule.OnConnectionEstablished().Broadcast(SourceId);
 			LiveLinkHubConnectionManager::SendAnalyticsConnectionEstablished();
 		}
@@ -273,6 +284,8 @@ private:
 	FOnGetTopologyMode GetTopologyModeDelegate;
 	/** Get the instance id (Only relevant if this is running inside of livelinkhub. */
 	FOnGetInstanceId GetInstanceIdDelegate;
+	/** Delegate called when we've received a Pong from a LiveLinkHub instance (that's built after 5.7 to support discovery). */
+	FOnDiscoveryRequest DiscoveryRequestDelegate;
 	/** Whether to allow reconnecting to stale LLH sources. */
 	bool bEnableReconnectingToStaleSource = true;
 	

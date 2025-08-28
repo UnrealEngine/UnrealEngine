@@ -76,6 +76,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LiveLink")
 	bool bIsValidProvider = true;
 
+	// Version of the discovery protocol.
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LiveLink")
+	int32 DiscoveryProtocolVersion = 1;
+
 	// Annotations present on the message
 	TMap<FName, FString> Annotations;
 };

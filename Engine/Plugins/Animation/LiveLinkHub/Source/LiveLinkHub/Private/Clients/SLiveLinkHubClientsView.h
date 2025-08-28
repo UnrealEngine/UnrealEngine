@@ -412,18 +412,7 @@ public:
                 	.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
                 	.Text(LOCTEXT("AddClientLabel", "Add Client"))
                 	.ToolTipText(LOCTEXT("AddClient_Tooltip", "Connect to an unreal editor instance."))
-					.MenuContent()
-					[
-						SNew(SBox)
-						.HeightOverride(200.0)
-						.WidthOverride(200.0)
-						[
-							SAssignNew(DiscoveredClientsListView, SListView<TSharedPtr<FLiveLinkHubClientId>>)
-							.ListItemsSource(&DiscoveredClients)
-							.OnSelectionChanged(this, &SLiveLinkHubClientsView::OnDiscoveredClientPicked)
-							.OnGenerateRow(this, &SLiveLinkHubClientsView::OnGenerateDiscoveredClientsRow)
-						]
-					]
+					.OnGetMenuContent(this, &SLiveLinkHubClientsView::OnGetDiscoveredClientsContent)
 				]
 			]
 			+ SVerticalBox::Slot()
@@ -486,11 +475,6 @@ public:
 	{
 		PopulateClients();
 		FilterSearchBox->Update();
-
-		if (DiscoveredClientsListView)
-		{
-			DiscoveredClientsListView->RequestListRefresh();
-		}
 	}
 
 	/** Get the currently selected clients. */
@@ -507,6 +491,25 @@ public:
 	}
 
 private:
+	/** Populates a list widget with the discovered clients. */
+	TSharedRef<SWidget> OnGetDiscoveredClientsContent()
+	{
+		TArray<FLiveLinkHubClientId> DiscoveredClientList = ClientsModel->GetDiscoveredClients();
+		DiscoveredClients.Reset(DiscoveredClientList.Num());
+
+		Algo::Transform(DiscoveredClientList, DiscoveredClients, [](const FLiveLinkHubClientId& Client) { return MakeShared<FLiveLinkHubClientId>(Client); });
+
+		return SNew(SBox)
+			.HeightOverride(200.0)
+			.WidthOverride(200.0)
+			[
+				SNew(SListView<TSharedPtr<FLiveLinkHubClientId>>)
+					.ListItemsSource(&DiscoveredClients)
+					.OnSelectionChanged(this, &SLiveLinkHubClientsView::OnDiscoveredClientPicked)
+					.OnGenerateRow(this, &SLiveLinkHubClientsView::OnGenerateDiscoveredClientsRow)
+			];
+	}
+
 	/** Handler used to generate a widget for a given client row. */
 	TSharedRef<ITableRow> OnGenerateDiscoveredClientsRow(TSharedPtr<FLiveLinkHubClientId> Item, const TSharedRef<STableViewBase>& OwnerTable)
 	{
@@ -628,102 +631,32 @@ private:
 	{
 		switch (EventType)
 		{
-		case ILiveLinkHubClientsModel::EClientEventType::Discovered:
-		{
-			if (!DiscoveredClients.ContainsByPredicate([ClientId](const TSharedPtr<FLiveLinkHubClientId>& InClient) { return *InClient == ClientId; }))
-			{
-				DiscoveredClients.Add(MakeShared<FLiveLinkHubClientId>(MoveTemp(ClientId)));
-
-				TWeakPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> WeakList = DiscoveredClientsListView;
-				AsyncTask(ENamedThreads::GameThread, [WeakList]() 
-				{
-					if (TSharedPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> List = WeakList.Pin())
-					{
-						List->RequestListRefresh();
-					}
-				});
-			}
-			break;
-		}
-		case ILiveLinkHubClientsModel::EClientEventType::Disconnected:
-		{
-			int32 ClientIndex = DiscoveredClients.IndexOfByPredicate([ClientId](const TSharedPtr<FLiveLinkHubClientId>& InClient) { return *InClient == ClientId; });
-			if (ClientIndex != INDEX_NONE)
-			{
-				DiscoveredClients.RemoveAt(ClientIndex);
-
-				TWeakPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> WeakList = DiscoveredClientsListView;
-				AsyncTask(ENamedThreads::GameThread, [WeakList]()
-					{
-						if (TSharedPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> List = WeakList.Pin())
-						{
-							List->RequestListRefresh();
-						}
-					});
-			}
-			break;
-		}
 		case ILiveLinkHubClientsModel::EClientEventType::Reestablished:
 		{
-
-			if (FLiveLinkHubModule* LiveLinkHubModule = FModuleManager::Get().GetModulePtr<FLiveLinkHubModule>("LiveLinkHub"))
+			if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FLiveLinkHub::Get()->GetSessionManager())
 			{
-				if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = LiveLinkHubModule->GetSessionManager())
+				if (SessionManager->GetCurrentSession()->IsClientInSession(ClientId))
 				{
-					if (SessionManager->GetCurrentSession()->IsClientInSession(ClientId))
+					int32 ClientIndex = Clients.IndexOfByPredicate([ClientId](const FClientTreeItemPtr& InClient) { return InClient->ClientId == ClientId; });
+					if (ClientIndex == INDEX_NONE)
 					{
-						// Client is in session, add it to the clients, remove from discovered list
-						int32 DiscoveredClientIndex = DiscoveredClients.IndexOfByPredicate([ClientId](const TSharedPtr<FLiveLinkHubClientId>& InClient) { return *InClient == ClientId; });
-						if (DiscoveredClientIndex != INDEX_NONE)
-						{
-							DiscoveredClients.RemoveAt(DiscoveredClientIndex);
-						}
-
-						int32 ClientIndex = Clients.IndexOfByPredicate([ClientId](const FClientTreeItemPtr& InClient) { return InClient->ClientId == ClientId; });
-						if (ClientIndex == INDEX_NONE)
-						{
-							TSharedPtr<FClientTreeViewClientItem> ClientItem = MakeShared<FClientTreeViewClientItem>(ClientId, ClientsModel.ToSharedRef());
-							ClientItem->ClientId = ClientId;
-							InitializeClientItem(*ClientItem);
-							Clients.Add(ClientItem);
-						}
-					}
-					else
-					{
-						// Client is not in session, add it to discovered clients if not already there
-						int32 ClientIndex = DiscoveredClients.IndexOfByPredicate([ClientId](const TSharedPtr<FLiveLinkHubClientId>& InClient) { return *InClient == ClientId; });
-						if (ClientIndex == INDEX_NONE)
-						{
-							DiscoveredClients.Add(MakeShared<FLiveLinkHubClientId>(ClientId));
-						}
+						TSharedPtr<FClientTreeViewClientItem> ClientItem = MakeShared<FClientTreeViewClientItem>(ClientId, ClientsModel.ToSharedRef());
+						ClientItem->ClientId = ClientId;
+						InitializeClientItem(*ClientItem);
+						Clients.Add(ClientItem);
 					}
 				}
 			}
 
-
-			TWeakPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> WeakDiscoveredList = DiscoveredClientsListView;
 			TWeakPtr<STreeView<FClientTreeItemPtr>> WeakClients = TreeView;
-			AsyncTask(ENamedThreads::GameThread, [WeakDiscoveredList, WeakClients]()
+			AsyncTask(ENamedThreads::GameThread, [WeakClients]()
 			{
-				if (TSharedPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> List = WeakDiscoveredList.Pin())
-				{
-					List->RequestListRefresh();
-				}
-
 				if (TSharedPtr<STreeView<FClientTreeItemPtr>> ClientsList = WeakClients.Pin())
 				{
 					ClientsList->RequestTreeRefresh();
 				}
 			});
 			break;
-		}
-		case ILiveLinkHubClientsModel::EClientEventType::Modified:
-		{
-			break;
-		}
-		default:
-		{
-			checkNoEntry();
 		}
 		}
 	}
@@ -743,7 +676,6 @@ private:
 		Clients.Add(ClientItem);
 
 		FilterSearchBox->Update();
-		DiscoveredClientsListView->RequestListRefresh();
 	}
 
 	/** Handler called when a client is removed from a session. */
@@ -758,7 +690,6 @@ private:
 		if (ClientsModel->IsClientConnected(ClientId))
 		{
 			DiscoveredClients.Add(MakeShared<FLiveLinkHubClientId>(ClientId));
-			DiscoveredClientsListView->RequestListRefresh();
 		}
 
 		FilterSearchBox->Update();
@@ -854,14 +785,6 @@ private:
 		TArray<FLiveLinkHubClientId> ClientList = ClientsModel->GetSessionClients();
 		Clients.Reset(ClientList.Num());
 
-		TArray<FLiveLinkHubClientId> DiscoveredClientList = ClientsModel->GetDiscoveredClients();
-		DiscoveredClients.Reset(DiscoveredClientList.Num());
-
-		for (const FLiveLinkHubClientId& Client : DiscoveredClientList)
-		{
-			DiscoveredClients.Add(MakeShared<FLiveLinkHubClientId>(Client));
-		}
-
 		for (const FLiveLinkHubClientId& Client : ClientList)
 		{
 			TSharedPtr<FClientTreeViewClientItem> ClientItem = MakeShared<FClientTreeViewClientItem>(Client, ClientsModel.ToSharedRef());
@@ -937,8 +860,6 @@ private:
 	FOnRemoveClientFromSession OnRemoveClientFromSessionDelegate;
 	/** TreeView widget that displays the clients. */
 	TSharedPtr<STreeView<FClientTreeItemPtr>> TreeView;
-	/** ListView widget that displays clients discovered by the hub that aren't in the current session. */
-	TSharedPtr<SListView<TSharedPtr<FLiveLinkHubClientId>>> DiscoveredClientsListView;
 	/** List of clients in the current session. */
 	TArray<FClientTreeItemPtr> Clients;
 	/** Clients discovered by the hub. */

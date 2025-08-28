@@ -82,12 +82,16 @@ private:
 	/** Update the client info details if we received new info about it. */
 	void OnClientEvent(FLiveLinkHubClientId ClientIdentifier, ILiveLinkHubClientsModel::EClientEventType EventType)
 	{
+		if (!ClientsView)
+		{
+			return;
+		}
 		switch (EventType)
 		{
-			case ILiveLinkHubClientsModel::EClientEventType::Discovered:
-				break;
-			case ILiveLinkHubClientsModel::EClientEventType::Disconnected:
+			case ILiveLinkHubClientsModel::EClientEventType::Connected:
 			{
+				
+				ClientsView->Reinitialize();
 				break;
 			}
 			case ILiveLinkHubClientsModel::EClientEventType::Reestablished:
@@ -96,15 +100,14 @@ private:
 			{
 				TArray<FLiveLinkHubClientId> ClientIds = ClientsView->GetSelectedClients();
 
-				if (ClientIds.Num())
+				FLiveLinkHubClientId ClientId;
+				if (ClientIds.Num() > 0)
 				{
-					UpdateClientDetails(ClientIds[ClientIds.Num() - 1]);
+					ClientId = ClientIds[ClientIds.Num() - 1];
 				}
+
+				UpdateClientDetails(ClientId);
 				break;
-			}
-			default:
-			{
-				checkNoEntry();
 			}
 		}
 	}
@@ -122,6 +125,11 @@ private:
 	/** Handles updating client details in the client details panel. */
 	void UpdateClientDetails(FLiveLinkHubClientId Client)
 	{
+		if (!Client.IsValid())
+		{
+			Client = DisplayedClientId;
+		}
+
 		if (TOptional<FLiveLinkHubUEClientInfo> ClientInfo = ClientsModel->GetClientInfo(Client))
 		{
 			DisplayedClientId = Client;
@@ -141,13 +149,7 @@ private:
 
 	void OnDiscoveredClientPicked(FLiveLinkHubClientId Client)
 	{
-		if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub()->GetSessionManager())
-		{
-			if (TSharedPtr<ILiveLinkHubSession> CurrentSession = SessionManager->GetCurrentSession())
-			{
-				CurrentSession->AddClient(Client);
-			}
-		}
+		ClientsModel->ConnectTo(Client);
 	}
 	
 	void OnRemoveClientFromSession(FLiveLinkHubClientId Client)

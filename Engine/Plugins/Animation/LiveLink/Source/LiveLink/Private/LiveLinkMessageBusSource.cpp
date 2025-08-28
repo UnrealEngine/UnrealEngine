@@ -149,7 +149,7 @@ void FLiveLinkMessageBusSource::Initialize()
 		RoleInstances.Add(RoleClass->GetDefaultObject<ULiveLinkRole>());
 	}
 
-	MessageEndpoint = CreateAndInitializeMessageEndpoint();
+	CreateAndInitializeMessageEndpoint();
 
 	if (ConnectionAddress.IsValid())
 	{
@@ -298,17 +298,27 @@ TSubclassOf<ULiveLinkSourceSettings> FLiveLinkMessageBusSource::GetSettingsClass
 	return ULiveLinkMessageBusSourceSettings::StaticClass();
 }
 
+FMessageAddress FLiveLinkMessageBusSource::GetAddress() const
+{
+	FMessageAddress Address;
+	if (MessageEndpoint)
+	{
+		Address = MessageEndpoint->GetAddress();
+	}
+	return Address;
+}
+
 void FLiveLinkMessageBusSource::StartHeartbeatEmitter()
 {
 	FLiveLinkHeartbeatEmitter& HeartbeatEmitter = ILiveLinkModule::Get().GetHeartbeatEmitter();
 	HeartbeatEmitter.StartHeartbeat(ConnectionAddress, MessageEndpoint);
 }
 
-TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> FLiveLinkMessageBusSource::CreateAndInitializeMessageEndpoint()
+void FLiveLinkMessageBusSource::CreateAndInitializeMessageEndpoint()
 {
 	FMessageEndpointBuilder EndpointBuilder = FMessageEndpoint::Builder(GetSourceName());
 	InitializeMessageEndpoint(EndpointBuilder);
-	return EndpointBuilder;
+	PostInitializeMessageEndpoint(MessageEndpoint);
 }
 
 void FLiveLinkMessageBusSource::InitializeAndPushStaticData_AnyThread(FName SubjectName,
@@ -504,4 +514,3 @@ void FLiveLinkMessageBusSource::AddAnnotations(TMap<FName, FString>& InOutAnnota
 		InOutAnnotations.Add({ FLiveLinkMessageAnnotation::CompressedPayloadSupport, TEXT("") });
 	}
 }
-

@@ -41,6 +41,11 @@ struct FLiveLinkHubClientId
 		return Guid == Other.Guid;
 	}
 
+	FString ToString() const
+	{
+		return Guid.ToString();
+	}
+
 private:
 	/** Unique identifier for this client. */
 	UPROPERTY()
@@ -55,8 +60,8 @@ struct FLiveLinkHubUEClientInfo
 
 	FLiveLinkHubUEClientInfo() = default;
 
-	explicit FLiveLinkHubUEClientInfo(const FLiveLinkClientInfoMessage& InClientInfo)
-		: Id(FLiveLinkHubClientId::NewId())
+	explicit FLiveLinkHubUEClientInfo(const FLiveLinkClientInfoMessage& InClientInfo, FLiveLinkHubClientId InClientId = FLiveLinkHubClientId::NewId())
+		: Id(InClientId)
 		, LongName(InClientInfo.LongName)
 		, Status(InClientInfo.Status)
 		, IPAddress(TEXT("192.168.0.1 (Placeholder)"))

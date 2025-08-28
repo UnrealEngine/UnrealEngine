@@ -8,6 +8,7 @@
 #include "LiveLinkMessages.h"
 #include "LiveLinkTimecodeProvider.h"
 #include "LiveLinkTypes.h"
+#include "Misc/App.h"
 #include "Misc/FrameRate.h"
 
 #include "LiveLinkCustomTimeStep.h"
@@ -191,6 +192,33 @@ struct FLiveLinkHubConnectMessage
 	/** Client information to forward to the hub */
 	UPROPERTY()
 	FLiveLinkClientInfoMessage ClientInfo;
+
+	/** MessageBus Address of the control endpoint (Address of the LiveLinkHubMessagingModule's ControlChannel). */
+	UPROPERTY()
+	FString ControlEndpoint;
+
+	/** ID of the message bus source. */
+	UPROPERTY()
+	FGuid SourceGuid;
+};
+
+/** Sent by UE/LLH to LLH instances to force them to populate their MessageBus AddressBook with the ControlEndpoint's address. */
+USTRUCT()
+struct FLiveLinkHubBeaconMessage
+{
+	GENERATED_BODY()
+
+	/** Mode of the client that's sending this message. */
+	UPROPERTY()
+	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::Hub;
+
+	/** Name of the machine that sent the beacon. */
+	UPROPERTY()
+	FString Hostname = FPlatformProcess::ComputerName();
+
+	/** Unique ID for a given client process. */
+	UPROPERTY()
+	FGuid InstanceId = FApp::GetInstanceId();
 };
 
 /** Special connection message used to tell a UE client or Hub that they should disconnect themselves. */
@@ -206,6 +234,11 @@ struct FLiveLinkHubDisconnectMessage
 	/** Name of the machine that hosts the provider. */
 	UPROPERTY()
 	FString MachineName;
+
+	/** Id of the source to disconnect. */
+	UPROPERTY()
+	FGuid SourceGuid;
+
 };
 
 /** Discovery message used by LiveLinkHubConnectionManager to find providers to connect to. */
@@ -220,6 +253,7 @@ struct FLiveLinkHubDiscoveryMessage
 		: ProviderName(MoveTemp(InProviderName))
 		, Mode(InMode)
 		, InstanceId(InInstanceId.ToString())
+		, DiscoveryProtocolVersion(2) // Defaults to 2 when constructing manually.
 	{
 	}
 
@@ -246,6 +280,10 @@ struct FLiveLinkHubDiscoveryMessage
 	/** LiveLink Version in use by this client. */
 	UPROPERTY()
 	int32 LiveLinkVersion = ILiveLinkClient::LIVELINK_VERSION;
+
+	/** LiveLink Discovery Protocol Version in use. Defaults to 1 when deserializing for backwards compatibility. */
+	UPROPERTY()
+	int32 DiscoveryProtocolVersion = 1;
 };
 
 

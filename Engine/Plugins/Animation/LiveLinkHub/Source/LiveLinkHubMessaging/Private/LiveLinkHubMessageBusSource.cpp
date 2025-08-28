@@ -11,6 +11,7 @@
 #include "ILiveLinkClient.h"
 #include "LiveLinkClient.h"
 #include "ILiveLinkModule.h"
+#include "LiveLinkHubControlChannel.h"
 #include "LiveLinkHubMessagingModule.h"
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkMessages.h"
@@ -21,32 +22,24 @@
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
 
-#if WITH_EDITOR
-#include "LevelEditor.h"
-#endif
-
 #include <limits>
 
-FLiveLinkHubMessageBusSource::FLiveLinkHubMessageBusSource(const FText& InSourceType, const FText& InSourceMachineName, const FMessageAddress& InConnectionAddress, double InMachineTimeOffset, FLiveLinkHubInstanceId InInstanceId)
+FLiveLinkHubMessageBusSource::FLiveLinkHubMessageBusSource(const FText& InSourceType, const FText& InSourceMachineName, const FMessageAddress& InConnectionAddress, double InMachineTimeOffset, int32 InDiscoveryProtocolVersion)
 	: FLiveLinkMessageBusSource(InSourceType, InSourceMachineName, InConnectionAddress, InMachineTimeOffset)
-	, InstanceId(InInstanceId)
+	, CachedConnectionAddress(InConnectionAddress)
+	, DiscoveryProtocolVersion(InDiscoveryProtocolVersion)
 {
-#if WITH_EDITOR
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+	if (DiscoveryProtocolVersion > 1)
 	{
-		LevelEditorModule->OnMapChanged().AddRaw(this, &FLiveLinkHubMessageBusSource::OnMapChanged);
+		// Since discovery request annotation was only present in the V2 of Discovery Protocol, give the global channel to the source.
+		FLiveLinkHubMessagingModule& Module = static_cast<FLiveLinkHubMessagingModule&>(FModuleManager::Get().GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging"));
+		ControlChannel = Module.GetControlChannel();
 	}
-#endif
-}
-
-FLiveLinkHubMessageBusSource::~FLiveLinkHubMessageBusSource()
-{
-#if WITH_EDITOR
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+	else
 	{
-		LevelEditorModule->OnMapChanged().RemoveAll(this);
+		// For backwards compatibility, give its own control channel to the source.
+		ControlChannel = MakeShared<FLiveLinkHubControlChannel>(FLiveLinkHubControlChannel::EChannelMode::Source);
 	}
-#endif
 }
 
 double FLiveLinkHubMessageBusSource::GetDeadSourceTimeout() const
@@ -55,44 +48,56 @@ double FLiveLinkHubMessageBusSource::GetDeadSourceTimeout() const
 	return std::numeric_limits<double>::max();
 }
 
-void FLiveLinkHubMessageBusSource::SendConnectMessage()
-{
-	UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("MessageBusSource (%s): Sending connect message to %s"), *MessageEndpoint->GetAddress().ToString(), *ConnectionAddress.ToString());
-
-	FLiveLinkHubConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubConnectMessage>();
-	ConnectMessage->ClientInfo = CreateLiveLinkClientInfo();
-
-	TMap<FName, FString> Annotations;
-	AddAnnotations(Annotations);
-
-	SendMessage(ConnectMessage, Annotations);
-	StartHeartbeatEmitter();
-	bIsValid = true;
-}
-
 bool FLiveLinkHubMessageBusSource::RequestSourceShutdown()
 {
-	UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("MessageBusSource(%s) : Sending disconnect message to %s"), *MessageEndpoint->GetAddress().ToString(), *ConnectionAddress.ToString());
-
-	// Don't send the disconnect message if this source is shutting down because it's handling a disconnect message.
-	if (!bDisconnecting)
-	{
-		// Otherwise, inform our connected provider that it should remove this source.
-		FLiveLinkHubDisconnectMessage Message{ GetSourceType().ToString(), GetSourceMachineName().ToString() };
-		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(Message)));
-	}
+	ControlChannel->OnSourceShutdown(AsShared());
 
 	return FLiveLinkMessageBusSource::RequestSourceShutdown();
 }
 
-void FLiveLinkHubMessageBusSource::SendClientInfoMessage()
+void FLiveLinkHubMessageBusSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
 {
-	SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkClientInfoMessage>(CreateLiveLinkClientInfo()));
+	FLiveLinkMessageBusSource::ReceiveClient(InClient, InSourceGuid);
+
+	ControlChannel->Initialize(InSourceGuid);
 }
 
-void FLiveLinkHubMessageBusSource::OnMapChanged(UWorld* World, EMapChangeType ChangeType)
+void FLiveLinkHubMessageBusSource::InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder)
 {
-	SendClientInfoMessage();
+	FLiveLinkMessageBusSource::InitializeMessageEndpoint(EndpointBuilder);
+
+	if (ControlChannel->ChannelMode == FLiveLinkHubControlChannel::EChannelMode::Source)
+	{
+		ControlChannel->InitializeMessageEndpoint(EndpointBuilder);
+	}
+}
+
+void FLiveLinkHubMessageBusSource::PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint)
+{
+	if (ControlChannel->ChannelMode == FLiveLinkHubControlChannel::EChannelMode::Source)
+	{
+		ControlChannel->SetEndpoint(Endpoint);
+	}
+}
+
+void FLiveLinkHubMessageBusSource::SendConnectMessage()
+{
+	UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("LiveLinkHubMessageBusSource (%s): Sending connect message to %s"), *GetAddress().ToString(), *GetConnectionAddress().ToString());
+
+	FLiveLinkHubConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubConnectMessage>();
+	ConnectMessage->ClientInfo = ControlChannel->CreateLiveLinkClientInfo();
+	ConnectMessage->ControlEndpoint = ControlChannel->GetAddress().ToString();
+	ConnectMessage->SourceGuid = GetSourceId();
+
+	TMap<FName, FString> Annotations;
+	FLiveLinkMessageBusSource::AddAnnotations(Annotations);
+
+	// Note: This needs to be sent by the MessageBus endpoint in order for the LLH Provider to be able to route messages back to it.
+	MessageEndpoint->Send(ConnectMessage, EMessageFlags::None, Annotations, nullptr, { GetConnectionAddress() }, FTimespan::Zero(), FDateTime::MaxValue());
+
+	StartHeartbeatEmitter();
+	bIsValid = true;
+	bIsShuttingDown = false;
 }
 
 void FLiveLinkHubMessageBusSource::InitializeAndPushStaticData_AnyThread(FName SubjectName, TSubclassOf<ULiveLinkRole> SubjectRole, const FLiveLinkSubjectKey& SubjectKey, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context, UScriptStruct* MessageTypeInfo)
@@ -111,69 +116,3 @@ void FLiveLinkHubMessageBusSource::InitializeAndPushStaticData_AnyThread(FName S
 	static_cast<FLiveLinkClient*>(Client)->PushPendingSubject_AnyThread(MoveTemp(PendingStaticData));
 }
 
-void FLiveLinkHubMessageBusSource::InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder)
-{
-	FLiveLinkMessageBusSource::InitializeMessageEndpoint(EndpointBuilder);
-	EndpointBuilder
-		.Handling<FLiveLinkHubTimecodeSettings>(this, &FLiveLinkHubMessageBusSource::HandleTimecodeSettings)
-		.Handling<FLiveLinkHubCustomTimeStepSettings>(this, &FLiveLinkHubMessageBusSource::HandleCustomTimeStepSettings)
-		.Handling<FLiveLinkHubDisconnectMessage>(this, &FLiveLinkHubMessageBusSource::HandleDisconnectMessage);
-}
-
-
-void FLiveLinkHubMessageBusSource::HandleCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
-{
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [Message]() {
-		Message.AssignCustomTimeStepToEngine();
-	});
-}
-
-void FLiveLinkHubMessageBusSource::HandleTimecodeSettings(const FLiveLinkHubTimecodeSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
-{
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [Message]() {
-		Message.AssignTimecodeSettingsAsProviderToEngine();
-	});
-}
-
-void FLiveLinkHubMessageBusSource::HandleDisconnectMessage(const FLiveLinkHubDisconnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
-{
-	bDisconnecting = true;
-
-	FGuid SourceId = SourceGuid;
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [SourceId]() {
-		ILiveLinkClient* Client = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
-		Client->RemoveSource(SourceId);
-	});
-}
-
-FLiveLinkClientInfoMessage FLiveLinkHubMessageBusSource::CreateLiveLinkClientInfo() const
-{
-	FLiveLinkClientInfoMessage ClientInfo;
-
-	FString CurrentLevelName;
-	if (GWorld && GWorld->GetCurrentLevel())
-	{
-		CurrentLevelName = GWorld->GetName();
-	}
-
-	// todo: Distinguish between UE and UEFN.
-	ClientInfo.LongName = FString::Printf(TEXT("%s - %s %s"), TEXT("UE"), *FEngineVersion::Current().ToString(EVersionComponent::Patch), FPlatformProcess::ComputerName());
-	ClientInfo.Status = ELiveLinkClientStatus::Connected;
-	ClientInfo.Hostname = FPlatformProcess::ComputerName();
-	ClientInfo.ProjectName = FApp::GetProjectName();
-	ClientInfo.CurrentLevel = CurrentLevelName;
-
-	FLiveLinkHubMessagingModule& MessagingModule = FModuleManager::GetModuleChecked<FLiveLinkHubMessagingModule>("LiveLinkHubMessaging");
-	ELiveLinkTopologyMode Mode = MessagingModule.GetHostTopologyMode();
-
-	// Only populate this field if this is a Hub.
-	if (Mode == ELiveLinkTopologyMode::Hub)
-	{
-		ClientInfo.LiveLinkInstanceName = InstanceId.ToString();
-		ClientInfo.TopologyMode = Mode;
-	}
-
-	ClientInfo.LiveLinkVersion = ILiveLinkClient::LIVELINK_VERSION;
-
-	return ClientInfo;
-}

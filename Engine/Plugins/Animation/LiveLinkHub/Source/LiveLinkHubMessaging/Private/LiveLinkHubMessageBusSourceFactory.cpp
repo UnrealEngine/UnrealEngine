@@ -2,8 +2,9 @@
 
 #include "LiveLinkHubMessageBusSourceFactory.h"
 
-#include "LiveLinkHubMessageBusSource.h"
 #include "ILiveLinkHubMessagingModule.h"
+#include "LiveLinkHubMessageBusSource.h"
+#include "LiveLinkMessages.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "SLiveLinkMessageBusSourceFactory.h"
@@ -37,7 +38,7 @@ TSharedPtr<FLiveLinkMessageBusSource> ULiveLinkHubMessageBusSourceFactory::MakeS
 																				   double TimeOffset) const
 {
 	ILiveLinkHubMessagingModule& Module = FModuleManager::Get().GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
-	return MakeShared<FLiveLinkHubMessageBusSource>(Name, MachineName, Address, TimeOffset, Module.GetInstanceId());
+	return MakeShared<FLiveLinkHubMessageBusSource>(Name, MachineName, Address, TimeOffset);
 }
 
 bool ULiveLinkHubMessageBusSourceFactory::IsEnabled() const

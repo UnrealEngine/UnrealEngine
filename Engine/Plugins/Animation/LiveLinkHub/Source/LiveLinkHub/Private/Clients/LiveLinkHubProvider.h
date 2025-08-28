@@ -9,6 +9,7 @@
 #include "IMessageContext.h"
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkProviderImpl.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Function.h"
 
 
@@ -17,6 +18,38 @@ struct FLiveLinkHubClientId;
 struct FLiveLinkHubConnectMessage;
 struct FLiveLinkHubUEClientInfo;
 
+struct FLiveLinkHubAddressBookEntry
+{
+	/** Address of the MessagingModule endpoint that handles 'control' messages like Disconnect, Timecode and Genlock. */
+	FMessageAddress ControlEndpoint;
+	/** 
+	 * Address of the actual LiveLink source that handles LiveLink data. 
+	 * @note: Only set after we receive a connection message.
+	 */
+	FMessageAddress DataEndpoint;
+	/** Id of the message bus source on the client side. */
+	FGuid SourceGuid;
+	/** TopologyMode of this entry. */
+	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient;
+	/** IP of the client. */
+	FString IP;
+	/** Hostname of the client. */
+	FString Hostname;
+	/** Timestamp of the last beacon message received for this client. */
+	double LastBeaconTimestamp = 0.0;
+	/** This is set when a user removes a client from the session so as to not autoconnect it again. */
+	bool bDisableAutoconnect = false;
+	// Whether the provider has connected to it.
+	bool bConnected = false;
+	/** Whether discovery (connection request) has been sent. */
+	bool bSentDiscoveryRequest = false;
+	/** Timestamp of the last discovery request messsage that was sent out. */
+	double LastDiscoveryRequestTimestamp = 0.0;
+	/** ID of this client. */
+	FLiveLinkHubClientId ClientId = FLiveLinkHubClientId::NewId();
+	/** Version of the discovery protocol. V1 = Before 5.7, V2 = 5.7, after bringing the MBus source control logic to the LLH Messaging module. */
+	int32 DiscoveryProtocolVersion = 1;
+};
 
 /** 
  * LiveLink Provider that allows getting more information about a UE client by communicating with a LiveLinkHub MessageBus Source.
@@ -76,6 +109,9 @@ public:
 	 */
 	void ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
 
+	/** Connect to all instances in the address book that are compatible with the host's topology mode. */
+	void ConnectToAllDiscoveredClients();
+
 	/**
 	 * Send a disconnect message to all connected clients.
 	 */
@@ -85,9 +121,6 @@ public:
 	 * Send a disconnect message to a single client.
 	 */
 	void DisconnectClient(const FLiveLinkHubClientId& ClientId);
-
-	/** Called when the topology mode changed for this app. */
-	void PostUpdateTopologyMode(ELiveLinkTopologyMode TopologyMode);
 
 private:
 	/** Handle a connection message resulting from a livelink hub message bus source connecting to this provider. */
@@ -107,38 +140,55 @@ private:
 
 	/** Send a message to clients that are connected and enabled through the hub clients list. */
 	template<typename MessageType>
-	void SendMessageToEnabledClients(MessageType* Message, EMessageFlags Flags = EMessageFlags::None)
+	void SendControlMessageToEnabledClients(MessageType* Message, EMessageFlags Flags = EMessageFlags::None)
 	{
-		TArray<FMessageAddress> AllAddresses;
-		GetConnectedAddresses(AllAddresses);
+		TArray<FMessageAddress> ValidClientAddresses;
 
-		TArray<FMessageAddress> EnabledAddresses = AllAddresses.FilterByPredicate([this](const FMessageAddress& Address)
 		{
-			return ShouldTransmitToClient_AnyThread(Address);
-		});
+			FReadScopeLock Lock(AddressBookLock);
+			Algo::TransformIf(AddressBook, ValidClientAddresses,
+				[this](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.bConnected && ShouldTransmitToClient_AnyThread(Entry.ClientId); },
+				[](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.ControlEndpoint; });
+		}
 
-		SendMessage(Message, EnabledAddresses, Flags);
+		SendMessage(Message, ValidClientAddresses, Flags);
 	}
 
 	/**
-	 * Whether a message should be transmitted to a particular client, identified by a message address.
-	 * You can specify an additional filter method if you want to filter based on the client info.
+	 * Whether a message should be transmitted to a particular client.
+	 * You can specify a SubjectName if you want to know if the session allows transmitting to that subject as well.
 	 **/
-	bool ShouldTransmitToClient_AnyThread(FMessageAddress Address, TFunctionRef<bool(const FLiveLinkHubUEClientInfo* ClientInfoPtr)> AdditionalFilter = [](const FLiveLinkHubUEClientInfo* ClientInfoPtr){ return true; }) const;
-
-	/** Broadcast a message telling all UE clients to connect to this instance. */
-	void ConnectToAllHubClients();
-
-	/** Broadcast a message telling all Hub clients to connect to this instance. */
-	void ConnectToAllUEClients();
+	bool ShouldTransmitToClient_AnyThread(const FLiveLinkHubClientId& ClientId, FLiveLinkSubjectName SubjectName = FLiveLinkSubjectName{}) const;
 
 	void CloseConnections(const TArray<FMessageAddress>& ClosedAddresses);
+
+	/** Validate connections and entries in the address book. */
+	void ValidateHubConnections();
 
 	/** 
 	 * Get the client id that corresponds to this address from our cache. 
 	 * May return an invalid ID if the address is not in the cache (ie. If client is disconnecting))
 	 **/
 	FLiveLinkHubClientId AddressToClientId(const FMessageAddress& Address) const;
+
+	/** Disconnect client based on its entry in the address book. */
+	void DisconnectClient(const FLiveLinkHubAddressBookEntry& EntryToDisconnect);
+
+	/** Handle beacon message to add this entry to our discovered clients. Beacons are sent after a pong message with the discovery request annotation is sent. */
+	void HandleBeaconMessage(const FLiveLinkHubBeaconMessage& Message, const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	/** Returns whether we should automatically connect to this client based on our settings. */
+	bool ShouldAutoConnectTo(const FString& RemoteHostname) const;
+
+	/** 
+	 * Update (or creates if needed) an entry for this address.
+	 * @return the client ID.
+	 */
+	FLiveLinkHubClientId UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient, const FString& Hostname = FString());
+
+	/** Utility method that constructs a discovery message. */
+	FLiveLinkHubDiscoveryMessage* MakeLiveLinkHubDiscoveryMessage() const;
+
 protected:
 	//~ Begin ILiveLinkHubClientsModel interface
 	virtual void OnConnectionsClosed(const TArray<FMessageAddress>& ClosedAddresses) override;
@@ -153,12 +203,17 @@ protected:
 	virtual FText GetClientStatus(FLiveLinkHubClientId Client) const override;
 	virtual bool IsClientEnabled(FLiveLinkHubClientId Client) const override;
 	virtual bool IsClientConnected(FLiveLinkHubClientId Client) const override;
+	virtual void ConnectTo(FLiveLinkHubClientId Client) override;
 	virtual void SetClientEnabled(FLiveLinkHubClientId Client, bool bInEnable) override;
 	virtual bool IsSubjectEnabled(FLiveLinkHubClientId Client, FName SubjectName) const override;
 	virtual void SetSubjectEnabled(FLiveLinkHubClientId Client, FName SubjectName, bool bInEnable) override;
+	virtual void OnMessageBusNotification(const FMessageBusNotification& Notification) override;
 	//~ End ILiveLinkHubClientsModel interface
 
+
 private:
+	/** Holds the info and state of all clients have been discovered. */
+	TArray<FLiveLinkHubAddressBookEntry> AddressBook;
 	/** Handle to the timer responsible for validating the livelinkprovider's connections.*/
 	FTimerHandle ValidateConnectionsTimer;
 	/** List of information we have on clients we have discovered. */
@@ -171,7 +226,11 @@ private:
 	TWeakPtr<ILiveLinkHubSessionManager> SessionManager;
 	/** Cache used to retrieve the client id from a message bus address. */
 	TMap<FMessageAddress, FLiveLinkHubClientId> AddressToIdCache;
-
+	/** Keeps track of a client being disconnected to avoid sending back a message to disconnect it. */
+	TOptional<FLiveLinkHubClientId> ClientBeingDisconnected;
 	/** Lock used to access the clients map from different threads. */
-	mutable FRWLock ClientsMapLock;
+	mutable FTransactionallySafeRWLock ClientsMapLock;
+	/** Lock used to access the AddressBook from different threads. */
+	mutable FTransactionallySafeRWLock AddressBookLock;
+
 };
