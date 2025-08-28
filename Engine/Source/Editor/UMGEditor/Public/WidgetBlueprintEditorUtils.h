@@ -20,6 +20,7 @@ class SWindow;
 class UWidgetEditingProjectSettings;
 class FWidgetObjectTextFactory;
 class ULocalPlayer;
+class FWidgetTemplateClass;
 
 //////////////////////////////////////////////////////////////////////////
 // FWidgetBlueprintEditorUtils
@@ -200,6 +201,8 @@ private:
 	static UE_API void ReplaceWidgetWithChildren(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget);
 
 	static UE_API void ReplaceWidgetWithNamedSlot(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget, FName NamedSlot);
+	
+	static UE_API void ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, EReplaceWidgetNamingMethod NewWidgetNamingMethod);
 
 	static UE_API FString FindNextValidName(UWidgetTree* WidgetTree, const FString& Name);
 

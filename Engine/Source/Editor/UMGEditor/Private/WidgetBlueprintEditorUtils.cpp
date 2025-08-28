@@ -1166,18 +1166,39 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 		return;
 	}
 
-	UClass* ReplacementWidgetClass = BlueprintEditor->GetSelectedTemplate().Get();
-	if (!ReplacementWidgetClass)
+	TSharedPtr<FWidgetTemplateClass> TemplateClass;
+	if (UClass* ReplacementWidgetClass = BlueprintEditor->GetSelectedTemplate().Get())
 	{
-		ReplacementWidgetClass = BlueprintEditor->GetSelectedUserWidget().GetClass(EResolveClass::Yes);
+		TemplateClass = MakeShareable(new FWidgetTemplateClass(ReplacementWidgetClass));
+	}
+	else
+	{	
+		const FAssetData SelectedUserWidget = BlueprintEditor->GetSelectedUserWidget();		
+		if (SelectedUserWidget.GetSoftObjectPath().IsValid())
+		{
+			TemplateClass = MakeShareable(new FWidgetTemplateBlueprintClass(SelectedUserWidget));
+		}	
 	}
 	
-	if (!ReplacementWidgetClass)
+	if (!TemplateClass.IsValid())
 	{
 		return;
 	}
+
+	FScopedTransaction Transaction(LOCTEXT("ReplaceWidgets", "Replace Widgets"));
+
+	TArray<UWidget*> UsedVariables;
+	TArray<FText> WidgetNames;
+	const bool bIncludeChildrenVariables = false;
+	FindUsedVariablesForWidgets({WidgetToReplace}, BP, UsedVariables, WidgetNames, bIncludeChildrenVariables);
+
+	if (UsedVariables.Num() != 0 && !ShouldContinueReplaceOperation(BP, WidgetNames))
+	{
+		Transaction.Cancel();
+		return;
+	}
 	
-	ReplaceWidgets(BP, {WidgetToReplace}, ReplacementWidgetClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
+	ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
 }
 
 bool FWidgetBlueprintEditorUtils::CanBeReplacedWithTemplate(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget)
@@ -1368,7 +1389,13 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(UWidgetBlueprint* BP, TSet<UWid
 		return;
 	}
 
-	TSharedPtr<FWidgetTemplateClass> Template = MakeShareable(new FWidgetTemplateClass(WidgetClass));
+	TSharedPtr<FWidgetTemplateClass> TemplateClass = MakeShareable(new FWidgetTemplateClass(WidgetClass));	
+	
+	ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
+}
+
+void FWidgetBlueprintEditorUtils::ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, EReplaceWidgetNamingMethod NewWidgetNamingMethod)
+{
 	TMap<FName, FName> ReplacedWidgetMap;
 	
 	for (UWidget* Item : Widgets)
@@ -1376,7 +1403,7 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(UWidgetBlueprint* BP, TSet<UWid
 		BP->WidgetTree->SetFlags(RF_Transactional);
 		BP->WidgetTree->Modify();
 
-		UWidget* NewReplacementWidget = Template->Create(BP->WidgetTree);
+		UWidget* NewReplacementWidget = TemplateClass->Create(BP->WidgetTree);
 		UWidget* WidgetToReplace = Item;
 
 		// If replacing a panel widget, then it must not have children or the replacement must also be a panel widget
