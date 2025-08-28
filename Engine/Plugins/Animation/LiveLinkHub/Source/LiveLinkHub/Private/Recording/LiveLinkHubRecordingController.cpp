@@ -39,6 +39,12 @@ void FLiveLinkHubRecordingController::StopRecording()
 	ILiveLinkRecordingSessionInfo::Get().OnRecordingStopped().Broadcast();
 
 	RecorderImplementation->StopRecording();
+
+	if (GetDefault<ULiveLinkHubSettings>()->bIncrementTakeOnRecordingEnd)
+	{
+		ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+		SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
+	}
 }
 
 bool FLiveLinkHubRecordingController::IsRecording() const

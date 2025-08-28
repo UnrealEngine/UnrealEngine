@@ -97,6 +97,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bPromptSaveAsOnRecord = false;
 
+	/** Whether to increment take number when stopping a recording. */
+	UPROPERTY(config, EditAnywhere, Category = "Templates")
+	bool bIncrementTakeOnRecordingEnd = true;
+
 	/** Whether to enable auto-save of Live Link Hub configs. */
 	UPROPERTY(config, EditAnywhere, Category = "Autosave")
 	bool bEnableAutosave = true;
