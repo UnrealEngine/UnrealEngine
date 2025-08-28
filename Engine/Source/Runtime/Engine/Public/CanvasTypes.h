@@ -588,6 +588,13 @@ public:
 
 	inline bool IsUsingInternalTexture() const { return bUseInternalTexture; }
 
+	inline void SetWriteDestinationAlpha(const bool bInForceWriteAlpha)
+	{
+		bWriteDestinationAlpha = bInForceWriteAlpha;
+	}
+
+	inline bool IsWriteDestinationAlphaSet() const { return bWriteDestinationAlpha; }
+
 	inline void SetParentCanvasSize(FIntPoint InParentSize)
 	{
 		ParentSize = InParentSize;
@@ -634,6 +641,9 @@ private:
 
 	/** true, if Canvas is being rendered in its own texture */
 	bool bUseInternalTexture;
+
+	/** true, if the destination alpha channel must be written */
+	bool bWriteDestinationAlpha;
 
 	FIntPoint ParentSize;
 

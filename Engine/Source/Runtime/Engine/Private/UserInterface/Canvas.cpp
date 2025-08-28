@@ -324,6 +324,7 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyCon
 ,	bRenderTargetDirty(false)
 ,	FeatureLevel(InFeatureLevel)
 ,	bUseInternalTexture(false)
+,	bWriteDestinationAlpha(false)
 ,	DrawMode(InDrawMode)
 ,	DPIScale(InDPIScale)
 {
@@ -346,6 +347,7 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget,FHitProxyConsumer* InHitProxyCons
 ,	Time(InTime)
 ,	FeatureLevel(InFeatureLevel)
 ,	bUseInternalTexture(false)
+,	bWriteDestinationAlpha(false)
 ,	DrawMode(CDM_DeferDrawing)
 ,	DPIScale(InDPIScale)
 {
@@ -1099,7 +1101,20 @@ void FCanvas::Clear(const FLinearColor& ClearColor)
 
 void FCanvas::DrawTile(double X, double Y, double SizeX, double SizeY, float U, float V, float SizeU, float SizeV, const FLinearColor& Color,	const FTexture* Texture, bool AlphaBlend)
 {
-	ESimpleElementBlendMode BlendMode = AlphaBlend ? (bUseInternalTexture ? SE_BLEND_TranslucentAlphaOnlyWriteAlpha : SE_BLEND_Translucent) : SE_BLEND_Opaque;
+	ESimpleElementBlendMode BlendMode = SE_BLEND_Opaque;
+	if (AlphaBlend)
+	{
+		if (bUseInternalTexture)
+		{
+			BlendMode = SE_BLEND_TranslucentAlphaOnlyWriteAlpha;
+		}
+		else
+		{
+			// If alpha is required, and no internal texture used, replace SE_BLEND_Translucent with SE_BLEND_AlphaBlend for all tiles.
+			BlendMode = (bWriteDestinationAlpha ? SE_BLEND_AlphaBlend : SE_BLEND_Translucent);
+		}
+	}
+
 	DrawTile(X, Y, SizeX, SizeY, U, V, SizeU, SizeV, Color, Texture, BlendMode);
 }
 

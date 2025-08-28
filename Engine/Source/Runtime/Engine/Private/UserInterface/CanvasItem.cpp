@@ -868,8 +868,10 @@ void FCanvasTextItemBase::Draw( class FCanvas* InCanvas )
 		// EnableShadow will set a default ShadowOffset value
 		EnableShadow( FLinearColor::Black );
 	}
+
+	const bool bWriteAlpha = InCanvas->IsWriteDestinationAlphaSet();
 	BlendMode = GetTextBlendMode( bHasShadow );
-	if (InCanvas->IsUsingInternalTexture())
+	if (InCanvas->IsUsingInternalTexture() || bWriteAlpha)
 	{
 		BlendMode = SE_BLEND_TranslucentAlphaOnlyWriteAlpha;
 	}
@@ -1423,7 +1425,7 @@ ESimpleElementBlendMode FCanvasShapedTextItem::GetTextBlendMode( const bool bHas
 	ESimpleElementBlendMode BlendModeToUse = BlendMode;
 
 	// The runtime font cache uses an alpha-only texture, so we have to force this blend mode so we use the correct shader
-	check(BlendModeToUse == SE_BLEND_Translucent || BlendModeToUse == SE_BLEND_TranslucentAlphaOnly);
+	check(BlendModeToUse == SE_BLEND_Translucent || BlendModeToUse == SE_BLEND_TranslucentAlphaOnly || BlendModeToUse == SE_BLEND_TranslucentAlphaOnlyWriteAlpha);
 	BlendModeToUse = SE_BLEND_TranslucentAlphaOnly;
 
 	return BlendModeToUse;
