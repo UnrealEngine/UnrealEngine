@@ -28,6 +28,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "Features/IModularFeature.h"
+#include "PrimitiveDrawInterface.h"
 
 #include "SplineComponentVisualizer.generated.h"
 
@@ -50,6 +51,128 @@ class USplineComponent;
 class USplineMetadata;
 struct FConvexVolume;
 struct FViewportClick;
+
+namespace UE::SplineComponentVisualizer
+{
+	
+struct FPDICache
+{
+	struct FRenderableLine
+	{
+		FRenderableLine()
+			: Start(ForceInitToZero)
+			, End(ForceInitToZero)
+			, Color(ForceInitToZero)
+			, DepthPriority(SDPG_World)
+			, Thickness(0.0f)
+			, DepthBias(0.0f)
+		{}
+
+		FRenderableLine(const FVector& InStart, const FVector& InEnd, const FColor& InColor, const ESceneDepthPriorityGroup InDepthPriority = SDPG_World, const float InThickness = 0.0f, const float InDepthBias = 0.0f)
+			: Start(InStart)
+			, End(InEnd)
+			, Color(InColor)
+			, DepthPriority(InDepthPriority)
+			, Thickness(InThickness)
+			, DepthBias(InDepthBias)
+		{}
+
+		void Draw(FPrimitiveDrawInterface* PDI) const
+		{
+			PDI->DrawLine(Start, End, Color, static_cast<uint8>(DepthPriority), Thickness, DepthBias);
+		}
+
+		FVector Start;
+		FVector End;
+		FColor Color;
+		ESceneDepthPriorityGroup DepthPriority;
+		float Thickness;
+		float DepthBias;
+	};
+	
+	struct FRenderablePoint
+	{
+		FRenderablePoint()
+			: Position(ForceInitToZero)
+			, Color(ForceInitToZero)
+			, Size(0.f)
+			, DepthPriority(SDPG_World)
+		{}
+
+		FRenderablePoint(const FVector& InPosition, const FColor& InColor, const float InSize, const ESceneDepthPriorityGroup InDepthPriority = SDPG_World)
+			: Position(InPosition)
+			, Color(InColor)
+			, Size(InSize)
+			, DepthPriority(InDepthPriority)
+		{}
+
+		void Draw(FPrimitiveDrawInterface* PDI) const
+		{
+			PDI->DrawPoint(Position, Color, Size, static_cast<uint8>(DepthPriority));
+		}
+		
+		FVector Position;
+		FColor Color;
+		float Size;
+		ESceneDepthPriorityGroup DepthPriority;
+	};
+
+	template <typename ElementType>
+	struct TElementBatch
+	{
+		TArray<ElementType> Elements;
+		TFunction<HHitProxy*()> AllocHitProxyFunc = []() -> HHitProxy* { return nullptr; };
+
+		void Draw(FPrimitiveDrawInterface* PDI) const
+		{
+			PDI->SetHitProxy(AllocateHitProxy());
+			for (const ElementType& Element : Elements) { Element.Draw(PDI); }
+			PDI->SetHitProxy(nullptr);
+		}
+		
+	private:
+		
+		HHitProxy* AllocateHitProxy() const
+		{
+			return AllocHitProxyFunc
+				? AllocHitProxyFunc()
+				: nullptr;
+		}
+	};
+	
+	using FLineBatch = TElementBatch<FRenderableLine>;
+	using FPointBatch = TElementBatch<FRenderablePoint>;
+
+	void Reset()
+	{
+		LineBatches.Reset();
+		PointBatches.Reset();
+	}
+	
+	void Draw(FPrimitiveDrawInterface* PDI) const
+	{
+		for (const FLineBatch& Batch : LineBatches) { Batch.Draw(PDI); }
+		for (const FPointBatch& Batch : PointBatches) { Batch.Draw(PDI); }
+	}
+	
+	void AddBatch(FLineBatch&& LineBatch)
+	{
+		LineBatches.Add(MoveTemp(LineBatch));
+		LineBatch.Elements.Reset();
+	}
+
+	void AddBatch(FPointBatch&& PointBatch)
+	{
+		PointBatches.Add(MoveTemp(PointBatch));
+		PointBatch.Elements.Reset();
+	}
+	
+	TArray<FLineBatch> LineBatches;
+	TArray<FPointBatch> PointBatches;
+	bool bDirty = true;
+};
+	
+}
 
 /** Tangent handle selection modes. */
 UENUM()
@@ -263,7 +386,10 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 	, public ISplineDetailsProvider
 PRAGMA_DISABLE_INTERNAL_WARNINGS
 {
+	using FPDICache = UE::SplineComponentVisualizer::FPDICache;
+	
 public:
+
 	UE_API FSplineComponentVisualizer();
 	UE_API virtual ~FSplineComponentVisualizer();
 
@@ -559,6 +685,11 @@ protected:
 	mutable TArray<TSharedPtr<FName>> SharedAttributeNames;
 	
 private:
+
+	TMap<TWeakObjectPtr<const USplineComponent>, FPDICache> PDICache;
+	void DirtyPDICache(const USplineComponent* SplineComp);
+	void UpdatePDICache(const USplineComponent* SplineComp);
+	
 	TSharedPtr<SSplineGeneratorPanel> SplineGeneratorPanel;
 	static UE_API TWeakPtr<SWindow> WeakExistingWindow;
 };
