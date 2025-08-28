@@ -10,6 +10,7 @@
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkProviderImpl.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Templates/Function.h"
 
 
@@ -145,7 +146,7 @@ private:
 		TArray<FMessageAddress> ValidClientAddresses;
 
 		{
-			FReadScopeLock Lock(AddressBookLock);
+			UE::TReadScopeLock Lock(AddressBookLock);
 			Algo::TransformIf(AddressBook, ValidClientAddresses,
 				[this](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.bConnected && ShouldTransmitToClient_AnyThread(Entry.ClientId); },
 				[](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.ControlEndpoint; });
