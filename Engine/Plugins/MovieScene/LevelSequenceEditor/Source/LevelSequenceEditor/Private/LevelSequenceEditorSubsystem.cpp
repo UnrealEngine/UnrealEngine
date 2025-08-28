@@ -1034,7 +1034,7 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromClass(UMo
 
 	if (!ClassToSpawn)
 	{
-		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromInstance requires a valid ClassToSpawn"));
+		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromClass requires a valid ClassToSpawn"));
 		return FMovieSceneBindingProxy();
 	}
 
