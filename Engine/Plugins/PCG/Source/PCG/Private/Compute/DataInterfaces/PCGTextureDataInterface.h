@@ -30,6 +30,7 @@ struct FPCGTextureBindingInfo
 	explicit FPCGTextureBindingInfo(const UPCGBaseTextureData* InTextureData);
 	FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc, const FTransform& InTransform);
 	bool operator==(const FPCGTextureBindingInfo& Other) const;
+	bool IsValid() const;
 
 	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
 	FTextureRHIRef Texture = nullptr;

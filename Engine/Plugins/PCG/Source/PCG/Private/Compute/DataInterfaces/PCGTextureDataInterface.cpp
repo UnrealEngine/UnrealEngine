@@ -74,6 +74,10 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGBaseTextureData* InText
 		Size = Desc.Extent;
 		Dimension = Desc.Dimension;
 	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("PCGTextureDataInterface: Texture data '%s' has an invalid texture."), InTextureData ? *InTextureData->GetName() : TEXT("NULL"));
+	}
 }
 
 FPCGTextureBindingInfo::FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc, const FTransform& InTransform)
@@ -94,6 +98,13 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& bPointSample == Other.bPointSample
 		&& Transform.Equals(Transform)
 		&& TextureBounds == Other.TextureBounds;
+}
+
+bool FPCGTextureBindingInfo::IsValid() const
+{
+	const int32 MaxTextureDimension = GetMax2DTextureDimension();
+
+	return ResourceType != EPCGTextureResourceType::Invalid && Size.X > 0 && Size.Y > 0 && Size.X <= MaxTextureDimension && Size.Y <= MaxTextureDimension;
 }
 
 void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
@@ -398,9 +409,9 @@ bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationDa
 {
 	for (const FPCGTextureBindingInfo& BindingInfo : BindingInfos)
 	{
-		if (BindingInfo.ResourceType == EPCGTextureResourceType::Invalid)
+		if (!BindingInfo.IsValid())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("FPCGTextureDataProviderProxy invalid due to invalid resource type."));
+			UE_LOG(LogPCG, Warning, TEXT("FPCGTextureDataProviderProxy invalid due to invalid texture binding."));
 			return false;
 		}
 	}
