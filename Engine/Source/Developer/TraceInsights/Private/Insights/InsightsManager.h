@@ -16,6 +16,7 @@
 #include "InsightsCore/Common/Stopwatch.h"
 
 // TraceInsights
+#include "Insights/Common/SourceFilePathHelper.h"
 #include "Insights/IInsightsManager.h"
 #include "Insights/InsightsCommands.h"
 #include "Insights/InsightsSettings.h"
@@ -291,6 +292,9 @@ public:
 
 	void OpenTraceControlWindow();
 
+	FSourceFilePathHelper& GetSourceFilePathHelper() { return SourceFilePathHelper.Get(); }
+	FSourceFilePathHelper& GetSourceFilePathHelper() const { return SourceFilePathHelper.Get(); }
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// SessionChangedEvent
 
@@ -328,7 +332,7 @@ private:
 
 	/** Extract messages from the session */
 	void PollAnalysisInfo();
-
+	
 	void OnSessionChanged();
 	void OnSessionAnalysisCompleted();
 	void OnSessionSymbolResolverCompleted();
@@ -434,6 +438,8 @@ private:
 
 	FGuid InstanceId;
 	TWeakPtr<SWidget> TraceControl;
+
+	TSharedRef<FSourceFilePathHelper> SourceFilePathHelper;
 };
 
 } // namespace UE::Insights

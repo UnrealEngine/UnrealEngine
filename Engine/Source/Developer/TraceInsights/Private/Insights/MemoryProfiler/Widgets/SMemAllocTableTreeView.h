@@ -125,8 +125,8 @@ protected:
 	bool CanOpenCallstackFrameSourceFileInIDE() const;
 	void OpenCallstackFrameSourceFileInIDE();
 	FText GetSelectedCallstackFrameFileName() const;
-	void OpenSourceFileInIDE(const TCHAR* File, uint32 Line) const;
-	void CopySourceFileToClipboard(const TCHAR* File, uint32 Line) const;
+	void OpenSourceFileInIDE(FString File, uint32 Line) const;
+	void CopySourceFileToClipboard(FString File, uint32 Line) const;
 	void CopySelectedFilePathToClipboard() const;
 
 	void ExportMemorySnapshot() const;

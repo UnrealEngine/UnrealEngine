@@ -116,11 +116,6 @@ void FInsightsSettings::LoadFromConfig()
 	}
 
 	//////////////////////////////////////////////////
-	// [Insights.Symbols]
-
-	GConfig->GetArray(TEXT("Insights.Symbols"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
-
-	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
 
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("DefaultZoomLevel"), DefaultZoomLevel, SettingsIni);
@@ -232,6 +227,11 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuTimers"), bTimersViewShowCpuTimers, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuSamplingTimers"), bTimersViewShowCpuSamplingTimers, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowZeroCountTimers"), bTimersViewShowZeroCountTimers, SettingsIni);
+
+	//////////////////////////////////////////////////
+	// [Insights]
+	GConfig->GetString(TEXT("Insights"), TEXT("SourceFilesSearchPath"), SourceFilesSearchPath, SettingsIni);
+	GConfig->GetArray(TEXT("Insights"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -290,11 +290,6 @@ void FInsightsSettings::SaveToConfig()
 			}
 		}
 	}
-
-	//////////////////////////////////////////////////
-	// [Insights.Symbols]
-
-	GConfig->SetArray(TEXT("Insights.Symbols"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
@@ -368,6 +363,11 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuTimers"), bTimersViewShowCpuTimers, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuSamplingTimers"), bTimersViewShowCpuSamplingTimers, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowZeroCountTimers"), bTimersViewShowZeroCountTimers, SettingsIni);
+
+	//////////////////////////////////////////////////
+	// [Insights]
+	GConfig->SetString(TEXT("Insights"), TEXT("SourceFilesSearchPath"), *SourceFilesSearchPath, SettingsIni);
+	GConfig->SetArray(TEXT("Insights"), TEXT("SymbolSearchPaths"), SymbolSearchPaths, SettingsIni);
 
 	//////////////////////////////////////////////////
 

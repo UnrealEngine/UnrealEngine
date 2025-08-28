@@ -86,6 +86,7 @@ bool FDiagnosticsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		EventData.GetString("CommandLine", SessionInfo.CommandLine);
 		EventData.GetString("Branch", SessionInfo.Branch);
 		EventData.GetString("BuildVersion", SessionInfo.BuildVersion);
+		EventData.GetString("VFSPaths", SessionInfo.VFSPaths);
 		SessionInfo.Changelist = EventData.GetValue<uint32>("Changelist", 0);
 		SessionInfo.ConfigurationType = (EBuildConfiguration)EventData.GetValue<uint8>("ConfigurationType");
 		SessionInfo.TargetType = (EBuildTargetType)EventData.GetValue<uint8>("TargetType");

@@ -2,6 +2,8 @@
 
 #include "ProfilingDebugging/TraceAuxiliary.h"
 
+#include "BuildSettings.h"
+#include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -1615,6 +1617,7 @@ UE_TRACE_EVENT_BEGIN(Diagnostics, Session2, NoSync|Important)
 	UE_TRACE_EVENT_FIELD(uint8, ConfigurationType)
 	UE_TRACE_EVENT_FIELD(uint8, TargetType)
 	UE_TRACE_EVENT_FIELD(uint32[], InstanceId)
+	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, VFSPaths)
 UE_TRACE_EVENT_END()
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1943,6 +1946,8 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	const uint32 CommandLineLen = FCString::Strlen(CommandLine);
 	const uint32 BranchNameLen = FCString::Strlen(BranchName);
 	const uint32 BuildVersionLen = FCString::Strlen(BuildVersion);
+	const char* VFSPaths = BuildSettings::GetVfsPaths();
+	const uint32 VFSPathsLen = FCStringAnsi::Strlen(VFSPaths);
 	const uint32 DataSize =
 		(PlatformLen * sizeof(ANSICHAR)) +
 		(AppNameLen * sizeof(ANSICHAR)) +
@@ -1950,7 +1955,8 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 		(CommandLineLen * sizeof(TCHAR)) +
 		(BranchNameLen * sizeof(TCHAR)) +
 		(BuildVersionLen * sizeof(TCHAR)) +
-		(InstanceIdSize * sizeof(uint32));
+		(InstanceIdSize * sizeof(uint32)) +
+		(VFSPathsLen * sizeof(ANSICHAR));
 
 	FGuid InstanceGuid = FApp::GetInstanceId();
 	uint32 InstanceId[InstanceIdSize];
@@ -1969,7 +1975,8 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 		<< Session2.Changelist(BuildSettings::GetCurrentChangelist())
 		<< Session2.ConfigurationType(uint8(FApp::GetBuildConfiguration()))
 		<< Session2.TargetType(uint8(FApp::GetBuildTargetType()))
-		<< Session2.InstanceId(InstanceId, InstanceIdSize);
+		<< Session2.InstanceId(InstanceId, InstanceIdSize)
+		<< Session2.VFSPaths(VFSPaths, VFSPathsLen);
 
 	// Attempt to send trace data somewhere from the command line. It perhaps
 	// seems odd to do this before initializing Trace, but it is done this way

@@ -112,6 +112,7 @@ FInsightsManager::FInsightsManager(TSharedRef<TraceServices::IAnalysisService> I
 	, ModuleService(InTraceModuleService)
 	, CommandList(new FUICommandList())
 	, ActionManager(this)
+	, SourceFilePathHelper(MakeShared<FSourceFilePathHelper>())
 {
 }
 
@@ -312,7 +313,6 @@ bool FInsightsManager::Tick(float DeltaTime)
 
 	PollAnalysisInfo();
 
-#if !WITH_EDITOR
 	if (!bIsSessionInfoSet && Session.IsValid())
 	{
 		{
@@ -321,21 +321,28 @@ bool FInsightsManager::Tick(float DeltaTime)
 			if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
 			{
 				bIsSessionInfoSet = true;
+				SourceFilePathHelper->InitVFSMapping(DiagnosticsProvider->GetSessionInfo().VFSPaths);
 				InstanceId = DiagnosticsProvider->GetSessionInfo().InstanceId;
+
+#if !WITH_EDITOR
 				TSharedPtr<SWidget> TraceControlPtr = TraceControl.Pin();
 				if (TraceControlPtr.IsValid())
 				{
 					FModuleManager::LoadModuleChecked<UE::TraceTools::ITraceToolsModule>("TraceTools").SetTraceControlWidgetInstanceId(TraceControlPtr.ToSharedRef(), InstanceId);
 				}
+#endif // !WITH_EDITOR
 			}
 		}
 
+#if !WITH_EDITOR
 		if (bIsSessionInfoSet)
 		{
 			UpdateAppTitle();
 		}
+#endif // !WITH_EDITOR
 	}
 
+#if !WITH_EDITOR
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 	ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
 	SourceCodeAccessor.Tick(DeltaTime);

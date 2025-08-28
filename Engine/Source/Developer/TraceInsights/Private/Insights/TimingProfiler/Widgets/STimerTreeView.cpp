@@ -392,6 +392,8 @@ TSharedPtr<SWidget> STimerTreeView::TreeView_GetMenuContent()
 			{
 				bIsValidSource = SelectedNode->GetSourceFileAndLine(File, Line);
 			}
+			FString UsablePath;
+			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
 
 			FText ItemLabel;
 			FText ItemToolTip;
@@ -403,7 +405,7 @@ TSharedPtr<SWidget> STimerTreeView::TreeView_GetMenuContent()
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc1", "Opens the source file of the selected timer in {0}.\n{1} ({2})"),
 						SourceCodeAccessor.GetNameText(),
-						FText::FromString(File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
 				else
@@ -418,7 +420,7 @@ TSharedPtr<SWidget> STimerTreeView::TreeView_GetMenuContent()
 				if (bIsValidSource)
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSourceNA_Desc1", "{0} ({1})\nSource Code Accessor is not available."),
-						FText::FromString(File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
 				else

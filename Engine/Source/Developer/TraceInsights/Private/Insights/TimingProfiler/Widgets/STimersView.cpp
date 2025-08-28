@@ -730,6 +730,8 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 			{
 				bIsValidSource = SelectedNode->GetSourceFileAndLine(File, Line);
 			}
+			FString UsablePath;
+			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
 
 			FText ItemLabel;
 			FText ItemToolTip;
@@ -741,7 +743,7 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc1", "Opens the source file of the selected timer in {0}.\n{1} ({2})"),
 						SourceCodeAccessor.GetNameText(),
-						FText::FromString(File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
 				else
@@ -756,7 +758,7 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 				if (bIsValidSource)
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSourceNA_Desc1", "{0} ({1})\nSource Code Accessor is not available."),
-						FText::FromString(File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
 				else
@@ -1337,6 +1339,22 @@ void STimersView::TreeView_BuildSettingsMenu(FMenuBuilder& MenuBuilder)
 				double Ratio = FCString::Atof(*NewValue.ToString());
 				OnThreadRatioCommited(Ratio);
 			})
+		);
+
+		FUIAction Action_SetSourceFilesSearchPath
+		(
+			FExecuteAction::CreateSP(this, &STimersView::SetSourceFileSearchPaths_Execute),
+			FCanExecuteAction::CreateLambda([]() { return true; })
+		);
+
+		MenuBuilder.AddMenuEntry
+		(
+			LOCTEXT("SetSourceFilesSearchPath_Fmt", "Source File Path"),
+			TAttribute<FText>::CreateSP(this, &STimersView::SetSourceFileSearchPaths_GetTooltip),
+			FSlateIcon(),
+			Action_SetSourceFilesSearchPath,
+			NAME_None,
+			EUserInterfaceActionType::Button
 		);
 	}
 	MenuBuilder.EndSection();
@@ -3725,15 +3743,16 @@ void STimersView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
 		return;
 	}
 
+	FString Path;
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-	if (FPaths::FileExists(File))
+	if (FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, Path))
 	{
 		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-		SourceCodeAccessor.OpenFileAtLine(File, Line);
+		SourceCodeAccessor.OpenFileAtLine(Path, Line);
 	}
 	else
 	{
-		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
+		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(Path);
 	}
 }
 
@@ -4102,6 +4121,39 @@ bool STimersView::AreSelectedTimerNodesValid() const
 		}
 	}
 	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STimersView::SetSourceFileSearchPaths_GetTooltip() const
+{
+	const FString& CurrentPath = FInsightsManager::Get()->GetSourceFilePathHelper().GetLocalRootDirectoryPath();
+	return FText::Format(LOCTEXT("CurrentPathFmt", "Current path: {0}"), CurrentPath.Len() > 0 ? FText::FromString(CurrentPath) : LOCTEXT("None", "None"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::SetSourceFileSearchPaths_Execute()
+{
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		bool bHasSelected = false;
+		FString SelectedPath;
+		const FString& CurrentPath = FInsightsManager::Get()->GetSourceFilePathHelper().GetLocalRootDirectoryPath();
+		const FString Title = LOCTEXT("SetSourceFileSeachPaths", "Select repository root folder...").ToString();
+
+		bHasSelected = DesktopPlatform->OpenDirectoryDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
+			Title,
+			CurrentPath,
+			SelectedPath
+		);
+
+		if (bHasSelected)
+		{
+			FInsightsManager::Get()->GetSourceFilePathHelper().SetUserDefinedPath(SelectedPath);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -407,6 +407,9 @@ private:
 
 	void SetTimingViewFrameType();
 
+	FText SetSourceFileSearchPaths_GetTooltip() const;
+	void  SetSourceFileSearchPaths_Execute();
+
 	TSharedPtr<STimingView> GetTimingView() const;
 
 private:

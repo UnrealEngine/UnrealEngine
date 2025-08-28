@@ -1432,19 +1432,22 @@ bool SMemAllocTableTreeView::BuildOpenSourceSubMenuItems(FMenuBuilder& MenuBuild
 		{
 			FText ItemLabel;
 			FText ItemToolTip;
+			FString UsablePath;
+			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(Frame->Symbol->File, UsablePath);
+
 			if (Frame->Symbol->GetResult() == TraceServices::ESymbolQueryResult::OK)
 			{
 				FText FileName;
 				constexpr int32 MaxFileNameLen = 120;
-				const int32 FileNameLen = FCString::Strlen(Frame->Symbol->File);
+				const int32 FileNameLen = UsablePath.Len();
 				if (FileNameLen > MaxFileNameLen)
 				{
-					FString FileNameStr = TEXT("...") + FString::ConstructFromPtrSize(Frame->Symbol->File + (FileNameLen - MaxFileNameLen), MaxFileNameLen);
+					FString FileNameStr = TEXT("...") + UsablePath.Right(MaxFileNameLen);
 					FileName = FText::FromString(FileNameStr);
 				}
 				else
 				{
-					FileName = FText::FromString(Frame->Symbol->File);
+					FileName = FText::FromString(UsablePath);
 				}
 
 				FText SymbolName;
@@ -1469,14 +1472,14 @@ bool SMemAllocTableTreeView::BuildOpenSourceSubMenuItems(FMenuBuilder& MenuBuild
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc_Fmt1", "Opens the source file of the selected callstack frame in {0}.\n{1} (line {2})\n\u2192 {3}"),
 						SourceCodeAccessor.GetNameText(),
-						FText::FromString(Frame->Symbol->File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Frame->Symbol->Line, &FNumberFormattingOptions::DefaultNoGrouping()),
 						FText::FromString(Frame->Symbol->Name));
 				}
 				else
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_NoAccessor_Desc_Fmt1", "{0} (line {1})\n\u2192 {2}\nSource Code Accessor is not available."),
-						FText::FromString(Frame->Symbol->File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Frame->Symbol->Line, &FNumberFormattingOptions::DefaultNoGrouping()),
 						FText::FromString(Frame->Symbol->Name));
 				}
@@ -1499,18 +1502,17 @@ bool SMemAllocTableTreeView::BuildOpenSourceSubMenuItems(FMenuBuilder& MenuBuild
 				}
 			}
 
+			const bool bCanOpenSource = bPathExists && SourceCodeAccessor.CanAccessSourceCode();
 			switch (SourceSubMenuType)
 			{
 				case ESourceSubMenuType::OpenInSourceEditor:
 				{
-					const bool bCanOpenSource = SourceCodeAccessor.CanAccessSourceCode() && FPaths::FileExists(Frame->Symbol->File);
-
 					MenuBuilder.AddMenuEntry(
 						ItemLabel,
 						ItemToolTip,
 						FSlateIcon(),
 						FUIAction(
-							FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::OpenSourceFileInIDE, Frame->Symbol->File, uint32(Frame->Symbol->Line)),
+							FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::OpenSourceFileInIDE, UsablePath, uint32(Frame->Symbol->Line)),
 							FCanExecuteAction::CreateLambda([bCanOpenSource]() { return bCanOpenSource; })),
 						NAME_None,
 						EUserInterfaceActionType::Button);
@@ -1523,7 +1525,7 @@ bool SMemAllocTableTreeView::BuildOpenSourceSubMenuItems(FMenuBuilder& MenuBuild
 						LOCTEXT("ContextMenu_CopySourceCode_Desc", "Copy the source file path and line to the clipboard."),
 						FSlateIcon(),
 						FUIAction(
-							FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::CopySourceFileToClipboard, Frame->Symbol->File, uint32(Frame->Symbol->Line)),
+							FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::CopySourceFileToClipboard, UsablePath, uint32(Frame->Symbol->Line)),
 							FCanExecuteAction()),
 						NAME_None,
 						EUserInterfaceActionType::Button);
@@ -1575,27 +1577,25 @@ void SMemAllocTableTreeView::BuildOpenSourceSubMenu(FMenuBuilder& MenuBuilder, b
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SMemAllocTableTreeView::OpenSourceFileInIDE(const TCHAR* InFile, uint32 Line) const
+void SMemAllocTableTreeView::OpenSourceFileInIDE(FString InFile, uint32 Line) const
 {
-	const FString File = InFile;
-
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-	if (FPaths::FileExists(File))
+	if (FPaths::FileExists(InFile))
 	{
 		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-		SourceCodeAccessor.OpenFileAtLine(File, Line);
+		SourceCodeAccessor.OpenFileAtLine(InFile, Line);
 	}
 	else
 	{
-		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
+		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(InFile);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SMemAllocTableTreeView::CopySourceFileToClipboard(const TCHAR* File, uint32 Line) const
+void SMemAllocTableTreeView::CopySourceFileToClipboard(FString File, uint32 Line) const
 {
-	FPlatformApplicationMisc::ClipboardCopy(*FString::Format(TEXT("{0} ({1})"), { File, Line }));
+	FPlatformApplicationMisc::ClipboardCopy(*FString::Format(TEXT("{0} ({1})"), { *File, Line }));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1864,7 +1864,10 @@ void SMemAllocTableTreeView::OpenCallstackFrameSourceFileInIDE()
 			const TraceServices::FStackFrame* Frame = CallstackFrameNode.GetStackFrame();
 			if (Frame && Frame->Symbol && Frame->Symbol->File)
 			{
-				OpenSourceFileInIDE(Frame->Symbol->File, Frame->Symbol->Line);
+				FString UsablePath;
+				const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(Frame->Symbol->File, UsablePath);
+
+				OpenSourceFileInIDE(UsablePath, Frame->Symbol->Line);
 			}
 		}
 	}
@@ -1883,7 +1886,9 @@ FText SMemAllocTableTreeView::GetSelectedCallstackFrameFileName() const
 			const TraceServices::FStackFrame* Frame = CallstackFrameNode.GetStackFrame();
 			if (Frame && Frame->Symbol && Frame->Symbol->File)
 			{
-				FString SourceFileAndLine = FString::Printf(TEXT("%s(%d)"), Frame->Symbol->File, Frame->Symbol->Line);
+				FString UsablePath;
+				const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(Frame->Symbol->File, UsablePath);
+				FString SourceFileAndLine = FString::Printf(TEXT("%s(%d)"), *UsablePath, Frame->Symbol->Line);
 				return FText::FromString(SourceFileAndLine);
 			}
 			else

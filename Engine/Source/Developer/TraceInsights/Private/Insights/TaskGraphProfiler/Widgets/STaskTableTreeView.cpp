@@ -116,6 +116,8 @@ void STaskTableTreeView::ExtendMenu(FMenuBuilder& MenuBuilder)
 		FString File;
 		uint32 Line = 0;
 		bool bIsValidSource = GetSourceFileAndLineForSelectedTask(File, Line);
+		FString UsablePath;
+		const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
 
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
@@ -130,7 +132,7 @@ void STaskTableTreeView::ExtendMenu(FMenuBuilder& MenuBuilder)
 			{
 				ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc1", "Opens the source location where the selected task was launched, in {0}.\n{1} ({2})"),
 					SourceCodeAccessor.GetNameText(),
-					FText::FromString(File),
+					FText::FromString(UsablePath),
 					FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 			}
 			else
@@ -145,7 +147,7 @@ void STaskTableTreeView::ExtendMenu(FMenuBuilder& MenuBuilder)
 			if (bIsValidSource)
 			{
 				ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSourceNA_Desc1", "{0} ({1})\nSource Code Accessor is not available."),
-					FText::FromString(File),
+					FText::FromString(UsablePath),
 					FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 			}
 			else
@@ -859,15 +861,18 @@ void STaskTableTreeView::ContextMenu_OpenInIDE_Execute()
 		return;
 	}
 
+	FString UsablePath;
+	const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-	if (FPaths::FileExists(File))
+
+	if (bPathExists)
 	{
 		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-		SourceCodeAccessor.OpenFileAtLine(File, Line);
+		SourceCodeAccessor.OpenFileAtLine(UsablePath, Line);
 	}
 	else
 	{
-		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
+		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(UsablePath);
 	}
 }
 

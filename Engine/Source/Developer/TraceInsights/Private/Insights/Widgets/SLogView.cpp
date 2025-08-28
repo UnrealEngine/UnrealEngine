@@ -1329,6 +1329,9 @@ TSharedPtr<SWidget> SLogView::ListView_GetContextMenu()
 				Line = Record.GetLine();
 			}
 
+			FString UsablePath;
+			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
+
 			ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 			ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
 			if (SourceCodeAccessor.CanAccessSourceCode())
@@ -1337,11 +1340,11 @@ TSharedPtr<SWidget> SLogView::ListView_GetContextMenu()
 					SourceCodeAccessor.GetNameText());
 
 				FText ItemToolTip;
-				if (!File.IsEmpty())
+				if (!UsablePath.IsEmpty())
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc1", "Opens the source file of the selected message in {0}.\n{1} ({2})"),
 						SourceCodeAccessor.GetNameText(),
-						FText::FromString(File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
 				else
@@ -1364,10 +1367,10 @@ TSharedPtr<SWidget> SLogView::ListView_GetContextMenu()
 				const FText ItemLabel = LOCTEXT("ContextMenu_OpenSource_NoAccessor", "Open Source");
 
 				FText ItemToolTip;
-				if (!File.IsEmpty())
+				if (!UsablePath.IsEmpty())
 				{
 					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_NoAccessor_Desc1", "{0} ({1})\nSource Code Accessor is not available."),
-						FText::FromString(File),
+						FText::FromString(UsablePath),
 						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
 				else
@@ -2109,16 +2112,19 @@ void SLogView::OpenSource() const
 		FLogMessageRecord& Record = Cache.Get(SelectedLogMessage->GetIndex());
 		const FString File = Record.GetFile();
 		const uint32 Line = Record.GetLine();
+		
+		FString UsablePath;
+		const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
 
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-		if (FPaths::FileExists(File))
+		if (bPathExists)
 		{
 			ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-			SourceCodeAccessor.OpenFileAtLine(File, Line);
+			SourceCodeAccessor.OpenFileAtLine(UsablePath, Line);
 		}
 		else
 		{
-			SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
+			SourceCodeAccessModule.OnOpenFileFailed().Broadcast(UsablePath);
 		}
 	}
 }

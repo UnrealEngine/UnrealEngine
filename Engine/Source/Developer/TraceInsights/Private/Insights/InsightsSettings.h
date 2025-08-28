@@ -330,13 +330,6 @@ public:
 	}
 
 	//////////////////////////////////////////////////
-	// [Insights.Symbols]
-
-	const TArray<FString>& GetSymbolSearchPaths() const { return SymbolSearchPaths; }
-	void SetSymbolSearchPaths(const TArray<FString>& SearchPaths) { SymbolSearchPaths = SearchPaths; }
-	void SetAndSaveSymbolSearchPaths(const TArray<FString>& SearchPaths) { SET_AND_SAVE(SymbolSearchPaths, SearchPaths); }
-
-	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
 
 	double GetDefaultZoomLevel() const { return DefaultZoomLevel; }
@@ -510,6 +503,17 @@ public:
 	void SetAndSaveTimersViewShowZeroCountTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowZeroCountTimers, InValue); }
 
 	//////////////////////////////////////////////////
+	// [Insights]
+
+	const FString& GetSourceFilesSearchPath() const { return SourceFilesSearchPath; }
+	void SetSourceFilesSearchPath(const FString& SearchPath) { SourceFilesSearchPath = SearchPath; }
+	void SetAndSaveSourceFilesSearchPath(const FString& SearchPath) { SET_AND_SAVE(SourceFilesSearchPath, SearchPath); }
+
+	const TArray<FString>& GetSymbolSearchPaths() const { return SymbolSearchPaths; }
+	void SetSymbolSearchPaths(const TArray<FString>& SearchPaths) { SymbolSearchPaths = SearchPaths; }
+	void SetAndSaveSymbolSearchPaths(const TArray<FString>& SearchPaths) { SET_AND_SAVE(SymbolSearchPaths, SearchPaths); }
+
+	//////////////////////////////////////////////////
 
 	#undef SET_AND_SAVE
 
@@ -534,12 +538,6 @@ private:
 
 	/** The default settings for a Timing View. */
 	inline static UE::Insights::FTimingViewSettings DefaultTimingViewSettings = { };
-
-	//////////////////////////////////////////////////
-	// [Insights.Symbols]
-
-	/** List of search paths to look for symbol files */
-	TArray<FString> SymbolSearchPaths;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
@@ -660,6 +658,15 @@ private:
 
 	/** If enabled, timers with no instances in the selected interval will still be displayed in the Timers View. */
 	bool bTimersViewShowZeroCountTimers = true;
+
+	//////////////////////////////////////////////////
+	// [Insights]
+
+	/** Search path for the open source files feature. */
+	FString SourceFilesSearchPath;
+
+	/** List of search paths to look for symbol files */
+	TArray<FString> SymbolSearchPaths;
 
 	//////////////////////////////////////////////////
 };
