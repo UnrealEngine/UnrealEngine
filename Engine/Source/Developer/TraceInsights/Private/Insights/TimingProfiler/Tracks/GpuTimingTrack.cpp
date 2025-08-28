@@ -431,13 +431,14 @@ void FGpuFencesTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) con
 
 	constexpr double MaxViewportSizeForExtendedLines = 3.0;
 	const bool bExtentFenceLines = GetSharedState().AreGpuFencesExtendedLinesVisible() && Viewport.GetDuration() < MaxViewportSizeForExtendedLines;
+	const bool bFenceTracks = GetSharedState().AreGpuFencesTracksVisible();
 
 	float BoxY1 = GetPosY();
 	float BoxY2 = GetPosY() + GetHeight();
 	ETimingTrackLocation LocalLocation = GetLocation();
 
 	auto ParentTrackShared = GetParentTrack().Pin();
-	if (ParentTrack.IsValid() && bExtentFenceLines)
+	if (bFenceTracks && bExtentFenceLines && ParentTrack.IsValid())
 	{
 		// Substract the size of the child tracks above this track.
 		float TopY = GetPosY() - ParentTrackShared->GetPosY();
