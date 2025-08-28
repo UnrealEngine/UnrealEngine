@@ -649,6 +649,7 @@ void FRigVMEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMClient
 		}
 	}
 
+	GetNodeActionsContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 	GetNodeWorkflowContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 	GetNodeEventsContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 	GetNodeDefaultValueContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
@@ -660,6 +661,22 @@ void FRigVMEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMClient
 	GetNodeVariantContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 	GetNodeTestContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 	GetNodeDisplayContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
+}
+
+void FRigVMEditorModule::GetNodeActionsContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
+{
+	if (!EdGraphNode || !ModelNode || !Menu)
+	{
+		return;
+	}
+
+	// This section displays actions that are to be found under 'Node Actions' in other blueprint editors as well
+	FToolMenuSection& NodeActionsSection = Menu->AddSection("RigVMEditorContextMenuNodeActions", LOCTEXT("NodeActionsHeader", "Node Actions"));
+
+	NodeActionsSection.AddMenuEntry(
+		FGraphEditorCommands::Get().FindReferencesByNameLocal, 
+		LOCTEXT("FindReferencesByNameLabel", "Find References By Name")
+	);
 }
 
 void FRigVMEditorModule::GetNodeWorkflowContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
