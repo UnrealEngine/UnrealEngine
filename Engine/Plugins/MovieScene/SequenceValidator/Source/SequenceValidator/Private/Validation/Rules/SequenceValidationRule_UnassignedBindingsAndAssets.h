@@ -10,7 +10,7 @@ namespace UE::Sequencer
 /**
  * A validation rule that checks that sections reference valid assets.
  */
-class FSequenceValidationRule_MissingAssets : public FSequenceValidationRule
+class FSequenceValidationRule_UnassignedBindingsAndAssets : public FSequenceValidationRule
 {
 public:
 

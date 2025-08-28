@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Validation/Rules/SequenceValidationRule_MissingAssets.h"
+#include "Validation/Rules/SequenceValidationRule_UnassignedBindingsAndAssets.h"
 
 #include "Algo/BinarySearch.h"
 #include "Internationalization/Internationalization.h"
@@ -16,18 +16,18 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Validation/SequenceValidationResult.h"
 
-#define LOCTEXT_NAMESPACE "SequenceValidationRule_MissingAssets"
+#define LOCTEXT_NAMESPACE "SequenceValidationRule_UnassignedBindingsAndAssets"
 
 namespace UE::Sequencer
 {
 
-struct FMissingAssetsValidationVisitor : public UE::MovieScene::ISequenceVisitor
+struct FUnassignedBindingsAndAssetsValidationVisitor : public UE::MovieScene::ISequenceVisitor
 {
 	using FSubSequenceSpace = UE::MovieScene::FSubSequenceSpace;
 
 public:
 
-	FMissingAssetsValidationVisitor(const FSequenceValidationRuleInfo& InRuleInfo, FSequenceValidationResults& OutResults)
+	FUnassignedBindingsAndAssetsValidationVisitor(const FSequenceValidationRuleInfo& InRuleInfo, FSequenceValidationResults& OutResults)
 		: RuleInfo(InRuleInfo)
 		, Results(OutResults)
 	{
@@ -97,7 +97,7 @@ private:
 		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget, RuleInfo);
 		NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 		NewResult->SetUserMessage(FText::Format(
-			LOCTEXT("MissingAssetWarningFmt", "Section {0} has a missing asset."),
+			LOCTEXT("UnassignedBindingsAndAssetsWarningFmt", "Section {0} has an unassigned binding/asset."),
 			FText::FromString(InTarget->GetName())));
 		OutResults.AddResult(NewResult);
 	}
@@ -109,17 +109,17 @@ private:
 	FSequenceValidationResults& Results;
 };
 
-FSequenceValidationRuleInfo FSequenceValidationRule_MissingAssets::MakeRuleInfo()
+FSequenceValidationRuleInfo FSequenceValidationRule_UnassignedBindingsAndAssets::MakeRuleInfo()
 {
 	FSequenceValidationRuleInfo RuleInfo;
-	RuleInfo.RuleName = LOCTEXT("RuleName", "Missing Assets");
+	RuleInfo.RuleName = LOCTEXT("RuleName", "Unassigned Bindings/Assets");
 	RuleInfo.RuleDescription = LOCTEXT("RuleDescription", "Check that animations, audio, subsequences, camera cuts, attach/path sections reference valid assets.");
-	RuleInfo.RuleFactory = FOnCreateSequenceValidationRule::CreateLambda([]() { return MakeShared<FSequenceValidationRule_MissingAssets>(); });
+	RuleInfo.RuleFactory = FOnCreateSequenceValidationRule::CreateLambda([]() { return MakeShared<FSequenceValidationRule_UnassignedBindingsAndAssets>(); });
 	RuleInfo.RuleColor = FSequenceValidationRule::GetRuleColor(RuleInfo.RuleName);
 	return RuleInfo;
 }
 
-void FSequenceValidationRule_MissingAssets::OnRun(const UMovieSceneSequence* InSequence, FSequenceValidationResults& OutResults) const
+void FSequenceValidationRule_UnassignedBindingsAndAssets::OnRun(const UMovieSceneSequence* InSequence, FSequenceValidationResults& OutResults) const
 {
 	UMovieScene* MovieScene = InSequence->GetMovieScene();
 
@@ -131,7 +131,7 @@ void FSequenceValidationRule_MissingAssets::OnRun(const UMovieSceneSequence* InS
 	VisitParams.bVisitTracks = true;
 	VisitParams.bVisitSections = true;
 
-	FMissingAssetsValidationVisitor Validator(MakeRuleInfo(), OutResults);
+	FUnassignedBindingsAndAssetsValidationVisitor Validator(MakeRuleInfo(), OutResults);
 	Validator.Initialize(InSequence);
 	UE::MovieScene::VisitSequence(const_cast<UMovieSceneSequence*>(InSequence), VisitParams, Validator);
 }
