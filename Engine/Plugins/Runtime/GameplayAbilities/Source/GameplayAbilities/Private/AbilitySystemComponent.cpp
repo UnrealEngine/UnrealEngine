@@ -19,7 +19,6 @@
 #include "TimerManager.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "HAL/IConsoleManager.h"
-#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemComponent)
 
@@ -633,27 +632,6 @@ FOnActiveGameplayEffectInhibitionChanged* UAbilitySystemComponent::OnGameplayEff
 	return ActiveEffect ? &ActiveEffect->EventSet.OnInhibitionChanged : nullptr;
 }
 
-void UAbilitySystemComponent::SetTagMapCount(const FGameplayTag& Tag, int32 NewCount, EGameplayTagReplicationState TagRepState)
-{
-	if (UE::Net::ShouldUseIrisReplication())
-	{
-		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-		ENetMode NetMode = GetWorld()->GetNetMode();
-		if (NetMode >= NM_DedicatedServer)
-		{
-			if (TagRepState > EGameplayTagReplicationState::TagOnly)
-			{
-				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, NewCount);
-			}
-		}
-	}
-		
-	if (GameplayTagCountContainer.SetTagCount(Tag, NewCount, TagRepState))
-	{
-		OnTagUpdated(Tag, NewCount > 0);
-	}
-}
-
 FOnGivenActiveGameplayEffectRemoved& UAbilitySystemComponent::OnAnyGameplayEffectRemovedDelegate()
 {
 	return ActiveGameplayEffects.OnActiveGameplayEffectRemovedDelegate;
@@ -661,31 +639,6 @@ FOnGivenActiveGameplayEffectRemoved& UAbilitySystemComponent::OnAnyGameplayEffec
 
 void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
-	if (UE::Net::ShouldUseIrisReplication())
-	{
-		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-		ENetMode NetMode = GetWorld()->GetNetMode();
-		if (NetMode >= NM_DedicatedServer)
-		{
-			if (TagRepState == EGameplayTagReplicationState::TagOnly)
-			{
-				if (CountDelta > 0)
-				{
-					GetMinimalReplicationTags_Mutable().AddTags(Container);
-				}
-			}
-			else if (CountDelta < 0 || TagRepState > EGameplayTagReplicationState::TagOnly)
-			{
-				for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
-				{
-					const FGameplayTag& Tag = *TagIt;
-					int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
-					TagCount += CountDelta;
-				}
-			}
-		}
-	}
-	
 	// For removal, reorder calls so that FillParentTags is only called once
 	if (CountDelta > 0)
 	{
@@ -711,16 +664,6 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 			if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, DeferredTagChangeDelegates))
 			{
 				RemovedTags.Add(Tag);
-				if (UE::Net::ShouldUseIrisReplication())
-				{
-					// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-					ENetMode NetMode = GetWorld()->GetNetMode();
-					if (NetMode >= NM_DedicatedServer)
-					{
-						GetMinimalReplicationTags_Mutable().RemoveTag(Tag);
-						GetReplicatedLooseTags_Mutable().RemoveTag(Tag);
-					}
-				}
 			}
 		}
 
