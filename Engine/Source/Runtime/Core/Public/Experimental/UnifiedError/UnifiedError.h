@@ -698,6 +698,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 			DeclareApi int32 GetErrorCodeId(); \
 			DeclareApi TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails(); \
 			DeclareApi const FError& GetStaticError(); \
+			DeclareApi bool OfType(const FError& Other); \
 			static inline FText GetFormatString() { return FormatString; } \
 	}}}
 
@@ -724,12 +725,23 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 				static FError StaticError = MakeError();\
 				return StaticError;\
 			}\
+			bool OfType(const FError& Other) \
+			{\
+				return UE::UnifiedError::ModuleName::GetStaticModuleId() == Other.GetModuleId() && ErrorCodeId == Other.GetErrorCode(); \
+			}\
 	}}}
 
 #define UE_DECLARE_ERROR(DeclareApi, ErrorName, ErrorCode, ModuleName, FormatString) \
 	UE_DECLARE_ERROR_INTERNAL(DeclareApi, ErrorName, ErrorCode, ModuleName, FormatString) \
 	namespace UE::UnifiedError { namespace ModuleName { namespace ErrorName {\
 			inline FError MakeError() { return FError(UE::UnifiedError::ModuleName::GetStaticModuleId(), GetErrorCodeId(), TRefCountPtr<const UE::UnifiedError::FManditoryErrorDetails>(GetStaticErrorDetails().GetReference())); } \
+			template<typename ErrorContextType> \
+			inline FError MakeError(ErrorContextType&& Ctx, EDetailFilter DetailFilter = EDetailFilter::Default) \
+			{\
+				FError Error(UE::UnifiedError::ModuleName::GetStaticModuleId(), GetErrorCodeId(), TRefCountPtr<const UE::UnifiedError::FManditoryErrorDetails>(GetStaticErrorDetails().GetReference())); \
+				Error.PushErrorContext(MoveTemp(Ctx), DetailFilter); \
+				return Error; \
+			}\
 	}}}
 
 
@@ -760,3 +772,34 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 				return Error; \
 			} \
 	}}}
+
+#define UE_DECLARE_ERROR_TWOPARAM(DeclareApi, ErrorName, ErrorCode, ModuleName, FormatString, ParamOneType, ParamOneName, ParamOneDefault, ParamTwoType, ParamTwoName, ParamTwoDefault) \
+	UE_DECLARE_ERROR_INTERNAL(DeclareApi, ErrorName, ErrorCode, ModuleName, FText::FromString(UTF8TEXT("{"#ModuleName"_F"#ErrorName"}")) ) \
+	namespace UE::UnifiedError { namespace ModuleName { \
+			struct F##ErrorName \
+			{\
+				ParamOneType ParamOneName;\
+				ParamTwoType ParamTwoName;\
+			};\
+	}}\
+	UE_DECLARE_ERRORSTRUCT_FEATURES(ModuleName, F##ErrorName);\
+	inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::ModuleName::F##ErrorName& Context)\
+	{\
+		Writer.BeginObject();\
+		Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::ModuleName::F##ErrorName>::GetErrorContextTypeNameAsString());\
+		UE::SerializeLogFormat(Writer, FormatString); \
+		UE::UnifiedError::SerializeBasicToCb(Writer, ANSITEXTVIEW(#ParamOneName), Context.ParamOneName);\
+		UE::UnifiedError::SerializeBasicToCb(Writer, ANSITEXTVIEW(#ParamTwoName), Context.ParamTwoName);\
+		Writer.EndObject();\
+	}\
+	namespace UE::UnifiedError { namespace ModuleName { \
+	namespace ErrorName { \
+			inline FError MakeError(ParamOneType ParamOneName = ParamOneDefault, ParamTwoType ParamTwoName = ParamTwoDefault) \
+			{ \
+				FError Error = FError(UE::UnifiedError::ModuleName::GetStaticModuleId(), UE::UnifiedError::ModuleName::ErrorName::GetErrorCodeId(), UE::UnifiedError::ModuleName::ErrorName::GetStaticErrorDetails().GetReference()); \
+				F##ErrorName Context = {ParamOneName, ParamTwoName}; \
+				Error.PushErrorContext(MoveTemp(Context)); \
+				return Error; \
+			} \
+	}}}
+

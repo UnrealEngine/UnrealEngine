@@ -382,3 +382,4 @@ FString LexToString(const UE::UnifiedError::FError& Error)
 	// TODO: daniel, switch to using structured logging output in the future instead of this
 	return Error.GetErrorMessage().ToString();
 }
+
