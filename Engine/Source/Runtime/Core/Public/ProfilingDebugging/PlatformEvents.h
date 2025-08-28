@@ -14,8 +14,8 @@ class FString;
 
 /////////////////////////////////////////////////////////////////////
 
-UE_TRACE_CHANNEL_EXTERN(ContextSwitchChannel)
-UE_TRACE_CHANNEL_EXTERN(StackSamplingChannel)
+UE_TRACE_CHANNEL_CUSTOM_EXTERN(ContextSwitchChannel, FCSChannel)
+UE_TRACE_CHANNEL_CUSTOM_EXTERN(StackSamplingChannel, FSSChannel)
 
 /////////////////////////////////////////////////////////////////////
 
@@ -35,9 +35,11 @@ public:
 
 	CORE_API static void Init(uint32 SamplingIntervalUsec);
 	CORE_API static void PostInit();
+	CORE_API static bool CanEnable(EEventType Event, const TCHAR** OutReason);
 	CORE_API static void Enable(EEventType Event);
 	CORE_API static void Disable(EEventType Event);
 	CORE_API static void Stop();
+	UE_DEPRECATED(5.7, "Use channel callback instead.")
 	CORE_API static void OnTraceChannelUpdated(const FString& ChannelName, bool bIsEnabled);
 
 	CORE_API static void OutputSettings(uint32 SamplingIntervalUsec);

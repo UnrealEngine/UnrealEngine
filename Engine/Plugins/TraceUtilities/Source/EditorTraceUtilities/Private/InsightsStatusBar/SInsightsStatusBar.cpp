@@ -1006,8 +1006,6 @@ void SInsightsStatusBarWidget::ToggleChannel_Execute(int32 Index)
 		const FString& ChannelName = ChannelsInfo[Index].Name;
 		bool bChannelShouldBeEnabled = !ChannelsInfo[Index].bIsEnabled;
 		UE::Trace::ToggleChannel(*ChannelName, bChannelShouldBeEnabled);
-
-		FPlatformEventsTrace::OnTraceChannelUpdated(ChannelName, bChannelShouldBeEnabled);
 	}
 }
 

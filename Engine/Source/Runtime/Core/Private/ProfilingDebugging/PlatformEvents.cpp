@@ -5,8 +5,60 @@
 
 /////////////////////////////////////////////////////////////////////
 
-UE_TRACE_CHANNEL_DEFINE(ContextSwitchChannel)
-UE_TRACE_CHANNEL_DEFINE(StackSamplingChannel)
+#if UE_TRACE_ENABLED
+class FCSChannel : public UE::Trace::FChannel
+{
+	virtual bool OnToggle(bool bNewState, const TCHAR** OutReason) override
+	{
+#if PLATFORM_SUPPORTS_PLATFORM_EVENTS
+		return FPlatformEventsTrace::CanEnable(FPlatformEventsTrace::EEventType::ContextSwitch, OutReason);
+#else
+		return false;
+#endif
+	}
+	virtual void OnToggled(bool bNewState) override
+	{
+#if PLATFORM_SUPPORTS_PLATFORM_EVENTS
+		if (bNewState)
+		{
+			FPlatformEventsTrace::Enable(FPlatformEventsTrace::EEventType::ContextSwitch);
+		}
+		else
+		{
+			FPlatformEventsTrace::Disable(FPlatformEventsTrace::EEventType::ContextSwitch);
+		}
+#endif
+	}
+};
+
+class FSSChannel : public UE::Trace::FChannel
+{
+	virtual bool OnToggle(bool bNewState, const TCHAR** OutReason) override
+	{
+#if PLATFORM_SUPPORTS_PLATFORM_EVENTS
+		return FPlatformEventsTrace::CanEnable(FPlatformEventsTrace::EEventType::StackSampling, OutReason);
+#else 
+		return false;
+#endif
+	}
+	virtual void OnToggled(bool bNewState) override
+	{
+#if PLATFORM_SUPPORTS_PLATFORM_EVENTS
+		if (bNewState)
+		{
+			FPlatformEventsTrace::Enable(FPlatformEventsTrace::EEventType::StackSampling);
+		}
+		else
+		{
+			FPlatformEventsTrace::Disable(FPlatformEventsTrace::EEventType::StackSampling);
+		}
+#endif
+	}
+};
+#endif
+
+UE_TRACE_CHANNEL_CUSTOM_DEFINE(ContextSwitchChannel, FCSChannel, "CPU context switches", false)
+UE_TRACE_CHANNEL_CUSTOM_DEFINE(StackSamplingChannel, FSSChannel, "Stack sampling", false)
 
 /////////////////////////////////////////////////////////////////////
 

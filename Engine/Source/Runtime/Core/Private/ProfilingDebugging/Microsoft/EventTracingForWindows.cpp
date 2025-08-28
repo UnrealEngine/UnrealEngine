@@ -4,6 +4,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/Event.h"
 #include "HAL/RunnableThread.h"
+#include "HAL/PlatformProcess.h"
 #include "Logging/LogMacros.h"
 #include "Experimental/Containers/SherwoodHashTable.h"
 #include "Trace/Trace.h"
@@ -20,12 +21,33 @@ DEFINE_LOG_CATEGORY_STATIC(LogPlatformEvents, Log, All);
 
 namespace {
 
+struct FHandleScope
+{
+	FHandleScope(HANDLE InHandle)
+		: Handle(InHandle)
+	{}
+
+	FHandleScope()
+		: Handle(INVALID_HANDLE_VALUE)
+	{}
+
+	~FHandleScope()
+	{ 
+		CloseHandle(Handle); 
+	}
+
+	operator HANDLE() const { return Handle; }
+
+	HANDLE Handle;
+};
+
 class FPlatformEvents : public FRunnable
 {
 public:
 	FPlatformEvents(uint32 SamplingIntervalUsec);
 	~FPlatformEvents();
 
+	bool CanEnable(FPlatformEventsTrace::EEventType Event, const TCHAR** OutReason);
 	void Enable(FPlatformEventsTrace::EEventType Event);
 	void Disable(FPlatformEventsTrace::EEventType Event);
 
@@ -229,6 +251,59 @@ FPlatformEvents::FPlatformEvents(uint32 SamplingIntervalUsec)
 FPlatformEvents::~FPlatformEvents()
 {
 	Stop();
+}
+
+/////////////////////////////////////////////////////////////////////
+bool FPlatformEvents::CanEnable(FPlatformEventsTrace::EEventType Event, const TCHAR** OutReason)
+{
+	// In order to control tracing the process must either run under
+	// elevated privileges OR the user has to be member of PERF_LOG_USERS
+	static const TCHAR* ErrProcAccess = TEXT("Cannot access process.");
+	static const TCHAR* ErrProcRights = TEXT("Process does not have privileges to start event tracing.");
+	
+#if PLATFORM_WINDOWS
+	FHandleScope CurrentProcToken;
+	if (!::OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &CurrentProcToken.Handle))
+	{
+		if (OutReason)
+		{
+			*OutReason = ErrProcAccess;
+		}
+		UE_LOG(LogCore, Log, TEXT("Unable to enable platform events: %s"), ErrProcAccess);
+		return false;
+	}
+
+	// Get the elevation token
+	TOKEN_ELEVATION ElevationToken;
+	DWORD ReturnSize = 0;
+	if (!::GetTokenInformation(CurrentProcToken, TokenElevation, &ElevationToken, sizeof(TOKEN_ELEVATION), &ReturnSize))
+	{
+		if (OutReason)
+		{
+			*OutReason = ErrProcAccess;
+		}
+		UE_LOG(LogCore, Log, TEXT("Unable to enable platform events: %s"), ErrProcAccess);
+		return false;
+	}
+	
+	// Check if the user is part of PERF_LOG_USERS
+	// todo: Implement
+
+	if (ElevationToken.TokenIsElevated /* || in perf log users */)
+	{
+		return true;
+	}
+	
+	if (OutReason)
+	{
+		*OutReason = ErrProcRights;
+	}
+	
+	UE_LOG(LogCore, Log, TEXT("Unable to enable platform events: %s"), ErrProcRights);
+	return false;
+#else
+	return true;
+#endif
 }
 
 /////////////////////////////////////////////////////////////////////
@@ -548,6 +623,15 @@ void FPlatformEventsTrace::Init(uint32 SamplingIntervalUsec)
 	FPlatformEventsTrace::OutputSettings(SamplingIntervalUsec);
 
 	GPlatformEvents = new FPlatformEvents(SamplingIntervalUsec);
+}
+
+bool FPlatformEventsTrace::CanEnable(FPlatformEventsTrace::EEventType Event, const TCHAR** OutReason)
+{
+	if (GPlatformEvents)
+	{
+		return GPlatformEvents->CanEnable(Event, OutReason);
+	}
+	return false;
 }
 
 void FPlatformEventsTrace::Enable(FPlatformEventsTrace::EEventType Event)
