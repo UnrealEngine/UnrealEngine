@@ -254,7 +254,6 @@ private:
 	FOnTrackListChanged TrackListChangedDelegate;
 	FOnTrackCursor TrackCursorDelegate;
 
-	bool bQueueStartRecording = false;
 	bool bTraceJustConnected = false;
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;

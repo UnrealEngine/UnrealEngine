@@ -169,7 +169,7 @@ void FRewindDebugger::OnPIEStarted(bool bSimulating)
 
 	if (ShouldAutoRecordOnPIE())
 	{
-		bQueueStartRecording = true;
+		StartRecording();
 	}
 }
 
@@ -975,12 +975,6 @@ const FObjectInfo* FRewindDebugger::FindTypedOuterInfo(TNotNull<const UStruct*> 
 void FRewindDebugger::Tick(float DeltaTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick);
-
-	if (bQueueStartRecording)
-	{
-		StartRecording();
-		bQueueStartRecording = false;
-	}
 
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
