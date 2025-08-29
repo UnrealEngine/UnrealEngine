@@ -61,7 +61,7 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 
 void UCustomizableObjectInstanceBaker::OnCompilationEnd(const FCompileCallbackParams& InCompileCallbackParams)
 {
-	if (InCompileCallbackParams.bRequestFailed)
+	if (InCompileCallbackParams.bRequestFailed || InCompileCallbackParams.bErrors)
 	{
 		// Exit if the compilation failed
 		UE_LOG(LogMutable, Display, TEXT("The Customizable Object compilation for baking failed. Aborting instance baking operation."));

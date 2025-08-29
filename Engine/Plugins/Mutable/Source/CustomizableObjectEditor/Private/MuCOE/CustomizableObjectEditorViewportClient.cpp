@@ -1637,9 +1637,9 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 }
 
 
-void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const FCompileCallbackParams& CompileCallbackParams)
+void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const FCompileCallbackParams& InCompileCallbackParams)
 {
-	if (CompileCallbackParams.bRequestFailed)
+	if (InCompileCallbackParams.bRequestFailed || InCompileCallbackParams.bErrors)
 	{
 		UE_LOG(LogMutable, Warning ,TEXT("The Customizable Object failed the compilation. Skipping instance baking"));
 		return;

@@ -39,10 +39,12 @@ void OnCustomizableObjectCompilationEnd(const FCompileCallbackParams& Compilatio
 		CompilationParameters.bSkipped,
 		CompilationParameters.bCompiled);
 
+	// You can ignore this check if running this locally while trying to debug stuff.
+	// It is possible that you already have the CO compiled with the image compression settings required
 	check(!CompilationParameters.bSkipped);
 	
-	bWasCustomizableObjectCompilationSuccessful = !CompilationParameters.bRequestFailed;
-	
+	bWasCustomizableObjectCompilationSuccessful = !(CompilationParameters.bRequestFailed || CompilationParameters.bErrors);
+
 	ensure(bIsCustomizableObjectBeingCompiled);
 	bIsCustomizableObjectBeingCompiled = false;
 }

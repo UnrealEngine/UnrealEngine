@@ -138,9 +138,9 @@ public:
 private:
 	/**
 	 * Callback executed after the Customizable Object instance for baking had it's customizable object compiled
-	 * @param CompileCallbackParams Data returned on compilation that includes the end state of the compilation
+	 * @param InCompileCallbackParams Data returned on compilation that includes the end state of the compilation
 	 */
-	void OnCOForBakingCompilationEnd(const FCompileCallbackParams& CompileCallbackParams);
+	void OnCOForBakingCompilationEnd(const FCompileCallbackParams& InCompileCallbackParams);
 	
 	/**
 	 * Callback executed after the instance in the editor gets updated for baking its contents.
