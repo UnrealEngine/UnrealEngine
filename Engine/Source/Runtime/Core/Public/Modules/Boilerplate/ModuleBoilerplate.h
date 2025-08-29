@@ -97,7 +97,7 @@ class FChunkedFixedUObjectArray;
 
 #if !UE_ENABLE_VISUALIZER_HELPERS
 	#define UE_VISUALIZERS_HELPERS
-#elif PLATFORM_UNIX
+#elif PLATFORM_UNIX || PLATFORM_MAC
 	// GDB/LLDB pretty printers don't use these - no need to export additional symbols. This also solves ODR violation reported by ASan on Linux
 	#define UE_VISUALIZERS_HELPERS
 #else
