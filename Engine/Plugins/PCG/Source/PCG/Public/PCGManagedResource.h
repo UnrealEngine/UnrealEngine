@@ -42,6 +42,9 @@ public:
 	/** Returns whether a resource can be used - generally true except for resources marked as transient (from loading) */
 	UE_API virtual bool CanBeUsed() const;
 
+	/** Whether resource is transient and should be released on tear down. */
+	UE_API virtual bool ReleaseOnTeardown() const { return false; }
+
 	/** Marks the resources as being kept and changed through generation */
 	virtual void MarkAsUsed() { ensure(CanBeUsed()); bIsMarkedUnused = false; }
 	/** Marks the resource as being reused as-is during the generation */

@@ -1,0 +1,152 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryFastGeoPISMC.h"
+
+#include "Components/PCGManagedFastGeoContainer.h"
+
+#include "PCGComponent.h"
+#include "PCGContext.h"
+#include "PCGModule.h"
+#include "Components/PCGProceduralISMComponentDescriptor.h"
+#include "Engine/World.h"
+
+bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
+{
+	if (Components.IsEmpty())
+	{
+		return false;
+	}
+
+	// Use first component to get to container.
+	FFastGeoComponent* Component = Components[0].Get();
+	UFastGeoContainer* Container = Component ? Component->GetOwnerContainer() : nullptr;
+
+	if (!Container)
+	{
+		return false;
+	}
+
+	if (Container->HasAnyPendingTasks())
+	{
+		Container->Tick();
+
+		if (Container->HasAnyPendingTasks())
+		{
+			return false;
+		}
+	}
+
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < GetNumPrimitives(); ++PrimitiveIndex)
+	{
+		if (GetSceneProxy(PrimitiveIndex) == nullptr)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+FPrimitiveSceneProxy* FPCGPrimitiveFactoryFastGeoPISMC::GetSceneProxy(int32 InPrimitiveIndex) const
+{
+	if (ensure(Components.IsValidIndex(InPrimitiveIndex)) && Components[InPrimitiveIndex].Get())
+	{
+		return static_cast<FFastGeoPrimitiveComponent*>(Components[InPrimitiveIndex].Get())->GetSceneProxy();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstances(int32 InPrimitiveIndex) const
+{
+	return ensure(InstanceCounts.IsValidIndex(InPrimitiveIndex)) ? InstanceCounts[InPrimitiveIndex] : 0;
+}
+
+void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
+{
+	Descriptors = InParameters.Descriptors;
+}
+
+bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
+{
+	// todo_pcg: Move to execution source.
+	UPCGComponent* Component = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+	check(Component);
+
+	ULevel* Level = Component->GetOwner() ? Component->GetOwner()->GetLevel() : nullptr;
+	if (!Level)
+	{
+		UE_LOG(LogPCG, Error, TEXT("No persistent level found, geometry will not be created."));
+		return true;
+	}
+
+	// Currently only support transient editor world.
+	if (!ensure(InContext->ExecutionSource->GetExecutionState().GetWorld()->IsGameWorld()))
+	{
+		return true;
+	}
+
+	// Must be outer'd to level - so pick same level as pcg component.
+	UFastGeoContainer* FastGeo = FPCGContext::NewObject_AnyThread<UFastGeoContainer>(InContext, Level);
+
+	const FString DebugName = Component->GetExecutionState().GetDebugName();
+	TUniquePtr<FFastGeoComponentCluster> ComponentCluster = MakeUnique<FFastGeoComponentCluster>(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *DebugName));
+
+	MeshBounds.SetNumUninitialized(Descriptors.Num());
+
+	for (int32 DescIndex = 0; DescIndex < Descriptors.Num(); ++DescIndex)
+	{
+		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[DescIndex];
+
+		FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(ComponentCluster->AddComponent(FFastGeoProceduralISMComponent::Type));
+		FastGeoComponent.InitializeFromComponentDescriptor(Desc);
+
+		MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
+	}
+
+	ensure(ComponentCluster->HasComponents());
+
+	FastGeo->AddComponentCluster(ComponentCluster.Get());
+
+	FastGeo->OnCreated();
+
+	FastGeo->PrecachePSOs();
+
+	FastGeo->Register();
+
+	int32 ComponentIndex = 0;
+	FastGeo->ForEachComponentCluster([This = this, &ComponentIndex, &Descriptors = Descriptors](FFastGeoComponentCluster& InComponentCluster)
+		{
+			check(ComponentIndex == 0);
+
+			InComponentCluster.ForEachComponent([This, &ComponentIndex, &Descriptors](FFastGeoComponent& InComponent)
+				{
+					check(Descriptors.IsValidIndex(ComponentIndex));
+					const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[ComponentIndex];
+
+					// If not true, weakptr assignment below will fail.
+					check(InComponent.GetOwnerComponentCluster());
+
+					This->Components.Add(&InComponent);
+					This->InstanceCounts.Add(Desc.NumInstances);
+
+					++ComponentIndex;
+				});
+
+			check(ComponentIndex == Descriptors.Num());
+		});
+
+	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Component);
+	ManagedPrimitives->FastGeo = FastGeo;
+
+	Component->AddToManagedResources(ManagedPrimitives);
+
+	return true;
+}
+
+FBox FPCGPrimitiveFactoryFastGeoPISMC::GetMeshBounds(int32 InPrimitiveIndex) const
+{
+	return ensure(MeshBounds.IsValidIndex(InPrimitiveIndex)) ? MeshBounds[InPrimitiveIndex] : FBox();
+}

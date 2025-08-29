@@ -1892,6 +1892,33 @@ void UPCGComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Subsystem->UnregisterPCGComponent(this);
 	}
 
+	if (ensure(!GeneratedResourcesInaccessible))
+	{
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
+
+		for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+		{
+			if (!GeneratedResources[ResourceIndex])
+			{
+				// Remove null entries.
+				GeneratedResources.RemoveAtSwap(ResourceIndex);
+			}
+			else if (GeneratedResources[ResourceIndex]->ReleaseOnTeardown())
+			{
+				if (GeneratedResources[ResourceIndex])
+				{
+					TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
+					GeneratedResources[ResourceIndex]->Release(/*bHardRelease=*/true, ActorsToDelete);
+
+					// Don't support deleting actors during teardown.
+					ensure(ActorsToDelete.IsEmpty());
+				}
+
+				GeneratedResources.RemoveAtSwap(ResourceIndex);
+			}
+		}
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 

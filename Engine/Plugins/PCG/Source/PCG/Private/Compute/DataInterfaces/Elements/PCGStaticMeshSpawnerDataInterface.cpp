@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGStaticMeshSpawnerDataInterface.h"
+#include "Compute/DataInterfaces/Elements/PCGStaticMeshSpawnerDataInterface.h"
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
@@ -21,6 +21,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RHIResources.h"
+#include "SceneDefinitions.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
@@ -38,6 +39,28 @@ namespace PCGStaticMeshSpawnerDataInterface
 	static const FText CouldNotLoadStaticMeshFormat = LOCTEXT("CouldNotLoadStaticMesh", "Could not load static mesh from path '{0}'.");
 	static const FText TooManyPrimitivesFormat = LOCTEXT("TooManyPrimitives", "Attempted to emit too many primitive components, terminated after creating '{0}'.");
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
+
+	static TAutoConsoleVariable<bool> CVarCreatePrimitivesComponentless(
+		TEXT("pcg.RuntimeGeneration.ComponentlessPrimitives"),
+		false,
+		TEXT("Uses a component-less path for creating primitives in game worlds (PIE and standalone)."));
+
+	static TFunction<TSharedPtr<IPCGPrimitiveFactoryISMBase>()> FastGeoPrimitiveFactoryGetter;
+
+	namespace Private
+	{
+		void SetupFastGeoPrimitiveFactory(TFunction<TSharedPtr<IPCGPrimitiveFactoryISMBase>()>&& Getter)
+		{
+			ensure(!FastGeoPrimitiveFactoryGetter); // Trivial set and reset patterns expected.
+			FastGeoPrimitiveFactoryGetter = MoveTemp(Getter);
+		}
+
+		void ResetFastGeoPrimitiveFactory()
+		{
+			ensure(FastGeoPrimitiveFactoryGetter); // Trivial set and reset patterns expected.
+			FastGeoPrimitiveFactoryGetter.Reset();
+		}
+	}
 }
 
 void UPCGStaticMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
@@ -753,7 +776,24 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 
 	if (!Primitives->PrimitiveFactory)
 	{
-		Factory = MakeShared<FPCGPrimitiveFactoryPISMC>();
+		bool bCreateComponentless = false;
+
+		if (PCGStaticMeshSpawnerDataInterface::CVarCreatePrimitivesComponentless.GetValueOnGameThread() && PCGStaticMeshSpawnerDataInterface::FastGeoPrimitiveFactoryGetter)
+		{
+			if (UWorld* World = InContext->ExecutionSource.IsValid() ? InContext->ExecutionSource->GetExecutionState().GetWorld() : nullptr)
+			{
+				bCreateComponentless = World->IsGameWorld();
+			}
+		}
+
+		if (bCreateComponentless)
+		{
+			Factory = PCGStaticMeshSpawnerDataInterface::FastGeoPrimitiveFactoryGetter();
+		}
+		else
+		{
+			Factory = MakeShared<FPCGPrimitiveFactoryPISMC>();
+		}
 
 		Primitives->PrimitiveFactory = Factory;
 
