@@ -10,6 +10,7 @@ FInstancedSkinnedMeshData::FInstancedSkinnedMeshData(const FInstancedSkinnedMesh
 	InstanceStartCullDistance   = InMeshDesc.InstanceStartCullDistance;
 	InstanceEndCullDistance     = InMeshDesc.InstanceEndCullDistance;
 	InstanceDataSceneProxy      = InMeshDesc.InstanceDataSceneProxy;
+	AnimationMinScreenSize      = InMeshDesc.AnimationMinScreenSize;
 }
 
 bool FInstancedSkinnedMeshData::GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const
