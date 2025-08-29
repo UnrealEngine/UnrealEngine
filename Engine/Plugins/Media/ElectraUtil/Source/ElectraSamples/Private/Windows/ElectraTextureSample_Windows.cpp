@@ -146,9 +146,8 @@ bool FElectraTextureSample::FinishInitialization()
 				}
 				case EElectraTextureSamplePixelEncoding::Y0CbY1Cr:
 				{
-					// TODO!!!!!!!! ("swapped" v216 - seems there is no real format for this?)
-					SampleFormat = EMediaTextureSampleFormat::Undefined;
-					return false;
+					SampleFormat = EMediaTextureSampleFormat::ShortYUY2;
+					break;
 				}
 				case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
 				{

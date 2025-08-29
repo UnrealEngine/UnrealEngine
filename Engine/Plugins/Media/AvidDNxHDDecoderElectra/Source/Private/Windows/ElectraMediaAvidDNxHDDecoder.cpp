@@ -962,6 +962,18 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
 				break;
 			}
+		case 12:
+				{
+					CurrentUncompressedParams.compType = DNX_ComponentType_t::DNX_CT_USHORT_12_4;
+					// FIXME: What output format would the alpha channel require us to use?
+					if (DecodeOperationParams.decodeAlpha)
+					{
+						UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
+						return false;
+					}
+					CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
+					break;
+				}
 			default:
 			{
 				UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed %d bit depth is not currently handled"), CurrentCompressedParams.depth);

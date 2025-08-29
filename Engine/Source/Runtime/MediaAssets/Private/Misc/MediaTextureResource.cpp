@@ -237,6 +237,7 @@ namespace MediaTextureResourceHelpers
 			return PF_A2B10G10R10;
 
 		case EMediaTextureSampleFormat::YUVv216:
+		case EMediaTextureSampleFormat::ShortYUY2:
 			return PF_A16B16G16R16;
 
 		case EMediaTextureSampleFormat::Y416:
@@ -285,6 +286,7 @@ namespace MediaTextureResourceHelpers
 		case EMediaTextureSampleFormat::FloatRGB:
 		case EMediaTextureSampleFormat::P010:
 		case EMediaTextureSampleFormat::YUVv216:
+		case EMediaTextureSampleFormat::ShortYUY2:
 			return PF_FloatRGB;
 
 		case EMediaTextureSampleFormat::Y416:
@@ -1200,6 +1202,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 				case EMediaTextureSampleFormat::CharYVYU:		// Y0CrY1Cb
 				case EMediaTextureSampleFormat::Char2VUY:		// CbY0CrY1
 				case EMediaTextureSampleFormat::YUVv216:		// CbY0CrY1
+				case EMediaTextureSampleFormat::ShortYUY2:		// Y0CbY1Cr
 				case EMediaTextureSampleFormat::CharUYVY:		// CbY0CrY1
 				{
 					auto YUVMtx = Sample->GetSampleToRGBMatrix();
@@ -1210,7 +1213,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 					SetShaderParametersLegacyPS(RHICmdList, ConvertShader, InputTexture, OutputDim, YUVMtx, Sample->GetEncodingType(), ColorSpaceMtx,
-												SampleFormat!= EMediaTextureSampleFormat::CharYUY2 && SampleFormat != EMediaTextureSampleFormat::CharYVYU,	// Y or Cb first
+												SampleFormat!= EMediaTextureSampleFormat::CharYUY2 && SampleFormat != EMediaTextureSampleFormat::CharYVYU && SampleFormat != EMediaTextureSampleFormat::ShortYUY2,	// Y or Cb first
 												InputTexture->GetFormat() == PF_B8G8R8A8,																	// ARGB vs. ABGR (memory order)
 												SampleFormat == EMediaTextureSampleFormat::CharYVYU,														// Cb / Cr swap
 												Sample->GetToneMapMethod(),

@@ -87,6 +87,9 @@ enum class EMediaTextureSampleFormat
 	/** YUV v216 format which pack 2 pixel using 4 x 16bits components */
 	YUVv216,
 
+	/** Packed YUYV (Y0CbY1Cr) on 16-bit unsigned integer components. */
+	ShortYUY2,
+
 	/** 4:4:4:4 AY'CbCr 16-bit little endian full range alpha, video range Y'CbCr. */
 	Y416,
 
@@ -447,6 +450,7 @@ public:
 			case EMediaTextureSampleFormat::R4FL:		Off = MediaShaders::YUVOffsetFloat; break;
 			case EMediaTextureSampleFormat::Y416:
 			case EMediaTextureSampleFormat::P010:
+			case EMediaTextureSampleFormat::ShortYUY2:
 			case EMediaTextureSampleFormat::YUVv216:	Off = MediaShaders::YUVOffset16bits; break;
 			case EMediaTextureSampleFormat::YUVv210:	Off = MediaShaders::YUVOffset10bits; break;
 			default:									Off = MediaShaders::YUVOffset8bits; break;
