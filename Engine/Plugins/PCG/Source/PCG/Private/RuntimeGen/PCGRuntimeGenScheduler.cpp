@@ -274,9 +274,6 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 
 	// 1. Queue nearby components for generation.
 	
-	// Mapping of component + coordinates to priorities - needed to compute max priority over all gen sources.
-	ComponentsToGenerate.Empty(128);
-
 	if (!GenSources.IsEmpty())
 	{
 		FTickQueueComponentsForGenerationInputs Inputs;
@@ -933,7 +930,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	}
 }
 
-void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, double>& InComponentsToGenerate)
+void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, double>& InOutComponentsToGenerate)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickScheduleGeneration);
 
@@ -961,24 +958,41 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 	}
 
 	const int MaxNumGenerating = FMath::Max(1, PCGRuntimeGenSchedulerHelpers::CVarNumGeneratingComponentsAtSameTime.GetValueOnAnyThread());
+	const int GeneratingCapacity = FMath::Max(0, MaxNumGenerating - NumGenerating);
 
-	GeneratedComponents.Reserve(GeneratedComponents.Num() + InComponentsToGenerate.Num());
+	if (GeneratingCapacity == 0)
+	{
+		// No capacity to start generating new components, try next frame.
+		return;
+	}
 
-	for (TPair<FGridGenerationKey, double>& GenerateEntry : InComponentsToGenerate)
+	GeneratedComponents.Reserve(GeneratedComponents.Num() + InOutComponentsToGenerate.Num());
+
+	// Components that we couldn't generate due to missed capacity. Generation will be attempted again next frame.
+	TMap<FGridGenerationKey, double> MissedComponents;
+	MissedComponents.Reserve(FMath::Max(0, InOutComponentsToGenerate.Num() - GeneratingCapacity));
+
+	for (auto It = InOutComponentsToGenerate.CreateConstIterator(); It; ++It)
 	{
 		if (NumGenerating >= MaxNumGenerating)
 		{
+			// We've filled generation capacity, record the remaining components to try again next frame.
+			for (; It; ++It)
+			{
+				MissedComponents.Add(*It);
+			}
+
 			break;
 		}
 
-		FGridGenerationKey& Key = GenerateEntry.Key;
-		const double Priority = GenerateEntry.Value;
+		const FGridGenerationKey& Key = It.Key();
+		const double Priority = It.Value();
 
 		const FPCGGridDescriptor GridDescriptor = Key.GetGridDescriptor();
 		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 
-		const FIntVector GridCoords = GenerateEntry.Key.GetGridCoords();
-		UPCGComponent* OriginalComponent = GenerateEntry.Key.GetOriginalComponent();
+		const FIntVector GridCoords = Key.GetGridCoords();
+		UPCGComponent* OriginalComponent = Key.GetOriginalComponent();
 		check(OriginalComponent);
 
 		// If the Grid is unbounded, we have a non-partitioned or unbounded component.
@@ -1104,6 +1118,9 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 		GeneratedComponents.Add(Key);
 		++NumGenerating;
 	}
+
+	// Set any missed components to retry next frame (or clear the pending components if no components were missed).
+	InOutComponentsToGenerate = MoveTemp(MissedComponents);
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
 	PCGRuntimeGenSchedulerHelpers::Stats.NumGeneratingComponents = NumGenerating;

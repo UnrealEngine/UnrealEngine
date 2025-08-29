@@ -116,7 +116,7 @@ protected:
 		UPCGComponent* GetOriginalComponent() const { return OriginalComponent.ResolveObjectPtr(); }
 
 		UPCGComponent* GetCachedLocalComponent() const { return CachedLocalComponent.Get(); }
-		void SetCachedLocalComponent(UPCGComponent* InComponent) { CachedLocalComponent = InComponent; }
+		void SetCachedLocalComponent(UPCGComponent* InComponent) const { CachedLocalComponent = InComponent; }
 
 		FPCGGridDescriptor GetGridDescriptor() const;
 
@@ -126,7 +126,7 @@ protected:
 		TObjectKey<UPCGComponent> OriginalComponent;
 
 		// Optional/opportunistic cached local component if one has been created.
-		TWeakObjectPtr<UPCGComponent> CachedLocalComponent;
+		mutable TWeakObjectPtr<UPCGComponent> CachedLocalComponent;
 
 		friend uint32 GetTypeHash(const FGridGenerationKey& In)
 		{
@@ -156,7 +156,7 @@ protected:
 	void TickCleanup(const TSet<IPCGGenSourceBase*>& GenSources, const APCGWorldActor* InPCGWorldActor, double InEndTime);
 
 	/** Schedule generation on components in priority order. */
-	void TickScheduleGeneration(TMap<FGridGenerationKey, double>& ComponentsToGenerate);
+	void TickScheduleGeneration(TMap<FGridGenerationKey, double>& InOutComponentsToGenerate);
 
 	/** Request any required virtual textures to be primed within the necessary generation radius. */
 	void TickRequestVirtualTexturePriming(const TSet<IPCGGenSourceBase*>& InGenSources);
@@ -211,9 +211,11 @@ private:
 	*/
 	TSet<FGridGenerationKey> GeneratedComponentsToRemove;
 
+	/** Mapping of component + coordinates to priorities - needed to compute max priority over all gen sources. */
+	TMap<FGridGenerationKey, double> ComponentsToGenerate;
+
 	// Local to member functions but hoisted for efficiency.
 	TSet<IPCGGenSourceBase*> GenSources;
-	TMap<FGridGenerationKey, double> ComponentsToGenerate;
 
 	/** Pool of RuntimeGen PartitionActors used for hierarchical generation. */
 	TArray<TObjectPtr<APCGPartitionActor>> PartitionActorPool;
