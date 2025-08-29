@@ -54,6 +54,8 @@ private:
 	virtual FName GetNameInternal() const override;
 	virtual uint64 GetObjectIdInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;
+	virtual FText GetStepCommandTooltipInternal(RewindDebugger::EStepMode) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(RewindDebugger::EStepMode, double) const override;
 	//~ End RewindDebugger::FRewindDebuggerTrack interface
 
 	FInstanceEventCollection EventCollection;

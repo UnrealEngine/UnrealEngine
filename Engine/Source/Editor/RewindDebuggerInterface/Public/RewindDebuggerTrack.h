@@ -27,6 +27,12 @@ enum class ETrackHiddenFlags : uint8
 };
 ENUM_CLASS_FLAGS(ETrackHiddenFlags);
 
+enum class EStepMode : uint8
+{
+	Forward,
+	Backward
+};
+
 class FRewindDebuggerTrack
 {
 public:
@@ -144,6 +150,18 @@ public:
 	FObjectId GetAssociatedObjectId() const
 	{
 		return FObjectId(GetObjectIdInternal());
+	}
+
+	/** tracks can customize the tooltip for the step command */
+	FText GetStepCommandTooltip(const EStepMode StepMode) const
+	{
+		return GetStepCommandTooltipInternal(StepMode);
+	}
+
+	/** tracks can return a different time for the step action; default the main recording frame time is used */
+	TOptional<double> GetStepFrameTime(const EStepMode StepMode, const double CurrentScrubTime) const
+	{
+		return GetStepFrameTimeInternal(StepMode, CurrentScrubTime);
 	}
 
 	/**
@@ -294,6 +312,16 @@ private:
 	virtual bool HasDebugDataInternal() const
 	{
 		return true;
+	}
+
+	virtual FText GetStepCommandTooltipInternal(EStepMode) const
+	{
+		return {};
+	}
+
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, double) const
+	{
+		return {};
 	}
 
 	UE_DEPRECATED(5.7, "Implement and use GetChildrenInternal instead.")

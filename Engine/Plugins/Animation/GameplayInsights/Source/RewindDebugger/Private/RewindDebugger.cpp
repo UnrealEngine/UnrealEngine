@@ -735,11 +735,33 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 
 void FRewindDebugger::StepForward()
 {
+	if (SelectedTrack)
+	{
+		const TOptional<double> NewScrubTime = SelectedTrack->GetStepFrameTime(RewindDebugger::EStepMode::Forward, CurrentScrubTime);
+		if (NewScrubTime.IsSet())
+		{
+			SetCurrentScrubTime(NewScrubTime.GetValue());
+			TrackCursorDelegate.ExecuteIfBound(false);
+			return;
+		}
+	}
+
 	Step(1);
 }
 
 void FRewindDebugger::StepBackward()
 {
+	if (SelectedTrack)
+	{
+		const TOptional<double> NewScrubTime = SelectedTrack->GetStepFrameTime(RewindDebugger::EStepMode::Backward, CurrentScrubTime);
+		if (NewScrubTime.IsSet())
+		{
+			SetCurrentScrubTime(NewScrubTime.GetValue());
+			TrackCursorDelegate.ExecuteIfBound(false);
+			return;
+		}
+	}
+
 	Step(-1);
 }
 
@@ -1307,7 +1329,16 @@ void FRewindDebugger::RegisterToolBar()
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		Commands.PreviousFrame,
 		FText(),
-		TAttribute<FText>(),
+		TAttribute<FText>::CreateLambda([]()
+			{
+				FText Override;
+				if (Instance()->SelectedTrack.IsValid())
+				{
+					Override = Instance()->SelectedTrack->GetStepCommandTooltip(RewindDebugger::EStepMode::Backward);
+				}
+
+				return Override.IsEmpty() ? FRewindDebuggerCommands::Get().PreviousFrame->GetDescription() : Override;
+			}),
 		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.PreviousFrame.small")));
 
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
@@ -1452,7 +1483,16 @@ void FRewindDebugger::RegisterToolBar()
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		Commands.NextFrame,
 		FText(),
-		TAttribute<FText>(),
+		TAttribute<FText>::CreateLambda([]()
+			{
+				FText Override;
+				if (Instance()->SelectedTrack.IsValid())
+				{
+					Override = Instance()->SelectedTrack->GetStepCommandTooltip(RewindDebugger::EStepMode::Forward);
+				}
+
+				return Override.IsEmpty() ? FRewindDebuggerCommands::Get().NextFrame->GetDescription() : Override;
+			}),
 		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.NextFrame.small")));
 
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(

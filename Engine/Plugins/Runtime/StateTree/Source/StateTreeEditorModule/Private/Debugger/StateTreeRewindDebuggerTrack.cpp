@@ -238,6 +238,54 @@ bool FRewindDebuggerTrack::HandleDoubleClickInternal()
 	return false;
 }
 
+FText FRewindDebuggerTrack::GetStepCommandTooltipInternal(const RewindDebugger::EStepMode StepMode) const
+{
+	switch (StepMode)
+	{
+	case RewindDebugger::EStepMode::Forward:
+		return LOCTEXT("StepForwardTooltip", "Step to next event in StateTree track");
+	case RewindDebugger::EStepMode::Backward:
+		return LOCTEXT("StepBackwardTooltip", "Step to previous event in StateTree track");
+	}
+
+	return {};
+}
+
+TOptional<double> FRewindDebuggerTrack::GetStepFrameTimeInternal(const RewindDebugger::EStepMode StepMode, const double CurrentScrubTime) const
+{
+	FScrubState ScrubState(&EventCollection);
+	ScrubState.SetScrubTime(CurrentScrubTime, /*ForceRefresh*/true);
+	if (ScrubState.IsInBounds())
+	{
+		const FFrameSpan& Span = EventCollection.FrameSpans[ScrubState.GetFrameSpanIndex()];
+
+		if (StepMode == RewindDebugger::EStepMode::Backward
+			&& CurrentScrubTime > Span.GetWorldTimeStart())
+		{
+			return Span.GetWorldTimeStart();
+		}
+
+		if (StepMode == RewindDebugger::EStepMode::Forward
+			&& CurrentScrubTime < Span.GetWorldTimeEnd())
+		{
+			return Span.GetWorldTimeEnd();
+		}
+	}
+
+	if (StepMode == RewindDebugger::EStepMode::Backward &&
+		ScrubState.HasPreviousFrame())
+	{
+		return ScrubState.GotoPreviousFrame();
+	}
+
+	if (StepMode == RewindDebugger::EStepMode::Forward
+		&& ScrubState.HasNextFrame())
+	{
+		return ScrubState.GotoNextFrame();
+	}
+
+	return {};
+}
 
 } // namespace UE::StateTreeDebugger
 #undef LOCTEXT_NAMESPACE

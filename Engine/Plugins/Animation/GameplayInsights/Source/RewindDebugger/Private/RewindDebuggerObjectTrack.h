@@ -38,6 +38,8 @@ private:
 	virtual uint64 GetObjectIdInternal() const override;
 	virtual bool HasDebugDataInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;
+	virtual FText GetStepCommandTooltipInternal(EStepMode) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, double) const override;
 
 	mutable FText DisplayName;
 	FString ObjectName;

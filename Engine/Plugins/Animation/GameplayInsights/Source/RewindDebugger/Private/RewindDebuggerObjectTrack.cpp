@@ -154,6 +154,28 @@ bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
 	return true;
 }
 
+FText FRewindDebuggerObjectTrack::GetStepCommandTooltipInternal(const EStepMode StepMode) const
+{
+	// Allow primary child track to override step tooltip
+	if (PrimaryChildTrack.IsValid())
+	{
+		return PrimaryChildTrack->GetStepCommandTooltip(StepMode);
+	}
+
+	return {};
+}
+
+TOptional<double> FRewindDebuggerObjectTrack::GetStepFrameTimeInternal(const EStepMode StepMode, const double CurrentScrubTime) const
+{
+	// Allow primary child track to override step frame time
+	if (PrimaryChildTrack.IsValid())
+	{
+		return PrimaryChildTrack->GetStepFrameTime(StepMode, CurrentScrubTime);
+	}
+
+	return {};
+}
+
 TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FRewindDebuggerObjectTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
 	for (const FTrackCreatorAndTrack& Creator : ChildTrackCreators)
