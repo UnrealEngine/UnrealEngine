@@ -486,6 +486,8 @@ namespace Jupiter.Implementation
 			Exception? lastException = null;
 			for (int i = 0; i < RetryAttempts; i++)
 			{
+				lastException = null;
+				
 				try
 				{
 					
@@ -539,6 +541,11 @@ namespace Jupiter.Implementation
 						await Task.Delay(1000, cancellationToken);
 					}
 				}
+			}
+
+			if (lastException != null)
+			{
+				throw lastException;
 			}
 
 			return true;
