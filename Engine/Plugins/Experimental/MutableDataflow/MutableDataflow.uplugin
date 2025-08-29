@@ -18,7 +18,7 @@
 	"Modules": 
 	[
 		{
-			"Name": "DataflowMutableEditor",
+			"Name": "MutableDataflowEditor",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
 		}

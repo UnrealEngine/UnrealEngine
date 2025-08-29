@@ -3,7 +3,7 @@
 
 #include "Modules/ModuleInterface.h"
 
-class FDataflowMutableEditorModule : public IModuleInterface
+class FMutableDataflowEditorModule : public IModuleInterface
 {
 	virtual void StartupModule() override;
 };

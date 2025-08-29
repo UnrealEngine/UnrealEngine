@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataflowMutableEditorModule.h"
+#include "MutableDataflowEditorModule.h"
 
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Dataflow/DataflowNode.h"
@@ -13,9 +13,9 @@
 #include "Nodes/MakeMutableSkeletalMeshParametersArrayNode.h"
 #include "Nodes/MakeMutableTextureParametersArrayNode.h"
 
-IMPLEMENT_MODULE(FDataflowMutableEditorModule, DataflowMutableEditor);
+IMPLEMENT_MODULE(FMutableDataflowEditorModule, MutableDataflowEditor);
 
-void FDataflowMutableEditorModule::StartupModule()
+void FMutableDataflowEditorModule::StartupModule()
 {
 	// Main nodes
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCOInstanceGeneratorNode);

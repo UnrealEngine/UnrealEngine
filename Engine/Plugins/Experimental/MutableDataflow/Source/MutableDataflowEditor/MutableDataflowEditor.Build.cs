@@ -2,9 +2,9 @@
 
 namespace UnrealBuildTool.Rules
 {
-	public class DataflowMutableEditor : ModuleRules
+	public class MutableDataflowEditor : ModuleRules
 	{
-        public DataflowMutableEditor(ReadOnlyTargetRules Target) : base(Target)
+        public MutableDataflowEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PrivateIncludePaths.Add(ModuleDirectory + "/Private");
 			PublicIncludePaths.Add(ModuleDirectory + "/Public");
