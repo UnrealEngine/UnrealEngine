@@ -510,13 +510,11 @@ void UFastGeoWorldSubsystem::ProcessAsyncRenderStateJobs(bool bWaitForCompletion
 
 void UFastGeoWorldSubsystem::PushAsyncCreatePhysicsStateJobs(UFastGeoContainer* FastGeo)
 {
-	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
 	FastGeo->OnCreatePhysicsStateBegin_GameThread();
 }
 
 void UFastGeoWorldSubsystem::PushAsyncDestroyPhysicsStateJobs(UFastGeoContainer* FastGeo)
 {
-	check(FPhysScene::SupportsAsyncPhysicsStateDestruction());
 	FastGeo->OnDestroyPhysicsStateBegin_GameThread();
 }
 

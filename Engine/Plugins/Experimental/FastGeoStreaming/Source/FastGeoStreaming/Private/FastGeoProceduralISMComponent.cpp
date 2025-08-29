@@ -82,6 +82,7 @@ void FFastGeoProceduralISMComponent::ResetSceneProxyDescUnsupportedProperties()
 	SceneProxyDesc.bHasSelectedInstances = false;
 	SceneProxyDesc.bAffectDynamicIndirectLighting = false;
 	SceneProxyDesc.bAffectDistanceFieldLighting = false;
+	SceneProxyDesc.bCollisionEnabled = false;
 }
 #endif
 
@@ -91,6 +92,7 @@ void FFastGeoProceduralISMComponent::InitializeSceneProxyDescDynamicProperties()
 
 	SceneProxyDesc.bAffectDynamicIndirectLighting = false;
 	SceneProxyDesc.bAffectDistanceFieldLighting = false;
+	SceneProxyDesc.bCollisionEnabled = false;
 }
 
 void FFastGeoProceduralISMComponent::ApplyWorldTransform(const FTransform& InTransform)

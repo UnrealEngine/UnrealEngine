@@ -741,6 +741,8 @@ void UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread()
 
 	if (!CollisionComponents.IsEmpty())
 	{
+		check(FPhysScene::SupportsAsyncPhysicsStateCreation());
+
 		PendingCreate.PhysicsState.ComponentsToProcess = &CollisionComponents;
 		check(PendingCreate.PhysicsState.TotalNumProcessed == 0);
 
@@ -758,6 +760,8 @@ void UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread()
 
 	if (!CollisionComponents.IsEmpty())
 	{
+		check(FPhysScene::SupportsAsyncPhysicsStateDestruction());
+
 		PendingDestroy.PhysicsState.ComponentsToProcess = &CollisionComponents;
 		check(PendingDestroy.PhysicsState.TotalNumProcessed == 0);
 
