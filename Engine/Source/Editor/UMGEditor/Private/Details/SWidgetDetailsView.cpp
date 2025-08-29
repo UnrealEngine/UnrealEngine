@@ -32,18 +32,11 @@
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
 #include "UMGEditorModule.h"
-#include "WidgetEditingProjectSettings.h"
+#include "UMGEditorProjectSettings.h"
 
 #include "SUIComponentView.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
-
-static TAutoConsoleVariable<bool> CVarUMGExposeUIComponent(
-	TEXT("Widget.ExposeUIComponents"),
-	false,
-	TEXT("Allow adding ui components to widgets in UMG."),
-	ECVF_Default
-);
 
 void SWidgetDetailsView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor)
 {
@@ -88,6 +81,9 @@ void SWidgetDetailsView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetB
 			SNew(STextBlock)
 			.Text(LOCTEXT("IsVariable", "Is Variable"))
 		];
+
+	const UWidgetEditingProjectSettings* UMGEditorProjectSettings = FWidgetBlueprintEditorUtils::GetRelevantSettings(InBlueprintEditor);
+	const bool bEnableUIComponent = UMGEditorProjectSettings ? UMGEditorProjectSettings->bEnableUIComponentsProperty : true; // default to true
 
 	ChildSlot
 	[
@@ -188,9 +184,9 @@ void SWidgetDetailsView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetB
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.HAlign(EHorizontalAlignment::HAlign_Fill)
-				.Padding(CVarUMGExposeUIComponent->GetBool() ? 4.0f : 0.0f, 0.0f)
+				.Padding(bEnableUIComponent ? 4.0f : 0.0f, 0.0f)
 				[
-					CVarUMGExposeUIComponent->GetBool() ?
+					bEnableUIComponent ?
 					SNew(SUIComponentView, InBlueprintEditor)
 					.IsEnabled(this, &SWidgetDetailsView::IsWidgetNameFieldEnabled)
 					.Visibility(this, &SWidgetDetailsView::GetComponentAreaVisibility)

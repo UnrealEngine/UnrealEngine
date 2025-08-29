@@ -40,5 +40,7 @@ void FEditorUtilityWidgetSettingsCustomization::CustomizeDetails(IDetailLayoutBu
 	ConfigPaletteProperty->MarkHiddenByCustomization();
 	TSharedPtr<IPropertyHandle> ClassViewerProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UWidgetEditingProjectSettings, bUseUserWidgetParentDefaultClassViewerSelector), UWidgetEditingProjectSettings::StaticClass());
 	ClassViewerProperty->MarkHiddenByCustomization();
+	TSharedPtr<IPropertyHandle> UIComponentsProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UWidgetEditingProjectSettings, bEnableUIComponentsProperty), UWidgetEditingProjectSettings::StaticClass());
+	UIComponentsProperty->MarkHiddenByCustomization();
 }
 

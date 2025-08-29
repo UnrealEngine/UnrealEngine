@@ -47,7 +47,7 @@ private:
 /**
  * Class that holds all the UIComponents for a UUserWidget.
  */
-UCLASS(MinimalAPI, NotBlueprintType, Experimental)
+UCLASS(MinimalAPI, NotBlueprintType)
 class UUIComponentContainer : public UObject
 {
 	GENERATED_BODY()

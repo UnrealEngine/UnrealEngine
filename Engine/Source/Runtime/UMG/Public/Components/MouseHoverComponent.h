@@ -9,7 +9,7 @@
 #include "MouseHoverComponent.generated.h"
 
 /** This is a class for a Component that exposes the mouse hover state of its Owner widget. */
-UCLASS(MinimalAPI, Experimental)
+UCLASS(MinimalAPI)
 class UMouseHoverComponent : public UUIComponent
 {
 	GENERATED_BODY()

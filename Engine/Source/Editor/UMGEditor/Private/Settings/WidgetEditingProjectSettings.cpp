@@ -26,6 +26,7 @@ UWidgetEditingProjectSettings::UWidgetEditingProjectSettings()
 	bEnableHierarchyWindow = true;
 	bEnableBindWidgetWindow = true;
 	bEnableNavigationSimulationWindow = true;
+	bEnableUIComponentsProperty = true;
 
 	bUseEditorConfigPaletteFiltering = false;
 	bUseUserWidgetParentClassViewerSelector = true;

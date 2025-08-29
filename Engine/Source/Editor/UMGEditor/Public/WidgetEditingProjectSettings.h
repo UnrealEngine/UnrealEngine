@@ -211,6 +211,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Class Settings")
 	bool bCanCallInitializedWithoutPlayerContext;
 
+	UPROPERTY(EditAnywhere, Category = "Class Settings")
+	bool bEnableUIComponentsProperty;
+
 	/**
 	 * The list of parent classes to choose from for newly constructed widget blueprints.
 	 * The classes must have empty widget hierarchies.
