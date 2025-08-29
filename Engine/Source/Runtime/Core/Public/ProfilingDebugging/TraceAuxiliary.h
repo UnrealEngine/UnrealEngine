@@ -31,6 +31,7 @@ public:
 		Available,
 		TracingToServer,
 		TracingToFile,
+		TracingToCustomRelay,
 
 		NumValues, // This must be the last value.
 	};

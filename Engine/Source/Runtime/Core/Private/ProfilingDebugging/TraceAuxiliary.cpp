@@ -2314,6 +2314,10 @@ FTraceAuxiliary::ETraceSystemStatus FTraceAuxiliary::GetTraceSystemStatus()
 	{
 		return ETraceSystemStatus::TracingToFile;
 	}
+	else if (ConnectionType == EConnectionType::Relay)
+	{
+		return ETraceSystemStatus::TracingToCustomRelay;
+	}
 	else
 	{
 		return ETraceSystemStatus::Available;

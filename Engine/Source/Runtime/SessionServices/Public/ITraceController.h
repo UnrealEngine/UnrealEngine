@@ -33,6 +33,7 @@ struct FTraceStatus
 		Available,
 		TracingToServer,
 		TracingToFile,
+		TracingToCustomRelay,
 
 		NumValues,
 	};
