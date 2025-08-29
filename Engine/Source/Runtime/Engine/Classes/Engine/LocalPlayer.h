@@ -212,6 +212,9 @@ public:
 	/** Event called when this local player has had a new outer PlayerController set */
 	DECLARE_EVENT_OneParam(ULocalPlayer, FOnPlayerControllerChanged, APlayerController* /*NewPC*/);
 	FOnPlayerControllerChanged& OnPlayerControllerChanged() { return OnPlayerControllerChangedEvent; }
+
+	/** Whether or not we're emulating splitscreen with this player. Should only be set from screenshot functional tests. */
+	bool bEmulateSplitscreen = false;
 	
 	/** 
 	 * Set the connection identifier for this local user. 

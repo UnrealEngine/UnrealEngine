@@ -19,6 +19,7 @@
 #include "Logging/LogMacros.h"
 #include "UObject/AutomationObjectVersion.h"
 #include "RenderGraphBuilder.h"
+#include "Engine/LocalPlayer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ScreenshotFunctionalTestBase)
 
@@ -27,6 +28,18 @@
 static TAutoConsoleVariable<int32> GDumpGPUDumpOnScreenshotTest(
 	TEXT("r.DumpGPU.DumpOnScreenshotTest"), 0,
 	TEXT("Allows to filter the tree when using r.DumpGPU command, the pattern match is case sensitive."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarEmulateSplitscreenMode(
+	TEXT("r.ScreenshotTest.EmulateSplitscreenMode"), 0,
+	TEXT("Allows automtically emulating splitscreen rendering for all screenshot functional tests. Useful for catching splitscreen exclusive rendering issues.\n")
+	TEXT("When active and bAllowEmulatingSplitscreen=true for a test, two full size views will be rendered, and screenshot comparison tests will capture only the second.\n")
+	TEXT("Tests with existing ground truths should pass if there are no splitscreen rendering issues.")
+	TEXT("If a test is failing in splitscreen due to differences that do not impact correctness (such as changes in noise patterns), you can exempt it by setting \"Allow Emulating Splitscren\" to false under the Screenshot Options.\n")
+	TEXT("0 - Off\n")
+	TEXT("1 - Horizontal: Viewports are side by side\n")
+	TEXT("2 - Vertical: Viewports are at the top and bottom\n")
+	TEXT("3 - Diagonal: Viewports are in the upper left and lower right, leaving gaps in the other corners of the render target"),
 	ECVF_Default);
 
 AScreenshotFunctionalTestBase::AScreenshotFunctionalTestBase(const FObjectInitializer& ObjectInitializer)
@@ -58,6 +71,15 @@ void AScreenshotFunctionalTestBase::PrepareTest()
 		// Make sure the camera target is not auto managed
 		PlayerController->bAutoManageActiveCameraTarget = false;
 		PlayerController->SetViewTarget(this, FViewTargetTransitionParams());
+
+		if (ScreenshotOptions.bAllowEmulatingSplitscreen)
+		{
+			const int32 EmulateSplitscreenMode = CVarEmulateSplitscreenMode.GetValueOnAnyThread();
+			if (EmulateSplitscreenMode >= 1 && EmulateSplitscreenMode <= 3)
+			{
+				PlayerController->GetLocalPlayer()->bEmulateSplitscreen = true;
+			}
+		}
 	}
 
 	PrepareForScreenshot();
@@ -143,6 +165,28 @@ void AScreenshotFunctionalTestBase::PrepareForScreenshot()
 		{
 			ViewportRestoreSize = GameViewport->GetSize();
 			FIntPoint ScreenshotViewportSize = UAutomationBlueprintFunctionLibrary::GetAutomationScreenshotSize(ScreenshotOptions);
+
+			if (ScreenshotOptions.bAllowEmulatingSplitscreen)
+			{
+				switch (CVarEmulateSplitscreenMode->GetInt())
+				{
+					case 0:
+						break;
+					case 1:	// Horizontal
+						ScreenshotViewportSize.X *= 2;
+						break;
+					case 2:	// Vertical
+						ScreenshotViewportSize.Y *= 2;
+						break;
+					case 3:	// Diagonal
+						ScreenshotViewportSize *= 2;
+						break;
+					default:
+						ensureMsgf(false, TEXT("Selected r.ScreenshotTest.EmulateSplitscreenMode of %d is invalid. Defaulting to 0 (off)."), CVarEmulateSplitscreenMode->GetInt());
+						break;
+				}
+			}
+
 			GameViewport->SetViewportSize(ScreenshotViewportSize.X, ScreenshotViewportSize.Y);
 			bNeedsViewportRestore = true;
 		}

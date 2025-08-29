@@ -98,8 +98,8 @@ void AScreenshotFunctionalTest::RequestScreenshot()
 		// For mobile, use the high res screenshot API to ensure a fixed resolution screenshot is produced.
 		// This means screenshot comparisons can compare with the output from any device.
 		FHighResScreenshotConfig& Config = GetHighResScreenshotConfig();
-		FIntPoint ScreenshotViewportSize = UAutomationBlueprintFunctionLibrary::GetAutomationScreenshotSize(ScreenshotOptions);
-		if (Config.SetResolution(ScreenshotViewportSize.X, ScreenshotViewportSize.Y, 1.0f))
+		FIntPoint Size = UAutomationBlueprintFunctionLibrary::GetAutomationScreenshotSize(ScreenshotOptions);
+		if (Config.SetResolution(Size.X, Size.Y, 1.0f))
 		{
 			UGameViewportClient* GameViewportClient = AutomationCommon::GetAnyGameViewportClient();
 			check(GameViewportClient);
@@ -118,8 +118,36 @@ void AScreenshotFunctionalTest::RequestScreenshot()
 		//    FEditorViewportClient::ProcessScreenshots is called to read pixels back from the viewport. It also
 		//    trigger the callback function registered in step 2.
 
-		bool bShowUI = false;
-		FScreenshotRequest::RequestScreenshot(bShowUI);
+		FIntRect ViewRect = FIntRect(); // Passing an empty ViewRect defaults to including to the entire render target in the screenshot
+
+		if (ScreenshotOptions.bAllowEmulatingSplitscreen)
+		{
+			static const TConsoleVariableData<int32>* CVarEmulateSplitscreenMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ScreenshotTest.EmulateSplitscreenMode"));
+			const int32 EmulateSplitscreenMode = CVarEmulateSplitscreenMode ? CVarEmulateSplitscreenMode->GetValueOnAnyThread() : 0;
+			const FIntPoint Size = UAutomationBlueprintFunctionLibrary::GetAutomationScreenshotSize(ScreenshotOptions);	
+
+			switch (EmulateSplitscreenMode)
+			{
+				case 0:
+					break;
+				case 1:	// Horizontal
+					ViewRect = FIntRect(Size.X, 0, Size.X * 2, Size.Y);
+					break;
+				case 2:	// Vertical
+					ViewRect = FIntRect(0, Size.Y, Size.X, Size.Y * 2);
+					break;
+				case 3:	// Diagonal
+					ViewRect = FIntRect(Size, Size * 2);
+					break;
+				default:
+					// Already hit ensure in AScreenshotFunctionalTestBase::PrepareForScreenshot()
+					break;
+			}
+
+			checkf(ViewRect.Size() == Size || ViewRect.IsEmpty(), TEXT("Screenshot view rect should either match the expected automation screenshot size, or be empty (which requests a screenshot of the entire render target)."));
+		}
+		
+		FScreenshotRequest::RequestScreenshot(TEXT(""), /*bInShowUI*/ false, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, ViewRect);
 	}
 }
 

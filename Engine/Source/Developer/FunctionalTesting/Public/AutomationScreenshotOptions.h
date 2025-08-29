@@ -86,6 +86,7 @@ public:
 		, MaximumGlobalError(0.02f)
 		, bIgnoreAntiAliasing(true)
 		, bIgnoreColors(false)
+		, bAllowEmulatingSplitscreen(true)
 	{
 	}
 
@@ -105,6 +106,7 @@ public:
 		, MaximumGlobalError(0.02f)
 		, bIgnoreAntiAliasing(true)
 		, bIgnoreColors(false)
+		, bAllowEmulatingSplitscreen(true)
 	{
 		SetToleranceAmounts(InTolerance);
 	}
@@ -215,6 +217,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Comparison", AdvancedDisplay)
 	bool bIgnoreColors;
+
+	/**
+	 * If this is true, this test can use emulated splitscreen rendering when r.ScreenshotTest.EmulateSplitscreenMode = 1, 2, or 3.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Comparison")
+	bool bAllowEmulatingSplitscreen;
 
 public:
 	void SetToleranceAmounts(EComparisonTolerance InTolerance)
