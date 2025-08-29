@@ -16,7 +16,6 @@
 #include "Elements/PCGUserParameterGet.h"
 #include "Elements/ControlFlow/PCGQualityBranch.h"
 #include "Elements/ControlFlow/PCGQualitySelect.h"
-#include "Elements/IO/PCGJsonHelpers.h"
 #include "Graph/PCGGraphCompilationData.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
@@ -30,7 +29,11 @@
 #include "Dialogs/Dialogs.h"
 #include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "UObject/ObjectSaveContext.h"
+#include "Helpers/IO/PCGJsonHelpers.h"
+#include "Helpers/IO/PCGIOHelpers.h"
 #else
 #include "UObject/Package.h"
 #endif
@@ -2236,11 +2239,13 @@ EPropertyBagAlterationResult UPCGGraph::AddUserParameters(const TArray<FProperty
 #if WITH_EDITOR
 FString UPCGGraph::GetGraphDescriptionJson() const
 {
+	using namespace PCG::IO::Json;
 	TSharedPtr<FJsonObject> RootJsonObject = MakeShared<FJsonObject>();
 
 	// Set up the Json header to include custom versions
-	TSharedPtr<FJsonObject> JsonHeaderObject = PCG::Json::Helpers::CreateJsonHeaderObject(PCG::Json::Constants::FCustomExportVersion::LatestVersion);
-	RootJsonObject->SetObjectField(LOCTEXT("JsonHeaderField", "Header").ToString(), std::move(JsonHeaderObject));
+	TSharedPtr<FJsonObject> JsonHeaderObject = MakeShared<FJsonObject>();
+	Helpers::AppendHeader(JsonHeaderObject, PCG::IO::Constants::Attribute::FCustomExportVersion::LatestVersion);
+	RootJsonObject->SetObjectField(LOCTEXT("JsonHeaderField", "Header").ToString(), MoveTemp(JsonHeaderObject));
 
 	// 0. Graph information
 	// - Name
@@ -2303,7 +2308,7 @@ FString UPCGGraph::GetGraphDescriptionJson() const
 			// - Value
 			auto SetJson = [&JsonObject]<typename T>(const T& Value) -> bool
 			{
-				PCG::Json::Helpers::SetJsonValue<T>(JsonObject, TEXT("Value"), Value);
+				Helpers::SetValue<T>(JsonObject, TEXT("value"), Value);
 				return true;
 			};
 

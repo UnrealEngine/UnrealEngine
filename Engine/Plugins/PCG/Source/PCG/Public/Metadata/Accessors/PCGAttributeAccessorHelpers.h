@@ -118,6 +118,40 @@ namespace PCGAttributeAccessorHelpers
 	PCG_API TUniquePtr<IPCGAttributeAccessorKeys> CreateKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector);
 
 	/** 
+	 * Utility function to extract all the values through the accessor for all the keys.
+	 *
+	 * @param InAccessor  Attribute accessor from which to extract the values.
+	 * @param InKeys      Attribute accessor keys for the values.
+	 * @param OutArray    Output array where the values will be written.
+	 * @param GetFlags    Flags for the get accessor. By default, is broadcast and constructible.
+	 * @return true if it succeeded.
+	 */
+	template <typename T, typename AllocatorType>
+	bool ExtractAllValues(const IPCGAttributeAccessor* InAccessor, const IPCGAttributeAccessorKeys* InKeys, TArray<T, AllocatorType>& OutArray, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)
+	{
+		if (!InAccessor || !InKeys)
+		{
+			return false;
+		}
+
+		if (InKeys->GetNum() < 1)
+		{
+			return true;
+		}
+
+		if constexpr (std::is_trivially_copyable_v<T>)
+		{
+			OutArray.SetNumUninitialized(InKeys->GetNum());
+		}
+		else
+		{
+			OutArray.SetNum(InKeys->GetNum());
+		}
+
+		return InAccessor->GetRange<T>(OutArray, 0, *InKeys, GetFlags);
+	}
+
+	/** 
 	 * Utility function to create the accessor and keys and extract all the values for all the keys. Also, automatically resolve the selector for @Last.
 	 *
 	 * @param InData      Input data to extract the value from. Will also be used to resolve @Last on the selector.
@@ -135,6 +169,7 @@ namespace PCGAttributeAccessorHelpers
 		const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InData);
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = CreateConstAccessor(InData, Selector, bQuiet);
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = CreateConstKeys(InData, Selector);
 		if (!Accessor.IsValid())
 		{
 			if (!bQuiet)
@@ -144,34 +179,20 @@ namespace PCGAttributeAccessorHelpers
 			return false;
 		}
 
-		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = CreateConstKeys(InData, Selector);
 		if (!Keys.IsValid())
 		{
 			PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
 			return false;
 		}
 
-		if (Keys->GetNum() < 1)
+		const bool bResult = ExtractAllValues<T, AllocatorType>(Accessor.Get(), Keys.Get(), OutArray, GetFlags);
+
+		if (!bResult && !bQuiet)
 		{
-			return true;
-		}
-			
-		if constexpr (std::is_trivially_copyable_v<T>)
-		{
-			OutArray.SetNumUninitialized(Keys->GetNum());
-		}
-		else
-		{
-			OutArray.SetNum(Keys->GetNum());
+			PCGLog::Metadata::LogFailToGetAttributeError(Selector, Context);
 		}
 
-		if (!Accessor->GetRange<T>(OutArray, 0, *Keys, GetFlags))
-		{
-			PCGLog::Metadata::LogFailToGetAttributeError<T>(Selector, Accessor.Get(), Context);
-			return false;
-		}
-
-		return true;
+		return bResult;
 	}
 	
 	/** 
