@@ -44,7 +44,7 @@ bool PCGEditorUtils::IsAssetPCGBlueprint(const FAssetData& InAssetData)
 	const FString InNativeParentClassName = InAssetData.GetTagValueRef<FString>(FBlueprintTags::NativeParentClassPath);
 	const UClass* NativeParentClass = !InNativeParentClassName.IsEmpty() ? FSoftClassPath(InNativeParentClassName).ResolveClass() : nullptr;
 
-	return NativeParentClass && NativeParentClass->IsChildOf<UPCGBlueprintElement>();
+	return NativeParentClass && NativeParentClass->IsChildOf<UPCGBlueprintBaseElement>();
 }
 
 void PCGEditorUtils::GetParentPackagePathAndUniqueName(const UObject* OriginalObject, const FString& NewAssetTentativeName, FString& OutPackagePath, FString& OutUniqueName)
@@ -91,7 +91,7 @@ void PCGEditorUtils::ForEachPCGBlueprintAssetData(TFunctionRef<bool(const FAsset
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
-	Filter.TagsAndValues.Add(FBlueprintTags::NativeParentClassPath, UPCGBlueprintElement::GetParentClassName());
+	Filter.TagsAndValues.Add(FBlueprintTags::NativeParentClassPath, UPCGBlueprintBaseElement::GetParentClassName());
 
 	ForEachAssetData(Filter, InFunc);
 }
@@ -129,7 +129,7 @@ void PCGEditorUtils::ForcePCGBlueprintVariableVisibility()
 	{
 		const FString GeneratedClass = AssetData.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
 		FSoftClassPath BlueprintClassPath = FSoftClassPath(GeneratedClass);
-		TSubclassOf<UPCGBlueprintElement> BlueprintClass = BlueprintClassPath.TryLoadClass<UPCGBlueprintElement>();
+		TSubclassOf<UPCGBlueprintBaseElement> BlueprintClass = BlueprintClassPath.TryLoadClass<UPCGBlueprintBaseElement>();
 		if (BlueprintClass)
 		{
 			if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintClass->ClassGeneratedBy))

@@ -12,7 +12,7 @@
 
 class UEdGraph;
 class UEdGraphPin;
-class UPCGBlueprintElement;
+class UPCGBlueprintBaseElement;
 class UPCGNode;
 class UPCGEditorGraph;
 struct FSlateBrush;

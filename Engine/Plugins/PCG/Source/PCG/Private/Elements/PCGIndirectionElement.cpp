@@ -104,7 +104,7 @@ TArray<FPCGPinProperties> UPCGIndirectionSettings::InputPinProperties() const
 		case EPCGProxyInterfaceMode::ByBlueprintElement:
 			if (IsValid(BlueprintElementClass))
 			{
-				const UPCGBlueprintElement* BlueprintSettingsDefaultObject = CastChecked<UPCGBlueprintElement>(BlueprintElementClass->GetDefaultObject());
+				const UPCGBlueprintBaseElement* BlueprintSettingsDefaultObject = CastChecked<UPCGBlueprintBaseElement>(BlueprintElementClass->GetDefaultObject());
 				InputProperties = BlueprintSettingsDefaultObject->GetInputPins();
 				bSetProperties = true;
 			}
@@ -154,7 +154,7 @@ TArray<FPCGPinProperties> UPCGIndirectionSettings::OutputPinProperties() const
 		case EPCGProxyInterfaceMode::ByBlueprintElement:
 			if (IsValid(BlueprintElementClass))
 			{
-				const UPCGBlueprintElement* BlueprintSettingsDefaultObject = CastChecked<UPCGBlueprintElement>(BlueprintElementClass->GetDefaultObject());
+				const UPCGBlueprintBaseElement* BlueprintSettingsDefaultObject = CastChecked<UPCGBlueprintBaseElement>(BlueprintElementClass->GetDefaultObject());
 				OutputProperties = BlueprintSettingsDefaultObject->GetOutputPins();
 			}
 			break;

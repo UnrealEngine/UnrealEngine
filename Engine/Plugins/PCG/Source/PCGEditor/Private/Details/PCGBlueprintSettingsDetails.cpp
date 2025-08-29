@@ -45,10 +45,10 @@ void FPCGBlueprintSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detail
 
 	// Go through all the properties, if we find properties that have CallInEditor,
 	// create buttons for them to be executed
-	UPCGBlueprintElement* BlueprintElement = BlueprintSettings->GetElementInstance();
+	UPCGBlueprintBaseElement* BlueprintElement = BlueprintSettings->GetElementObject();
 	if (BlueprintElement)
 	{
-		SelectedObject = TWeakObjectPtr<UPCGBlueprintElement>(BlueprintElement);
+		SelectedObject = TWeakObjectPtr<UPCGBlueprintBaseElement>(BlueprintElement);
 		AddCallInEditorMethods(DetailBuilder);
 		//FObjectDetailsTools::AddCallInEditorMethods(
 		//	DetailBuilder,

@@ -472,9 +472,9 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewBlueprintElement::PerformAction(UEd
 	UPCGNode* NewPCGNode = PCGGraph->AddNodeOfType(UPCGBlueprintSettings::StaticClass(), DefaultNodeSettings);
 	UPCGBlueprintSettings* DefaultBlueprintSettings = CastChecked<UPCGBlueprintSettings>(DefaultNodeSettings);
 
-	UPCGBlueprintElement* ElementInstance = nullptr;
-	TSubclassOf<UPCGBlueprintElement> BlueprintClass = BlueprintClassPath.TryLoadClass<UPCGBlueprintElement>();
-	DefaultBlueprintSettings->SetElementType(BlueprintClass, ElementInstance);
+	UPCGBlueprintBaseElement* ElementInstance = nullptr;
+	TSubclassOf<UPCGBlueprintBaseElement> BlueprintClass = BlueprintClassPath.TryLoadClass<UPCGBlueprintBaseElement>();
+	DefaultBlueprintSettings->SetBlueprintElementType(BlueprintClass, ElementInstance);
 	DefaultBlueprintSettings->ApplyPreconfiguredSettings(PreconfiguredInfo);
 
 	NewPCGNode->UpdateAfterSettingsChangeDuringCreation();

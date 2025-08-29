@@ -10,7 +10,7 @@ class FReply;
 
 class IDetailLayoutBuilder;
 class UFunction;
-class UPCGBlueprintElement;
+class UPCGBlueprintBaseElement;
 
 class FPCGBlueprintSettingsDetails : public IDetailCustomization
 {
@@ -29,5 +29,5 @@ private:
 	FReply OnExecuteCallInEditorFunction(TWeakObjectPtr<UFunction> WeakFunctionPtr);
 
 private:
-	TWeakObjectPtr<UPCGBlueprintElement> SelectedObject;
+	TWeakObjectPtr<UPCGBlueprintBaseElement> SelectedObject;
 };

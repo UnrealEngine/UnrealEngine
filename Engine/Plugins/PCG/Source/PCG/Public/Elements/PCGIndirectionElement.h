@@ -7,7 +7,7 @@
 
 #include "PCGIndirectionElement.generated.h"
 
-class UPCGBlueprintElement;
+class UPCGBlueprintBaseElement;
 
 UENUM()
 enum class EPCGProxyInterfaceMode : uint8
@@ -58,7 +58,7 @@ public:
 
 	/** The blueprint element class used to define the pin interface for this node instance */
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditCondition = "ProxyInterfaceMode == EPCGProxyInterfaceMode::ByBlueprintElement", EditConditionHides))
-    TSubclassOf<UPCGBlueprintElement> BlueprintElementClass;
+    TSubclassOf<UPCGBlueprintBaseElement> BlueprintElementClass;
 
 	/** The element settings, which can be overriden, that will be used during the proxy execution */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))

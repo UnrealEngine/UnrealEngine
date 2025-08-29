@@ -299,7 +299,7 @@ void UPCGSpatialData::ProjectPoints(const TArrayView<const TPair<FTransform, FBo
 
 UPCGIntersectionData* UPCGSpatialData::K2_IntersectWith(const UPCGSpatialData* InOther) const
 {
-	return IntersectWith(UPCGBlueprintElement::ResolveContext(), InOther);
+	return IntersectWith(UPCGBlueprintBaseElement::ResolveContext(), InOther);
 }
 
 UPCGIntersectionData* UPCGSpatialData::IntersectWith(FPCGContext* InContext, const UPCGSpatialData* InOther) const
@@ -312,7 +312,7 @@ UPCGIntersectionData* UPCGSpatialData::IntersectWith(FPCGContext* InContext, con
 
 UPCGSpatialData* UPCGSpatialData::K2_ProjectOn(const UPCGSpatialData* InOther, const FPCGProjectionParams& InParams) const
 {
-	return ProjectOn(UPCGBlueprintElement::ResolveContext(), InOther, InParams);
+	return ProjectOn(UPCGBlueprintBaseElement::ResolveContext(), InOther, InParams);
 }
 
 UPCGSpatialData* UPCGSpatialData::ProjectOn(FPCGContext* InContext, const UPCGSpatialData* InOther, const FPCGProjectionParams& InParams) const
@@ -345,7 +345,7 @@ UPCGSpatialData* UPCGSpatialData::ProjectOn(FPCGContext* InContext, const UPCGSp
 
 UPCGUnionData* UPCGSpatialData::K2_UnionWith(const UPCGSpatialData* InOther) const
 {
-	return UnionWith(UPCGBlueprintElement::ResolveContext(), InOther);
+	return UnionWith(UPCGBlueprintBaseElement::ResolveContext(), InOther);
 }
 
 UPCGUnionData* UPCGSpatialData::UnionWith(FPCGContext* InContext, const UPCGSpatialData* InOther) const
@@ -358,7 +358,7 @@ UPCGUnionData* UPCGSpatialData::UnionWith(FPCGContext* InContext, const UPCGSpat
 
 UPCGDifferenceData* UPCGSpatialData::K2_Subtract(const UPCGSpatialData* InOther) const
 {
-	return Subtract(UPCGBlueprintElement::ResolveContext(), InOther);
+	return Subtract(UPCGBlueprintBaseElement::ResolveContext(), InOther);
 }
 
 UPCGDifferenceData* UPCGSpatialData::Subtract(FPCGContext* InContext, const UPCGSpatialData* InOther) const

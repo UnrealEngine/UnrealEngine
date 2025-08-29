@@ -47,7 +47,7 @@ void UPCGDifferenceData::Initialize(const UPCGSpatialData* InData)
 
 void UPCGDifferenceData::K2_AddDifference(const UPCGSpatialData* InDifference)
 {
-	return AddDifference(UPCGBlueprintElement::ResolveContext(), InDifference);
+	return AddDifference(UPCGBlueprintBaseElement::ResolveContext(), InDifference);
 }
 
 void UPCGDifferenceData::AddDifference(FPCGContext* InContext, const UPCGSpatialData* InDifference)

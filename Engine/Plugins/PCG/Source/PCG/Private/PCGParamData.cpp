@@ -87,7 +87,7 @@ int64 UPCGParamData::FindOrAddMetadataKey(const FName& InName)
 
 UPCGParamData* UPCGParamData::K2_FilterParamsByName(const FName& InName) const
 {
-	return FilterParamsByName(UPCGBlueprintElement::ResolveContext(), InName);
+	return FilterParamsByName(UPCGBlueprintBaseElement::ResolveContext(), InName);
 }
 
 UPCGParamData* UPCGParamData::FilterParamsByName(FPCGContext* Context, const FName& InName) const
@@ -106,7 +106,7 @@ UPCGParamData* UPCGParamData::FilterParamsByName(FPCGContext* Context, const FNa
 
 UPCGParamData* UPCGParamData::K2_FilterParamsByKey(int64 InKey) const
 {
-	return FilterParamsByKey(UPCGBlueprintElement::ResolveContext(), InKey);
+	return FilterParamsByKey(UPCGBlueprintBaseElement::ResolveContext(), InKey);
 }
 
 UPCGParamData* UPCGParamData::FilterParamsByKey(FPCGContext* Context, int64 InKey) const

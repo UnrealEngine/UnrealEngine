@@ -2,34 +2,21 @@
 
 #include "Elements/PCGExecuteBlueprint.h"
 
-#include "Algo/Transform.h"
-#include "Engine/Blueprint.h"
-#include "Math/RandomStream.h"
-#include "PCGComponent.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
-#include "Helpers/PCGAsync.h"
+#include "Elements/Blueprint/PCGBlueprintDeprecatedElement.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
-#include "Engine/World.h"
-#include "PCGPin.h"
+#include "Algo/Transform.h"
+#include "Engine/Blueprint.h"
 #include "UObject/Package.h"
 #include "UObject/Stack.h"
 #include "UObject/UObjectThreadContext.h"
 
-#if WITH_EDITOR
-#include "Algo/Transform.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExecuteBlueprint)
 
-#define LOCTEXT_NAMESPACE "PCGBlueprintElement"
-
-namespace PCGBlueprintConstants
-{
-	constexpr int32 RunawayResetFrequency = 1024;
-}
+#define LOCTEXT_NAMESPACE "PCGExecuteBlueprint"
 
 FPCGContextBlueprintScope::FPCGContextBlueprintScope(FPCGContext* InContext)
 	: Context(InContext)
@@ -53,322 +40,6 @@ FPCGContextBlueprintScope::~FPCGContextBlueprintScope()
 		Context->Handle = ContextHandle;
 		Context->GraphExecutor = GraphExecutor;
 	}
-}
-
-#if WITH_EDITOR
-namespace PCGBlueprintHelper
-{
-	TSet<TWeakObjectPtr<UObject>> GetDataDependencies(UPCGBlueprintElement* InElement, int32 MaxDepth)
-	{
-		check(InElement && InElement->GetClass());
-		UClass* BPClass = InElement->GetClass();
-
-		TSet<TObjectPtr<UObject>> Dependencies;
-		PCGHelpers::GatherDependencies(InElement, Dependencies, MaxDepth);
-		TSet<TWeakObjectPtr<UObject>> WeakDependencies;
-
-		Algo::Transform(Dependencies, WeakDependencies, [](const TObjectPtr<UObject>& InObjectPtr) { return TWeakObjectPtr<UObject>(InObjectPtr); });
-
-		return WeakDependencies;
-	}
-}
-#endif // WITH_EDITOR
-
-UWorld* UPCGBlueprintElement::GetWorld() const
-{
-#if WITH_EDITOR
-	return GWorld;
-#else
-	return InstanceWorld ? InstanceWorld : Super::GetWorld();
-#endif
-}
-
-void UPCGBlueprintElement::PostLoad()
-{
-	Super::PostLoad();
-	Initialize();
-
-#if WITH_EDITOR
-	if (!InputPinLabels_DEPRECATED.IsEmpty())
-	{
-		for (const FName& Label : InputPinLabels_DEPRECATED)
-		{
-			CustomInputPins.Emplace(Label);
-		}
-
-		InputPinLabels_DEPRECATED.Reset();
-	}
-
-	if (!OutputPinLabels_DEPRECATED.IsEmpty())
-	{
-		for (const FName& Label : OutputPinLabels_DEPRECATED)
-		{
-			CustomOutputPins.Emplace(Label);
-		}
-
-		OutputPinLabels_DEPRECATED.Reset();
-	}
-
-	// Go through the user-defined custom input pins and remove any Param pins labelled 'Params' or 'Param'. Such pins should not be
-	// added manually, the params pin is created dynamically from code based on presence of overrides.
-	for (int32 i = CustomInputPins.Num() - 1; i >= 0; --i)
-	{
-		FPCGPinProperties& Properties = CustomInputPins[i];
-		if (Properties.AllowedTypes == EPCGDataType::Param && (Properties.Label == FName(TEXT("Params")) || Properties.Label == FName(TEXT("Param"))))
-		{
-			// Non-swap version to preserve order
-			CustomInputPins.RemoveAt(i);
-		}
-	}
-
-	if (bCanBeMultithreaded_DEPRECATED)
-	{
-		bRequiresGameThread = false;
-	}
-	bCanBeMultithreaded_DEPRECATED = false;
-#endif
-}
-
-void UPCGBlueprintElement::BeginDestroy()
-{
-#if WITH_EDITOR
-	if (!DataDependencies.IsEmpty())
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-		DataDependencies.Empty();
-	}
-#endif
-
-	Super::BeginDestroy();
-}
-
-void UPCGBlueprintElement::ExecuteWithContext_Implementation(FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output)
-{
-	Execute(Input, Output);
-}
-
-void UPCGBlueprintElement::Initialize()
-{
-#if WITH_EDITOR
-	UpdateDependencies();
-#endif
-}
-
-FPCGContext& UPCGBlueprintElement::GetContext() const
-{
-	checkf(CurrentContext, TEXT("Execution context is not ready - do not call the GetContext method inside of non-execution methods"));
-	return *CurrentContext;
-}
-
-void UPCGBlueprintElement::SetCurrentContext(FPCGContext* InCurrentContext)
-{
-	ensure(CurrentContext == nullptr || InCurrentContext == nullptr || CurrentContext == InCurrentContext);
-	CurrentContext = InCurrentContext;
-}
-
-FPCGContext* UPCGBlueprintElement::ResolveContext()
-{
-	if (FFrame::GetThreadLocalTopStackFrame() && FFrame::GetThreadLocalTopStackFrame()->Object)
-	{
-		if (UPCGBlueprintElement* Caller = Cast<UPCGBlueprintElement>(FFrame::GetThreadLocalTopStackFrame()->Object))
-		{
-			return &Caller->GetContext();
-		}
-	}
-
-	return nullptr;
-}
-
-#if WITH_EDITOR
-void UPCGBlueprintElement::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	UpdateDependencies();
-
-	OnBlueprintChangedDelegate.Broadcast(this);
-}
-
-void UPCGBlueprintElement::UpdateDependencies()
-{
-	// Avoid calculating dependencies for graph execution element
-	if (!GetOuter()->IsA<UPCGBlueprintSettings>())
-	{
-		return;
-	}
-
-	// Backup to know if we need to unregister from the Delegate or not
-	const bool bHadDependencies = DataDependencies.Num() > 0;
-
-	// Since we don't really know what changed, let's just rebuild our data dependencies
-	DataDependencies = PCGBlueprintHelper::GetDataDependencies(this, DependencyParsingDepth);
-
-	// Only Bind to event if we do have dependencies
-	if (!DataDependencies.IsEmpty())
-	{
-		if (!bHadDependencies)
-		{
-			FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UPCGBlueprintElement::OnDependencyChanged);
-		}
-	}
-	else if(bHadDependencies)
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	}
-}
-
-void UPCGBlueprintElement::OnDependencyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
-	{
-		return;
-	}
-
-	// There are many engine notifications that aren't needed for us, esp. wrt to compilation
-	if (PropertyChangedEvent.Property == nullptr && PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified)
-	{
-		return;
-	}
-
-	if (!DataDependencies.Contains(Object))
-	{
-		return;
-	}
-
-	OnBlueprintChangedDelegate.Broadcast(this);
-}
-
-FString UPCGBlueprintElement::GetParentClassName()
-{
-	return FObjectPropertyBase::GetExportPath(UPCGBlueprintElement::StaticClass());
-}
-#endif // WITH_EDITOR
-
-FName UPCGBlueprintElement::NodeTitleOverride_Implementation() const
-{
-	return NAME_None;
-}
-
-FLinearColor UPCGBlueprintElement::NodeColorOverride_Implementation() const
-{
-	return FLinearColor::White;
-}
-
-EPCGSettingsType UPCGBlueprintElement::NodeTypeOverride_Implementation() const
-{
-	return EPCGSettingsType::Blueprint;
-}
-
-bool UPCGBlueprintElement::IsCacheableOverride_Implementation() const
-{
-	return bIsCacheable;
-}
-
-int32 UPCGBlueprintElement::DynamicPinTypesOverride_Implementation(const UPCGSettings* InSettings, const UPCGPin* InPin) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return static_cast<int32>(InSettings->UPCGSettings::GetCurrentPinTypesID(InPin));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-TSet<FName> UPCGBlueprintElement::CustomInputLabels() const
-{
-	TSet<FName> Labels;
-	for (const FPCGPinProperties& PinProperty : CustomInputPins)
-	{
-		Labels.Emplace(PinProperty.Label);
-	}
-
-	return Labels;
-}
-
-TSet<FName> UPCGBlueprintElement::CustomOutputLabels() const
-{
-	TSet<FName> Labels;
-	for (const FPCGPinProperties& PinProperty : CustomOutputPins)
-	{
-		Labels.Emplace(PinProperty.Label);
-	}
-
-	return Labels;
-}
-
-TArray<FPCGPinProperties> UPCGBlueprintElement::GetInputPins() const
-{
-	if (CurrentContext)
-	{
-		if (const UPCGBlueprintSettings* Settings = CurrentContext->GetInputSettings<UPCGBlueprintSettings>())
-		{
-			return Settings->InputPinProperties();
-		}
-	}
-	else if (const UPCGBlueprintSettings* OriginalSettings = Cast<UPCGBlueprintSettings>(GetOuter()))
-	{
-		return OriginalSettings->InputPinProperties();
-	}
-	
-	// Can't retrieve settings - return only custom pins then
-	return CustomInputPins;
-}
-
-TArray<FPCGPinProperties> UPCGBlueprintElement::GetOutputPins() const
-{
-	if (CurrentContext)
-	{
-		if (const UPCGBlueprintSettings* Settings = CurrentContext->GetInputSettings<UPCGBlueprintSettings>())
-		{
-			return Settings->OutputPinProperties();
-		}
-	}
-	else if (const UPCGBlueprintSettings* OriginalSettings = Cast<UPCGBlueprintSettings>(GetOuter()))
-	{
-		return OriginalSettings->OutputPinProperties();
-	}
-
-	// Can't retrieve settings - return only custom pins then
-	return CustomOutputPins;
-}
-
-bool UPCGBlueprintElement::GetInputPinByLabel(FName InPinLabel, FPCGPinProperties& OutFoundPin) const
-{
-	TArray<FPCGPinProperties> InputPinProperties = GetInputPins();
-	for (const FPCGPinProperties& InputPin : InputPinProperties)
-	{
-		if (InputPin.Label == InPinLabel)
-		{
-			OutFoundPin = InputPin;
-			return true;
-		}
-	}
-
-	OutFoundPin = FPCGPinProperties();
-	return false;;
-}
-
-bool UPCGBlueprintElement::GetOutputPinByLabel(FName InPinLabel, FPCGPinProperties& OutFoundPin) const
-{
-	TArray<FPCGPinProperties> OutputPinProperties = GetOutputPins();
-	for (const FPCGPinProperties& OutputPin : OutputPinProperties)
-	{
-		if (OutputPin.Label == InPinLabel)
-		{
-			OutFoundPin = OutputPin;
-			return true;
-		}
-	}
-
-	OutFoundPin = FPCGPinProperties();
-	return false;
-}
-
-int UPCGBlueprintElement::GetSeed(FPCGContext& InContext) const 
-{
-	return InContext.GetSeed();
-}
-
-FRandomStream UPCGBlueprintElement::GetRandomStream(FPCGContext& InContext) const
-{
-	return FRandomStream(GetSeed(InContext));
 }
 
 UPCGBlueprintSettings::UPCGBlueprintSettings()
@@ -403,7 +74,7 @@ void UPCGBlueprintSettings::SetupBlueprintElementEvent()
 #if WITH_EDITOR
 	if (BlueprintElementInstance)
 	{
-		BlueprintElementInstance->OnBlueprintChangedDelegate.AddUObject(this, &UPCGBlueprintSettings::OnBlueprintElementChanged);
+		BlueprintElementInstance->OnBlueprintElementChangedDelegate.AddUObject(this, &UPCGBlueprintSettings::OnBlueprintElementChanged);
 	}
 #endif
 }
@@ -413,7 +84,7 @@ void UPCGBlueprintSettings::TeardownBlueprintElementEvent()
 #if WITH_EDITOR
 	if (BlueprintElementInstance)
 	{
-		BlueprintElementInstance->OnBlueprintChangedDelegate.RemoveAll(this);
+		BlueprintElementInstance->OnBlueprintElementChangedDelegate.RemoveAll(this);
 	}
 #endif
 }
@@ -421,14 +92,6 @@ void UPCGBlueprintSettings::TeardownBlueprintElementEvent()
 void UPCGBlueprintSettings::PostLoad()
 {
 	Super::PostLoad();
-
-#if WITH_EDITOR
-	if (BlueprintElement_DEPRECATED && !BlueprintElementType)
-	{
-		BlueprintElementType = BlueprintElement_DEPRECATED;
-		BlueprintElement_DEPRECATED = nullptr;
-	}
-#endif
 
 	SetupBlueprintEvent();
 
@@ -445,17 +108,7 @@ void UPCGBlueprintSettings::PostLoad()
 	{
 		BlueprintElementInstance->ConditionalPostLoad();
 		BlueprintElementInstance->SetFlags(RF_Transactional);
-#if WITH_EDITOR
-		if (bCanBeMultithreaded_DEPRECATED)
-		{
-			BlueprintElementInstance->bRequiresGameThread = false;
-		}
-#endif
 	}
-
-#if WITH_EDITOR
-	bCanBeMultithreaded_DEPRECATED = false;
-#endif
 }
 
 void UPCGBlueprintSettings::BeginDestroy()
@@ -509,9 +162,9 @@ void UPCGBlueprintSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& In
 	{
 		// When the blueprint changes, the element gets recreated, so we must rewire it here.
 		TeardownBlueprintElementEvent();
-		BlueprintElementInstance = Cast<UPCGBlueprintElement>(NewObject);
+		BlueprintElementInstance = Cast<UPCGBlueprintBaseElement>(NewObject);
 		SetupBlueprintElementEvent();
-		
+
 		DirtyCache();
 
 		if (BlueprintElementInstance)
@@ -526,7 +179,7 @@ void UPCGBlueprintSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& In
 	}
 }
 
-void UPCGBlueprintSettings::OnBlueprintElementChanged(UPCGBlueprintElement* InElement)
+void UPCGBlueprintSettings::OnBlueprintElementChanged(UPCGBlueprintBaseElement* InElement)
 {
 	if (InElement == BlueprintElementInstance)
 	{
@@ -538,6 +191,7 @@ void UPCGBlueprintSettings::OnBlueprintElementChanged(UPCGBlueprintElement* InEl
 }
 #endif // WITH_EDITOR
 
+// deprecated
 void UPCGBlueprintSettings::SetElementType(TSubclassOf<UPCGBlueprintElement> InElementType, UPCGBlueprintElement*& ElementInstance)
 {
 	if (!BlueprintElementInstance || InElementType != BlueprintElementType)
@@ -548,7 +202,24 @@ void UPCGBlueprintSettings::SetElementType(TSubclassOf<UPCGBlueprintElement> InE
 			BlueprintElementType = InElementType;
 			SetupBlueprintEvent();
 		}
-		
+
+		RefreshBlueprintElement();
+	}
+
+	ElementInstance = Cast<UPCGBlueprintElement>(BlueprintElementInstance);
+}
+
+void UPCGBlueprintSettings::SetBlueprintElementType(TSubclassOf<UPCGBlueprintBaseElement> InElementType, UPCGBlueprintBaseElement*& ElementInstance)
+{
+	if (!BlueprintElementInstance || InElementType != BlueprintElementType)
+	{
+		if (InElementType != BlueprintElementType)
+		{
+			TeardownBlueprintEvent();
+			BlueprintElementType = InElementType;
+			SetupBlueprintEvent();
+		}
+
 		RefreshBlueprintElement();
 	}
 
@@ -561,7 +232,7 @@ void UPCGBlueprintSettings::RefreshBlueprintElement()
 
 	if (BlueprintElementType)
 	{
-		BlueprintElementInstance = NewObject<UPCGBlueprintElement>(this, BlueprintElementType, NAME_None, RF_Transactional);
+		BlueprintElementInstance = NewObject<UPCGBlueprintBaseElement>(this, BlueprintElementType, NAME_None, RF_Transactional);
 		BlueprintElementInstance->Initialize();
 		SetupBlueprintElementEvent();
 	}
@@ -586,7 +257,7 @@ FPCGDataTypeIdentifier UPCGBlueprintSettings::GetCurrentPinTypesID(const UPCGPin
 	// We can't call a BP function while we are PostLoading, in that case (or if we don't have an instance or it's not dynamic) just return the pin allowed types.
 	if (BlueprintElementInstance && BlueprintElementInstance->bHasDynamicPins && !FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
-		return FPCGDataTypeIdentifier{static_cast<EPCGDataType>(BlueprintElementInstance->DynamicPinTypesOverride(this, InPin))};
+		return FPCGDataTypeIdentifier{ static_cast<EPCGDataType>(BlueprintElementInstance->DynamicPinTypesOverride(this, InPin)) };
 	}
 	else
 	{
@@ -633,7 +304,7 @@ UObject* UPCGBlueprintSettings::GetJumpTargetForDoubleClick() const
 	{
 		return BlueprintElementType->ClassGeneratedBy;
 	}
-	
+
 	return Super::GetJumpTargetForDoubleClick();
 }
 
@@ -644,7 +315,7 @@ void UPCGBlueprintSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode
 	// Rename first found 'Param' or 'Params' pin to 'Overrides' which helps to ensure legacy params pins will retain incident edges.
 	for (TObjectPtr<UPCGPin>& InputPin : InputPins)
 	{
-		if (InputPin && InputPin->Properties.AllowedTypes == EPCGDataType::Param && 
+		if (InputPin && InputPin->Properties.AllowedTypes == EPCGDataType::Param &&
 			(InputPin->Properties.Label == FName(TEXT("Params")) || InputPin->Properties.Label == FName(TEXT("Param"))))
 		{
 			InputPin->Properties.Label = PCGPinConstants::DefaultParamsLabel;
@@ -776,7 +447,7 @@ void UPCGBlueprintSettings::FixingOverridableParamPropertyClass(FPCGSettingsOver
 		}
 	}
 
-	if(!bFound)
+	if (!bFound)
 	{
 		Super::FixingOverridableParamPropertyClass(Param);
 	}
@@ -810,29 +481,47 @@ bool FPCGExecuteBlueprintElement::ExecuteInternal(FPCGContext* InContext) const
 		for (int32 InputIndex = 0; InputIndex < Context->InputData.TaggedData.Num(); ++InputIndex)
 		{
 			const FPCGTaggedData& Input = Context->InputData.TaggedData[InputIndex];
-			if (const UPCGPointData* PointData = Cast<UPCGPointData>(Input.Data))
+			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Input.Data))
 			{
-				PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("InputPointInfo", "Input {0} has {1} points"), InputIndex, PointData->GetPoints().Num()));
+				PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("InputPointInfo", "Input {0} has {1} points"), InputIndex, PointData->GetNumPoints()));
 			}
 		}
 
 		// Note that the context is actually sliced so there should never be any members in the BP element context that are visible/accessible from blueprint
 		/** Finally, execute the actual blueprint */
 		Context->BlueprintElementInstance->SetCurrentContext(Context);
-		
+
 		{
-			FPCGContextBlueprintScope BlueprintScope(Context);
+			// Support deprecated ExecuteWithContext
+			UPCGBlueprintElement* DeprecatedElement = Cast<UPCGBlueprintElement>(Context->BlueprintElementInstance);
 
 			// When running outside of main thread make sure GC can't run (BP Nodes might create objects which can't happen while GC runs)
 			if (!IsInGameThread())
 			{
 				ensure(!Context->AsyncState.bIsRunningOnMainThread);
 				FGCScopeGuard Scope;
-				Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+
+				if (DeprecatedElement)
+				{
+					FPCGContextBlueprintScope BlueprintScope(Context);
+					DeprecatedElement->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+				}
+				else
+				{
+					Context->BlueprintElementInstance->Execute(Context->InputData, Context->OutputData);
+				}
 			}
 			else
 			{
-				Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+				if (DeprecatedElement)
+				{
+					FPCGContextBlueprintScope BlueprintScope(Context);
+					DeprecatedElement->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+				}
+				else
+				{
+					Context->BlueprintElementInstance->Execute(Context->InputData, Context->OutputData);
+				}
 			}
 		}
 
@@ -843,7 +532,7 @@ bool FPCGExecuteBlueprintElement::ExecuteInternal(FPCGContext* InContext) const
 		// Nothing to do but forward data
 		Context->OutputData = Context->InputData;
 	}
-	
+
 	return true;
 }
 
@@ -858,15 +547,15 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 
 		// Build a list of InputObjects so that we don't remove Async flags from Outputs that come from the Input as it isn't our responsability
 		TSet<TObjectPtr<const UObject>> InputObjects;
-		Algo::TransformIf(Context->InputData.TaggedData, InputObjects, 
-		[](const FPCGTaggedData& TaggedData)
-		{
-			return TaggedData.Data != nullptr;
-		},
-		[](const FPCGTaggedData& TaggedData)
-		{
-			return TaggedData.Data;
-		});
+		Algo::TransformIf(Context->InputData.TaggedData, InputObjects,
+			[](const FPCGTaggedData& TaggedData)
+			{
+				return TaggedData.Data != nullptr;
+			},
+			[](const FPCGTaggedData& TaggedData)
+			{
+				return TaggedData.Data;
+			});
 
 		// Log info on outputs
 		for (int32 OutputIndex = 0; OutputIndex < Context->OutputData.TaggedData.Num(); ++OutputIndex)
@@ -892,20 +581,20 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 				}
 
 				auto ReOuterToTransientPackageIfCreatedFromThis = [Context](UObject* InObject)
-				{
-					bool bHasInstanceAsOuter = false;
-					UObject* CurrentObject = InObject;
-					while (CurrentObject && !bHasInstanceAsOuter)
 					{
-						bHasInstanceAsOuter = (CurrentObject->GetOuter() == Context->BlueprintElementInstance);
-						CurrentObject = CurrentObject->GetOuter();
-					}
+						bool bHasInstanceAsOuter = false;
+						UObject* CurrentObject = InObject;
+						while (CurrentObject && !bHasInstanceAsOuter)
+						{
+							bHasInstanceAsOuter = (CurrentObject->GetOuter() == Context->BlueprintElementInstance);
+							CurrentObject = CurrentObject->GetOuter();
+						}
 
-					if (bHasInstanceAsOuter)
-					{
-						InObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-					}
-				};
+						if (bHasInstanceAsOuter)
+						{
+							InObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+						}
+					};
 
 				UObject* ThisData = const_cast<UPCGData*>(Output.Data.Get());
 				ReOuterToTransientPackageIfCreatedFromThis(ThisData);
@@ -931,8 +620,8 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 					}
 				}
 
-				// @todo_pcg: expose PointArrayData to the Blueprint API but for now if we have PointArrayData enabled convert any PointData output to PointArrayData
-				if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+				// If current element (deprecated elements only) does not support base point data then convert its output back to Point Array Data
+				if (CVarPCGEnablePointArrayData.GetValueOnAnyThread() && !SupportsBasePointDataInputs(Context))
 				{
 					if (const UPCGPointData* PointData = Cast<UPCGPointData>(Output.Data))
 					{
@@ -942,162 +631,6 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 			}
 		}
 	}
-}
-
-void UPCGBlueprintElement::PointLoop(FPCGContext& InContext, const UPCGPointData* InData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData) const
-{
-	if (!InData)
-	{
-		PCGE_LOG_C(Error, GraphAndLog, &InContext, LOCTEXT("InvalidInputDataPointLoop", "Invalid input data in PointLoop"));
-		return;
-	}
-
-	if (OptionalOutData)
-	{
-		OutData = OptionalOutData;
-	}
-	else
-	{
-		OutData = FPCGContext::NewObject_AnyThread<UPCGPointData>(&InContext);
-		OutData->InitializeFromData(InData);
-	}
-
-	const TArray<FPCGPoint>& InPoints = InData->GetPoints();
-	TArray<FPCGPoint>& OutPoints = OutData->GetMutablePoints();
-
-	bool bPreviousBPStateValue = true;
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-
-	FPCGAsync::AsyncPointProcessing(&InContext, InPoints.Num(), OutPoints, [this, &InContext, InData, OutData, &InPoints](int32 Index, FPCGPoint& OutPoint)
-	{
-		if (Index % PCGBlueprintConstants::RunawayResetFrequency == 0)
-		{
-			GInitRunaway(); // Reset periodically the iteration count, because we know we're in a fixed size loop.
-		}
-
-		return PointLoopBody(InContext, InData, InPoints[Index], OutPoint, OutData->Metadata, Index);
-	});
-
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-}
-
-void UPCGBlueprintElement::VariableLoop(FPCGContext& InContext, const UPCGPointData* InData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData) const
-{
-	if (!InData)
-	{
-		PCGE_LOG_C(Error, GraphAndLog, &InContext, LOCTEXT("InvalidInputDataVariableLoop", "Invalid input data in VariableLoop"));
-		return;
-	}
-
-	if (OptionalOutData)
-	{
-		OutData = OptionalOutData;
-	}
-	else
-	{
-		OutData = FPCGContext::NewObject_AnyThread<UPCGPointData>(&InContext);
-		OutData->InitializeFromData(InData);
-	}
-
-	const TArray<FPCGPoint>& InPoints = InData->GetPoints();
-	TArray<FPCGPoint>& OutPoints = OutData->GetMutablePoints();
-
-	bool bPreviousBPStateValue = true;
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-
-	FPCGAsync::AsyncMultiPointProcessing(&InContext, InPoints.Num(), OutPoints, [this, &InContext, InData, OutData, &InPoints](int32 Index)
-	{
-		if (Index % PCGBlueprintConstants::RunawayResetFrequency == 0)
-		{
-			GInitRunaway(); // Reset periodically the iteration count, because we know we're in a fixed size loop.
-		}
-
-		return VariableLoopBody(InContext, InData, InPoints[Index], OutData->Metadata, Index);
-	});
-
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-}
-
-void UPCGBlueprintElement::NestedLoop(FPCGContext& InContext, const UPCGPointData* InOuterData, const UPCGPointData* InInnerData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData) const
-{
-	if (!InOuterData || !InInnerData)
-	{
-		PCGE_LOG_C(Error, GraphAndLog, &InContext, LOCTEXT("InvalidInputDataNestedLoop", "Invalid input data in NestedLoop"));
-		return;
-	}
-
-	if (OptionalOutData)
-	{
-		OutData = OptionalOutData;
-	}
-	else
-	{
-		OutData = FPCGContext::NewObject_AnyThread<UPCGPointData>(&InContext);
-		OutData->InitializeFromData(InOuterData);
-		OutData->Metadata->AddAttributes(InInnerData->Metadata);
-	}
-
-	const TArray<FPCGPoint>& InOuterPoints = InOuterData->GetPoints();
-	const TArray<FPCGPoint>& InInnerPoints = InInnerData->GetPoints();
-	TArray<FPCGPoint>& OutPoints = OutData->GetMutablePoints();
-
-	bool bPreviousBPStateValue = true;
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-
-	FPCGAsync::AsyncPointProcessing(&InContext, InOuterPoints.Num() * InInnerPoints.Num(), OutPoints, [this, &InContext, InOuterData, InInnerData, OutData, &InOuterPoints, &InInnerPoints](int32 Index, FPCGPoint& OutPoint)
-	{
-		if (Index % PCGBlueprintConstants::RunawayResetFrequency == 0)
-		{
-			GInitRunaway(); // Reset periodically the iteration count, because we know we're in a fixed size loop.
-		}
-
-		const int32 OuterIndex = Index / InInnerPoints.Num();
-		const int32 InnerIndex = Index % InInnerPoints.Num();
-		return NestedLoopBody(InContext, InOuterData, InInnerData, InOuterPoints[OuterIndex], InInnerPoints[InnerIndex], OutPoint, OutData->Metadata, OuterIndex, InnerIndex);
-	});
-
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-}
-
-void UPCGBlueprintElement::IterationLoop(FPCGContext& InContext, int64 NumIterations, UPCGPointData*& OutData, const UPCGSpatialData* InA, const UPCGSpatialData* InB, UPCGPointData* OptionalOutData) const
-{
-	if (NumIterations < 0)
-	{
-		PCGE_LOG_C(Error, GraphAndLog, &InContext, FText::Format(LOCTEXT("InvalidIterationCount", "Invalid number of iterations ({0})"), NumIterations));
-		return;
-	}
-
-	if (OptionalOutData)
-	{
-		OutData = OptionalOutData;
-	}
-	else
-	{
-		const UPCGSpatialData* Owner = (InA ? InA : InB);
-		OutData = FPCGContext::NewObject_AnyThread<UPCGPointData>(&InContext);
-
-		if (Owner)
-		{
-			OutData->InitializeFromData(Owner);
-		}
-	}
-
-	TArray<FPCGPoint>& OutPoints = OutData->GetMutablePoints();
-
-	bool bPreviousBPStateValue = true;
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
-
-	FPCGAsync::AsyncPointProcessing(&InContext, NumIterations, OutPoints, [this, &InContext, InA, InB, OutData](int32 Index, FPCGPoint& OutPoint)
-	{
-		if (Index % PCGBlueprintConstants::RunawayResetFrequency == 0)
-		{
-			GInitRunaway(); // Reset periodically the iteration count, because we know we're in a fixed size loop.
-		}
-
-		return IterationLoopBody(InContext, Index, InA, InB, OutPoint, OutData->Metadata);
-	});
-
-	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
 }
 
 void FPCGBlueprintExecutionContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
@@ -1117,7 +650,7 @@ FPCGContext* FPCGExecuteBlueprintElement::Initialize(const FPCGInitializeElement
 	const UPCGBlueprintSettings* Settings = Context->GetInputSettings<UPCGBlueprintSettings>();
 	if (Settings && Settings->BlueprintElementInstance)
 	{
-		Context->BlueprintElementInstance = CastChecked<UPCGBlueprintElement>(StaticDuplicateObject(Settings->BlueprintElementInstance, GetTransientPackage(), FName()));
+		Context->BlueprintElementInstance = CastChecked<UPCGBlueprintBaseElement>(StaticDuplicateObject(Settings->BlueprintElementInstance, GetTransientPackage(), FName()));
 
 #if !WITH_EDITOR
 		if (Context->ExecutionSource.IsValid())
@@ -1185,6 +718,19 @@ bool FPCGExecuteBlueprintElement::CanExecuteOnlyOnMainThread(FPCGContext* Contex
 	{
 		return false;
 	}
+}
+
+bool FPCGExecuteBlueprintElement::SupportsBasePointDataInputs(FPCGContext* Context) const
+{
+	if (!Context)
+	{
+		return true;
+	}
+
+	// Consider all BP Elements to support base point data unless they are child classes of the deprecated UPCGBlueprintElement
+	FPCGBlueprintExecutionContext* BPContext = static_cast<FPCGBlueprintExecutionContext*>(Context);
+	const UPCGBlueprintSettings* BPSettings = Context->GetInputSettings<UPCGBlueprintSettings>();
+	return !BPSettings->BlueprintElementType->IsChildOf<UPCGBlueprintElement>();
 }
 
 #undef LOCTEXT_NAMESPACE

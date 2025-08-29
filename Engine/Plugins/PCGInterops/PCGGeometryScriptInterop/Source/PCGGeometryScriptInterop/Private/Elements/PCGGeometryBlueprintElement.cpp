@@ -13,7 +13,7 @@
 #define LOCTEXT_NAMESPACE "PCGGeometryBlueprintElement"
 
 UPCGGeometryBlueprintElement::UPCGGeometryBlueprintElement()
-	: UPCGBlueprintElement()
+	: UPCGBlueprintBaseElement()
 {
 	// Setup the element for basic dynamic mesh processing
 	bIsCacheable = false;
@@ -24,38 +24,19 @@ UPCGGeometryBlueprintElement::UPCGGeometryBlueprintElement()
 	CustomOutputPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::DynamicMesh);
 }
 
-void UPCGGeometryBlueprintElement::ExecuteWithContext_Implementation(FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output)
+void UPCGGeometryBlueprintElement::Execute_Implementation(const FPCGDataCollection& Input, FPCGDataCollection& Output)
 {
 	// Verify that we are in the right setup
 	const bool bHasASingleInputPin = (bHasDefaultInPin && CustomInputPins.IsEmpty()) || (!bHasDefaultInPin && CustomInputPins.Num() == 1);
 	const bool bHasASingleOutputPin = (bHasDefaultOutPin && CustomOutputPins.IsEmpty()) || (!bHasDefaultOutPin && CustomOutputPins.Num() == 1);
 
-#if WITH_EDITOR
-	const UBlueprint* Blueprint = Cast<UBlueprint>(GetClass()->ClassGeneratedBy);
-	auto IsFunctionOverridden = [Blueprint](const FName FunctionName)
-	{
-		return Blueprint && Blueprint->FunctionGraphs.ContainsByPredicate([FunctionName](const TObjectPtr<UEdGraph>& Graph) { return Graph->GetFName() == FunctionName;});
-	};
+	const bool bIsProcessDynMeshOverridden =  GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UPCGGeometryBlueprintElement, ProcessDynamicMesh));
 	
-	const bool bIsExecuteOverridden = IsFunctionOverridden(GET_FUNCTION_NAME_CHECKED(UPCGBlueprintElement, Execute));
-	const bool bIsProcessDynMeshOverridden = IsFunctionOverridden(GET_FUNCTION_NAME_CHECKED(UPCGGeometryBlueprintElement, ProcessDynamicMesh));
-#else
-	// We can't know in runtime build as the functions are compiled.
-	const bool bIsExecuteOverridden = false;
-	const bool bIsProcessDynMeshOverridden = false;
-#endif // WITH_EDITOR
-	
-	if (!bHasASingleInputPin || !bHasASingleOutputPin || bIsExecuteOverridden)
+	if ((!bHasASingleInputPin || !bHasASingleOutputPin) && bIsProcessDynMeshOverridden)
 	{
 		// Make sure to throw a warning if we are in this case and Process Dynamic Mesh is overridden to warn the user their function won't be called
-		if (bIsProcessDynMeshOverridden)
-		{
-			PCGLog::LogWarningOnGraph(LOCTEXT("DynMeshOverridenButNotCalled", "Process Dynamic Mesh was overridden, but we don't have the expected setup (single input and output pin)"
+		PCGLog::LogWarningOnGraph(LOCTEXT("DynMeshOverridenButNotCalled", "Process Dynamic Mesh was overridden, but we don't have the expected setup (single input and output pin)"
 				" or Execute is also overriden. Process Dynamic Mesh won't be called."), &GetContext());
-		}
-		
-		// If we have not the right number of pins, or Execute is overriden, just call the parent function.
-		UPCGBlueprintElement::ExecuteWithContext_Implementation(InContext, Input, Output);
 		return;
 	}
 
