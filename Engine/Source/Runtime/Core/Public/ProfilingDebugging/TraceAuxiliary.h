@@ -20,7 +20,7 @@
 class FTraceAuxiliary
 {
 public:
-	/** 
+	/**
 	* This enum is serialized and sent via the trace service.
 	* Do not change the values or modify the order. Only add new values to the end.
 	* Should be kept in sync with FTraceStatus::ETraceSystemStatus from ITraceController.h
@@ -214,14 +214,16 @@ public:
 	/**
 	 * Enable channels to emit events belonging to this category.
 	 * @note Note that presets cannot be used when specifying channel ids.
-	 * @param ChannelIds List of channels to enable. 
+	 * @param ChannelIds List of channels to enable.
+	 * @param OutErrors Contains deny reasons for channels that could not be enabled.
 	 */
 	static CORE_API void EnableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors = nullptr);
 
 	/**
 	 * Disable channels to mute events belonging to this category.
 	 * @note Note that presets cannot be used when specifying channel ids.
-	 * @param ChannelIds List of channels to disable. 
+	 * @param ChannelIds List of channels to disable.
+	 * @param OutErrors Contains deny reasons for channels that could not be disabled.
 	 */
 	static CORE_API void DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors = nullptr);
 
@@ -233,24 +235,17 @@ public:
 
 	/**
 	 *  Returns the destination string that is currently being traced to.
-	 *  Contains either a file path or network address. Points to an empty string if tracing is disabled.
-	 */
-	UE_DEPRECATED(5.3, "Use GetTraceDestinationString instead.")
-	static CORE_API const TCHAR* GetTraceDestination();
-
-	/**
-	 *  Returns the destination string that is currently being traced to.
 	 *  Contains either a file path or network address. Empty if tracing is disabled.
 	 */
 	static CORE_API FString GetTraceDestinationString();
 
 	/**
-	 *  Returns whether the trace system is currently connected to a trace sink (file or network)
+	 *  Returns whether the trace system is currently connected to a trace sink (network, file or custom relay).
 	 */
 	static CORE_API bool IsConnected();
 
 	/**
-	 * Returns whether the trace system is currently connected. If connected writes the session/trace identifiers.
+	 * Returns whether the trace system is currently connected. If connected, it writes the session/trace identifiers.
 	 * @param OutSessionGuid If connected, the session guid
 	 * @param OutTraceGuid If connected, the trace guid
 	 * @return True if connected
