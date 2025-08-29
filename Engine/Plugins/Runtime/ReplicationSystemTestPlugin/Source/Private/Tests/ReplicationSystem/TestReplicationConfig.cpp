@@ -235,7 +235,7 @@ UE_NET_TEST_FIXTURE(FReplicationConfigTestFixture, TestNetObjectListGrow_DuringP
 	UTestReplicatedIrisObject* ServerSubObject(nullptr);
 
 	// Add a PreUpdate callback where we create a new subobject
-	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge)
+	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 	{
 		for (UObject* ReplicatedObject : Instances)
 		{

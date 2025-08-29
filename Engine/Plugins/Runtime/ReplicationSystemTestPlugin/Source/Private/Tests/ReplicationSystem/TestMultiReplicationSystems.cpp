@@ -716,7 +716,7 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 
 	auto PreUpdateObjectForServer = [&](int32 ServerIndex)
 		{
-			return [&ServerObjects, ServerIndex](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge)
+			return [&ServerObjects, ServerIndex](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 				{
 					for (UObject* InObject : Instances)
 					{
@@ -746,7 +746,7 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 	}
 
 	// Now use the other server/repsystem to mark dirty
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor(PreUpdateObjectForServer(1));
 
 	// Send and deliver packet
@@ -802,7 +802,7 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 
 	auto PreUpdateObjectForServer = [&](int32 ServerIndex)
 		{
-			return [&ServerObjects, ServerIndex](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge)
+			return [&ServerObjects, ServerIndex](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 				{
 					// Dirty the object in the global dirty tracker
 					ServerObjects[ServerIndex]->ObjectReferenceComponents[0]->ModifyIntA();
@@ -826,7 +826,7 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 	}
 
 	// This time on server 1's PreUpdate, mark server 0's object dirty.
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor(PreUpdateObjectForServer(0));
 
 	// Send and deliver packet
@@ -843,8 +843,8 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 	UE_NET_ASSERT_EQ(ClientObject1->ObjectReferenceComponents[0]->IntA, ServerObjects[1]->ObjectReferenceComponents[0]->IntA);
 
 	// Clear the PreUpdate functors
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
-	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
+	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 
 	// Send and deliver packet. This should update client 0 to have the latest server value.
 	FullSendAndDeliverUpdateTwoPass();
@@ -868,8 +868,8 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 	UE_NET_ASSERT_EQ(ClientObject1->ObjectReferenceComponents[0]->IntA, ServerObjects[1]->ObjectReferenceComponents[0]->IntA);
 
 	// Clear the PreUpdate functors
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
-	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
+	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 
 	// Send and deliver packet. This should update client 0 to have the latest server value.
 	FullSendAndDeliverUpdateTwoPass();
@@ -992,7 +992,7 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 		}
 	}
 
-	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge)
+	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 		{
 			for (UObject* InObject : Instances)
 			{
@@ -1021,7 +1021,7 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 
 
 	// Now use the other server/repsystem to mark dirty
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor(PreUpdateObject);
 
 	// Send and deliver packet
@@ -1034,8 +1034,8 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 	UE_NET_ASSERT_EQ(ClientObject1->ObjectReferenceComponents[0]->IntA, ServerObject->ObjectReferenceComponents[0]->IntA);
 
 	// Clear the PreUpdate functors
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
-	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
+	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 
 	// Send and deliver packet. This should update client 0 to have the server value.
 	FullSendAndDeliverUpdateTwoPass();
@@ -1060,8 +1060,8 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, GlobalDirtyTrackerInsid
 	UE_NET_ASSERT_EQ(ClientObject1->ObjectReferenceComponents[0]->IntA, ServerObject->ObjectReferenceComponents[0]->IntA);
 
 	// Clear the PreUpdate functors
-	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
-	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge) {});
+	AllServers[0]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
+	AllServers[1]->GetReplicationBridge()->SetExternalPreUpdateFunctor([](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge) {});
 
 	// Send and deliver packet. This should update client 0 to have the latest server value.
 	FullSendAndDeliverUpdateTwoPass();

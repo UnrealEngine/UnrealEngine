@@ -38,7 +38,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, CreateObjectsInsi
 	UE_NET_ASSERT_NE(ClientObject, nullptr);
 
 	// Add a PreUpdate where we create a new subobject
-	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge)
+	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 	{
 		for (UObject* ReplicatedObject : Instances)
 		{
@@ -103,7 +103,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, CreateObjectsInsi
 	ServerObject->SetIntA(0xBB);
 
 	// Add a PreUpdate where we create a new subobject
-	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UReplicationBridge* Bridge)
+	auto PreUpdateObject = [&](TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 	{
 		for (UObject* ReplicatedObject : Instances)
 		{
