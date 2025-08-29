@@ -49,7 +49,6 @@ public:
 	MOVIESCENETRACKS_API virtual FText GetDefaultDisplayName() const override;
 	MOVIESCENETRACKS_API virtual FText GetDisplayNameToolTipText(const FMovieSceneLabelParams& LabelParams) const override;
 	MOVIESCENETRACKS_API virtual FSlateColor GetLabelColor(const FMovieSceneLabelParams& LabelParams) const override;
-	virtual bool CanRename() const override { return false; }
 #endif
 	MOVIESCENETRACKS_API virtual FName GetTrackName() const override;
 
