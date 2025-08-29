@@ -199,6 +199,8 @@ struct FCustomizableObjectCustomVersion
 		FixMaterialNodeMaterialPinIncorrectLocalization,
 
 		FixStaticMeshNodeLODMaterialDataInvalidation,
+
+		FixStaticMeshNodeLODMaterialDataInvalidationBackOut,
 		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
