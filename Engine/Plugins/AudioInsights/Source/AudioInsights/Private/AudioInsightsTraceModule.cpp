@@ -546,7 +546,9 @@ namespace UE::Audio::Insights
 				return "127.0.0.1";
 			};
 			
-			if (const UE::Trace::FStoreClient* StoreClient = UE::Trace::FStoreClient::Connect(*GetTraceHostAddress()))
+			
+			const TUniquePtr<UE::Trace::FStoreClient> StoreClient(UE::Trace::FStoreClient::Connect(*GetTraceHostAddress()));
+			if (StoreClient.IsValid())
 			{
 				if (const UE::Trace::FStoreClient::FStatus* StoreClientStatus = StoreClient->GetStatus())
 				{
