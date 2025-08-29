@@ -472,6 +472,12 @@ bool FCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InPropert
 	return false;
 }
 
+bool FCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView
+	, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const
+{
+	return false;
+}
+
 bool FCachedBindingData::IsPropertyReference(const FProperty& InProperty)
 {
 	return false;
@@ -521,7 +527,7 @@ void FCachedBindingData::UpdateData()
 	check(Schema);
 
 	FEdGraphPinType PinType;
-	FName IconName;
+	const FSlateBrush* Icon = nullptr;
 	Schema->ConvertPropertyToPinType(Property, PinType);
 
 	FPropertyBindingDataView TargetDataView;
@@ -529,11 +535,11 @@ void FCachedBindingData::UpdateData()
 
 	const bool bIsPropertyReference = IsPropertyReference(*Property);
 
-	const bool bFound = GetPinTypeAndIconForProperty(*Property, TargetDataView, PinType, IconName);
+	const bool bFound = GetPinTypeAndIconForProperty(*Property, TargetDataView, PinType, Icon);
 	if (!bFound)
 	{
 		Schema->ConvertPropertyToPinType(Property, PinType);
-		IconName = TEXT("Kismet.Tabs.Variables");
+		Icon = FAppStyle::GetBrush("Kismet.Tabs.Variables");
 	}
 
 	FTextBuilder TooltipBuilder;
@@ -622,7 +628,7 @@ void FCachedBindingData::UpdateData()
 					Schema->ConvertPropertyToPinType(SourceLeafProperty, PinType);
 				}
 
-				Image = FAppStyle::GetBrush(IconName);
+				Image = Icon;
 				Color = Schema->GetPinTypeColor(PinType);
 
 				bIsCachedDataValid = true;
@@ -679,7 +685,7 @@ void FCachedBindingData::UpdateData()
 		FormatableText = FText::GetEmpty();
 		TooltipBuilder.AppendLineFormat(LOCTEXT("BindTooltip", "Bind {0} to value from another property."), UE::PropertyBinding::GetPropertyTypeText(Property));
 
-		Image = FAppStyle::GetBrush(IconName);
+		Image = Icon;
 		Color = Schema->GetPinTypeColor(PinType);
 
 		bIsCachedDataValid = true;
@@ -1434,6 +1440,8 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 				}),
 			false);
 	}
+
+	CustomizeWidgetArgs(Args, BindingsOwner, TargetPath, CachedBindingData);
 
 	InWidgetRow.ExtensionContent()
 	[

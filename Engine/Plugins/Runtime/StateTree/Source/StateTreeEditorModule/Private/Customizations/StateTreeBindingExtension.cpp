@@ -206,7 +206,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 	}
 
-	virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, FName& OutIconName) const override
+	virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const override
 	{
 		const bool bIsPropertyRef = PropertyRefHelpers::IsPropertyRef(InProperty);;
 		if (bIsPropertyRef && InTargetDataView.IsValid())
@@ -218,14 +218,14 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
 				OutPinType = PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(InProperty, PropertyRef);
 			}
-			OutIconName = TEXT("Kismet.Tabs.Variables");
+			OutIconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
 			return true;
 		}
 
 		if (IsDelegateListenerProperty(&InProperty))
 		{
 			OutPinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
-			OutIconName = TEXT("Icons.Event");
+			OutIconBrush = FAppStyle::GetBrush("Icons.Event");
 			return true;
 		}
 
