@@ -100,11 +100,11 @@ namespace Audio::Trace
 
 	namespace EventLog
 	{
-		void SendActiveSoundEvent(const FAudioDevice& AudioDevice, const FActiveSound& InActiveSound, const FString& Event)
+		void SendActiveSoundEvent(const FActiveSound& InActiveSound, const FString& Event)
 		{
 			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 
-			if (bChannelEnabled)
+			if (bChannelEnabled && InActiveSound.AudioDevice)
 			{
 				const TObjectPtr<UObject> SoundObjectPtr = Util::GetSoundObjectPointer(InActiveSound);
 				if (SoundObjectPtr == nullptr)
@@ -112,7 +112,7 @@ namespace Audio::Trace
 					return;
 				}
 
-				SendEvent(AudioDevice.DeviceID
+				SendEvent(InActiveSound.AudioDevice->DeviceID
 						, Event
 						, InActiveSound.GetPlayOrder()
 						, SoundObjectPtr->GetPathName()

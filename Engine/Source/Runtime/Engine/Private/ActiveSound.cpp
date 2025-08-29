@@ -694,7 +694,7 @@ void FActiveSound::Stop()
 	if (AudioDevice)
 	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		Audio::Trace::EventLog::SendActiveSoundEvent(*AudioDevice, *this, Audio::Trace::EventLog::ID::StopRequestActiveSound);
+		Audio::Trace::EventLog::SendActiveSoundEvent(*this, Audio::Trace::EventLog::ID::StopRequestActiveSound);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		AudioDevice->AddSoundToStop(this);

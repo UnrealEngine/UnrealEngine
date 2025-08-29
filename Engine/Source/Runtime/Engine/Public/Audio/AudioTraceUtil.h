@@ -23,7 +23,7 @@ namespace Audio::Trace
 	{
 		// Add an entry to the Audio Insights Event Log that related to an Active Sound
 		// Event may be customized to post custom event types to the Event Log
-		ENGINE_API void SendActiveSoundEvent(const FAudioDevice& AudioDevice, const FActiveSound& InActiveSound, const FString& Event);
+		ENGINE_API void SendActiveSoundEvent(const FActiveSound& InActiveSound, const FString& Event);
 
 		// Add an entry to the Audio Insights Event Log
 		ENGINE_API void SendEvent(const Audio::FDeviceId AudioDeviceID
