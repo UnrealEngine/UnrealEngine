@@ -679,6 +679,9 @@ enum class EGameplayEffectStackingDurationPolicy : uint8
 
 	/** The duration of the effect will never be refreshed */
 	NeverRefresh,
+
+	/** New stacks will add their GE spec's duration onto current remaining time */
+	ExtendDuration,
 };
 
 /** Enumeration of policies for dealing with the period of a gameplay effect while stacking */
@@ -1044,6 +1047,15 @@ struct FGameplayEffectSpec
 	 */
 	UE_API bool AttemptCalculateDurationFromDef(OUT float& OutDefDuration) const;
 
+	/**
+	 * Helper function to attempt to calculate the maximum duration of the spec from its GE definition
+	 *
+	 * @param OutDefMaxDuration	Computed max duration of the spec from its GE definition
+	 *
+	 * @return True if the calculation was successful, false if it was not
+	 */
+	UE_API bool AttemptCalculateMaxDurationFromDef(OUT float& OutDefMaxDuration) const;
+
 	/** Sets duration. This should only be called as the GameplayEffect is being created and applied; Ignores calls after attribute capture */
 	UE_API void SetDuration(float NewDuration, bool bLockDuration);
 
@@ -1161,6 +1173,9 @@ struct FGameplayEffectSpec
 private:
 
 	UE_API void CaptureDataFromSource(bool bSkipRecaptureSourceActorTags = false);
+
+	/** Attempts to calculate a duration-related magnitude. Helper function to allow reuse between Duration and MaxDuration. */
+	UE_API bool AttemptCalculateDurationRelatedMagnitude(const FGameplayEffectModifierMagnitude& MagnitudeDef, OUT float& OutDurationValue) const;
 
 public:
 
@@ -1335,7 +1350,7 @@ struct FActiveGameplayEffect : public FFastArraySerializerItem
 
 	float GetTimeRemaining(float WorldTime) const
 	{
-		float Duration = GetDuration();		
+		float Duration = GetDuration();
 		return (Duration == FGameplayEffectConstants::INFINITE_DURATION ? -1.f : Duration - (WorldTime - StartWorldTime));
 	}
 	
@@ -1930,6 +1945,11 @@ private:
 	/** Internal callback fired as a result of a custom modifier magnitude external dependency delegate firing; Updates affected active gameplay effects as necessary */
 	UE_API void OnCustomMagnitudeExternalDependencyFired(TSubclassOf<UGameplayModMagnitudeCalculation> MagnitudeCalculationClass);
 
+	/** 
+	 * Updates the active GE's start time to current world time. Despite what the function name suggests, duration is not refreshed or re-calculated here.
+	 * Only queries to the active effect's remaining time are affected. Call-sites should update duration on the GE spec if relevant, and should ensure that 
+	 * a new expiration timer is set in the world timer manager that fires at T = (new) start time + (new) duration.
+	 */
 	UE_API void RestartActiveGameplayEffectDuration(FActiveGameplayEffect& ActiveGameplayEffect);
 
 	// -------------------------------------------------------------------------------------------
@@ -2228,9 +2248,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category=Duration)
 	EGameplayEffectDurationType DurationPolicy;
 
-	/** Duration in seconds. 0.0 for instantaneous effects; -1.0 for infinite duration. */
+	/** Duration in seconds. 0.0 for instantaneous effects; -1.0 for infinite duration. When applying stacks onto an existing active effect, the new spec's Duration is considered. */
 	UPROPERTY(EditDefaultsOnly, Category=Duration, meta=(EditCondition="DurationPolicy == EGameplayEffectDurationType::HasDuration", EditConditionHides))
 	FGameplayEffectModifierMagnitude DurationMagnitude;
+
+	/** MaxDuration in seconds. <= 0.0 for unlimited. When applying stacks onto an existing active effect, the new spec's MaxDuration is considered. */
+	UPROPERTY(EditDefaultsOnly, Category = Duration, meta = (EditCondition = "DurationPolicy == EGameplayEffectDurationType::HasDuration", EditConditionHides))
+	FGameplayEffectModifierMagnitude MaxDurationMagnitude;
 
 	/** Period in seconds. 0.0 for non-periodic effects */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Duration|Period", meta=(EditCondition="DurationPolicy != EGameplayEffectDurationType::Instant", EditConditionHides))
