@@ -233,7 +233,7 @@ void SNiagaraScriptInputPreviewPanel::OnSearchButtonClicked(SSearchBox::SearchDi
 
 void SNiagaraScriptInputPreviewPanel::GenerateSearchItems(UHierarchyElement* InRoot, TArray<UHierarchyElement*> ParentChain, TArray<FSearchItem>& OutSearchItems)
 {
-	const TArray<UHierarchyElement*>& Children = InRoot->GetChildren();
+	TConstArrayView<const TObjectPtr<UHierarchyElement>> Children = InRoot->GetChildren();
 	ParentChain.Add(InRoot);
 	OutSearchItems.Add(FSearchItem{ParentChain});
 	for(UHierarchyElement* Child : Children)

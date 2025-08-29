@@ -53,7 +53,9 @@
 #include "Modules/ModuleManager.h"
 #include "ViewModels/NiagaraMessageLogViewModel.h"
 #include "NiagaraVersionMetaData.h"
+#include "Assets/TaggedAssetBrowserConfiguration.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Logging/StructuredLog.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "SystemToolkitModes/NiagaraSystemToolkitMode_Default.h"
 #include "SystemToolkitModes/NiagaraSystemToolkitMode_Scalability.h"
@@ -63,7 +65,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNiagaraEmitterVersionWidget.h"
-#include "Widgets/AssetBrowser/SNiagaraAssetBrowser.h"
+#include "Widgets/AssetBrowser/SNiagaraAddEmitterToSystemWindow.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemEditor"
 
@@ -606,8 +608,17 @@ void FNiagaraSystemToolkit::OpenAddEmitterMenu()
 	IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
 	TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
 
-	TSharedRef<SWindow> AddEmitterWindow = SNew(SNiagaraAddEmitterToSystemWindow, GetSystemViewModel().ToSharedRef());
-	FSlateApplication::Get().AddModalWindow(AddEmitterWindow, ParentWindow);
+	FSoftObjectPath Path = GetDefault<UNiagaraEditorSettings>()->EmitterAssetWizardConfiguration;
+	UObject* ConfigUObject = Path.TryLoad();
+	if(UTaggedAssetBrowserConfiguration* ConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ConfigUObject))
+	{
+		TSharedRef<SWindow> AddEmitterWindow = SNew(SNiagaraAddEmitterToSystemWindow, *ConfigurationAsset, GetSystemViewModel().ToSharedRef());
+		FSlateApplication::Get().AddModalWindow(AddEmitterWindow, ParentWindow);
+	}
+	else
+	{
+		UE_LOGFMT(LogNiagaraEditor, Warning, "Could not find emitter wizard configuration asset. Check Niagara Editor settings under Project Settings");
+	}
 }
 
 bool FNiagaraSystemToolkit::CanAddEmitters() const

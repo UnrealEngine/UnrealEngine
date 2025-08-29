@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
 #include "NiagaraTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "Factories/Factory.h"
+#include "FrontendFilterBase.h"
 #include "NiagaraSystemFactoryNew.generated.h"
 
 class UNiagaraSystem;
@@ -30,6 +30,10 @@ public:
 
 private:
 	void TryAssignDefaultEffectType(UNiagaraSystem* System);
+	
+	bool OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const;
+	void OnExtendAddFilterMenu(UToolMenu* ToolMenu) const;
+	TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;
 };
 
 

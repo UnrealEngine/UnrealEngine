@@ -373,8 +373,8 @@ public:
 
 /** This validation rule will check if a system uses emitters that are tagged as Deprecated using the Niagara Asset Tags.
  *  This is distinct from a Niagara Emitter version that is marked as deprecated, but might have a new, non-deprecated version. */
-UCLASS(Category = "Validation", DisplayName = "Check for Deprecated Emitters")
-class UNiagaraValidationRule_CheckDeprecatedEmitters : public UNiagaraValidationRule
+UCLASS(Category = "Validation", DisplayName = "Check for Deprecated Emitters", meta=(DeprecationMessage="This validation rule is no longer valid. Delete it from your setup"), Deprecated)
+class UDEPRECATED_NiagaraValidationRule_CheckDeprecatedEmitters : public UNiagaraValidationRule
 {
 	GENERATED_BODY()
 public:

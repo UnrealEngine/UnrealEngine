@@ -8,6 +8,8 @@
 
 #define UE_API NIAGARA_API
 
+/** DEPRECATED - All classes and data in here are deprecated in favor of the generic User Asset Tags system. */
+
 UENUM(meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor=true))
 enum class ENiagaraAssetLibraryAssetTypes : uint8
 {
@@ -113,14 +115,15 @@ private:
 	FGuid AssetTagDefinitionGuid;
 };
 
-/** An Asset Tag Definition defines a tag that can be added to various Niagara assets for sorting & filtering purposes.
+/**
+ * An Asset Tag Definition defines a tag that can be added to various Niagara assets for sorting & filtering purposes.
  * For example, custom tags will show up in the Create Niagara System dialog to filter available emitters.
  * They can also be used to filter assets in the content browser, when used with the custom filter option.
  *
  * You can modify asset tags in the content browser by right-clicking on a Niagara asset, then use the "Manage Tags" submenu to add or remove them.
  */
-UCLASS(MinimalAPI)
-class UNiagaraAssetTagDefinitions : public UObject
+UCLASS(MinimalAPI, Deprecated)
+class UDEPRECATED_NiagaraAssetTagDefinitions : public UObject
 {
 	GENERATED_BODY()
 public:	

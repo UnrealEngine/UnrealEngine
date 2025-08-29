@@ -90,7 +90,8 @@ public class NiagaraEditor : ModuleRules
 				"ToolWidgets",
 				"Sequencer",
 				"DataHierarchyEditor", 
-				"MediaAssets"
+				"MediaAssets",
+				"UserAssetTagsEditor"
             }
         );
 

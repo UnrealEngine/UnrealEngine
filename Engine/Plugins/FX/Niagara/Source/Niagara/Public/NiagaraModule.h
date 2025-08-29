@@ -26,6 +26,8 @@ struct FNiagaraParameterStore;
 class FCommonViewportClient;
 class FNiagaraDebuggerClient;
 struct FNiagaraSystemAsyncCompileResults;
+struct FNiagaraAssetTagReference;
+struct FNiagaraAssetTagDefinition;
 
 extern NIAGARA_API int32 GEnableVerboseNiagaraChangeIdLogging;
 
@@ -136,7 +138,9 @@ public:
 	static void RequestRefreshDataChannels() { bDataChannelRefreshRequested = true; }
 	static NIAGARA_API void RefreshDataChannels();
 
-	const TArray<const FNiagaraAssetTagDefinition*>& GetInternalAssetTagDefinitions() { return InternalAssetTagDefinitions; }
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Please update your code as this function will be removed. ")
+	NIAGARA_API const TArray<const FNiagaraAssetTagDefinition*>& GetInternalAssetTagDefinitions() const;
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Please update your code as this function will be removed. ")
 	void RegisterInternalAssetTagDefinitions();
 	
 #if NIAGARA_PERF_BASELINES
@@ -296,13 +300,18 @@ public:
 	static NIAGARA_API bool bUseGlobalFXBudget;
 	static NIAGARA_API bool bDataChannelsEnabled;
 
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Access the new User Asset Tags using FMetaData functions. Please update your code as this property will be removed.")
 	static const FNiagaraAssetTagDefinition LightweightTagDefinition;
-
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Access the new User Asset Tags using FMetaData functions. Please update your code as this property will be removed.")
 	static const FNiagaraAssetTagDefinition TemplateTagDefinition;
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Access the new User Asset Tags using FMetaData functions. Please update your code as this property will be removed.")
 	static const FNiagaraAssetTagDefinition LearningContentTagDefinition;
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Access the new User Asset Tags using FMetaData functions. Please update your code as this property will be removed.")
 	static NIAGARA_API const FNiagaraAssetTagDefinition HiddenAssetTagDefinition;
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Access the new User Asset Tags using FMetaData functions. Please update your code as this property will be removed.")
 	static NIAGARA_API const FNiagaraAssetTagDefinition DeprecatedTagDefinition;
 
+	UE_DEPRECATED(5.7, "Niagara Asset Tags are deprecated in favor of the generic User Asset Tags. Access the new User Asset Tags using FMetaData functions. Please update your code as this property will be removed.")
 	TArray<const FNiagaraAssetTagDefinition*> InternalAssetTagDefinitions;
 private:
 	static NIAGARA_API FNiagaraVariable Engine_WorldDeltaTime;

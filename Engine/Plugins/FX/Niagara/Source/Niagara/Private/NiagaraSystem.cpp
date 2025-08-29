@@ -1416,23 +1416,9 @@ void UNiagaraSystem::PostLoad()
 #endif
 
 #if WITH_EDITORONLY_DATA
-	// see the equivalent in NiagaraEmitter for details
-	ENiagaraScriptTemplateSpecification CurrentTemplateSpecification = TemplateSpecification_DEPRECATED;
-	if(bIsTemplateAsset_DEPRECATED)
+	if(NiagaraVer < FNiagaraCustomVersion::UserAssetTagStorageInMetaData && AssetTags_DEPRECATED.Num() > 0)
 	{
-		CurrentTemplateSpecification = ENiagaraScriptTemplateSpecification::Template;
-	}
-
-	if(NiagaraVer < FNiagaraCustomVersion::InheritanceUxRefactor)
-	{
-		if(CurrentTemplateSpecification == ENiagaraScriptTemplateSpecification::Template)
-		{
-			AssetTags.AddUnique(INiagaraModule::TemplateTagDefinition);
-		}
-		else if(CurrentTemplateSpecification == ENiagaraScriptTemplateSpecification::Behavior)
-		{
-			AssetTags.AddUnique(INiagaraModule::LearningContentTagDefinition);
-		}
+		INiagaraModule::Get().GetEditorOnlyDataUtilities().MoveUserAssetTagsToMetaData(this);
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -1922,12 +1908,6 @@ void UNiagaraSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 		DI->GetClass()->GetName(ClassName);
 		Context.AddTag(FAssetRegistryTag(*(TEXT("bHas")+ClassName), TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
 	}*/
-
-	// Asset Library Tags
-	for(const FNiagaraAssetTagDefinitionReference& Tag : AssetTags)
-	{
-		Tag.AddTagToAssetRegistryTags(Context);
-	}
 	
 	//Context.AddTag(FAssetRegistryTag("CPUCollision", UsesCPUCollision() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 	//Context.AddTag(FAssetRegistryTag("Looping", bAnyEmitterLoopsForever ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));

@@ -4501,6 +4501,9 @@ namespace ObjectTools
 
 				// Remove any metadata from old package pointing to moved objects
 				OldPackage->GetMetaData().RemoveMetaDataOutsidePackage(OldPackage);
+
+				// Allow external systems to deal with metadata
+				UPackage::OnMetaDataTransferRequestedDelegate.Broadcast(OldPackage->GetMetaData(), NewPackage->GetMetaData(), OldPackage, NewPackage);
 			}
 
 			// Migrate any thumbnail from the old package to the new one

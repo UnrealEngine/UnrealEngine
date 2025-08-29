@@ -35,7 +35,7 @@ class SHierarchySection : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	UE_API void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection);
+	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection);
 	UE_API virtual ~SHierarchySection() override;
 
 	UE_API void TryEnterEditingMode() const;
@@ -64,6 +64,9 @@ private:
 	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	UE_API UHierarchySection* TryGetSectionData() const;
+
+	const FSlateBrush* GetImageBrush() const;
+	EVisibility GetImageVisibility() const;
 
 	UE_API FText GetText() const;
 	UE_API FText GetTooltipText() const;
@@ -157,11 +160,8 @@ private:
 
 	UE_API void NavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 	UE_API bool CanNavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
-
-	UE_API void DeleteActiveSection() const;
-	UE_API bool CanDeleteActiveSection() const;
-
-	UE_API void OnElementAdded(TSharedPtr<FHierarchyElementViewModel> AddedItem);
+	
+	UE_API void OnHierarchyElementChanged(TInstancedStruct<FHierarchyElementChangedPayload> Payload);
 	UE_API void OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
 	UE_API void OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
 	UE_API void OnHierarchySectionAdded(TSharedPtr<FHierarchySectionViewModel> AddedSection);
@@ -212,6 +212,8 @@ private:
 	UE_API void SelectNextSourceSearchResult();
 	UE_API void SelectPreviousSourceSearchResult();
 	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+
+	void ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
 	
 	FHierarchyElementViewModel::FResultWithUserFeedback CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
 

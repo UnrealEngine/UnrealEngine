@@ -244,6 +244,13 @@ public:
 	/** delegate type for when a package is about to be saved */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FPreSavePackageWithContext, class UPackage*, FObjectPreSaveContext);
 
+#if WITH_METADATA
+	/** A delegate that is called when old metadata is supposed to move to new metadata, such as when renaming an asset.
+	 *  Since metadata is not handled by the UPROPERTY-system, data transfer has to be done manually.
+	 *  By default, data is thrown out.  */
+	DECLARE_MULTICAST_DELEGATE_FourParams(FOnMetaDataTransferRequestedDelegate, const FMetaData& OldMetaData, FMetaData& NewMetaData, const UPackage* OldPackage, UPackage* NewPackage);
+#endif
+	
 	UE_DEPRECATED(5.0, "Use PreSavePackageWithContextEvent instead.")
 	COREUOBJECT_API static FPreSavePackage PreSavePackageEvent;
 	/** Delegate to notify subscribers when a package is about to be saved. */
@@ -265,6 +272,9 @@ public:
 	*/
 	COREUOBJECT_API static FOnPackageMarkedDirty PackageMarkedDirtyEvent;
 
+#if WITH_METADATA
+	COREUOBJECT_API static FOnMetaDataTransferRequestedDelegate OnMetaDataTransferRequestedDelegate;
+#endif
 private:
 	/** Used by the editor to determine if a package has been changed. */
 	uint8	bDirty:1;

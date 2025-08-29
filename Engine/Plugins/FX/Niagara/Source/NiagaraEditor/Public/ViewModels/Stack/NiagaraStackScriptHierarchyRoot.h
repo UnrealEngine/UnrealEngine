@@ -60,9 +60,9 @@ public:
 	UNiagaraNodeFunctionCall& GetOwningFunctionCallNode() const { return *OwningFunctionCallNode.Get(); }
 	UHierarchyRoot* GetScriptParameterHierarchyRoot() const;
 	
-	NIAGARAEDITOR_API const TArray<UHierarchySection*>& GetSections() const;
-	NIAGARAEDITOR_API const UHierarchySection* GetActiveSection() const;
-	NIAGARAEDITOR_API void SetActiveSection(const UHierarchySection* InActiveSection);
+	NIAGARAEDITOR_API TConstArrayView<const TObjectPtr<UHierarchySection>> GerHierarchySectionData() const;
+	NIAGARAEDITOR_API const UHierarchySection* GetActiveHierarchySection() const;
+	NIAGARAEDITOR_API void SetActiveHierarchySection(const UHierarchySection* InActiveSection);
 
 	void SetShouldDisplayLabel(bool bInShouldDisplayLabel);
 	NIAGARAEDITOR_API bool GetShouldDisplayLabel() const;
