@@ -923,6 +923,7 @@ const TCHAR* ImportObjectProperties( FImportObjectParams& InParams )
 	FObjectInstancingGraph TempGraph;
 	FObjectInstancingGraph& InstanceGraph = InParams.InInstanceGraph && !bShouldUseDedicatedInstancingGraph ? *InParams.InInstanceGraph : TempGraph;
 
+	TMap<FSoftObjectPath, UObject*>* ExportedPathToObjectCreatedPtr = nullptr;
 	if (bShouldUseDedicatedInstancingGraph)
 	{
 		InstanceGraph.SetDestinationRoot(InParams.SubobjectOuter);
@@ -931,7 +932,8 @@ const TCHAR* ImportObjectProperties( FImportObjectParams& InParams )
 		TMap<FSoftObjectPath, UObject*> ExportedPathToObjectCreated;
 		if (!InParams.ObjectRemapper)
 		{
-			InParams.ObjectRemapper = &ExportedPathToObjectCreated;
+			ExportedPathToObjectCreatedPtr = &ExportedPathToObjectCreated;
+			InParams.ObjectRemapper = ExportedPathToObjectCreatedPtr;
 		}
 	}
 	else if ( InParams.SubobjectRoot && InParams.SubobjectRoot != UObject::StaticClass()->GetDefaultObject() )
@@ -984,6 +986,12 @@ const TCHAR* ImportObjectProperties( FImportObjectParams& InParams )
 			ContextSupplier = NULL;
 			InParams.Warn->SetContext(NULL);
 		}
+	}
+
+	if (InParams.ObjectRemapper == ExportedPathToObjectCreatedPtr)
+	{
+		// Remove dangling reference to ExportedPathToObjectCreated on the stack
+		InParams.ObjectRemapper = nullptr;
 	}
 
 	return NewSourceText;
