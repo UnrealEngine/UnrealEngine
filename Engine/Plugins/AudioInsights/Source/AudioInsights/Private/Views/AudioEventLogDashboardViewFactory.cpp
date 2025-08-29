@@ -5,8 +5,8 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "AudioMixerTrace.h"
-#include "Messages/AudioEventLogTraceMessages.h"
 #include "Providers/AudioEventLogTraceProvider.h"
+#include "Widgets/Colors/SColorBlock.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsightsEventLog"
 
@@ -29,7 +29,7 @@ namespace UE::Audio::Insights
 		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
 		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
 
-
+		const FName CacheStatusColumnID = "CacheStatus";
 		const FName MessageIDColumnID = "MessageID";
 		const FName TimestampColumnID = "Timestamp";
 		const FName PlayOrderColumnID = "PlayOrder";
@@ -37,6 +37,10 @@ namespace UE::Audio::Insights
 		const FName AssetNameColumnID = "Asset";
 		const FName ActorColumnID = "Actor";
 		const FName CategoryColumnID = "Category";
+
+		const FLinearColor AboutToBeDeletedColor = FSlateColor(EStyleColor::AccentRed).GetSpecifiedColor().CopyWithNewOpacity(0.66f);
+		const FLinearColor NearingStartOfCacheColor = FSlateColor(EStyleColor::AccentWhite).GetSpecifiedColor().CopyWithNewOpacity(0.33f);
+		constexpr float ScrollbarMarkerMaxWidth = 4.0f;
 	} // namespace AudioEventLogPrivate
 
 	const TMap<FString, TSet<FString>> FAudioEventLogDashboardViewFactory::GetInitEventTypeFilters()
@@ -266,6 +270,8 @@ namespace UE::Audio::Insights
 		});
 
 #if WITH_EDITOR
+		UpdateScrollBarSidebarWidget();
+
 		if (Reason == FTraceTableDashboardViewFactory::EProcessReason::FilterUpdated)
 		{
 			FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
@@ -287,6 +293,66 @@ namespace UE::Audio::Insights
 
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
+#if WITH_EDITOR
+				{
+					CacheStatusColumnID,
+					{
+						FText::GetEmpty(),
+						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); }, /* GetDisplayValue */
+						[this](const IDashboardDataViewEntry& InData) -> FName
+						{
+							const FAudioEventLogDashboardEntry& Entry = CastEntry(InData);
+
+							switch (Entry.CachedState)
+							{
+								case EAudioEventCacheState::NearStartOfCache:
+									return FName("AudioInsights.Icon.EventLog.NearToStartOfCache");
+								case EAudioEventCacheState::NextToBeDeleted:
+									return FName("AudioInsights.Icon.EventLog.MarkedForDelete");
+								default:
+									break;
+							}
+
+							return NAME_None;
+						},
+						!VisibleColumns.GetIsVisible(CacheStatusColumnID) /* bDefaultHidden */,
+						0.075f /* FillWidth */,
+						HAlign_Center /* Alignment */,
+						[this](const IDashboardDataViewEntry& InData) -> FLinearColor /* GetIconColor */
+						{
+							const FAudioEventLogDashboardEntry& Entry = CastEntry(InData);
+
+							switch (Entry.CachedState)
+							{
+								case EAudioEventCacheState::NearStartOfCache:
+									return NearingStartOfCacheColor;
+								case EAudioEventCacheState::NextToBeDeleted:
+									return AboutToBeDeletedColor;
+								default:
+									break;
+							}
+
+							return FLinearColor::Transparent;
+						},
+						[this](const IDashboardDataViewEntry& InData) -> FText /* GetIconTooltip */
+						{
+							const FAudioEventLogDashboardEntry& Entry = CastEntry(InData);
+
+							switch (Entry.CachedState)
+							{
+								case EAudioEventCacheState::NearStartOfCache:
+									return LOCTEXT("AudioEventLog_NearEndOfCache", "This event is near the start of the cache, it may be marked for deletion soon.");
+								case EAudioEventCacheState::NextToBeDeleted:
+									return LOCTEXT("AudioEventLog_NextToBeDeleted", "This event has been marked for deletion the next time the cache is full.");
+								default:
+									break;
+							}
+
+							return FText::GetEmpty();
+						}
+					}
+				},
+#endif // WITH_EDITOR
 				{
 					MessageIDColumnID,
 					{
@@ -645,6 +711,22 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::CreateVerticalScrollMarkerWidget()
+	{
+#if WITH_EDITOR
+		using namespace AudioEventLogPrivate;
+
+		return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot().MaxWidth(ScrollbarMarkerMaxWidth)
+		[
+			SAssignNew(ScrollMarkerWidget, SVerticalBox)
+		];
+#else
+		return SNullWidget::NullWidget;
+#endif // WITH_EDITOR
+	}
+
 	const FTableRowStyle* FAudioEventLogDashboardViewFactory::GetRowStyle() const
 	{
 		return &FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow");
@@ -704,6 +786,126 @@ namespace UE::Audio::Insights
 
 		return false;
 	}
+
+#if WITH_EDITOR
+	void FAudioEventLogDashboardViewFactory::UpdateScrollBarSidebarWidget()
+	{
+		using namespace AudioEventLogPrivate;
+
+		if (!FilteredEntriesListView.IsValid() || !ScrollMarkerWidget.IsValid() || !HeaderRowWidget.IsValid())
+		{
+			return;
+		}
+
+		ScrollMarkerWidget->ClearChildren();
+
+		const int32 TotalNumFilteredItems = FilteredEntriesListView->GetItems().Num();
+		if (TotalNumFilteredItems <= 0)
+		{
+			return;
+		}
+
+		ScrollMarkerWidget->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SColorBlock)
+			.Color(FLinearColor::Transparent)
+			.Size_Lambda([this]()
+			{
+				return HeaderRowWidget.IsValid() ? FVector2D(ScrollbarMarkerMaxWidth, HeaderRowWidget->GetDesiredSize().Y) : FVector2D(ScrollbarMarkerMaxWidth, 0.0f);
+			})
+		];
+
+		const TArray<FAudioEventLogDashboardViewFactory::FScrollbarAreaStats> ScrollBarAreaStats = GetScrollbarAreaStats();
+
+		for (const FAudioEventLogDashboardViewFactory::FScrollbarAreaStats& AreaStats : ScrollBarAreaStats)
+		{
+			FLinearColor AreaColor;
+			FText Tooltip;
+
+			switch (AreaStats.AreaCacheState)
+			{
+				case EAudioEventCacheState::NearStartOfCache:
+					AreaColor = NearingStartOfCacheColor;
+					Tooltip = LOCTEXT("AudioEventLog_NearEndOfCacheArea", "These events are near the start of the cache, they may be marked for deletion soon.");
+					break;
+				case EAudioEventCacheState::NextToBeDeleted:
+					AreaColor = AboutToBeDeletedColor;
+					Tooltip = LOCTEXT("AudioEventLog_NextToBeDeletedArea", "These events have been marked for deletion the next time the cache is full.");
+					break;
+				default:
+					AreaColor = FLinearColor::Transparent;
+					Tooltip = FText::GetEmpty();
+					break;
+			}
+
+			const float AreaProp = static_cast<float>(AreaStats.NumRowsInArea) / static_cast<float>(TotalNumFilteredItems);
+			ScrollMarkerWidget->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SColorBlock)
+				.Color(AreaColor)
+				.ToolTipText(Tooltip)
+				.Size_Lambda([this, AreaProp]()
+				{
+					if (!FilteredEntriesListView.IsValid() || !HeaderRowWidget.IsValid())
+					{
+						return FVector2D(ScrollbarMarkerMaxWidth, 0.0f);
+					}
+
+					const float TableHeight = FilteredEntriesListView->GetPaintSpaceGeometry().GetLocalSize().Y - HeaderRowWidget->GetDesiredSize().Y;
+					return FVector2D(ScrollbarMarkerMaxWidth, TableHeight * AreaProp);
+				})
+			];
+		}
+	}
+
+	TArray<FAudioEventLogDashboardViewFactory::FScrollbarAreaStats> FAudioEventLogDashboardViewFactory::GetScrollbarAreaStats() const
+	{
+		using namespace AudioEventLogPrivate;
+
+		TArray<FScrollbarAreaStats> ScrollBarAreaStats;
+		ScrollBarAreaStats.Reserve(3); // we only have 3 areas for now
+		int32 ScrollbarStatsIndex = -1;
+
+		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : FilteredEntriesListView->GetItems())
+		{
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+
+			const FAudioEventLogDashboardEntry& EventLogEntry = CastEntry(*Entry);
+			if (ScrollBarAreaStats.IsEmpty())
+			{
+				ScrollBarAreaStats.Add({ EventLogEntry.CachedState, 1 });
+				ScrollbarStatsIndex++;
+			}
+			else
+			{
+				ensure(ScrollBarAreaStats.IsValidIndex(ScrollbarStatsIndex));
+				if (!ScrollBarAreaStats.IsValidIndex(ScrollbarStatsIndex))
+				{
+					return ScrollBarAreaStats;
+				}
+
+				FScrollbarAreaStats& AreaStats = ScrollBarAreaStats[ScrollbarStatsIndex];
+
+				if (AreaStats.AreaCacheState != EventLogEntry.CachedState)
+				{
+					ScrollBarAreaStats.Add({ EventLogEntry.CachedState, 1 });
+					ScrollbarStatsIndex++;
+				}
+				else
+				{
+					ScrollBarAreaStats[ScrollbarStatsIndex].NumRowsInArea++;
+				}
+			}
+		}
+
+		return ScrollBarAreaStats;
+	}
+#endif // WITH_EDITOR
 
 	void FAudioEventLogDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder)
 	{

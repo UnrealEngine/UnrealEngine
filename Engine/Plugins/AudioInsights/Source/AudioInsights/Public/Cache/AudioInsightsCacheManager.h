@@ -23,9 +23,21 @@ namespace UE::Audio::Insights
 		UE_API double GetCacheStartTimeStamp() const;
 		UE_API double GetCacheEndTimeStamp() const;
 
+		// Returns a chunk by index relative to the start of the cache
+		// e.g. NumChunksFromStart = 0u will return the chunk with the earliest messages in the cache
+		UE_API const FAudioCachedMessageChunk* const GetChunk(const uint32 NumChunksFromStart) const;
+
+		// Returns the total used memory size of the cache in bytes
 		UE_API uint32 GetUsedCacheSize() const;
+
+		// Returns the maximum memory size of the cache in bytes
 		UE_API uint32 GetMaxCacheSize() const;
+
+		// Returns the maximum number of chunks inside the cache
 		UE_API uint32 GetNumChunks() const;
+
+		// Returns the number of chunks with data present inside the cache
+		UE_API uint32 GetNumUsedChunks() const;
 
 		// Find the closest message to a timestamp in the cache for a specific message type
 		// Will look backwards from the chosen timestamp until a message is found

@@ -102104,6 +102104,8 @@
     <File Name="Engine/Plugins/AudioGameplay/Content/FilteredGameplayTagContainerTestTags.uasset" Hash="1134025939d0e4d26303e0e29fd293fa6fd3789e" />
     <File Name="Engine/Plugins/AudioGameplay/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
     <File Name="Engine/Plugins/AudioGameplayVolume/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/EventLog/cache_marked_for_delete.svg" Hash="ac0e36db43b11464c0a20a293c941ab678a7c0c8" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/EventLog/cache_near_to_start.svg" Hash="8dc3ddc96fee93ea9c2728ab340f0da8fec9cad4" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/browse.svg" Hash="7a65e8152954f11e3db5312962841ad56af2ba81" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/edit.svg" Hash="f7a0f1cde20baa7b69968c82448fe3b7b919c427" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/filter.svg" Hash="9283c2c31e1c7966ce7db9ce4624cbd810ca2b12" />
@@ -191358,6 +191360,7 @@
     <Blob Hash="8dc2be04870b9c4fc80ca8bf0242ebdbac02945b" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="115348" />
     <Blob Hash="8dc2e472b85b3241d3a236f29388147cc1a8310b" Size="6728" PackHash="cec25230f9369bd59433980d2a4c3a9d991af449" PackOffset="630173" />
     <Blob Hash="8dc39ae6c136664b70886eae97af70bec6d9d665" Size="16648" PackHash="64e90c7ae19039f1d6e608c870de3d2b0d43862f" PackOffset="1513904" />
+    <Blob Hash="8dc3ddc96fee93ea9c2728ab340f0da8fec9cad4" Size="883" PackHash="acf419f5b550f099823c096b36445be29cc2083b" PackOffset="8" />
     <Blob Hash="8dc5133659b777e4d860967765855a8f51967dd8" Size="17192" PackHash="3764ded7fbd5fccaff5b1f85c4900be731b81c8f" PackOffset="1064048" />
     <Blob Hash="8dc5859b7908955a5bc54d084966ee3ae53300ca" Size="5534" PackHash="94fd1d37a1c5798e955a0d0b3f3b9afccb531214" PackOffset="9058" />
     <Blob Hash="8dc5be1992fbb73998784a8ca5e9d4e8ffca6506" Size="7705" PackHash="a6b6a117b373dfd1ac959c95cc7a6a99142a7a9b" PackOffset="1506939" />
@@ -235068,6 +235071,7 @@
     <Pack Hash="ace36723a15c1751bcb17f6c59b4ea00dcc5d4b0" Size="2092792" CompressedSize="922081" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="ace575330c7f42dc1b1c2d4113fa2cb3ca968f8f" Size="2093582" CompressedSize="659747" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="acf139cfdad5eaa2c5bd56528abd56bbaedade53" Size="1283954" CompressedSize="283528" RemotePath="UnrealEngine-32232271" />
+    <Pack Hash="acf419f5b550f099823c096b36445be29cc2083b" Size="891" CompressedSize="423" RemotePath="UnrealEngine-45313736" />
     <Pack Hash="acf6558b1e3950d55a31da4e8614e4a357aa653c" Size="2088919" CompressedSize="1933378" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="acfc7faad1643e47a8e4a6acc38e52c9b48778fb" Size="17221368" CompressedSize="5824181" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="ad07c355a7446160685215ba745385c61bc03bdb" Size="143362924" CompressedSize="16958626" RemotePath="UnrealEngine-42638500" />

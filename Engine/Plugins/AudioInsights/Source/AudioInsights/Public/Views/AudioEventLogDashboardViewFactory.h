@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Filters/GenericFilter.h"
+#include "Messages/AudioEventLogTraceMessages.h"
 #include "Settings/AudioEventLogSettings.h"
 #include "Settings/VisibleColumnsSettingsMenu.h"
 #include "Templates/SharedPointer.h"
@@ -83,6 +84,7 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 		virtual bool ClearSelectionOnClick() const override { return true; }
+		UE_API virtual TSharedRef<SWidget> CreateVerticalScrollMarkerWidget() override;
 		virtual bool EnableHorizontalScrollBox() const override { return false; }
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
 
@@ -94,6 +96,18 @@ namespace UE::Audio::Insights
 		void UpdateCustomEventLogFilters(const IDashboardDataViewEntry& Entry);
 		TSharedRef<FAudioEventLogFilter> CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType);
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
+
+#if WITH_EDITOR
+		void UpdateScrollBarSidebarWidget();
+
+		struct FScrollbarAreaStats
+		{
+			EAudioEventCacheState AreaCacheState = EAudioEventCacheState::Cached;
+			uint32 NumRowsInArea = 0u;
+		};
+
+		TArray<FScrollbarAreaStats> GetScrollbarAreaStats() const;
+#endif // WITH_EDITOR
 
 		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
 
@@ -115,6 +129,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<SAudioFilterBar<FEventLogFilterID>> FilterBar;
 
 		TSharedPtr<SWidget> SettingsAreaWidget;
+		TSharedPtr<SVerticalBox> ScrollMarkerWidget;
 
 		TMap<FString, TSharedPtr<FFilterCategory>> FilterCategories;
 		TMap<FString, FEventLogFilterID> EventFilterTypes;

@@ -136,6 +136,8 @@ namespace UE::Audio::Insights
 			bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
 			const EHorizontalAlignment Alignment = HAlign_Left;
+			const TFunction<FLinearColor(const IDashboardDataViewEntry&)> GetIconColor = nullptr;
+			const TFunction<FText(const IDashboardDataViewEntry&)> GetIconTooltip = nullptr;
 		};
 
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
@@ -160,6 +162,7 @@ namespace UE::Audio::Insights
 		virtual bool ClearSelectionOnClick() const { return false; }
 
 		virtual bool EnableHorizontalScrollBox() const { return true; }
+		virtual TSharedRef<SWidget> CreateVerticalScrollMarkerWidget() { return SNullWidget::NullWidget; }
 
 		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);

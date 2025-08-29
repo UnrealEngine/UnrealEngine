@@ -37,6 +37,9 @@ struct FAudioEventLogVisibleColumns : public FVisibleColumnsSettings
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
+	bool bCacheStatus = true;
+
+	UPROPERTY(EditAnywhere, config, Category = EventLog)
 	bool bMessageID = false;
 
 	UPROPERTY(EditAnywhere, config, Category = EventLog)

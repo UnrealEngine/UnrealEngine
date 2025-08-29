@@ -173,8 +173,13 @@ namespace UE::Audio::Insights
 			return false;
 		}
 
+		double AboutToBeDeletedTimestamp = TNumericLimits<double>::Lowest();
+		double NearingStartOfCacheTimestamp = TNumericLimits<double>::Lowest();
+		GetCacheStatusTimestampThresholds(NearingStartOfCacheTimestamp, AboutToBeDeletedTimestamp);
+
 		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-		const uint32 HalfNumChunks = CacheManager.GetNumChunks() > 1 ? CacheManager.GetNumChunks() / 2 : 1;
+
+		const uint32 HalfNumChunks = CacheManager.GetNumChunks() / 2;
 
 		bool bAnyEntriesRemoved = false;
 		for (auto& [DeviceID, MessageIDToDashboardEntryMap] : DeviceDataMap)
@@ -187,6 +192,14 @@ namespace UE::Audio::Insights
 				if (DashboardEntry->Timestamp < CacheStartTimestamp)
 				{
 					MessagesToRemove.Add(MessageID);
+				}
+				else if (DashboardEntry->Timestamp <= AboutToBeDeletedTimestamp)
+				{
+					DashboardEntry->CachedState = EAudioEventCacheState::NextToBeDeleted;
+				}
+				else if (DashboardEntry->Timestamp <= NearingStartOfCacheTimestamp)
+				{
+					DashboardEntry->CachedState = EAudioEventCacheState::NearStartOfCache;
 				}
 				else
 				{
@@ -264,6 +277,34 @@ namespace UE::Audio::Insights
 	{
 		CacheStartTimestamp = NewCacheStartTimestamp;
 		bCacheChunksUpdated = true;
+	}
+
+	void FAudioEventLogTraceProvider::GetCacheStatusTimestampThresholds(double& OutNearingStartOfCacheTimestamp, double& OutAboutToBeDeletedTimestamp)
+	{
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		constexpr int32 ChunkBeingDeletedFromCacheThreshold = 1;
+		constexpr int32 ChunkNearingStartOfCacheThreshold = 3;
+
+		const int32 NumUsedChunks = CacheManager.GetNumUsedChunks();
+		const int32 MaxNumChunks = CacheManager.GetNumChunks();
+
+		check(MaxNumChunks > ChunkNearingStartOfCacheThreshold && MaxNumChunks > ChunkBeingDeletedFromCacheThreshold);
+
+		// We don't mark anything as leaving the cache if the cache isn't close to overwriting chunks yet
+		if (NumUsedChunks < (MaxNumChunks - ChunkNearingStartOfCacheThreshold))
+		{
+			return;
+		}
+
+		const int32 BeingDeletedChunkIndex = NumUsedChunks - MaxNumChunks + ChunkBeingDeletedFromCacheThreshold - 1;
+		const int32 NearingStartOfCacheChunkIndex = NumUsedChunks - MaxNumChunks + ChunkNearingStartOfCacheThreshold - 1;
+
+		const FAudioCachedMessageChunk* const NextToBeDeletedChunk = BeingDeletedChunkIndex >= 0 ? CacheManager.GetChunk(BeingDeletedChunkIndex) : nullptr;
+		const FAudioCachedMessageChunk* const NearingStartOfCacheChunk = NearingStartOfCacheChunkIndex >= 0 ? CacheManager.GetChunk(NearingStartOfCacheChunkIndex) : nullptr;
+
+		OutAboutToBeDeletedTimestamp = NextToBeDeletedChunk ? NextToBeDeletedChunk->GetChunkTimeRangeEnd() : TNumericLimits<double>::Lowest();
+		OutNearingStartOfCacheTimestamp = NearingStartOfCacheChunk ? NearingStartOfCacheChunk->GetChunkTimeRangeEnd() : TNumericLimits<double>::Lowest();
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
