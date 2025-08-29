@@ -34,16 +34,18 @@ FEaseCurveToolExtender::FEaseCurveToolExtender()
 {
 	IModularFeatures::Get().RegisterModularFeature(GetModularFeatureName(), this);
 
-	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-	SequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(
-		FOnSequencerCreated::FDelegate::CreateRaw(this, &FEaseCurveToolExtender::OnSequencerCreated));
+	if (ISequencerModule* const SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
+	{
+		SequencerCreatedHandle = SequencerModule->RegisterOnSequencerCreated(
+			FOnSequencerCreated::FDelegate::CreateRaw(this, &FEaseCurveToolExtender::OnSequencerCreated));
+	}
 }
 
 FEaseCurveToolExtender::~FEaseCurveToolExtender()
 {
 	IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
 
-	if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+	if (ISequencerModule* const SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
 	{
 		SequencerModule->UnregisterOnSequencerCreated(SequencerCreatedHandle);
 	}
@@ -99,9 +101,14 @@ void FEaseCurveToolExtender::OnSequencerClosed(const TSharedRef<ISequencer> InSe
 		return;
 	}
 
+	if (ToolInstances[ToolId].SequencerClosedHandle.IsValid())
+	{
+		InSequencer->OnCloseEvent().Remove(ToolInstances[ToolId].SequencerClosedHandle);
+	}
+
 	if (ToolInstances[ToolId].SidebarExtender.IsValid())
 	{
-		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+		if (ISequencerModule* const SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
 		{
 			SequencerModule->GetSidebarExtensibilityManager()->RemoveExtender(ToolInstances[ToolId].SidebarExtender);
 		}
@@ -183,18 +190,22 @@ void FEaseCurveToolExtender::AddSidebarExtension(FEaseCurveToolInstance& InToolI
 		, FMenuExtensionDelegate::CreateStatic(&FEaseCurveToolExtender::AddSidebarWidget, InToolInstance.ToolId)
 	);
 
-	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-	SequencerModule.GetSidebarExtensibilityManager()->AddExtender(InToolInstance.SidebarExtender);
+	if (ISequencerModule* const SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
+	{
+		SequencerModule->GetSidebarExtensibilityManager()->AddExtender(InToolInstance.SidebarExtender);
+	}
 }
 
 void FEaseCurveToolExtender::RemoveSidebarExtension(FEaseCurveToolInstance& InToolInstance)
 {
 	if (InToolInstance.SidebarExtender.IsValid())
 	{
-		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+		if (ISequencerModule* const SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
 		{
 			SequencerModule->GetSidebarExtensibilityManager()->RemoveExtender(InToolInstance.SidebarExtender);
 		}
+
+		InToolInstance.SidebarExtender.Reset();
 	}
 }
 
@@ -230,7 +241,6 @@ void FEaseCurveToolExtender::AddSidebarWidget(FMenuBuilder& MenuBuilder, const F
 		, /*bInSearchable=*/true
 		, FText::GetEmpty()
 		, FSlateIcon()
-		//, TAttribute<EVisibility>::CreateStatic(&FEaseCurveToolExtender::GetSidebarVisibility, InToolId)
 	);
 }
 

@@ -398,11 +398,15 @@ void FEaseCurveTool::UpdateEaseCurveFromKeyCache()
 
 UCurveBase* FEaseCurveTool::CreateCurveAsset() const
 {
-	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+	FAssetToolsModule* const AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>(TEXT("AssetTools"));
+	if (!AssetToolsModule)
+	{
+		return nullptr;
+	}
 
 	FString OutNewPackageName;
 	FString OutNewAssetName;
-	AssetToolsModule.Get().CreateUniqueAssetName(TEXT("/Game/NewCurve"), TEXT(""), OutNewPackageName, OutNewAssetName);
+	AssetToolsModule->Get().CreateUniqueAssetName(TEXT("/Game/NewCurve"), TEXT(""), OutNewPackageName, OutNewAssetName);
 
 	const TSharedRef<SDlgPickAssetPath> NewAssetDialog =
 		SNew(SDlgPickAssetPath)
