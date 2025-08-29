@@ -227,7 +227,7 @@ namespace uba
 
 		if (!Create(info))
 		{
-			UBA_ASSERT(false);
+			UBA_SHIPPING_ASSERT(false);
 			return;
 		}
 	}

@@ -1221,6 +1221,9 @@ namespace uba
 			return true;
 		}
 
+		if (!m_activeLocalProcesses) // Always let one run so it can finish eventually
+			return true;
+
 		if (m_memDelaySpawning)
 			return false;
 
