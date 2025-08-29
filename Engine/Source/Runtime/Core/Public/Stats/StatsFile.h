@@ -803,26 +803,6 @@ public:
 	 *	Reads FNames and metadata messages from the specified archive, only valid for finalized stats files.
 	 *	Allow unordered file access.
 	 */
-	UE_DEPRECATED(5.2, "Please use the overload that takes TArray64.")
-	void ReadFNamesAndMetadataMessages( FArchive& Ar, TArray<FStatMessage>& out_MetadataMessages )
-	{
-		// Read FNames.
-		Ar.Seek( Header.FNameTableOffset );
-		out_MetadataMessages.Reserve( (int32)Header.NumFNames );
-		for( int32 Index = 0; Index < Header.NumFNames; Index++ )
-		{
-			ReadFName( Ar, false );
-		}
-
-		// Read metadata messages.
-		Ar.Seek( Header.MetadataMessagesOffset );
-		out_MetadataMessages.Reserve((int32)Header.NumMetadataMessages );
-		for( int32 Index = 0; Index < Header.NumMetadataMessages; Index++ )
-		{
-			out_MetadataMessages.Add( ReadMessage( Ar, false ) );
-		}
-	}
-
 	void ReadFNamesAndMetadataMessages(FArchive& Ar, TArray64<FStatMessage>& out_MetadataMessages)
 	{
 		// Read FNames.
@@ -1053,29 +1033,6 @@ protected:
 	/** Processes special message marker used determine that we encountered a special data in the stat file. */
 	virtual void ProcessSpecialMessageMarkerOperation( const FStatMessage& Message, const FStackState& StackState )
 	{}
-
-	// #Stats: 2015-07-13 Not implemented yet.
-// 	/** Processes set operation. */
-// 	virtual void ProcessSetOperation( const FStatMessage& Message, const FStackState& StackState )
-// 	{}
-// 
-// 	/** Processes clear operation. */
-// 	virtual void ProcessClearOperation( const FStatMessage& Message, const FStackState& StackState )
-// 	{}
-// 
-// 	/** Processes add operation. */
-// 	virtual void ProcessAddOperation( const FStatMessage& Message, const FStackState& StackState )
-// 	{}
-// 
-// 	/** Processes subtract operation. */
-// 	virtual void ProcessSubtractOperation( const FStatMessage& Message, const FStackState& StackState )
-// 	{}
-
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-	/** Processes memory operation. @see EMemoryOperation. */
-	virtual void ProcessMemoryOperation( EMemoryOperation MemOp, uint64 Ptr, uint64 NewPtr, int64 Size, uint32 SequenceTag, const FStackState& StackState )
-	{}
-#endif
 
 	/** Sets a new processing stage for this file. */
 	void SetProcessingStage( EStatsProcessingStage NewStage )

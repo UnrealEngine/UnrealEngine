@@ -32,7 +32,6 @@
 
 #include "Stats/StatsData.h"
 #include "Stats/StatsFile.h"
-#include "Stats/StatsMallocProfilerProxy.h"
 
 DECLARE_CYCLE_STAT(TEXT("Hitch Scan"),STAT_HitchScan,STATGROUP_StatSystem);
 DECLARE_CYCLE_STAT(TEXT("HUD Group"),STAT_HUDGroup,STATGROUP_StatSystem);
@@ -2069,18 +2068,6 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 			// Stop writing to a file.
 			FCommandStatsFile::Get().Stop();
 			FThreadStats::DisableRawStats();
-
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-			if (FStatsMallocProfilerProxy::HasMemoryProfilerToken())
-			{
-				if (FStatsMallocProfilerProxy::Get()->GetState())
-				{
-					// Disable memory profiler and restore default stats groups.
-					FStatsMallocProfilerProxy::Get()->SetState(false);
-					IStatGroupEnableManager::Get().StatGroupEnableManagerCommand(TEXT("default"));
-				}
-			}
-#endif //UE_STATS_MEMORY_PROFILER_ENABLED
 
 			Stats.ResetStatsForRawStats();
 

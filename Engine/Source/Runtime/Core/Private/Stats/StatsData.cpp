@@ -823,17 +823,6 @@ void FStatsThreadState::ScanForAdvance(FStatPacketArray& NewData)
 	INC_DWORD_STAT_BY(STAT_StatFrameMessages, Count);
 }
 
-void FStatsThreadState::ProcessMetaDataOnly(TArray<FStatMessage>& Data)
-{
-	for (int32 Index = 0; Index < Data.Num() ; Index++)
-	{
-		FStatMessage& Item = Data[Index];
-		EStatOperation::Type Op = Item.NameAndInfo.GetField<EStatOperation>();
-		check(Op == EStatOperation::SetLongName);
-		FindOrAddMetaData(Item);
-	}
-}
-
 void FStatsThreadState::ProcessMetaDataOnly(TArray64<FStatMessage>& Data)
 {
 	for (int64 Index = 0; Index < Data.Num(); Index++)
@@ -873,12 +862,6 @@ void FStatsThreadState::ProcessNonFrameStats(FStatMessagesArray& Data, TSet<FNam
 			{
 				UE_LOG(LogStats, Fatal, TEXT( "Stat %s was not cleared every frame, but was used with a scope cycle counter." ), *Item.NameAndInfo.GetRawName().ToString() );
 			}
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-			else if (Op == EStatOperation::Memory)
-			{
-				// Ignore any memory messages, they shouldn't be treated as regular stats messages.
-			}
-#endif //UE_STATS_MEMORY_PROFILER_ENABLED
 			else if (Op == EStatOperation::SpecialMessageMarker)
 			{
 				// Ignore special messages, they shouldn't be treated as regular stats messages.
@@ -1530,12 +1513,6 @@ void FStatsThreadState::GetRawStackStats(int64 TargetFrame, FRawStatStackNode& R
 
 					}
 				}
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-				else if (Op == EStatOperation::Memory)
-				{
-					// Should never happen.
-				}
-#endif //UE_STATS_MEMORY_PROFILER_ENABLED
 				else if (OutNonStackStats)
 				{
 					FStatsUtils::AddNonStackStats( LongName, Item, Op, ThisFrameNonStackStats );
@@ -2057,13 +2034,6 @@ void FStatsUtils::AccumulateStat(FStatMessage& Dest, FStatMessage const& Item, E
 				case EStatOperation::MaxVal:
 					StatOpMaxVal_Int64( Dest.NameAndInfo, Dest.GetValue_int64(), Item.GetValue_int64() );
 					break;
-
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-				// Nothing here at this moment.
-				case EStatOperation::Memory:
-					break;
-#endif //UE_STATS_MEMORY_PROFILER_ENABLED
-
 				default:
 					check(0);
 			}
@@ -2087,13 +2057,6 @@ void FStatsUtils::AccumulateStat(FStatMessage& Dest, FStatMessage const& Item, E
 				case EStatOperation::MaxVal:
 					Dest.GetValue_double() = FMath::Max<double>(Dest.GetValue_double(), Item.GetValue_double());
 					break;
-
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-				// Nothing here at this moment.
-				case EStatOperation::Memory:
-					break;
-#endif //UE_STATS_MEMORY_PROFILER_ENABLED
-
 				default:
 					check(0);
 			}

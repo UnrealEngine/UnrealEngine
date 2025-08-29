@@ -1356,16 +1356,6 @@ public:
 		}
 	}
 
-	/** Pseudo-Memory operation. */
-	template<typename TValue>
-	UE_DEPRECATED(5.3, "Use Trace/MemoryInsights and/or LLM for memory profiling.")
-		UE_FORCEINLINE_HINT void AddMemoryMessage(FName InStatName, TValue Value)
-	{
-#if UE_STATS_MEMORY_PROFILER_ENABLED
-		AddStatMessage(FStatMessage(InStatName, EStatOperation::Memory, Value, false));
-#endif //UE_STATS_MEMORY_PROFILER_ENABLED
-	}
-
 	/**
 	 * Used to force a flush at the next available opportunity. This is not useful for threads other than the main and render thread.
 	 * if DiscardCallstack is true, we also dump call stacks, making the next available opportunity at the next stat or stat close.

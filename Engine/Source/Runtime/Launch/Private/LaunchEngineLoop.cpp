@@ -46,7 +46,6 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "Stats/StatsMallocProfilerProxy.h"
 #include "Stats/StatsSystem.h"
 #include "Stats/ThreadIdleStats.h"
 #include "Trace/Trace.inl"
