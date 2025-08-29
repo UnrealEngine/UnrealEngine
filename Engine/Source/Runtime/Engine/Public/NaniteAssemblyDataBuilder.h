@@ -16,8 +16,20 @@ class FNaniteAssemblyDataBuilder
 public:
 	struct FMaterialSlot
 	{
-		int32 MaterialSlotGroup = INDEX_NONE;
+		int32 MaterialSlotGroup = 0;
+		FName Name = NAME_None;
 		TObjectPtr<UMaterialInterface> Material;
+
+		FMaterialSlot() = default;
+		explicit FMaterialSlot(const TObjectPtr<UMaterialInterface>& InMaterial, int32 InMaterialSlotGroup = 0) :
+			MaterialSlotGroup(InMaterialSlotGroup), Name(InMaterial.GetFName()), Material(InMaterial)
+		{
+		}
+
+		FMaterialSlot(const TObjectPtr<UMaterialInterface>& InMaterial, FName SlotName, int32 InMaterialSlotGroup = 0) :
+			MaterialSlotGroup(InMaterialSlotGroup), Name(SlotName), Material(InMaterial)
+		{
+		}
 	};
 
 	friend FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder& Builder);
@@ -29,7 +41,12 @@ public:
 
 	ENGINE_API int32 AddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup = 0);
 	ENGINE_API int32 FindPart(const FSoftObjectPath& MeshPath);
-	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup = 0);
+	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup, bool& bOutNewPart);
+	int32 FindOrAddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup = 0)
+	{
+		bool bNewPart;
+		return FindOrAddPart(MeshPath, MaterialSlotGroup, bNewPart);
+	}
 	
 	ENGINE_API int32 AddNode(
 		int32 PartIndex,
@@ -38,22 +55,30 @@ public:
 		TArrayView<const FNaniteAssemblyBoneInfluence> AttachWeights = {}
 	);
 
-	ENGINE_API int32 AddMaterialSlotGroup();
-	const int32 NumMaterialSlotGroups() const { return MaterialSlotGroups.Num(); }
+	int32 AddMaterialSlotGroup() { return MaterialSlotGroups.AddDefaulted(); }
+	int32 NumMaterialSlotGroups() const { return MaterialSlotGroups.Num(); }
 	const TArray<FMaterialSlot>& GetMaterialSlots(int32 MaterialSlotGroup = 0) const { return MaterialSlotGroups[MaterialSlotGroup]; };
 
+	int32 AddMaterialSlot(const FMaterialSlot& NewSlot)
+	{
+		return MaterialSlotGroups[NewSlot.MaterialSlotGroup].Add(NewSlot);
+	}
 	int32 AddMaterialSlot(int32 MaterialSlotGroup, TObjectPtr<UMaterialInterface> Material = {})
 	{
-		return MaterialSlotGroups[MaterialSlotGroup].Add( { MaterialSlotGroup, Material });
+		return AddMaterialSlot(FMaterialSlot(Material, MaterialSlotGroup));
 	}
 	int32 AddMaterialSlot(TObjectPtr<UMaterialInterface> Material = {}) { return AddMaterialSlot(0, Material); }
 	
 	ENGINE_API void SetNumMaterialSlots(int32 MaterialSlotGroup, int32 NumMaterialSlots);
 	void SetNumMaterialSlots(int32 NumMaterialSlots) { SetNumMaterialSlots(0, NumMaterialSlots); }
 
+	void SetMaterialSlot(int32 MaterialSlotIndex, const FMaterialSlot& Slot)
+	{
+		MaterialSlotGroups[Slot.MaterialSlotGroup][MaterialSlotIndex] = Slot;
+	}
 	void SetMaterial(int32 MaterialSlotGroup, int32 MaterialSlotIndex, TObjectPtr<UMaterialInterface> Material)
 	{
-		MaterialSlotGroups[MaterialSlotGroup][MaterialSlotIndex].Material = Material;
+		SetMaterialSlot(MaterialSlotIndex, FMaterialSlot(Material, MaterialSlotGroup));
 	}
 	void SetMaterial(int32 MaterialSlotIndex, TObjectPtr<UMaterialInterface> Material) { SetMaterial(0, MaterialSlotIndex, Material); }
 
@@ -72,12 +97,11 @@ public:
 
 private:
 	int32 RemapBaseMaterialIndex(int32 MaterialIndex, int32 NumMaterialSlots);
-	void FinalizeMaterialSlots(
-		const TArray<FName>& PreviousNames,
+	template <typename TMaterial>
+	TArray<FMaterialSlot> FinalizeMaterialSlots(
+		const TArray<TMaterial>& PreviousMaterials,
 		FNaniteAssemblyData& InOutData,
-		FMeshDescription& InOutMeshDescription,
-		TArray<FMaterialSlot>& OutMaterialSlots,
-		TArray<FName>& OutSlotNames
+		FMeshDescription& InOutMeshDescription
 	);
 
 private:

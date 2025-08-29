@@ -34,11 +34,11 @@ void FNaniteAssemblyDataBuilder::Reset()
 	BaseMeshMaterialRemap.Reset();
 }
 
-int32 FNaniteAssemblyDataBuilder::AddPart(const FSoftObjectPath& StaticMeshPath, int32 MaterialSlotGroup)
+int32 FNaniteAssemblyDataBuilder::AddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup)
 {
 	int32 NewPartIndex = AssemblyData.Parts.Num();
 	FNaniteAssemblyPart& Part = AssemblyData.Parts.Emplace_GetRef();
-	Part.MeshObjectPath = StaticMeshPath;
+	Part.MeshObjectPath = MeshPath;
 
 	PartMaterialSlotGroups.Add(MaterialSlotGroup);
 	check(PartMaterialSlotGroups.Num() == AssemblyData.Parts.Num());
@@ -46,24 +46,31 @@ int32 FNaniteAssemblyDataBuilder::AddPart(const FSoftObjectPath& StaticMeshPath,
 	return NewPartIndex;
 }
 
-int32 FNaniteAssemblyDataBuilder::FindPart(const FSoftObjectPath& StaticMeshPath)
+int32 FNaniteAssemblyDataBuilder::FindPart(const FSoftObjectPath& MeshPath)
 {
 	return AssemblyData.Parts.IndexOfByPredicate(
-		[&StaticMeshPath](const FNaniteAssemblyPart& Part)
+		[&MeshPath](const FNaniteAssemblyPart& Part)
 		{
-			return Part.MeshObjectPath == StaticMeshPath;
+			return Part.MeshObjectPath == MeshPath;
 		}
 	);
 }
 
-int32 FNaniteAssemblyDataBuilder::FindOrAddPart(const FSoftObjectPath& StaticMeshPath, int32 MaterialSlotGroup)
+int32 FNaniteAssemblyDataBuilder::FindOrAddPart(const FSoftObjectPath& MeshPath, int32 MaterialSlotGroup, bool& bOutNewPart)
 {
-	int32 PartIndex = FindPart(StaticMeshPath);
-	if (PartIndex == INDEX_NONE)
+	for (int32 i = 0; i < AssemblyData.Parts.Num(); ++i)
 	{
-		PartIndex = AddPart(StaticMeshPath, MaterialSlotGroup);
-	}	
-	return PartIndex;
+		check(PartMaterialSlotGroups.IsValidIndex(i));
+		if (AssemblyData.Parts[i].MeshObjectPath == MeshPath &&
+			PartMaterialSlotGroups[i] == MaterialSlotGroup)
+		{
+			bOutNewPart = false;
+			return i;
+		}
+	}
+	
+	bOutNewPart = true;
+	return AddPart(MeshPath, MaterialSlotGroup);
 }
 
 int32 FNaniteAssemblyDataBuilder::AddNode(
@@ -125,6 +132,7 @@ void FNaniteAssemblyDataBuilder::RemapPartMaterial(int32 PartIndex, int32 LocalM
 	check(AssemblyData.Parts.IsValidIndex(PartIndex));
 	check(PartMaterialSlotGroups.IsValidIndex(PartIndex));
 	check(LocalMaterialIndex >= 0);
+	check(MaterialSlotGroups.IsValidIndex(PartMaterialSlotGroups[PartIndex]));
 	check(MaterialSlotGroups[PartMaterialSlotGroups[PartIndex]].IsValidIndex(MaterialIndex));
 
 	AddMaterialRemap(AssemblyData.Parts[PartIndex].MaterialRemap, LocalMaterialIndex, MaterialIndex);
@@ -175,19 +183,16 @@ bool FNaniteAssemblyDataBuilder::ApplyToStaticMesh(
 	{
 		// Determine the final material slots
 		TArray<FStaticMaterial>& StaticMaterials = TargetMesh.GetStaticMaterials();
-		TArray<FName> PreviousNames;
-		for (const FStaticMaterial& Material : StaticMaterials)
-			PreviousNames.Add(Material.ImportedMaterialSlotName);
-		TArray<FMaterialSlot> MaterialSlots;
-		TArray<FName> SlotNames;
-		FinalizeMaterialSlots(PreviousNames, TargetAssemblyData, *MeshDescription, MaterialSlots, SlotNames);
+		TArray<FMaterialSlot> MaterialSlots = FinalizeMaterialSlots(
+			StaticMaterials,
+			TargetAssemblyData,
+			*MeshDescription
+		);
 
 		StaticMaterials.Empty(MaterialSlots.Num());
-		for (int32 i = 0; i < MaterialSlots.Num(); ++i)
+		for (const auto& Slot : MaterialSlots)
 		{
-			UMaterialInterface* Material = MaterialSlots[i].Material.Get();
-			const FName SlotName = SlotNames[i];
-			StaticMaterials.Emplace(Material, SlotName, SlotName);
+			StaticMaterials.Emplace(Slot.Material.Get(), Slot.Name, Slot.Name);
 		}
 	}
 
@@ -252,20 +257,17 @@ bool FNaniteAssemblyDataBuilder::ApplyToSkeletalMesh(
 	TargetAssemblyData = AssemblyData;
 
 	{
-		TArray<FName> PreviousNames;
-		for (const FSkeletalMaterial& Material : TargetMesh.GetMaterials())
-			PreviousNames.Add(Material.ImportedMaterialSlotName);
-		TArray<FMaterialSlot> MaterialSlots;
-		TArray<FName> SlotNames;
-		FinalizeMaterialSlots(PreviousNames, TargetAssemblyData, *MeshDescription, MaterialSlots, SlotNames);
+		TArray<FMaterialSlot> MaterialSlots = FinalizeMaterialSlots(
+			TargetMesh.GetMaterials(),
+			TargetAssemblyData,
+			*MeshDescription
+		);
 
 		TArray<FSkeletalMaterial> SkeletalMaterials;
 		SkeletalMaterials.Reserve(MaterialSlots.Num());
-		for (int32 i = 0; i < MaterialSlots.Num(); ++i)
+		for (const auto& Slot : MaterialSlots)
 		{
-			UMaterialInterface* Material = MaterialSlots[i].Material.Get();
-			const FName SlotName = SlotNames[i];
-			SkeletalMaterials.Emplace(Material, SlotName, SlotName);
+			SkeletalMaterials.Emplace(Slot.Material.Get(), Slot.Name, Slot.Name);
 		}
 		TargetMesh.SetMaterials(SkeletalMaterials);
 	}
@@ -302,7 +304,10 @@ bool FNaniteAssemblyDataBuilder::ApplyToSkeletalMesh(
 			if (!LOD0Model.Sections.FindByPredicate([i] (const auto& S) { return S.MaterialIndex == i; }))
 			{
 				LOD0Model.Sections.AddDefaulted_GetRef().MaterialIndex = i;
-				LOD0Info->LODMaterialMap.Add(i);
+				if (!LOD0Info->LODMaterialMap.IsEmpty())
+				{
+					LOD0Info->LODMaterialMap.Add(i);
+				}
 			}
 		}
 	}
@@ -331,14 +336,14 @@ int32 FNaniteAssemblyDataBuilder::RemapBaseMaterialIndex(int32 MaterialIndex, in
 	return MaterialIndex;
 }
 
-void FNaniteAssemblyDataBuilder::FinalizeMaterialSlots(
-	const TArray<FName>& PreviousNames,
+template <typename TMaterial>
+TArray<FNaniteAssemblyDataBuilder::FMaterialSlot> FNaniteAssemblyDataBuilder::FinalizeMaterialSlots(
+	const TArray<TMaterial>& PreviousMaterials,
 	FNaniteAssemblyData& InOutData,
-	FMeshDescription& InOutMeshDescription,
-	TArray<FMaterialSlot>& OutMaterialSlots,
-	TArray<FName>& OutSlotNames
+	FMeshDescription& InOutMeshDescription
 )
 {
+	TArray<FMaterialSlot> MaterialSlots;
 	FStaticMeshAttributes Attributes(InOutMeshDescription);
 	TPolygonGroupAttributesRef<FName> MaterialSlotNamesAttr = Attributes.GetPolygonGroupMaterialSlotNames();
 
@@ -347,8 +352,8 @@ void FNaniteAssemblyDataBuilder::FinalizeMaterialSlots(
 		MaterialSlotGroupOffsets.Reserve(MaterialSlotGroups.Num());
 		for (auto& MaterialSlotGroup : MaterialSlotGroups)
 		{
-			MaterialSlotGroupOffsets.Add(OutMaterialSlots.Num());
-			OutMaterialSlots.Append(MaterialSlotGroup);
+			MaterialSlotGroupOffsets.Add(MaterialSlots.Num());
+			MaterialSlots.Append(MaterialSlotGroup);
 		}
 
 		// Offset the remap tables of every part that was not using the default material slot group
@@ -366,44 +371,49 @@ void FNaniteAssemblyDataBuilder::FinalizeMaterialSlots(
 		}
 
 		// Ensure we have at least one material slot
-		if (OutMaterialSlots.IsEmpty())
-			OutMaterialSlots.AddDefaulted();
+		if (MaterialSlots.IsEmpty())
+			MaterialSlots.AddDefaulted();
 	}
 
-	// Determine slot names based on material assignments, guaranteeing uniqueness
-	for (const FMaterialSlot& Slot : OutMaterialSlots)
+	// Determine final slot names, guaranteeing uniqueness
+	for (int32 SlotIndex = 1; SlotIndex < MaterialSlots.Num(); ++SlotIndex)
 	{
-		FName SlotName = Slot.Material.GetFName();
-		int32 MaxNumber = SlotName.GetNumber();
+		FMaterialSlot& Slot = MaterialSlots[SlotIndex];
+		int32 MaxNumber = Slot.Name.GetNumber();
 		bool bChangeNumber = false;
-		for (const FName Existing : OutSlotNames)
+		for (int32 i = 0; i < SlotIndex; ++i)
 		{
-			if (SlotName.GetComparisonIndex() == Existing.GetComparisonIndex())
+			const FName Existing = MaterialSlots[i].Name;
+			if (Slot.Name.GetComparisonIndex() == Existing.GetComparisonIndex())
 			{
-				bChangeNumber |= Existing == SlotName;
+				bChangeNumber |= Existing == Slot.Name;
 				MaxNumber = FMath::Max(MaxNumber, Existing.GetNumber());
 			}
 		}
 
 		if (bChangeNumber)
 		{
-			SlotName.SetNumber(MaxNumber + 1);
+			Slot.Name.SetNumber(MaxNumber + 1);
 		}
-		OutSlotNames.Add(SlotName);
 	}
 
 	// Rename all existing polygon group import names
-	const int32 NumMaterialSlots = OutMaterialSlots.Num();
-	TBitArray<> HandledSlots(false, OutMaterialSlots.Num());
+	const int32 NumMaterialSlots = MaterialSlots.Num();
+	TBitArray<> HandledSlots(false, MaterialSlots.Num());
 	for (FPolygonGroupID PolyGroupID : InOutMeshDescription.PolygonGroups().GetElementIDs())
 	{
 		const FName PreviousName = MaterialSlotNamesAttr.Get(PolyGroupID);
-		int32 MaterialSlotIndex = PreviousNames.IndexOfByKey(PreviousName);
-		if (MaterialSlotIndex != INDEX_NONE)
+		int32 SlotIndex = PreviousMaterials.IndexOfByPredicate(
+			[PreviousName] (const auto& PreviousMaterial)
+			{
+				return PreviousMaterial.ImportedMaterialSlotName == PreviousName;
+			}
+		);
+		if (SlotIndex != INDEX_NONE)
 		{
-			MaterialSlotIndex = RemapBaseMaterialIndex(MaterialSlotIndex, NumMaterialSlots);
-			MaterialSlotNamesAttr.Set(PolyGroupID, OutSlotNames[MaterialSlotIndex]);
-			HandledSlots[MaterialSlotIndex] = true;
+			SlotIndex = RemapBaseMaterialIndex(SlotIndex, NumMaterialSlots);
+			MaterialSlotNamesAttr.Set(PolyGroupID, MaterialSlots[SlotIndex].Name);
+			HandledSlots[SlotIndex] = true;
 		}
 	}
 
@@ -419,7 +429,7 @@ void FNaniteAssemblyDataBuilder::FinalizeMaterialSlots(
 			InOutMeshDescription.ReserveNewPolygonGroups(1);
 
 			const FPolygonGroupID PolyGroup = InOutMeshDescription.CreatePolygonGroup();
-			MaterialSlotNamesAttr.Set(PolyGroup, OutSlotNames[SlotIndex]);
+			MaterialSlotNamesAttr.Set(PolyGroup, MaterialSlots[SlotIndex].Name);
 
 			const FVertexID Verts[] =
 			{
@@ -441,6 +451,8 @@ void FNaniteAssemblyDataBuilder::FinalizeMaterialSlots(
 			VertexPositions.Set(Verts[2], FVector3f::Zero());
 		}
 	}
+
+	return MaterialSlots;
 }
 
 #endif // WITH_EDITOR
