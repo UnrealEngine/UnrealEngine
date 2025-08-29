@@ -71,7 +71,7 @@ void FAudioSolveOverridesPropertyTypeCustomization::CustomizeChildren(TSharedRef
 		EAudioDrivenAnimationMood::Confusion
 	}};
 	
-	TArray<MoodGroup> EnumGroups = {AutoDetect, Neutral, Happiness, Sadness, Anger, Surprise, Fear};
+	TArray<MoodGroup> EnumGroups = {AutoDetect, Neutral, Happiness, Sadness, Disgust, Anger, Surprise, Fear};
 
 	EAudioDrivenAnimationMood InitialMood = EAudioDrivenAnimationMood::AutoDetect;
 	uint8 MoodPropertyValue;
