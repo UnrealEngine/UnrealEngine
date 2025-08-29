@@ -144,7 +144,7 @@ private:
 	/**
 	 * Extract from the given Customizable Object Instance the generated skeletal meshes for each one of the components the instance has.
 	 * @param Instance The COI we want to get the data from
-	 * @return An array of pairs where the key represents the name of the component and the value the skeletal mesh on that component.
+	 * @return An array of structures composed by the component name and the skeletal mesh generated for said component..
 	 */
 	TArray<FMutableGeneratedResource> GetInstanceGeneratedMeshes(const UCustomizableObjectInstance& Instance) const;
 };

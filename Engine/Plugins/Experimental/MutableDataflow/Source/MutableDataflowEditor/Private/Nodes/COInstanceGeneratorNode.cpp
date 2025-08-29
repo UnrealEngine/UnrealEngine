@@ -156,6 +156,14 @@ void FCOInstanceGeneratorNode::RequestCompilation(UE::Dataflow::FContext& Contex
 	{
 		FCOInstanceGeneratorNode* HostNode = static_cast<FCOInstanceGeneratorNode*>(&This.Get());
 		check(HostNode);
+
+		// Early out if the request failed
+		if (CallbackParams.bRequestFailed || CallbackParams.bErrors)
+		{
+			// Tell the system it is ok to generate resources again
+			HostNode->bIsGeneratingResources = false;
+			return;
+		}
 			
 		// First generate the instance
 		HostNode->CustomizableObjectInstance = HostNode->CustomizableObject->CreateInstance();
@@ -173,7 +181,7 @@ void FCOInstanceGeneratorNode::RequestCompilation(UE::Dataflow::FContext& Contex
 	CompilationParams.bAsync = true;
 	CompilationParams.CallbackNative = CompilationDelegate;
 	
-	// todo: Expose compilation errors and warnings to the Dataflow context
+	// todo: UE-313428 Expose compilation errors and warnings to the Dataflow context
 	CustomizableObject->Compile(CompilationParams);
 
 	// Prevent the scheduling or more compilations while the generation of resources is in process
