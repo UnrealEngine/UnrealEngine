@@ -1723,7 +1723,7 @@ void ReadbackVolumetricLightmapDataLayerFromGPU(FRHICommandListImmediate& RHICmd
 		FRHITextureCreateDesc::Create2D(TEXT("VolumetricLightmapDataLayerReadback"), Layer.Texture->GetSizeX(), Layer.Texture->GetSizeY(), Layer.Texture->GetFormat())
 		.SetFlags(ETextureCreateFlags::CPUReadback | ETextureCreateFlags::HideInVisualizeTexture);
 
-	FTextureRHIRef StagingTexture2DSlice = RHICreateTexture(StagingDesc);
+	FTextureRHIRef StagingTexture2DSlice = RHICmdList.CreateTexture(StagingDesc);
 	FGPUFenceRHIRef Fence = RHICreateGPUFence(TEXT("VolumetricLightmapDataLayerReadback"));
 
 	check(Dimensions.Z == Layer.Texture->GetSizeZ());

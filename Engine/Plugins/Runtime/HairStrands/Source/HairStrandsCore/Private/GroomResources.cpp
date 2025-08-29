@@ -838,7 +838,7 @@ OwnerName(InOwnerName)
 {
 }
 
-void FHairCommonResource::InitRHI(FRHICommandListBase&)
+void FHairCommonResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// 1. If the resource is Updated (ReleaseRHI, IniRHI), reset its loaded data counter
 	if (!bIsInitialized)
@@ -859,8 +859,7 @@ void FHairCommonResource::InitRHI(FRHICommandListBase&)
 	// 4. Allocate the resource, and update the data
 	if (bUseRenderGraph)
 	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		FRDGBuilder GraphBuilder(RHICmdList);
+		FRDGBuilder GraphBuilder(RHICmdList.GetAsImmediate());
 		InternalAllocate(GraphBuilder, HAIR_MAX_NUM_CURVE_PER_GROUP, HAIR_MAX_NUM_POINT_PER_GROUP);
 		GraphBuilder.Execute();
 	}

@@ -463,7 +463,7 @@ void FAndroidMediaPlayer::SetGuid(const FGuid& Guid)
 // ==============================================================
 // Used by TickFetch
 
-static void ConditionalInitializeVideoTexture_RenderThread(TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> JavaMediaPlayerPtr, FGuid PlayerGuid)
+static void ConditionalInitializeVideoTexture_RenderThread(FRHICommandListBase& RHICmdList, TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> JavaMediaPlayerPtr, FGuid PlayerGuid)
 {
 	auto PinnedJavaMediaPlayer = JavaMediaPlayerPtr.Pin();
 
@@ -480,12 +480,12 @@ static void ConditionalInitializeVideoTexture_RenderThread(TWeakPtr<FJavaAndroid
 			.SetFlags(ETextureCreateFlags::External)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		VideoTexture = RHICreateTexture(Desc);
+		VideoTexture = RHICmdList.CreateTexture(Desc);
 		PinnedJavaMediaPlayer->SetVideoTexture(VideoTexture);
 
 		if (VideoTexture == nullptr)
 		{
-			UE_LOG(LogAndroidMedia, Warning, TEXT("RHICreateTexture failed!"));
+			UE_LOG(LogAndroidMedia, Warning, TEXT("CreateTexture failed!"));
 			return;
 		}
 
@@ -552,15 +552,15 @@ struct FRHICommandUpdateExternalMediaSample final : public FRHICommand<FRHIComma
 	}
 };
 
-static void ConditionalInitializeVideoSample_RenderThread(TSharedRef<FAndroidMediaTextureSample, ESPMode::ThreadSafe> VideoSample)
+static void ConditionalInitializeVideoSample_RenderThread(FRHICommandListBase& RHICmdList, TSharedRef<FAndroidMediaTextureSample, ESPMode::ThreadSafe> VideoSample)
 {
 	if (VideoSample->GetTexture() == nullptr || VideoSample->GetTexture()->GetSizeXY() != VideoSample->GetOutputDim())
 	{
-		VideoSample->InitializeTexture(FTimespan::Zero());
+		VideoSample->InitializeTexture(RHICmdList, FTimespan::Zero());
 	}
 }
 
-static void DoUpdateTextureMediaSampleExecute(TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> JavaMediaPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr,
+static void DoUpdateTextureMediaSampleExecute(FRHICommandListBase& RHICmdList, TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> JavaMediaPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr,
 	TSharedRef<FAndroidMediaTextureSample, ESPMode::ThreadSafe> VideoSample)
 {
 	auto PinnedJavaMediaPlayer = JavaMediaPlayerPtr.Pin();
@@ -575,7 +575,7 @@ static void DoUpdateTextureMediaSampleExecute(TWeakPtr<FJavaAndroidMediaPlayer, 
 	const FTimespan Time = FTimespan::FromMilliseconds(CurrentFramePosition);
 
 	// write frame into texture
-	FRHITexture* Texture = VideoSample->InitializeTexture(Time);
+	FRHITexture* Texture = VideoSample->InitializeTexture(RHICmdList, Time);
 
 	if (Texture != nullptr)
 	{
@@ -602,10 +602,10 @@ struct FRHICommandUpdateTextureMediaSample final : public FRHICommand<FRHIComman
 		, VideoSample(InVideoSample)
 	{
 	}
-	void Execute(FRHICommandListBase& CmdList)
+	void Execute(FRHICommandListBase& RHICmdList)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateTextureMediaSample_Execute);
-		DoUpdateTextureMediaSampleExecute(JavaMediaPlayerPtr, SamplesPtr, VideoSample);
+		DoUpdateTextureMediaSampleExecute(RHICmdList, JavaMediaPlayerPtr, SamplesPtr, VideoSample);
 	}
 };
 
@@ -802,7 +802,7 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 			ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
 				[Params](FRHICommandListImmediate& RHICmdList)
 				{
-					ConditionalInitializeVideoTexture_RenderThread(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
+					ConditionalInitializeVideoTexture_RenderThread(RHICmdList, Params.JavaMediaPlayerPtr, Params.PlayerGuid);
 					if (IsRunningRHIInSeparateThread())
 					{
 						new (RHICmdList.AllocCommand<FRHICommandUpdateExternalMediaSample>()) FRHICommandUpdateExternalMediaSample(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
@@ -888,14 +888,14 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 		ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
 			[Params](FRHICommandListImmediate& RHICmdList)
 			{
-				ConditionalInitializeVideoSample_RenderThread(Params.VideoSample);
+				ConditionalInitializeVideoSample_RenderThread(RHICmdList, Params.VideoSample);
 				if (IsRunningRHIInSeparateThread())
 				{
 					new (RHICmdList.AllocCommand<FRHICommandUpdateTextureMediaSample>()) FRHICommandUpdateTextureMediaSample(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
 				}
 				else
 				{
-					DoUpdateTextureMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
+					DoUpdateTextureMediaSampleExecute(RHICmdList, Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
 				}
 			});
 	}

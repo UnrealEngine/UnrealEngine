@@ -131,7 +131,7 @@ FAutoConsoleVariableRef CVarSkylightCubemapMaxResolution(
 
 constexpr EPixelFormat SKYLIGHT_CUBEMAP_FORMAT = PF_FloatRGBA;
 
-void FSkyTextureCubeResource::InitRHI(FRHICommandListBase&)
+void FSkyTextureCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (GetFeatureLevel() >= ERHIFeatureLevel::SM5 || GSupportsRenderTargetFormat_PF_FloatRGBA)
 	{
@@ -141,7 +141,7 @@ void FSkyTextureCubeResource::InitRHI(FRHICommandListBase&)
 			FRHITextureCreateDesc::CreateCube(TEXT("SkyTextureCube"), Size, Format)
 			.SetNumMips(NumMips);
 
-		TextureCubeRHI = RHICreateTexture(Desc);
+		TextureCubeRHI = RHICmdList.CreateTexture(Desc);
 		TextureRHI = TextureCubeRHI;
 
 		// Create the sampler state RHI resource.

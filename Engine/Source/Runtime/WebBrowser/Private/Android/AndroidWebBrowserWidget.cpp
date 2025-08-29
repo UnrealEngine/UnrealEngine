@@ -377,12 +377,12 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 							FRHITextureCreateDesc::Create2D(TEXT("VideoTexture"), LocalSize, PF_R8G8B8A8)
 							.SetFlags(ETextureCreateFlags::External);
 
-						VideoTexture = RHICreateTexture(Desc);
+						VideoTexture = RHICmdList.CreateTexture(Desc);
 						PinnedJavaWebBrowser->SetVideoTexture(VideoTexture);
 
 						if (VideoTexture == nullptr)
 						{
-							UE_LOG(LogAndroid, Warning, TEXT("RHICreateTexture failed!"));
+							UE_LOG(LogAndroid, Warning, TEXT("CreateTexture failed!"));
 							return;
 						}
 
@@ -446,7 +446,7 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 					}
 
 					// write frame into texture
-					FRHITexture* Texture = Params.NewTextureSamplePtr->InitializeTexture();
+					FRHITexture* Texture = Params.NewTextureSamplePtr->InitializeTexture(RHICmdList);
 
 					if (Texture != nullptr)
 					{

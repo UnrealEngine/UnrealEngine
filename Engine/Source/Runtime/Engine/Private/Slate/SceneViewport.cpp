@@ -2146,7 +2146,7 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 					.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 					.SetInitialState(ERHIAccess::SRVMask);
 
-				RTRHI = SRVRHI = RHICreateTexture(Desc);
+				RTRHI = SRVRHI = RHICmdList.CreateTexture(Desc);
 			}
 			BufferedRenderTargetsRHI[i] = RTRHI;
 			BufferedShaderResourceTexturesRHI[i] = SRVRHI;

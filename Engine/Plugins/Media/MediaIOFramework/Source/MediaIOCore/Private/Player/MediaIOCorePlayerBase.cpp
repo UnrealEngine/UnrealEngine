@@ -789,7 +789,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 					.SetFlags(CreateFlags | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 					.SetInitialState(ERHIAccess::SRVMask);
 
-				RHITexture = RHICreateTexture(CreateDesc);
+				RHITexture = CommandList.CreateTexture(CreateDesc);
 
 				UE_LOG(LogMediaIOCore, Verbose, TEXT("Registering texture %u"), reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 

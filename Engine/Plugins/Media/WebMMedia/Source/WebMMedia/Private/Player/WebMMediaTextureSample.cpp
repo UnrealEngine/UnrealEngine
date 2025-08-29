@@ -16,7 +16,7 @@ void FWebMMediaTextureSample::Initialize(FIntPoint InDisplaySize, FIntPoint InTo
 	Duration = InDuration;
 }
 
-void FWebMMediaTextureSample::CreateTexture()
+void FWebMMediaTextureSample::CreateTexture(FRHICommandListBase& RHICmdList)
 {
 	check(IsInRenderingThread());
 
@@ -27,7 +27,7 @@ void FWebMMediaTextureSample::CreateTexture()
 		.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 		.SetInitialState(ERHIAccess::SRVMask);
 
-	Texture = RHICreateTexture(Desc);
+	Texture = RHICmdList.CreateTexture(Desc);
 }
 
 const void* FWebMMediaTextureSample::GetBuffer()

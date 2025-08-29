@@ -23,7 +23,7 @@ void IssueScalableLongGPUTask(FRHICommandListImmediate& RHICmdList, int32 NumIte
 		FRHITextureCreateDesc::Create2D(TEXT("LongTaskRenderTarget"), 1920, 1080, PF_B8G8R8A8)
 		.SetFlags(ETextureCreateFlags::RenderTargetable);
 
-	FTextureRHIRef LongTaskRenderTarget = RHICreateTexture(Desc);
+	FTextureRHIRef LongTaskRenderTarget = RHICmdList.CreateTexture(Desc);
 
 	FRHIRenderPassInfo RPInfo(LongTaskRenderTarget, ERenderTargetActions::DontLoad_Store);
 	RHICmdList.Transition(FRHITransitionInfo(LongTaskRenderTarget, ERHIAccess::Unknown, ERHIAccess::RTV));

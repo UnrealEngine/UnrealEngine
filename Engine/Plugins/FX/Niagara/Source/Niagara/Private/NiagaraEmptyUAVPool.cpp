@@ -89,7 +89,7 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 					FRHITextureCreateDesc::Create2D(ResourceName, 1, 1, Format)
 					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-				NewUAV.Texture = RHICreateTexture(Desc);
+				NewUAV.Texture = RHICmdList.CreateTexture(Desc);
 				NewUAV.UAV = RHICmdList.CreateUnorderedAccessView(NewUAV.Texture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(NewUAV.Texture));
 				break;
 			}
@@ -100,7 +100,7 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 					FRHITextureCreateDesc::Create2DArray(ResourceName, 1, 1, 1, Format)
 					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-				NewUAV.Texture = RHICreateTexture(Desc);
+				NewUAV.Texture = RHICmdList.CreateTexture(Desc);
 				NewUAV.UAV = RHICmdList.CreateUnorderedAccessView(NewUAV.Texture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(NewUAV.Texture));
 				break;
 			}
@@ -111,7 +111,7 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 					FRHITextureCreateDesc::Create3D(ResourceName, 1, 1, 1, Format)
 					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-				NewUAV.Texture = RHICreateTexture(Desc);
+				NewUAV.Texture = RHICmdList.CreateTexture(Desc);
 				NewUAV.UAV = RHICmdList.CreateUnorderedAccessView(NewUAV.Texture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(NewUAV.Texture));
 				break;
 			}
@@ -122,7 +122,7 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 					FRHITextureCreateDesc::CreateCube(ResourceName, 1, Format)
 					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-				NewUAV.Texture = RHICreateTexture(Desc);
+				NewUAV.Texture = RHICmdList.CreateTexture(Desc);
 				NewUAV.UAV = RHICmdList.CreateUnorderedAccessView(NewUAV.Texture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(NewUAV.Texture));
 				break;
 			}
@@ -134,7 +134,7 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 					FRHITextureCreateDesc::CreateCubeArray(ResourceName, 1, 1, Format)
 					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-				NewUAV.Texture = RHICreateTexture(Desc);
+				NewUAV.Texture = RHICmdList.CreateTexture(Desc);
 				NewUAV.UAV = RHICmdList.CreateUnorderedAccessView(NewUAV.Texture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(NewUAV.Texture));
 				break;
 			}

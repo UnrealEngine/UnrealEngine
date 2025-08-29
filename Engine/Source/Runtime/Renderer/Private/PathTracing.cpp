@@ -2014,7 +2014,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 				FRHITextureCreateDesc::Create2D(TEXT("PathTracer.CloudAccelerationMap"), Resolution, Resolution, CloudAccelerationMapFormat)
 			.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-			PathTracingState->CloudAccelerationMap = CreateRenderTarget(RHICreateTexture(Desc), Desc.DebugName);
+			PathTracingState->CloudAccelerationMap = CreateRenderTarget(GraphBuilder.RHICmdList.CreateTexture(Desc), Desc.DebugName);
 		}
 
 		Params.CloudAccelerationMap = GraphBuilder.RegisterExternalTexture(PathTracingState->CloudAccelerationMap, TEXT("PathTracer.CloudAccelerationMap"));

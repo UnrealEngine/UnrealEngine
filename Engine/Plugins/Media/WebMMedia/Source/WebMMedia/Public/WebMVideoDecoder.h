@@ -45,9 +45,9 @@ private:
 	bool bTexturesCreated;
 	bool bIsInitialized;
 
-	void ConvertYUVToRGBAndSubmit(const FConvertParams& Params);
+	void ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& RHICmdList, const FConvertParams& Params);
 	void DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
-	void CreateTextures(const vpx_image_t* Image);
+	void CreateTextures(FRHICommandListBase& RHICmdList, const vpx_image_t* Image);
 	void Close();
 };
 

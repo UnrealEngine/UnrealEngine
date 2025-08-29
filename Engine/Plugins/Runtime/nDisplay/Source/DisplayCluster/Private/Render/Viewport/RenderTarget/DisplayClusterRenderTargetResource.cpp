@@ -16,18 +16,18 @@ FDisplayClusterViewportTextureResource::FDisplayClusterViewportTextureResource(c
 	bGreyScaleFormat = false;
 }
 
-void FDisplayClusterViewportTextureResource::InitRHI(FRHICommandListBase&)
+void FDisplayClusterViewportTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	FTextureRHIRef NewTextureRHI;
 
 	if (GetResourceSettings().GetNumMips() > 1)
 	{
 		FTextureRHIRef DummyTextureRHI;
-		ImplInitDynamicRHI_RenderTargetResource2D(NewTextureRHI, DummyTextureRHI);
+		ImplInitDynamicRHI_RenderTargetResource2D(RHICmdList, NewTextureRHI, DummyTextureRHI);
 	}
 	else
 	{
-		ImplInitDynamicRHI_TextureResource2D(NewTextureRHI);
+		ImplInitDynamicRHI_TextureResource2D(RHICmdList, NewTextureRHI);
 	}
 
 	TextureRHI = (FTextureRHIRef&)NewTextureRHI;
@@ -36,11 +36,11 @@ void FDisplayClusterViewportTextureResource::InitRHI(FRHICommandListBase&)
 ////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportRenderTargetResource
 ////////////////////////////////////////////////////////////////////////
-void FDisplayClusterViewportRenderTargetResource::InitRHI(FRHICommandListBase&)
+void FDisplayClusterViewportRenderTargetResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// Create RTT and shader resources
 	FTextureRHIRef NewTextureRHI;
-	ImplInitDynamicRHI_RenderTargetResource2D(RenderTargetTextureRHI, NewTextureRHI);
+	ImplInitDynamicRHI_RenderTargetResource2D(RHICmdList, RenderTargetTextureRHI, NewTextureRHI);
 	TextureRHI = (FTextureRHIRef&)NewTextureRHI;
 
 	// Create the sampler state RHI resource.

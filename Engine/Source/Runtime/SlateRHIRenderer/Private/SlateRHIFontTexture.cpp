@@ -12,7 +12,7 @@ FSlateFontTextureRHIResource::FSlateFontTextureRHIResource(uint32 InWidth, uint3
 {
 }
 
-void FSlateFontTextureRHIResource::InitRHI(FRHICommandListBase&)
+void FSlateFontTextureRHIResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	check( IsInRenderingThread() );
 
@@ -42,7 +42,7 @@ void FSlateFontTextureRHIResource::InitRHI(FRHICommandListBase&)
 				break;
 		}
 
-		ShaderResource = RHICreateTexture(Desc);
+		ShaderResource = RHICmdList.CreateTexture(Desc);
 
 		check( IsValidRef( ShaderResource ) );
 

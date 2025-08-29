@@ -1017,10 +1017,10 @@ public:
 	TArray<TUniquePtr<FStagingTexturePoolEntry>> StagingTexturePool;
 	TArray<TUniquePtr<FStagingBufferPoolEntry>> StagingBufferPool;
 
-	void CreateStagingTexture(const FRHITextureCreateDesc& Desc, FTextureRHIRef* Texture)
+	void CreateStagingTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& Desc, FTextureRHIRef* Texture)
 	{
 		check(IsInRenderingThread());
-		(*Texture) = RHICreateTexture(Desc);
+		(*Texture) = RHICmdList.CreateTexture(Desc);
 		(*Texture)->DisableLifetimeExtension();
 	}
 
@@ -1084,7 +1084,7 @@ public:
 			}
 		}
 
-		CreateStagingTexture(Desc, /* out */ Texture);
+		CreateStagingTexture(RHICmdList, Desc, /* out */ Texture);
 
 		FStagingTexturePoolEntry* NewEntry = new FStagingTexturePoolEntry;
 		NewEntry->Status = Access == ERHIAccess::CopyDest ? FStagingResourceStatus::Rendering : FStagingResourceStatus::RenderingIntermediaryOnly;
@@ -1178,7 +1178,7 @@ public:
 					}
 					else
 					{
-						CreateStagingTexture(Desc, /* out */ &StagingSrcTextureRef);
+						CreateStagingTexture(RHICmdList, Desc, /* out */ &StagingSrcTextureRef);
 
 						RHICmdList.Transition(FRHITransitionInfo(StagingSrcTextureRef, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 						StagingOutput = CreateUAVNoLifetimeExtension(RHICmdList, StagingSrcTextureRef, /* MipLevel = */ 0);
@@ -1218,7 +1218,7 @@ public:
 				}
 				else
 				{
-					CreateStagingTexture(Desc, /* out */ &StagingTexture);
+					CreateStagingTexture(RHICmdList, Desc, /* out */ &StagingTexture);
 					RHICmdList.Transition(FRHITransitionInfo(StagingTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest));
 				}
 

@@ -103,7 +103,7 @@ public:
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc(*DebugName, Dimension)
+		FRHITextureCreateDesc Desc = FRHITextureCreateDesc(*DebugName, Dimension)
 			.SetExtent(1, 1)
 			.SetDepth(1)
 			.SetArraySize(1)
@@ -112,36 +112,27 @@ public:
 
 		// Create a 1x1 texture.
 
-		uint32 Stride;
 		switch (Dimension)
 		{
 			case ETextureDimension::Texture2D:
-			{
-				Texture = RHICreateTexture(Desc);
-				void* Pixels = RHILockTexture2D(Texture, 0, RLM_WriteOnly, Stride, false);
-				FMemory::Memset(Pixels, 0, Stride);
-				RHIUnlockTexture2D(Texture, 0, 0, false);
-				break;
-			}
-
 			case ETextureDimension::Texture2DArray:
 			{
-				Texture = RHICreateTexture(Desc);
-				void* Pixels = RHILockTexture2DArray(Texture, 0, 0, RLM_WriteOnly, Stride, false);
-				FMemory::Memset(Pixels, 0, Stride);
-				RHIUnlockTexture2DArray(Texture, 0, 0, false);
+				FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc.SetInitActionInitializer());
+				FRHITextureSubresourceInitializer Subresource = Initializer.GetSubresource(FRHITextureInitializer::FSubresourceIndex());
+				FMemory::Memzero(Subresource.Data, Subresource.Size);
+				Texture = Initializer.Finalize();
 				break;
 			}
 
 			case ETextureDimension::Texture3D:
 			{
-				FTextureRHIRef Texture3D = RHICreateTexture(Desc);
+				FTextureRHIRef Texture3D = RHICmdList.CreateTexture(Desc);
 				Texture = Texture3D;
 
 				const FPixelFormatInfo& Info = GPixelFormats[PixelFormat];
 				TArray<uint8, TInlineAllocator<16>> Data;
 				Data.AddZeroed(Info.BlockBytes);
-				RHIUpdateTexture3D(Texture3D, 0, FUpdateTextureRegion3D(0, 0, 0, 0, 0, 0, 1, 1, 1), Info.BlockBytes, Info.BlockBytes, Data.GetData());
+				RHICmdList.UpdateTexture3D(Texture3D, 0, FUpdateTextureRegion3D(0, 0, 0, 0, 0, 0, 1, 1, 1), Info.BlockBytes, Info.BlockBytes, Data.GetData());
 				break;
 			}
 

@@ -175,7 +175,7 @@ void FNiagaraGpuComputeDebug::AddAttributeTexture(FRDGBuilder& GraphBuilder, FNi
 			.SetFlags(ETextureCreateFlags::ShaderResource)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		VisualizeEntry->Texture = CreateRenderTarget(RHICreateTexture(NewTextureDesc), TEXT("FNiagaraGpuComputeDebug"));
+		VisualizeEntry->Texture = CreateRenderTarget(GraphBuilder.RHICmdList.CreateTexture(NewTextureDesc), TEXT("FNiagaraGpuComputeDebug"));
 	}
 	check(VisualizeEntry->Texture.IsValid());
 

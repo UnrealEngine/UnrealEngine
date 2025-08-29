@@ -65,7 +65,7 @@ namespace
 
 				FRHITextureCreateDesc StagingTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FTileRenderResources"), TileSize, TileSize, LayerFormats[Layer]);
 				StagingTextureDesc.SetFlags(ETextureCreateFlags::CPUReadback);
-				StagingTextures[Layer] = RHICreateTexture(StagingTextureDesc);
+				StagingTextures[Layer] = RHICmdList.CreateTexture(StagingTextureDesc);
 			}
 
 			Fence = RHICreateGPUFence(TEXT("Runtime Virtual Texture Build"));

@@ -81,7 +81,7 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 // FTextureShareResource
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FTextureShareResource::InitDynamicRHI_D3D12(FTextureRHIRef& OutTextureRHI)
+void FTextureShareResource::InitDynamicRHI_D3D12(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutTextureRHI)
 {
 	switch (ResourceDesc.ResourceType)
 	{
@@ -107,7 +107,7 @@ void FTextureShareResource::InitDynamicRHI_D3D12(FTextureRHIRef& OutTextureRHI)
 		break;
 
 	default:
-		InitDynamicRHI_Default(OutTextureRHI);
+		InitDynamicRHI_Default(RHICmdList, OutTextureRHI);
 		break;
 	}
 }

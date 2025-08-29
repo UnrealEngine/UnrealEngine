@@ -145,7 +145,7 @@ bool IsReflectionCaptureAvailable()
 	return IsStaticLightingAllowed();
 }
 
-void FReflectionEnvironmentCubemapArray::InitRHI(FRHICommandListBase&)
+void FReflectionEnvironmentCubemapArray::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (SupportsTextureCubeArray(GetFeatureLevel()))
 	{
@@ -170,8 +170,6 @@ void FReflectionEnvironmentCubemapArray::InitRHI(FRHICommandListBase&)
 				NumReflectionCaptureMips
 				)
 			);
-
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 		// Allocate TextureCubeArray for the scene's reflection captures
 		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, ReflectionEnvs, TEXT("ReflectionEnvs"));

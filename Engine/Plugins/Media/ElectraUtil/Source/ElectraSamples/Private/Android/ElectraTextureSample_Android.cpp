@@ -543,7 +543,7 @@ bool FElectraTextureSample::Initialize()
 		ENQUEUE_RENDER_COMMAND(InitTextureSample)([WeakThis{ AsWeak() }](FRHICommandListImmediate& RHICmdList) {
 			if (TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> This = WeakThis.Pin())
 			{
-				This->InitializeTexture(This->GetPixelFormat());
+				This->InitializeTexture(RHICmdList, This->GetPixelFormat());
 
 				if (This->Texture)
 				{
@@ -651,7 +651,7 @@ FTextureRHIRef FElectraTextureSample::InitializeTextureOES(AHardwareBuffer* Hard
 		.SetInitialState(ERHIAccess::SRVMask)
 		.SetFlags(ETextureCreateFlags::External);
 
-	return RHICreateTexture(Desc);
+	return RHICmdList.CreateTexture(Desc);
 
 #endif
 
@@ -668,7 +668,7 @@ FTextureRHIRef FElectraTextureSample::InitializeTextureVulkan(AHardwareBuffer* H
 }
 
 
-void FElectraTextureSample::InitializeTexture(EPixelFormat PixelFormat)
+void FElectraTextureSample::InitializeTexture(FRHICommandListBase& RHICmdList, EPixelFormat PixelFormat)
 {
 	check(IsInRenderingThread() || IsInRHIThread());
 
@@ -694,7 +694,7 @@ void FElectraTextureSample::InitializeTexture(EPixelFormat PixelFormat)
 		.SetInitialState(ERHIAccess::SRVMask)
 		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 		.SetFormat(PixelFormat);
-	Texture = RHICreateTexture(Desc);
+	Texture = RHICmdList.CreateTexture(Desc);
 
 	return;
 }

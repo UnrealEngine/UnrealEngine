@@ -62,7 +62,7 @@ void FViewportSurfaceReader::Resize(uint32 Width, uint32 Height)
 				FRHITextureCreateDesc::Create2D(TEXT("FViewportSurfaceReader_ReadbackTexture"), Width, Height, This->PixelFormat)
 				.SetFlags(ETextureCreateFlags::CPUReadback);
 
-			This->ReadbackTexture = RHICreateTexture(Desc);
+			This->ReadbackTexture = RHICmdList.CreateTexture(Desc);
 		});
 }
 

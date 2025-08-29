@@ -137,11 +137,12 @@ public:
 	/**
 	* Initialize the sample with a texture resource.
 	*
+	* @param RHICmdList the command list used to create the texture.
 	* @return The texture resource object that will hold the sample data.
 	* @note This method must be called on the render thread.
 	* @see InitializeBuffer
 	*/
-	FRHITexture* InitializeTexture()
+	FRHITexture* InitializeTexture(FRHICommandListBase& RHICmdList)
 	{
 		check(IsInRenderingThread());
 
@@ -157,7 +158,7 @@ public:
 			.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		Texture = RHICreateTexture(Desc);
+		Texture = RHICmdList.CreateTexture(Desc);
 
 		return Texture;
 	}

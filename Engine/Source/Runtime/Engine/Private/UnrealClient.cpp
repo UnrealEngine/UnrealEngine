@@ -2682,7 +2682,7 @@ FDummyViewport::~FDummyViewport()
 	}
 }
 
-void FDummyViewport::InitRHI(FRHICommandListBase&)
+void FDummyViewport::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	EPixelFormat DummyViewportFormat = bSceneHDREnabled ? GRHIHDRDisplayOutputFormat : PF_A2B10G10R10;
 	const FRHITextureCreateDesc Desc =
@@ -2692,7 +2692,7 @@ void FDummyViewport::InitRHI(FRHICommandListBase&)
 		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 		.SetInitialState(ERHIAccess::SRVMask);
 
-	RenderTargetTextureRHI = RHICreateTexture(Desc);
+	RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 }
 
 EDisplayColorGamut FDummyViewport::GetDisplayColorGamut() const

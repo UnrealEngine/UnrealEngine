@@ -99,7 +99,7 @@ public:
 		);
 		SamplerStateRHI = GetOrCreateSamplerState(SamplerStateInitializer);
 
-		RenderTargetTextureRHI = TextureRHI = RHICreateTexture(Desc);
+		RenderTargetTextureRHI = TextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
 	virtual uint32 GetSizeX() const

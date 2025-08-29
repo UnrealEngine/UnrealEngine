@@ -145,7 +145,7 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>
 				ENQUEUE_RENDER_COMMAND(WebMMediaPlayerCreateTextures)(
 					[Self, Image](FRHICommandListImmediate& RHICmdList)
 					{
-						Self->CreateTextures(Image);
+						Self->CreateTextures(RHICmdList, Image);
 					});
 			}
 
@@ -159,13 +159,13 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>
 			ENQUEUE_RENDER_COMMAND(WebMMediaPlayerConvertYUVToRGB)(
 				[Self, Params](FRHICommandListImmediate& RHICmdList)
 				{
-					Self->ConvertYUVToRGBAndSubmit(Params);
+					Self->ConvertYUVToRGBAndSubmit(RHICmdList, Params);
 				});
 		}
 	}
 }
 
-void FWebMVideoDecoder::CreateTextures(const vpx_image_t* Image)
+void FWebMVideoDecoder::CreateTextures(FRHICommandListBase& RHICmdList, const vpx_image_t* Image)
 {
 	const FRHITextureCreateDesc DecodedYDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedY"), Image->stride[0], Image->d_h, PF_G8);
@@ -176,9 +176,9 @@ void FWebMVideoDecoder::CreateTextures(const vpx_image_t* Image)
 	const FRHITextureCreateDesc DecodedVDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedV"), Image->stride[2], Image->d_h / 2, PF_G8);
 
-	DecodedY = RHICreateTexture(DecodedYDesc);
-	DecodedU = RHICreateTexture(DecodedUDesc);
-	DecodedV = RHICreateTexture(DecodedVDesc);
+	DecodedY = RHICmdList.CreateTexture(DecodedYDesc);
+	DecodedU = RHICmdList.CreateTexture(DecodedUDesc);
+	DecodedV = RHICmdList.CreateTexture(DecodedVDesc);
 }
 
 void FWebMVideoDecoder::Close()
@@ -206,16 +206,15 @@ void FWebMVideoDecoder::Close()
 	bTexturesCreated = false;
 }
 
-void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(const FConvertParams& Params)
+void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& CommandList, const FConvertParams& Params)
 {
 	TSharedPtr<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample = Params.VideoSample;
 	check(VideoSample.IsValid());
 	const vpx_image_t* Image = Params.Image;
 
-	VideoSample->CreateTexture();
+	VideoSample->CreateTexture(CommandList);
 
 	// render video frame into output texture
-	FRHICommandListImmediate& CommandList = GetImmediateCommandList_ForRenderCommand();
 
 	{
 		const auto CopyTextureMemory = [Image](

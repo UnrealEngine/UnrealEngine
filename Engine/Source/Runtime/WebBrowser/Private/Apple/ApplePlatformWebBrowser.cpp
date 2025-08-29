@@ -250,12 +250,12 @@ class SAppleWebBrowserWidget : public SLeafWidget
 									FRHITextureCreateDesc::Create2D(TEXT("SAppleWebBrowserWidget_VideoTexture"), Params.Size, PF_R8G8B8A8)
 									.SetFlags(ETextureCreateFlags::CPUWritable | ETextureCreateFlags::CPUReadback);
 
-								VideoTexture = RHICreateTexture(Desc);
+								VideoTexture = RHICmdList.CreateTexture(Desc);
 								[NativeWebBrowser SetVideoTexture : VideoTexture];
 
 								if (VideoTexture == nullptr)
 								{
-									UE_LOG(LogAppleWebBrowser, Warning, TEXT("RHICreateTexture failed!"));
+									UE_LOG(LogAppleWebBrowser, Warning, TEXT("CreateTexture failed!"));
 									return;
 								}
 

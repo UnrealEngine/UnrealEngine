@@ -430,13 +430,13 @@ void FNDIHairStrandsBuffer::Transfer(FRDGBuilder& GraphBuilder, const TStaticArr
 	}
 }
 
-void FNDIHairStrandsBuffer::InitRHI(FRHICommandListBase&)
+void FNDIHairStrandsBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	//ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("Hair.PositionOffsetBuffer"));
 	
 	if (bNeedResouces)
 	{
-		FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get());
+		FRDGBuilder GraphBuilder(RHICmdList.GetAsImmediate());
 		{
 			static const uint32 ZeroData[] = {
 				UINT_MAX,UINT_MAX,UINT_MAX,0,0,0,

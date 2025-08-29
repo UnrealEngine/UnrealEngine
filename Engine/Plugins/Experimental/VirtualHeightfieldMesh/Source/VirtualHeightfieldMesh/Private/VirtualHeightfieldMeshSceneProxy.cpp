@@ -846,15 +846,13 @@ namespace VirtualHeightfieldMesh
 		{
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("VirtualHeightfieldMesh.MinMaxDefaultTexture"), 1, 1, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::ShaderResource);
+				.SetFlags(ETextureCreateFlags::ShaderResource)
+				.DetermineInititialState()
+				.SetInitActionInitializer();
 
-			TextureRHI = RHICreateTexture(Desc);
-
-			// Write the contents of the texture.
-			uint32 DestStride;
-			FColor* DestBuffer = (FColor*)RHILockTexture2D(TextureRHI, 0, RLM_WriteOnly, DestStride, false);
-			*DestBuffer = FColor(0, 0, 255, 255);
-			RHIUnlockTexture2D(TextureRHI, 0, false);
+			FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+			Initializer.GetTexture2DSubresource(0).WriteColor(FColor(0, 0, 255, 255));
+			TextureRHI = Initializer.Finalize();
 
 			// Create the sampler state RHI resource.
 			FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Clamp, AM_Clamp, AM_Clamp);
@@ -1301,7 +1299,7 @@ void FVirtualHeightfieldMeshRendererExtension::SubmitWork(FRDGBuilder& GraphBuil
 						.SetNumMips(OcclusionResults->NumTextureMips)
 						.SetFlags(ETextureCreateFlags::ShaderResource);
 
-					OcclusionResults->OcclusionTexture = RHICreateTexture(Desc);
+					OcclusionResults->OcclusionTexture = GraphBuilder.RHICmdList.CreateTexture(Desc);
 
 					int32 SourceIndex = 0;
 
@@ -1309,7 +1307,7 @@ void FVirtualHeightfieldMeshRendererExtension::SubmitWork(FRDGBuilder& GraphBuil
 					for (int32 MipIndex = 0; MipIndex < OcclusionResults->NumTextureMips; ++MipIndex)
 					{
 						uint32 Stride;
-						uint8* Dst = (uint8*)RHILockTexture2D(OcclusionResults->OcclusionTexture, MipIndex, RLM_WriteOnly, Stride, false);
+						uint8* Dst = (uint8*)GraphBuilder.RHICmdList.LockTexture2D(OcclusionResults->OcclusionTexture, MipIndex, RLM_WriteOnly, Stride, false);
 
 						for (int Y = 0; Y < Size.Y; ++Y)
 						{
@@ -1319,7 +1317,7 @@ void FVirtualHeightfieldMeshRendererExtension::SubmitWork(FRDGBuilder& GraphBuil
 							}
 						}
 
-						RHIUnlockTexture2D(OcclusionResults->OcclusionTexture, MipIndex, false);
+						GraphBuilder.RHICmdList.UnlockTexture2D(OcclusionResults->OcclusionTexture, MipIndex, false);
 
 						Size.X = FMath::Max(Size.X / 2, 1);
 						Size.Y = FMath::Max(Size.Y / 2, 1);

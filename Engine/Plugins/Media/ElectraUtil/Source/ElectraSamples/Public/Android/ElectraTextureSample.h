@@ -56,7 +56,7 @@ private:
 	UE_API FTextureRHIRef InitializeTextureOES(AHardwareBuffer* HardwareBuffer);
 	UE_API FTextureRHIRef InitializeTextureVulkan(AHardwareBuffer* HardwareBuffer);
 
-	UE_API void InitializeTexture(EPixelFormat PixelFormat);
+	UE_API void InitializeTexture(FRHICommandListBase& RHICmdList, EPixelFormat PixelFormat);
 	UE_API void SetupFromBuffer(const void* InBuffer, int32 InBufferSize);
 	UE_API void SetImageResources(jobject InImageResources);
 	UE_API void CleanupImageResources();

@@ -508,7 +508,7 @@ FParticleCurveTexture::FParticleCurveTexture()
 /**
 * Initialize RHI resources for the curve texture.
 */
-void FParticleCurveTexture::InitRHI(FRHICommandListBase&)
+void FParticleCurveTexture::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	const static FLazyName ClassName(TEXT("FParticleCurveTexture"));
 
@@ -522,7 +522,7 @@ void FParticleCurveTexture::InitRHI(FRHICommandListBase&)
 		.SetInitialState(ERHIAccess::SRVMask)
 		.SetClassName(ClassName);
 
-	CurveTextureRHI = RHICreateTexture(Desc);
+	CurveTextureRHI = RHICmdList.CreateTexture(Desc);
 }
 
 /**

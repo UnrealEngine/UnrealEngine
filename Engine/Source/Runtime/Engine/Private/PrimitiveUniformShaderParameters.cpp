@@ -55,7 +55,7 @@ void FSinglePrimitiveStructured::InitRHI(FRHICommandListBase& RHICmdList)
 			.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV)
 			.SetClassName(ClassName);
 
-		PrimitiveSceneDataTextureRHI = RHICreateTexture(Desc);
+		PrimitiveSceneDataTextureRHI = RHICmdList.CreateTexture(Desc);
 		PrimitiveSceneDataTextureSRV = RHICmdList.CreateShaderResourceView(PrimitiveSceneDataTextureRHI, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(PrimitiveSceneDataTextureRHI));
 	}
 

@@ -120,10 +120,10 @@ public:
 
 protected:
 	/** Helper function: create RTT texture. */
-	void ImplInitDynamicRHI_RenderTargetResource2D(FTextureRHIRef& OutRenderTargetTextureRHI, FTextureRHIRef& OutTextureRHI);
+	void ImplInitDynamicRHI_RenderTargetResource2D(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutRenderTargetTextureRHI, FTextureRHIRef& OutTextureRHI);
 
 	/** Helper function: create 2D texture. */
-	void ImplInitDynamicRHI_TextureResource2D(FTextureRHIRef& OutTextureRHI);
+	void ImplInitDynamicRHI_TextureResource2D(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutTextureRHI);
 
 protected:
 	// Settings used by this resource

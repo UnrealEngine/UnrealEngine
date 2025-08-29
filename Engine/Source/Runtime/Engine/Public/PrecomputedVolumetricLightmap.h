@@ -58,12 +58,14 @@ public:
 		DataSize = NewSize;
 	}
 
-	ENGINE_API void CreateTexture(FIntVector Dimensions);
-	ENGINE_API void CreateTargetTexture(FIntVector Dimensions);
+	ENGINE_API void CreateTexture(FRHICommandListBase& RHICmdList, FIntVector Dimensions);
+	ENGINE_API void CreateTargetTexture(FRHICommandListBase& RHICmdList, FIntVector Dimensions);
 	ENGINE_API void CreateUAV(FRHICommandListBase& RHICmdList);
 	
-	UE_DEPRECATED(5.3, "CreateUAV now requires a command list.")
-	ENGINE_API void CreateUAV();
+	UE_DEPRECATED(5.7, "CreateTexture now requires a command list.")
+	ENGINE_API void CreateTexture(FIntVector Dimensions);
+	UE_DEPRECATED(5.7, "CreateTargetTexture now requires a command list.")
+	ENGINE_API void CreateTargetTexture(FIntVector Dimensions);
 
 	TArray<uint8> Data;
 	// Stored redundantly for stats after Data has been discarded
@@ -158,6 +160,8 @@ public:
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	ENGINE_API virtual void ReleaseRHI() override;
 
+	ENGINE_API void InitRHIForSubLevelResources(FRHICommandListBase& RHICmdList);
+	UE_DEPRECATED(5.7, "InitRHIForSubLevelResources now requires a command list.")
 	ENGINE_API void InitRHIForSubLevelResources();
 	ENGINE_API void ReleaseRHIForSubLevelResources();
 
@@ -514,22 +518,22 @@ struct FVolumetricLightmapBrickTextureSet : public FVolumetricLightmapBasicBrick
 			SHCoefficients[i].Format = BrickData.SHCoefficients[i].Format;
 		}
 
-		AmbientVector.CreateTargetTexture(BrickDataDimensions);
+		AmbientVector.CreateTargetTexture(RHICmdList, BrickDataDimensions);
 		AmbientVector.CreateUAV(RHICmdList);
 
 		for (int32 i = 0; i < UE_ARRAY_COUNT(SHCoefficients); i++)
 		{
-			SHCoefficients[i].CreateTargetTexture(BrickDataDimensions);
+			SHCoefficients[i].CreateTargetTexture(RHICmdList, BrickDataDimensions);
 			SHCoefficients[i].CreateUAV(RHICmdList);
 		}
 
 		if (BrickData.SkyBentNormal.Texture.IsValid())
 		{
-			SkyBentNormal.CreateTargetTexture(BrickDataDimensions);
+			SkyBentNormal.CreateTargetTexture(RHICmdList, BrickDataDimensions);
 			SkyBentNormal.CreateUAV(RHICmdList);
 		}
 
-		DirectionalLightShadowing.CreateTargetTexture(BrickDataDimensions);
+		DirectionalLightShadowing.CreateTargetTexture(RHICmdList, BrickDataDimensions);
 		DirectionalLightShadowing.CreateUAV(RHICmdList);
 	}
 

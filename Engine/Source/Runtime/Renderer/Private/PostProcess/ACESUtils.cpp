@@ -707,7 +707,7 @@ public:
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
 		// Create the RHI texture
-		TextureRHI = RHICreateTexture(Desc);
+		TextureRHI = RHICmdList.CreateTexture(Desc);
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Clamp, AM_Clamp, AM_Clamp);

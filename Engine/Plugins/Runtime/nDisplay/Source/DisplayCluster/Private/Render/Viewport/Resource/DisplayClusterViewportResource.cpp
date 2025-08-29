@@ -15,7 +15,7 @@ FDisplayClusterViewportResource::~FDisplayClusterViewportResource()
 	check(!EnumHasAnyFlags(ResourceState, EDisplayClusterViewportResourceState::Initialized));
 }
 
-void FDisplayClusterViewportResource::ImplInitDynamicRHI_RenderTargetResource2D(FTextureRHIRef& OutRenderTargetTextureRHI, FTextureRHIRef& OutTextureRHI)
+void FDisplayClusterViewportResource::ImplInitDynamicRHI_RenderTargetResource2D(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutRenderTargetTextureRHI, FTextureRHIRef& OutTextureRHI)
 {
 	// -- we will be manually copying this cross GPU, tell render graph not to
 	ETextureCreateFlags CreateFlags = TexCreate_MultiGPUGraphIgnore;
@@ -43,10 +43,10 @@ void FDisplayClusterViewportResource::ImplInitDynamicRHI_RenderTargetResource2D(
 		.SetInitialState(ERHIAccess::SRVMask)
 		.SetClearValue(FClearValueBinding::Black);
 
-	OutRenderTargetTextureRHI = OutTextureRHI = RHICreateTexture(Desc);
+	OutRenderTargetTextureRHI = OutTextureRHI = RHICmdList.CreateTexture(Desc);
 }
 
-void FDisplayClusterViewportResource::ImplInitDynamicRHI_TextureResource2D(FTextureRHIRef& OutTextureRHI)
+void FDisplayClusterViewportResource::ImplInitDynamicRHI_TextureResource2D(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutTextureRHI)
 {
 	FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("DisplayClusterViewportTextureResource"), ResourceSettings.GetSizeXY().X, ResourceSettings.GetSizeXY().Y, ResourceSettings.GetFormat())
@@ -72,5 +72,5 @@ void FDisplayClusterViewportResource::ImplInitDynamicRHI_TextureResource2D(FText
 		Desc.AddFlags(ETextureCreateFlags::ResolveTargetable);
 	}
 
-	OutTextureRHI = RHICreateTexture(Desc);
+	OutTextureRHI = RHICmdList.CreateTexture(Desc);
 }

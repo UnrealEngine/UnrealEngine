@@ -37,10 +37,8 @@ namespace
 		}
 
 		//~ Begin FRenderResource Interface.
-		virtual void InitRHI(FRHICommandListBase&) override
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 			FPooledRenderTargetDesc TileRenderTargetDesc = FPooledRenderTargetDesc::Create2DDesc(
 				FIntPoint(TileSize, TileSize),	PF_G16,	FClearValueBinding::None, TexCreate_None, TexCreate_ShaderResource, false);
 			GRenderTargetPool.FindFreeElement(RHICmdList, TileRenderTargetDesc, TileRenderTarget, TEXT("TileTarget"));
@@ -58,7 +56,7 @@ namespace
 					FRHITextureCreateDesc::Create2D(TEXT("FMinMaxTileRenderResources_StagingTextures"), SizeX, SizeY, PF_R8G8B8A8)
 					.SetFlags(ETextureCreateFlags::CPUReadback);
 
-				StagingTextures.Add(RHICreateTexture(Desc));
+				StagingTextures.Add(RHICmdList.CreateTexture(Desc));
 			}
 			
 			Fence = RHICreateGPUFence(TEXT("Runtime Virtual Texture Build"));

@@ -343,7 +343,7 @@ void FVirtualTextureUploadCache::FinalizeWithLegacyCopyTexture(FRDGBuilder& Grap
 				Desc.AddFlags(ETextureCreateFlags::CPUWritable);
 			}
 
-			StagingTexture.RHITexture = RHICreateTexture(Desc);
+			StagingTexture.RHITexture = GraphBuilder.RHICmdList.CreateTexture(Desc);
 
 			StagingTexture.WidthInTiles = WidthInTiles;
 			StagingTexture.BatchCapacity = WidthInTiles * HeightInTiles;

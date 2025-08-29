@@ -22,7 +22,7 @@ DECLARE_MEMORY_STAT(TEXT("Volumetric Lightmap"),STAT_VolumetricLightmapBuildData
 
 const static FLazyName VolumetricLightmapDataLayerName(TEXT("VolumetricLightmapDataLayer"));
 
-void FVolumetricLightmapDataLayer::CreateTexture(FIntVector Dimensions)
+void FVolumetricLightmapDataLayer::CreateTexture(FRHICommandListBase& RHICmdList, FIntVector Dimensions)
 {
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create3D(TEXT("VolumetricLightmap"), Dimensions, Format)
@@ -30,22 +30,27 @@ void FVolumetricLightmapDataLayer::CreateTexture(FIntVector Dimensions)
 		.SetInitActionBulkData(this)
 		.SetClassName(VolumetricLightmapDataLayerName);
 
-	Texture = RHICreateTexture(Desc);
+	Texture = RHICmdList.CreateTexture(Desc);
 }
 
-void FVolumetricLightmapDataLayer::CreateTargetTexture(FIntVector Dimensions)
+void FVolumetricLightmapDataLayer::CreateTargetTexture(FRHICommandListBase& RHICmdList, FIntVector Dimensions)
 {
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create3D(TEXT("VolumetricLightmap"), Dimensions, Format)
 		.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV)
 		.SetClassName(VolumetricLightmapDataLayerName);
 
-	Texture = RHICreateTexture(Desc);
+	Texture = RHICmdList.CreateTexture(Desc);
 }
 
-void FVolumetricLightmapDataLayer::CreateUAV()
+void FVolumetricLightmapDataLayer::CreateTexture(FIntVector Dimensions)
 {
-	CreateUAV(FRHICommandListImmediate::Get());
+	CreateTexture(FRHICommandListImmediate::Get(), Dimensions);
+}
+
+void FVolumetricLightmapDataLayer::CreateTargetTexture(FIntVector Dimensions)
+{
+	CreateTargetTexture(FRHICommandListImmediate::Get(), Dimensions);
 }
 
 void FVolumetricLightmapDataLayer::CreateUAV(FRHICommandListBase& RHICmdList)
@@ -227,30 +232,30 @@ void FPrecomputedVolumetricLightmapData::FinalizeImport()
 	INC_DWORD_STAT_BY(STAT_VolumetricLightmapBuildData, VolumeBytes);
 }
 
-ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHI(FRHICommandListBase&)
+ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
 		if (IndirectionTextureDimensions.GetMax() > 0)
 		{
-			IndirectionTexture.CreateTexture(IndirectionTextureDimensions);
+			IndirectionTexture.CreateTexture(RHICmdList, IndirectionTextureDimensions);
 		}
 
 		if (BrickDataDimensions.GetMax() > 0)
 		{
-			BrickData.AmbientVector.CreateTexture(BrickDataDimensions);
+			BrickData.AmbientVector.CreateTexture(RHICmdList, BrickDataDimensions);
 
 			for (int32 i = 0; i < UE_ARRAY_COUNT(BrickData.SHCoefficients); i++)
 			{
-				BrickData.SHCoefficients[i].CreateTexture(BrickDataDimensions);
+				BrickData.SHCoefficients[i].CreateTexture(RHICmdList, BrickDataDimensions);
 			}
 
 			if (BrickData.SkyBentNormal.Data.Num() > 0)
 			{
-				BrickData.SkyBentNormal.CreateTexture(BrickDataDimensions);
+				BrickData.SkyBentNormal.CreateTexture(RHICmdList, BrickDataDimensions);
 			}
 
-			BrickData.DirectionalLightShadowing.CreateTexture(BrickDataDimensions);
+			BrickData.DirectionalLightShadowing.CreateTexture(RHICmdList, BrickDataDimensions);
 		}
 
 		GVolumetricLightmapBrickAtlas.Insert(INT_MAX, this);
@@ -260,12 +265,10 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHI(FRHICommandListBase&
 	}
 }
 
-ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHIForSubLevelResources()
+void FPrecomputedVolumetricLightmapData::InitRHIForSubLevelResources(FRHICommandListBase& RHICmdList)
 {
 	if (SubLevelBrickPositions.Num() > 0)
 	{
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-
 		SubLevelBrickPositions.SetAllowCPUAccess(true);
 		IndirectionTextureOriginalValues.SetAllowCPUAccess(true);
 
@@ -299,6 +302,11 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHIForSubLevelResources(
 					.SetFormat(PF_R8G8B8A8_UINT));
 		}
 	}
+}
+
+void FPrecomputedVolumetricLightmapData::InitRHIForSubLevelResources()
+{
+	InitRHIForSubLevelResources(FRHICommandListImmediate::Get());
 }
 
 ENGINE_API void FPrecomputedVolumetricLightmapData::ReleaseRHI()
@@ -346,7 +354,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(in
 				TShaderMapRef<FMoveWholeIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
 				FVolumetricLightmapDataLayer NewIndirectionTexture = SceneData->IndirectionTexture;
-				NewIndirectionTexture.CreateTargetTexture(IndirectionTextureDimensions);
+				NewIndirectionTexture.CreateTargetTexture(RHICmdList, IndirectionTextureDimensions);
 				NewIndirectionTexture.CreateUAV(RHICmdList);
 
 				FMoveWholeIndirectionTextureCS::FParameters Parameters;
@@ -372,7 +380,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(in
 	}
 	else
 	{
-		InitRHIForSubLevelResources();
+		InitRHIForSubLevelResources(RHICmdList);
 
 		for (FPrecomputedVolumetricLightmapData* SceneData : SceneDataAdded)
 		{
@@ -458,7 +466,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FPrecomputedV
 			TShaderMapRef<FMoveWholeIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
 			FVolumetricLightmapDataLayer NewIndirectionTexture = SceneData->IndirectionTexture;
-			NewIndirectionTexture.CreateTargetTexture(IndirectionTextureDimensions);
+			NewIndirectionTexture.CreateTargetTexture(RHICmdList, IndirectionTextureDimensions);
 			NewIndirectionTexture.CreateUAV(RHICmdList);
 
 			RHICmdList.Transition(FRHITransitionInfo(NewIndirectionTexture.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
@@ -509,7 +517,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FPrecomputedV
 			{
 				SceneDataAdded.Add(SceneData);
 
-				InitRHIForSubLevelResources();
+				InitRHIForSubLevelResources(RHICmdList);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
@@ -601,7 +609,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::RemoveFromSceneData(FPrecomp
 			{
 				SCOPED_DRAW_EVENT(RHICmdList, RemoveSubLevelBricksCS);
 
-				InitRHIForSubLevelResources();
+				InitRHIForSubLevelResources(RHICmdList);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
@@ -994,7 +1002,7 @@ void FVolumetricLightmapBrickAtlas::Insert(int32 Index, FPrecomputedVolumetricLi
 		// TODO: release SkyBentNormal if no brick data in the atlas uses it
 		if (!TextureSet.SkyBentNormal.Texture.IsValid() && Data->BrickData.SkyBentNormal.Texture.IsValid())
 		{
-			TextureSet.SkyBentNormal.CreateTargetTexture(TextureSet.BrickDataDimensions);
+			TextureSet.SkyBentNormal.CreateTargetTexture(RHICmdList, TextureSet.BrickDataDimensions);
 			TextureSet.SkyBentNormal.CreateUAV(RHICmdList);
 			bReadAfterCreate = true;
 		}

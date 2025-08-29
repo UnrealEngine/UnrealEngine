@@ -595,7 +595,7 @@ public:
 			.SetNumMips(NumMips)
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
-		TextureCubeRHI = RHICreateTexture(Desc);
+		TextureCubeRHI = RHICmdList.CreateTexture(Desc);
 		TextureRHI = TextureCubeRHI;
 
 		if (SourceData.Num())
@@ -613,7 +613,7 @@ public:
 				for (int32 CubeFace = 0; CubeFace < CubeFace_MAX; CubeFace++)
 				{
 					uint32 DestPitch = 0;
-					uint8* DestBuffer = (uint8*)RHILockTextureCubeFace(TextureCubeRHI, CubeFace, 0, MipIndex, RLM_WriteOnly, DestPitch, false);
+					uint8* DestBuffer = (uint8*)RHICmdList.GetAsImmediate().LockTextureCubeFace(TextureCubeRHI, CubeFace, 0, MipIndex, RLM_WriteOnly, DestPitch, false);
 					
 					const int32 SourceIndex = MipBaseIndex + CubeFace * CubeFaceBytes;
 					const uint8* SourceBuffer = &SourceData[SourceIndex];
@@ -636,7 +636,7 @@ public:
 						check((PTRINT(Src) - PTRINT(SourceBuffer)) == PTRINT(CubeFaceBytes));
 					}
 
-					RHIUnlockTextureCubeFace(TextureCubeRHI, CubeFace, 0, MipIndex, false);
+					RHICmdList.GetAsImmediate().UnlockTextureCubeFace(TextureCubeRHI, CubeFace, 0, MipIndex, false);
 				}
 
 				MipBaseIndex += CubeFaceBytes * CubeFace_MAX;

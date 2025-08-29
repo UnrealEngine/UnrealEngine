@@ -21,7 +21,7 @@ public:
 
 public:
 	UE_API void Initialize(FIntPoint InDisplaySize, FIntPoint InTotalSize, FTimespan InTime, FTimespan InDuration);
-	UE_API void CreateTexture();
+	UE_API void CreateTexture(FRHICommandListBase& RHICmdList);
 
 public:
 	//~ IMediaTextureSample interface

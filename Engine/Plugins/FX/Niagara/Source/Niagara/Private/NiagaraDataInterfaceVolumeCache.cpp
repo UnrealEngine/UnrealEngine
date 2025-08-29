@@ -4,6 +4,7 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraSystem.h"
+#include "RenderGraphBuilder.h"
 #include "RHIStaticStates.h"
 #include "GlobalRenderResources.h"
 #include "VolumeCache.h"
@@ -182,7 +183,7 @@ void FNiagaraDataInterfaceVolumeCacheProxy::PreStage(const FNDIGpuComputePreStag
 				FRHITextureCreateDesc::Create3D(TEXT("NiagaraVolumeCache"), IntTextureSize.X, IntTextureSize.Y, IntTextureSize.Z, Format)
 				.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::NoTiling);
 
-			InstanceData->ResolvedTextureRHI = RHICreateTexture(Desc);
+			InstanceData->ResolvedTextureRHI = Context.GetGraphBuilder().RHICmdList.CreateTexture(Desc);
 			InstanceData->SamplerStateRHI = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		}
 		// must make sure readfile, curr frame, size are in the instance data - must sync in provide instance data for render thread

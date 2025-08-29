@@ -146,7 +146,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 			.SetNumMips(1)
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Dynamic);
 
-		SourceYUVTexture = RHICreateTexture(CreateDesc);
+		SourceYUVTexture = InRHICmdList.CreateTexture(CreateDesc);
 	}
 
 	if (!SourceAlphaTexture.IsValid() || FrameSize != PreviousFrameSize)
@@ -157,20 +157,20 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 			.SetNumMips(1)
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Dynamic);
 
-		SourceAlphaTexture = RHICreateTexture(CreateAlphaDesc);
+		SourceAlphaTexture = InRHICmdList.CreateTexture(CreateAlphaDesc);
 	}
 
 	PreviousFrameSize = FrameSize;
 
 	// Update GPU textures from sample buffer
 	FUpdateTextureRegion2D YUVRegion(0, 0, 0, 0, FieldSize.X/2, FieldSize.Y);
-	RHIUpdateTexture2D(SourceYUVTexture, 0, YUVRegion, InSample->GetStride(), (uint8*&)Buffer);
+	InRHICmdList.UpdateTexture2D(SourceYUVTexture, 0, YUVRegion, InSample->GetStride(), (uint8*&)Buffer);
 
 	// Make sure resource is in SRV mode again
 	InRHICmdList.Transition(FRHITransitionInfo(SourceYUVTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
 	
 	FUpdateTextureRegion2D AlphaRegion(0, 0, 0, 0, FieldSize.X, FieldSize.Y);
-	RHIUpdateTexture2D(SourceAlphaTexture, 0, AlphaRegion, FrameSize.X, ((uint8*&)Buffer) + FieldSize.Y * InSample->GetStride());
+	InRHICmdList.UpdateTexture2D(SourceAlphaTexture, 0, AlphaRegion, FrameSize.X, ((uint8*&)Buffer) + FieldSize.Y * InSample->GetStride());
 
 	// Make sure resource is in SRV mode again
 	InRHICmdList.Transition(FRHITransitionInfo(SourceAlphaTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));

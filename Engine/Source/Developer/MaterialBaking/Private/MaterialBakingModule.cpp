@@ -215,7 +215,7 @@ namespace
 				Desc.AddFlags(ETextureCreateFlags::SRGB);
 			}
 
-			return RHICreateTexture(Desc);
+			return RHICmdList.CreateTexture(Desc);
 		}
 
 		void ReleaseStagingBufferForUnmap_AnyThread(FTextureRHIRef& Texture2DRHIRef)

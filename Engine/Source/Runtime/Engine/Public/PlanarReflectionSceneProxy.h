@@ -26,7 +26,7 @@ public:
 		Size(InSize)
 	{}
 
-	virtual void InitRHI(FRHICommandListBase&)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList)
 	{
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer
@@ -46,7 +46,7 @@ public:
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		RenderTargetTextureRHI = TextureRHI = RHICreateTexture(Desc);
+		RenderTargetTextureRHI = TextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
 	virtual FIntPoint GetSizeXY() const { return Size; }

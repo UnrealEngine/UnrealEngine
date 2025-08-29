@@ -113,9 +113,10 @@ public:
 	/**
 	 * Get Destination Texture of render thread device
 	 *
+	* @param RHICmdList the command list used to create the texture.
 	 * @return Destination texture 
 	 */
-	FTextureRHIRef GetOrCreateDestinationTexture()
+	FTextureRHIRef GetOrCreateDestinationTexture(FRHICommandListBase& RHICmdList)
 	{
 		if (DestinationTexture.IsValid() && DestinationTexture->GetSizeX() == Dim.X && DestinationTexture->GetSizeY() == Dim.Y)
 		{
@@ -136,7 +137,7 @@ public:
 			Desc.AddFlags(ETextureCreateFlags::SRGB);
 		}
 
-		DestinationTexture = RHICreateTexture(Desc);
+		DestinationTexture = RHICmdList.CreateTexture(Desc);
 
 		return DestinationTexture;
 	}
@@ -144,9 +145,10 @@ public:
 	/**
 	 * Get Destination Texture of render thread device
 	 *
+	* @param RHICmdList the command list used to create the texture.
 	 * @return Destination texture
 	 */
-	FTextureRHIRef GetOrCreateDestinationAlphaTexture()
+	FTextureRHIRef GetOrCreateDestinationAlphaTexture(FRHICommandListBase& RHICmdList)
 	{
 		if (DestinationAlphaTexture.IsValid() && DestinationAlphaTexture->GetSizeX() == Dim.X && DestinationAlphaTexture->GetSizeY() == Dim.Y)
 		{
@@ -157,7 +159,7 @@ public:
 			FRHITextureCreateDesc::Create2D(TEXT("FWmfMediaHardwareVideoDecodingTextureSample_DestinationAlphaTexture"), Dim, AlphaFormat)
 			.SetFlags(ETextureCreateFlags::DisableSRVCreation);
 		
-		DestinationAlphaTexture = RHICreateTexture(Desc);
+		DestinationAlphaTexture = RHICmdList.CreateTexture(Desc);
 
 		return DestinationAlphaTexture;
 	}

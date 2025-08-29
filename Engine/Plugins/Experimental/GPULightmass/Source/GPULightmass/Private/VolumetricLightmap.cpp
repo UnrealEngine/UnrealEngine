@@ -44,19 +44,19 @@ void InitializeBrickData(FRHICommandListBase& RHICmdList, FIntVector BrickDataDi
 		BrickData.SHCoefficients[i].Format = bForAccumulation ? PF_A32B32G32R32F : PF_R8G8B8A8;
 	}
 
-	BrickData.AmbientVector.CreateTargetTexture(BrickDataDimensions);
+	BrickData.AmbientVector.CreateTargetTexture(RHICmdList, BrickDataDimensions);
 	BrickData.AmbientVector.CreateUAV(RHICmdList);
 
 	for (int32 i = 0; i < UE_ARRAY_COUNT(BrickData.SHCoefficients); i++)
 	{
-		BrickData.SHCoefficients[i].CreateTargetTexture(BrickDataDimensions);
+		BrickData.SHCoefficients[i].CreateTargetTexture(RHICmdList, BrickDataDimensions);
 		BrickData.SHCoefficients[i].CreateUAV(RHICmdList);
 	}
 
-	BrickData.SkyBentNormal.CreateTargetTexture(BrickDataDimensions);
+	BrickData.SkyBentNormal.CreateTargetTexture(RHICmdList, BrickDataDimensions);
 	BrickData.SkyBentNormal.CreateUAV(RHICmdList);
 
-	BrickData.DirectionalLightShadowing.CreateTargetTexture(BrickDataDimensions);
+	BrickData.DirectionalLightShadowing.CreateTargetTexture(RHICmdList, BrickDataDimensions);
 	BrickData.DirectionalLightShadowing.CreateUAV(RHICmdList);
 
 	size_t TotalSize = 0;

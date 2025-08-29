@@ -166,24 +166,24 @@ bool FTextureShareResource::ReleaseTextureShareHandle_RenderThread()
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FTextureShareResource::InitRHI(FRHICommandListBase&)
+void FTextureShareResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	FTextureRHIRef NewTextureRHI;
 	switch (CoreObject->GetObjectDesc_RenderThread().ProcessDesc.DeviceType)
 	{
 	case ETextureShareDeviceType::D3D12:
-		InitDynamicRHI_D3D12(NewTextureRHI);
+		InitDynamicRHI_D3D12(RHICmdList, NewTextureRHI);
 		break;
 
 	default:
-		InitDynamicRHI_Default(NewTextureRHI);
+		InitDynamicRHI_Default(RHICmdList, NewTextureRHI);
 		break;
 	};
 
 	TextureRHI = (FTextureRHIRef&)NewTextureRHI;
 }
 
-void FTextureShareResource::InitDynamicRHI_Default(FTextureRHIRef& OutTextureRHI)
+void FTextureShareResource::InitDynamicRHI_Default(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutTextureRHI)
 {
 	FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("TextureShareResource"), GetSizeX(), GetSizeY(), ResourceSettings.Format)
@@ -201,5 +201,5 @@ void FTextureShareResource::InitDynamicRHI_Default(FTextureRHIRef& OutTextureRHI
 		Desc.AddFlags(ETextureCreateFlags::External);
 	}
 
-	OutTextureRHI = RHICreateTexture(Desc);
+	OutTextureRHI = RHICmdList.CreateTexture(Desc);
 }

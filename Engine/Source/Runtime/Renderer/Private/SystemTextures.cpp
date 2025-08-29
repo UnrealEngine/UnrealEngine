@@ -680,7 +680,7 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 				.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::NoTiling)
 				.SetClassName(SystemTexturesName);
 
-			FTextureRHIRef Texture3D = RHICreateTexture(Desc);
+			FTextureRHIRef Texture3D = RHICmdList.CreateTexture(Desc);
 
 		    // Write the contents of the texture.
 		    TArray<uint32> DestBuffer;
@@ -1616,7 +1616,7 @@ FRDGTextureRef GetInternalDefaultTexture(
 			FRHITextureCreateDesc::Create3D(TEXT("DefaultTexture3D"), 1, 1, 1, Format)
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = GraphBuilder.RHICmdList.CreateTexture(Desc);
 		SetDefaultTextureData3D(GraphBuilder.RHICmdList, Texture, Desc, Value);
 		Entry.Texture = CreateRenderTarget(Texture, Desc.DebugName);
 	}

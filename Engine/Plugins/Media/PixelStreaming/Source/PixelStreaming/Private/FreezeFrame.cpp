@@ -138,7 +138,7 @@ namespace UE::PixelStreaming
 						.SetInitialState(ERHIAccess::Present)
 						.DetermineInititialState();
 
-				FTextureRHIRef DestTexture = RHICreateTexture(TextureDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(TextureDesc);
 
 				// Copy freeze frame texture to empty texture
 				CopyTexture(RHICmdList, TextureRHI, DestTexture);

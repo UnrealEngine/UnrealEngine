@@ -290,7 +290,7 @@ void FAndroidCameraPlayer::SetGuid(const FGuid& Guid)
 // ==============================================================
 // Used by TickFetch
 
-static void ConditionalInitializeVideoTexture_RenderThread(TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr, FGuid PlayerGuid)
+static void ConditionalInitializeVideoTexture_RenderThread(FRHICommandListBase& RHICmdList, TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr, FGuid PlayerGuid)
 {
 	auto PinnedJavaCameraPlayer = JavaCameraPlayerPtr.Pin();
 
@@ -307,12 +307,12 @@ static void ConditionalInitializeVideoTexture_RenderThread(TWeakPtr<FJavaAndroid
 			.SetFlags(ETextureCreateFlags::External)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		VideoTexture = RHICreateTexture(Desc);
+		VideoTexture = RHICmdList.CreateTexture(Desc);
 		PinnedJavaCameraPlayer->SetVideoTexture(VideoTexture);
 
 		if (VideoTexture == nullptr)
 		{
-			UE_LOG(LogAndroidCamera, Warning, TEXT("RHICreateTexture failed!"));
+			UE_LOG(LogAndroidCamera, Warning, TEXT("CreateTexture failed!"));
 			return;
 		}
 
@@ -373,15 +373,15 @@ struct FRHICommandUpdateExternalCameraSample final : public FRHICommand<FRHIComm
 	}
 };
 
-static void ConditionalInitializeVideoSample_RenderThread(TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> VideoSample)
+static void ConditionalInitializeVideoSample_RenderThread(FRHICommandListBase& RHICmdList, TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> VideoSample)
 {
 	if (VideoSample->GetTexture() == nullptr || VideoSample->GetTexture()->GetSizeXY() != VideoSample->GetOutputDim())
 	{
-		VideoSample->InitializeTexture(FTimespan::Zero());
+		VideoSample->InitializeTexture(RHICmdList, FTimespan::Zero());
 	}
 }
 
-static void DoUpdateTextureCameraSampleExecute(TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr,
+static void DoUpdateTextureCameraSampleExecute(FRHICommandListBase& RHICmdList, TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr,
 	TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> VideoSample, FTimespan SampleTime)
 {
 	auto PinnedJavaCameraPlayer = JavaCameraPlayerPtr.Pin();
@@ -393,7 +393,7 @@ static void DoUpdateTextureCameraSampleExecute(TWeakPtr<FJavaAndroidCameraPlayer
 	}
 
 	// write frame into texture
-	FRHITexture* Texture = VideoSample->InitializeTexture(SampleTime);
+	FRHITexture* Texture = VideoSample->InitializeTexture(RHICmdList, SampleTime);
 
 	if (Texture != nullptr)
 	{
@@ -426,10 +426,10 @@ struct FRHICommandUpdateTextureCameraSample final : public FRHICommand<FRHIComma
 		, SampleTime(InSampleTime)
 	{
 	}
-	void Execute(FRHICommandListBase& CmdList)
+	void Execute(FRHICommandListBase& RHICmdList)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateTextureCameraSample_Execute);
-		DoUpdateTextureCameraSampleExecute(JavaCameraPlayerPtr, SamplesPtr, VideoSample, SampleTime);
+		DoUpdateTextureCameraSampleExecute(RHICmdList, JavaCameraPlayerPtr, SamplesPtr, VideoSample, SampleTime);
 	}
 };
 
@@ -697,7 +697,7 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 		ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
 			[Params](FRHICommandListImmediate& RHICmdList)
 			{
-				ConditionalInitializeVideoTexture_RenderThread(Params.JavaCameraPlayerPtr, Params.PlayerGuid);
+				ConditionalInitializeVideoTexture_RenderThread(RHICmdList, Params.JavaCameraPlayerPtr, Params.PlayerGuid);
 				if (IsRunningRHIInSeparateThread())
 				{
 					new (RHICmdList.AllocCommand<FRHICommandUpdateExternalCameraSample>()) FRHICommandUpdateExternalCameraSample(Params.JavaCameraPlayerPtr, Params.PlayerGuid);
@@ -787,7 +787,7 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 		ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
 			[Params](FRHICommandListImmediate& RHICmdList)
 			{
-				ConditionalInitializeVideoSample_RenderThread(Params.VideoSample);
+				ConditionalInitializeVideoSample_RenderThread(RHICmdList, Params.VideoSample);
 				if (IsRunningRHIInSeparateThread())
 				{
 					new (RHICmdList.AllocCommand<FRHICommandUpdateTextureCameraSample>()) FRHICommandUpdateTextureCameraSample(Params.JavaCameraPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleTime);
@@ -795,7 +795,7 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 				}
 				else
 				{
-					DoUpdateTextureCameraSampleExecute(Params.JavaCameraPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleTime);
+					DoUpdateTextureCameraSampleExecute(RHICmdList, Params.JavaCameraPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleTime);
 				}
 			});
 	}

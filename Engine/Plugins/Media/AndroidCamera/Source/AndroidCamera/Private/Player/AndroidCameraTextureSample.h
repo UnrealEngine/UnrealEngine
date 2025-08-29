@@ -138,12 +138,13 @@ public:
 	/**
 	 * Initialize the sample with a texture resource.
 	 *
+	* @param RHICmdList the command list used to create the texture.
 	 * @param InTime The sample time (in the player's local clock).
 	 * @return The texture resource object that will hold the sample data.
 	 * @note This method must be called on the render thread.
 	 * @see InitializeBuffer
 	 */
-	FRHITexture* InitializeTexture(FTimespan InTime)
+	FRHITexture* InitializeTexture(FRHICommandListBase& RHICmdList, FTimespan InTime)
 	{
 		check(IsInRenderingThread() || IsInRHIThread());
 
@@ -161,7 +162,7 @@ public:
 			.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		Texture = RHICreateTexture(Desc);
+		Texture = RHICmdList.CreateTexture(Desc);
 
 		return Texture;
 	}

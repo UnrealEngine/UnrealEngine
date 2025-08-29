@@ -55,12 +55,12 @@ bool FPFMExporterMesh::BeginExport_RenderThread(FRHICommandListImmediate& RHICmd
 		.SetFormat(PFMTextureFormat)
 		.SetInitialState(ERHIAccess::CopySrc);
 
-	ShaderResourceTexture = RHICreateTexture(Desc);
+	ShaderResourceTexture = RHICmdList.CreateTexture(Desc);
 
 	Desc.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 		.SetInitialState(ERHIAccess::RTV);
 
-	RenderTargetTexture = RHICreateTexture(Desc);
+	RenderTargetTexture = RHICmdList.CreateTexture(Desc);
 
 	return true;
 }

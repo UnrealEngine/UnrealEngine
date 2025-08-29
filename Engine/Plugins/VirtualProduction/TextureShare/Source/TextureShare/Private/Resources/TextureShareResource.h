@@ -89,8 +89,8 @@ public:
 	}
 
 protected:
-	void InitDynamicRHI_Default(FTextureRHIRef& OutTextureRHI);
-	void InitDynamicRHI_D3D12(FTextureRHIRef& OutTextureRHI);
+	void InitDynamicRHI_Default(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutTextureRHI);
+	void InitDynamicRHI_D3D12(FRHICommandListBase& RHICmdList, FTextureRHIRef& OutTextureRHI);
 
 	bool D3D11RegisterResourceHandle_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceRequest& InResourceRequest);
 	bool D3D11ReleaseTextureShareHandle_RenderThread();

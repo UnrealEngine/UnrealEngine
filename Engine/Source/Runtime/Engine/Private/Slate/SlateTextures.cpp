@@ -338,7 +338,7 @@ void FSlateTextureRenderTarget2DResource::ClampSize(int32 MaxSizeX,int32 MaxSize
 	}	
 }
 
-void FSlateTextureRenderTarget2DResource::InitRHI(FRHICommandListBase&)
+void FSlateTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	SCOPED_LOADTIMER(FSlateTextureRenderTarget2DResource_InitDynamicRHI);
 
@@ -358,7 +358,7 @@ void FSlateTextureRenderTarget2DResource::InitRHI(FRHICommandListBase&)
 			.SetInitialState(ERHIAccess::SRVMask)
 			.SetClassName(ClassName);
 
-		RenderTargetTextureRHI = TextureRHI = RHICreateTexture(Desc);
+		RenderTargetTextureRHI = TextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Create the sampler state RHI resource.

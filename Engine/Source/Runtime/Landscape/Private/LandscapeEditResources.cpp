@@ -40,7 +40,7 @@ void FLandscapeTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 		Desc.AddFlags(ETextureCreateFlags::ShaderResource);
 	}
 
-	TextureRHI = RHICreateTexture(Desc);
+	TextureRHI = RHICmdList.CreateTexture(Desc);
 
 	if (bCreateUAVs)
 	{
@@ -126,7 +126,7 @@ void FLandscapeTexture2DArrayResource::InitRHI(FRHICommandListBase& RHICmdList)
         Desc.AddFlags(ETextureCreateFlags::ShaderResource);
     }
     
-    TextureRHI = RHICreateTexture(Desc);
+    TextureRHI = RHICmdList.CreateTexture(Desc);
 
 	if (bCreateUAVs)
 	{

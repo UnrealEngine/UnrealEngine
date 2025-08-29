@@ -5,7 +5,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportLightCardResource
 ///////////////////////////////////////////////////////////////////////////////////////////////
-void FDisplayClusterViewportLightCardResource::InitRHI(FRHICommandListBase&)
+void FDisplayClusterViewportLightCardResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	ETextureCreateFlags CreateFlags = TexCreate_MultiGPUGraphIgnore;
 
@@ -16,5 +16,5 @@ void FDisplayClusterViewportLightCardResource::InitRHI(FRHICommandListBase&)
 		.SetInitialState(ERHIAccess::SRVMask)
 		.SetClearValue(FClearValueBinding::Transparent);
 
-	RenderTargetTextureRHI = TextureRHI = RHICreateTexture(Desc);
+	RenderTargetTextureRHI = TextureRHI = RHICmdList.CreateTexture(Desc);
 }
