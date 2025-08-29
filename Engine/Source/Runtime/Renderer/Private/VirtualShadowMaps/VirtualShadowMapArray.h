@@ -27,7 +27,7 @@ struct FFrontLayerTranslucencyData;
 class FSceneInstanceCullingQuery;
 class FInstanceCullingManager;
 struct FPersistentViewId;
-class FPerPageShaderDispatcher;
+class FVirtualShadowMapSetupContext;
 
 namespace Froxel
 {
@@ -311,9 +311,15 @@ public:
 	
 	void UpdateNextData(int32 PrevVirtualShadowMapId, const FNextVirtualShadowMapData& Data);
 	
-	static bool IsSinglePage(int VirtualShadowMapId)
+	static bool IsSinglePage(int32 VirtualShadowMapId)
 	{
 		return (VirtualShadowMapId < VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
+	}
+
+	bool IsDirectional(int32 VirtualShadowMapId)
+	{
+		int32 FullId = VirtualShadowMapId - int32(VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
+		return FullId >= 0 && FullId < NumDirectionalShadowMaps;
 	}
 
 	int32 GetNumShadowMapSlots() const
@@ -553,7 +559,7 @@ private:
 	// This is primarily an indirection that allows us to reallocate/repack VirtualShadowMapIds each frame
 	TArray<FNextVirtualShadowMapData, SceneRenderingAllocator> NextData;
 
-	TSharedPtr<FPerPageShaderDispatcher> PerPageShaderDispatcher;
+	FVirtualShadowMapSetupContext* VirtualShadowMapSetupContext = nullptr;
 
 	// Allocation/page table order is:
 	// - Single page local light shadow maps (fixed number of slots)
