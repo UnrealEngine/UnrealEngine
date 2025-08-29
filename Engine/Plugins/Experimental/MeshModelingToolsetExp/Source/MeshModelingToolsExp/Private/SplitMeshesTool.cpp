@@ -338,7 +338,7 @@ void USplitMeshesTool::UpdateSplitMeshes()
 					{
 						int32 NewMaterialID = UniqueIDs.Num();
 						UniqueIDs.Add(MaterialID);
-						NewMaterials.Add(SourceMaterials[MaterialID]);
+						NewMaterials.Add(SourceMaterials.IsValidIndex(MaterialID) ? SourceMaterials[MaterialID] : nullptr);
 						MaterialIDs->SetValue(tid, NewMaterialID);
 					}
 					else
