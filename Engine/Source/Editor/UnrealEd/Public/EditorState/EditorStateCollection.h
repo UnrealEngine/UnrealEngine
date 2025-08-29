@@ -4,6 +4,7 @@
 
 #include "EditorState/EditorState.h"
 #include "Templates/EnableIf.h"
+#include "UObject/GCObject.h"
 #include "EditorStateCollection.generated.h"
 
 /**

@@ -7,6 +7,7 @@
 #include "DeviceBuffer_FX.h"
 #include "RenderTargetPool.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "UObject/GCObject.h"
 #include <list>
 #include <unordered_map>
 

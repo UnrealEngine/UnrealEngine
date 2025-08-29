@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "MassEntityElementTypes.h"
 #include "MassEntityHandle.h"
 #include "MassArchetypeGroup.h"

@@ -8,6 +8,7 @@
 #include "DataLinkNodeInstance.h"
 #include "DataLinkSink.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UObject/GCObject.h"
 
 class FDataLinkExecutorArguments;
 class UDataLinkGraph;

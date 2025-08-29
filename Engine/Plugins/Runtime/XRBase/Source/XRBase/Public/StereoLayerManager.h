@@ -15,6 +15,7 @@
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
+#include "UObject/GCObject.h"
 
 /**
 	Partial implementation of the Layer management code for the IStereoLayers interface.

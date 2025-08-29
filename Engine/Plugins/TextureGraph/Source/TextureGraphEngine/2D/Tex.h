@@ -12,6 +12,7 @@ THIRD_PARTY_INCLUDES_START
 #include "continuable/continuable.hpp"
 THIRD_PARTY_INCLUDES_END
 #include "Helper/Promise.h"
+#include "UObject/GCObject.h"
 
 #define UE_API TEXTUREGRAPHENGINE_API
 

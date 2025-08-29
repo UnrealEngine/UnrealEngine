@@ -4,6 +4,7 @@
 
 #include "BaseGizmos/TransformProxy.h"
 #include "EditorGizmos/TransformGizmo.h"
+#include "UObject/GCObject.h"
 
 class FLevelEditorViewportClient;
 class UEditorTransformGizmo;

@@ -4,6 +4,7 @@
 
 #include "BaseGizmos/TransformProxy.h"
 #include "EditorGizmos/TransformGizmo.h"
+#include "UObject/GCObject.h"
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 

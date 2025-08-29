@@ -7,6 +7,7 @@
 #include "StructUtils/StructArrayView.h"
 #include "Templates/Decay.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/GCObject.h"
 #include "UObject/UnrealType.h"
 #include "Dataflow/DataflowTypePolicy.h"
 

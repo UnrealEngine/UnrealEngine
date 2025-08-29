@@ -3,6 +3,8 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Misc/Optional.h"
+#include "UObject/NameTypes.h"
 #include "UObject/StrongObjectPtr.h"
 
 

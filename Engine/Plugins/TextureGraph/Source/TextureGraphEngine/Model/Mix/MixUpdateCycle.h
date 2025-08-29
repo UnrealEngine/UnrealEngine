@@ -6,6 +6,7 @@
 #include <vector>
 #include "Job/JobCommon.h"
 #include "Model/ModelObject.h"
+#include "UObject/GCObject.h"
 
 #define UE_API TEXTUREGRAPHENGINE_API
 

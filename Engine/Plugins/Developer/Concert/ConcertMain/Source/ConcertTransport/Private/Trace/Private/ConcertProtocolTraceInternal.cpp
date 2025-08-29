@@ -3,6 +3,7 @@
 #include "Trace/Private/ConcertProtocolTraceInternal.h"
 
 #include "ConcertLogGlobal.h"
+#include "Misc/DateTime.h"
 #include "Trace/ConcertTrace.h"
 #include "Trace/Private/InitEventTracking.h"
 
