@@ -762,6 +762,7 @@ void UChaosClothComponent::UpdateVisibility()
 	{
 		bHasValidRenderDataForVisibility = false;
 	}
+	SetVisibility(bHasValidRenderDataForVisibility);
 }
 
 UChaosClothAssetInteractor* UChaosClothComponent::GetClothOutfitInteractor(int32 ModelIndex, const FName ClothSimulationModelName)
