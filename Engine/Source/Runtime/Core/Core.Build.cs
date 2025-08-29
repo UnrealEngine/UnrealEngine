@@ -159,12 +159,6 @@ public class Core : ModuleRules
 				PrivateIncludePathModuleNames.Add("ApplicationCore");
 			}
 
-			bool bSupportAdvertising = Target.Platform == UnrealTargetPlatform.IOS;
-			if (bSupportAdvertising)
-			{
-				PublicFrameworks.AddRange(new string[] { "iAD" });
-			}
-
 			// export Core symbols for embedded Dlls
 			ModuleSymbolVisibility = ModuleRules.SymbolVisibility.VisibileForDll;
 			
