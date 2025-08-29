@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -75,7 +76,7 @@ namespace Jupiter.FunctionalTests.Storage
 		{
 			// we request the data from the first namespace but it only exists in the fallback namespace
 			HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/blobs/{TestNamespace}/{FileHash}", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			string content = await result.Content.ReadAsStringAsync();
 			Assert.AreEqual(FileContents, content);
 		}

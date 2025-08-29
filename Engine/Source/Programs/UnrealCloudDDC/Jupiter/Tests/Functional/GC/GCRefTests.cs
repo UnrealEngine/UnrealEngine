@@ -12,6 +12,7 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -186,7 +187,7 @@ namespace Jupiter.FunctionalTests.GC
 			// trigger the cleanup
 			using StringContent content = new StringContent(string.Empty);
 			HttpResponseMessage cleanupResponse = await _httpClient!.PostAsync(new Uri($"api/v1/admin/refCleanup", UriKind.Relative), content);
-			cleanupResponse.EnsureSuccessStatusCode();
+			await cleanupResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			RemovedRefRecordsResponse? removedRefRecords = await cleanupResponse.Content.ReadFromJsonAsync<RemovedRefRecordsResponse>();
 			Assert.IsNotNull(removedRefRecords);
 			Assert.AreEqual(4, removedRefRecords.CountOfRemovedRecords);

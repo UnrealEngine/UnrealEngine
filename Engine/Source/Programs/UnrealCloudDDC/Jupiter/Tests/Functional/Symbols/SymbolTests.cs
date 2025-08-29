@@ -12,6 +12,7 @@ using EpicGames.AspNet;
 using EpicGames.Horde.Storage;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -92,7 +93,7 @@ namespace Jupiter.FunctionalTests.Symbols
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 				HttpResponseMessage response =
 					await _httpClient!.PutAsync(new Uri($"api/v1/symbols/{_testNamespaceName}/{moduleName}", UriKind.Relative), requestContent);
-				response.EnsureSuccessStatusCode();
+				await response.EnsureSuccessStatusCodeWithMessageAsync();
 
 				PutSymbolResponse? putSymbolResponse = await response.Content.ReadFromJsonAsync<PutSymbolResponse>();
 				Assert.IsNotNull(putSymbolResponse);
@@ -105,7 +106,7 @@ namespace Jupiter.FunctionalTests.Symbols
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v1/symbols/{_testNamespaceName}/{moduleName}/{pdgIdentifier}{pdbAge}/{fileName}", UriKind.Relative));
 				request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer));
 				HttpResponseMessage response = await _httpClient!.SendAsync(request);
-				response.EnsureSuccessStatusCode();
+				await response.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] downloadedPayload = await response.Content.ReadAsByteArrayAsync();
 				CollectionAssert.AreEqual(compressedBufferPayload, downloadedPayload);
@@ -126,7 +127,7 @@ namespace Jupiter.FunctionalTests.Symbols
 				using ByteArrayContent requestContent = new ByteArrayContent(pdbPayload);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 				HttpResponseMessage response = await _httpClient!.PutAsync(new Uri($"api/v1/symbols/{_testNamespaceName}/{moduleName}", UriKind.Relative), requestContent);
-				response.EnsureSuccessStatusCode();
+				await response.EnsureSuccessStatusCodeWithMessageAsync();
 
 				PutSymbolResponse? putSymbolResponse = await response.Content.ReadFromJsonAsync<PutSymbolResponse>();
 				Assert.IsNotNull(putSymbolResponse);
@@ -138,7 +139,7 @@ namespace Jupiter.FunctionalTests.Symbols
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v1/symbols/{_testNamespaceName}/{moduleName}/{pdbIdentifier}{pdbAge}/{fileName}", UriKind.Relative));
 				request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Octet));
 				HttpResponseMessage response = await _httpClient!.SendAsync(request);
-				response.EnsureSuccessStatusCode();
+				await response.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] downloadedPayload = await response.Content.ReadAsByteArrayAsync();
 				CollectionAssert.AreEqual(pdbPayload, downloadedPayload);
@@ -157,7 +158,7 @@ namespace Jupiter.FunctionalTests.Symbols
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 				HttpResponseMessage response =
 					await _httpClient!.PutAsync(new Uri($"api/v1/symbols/{_testNamespaceName}/{moduleName}", UriKind.Relative), requestContent);
-				response.EnsureSuccessStatusCode();
+				await response.EnsureSuccessStatusCodeWithMessageAsync();
 
 				PutSymbolResponse? putSymbolResponse = await response.Content.ReadFromJsonAsync<PutSymbolResponse>();
 				Assert.IsNotNull(putSymbolResponse);

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Jupiter.Controllers;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -69,7 +70,7 @@ namespace Jupiter.FunctionalTests.Status
 		public async Task GetPeerConnectionAsync()
 		{
 			HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/status/peers", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			PeersResponse? peersResponse = await result.Content.ReadFromJsonAsync<PeersResponse>();
 			Assert.IsNotNull(peersResponse);
 			Assert.AreEqual("test", peersResponse.CurrentSite);
@@ -86,7 +87,7 @@ namespace Jupiter.FunctionalTests.Status
 		public async Task GetPeerConnectionInternalAsync()
 		{
 			HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/status/peers?includeInternalEndpoints=true", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			PeersResponse? peersResponse = await result.Content.ReadFromJsonAsync<PeersResponse>();
 			Assert.IsNotNull(peersResponse);
 			Assert.AreEqual("test", peersResponse.CurrentSite);

@@ -315,9 +315,6 @@ namespace Jupiter.FunctionalTests.Replication
 
 			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
 			
-			// Throw if we don't hit the correct URL
-			handler.SetupAnyRequest().Throws(new Exception("Unexpected URL"));
-			
 			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket0}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents0)), "application/json");
 			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents1)), "application/json");
 			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");

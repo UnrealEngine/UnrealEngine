@@ -9,6 +9,7 @@ using EpicGames.AspNet;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -76,14 +77,14 @@ namespace Jupiter.FunctionalTests.References
 				using HttpClient httpClient = new HttpClient();
 				httpClient.BaseAddress = new Uri("http://localhost:8080");
 				HttpResponseMessage result = await httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespace}/{TestBucket}/{RefId.FromName("newReferenceObjectReplication")}.uecb", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 			// access the replication-log using a public endpoint and a internal endpoint, only the internal endpoint should return results
 			{
 				using HttpClient httpClient = new HttpClient();
 				httpClient.BaseAddress = new Uri("http://localhost:8080");
 				HttpResponseMessage result = await httpClient!.GetAsync(new Uri($"api/v1/replication-log/incremental/{TestNamespace}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			{

@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -57,7 +58,7 @@ namespace Jupiter.FunctionalTests.Auth
 		public async Task GetAuthConfigAsync()
 		{
 			HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/auth/oidc-configuration", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			byte[] b = await result.Content.ReadAsByteArrayAsync();
 			using Aes aes = Aes.Create();
 			int ivLength = aes.IV.Length;

@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -109,13 +110,13 @@ namespace Jupiter.FunctionalTests.Storage
 			{
 				Assert.Fail("Non-success status code ({0}) with body: {1}", putResponse.StatusCode, await putResponse.Content.ReadAsStringAsync());
 			}
-			putResponse.EnsureSuccessStatusCode();
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(S3FileContentHash, response.Identifier);
 
 			HttpResponseMessage getResponse = await _httpClient.GetAsync(new Uri($"api/v1/s/{TestNamespaceName}/{S3FileContentHash}?storageLayers=AmazonS3Store", UriKind.Relative));
-			getResponse.EnsureSuccessStatusCode();
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			CollectionAssert.AreEqual(s3ContentBytes, actual: await getResponse.Content.ReadAsByteArrayAsync());
 
 			_otherPeerMock!.VerifyNoOtherCalls();
@@ -130,7 +131,7 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 			requestContent.Headers.ContentLength = S3FileContent.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{S3FileContentHash}", UriKind.Relative), requestContent);
-			putResponse.EnsureSuccessStatusCode();
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(S3FileContentHash, response.Identifier);
@@ -147,13 +148,13 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 			requestContent.Headers.ContentLength = payload.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{OtherPeerContentHash}", UriKind.Relative), requestContent);
-			putResponse.EnsureSuccessStatusCode();
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(OtherPeerContentHash, response.Identifier);
 
 			HttpResponseMessage getResponse = await _httpClient.GetAsync(new Uri($"api/v1/s/{TestNamespaceName}/{OtherPeerContentHash}", UriKind.Relative));
-			getResponse.EnsureSuccessStatusCode();
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			CollectionAssert.AreEqual(payload, actual: await getResponse.Content.ReadAsByteArrayAsync());
 
 			string storageLayerName = nameof(FileSystemStore);

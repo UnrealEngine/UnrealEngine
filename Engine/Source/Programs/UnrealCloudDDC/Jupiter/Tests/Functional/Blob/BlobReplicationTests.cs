@@ -11,6 +11,7 @@ using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -153,7 +154,7 @@ namespace Jupiter.FunctionalTests.Storage
 			HttpClient httpClient = server.CreateClient();
 
 			HttpResponseMessage response = await httpClient!.GetAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative));
-			response.EnsureSuccessStatusCode();
+			await response.EnsureSuccessStatusCodeWithMessageAsync();
 
 			byte[] responseData = await response.Content.ReadAsByteArrayAsync();
 			CollectionAssert.AreEqual(bytes, responseData);

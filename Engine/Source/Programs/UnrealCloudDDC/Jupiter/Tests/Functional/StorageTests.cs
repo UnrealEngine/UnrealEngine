@@ -102,7 +102,7 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentLength = payload.Length;
 			BlobId contentHash = BlobId.FromBlob(payload);
 			HttpResponseMessage putResponse = await HttpClient!.PutAsync(new Uri($"api/v1/blobs/{TestBypassCacheNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
-			putResponse.EnsureSuccessStatusCode();
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(contentHash, response.Identifier);
@@ -115,7 +115,7 @@ namespace Jupiter.FunctionalTests.Storage
 			Assert.IsFalse(await filesystemStore.ExistsAsync(TestBypassCacheNamespaceName, contentHash, forceCheck: true));
 
 			HttpResponseMessage getResponse = await HttpClient.GetAsync(new Uri($"api/v1/blobs/{TestBypassCacheNamespaceName}/{contentHash}", UriKind.Relative));
-			getResponse.EnsureSuccessStatusCode();
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			CollectionAssert.AreEqual(payload, actual: await getResponse.Content.ReadAsByteArrayAsync());
 
 			// we have now done a get of the blob and it should be present in all layers
@@ -173,7 +173,7 @@ namespace Jupiter.FunctionalTests.Storage
 					using StreamContent content = new StreamContent(fs);
 					content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 					HttpResponseMessage result = await HttpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative), content);
-					result.EnsureSuccessStatusCode();
+					await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 					BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 					Assert.IsNotNull(response);
@@ -185,11 +185,7 @@ namespace Jupiter.FunctionalTests.Storage
 				{
 					// verify we can fetch the blob again
 					HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead);
-					if (result.StatusCode == HttpStatusCode.InternalServerError)
-					{
-						throw new Exception("Error: " + await result.Content.ReadAsStringAsync());
-					}
-					result.EnsureSuccessStatusCode();
+					await result.EnsureSuccessStatusCodeWithMessageAsync();
 					Stream s = await result.Content.ReadAsStreamAsync();
 
 					{
@@ -640,7 +636,7 @@ namespace Jupiter.FunctionalTests.Storage
 		public async Task GetSmallFileAsync()
 		{
 			HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/s/{TestNamespaceName}/{SmallFileHash}", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			string content = await result.Content.ReadAsStringAsync();
 			Assert.AreEqual(SmallFileContents, content);
 		}
@@ -673,7 +669,7 @@ namespace Jupiter.FunctionalTests.Storage
 			BlobId contentHash = BlobId.FromBlob(payload);
 			HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
 
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? content = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);
 			Assert.AreEqual(contentHash, content.Identifier);
@@ -689,7 +685,7 @@ namespace Jupiter.FunctionalTests.Storage
 			BlobId contentHash = BlobId.FromBlob(payload);
 			HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v1/s/{TestNamespaceName}", UriKind.Relative), requestContent);
 
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? content = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);
 			Assert.AreEqual(contentHash, content.Identifier);
@@ -709,11 +705,7 @@ namespace Jupiter.FunctionalTests.Storage
 			request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 
 			HttpResponseMessage result = await _httpClient!.SendAsync(request);
-			if (result.StatusCode == HttpStatusCode.InternalServerError)
-			{
-				throw new Exception("Error: " + await result.Content.ReadAsStringAsync());
-			}
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? content = await result.Content.ReadAsCompactBinaryAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);
 			Assert.AreEqual(contentHash, content.Identifier);
@@ -733,7 +725,7 @@ namespace Jupiter.FunctionalTests.Storage
 			request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 
 			HttpResponseMessage result = await _httpClient!.SendAsync(request);
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? content = await result.Content.ReadAsCompactBinaryAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);
 			Assert.AreEqual(contentHash, content.Identifier);
@@ -743,7 +735,7 @@ namespace Jupiter.FunctionalTests.Storage
 		public async Task DeleteBlobAsync()
 		{
 			HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v1/s/{TestNamespaceName}/{DeleteFileHash}", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 			Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
 		}
@@ -793,7 +785,7 @@ namespace Jupiter.FunctionalTests.Storage
 			};
 
 			HttpResponseMessage response = await _httpClient.PostAsJsonAsync("api/v1/s", ops);
-			response.EnsureSuccessStatusCode();
+			await response.EnsureSuccessStatusCodeWithMessageAsync();
 			string content = await response.Content.ReadAsStringAsync();
 			JsonNode? nodes = JsonNode.Parse(content)!;
 			Assert.IsNotNull(nodes);
@@ -830,7 +822,7 @@ namespace Jupiter.FunctionalTests.Storage
 			};
 
 			HttpResponseMessage response = await _httpClient.PostAsJsonAsync("api/v1/s", ops);
-			response.EnsureSuccessStatusCode();
+			await response.EnsureSuccessStatusCodeWithMessageAsync();
 			string content = await response.Content.ReadAsStringAsync();
 			JsonNode? nodes = JsonNode.Parse(content)!;
 			JsonArray array = nodes.AsArray();
@@ -999,17 +991,17 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentLength = payload.Length;
 			BlobId contentHash = BlobId.FromBlob(payload);
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
-			putResponse.EnsureSuccessStatusCode();
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(contentHash, response.Identifier);
 
 			HttpResponseMessage getResponse = await _httpClient.GetAsync(new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative));
-			getResponse.EnsureSuccessStatusCode();
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			CollectionAssert.AreEqual(payload, actual: await getResponse.Content.ReadAsByteArrayAsync());
 
 			HttpResponseMessage deleteResponse = await _httpClient.DeleteAsync(new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative));
-			deleteResponse.EnsureSuccessStatusCode();
+			await deleteResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			Assert.AreEqual(HttpStatusCode.NoContent, deleteResponse.StatusCode);
 		}
 
@@ -1060,7 +1052,7 @@ namespace Jupiter.FunctionalTests.Storage
 					using StreamContent content = new StreamContent(fs);
 					content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 					HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative), content);
-					result.EnsureSuccessStatusCode();
+					await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 					BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 					Assert.IsNotNull(response);
@@ -1070,7 +1062,7 @@ namespace Jupiter.FunctionalTests.Storage
 				{
 					// verify we can fetch the blob again
 					HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead);
-					result.EnsureSuccessStatusCode();
+					await result.EnsureSuccessStatusCodeWithMessageAsync();
 					Stream s = await result.Content.ReadAsStreamAsync();
 
 					{

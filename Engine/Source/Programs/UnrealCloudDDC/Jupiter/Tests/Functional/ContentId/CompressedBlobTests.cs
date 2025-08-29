@@ -159,11 +159,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 			using ByteArrayContent content = new(texturePayload);
 			content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 			HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
-			if (result.StatusCode == HttpStatusCode.InternalServerError)
-			{
-				Assert.Fail($"Internal server error with message: {await result.Content.ReadAsStringAsync()}");
-			}
-			result.EnsureSuccessStatusCode();
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 			BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
@@ -197,7 +193,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(texturePayload);
 				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 				HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 				Assert.IsNotNull(response);
@@ -208,7 +204,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 
 			{
 				HttpResponseMessage result = await Client!.GetAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(CustomMediaTypeNames.UnrealCompressedBuffer, result.Content.Headers.ContentType!.MediaType);
 
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
@@ -221,7 +217,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 			{
 				// verify the compressed blob can be retrieved in the blob store
 				HttpResponseMessage result = await Client!.GetAsync(new Uri($"api/v1/blobs/{TestNamespace}/{compressedPayloadIdentifier}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(MediaTypeNames.Application.Octet, result.Content.Headers.ContentType!.MediaType);
 
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
@@ -302,7 +298,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 					using StreamContent content = new StreamContent(fs);
 					content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 					HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{blobIdentifier}", UriKind.Relative), content);
-					result.EnsureSuccessStatusCode();
+					await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 					BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 					Assert.IsNotNull(response);
@@ -315,7 +311,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				{
 					// verify we can fetch the blob again
 					HttpResponseMessage result = await Client!.GetAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{blobIdentifier}", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead);
-					result.EnsureSuccessStatusCode();
+					await result.EnsureSuccessStatusCodeWithMessageAsync();
 					
 					{
 						await using Stream s = await result.Content.ReadAsStreamAsync();
@@ -360,7 +356,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(texturePayloadSmaller);
 				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 				HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				BlobUploadResponse response = await result.Content.ReadAsAsync<BlobUploadResponse>();
 				Assert.IsNotNull(response.Identifier);
@@ -375,7 +371,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(texturePayloadLarger);
 				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 				HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				BlobUploadResponse response = await result.Content.ReadAsAsync<BlobUploadResponse>();
 				Assert.IsNotNull(response.Identifier);
@@ -386,7 +382,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 			{
 				// fetch the overloaded content id, it should be returning the smaller payload
 				HttpResponseMessage result = await Client!.GetAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(CustomMediaTypeNames.UnrealCompressedBuffer, result.Content.Headers.ContentType!.MediaType);
 
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
@@ -426,7 +422,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				// we purposefully use the compressed identifier here which is not what is expected
 				HttpResponseMessage result = await Client!.PostAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}", UriKind.Relative), content);
 
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 				Assert.IsNotNull(response);
@@ -448,12 +444,12 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(payload);
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 				HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/blobs/{TestNamespace}/{blobIdentifier}", UriKind.Relative), content);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			{
 				HttpResponseMessage result = await Client!.GetAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{blobIdentifier}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				// verify that we return the uncompressed content but also that the media type indicates that
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
@@ -478,7 +474,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(payload);
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 				HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/blobs/{TestNamespace}/{blobIdentifier}", UriKind.Relative), content);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			{
@@ -496,7 +492,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				request.Headers.Add("Accept", "*/*");
 
 				HttpResponseMessage result = await Client!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(MediaTypeNames.Application.Octet, result.Content.Headers.ContentType!.MediaType);
 
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
@@ -519,7 +515,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(texturePayload);
 				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 				HttpResponseMessage uploadResult = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
-				uploadResult.EnsureSuccessStatusCode();
+				await uploadResult.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			BlobId newContent = BlobId.FromBlob(Encoding.ASCII.GetBytes("this content has never been submitted"));
@@ -556,7 +552,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				using ByteArrayContent content = new(texturePayload);
 				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 				HttpResponseMessage uploadResult = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
-				uploadResult.EnsureSuccessStatusCode();
+				await uploadResult.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			BlobId newContent = BlobId.FromBlob(Encoding.ASCII.GetBytes("this content has never been submitted"));

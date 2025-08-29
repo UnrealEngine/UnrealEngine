@@ -17,6 +17,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -380,7 +381,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the first build part
@@ -389,7 +390,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all files should be missing
@@ -402,7 +403,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			
@@ -412,7 +413,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block
@@ -421,7 +422,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block metadata
@@ -430,7 +431,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -439,7 +440,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -449,13 +450,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -480,7 +481,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the submitted build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -495,7 +496,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				FileList? response = await result.Content.ReadFromJsonAsync<FileList>();
 				Assert.IsNotNull(response);
@@ -516,7 +517,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				CopyBuildResponse? response = await result.Content.ReadFromJsonAsync<CopyBuildResponse>();
 
@@ -527,7 +528,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the original build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found
@@ -544,7 +545,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the copied build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found for the copied build
@@ -580,7 +581,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the first build part
@@ -589,7 +590,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all files should be missing
@@ -602,7 +603,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			
@@ -612,7 +613,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block
@@ -621,7 +622,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block metadata
@@ -630,7 +631,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -639,7 +640,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -649,13 +650,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -680,7 +681,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the submitted build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -699,7 +700,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				CopyBuildResponse? response = await result.Content.ReadFromJsonAsync<CopyBuildResponse>();
 
@@ -710,7 +711,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the original build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found
@@ -727,7 +728,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the copied build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}.uecb", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -752,7 +753,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the copied build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -763,7 +764,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the copied build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found for the copied build
@@ -799,7 +800,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the first build part
@@ -808,7 +809,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all files should be missing
@@ -821,7 +822,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			
@@ -831,7 +832,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block
@@ -840,7 +841,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block1Hash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block metadata
@@ -849,7 +850,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block1Hash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -858,7 +859,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -868,13 +869,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -899,7 +900,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the submitted build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -913,7 +914,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				FileList? response = await result.Content.ReadAsCompactBinaryAsync<FileList>();
 				Assert.IsNotNull(response);
@@ -926,7 +927,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found
@@ -963,7 +964,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the first build part
@@ -972,7 +973,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all files should be missing
@@ -985,7 +986,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			
@@ -995,7 +996,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block
@@ -1004,7 +1005,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block metadata
@@ -1013,7 +1014,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -1022,7 +1023,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -1032,19 +1033,19 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// copy the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -1069,7 +1070,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the submitted build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(response);
@@ -1088,7 +1089,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				CopyBuildResponse? response = await result.Content.ReadFromJsonAsync<CopyBuildResponse>();
 
@@ -1099,7 +1100,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the original build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found
@@ -1116,7 +1117,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// delete the copied build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// make sure the build and part can not be found for the copied build
@@ -1155,18 +1156,13 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// list blocks, one block should already exist
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/listBlocks", UriKind.Relative));
-				if (result.StatusCode == HttpStatusCode.InternalServerError)
-				{
-					string errorMsg = await result.Content.ReadAsStringAsync();
-					Assert.Fail($"500 response with error: {errorMsg}");
-				}
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(listBlocksResponse);
@@ -1187,7 +1183,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{newBlockHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the new block metadata
@@ -1196,7 +1192,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{newBlockHash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -1205,7 +1201,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -1215,13 +1211,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// list blocks again, make sure that the new block is found
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/listBlocks", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(listBlocksResponse);
@@ -1255,7 +1251,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(blockMetadataRequestWriter.ToByteArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/getBlockMetadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(listBlocksResponse);
@@ -1312,13 +1308,13 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// list blocks, one block should already exist
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/listBlocks", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(listBlocksResponse);
@@ -1339,7 +1335,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{newBlockHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the new block metadata
@@ -1348,7 +1344,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{newBlockHash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -1357,7 +1353,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -1367,13 +1363,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// list blocks again, make sure that the new block is found
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/listBlocks", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(listBlocksResponse);
@@ -1407,7 +1403,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(blockMetadataRequestWriter.ToByteArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/getBlockMetadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
 				CbObject o = new CbObject(listBlocksResponse);
@@ -1445,7 +1441,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
@@ -1464,7 +1460,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1480,7 +1476,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1496,7 +1492,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -1513,7 +1509,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1529,7 +1525,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(5, searchResult.Results.Count);
@@ -1549,7 +1545,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1565,7 +1561,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(6, searchResult.Results.Count);
@@ -1586,7 +1582,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1602,7 +1598,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
@@ -1621,7 +1617,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -1638,7 +1634,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(3, searchResult.Results.Count);
@@ -1656,7 +1652,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1681,7 +1677,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
@@ -1700,7 +1696,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1716,7 +1712,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1732,7 +1728,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -1749,7 +1745,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1765,7 +1761,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(5, searchResult.Results.Count);
@@ -1785,7 +1781,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1801,7 +1797,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(6, searchResult.Results.Count);
@@ -1822,7 +1818,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1838,7 +1834,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
@@ -1857,7 +1853,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -1874,7 +1870,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(3, searchResult.Results.Count);
@@ -1892,7 +1888,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1908,7 +1904,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -1937,7 +1933,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				// we will find all builds which depending on which tests have been run in which order can vary a bit. Just make sure there were some builds found so that the type could be serialized
@@ -1969,7 +1965,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				string s = await result.Content.ReadAsStringAsync();
 				SearchResult searchResult = JsonSerializer.Deserialize<SearchResult>(s, DefaultSerializerSettings)!;
@@ -2001,7 +1997,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				// we will find all builds which depending on which tests have been run in which order can vary a bit. Just make sure there were some builds found so that the type could be serialized
@@ -2031,7 +2027,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the first build part
@@ -2040,7 +2036,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all files should be missing
@@ -2053,7 +2049,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			
@@ -2063,7 +2059,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block
@@ -2072,7 +2068,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block metadata
@@ -2081,7 +2077,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -2090,7 +2086,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present
@@ -2100,13 +2096,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// finish the build upload
 			{
 				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the submitted builds ttl
@@ -2114,7 +2110,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/ttl", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				GetTTLResponse? ttlResponse = await result.Content.ReadAsAsync<GetTTLResponse>();
 				// default ttl is 14 days or 1209600 seconds
@@ -2130,7 +2126,7 @@ namespace Jupiter.FunctionalTests.Builds
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				request.Content = content;
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// fetch the ttl to make sure its updated
@@ -2138,7 +2134,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/ttl", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				GetTTLResponse? ttlResponse = await result.Content.ReadAsAsync<GetTTLResponse>();
 				// ttl starts to countdown when its submitted above so give it some fudge to vary
@@ -2171,7 +2167,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] b = await result.Content.ReadAsByteArrayAsync();
 				SearchResult searchResult = CbSerializer.Deserialize<SearchResult>(b);
@@ -2210,7 +2206,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2236,7 +2232,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2261,7 +2257,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -2287,7 +2283,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(5, searchResult.Results.Count);
@@ -2316,7 +2312,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2344,7 +2340,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 					Assert.AreEqual(6, searchResult.Results.Count);
@@ -2376,7 +2372,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2401,7 +2397,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
@@ -2431,7 +2427,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -2462,7 +2458,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(3, searchResult.Results.Count);
@@ -2489,7 +2485,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2524,7 +2520,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				byte[] b = await result.Content.ReadAsByteArrayAsync();
 				SearchResult searchResult = CbSerializer.Deserialize<SearchResult>(b);
@@ -2564,7 +2560,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2591,7 +2587,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2617,7 +2613,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -2644,7 +2640,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(5, searchResult.Results.Count);
@@ -2674,7 +2670,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2703,7 +2699,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(6, searchResult.Results.Count);
@@ -2736,7 +2732,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2762,7 +2758,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
@@ -2793,7 +2789,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
@@ -2825,7 +2821,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(3, searchResult.Results.Count);
@@ -2853,7 +2849,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Content = content;
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
@@ -2936,7 +2932,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
 				GetNamespacesResponse? response = await result.Content.ReadFromJsonAsync<GetNamespacesResponse>();
 				Assert.IsNotNull(response);
@@ -2948,7 +2944,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds", UriKind.Relative));
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
 				GetNamespacesResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetNamespacesResponse>();
 				Assert.IsNotNull(response);
@@ -2960,7 +2956,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
 				GetBucketsResponse? response = await result.Content.ReadFromJsonAsync<GetBucketsResponse>();
 				Assert.IsNotNull(response);
@@ -2972,7 +2968,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}", UriKind.Relative));
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
 				GetBucketsResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetBucketsResponse>();
 				Assert.IsNotNull(response);
@@ -2995,7 +2991,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the first build part
@@ -3004,7 +3000,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all files should be missing
@@ -3017,7 +3013,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			
@@ -3027,7 +3023,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block
@@ -3036,7 +3032,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// upload the block metadata
@@ -3045,7 +3041,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
 			// verify that all files in the part is uploaded
@@ -3054,7 +3050,7 @@ namespace Jupiter.FunctionalTests.Builds
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				result.EnsureSuccessStatusCode();
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
 				// all parts are now present

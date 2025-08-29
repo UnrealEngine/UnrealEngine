@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -86,7 +87,7 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 			requestContent.Headers.ContentLength = FileContents.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{FileContentsHash}", UriKind.Relative), requestContent);
-			putResponse.EnsureSuccessStatusCode();
+			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(FileContentsHash, response.Identifier);
@@ -95,7 +96,7 @@ namespace Jupiter.FunctionalTests.Storage
 			getObjectRequest.Headers.Add("X-Jupiter-XAccel-Supported", "true");
 			HttpResponseMessage getResponse = await _httpClient.SendAsync(getObjectRequest);
 
-			getResponse.EnsureSuccessStatusCode();
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			Assert.IsTrue(getResponse.Headers.Contains("X-Accel-Redirect"));
 			string uri = getResponse.Headers.GetValues("X-Accel-Redirect").First();
 			string contentType = getResponse.Content.Headers.ContentType?.MediaType ?? "";
