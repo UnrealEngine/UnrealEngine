@@ -694,6 +694,16 @@ public:
 	UE_API void EnumerateSourceTexts(const FEnumerateSourceTextsFuncPtr& InCallback, const bool InCheckDependencies) const;
 
 	/**
+	 * Enumerate in parallel all the source texts in the manifest, optionally skipping those entries from a dependent manifest.
+	 * InCallback shall be called from multiple threads so it is the calllers responsibility to guarantee thread safety inside
+	 * the callback's scope.
+	 *
+	 * @param InCallback			Function to call for each source text. Returns true to continue enumeration.
+	 * @param InCheckDependencies	True to skip entries that can be found in a dependent manifest, false to include them.
+	 */
+	UE_API void EnumerateSourceTextsParallel(const FEnumerateSourceTextsFuncPtr& InCallback, const bool InCheckDependencies) const;
+
+	/**
 	 * Add a new translation to the given archive.
 	 *
 	 * @param InCulture				Culture to add the translation for.

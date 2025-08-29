@@ -15,6 +15,7 @@
 #include "Serialization/JsonInternationalizationArchiveSerializer.h"
 #include "Serialization/JsonInternationalizationManifestSerializer.h"
 #include "Serialization/JsonInternationalizationMetadataSerializer.h"
+#include "Async/ParallelFor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocTextHelper)
 
@@ -1062,6 +1063,42 @@ void FLocTextHelper::EnumerateSourceTexts(const FEnumerateSourceTextsFuncPtr& In
 			break;
 		}
 	}
+	
+}
+
+void FLocTextHelper::EnumerateSourceTextsParallel(const FEnumerateSourceTextsFuncPtr& InCallback, const bool InCheckDependencies) const
+{
+	std::atomic<bool> bBreak = false;
+
+	TArray<TPair<FString, TSharedRef<FManifestEntry>>> ManifestEntries = Manifest->GetEntriesBySourceTextAsArray();
+	ParallelFor(ManifestEntries.Num(), [this, &ManifestEntries, &bBreak, &InCallback, &InCheckDependencies](int32 Index)
+		{
+			if (bBreak.load(std::memory_order_acquire))
+			{
+				return;
+			}
+
+			const TSharedRef<FManifestEntry> ManifestEntry = ManifestEntries[Index].Value;
+
+			bool bShouldEnumerate = true;
+			if (InCheckDependencies)
+			{
+				for (const TSharedPtr<FInternationalizationManifest>& DepManifest : Dependencies)
+				{
+					const TSharedPtr<FManifestEntry> DepEntry = DepManifest->FindEntryBySource(ManifestEntry->Namespace, ManifestEntry->Source);
+					if (DepEntry.IsValid())
+					{
+						bShouldEnumerate = false;
+						break;
+					}
+				}
+			}
+
+			if (bShouldEnumerate && !InCallback(ManifestEntry))
+			{
+				bBreak.store(true, std::memory_order_release);
+			}
+		});
 }
 
 bool FLocTextHelper::AddTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation, const bool InOptional)

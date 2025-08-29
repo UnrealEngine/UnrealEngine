@@ -163,6 +163,11 @@ public:
 		return EntriesBySourceText.CreateConstIterator();
 	}
 
+	TArray<TPair<FString, TSharedRef<FManifestEntry>>> GetEntriesBySourceTextAsArray() const
+	{
+		return EntriesBySourceText.Array();
+	}
+
 	int32 GetNumEntriesBySourceText() const
 	{
 		return EntriesBySourceText.Num();
