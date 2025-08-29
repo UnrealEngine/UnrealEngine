@@ -63,7 +63,7 @@ struct FEaseCurvePreset
 
 	FEaseCurvePresetHandle GetHandle() const
 	{
-		return FEaseCurvePresetHandle(Name, Category);
+		return FEaseCurvePresetHandle(Category, Name);
 	}
 
 	UPROPERTY(Config, EditAnywhere, Category = "EaseCurvePreset")
