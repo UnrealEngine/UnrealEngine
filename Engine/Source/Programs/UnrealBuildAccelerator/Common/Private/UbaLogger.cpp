@@ -463,7 +463,7 @@ namespace uba
 
 	TimeToText::operator StringView () const { return ToView(str); }
 
-#if UBA_DEBUG_LOGGER
+#if UBA_DEBUG_LOGGER || UBA_DEBUG
 	thread_local u32 t_debugLogScopeCount = 0;
 
 	class DebugLogWriter : public LogWriter

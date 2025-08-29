@@ -123,7 +123,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_DEBUG_LOGGER
+	#if UBA_DEBUG_LOGGER || UBA_DEBUG
 	Logger* StartDebugLogger(Logger& outerLogger, const tchar* fileName);
 	Logger* StopDebugLogger(Logger* logger);
 	#endif

@@ -1721,9 +1721,18 @@ namespace uba
 					if (CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, environment, workingDir, &si, &processInfo))
 					{
 						DisableProcessPowerThrottling(processInfo.hProcess);
+
+						#if UBA_DEBUG && UBA_DEBUG_LOG_ENABLED
+						if (*m_startInfo.logFile)
+						{
+							Logger* processLogger = StartDebugLogger(logger, m_startInfo.logFile);
+							processLogger->Info(TC("NOT DETOURED"));
+							processLogger->Log(LogEntryType_Info, commandLine.c_str(), u32(commandLine.size()));
+							StopDebugLogger(processLogger);
+						}
+						#endif
 						break;
 					}
-						
 				}
 
 				DWORD error = GetLastError();
