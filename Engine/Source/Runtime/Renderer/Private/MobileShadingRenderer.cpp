@@ -1047,11 +1047,6 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 
 void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
-	if (!ViewFamily.EngineShowFlags.Rendering)
-	{
-		return;
-	}
-
 	const ERendererOutput RendererOutput = GetRendererOutput();
 	const bool bRendererOutputFinalSceneColor = (RendererOutput != ERendererOutput::DepthPrepassOnly);
 

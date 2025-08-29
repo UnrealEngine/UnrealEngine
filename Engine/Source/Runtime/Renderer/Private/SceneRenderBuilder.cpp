@@ -575,25 +575,25 @@ public:
 			CommonShowFlags |= Renderer->ViewFamily.EngineShowFlags.PathTracing ? ESceneRenderCommonShowFlags::PathTracing : ESceneRenderCommonShowFlags::None;
 		}
 
+		FGroupNode* TailGroup = GroupNodes.GetTail();
+
+		FRenderNode* RenderNode = Allocator.Create<FRenderNode>(
+			Renderer,
+			Forward<FString&&>(Name),
+			Forward<FSceneRenderFunction&&>(Function),
+			TailGroup);
+
+		if (TailGroup)
+		{
+			TailGroup->RenderNodes.AddTail(RenderNode);
+		}
+		RenderNodes.AddTail(RenderNode);
+
+		Ops.Emplace(FOp::Render(RenderNode));
 		Renderers.Emplace(Renderer);
 
 		if (Renderer->ViewFamily.EngineShowFlags.Rendering)
 		{
-			FGroupNode* TailGroup = GroupNodes.GetTail();
-
-			FRenderNode* RenderNode = Allocator.Create<FRenderNode>(
-				Renderer,
-				Forward<FString&&>(Name),
-				Forward<FSceneRenderFunction&&>(Function),
-				TailGroup);
-
-			if (TailGroup)
-			{
-				TailGroup->RenderNodes.AddTail(RenderNode);
-			}
-			RenderNodes.AddTail(RenderNode);
-
-			Ops.Emplace(FOp::Render(RenderNode));
 			ActiveRenderers.Emplace(Renderer);
 			ActiveViewFamilies.Emplace(&Renderer->ViewFamily);
 			ActiveViews.Reserve(ActiveViews.Num() + Renderer->Views.Num());
@@ -848,8 +848,8 @@ void FSceneRenderProcessor::Execute()
 					RenderState.FullPath += RenderNode.Name;
 				}
 
-				const bool bFirstRenderer = RenderNode.Renderer == ActiveRenderers[0];
-				const bool bLastRenderer  = RenderNode.Renderer == ActiveRenderers.Last();
+				const bool bFirstRenderer = !ActiveRenderers.IsEmpty() && RenderNode.Renderer == ActiveRenderers[0];
+				const bool bLastRenderer  = !ActiveRenderers.IsEmpty() && RenderNode.Renderer == ActiveRenderers.Last();
 
 				TOptional<FSceneRenderUpdateInputs> SceneUpdateInputs;
 
@@ -884,7 +884,12 @@ void FSceneRenderProcessor::Execute()
 					VISUALIZE_TEXTURE_BEGIN_VIEW(Scene->GetFeatureLevel(), Renderer.Views[0].GetViewKey(), FunctionInputs.FullPath, Renderer.Views[0].bIsSceneCapture);
 				}
 	
-				const bool bRenderCalled = RenderNode.Function(GraphBuilder, FunctionInputs);
+				bool bRenderCalled = false;
+
+				if (Renderer.ViewFamily.EngineShowFlags.Rendering)
+				{
+					bRenderCalled = RenderNode.Function(GraphBuilder, FunctionInputs);
+				}
 
 				if (SceneUpdateInputs)
 				{
