@@ -437,8 +437,19 @@ TSharedRef<SWidget> GetSCCStatusWidget(FSourceControlStateRef InFileState)
 			.WidthOverride(SizeOverride)
 			.HeightOverride(SizeOverride)
 			[
-				SNew(SLayeredImage, InFileState->GetIcon())
-				.ToolTipText(InFileState->GetDisplayTooltip())
+				SNew(SImage)
+				.Image_Lambda(
+					[InFileState]() -> const FSlateBrush*
+					{
+						return InFileState->GetIcon().GetIcon();
+					}
+				)
+				.ToolTipText_Lambda(
+					[InFileState]() -> FText
+					{
+						return InFileState->GetDisplayTooltip();
+					}
+				)
 			]
 		];
 }

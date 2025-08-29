@@ -38,6 +38,28 @@ private:
 	TArray<SelectedItem> SelectedItems;
 };
 
+/** Context object for SSourceControlSubmitWidget's right-click context menu to get info about which submit widget is trying to generate the menu */
+UCLASS(MinimalAPI)
+class USourceControlSubmitWidgetContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	struct SelectedItem
+	{
+		FString FileName;
+	};
+
+	TWeakPtr<class SSourceControlSubmitWidget> SubmitWidget;
+
+	TArray<SelectedItem>& GetSelectedItems()
+	{
+		return SelectedItems;
+	}
+
+private:
+	TArray<SelectedItem> SelectedItems;
+};
 
 /** Info supplied as argument to delegate FSourceControlWindowsOnCheckInComplete called by FSourceControlWindows::ChoosePackagesToCheckIn() and optional argument to PromptForCheckin(). */
 struct FCheckinResultInfo
