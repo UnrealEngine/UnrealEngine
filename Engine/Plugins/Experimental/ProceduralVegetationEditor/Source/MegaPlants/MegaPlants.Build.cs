@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class MegaPlants : ModuleRules
+	{
+		public MegaPlants(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+				});
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core",
+					"CoreUObject",
+					"Chaos",
+					"Engine",
+					"RenderCore",
+					"GeometryCore",
+					"GeometryFramework",
+					"GeometryScriptingCore",
+					"Json",
+					"JsonUtilities",
+					"MeshDescription",
+					"MeshConversion",
+					"PlanarCut",
+					"SkeletalMeshDescription",
+					"StaticMeshDescription",
+					"ModelingComponents",
+					"PCG" // ... add private dependencies that you statically link with here ...	
+				}
+			);
+		}
+	}
+}
