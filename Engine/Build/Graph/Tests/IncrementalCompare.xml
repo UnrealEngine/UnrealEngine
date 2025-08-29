@@ -105,7 +105,7 @@
 		<Node Name="$(NaturalIncrementalCookNodeName)" Requires="$(CompileNodeName)">
 			<!-- Execute the incremental cook (we don't pass -forcerecook). -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Incremental Cook =========="/>
-			<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(CommonCookArgs) -DumpBPNativeClassSerialization=FortLevelInstanceSaveActor"/>
+			<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(CommonCookArgs) -DumpBPNativeClassSerialization=NavAreaMeta_SwitchByAgent"/>
 		</Node>
 		<Node Name="$(StoreIncrementalCookNodeName)" Requires="$(NaturalIncrementalCookNodeName)">
 			<!-- Move all cook artifacts to the compare_incremental dir. -->
@@ -136,7 +136,7 @@
 			<Node Name="$(PrimingNullIncrementalCookNodeName)" Requires="$(StoreIncrementalCookNodeName)">
 				<!-- Execute the null incremental cook. -->
 				<Log Message="$(NewLine)========== IncrementalCompare.xml: Priming Null Incremental Cook =========="/>
-				<Property Name="NullCookArgs" Value="$(CommonCookArgs) -dpcvars=cook.displaymode=4 -CookIncrementallyModifiedDiagnostics -WriteCookIncrementallyModifiedDiagnosticsToLogs -DumpBPNativeClassSerialization=FortLevelInstanceSaveActor"/>
+				<Property Name="NullCookArgs" Value="$(CommonCookArgs) -dpcvars=cook.displaymode=4 -CookIncrementallyModifiedDiagnostics -WriteCookIncrementallyModifiedDiagnosticsToLogs -DumpBPNativeClassSerialization=NavAreaMeta_SwitchByAgent"/>
 				<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(NullCookArgs)"/>
 			</Node>
 			<Node Name="$(PublishingPrimingNullIncrementalCookNodeName)" Requires="$(PrimingNullIncrementalCookNodeName)">
