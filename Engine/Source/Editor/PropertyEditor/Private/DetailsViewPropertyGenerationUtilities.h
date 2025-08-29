@@ -9,21 +9,11 @@
 class FDetailsViewPropertyGenerationUtilities : public IPropertyGenerationUtilities
 {
 public:
-	FDetailsViewPropertyGenerationUtilities(SDetailsViewBase& InDetailsView)
-		: DetailsView(&InDetailsView)
-	{
-	}
-
-	virtual const FCustomPropertyTypeLayoutMap& GetInstancedPropertyTypeLayoutMap() const override
-	{
-		return DetailsView->GetCustomPropertyTypeLayoutMap();
-	}
-
-	virtual void RebuildTreeNodes() override
-	{
-		DetailsView->RerunCurrentFilter();
-	}
+	FDetailsViewPropertyGenerationUtilities(SDetailsViewBase& InDetailsView);
+	/** IPropertyGenerationUtilities interface */
+	virtual const FCustomPropertyTypeLayoutMap& GetInstancedPropertyTypeLayoutMap() const override;
+	virtual void RebuildTreeNodes() override;
 
 private:
-	SDetailsViewBase * DetailsView;
+	TWeakPtr<SDetailsViewBase> DetailsViewPtr;
 };

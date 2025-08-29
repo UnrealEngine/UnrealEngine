@@ -31,5 +31,5 @@ public:
 	virtual const TArray<TSharedRef<class IClassViewerFilter>>& GetClassViewerFilters() const override;
 
 private:
-	IDetailsViewPrivate& DetailsView;
+	TWeakPtr<IDetailsViewPrivate> DetailsViewPtr;
 };
