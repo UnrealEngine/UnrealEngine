@@ -293,7 +293,7 @@ public:
 	void OpenTraceControlWindow();
 
 	FSourceFilePathHelper& GetSourceFilePathHelper() { return SourceFilePathHelper.Get(); }
-	FSourceFilePathHelper& GetSourceFilePathHelper() const { return SourceFilePathHelper.Get(); }
+	const FSourceFilePathHelper& GetSourceFilePathHelper() const { return SourceFilePathHelper.Get(); }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// SessionChangedEvent
