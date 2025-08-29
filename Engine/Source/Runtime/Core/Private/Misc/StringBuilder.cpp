@@ -31,6 +31,10 @@ TStringBuilderBase<C>::~TStringBuilderBase()
 template <typename C>
 void TStringBuilderBase<C>::Extend(SIZE_T ExtraCapacity)
 {
+	checkf(!bIsExternal, TEXT("Extending the capacity of an external string builder is not supported. "
+		"Size = %" SIZE_T_FMT " Capacity = %" SIZE_T_FMT" ExtraCapacity = %" SIZE_T_FMT "."),
+		SIZE_T(CurPos - Base), SIZE_T(End - Base), ExtraCapacity);
+
 	const SIZE_T OldCapacity = End - Base;
 	const SIZE_T NewCapacity = FPlatformMath::Max<SIZE_T>(NextPowerOfTwo(OldCapacity + ExtraCapacity), 32);
 
@@ -70,9 +74,7 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 {
 	for (;;)
 	{
-		const int32 RemainingSize = (int32)(End - CurPos);
-
-		if (0 != RemainingSize)
+		if (const int32 RemainingSize = (int32)(End - CurPos))
 		{
 			va_list ArgPack;
 			va_copy(ArgPack, Args);
