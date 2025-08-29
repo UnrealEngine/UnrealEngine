@@ -197,10 +197,13 @@ TSharedRef<ITableRow> SSequenceValidatorRules::OnListGenerateItemRow(FListItemPt
 void SSequenceValidatorRules::UpdateItemSource()
 {
 	ItemSource.Reset();
-	for (const FSequenceValidationRuleInfo& RuleInfo : Validator->GetRules())
+
+	for (TSharedPtr<FSequenceValidationRuleInfo> RuleInfo : Validator->GetRules())
 	{
-		TSharedRef<FSequenceValidationRuleInfo> NewRuleInfo = MakeShared<FSequenceValidationRuleInfo>(RuleInfo);
-		ItemSource.Add(NewRuleInfo);
+		if (RuleInfo)
+		{
+			ItemSource.Add(RuleInfo);
+		}
 	}
 }
 

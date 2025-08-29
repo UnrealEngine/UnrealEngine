@@ -77,7 +77,7 @@ class FSequenceValidatorTaskScheduler
 {
 public:
 
-	FSequenceValidatorTaskScheduler(TArrayView<FSequenceValidationRuleInfo> InRuleInfos)
+	FSequenceValidatorTaskScheduler(TArray<TSharedPtr<FSequenceValidationRuleInfo>> InRuleInfos)
 		: ValidationRuleInfos(InRuleInfos)
 	{
 	}
@@ -99,7 +99,7 @@ private:
 
 private:
 
-	TArray<FSequenceValidationRuleInfo> ValidationRuleInfos;
+	TArray<TSharedPtr<FSequenceValidationRuleInfo>> ValidationRuleInfos;
 	FSequenceValidationResults Results;
 
 	// Transient fields for running a queue.
@@ -161,11 +161,11 @@ void FSequenceValidatorTaskScheduler::RunQueue(TArrayView<UMovieSceneSequence*> 
 	Tasks.Reset();
 	for (const UMovieSceneSequence* Sequence : InQueue)
 	{
-		for (const FSequenceValidationRuleInfo& RuleInfo : ValidationRuleInfos)
+		for (TSharedPtr<FSequenceValidationRuleInfo> RuleInfo : ValidationRuleInfos)
 		{
-			if (RuleInfo.bIsEnabled)
+			if (RuleInfo && RuleInfo->bIsEnabled)
 			{
-				TSharedRef<FSequenceValidationRule> Rule = RuleInfo.RuleFactory.Execute();
+				TSharedRef<FSequenceValidationRule> Rule = RuleInfo->RuleFactory.Execute();
 				Tasks.Emplace(Sequence, Rule);
 			}
 		}
@@ -285,9 +285,14 @@ TArrayView<UMovieSceneSequence* const> FSequenceValidator::GetQueue() const
 	return ValidationQueue;
 }
 
-TConstArrayView<FSequenceValidationRuleInfo> FSequenceValidator::GetRules() const
+TArray<TSharedPtr<FSequenceValidationRuleInfo>> FSequenceValidator::GetRules() const
 {
-	return ValidationRuleInfos;
+	TArray<TSharedPtr<FSequenceValidationRuleInfo>> Rules;
+	for (TSharedRef<FSequenceValidationRuleInfo> ValidationRuleInfo : ValidationRuleInfos)
+	{
+		Rules.Add(ValidationRuleInfo.ToSharedPtr());
+	}
+	return Rules;
 }
 
 const FSequenceValidationResults& FSequenceValidator::GetResults() const
@@ -350,7 +355,11 @@ FSimpleMulticastDelegate& FSequenceValidator::GetOnValidationFinished()
 void FSequenceValidator::CreateValidationRuleInfos()
 {
 	ISequenceValidatorModule& ValidationModule = FModuleManager::LoadModuleChecked<ISequenceValidatorModule>("SequenceValidator");
-	ValidationRuleInfos = ValidationModule.GetValidationRules();
+	
+	for (const FSequenceValidationRuleInfo& ValidationRuleInfo : ValidationModule.GetValidationRules())
+	{
+		ValidationRuleInfos.Add(MakeShared<FSequenceValidationRuleInfo>(ValidationRuleInfo));
+	}
 }
 
 void FSequenceValidator::StartValidation(bool bAsync)
@@ -369,7 +378,7 @@ void FSequenceValidator::StartValidation(bool bAsync)
 
 	using namespace Internal;
 
-	Scheduler = MakeUnique<FSequenceValidatorTaskScheduler>(ValidationRuleInfos);
+	Scheduler = MakeUnique<FSequenceValidatorTaskScheduler>(GetRules());
 	
 	if (bAsync)
 	{
