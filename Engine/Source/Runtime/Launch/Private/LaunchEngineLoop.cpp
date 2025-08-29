@@ -3322,15 +3322,16 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 					if (FPreLoadScreenManager::Get())
 					{
-						SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
-						// initialize and present custom splash screen
-						FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
-					}
+						{
+							SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
+							// initialize and present custom splash screen
+							FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
+						}
 
-					// Could be destroyed immediately if nothing is initialised, check again.
-					if (FPreLoadScreenManager::Get() && FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::CustomSplashScreen))
-					{
-						FPreLoadScreenManager::Get()->PlayFirstPreLoadScreen(EPreLoadScreenTypes::CustomSplashScreen);
+						if (FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::CustomSplashScreen))
+						{
+							FPreLoadScreenManager::Get()->PlayFirstPreLoadScreen(EPreLoadScreenTypes::CustomSplashScreen);
+						}
 					}
 				}
 
@@ -3480,11 +3481,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
 				// initialize and play our first Early PreLoad Screen if one is setup
 				FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
-			}
 
-			// Could be destroyed immediately if nothing is initialised, check again.
-			if (FPreLoadScreenManager::Get())
-			{
 				//If either early/engine screen is present then the DefaultMoviePlayer should not be configured with the same data.
 				hasPreloadStartupMovie = 
 					FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen) ||

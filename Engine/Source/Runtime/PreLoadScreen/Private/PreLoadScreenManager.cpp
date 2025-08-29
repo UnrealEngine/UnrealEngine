@@ -83,23 +83,6 @@ void FPreLoadScreenManager::Initialize(FSlateRenderer& InSlateRenderer)
 {
 	check(IsInGameThread());
 
-	if (!Instance.IsValid())
-	{
-		return;
-	}
-
-	//If calling initialise again, destroy this if no preloads were loaded.
-	if (bInitialized && PreLoadScreens.IsEmpty())
-	{
-		Destroy();
-		return;
-	}
-
-	for (int i = 0; i < PreLoadScreens.Num(); i++)
-	{
-		PreLoadScreens[i]->Init();
-	}
-
 	if (bInitialized || !ArePreLoadScreensEnabled())
 	{
 		return;
