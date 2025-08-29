@@ -39,7 +39,7 @@ namespace UE::RivermaxCore::Private
 		virtual bool InitializeStreamMemoryConfig();
 		virtual bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase);
 		virtual bool SetupFrameManagement();
-		virtual void CleanupFrameManagement();
+		virtual void CleanupFrameManagement() override;
 		virtual void CompleteCurrentFrame(bool bReleaseFrame) override;
 		virtual void SetupRTPHeaders() override;
 		virtual void LogStreamDescriptionOnCreation() const override;

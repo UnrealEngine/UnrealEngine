@@ -170,6 +170,7 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxOutAncStream::CleanupFrameManagement()
 	{
+		FRivermaxOutStream::CleanupFrameManagement();
 	}
 
 	bool FRivermaxOutAncStream::ReserveFrame(uint64 FrameCounter) const

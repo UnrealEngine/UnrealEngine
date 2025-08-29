@@ -358,7 +358,7 @@ namespace UE::RivermaxCore::Private
 		virtual bool SetupFrameManagement() = 0;
 
 		/** Clean up frames */
-		virtual void CleanupFrameManagement() = 0;
+		virtual void CleanupFrameManagement();
 
 		/** Destroys rivermax stream. Will wait until it's ready to be destroyed */
 		virtual void DestroyStream();

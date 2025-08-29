@@ -822,6 +822,10 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
+	void FRivermaxOutStream::CleanupFrameManagement()
+	{
+	}
+
 	void FRivermaxOutStream::DestroyStream_Internal()
 	{
 		DestroyStream();

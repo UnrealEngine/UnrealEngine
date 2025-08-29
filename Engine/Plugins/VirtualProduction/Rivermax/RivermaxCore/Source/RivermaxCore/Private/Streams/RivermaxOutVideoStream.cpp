@@ -837,6 +837,7 @@ namespace UE::RivermaxCore::Private
 			Allocator->Deallocate();
 			Allocator.Reset();
 		}
+		FRivermaxOutStream::CleanupFrameManagement();
 	}
 
 	SIZE_T FRivermaxOutVideoStream::GetRowSizeInBytes() const
