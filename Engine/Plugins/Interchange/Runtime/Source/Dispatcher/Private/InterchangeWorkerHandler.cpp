@@ -358,7 +358,7 @@ namespace UE
 
 		bool FInterchangeWorkerHandler::IsAlive() const
 		{
-			return !EnumHasAnyFlags(EWorkerState(WorkerState), EWorkerState::Terminated | EWorkerState::Closing);
+			return !EnumHasAnyFlags(EWorkerState(WorkerState), EWorkerState::Terminated);
 		}
 
 		void FInterchangeWorkerHandler::ProcessCommand(ICommand& Command)
