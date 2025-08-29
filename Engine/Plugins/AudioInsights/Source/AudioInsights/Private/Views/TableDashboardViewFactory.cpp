@@ -60,8 +60,6 @@ namespace UE::Audio::Insights
 
 			? SNew(SImage)
 			.Image(FSlateStyle::Get().GetBrush(IconName))
-			.ColorAndOpacity(ColumnData.GetIconColor.IsSet() ? ColumnData.GetIconColor(InRowData.Get()) : FLinearColor::White)
-			.ToolTipText(ColumnData.GetIconTooltip.IsSet() ? ColumnData.GetIconTooltip(InRowData.Get()) : FText::GetEmpty())
 
 			: SNullWidget::NullWidget
 		]
@@ -299,21 +297,7 @@ namespace UE::Audio::Insights
 			.FillHeight(1.0f)
 			.Padding(0, 2)
 			[
-				SNew(SHorizontalBox)
-				
-				// List view contents
-				+ SHorizontalBox::Slot()
-				.FillContentWidth(1.0f)
-				[
-					EnableHorizontalScrollBox() ? CreateHorizontalScrollBox() : FilteredEntriesListView->AsShared()
-				]
-				
-				// optional scroll bar marker
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					CreateVerticalScrollMarkerWidget()
-				]
+				EnableHorizontalScrollBox() ? CreateHorizontalScrollBox() : FilteredEntriesListView->AsShared()
 			];
 		}
 
@@ -445,15 +429,12 @@ namespace UE::Audio::Insights
 		// Icon
 		+ SHorizontalBox::Slot()
 		.Padding(0.0f, 2.0f)
-		.HAlign(ColumnData.Alignment)
 		.AutoWidth()
 		[
 			IconName != NAME_None
 
 			? SNew(SImage)
 			.Image(FSlateStyle::Get().GetBrush(IconName))
-			.ColorAndOpacity(ColumnData.GetIconColor.IsSet() ? ColumnData.GetIconColor(InRowData.Get()) : FLinearColor::White)
-			.ToolTipText(ColumnData.GetIconTooltip.IsSet() ? ColumnData.GetIconTooltip(InRowData.Get()) : FText::GetEmpty())
 
 			: SNullWidget::NullWidget
 		]

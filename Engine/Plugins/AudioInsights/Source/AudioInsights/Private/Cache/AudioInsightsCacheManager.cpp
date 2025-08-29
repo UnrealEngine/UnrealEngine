@@ -76,28 +76,6 @@ namespace UE::Audio::Insights
 		return Cache[WriteIndex]->GetChunkTimeRangeEnd();
 	}
 
-	const FAudioCachedMessageChunk* const FAudioInsightsCacheManager::GetChunk(const uint32 NumChunksFromStart) const
-	{
-		ensure(NumChunksFromStart < Cache.Capacity());
-		if (NumChunksFromStart >= Cache.Capacity())
-		{
-			return nullptr;
-		}
-
-		uint32 ReadIndex = StartIndex;
-		for (uint32 Index = 0u; Index < NumChunksFromStart; ++Index)
-		{
-			ReadIndex = Cache.GetNextIndex(ReadIndex);
-		}
-
-		if (!Cache[ReadIndex]->HasAnyData())
-		{
-			return nullptr;
-		}
-
-		return Cache[ReadIndex].Get();
-	}
-
 	uint32 FAudioInsightsCacheManager::GetUsedCacheSize() const
 	{
 		uint32 UsedSpace = 0u;
@@ -117,20 +95,6 @@ namespace UE::Audio::Insights
 	uint32 FAudioInsightsCacheManager::GetNumChunks() const
 	{
 		return CacheManagerPrivate::NumChunks;
-	}
-
-	uint32 FAudioInsightsCacheManager::GetNumUsedChunks() const
-	{
-		uint32 NumUsedChunks = 0u;
-		for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
-		{
-			if (Cache[Index]->HasAnyData())
-			{
-				++NumUsedChunks;
-			}
-		}
-
-		return NumUsedChunks;
 	}
 
 	void FAudioInsightsCacheManager::CreateCache()
