@@ -709,6 +709,23 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 	{
 		Pause();
 
+		if (FMath::Abs(InNumberOfFrames) == 1
+			&& SelectedTrack)
+		{
+			const TOptional<double> NewScrubTime = SelectedTrack->GetStepFrameTime(
+				InNumberOfFrames == 1
+					? RewindDebugger::EStepMode::Forward
+					: RewindDebugger::EStepMode::Backward
+				, CurrentScrubTime);
+
+			if (NewScrubTime.IsSet())
+			{
+				SetCurrentScrubTime(NewScrubTime.GetValue());
+				TrackCursorDelegate.ExecuteIfBound(false);
+				return;
+			}
+		}
+
 		if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
@@ -735,36 +752,13 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 
 void FRewindDebugger::StepForward()
 {
-	if (SelectedTrack)
-	{
-		const TOptional<double> NewScrubTime = SelectedTrack->GetStepFrameTime(RewindDebugger::EStepMode::Forward, CurrentScrubTime);
-		if (NewScrubTime.IsSet())
-		{
-			SetCurrentScrubTime(NewScrubTime.GetValue());
-			TrackCursorDelegate.ExecuteIfBound(false);
-			return;
-		}
-	}
-
 	Step(1);
 }
 
 void FRewindDebugger::StepBackward()
 {
-	if (SelectedTrack)
-	{
-		const TOptional<double> NewScrubTime = SelectedTrack->GetStepFrameTime(RewindDebugger::EStepMode::Backward, CurrentScrubTime);
-		if (NewScrubTime.IsSet())
-		{
-			SetCurrentScrubTime(NewScrubTime.GetValue());
-			TrackCursorDelegate.ExecuteIfBound(false);
-			return;
-		}
-	}
-
 	Step(-1);
 }
-
 
 void FRewindDebugger::ScrubToTime(double ScrubTime, bool bIsScrubbing)
 {
