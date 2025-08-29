@@ -5,16 +5,20 @@
 =============================================================================*/
 
 #include "Components/RectLightComponent.h"
-#include "SceneInterface.h"
-#include "UObject/ConstructorHelpers.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
-#include "Engine/Texture2D.h"
-#include "RectLightSceneProxy.h"
-#include "SceneView.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/Texture2D.h"
+#include "Logging/MessageLog.h"
+#include "Misc/UObjectToken.h"
+#include "RectLightSceneProxy.h"
+#include "SceneInterface.h"
+#include "SceneView.h"
+#include "UObject/ConstructorHelpers.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RectLightComponent)
+
+#define LOCTEXT_NAMESPACE "RectLightComponent"
 
 extern int32 GAllowPointLightCubemapShadows;
 
@@ -117,6 +121,14 @@ FLightSceneProxy* URectLightComponent::CreateSceneProxy() const
 
 void URectLightComponent::SetSourceTexture(UTexture* NewValue)
 {
+	if (NewValue && NewValue->VirtualTextureStreaming)
+	{
+		// Virtual textures aren't supported.
+		// We could add support in future, but we would need to force stream them before uploading to the RectLight Atlas so there would be little benefit for the added complexity.
+		UE_LOG(LogTemp, Warning, TEXT("RectLightComponent (%s) doesn't support Virtual Textures (%s)."), *GetName(), *NewValue->GetName())
+		return;
+	}
+
 	if (AreDynamicDataChangesAllowed()
 		&& SourceTexture != NewValue)
 	{
@@ -252,6 +264,33 @@ bool URectLightComponent::CanEditChange(const FProperty* InProperty) const
 
 	return Super::CanEditChange(InProperty);
 }
+
+void URectLightComponent::CheckForErrors()
+{
+	Super::CheckForErrors();
+
+	ValidateTexture();
+}
+
+void URectLightComponent::ValidateTexture() const
+{
+	if (SourceTexture && SourceTexture->VirtualTextureStreaming)
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("SourceTexture"), FText::FromString(SourceTexture->GetName()));
+
+		FMessageLog("MapCheck").Warning()
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("RectLight_VirtualTextureWarning", "Source Texture {SourceTexture} is a Virtual Texture.\n This is unsupported for Rect Lights and won't appear correctly in cooked builds."), Arguments)));
+	}
+}
+
+bool URectLightComponent::ShouldFilterSourceTexture(const FAssetData& InAssetData) const
+{
+	const FName VirtualTexturePropertyName(TEXT("VirtualTextureStreaming"));
+	const bool VirtualTextureStreaming = InAssetData.GetTagValueRef<bool>(VirtualTexturePropertyName);
+	return VirtualTextureStreaming != 0;
+}
 #endif // WITH_EDITOR
 
 /**
@@ -319,6 +358,16 @@ void URectLightComponent::Serialize(FArchive& Ar)
 		}
 	}
 }
+
+void URectLightComponent::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	ValidateTexture();
+#endif
+}
+
 
 FRectLightSceneProxy::FRectLightSceneProxy(const URectLightComponent* Component)
 	: FLocalLightSceneProxy(Component)
@@ -431,3 +480,5 @@ bool FRectLightSceneProxy::GetWholeSceneProjectedShadowInitializer(const FSceneV
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

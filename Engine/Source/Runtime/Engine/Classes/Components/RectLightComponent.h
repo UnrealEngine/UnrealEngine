@@ -58,7 +58,7 @@ class URectLightComponent : public ULocalLightComponent
 	float LightFunctionConeAngle;
 
 	/** Texture mapped to the light source rectangle */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (GetAssetFilter = "ShouldFilterSourceTexture"))
 	TObjectPtr<class UTexture> SourceTexture;
 
 	/** Scales the source texture. Value in 0..1. (default=1) */
@@ -94,6 +94,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual void SetLightBrightness(float InBrightness) override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	ENGINE_API virtual void CheckForErrors() override;
 #endif
 
 	//~ Begin ULightComponent Interface.
@@ -109,4 +110,14 @@ public:
 	//~ End UObject Interface
 
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual void PostLoad() override;
+
+protected:
+#if WITH_EDITOR
+	/** Validate source texture is of a valid type. */
+	void ValidateTexture() const;
+	
+	UFUNCTION()
+	bool ShouldFilterSourceTexture(const FAssetData& AssetData) const;
+#endif
 };
