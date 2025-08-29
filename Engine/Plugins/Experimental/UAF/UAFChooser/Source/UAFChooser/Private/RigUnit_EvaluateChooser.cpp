@@ -141,6 +141,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	{
 		UClass* ObjectClass = ObjectResultProperty->PropertyClass;
 		TObjectPtr<UObject>* Result = (TObjectPtr<UObject>*)Handles[2].GetOutputData();
+		*Result = nullptr;
 		UChooserTable::EvaluateChooser(ChooserContext, *Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([ObjectClass, &Result](UObject* InResult)
 		{
 			if (InResult)
