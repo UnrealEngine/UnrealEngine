@@ -84,6 +84,9 @@ public:
 	// Returns the quality level associated with this module.
 	EMaterialQualityLevel::Type GetQualityLevel() const { return QualityLevel; }
 
+	// Returns the blend mode associated with this module.
+	EBlendMode GetBlendMode() const { return BlendMode; }
+
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 
@@ -178,6 +181,9 @@ private:
 
 	// Target quality level.
 	EMaterialQualityLevel::Type QualityLevel;
+
+	// Target blend mode -- separate from UMaterial, as it may potentially overridden in a UMaterialInstance.
+	EBlendMode BlendMode;
 
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;

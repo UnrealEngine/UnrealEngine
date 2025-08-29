@@ -3425,6 +3425,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.TargetPlatform = InTargetPlatform,
 		.FeatureLevel = InShaderMapId.FeatureLevel,
 		.QualityLevel = InShaderMapId.QualityLevel,
+		.BlendMode = GetBlendMode(),
 		.StaticParameters = InStaticParameters,
 		.TargetInsights = GetMaterialInterface()->MaterialInsight.Get(),
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression()
@@ -6513,6 +6514,30 @@ FString CustomExpressionSceneTextureInputFixup(const UMaterialExpressionCustom* 
 	}
 
 	return ModifiedCode;
+}
+
+bool IsDevelopmentFeatureEnabled(const FName& FeatureName, EShaderPlatform Platform, UMaterial* Material)
+{
+	if (FeatureName == NAME_SelectionColor)
+	{
+		// This is an editor-only feature (see FDefaultMaterialInstance::GetVectorValue).
+
+		// Determine if we're sure the editor will never run using the target shader platform.
+		// The list below may not be comprehensive enough, but it definitely includes platforms which won't use selection color for sure.
+		const bool bEditorMayUseTargetShaderPlatform = IsPCPlatform(Platform);
+		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.CompileShadersForDevelopment"));
+		const bool bCompileShadersForDevelopment = (CVar && CVar->GetValueOnAnyThread() != 0);
+
+		return
+			// Does the material explicitly forbid development features?
+			Material->bAllowDevelopmentShaderCompile
+			// Can the editor run using the current shader platform?
+			&& bEditorMayUseTargetShaderPlatform
+			// Are shader development features globally disabled?
+			&& bCompileShadersForDevelopment;
+	}
+
+	return true;
 }
 
 }  // namespace UE::MaterialTranslatorUtils

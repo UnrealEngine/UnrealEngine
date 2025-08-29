@@ -223,6 +223,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
+#include "Materials/MaterialExpressionTextureSampleParameterSubUV.h"
 #include "Materials/MaterialExpressionTextureSampleParameterVolume.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionTime.h"
@@ -1339,6 +1340,38 @@ static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTexture
 	return TextureValue;
 }
 
+static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
+{
+	FMaterialParameterMetadata Param;
+	if (!Expr->GetParameterValue(Param))
+	{
+		Em.Error(TEXT("Failed to get parameter value"));
+		return nullptr;
+	}
+
+	if (!Expr->Texture)
+	{
+		Em.Error(TEXT("Requires valid texture"));
+		return nullptr;
+	}
+
+	FString SamplerTypeError;
+	if (!UMaterialExpressionTextureBase::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), Expr->Texture, Expr->SamplerType, SamplerTypeError))
+	{
+		Em.Errorf(TEXT("%s"), *SamplerTypeError);
+		return nullptr;
+	}
+
+	FValueRef ParameterValue = Em.Parameter(Expr->GetParameterName(), Param, Expr->SamplerType);
+	if (!ParameterValue->Type.IsTexture())
+	{
+		Em.Error(TEXT("Parameter is not a texture"));
+		return nullptr;
+	}
+
+	return ParameterValue;
+}
+
 static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType)
 {
 	FValueRef TexCoords = Em.TryInput(&Expr->Coordinates);
@@ -1386,12 +1419,8 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 	BuildTextureSampleExpression(Em, this, TextureValue, MIR::Internal::GetTextureMaterialValueType(DefaultTexture));
 }
 
-// Inherits from UMaterialExpressionTextureSample, but uses different particle specific UVs, and optionally supports blending two different texture samples.
-void UMaterialExpressionParticleSubUV::Build(MIR::FEmitter& Em)
+static void EmitParticleSubUV(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef TextureValue, bool bBlend, FValueRef DummyDependency)
 {
-	FValueRef TextureValue = BuildTextureValue(Em, this);
-	UE_MIR_CHECKPOINT(Em);
-
 	EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(Em.GetTextureFromValue(TextureValue));
 
 	// Although the parent UMaterialExpressionTextureSample class includes an automatic view mip bias flag, it is specifically ignored by ParticleSubUV.
@@ -1401,13 +1430,13 @@ void UMaterialExpressionParticleSubUV::Build(MIR::FEmitter& Em)
 	static FName NAME_ParticleSubUVCoords1("ParticleSubUVCoords1");
 	static FName NAME_ParticleSubUVLerp("ParticleSubUVLerp");
 
-	FValueRef TexCoords0 = EmitInlineHLSL(Em, NAME_ParticleSubUVCoords0);
-	FValueRef Sample0 = BuildTextureSample(Em, this, TextureValue, TextureType, TexCoords0, bAutomaticViewMipBias);
+	FValueRef TexCoords0 = DummyDependency ? EmitInlineHLSL(Em, NAME_ParticleSubUVCoords0, { DummyDependency }) : EmitInlineHLSL(Em, NAME_ParticleSubUVCoords0);
+	FValueRef Sample0 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords0, bAutomaticViewMipBias);
 
 	if (bBlend)
 	{
 		FValueRef TexCoords1 = EmitInlineHLSL(Em, NAME_ParticleSubUVCoords1);
-		FValueRef Sample1 = BuildTextureSample(Em, this, TextureValue, TextureType, TexCoords1, bAutomaticViewMipBias);
+		FValueRef Sample1 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords1, bAutomaticViewMipBias);
 
 		FValueRef SubImageLerp = EmitInlineHLSL(Em, NAME_ParticleSubUVLerp);
 
@@ -1421,6 +1450,29 @@ void UMaterialExpressionParticleSubUV::Build(MIR::FEmitter& Em)
 	Em.Output(3, Em.Subscript(Sample0, 2));
 	Em.Output(4, Em.Subscript(Sample0, 3));
 	Em.Output(5, Sample0);
+}
+
+// Inherits from UMaterialExpressionTextureSample, but uses different particle specific UVs, and optionally supports blending two different texture samples.
+void UMaterialExpressionParticleSubUV::Build(MIR::FEmitter& Em)
+{
+	FValueRef TextureValue = BuildTextureValue(Em, this);
+	UE_MIR_CHECKPOINT(Em);
+
+	EmitParticleSubUV(Em, this, TextureValue, bBlend, {});
+}
+
+// Similar to above, but texture comes from a parameter, rather than a local or object texture reference.
+void UMaterialExpressionTextureSampleParameterSubUV::Build(MIR::FEmitter& Em)
+{
+	FValueRef ParameterValue = BuildTextureObjectParameter(Em, this);
+	UE_MIR_CHECKPOINT(Em);
+
+	// while this expression does provide a TextureCoordinate input pin, it is, and has always been, ignored.  And only
+	// supports using UV0.  Further, in order to support non-vertex fetch implementations we need to be sure to register
+	// the use of the first texture slot
+	FValueRef DummyDependency = Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0));
+
+	EmitParticleSubUV(Em, this, ParameterValue, bBlend, DummyDependency);
 }
 
 // Inherits from UMaterialExpressionTextureSample, but does extra math on the sample afterwards.  Note that this was an HLSL utility function in the
@@ -1454,38 +1506,6 @@ void UMaterialExpressionAntialiasedTextureMask::Build(MIR::FEmitter& Em)
 	FValueRef TexDDLength = Em.Max(Em.Abs(Em.PartialDerivative(Sample1, MIR::EDerivativeAxis::X)), Em.Abs(Em.PartialDerivative(Sample1, MIR::EDerivativeAxis::Y)));
 	FValueRef Top = Em.Subtract(Sample1, ThresholdConst);
 	Em.Output(0, Em.Add(Em.Divide(Top, TexDDLength), ThresholdConst));
-}
-
-static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
-{
-	FMaterialParameterMetadata Param;
-	if (!Expr->GetParameterValue(Param))
-	{
-		Em.Error(TEXT("Failed to get parameter value"));
-		return nullptr;
-	}
-
-	if (!Expr->Texture)
-	{
-		Em.Error(TEXT("Requires valid texture"));
-		return nullptr;
-	}
-
-	FString SamplerTypeError;
-	if (!UMaterialExpressionTextureBase::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), Expr->Texture, Expr->SamplerType, SamplerTypeError))
-	{
-		Em.Errorf(TEXT("%s"), *SamplerTypeError);
-		return nullptr;
-	}
-
-	FValueRef ParameterValue = Em.Parameter(Expr->GetParameterName(), Param, Expr->SamplerType);
-	if (!ParameterValue->Type.IsTexture())
-	{
-		Em.Error(TEXT("Parameter is not a texture"));
-		return nullptr;
-	}
-
-	return ParameterValue;
 }
 
 static void BuildTextureSampleParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)

@@ -118,6 +118,9 @@ namespace UE::MaterialTranslatorUtils
 
 	// Fixup for SceneTexture and UserSceneTexture inputs to custom HLSL. See implementation for more info.
 	FString CustomExpressionSceneTextureInputFixup(const UMaterialExpressionCustom* Custom, const TCHAR* Code, TArray<int8>& OutSceneTextureInfo);
+	
+	// Check for whether development feature with the given name should be enabled (currently just used for editor Selection Color).
+	bool IsDevelopmentFeatureEnabled(const FName& FeatureName, EShaderPlatform Platform, UMaterial* Material);
 
 } // namespace UE::MaterialTranslatorUtils
 

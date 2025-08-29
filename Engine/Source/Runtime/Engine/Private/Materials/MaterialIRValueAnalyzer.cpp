@@ -532,7 +532,7 @@ static void AnalyzeScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScree
 						Analyzer.Module->AddError(nullptr, TEXT("Can only read scene depth below water when material Domain is set to Surface or PostProcess."));
 					}
 
-					if (IsTranslucentBlendMode(Analyzer.Material->GetBlendMode()))
+					if (IsTranslucentBlendMode(Analyzer.Module->GetBlendMode()))
 					{
 						Analyzer.Module->AddError(nullptr, TEXT("Can only read scene depth below water when material Blend Mode isn't translucent."));
 					}
@@ -550,7 +550,7 @@ static void AnalyzeScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScree
 				Analyzer.CompilationOutput->SetIsDBufferTextureLookupUsed(true);
 
 				// Error checking
-				if (MaterialDomain != MD_Surface || IsTranslucentBlendMode(Analyzer.Material->GetBlendMode()))
+				if (MaterialDomain != MD_Surface || IsTranslucentBlendMode(Analyzer.Module->GetBlendMode()))
 				{
 					Analyzer.Module->AddError(nullptr, TEXT("DBuffer scene textures are only available on opaque or masked surfaces."));
 				}

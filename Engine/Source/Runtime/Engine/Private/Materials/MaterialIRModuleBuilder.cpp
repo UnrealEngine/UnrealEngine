@@ -27,6 +27,7 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInsights.h"
+#include "Math/Color.h"
 #include "Engine/Texture.h"
 #include "Misc/FileHelper.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
@@ -96,6 +97,7 @@ struct FMaterialIRModuleBuilderImpl
 		Module->TargetPlatform = Builder->TargetPlatform;
 		Module->FeatureLevel = Builder->FeatureLevel;
 		Module->QualityLevel = Builder->QualityLevel;
+		Module->BlendMode = Builder->BlendMode;
 		
 		// Declare a entry point to evaluate the vertex stage.
 		Module->AddEntryPoint(TEXTVIEW("VertexStage"), MIR::Stage_Vertex, 1);
@@ -454,6 +456,16 @@ struct FMaterialIRModuleBuilderImpl
 			// The value being set to this material output is now valid.
 			check(PropertyValue);
 
+			// Add support for lerp to selection color for PC development builds.
+			if (Property == MP_EmissiveColor &&
+				Builder->Material->MaterialDomain != MD_Volume &&
+				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Builder->Material))
+			{
+				FMaterialParameterMetadata ParameterMetadata{ FMaterialParameterValue(FLinearColor::Transparent) };
+				MIR::FValue* SelectionColor = Emitter.Parameter(NAME_SelectionColor, ParameterMetadata);
+				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
+			}
+
 			// Set this property value onto the module
 			Module->SetPropertyValue(Property, PropertyValue);
 
@@ -789,7 +801,7 @@ struct FMaterialIRModuleBuilderImpl
 			ValueAnalyzer.Material,
 			CompilationOutput,
 			Module->GetCompiledShadingModels(),
-			ValueAnalyzer.Material->GetBlendMode(),					// @todo-jason.hoerner - we need to handle material instances overriding the blend mode
+			Module->GetBlendMode(),
 			Module->IsMaterialPropertyUsed(MP_FrontMaterial),
 			Module->GetShaderPlatform(),
 			ValidationErrors);
