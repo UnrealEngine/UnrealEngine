@@ -963,11 +963,8 @@ public:
 	/** Registers the sound submix */
 	virtual void RegisterSoundSubmix(USoundSubmixBase* SoundSubmix, bool bInit) {}
 
-	UE_DEPRECATED(5.7, "Deprecated in favor of the version of this function which takes a non-const USoundSubmix.")
-	virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) {}
-
 	/** Unregisters the sound submix */
-	virtual void UnregisterSoundSubmix(USoundSubmixBase* SoundSubmix, const bool bReparentChildren) {}
+	virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) {}
 
 	ENGINE_API virtual USoundSubmix& GetMainSubmixObject() const;
 

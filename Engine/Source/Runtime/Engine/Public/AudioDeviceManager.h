@@ -216,11 +216,8 @@ public:
 	/** Registers the Sound Mix for all active devices. */
 	ENGINE_API void RegisterSoundSubmix(USoundSubmixBase* SoundSubmix);
 
-	UE_DEPRECATED(5.7, "Deprecated in favor of the version of this function which takes a non-const USoundSubmix.")
-	ENGINE_API void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix);
-	
 	/** Registers the Sound Mix for all active devices. */
-	ENGINE_API void UnregisterSoundSubmix(USoundSubmixBase* SoundSubmix);
+	ENGINE_API void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix);
 
 	/** Initializes the sound mixes for all active devices. */
 	ENGINE_API void InitSoundSubmixes();
