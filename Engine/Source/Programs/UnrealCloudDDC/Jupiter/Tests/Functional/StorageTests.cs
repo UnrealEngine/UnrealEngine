@@ -709,6 +709,10 @@ namespace Jupiter.FunctionalTests.Storage
 			request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 
 			HttpResponseMessage result = await _httpClient!.SendAsync(request);
+			if (result.StatusCode == HttpStatusCode.InternalServerError)
+			{
+				throw new Exception("Error: " + await result.Content.ReadAsStringAsync());
+			}
 			result.EnsureSuccessStatusCode();
 			BlobUploadResponse? content = await result.Content.ReadAsCompactBinaryAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);

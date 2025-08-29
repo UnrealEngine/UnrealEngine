@@ -541,7 +541,6 @@ namespace Jupiter.Implementation
 				}
 			}
 
-
 			return true;
 		}
 
