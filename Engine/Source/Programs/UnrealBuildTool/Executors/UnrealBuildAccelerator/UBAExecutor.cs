@@ -792,10 +792,10 @@ namespace UnrealBuildTool
 
 				if (exitCode == 0)
 				{
-					if (action.bForceWarningsAsError && logLines.Any(x => x.Contains("): warning: ")))
+					if (action.bForceWarningsAsError && logLines.Any(x => x.Contains(": warning: ", StringComparison.OrdinalIgnoreCase)))
 					{
 						exitCode = 1;
-						logLines = logLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList();
+						logLines = [.. logLines.Select(x => x.Replace(": warning: ", ": error: ", StringComparison.OrdinalIgnoreCase))];
 					}
 					else
 					{
