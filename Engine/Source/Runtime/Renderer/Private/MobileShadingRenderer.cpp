@@ -1065,6 +1065,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 
+	// If we're rendering with async compute then render shadows after the prepass
+	// We don't do this in the general case because it is slower on some platforms
+	extern int32 GDFShadowAsyncCompute;
+	const bool bRenderShadowsAfterPrepass = !!GDFShadowAsyncCompute && bIsFullDepthPrepassEnabled;
+
 	if (SceneUpdateInputs)
 	{
 		static auto CVarDistanceFieldShadowQuality = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DFShadowQuality"));
@@ -1328,13 +1333,10 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 				// RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessCardsAndMeshesInterpolation_ShadowView, HairStrandsBookmarkParameters);
 			}
 		}
-
-		RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
-		GraphBuilder.AddDispatchHint();
-
-		if (ShouldRenderVolumetricFog())
+		if (!bRenderShadowsAfterPrepass)
 		{
-			ComputeVolumetricFog(GraphBuilder, SceneTextures);
+			RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
+			GraphBuilder.AddDispatchHint();
 		}
 		ExternalAccessQueue.Submit(GraphBuilder);
 
@@ -1430,7 +1432,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 	}
 
-	FDBufferTextures DBufferTextures{};
 	if (bIsFullDepthPrepassEnabled)
 	{
 		RenderFullDepthPrepass(GraphBuilder, Views, SceneTextures, InstanceCullingManager);
@@ -1442,7 +1443,32 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 		SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneDepth;
 		SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
+	}
 
+	if (bRendererOutputFinalSceneColor)
+	{
+		if (bRenderShadowsAfterPrepass)
+		{
+			// Kick async DF shadows to run concurrently with shadow depths
+			// Note: this is a no-op if async DF shadows is disabled
+			BeginAsyncDistanceFieldShadowProjections(GraphBuilder, SceneTextures, InitViewTaskDatas.DynamicShadows);
+
+			// Render shadows after the prepass so we can overap async compute work with shadows
+			RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
+			GraphBuilder.AddDispatchHint();
+			ExternalAccessQueue.Submit(GraphBuilder);
+		}
+
+		if (ShouldRenderVolumetricFog())
+		{
+			ComputeVolumetricFog(GraphBuilder, SceneTextures);
+		}
+	}
+
+
+	FDBufferTextures DBufferTextures{};
+	if (bIsFullDepthPrepassEnabled)
+	{
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bShouldRenderHZB is set to false in InitViews()
 		if (bShouldRenderHZB)
 		{
