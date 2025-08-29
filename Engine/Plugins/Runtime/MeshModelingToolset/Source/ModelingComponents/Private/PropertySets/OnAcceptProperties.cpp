@@ -6,12 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "UObject/UObjectGlobals.h"
 #include "InteractiveToolManager.h"
-
-#if WITH_EDITOR
-#include "Editor/UnrealEdEngine.h"
-#include "Selection.h"
-#include "UnrealEdGlobals.h"
-#endif
+#include "ModelingToolTargetUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OnAcceptProperties)
 
@@ -58,19 +53,7 @@ void UOnAcceptHandleSourcesPropertiesBase::ApplyMethod(const TArray<AActor*>& Ac
 
 			if (bDelete)
 			{
-				if (UWorld* ActorWorld = Actor->GetWorld())
-				{
-#if WITH_EDITOR
-					if (GIsEditor && GUnrealEd)
-					{
-						GUnrealEd->DeleteActors(TArray{Actor}, ActorWorld, GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
-					}
-					else
-#endif
-					{
-						ActorWorld->DestroyActor(Actor);
-					}
-				}
+				UE::ToolTarget::SafeDeleteActor(Actor);
 			}
 			else
 			{

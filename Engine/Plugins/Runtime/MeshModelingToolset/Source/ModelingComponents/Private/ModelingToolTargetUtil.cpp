@@ -29,7 +29,12 @@
 #if WITH_EDITOR
 #include "StaticMeshCompiler.h"
 #include "SkinnedAssetCompiler.h"
+
+#include "Editor/UnrealEdEngine.h"
+#include "Selection.h"
+#include "UnrealEdGlobals.h"
 #endif
+#include "Engine/World.h"
 
 #include "DynamicMesh/NonManifoldMappingSupport.h"
 
@@ -54,6 +59,30 @@ AActor* UE::ToolTarget::GetTargetActor(UToolTarget* Target)
 	}
 	ensure(false);
 	return nullptr;
+}
+
+void UE::ToolTarget::SafeDeleteActor(AActor* Actor)
+{
+	if (!Actor)
+	{
+		// no actor to delete
+		return;
+	}
+	if (UWorld* ActorWorld = Actor->GetWorld())
+	{
+#if WITH_EDITOR
+		// Attempt to delete in the standard editor way
+		if (GIsEditor && GUnrealEd)
+		{
+			GUnrealEd->DeleteActors(TArray{ Actor }, ActorWorld, GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+		}
+		else
+#endif
+		// Alternate non-editor deletion path
+		{
+			ActorWorld->DestroyActor(Actor);
+		}
+	}
 }
 
 UPrimitiveComponent* UE::ToolTarget::GetTargetComponent(UToolTarget* Target)

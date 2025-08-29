@@ -308,6 +308,10 @@ MODELINGCOMPONENTS_API UStaticMesh* GetStaticMeshFromTargetIfAvailable(UToolTarg
 /** @return SkeletalMesh from a tool target */
 MODELINGCOMPONENTS_API USkeletalMesh* GetSkeletalMeshFromTargetIfAvailable(UToolTarget* Target);
 
+/**
+ * Delete an AActor in the correct way for the editor, with a fallback for the non-editor case
+ */
+MODELINGCOMPONENTS_API void SafeDeleteActor(AActor* TargetActor);
 
 }  // end namespace ToolTarget
 }  // end namespace UE
