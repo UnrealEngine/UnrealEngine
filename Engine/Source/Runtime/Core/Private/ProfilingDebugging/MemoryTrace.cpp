@@ -885,13 +885,3 @@ void FTraceMalloc::Free(void* Original)
 	WrappedMalloc->Free(Original);
 #endif //UE_MEMORY_TRACE_ENABLED
 }
-
-/////////////////////////////////////////////////////////////////////////////
-bool FTraceMalloc::ShouldTrace()
-{
-#if UE_MEMORY_TRACE_ENABLED
-	return !GDoNotAllocateInTrace;
-#else
-	return true;
-#endif //UE_MEMORY_TRACE_ENABLED
-}
