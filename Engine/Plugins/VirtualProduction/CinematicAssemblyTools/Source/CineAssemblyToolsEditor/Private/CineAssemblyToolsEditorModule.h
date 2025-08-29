@@ -13,6 +13,7 @@ class SCineAssemblyPropertyEditor;
 class SCineAssemblySchemaWindow;
 class UMoviePipelineExecutorJob;
 class ULevelSequence;
+struct FCinematicProduction;
 
 class FCineAssemblyToolsEditorModule : public IModuleInterface
 {
@@ -66,6 +67,12 @@ private:
 	/** Write out all of the tabs in the input tab map that are currently open (i.e. have a valid asset ID) */
 	void SaveOpenTabs(const TMap<FTabId, FGuid>& TabMap);
 
+	/** Extend the level editor toolbar with our menu. */
+	void ExtendLevelEditorToolbar();
+
+	/** Generates the toolbar button widget. */
+	TSharedRef<SWidget> GenerateProductionLevelEditorToolbarMenu();
+	
 private:
 	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
 	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
@@ -73,6 +80,9 @@ private:
 	/** Map of TabIds to Asset IDs to track which assets are open in which tabs */
 	TMap<FTabId, FGuid> ManagedAssemblyTabs;
 	TMap<FTabId, FGuid> ManagedSchemaTabs;
+
+	/** Available productions. */
+	TArray<TSharedPtr<FCinematicProduction>> ProductionList;
 
 	static const FString OpenTabSection;
 

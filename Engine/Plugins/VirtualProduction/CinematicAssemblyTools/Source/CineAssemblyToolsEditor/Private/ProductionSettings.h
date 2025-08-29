@@ -189,6 +189,9 @@ public:
 	FString GetUniqueProductionName() const;
 	FString GetUniqueProductionName(const FString& BaseName) const;
 
+	/** Checks if the level editor toolbar is enabled. */
+	bool IsLevelEditorToolbarEnabled() const { return bEnableProductionsLevelEditorToolbar; }
+	
 	/** Returns the delegate that broadcasts when a production is added/removed */
 	FOnProductionListChanged& OnProductionListChanged() { return ProductionListChangedDelegate; }
 
@@ -234,6 +237,10 @@ private:
 	/** List of available productions in this project */
 	UPROPERTY(config, EditAnywhere, Category = "Default")
 	TArray<FCinematicProduction> Productions;
+
+	/** Enable the production level editor toolbar. */
+	UPROPERTY(config, EditAnywhere, Category = "Default", meta = (ConfigRestartRequired = true, DisplayName = "Enable Production Toolbar"))
+	bool bEnableProductionsLevelEditorToolbar = true;
 
 	/** ID of the active production (in the Productions array) */
 	FGuid ActiveProductionID;
