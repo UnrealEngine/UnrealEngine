@@ -481,6 +481,9 @@ void FChunkedDataReader::ReadData(UE::Net::FNetSerializationContext& Context)
 
 	// Assemble data chunks that we have received
 	AssemblePayloadsPendingAssembly(Context);
+
+	// Remove dangling reference to InternalContext on the stack
+	Context.SetInternalContext(nullptr);
 }
 
 void FChunkedDataReader::SetError(const FString& InErrorMessage)
