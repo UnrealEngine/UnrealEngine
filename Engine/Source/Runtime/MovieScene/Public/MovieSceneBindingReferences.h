@@ -192,8 +192,11 @@ struct FMovieSceneBindingReferences
 	 * @param BindingResolveParams		Resolve parameters
 	 * @param LocatorResolveParams      Locator-specific resolve parameters
 	 * @param SharedPlaybackState       Shared Playback State from the Sequencer
-	 * @return The single bound objects if it exists
+	 * @param OutObjects				Array to populate with resolved objectss
 	 * */
+	MOVIESCENE_API void ResolveSingleBinding(const FMovieSceneBindingResolveParams& BindingResolveParams, int32 BindingIndex, const UE::UniversalObjectLocator::FResolveParams& LocatorResolveParams, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const;
+
+	UE_DEPRECATED(5.7, "This method has been deprecated. Please use ResolveSingleBinding which returns an array of bound objects.")
 	MOVIESCENE_API UObject* ResolveSingleBinding(const FMovieSceneBindingResolveParams& BindingResolveParams, int32 BindingIndex, const UE::UniversalObjectLocator::FResolveParams& LocatorResolveParams, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
 
 	/**
@@ -225,7 +228,7 @@ struct FMovieSceneBindingReferences
 
 private:
 
-	UObject* ResolveBindingInternal(const FMovieSceneBindingResolveParams& BindingResolveParams, const UE::UniversalObjectLocator::FResolveParams& LocatorResolveParams, int32 BindingIndex, int32 InternalIndex, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
+	void ResolveBindingInternal(const FMovieSceneBindingResolveParams& BindingResolveParams, const UE::UniversalObjectLocator::FResolveParams& LocatorResolveParams, int32 BindingIndex, int32 InternalIndex, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const;
 	UObject* ResolveBindingFromLocator(int32 Index, const UE::UniversalObjectLocator::FResolveParams& LocatorResolveParams) const;
 
 	/** The map from object binding ID to an array of references that pertain to that ID */

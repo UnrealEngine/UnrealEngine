@@ -1344,8 +1344,9 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 		}
 	}
 
-	UObject* BoundObject = MovieSceneHelpers::GetSingleBoundObject(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
-	UObject* ObjectToConvert = BoundObject;
+	// For now, just get the first bound object to convert
+	TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
+	UObject* ObjectToConvert = BoundObjects.Num() > 0 ? BoundObjects[0] : nullptr;
 
 	// If we have an old-style spawnable, use the template as the object to convert instead.
 	bool bConvertFromSpawnable = MovieSceneHelpers::IsBoundToSpawnable(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
@@ -1360,7 +1361,7 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 	FTransform DefaultTransform = SpawnableActorTemplate ? SpawnableActorTemplate->GetActorTransform() : FTransform();
 	// Prefer the transform at the current time over the spawnable actor template's transform because that's most likely 0. 
 	// This makes it so that the object will return to the current position on restore state.
-	AActor* Actor = Cast<AActor>(BoundObject);
+	AActor* Actor = Cast<AActor>(ObjectToConvert);
 	if (Actor)
 	{
 		if (Actor->GetRootComponent())
@@ -1397,7 +1398,7 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 		SpawnInfo.Template = SpawnableActorTemplate;
 
 		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-		AActor* PossessedActor = World->SpawnActor(ObjectToConvert->GetClass(), &DefaultTransform, SpawnInfo);
+		AActor* PossessedActor = World->SpawnActor(Actor->GetClass(), &DefaultTransform, SpawnInfo);
 
 		if (!PossessedActor)
 		{
@@ -1555,7 +1556,8 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToCustomBinding(TSharedRef<I
 		return CreatedPossessable;
 	}
 
-	UObject* ObjectToConvert = MovieSceneHelpers::GetSingleBoundObject(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
+	TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
+	UObject* ObjectToConvert = BoundObjects.Num() > 0 ? BoundObjects[0] : nullptr;
 
 	bool bConvertFromSpawnable = false;
 
@@ -2601,9 +2603,14 @@ void FSequencerUtilities::CopyBindings(TSharedRef<ISequencer> Sequencer, const T
 							}
 						}
 					}
-					else if (UObject* RuntimeObject = MovieSceneHelpers::GetSingleBoundObject(ObjectBinding.Sequence, ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState(), BindingIndex))
+					else
 					{
-						CopyableBinding->BoundObjectNames.Add(RuntimeObject->GetPathName(World));
+						TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(ObjectBinding.Sequence, ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState(), BindingIndex);
+						if (BoundObjects.Num() > 0)
+						{
+							CopyableBinding->BoundObjectNames.Add(BoundObjects[0]->GetPathName(World));
+						}
+
 					}
 					BindingIndex++;
 				}
@@ -5017,13 +5024,18 @@ bool FSequencerUtilities::CanConvertToCustomBinding(TSharedRef<ISequencer> Seque
 			{
 				UE::UniversalObjectLocator::FResolveParams LocatorResolveParams(ResolutionContext);
 				FMovieSceneBindingResolveParams BindingResolveParams{ Sequence, BindingGuid, Sequencer->GetFocusedTemplateID(), ResolutionContext };
-				UObject* CurrentBoundObject = BindingReferences->ResolveSingleBinding(BindingResolveParams, BindingIndex, LocatorResolveParams, Sequencer->GetSharedPlaybackState());
-				if (CustomBindingType
-					&& (!CurrentBindingReference->CustomBinding
-						|| CurrentBindingReference->CustomBinding->GetClass() != CustomBindingType)
-					&& CustomBindingType->GetDefaultObject<UMovieSceneCustomBinding>()->SupportsConversionFromBinding(*CurrentBindingReference, CurrentBoundObject))
+				TArray<UObject*, TInlineAllocator<1>> CurrentBoundObjects;
+				BindingReferences->ResolveSingleBinding(BindingResolveParams, BindingIndex, LocatorResolveParams, Sequencer->GetSharedPlaybackState(), CurrentBoundObjects);
+
+				for (UObject* CurrentBoundObject : CurrentBoundObjects)
 				{
-					return true;
+					if (CustomBindingType
+						&& (!CurrentBindingReference->CustomBinding
+							|| CurrentBindingReference->CustomBinding->GetClass() != CustomBindingType)
+						&& CustomBindingType->GetDefaultObject<UMovieSceneCustomBinding>()->SupportsConversionFromBinding(*CurrentBindingReference, CurrentBoundObject))
+					{
+						return true;
+					}
 				}
 			}
 		}

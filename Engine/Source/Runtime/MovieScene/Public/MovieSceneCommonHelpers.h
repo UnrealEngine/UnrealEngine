@@ -247,8 +247,11 @@ public:
 	
 
 	/*
-	* Returns the single bound object currently bound to the given objectid and binding index (optional).
+	* Returns the objects currently bound to the given objectid and binding index (optional).
 	*/
+	static MOVIESCENE_API TArray<UObject*> GetBoundObjects(UMovieSceneSequence* Sequence, const FGuid& ObjectId, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex = 0);
+
+	UE_DEPRECATED(5.7, "This method has been deprecated. Please use GetBoundObjects which returns an array of bound objects.")
 	static MOVIESCENE_API UObject* GetSingleBoundObject(UMovieSceneSequence* Sequence, const FGuid& ObjectId, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex = 0);
 
 	/*

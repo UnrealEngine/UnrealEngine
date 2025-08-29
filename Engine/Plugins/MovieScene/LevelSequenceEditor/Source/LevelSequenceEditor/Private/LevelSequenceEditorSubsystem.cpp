@@ -270,7 +270,16 @@ void FMovieSceneBindingPropertyInfoListCustomization::CustomizeDetails(IDetailLa
 							bShowConvert = false;
 						}
 					}
-					bool bHasBoundObject = MovieSceneHelpers::GetSingleBoundObject(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), 0) != nullptr;
+					bool bHasBoundObject = false;
+					TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), 0);
+					for (UObject* BoundObject : BoundObjects)
+					{
+						if (BoundObject)
+						{
+							bHasBoundObject = true;
+							break;
+						}
+					}
 
 					FDetailWidgetRow& BindingTypeRow = SectionCategory.AddCustomRow(FText::GetEmpty());
 					BindingTypeRow.NameContent()
