@@ -27,6 +27,7 @@ FSimpleStreamableAssetManager* FSimpleStreamableAssetManager::Instance = nullptr
 int32 FSimpleStreamableAssetManager::GUseSimpleStreamableAssetManager = 0;
 int32 FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerSparseArrayGrowSize = 64;
 int32 FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration = 1;
+int32 FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerConsiderVisibility = 0;
 
 FAutoConsoleVariableRef FSimpleStreamableAssetManager::CVarUseSimpleStreamableAssetManager(
 TEXT("s.StreamableAssets.UseSimpleStreamableAssetManager"),
@@ -43,6 +44,7 @@ FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerSparseArrayGrowSize,
 TEXT("The growth size of SparseArray used for tracking objects pointing specific assets"),
 ECVF_SetByGameSetting
 );
+
 FAutoConsoleVariableRef FSimpleStreamableAssetManager::CVarUseSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration(
 TEXT("s.StreamableAssets.SimpleStreamableAssetManager.SortAssetsOnRegistration"),
 FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration,
@@ -52,6 +54,12 @@ TEXT("If true when object will be added, referenced assets will be sorted \n")
 ECVF_SetByGameSetting
 );
 
+FAutoConsoleVariableRef FSimpleStreamableAssetManager::CVarSimpleStreamableAssetManagerConsiderVisibility(
+TEXT("s.StreamableAssets.SimpleStreamableAssetManager.ConsiderVisibility"),
+FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerConsiderVisibility,
+TEXT("Whether the SimpleStreamableAssetManager should consider the asset visibility when computing the biggest bounds normalized size (ScreenSize / Distance)"),
+ECVF_SetByGameSetting
+);
 
 void FSimpleStreamableAssetManager::Init()
 {
@@ -163,6 +171,12 @@ void FSimpleStreamableAssetManager::Update(FUpdate&& Record)
 	Instance->UpdateRecords.Push(MoveTemp(Record));
 }
 
+void FSimpleStreamableAssetManager::Update(FUpdateLastRenderTime&& Record)
+{
+	check(Instance != nullptr);
+	Instance->UpdateLastRenderTimeRecords.Push(MoveTemp(Record));
+}
+
 void FSimpleStreamableAssetManager::GetAssetReferenceBounds_Impl(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes) const
 {
 	check(Asset->SimpleStreamableAssetManagerIndex.IsValid());
@@ -219,6 +233,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 	
 
 	TArray<TLocklessGrowingStorage<FUpdate>::FStorageShard*> Pending_UpdateRecords{};
+	TArray<TLocklessGrowingStorage<FUpdateLastRenderTime>::FStorageShard*> Pending_UpdateLastRenderTimeRecords{};
 	TArray<TLocklessGrowingStorage<FRegister>::FStorageShard*> Pending_RegisterRecords{};
 	TArray<TLocklessGrowingStorage<FUnregister>::FStorageShard*> Pending_UnregisterRecords{};
 	TArray<TLocklessGrowingStorage<FRemovedAssetRecord>::FStorageShard*> Pending_RemovedAssetRecords{};
@@ -231,6 +246,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 		 */
 		SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_MoveData, FColor::Silver);
 		Pending_UpdateRecords = UpdateRecords.ExtractShards();
+		Pending_UpdateLastRenderTimeRecords = UpdateLastRenderTimeRecords.ExtractShards();
 		Pending_RegisterRecords = RegisterRecords.ExtractShards();
 		Pending_UnregisterRecords = UnregisterRecords.ExtractShards();
 		Pending_RemovedAssetRecords = RemovedAssetsRecords.ExtractShards();
@@ -304,12 +320,23 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 		}
 
 		{
-			
 			SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_Update, FColor::Silver);
 			for (TLocklessGrowingStorage<FUpdate>::FStorageShard* Shard : Pending_UpdateRecords)
 			{
 				TArrayView<FUpdate> View = Shard->GetData();
 				for (FUpdate& Entry : View)
+				{
+					UpdateRecord(Entry);
+				}
+			}
+		}
+
+		{
+			SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_UpdateLastRenderTime, FColor::Silver);
+			for (TLocklessGrowingStorage<FUpdateLastRenderTime>::FStorageShard* Shard : Pending_UpdateLastRenderTimeRecords)
+			{
+				TArrayView<FUpdateLastRenderTime> View = Shard->GetData();
+				for (FUpdateLastRenderTime& Entry : View)
 				{
 					UpdateRecord(Entry);
 				}
@@ -359,7 +386,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 			delete Shard;
 		}
 		TRACE_COUNTER_SET(UpdatedObjects, Updates);
-		
+
 #if COUNTERSTRACE_ENABLED
 		int32 Added = 0;
 #endif
@@ -385,6 +412,11 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 		TRACE_COUNTER_SET(RemovedObjects, Removed);
 
 		for (TLocklessGrowingStorage<FRemovedAssetRecord>::FStorageShard* Shard : Pending_RemovedAssetRecords)
+		{
+			delete Shard;
+		}
+
+		for (TLocklessGrowingStorage<FUpdateLastRenderTime>::FStorageShard* Shard : Pending_UpdateLastRenderTimeRecords)
 		{
 			delete Shard;
 		}
@@ -492,6 +524,15 @@ void FSimpleStreamableAssetManager::UpdateRecord(FUpdate& Record)
 	}
 }
 
+void FSimpleStreamableAssetManager::UpdateRecord(FUpdateLastRenderTime& Record)
+{
+	const int32 ObjectIndex = *Record.ObjectRegistrationIndex;
+	if (ObjectIndex != INDEX_NONE) // Filter out updates for not registered proxies
+	{
+		TrySetLastRenderTime(ObjectIndex, Record.LastRenderedTime);
+	}
+}
+
 void FSimpleStreamableAssetManager::UnregisterRecord(FUnregister& Record)
 {
 	const int32 ObjectIndex = *Record.ObjectRegistrationIndex;
@@ -499,6 +540,15 @@ void FSimpleStreamableAssetManager::UnregisterRecord(FUnregister& Record)
 	{
 		RemoveRenderAssetElements(ObjectIndex);
 		*Record.ObjectRegistrationIndex = INDEX_NONE;
+	}
+}
+
+void FSimpleStreamableAssetManager::TrySetLastRenderTime(int32 BoundsIndex, float LastRenderedTime)
+{
+	const int32 ObjectBounds4Index = BoundsIndex / 4;
+	if (ObjectBounds4.IsValidIndex(ObjectBounds4Index))
+	{
+		ObjectBounds4[ObjectBounds4Index].UpdateLastRenderTime(BoundsIndex % 4, LastRenderedTime);
 	}
 }
 

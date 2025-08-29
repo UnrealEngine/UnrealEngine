@@ -7,6 +7,7 @@
 #include "Streaming/TextureInstanceView.h"
 #include "Streaming/TextureInstanceView.inl"
 #include "Streaming/TextureStreamingHelpers.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
 
@@ -304,6 +305,7 @@ void FRenderAssetInstanceAsyncView::UpdateBoundSizes(
 	const int32 NumViews = ViewInfos.Num();
 	const int32 NumBounds4 = Bounds4.Num();
 
+	const bool bConsiderVisibility = !FSimpleStreamableAssetManager::IsEnabled() || FSimpleStreamableAssetManager::ShouldConsiderVisibility();
 	const VectorRegister LastUpdateTime4 = VectorSet(LastUpdateTime, LastUpdateTime, LastUpdateTime, LastUpdateTime);
 
 	OutBoundsViewInfos.Empty(NumBounds4 * 4);
@@ -420,7 +422,11 @@ void FRenderAssetInstanceAsyncView::UpdateBoundSizes(
 			// Now mask to zero if not in range, or not seen recently.
 			ScreenSizeOverDistance = VectorMultiply(ScreenSizeOverDistance, ExtraBoostForVisiblePrimitive);
 			ScreenSizeOverDistance = VectorSelect(InRangeMask, ScreenSizeOverDistance, VectorZero());
-			ScreenSizeOverDistance = VectorSelect(VectorCompareGT(LastRenderTime, LastUpdateTime4), ScreenSizeOverDistance, VectorZero());
+			// When using SimpleStreamableAssetManager, LastRenderTime is only valid when FSimpleStreamableAssetManager::ShouldConsiderVisibility() == true
+			if (bConsiderVisibility)
+			{
+				ScreenSizeOverDistance = VectorSelect(VectorCompareGT(LastRenderTime, LastUpdateTime4), ScreenSizeOverDistance, VectorZero());
+			}
 
 			MaxNormalizedSize_VisibleOnly = VectorMax(ScreenSizeOverDistance, MaxNormalizedSize_VisibleOnly);
 		}

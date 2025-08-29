@@ -71,22 +71,7 @@ void FLevelRenderAssetManager::Remove(FRemovedRenderAssetArray* RemovedRenderAss
 
 float FLevelRenderAssetManager::GetWorldTime() const
 {
-	if (Level)
-	{
-		UWorld* World = Level->GetWorld();
-
-		// When paused, updating the world time sometimes break visibility logic.
-		if (World && !World->IsPaused())
-		{
-			// In the editor, we only return a time for the PIE world.
-			// TODO: figure out why there are more than one PIE world
-			if (!GIsEditor || (World->IsPlayInEditor() && World->Scene && World->Scene->GetFrameNumber()))
-			{
-				return World->GetTimeSeconds();
-			}
-		}
-	}
-	return 0;
+	return Level ? FRenderAssetStreamingManagerHelper::GetWorldTime(Level->GetWorld()) : 0.f;
 }
 
 void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const UPrimitiveComponent* Primitive, bool bIsConcurrent)

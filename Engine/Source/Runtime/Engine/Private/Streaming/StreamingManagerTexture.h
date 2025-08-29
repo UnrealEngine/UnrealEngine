@@ -457,3 +457,8 @@ private:
 
 	friend bool TrackRenderAssetEvent( FStreamingRenderAsset* StreamingRenderAsset, UStreamableRenderAsset* RenderAsset, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager);
 };
+
+struct FRenderAssetStreamingManagerHelper
+{
+	static float GetWorldTime(UWorld* InWorld);
+};

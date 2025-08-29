@@ -29,6 +29,8 @@
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/MetadataTrace.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
+#include "SceneInterface.h"
+#include "Engine/Engine.h"
 
 #if !STATS
 #include "Async/ParallelFor.h"
@@ -1761,30 +1763,37 @@ void FRenderAssetStreamingManager::CheckUserSettings()
 
 void FRenderAssetStreamingManager::SetLastUpdateTime()
 {
-	if (FSimpleStreamableAssetManager::IsEnabled())
-	{
-		return;
-	}
-	
 	// Update the last update time.
 	float WorldTime = 0;
 
-	for (int32 LevelIndex = 0; LevelIndex < LevelRenderAssetManagers.Num(); ++LevelIndex)
+	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
-		if (LevelRenderAssetManagers[LevelIndex] == nullptr)
+		if (FSimpleStreamableAssetManager::ShouldConsiderVisibility())
 		{
-			continue;
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				WorldTime = FRenderAssetStreamingManagerHelper::GetWorldTime(Context.World());
+				if (WorldTime > 0)
+				{
+					break;
+				}
+			}
 		}
-
-		// Update last update time only if there is a reasonable threshold to define visibility.
-		WorldTime = LevelRenderAssetManagers[LevelIndex]->GetWorldTime();
-		if (WorldTime > 0)
+	}
+	else
+	{
+		for (FLevelRenderAssetManager* LevelRenderAssetManager : LevelRenderAssetManagers)
 		{
-			break;
+			// Update last update time only if there is a reasonable threshold to define visibility.
+			WorldTime = LevelRenderAssetManager ? LevelRenderAssetManager->GetWorldTime() : 0.f;
+			if (WorldTime > 0)
+			{
+				break;
+			}
 		}
 	}
 
-	if (WorldTime> 0)
+	if (WorldTime > 0)
 	{
 		LastWorldUpdateTime = WorldTime - .5f;
 	}
@@ -3194,4 +3203,19 @@ bool FRenderAssetStreamingManager::Exec( UWorld* InWorld, const TCHAR* Cmd, FOut
 #endif // !UE_BUILD_SHIPPING
 
 	return false;
+}
+
+float FRenderAssetStreamingManagerHelper::GetWorldTime(UWorld* InWorld)
+{
+	// When paused, updating the world time sometimes break visibility logic.
+	if (InWorld && !InWorld->IsPaused())
+	{
+		// In the editor, we only return a time for the PIE world.
+		if (!GIsEditor || (InWorld->IsPlayInEditor() && InWorld->Scene && InWorld->Scene->GetFrameNumber()))
+		{
+			return InWorld->GetTimeSeconds();
+		}
+	}
+
+	return 0.f;
 }

@@ -43,6 +43,7 @@
 #include "VirtualTextureEnum.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 extern int32 GGPUSceneInstanceClearList;
 
@@ -2538,6 +2539,19 @@ void FPrimitiveSceneInfo::RemoveCachedReflectionCaptures()
 void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen)
 {
 	SceneData->SetLastRenderTime(CurrentWorldTime, bUpdateLastRenderTimeOnScreen);
+
+	if (bUpdateLastRenderTimeOnScreen && FSimpleStreamableAssetManager::IsEnabled() && FSimpleStreamableAssetManager::ShouldConsiderVisibility())
+	{
+		FSimpleStreamableAssetManager::Update(
+			FSimpleStreamableAssetManager::FUpdateLastRenderTime
+			{
+				Proxy,
+				Proxy->SimpleStreamableAssetManagerIndex,
+				CurrentWorldTime,
+			}
+		);
+	}
+
 #if UE_WITH_PSO_PRECACHING
 	Proxy->BoostPrecachedPSORequestsOnDraw();
 #endif

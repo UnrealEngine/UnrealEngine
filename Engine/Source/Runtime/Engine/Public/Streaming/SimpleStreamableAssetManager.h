@@ -178,6 +178,35 @@ public:
 		{}
 	};
 
+	struct FUpdateLastRenderTime
+	{
+		TSharedPtr<int32, ESPMode::ThreadSafe> ObjectRegistrationIndex{};
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+		union
+		{
+			UPTRINT ObjectKey = 0;
+			const FPrimitiveSceneProxy* SceneProxy_ForDebug;
+		};
+#endif
+		float LastRenderedTime = -1000.0f;
+		FUpdateLastRenderTime() = default;
+		FUpdateLastRenderTime(const FUpdateLastRenderTime&) = default;
+		FUpdateLastRenderTime& operator=(const FUpdateLastRenderTime&) = default;
+		FUpdateLastRenderTime(FUpdateLastRenderTime&&) = default;
+		FUpdateLastRenderTime& operator=(FUpdateLastRenderTime&&) = default;
+
+		FUpdateLastRenderTime(
+			const void* InObject,
+			const TSharedPtr<int32, ESPMode::ThreadSafe>& InObjectRegistrationIndex,
+			const float InLastRenderedTime)
+				: ObjectRegistrationIndex(InObjectRegistrationIndex)
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+				, ObjectKey(reinterpret_cast<UPTRINT>(InObject))
+#endif
+				, LastRenderedTime(InLastRenderedTime)
+		{}
+	};
+
 	struct FUpdate
 	{
 		TSharedPtr<int32, ESPMode::ThreadSafe> ObjectRegistrationIndex{};
@@ -332,6 +361,9 @@ private:
 
 	static FAutoConsoleVariableRef CVarUseSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration;
 	ENGINE_API static int32 GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration;
+
+	static FAutoConsoleVariableRef CVarSimpleStreamableAssetManagerConsiderVisibility;
+	ENGINE_API static int32 GSimpleStreamableAssetManagerConsiderVisibility;
 	
 	static FSimpleStreamableAssetManager* Instance;
 	FCriticalSection CriticalSection;
@@ -340,6 +372,7 @@ private:
 	TLocklessGrowingStorage<FRegister> RegisterRecords;
 	TLocklessGrowingStorage<FUnregister> UnregisterRecords;
 	TLocklessGrowingStorage<FUpdate> UpdateRecords;
+	TLocklessGrowingStorage<FUpdateLastRenderTime> UpdateLastRenderTimeRecords;
 
 	// ** Variables to manage Object registration ** //
 	int32 RegisteredObjectCount = 0;
@@ -352,6 +385,7 @@ private:
 
 	void RegisterRecord(FRegister& Record);
 	void UpdateRecord(FUpdate& Record);
+	void UpdateRecord(FUpdateLastRenderTime& Record);
 	void UnregisterRecord(FUnregister& Record);
 
 	// ** Variables to manage Bounds registration ** //
@@ -365,6 +399,9 @@ private:
 	TArray<TSimpleSparseArray<FAssetBoundElement>> AssetIndexToBounds4Index;
 	void AddRenderAssetElements(const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
 	void RemoveRenderAssetElements(int32 ObjectRegistrationIndex);
+
+	// Used to update last render time
+	void TrySetLastRenderTime(int32 BoundsIndex, float LastRenderTime);
 
 	// ** Background task data** //
 	TArray<FBoundsViewInfo> BoundsViewInfos;
@@ -399,8 +436,10 @@ public:
 	ENGINE_API static void Register(FRegister&& Record);
 	ENGINE_API static void Unregister(FUnregister&& Record);
 	ENGINE_API static void Update(FUpdate&& Record);
+	ENGINE_API static void Update(FUpdateLastRenderTime&& Record);
 	
 	static bool IsEnabled() { return GUseSimpleStreamableAssetManager != 0; }
+	static bool ShouldConsiderVisibility() { return GSimpleStreamableAssetManagerConsiderVisibility != 0; }
 	static void Init();
 	static void Shutdown();
 	static void Process();
