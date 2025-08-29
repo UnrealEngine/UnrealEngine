@@ -277,7 +277,12 @@ namespace UE
 					{
 						const float FactorBump = GetFactor(FbxSurfaceMaterial::sBumpFactor);
 						DefaultValue.Set<float>(0.f);
-						bHasInput |= ConnectInput(Phong::Parameters::Normal, FbxSurfaceMaterial::sBump, FactorBump, DefaultValue, false);
+						bool bHasBump = ConnectInput(Phong::Parameters::Normal, FbxSurfaceMaterial::sBump, FactorBump, DefaultValue, false);
+						if (bHasBump)
+						{
+							MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasBump"), true);
+						}
+						bHasInput |= bHasBump;
 					}
 				}
 
