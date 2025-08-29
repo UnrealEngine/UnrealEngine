@@ -264,6 +264,11 @@ struct VValue
 		return static_cast<UTF32CHAR>(EncodedBits >> NumLowerEncodingBits);
 	}
 
+	static void AutoRTFMAssignFromOpenToClosed(VValue& Closed, const VValue& Open)
+	{
+		Closed = Open;
+	}
+
 private:
 	friend struct VRestValue;
 

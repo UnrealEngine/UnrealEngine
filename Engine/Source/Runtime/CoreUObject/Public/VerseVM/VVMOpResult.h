@@ -48,6 +48,11 @@ struct FOpResult
 		Error,  // A runtime error occurred, and an exception was raised. Value is undefined.
 	};
 
+	FOpResult()
+		: Kind(FOpResult::Error)
+	{
+	}
+
 	FOpResult(EKind Kind, VValue Value = VValue())
 		: Kind(Kind)
 		, Value(Value)
@@ -62,6 +67,11 @@ struct FOpResult
 	bool IsError() const
 	{
 		return Kind == Error;
+	}
+
+	static void AutoRTFMAssignFromOpenToClosed(FOpResult& Closed, const FOpResult& Open)
+	{
+		Closed = Open;
 	}
 
 	EKind Kind;

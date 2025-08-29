@@ -200,39 +200,42 @@ private:
 		{
 			return;
 		}
-		if constexpr (bIsAux)
+		UE_AUTORTFM_OPEN
 		{
-			if (!FHeap::IsMarked(Value.GetPtr()))
+			if constexpr (bIsAux)
 			{
-				FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Value.GetPtr());
-			}
-		}
-		else if constexpr (bIsVValue)
-		{
-			if (VCell* Cell = Value.ExtractCell())
-			{
-				if (!FHeap::IsMarked(Cell))
+				if (!FHeap::IsMarked(Value.GetPtr()))
 				{
-					// Delay construction of the context (which does the expensive TLS lookup), until we actually need the mark stack to do marking.
+					FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Value.GetPtr());
+				}
+			}
+			else if constexpr (bIsVValue)
+			{
+				if (VCell* Cell = Value.ExtractCell())
+				{
+					if (!FHeap::IsMarked(Cell))
+					{
+						// Delay construction of the context (which does the expensive TLS lookup), until we actually need the mark stack to do marking.
+						FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
+					}
+				}
+				else if (UObject* Object = Value.ExtractUObject())
+				{
+					if (UE::GC::GIsIncrementalReachabilityPending)
+					{
+						Object->VerseMarkAsReachable();
+					}
+				}
+			}
+			else
+			{
+				VCell* Cell = reinterpret_cast<VCell*>(Value);
+				if (Cell && !FHeap::IsMarked(Cell))
+				{
 					FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
 				}
 			}
-			else if (UObject* Object = Value.ExtractUObject())
-			{
-				if (UE::GC::GIsIncrementalReachabilityPending)
-				{
-					Object->VerseMarkAsReachable();
-				}
-			}
-		}
-		else
-		{
-			VCell* Cell = reinterpret_cast<VCell*>(Value);
-			if (Cell && !FHeap::IsMarked(Cell))
-			{
-				FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
-			}
-		}
+		};
 	}
 };
 
