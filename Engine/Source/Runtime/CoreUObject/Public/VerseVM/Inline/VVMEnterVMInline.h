@@ -20,7 +20,8 @@ namespace Verse
 template <typename TFunctor>
 void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
-	V_DIE_UNLESS(!AutoRTFM::IsClosed());
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	FContextImpl* Impl = GetImpl();
 	const bool bTopLevel = Impl->_NativeFrame == nullptr;
 
@@ -35,6 +36,8 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	}
 
 	auto SetupAndRun = [&]() {
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 		if (bTopLevel)
 		{

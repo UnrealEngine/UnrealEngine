@@ -613,7 +613,11 @@ struct FRunningContext : FAccessContext
 	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
 
 	template <typename TFunctor>
-	void EnterVM(TFunctor F) { EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F)); }
+	void EnterVM(TFunctor F)
+	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F));
+	}
 
 	// Creates a new transaction and ensure a new matching failure context is created to match
 	template <typename TFunctor>

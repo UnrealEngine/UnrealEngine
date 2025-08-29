@@ -47,6 +47,8 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 
 FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
@@ -365,6 +367,8 @@ FOpResult WriteImpl(FAllocationContext Context, BaseType Root, FunctionType F)
 template <bool bTransactional, typename BaseType, typename ValueType, typename PropertyType>
 FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, PropertyType* Property, VValue Value)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	TFromVValue<ValueType> NativeValue;
 	FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
 	OP_RESULT_HELPER(Result);
@@ -379,6 +383,8 @@ FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, Pr
 template <bool bTransactional, typename BaseType>
 FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function

@@ -148,7 +148,7 @@ struct TFromVValue<NativeType>
 
 // This class defines canonical conversion functions between two runtime value representations:
 // VValue-based representation and C++/native-based representation
-struct FNativeConverter
+struct AUTORTFM_DISABLE FNativeConverter
 {
 	// 1) Conversions from C++/native to VValue representation
 

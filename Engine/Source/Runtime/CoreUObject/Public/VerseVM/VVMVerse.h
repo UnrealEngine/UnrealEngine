@@ -30,4 +30,10 @@ public:
 #define V_FORCEINLINE __forceinline
 #endif // UE_BUILD_DEBUG
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#define V_AUTORTFM_OPEN AUTORTFM_OPEN
+#else
+#define V_AUTORTFM_OPEN
+#endif
+
 } // namespace Verse
