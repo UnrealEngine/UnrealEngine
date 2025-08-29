@@ -29,6 +29,8 @@ public:
 	double GetEndTangent() const;
 	double GetEndTangentWeight() const;
 
+	void SetTangents(const FEaseCurveTangents& InTangents);
+
 protected:
 	TSharedRef<SWidget> ConstructTangentNumBox(const FText& InLabel
 		, const FText& InToolTip

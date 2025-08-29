@@ -17,6 +17,7 @@ namespace UE::EaseCurveTool
 class FEaseCurveToolContextMenu;
 class SEaseCurveEditor;
 class SEaseCurvePreset;
+class SEaseCurveTangents;
 
 class SEaseCurveTool
 	: public SCompoundWidget
@@ -94,6 +95,7 @@ protected:
 
 	TSharedPtr<SEaseCurvePreset> CurvePresetWidget;
 	TSharedPtr<SEaseCurveEditor> CurveEaseEditorWidget;
+	TSharedPtr<SEaseCurveTangents> CurveTangentsWidget;
 
 	int32 CurrentGraphSize = DefaultGraphSize;
 

@@ -9,7 +9,6 @@
 #include "EaseCurveToolSettings.h"
 #include "Editor.h"
 #include "EngineAnalytics.h"
-#include "SEaseCurveTangents.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Math/UnrealMathUtility.h"
@@ -18,6 +17,7 @@
 #include "Widgets/SEaseCurveEditor.h"
 #include "Widgets/SEaseCurveLibraryComboBox.h"
 #include "Widgets/SEaseCurvePreset.h"
+#include "Widgets/SEaseCurveTangents.h"
 
 #define LOCTEXT_NAMESPACE "SEaseCurveTool"
 
@@ -75,7 +75,7 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 				.HAlign(HAlign_Fill)
 				.Padding(0.f, 3.f, 0.f, 0.f)
 				[
-					SNew(SEaseCurveTangents)
+					SAssignNew(CurveTangentsWidget, SEaseCurveTangents)
 					.InitialTangents(GetTangents())
 					.OnStartTangentChanged(this, &SEaseCurveTool::OnStartTangentSpinBoxChanged)
 					.OnStartWeightChanged(this, &SEaseCurveTool::OnStartTangentWeightSpinBoxChanged)
@@ -248,6 +248,11 @@ void SEaseCurveTool::SetTangents(const FEaseCurveTangents& InTangents, EEaseCurv
 	if (CurvePresetWidget.IsValid() && !CurvePresetWidget->SetSelectedItem(InTangents))
 	{
 		CurvePresetWidget->ClearSelection();
+	}
+
+	if (CurveTangentsWidget.IsValid())
+	{
+		CurveTangentsWidget->SetTangents(InTangents);
 	}
 
 	// To change the graph UI tangents, we need to change the ease curve object tangents and the graph will reflect.

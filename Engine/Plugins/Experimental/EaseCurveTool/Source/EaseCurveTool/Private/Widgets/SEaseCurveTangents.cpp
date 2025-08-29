@@ -191,6 +191,11 @@ double SEaseCurveTangents::GetEndTangentWeight() const
 	return Tangents.EndWeight;
 }
 
+void SEaseCurveTangents::SetTangents(const FEaseCurveTangents& InTangents)
+{
+	Tangents = InTangents;
+}
+
 void SEaseCurveTangents::OnStartTangentSpinBoxChanged(const double InNewValue)
 {
 	Tangents.Start = InNewValue;
