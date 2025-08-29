@@ -58,7 +58,7 @@ namespace uba
 		bool m_isValid = true;
 	};
 
-	bool Trace::StartWriteAndThread(const tchar* namedTrace, u64 traceMemCapacity, bool logStart)
+	bool Trace::StartWriteAndThread(const tchar* namedTrace, u64 traceMemCapacity, bool logStart, const tchar* channelName)
 	{
 		if (logStart)
 		{
@@ -68,7 +68,7 @@ namespace uba
 				m_logger.Info(TC("---- Starting trace ----"));
 		}
 
-		if (!StartWrite(namedTrace, traceMemCapacity))
+		if (!StartWrite(namedTrace, traceMemCapacity, channelName))
 			return false;
 
 		StringBuffer<256> buf;
@@ -103,7 +103,7 @@ namespace uba
 		m_threadIntervalMs = traceIntervalMs;
 	}
 
-	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity)
+	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity, const tchar* channelName)
 	{
 		m_memoryCapacity = traceMemCapacity;
 		m_memoryHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, namedTrace, TC("Trace"));
@@ -137,10 +137,11 @@ namespace uba
 		}
 
 
-		if (namedTrace && m_channel.Init())
+		if (namedTrace)
 		{
 			m_namedTrace = namedTrace;
-			m_channel.Write(namedTrace);
+			if (channelName && *channelName && m_channel.Init(channelName))
+				m_channel.Write(namedTrace);
 		}
 		return true;
 	}
@@ -185,7 +186,7 @@ namespace uba
 			return true;
 		auto g = MakeGuard([this]() { FreeMemory(); });
 
-		if (!m_namedTrace.empty())
+		if (m_channel.IsInitialized())
 			m_channel.Write(TC(""), m_namedTrace.c_str());
 
 		{
@@ -708,7 +709,7 @@ namespace uba
 
 		channelMutex.Append(channelName).Append(TCV("Mutex"));
 		m_mutex = CreateMutexW(false, channelMutex.data);
-		if (!m_mutex)
+		if (m_mutex == InvalidMutexHandle)
 			return false;
 
 		mg.Cancel();
@@ -717,15 +718,24 @@ namespace uba
 		return true;
 	}
 
-	TraceChannel::~TraceChannel()
+	void TraceChannel::Deinit()
 	{
 		#if PLATFORM_WINDOWS
 		if (m_mem)
 			UnmapViewOfFile(m_logger, m_mem, 256, TC("TraceChannel"));
 		if (m_memHandle.IsValid())
 			CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel"));
-		CloseMutex(m_mutex);
+		if (m_mutex != InvalidMutexHandle)
+			CloseMutex(m_mutex);
+		m_mem = nullptr;
+		m_memHandle = {};
+		m_mutex = InvalidMutexHandle;
 		#endif
+	}
+
+	TraceChannel::~TraceChannel()
+	{
+		Deinit();
 	}
 
 	bool TraceChannel::Write(const tchar* traceName, const tchar* ifMatching)
@@ -749,6 +759,11 @@ namespace uba
 		ReleaseMutex(m_mutex);
 		#endif
 		return true;
+	}
+
+	bool TraceChannel::IsInitialized()
+	{
+		return m_mutex != InvalidMutexHandle;
 	}
 
 	static OwnerInfo InternalGetOwnerInfo()

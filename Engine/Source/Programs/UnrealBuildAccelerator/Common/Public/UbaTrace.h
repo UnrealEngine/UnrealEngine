@@ -22,8 +22,10 @@ namespace uba
 		~TraceChannel();
 
 		bool Init(const tchar* channelName = TC("Default"));
+		void Deinit();
 		bool Write(const tchar* traceName, const tchar* ifMatching = nullptr);
 		bool Read(StringBufferBase& outTraceName);
+		bool IsInitialized();
 
 		Logger& m_logger;
 		MutexHandle m_mutex = InvalidMutexHandle;
@@ -90,7 +92,7 @@ namespace uba
 		Trace(LogWriter& logWriter);
 		~Trace();
 
-		bool StartWriteAndThread(const tchar* namedTrace, u64 traceMemCapacity, bool logStart);
+		bool StartWriteAndThread(const tchar* namedTrace, u64 traceMemCapacity, bool logStart, const tchar* channelName = TC("Default"));
 
 		void StartThread();
 		void StopThread();
@@ -98,7 +100,7 @@ namespace uba
 		void SetThreadUpdateCallback(Function<void()>&& callback, u32 traceIntervalMs = 500);
 
 
-		bool StartWrite(const tchar* namedTrace, u64 traceMemCapacity);
+		bool StartWrite(const tchar* namedTrace, u64 traceMemCapacity, const tchar* channelName = TC("Default"));
 
 		// Writes the current state of the trace to the specified output file without stopping anything
 		bool Write(const tchar* writeFileName, bool writeSummary);
@@ -109,6 +111,7 @@ namespace uba
 
 		const TString& GetNamedTrace() { return m_namedTrace; }
 		bool IsWriting() const { return m_memoryBegin != nullptr; }
+		TraceChannel& GetChannel() { return m_channel; }
 
 		void SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView machineId);
 		void SessionInfo(u32 sessionId, StringView info);

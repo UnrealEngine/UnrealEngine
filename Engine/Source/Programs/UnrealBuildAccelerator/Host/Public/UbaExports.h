@@ -184,12 +184,13 @@ extern "C"
 	UBA_API void CacheResult_Delete(uba::CacheResult* result);
 
 	// Trace (automatically created by session if not provided)
-	UBA_API uba::Trace* Trace_Create(const uba::tchar* name);
+	UBA_API uba::Trace* Trace_Create(const uba::tchar* name, const uba::tchar* channel = TC("Default"));
 	UBA_API uba::u32 Trace_TaskBegin(uba::Trace* trace, const uba::tchar* description, const uba::tchar* details, uba::u32 color);
 	UBA_API void Trace_TaskHint(uba::Trace* trace, uba::u32 taskId, const uba::tchar* hint);
 	UBA_API void Trace_TaskEnd(uba::Trace* trace, uba::u32 taskId, bool success);
 	UBA_API void Trace_UpdateStatus(uba::Trace* trace, uba::u32 statusRow, uba::u32 statusColumn, const uba::tchar* statusText, uba::LogEntryType statusType, const uba::tchar* statusLink);
 	UBA_API void Trace_Destroy(uba::Trace* trace, const uba::tchar* writeFile);
+	UBA_API void Trace_SetGlobal(uba::Trace* trace);
 
 	// Misc
 	using Uba_CustomAssertHandler = void(const uba::tchar* text);

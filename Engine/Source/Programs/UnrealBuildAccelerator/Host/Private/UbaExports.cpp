@@ -114,6 +114,7 @@ namespace uba
 	// Not great with global but 
 	MutexHandle g_exclusiveMutex = InvalidMutexHandle;
 
+	Trace* g_globalTrace;
 }
 
 extern "C"
@@ -443,6 +444,7 @@ extern "C"
 		info->storeIntermediateFilesCompressed = storeIntermediateFilesCompressed;
 		//info->remoteTraceEnabled = true;
 		info->remoteLogEnabled = true;
+		info->trace = uba::g_globalTrace;
 		return info;
 	}
 
@@ -1010,7 +1012,7 @@ extern "C"
 		delete result;
 	}
 
-	uba::Trace* Trace_Create(const uba::tchar* name)
+	uba::Trace* Trace_Create(const uba::tchar* name, const uba::tchar* channel)
 	{
 		using namespace uba;
 		auto trace = new Trace(g_consoleLogWriter);
@@ -1026,7 +1028,7 @@ extern "C"
 		localtime_s(&ti, &rawtime);
 		fullName.Appendf(TC("%02i%02i%02i"), ti.tm_hour, ti.tm_min, ti.tm_sec);
 
-		trace->StartWriteAndThread(fullName.data, 256*1024*1024, false);
+		trace->StartWriteAndThread(fullName.data, 256*1024*1024, false, channel);
 		return trace;
 	}
 
@@ -1057,9 +1059,17 @@ extern "C"
 
 	void Trace_Destroy(uba::Trace* trace, const uba::tchar* writeFile)
 	{
+		if (uba::g_globalTrace == trace)
+			uba::g_globalTrace = nullptr;
+
 		trace->StopThread();
 		trace->StopWrite(writeFile);
 		delete trace;
+	}
+
+	void Trace_SetGlobal(uba::Trace* trace)
+	{
+		uba::g_globalTrace = trace;
 	}
 
 	void Uba_SetCustomAssertHandler(Uba_CustomAssertHandler* handler)
