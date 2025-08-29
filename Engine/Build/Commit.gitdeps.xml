@@ -67005,7 +67005,7 @@
     <File Name="Engine/Binaries/Win64/crashpad_handler.exe" Hash="ae98099c59ef0d97116c393c9b8ddf1f736f102e" IsExecutable="true" />
     <File Name="Engine/Binaries/Win64/iostore_analysis.exe" Hash="4dbae5c9fd1d3144287f6e5f65c5571f6415bdf3" IsExecutable="true" />
     <File Name="Engine/Binaries/Win64/msdia140.dll" Hash="dd4e627f2c78e674841f4840f2e2e7f721c9dcfe" />
-    <File Name="Engine/Binaries/Win64/radpatcher.exe" Hash="61376ab1a2b051d2a577562e8e02c129ad4137b1" IsExecutable="true" />
+    <File Name="Engine/Binaries/Win64/radpatcher.exe" Hash="9da0cf77b96faf46a84f055d9b073f2cc99acc0e" IsExecutable="true" />
     <File Name="Engine/Binaries/Win64/zen.exe" Hash="2ff5731d6ec5c5a48db8b0f836fd5a5a1c8f1052" IsExecutable="true" />
     <File Name="Engine/Binaries/Win64/zenserver.exe" Hash="8434d703d1f999243799500b8bdb245d818b49b0" IsExecutable="true" />
     <File Name="Engine/Build/Android/Java/JavaLibs/downloader_library/additions.gradle" Hash="7a191ecb07ccb5e78c095399351efafe4e95e603" />
@@ -177583,7 +177583,6 @@
     <Blob Hash="61362a2493fef8f107123b9022a8755b36eef667" Size="9620" PackHash="593fa21e50543cf40cf221fa1a6b8475b062c121" PackOffset="88279" />
     <Blob Hash="613704f6d3ab98593ada94ad6643798946fbe902" Size="98442" PackHash="e1f38f04622bbf7370f932f658ccd61b2d91a943" PackOffset="98120" />
     <Blob Hash="61371c26c05b433053286926908d8fcfe55edbbd" Size="13747" PackHash="78af191382c70666b7c6c6a79a623c4ceb8efa53" PackOffset="584018" />
-    <Blob Hash="61376ab1a2b051d2a577562e8e02c129ad4137b1" Size="700416" PackHash="69c70cccaaac991e7f04cee983bfa454d54c0745" PackOffset="396296" />
     <Blob Hash="6138365719de0f9b87ed51119807c2513cd6b7fc" Size="712312" PackHash="2d78410d4c8a795cbe7693e6ec657eb23b7e36a5" PackOffset="24584" />
     <Blob Hash="61387e321cc1d129ea06d9bfff1c56684d3d0af4" Size="520456" PackHash="eb64e8d792d9de23741c37efee5eebd719bf603f" PackOffset="8" />
     <Blob Hash="613993fd9c534ada0253a1f325e6cbec7b1ef232" Size="39067" PackHash="c78cd413557e8db5d7c07c5f0440124e096fa7e1" PackOffset="808999" />
@@ -196639,6 +196638,7 @@
     <Blob Hash="9d9f07cf35a71b8f7d3f4e16461f5c91169f8b0e" Size="288794" PackHash="89139b8f33919b2972e9be71c54085e1c8950545" PackOffset="858800" />
     <Blob Hash="9da042514218bb6e6b9c0510c1a8b680b255f0a5" Size="341726" PackHash="b9b8452a6412e5084cacde6771ab3c8e478822c9" PackOffset="1147038" />
     <Blob Hash="9da0ccefc9b39ef1f7ef551e86edb8502e3b402c" Size="3936" PackHash="17b02d675e79239e3acfee97b5f73dba80072ba1" PackOffset="3681" />
+    <Blob Hash="9da0cf77b96faf46a84f055d9b073f2cc99acc0e" Size="698368" PackHash="7efffd4bbb07186946032251d11de888df143990" PackOffset="8" />
     <Blob Hash="9da0d38a8ec3cc52a33f9e610abb8a325bb3974c" Size="352552" PackHash="33c2ade3957f81e65aec9484f89ac0b2d09671f9" PackOffset="824688" />
     <Blob Hash="9da13ebc072e8df19062e9dbc9b0d9c0b7519db9" Size="4396" PackHash="9e67a4d9d67c9ab9d3a273e481d2e596777d69d9" PackOffset="655793" />
     <Blob Hash="9da145459f67b23abd4186577bd6f979d05b91c3" Size="509147" PackHash="3d60068d7819e7daaa35048f78eb004a5729e40e" PackOffset="8" />
@@ -233459,6 +233459,7 @@
     <Pack Hash="7ef4165d20cb12e5d10e42f4b4869a96c446eaf6" Size="2091729" CompressedSize="2043708" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7ef7081478d2dcce5d9cadde9ca1fe9c9c00de49" Size="1790813" CompressedSize="1222159" RemotePath="UnrealEngine-33151022" />
     <Pack Hash="7ef89f25cb8f7be1ef795f8b4d7afa6e9398014d" Size="2091656" CompressedSize="851244" RemotePath="UnrealEngine-44395959" />
+    <Pack Hash="7efffd4bbb07186946032251d11de888df143990" Size="698376" CompressedSize="333868" RemotePath="UnrealEngine-45321525" />
     <Pack Hash="7f06cbbf7410275e0ab11b0c24274a6548a1d950" Size="265729" CompressedSize="107841" RemotePath="UnrealEngine-44539083" />
     <Pack Hash="7f0c337626e29b15e4adb36f06ce2e86aff47ae7" Size="163608" CompressedSize="34671" RemotePath="UnrealEngine-26410885" />
     <Pack Hash="7f0ed0612465e258ca461d9015057cdacd9de5ac" Size="2039336" CompressedSize="448646" RemotePath="UnrealEngine-34284423" />
