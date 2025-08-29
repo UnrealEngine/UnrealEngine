@@ -4391,14 +4391,8 @@ void FSplineComponentVisualizer::OnDeselectedInEditor(TObjectPtr<USplineComponen
 
 bool FSplineComponentVisualizer::ShouldUseForSpline(const USplineComponent* SplineComponent) const
 {
-	if (!GetEditedSplineComponent())
-	{
-		return false;
-	}
-	
 	// This implementation should be used when the classic visualizer is enabled for this spline
-	return (GetEditedSplineComponent() == SplineComponent || GetEditedSplineComponent()->GetArchetype() == SplineComponent)
-		&& SplineComponentVisualizerLocals::IsEnabledForSpline(SplineComponent);
+	return SplineComponentVisualizerLocals::IsEnabledForSpline(SplineComponent);
 }
 
 bool FSplineComponentVisualizer::IsEnabledForSpline(const USplineComponent* InSplineComponent) const
