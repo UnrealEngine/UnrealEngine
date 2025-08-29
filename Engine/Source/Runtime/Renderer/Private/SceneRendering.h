@@ -1371,6 +1371,9 @@ public:
 	uint32 bUsesCustomDepth : 1;
 	uint32 bUsesCustomStencil : 1;
 
+	/** Whether the view has any materials that uses motion vector offset to apply per pixel modification of velocities*/
+	uint32 bUsesMotionVectorWorldOffset : 1;
+
 	/** Whether fog should only be computed on rendered opaque pixels or not. */
 	uint32 bFogOnlyOnRenderedOpaque : 1;
 

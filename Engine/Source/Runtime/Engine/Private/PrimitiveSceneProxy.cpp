@@ -366,7 +366,9 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bHasWorldPositionOffsetVelocity(false)
 ,	bAnyMaterialHasWorldPositionOffset(false)
 ,	bAnyMaterialAlwaysEvaluatesWorldPositionOffset(false)
-,	bAnyMaterialHasPixelAnimation(false)	
+,	bAnyMaterialHasPixelAnimation(false)
+,   bAnyMaterialUsesTemporalResponsiveness(false)
+,   bAnyMaterialUsesMotionVectorWorldOffset(false)
 ,	bSupportsDistanceFieldRepresentation(false)
 ,	bSupportsHeightfieldRepresentation(false)
 ,	bLumenHeightfield(InProxyDesc.bLumenHeightfield)
@@ -541,6 +543,8 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 
 	bAnyMaterialHasWorldPositionOffset = false;
 	bAnyMaterialHasPixelAnimation = false;
+	bAnyMaterialUsesTemporalResponsiveness = false;
+	bAnyMaterialUsesMotionVectorWorldOffset = false;
 	{
 		// Find if we have any WPO materials.
 		EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
@@ -570,6 +574,24 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 						break;
 					}
 				}
+			}
+
+			for (const UMaterialInterface* MaterialInterface : UsedMaterials)
+			{
+				if (MaterialInterface && MaterialInterface->IsUsingTemporalResponsiveness_Concurrent(ShaderPlatform))
+				{
+					bAnyMaterialUsesTemporalResponsiveness = true;
+					break;
+				}
+			}
+		}
+
+		for (const UMaterialInterface* MaterialInterface : UsedMaterials)
+		{
+			if (MaterialInterface && MaterialInterface->IsUsingMotionVectorWorldOffset_Concurrent(ShaderPlatform))
+			{
+				bAnyMaterialUsesMotionVectorWorldOffset = true;
+				break;
 			}
 		}
 	}

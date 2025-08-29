@@ -108,8 +108,14 @@ void MainPS(
 		
 		float4 EncodedVelocity = VelocityTexture.SampleLevel(VelocitySampler, VelocityTextureUV, 0.0);
 		bool bHasPixelAnimation = DecodeHasPixelAnimationFromVelocityTexture(EncodedVelocity);
-		
+		#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+			bool bDisableAnimationAA = DecodeDisableAnimationAAFromVelocityTexture(EncodedVelocity);
+		#else
+			bool bDisableAnimationAA = false;
+		#endif
+
 		OutColor = bHasPixelAnimation ? 1.0 : 0.0;
+		OutColor.rgb = lerp(OutColor.rgb,float3(1,0,0), bDisableAnimationAA ? 0.5 : 0); 
 	}
 	#endif
 	else

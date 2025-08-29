@@ -820,6 +820,8 @@ public:
 		bUsesEyeAdaptation(false),
 		bModifiesMeshPosition(false),
 		bUsesWorldPositionOffset(false),
+		bUsesTemporalResponsiveness(false),
+		bUsesMotionVectorWorldOffset(false),
 		bUsesGlobalDistanceField(false),
 		bUsesPixelDepthOffset(false),
 		bUsesDistanceCullFade(false),
@@ -963,6 +965,12 @@ public:
 	/** Whether the material uses world position offset. */
 	LAYOUT_BITFIELD(uint8, bUsesWorldPositionOffset, 1);
 
+	/** true if the material uses temporal responsiveness. */
+	LAYOUT_BITFIELD(uint8, bUsesTemporalResponsiveness, 1);
+
+	/** true if the material uses motion vector offset. */
+	LAYOUT_BITFIELD(uint8, bUsesMotionVectorWorldOffset, 1);
+
 	/** true if material uses the global distance field */
 	LAYOUT_BITFIELD(uint8, bUsesGlobalDistanceField, 1);
 
@@ -1060,6 +1068,8 @@ struct FMaterialShaderParametersBase
 			uint16 bIsTranslucentSurfaceLighting : 1;
 			uint16 bHasFirstPersonInterpolation : 1;
 			uint16 bIsSubstrateMaterial : 1;
+			uint16 bUsesTemporalResponsiveness : 1;
+			uint16 bUsesMotionVectorWorldOffset : 1;
 		};
 	};
 	EBlendMode BlendMode;
@@ -1698,6 +1708,8 @@ public:
 	bool NeedsSceneTextures() const { return GetContent()->MaterialCompilationOutput.bNeedsSceneTextures; }
 	bool UsesGlobalDistanceField() const { return GetContent()->MaterialCompilationOutput.bUsesGlobalDistanceField; }
 	bool UsesWorldPositionOffset() const { return GetContent()->MaterialCompilationOutput.bUsesWorldPositionOffset; }
+	bool UsesTemporalResponsiveness() const { return GetContent()->MaterialCompilationOutput.bUsesTemporalResponsiveness; }
+	bool UsesMotionVectorWorldOffset() const { return GetContent()->MaterialCompilationOutput.bUsesMotionVectorWorldOffset; }
 	bool UsesDisplacement() const { return GetContent()->MaterialCompilationOutput.bUsesDisplacement; }
 	bool NeedsGBuffer() const { return GetContent()->MaterialCompilationOutput.NeedsGBuffer(); }
 	bool UsesEyeAdaptation() const { return GetContent()->MaterialCompilationOutput.bUsesEyeAdaptation; }
@@ -2293,6 +2305,8 @@ public:
 	virtual bool ShouldDoSSR() const { return false; }
 	virtual bool ShouldDoContactShadows() const { return false; }
 	virtual	bool HasPixelAnimation() const { return false; }
+	virtual	bool UsesTemporalResponsiveness() const { return false; }
+	virtual	bool UsesMotionVectorWorldOffset() const { return false; }
 	virtual bool IsLightFunction() const = 0;
 	virtual bool IsUsedWithEditorCompositing() const { return false; }
 	virtual bool IsDeferredDecal() const = 0;
@@ -2572,6 +2586,14 @@ public:
 	/** Does the material use a pixel depth offset. */
 	ENGINE_API bool MaterialUsesPixelDepthOffset_RenderThread() const;
 	ENGINE_API bool MaterialUsesPixelDepthOffset_GameThread() const;
+
+	/** Does the material use temporal responsiveness. */
+	ENGINE_API bool MaterialUsesTemporalResponsiveness_RenderThread() const;
+	ENGINE_API bool MaterialUsesTemporalResponsiveness_GameThread() const;
+
+	/** Does the material use a motion vector offset. */
+	ENGINE_API bool MaterialUsesMotionVectorWorldOffset_RenderThread() const;
+	ENGINE_API bool MaterialUsesMotionVectorWorldOffset_GameThread() const;
 
 	/** Does the material modify the mesh position. */
 	ENGINE_API bool MaterialModifiesMeshPosition_RenderThread() const;
@@ -3096,6 +3118,8 @@ public:
 	ENGINE_API virtual bool ShouldDoSSR() const override;
 	ENGINE_API virtual bool ShouldDoContactShadows() const override;
 	ENGINE_API virtual bool HasPixelAnimation() const override;
+	ENGINE_API virtual bool UsesTemporalResponsiveness() const override;
+	ENGINE_API virtual bool UsesMotionVectorWorldOffset() const override;
 	ENGINE_API virtual bool IsLightFunction() const override;
 	ENGINE_API virtual bool IsUsedWithEditorCompositing() const override;
 	ENGINE_API virtual bool IsDeferredDecal() const override;

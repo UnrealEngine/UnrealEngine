@@ -2042,10 +2042,21 @@ struct FScreenVertexOutput
 /** Whether HasPixelAnimation is encoded in the velocity texture. Matches VelocityEncodeHasPixelAnimation() */
 #define VELOCITY_ENCODE_HAS_PIXEL_ANIMATION VELOCITY_ENCODE_DEPTH
 
+/** Whether we use more bits to simulate temporal responsiveness **/
+#define VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS (VELOCITY_SUPPORT_TEMPORAL_RESPONSIVENESS & VELOCITY_ENCODE_HAS_PIXEL_ANIMATION)
+
+#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+	#define TEMPORAL_RESPONSIVENESS_MASK	0x3
+	#define VELOCITY_Z_LOW_MASK			0xFFFC
+#else
+	#define TEMPORAL_RESPONSIVENESS_MASK	0x1
+	#define VELOCITY_Z_LOW_MASK			0xFFFE
+#endif
+	
 // for velocity rendering, motionblur and temporal AA
 // velocity needs to support -2..2 screen space range for x and y
 // texture is 16bit 0..1 range per channel
-ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V, bool bHasPixelAnimation)
+ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V, uint TemporalResponsivenessMask)
 {
 	#if VELOCITY_ENCODE_GAMMA
 		V.xy = sign(V.xy) * sqrt(abs(V.xy)) * (2.0 / sqrt(2.0));
@@ -2060,7 +2071,7 @@ ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V, bool bHasPixelAnimation)
 		uint Vz = asuint(V.z);
 
 		EncodedV.z = saturate(float((Vz >> 16) & 0xFFFF) * rcp(65535.0f) + (0.1 / 65535.0f));
-		EncodedV.w = saturate(float(((Vz >>  0) & 0xFFFE) | uint(bHasPixelAnimation)) * rcp(65535.0f) + (0.1 / 65535.0f));
+		EncodedV.w = saturate(float(((Vz >>  0) & VELOCITY_Z_LOW_MASK) | (TemporalResponsivenessMask & TEMPORAL_RESPONSIVENESS_MASK)) * rcp(65535.0f) + (0.1 / 65535.0f));
 	#else
 		EncodedV.zw = 0.0;
 	#endif
@@ -2072,9 +2083,23 @@ ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V, bool bHasPixelAnimation)
 #endif
 }
 
+ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V,  bool bHasPixelAnimation, float TemporalResponsiveness)
+{
+	uint TemporalResponsivenessMask = uint(bHasPixelAnimation);
+#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+	TemporalResponsivenessMask |= select(TemporalResponsiveness > 0.5f, 3U, uint(TemporalResponsiveness>0));
+#endif
+	return EncodeVelocityToTexture(V, TemporalResponsivenessMask);
+}
+
+ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V, bool bHasPixelAnimation)
+{
+	return EncodeVelocityToTexture(V, /* TemporalResponsivenessMask = */uint(bHasPixelAnimation));
+}
+
 ENCODED_VELOCITY_TYPE EncodeVelocityToTexture(float3 V)
 {
-	return EncodeVelocityToTexture(V, /* bHasPixelAnimation = */ false);
+	return EncodeVelocityToTexture(V, /* TemporalResponsivenessMask = */ 0);
 }
 
 // see EncodeVelocityToTexture()
@@ -2091,7 +2116,7 @@ float3 DecodeVelocityFromTexture(ENCODED_VELOCITY_TYPE InEncodedV)
 	V.xy = EncodedV.xy * InvDiv - 32767.0f / 65535.0f * InvDiv;
 
 	#if VELOCITY_ENCODE_DEPTH
-		V.z = asfloat((uint(round(EncodedV.z * 65535.0f)) << 16) | (uint(round(EncodedV.w * 65535.0f)) & 0xFFFE));
+		V.z = asfloat((uint(round(EncodedV.z * 65535.0f)) << 16) | (uint(round(EncodedV.w * 65535.0f)) & VELOCITY_Z_LOW_MASK));
 	#else
 		V.z = 0.0;
 	#endif
@@ -2108,6 +2133,13 @@ float3 DecodeVelocityFromTexture(ENCODED_VELOCITY_TYPE InEncodedV)
 bool DecodeHasPixelAnimationFromVelocityTexture(ENCODED_VELOCITY_TYPE EncodedV)
 {
 	return (uint(round(EncodedV.w * 65535.0f)) & 0x1) != 0x0;
+}
+#endif
+
+#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+bool DecodeDisableAnimationAAFromVelocityTexture(ENCODED_VELOCITY_TYPE EncodedV)
+{
+	return (uint(round(EncodedV.w * 65535.0f)) & 0x2) != 0x0;
 }
 #endif
 

@@ -112,7 +112,8 @@ void FetchAndComputeScreenVelocity(
 	float ClosestDeviceZ,
 	tsr_short2 ReprojectionOffset,
 	out float3 ScreenVelocity,
-	out bool bHasPixelAnimation)
+	out bool bHasPixelAnimation,
+	out bool bDisableAnimationAA)
 {
 	float4 EncodedVelocity = SceneVelocityTexture[InputPixelPos + ReprojectionOffset];
 
@@ -120,6 +121,12 @@ void FetchAndComputeScreenVelocity(
 		bHasPixelAnimation = DecodeHasPixelAnimationFromVelocityTexture(EncodedVelocity);
 	#else
 		bHasPixelAnimation = false;
+	#endif
+
+	#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+		bDisableAnimationAA = DecodeDisableAnimationAAFromVelocityTexture(EncodedVelocity);
+	#else
+		bDisableAnimationAA = false;
 	#endif
 	
 	#if CONFIG_USE_SCENE_VELOCITY

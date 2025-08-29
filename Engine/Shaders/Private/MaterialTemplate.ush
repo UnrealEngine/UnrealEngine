@@ -4015,6 +4015,24 @@ float3 GetMaterialPreviousWorldPositionOffset(FMaterialVertexParameters Paramete
 	return float3(0, 0, 0);
 }
 
+float GetMaterialTemporalResponsiveness(FMaterialPixelParameters Parameters)
+{
+	#if HAVE_GetTemporalResponsivenessOutput0 > 0
+		return saturate(GetTemporalResponsivenessOutput0(Parameters));
+	#else
+		return 0;
+	#endif
+}
+
+float3 GetMaterialMotionVectorWorldOffset(FMaterialPixelParameters Parameters)
+{
+	#if HAVE_GetMotionVectorWorldOffsetOutput0 > 0
+		return GetMotionVectorWorldOffsetOutput0(Parameters);
+	#else
+		return float3(0, 0, 0);
+	#endif
+}
+
 // .rgb:SubsurfaceColor, .a:SSProfileId in 0..1 range
 MaterialFloat4 GetMaterialSubsurfaceDataRaw(FPixelMaterialInputs PixelMaterialInputs)
 {

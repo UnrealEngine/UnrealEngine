@@ -16,6 +16,8 @@
 #include "Materials/MaterialExpressionSceneColor.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureOutput.h"
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
+#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
+#include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
@@ -65,6 +67,8 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bHasMaterialLayers(false)
 	, bHasRuntimeVirtualTextureOutput(false)
 	, bHasFirstPersonOutput(false)
+	, bUsesTemporalResponsiveness(false)
+	, bUsesMotionVectorWorldOffset(false)
 	, bSamplesMaterialCache(false)
 	, bHasMaterialCacheOutput(false)
 	, bMaterialCacheHasNonUVDerivedExpression(false)
@@ -467,7 +471,9 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 {
 	check(EditorOnlyData);
 	static const FGuid FirstPersonInterpolationAlphaGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("FirstPersonInterpolationAlpha"));
-
+	static const FGuid TemporalResponsivenessGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("TemporalResponsiveness"));
+	static const FGuid MotionVectorWorldOffsetGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("MotionVectorWorldOffset"));
+	
 	for (UMaterialExpression* Expression : Expressions)
 	{
 		if (!Expression)
@@ -618,6 +624,20 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		{
 			bHasFirstPersonOutput = true;
 		}
+		else if (UMaterialExpressionTemporalResponsivenessOutput* TemporalResponsivenessOutputNode = Cast<UMaterialExpressionTemporalResponsivenessOutput>(Expression))
+		{
+			if (TemporalResponsivenessOutputNode->Input.IsConnected())
+			{
+				bUsesTemporalResponsiveness = true;
+			}
+
+		}else if (UMaterialExpressionMotionVectorWorldOffsetOutput* MotionVectorWorldOffsetOutputNode = Cast<UMaterialExpressionMotionVectorWorldOffsetOutput>(Expression))
+		{
+			if (MotionVectorWorldOffsetOutputNode->Input.IsConnected())
+			{
+				bUsesMotionVectorWorldOffset = true;
+			}
+		}
 		else if (UMaterialExpressionMaterialCache* ExpressionCache = Cast<UMaterialExpressionMaterialCache>(Expression))
 		{
 			MaterialCacheTags.Add(ExpressionCache->Tag);
@@ -707,6 +727,14 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 					if (Guid == FirstPersonInterpolationAlphaGuid)
 					{
 						bHasFirstPersonOutput = true;
+					}
+					else if (Guid == TemporalResponsivenessGuid)
+					{
+						bUsesTemporalResponsiveness = true;
+					}
+					else if (Guid == MotionVectorWorldOffsetGuid)
+					{
+						bUsesMotionVectorWorldOffset = true;
 					}
 				}
 			}

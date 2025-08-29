@@ -785,6 +785,7 @@ private:
 	bool bTranslucentSurfaceLighting = false;
 	bool bUsesCustomDepth = false;
 	bool bUsesCustomStencil = false;
+	bool bUsesMotionVectorWorldOffset = false;
 	bool bSceneHasSkyMaterial = false;
 	bool bHasSingleLayerWaterMaterial = false;
 	bool bUsesSecondStageDepthPass = false;

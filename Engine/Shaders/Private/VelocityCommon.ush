@@ -6,10 +6,10 @@
 
 #pragma once
 
-float3 Calculate3DVelocity(float4 PackedVelocityA, float4 PackedVelocityC)
+float3 Calculate3DVelocityBase(float4 PackedVelocityA, float4 PackedVelocityC, float2 JitterA, float2 JitterC)
 {
-	float2 ScreenPos = PackedVelocityA.xy / PackedVelocityA.w - ResolvedView.TemporalAAJitter.xy;
-	float2 PrevScreenPos = PackedVelocityC.xy / PackedVelocityC.w - ResolvedView.TemporalAAJitter.zw;
+	float2 ScreenPos = PackedVelocityA.xy / PackedVelocityA.w - JitterA;
+	float2 PrevScreenPos = PackedVelocityC.xy / PackedVelocityC.w - JitterC;
 
 	float DeviceZ = PackedVelocityA.z / PackedVelocityA.w;
 	float PrevDeviceZ = PackedVelocityC.z / PackedVelocityC.w;
@@ -19,4 +19,15 @@ float3 Calculate3DVelocity(float4 PackedVelocityA, float4 PackedVelocityC)
 
 	// Make sure not to touch 0,0 which is clear color
 	return Velocity;
+}
+
+float3 Calculate3DVelocity(float4 PackedVelocityA, float4 PackedVelocityC)
+{
+	return Calculate3DVelocityBase(PackedVelocityA, PackedVelocityC, ResolvedView.TemporalAAJitter.xy, ResolvedView.TemporalAAJitter.zw);
+}
+
+// Calculated the distance between packed velocity in the current frame
+float3 Calculate3DVelocityOffset(float4 PackedVelocityA, float4 PackedVelocityC)
+{
+	return Calculate3DVelocityBase(PackedVelocityA, PackedVelocityC, ResolvedView.TemporalAAJitter.xy, ResolvedView.TemporalAAJitter.xy);
 }

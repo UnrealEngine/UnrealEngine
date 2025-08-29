@@ -69,6 +69,18 @@ static TAutoConsoleVariable<int32> CVarVelocityOutputTranslucentClippedDepthEnab
 	TEXT("1: Provide functions e.g., mark before DoF translucency pixel animation for opacity below clip value.\n"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarVelocityTemporalResponsivenessSupported(
+	TEXT("r.Velocity.TemporalResponsiveness.Supported"),
+	0,
+	TEXT("Whether temporal Responsiveness is supported. use one more bit from the velocity texture.\n"),
+	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarVelocityPixelShaderMotionVectorWorldOffsetSupported(
+	TEXT("r.Velocity.PixelShaderMotionVectorWorldOffset.Supported"),
+	0,
+	TEXT("Whether motion vector offset is supported in PS pass. Allow user to modify the motion vector per pixel.\n"),
+	ECVF_ReadOnly);
+
 DECLARE_GPU_DRAWCALL_STAT_NAMED(RenderVelocities, TEXT("Render Velocities"));
 
 /** Validate that deprecated CVars are no longer set. */
@@ -97,6 +109,25 @@ inline void ValidateVelocityCVars()
 #endif
 }
 
+bool NeedVelocityDepth(EShaderPlatform ShaderPlatform)
+{
+	// Lumen needs velocity depth
+	return (DoesProjectSupportDistanceFields() && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(ShaderPlatform)) 
+		|| FDataDrivenShaderPlatformInfo::GetSupportsRayTracing(ShaderPlatform);
+}
+
+bool SupportsTemporalResponsiveness(EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.TemporalResponsiveness.Supported"));
+	return NeedVelocityDepth(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
+}
+
+bool SupportsPixelShaderMotionVectorWorldOffset(EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.PixelShaderMotionVectorWorldOffset.Supported"));
+	return NeedVelocityDepth(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
+}
+
 class FVelocityVS : public FMeshMaterialShader
 {
 public:
@@ -116,6 +147,11 @@ public:
 		// Compile for materials which modify meshes.
 		const bool bMayModifyMeshes = Parameters.MaterialParameters.bMaterialMayModifyMeshPosition;
 
+		// Compile for materials that modifies motion vector offset or uses temporal responsiveness to indicate motion vector mismatch.
+		const bool bModifiesMotionVectorStatus = 
+			(Parameters.MaterialParameters.bUsesMotionVectorWorldOffset && SupportsPixelShaderMotionVectorWorldOffset(Parameters.Platform)) || 
+			(Parameters.MaterialParameters.bUsesTemporalResponsiveness && SupportsTemporalResponsiveness(Parameters.Platform));
+			
 		const bool bHasPlatformSupport = PlatformSupportsVelocityRendering(Parameters.Platform);
 
 		/**
@@ -125,7 +161,7 @@ public:
 		 */
 		const bool bIsSeparateVelocityPassRequired = 
 			!FVelocityRendering::BasePassCanOutputVelocity(Parameters.Platform) &&
-			(bIsMasked || bIsOpaqueAndTwoSided || bMayModifyMeshes);
+			(bIsMasked || bIsOpaqueAndTwoSided || bMayModifyMeshes || bModifiesMotionVectorStatus);
 
 		// The material may explicitly request that it be rendered into the translucent velocity pass.
 		const bool bIsSeparateVelocityPassRequiredByMaterial = Parameters.MaterialParameters.bIsTranslucencyWritingVelocity;
@@ -238,6 +274,45 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityPS<EVelocityPassMode::Veloci
 IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(StandardVelocityPipeline, FVelocityVS, TVelocityPS<EVelocityPassMode::Velocity_Standard>, true);
 IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(VelocityClippedDepthPipeline, FVelocityVS, TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>, true);
 
+class FMotionVectorWorldOffsetVelocityResolveCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FMotionVectorWorldOffsetVelocityResolveCS);
+	SHADER_USE_PARAMETER_STRUCT(FMotionVectorWorldOffsetVelocityResolveCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, VelocityTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWMotionVectorWorldOffset)
+	END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+	static int GetGroupSize()
+	{
+		return FComputeShaderUtils::kGolden2DGroupSize;
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		//TODO: don't cache if per-pixel velocity offset is not used.
+		return EShaderPermutationPrecacheRequest::Precached;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"),GetGroupSize());
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FMotionVectorWorldOffsetVelocityResolveCS, "/Engine/Private/VelocityUpdate.usf", "MainCS", SF_Compute);
+
 EMeshPass::Type GetMeshPassFromVelocityPass(EVelocityPass VelocityPass)
 {
 	switch (VelocityPass)
@@ -333,13 +408,6 @@ bool FMobileSceneRenderer::ShouldRenderVelocities() const
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(VelocityClippedDepth);
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FVelocityClippedDepthUniformParameters, "VelocityClippedDepth", VelocityClippedDepth);
 
-bool NeedVelocityDepth(EShaderPlatform ShaderPlatform)
-{
-	// Lumen needs velocity depth
-	return (DoesProjectSupportDistanceFields() && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(ShaderPlatform)) 
-		|| FDataDrivenShaderPlatformInfo::GetSupportsRayTracing(ShaderPlatform);
-}
-
 static FRDGTextureUAVRef CreateDummyVelocityUAV(FRDGBuilder& GraphBuilder, EPixelFormat PixelFormat)
 {
 	FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
@@ -381,6 +449,29 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVelocityPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+void GetMotionVectorOutputFlag(
+	TArrayView<FViewInfo> InViews,
+	EMeshPass::Type MeshPass,
+	bool bForceVelocity,
+	bool& bUsesAnyMotionVectorWorldOffsetMaterials)
+{
+	bUsesAnyMotionVectorWorldOffsetMaterials = false;
+
+	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
+	{
+		FViewInfo& View = InViews[ViewIndex];
+		if (View.ShouldRenderView())
+		{
+			const bool bHasAnyDraw = HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshPass]);
+			if (!bHasAnyDraw && !bForceVelocity)
+			{
+				continue;
+			}
+			bUsesAnyMotionVectorWorldOffsetMaterials |= View.bUsesMotionVectorWorldOffset;
+		}
+	}
+}
+
 void FSceneRenderer::RenderVelocities(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> InViews,
@@ -408,11 +499,25 @@ void FSceneRenderer::RenderVelocities(
 	RDG_GPU_STAT_SCOPE(GraphBuilder, RenderVelocities);
 
 	const EMeshPass::Type MeshPass = GetMeshPassFromVelocityPass(VelocityPass);
+	const bool bIsOpaquePass = VelocityPass == EVelocityPass::Opaque;
 
-	FExclusiveDepthStencil ExclusiveDepthStencil = (VelocityPass == EVelocityPass::Opaque && !(Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity))
+	FExclusiveDepthStencil ExclusiveDepthStencil = (bIsOpaquePass && !(Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity))
 														? FExclusiveDepthStencil::DepthRead_StencilWrite
 														: FExclusiveDepthStencil::DepthWrite_StencilWrite;
 	ExclusiveDepthStencil = bIsTranslucentClippedDepthPass ? FExclusiveDepthStencil::DepthRead_StencilNop : ExclusiveDepthStencil;
+
+	//Only call the per pixel velocity resolve when we have at least one material using it.
+	bool bHasAnyPixelShaderMotionVectorWorldOffsetMaterials = false;
+	GetMotionVectorOutputFlag(InViews, MeshPass, bForceVelocity, bHasAnyPixelShaderMotionVectorWorldOffsetMaterials);
+	const bool bSupportPixelShaderMotionVectorWorldOffset = SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform) && bIsOpaquePass && bHasAnyPixelShaderMotionVectorWorldOffsetMaterials;
+
+	//Only opaque pass supports per pixel override.
+	FRDGTextureRef MotionVectorWorldOffsetTexture = nullptr;
+	if (bSupportPixelShaderMotionVectorWorldOffset)
+	{
+		MotionVectorWorldOffsetTexture = GraphBuilder.CreateTexture(SceneTextures.Velocity->Desc,TEXT("MotionVectorWorldOffsetTexture"));
+		AddClearRenderTargetPass(GraphBuilder, MotionVectorWorldOffsetTexture);
+	}
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
@@ -461,7 +566,33 @@ void FSceneRenderer::RenderVelocities(
 
 			if (bBindRenderTarget)
 			{
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, (bNeedsClearMask & View.GPUMask.GetNative()) ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
+				ERenderTargetLoadAction LoadAction = (bNeedsClearMask & View.GPUMask.GetNative()) ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
+				if (MotionVectorWorldOffsetTexture)
+				{
+					// Switch Velocity and Offset texture to avoid an additional copy
+					// 
+					// Write Velocity into the Offset texture and Offset into the Velocity texture so that
+					// When we resolve (e.g., RWOffset[Position]+= Velocity[ResolvedPosition]), the resolved velocity 
+					// is stored in the Velocity texture (RWOffset) instead of Offset texture to avoid an additional copy
+					// from Offset texture to Velocity texture.
+					// From
+					//      V			=	v
+					//      Offset		=	o
+					//		Offset[p]	+= V[rp]
+					//		V			= Offset
+					// To
+					//		Offset		= v
+					//		V			= o
+					//		V[p]		+= Offset[rp]
+
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(MotionVectorWorldOffsetTexture,LoadAction);
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(SceneTextures.Velocity, LoadAction);
+				}
+				else
+				{
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, LoadAction);
+				}
+				
 				bNeedsClearMask &= ~View.GPUMask.GetNative();
 			}
 
@@ -491,6 +622,48 @@ void FSceneRenderer::RenderVelocities(
 					SetStereoViewport(RHICmdList, View);
 					ParallelMeshPass.Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 				});
+			}
+		}
+	}
+
+	if (bSupportPixelShaderMotionVectorWorldOffset)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
+		{
+			FViewInfo& View = InViews[ViewIndex];
+
+			if (View.ShouldRenderView())
+			{
+				const bool bHasAnyDraw = HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshPass]);
+				if ((!bHasAnyDraw && !bForceVelocity) || !View.bUsesMotionVectorWorldOffset)
+				{
+					continue;
+				}
+
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+
+				// Resolve
+				{
+					typedef FMotionVectorWorldOffsetVelocityResolveCS SHADER;
+					SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+					PassParameters->View = View.GetShaderParameters();
+					PassParameters->DepthTexture = GraphBuilder.CreateSRV(SceneTextures.Depth.Resolve);
+
+					// Switch back to avoid an additional copy.
+					PassParameters->VelocityTexture = GraphBuilder.CreateSRV(MotionVectorWorldOffsetTexture);
+					PassParameters->RWMotionVectorWorldOffset = GraphBuilder.CreateUAV(SceneTextures.Velocity);
+
+					TShaderMapRef<SHADER> ComputeShader(View.ShaderMap);
+					FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), SHADER::GetGroupSize());
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("MotionVectorWorldOffsetVelocityResolve %dx%d",
+							View.ViewRect.Width(),
+							View.ViewRect.Height()),
+						ComputeShader,
+						PassParameters,
+						GroupCount);
+				}
 			}
 		}
 	}
@@ -690,8 +863,8 @@ bool FOpaqueVelocityMeshProcessor::TryAddMeshBatch(
 		const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*Material, OverrideSettings);
 		const bool bVFTypeSupportsNullPixelShader = MeshBatch.VertexFactory->SupportsNullPixelShader();
 		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(*Material, PrimitiveSceneProxy);
-
-		const bool bSwapWithDefaultMaterial = UseDefaultMaterial(Material, bVFTypeSupportsNullPixelShader, bModifiesMeshPosition);
+		const bool bModifiesMotionVectorStatus = Material->MaterialUsesMotionVectorWorldOffset_GameThread() || Material->MaterialUsesTemporalResponsiveness_GameThread();
+		const bool bSwapWithDefaultMaterial = UseDefaultMaterial(Material, bVFTypeSupportsNullPixelShader, bModifiesMeshPosition) && !bModifiesMotionVectorStatus;
 		if (bSwapWithDefaultMaterial)
 		{
 			MaterialRenderProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
@@ -774,7 +947,9 @@ void FOpaqueVelocityMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 		if (PreCacheParams.bRenderInMainPass && bIsNotTranslucent && ShouldIncludeMaterialInDefaultOpaquePass(Material))
 		{
 			const bool bVFTypeSupportsNullPixelShader = VertexFactoryData.VertexFactoryType->SupportsNullPixelShader();
-			const bool bUseDefaultMaterial = UseDefaultMaterial(&Material, bVFTypeSupportsNullPixelShader, Material.MaterialModifiesMeshPosition_GameThread());
+			const bool bModifiesMotionVectorStatus = Material.MaterialUsesMotionVectorWorldOffset_GameThread() || Material.MaterialUsesTemporalResponsiveness_GameThread();
+			const bool bUseDefaultMaterial = UseDefaultMaterial(&Material, bVFTypeSupportsNullPixelShader, Material.MaterialModifiesMeshPosition_GameThread())
+				&& !bModifiesMotionVectorStatus;
 			if (!bUseDefaultMaterial)
 			{
 				bCollectPSOs = true;

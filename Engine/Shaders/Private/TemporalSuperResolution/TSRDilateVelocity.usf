@@ -169,6 +169,7 @@ void MainCS(
 	uint EncodedReprojectionJacobian;
 	uint EncodedDeviceZError;
 	bool bHasPixelAnimation;
+	bool bDisableAnimationAA;
 	bool bHasReprojectionOffset;
 	tsr_half ReprojectionEdge;
 	BRANCH
@@ -198,6 +199,9 @@ void MainCS(
 		}
 		#if VELOCITY_ENCODE_HAS_PIXEL_ANIMATION
 			bHasPixelAnimation = DecodeHasPixelAnimationFromVelocityTexture(AccessNeighborhoodCenter(VelocityNeighborhood));
+		#endif
+		#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+			bDisableAnimationAA = DecodeDisableAnimationAAFromVelocityTexture(AccessNeighborhoodCenter(VelocityNeighborhood));
 		#endif
 	
 		tsr_half2x2 ReprojectionJacobian;
@@ -230,14 +234,16 @@ void MainCS(
 			ScreenVelocity = AccessNeighborhoodCenter(PixelVelocityNeighborhood) * InputPixelVelocityToScreenVelocity;
 	
 			// Compute the dilated screen velocity.
-			bool bDildatedHasPixelAnimation;
+			bool bDilatedHasPixelAnimation;
+			bool bDilatedDisableAnimationAA;
 			FetchAndComputeScreenVelocity(
 				SceneVelocityTexture,
 				InputPixelPos,
 				ClosestDeviceZ,
 				ReprojectionOffset,
 				/* out */ DilatedScreenVelocity,
-				/* out */ bDildatedHasPixelAnimation);
+				/* out */ bDilatedHasPixelAnimation,
+				/* out */ bDilatedDisableAnimationAA);
 		}
 		
 		ReprojectionEdge = ComputeReprojectionEdge(ScreenVelocity, DilatedScreenVelocity.xy);
@@ -293,17 +299,20 @@ void MainCS(
 			DeviceZ,
 			/* ReprojectionOffset = */ tsr_short2(0, 0),
 			/* out */ ScreenVelocity,
-			/* out */ bHasPixelAnimation);
+			/* out */ bHasPixelAnimation,
+			/* out */ bDisableAnimationAA);
 
 		// Compute the dilated screen vecocity.
 		bool bDilatedHasPixelAnimation;
+		bool bDilatedDisableAnimationAA;
 		FetchAndComputeScreenVelocity(
 			SceneVelocityTexture,
 			InputPixelPos,
 			ClosestDeviceZ,
 			ReprojectionOffset,
 			/* out */ DilatedScreenVelocity,
-			/* out */ bDilatedHasPixelAnimation);
+			/* out */ bDilatedHasPixelAnimation,
+			/* out */ bDilatedDisableAnimationAA);
 		
 		ReprojectionEdge = ComputeReprojectionEdge(ScreenVelocity.xy, DilatedScreenVelocity.xy);
 		
@@ -369,7 +378,13 @@ void MainCS(
 		bool bValidOutputPixel = all(InputPixelPos < InputInfo_ViewportMax);
 		uint2 OutputPixelPos = bValidOutputPixel ? InputPixelPos : uint(~0).xx;
 
-		ClosestDepthOutput[OutputPixelPos] = float2(select(bHasPixelAnimation, -PrevClosestDeviceZ, PrevClosestDeviceZ), ClosestDeviceZ);
+		ClosestDepthOutput[OutputPixelPos] = float2(select(bHasPixelAnimation, -PrevClosestDeviceZ, PrevClosestDeviceZ),
+		#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS 
+													select(bDisableAnimationAA, -ClosestDeviceZ, ClosestDeviceZ)
+		#else
+													ClosestDeviceZ
+		#endif
+													);
 
 		R8Output[uint3(OutputPixelPos, 0)] = uint(round(ReprojectionEdge * 127.0)) | select(bHasReprojectionOffset, 0x80u, 0x00u);
 		R8Output[uint3(OutputPixelPos, 1)] = EncodedDeviceZError;

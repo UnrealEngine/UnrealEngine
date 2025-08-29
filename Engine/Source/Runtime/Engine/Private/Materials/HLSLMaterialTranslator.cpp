@@ -2049,6 +2049,13 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	MaterialCompilationOutput.bUsesDisplacement = bUsesDisplacement;
 	MaterialCompilationOutput.bUsesCustomizedUVs = Material->GetNumCustomizedUVs() > 0;
 
+	static const FGuid TemporalResponsivenessGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("TemporalResponsiveness"));
+	static const FGuid MotionVectorWorldOffsetGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("MotionVectorWorldOffset"));
+	const bool bUsesTemporalResponsivenessOutput =  (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(TemporalResponsivenessGuid)) != 0;
+	const bool bUsesMotionVectorWorldOffsetOutput = (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(MotionVectorWorldOffsetGuid)) != 0;
+	MaterialCompilationOutput.bUsesTemporalResponsiveness = bUsesTemporalResponsivenessOutput;
+	MaterialCompilationOutput.bUsesMotionVectorWorldOffset = bUsesMotionVectorWorldOffsetOutput;
+
 	// Fully rough if we have a roughness code chunk and it's constant and evaluates to 1.
 	bIsFullyRough = Chunk[MP_Roughness] != INDEX_NONE && IsMaterialPropertyUsed(MP_Roughness, Chunk[MP_Roughness], FLinearColor(1, 0, 0, 0), 1) == false;
 

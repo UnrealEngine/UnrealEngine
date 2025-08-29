@@ -3793,13 +3793,21 @@ void GlobalBeginCompileShader(
 	}
 
 	{
+		static IConsoleVariable* CVarTemporalResponsivenessSupported = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Velocity.TemporalResponsiveness.Supported"));
+		static IConsoleVariable* CVarPixelShaderMotionVectorWorldOffsetSupported = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Velocity.PixelShaderMotionVectorWorldOffset.Supported"));
+
 		if (VelocityEncodeDepth((EShaderPlatform)Target.Platform))
 		{
 			SET_SHADER_DEFINE(Input.Environment, VELOCITY_ENCODE_DEPTH, 1);
+			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_TEMPORAL_RESPONSIVENESS, CVarTemporalResponsivenessSupported ? CVarTemporalResponsivenessSupported->GetInt() != 0 : 0);
+			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_PS_MOTION_VECTOR_WORLD_OFFSET, 
+				CVarPixelShaderMotionVectorWorldOffsetSupported ? CVarPixelShaderMotionVectorWorldOffsetSupported->GetInt() != 0 : 0);
 		}
 		else
 		{
 			SET_SHADER_DEFINE(Input.Environment, VELOCITY_ENCODE_DEPTH, 0);
+			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_TEMPORAL_RESPONSIVENESS, 0);
+			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_PS_MOTION_VECTOR_WORLD_OFFSET, 0);
 		}
 	}
 

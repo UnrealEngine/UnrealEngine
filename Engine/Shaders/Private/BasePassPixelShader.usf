@@ -1202,8 +1202,8 @@ void FPixelShaderInOut_MainPS(
 	#else
 		float3 Velocity = Calculate3DVelocity(MaterialParameters.ScreenPosition, BasePassInterpolants.VelocityPrevScreenPosition);
 	#endif
-
-		float4 EncodedVelocity = EncodeVelocityToTexture(Velocity, (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PIXEL_ANIMATION) != 0);
+		float TemporalResponsiveness = GetMaterialTemporalResponsiveness(MaterialParameters);	
+		float4 EncodedVelocity = EncodeVelocityToTexture(Velocity, (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PIXEL_ANIMATION) != 0, TemporalResponsiveness);
 
 	#if USES_GBUFFER
 		GBuffer.Velocity = EncodedVelocity;

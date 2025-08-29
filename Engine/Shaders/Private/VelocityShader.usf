@@ -108,6 +108,8 @@ void MainVertexShader(
 #define VELOCITY_THIN_TRANSLUCENT_MODE 0
 #endif
 
+#define OUPUT_MOTION_VECTOR_WORLD_OFFSET (!TRANSLUCENCY_VELOCITY_FROM_DEPTH && !VELOCITY_CLIPPED_DEPTH_PASS && VELOCITY_SUPPORT_PS_MOTION_VECTOR_WORLD_OFFSET)
+
 void MainPixelShader(
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position,
 	FVelocityInterpsVSToPS Input,
@@ -116,6 +118,9 @@ void MainPixelShader(
 	OPTIONAL_OutDepthConservative
 
 	,out ENCODED_VELOCITY_TYPE OutColor : SV_Target0
+#if OUPUT_MOTION_VECTOR_WORLD_OFFSET
+	,out ENCODED_VELOCITY_TYPE OutMotionVectorWorldOffset : SV_Target1
+#endif
 #if MATERIALBLENDING_MASKED_USING_COVERAGE
 	, out uint OutCoverage : SV_Coverage
 #endif
@@ -206,10 +211,27 @@ void MainPixelShader(
 #endif //MATERIALBLENDING_MASKED_USING_COVERAGE
 
 #if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
-	// 3d velocity, includes camera an object motion
-	float3 Velocity = Calculate3DVelocity(ScreenPosition, Input.PackedVelocityC);
 
-	OutColor = EncodeVelocityToTexture(Velocity, (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PIXEL_ANIMATION) != 0);
+	float3 Velocity;
+	float TemporalResponsiveness = GetMaterialTemporalResponsiveness(MaterialParameters);
+	bool bHasPixelAnimationFlag = (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PIXEL_ANIMATION) != 0;
+ 
+	#if (!VELOCITY_CLIPPED_DEPTH_PASS && VELOCITY_SUPPORT_PS_MOTION_VECTOR_WORLD_OFFSET) // Opaque pass that uses motion vector offset in PS.
+		
+		float3 OffsetTranslatedWorldPosition = GetMaterialMotionVectorWorldOffset(MaterialParameters) + GetTranslatedWorldPosition(MaterialParameters);
+		float4 ClipPosition = mul(float4(OffsetTranslatedWorldPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
+
+		{
+			// Write the offset at the same time so that we can recover the actual velocity to previous frame.
+			OutMotionVectorWorldOffset = EncodeVelocityToTexture(Calculate3DVelocityOffset(ScreenPosition, ClipPosition), bHasPixelAnimationFlag, TemporalResponsiveness);
+
+			Velocity = Calculate3DVelocity(ScreenPosition, Input.PackedVelocityC);
+		}
+	#else	
+		Velocity = Calculate3DVelocity(ScreenPosition, Input.PackedVelocityC);
+	#endif // !VELOCITY_CLIPPED_DEPTH_PASS
+
+	OutColor = EncodeVelocityToTexture(Velocity, bHasPixelAnimationFlag, TemporalResponsiveness);
 #else
 	// We only want velocity generated from camera movement and depth so write zero which is the special clear color value.
 	OutColor = 0;

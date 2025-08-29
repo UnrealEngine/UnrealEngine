@@ -385,6 +385,12 @@ struct FMaterialCachedExpressionData
 	uint32 bHasFirstPersonOutput : 1;
 
 	UPROPERTY()
+	uint32 bUsesTemporalResponsiveness : 1;
+
+	UPROPERTY()
+	uint32 bUsesMotionVectorWorldOffset : 1;
+
+	UPROPERTY()
 	uint32 bSamplesMaterialCache : 1;
 
 	UPROPERTY()

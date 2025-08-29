@@ -1099,6 +1099,28 @@ bool FMaterial::MaterialUsesPixelDepthOffset_RenderThread() const
 	return RenderingThreadShaderMap ? RenderingThreadShaderMap->UsesPixelDepthOffset() : false;
 }
 
+bool FMaterial::MaterialUsesTemporalResponsiveness_GameThread() const
+{
+	return GameThreadShaderMap.GetReference() ? GameThreadShaderMap->UsesTemporalResponsiveness() : false;
+}
+
+bool FMaterial::MaterialUsesTemporalResponsiveness_RenderThread() const
+{
+	check(IsInParallelRenderingThread());
+	return RenderingThreadShaderMap ? RenderingThreadShaderMap->UsesTemporalResponsiveness() : false;
+}
+
+bool FMaterial::MaterialUsesMotionVectorWorldOffset_GameThread() const
+{
+	return GameThreadShaderMap.GetReference() ? GameThreadShaderMap->UsesMotionVectorWorldOffset() : false;
+}
+
+bool FMaterial::MaterialUsesMotionVectorWorldOffset_RenderThread() const
+{
+	check(IsInParallelRenderingThread());
+	return RenderingThreadShaderMap ? RenderingThreadShaderMap->UsesMotionVectorWorldOffset() : false;
+}
+
 bool FMaterial::MaterialUsesDistanceCullFade_GameThread() const
 {
 	return GameThreadShaderMap ? GameThreadShaderMap->UsesDistanceCullFade() : false;
@@ -1632,6 +1654,8 @@ bool FMaterialResource::ShouldEnableResponsiveAA() const { return Material->bEna
 bool FMaterialResource::ShouldDoSSR() const { return Material->bScreenSpaceReflections; }
 bool FMaterialResource::ShouldDoContactShadows() const { return Material->bContactShadows; }
 bool FMaterialResource::HasPixelAnimation() const { return (MaterialInstance ? MaterialInstance->HasPixelAnimation() : Material->HasPixelAnimation()) && GetMaterialDomain() == MD_Surface && IsOpaqueOrMaskedBlendMode(GetBlendMode()); }
+bool FMaterialResource::UsesTemporalResponsiveness() const { return GetCachedExpressionData().bUsesTemporalResponsiveness;}
+bool FMaterialResource::UsesMotionVectorWorldOffset() const { return GetCachedExpressionData().bUsesMotionVectorWorldOffset;}
 bool FMaterialResource::IsWireframe() const { return Material->Wireframe; }
 bool FMaterialResource::IsUIMaterial() const { return Material->MaterialDomain == MD_UI; }
 bool FMaterialResource::IsPostProcessMaterial() const { return Material->MaterialDomain == MD_PostProcess; }
@@ -5808,6 +5832,8 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bIsUsedWithStaticMesh = InMaterial->IsUsedWithStaticMesh();
 	bIsTranslucentSurfaceLighting = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting; // get lighting mode for mobile translucent receive CSM 
 	bHasFirstPersonInterpolation = InMaterial->HasFirstPersonOutput();
+	bUsesTemporalResponsiveness = InMaterial->UsesTemporalResponsiveness();
+	bUsesMotionVectorWorldOffset = InMaterial->UsesMotionVectorWorldOffset();
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)

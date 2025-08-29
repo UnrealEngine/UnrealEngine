@@ -269,6 +269,9 @@ void MainCS(
 	float PrevDeviceZ;
 	float DeviceZError;
 	bool bHasPixelAnimation;
+#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+	bool bDisableAnimationAA = false;
+#endif
 	bool bHasReprojectionOffset;
 	tsr_half ReprojectionEdge;
 	ISOLATE
@@ -288,7 +291,12 @@ void MainCS(
 			uint EncodedDeviceZError = DepthErrorTexture[InputPixelPos];
 			#if CONFIG_RESURRECTION_REPROJECTION
 				float2 DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos];
-				DeviceZ = DeviceZAndPrevDeviceZ.g;
+				#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS
+					bDisableAnimationAA = DeviceZAndPrevDeviceZ.g < 0;
+					DeviceZ = abs(DeviceZAndPrevDeviceZ.g);
+				#else
+					DeviceZ = DeviceZAndPrevDeviceZ.g;
+				#endif
 			#else
 				float DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos];
 				DeviceZ = 0.0;
@@ -462,6 +470,9 @@ void MainCS(
 		select(bIsParallaxDisocclusion,  tsr_ushort(0x02), tsr_ushort(0x0)) |
 		select(bHasPixelAnimation,       tsr_ushort(0x04), tsr_ushort(0x0)) |
 		select(bReprojectionHollFill,    tsr_ushort(0x08), tsr_ushort(0x0)) |
+#if VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS 
+		select(bDisableAnimationAA,      tsr_ushort(0x20), tsr_ushort(0x0)) |
+#endif
 		select(bIsResurrectionOffScreen, tsr_ushort(0x10), tsr_ushort(0x0));
 
 	// Output full res

@@ -310,6 +310,8 @@
 #include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
+#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
+#include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -22960,5 +22962,123 @@ EMaterialValueType UMaterialExpressionBlend::GetOutputValueType(int32 OutputInde
 }
 
 #endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionTemporalResponsivenessOutput
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionTemporalResponsivenessOutput::UMaterialExpressionTemporalResponsivenessOutput(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITOR
+	Outputs.Reset();
+#endif
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionTemporalResponsivenessOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	int32 CodeInput = INDEX_NONE;
+
+	if (OutputIndex == 0)
+	{
+		CodeInput = Input.IsConnected() ? Input.Compile(Compiler) : INDEX_NONE;
+	}
+
+	return Compiler->CustomOutput(this, OutputIndex, CodeInput);
+}
+
+void UMaterialExpressionTemporalResponsivenessOutput::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(FString(TEXT("Temporal Responsiveness")));
+}
+
+EMaterialValueType UMaterialExpressionTemporalResponsivenessOutput::GetInputValueType(int32 InputIndex)
+{
+	if (InputIndex == 0)
+	{
+		return MCT_Float1;
+	}
+
+	check(false);
+	return MCT_Float1;
+}
+
+#endif // WITH_EDITOR
+
+int32 UMaterialExpressionTemporalResponsivenessOutput::GetNumOutputs() const
+{
+	return 1;
+}
+
+FString UMaterialExpressionTemporalResponsivenessOutput::GetFunctionName() const
+{
+	return TEXT("GetTemporalResponsivenessOutput");
+}
+
+FString UMaterialExpressionTemporalResponsivenessOutput::GetDisplayName() const
+{
+	return TEXT("TemporalResponsiveness");
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionMotionVectorWorldOffsetOutput
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionMotionVectorWorldOffsetOutput::UMaterialExpressionMotionVectorWorldOffsetOutput(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITOR
+	Outputs.Reset();
+#endif
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionMotionVectorWorldOffsetOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	int32 CodeInput = INDEX_NONE;
+
+	if (OutputIndex == 0)
+	{
+		CodeInput = Input.IsConnected() ? Input.Compile(Compiler) : INDEX_NONE;
+	}
+
+	return Compiler->CustomOutput(this, OutputIndex, CodeInput);
+}
+
+void UMaterialExpressionMotionVectorWorldOffsetOutput::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(FString(TEXT("Motion Vector World Offset (Per-Pixel)")));
+}
+
+EMaterialValueType UMaterialExpressionMotionVectorWorldOffsetOutput::GetInputValueType(int32 InputIndex)
+{
+	if (InputIndex == 0)
+	{
+		return MCT_Float3;
+	}
+
+	check(false);
+	return MCT_Float1;
+}
+
+#endif // WITH_EDITOR
+
+int32 UMaterialExpressionMotionVectorWorldOffsetOutput::GetNumOutputs() const
+{
+	return 1;
+}
+
+FString UMaterialExpressionMotionVectorWorldOffsetOutput::GetFunctionName() const
+{
+	return TEXT("GetMotionVectorWorldOffsetOutput");
+}
+
+FString UMaterialExpressionMotionVectorWorldOffsetOutput::GetDisplayName() const
+{
+	return TEXT("MotionVectorWorldOffset");
+}
 
 #undef LOCTEXT_NAMESPACE

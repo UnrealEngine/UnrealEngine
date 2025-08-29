@@ -456,6 +456,41 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform I
 	return false;
 }
 
+bool UMaterialInterface::IsUsingMotionVectorWorldOffset_Concurrent(EShaderPlatform InShaderPlatform) const
+{
+	if (const UMaterial* Material = GetMaterial_Concurrent())
+	{
+		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
+		if (!MaterialResource || !MaterialResource->GetMaterial())
+		{
+			MaterialResource = Material->GetMaterialResource(InShaderPlatform);
+		}
+		if (MaterialResource)
+		{
+			return MaterialResource->MaterialUsesMotionVectorWorldOffset_GameThread();
+		}
+	}
+	return false;
+}
+
+bool UMaterialInterface::IsUsingTemporalResponsiveness_Concurrent(EShaderPlatform InShaderPlatform) const
+{
+	if (const UMaterial* Material = GetMaterial_Concurrent())
+	{
+		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
+		if (!MaterialResource || !MaterialResource->GetMaterial())
+		{
+			MaterialResource = Material->GetMaterialResource(InShaderPlatform);
+		}
+		if (MaterialResource)
+		{
+			return MaterialResource->MaterialUsesTemporalResponsiveness_GameThread();
+		}
+	}
+	return false;
+}
+
+
 // Deprecated 5.7
 FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Material, ERHIFeatureLevel::Type InFeatureLevel) const
 {

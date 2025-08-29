@@ -1331,6 +1331,7 @@ void FRelevancePacket::Finalize()
 	WriteView.CustomDepthStencilValues.Append(CustomDepthStencilValues);
 	NaniteCustomDepthInstances.AppendTo(WriteView.NaniteCustomDepthInstances);
 	WriteView.bUsesCustomDepth |= bUsesCustomDepth;
+	WriteView.bUsesMotionVectorWorldOffset |= bUsesMotionVectorWorldOffset;
 	WriteView.bUsesCustomStencil |= bUsesCustomStencil;
 	WriteView.SubstrateViewData.MaxClosurePerPixel = FMath::Max(WriteView.SubstrateViewData.MaxClosurePerPixel, 8u - FMath::CountLeadingZeros8(SubstrateClosureCountMask));
 	WriteView.SubstrateViewData.MaxBytesPerPixel = FMath::Max(WriteView.SubstrateViewData.MaxBytesPerPixel, SubstrateUintPerPixel * 4u);
@@ -1633,6 +1634,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 										{
 											DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::Velocity);
 											bIsMeshInVelocityPass = true;
+
+											if (PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
+											{
+												bUsesMotionVectorWorldOffset = true;
+											}
 										}
 
 										if (ViewRelevance.bOutputsTranslucentVelocity &&
@@ -2375,6 +2381,7 @@ static void ComputeDynamicMeshRelevance(
 	const FPrimitiveBounds& Bounds)
 {
 	const int32 NumElements = MeshBatch.Mesh->Elements.Num();
+	const bool bIsTranslucentClippedDepthEnabled = NeedTSRThinGeometryDetectionPass(View);
 
 	if (ViewRelevance.bDrawRelevance && (ViewRelevance.bRenderInMainPass || ViewRelevance.bRenderCustomDepth || ViewRelevance.bRenderInDepthPass))
 	{
@@ -2448,6 +2455,11 @@ static void ComputeDynamicMeshRelevance(
 			{
 				PassMask.Set(EMeshPass::Velocity);
 				View.NumVisibleDynamicMeshElements[EMeshPass::Velocity] += NumElements;
+
+				if (MeshBatch.PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
+				{
+					View.bUsesMotionVectorWorldOffset = true;
+				}
 			}
 
 			if (ViewRelevance.bOutputsTranslucentVelocity)
@@ -2455,7 +2467,7 @@ static void ComputeDynamicMeshRelevance(
 				PassMask.Set(EMeshPass::TranslucentVelocity);
 				View.NumVisibleDynamicMeshElements[EMeshPass::TranslucentVelocity] += NumElements;
 
-				if (ViewRelevance.bNormalTranslucency)
+				if (ViewRelevance.bNormalTranslucency && bIsTranslucentClippedDepthEnabled)
 				{
 					PassMask.Set(EMeshPass::TranslucentVelocityClippedDepth);
 					View.NumVisibleDynamicMeshElements[EMeshPass::TranslucentVelocityClippedDepth] += NumElements;

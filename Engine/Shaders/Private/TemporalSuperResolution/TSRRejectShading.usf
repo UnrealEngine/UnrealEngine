@@ -156,9 +156,9 @@ void FetchDecimateMask(
 		tsr_ushort BitMask = tsr_ushort(DecimateMask.r * tsr_half(255.0));
 
 		VelocityEdge.SetElement(ElementIndex, DecimateMask.g);
-		bIsDisoccluded.SetElement(ElementIndex,     (BitMask & tsr_ushort(0x3)) != tsr_ushort(0));
+		bIsDisoccluded.SetElement(ElementIndex,     (BitMask & tsr_ushort(0x23)) != tsr_ushort(0));
 		bHasPixelAnimation.SetElement(ElementIndex, (BitMask & tsr_ushort(0x4)) != tsr_ushort(0));
-		bIsResurrectionOffScreen.SetElement(ElementIndex, (BitMask & tsr_ushort(0x10)) != tsr_ushort(0));
+		bIsResurrectionOffScreen.SetElement(ElementIndex, (BitMask & tsr_ushort(0x30)) != tsr_ushort(0));
 	}
 } // FetchDecimateMask()
 
