@@ -228,8 +228,14 @@ public:
 	static CORE_API void DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutErrors = nullptr);
 
 	/**
+	 * Enable channels to emit events from this category.
+	 * @param Channels Comma separated list of channels and presets to enable.
+	 */
+	static CORE_API void EnableChannels(const TCHAR* Channels);
+
+	/**
 	 * Disable channels to stop recording traces with them.
-	 * @param Channels List of channels (or a preset) to disable. If null it will disable all active channels.
+	 * @param Channels Comma separated list of channels and presets to disable. If null it will disable all active channels.
 	 */
 	static CORE_API void DisableChannels(const TCHAR* Channels = nullptr);
 

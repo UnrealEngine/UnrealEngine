@@ -2189,6 +2189,13 @@ void FTraceAuxiliary::DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<u
 #endif
 }
 
+void FTraceAuxiliary::EnableChannels(const TCHAR* Channels)
+{
+#if UE_TRACE_ENABLED
+	GTraceAuxiliary.EnableChannels(Channels, LogTrace);
+#endif
+}
+
 void FTraceAuxiliary::DisableChannels(const TCHAR* Channels)
 {
 #if UE_TRACE_ENABLED
