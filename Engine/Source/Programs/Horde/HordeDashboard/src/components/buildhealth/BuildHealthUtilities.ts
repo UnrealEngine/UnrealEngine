@@ -22,6 +22,18 @@ export function decodeTemplateKey(templateKey: string): { streamId: string; temp
 }
 
 /**
+ * Produces an encoded step key for unique identification
+ * @param streamId The streamId to encode.
+ * @param templateId The templateId to encode.
+ * @param stepName The stepName to encode.
+ * @returns The key representing the step.
+ * @remark We don't want toLocalLowerCase the templateId until UE-315953 is completed in order to bump the url encoding query.
+ */
+export function encodeStepNameFromStrings(streamId: string, templateId: string, stepName: string) {
+    return `${streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${templateId}${KEY_SEPARATOR}${stepName.toLocaleLowerCase()}`;
+}
+
+/**
  * Produces an encoded step key for unique identification.
  * @param step The step to produce the key for.
  * @returns The key representing the step.

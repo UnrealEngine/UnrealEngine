@@ -52,7 +52,7 @@ export const JobHistoryTimeSpans: TimeSpan[] = [
     {
         text: "Past 1 Week", key: "time_1_week", minutes: 60 * 24 * 7
     },
-        {
+    {
         text: "Past 2 Weeks", key: "time_2_week2", minutes: 60 * 24 * 7 * 2
     },
     {
@@ -315,7 +315,7 @@ export class BuildHealthOptionsController {
             this.state.enabledStreams[id] = name;
         } else {
             delete this.state.enabledStreams[id];
-            this.clearTemplates(true);
+            this.clearTemplates(true, id);
         }
         this.setOptionsChanged();
     }
@@ -332,7 +332,8 @@ export class BuildHealthOptionsController {
             this.state.enabledTemplates[id] = name;
         } else {
             delete this.state.enabledTemplates[id];
-            this.clearSteps();
+            let { streamId, templateId } = decodeTemplateKey(id);
+            this.clearSteps({streamId, templateId});
         }
         this.setOptionsChanged();
     }
@@ -394,32 +395,43 @@ export class BuildHealthOptionsController {
     clearStreams(cascade?: boolean) {
         Object.keys(this.state.enabledStreams).forEach(key => {
             delete this.state.enabledStreams[key];
+
+            if (cascade) {
+                this.clearTemplates(cascade, key);
+            }
         });
-        if (cascade) {
-            this.clearTemplates(cascade);
-        }
+
     }
 
     /**
       * Clear all the templates tracked by the options.
       * @param cascade Whether to cascade this down to dependent options.
+      * @param owningStreamId Whether to clear an item if it belongs to a stream. If not provided, will remove any template.
       */
-    clearTemplates(cascade?: boolean) {
+    clearTemplates(cascade?: boolean, owningStreamId?: string) {
         Object.keys(this.state.enabledTemplates).forEach(key => {
-            delete this.state.enabledTemplates[key];
+            let { streamId, templateId } = decodeTemplateKey(key);
+            if (!owningStreamId || (streamId === owningStreamId)) {
+                delete this.state.enabledTemplates[key];
+
+                if (cascade) {
+                    this.clearSteps(owningStreamId ? { streamId: owningStreamId!, templateId: templateId } : undefined);
+                }
+            }
         });
-        if (cascade) {
-            this.clearSteps();
-        }
+
     }
 
     /**
      * Clear all the steps tracked by the options.
-     * @param cascade Whether to cascade this down to dependent options.
+     * @param owningHierarchy Whether to clear an item if it belongs to a stream & template. If not provided, will remove any step.
      */
-    clearSteps() {
+    clearSteps(owningHierarchy?: { streamId: string; templateId: string }) {
         Object.keys(this.state.enabledSteps).forEach(key => {
-            delete this.state.enabledSteps[key];
+            let { streamId, templateId, stepName } = decodeStepKey(key);
+            if ((!owningHierarchy) || (streamId === owningHierarchy.streamId && templateId === owningHierarchy.templateId)) {
+                delete this.state.enabledSteps[key];
+            }
         });
     }
 

@@ -4,7 +4,7 @@ import { GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
 import { StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
-import { decodeStepKey, decodeTemplateKey } from "../BuildHealthUtilities";
+import { decodeStepKey, decodeTemplateKey, encodeStepNameFromStrings } from "../BuildHealthUtilities";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 
 // #region -- API Data Types & Utilities --
@@ -141,7 +141,24 @@ export class StepOutcomeDataHandler extends PollBase {
         this.stepOutcomeTableData.reset();
 
         // @todo UE-309726 - The poll should not need to understand internal data structure; the filter object should be already decoded.
-        const stepSet = new Set(this.activeFilter.steps?.map(s => decodeStepKey(s).stepName.toLowerCase()));
+        const stepMap: Map<string, Map<string, Set<string>>> = new Map();
+
+        (this.activeFilter.steps ?? []).forEach(step => {
+            const { streamId, templateId, stepName } = decodeStepKey(step);
+
+            if (!stepMap.has(streamId)) {
+                stepMap.set(streamId, new Map());
+            }
+
+            const templateMap = stepMap.get(streamId)!;
+
+            if (!templateMap.has(templateId)) {
+                templateMap.set(templateId, new Set());
+            }
+
+            templateMap.get(templateId)!.add(step.toLocaleLowerCase());
+        });
+
         const streamList = this.activeFilter.streams ?? [];
         const modifiedAfter = this.activeFilter.jobHistorySpan.start.toISOString();
         const jobCount = this.activeFilter.maxJobCount ?? this.MAX_JOB_COUNT_DEFAULT;
@@ -186,18 +203,22 @@ export class StepOutcomeDataHandler extends PollBase {
             // Process all job responses
             for (const jobResponse of streamResult) {
                 // Filter preflights as appropriate
-                if(!this.activeFilter.includePreflights && (jobResponse.preflightChange || jobResponse.preflightDescription ))
-                {
+                if (!this.activeFilter.includePreflights && (jobResponse.preflightChange || jobResponse.preflightDescription)) {
                     continue;
                 }
 
                 const batchResponses = jobResponse.batches ?? [];
                 for (const batch of batchResponses) {
                     for (const step of batch.steps) {
+                        let fullyQualifiedStepName = encodeStepNameFromStrings(jobResponse.streamId, jobResponse.templateId!, step.name).toLocaleLowerCase();
+                        let streamStepSet = stepMap.get(jobResponse.streamId);
+                        let templateStepSet = streamStepSet ? streamStepSet.get(jobResponse.templateId!) : undefined;
                         if (
-                            stepSet.size === 0 ||
-                            stepSet.has(step.name.toLowerCase())
+                            !templateStepSet ||
+                            templateStepSet.size === 0 ||
+                            templateStepSet.has(fullyQualifiedStepName)
                         ) {
+
                             this.stepOutcomeTableData.addEntry(
                                 new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change)
                             );
@@ -210,10 +231,10 @@ export class StepOutcomeDataHandler extends PollBase {
         console.info(`Retrieved ${this.jobData.length} job instance results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
-        
+
         // @todo - UE-315881 will remove the need for this constraint.
         this.StepOutcomeTableData.supportsDateAnchoredChanges = !this.activeFilter.includePreflights;
-        
+
         this.setUpdated();
 
         runInAction(() => {
