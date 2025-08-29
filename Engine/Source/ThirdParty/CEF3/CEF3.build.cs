@@ -22,7 +22,6 @@ public class CEF3 : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			bUseExperimentalVersion = false;
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
 				RuntimePlatform = "WinArm64";
