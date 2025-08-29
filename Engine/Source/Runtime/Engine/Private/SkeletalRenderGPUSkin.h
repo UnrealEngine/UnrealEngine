@@ -539,6 +539,8 @@ private:
 		/** one passthrough vertex factory for each chunk */
 		TUniquePtr<FGPUSkinPassthroughVertexFactory> PassthroughVertexFactory;
 
+		uint32 NumVertices;
+
 		/**
 		 * Init default vertex factory resources for this LOD 
 		 *

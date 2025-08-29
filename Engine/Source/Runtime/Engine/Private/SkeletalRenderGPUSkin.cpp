@@ -1023,9 +1023,12 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 #endif
 	}
 
-	bool bAllowAddToSkinCache = bGPUSkinCacheEnabled;
-	bool bAllSectionsUsingSkinCache = true;
-	bool bRecreating = DynamicData->bRecreating;
+	TArray<FGPUSkinCache::FProcessEntrySection, TInlineAllocator<8>> ProcessEntrySections;
+
+	if (bGPUSkinCacheEnabled)
+	{
+		ProcessEntrySections.Reserve(Sections.Num());
+	}
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
@@ -1060,7 +1063,6 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 
 		const bool bSectionUsingCloth = GEnableCloth && ClothVertexFactory != nullptr;
 		const bool bSectionUsingMorph = Mode == EGPUSkinCacheEntryMode::Raster && MorphVertexBuffer && !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
-		bool bSectionUsingSkinCache = bAllowAddToSkinCache ? Section.MaxBoneInfluences != 0 : false;
 
 		VertexFactory->UpdateMorphState(RHICmdList, bSectionUsingMorph);
 
@@ -1077,49 +1079,32 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 			if (ClothSimulationData)
 			{
 				ClothToLocal = FMatrix44f(ClothSimulationData->ComponentRelativeTransform.ToMatrixWithScale());
+
+				if (!bGPUSkinCacheEnabled)
+				{
+					ClothShaderData->ClothBlendWeight = DynamicData->ClothBlendWeight;
+					ClothShaderData->WorldScale = (FVector3f)WorldScale;
+					ClothShaderData->UpdateClothSimulationData(RHICmdList, ClothSimulationData->Positions, ClothSimulationData->Normals, CurrentRevisionNumber, OwnerName);
+
+					// Transform from cloth space to local space. Cloth space is relative to cloth root bone, local space is component space.
+					ClothShaderData->GetClothToLocalForWriting() = ClothToLocal;
+				}
 			}
 		}
 
-		// Try to use the GPU skinning cache if possible
-		if (bSectionUsingSkinCache)
+		if (bGPUSkinCacheEnabled)
 		{
-			// ProcessEntry returns false if not enough memory is left in skin cache to allocate for the mesh, if that happens don't try to process subsequent sections because they will also fail.
-			bSectionUsingSkinCache = GPUSkinCache->ProcessEntry(
-				Mode,
-				RHICmdList,
-				VertexFactory,
-				VertexFactoryData.PassthroughVertexFactory.Get(),
-				Section,
-				this,
-				MorphVertexBuffer,
-				ClothSimulationData != nullptr ? &LODData.ClothVertexBuffer : 0,
-				ClothSimulationData,
-				ClothToLocal,
-				DynamicData->ClothBlendWeight,
-				(FVector3f)WorldScale,
-				CurrentRevisionNumber,
-				SectionIdx,
-				LODIndex,
-				bRecreating,
-				Mode == EGPUSkinCacheEntryMode::RayTracing ? SkinCacheEntryForRayTracing : SkinCacheEntry);
-
-			bAllowAddToSkinCache = bSectionUsingSkinCache;
+			ProcessEntrySections.Emplace(FGPUSkinCache::FProcessEntrySection
+			{
+				  .SourceVertexFactory = VertexFactory
+				, .Section             = &Section
+				, .SectionIndex        = SectionIdx
+				, .ClothSimulationData = ClothSimulationData
+				, .ClothToLocal        = ClothToLocal
+			});
 		}
 
-		// Process the cloth simulation once we know for sure we aren't using the skin cache for this section.
-		if (!bSectionUsingSkinCache && ClothSimulationData)
-		{
-			ClothShaderData->ClothBlendWeight = DynamicData->ClothBlendWeight;
-			ClothShaderData->WorldScale = (FVector3f)WorldScale;
-			ClothShaderData->UpdateClothSimulationData(RHICmdList, ClothSimulationData->Positions, ClothSimulationData->Normals, CurrentRevisionNumber, OwnerName);
-
-			// Transform from cloth space to local space. Cloth space is relative to cloth root bone, local space is component space.
-			ClothShaderData->GetClothToLocalForWriting() = ClothToLocal;
-		}
-
-		bAllSectionsUsingSkinCache &= bSectionUsingSkinCache;
-
-		if (Mode == EGPUSkinCacheEntryMode::Raster && DynamicData->GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer && !bSectionUsingSkinCache)
+		if (Mode == EGPUSkinCacheEntryMode::Raster && DynamicData->GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer && !bGPUSkinCacheEnabled)
 		{
 			if (!VertexFactory->IsUniformBufferValid())
 			{
@@ -1139,21 +1124,40 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		}
 	}
 
+	if (!ProcessEntrySections.IsEmpty())
+	{
+		FGPUSkinCacheEntry*& InOutEntry = Mode == EGPUSkinCacheEntryMode::RayTracing ? SkinCacheEntryForRayTracing : SkinCacheEntry;
+
+		GPUSkinCache->ProcessEntry(RHICmdList, FGPUSkinCache::FProcessEntryInputs
+		{
+			  .Mode                  = Mode
+			, .Sections              = ProcessEntrySections
+			, .Skin                  = this
+			, .TargetVertexFactory   = VertexFactoryData.PassthroughVertexFactory.Get()
+			, .MorphVertexBuffer     = MorphVertexBuffer
+			, .ClothVertexBuffer     = &LODData.ClothVertexBuffer
+			, .ClothWorldScale       = (FVector3f)WorldScale
+			, .ClothBlendWeight      = DynamicData->ClothBlendWeight
+			, .CurrentRevisionNumber = CurrentRevisionNumber
+			, .LODIndex              = LODIndex
+			, .bRecreating           = DynamicData->bRecreating != 0
+
+		}, InOutEntry);
+	}
+
 	if (Mode == EGPUSkinCacheEntryMode::Raster)
 	{
 		if (MorphVertexBuffer != nullptr && !LOD.MorphVertexBufferPool->IsDoubleBuffered() &&
 			// Mobile doesn't support motion blur so no need to double buffer morph deltas.
 			!bIsMobile &&
 			// Skin cache / mesh deformers don't need double buffered morph targets.
-			!bAllSectionsUsingSkinCache && DynamicData->GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer)
+			!bGPUSkinCacheEnabled && DynamicData->GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer)
 		{
 			// At least one section is going through the base GPU skinned vertex factory so turn on double buffering for motion blur.
 			LOD.MorphVertexBufferPool->EnableDoubleBuffer(RHICmdList);
 		}
 
-		// Fall back to dynamic relevance only if the GPU skin cache was too full to accept a particular section, since the passthrough vertex
-		// factory was cached and thus can't handle the base vertex factory through the static relevance path.
-		bSupportsStaticRelevance = DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache ? bAllSectionsUsingSkinCache : true;
+		bSupportsStaticRelevance = true;
 	}
 }
 
@@ -2125,7 +2129,7 @@ static void InitPassthroughVertexFactory_RenderThread(
 	{
 		FLocalVertexFactory::FDataType Data;
 		SourceVertexFactory->CopyDataTypeForLocalVertexFactory(Data);
-		*PassthroughVertexFactory = MakeUnique<FGPUSkinPassthroughVertexFactory>(FeatureLevel, VertexAttributeMask);
+		*PassthroughVertexFactory = MakeUnique<FGPUSkinPassthroughVertexFactory>(FeatureLevel, VertexAttributeMask, SourceVertexFactory->GetNumVertices());
 		(*PassthroughVertexFactory)->SetData(RHICmdList, Data);
 		(*PassthroughVertexFactory)->InitResource(RHICmdList);
 	}

@@ -103,7 +103,6 @@ static TAutoConsoleVariable<bool> CVarSkipCompilingGPUSkinVF(
     ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-// 0/1
 int32 GEnableGPUSkinCache = 1;
 static TAutoConsoleVariable<int32> CVarEnableGPUSkinCache(
 	TEXT("r.SkinCache.Mode"),
@@ -194,8 +193,7 @@ FAutoConsoleVariableRef CVarGPUSkinCachePrintMemorySummary(
 	GSkinCachePrintMemorySummary,
 	TEXT("Print break down of memory usage.")
 	TEXT(" 0: off (default),")
-	TEXT(" 1: print when out of memory,")
-	TEXT(" 2: print every frame"),
+	TEXT(" 1: print for N frames"),
 	ECVF_RenderThreadSafe
 );
 
@@ -298,7 +296,6 @@ ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices()
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FGPUSkinCache::FTaskData);
 
-// determine if during DispatchUpdateSkinning caching should occur
 enum class EGPUSkinCacheDispatchFlags : uint8
 {
 	None                 = 0,
@@ -569,6 +566,20 @@ private:
 	const FVertexBufferAndSRV* BoneBuffers[NUM_BUFFERS];
 };
 
+enum class EGPUSkinBoneInfluenceType : uint8
+{
+	Default,
+	Extra,
+	Unlimited
+};
+
+enum class EGPUSkinDeformationType : uint8
+{
+	Default,
+	Morph,
+	Cloth
+};
+
 class FGPUSkinCacheEntry
 {
 public:
@@ -577,7 +588,6 @@ public:
 		, PositionAllocation(InPositionAllocation)
 		, SkinCache(InSkinCache)
 		, GPUSkin(InGPUSkin)
-		, MorphBuffer(0)
 		, LOD(InLOD)
 	{
 		const TArray<FSkelMeshRenderSection>& Sections = InGPUSkin->GetRenderSections(LOD);
@@ -591,38 +601,33 @@ public:
 		check(!PositionAllocation);
 	}
 
+	struct FRecomputeTangentSection
+	{
+		uint32 bEnable                  : 1  = 0;
+		uint32 bEnableIntermediate      : 1  = 0;
+		uint32 IntermediateBufferOffset : 30 = 0;
+	};
+
 	struct FSectionDispatchData
 	{
 		FGPUSkinCache::FRWBufferTracker PositionTracker;
 
-		FGPUBaseSkinVertexFactory* SourceVertexFactory = nullptr;
-		FGPUSkinPassthroughVertexFactory* TargetVertexFactory = nullptr;
-
-		// triangle index buffer (input for the RecomputeSkinTangents, might need special index buffer unique to position and normal, not considering UV/vertex color)
-		FRHIShaderResourceView* IndexBuffer = nullptr;
-
+		const FGPUBaseSkinVertexFactory* SourceVertexFactory = nullptr;
 		const FSkelMeshRenderSection* Section = nullptr;
 
-		// for debugging / draw events, -1 if not set
-		uint32 SectionIndex = -1;
+		uint32 SectionIndex = INDEX_NONE;
 
-		// 0:normal, 1:with morph target, 2:with APEX cloth (not yet implemented)
-		uint16 SkinType = 0;
-
+		EGPUSkinDeformationType DeformationType = EGPUSkinDeformationType::Default;
 		EGPUSkinCacheDispatchFlags DispatchFlags = EGPUSkinCacheDispatchFlags::None;
 
 		uint32 UpdatedFrameNumber = 0;
-		
 		uint32 NumBoneInfluences = 0;
 
-		// in floats (4 bytes)
+		uint32 InputStreamStart = 0;
+		uint32 InputWeightStart = 0;
 		uint32 OutputStreamStart = 0;
 		uint32 NumVertices = 0;
-
-		// in vertices
-		uint32 InputStreamStart = 0;
 		uint32 NumTexCoords = 1;
-		uint32 SelectedTexCoord = 0;
 
 		FShaderResourceViewRHIRef TangentBufferSRV = nullptr;
 		FShaderResourceViewRHIRef UVsBufferSRV = nullptr;
@@ -630,33 +635,31 @@ public:
 		FShaderResourceViewRHIRef PositionBufferSRV = nullptr;
 		FShaderResourceViewRHIRef ClothPositionsAndNormalsBuffer = nullptr;
 
-		// skin weight input
-		uint32 InputWeightStart = 0;
-
-		// morph input
 		uint32 MorphBufferOffset = 0;
 
-        // cloth input
 		uint32 ClothBufferOffset = 0;
-        float ClothBlendWeight = 0.0f;
+		float ClothBlendWeight = 0.0f;
 		uint32 ClothNumInfluencesPerVertex = 1;
-        FMatrix44f ClothToLocal = FMatrix44f::Identity;
-		FVector3f WorldScale = FVector3f::OneVector;
+		FMatrix44f ClothToLocal = FMatrix44f::Identity;
+		FVector3f ClothWorldScale = FVector3f::OneVector;
 
-		// triangle index buffer (input for the RecomputeSkinTangents, might need special index buffer unique to position and normal, not considering UV/vertex color)
-		uint32 IndexBufferOffsetValue = 0;
-		uint32 NumTriangles = 0;
 		uint32 RevisionNumber = 0;
 		FGPUSkinCache::FSkinCacheRWBuffer* TangentBuffer = nullptr;
-		FGPUSkinCache::FSkinCacheRWBuffer* IntermediateTangentBuffer = nullptr;
-		FGPUSkinCache::FSkinCacheRWBuffer* IntermediateAccumulatedTangentBuffer = nullptr;
-		uint32 IntermediateAccumulatedTangentBufferOffset = INDEX_NONE;
 		FGPUSkinCache::FSkinCacheRWBuffer* PositionBuffer = nullptr;
 		FGPUSkinCache::FSkinCacheRWBuffer* PreviousPositionBuffer = nullptr;
 
-        // Handle duplicates
-        FShaderResourceViewRHIRef DuplicatedIndicesIndices = nullptr;
-        FShaderResourceViewRHIRef DuplicatedIndices = nullptr;
+		struct
+		{
+			FRecomputeTangentSection Section;
+			uint32 IndexBufferOffsetValue = 0;
+			uint32 NumTriangles = 0;
+			FRHIShaderResourceView* IndexBuffer = nullptr;
+			FGPUSkinCache::FSkinCacheRWBuffer* IntermediateTangentBuffer = nullptr;
+			FGPUSkinCache::FSkinCacheRWBuffer* IntermediateAccumulatedTangentBuffer = nullptr;
+			FShaderResourceViewRHIRef DuplicatedIndicesIndices = nullptr;
+			FShaderResourceViewRHIRef DuplicatedIndices = nullptr;
+		
+		} RecomputeTangents;
 
 		int32 DynamicBoundsOffset = -1;
 
@@ -683,16 +686,16 @@ public:
 		FGPUSkinCache::FSkinCacheRWBuffer* GetActiveTangentRWBuffer() const
 		{
 			// This is the buffer containing tangent results from the skinning CS pass
-			return (IndexBuffer && IntermediateTangentBuffer) ? IntermediateTangentBuffer : TangentBuffer;
+			return (RecomputeTangents.IndexBuffer && RecomputeTangents.IntermediateTangentBuffer) ? RecomputeTangents.IntermediateTangentBuffer : TangentBuffer;
 		}
 
 		inline FGPUSkinCache::FSkinCacheRWBuffer* GetIntermediateAccumulatedTangentBuffer() const
 		{
-			check(IntermediateAccumulatedTangentBuffer);
-			return IntermediateAccumulatedTangentBuffer;
+			check(RecomputeTangents.IntermediateAccumulatedTangentBuffer);
+			return RecomputeTangents.IntermediateAccumulatedTangentBuffer;
 		}
 
-		void UpdateVertexFactoryDeclaration(FRHICommandListBase& RHICmdList, EGPUSkinCacheEntryMode InMode)
+		void UpdateVertexFactoryDeclaration(FRHICommandListBase& RHICmdList, FGPUSkinPassthroughVertexFactory* InTargetVertexFactory, EGPUSkinCacheEntryMode InMode)
 		{
 			FRHIShaderResourceView* CurrentPositionSRV = PositionBuffer->Buffer.SRV;
 			FRHIShaderResourceView* PreviousPositionSRV = PreviousPositionBuffer ? PreviousPositionBuffer->Buffer.SRV.GetReference() : CurrentPositionSRV;
@@ -704,13 +707,13 @@ public:
 			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::Position] = CurrentPositionSRV;
 			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::PreviousPosition] = PreviousPositionSRV;
 			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::Tangent] = TangentBuffer->Buffer.SRV;
-			TargetVertexFactory->SetVertexAttributes(RHICmdList, SourceVertexFactory, Desc);
+			InTargetVertexFactory->SetVertexAttributes(RHICmdList, SourceVertexFactory, Desc);
 		}
 	};
 
 	void UpdateVertexFactoryDeclaration(FRHICommandListBase& RHICmdList, int32 Section)
 	{
-		DispatchData[Section].UpdateVertexFactoryDeclaration(RHICmdList, Mode);
+		DispatchData[Section].UpdateVertexFactoryDeclaration(RHICmdList, TargetVertexFactory, Mode);
 	}
 
 	inline FCachedGeometry::Section GetCachedGeometry(int32 SectionIndex) const
@@ -742,10 +745,9 @@ public:
 		return SectionData.SectionIndex == Section;
 	}
 
-	bool IsSourceFactoryValid(int32 Section, FGPUBaseSkinVertexFactory* SourceVertexFactory) const
+	bool IsTargetVertexFactoryValid(const FGPUSkinPassthroughVertexFactory* InTargetVertexFactory) const
 	{
-		const FSectionDispatchData& SectionData = DispatchData[Section];
-		return SectionData.SourceVertexFactory == SourceVertexFactory;
+		return TargetVertexFactory == InTargetVertexFactory;
 	}
 
 	bool IsValid(FSkeletalMeshObject* InSkin, int32 InLOD) const
@@ -762,119 +764,61 @@ public:
 		InputWeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
 		InputWeightStreamSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
 		InputWeightLookupStreamSRV = WeightBuffer->GetLookupVertexBuffer()->GetSRV();
-				
+
 		if (WeightBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::DefaultBoneInfluence)
 		{
 			int32 MaxBoneInfluences = WeightBuffer->GetMaxBoneInfluences();
-			BoneInfluenceType = MaxBoneInfluences > MAX_INFLUENCES_PER_STREAM ? 1 : 0;
+			BoneInfluenceType = MaxBoneInfluences > MAX_INFLUENCES_PER_STREAM ? EGPUSkinBoneInfluenceType::Extra : EGPUSkinBoneInfluenceType::Default;
 		}
 		else
 		{
-			BoneInfluenceType = 2;
+			BoneInfluenceType = EGPUSkinBoneInfluenceType::Unlimited;
 		}
 	}
 
 	void SetupSection(
 		int32 SectionIndex,
-		FGPUSkinCache::FRWBuffersAllocation* InPositionAllocation,
-		FSkelMeshRenderSection* Section,
-		const FMorphVertexBuffer* MorphVertexBuffer,
-		const FSkeletalMeshVertexClothBuffer* ClothVertexBuffer,
-		uint32 NumVertices,
-		uint32 InputStreamStart,
-		FGPUBaseSkinVertexFactory* InSourceVertexFactory,
-		FGPUSkinPassthroughVertexFactory* InTargetVertexFactory,
-		uint32 InIntermediateAccumulatedTangentBufferOffset,
-		const FClothSimulData* SimData,
+		const FSkelMeshRenderSection* Section,
+		const FGPUBaseSkinVertexFactory* InSourceVertexFactory,
+		FRecomputeTangentSection InRecomputeTangentSection,
 		int32 DynamicBoundsOffset)
 	{
-		//UE_LOG(LogSkinCache, Warning, TEXT("*** SetupSection E %p Alloc %p Sec %d(%p) LOD %d"), this, InAllocation, SectionIndex, Section, LOD);
 		FSectionDispatchData& Data = DispatchData[SectionIndex];
-		check(!Data.PositionTracker.Allocation || Data.PositionTracker.Allocation == InPositionAllocation);
-
-		Data.DynamicBoundsOffset = DynamicBoundsOffset;
-		Data.PositionTracker.Allocation = InPositionAllocation;
-
-		Data.SectionIndex = SectionIndex;
-		Data.Section = Section;
+		check(!Data.PositionTracker.Allocation || Data.PositionTracker.Allocation == PositionAllocation);
 
 		FSkeletalMeshRenderData& SkelMeshRenderData = GPUSkin->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData.LODRenderData[LOD];
-		check(Data.SectionIndex == LodData.FindSectionIndex(*Section));
 
-		Data.NumVertices = NumVertices;
-		const bool bMorph = MorphVertexBuffer && MorphVertexBuffer->SectionIds.Contains(SectionIndex);
-		if (bMorph)
-		{
-			// in bytes
-			const uint32 MorphStride = sizeof(FMorphGPUSkinVertex);
-
-			// see GPU code "check(MorphStride == sizeof(float) * 6);"
-			check(MorphStride == sizeof(float) * 6);
-
-			Data.MorphBufferOffset = Section->BaseVertexIndex;
-		}
-
-		if (ClothVertexBuffer)
-		{
-			constexpr int32 ClothLODBias0 = 0;  // Use the same cloth LOD mapping (= 0 bias) to get the number of deformer weights
-			const uint32 NumWrapDeformerWeights = Data.Section->ClothMappingDataLODs.Num() ? Data.Section->ClothMappingDataLODs[ClothLODBias0].Num() : 0;
-			// NumInfluencesPerVertex should be a whole integer
-			check(NumWrapDeformerWeights % Data.NumVertices == 0);
-			Data.ClothNumInfluencesPerVertex = NumWrapDeformerWeights / Data.NumVertices;
-
-			if (ClothVertexBuffer->GetClothIndexMapping().Num() > SectionIndex)
-			{
-
-				const FClothBufferIndexMapping& ClothBufferIndexMapping = ClothVertexBuffer->GetClothIndexMapping()[SectionIndex];
-
-				check(SimData->LODIndex != INDEX_NONE && SimData->LODIndex <= LOD);
-				const uint32 ClothLODBias = (uint32)(LOD - SimData->LODIndex);
-
-				const uint32 ClothBufferOffset = ClothBufferIndexMapping.MappingOffset + ClothBufferIndexMapping.LODBiasStride * ClothLODBias;
-
-				// Set the buffer offset depending on whether enough deformer mapping data exists (RaytracingMinLOD/RaytracingLODBias/ClothLODBiasMode settings)
-				const uint32 NumInfluences = NumVertices ? ClothBufferIndexMapping.LODBiasStride / NumVertices : 1;
-				Data.ClothBufferOffset = (ClothBufferOffset + NumVertices * NumInfluences <= ClothVertexBuffer->GetNumVertices()) ?
-					ClothBufferOffset :                     // If the offset is valid, set the calculated LODBias offset
-					ClothBufferIndexMapping.MappingOffset;  // Otherwise fallback to a 0 ClothLODBias to prevent from reading pass the buffer (but still raytrace broken shadows/reflections/etc.)
-			}
-		}
-
-		// SkinType 0:normal, 1:with morph target, 2:with cloth
-		Data.SkinType = ClothVertexBuffer ? 2 : (bMorph ? 1 : 0);
-		Data.InputStreamStart = InputStreamStart;
+		Data.DynamicBoundsOffset = DynamicBoundsOffset;
+		Data.PositionTracker.Allocation = PositionAllocation;
+		Data.SectionIndex = SectionIndex;
+		Data.Section = Section;
+		Data.NumVertices = Section->GetNumVertices();
+		Data.InputStreamStart = Section->BaseVertexIndex;
 		Data.OutputStreamStart = Section->BaseVertexIndex;
-
 		Data.TangentBufferSRV = InSourceVertexFactory->GetTangentsSRV();
 		Data.UVsBufferSRV = InSourceVertexFactory->GetTextureCoordinatesSRV();
 		Data.ColorBufferSRV = InSourceVertexFactory->GetColorComponentsSRV();
 		Data.NumTexCoords = InSourceVertexFactory->GetNumTexCoords();
 		Data.PositionBufferSRV = InSourceVertexFactory->GetPositionsSRV();
-
+		Data.DeformationType = EGPUSkinDeformationType::Default;
 		Data.NumBoneInfluences = InSourceVertexFactory->GetNumBoneInfluences();
-		check(Data.TangentBufferSRV && Data.PositionBufferSRV);
-
-		// weight buffer
 		Data.InputWeightStart = (InputWeightStride * Section->BaseVertexIndex) / sizeof(float);
 		Data.SourceVertexFactory = InSourceVertexFactory;
-		Data.TargetVertexFactory = InTargetVertexFactory;
 
-		int32 RecomputeTangentsMode = GSkinCacheRecomputeTangents;
-		if (RecomputeTangentsMode > 0)
+		if (InRecomputeTangentSection.bEnable)
 		{
-			if (Section->bRecomputeTangent || RecomputeTangentsMode == 1)
-			{
-				FRawStaticIndexBuffer16or32Interface* IndexBuffer = LodData.MultiSizeIndexContainer.GetIndexBuffer();
-				Data.IndexBuffer = IndexBuffer->GetSRV();
-				if (Data.IndexBuffer)
-				{
-					Data.NumTriangles = Section->NumTriangles;
-					Data.IndexBufferOffsetValue = Section->BaseIndex;
-					Data.IntermediateAccumulatedTangentBufferOffset = InIntermediateAccumulatedTangentBufferOffset;
-				}
-			}
+			FRawStaticIndexBuffer16or32Interface* IndexBuffer = LodData.MultiSizeIndexContainer.GetIndexBuffer();
+			Data.RecomputeTangents.IndexBuffer = IndexBuffer->GetSRV();
+			Data.RecomputeTangents.NumTriangles = Section->NumTriangles;
+			Data.RecomputeTangents.IndexBufferOffsetValue = Section->BaseIndex;
+			Data.RecomputeTangents.Section = InRecomputeTangentSection;
+
+			check(Data.RecomputeTangents.IndexBuffer);
 		}
+
+		check(Data.SectionIndex == LodData.FindSectionIndex(*Section));
+		check(Data.TangentBufferSRV && Data.PositionBufferSRV);
 	}
 
 #if RHI_RAYTRACING
@@ -898,7 +842,8 @@ protected:
 	FGPUSkinCache* SkinCache;
 	TArray<FSectionDispatchData> DispatchData;
 	FSkeletalMeshObject* GPUSkin;
-	int BoneInfluenceType;
+	FGPUSkinPassthroughVertexFactory* TargetVertexFactory = nullptr;
+	EGPUSkinBoneInfluenceType BoneInfluenceType = EGPUSkinBoneInfluenceType::Default;
 	bool bUse16BitBoneIndex;
 	bool bUse16BitBoneWeight;
 	bool bQueuedForDispatch = false;
@@ -906,194 +851,99 @@ protected:
 	uint32 InputWeightStride;
 	FShaderResourceViewRHIRef InputWeightStreamSRV;
 	FShaderResourceViewRHIRef InputWeightLookupStreamSRV;
-	FRHIShaderResourceView* MorphBuffer;
-	FShaderResourceViewRHIRef ClothBuffer;
+	FRHIShaderResourceView* MorphBuffer = nullptr;
+	FShaderResourceViewRHIRef ClothBuffer = nullptr;
 	int32 LOD;
 
 	friend class FGPUSkinCache;
-	friend class FBaseGPUSkinCacheCS;
 	friend class FBaseRecomputeTangentsPerTriangleShader;
 };
 
-class FBaseGPUSkinCacheCS : public FGlobalShader
+//////////////////////////////////////////////////////////////////////////
+
+class FGPUSkinCacheCS : public FGlobalShader
 {
-	DECLARE_INLINE_TYPE_LAYOUT(FBaseGPUSkinCacheCS, NonVirtual);
 public:
-	FBaseGPUSkinCacheCS() {}
+	DECLARE_GLOBAL_SHADER(FGPUSkinCacheCS);
+	SHADER_USE_PARAMETER_STRUCT(FGPUSkinCacheCS, FGlobalShader);
 
-	FBaseGPUSkinCacheCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
+	class FBoneWeight16Dim            : SHADER_PERMUTATION_BOOL("GPUSKIN_BONE_WEIGHTS_UINT16");
+	class FBoneIndex16Dim             : SHADER_PERMUTATION_BOOL("GPUSKIN_BONE_INDEX_UINT16");
+	class FApexClothDim               : SHADER_PERMUTATION_BOOL("GPUSKIN_APEX_CLOTH");
+	class FMorphBlendDim              : SHADER_PERMUTATION_BOOL("GPUSKIN_MORPH_BLEND");
+	class FUnlimitedBoneInfluencesDim : SHADER_PERMUTATION_BOOL("GPUSKIN_UNLIMITED_BONE_INFLUENCE");
+	class FExtraBoneInfluencesDim      : SHADER_PERMUTATION_BOOL("GPUSKIN_USE_EXTRA_INFLUENCES");
+
+	using FPermutationDomain = TShaderPermutationDomain<FBoneWeight16Dim, FBoneIndex16Dim, FApexClothDim, FMorphBlendDim, FUnlimitedBoneInfluencesDim, FExtraBoneInfluencesDim>;
+
+	static FPermutationDomain BuildPermutationVector(bool bUse16BitBoneWeight, bool bUse16BitBoneIndex, EGPUSkinBoneInfluenceType BoneInfluenceType, EGPUSkinDeformationType DeformationType)
 	{
-		//DebugParameter.Bind(Initializer.ParameterMap, TEXT("DebugParameter"));
+		FPermutationDomain PermutationVector;
 
-		NumVertices.Bind(Initializer.ParameterMap, TEXT("NumVertices"));
-		SkinCacheStart.Bind(Initializer.ParameterMap, TEXT("SkinCacheStart"));
-		BoneMatrices.Bind(Initializer.ParameterMap, TEXT("BoneMatrices"));
-		TangentInputBuffer.Bind(Initializer.ParameterMap, TEXT("TangentInputBuffer"));
-		PositionInputBuffer.Bind(Initializer.ParameterMap, TEXT("PositionInputBuffer"));
-
-		InputStreamStart.Bind(Initializer.ParameterMap, TEXT("InputStreamStart"));
-
-		NumBoneInfluences.Bind(Initializer.ParameterMap, TEXT("NumBoneInfluences"));
-		InputWeightIndexSize.Bind(Initializer.ParameterMap, TEXT("InputWeightIndexSize"));
-		InputWeightStart.Bind(Initializer.ParameterMap, TEXT("InputWeightStart"));
-		InputWeightStride.Bind(Initializer.ParameterMap, TEXT("InputWeightStride"));
-		InputWeightStream.Bind(Initializer.ParameterMap, TEXT("InputWeightStream"));
-		InputWeightLookupStream.Bind(Initializer.ParameterMap, TEXT("InputWeightLookupStream"));
-
-		PositionBufferUAV.Bind(Initializer.ParameterMap, TEXT("PositionBufferUAV"));
-		TangentBufferUAV.Bind(Initializer.ParameterMap, TEXT("TangentBufferUAV"));
-
-		MorphBuffer.Bind(Initializer.ParameterMap, TEXT("MorphBuffer"));
-		MorphBufferOffset.Bind(Initializer.ParameterMap, TEXT("MorphBufferOffset"));
-		SkinCacheDebug.Bind(Initializer.ParameterMap, TEXT("SkinCacheDebug"));
-
-		ClothBuffer.Bind(Initializer.ParameterMap, TEXT("ClothBuffer"));
-		ClothPositionsAndNormalsBuffer.Bind(Initializer.ParameterMap, TEXT("ClothPositionsAndNormalsBuffer"));
-		ClothBufferOffset.Bind(Initializer.ParameterMap, TEXT("ClothBufferOffset"));
-		ClothBlendWeight.Bind(Initializer.ParameterMap, TEXT("ClothBlendWeight"));
-		ClothToLocal.Bind(Initializer.ParameterMap, TEXT("ClothToLocal"));
-		ClothNumInfluencesPerVertex.Bind(Initializer.ParameterMap, TEXT("ClothNumInfluencesPerVertex"));
-		WorldScale.Bind(Initializer.ParameterMap, TEXT("WorldScale"));
-		DynamicBoundsOffset.Bind(Initializer.ParameterMap, TEXT("DynamicBoundsOffset"));
-		OutBoundsBufferUAV.Bind(Initializer.ParameterMap, TEXT("OutBoundsBufferUAV"));
-	}
-
-	void SetParameters(
-		FRHIBatchedShaderParameters& BatchedParameters,
-		const FVertexBufferAndSRV& BoneBuffer,
-		FGPUSkinCacheEntry* Entry,
-		const FGPUSkinCacheEntry::FSectionDispatchData& DispatchData,
-		FRHIUnorderedAccessView* PositionUAV,
-		FRHIUnorderedAccessView* TangentUAV,
-		FRHIUnorderedAccessView* BoundsBufferUAV
-		)
-	{
-		SetShaderValue(BatchedParameters, NumVertices, DispatchData.NumVertices);
-		SetShaderValue(BatchedParameters, InputStreamStart, DispatchData.InputStreamStart);
-
-		check(BoneBuffer.VertexBufferSRV);
-		SetSRVParameter(BatchedParameters, BoneMatrices, BoneBuffer.VertexBufferSRV);
-
-		SetSRVParameter(BatchedParameters, TangentInputBuffer, DispatchData.TangentBufferSRV);
-		SetSRVParameter(BatchedParameters, PositionInputBuffer, DispatchData.PositionBufferSRV);
-
-		SetShaderValue(BatchedParameters, NumBoneInfluences, DispatchData.NumBoneInfluences);
-		SetShaderValue(BatchedParameters, InputWeightIndexSize, Entry->InputWeightIndexSize);
-		SetShaderValue(BatchedParameters, InputWeightStart, DispatchData.InputWeightStart);
-		SetShaderValue(BatchedParameters, InputWeightStride, Entry->InputWeightStride);
-		SetSRVParameter(BatchedParameters, InputWeightStream, Entry->InputWeightStreamSRV);
-		SetSRVParameter(BatchedParameters, InputWeightLookupStream, Entry->InputWeightLookupStreamSRV);
-
-		// output UAV
-		SetUAVParameter(BatchedParameters, PositionBufferUAV, PositionUAV);
-		SetUAVParameter(BatchedParameters, TangentBufferUAV, TangentUAV);
-		SetShaderValue(BatchedParameters, SkinCacheStart, DispatchData.OutputStreamStart);
-
-		SetShaderValue(BatchedParameters, DynamicBoundsOffset, DispatchData.DynamicBoundsOffset);
-		SetUAVParameter(BatchedParameters, OutBoundsBufferUAV, BoundsBufferUAV);
-
-		const bool bMorph = DispatchData.SkinType == 1;
-		if (bMorph)
+		if (BoneInfluenceType == EGPUSkinBoneInfluenceType::Unlimited)
 		{
-			SetSRVParameter(BatchedParameters, MorphBuffer, Entry->MorphBuffer);
-			SetShaderValue(BatchedParameters, MorphBufferOffset, DispatchData.MorphBufferOffset);
+			PermutationVector.Set<FUnlimitedBoneInfluencesDim>(true);
+		}
+		else
+		{
+			if (BoneInfluenceType == EGPUSkinBoneInfluenceType::Extra)
+			{
+				PermutationVector.Set<FExtraBoneInfluencesDim>(true);
+			}
+
+			PermutationVector.Set<FBoneWeight16Dim>(bUse16BitBoneWeight);
+			PermutationVector.Set<FBoneIndex16Dim>(bUse16BitBoneIndex);
 		}
 
-		const bool bCloth = DispatchData.SkinType == 2;
-		if (bCloth)
+		if (DeformationType == EGPUSkinDeformationType::Cloth)
 		{
-			SetSRVParameter(BatchedParameters, ClothBuffer, Entry->ClothBuffer);
-			SetSRVParameter(BatchedParameters, ClothPositionsAndNormalsBuffer, DispatchData.ClothPositionsAndNormalsBuffer);
-			SetShaderValue(BatchedParameters, ClothBufferOffset, DispatchData.ClothBufferOffset);
-			SetShaderValue(BatchedParameters, ClothBlendWeight, DispatchData.ClothBlendWeight);
-			SetShaderValue(BatchedParameters, ClothToLocal, DispatchData.ClothToLocal);
-			SetShaderValue(BatchedParameters, ClothNumInfluencesPerVertex, DispatchData.ClothNumInfluencesPerVertex);
-			SetShaderValue(BatchedParameters, WorldScale, DispatchData.WorldScale);
+			PermutationVector.Set<FApexClothDim>(true);
+		}
+		else if (DeformationType == EGPUSkinDeformationType::Morph)
+		{
+			PermutationVector.Set<FMorphBlendDim>(true);
 		}
 
-		SetShaderValue(BatchedParameters, SkinCacheDebug, CVarGPUSkinCacheDebug.GetValueOnRenderThread());
+		return PermutationVector;
 	}
-
-	void UnsetParameters(FRHIBatchedShaderUnbinds& BatchedUnbinds)
-	{
-		UnsetUAVParameter(BatchedUnbinds, PositionBufferUAV);
-		UnsetUAVParameter(BatchedUnbinds, TangentBufferUAV);
-		UnsetUAVParameter(BatchedUnbinds, OutBoundsBufferUAV);
-	}
-
-private:
-	
-	LAYOUT_FIELD(FShaderParameter, NumVertices)
-	LAYOUT_FIELD(FShaderParameter, SkinCacheDebug)
-	LAYOUT_FIELD(FShaderParameter, InputStreamStart)
-	LAYOUT_FIELD(FShaderParameter, SkinCacheStart)
-
-	//LAYOUT_FIELD(FShaderParameter, DebugParameter)
-
-	LAYOUT_FIELD(FShaderUniformBufferParameter, SkinUniformBuffer)
-
-	LAYOUT_FIELD(FShaderResourceParameter, BoneMatrices)
-	LAYOUT_FIELD(FShaderResourceParameter, TangentInputBuffer)
-	LAYOUT_FIELD(FShaderResourceParameter, PositionInputBuffer)
-	LAYOUT_FIELD(FShaderResourceParameter, PositionBufferUAV)
-	LAYOUT_FIELD(FShaderResourceParameter, TangentBufferUAV)
-
-	LAYOUT_FIELD(FShaderParameter, NumBoneInfluences);
-	LAYOUT_FIELD(FShaderParameter, InputWeightIndexSize);
-	LAYOUT_FIELD(FShaderParameter, InputWeightStart)
-	LAYOUT_FIELD(FShaderParameter, InputWeightStride)
-	LAYOUT_FIELD(FShaderResourceParameter, InputWeightStream)
-	LAYOUT_FIELD(FShaderResourceParameter, InputWeightLookupStream);
-
-	LAYOUT_FIELD(FShaderResourceParameter, MorphBuffer)
-	LAYOUT_FIELD(FShaderParameter, MorphBufferOffset)
-
-	LAYOUT_FIELD(FShaderResourceParameter, ClothBuffer)
-	LAYOUT_FIELD(FShaderResourceParameter, ClothPositionsAndNormalsBuffer)
-	LAYOUT_FIELD(FShaderParameter, ClothBufferOffset)
-	LAYOUT_FIELD(FShaderParameter, ClothBlendWeight)
-	LAYOUT_FIELD(FShaderParameter, ClothToLocal)
-	LAYOUT_FIELD(FShaderParameter, ClothNumInfluencesPerVertex)
-	LAYOUT_FIELD(FShaderParameter, WorldScale)
-	LAYOUT_FIELD(FShaderParameter, DynamicBoundsOffset)
-	LAYOUT_FIELD(FShaderResourceParameter, OutBoundsBufferUAV)
-};
-
-/** Compute shader that skins a batch of vertices. */
-// @param SkinType 0:normal, 1:with morph targets calculated outside the cache, 2: with cloth, 3:with morph target calculated inside the cache (not yet implemented)
-//        BoneInfluenceType 0:normal, 1:extra bone influences, 2:unlimited bone influences
-//        BoneIndex16 0: 8-bit indices, 1: 16-bit indices
-//        BoneWeights16 0: 8-bit weights, 1: 16-bit weights
-template <int Permutation>
-class TGPUSkinCacheCS : public FBaseGPUSkinCacheCS
-{
-	constexpr static bool bBoneWeights16 = (32 == (Permutation & 32));
-	constexpr static bool bBoneIndex16 = (16 == (Permutation & 16));
-	constexpr static bool bUnlimitedBoneInfluence = (8 == (Permutation & 12));
-	constexpr static bool bUseExtraBoneInfluencesT = (4 == (Permutation & 12));
-	constexpr static bool bApexCloth = (2 == (Permutation & 3));
-    constexpr static bool bMorphBlend = (1 == (Permutation & 3));
-
-	DECLARE_SHADER_TYPE(TGPUSkinCacheCS, Global)
-public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		const bool bBoneWeights16          = PermutationVector.Get<FBoneWeight16Dim>();
+		const bool bBoneIndex16            = PermutationVector.Get<FBoneIndex16Dim>();
+		const bool bUnlimitedBoneInfluence = PermutationVector.Get<FUnlimitedBoneInfluencesDim>();
+		const bool bExtraBoneInfluences    = PermutationVector.Get<FExtraBoneInfluencesDim>();
+		const bool bCloth                  = PermutationVector.Get<FApexClothDim>();
+		const bool bMorph                  = PermutationVector.Get<FMorphBlendDim>();
+
+		// Unlimited / Extra bone influences are mutually exclusive.
+		if (bUnlimitedBoneInfluence && bExtraBoneInfluences)
+		{
+			return false;
+		}
+
+		// Unlimited bone influences are not compatible with 16 bit bones weights or indices.
+		if (bUnlimitedBoneInfluence && (bBoneWeights16 || bBoneIndex16))
+		{
+			return false;
+		}
+
+		// Cloth and morph are mutually exclusive.
+		if (bCloth && bMorph)
+		{
+			return false;
+		}
+
 		return IsGPUSkinCacheAvailable(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("GPUSKIN_UNLIMITED_BONE_INFLUENCE"), bUnlimitedBoneInfluence);
-		OutEnvironment.SetDefine(TEXT("GPUSKIN_USE_EXTRA_INFLUENCES"), bUseExtraBoneInfluencesT);
-		OutEnvironment.SetDefine(TEXT("GPUSKIN_MORPH_BLEND"), bMorphBlend);
-		OutEnvironment.SetDefine(TEXT("GPUSKIN_APEX_CLOTH"), bApexCloth);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_X"), FGPUSkinCache::RWTangentXOffsetInFloats);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z"), FGPUSkinCache::RWTangentZOffsetInFloats);
-		OutEnvironment.SetDefine(TEXT("GPUSKIN_BONE_INDEX_UINT16"), bBoneIndex16);
-		OutEnvironment.SetDefine(TEXT("GPUSKIN_BONE_WEIGHTS_UINT16"), bBoneWeights16);
 
 		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
 
@@ -1103,47 +953,45 @@ public:
 		}
 	}
 
-	TGPUSkinCacheCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FBaseGPUSkinCacheCS(Initializer)
-	{
-	}
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumVertices)
+		SHADER_PARAMETER(uint32, SkinCacheStart)
+		SHADER_PARAMETER(uint32, InputStreamStart)
+		SHADER_PARAMETER(uint32, NumBoneInfluences)
+		SHADER_PARAMETER(uint32, InputWeightIndexSize)
+		SHADER_PARAMETER(uint32, InputWeightStart)
+		SHADER_PARAMETER(uint32, InputWeightStride)
+		SHADER_PARAMETER(uint32, MorphBufferOffset)
+		SHADER_PARAMETER(uint32, ClothBufferOffset)
+		SHADER_PARAMETER(float,  ClothBlendWeight)
+		SHADER_PARAMETER(FMatrix44f, ClothToLocal)
+		SHADER_PARAMETER(uint32, ClothNumInfluencesPerVertex)
+		SHADER_PARAMETER(FVector3f, WorldScale)
+		SHADER_PARAMETER(int32,  DynamicBoundsOffset)
 
-	TGPUSkinCacheCS()
-	{
-	}
+		SHADER_PARAMETER_SRV(Buffer<uint>,             InputWeightStream)
+		SHADER_PARAMETER_SRV(Buffer<uint>,             InputWeightLookupStream)
+		SHADER_PARAMETER_SRV(Buffer<float4>,           BoneMatrices)
+		SHADER_PARAMETER_SRV(Buffer<float4>,           TangentInputBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float>,            PositionInputBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float>,            MorphBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float4>,           ClothBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float2>,           ClothPositionsAndNormalsBuffer)
+		SHADER_PARAMETER_UAV(RWBuffer<float>,          PositionBufferUAV)
+		SHADER_PARAMETER_UAV(RWBuffer<>,               TangentBufferUAV)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<int4>, OutBoundsBufferUAV)
+	END_SHADER_PARAMETER_STRUCT()
 };
 
-#define SKIN_CACHE_SHADER_IDX(_WEIGHT16_, _INDEX16_, _INFLUENCE_TYPE_, _SKIN_TYPE_) (_WEIGHT16_ * 32 + _INDEX16_ * 16 + _INFLUENCE_TYPE_ * 4 + _SKIN_TYPE_)
-
-#define SKIN_CACHE_SHADER_ALL_SKIN_TYPES(_WEIGHT16_, _INDEX16_, _INFLUENCE_TYPE_) \
-	SKIN_CACHE_SHADER(SKIN_CACHE_SHADER_IDX(_WEIGHT16_, _INDEX16_, _INFLUENCE_TYPE_, 0)); \
-	SKIN_CACHE_SHADER(SKIN_CACHE_SHADER_IDX(_WEIGHT16_, _INDEX16_, _INFLUENCE_TYPE_, 1)); \
-	SKIN_CACHE_SHADER(SKIN_CACHE_SHADER_IDX(_WEIGHT16_, _INDEX16_, _INFLUENCE_TYPE_, 2))
-
-// NOTE: Bone influence type 2 (multiple) does not require a 16-bit index or weight permutation.
-#define SKIN_CACHE_SHADER_ALL() \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(0, 0, 0); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(0, 0, 1); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(0, 1, 0); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(0, 1, 1); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(1, 0, 0); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(1, 0, 1); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(1, 1, 0); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(1, 1, 1); \
-	SKIN_CACHE_SHADER_ALL_SKIN_TYPES(0, 0, 2);
-
-#define SKIN_CACHE_SHADER(_SHADER_IDX_) \
-	IMPLEMENT_SHADER_TYPE(template<>, TGPUSkinCacheCS<_SHADER_IDX_>, TEXT("/Engine/Private/GpuSkinCacheComputeShader.usf"), TEXT("SkinCacheUpdateBatchCS"), SF_Compute) 
-SKIN_CACHE_SHADER_ALL()
-#undef SKIN_CACHE_SHADER
+IMPLEMENT_GLOBAL_SHADER(FGPUSkinCacheCS, "/Engine/Private/GpuSkinCacheComputeShader.usf", "SkinCacheUpdateBatchCS", SF_Compute);
 
 //////////////////////////////////////////////////////////////////////////
 
 class FInitDynamicMeshBoundsCS : public FGlobalShader
 {
+public:
 	DECLARE_GLOBAL_SHADER(FInitDynamicMeshBoundsCS);
 	SHADER_USE_PARAMETER_STRUCT(FInitDynamicMeshBoundsCS, FGlobalShader);
-public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(int32,									MaxNumToClear)
@@ -1153,6 +1001,8 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FInitDynamicMeshBoundsCS, "/Engine/Private/DynamicMeshBounds.usf", "InitDynamicMeshBoundsCS", SF_Compute);
+
+//////////////////////////////////////////////////////////////////////////
 
 /**
  * Manages a GPU buffer of bounds (AABBs) that are intended for use with mesh sections submitted through the rendering pipeline.
@@ -1295,13 +1145,8 @@ void FGPUSkinCache::ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots)
 
 //////////////////////////////////////////////////////////////////////////
 
-FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequiresMemoryLimit, UWorld* InWorld)
-	: UsedMemoryInBytes(0)
-	, ExtraRequiredMemory(0)
-	, FlushCounter(0)
-	, bRequiresMemoryLimit(bInRequiresMemoryLimit)
-	, DynamicMeshBoundsBuffer(DoesPlatformSupportDynamicMeshBounds(GetFeatureLevelShaderPlatform(InFeatureLevel)) ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
-	, CurrentStagingBufferIndex(0)
+FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWorld)
+	: DynamicMeshBoundsBuffer(DoesPlatformSupportDynamicMeshBounds(GetFeatureLevelShaderPlatform(InFeatureLevel)) ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
 	, FeatureLevel(InFeatureLevel)
 	, World(InWorld)
 {
@@ -1332,136 +1177,62 @@ void FGPUSkinCache::Cleanup()
 	ensure(Allocations.Num() == 0);
 }
 
-/** base of the FRecomputeTangentsPerTrianglePassCS class */
-class FBaseRecomputeTangentsPerTriangleShader : public FGlobalShader
+class FRecomputeTangentsPerTriangleCS : public FGlobalShader
 {
-	DECLARE_INLINE_TYPE_LAYOUT(FBaseRecomputeTangentsPerTriangleShader, NonVirtual);
 public:
+	DECLARE_GLOBAL_SHADER(FRecomputeTangentsPerTriangleCS);
+	SHADER_USE_PARAMETER_STRUCT(FRecomputeTangentsPerTriangleCS, FGlobalShader);
+
+	class FMergeDuplicatedVerticesDim : SHADER_PERMUTATION_BOOL("MERGE_DUPLICATED_VERTICES");
+	class FFullPrecisionUVDim         : SHADER_PERMUTATION_BOOL("FULL_PRECISION_UV");
+
+	using FPermutationDomain = TShaderPermutationDomain<FMergeDuplicatedVerticesDim, FFullPrecisionUVDim>;
+
+	static const uint32 ThreadGroupSizeX = 64;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		// currently only implemented and tested on Window SM5 (needs Compute, Atomics, SRV for index buffers, UAV for VertexBuffers)
 		return IsGPUSkinCacheAvailable(Parameters.Platform);
 	}
-
-	static const uint32 ThreadGroupSizeX = 64;
-
-	FBaseRecomputeTangentsPerTriangleShader()
-	{}
-
-	FBaseRecomputeTangentsPerTriangleShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		IntermediateAccumBufferUAV.Bind(Initializer.ParameterMap, TEXT("IntermediateAccumBufferUAV"));
-		IntermediateAccumBufferOffset.Bind(Initializer.ParameterMap, TEXT("IntermediateAccumBufferOffset"));
-		NumTriangles.Bind(Initializer.ParameterMap, TEXT("NumTriangles"));
-		GPUPositionCacheBuffer.Bind(Initializer.ParameterMap, TEXT("GPUPositionCacheBuffer"));
-		GPUTangentCacheBuffer.Bind(Initializer.ParameterMap, TEXT("GPUTangentCacheBuffer"));
-		SkinCacheStart.Bind(Initializer.ParameterMap, TEXT("SkinCacheStart"));
-		IndexBuffer.Bind(Initializer.ParameterMap, TEXT("IndexBuffer"));
-		IndexBufferOffset.Bind(Initializer.ParameterMap, TEXT("IndexBufferOffset"));
-
-		InputStreamStart.Bind(Initializer.ParameterMap, TEXT("InputStreamStart"));
-		NumTexCoords.Bind(Initializer.ParameterMap, TEXT("NumTexCoords"));
-		SelectedTexCoord.Bind(Initializer.ParameterMap, TEXT("SelectedTexCoord"));
-		TangentInputBuffer.Bind(Initializer.ParameterMap, TEXT("TangentInputBuffer"));
-		UVsInputBuffer.Bind(Initializer.ParameterMap, TEXT("UVsInputBuffer"));
-
-        DuplicatedIndices.Bind(Initializer.ParameterMap, TEXT("DuplicatedIndices"));
-        DuplicatedIndicesIndices.Bind(Initializer.ParameterMap, TEXT("DuplicatedIndicesIndices"));
-	}
-
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FGPUSkinCacheEntry* Entry, const FGPUSkinCacheEntry::FSectionDispatchData& DispatchData, const FRWBuffer& StagingBuffer)
-	{
-//later		FGlobalShader::SetParameters<FViewUniformShaderParameters>(RHICmdList, ShaderRHI, View);
-
-		SetShaderValue(BatchedParameters, NumTriangles, DispatchData.NumTriangles);
-
-		SetSRVParameter(BatchedParameters, GPUPositionCacheBuffer, DispatchData.GetPositionRWBuffer()->Buffer.SRV);
-		SetSRVParameter(BatchedParameters, GPUTangentCacheBuffer, DispatchData.GetActiveTangentRWBuffer()->Buffer.SRV);
-		SetSRVParameter(BatchedParameters, UVsInputBuffer, DispatchData.UVsBufferSRV);
-
-		SetShaderValue(BatchedParameters, SkinCacheStart, DispatchData.OutputStreamStart);
-
-		SetSRVParameter(BatchedParameters, IndexBuffer, DispatchData.IndexBuffer);
-		SetShaderValue(BatchedParameters, IndexBufferOffset, DispatchData.IndexBufferOffsetValue);
-		
-		SetShaderValue(BatchedParameters, InputStreamStart, DispatchData.InputStreamStart);
-		SetShaderValue(BatchedParameters, NumTexCoords, DispatchData.NumTexCoords);
-		SetShaderValue(BatchedParameters, SelectedTexCoord, DispatchData.SelectedTexCoord);
-		SetSRVParameter(BatchedParameters, TangentInputBuffer, DispatchData.TangentBufferSRV);
-		SetSRVParameter(BatchedParameters, TangentInputBuffer, DispatchData.UVsBufferSRV);
-
-		// UAV
-		SetUAVParameter(BatchedParameters, IntermediateAccumBufferUAV, StagingBuffer.UAV);
-		SetShaderValue(BatchedParameters, IntermediateAccumBufferOffset, GRecomputeTangentsParallelDispatch * DispatchData.IntermediateAccumulatedTangentBufferOffset);
-
-        if (DispatchData.DuplicatedIndices)
-        {
-		    SetSRVParameter(BatchedParameters, DuplicatedIndices, DispatchData.DuplicatedIndices);
-            SetSRVParameter(BatchedParameters, DuplicatedIndicesIndices, DispatchData.DuplicatedIndicesIndices);
-        }
-	}
-
-	void UnsetParameters(FRHIBatchedShaderUnbinds& BatchedUnbinds)
-	{
-		UnsetUAVParameter(BatchedUnbinds, IntermediateAccumBufferUAV);
-	}
-
-	LAYOUT_FIELD(FShaderResourceParameter, IntermediateAccumBufferUAV);
-	LAYOUT_FIELD(FShaderParameter, IntermediateAccumBufferOffset);
-	LAYOUT_FIELD(FShaderParameter, NumTriangles);
-	LAYOUT_FIELD(FShaderResourceParameter, GPUPositionCacheBuffer);
-	LAYOUT_FIELD(FShaderResourceParameter, GPUTangentCacheBuffer);
-	LAYOUT_FIELD(FShaderParameter, SkinCacheStart);
-	LAYOUT_FIELD(FShaderResourceParameter, IndexBuffer);
-	LAYOUT_FIELD(FShaderParameter, IndexBufferOffset);
-	LAYOUT_FIELD(FShaderParameter, InputStreamStart);
-	LAYOUT_FIELD(FShaderParameter, NumTexCoords);
-	LAYOUT_FIELD(FShaderParameter, SelectedTexCoord);
-	LAYOUT_FIELD(FShaderResourceParameter, TangentInputBuffer);
-	LAYOUT_FIELD(FShaderResourceParameter, UVsInputBuffer);
-	LAYOUT_FIELD(FShaderResourceParameter, DuplicatedIndices);
-	LAYOUT_FIELD(FShaderResourceParameter, DuplicatedIndicesIndices);
-};
-
-/** Encapsulates the RecomputeSkinTangents compute shader. */
-template <int Permutation>
-class FRecomputeTangentsPerTrianglePassCS : public FBaseRecomputeTangentsPerTriangleShader
-{
-    constexpr static bool bMergeDuplicatedVerts = (2 == (Permutation & 2));
-	constexpr static bool bFullPrecisionUV = (1 == (Permutation & 1));
-
-	DECLARE_SHADER_TYPE(FRecomputeTangentsPerTrianglePassCS, Global);
-
+	
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("MERGE_DUPLICATED_VERTICES"), bMergeDuplicatedVerts);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("INTERMEDIATE_ACCUM_BUFFER_NUM_INTS"), FGPUSkinCache::IntermediateAccumBufferNumInts);
-		OutEnvironment.SetDefine(TEXT("FULL_PRECISION_UV"), bFullPrecisionUV);
 	}
 
-	FRecomputeTangentsPerTrianglePassCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FBaseRecomputeTangentsPerTriangleShader(Initializer)
-	{
-	}
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumTriangles)
+		SHADER_PARAMETER(uint32, SkinCacheStart)
+		SHADER_PARAMETER(uint32, InputStreamStart)
+		SHADER_PARAMETER(uint32, NumTexCoords)
+		SHADER_PARAMETER(uint32, IndexBufferOffset)
+		SHADER_PARAMETER(uint32, IntermediateAccumBufferOffset)
 
-	FRecomputeTangentsPerTrianglePassCS()
-	{}
+		SHADER_PARAMETER_SRV(Buffer<uint>,   IndexBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float2>, UVsInputBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float4>, GPUTangentCacheBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float>,  GPUPositionCacheBuffer)
+		SHADER_PARAMETER_SRV(Buffer<uint>,   DuplicatedIndices)
+		SHADER_PARAMETER_SRV(Buffer<uint>,   DuplicatedIndicesIndices)
+		SHADER_PARAMETER_UAV(RWBuffer<int>,  IntermediateAccumBufferUAV)
+	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_SHADER_TYPE(template<>, FRecomputeTangentsPerTrianglePassCS<0>, TEXT("/Engine/Private/RecomputeTangentsPerTrianglePass.usf"), TEXT("MainCS"), SF_Compute);
-IMPLEMENT_SHADER_TYPE(template<>, FRecomputeTangentsPerTrianglePassCS<1>, TEXT("/Engine/Private/RecomputeTangentsPerTrianglePass.usf"), TEXT("MainCS"), SF_Compute);
-IMPLEMENT_SHADER_TYPE(template<>, FRecomputeTangentsPerTrianglePassCS<2>, TEXT("/Engine/Private/RecomputeTangentsPerTrianglePass.usf"), TEXT("MainCS"), SF_Compute);
-IMPLEMENT_SHADER_TYPE(template<>, FRecomputeTangentsPerTrianglePassCS<3>, TEXT("/Engine/Private/RecomputeTangentsPerTrianglePass.usf"), TEXT("MainCS"), SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRecomputeTangentsPerTriangleCS, "/Engine/Private/RecomputeTangentsPerTrianglePass.usf", "MainCS", SF_Compute);
 
-/** Encapsulates the RecomputeSkinTangentsResolve compute shader. */
-class FBaseRecomputeTangentsPerVertexShader : public FGlobalShader
+class FRecomputeTangentsPerVertexCS : public FGlobalShader
 {
-	DECLARE_INLINE_TYPE_LAYOUT(FBaseRecomputeTangentsPerVertexShader, NonVirtual);
-
 public:
+	DECLARE_GLOBAL_SHADER(FRecomputeTangentsPerVertexCS);
+	SHADER_USE_PARAMETER_STRUCT(FRecomputeTangentsPerVertexCS, FGlobalShader);
+
+	class FBlendUsingVertexColorDim : SHADER_PERMUTATION_BOOL("BLEND_USING_VERTEX_COLOR");
+
+	using FPermutationDomain = TShaderPermutationDomain<FBlendUsingVertexColorDim>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		// currently only implemented and tested on Window SM5 (needs Compute, Atomics, SRV for index buffers, UAV for VertexBuffers)
@@ -1470,87 +1241,30 @@ public:
 
 	static const uint32 ThreadGroupSizeX = 64;
 
-	LAYOUT_FIELD(FShaderResourceParameter, IntermediateAccumBufferUAV);
-	LAYOUT_FIELD(FShaderParameter, IntermediateAccumBufferOffset);
-	LAYOUT_FIELD(FShaderResourceParameter, TangentBufferUAV);
-	LAYOUT_FIELD(FShaderResourceParameter, TangentInputBuffer);
-	LAYOUT_FIELD(FShaderResourceParameter, ColorInputBuffer);
-	LAYOUT_FIELD(FShaderParameter, SkinCacheStart);
-	LAYOUT_FIELD(FShaderParameter, NumVertices);
-	LAYOUT_FIELD(FShaderParameter, InputStreamStart);
-	LAYOUT_FIELD(FShaderParameter, VertexColorChannel); // which channel to use to read mask colors (0-R, 1-G, 2-B)
-
-	FBaseRecomputeTangentsPerVertexShader() {}
-
-	FBaseRecomputeTangentsPerVertexShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		IntermediateAccumBufferUAV.Bind(Initializer.ParameterMap, TEXT("IntermediateAccumBufferUAV"));
-		IntermediateAccumBufferOffset.Bind(Initializer.ParameterMap, TEXT("IntermediateAccumBufferOffset"));
-		TangentBufferUAV.Bind(Initializer.ParameterMap, TEXT("TangentBufferUAV"));
-		TangentInputBuffer.Bind(Initializer.ParameterMap, TEXT("TangentInputBuffer"));
-		ColorInputBuffer.Bind(Initializer.ParameterMap, TEXT("ColorInputBuffer"));
-		SkinCacheStart.Bind(Initializer.ParameterMap, TEXT("SkinCacheStart"));
-		NumVertices.Bind(Initializer.ParameterMap, TEXT("NumVertices"));
-		InputStreamStart.Bind(Initializer.ParameterMap, TEXT("InputStreamStart"));
-		VertexColorChannel.Bind(Initializer.ParameterMap, TEXT("VertexColorChannel"));
-	}
-
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FGPUSkinCacheEntry* Entry, const FGPUSkinCacheEntry::FSectionDispatchData& DispatchData, const FRWBuffer& StagingBuffer)
-	{
-		check(StagingBuffer.UAV);
-
-		//later		FGlobalShader::SetParameters<FViewUniformShaderParameters>(BatchedParameters, View);
-
-		SetShaderValue(BatchedParameters, SkinCacheStart, DispatchData.OutputStreamStart);
-		SetShaderValue(BatchedParameters, NumVertices, DispatchData.NumVertices);
-		SetShaderValue(BatchedParameters, InputStreamStart, DispatchData.InputStreamStart);
-		SetShaderValue(BatchedParameters, VertexColorChannel, uint32(DispatchData.Section->RecomputeTangentsVertexMaskChannel));
-
-		// UAVs
-		SetUAVParameter(BatchedParameters, IntermediateAccumBufferUAV, StagingBuffer.UAV);
-		SetShaderValue(BatchedParameters, IntermediateAccumBufferOffset, GRecomputeTangentsParallelDispatch * DispatchData.IntermediateAccumulatedTangentBufferOffset);
-		SetUAVParameter(BatchedParameters, TangentBufferUAV, DispatchData.GetTangentRWBuffer()->Buffer.UAV);
-
-		SetSRVParameter(BatchedParameters, TangentInputBuffer, DispatchData.IntermediateTangentBuffer ? DispatchData.IntermediateTangentBuffer->Buffer.SRV : nullptr);
-
-		SetSRVParameter(BatchedParameters, ColorInputBuffer, DispatchData.ColorBufferSRV);
-	}
-
-	void UnsetParameters(FRHIBatchedShaderUnbinds& BatchedUnbinds)
-	{
-		UnsetUAVParameter(BatchedUnbinds, TangentBufferUAV);
-		UnsetUAVParameter(BatchedUnbinds, IntermediateAccumBufferUAV);
-	}
-};
-
-template <int Permutation>
-class FRecomputeTangentsPerVertexPassCS : public FBaseRecomputeTangentsPerVertexShader
-{
-	DECLARE_SHADER_TYPE(FRecomputeTangentsPerVertexPassCS, Global);
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		// this pass cannot read the input as it doesn't have the permutation
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_X"), FGPUSkinCache::RWTangentXOffsetInFloats);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z"), FGPUSkinCache::RWTangentZOffsetInFloats);
 		OutEnvironment.SetDefine(TEXT("INTERMEDIATE_ACCUM_BUFFER_NUM_INTS"), FGPUSkinCache::IntermediateAccumBufferNumInts);
-		OutEnvironment.SetDefine(TEXT("BLEND_USING_VERTEX_COLOR"), Permutation);
 	}
 
-	FRecomputeTangentsPerVertexPassCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FBaseRecomputeTangentsPerVertexShader(Initializer)
-	{
-	}
-
-	FRecomputeTangentsPerVertexPassCS()
-	{}
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumVertices)
+		SHADER_PARAMETER(uint32, SkinCacheStart)
+		SHADER_PARAMETER(uint32, InputStreamStart)
+		SHADER_PARAMETER(uint32, VertexColorChannel)
+		SHADER_PARAMETER(uint32, IntermediateAccumBufferOffset)
+		
+		SHADER_PARAMETER_SRV(Buffer<float4>, TangentInputBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float4>, ColorInputBuffer)
+		SHADER_PARAMETER_UAV(RWBuffer<int>,  IntermediateAccumBufferUAV)
+		SHADER_PARAMETER_UAV(RWBuffer<>,     TangentBufferUAV)
+	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_SHADER_TYPE(template<>, FRecomputeTangentsPerVertexPassCS<0>, TEXT("/Engine/Private/RecomputeTangentsPerVertexPass.usf"), TEXT("MainCS"), SF_Compute);
-IMPLEMENT_SHADER_TYPE(template<>, FRecomputeTangentsPerVertexPassCS<1>, TEXT("/Engine/Private/RecomputeTangentsPerVertexPass.usf"), TEXT("MainCS"), SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRecomputeTangentsPerVertexCS, "/Engine/Private/RecomputeTangentsPerVertexPass.usf", "MainCS", SF_Compute);
 
 void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer)
 {
@@ -1566,19 +1280,6 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmd
 		, DispatchData.NumVertices
 	);
 
-	//#todo-gpuskin Feature level?
-	auto* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
-	TShaderMapRef<FRecomputeTangentsPerVertexPassCS<0>> ComputeShader0(GlobalShaderMap);
-	TShaderMapRef<FRecomputeTangentsPerVertexPassCS<1>> ComputeShader1(GlobalShaderMap);
-	TShaderRef<FBaseRecomputeTangentsPerVertexShader> ComputeShader;
-	if (DispatchData.Section->RecomputeTangentsVertexMaskChannel < ESkinVertexColorChannel::None)
-		ComputeShader = ComputeShader1;
-	else
-		ComputeShader = ComputeShader0;
-
-	uint32 VertexCount = DispatchData.NumVertices;
-	uint32 ThreadGroupCountValue = FMath::DivideAndRoundUp(VertexCount, ComputeShader->ThreadGroupSizeX);
-
 	if (!GRecomputeTangentsParallelDispatch)
 	{
 		// When triangle & vertex passes are interleaved, resource transition is needed in between.
@@ -1588,19 +1289,35 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmd
 		}, ERHITransitionCreateFlags::AllowDecayPipelines);
 	}
 
+	FRecomputeTangentsPerVertexCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FRecomputeTangentsPerVertexCS::FBlendUsingVertexColorDim>(DispatchData.Section->RecomputeTangentsVertexMaskChannel != ESkinVertexColorChannel::None);
+
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+	TShaderMapRef<FRecomputeTangentsPerVertexCS> ComputeShader(GlobalShaderMap, PermutationVector);
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
-	SetShaderParametersLegacyCS(RHICmdList, ComputeShader, Entry, DispatchData, GRecomputeTangentsParallelDispatch ? DispatchData.GetIntermediateAccumulatedTangentBuffer()->Buffer : StagingBuffer->Buffer);
-	DispatchComputeShader(RHICmdList, ComputeShader.GetShader(), ThreadGroupCountValue, 1, 1);
-	UnsetShaderParametersLegacyCS(RHICmdList, ComputeShader);
+	FRecomputeTangentsPerVertexCS::FParameters Parameters;
+	Parameters.SkinCacheStart                = DispatchData.OutputStreamStart;
+	Parameters.NumVertices                   = DispatchData.NumVertices;
+	Parameters.InputStreamStart              = DispatchData.InputStreamStart;
+	Parameters.VertexColorChannel            = uint32(DispatchData.Section->RecomputeTangentsVertexMaskChannel);
+	Parameters.TangentInputBuffer            = DispatchData.RecomputeTangents.IntermediateTangentBuffer ? DispatchData.RecomputeTangents.IntermediateTangentBuffer->Buffer.SRV : nullptr;
+	Parameters.ColorInputBuffer              = DispatchData.ColorBufferSRV;
+	Parameters.IntermediateAccumBufferUAV    = GRecomputeTangentsParallelDispatch ? DispatchData.GetIntermediateAccumulatedTangentBuffer()->Buffer.UAV : StagingBuffer->Buffer.UAV;
+	Parameters.IntermediateAccumBufferOffset = GRecomputeTangentsParallelDispatch * DispatchData.RecomputeTangents.Section.IntermediateBufferOffset;
+	Parameters.TangentBufferUAV              = DispatchData.GetTangentRWBuffer()->Buffer.UAV;
+
+	SetShaderParameters(RHICmdList, ComputeShader, ComputeShader.GetComputeShader(), Parameters);
+	DispatchComputeShader(RHICmdList, ComputeShader.GetShader(), FMath::DivideAndRoundUp(DispatchData.NumVertices, ComputeShader->ThreadGroupSizeX), 1, 1);
+	UnsetShaderUAVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
 }
 
 void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer)
 {
 	FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[SectionIndex];
 
-	FSkeletalMeshRenderData& SkelMeshRenderData = Entry->GPUSkin->GetSkeletalMeshRenderData();
 	const int32 LODIndex = Entry->LOD;
+	FSkeletalMeshRenderData& SkelMeshRenderData = Entry->GPUSkin->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData.LODRenderData[LODIndex];
 
 	if (!GRecomputeTangentsParallelDispatch)
@@ -1631,44 +1348,34 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 			// The UAV must be zero-filled. We leave it zeroed after each round (see RecomputeTangentsPerVertexPass.usf), so this is only needed on when the buffer is first created.
 			RHICmdList.ClearUAVUint(StagingBuffer->Buffer.UAV, FUintVector4(0, 0, 0, 0));
 		}
+
+		// When triangle & vertex passes are interleaved, resource transition is needed in between.
+		RHICmdList.Transition({
+			DispatchData.GetActiveTangentRWBuffer()->UpdateAccessState(ERHIAccess::SRVCompute),
+			StagingBuffer->UpdateAccessState(ERHIAccess::UAVCompute)
+		}, ERHITransitionCreateFlags::AllowDecayPipelines);
 	}
 
-	auto* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
-	TShaderMapRef<FRecomputeTangentsPerTrianglePassCS<0>> ComputeShader00(GlobalShaderMap);
-	TShaderMapRef<FRecomputeTangentsPerTrianglePassCS<1>> ComputeShader01(GlobalShaderMap);
-	TShaderMapRef<FRecomputeTangentsPerTrianglePassCS<2>> ComputeShader10(GlobalShaderMap);
-	TShaderMapRef<FRecomputeTangentsPerTrianglePassCS<3>> ComputeShader11(GlobalShaderMap);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
-	bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
+	const bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
+	const bool bUseDuplicatedVertices = GUseDuplicatedVerticesForRecomputeTangents && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
 
-	bool bUseDuplicatedVertices = GUseDuplicatedVerticesForRecomputeTangents && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
+	FRecomputeTangentsPerTriangleCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FRecomputeTangentsPerTriangleCS::FMergeDuplicatedVerticesDim>(bUseDuplicatedVertices);
+	PermutationVector.Set<FRecomputeTangentsPerTriangleCS::FFullPrecisionUVDim>(bFullPrecisionUV);
 
-	TShaderRef<FBaseRecomputeTangentsPerTriangleShader> Shader;
-
-	if (bFullPrecisionUV)
-	{
-		if (bUseDuplicatedVertices) Shader = ComputeShader11;
-		else Shader = ComputeShader01;
-	}
-	else
-	{
-		if (bUseDuplicatedVertices) Shader = ComputeShader10;
-		else Shader = ComputeShader00;
-	}
-
-	check(Shader.IsValid());
-
-	uint32 NumTriangles = DispatchData.NumTriangles;
-	uint32 ThreadGroupCountValue = FMath::DivideAndRoundUp(NumTriangles, FBaseRecomputeTangentsPerTriangleShader::ThreadGroupSizeX);
+	TShaderMapRef<FRecomputeTangentsPerTriangleCS> ComputeShader(GlobalShaderMap, PermutationVector);
+	check(ComputeShader.IsValid());
 
 	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SkinTangents_PerTrianglePass, GetEmitDrawEvents(), TEXT("%sTangentsTri  Mesh=%s, LOD=%d, Chunk=%d, IndexStart=%d Tri=%d BoneInfluenceType=%d UVPrecision=%d")
 		, RHI_BREADCRUMB_FORCE_STRING_LITERAL(Entry->Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT(""))
 		, GetSkeletalMeshObjectDebugName(Entry->GPUSkin)
 		, LODIndex
 		, SectionIndex
-		, DispatchData.IndexBufferOffsetValue
-		, DispatchData.NumTriangles
-		, Entry->BoneInfluenceType
+		, DispatchData.RecomputeTangents.IndexBufferOffsetValue
+		, DispatchData.RecomputeTangents.NumTriangles
+		, (int32)Entry->BoneInfluenceType
 		, bFullPrecisionUV
 	);
 
@@ -1677,29 +1384,37 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 #if WITH_EDITOR
 		check(LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DupVertData.Num() && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DupVertIndexData.Num());
 #endif
-		DispatchData.DuplicatedIndices = LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
-		DispatchData.DuplicatedIndicesIndices = LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferSRV;
+		DispatchData.RecomputeTangents.DuplicatedIndices        = LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
+		DispatchData.RecomputeTangents.DuplicatedIndicesIndices = LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferSRV;
 	}
 
-	if (!GRecomputeTangentsParallelDispatch)
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, DispatchData.RecomputeTangents.NumTriangles);
+
+	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
+	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
+
+	FRecomputeTangentsPerTriangleCS::FParameters Parameters;
+	Parameters.NumTriangles           = DispatchData.RecomputeTangents.NumTriangles;
+	Parameters.SkinCacheStart         = DispatchData.OutputStreamStart;
+	Parameters.IndexBuffer            = DispatchData.RecomputeTangents.IndexBuffer;
+	Parameters.IndexBufferOffset      = DispatchData.RecomputeTangents.IndexBufferOffsetValue;
+	Parameters.InputStreamStart       = DispatchData.InputStreamStart;
+	Parameters.NumTexCoords           = DispatchData.NumTexCoords;
+	Parameters.GPUPositionCacheBuffer = DispatchData.GetPositionRWBuffer()->Buffer.SRV;
+	Parameters.GPUTangentCacheBuffer  = DispatchData.GetActiveTangentRWBuffer()->Buffer.SRV;
+	Parameters.UVsInputBuffer         = DispatchData.UVsBufferSRV;
+	Parameters.IntermediateAccumBufferUAV    = GRecomputeTangentsParallelDispatch ? DispatchData.GetIntermediateAccumulatedTangentBuffer()->Buffer.UAV : StagingBuffer->Buffer.UAV;
+	Parameters.IntermediateAccumBufferOffset = GRecomputeTangentsParallelDispatch * DispatchData.RecomputeTangents.Section.IntermediateBufferOffset;
+
+	if (DispatchData.RecomputeTangents.DuplicatedIndices)
 	{
-		// When triangle & vertex passes are interleaved, resource transition is needed in between.
-		RHICmdList.Transition({
-			DispatchData.GetActiveTangentRWBuffer()->UpdateAccessState(ERHIAccess::SRVCompute),
-			StagingBuffer->UpdateAccessState(ERHIAccess::UAVCompute)
-		}, ERHITransitionCreateFlags::AllowDecayPipelines);
+		Parameters.DuplicatedIndices        = DispatchData.RecomputeTangents.DuplicatedIndices;
+		Parameters.DuplicatedIndicesIndices = DispatchData.RecomputeTangents.DuplicatedIndicesIndices;
 	}
 
-	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, NumTriangles);
-
-	const FRWBuffer& ShaderStagingBuffer = GRecomputeTangentsParallelDispatch ? DispatchData.GetIntermediateAccumulatedTangentBuffer()->Buffer : StagingBuffer->Buffer;
-
-	FRHIComputeShader* ShaderRHI = Shader.GetComputeShader();
-	SetComputePipelineState(RHICmdList, Shader.GetComputeShader());
-
-	SetShaderParametersLegacyCS(RHICmdList, Shader, Entry, DispatchData, ShaderStagingBuffer);
-	DispatchComputeShader(RHICmdList, Shader.GetShader(), ThreadGroupCountValue, 1, 1);
-	UnsetShaderParametersLegacyCS(RHICmdList, Shader);
+	SetShaderParameters(RHICmdList, ComputeShader, ComputeShader.GetComputeShader(), Parameters);
+	DispatchComputeShader(RHICmdList, ComputeShader.GetShader(), FMath::DivideAndRoundUp(DispatchData.RecomputeTangents.NumTriangles, FRecomputeTangentsPerTriangleCS::ThreadGroupSizeX), 1, 1);
+	UnsetShaderUAVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
 }
 
 DECLARE_GPU_STAT(GPUSkinCache);
@@ -2015,18 +1730,24 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 
 		check(DispatchData.PreviousPositionBuffer != DispatchData.PositionBuffer);
 
-		DispatchData.IntermediateTangentBuffer = DispatchData.PositionTracker.GetIntermediateTangentBuffer();
-		DispatchData.IntermediateAccumulatedTangentBuffer = DispatchData.PositionTracker.GetIntermediateAccumulatedTangentBuffer();
 		DispatchData.TangentBuffer = DispatchData.PositionTracker.GetTangentBuffer();
 
 		if (EnumHasAnyFlags(DispatchData.DispatchFlags, EGPUSkinCacheDispatchFlags::Position))
 		{
-			if (DispatchData.IntermediateTangentBuffer && DispatchData.IntermediateAccumulatedTangentBufferOffset != INDEX_NONE)
+			if (DispatchData.RecomputeTangents.Section.bEnableIntermediate || DispatchData.RecomputeTangents.Section.bEnable)
 			{
 				DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::RecomputeTangents;
+			}
 
-				TaskData.Transitions.Skinning.Write.Emplace(DispatchData.IntermediateTangentBuffer);
-				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.IntermediateTangentBuffer);
+			if (DispatchData.RecomputeTangents.Section.bEnableIntermediate)
+			{
+				DispatchData.RecomputeTangents.IntermediateTangentBuffer = DispatchData.PositionTracker.GetIntermediateTangentBuffer();
+				DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer = DispatchData.PositionTracker.GetIntermediateAccumulatedTangentBuffer();
+
+				check(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
+
+				TaskData.Transitions.Skinning.Write.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
+				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
 				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.PositionBuffer);
 
 				if (GRecomputeTangentsParallelDispatch)
@@ -2045,18 +1766,24 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 		NumBuffers += DispatchData.PositionBuffer ? 1 : 0;
 		NumBuffers += DispatchData.PreviousPositionBuffer ? 1 : 0;
 		NumBuffers += DispatchData.TangentBuffer ? 1 : 0;
-		NumBuffers += DispatchData.IntermediateTangentBuffer ? 1 : 0;
-		NumBuffers += DispatchData.IntermediateAccumulatedTangentBuffer ? 1 : 0;
+		NumBuffers += DispatchData.RecomputeTangents.IntermediateTangentBuffer ? 1 : 0;
+		NumBuffers += DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer ? 1 : 0;
 
 		Stats.NumBuffers += NumBuffers;
 		Stats.NumRayTracingBuffers    += Entry->Mode == EGPUSkinCacheEntryMode::RayTracing ? NumBuffers : 0;
 		Stats.NumRayTracingDispatches += Entry->Mode == EGPUSkinCacheEntryMode::RayTracing ? 1 : 0;
 	}
 
-	SET_DWORD_STAT(STAT_GPUSkinCache_NumBuffers, Stats.NumBuffers);
-	SET_DWORD_STAT(STAT_GPUSkinCache_NumRayTracingBuffers, Stats.NumRayTracingBuffers);
-	SET_DWORD_STAT(STAT_GPUSkinCache_NumRayTracingDispatches, Stats.NumRayTracingDispatches);
-	SET_DWORD_STAT(STAT_GPUSkinCache_NumDispatches, BatchDispatches.Num());
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumBuffers, Stats.NumBuffers);
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumRayTracingBuffers, Stats.NumRayTracingBuffers);
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumRayTracingDispatches, Stats.NumRayTracingDispatches);
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumDispatches, BatchDispatches.Num());
+
+	if (GSkinCachePrintMemorySummary > 0)
+	{
+		GSkinCachePrintMemorySummary--;
+		PrintMemorySummary();
+	}
 
 #if RHI_RAYTRACING
 	if (IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
@@ -2092,34 +1819,20 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BuildSortedDispatchList);
-		int32 NumRayTracingDispatches = 0;
 
 		for (int32 BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 		{
 			FDispatchEntry& DispatchItem = BatchDispatches[BatchIndex];
 			FGPUSkinCacheEntry* Entry = DispatchItem.SkinCacheEntry;
-			int32 Section = DispatchItem.Section;
-			FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[Section];
+			FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[DispatchItem.Section];
 
 			if (EnumHasAnyFlags(DispatchData.DispatchFlags, EGPUSkinCacheDispatchFlags::PositionPrevious | EGPUSkinCacheDispatchFlags::Position))
 			{
-				// For 'unlimited' bone indexes, we pass in the index and weight sizes via a shader parameter and so we
-				// can re-use the same shader permutation as for 8-bit indexes.
-				bool bUse16BitBoneIndex = Entry->bUse16BitBoneIndex;
-				bool bUse16BitBoneWeight = Entry->bUse16BitBoneWeight;
-				if (Entry->BoneInfluenceType == 2)
-				{
-					bUse16BitBoneIndex = bUse16BitBoneWeight = false;
-				}
+				FGPUSkinCacheCS::FPermutationDomain PermutationVector = FGPUSkinCacheCS::BuildPermutationVector(Entry->bUse16BitBoneWeight, Entry->bUse16BitBoneIndex, Entry->BoneInfluenceType, DispatchData.DeformationType);
 
 				FSortedDispatchEntry SortedEntry;
-
-				SortedEntry.ShaderIndex = SKIN_CACHE_SHADER_IDX(
-					static_cast<int32>(bUse16BitBoneWeight),
-					static_cast<int32>(bUse16BitBoneIndex),
-					Entry->BoneInfluenceType,
-					DispatchData.SkinType);
-				SortedEntry.BatchIndex = BatchIndex;
+				SortedEntry.ShaderIndex = PermutationVector.ToDimensionValueId();
+				SortedEntry.BatchIndex  = BatchIndex;
 
 				TaskData.SortedDispatches.Add(SortedEntry);
 			}
@@ -2169,12 +1882,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		auto* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
 		int32 LastShaderIndex = -1;
-		TShaderRef<FBaseGPUSkinCacheCS> Shader;
-
-		TShaderRef<FBaseGPUSkinCacheCS> AllShaders[64];
-#define SKIN_CACHE_SHADER(_SHADER_IDX_) static_assert(_SHADER_IDX_ < 64); AllShaders[_SHADER_IDX_] = TShaderMapRef<TGPUSkinCacheCS<_SHADER_IDX_>>(GlobalShaderMap);
-		SKIN_CACHE_SHADER_ALL();
-#undef SKIN_CACHE_SHADER
+		TShaderRef<FGPUSkinCacheCS> Shader;
 
 		int32 SortedCount = TaskData.SortedDispatches.Num();
 		for (const FSortedDispatchEntry& SortedEntry : TaskData.SortedDispatches)
@@ -2183,33 +1891,24 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ChangeShader);
 
-				if (Shader.IsValid())
-				{
-					UnsetShaderParametersLegacyCS(RHICmdList, Shader);
-				}
-
 				LastShaderIndex = SortedEntry.ShaderIndex;
-				Shader = AllShaders[SortedEntry.ShaderIndex];
+				Shader = TShaderMapRef<FGPUSkinCacheCS>(GlobalShaderMap, FGPUSkinCacheCS::FPermutationDomain(SortedEntry.ShaderIndex));
 
 				check(Shader.IsValid());
-
 				SetComputePipelineState(RHICmdList, Shader.GetComputeShader());
 			}
-
-			// This is pulled from FGPUSkinCache::DispatchUpdateSkinning() below, but inlined so we can set the
-			// shader only when it changes. Not sure if it's worth pulling out the common bits into a shared function.
 
 			FDispatchEntry& DispatchEntry = BatchDispatches[SortedEntry.BatchIndex];
 			FGPUSkinCacheEntry* Entry = DispatchEntry.SkinCacheEntry;
 			FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[DispatchEntry.Section];
-			FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = DispatchData.SourceVertexFactory->GetShaderData();
+			const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = DispatchData.SourceVertexFactory->GetShaderData();
 
 			SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SkinCacheDispatch, GetEmitDrawEvents(), TEXT("%sSkinning%d%d%d%d Mesh=%s LOD=%d Chunk=%d InStreamStart=%d OutStart=%d Vert=%d Morph=%d/%d")
 				, RHI_BREADCRUMB_FORCE_STRING_LITERAL(Entry->Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT(""))
 				, (int32)Entry->bUse16BitBoneIndex
 				, (int32)Entry->bUse16BitBoneWeight
 				, (int32)Entry->BoneInfluenceType
-				, DispatchData.SkinType
+				, (int32)DispatchData.DeformationType
 				, GetSkeletalMeshObjectDebugName(Entry->GPUSkin)
 				, Entry->LOD
 				, DispatchData.SectionIndex
@@ -2225,22 +1924,47 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 			FSkinCacheRWBuffer* TangentBuffer = DispatchData.GetActiveTangentRWBuffer();
 			check(TangentBuffer);
 
+			FGPUSkinCacheCS::FParameters Parameters;
+			Parameters.NumVertices = DispatchData.NumVertices;
+			Parameters.SkinCacheStart = DispatchData.OutputStreamStart;
+			Parameters.InputStreamStart = DispatchData.InputStreamStart;
+			Parameters.NumBoneInfluences = DispatchData.NumBoneInfluences;
+			Parameters.InputWeightIndexSize = Entry->InputWeightIndexSize;
+			Parameters.InputWeightStart = DispatchData.InputWeightStart;
+			Parameters.InputWeightStride = Entry->InputWeightStride;
+			Parameters.InputWeightStream = Entry->InputWeightStreamSRV;
+			Parameters.InputWeightLookupStream = Entry->InputWeightLookupStreamSRV;
+			Parameters.PositionInputBuffer = DispatchData.PositionBufferSRV;
+			Parameters.TangentInputBuffer = DispatchData.TangentBufferSRV;
+			Parameters.DynamicBoundsOffset = DispatchData.DynamicBoundsOffset;
+			Parameters.OutBoundsBufferUAV = BoundsBufferUAV;
+			Parameters.TangentBufferUAV = TangentBuffer->Buffer.UAV;
+
+			if (DispatchData.DeformationType == EGPUSkinDeformationType::Morph)
+			{
+				Parameters.MorphBuffer = Entry->MorphBuffer;
+				Parameters.MorphBufferOffset = DispatchData.MorphBufferOffset;
+			}
+			else if (DispatchData.DeformationType == EGPUSkinDeformationType::Cloth)
+			{
+				Parameters.ClothBuffer = Entry->ClothBuffer;
+				Parameters.ClothPositionsAndNormalsBuffer = DispatchData.ClothPositionsAndNormalsBuffer;
+				Parameters.ClothBufferOffset = DispatchData.ClothBufferOffset;
+				Parameters.ClothBlendWeight = DispatchData.ClothBlendWeight;
+				Parameters.ClothToLocal = DispatchData.ClothToLocal;
+				Parameters.ClothNumInfluencesPerVertex = DispatchData.ClothNumInfluencesPerVertex;
+				Parameters.WorldScale = DispatchData.ClothWorldScale;
+			}
+
 			if (EnumHasAnyFlags(DispatchData.DispatchFlags, EGPUSkinCacheDispatchFlags::PositionPrevious))
 			{
 				const FVertexBufferAndSRV& PrevBoneBuffer = ShaderData.GetBoneBufferForReading(true);
 
-				SetShaderParametersLegacyCS(
-					RHICmdList,
-					Shader,
-					PrevBoneBuffer,
-					Entry,
-					DispatchData,
-					DispatchData.GetPreviousPositionRWBuffer()->Buffer.UAV,
-					TangentBuffer->Buffer.UAV,
-					BoundsBufferUAV
-				);
+				Parameters.BoneMatrices = PrevBoneBuffer.VertexBufferSRV;
+				Parameters.PositionBufferUAV = DispatchData.GetPreviousPositionRWBuffer()->Buffer.UAV;
 
 				INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumVertices, VertexCountAlign64 * 64);
+				SetShaderParameters(RHICmdList, Shader, Shader.GetComputeShader(), Parameters);
 				RHICmdList.DispatchComputeShader(VertexCountAlign64, 1, 1);
 			}
 
@@ -2248,18 +1972,11 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 			{
 				const FVertexBufferAndSRV& BoneBuffer = ShaderData.GetBoneBufferForReading(false);
 
-				SetShaderParametersLegacyCS(
-					RHICmdList,
-					Shader,
-					BoneBuffer,
-					Entry,
-					DispatchData,
-					DispatchData.GetPositionRWBuffer()->Buffer.UAV,
-					TangentBuffer->Buffer.UAV,
-					BoundsBufferUAV
-				);
+				Parameters.BoneMatrices = BoneBuffer.VertexBufferSRV;
+				Parameters.PositionBufferUAV = DispatchData.GetPositionRWBuffer()->Buffer.UAV;
 
 				INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumVertices, VertexCountAlign64 * 64);
+				SetShaderParameters(RHICmdList, Shader, Shader.GetComputeShader(), Parameters);
 				RHICmdList.DispatchComputeShader(VertexCountAlign64, 1, 1);
 			}
 
@@ -2268,7 +1985,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 
 		if (Shader.IsValid())
 		{
-			UnsetShaderParametersLegacyCS(RHICmdList, Shader);
+			UnsetShaderUAVs(RHICmdList, Shader, Shader.GetComputeShader());
 		}
 	}
 
@@ -2368,121 +2085,82 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 	BatchDispatches.Reset();
 }
 
-bool FGPUSkinCache::ProcessEntry(
-	EGPUSkinCacheEntryMode Mode,
-	FRHICommandList& RHICmdList, 
-	FGPUBaseSkinVertexFactory* VertexFactory,
-	FGPUSkinPassthroughVertexFactory* TargetVertexFactory, 
-	const FSkelMeshRenderSection& BatchElement, 
-	FSkeletalMeshObject* Skin,
-	const FMorphVertexBuffer* MorphVertexBuffer,
-	const FSkeletalMeshVertexClothBuffer* ClothVertexBuffer, 
-	const FClothSimulData* SimData,
-	const FMatrix44f& ClothToLocal,
-	float ClothBlendWeight,
-	FVector3f WorldScale,
-	uint32 RevisionNumber, 
-	int32 Section,
-	int32 LODIndex,
-	bool& bRecreating,
-	FGPUSkinCacheEntry*& InOutEntry
-	)
+void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntryInputs& Inputs, FGPUSkinCacheEntry*& InOutEntry)
 {
-	INC_DWORD_STAT(STAT_GPUSkinCache_NumSectionsProcessed);
-
-	const int32 NumVertices = BatchElement.GetNumVertices();
-	const uint32 InputStreamStart = BatchElement.BaseVertexIndex;
-
-	FSkeletalMeshRenderData& SkelMeshRenderData = Skin->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData.LODRenderData[LODIndex];
-
 	if (FlushCounter < GGPUSkinCacheFlushCounter)
 	{
 		FlushCounter = GGPUSkinCacheFlushCounter;
 		InvalidateAllEntries();
 	}
 
-	int32 DynamicBoundsStartOffset = Skin->GetDynamicBoundsStartOffset(LODIndex);
+	INC_DWORD_STAT(STAT_GPUSkinCache_NumSectionsProcessed);
+
+	FSkeletalMeshRenderData& SkelMeshRenderData = Inputs.Skin->GetSkeletalMeshRenderData();
+	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData.LODRenderData[Inputs.LODIndex];
+
+	const int32 DynamicBoundsStartOffset = Inputs.Skin->GetDynamicBoundsStartOffset(Inputs.LODIndex);
+
+	// If the LOD changed, the entry has to be invalidated
+	if (InOutEntry && !InOutEntry->IsValid(Inputs.Skin, Inputs.LODIndex))
+	{
+		Release(InOutEntry);
+		InOutEntry = nullptr;
+	}
+
+	const bool bSetupSections = !InOutEntry || !InOutEntry->IsTargetVertexFactoryValid(Inputs.TargetVertexFactory);
 
 	EGPUSkinCacheBufferBits BufferBits = EGPUSkinCacheBufferBits::None;
 
 	// IntermediateAccumulatedTangents buffer is needed if mesh has at least one section needing recomputing tangents.
+	TArray<FGPUSkinCacheEntry::FRecomputeTangentSection, TInlineAllocator<16>> RecomputeTangentSections;
 	uint32 IntermediateAccumulatedTangentBufferSize = 0;
-	uint32 IntermediateAccumulatedTangentBufferOffset = 0;
 
-	if (Mode == EGPUSkinCacheEntryMode::Raster)
+	if (bSetupSections)
 	{
-		if (GSkinCacheRecomputeTangents > 0)
+		if (Inputs.Mode == EGPUSkinCacheEntryMode::Raster)
 		{
-			for (int32 Index = 0; Index < LodData.RenderSections.Num(); ++Index)
+			if (GSkinCacheRecomputeTangents > 0)
 			{
-				const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[Index];
-				if (GSkinCacheRecomputeTangents == 1 || RenderSection.bRecomputeTangent)
+				RecomputeTangentSections.Reserve(LodData.RenderSections.Num());
+
+				for (int32 Index = 0; Index < LodData.RenderSections.Num(); ++Index)
 				{
-					if (Index < Section)
-					{
-						IntermediateAccumulatedTangentBufferOffset += RenderSection.GetNumVertices();
-					}
+					FGPUSkinCacheEntry::FRecomputeTangentSection& RecomputeTangentSection = RecomputeTangentSections.Emplace_GetRef();
 
-					if (RenderSection.RecomputeTangentsVertexMaskChannel < ESkinVertexColorChannel::None && LodData.MultiSizeIndexContainer.GetIndexBuffer())
+					const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[Index];
+					if (LodData.MultiSizeIndexContainer.GetIndexBuffer() && (GSkinCacheRecomputeTangents == 1 || RenderSection.bRecomputeTangent))
 					{
-						BufferBits |= EGPUSkinCacheBufferBits::IntermediateTangents;
-					}
+						RecomputeTangentSection.bEnable = true;
 
-					IntermediateAccumulatedTangentBufferSize += RenderSection.GetNumVertices();
+						if (RenderSection.RecomputeTangentsVertexMaskChannel < ESkinVertexColorChannel::None)
+						{
+							BufferBits |= EGPUSkinCacheBufferBits::IntermediateTangents;
+
+							RecomputeTangentSection.bEnableIntermediate = true;
+							RecomputeTangentSection.IntermediateBufferOffset = IntermediateAccumulatedTangentBufferSize;
+
+							IntermediateAccumulatedTangentBufferSize += RenderSection.GetNumVertices();
+						}
+					}
 				}
 			}
-		}
 
-		BufferBits |= EGPUSkinCacheBufferBits::PositionPrevious;
-	}
-
-	// Don't allocate the accumulated tangents buffer if none of the sections are using it.
-	if (!EnumHasAnyFlags(BufferBits, EGPUSkinCacheBufferBits::IntermediateTangents))
-	{
-		IntermediateAccumulatedTangentBufferSize = 0;
-	}
-
-	if (InOutEntry)
-	{
-		// If the LOD changed, the entry has to be invalidated
-		if (!InOutEntry->IsValid(Skin, LODIndex))
-		{
-			Release(InOutEntry);
-			InOutEntry = nullptr;
-		}
-		else
-		{
-			if (!InOutEntry->IsSectionValid(Section) || !InOutEntry->IsSourceFactoryValid(Section, VertexFactory))
-			{
-				// This section might not be valid yet, so set it up
-				InOutEntry->SetupSection(
-					Section,
-					InOutEntry->PositionAllocation,
-					&LodData.RenderSections[Section],
-					MorphVertexBuffer,
-					ClothVertexBuffer,
-					NumVertices,
-					InputStreamStart,
-					VertexFactory,
-					TargetVertexFactory,
-					IntermediateAccumulatedTangentBufferOffset,
-					SimData,
-					DynamicBoundsStartOffset >= 0 ? DynamicBoundsStartOffset + Section : -1);
-			}
+			BufferBits |= EGPUSkinCacheBufferBits::PositionPrevious;
 		}
 	}
+
+	// Recreate logic only matters when re-using an entry.
+	const bool bRecreating = InOutEntry && Inputs.bRecreating;
 
 	// Try to allocate a new entry
 	if (!InOutEntry)
 	{
-		// If something caused the existing entry to be invalid, disable recreate logic for the rest of the function
-		bRecreating = false;
+		check(!IntermediateAccumulatedTangentBufferSize || EnumHasAnyFlags(BufferBits, EGPUSkinCacheBufferBits::IntermediateTangents));
 
 		FRWBuffersAllocationInitializer Initializer
 		{
 			  .BufferBits = BufferBits
-			, .NumVertices = VertexFactory->GetNumVertices()
+			, .NumVertices = Inputs.TargetVertexFactory->GetNumVertices()
 			, .IntermediateAccumulatedTangentsSize = IntermediateAccumulatedTangentBufferSize
 		};
 
@@ -2491,7 +2169,7 @@ bool FGPUSkinCache::ProcessEntry(
 		{
 			Initializer.TangentFormat = PF_R16G16B16A16_SINT;
 		}
-		else if (GPixelFormats[TargetVertexFactory->GetTangentFormat()].BlockBytes == 4)
+		else if (GPixelFormats[Inputs.TargetVertexFactory->GetTangentFormat()].BlockBytes == 4)
 		{
 			Initializer.TangentFormat = PF_R8G8B8A8_SNORM;
 		}
@@ -2501,178 +2179,164 @@ bool FGPUSkinCache::ProcessEntry(
 		}
 
 		const uint32 BufferSize = Initializer.GetBufferSize();
-		const uint32 MaxSizeInBytes = (GSkinCacheSceneMemoryLimitInMB * 1024.0f * 1024.0f);
-
-		if (bRequiresMemoryLimit && UsedMemoryInBytes + BufferSize >= MaxSizeInBytes)
-		{
-			ExtraRequiredMemory += BufferSize;
-
-			if (GSkinCachePrintMemorySummary > 0)
-			{
-				UE_LOG(LogSkinCache, Warning, TEXT("FGPUSkinCache::ProcessEntry%s failed to allocate %.3fMB for mesh %s LOD%d, extra required memory increased to %.3fMB")
-					, Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT("")
-					, BufferSize / MBSize
-					, *GetSkeletalMeshObjectName(Skin)
-					, LODIndex
-					, ExtraRequiredMemory / MBSize
-				);
-			}
-
-			// Couldn't fit; caller will notify OOM
-			return false;
-		}
-
-		FRWBuffersAllocation* BufferAllocation = new FRWBuffersAllocation(RHICmdList, Initializer, Skin->GetAssetPathName(LODIndex));
-		Allocations.Add(BufferAllocation);
-
 		UsedMemoryInBytes += BufferSize;
 		INC_MEMORY_STAT_BY(STAT_GPUSkinCache_TotalMemUsed, BufferSize);
 
-		InOutEntry = new FGPUSkinCacheEntry(this, Skin, BufferAllocation, LODIndex, Mode);
-		InOutEntry->GPUSkin = Skin;
+		FRWBuffersAllocation* BufferAllocation = new FRWBuffersAllocation(RHICmdList, Initializer, Inputs.Skin->GetAssetPathName(Inputs.LODIndex));
+		Allocations.Add(BufferAllocation);
 
-		InOutEntry->SetupSection(
-			Section,
-			BufferAllocation,
-			&LodData.RenderSections[Section],
-			MorphVertexBuffer,
-			ClothVertexBuffer,
-			NumVertices,
-			InputStreamStart,
-			VertexFactory,
-			TargetVertexFactory,
-			IntermediateAccumulatedTangentBufferOffset,
-			SimData,
-			DynamicBoundsStartOffset >= 0 ? DynamicBoundsStartOffset + Section : -1);
-
+		InOutEntry = new FGPUSkinCacheEntry(this, Inputs.Skin, BufferAllocation, Inputs.LODIndex, Inputs.Mode);
+		InOutEntry->GPUSkin = Inputs.Skin;
 		Entries.Add(InOutEntry);
 	}
 
-	FGPUSkinCacheEntry::FSectionDispatchData& SectionDispatchData = InOutEntry->DispatchData[Section];
-
-	const bool bMorph = MorphVertexBuffer && MorphVertexBuffer->SectionIds.Contains(Section);
-	if (bMorph)
+	for (const FProcessEntrySection& Section : Inputs.Sections)
 	{
-		InOutEntry->MorphBuffer = MorphVertexBuffer->GetSRV();
-		check(InOutEntry->MorphBuffer);
+		const int32 SectionIndex = Section.SectionIndex;
 
-		const uint32 MorphStride = sizeof(FMorphGPUSkinVertex);
-
-		// see GPU code "check(MorphStride == sizeof(float) * 6);"
-		check(MorphStride == sizeof(float) * 6);
-
-		SectionDispatchData.MorphBufferOffset = BatchElement.BaseVertexIndex;
-
-		// weight buffer
-		const FSkinWeightVertexBuffer* WeightBuffer = Skin->GetSkinWeightVertexBuffer(LODIndex);
-		uint32 WeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
-		SectionDispatchData.InputWeightStart = (WeightStride * BatchElement.BaseVertexIndex) / sizeof(float);
-		InOutEntry->InputWeightStride = WeightStride;
-		InOutEntry->InputWeightStreamSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
-	}
-
-    if (ClothVertexBuffer)
-    {
-		TRACE_CPUPROFILER_EVENT_SCOPE(SetupCloth);
-		FVertexBufferAndSRV ClothPositionAndNormalsBuffer;
-		TSkeletalMeshVertexData<FVector3f> VertexAndNormalData(true);
-        InOutEntry->ClothBuffer = ClothVertexBuffer->GetSRV();
-        check(InOutEntry->ClothBuffer);
-
-		if (SimData->Positions.Num() > 0)
+		if (bSetupSections)
 		{
-	        check(SimData->Positions.Num() == SimData->Normals.Num());
-	        VertexAndNormalData.ResizeBuffer( 2 * SimData->Positions.Num() );
+			FGPUSkinCacheEntry::FRecomputeTangentSection RecomputeTangentSection;
 
-			FVector3f* Data = (FVector3f*)VertexAndNormalData.GetDataPointer();
-	        uint32 Stride = VertexAndNormalData.GetStride();
-
-	        // Copy the vertices into the buffer.
-	        checkSlow(Stride*VertexAndNormalData.GetNumVertices() == sizeof(FVector3f) * 2 * SimData->Positions.Num());
-
-			if (ClothVertexBuffer && ClothVertexBuffer->GetClothIndexMapping().Num() > Section)
+			if (!RecomputeTangentSections.IsEmpty())
 			{
-				const FClothBufferIndexMapping& ClothBufferIndexMapping = ClothVertexBuffer->GetClothIndexMapping()[Section];
-
-				check(SimData->LODIndex != INDEX_NONE && SimData->LODIndex <= LODIndex);
-				const uint32 ClothLODBias = (uint32)(LODIndex - SimData->LODIndex);
-
-				const uint32 ClothBufferOffset = ClothBufferIndexMapping.MappingOffset + ClothBufferIndexMapping.LODBiasStride * ClothLODBias;
-
-				// Set the buffer offset depending on whether enough deformer mapping data exists (RaytracingMinLOD/RaytracingLODBias/ClothLODBiasMode settings)
-				const uint32 NumInfluences = NumVertices ? ClothBufferIndexMapping.LODBiasStride / NumVertices : 1;
-				SectionDispatchData.ClothBufferOffset = (ClothBufferOffset + NumVertices * NumInfluences <= ClothVertexBuffer->GetNumVertices()) ?
-					ClothBufferOffset :                     // If the offset is valid, set the calculated LODBias offset
-					ClothBufferIndexMapping.MappingOffset;  // Otherwise fallback to a 0 ClothLODBias to prevent from reading pass the buffer (but still raytrace broken shadows/reflections/etc.)
+				RecomputeTangentSection = RecomputeTangentSections[SectionIndex];
 			}
 
-			for (int32 Index = 0; Index < SimData->Positions.Num(); Index++)
+			InOutEntry->SetupSection(
+				SectionIndex,
+				Section.Section,
+				Section.SourceVertexFactory,
+				RecomputeTangentSection,
+				DynamicBoundsStartOffset >= 0 ? DynamicBoundsStartOffset + SectionIndex : -1);
+		}
+
+		FGPUSkinCacheEntry::FSectionDispatchData& SectionDispatchData = InOutEntry->DispatchData[SectionIndex];
+
+		if (Inputs.MorphVertexBuffer && Inputs.MorphVertexBuffer->SectionIds.Contains(SectionIndex))
+		{
+			InOutEntry->MorphBuffer = Inputs.MorphVertexBuffer->GetSRV();
+			check(InOutEntry->MorphBuffer);
+
+			SectionDispatchData.MorphBufferOffset = Section.Section->BaseVertexIndex;
+			SectionDispatchData.DeformationType = EGPUSkinDeformationType::Morph;
+		}
+
+		if (Inputs.ClothVertexBuffer && Section.ClothSimulationData)
+		{
+			InOutEntry->ClothBuffer = Inputs.ClothVertexBuffer->GetSRV();
+			check(InOutEntry->ClothBuffer);
+
+			FVertexBufferAndSRV ClothPositionAndNormalsBuffer;
+			TSkeletalMeshVertexData<FVector3f> VertexAndNormalData(true);
+			const FClothSimulData* ClothSimulationData = Section.ClothSimulationData;
+
+			if (!ClothSimulationData->Positions.IsEmpty())
 			{
-				*(Data + Index * 2) = SimData->Positions[Index];
-				*(Data + Index * 2 + 1) = SimData->Normals[Index];
+				TRACE_CPUPROFILER_EVENT_SCOPE(SetupCloth);
+
+				// Use the same cloth LOD mapping (= 0 bias) to get the number of Deformer weights.
+				const uint32 NumWrapDeformerWeights = SectionDispatchData.Section->ClothMappingDataLODs.Num() ? SectionDispatchData.Section->ClothMappingDataLODs[0].Num() : 0;
+				check(NumWrapDeformerWeights % SectionDispatchData.NumVertices == 0);
+				SectionDispatchData.ClothNumInfluencesPerVertex = NumWrapDeformerWeights / SectionDispatchData.NumVertices;
+
+				check(ClothSimulationData->Positions.Num() == ClothSimulationData->Normals.Num());
+				VertexAndNormalData.ResizeBuffer(2 * ClothSimulationData->Positions.Num());
+
+				if (SectionIndex < Inputs.ClothVertexBuffer->GetClothIndexMapping().Num())
+				{
+					check(ClothSimulationData->LODIndex != INDEX_NONE && ClothSimulationData->LODIndex <= Inputs.LODIndex);
+
+					const FClothBufferIndexMapping& ClothBufferIndexMapping = Inputs.ClothVertexBuffer->GetClothIndexMapping()[SectionIndex];
+					const uint32 ClothLODBias = static_cast<uint32>(Inputs.LODIndex - ClothSimulationData->LODIndex);
+					const uint32 ClothBufferOffset = ClothBufferIndexMapping.MappingOffset + ClothBufferIndexMapping.LODBiasStride * ClothLODBias;
+
+					// Set the buffer offset depending on whether enough deformer mapping data exists (RaytracingMinLOD/RaytracingLODBias/ClothLODBiasMode settings)
+					const uint32 NumVertices = SectionDispatchData.NumVertices;
+					const uint32 NumInfluences = NumVertices ? ClothBufferIndexMapping.LODBiasStride / NumVertices : 1;
+
+					SectionDispatchData.ClothBufferOffset = ClothBufferOffset + (NumVertices * NumInfluences) <= Inputs.ClothVertexBuffer->GetNumVertices()
+						// If the offset is valid, set the calculated LODBias offset
+						? ClothBufferOffset
+						// Otherwise fallback to a 0 ClothLODBias to prevent from reading pass the buffer (but still raytrace broken shadows/reflections/etc.)
+						: ClothBufferIndexMapping.MappingOffset;
+				}
+
+				{
+					const uint32 Stride = VertexAndNormalData.GetStride();
+					FVector3f* Data = reinterpret_cast<FVector3f*>(VertexAndNormalData.GetDataPointer());
+
+					check(Stride * VertexAndNormalData.GetNumVertices() == sizeof(FVector3f) * 2 * ClothSimulationData->Positions.Num());
+
+					for (int32 Index = 0; Index < ClothSimulationData->Positions.Num(); ++Index)
+					{
+						*(Data + Index * 2)     = ClothSimulationData->Positions[Index];
+						*(Data + Index * 2 + 1) = ClothSimulationData->Normals[Index];
+					}
+				}
+
+				FResourceArrayInterface* ResourceArray = VertexAndNormalData.GetResourceArray();
+
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex(TEXT("ClothPositionAndNormalsBuffer"), ResourceArray->GetResourceDataSize())
+					.AddUsage(BUF_Static | BUF_ShaderResource)
+					.SetInitActionResourceArray(ResourceArray)
+					.DetermineInitialState();
+
+				ClothPositionAndNormalsBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+				ClothPositionAndNormalsBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+					ClothPositionAndNormalsBuffer.VertexBufferRHI, 
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_G32R32F));
+
+				SectionDispatchData.ClothPositionsAndNormalsBuffer = ClothPositionAndNormalsBuffer.VertexBufferSRV;
+				SectionDispatchData.DeformationType = EGPUSkinDeformationType::Cloth;
+			}
+			else
+			{
+				UE_LOG(LogSkinCache, Error, TEXT("Cloth sim data is missing on mesh %s"), *GetSkeletalMeshObjectName(Inputs.Skin));
 			}
 
-	        FResourceArrayInterface* ResourceArray = VertexAndNormalData.GetResourceArray();
-	        check(ResourceArray->GetResourceDataSize() > 0);
+			SectionDispatchData.ClothToLocal = Section.ClothToLocal;
+			SectionDispatchData.ClothBlendWeight = Inputs.ClothBlendWeight;
+			SectionDispatchData.ClothWorldScale = Inputs.ClothWorldScale;
+		}
 
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateVertex(TEXT("ClothPositionAndNormalsBuffer"), ResourceArray->GetResourceDataSize())
-				.AddUsage(BUF_Static | BUF_ShaderResource)
-				.SetInitActionResourceArray(ResourceArray)
-				.DetermineInitialState();
+		// Need to update the previous bone buffer pointer, so logic that checks if the bone buffers changed (FGPUSkinCache::FRWBufferTracker::Find)
+		// doesn't invalidate the previous frame position data. Recreating the render state will have generated new bone buffers.
+		if (bRecreating && Inputs.Mode == EGPUSkinCacheEntryMode::Raster)
+		{
+			const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = Section.SourceVertexFactory->GetShaderData();
 
-	        ClothPositionAndNormalsBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
-	        ClothPositionAndNormalsBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
-				ClothPositionAndNormalsBuffer.VertexBufferRHI, 
-				FRHIViewDesc::CreateBufferSRV()
-					.SetType(FRHIViewDesc::EBufferType::Typed)
-					.SetFormat(PF_G32R32F));
-			SectionDispatchData.ClothPositionsAndNormalsBuffer = ClothPositionAndNormalsBuffer.VertexBufferSRV;
+			if (ShaderData.HasBoneBufferForReading(true))
+			{
+				SectionDispatchData.PositionTracker.UpdatePreviousBoneBuffer(ShaderData.GetBoneBufferForReading(true), ShaderData.GetRevisionNumber(true));
+			}
+		}
+
+		// Check if the combo of skin cache entry and section index already exists, if so use the entry and update to latest revision number.
+		if (SectionDispatchData.RevisionNumber != 0)
+		{
+			SectionDispatchData.RevisionNumber = FMath::Max(InOutEntry->DispatchData[SectionIndex].RevisionNumber, Inputs.CurrentRevisionNumber);
 		}
 		else
 		{
-			UE_LOG(LogSkinCache, Error, TEXT("Cloth sim data is missing on mesh %s"), *GetSkeletalMeshObjectName(Skin));
-		}
-
-		SectionDispatchData.ClothBlendWeight = ClothBlendWeight;
-		SectionDispatchData.ClothToLocal = ClothToLocal;
-		SectionDispatchData.WorldScale = WorldScale;
-	}
-	SectionDispatchData.SkinType = ClothVertexBuffer && SectionDispatchData.ClothPositionsAndNormalsBuffer ? 2 : (bMorph ? 1 : 0);
-
-	// Need to update the previous bone buffer pointer, so logic that checks if the bone buffers changed (FGPUSkinCache::FRWBufferTracker::Find)
-	// doesn't invalidate the previous frame position data.  Recreating the render state will have generated new bone buffers.
-	if (bRecreating && Mode == EGPUSkinCacheEntryMode::Raster)
-	{
-		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
-		if (ShaderData.HasBoneBufferForReading(true))
-		{
-			SectionDispatchData.PositionTracker.UpdatePreviousBoneBuffer(ShaderData.GetBoneBufferForReading(true), ShaderData.GetRevisionNumber(true));
+			SectionDispatchData.RevisionNumber = Inputs.CurrentRevisionNumber;
+			BatchDispatches.Add({ InOutEntry, uint32(SectionIndex) });
 		}
 	}
 
+	InOutEntry->TargetVertexFactory = Inputs.TargetVertexFactory;
 	InOutEntry->bQueuedForDispatch = true;
 
-	// Check if the combo of skin cache entry and section index already exists, if so use the entry and update to latest revision number.
-	if (SectionDispatchData.RevisionNumber != 0)
-	{
-		SectionDispatchData.RevisionNumber = FMath::Max(InOutEntry->DispatchData[Section].RevisionNumber, RevisionNumber);
-	}
-	else
-	{
-		SectionDispatchData.RevisionNumber = RevisionNumber;
-		BatchDispatches.Add({ InOutEntry, uint32(Section) });
-	}
-
 #if RHI_RAYTRACING
-	if (!Skin->ShouldUseSeparateSkinCacheEntryForRayTracing() || Mode == EGPUSkinCacheEntryMode::RayTracing)
+	if (!Inputs.Skin->ShouldUseSeparateSkinCacheEntryForRayTracing() || Inputs.Mode == EGPUSkinCacheEntryMode::RayTracing)
 	{
 		// This is a RT skin cache entry
 		PendingProcessRTGeometryEntries.Add(InOutEntry);
 	}
 #endif
-
-	return true;
 }
 
 bool FGPUSkinCache::IsGPUSkinCacheRayTracingSupported()
@@ -2858,13 +2522,8 @@ void FGPUSkinCache::SetEntryGPUSkin(FGPUSkinCacheEntry* Entry, FSkeletalMeshObje
 		//   however, the transfer nulls the old entry.
 		FGPUSkinCache::Dequeue(Entry);
 
-		for (FGPUSkinCacheEntry::FSectionDispatchData& DispatchData : Entry->DispatchData)
-		{
-			// Reset VF pointers to ensure IsSourceFactoryValid returns false when entry will get updated in next ProcessEntry call
-			DispatchData.SourceVertexFactory = nullptr;
-			DispatchData.TargetVertexFactory = nullptr;
-		}
-
+		// Reset target VF pointer to ensure IsTargetFactoryValid returns false when entry will get updated in next ProcessEntry call
+		Entry->TargetVertexFactory = nullptr;
 		Entry->GPUSkin = Skin;
 	}
 }
@@ -2936,18 +2595,6 @@ void FGPUSkinCache::CVarSinkFunction()
 
 FAutoConsoleVariableSink FGPUSkinCache::CVarSink(FConsoleCommandDelegate::CreateStatic(&CVarSinkFunction));
 
-uint64 FGPUSkinCache::GetExtraRequiredMemoryAndReset()
-{
-	if (GSkinCachePrintMemorySummary == 2 || (GSkinCachePrintMemorySummary == 1 && ExtraRequiredMemory > 0))
-	{
-		PrintMemorySummary();
-	}
-
-	uint64 OriginalValue = ExtraRequiredMemory;
-	ExtraRequiredMemory = 0;
-	return OriginalValue;
-}
-
 void FGPUSkinCache::PrintMemorySummary() const
 {
 	UE_LOG(LogSkinCache, Display, TEXT("======= Skin Cache Memory Usage Summary ======="));
@@ -2959,10 +2606,11 @@ void FGPUSkinCache::PrintMemorySummary() const
 		if (Entry)
 		{
 			FString RecomputeTangentSections = TEXT("");
+
 			for (int32 DispatchIdx = 0; DispatchIdx < Entry->DispatchData.Num(); ++DispatchIdx)
 			{
 				const FGPUSkinCacheEntry::FSectionDispatchData& Data = Entry->DispatchData[DispatchIdx];
-				if (Data.IndexBuffer)
+				if (Data.RecomputeTangents.IndexBuffer)
 				{
 					if (RecomputeTangentSections.IsEmpty())
 					{
@@ -2974,6 +2622,7 @@ void FGPUSkinCache::PrintMemorySummary() const
 					}
 				}
 			}
+
 			if (RecomputeTangentSections.IsEmpty())
 			{
 				RecomputeTangentSections = TEXT("Off");
@@ -3001,13 +2650,7 @@ void FGPUSkinCache::PrintMemorySummary() const
 	}
 	ensure(TotalMemInBytes == UsedMemoryInBytes);
 
-	uint64 MaxSizeInBytes = (uint64)(GSkinCacheSceneMemoryLimitInMB * MBSize);
-	uint64 UnusedSizeInBytes = MaxSizeInBytes - UsedMemoryInBytes;
-
 	UE_LOG(LogSkinCache, Display, TEXT("Used: %.3fMB"), UsedMemoryInBytes / MBSize);
-	UE_LOG(LogSkinCache, Display, TEXT("Available: %.3fMB"), UnusedSizeInBytes / MBSize);
-	UE_LOG(LogSkinCache, Display, TEXT("Total limit: %.3fMB"), GSkinCacheSceneMemoryLimitInMB);
-	UE_LOG(LogSkinCache, Display, TEXT("Extra required: %.3fMB"), ExtraRequiredMemory / MBSize);
 	UE_LOG(LogSkinCache, Display, TEXT("==============================================="));
 }
 
@@ -3041,7 +2684,7 @@ FColor FGPUSkinCache::GetVisualizationDebugColor(const FName& GPUSkinCacheVisual
 
 		if (ModeType == FGPUSkinCacheVisualizationData::FModeType::Overview)
 		{
-			bool bRecomputeTangent = Entry && Entry->DispatchData[SectionIndex].IndexBuffer;
+			bool bRecomputeTangent = Entry && Entry->DispatchData[SectionIndex].RecomputeTangents.IndexBuffer;
 			return Entry ? 
 				   (bRecomputeTangent ? GEngine->GPUSkinCacheVisualizationRecomputeTangentsColor.QuantizeRound() : GEngine->GPUSkinCacheVisualizationIncludedColor.QuantizeRound()) : 
 				   GEngine->GPUSkinCacheVisualizationExcludedColor.QuantizeRound();
@@ -3103,13 +2746,10 @@ void FGPUSkinCache::DrawVisualizationInfoText(const FName& GPUSkinCacheVisualiza
 		else if (ModeType == FGPUSkinCacheVisualizationData::FModeType::Memory)
 		{
 			float UsedMemoryInMB = UsedMemoryInBytes / MBSize;
-			float AvailableMemoryInMB = GSkinCacheSceneMemoryLimitInMB - UsedMemoryInMB;
 
 			FString LowMemoryText = FString::Printf(TEXT("0 - %fMB"), GEngine->GPUSkinCacheVisualizationLowMemoryThresholdInMB);
 			DrawText(TEXT("Skin Cache Visualization - Memory"), FColor::White);
-			DrawText(FString::Printf(TEXT("Total Limit: %.2fMB"), GSkinCacheSceneMemoryLimitInMB), FColor::White);
 			DrawText(FString::Printf(TEXT("Total Used: %.2fMB"), UsedMemoryInMB), FColor::White);
-			DrawText(FString::Printf(TEXT("Total Available: %.2fMB"), AvailableMemoryInMB), FColor::White);
 			DrawText(FString::Printf(TEXT("Low: < %.2fMB"), GEngine->GPUSkinCacheVisualizationLowMemoryThresholdInMB), GEngine->GPUSkinCacheVisualizationLowMemoryColor.QuantizeRound());
 			DrawText(FString::Printf(TEXT("Mid: %.2f - %.2fMB"), GEngine->GPUSkinCacheVisualizationLowMemoryThresholdInMB, GEngine->GPUSkinCacheVisualizationHighMemoryThresholdInMB), GEngine->GPUSkinCacheVisualizationMidMemoryColor.QuantizeRound());
 			DrawText(FString::Printf(TEXT("High: > %.2fMB"), GEngine->GPUSkinCacheVisualizationHighMemoryThresholdInMB), GEngine->GPUSkinCacheVisualizationHighMemoryColor.QuantizeRound());

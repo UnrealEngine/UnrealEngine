@@ -1204,8 +1204,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	if (IsGPUSkinCacheAvailable(GetFeatureLevelShaderPlatform(InFeatureLevel)))
 	{
-		const bool bRequiresMemoryLimit = !bInIsEditorScene;
-		GPUSkinCache = new FGPUSkinCache(InFeatureLevel, bRequiresMemoryLimit, World);
+		GPUSkinCache = new FGPUSkinCache(InFeatureLevel, World);
 	}
 
 	SkeletalMeshUpdater = new FSkeletalMeshUpdater(this, GPUSkinCache);

@@ -137,32 +137,42 @@ public:
 		IntermediateAccumBufferNumInts = 8,
 	};
 
-	FGPUSkinCache() = delete;
-	ENGINE_API FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequiresMemoryLimit, UWorld* InWorld);
+	UE_DEPRECATED(5.7, TEXT("SkinCache no longer requires a memory limit"))
+	FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequiresMemoryLimit, UWorld* InWorld)
+		: FGPUSkinCache(InFeatureLevel, InWorld)
+	{}
+
+	ENGINE_API FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWorld);
 	ENGINE_API ~FGPUSkinCache();
 
 	static void UpdateSkinWeightBuffer(FGPUSkinCacheEntry* Entry);
 	static void SetEntryGPUSkin(FGPUSkinCacheEntry* Entry, FSkeletalMeshObject* Skin);
 
-	bool ProcessEntry(
-		EGPUSkinCacheEntryMode Mode,
-		FRHICommandList& RHICmdList, 
-		FGPUBaseSkinVertexFactory* VertexFactory,
-		FGPUSkinPassthroughVertexFactory* TargetVertexFactory, 
-		const FSkelMeshRenderSection& BatchElement, 
-		FSkeletalMeshObject* Skin,
-		const FMorphVertexBuffer* MorphVertexBuffer, 
-		const FSkeletalMeshVertexClothBuffer* ClothVertexBuffer, 
-		const FClothSimulData* SimData,
-		const FMatrix44f& ClothToLocal,
-		float ClothBlendWeight, 
-		FVector3f ClothScale,
-		uint32 RevisionNumber, 
-		int32 Section,
-		int32 LOD,
-		bool& bRecreating,
-		FGPUSkinCacheEntry*& InOutEntry
-		);
+	struct FProcessEntrySection
+	{
+		FGPUBaseSkinVertexFactory* SourceVertexFactory = nullptr;
+		const FSkelMeshRenderSection* Section = nullptr;
+		int32 SectionIndex = 0;
+		const FClothSimulData* ClothSimulationData = nullptr;
+		FMatrix44f ClothToLocal = FMatrix44f::Identity;
+	};
+
+	struct FProcessEntryInputs
+	{
+		EGPUSkinCacheEntryMode Mode;
+		TConstArrayView<FProcessEntrySection> Sections;
+		FSkeletalMeshObject* Skin = nullptr;
+		FGPUSkinPassthroughVertexFactory* TargetVertexFactory = nullptr;
+		FMorphVertexBuffer* MorphVertexBuffer = nullptr;
+		const FSkeletalMeshVertexClothBuffer* ClothVertexBuffer = nullptr;
+		FVector3f ClothWorldScale = FVector3f(1.0f, 1.0f, 1.0f);
+		float ClothBlendWeight = 0.0f;
+		uint32 CurrentRevisionNumber = 0;
+		int32 LODIndex = 0;
+		bool bRecreating = false;
+	};
+
+	void ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntryInputs& Inputs, FGPUSkinCacheEntry*& InOutEntry);
 
 	/** Dequeue a skin cache entry from the pending skin cache dispatches */
 	static void Dequeue(FGPUSkinCacheEntry* SkinCacheEntry);
@@ -172,11 +182,8 @@ public:
 	static FColor GetVisualizationDebugColor(const FName& GPUSkinCacheVisualizationMode, FGPUSkinCacheEntry* Entry, FGPUSkinCacheEntry* RayTracingEntry, uint32 SectionIndex);
 	ENGINE_API void DrawVisualizationInfoText(const FName& GPUSkinCacheVisualizationMode, FScreenMessageWriter& ScreenMessageWriter) const;
 
-	ENGINE_API uint64 GetExtraRequiredMemoryAndReset();
-
 	static bool IsGPUSkinCacheRayTracingSupported();
 
-	FGPUSkinCacheEntry const* GetSkinCacheEntry(uint32 ComponentId) const;
 	static FRWBuffer* GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetTangentBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
@@ -207,6 +214,32 @@ public:
 
 	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
 	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
+
+	UE_DEPRECATED(5.7, "Skin Cache no longer has an explicit budget.")
+	uint64 GetExtraRequiredMemoryAndReset() { return 0; }
+
+	UE_DEPRECATED(5.7, "Use FProcessEntryInputs")
+	bool ProcessEntry(
+		EGPUSkinCacheEntryMode Mode,
+		FRHICommandList& RHICmdList, 
+		FGPUBaseSkinVertexFactory* VertexFactory,
+		FGPUSkinPassthroughVertexFactory* TargetVertexFactory, 
+		const FSkelMeshRenderSection& BatchElement, 
+		FSkeletalMeshObject* Skin,
+		const FMorphVertexBuffer* MorphVertexBuffer, 
+		const FSkeletalMeshVertexClothBuffer* ClothVertexBuffer, 
+		const FClothSimulData* SimData,
+		const FMatrix44f& ClothToLocal,
+		float ClothBlendWeight, 
+		FVector3f ClothScale,
+		uint32 RevisionNumber, 
+		int32 Section,
+		int32 LOD,
+		bool& bRecreating,
+		FGPUSkinCacheEntry*& InOutEntry)
+	{
+		return false;
+	}
 
 	// Allocates a new slot for dynamic bounds for a mesh with NumSlots sections.
 	ENGINE_API int32 AllocateDynamicMeshBoundsSlot(int32 NumSlots);
@@ -259,16 +292,14 @@ private:
 	static void ReleaseSkinCacheEntry(FGPUSkinCacheEntry* SkinCacheEntry);
 	void InvalidateAllEntries();
 
-	uint64 UsedMemoryInBytes;
-	uint64 ExtraRequiredMemory;
-	int32 FlushCounter;
-	bool bRequiresMemoryLimit;
+	uint64 UsedMemoryInBytes = 0;
+	int32 FlushCounter = 0;
 
 	TPimplPtr<FDynamicMeshBoundsBuffer> DynamicMeshBoundsBuffer;
 
 	// For recompute tangents, holds the data required between compute shaders
 	TArray<FSkinCacheRWBuffer> StagingBuffers;
-	int32 CurrentStagingBufferIndex;
+	int32 CurrentStagingBufferIndex = 0;
 
 	ERHIFeatureLevel::Type FeatureLevel;
 	UWorld* World;

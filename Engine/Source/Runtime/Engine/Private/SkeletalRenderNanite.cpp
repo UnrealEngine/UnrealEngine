@@ -545,16 +545,13 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 	FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
 
 	const uint32 RevisionNumber = DynamicData->RevisionNumber;
-	bool bRecreating = DynamicData->bRecreating;
+
+	TArray<FGPUSkinCache::FProcessEntrySection, TInlineAllocator<8>> ProcessEntrySections;
+	ProcessEntrySections.Reserve(Sections.Num());
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
 		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
-
-		if (Section.MaxBoneInfluences == 0)
-		{
-			continue;
-		}
 
 		FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
 		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
@@ -568,25 +565,25 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 			ShaderData.AllocateBoneBuffer(RHICmdList, VertexFactory->GetBoneBufferSize(), BoneBuffer);
 		}
 
-		GPUSkinCache->ProcessEntry(
-			EGPUSkinCacheEntryMode::RayTracing,
-			RHICmdList,
-			VertexFactory,
-			LOD.PassthroughVertexFactory.Get(),
-			Section,
-			this,
-			nullptr,
-			nullptr,
-			nullptr,
-			FMatrix44f::Identity,
-			0.0f,
-			(FVector3f)FVector::OneVector,
-			RevisionNumber,
-			SectionIdx,
-			RayTracingLODIndex,
-			bRecreating,
-			SkinCacheEntryForRayTracing);
+		ProcessEntrySections.Emplace(FGPUSkinCache::FProcessEntrySection
+		{
+			  .SourceVertexFactory = VertexFactory
+			, .Section             = &Section
+			, .SectionIndex        = SectionIdx
+		});
 	}
+
+	GPUSkinCache->ProcessEntry(RHICmdList, FGPUSkinCache::FProcessEntryInputs
+	{
+		  .Mode                  = EGPUSkinCacheEntryMode::RayTracing
+		, .Sections              = ProcessEntrySections
+		, .Skin                  = this
+		, .TargetVertexFactory   = LOD.PassthroughVertexFactory.Get()
+		, .CurrentRevisionNumber = RevisionNumber
+		, .LODIndex              = RayTracingLODIndex
+		, .bRecreating           = DynamicData->bRecreating != 0
+
+	}, SkinCacheEntryForRayTracing);
 }
 
 void FSkeletalMeshObjectNanite::UpdateBoneData(FRHICommandList& RHICmdList)

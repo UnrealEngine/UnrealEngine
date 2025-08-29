@@ -779,7 +779,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 /**
  * Vertex factory with vertex stream components for GPU-skinned streams.
  * This enables Passthrough mode where vertices have been pre-skinned.
- * Individual vertex attributes can be flagged so that they can be overriden by externally owned buffers.
+ * Individual vertex attributes can be flagged so that they can be overridden by externally owned buffers.
  */
 class FGPUSkinPassthroughVertexFactory : public FLocalVertexFactory
 {
@@ -812,7 +812,12 @@ public:
 		Color    = 1 << EVertexAttribute::VertexColor,
 	};
 
-	FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask);
+	UE_DEPRECATED(5.7, TEXT("FGPUSkinPassthroughVertexFactory now requires NumVertices."))
+	FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask)
+		: FGPUSkinPassthroughVertexFactory(InFeatureLevel, InVertexAttributeMask, 0)
+	{}
+
+	FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask, uint32 InNumVertices);
 	
 	/** Structure used for calls to SetVertexAttributes(). */
 	struct FAddVertexAttributeDesc
@@ -846,6 +851,8 @@ public:
 
 	EPixelFormat GetTangentFormat() const { return TangentFormat; }
 
+	uint32 GetNumVertices() const { return NumVertices; }
+
 	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FVertexDeclarationElementList& Elements);
 
 public:
@@ -866,6 +873,7 @@ private:
 	TStaticArray<FRHIShaderResourceView*, EShaderResource::NumShaderResources> SRVs{ InPlace, nullptr };
 	FRHIShaderResourceView* PreSkinnedTangentSRV = nullptr;
 	uint32 UpdatedFrameNumber = ~0u;
+	uint32 NumVertices;
 	EVertexAttributeFlags VertexAttributesRequested;
 	EVertexAttributeFlags VertexAttributesToBind = EVertexAttributeFlags::None;
 	EPixelFormat TangentFormat = PF_Unknown;

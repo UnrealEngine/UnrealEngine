@@ -1354,8 +1354,9 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinPassThroughFactoryLooseParamete
 /*-----------------------------------------------------------------------------
 FGPUSkinPassthroughVertexFactory
 -----------------------------------------------------------------------------*/
-FGPUSkinPassthroughVertexFactory::FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask)
+FGPUSkinPassthroughVertexFactory::FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask, uint32 InNumVertices)
 	: FLocalVertexFactory(InFeatureLevel, "FGPUSkinPassthroughVertexFactory")
+	, NumVertices(InNumVertices)
 	, VertexAttributesRequested(InVertexAttributeMask)
 {
 	bGPUSkinPassThrough = true;

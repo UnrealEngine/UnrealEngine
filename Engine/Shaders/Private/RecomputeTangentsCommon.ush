@@ -30,7 +30,6 @@ RWBuffer<TANGENT_RWBUFFER_FORMAT> TangentBufferUAV;
 // in vertices
 uint InputStreamStart;
 uint NumTexCoords;
-uint SelectedTexCoord;
 
 // index input ----------------------------
 
