@@ -8,6 +8,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FEaseCurvePresetHandle;
 class SBox;
 class SUniformWrapPanel;
 class UEaseCurveLibrary;
@@ -46,11 +47,10 @@ public:
 
 	void ClearSelection();
 
-	bool SetSelectedItem(const FText& InName);
+	bool SetSelectedItem(const FEaseCurvePresetHandle& InPresetHandle);
 	bool SetSelectedItem(const FEaseCurveTangents& InTangents);
-	bool SetSelectedItem(const FEaseCurvePreset& InPreset);
 
-	TSharedPtr<FEaseCurvePreset> FindItemByName(const FText& InPresetName) const;
+	TSharedPtr<FEaseCurvePreset> FindItem(const FEaseCurvePresetHandle& InPresetHandle) const;
 	TSharedPtr<FEaseCurvePreset> FindItemByTangents(const FEaseCurveTangents& InTangents, const double InErrorTolerance = 0.01) const;
 
 	bool IsInEditMode() const;

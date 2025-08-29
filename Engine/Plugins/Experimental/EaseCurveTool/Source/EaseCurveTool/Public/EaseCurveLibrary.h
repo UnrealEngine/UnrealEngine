@@ -26,8 +26,7 @@ public:
 
 	FSimpleMulticastDelegate& OnPresetChanged() { return PresetChangedDelegate; }
 
-	bool DoesPresetExist(const FEaseCurvePreset& InPreset) const;
-	bool DoesPresetExist(const FText& InCategory, const FText& InName) const;
+	bool DoesPresetExist(const FEaseCurvePresetHandle& InPresetHandle) const;
 
 	const TArray<FEaseCurvePreset>& GetPresets() const;
 
@@ -38,11 +37,11 @@ public:
 	bool AddPreset(const FEaseCurvePreset& InPreset);
 	bool AddPresetToNewCategory(const FText& InName, const FEaseCurveTangents& InTangents, FEaseCurvePreset& OutNewPreset);
 
-	bool RemovePreset(const FEaseCurvePreset& InPreset);
+	bool RemovePreset(const FEaseCurvePresetHandle& InPresetHandle);
 
 	bool ChangePresetCategory(const FEaseCurvePreset& InPreset, const FText& InNewCategory);
 
-	bool FindPreset(const FText& InCategory, const FText& InName, FEaseCurvePreset& OutPreset);
+	bool FindPreset(const FEaseCurvePresetHandle& InPresetHandle, FEaseCurvePreset& OutPreset);
 	bool FindPresetByTangents(const FEaseCurveTangents& InTangents
 		, FEaseCurvePreset& OutPreset, const double InErrorTolerance = 0.01);
 
@@ -50,7 +49,7 @@ public:
 	bool RenamePresetCategory(const FText& InCategory, const FText& InNewCategory);
 	bool RemovePresetCategory(const FText& InCategory);
 
-	bool RenamePreset(const FText& InCategory, const FText& InPresetName, const FText& InNewPresetName);
+	bool RenamePreset(const FEaseCurvePresetHandle& InPresetHandle, const FText& InNewPresetName);
 
 	void SetToDefaultPresets();
 

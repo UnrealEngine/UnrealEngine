@@ -143,7 +143,7 @@ void SEaseCurvePreset::HandlePresetChanged()
 
 	if (bHasSelectedItem)
 	{
-		PresetComboBox->SetSelectedItem(Preset);
+		PresetComboBox->SetSelectedItem(Preset.GetHandle());
 	}
 }
 
@@ -190,7 +190,7 @@ void SEaseCurvePreset::OnNewPresetTextCommitted(const FText& InNewText, ETextCom
 				if (PresetLibrary->AddPresetToNewCategory(InNewText, NewTangents, NewPreset))
 				{
 					PresetComboBox->Reload();
-					PresetComboBox->SetSelectedItem(NewPreset);
+					PresetComboBox->SetSelectedItem(NewPreset.GetHandle());
 				}
 			}
 		}
@@ -205,19 +205,14 @@ void SEaseCurvePreset::ClearSelection()
 	PresetComboBox->ClearSelection();
 }
 
-bool SEaseCurvePreset::SetSelectedItem(const FText& InName)
+bool SEaseCurvePreset::SetSelectedItem(const FEaseCurvePresetHandle& InPresetHandle)
 {
-	return PresetComboBox->SetSelectedItem(InName);
+	return PresetComboBox->SetSelectedItem(InPresetHandle);
 }
 
 bool SEaseCurvePreset::SetSelectedItem(const FEaseCurveTangents& InTangents)
 {
 	return PresetComboBox->SetSelectedItem(InTangents);
-}
-
-bool SEaseCurvePreset::SetSelectedItem(const FEaseCurvePreset& InPreset)
-{
-	return SetSelectedItem(InPreset.Name);
 }
 
 } // namespace UE::EaseCurveTool

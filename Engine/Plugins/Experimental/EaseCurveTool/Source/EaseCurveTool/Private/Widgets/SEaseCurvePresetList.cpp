@@ -313,12 +313,12 @@ bool SEaseCurvePresetList::GetSelectedItem(FEaseCurvePreset& OutPreset) const
 	return true;
 }
 
-TSharedPtr<FEaseCurvePreset> SEaseCurvePresetList::FindItemByName(const FText& InPresetName) const
+TSharedPtr<FEaseCurvePreset> SEaseCurvePresetList::FindItem(const FEaseCurvePresetHandle& InPresetHandle) const
 {
-	const TSharedPtr<FEaseCurvePreset>* FoundPresetItem = PresetItems.FindByPredicate([&InPresetName]
+	const TSharedPtr<FEaseCurvePreset>* FoundPresetItem = PresetItems.FindByPredicate([&InPresetHandle]
 		(const TSharedPtr<FEaseCurvePreset>& InThisPreset)
 		{
-			return InThisPreset.IsValid() && InThisPreset->Name.EqualToCaseIgnored(InPresetName);
+			return InThisPreset.IsValid() && *InThisPreset == InPresetHandle;
 		});
 
 	if (FoundPresetItem)
@@ -351,9 +351,9 @@ void SEaseCurvePresetList::ClearSelection()
 	OnPresetChanged.ExecuteIfBound(nullptr);
 }
 
-bool SEaseCurvePresetList::SetSelectedItem(const FText& InName)
+bool SEaseCurvePresetList::SetSelectedItem(const FEaseCurvePresetHandle& InPresetHandle)
 {
-	const TSharedPtr<FEaseCurvePreset> FoundItem = FindItemByName(InName);
+	const TSharedPtr<FEaseCurvePreset> FoundItem = FindItem(InPresetHandle);
 	if (!FoundItem.IsValid())
 	{
 		return false;
@@ -377,11 +377,6 @@ bool SEaseCurvePresetList::SetSelectedItem(const FEaseCurveTangents& InTangents)
 	OnPresetChanged.ExecuteIfBound(SelectedItem);
 	
 	return true;
-}
-
-bool SEaseCurvePresetList::SetSelectedItem(const FEaseCurvePreset& InPreset)
-{
-	return SetSelectedItem(InPreset.Name);
 }
 
 bool SEaseCurvePresetList::IsInEditMode() const
@@ -455,7 +450,7 @@ bool SEaseCurvePresetList::HandlePresetDelete(const TSharedPtr<FEaseCurvePreset>
 		return false;
 	}
 
-	if (!PresetLibrary->RemovePreset(*InPreset))
+	if (!PresetLibrary->RemovePreset(InPreset->GetHandle()))
 	{
 		return false;
 	}
@@ -478,7 +473,7 @@ bool SEaseCurvePresetList::HandlePresetRename(const TSharedPtr<FEaseCurvePreset>
 		return false;
 	}
 
-	if (!PresetLibrary->RenamePreset(InPreset->Category, InPreset->Name, InNewName))
+	if (!PresetLibrary->RenamePreset(InPreset->GetHandle(), InNewName))
 	{
 		return false;
 	}
@@ -539,9 +534,12 @@ bool SEaseCurvePresetList::HandleEndPresetMove(const TSharedPtr<FEaseCurvePreset
 
 bool SEaseCurvePresetList::HandlePresetClick(const TSharedPtr<FEaseCurvePreset>& InPreset)
 {
-	SetSelectedItem(*InPreset);
-
-	return true;
+	if (InPreset.IsValid())
+	{
+		SetSelectedItem(InPreset->GetHandle());
+		return true;
+	}
+	return false;
 }
 
 bool SEaseCurvePresetList::HandleSetQuickEase(const TSharedPtr<FEaseCurvePreset>& InPreset)
@@ -568,7 +566,7 @@ FReply SEaseCurvePresetList::OnDeletePresetClick()
 		return FReply::Handled();
 	}
 
-	if (!PresetLibrary->RemovePreset(*SelectedItem))
+	if (!PresetLibrary->RemovePreset(SelectedItem->GetHandle()))
 	{
 		return FReply::Handled();
 	}

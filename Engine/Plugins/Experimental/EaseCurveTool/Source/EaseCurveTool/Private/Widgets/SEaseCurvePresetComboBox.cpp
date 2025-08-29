@@ -179,20 +179,20 @@ bool SEaseCurvePresetComboBox::GetSelectedItem(FEaseCurvePreset& OutPreset) cons
 	return true;
 }
 
-bool SEaseCurvePresetComboBox::SetSelectedItem(const FText& InName)
+bool SEaseCurvePresetComboBox::SetSelectedItem(const FEaseCurvePresetHandle& InPresetHandle)
 {
+	if (!PresetList.IsValid())
+	{
+		return false;
+	}
+
 	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
 	if (!Tool.IsValid())
 	{
 		return false;
 	}
 
-	if (!PresetList.IsValid())
-	{
-		return false;
-	}
-
-	const TSharedPtr<FEaseCurvePreset> FoundItem = PresetList->FindItemByName(InName);
+	const TSharedPtr<FEaseCurvePreset> FoundItem = PresetList->FindItem(InPresetHandle);
 	if (!FoundItem.IsValid())
 	{
 		return false;
@@ -227,13 +227,8 @@ bool SEaseCurvePresetComboBox::SetSelectedItem(const FEaseCurveTangents& InTange
 	SelectedItem = FoundItem;
 
 	GenerateSelectedRowWidget();
-	
-	return true;
-}
 
-bool SEaseCurvePresetComboBox::SetSelectedItem(const FEaseCurvePreset& InPreset)
-{
-	return SetSelectedItem(InPreset.Name);
+	return true;
 }
 
 void SEaseCurvePresetComboBox::Reload()

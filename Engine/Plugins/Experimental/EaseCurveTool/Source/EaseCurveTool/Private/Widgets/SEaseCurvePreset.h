@@ -37,9 +37,8 @@ public:
 
 	void ClearSelection();
 	
-	bool SetSelectedItem(const FText& InName);
+	bool SetSelectedItem(const FEaseCurvePresetHandle& InPresetHandle);
 	bool SetSelectedItem(const FEaseCurveTangents& InTangents);
-	bool SetSelectedItem(const FEaseCurvePreset& InPreset);
 
 protected:
 	void HandleLibraryChanged(const TWeakObjectPtr<UEaseCurveLibrary> InWeakLibrary);

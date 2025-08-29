@@ -42,9 +42,8 @@ public:
 	
 	bool GetSelectedItem(FEaseCurvePreset& OutPreset) const;
 	
-	bool SetSelectedItem(const FText& InName);
+	bool SetSelectedItem(const FEaseCurvePresetHandle& InPresetHandle);
 	bool SetSelectedItem(const FEaseCurveTangents& InTangents);
-	bool SetSelectedItem(const FEaseCurvePreset& InPreset);
 
 	void Reload();
 

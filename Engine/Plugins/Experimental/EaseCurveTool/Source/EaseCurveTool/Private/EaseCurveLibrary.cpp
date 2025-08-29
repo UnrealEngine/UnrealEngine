@@ -67,17 +67,11 @@ TArray<FEaseCurvePreset> UEaseCurveLibrary::GetDefaultPresets()
 	return DefaultPresets;
 }
 
-bool UEaseCurveLibrary::DoesPresetExist(const FEaseCurvePreset& InPreset) const
+bool UEaseCurveLibrary::DoesPresetExist(const FEaseCurvePresetHandle& InPresetHandle) const
 {
-	return DoesPresetExist(InPreset.Category, InPreset.Name);
-}
-
-bool UEaseCurveLibrary::DoesPresetExist(const FText& InCategory, const FText& InName) const
-{
-	return Presets.ContainsByPredicate([&InCategory, InName](const FEaseCurvePreset& InPreset)
+	return Presets.ContainsByPredicate([&InPresetHandle](const FEaseCurvePreset& InPreset)
 		{
-			return InPreset.Category.EqualToCaseIgnored(InCategory)
-				&& InPreset.Name.EqualToCaseIgnored(InName);
+			return InPreset == InPresetHandle;
 		});
 }
 
@@ -134,7 +128,7 @@ TArray<FEaseCurvePreset> UEaseCurveLibrary::GetCategoryPresets(const FText& InCa
 
 bool UEaseCurveLibrary::AddPreset(const FEaseCurvePreset& InPreset)
 {
-	if (DoesPresetExist(InPreset.Category, InPreset.Name))
+	if (DoesPresetExist(InPreset.GetHandle()))
 	{
 		UE_LOG(LogEaseCurveLibrary, Warning, TEXT("UEaseCurveLibrary::AddPreset() - Preset already exists: %s")
 			, *InPreset.Name.ToString());
@@ -166,13 +160,12 @@ bool UEaseCurveLibrary::AddPresetToNewCategory(const FText& InName, const FEaseC
 	return AddPreset(OutNewPreset);
 }
 
-bool UEaseCurveLibrary::RemovePreset(const FEaseCurvePreset& InPreset)
+bool UEaseCurveLibrary::RemovePreset(const FEaseCurvePresetHandle& InPresetHandle)
 {
-	const int32 NumRemoved = Presets.RemoveAll([&InPreset]
+	const int32 NumRemoved = Presets.RemoveAll([&InPresetHandle]
 		(const FEaseCurvePreset& InThisPreset)
 		{
-			return InThisPreset.Category.EqualToCaseIgnored(InPreset.Category)
-				&& InThisPreset.Name.EqualToCaseIgnored(InPreset.Name);
+			return InThisPreset == InPresetHandle;
 		});
 
 	const bool bRemoved = NumRemoved > 0;
@@ -208,13 +201,12 @@ bool UEaseCurveLibrary::ChangePresetCategory(const FEaseCurvePreset& InPreset, c
 	return true;
 }
 
-bool UEaseCurveLibrary::FindPreset(const FText& InCategory, const FText& InName, FEaseCurvePreset& OutPreset)
+bool UEaseCurveLibrary::FindPreset(const FEaseCurvePresetHandle& InPresetHandle, FEaseCurvePreset& OutPreset)
 {
-	const FEaseCurvePreset* FoundPreset = Presets.FindByPredicate([&InCategory, &InName]
+	const FEaseCurvePreset* FoundPreset = Presets.FindByPredicate([&InPresetHandle]
 		(const FEaseCurvePreset& InThisPreset)
 		{
-			return InThisPreset.Category.EqualToCaseIgnored(InCategory)
-				&& InThisPreset.Name.EqualToCaseIgnored(InName);
+			return InThisPreset == InPresetHandle;
 		});
 
 	if (FoundPreset)
@@ -341,15 +333,15 @@ bool UEaseCurveLibrary::RemovePresetCategory(const FText& InCategory)
 	return bRemoved;
 }
 
-bool UEaseCurveLibrary::RenamePreset(const FText& InCategory, const FText& InPresetName, const FText& InNewPresetName)
+bool UEaseCurveLibrary::RenamePreset(const FEaseCurvePresetHandle& InPresetHandle, const FText& InNewPresetName)
 {
-	if (DoesPresetExist(InCategory, InNewPresetName))
+	if (DoesPresetExist(FEaseCurvePresetHandle(InPresetHandle.Category, InNewPresetName)))
 	{
 		return false;
 	}
 
 	FEaseCurvePreset FoundPreset;
-	if (!FindPreset(InCategory, InPresetName, FoundPreset))
+	if (!FindPreset(InPresetHandle, FoundPreset))
 	{
 		return false;
 	}
