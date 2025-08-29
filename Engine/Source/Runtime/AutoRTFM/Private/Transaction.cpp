@@ -45,6 +45,7 @@ FTransaction** FTransaction::GetIntrusiveAddress()
 FTransaction::FTransaction(FContext* InContext)
     : Context(InContext)
 	, CommitTasks(Context->GetTaskPool())
+	, PreAbortTasks(Context->GetTaskPool())
 	, AbortTasks(Context->GetTaskPool())
 {
 	Resurrect(Context);
@@ -83,6 +84,7 @@ void FTransaction::Reset()
 	AUTORTFM_ASSERT(IsDone());
 
 	CommitTasks.Reset();
+	PreAbortTasks.Reset();
 	AbortTasks.Reset();
 	if (CompletionTasks != std::nullopt)
 	{
@@ -112,6 +114,7 @@ bool FTransaction::IsFresh() const
         && NewMemoryTracker.IsEmpty()
         && WriteLog.IsEmpty()
         && CommitTasks.IsEmpty()
+        && PreAbortTasks.IsEmpty()
         && AbortTasks.IsEmpty()
 		&& (CompletionTasks == std::nullopt || CompletionTasks->IsEmpty())
         && !IsDone()
@@ -149,10 +152,23 @@ void FTransaction::AbortWithoutThrowing()
 		ResetCommitTasksWithValidation();
 	}
 
+	// Call each of the pre memory rollback on-abort handlers.
+	if (AUTORTFM_LIKELY(MemoryValidationLevel == EMemoryValidationLevel::Disabled))
+	{
+		PreAbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
+		{ 
+			Task();
+		});
+	}
+	else
+	{
+		CallAbortTasksWithValidation(PreAbortTasks);
+	}
+
 	// Revert all memory in the write-log.
 	Undo();
 
-	// Call each of the on-abort handlers.
+	// Call each of the post memory rollback on-abort handlers.
 	if (AUTORTFM_LIKELY(MemoryValidationLevel == EMemoryValidationLevel::Disabled))
 	{
 		AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
@@ -162,7 +178,7 @@ void FTransaction::AbortWithoutThrowing()
 	}
 	else
 	{
-		CallAbortTasksWithValidation();
+		CallAbortTasksWithValidation(AbortTasks);
 	}
 
 	if (IsNested())
@@ -219,7 +235,7 @@ void FTransaction::ResetCommitTasksWithValidation()
 	});
 }
 
-void FTransaction::CallAbortTasksWithValidation()
+void FTransaction::CallAbortTasksWithValidation(FTaskArray& Tasks)
 {
 	FOpenHashThrottler& OpenHashThrottler = Context->GetOpenHashThrottler();
 	const bool bThrottlingEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled();
@@ -251,7 +267,7 @@ void FTransaction::CallAbortTasksWithValidation()
 		}
 	};
 
-	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
+	Tasks.RemoveEachBackward([&](TTask<void()>& Task)
 	{
 		void* const FunctionAddress = Task.FunctionAddress();
 
@@ -383,6 +399,7 @@ void FTransaction::CommitNested()
 	DeferredPopAllOnAbortHandlers.Reset();
 
     Parent->CommitTasks.AddAll(std::move(CommitTasks));
+    Parent->PreAbortTasks.AddAll(std::move(PreAbortTasks));
     Parent->AbortTasks.AddAll(std::move(AbortTasks));
 
     Parent->NewMemoryTracker.Merge(NewMemoryTracker);
@@ -396,6 +413,7 @@ bool FTransaction::AttemptToCommitOuterNest()
 	Context->DumpState();
 	AUTORTFM_VERBOSE("Running commit tasks...");
 
+    PreAbortTasks.Reset();
     AbortTasks.Reset();
 
     CommitTasks.RemoveEachForward([] (TTask<void()>& Task)

@@ -363,6 +363,16 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_on_commit(void (*work)(void* arg), voi
 #endif
 
 #if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API void autortfm_on_pre_abort(void (*work)(void* arg), void* arg) AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_on_pre_abort(void (*work)(void* arg), void* arg) AUTORTFM_NOEXCEPT
+{
+	UE_AUTORTFM_UNUSED(work);
+	UE_AUTORTFM_UNUSED(arg);
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API void autortfm_on_abort(void (*work)(void* arg), void* arg) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_on_abort(void (*work)(void* arg), void* arg) AUTORTFM_NOEXCEPT
@@ -553,6 +563,7 @@ namespace ForTheRuntime
 	UE_AUTORTFM_API void CascadingAbortTransactionInternal();
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal();
 	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
+	UE_AUTORTFM_API void OnPreAbortInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void OnCompleteInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work);
@@ -939,7 +950,22 @@ template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnCommit(Functor
 #endif
 
 #if UE_AUTORTFM
-// Have some work happen when this transaction aborts.
+// Have some work happen when this transaction aborts (before memory rollback).
+// If an abort occurs, the work list is run in LIFO order.
+// If this is called outside a transaction or from an open nest then the work is ignored.
+template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(FunctorType&& Work)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::OnPreAbortInternal(std::forward<FunctorType>(Work));
+	}
+}
+#else
+template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(FunctorType&&) {}
+#endif
+
+#if UE_AUTORTFM
+// Have some work happen when this transaction aborts (after memory rollback).
 // If an abort occurs, the work list is run in LIFO order.
 // If this is called outside a transaction or from an open nest then the work is ignored.
 template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&& Work)
@@ -1432,6 +1458,14 @@ namespace AutoRTFM::Private
 			return AutoRTFM::Close(std::move(F));
 		}
 	};
+	struct FOnPreAbortHelper
+	{
+		template<typename FunctorType>
+		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
+		{
+			AutoRTFM::OnPreAbort(std::forward<FunctorType>(F));
+		}
+	};
 	struct FOnAbortHelper
 	{
 		template<typename FunctorType>
@@ -1475,6 +1509,7 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_OPEN_IMPL          ::AutoRTFM::Private::FOpenHelper{} + [&]()
 #define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL ::AutoRTFM::Private::FOpenNoMemoryValidationHelper{} + [&]()
 #define UE_AUTORTFM_CLOSE_IMPL         ::AutoRTFM::Private::FCloseHelper{} + [&]()
+#define UE_AUTORTFM_ONPREABORT_IMPL(...)  ::AutoRTFM::Private::FOnPreAbortHelper{} + [__VA_ARGS__]() mutable
 #define UE_AUTORTFM_ONABORT_IMPL(...)  ::AutoRTFM::Private::FOnAbortHelper{} + [__VA_ARGS__]() mutable
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...) ::AutoRTFM::Private::FOnCommitHelper{} + [__VA_ARGS__]() mutable
 #define UE_AUTORTFM_TRANSACT_IMPL      ::AutoRTFM::Private::FTransactHelper{} + [&]()
@@ -1485,6 +1520,7 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_OPEN_IMPL
 #define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
 #define UE_AUTORTFM_CLOSE_IMPL
+#define UE_AUTORTFM_ONPREABORT_IMPL(...) while (false)
 #define UE_AUTORTFM_ONABORT_IMPL(...) while (false)
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...)
 #define UE_AUTORTFM_TRANSACT_IMPL
@@ -1506,7 +1542,13 @@ namespace AutoRTFM::Private
 // Calls should be written like this: UE_AUTORTFM_CLOSE { ... code ... };
 #define UE_AUTORTFM_CLOSE UE_AUTORTFM_CLOSE_IMPL
 
-// Runs a block of code if a transaction aborts.
+// Runs a block of code if a transaction aborts (before memory rollback).
+// In non-transactional code paths the block of code will not be executed at all.
+// The macro arguments are the capture specification for the lambda.
+// Calls should be written like this: UE_AUTORTFM_ONPREABORT(=) { ... code ... };
+#define UE_AUTORTFM_ONPREABORT(...)  UE_AUTORTFM_ONPREABORT_IMPL(__VA_ARGS__)
+
+// Runs a block of code if a transaction aborts (after memory rollback).
 // In non-transactional code paths the block of code will not be executed at all.
 // The macro arguments are the capture specification for the lambda.
 // Calls should be written like this: UE_AUTORTFM_ONABORT(=) { ... code ... };

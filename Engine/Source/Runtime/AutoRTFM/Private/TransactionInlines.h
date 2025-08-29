@@ -197,6 +197,15 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilCommit(TTask<void()>&& Call
     CommitTasks.Add(std::move(Copy));
 }
 
+UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilPreAbort(TTask<void()>&& Callback)
+{
+	// We explicitly must copy the function here because the original was allocated
+	// within a transactional context, and thus the memory is allocating under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	TTask<void()> Copy(Callback);
+    PreAbortTasks.Add(std::move(Copy));
+}
+
 UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TTask<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated
@@ -286,6 +295,9 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
 
     Stats.Collect<EStatsKind::AverageCommitTasks>(CommitTasks.Num());
     Stats.Collect<EStatsKind::MaximumCommitTasks>(CommitTasks.Num());
+
+    Stats.Collect<EStatsKind::AveragePreAbortTasks>(PreAbortTasks.Num());
+    Stats.Collect<EStatsKind::MaximumPreAbortTasks>(PreAbortTasks.Num());
 
     Stats.Collect<EStatsKind::AverageAbortTasks>(AbortTasks.Num());
     Stats.Collect<EStatsKind::MaximumAbortTasks>(AbortTasks.Num());

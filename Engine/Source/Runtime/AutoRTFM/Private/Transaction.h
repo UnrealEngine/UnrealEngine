@@ -101,6 +101,7 @@ public:
 	inline bool IsScopedTransaction() const { return bIsStackScoped; }
 
 	void DeferUntilCommit(TTask<void()>&&);
+	void DeferUntilPreAbort(TTask<void()>&&);
 	void DeferUntilAbort(TTask<void()>&&);
 	void DeferUntilComplete(TTask<void()>&&);
 	void PushDeferUntilCommitHandler(const void* Key, TTask<void()>&&);
@@ -167,7 +168,7 @@ private:
 	bool AttemptToCommitOuterNest();
 
 	void ResetCommitTasksWithValidation();
-	void CallAbortTasksWithValidation();
+	void CallAbortTasksWithValidation(FTaskArray& Tasks);
 
 	// Calculates the hash of all the memory written during the transaction and stores it to
 	// RecordedWriteHash.
@@ -214,7 +215,10 @@ private:
 	// Commit tasks run on commit in forward order.
 	FTaskArray CommitTasks;
 
-	// Abort tasks run on abort in reverse order.
+	// Abort tasks run on abort (pre memory rollback) in reverse order.
+	FTaskArray PreAbortTasks;
+
+	// Abort tasks run on abort (post memory rollback) in reverse order.
 	FTaskArray AbortTasks;
 
 	// Completion tasks run at the end of the transaction, in forward order.

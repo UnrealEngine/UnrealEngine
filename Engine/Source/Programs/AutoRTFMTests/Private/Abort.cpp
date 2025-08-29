@@ -67,11 +67,23 @@ TEST_CASE("Abort.NestedAbortOrder")
 		{
 			AutoRTFM::OnAbort([&]
 				{
+					REQUIRE(3 == Orderer);
+					Orderer += 1;
+				});
+
+			AutoRTFM::OnPreAbort([&]
+				{
 					REQUIRE(1 == Orderer);
 					Orderer += 1;
 				});
 
 			AutoRTFM::OnAbort([&]
+				{
+					REQUIRE(2 == Orderer);
+					Orderer += 1;
+				});
+
+			AutoRTFM::OnPreAbort([&]
 				{
 					REQUIRE(0 == Orderer);
 					Orderer += 1;
@@ -82,7 +94,7 @@ TEST_CASE("Abort.NestedAbortOrder")
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	});
 
-	REQUIRE(2 == Orderer);
+	REQUIRE(4 == Orderer);
 }
 
 TEST_CASE("Abort.TransactionInOnCommit")
@@ -110,6 +122,29 @@ TEST_CASE("Abort.TransactionInOnAbort")
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
 		AutoRTFM::OnAbort([&]
+		{
+			bool bDidSomething = false;
+
+			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
+			{
+				bDidSomething = true;
+			});
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort == InnerResult);
+			REQUIRE(false == bDidSomething);
+		});
+
+		AutoRTFM::AbortTransaction();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+}
+
+TEST_CASE("Abort.TransactionInOnPreAbort")
+{
+	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		AutoRTFM::OnPreAbort([&]
 		{
 			bool bDidSomething = false;
 
@@ -225,6 +260,35 @@ TEST_CASE("Abort.OnAbortInOuterTransaction_AbortInInnerTransaction")
 	REQUIRE(Value == 4);
 }
 
+TEST_CASE("Abort.OnPreAbortInOuterTransaction_AbortInInnerTransaction")
+{
+	int Value = 1;
+
+	AutoRTFM::Transact([&]
+	{
+		AutoRTFM::OnPreAbort([&]
+		{
+			if (AutoRTFM::ForTheRuntime::GetRetryTransaction() == AutoRTFM::ForTheRuntime::NoRetry)
+			{
+				REQUIRE(!"This should not be reached.");
+				Value = 2;
+			}
+		});
+
+		AutoRTFM::Transact([&]
+		{
+			REQUIRE(Value == 1);
+			Value = 3;
+			AutoRTFM::AbortTransaction();  // Only cancels innermost nest.
+		});
+
+		REQUIRE(Value == 1);
+		Value = 4;
+	});
+
+	REQUIRE(Value == 4);
+}
+
 TEST_CASE("Abort.Cascade")
 {
 	bool bTouched = false;
@@ -272,13 +336,20 @@ TEST_CASE("Abort.CascadeWithOnCompleteCallback")
 
 TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforeOnComplete")
 {
+	bool bOnPreAbortWasCalled = false;
 	bool bOnAbortWasCalled = false;
 	bool bPostAbortCallbackWasExecuted = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
+		AutoRTFM::OnPreAbort([&]
+		{
+			REQUIRE(!bOnAbortWasCalled);  // OnPreAborts must be before OnAborts.
+			bOnPreAbortWasCalled = true;
+		});
 		AutoRTFM::OnAbort([&]
 		{
+			REQUIRE(bOnPreAbortWasCalled);  // OnAborts must be after OnPreAborts.
 			bOnAbortWasCalled = true;
 		});
 		AutoRTFM::OnComplete([&]
@@ -291,6 +362,7 @@ TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforeOnComplete")
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
 	REQUIRE(bOnAbortWasCalled);
+	REQUIRE(bOnPreAbortWasCalled);
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
 
@@ -943,11 +1015,18 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 
 TEST_CASE("Abort.OnAbortTiming")
 {
+	bool bOnPreAbortRan = false;
 	bool bOnAbortRan = false;
 	int Memory = 666;
 	AutoRTFM::Commit([&]
 	{
 		// If we are retrying transactions, need to reset the test state.
+		AutoRTFM::OnPreAbort([&]
+		{
+			REQUIRE(bOnPreAbortRan);
+			REQUIRE(Memory == 666);
+			bOnPreAbortRan = false;
+		});
 		AutoRTFM::OnAbort([&]
 		{
 			REQUIRE(bOnAbortRan);
@@ -963,9 +1042,16 @@ TEST_CASE("Abort.OnAbortTiming")
 			Memory = 1234;
 			REQUIRE(Memory == 1234);
 
+			AutoRTFM::OnPreAbort([&]
+			{
+				REQUIRE(Memory == 1234);
+				REQUIRE(bOnAbortRan == false);
+				bOnPreAbortRan = true;
+			});
 			AutoRTFM::OnAbort([&]
 			{
 				REQUIRE(Memory == 666);
+				REQUIRE(bOnPreAbortRan == true);
 				bOnAbortRan = true;
 			});
 
@@ -974,6 +1060,7 @@ TEST_CASE("Abort.OnAbortTiming")
 	});
 	REQUIRE(Memory == 666);
 	REQUIRE(bOnAbortRan == true);
+	REQUIRE(bOnPreAbortRan == true);
 }
 
 static void FnHasNoClosed()
@@ -1057,6 +1144,18 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 		// on abort, then it should change the values of this array.
 		std::array<int, 64> StackGuard{};
 
+		// The OnPreAbort handler should be called *before* the memory is reverted.
+		AutoRTFM::OnPreAbort([&]
+		{
+			if (WritesUndone)
+			{
+				FAIL("OnPreAbort was called after reverting memory");
+			}
+			else if (StackGuard != std::array<int, 64>{})
+			{
+				FAIL("StackGuard was corrupted");
+			}
+		});
 		// The OnAbort handler should be called *after* the memory is reverted.
 		AutoRTFM::OnAbort([&]
 		{
@@ -1158,8 +1257,8 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int Memory = 0;
-	
-	SECTION("Task")
+
+	SECTION("OnAbort")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1177,6 +1276,24 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
 	}
 
+	SECTION("OnPreAbort")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			Memory = 10;
+			AutoRTFM::Testing::Abort([&]
+			{
+				AutoRTFM::OnPreAbort([&]
+				{
+					Memory = 20;
+				});
+				AutoRTFM::AbortTransaction();
+			});
+		});
+
+		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
+	}
+
 	SECTION("Destructor")
 	{
 		struct IncrementOnDtor
@@ -1184,7 +1301,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 			~IncrementOnDtor() { (*Ptr)++; }
 			int* const Ptr;
 		};
-		
+
 		SECTION("OnAbort")
 		{
 			AutoRTFM::Testing::Commit([&]
@@ -1193,6 +1310,23 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				AutoRTFM::Testing::Abort([&]
 				{
 					AutoRTFM::OnAbort([Dtor = IncrementOnDtor{&Memory}]
+					{
+					});
+					AutoRTFM::AbortTransaction();
+				});
+			});
+
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerDtorWarning));
+		}
+
+		SECTION("OnPreAbort")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Memory = 10;
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::OnPreAbort([Dtor = IncrementOnDtor{&Memory}]
 					{
 					});
 					AutoRTFM::AbortTransaction();

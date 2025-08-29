@@ -1137,6 +1137,94 @@ TEST_CASE("API.OnAbort")
     REQUIRE(false == bInnerOpenNest);
 }
 
+TEST_CASE("API.OnPreAbort")
+{
+	// Too hard to get this test working when retrying nested transactions so bail!
+	if (AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo())
+	{
+		return;
+	}
+
+    bool bOuterTransaction = false;
+    bool bInnerTransaction = false;
+    bool bInnerTransactionWithAbort = false;
+    bool bInnerOpenNest = false;
+
+    REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+    {
+		// If we are retrying transactions, need to reset the test state.
+		AutoRTFM::OnPreAbort([&]
+		{
+			bOuterTransaction = false;
+			bInnerTransaction = false;
+			bInnerTransactionWithAbort = false;
+			bInnerOpenNest = false;
+		});
+
+        AutoRTFM::OnPreAbort([&]
+        {
+            bOuterTransaction = true;
+        });
+
+        // This should only be modified on the commit!
+        if (bOuterTransaction)
+        {
+			AutoRTFM::AbortTransaction();
+        }
+
+        AutoRTFM::Commit([&]
+        {
+            AutoRTFM::OnPreAbort([&]
+            {
+                bInnerTransaction = true;
+            });
+        });
+
+        // This should only be modified on the commit!
+        if (bInnerTransaction)
+        {
+			AutoRTFM::AbortTransaction();
+        }
+
+        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+        {
+            AutoRTFM::OnPreAbort([&]
+            {
+                bInnerTransactionWithAbort = true;
+            });
+
+			AutoRTFM::AbortTransaction();
+        });
+
+        REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+        // Inner OnPreAbort runs eagerly
+        if (!bInnerTransactionWithAbort)
+        {
+			AutoRTFM::AbortTransaction();
+        }
+
+        AutoRTFM::Open([&]
+        {
+            AutoRTFM::OnPreAbort([&]
+            {
+                bInnerOpenNest = true;
+            });
+        });
+
+        // This should only be modified on the commit!
+        if (bInnerOpenNest)
+        {
+			AutoRTFM::AbortTransaction();
+        }
+    }));
+
+    REQUIRE(false == bOuterTransaction);
+    REQUIRE(false == bInnerTransaction);
+    REQUIRE(true == bInnerTransactionWithAbort);
+    REQUIRE(false == bInnerOpenNest);
+}
+
 TEST_CASE("API.OnAbort_MutableCapture")
 {
 	FString Message = "Hello";
@@ -1144,6 +1232,22 @@ TEST_CASE("API.OnAbort_MutableCapture")
 	AutoRTFM::Transact([&]
 	{
 		AutoRTFM::OnAbort([MessageCopy = Message]() mutable
+		{
+			MessageCopy += " World!";
+			REQUIRE(MessageCopy == "Hello World!");
+		});
+
+		AutoRTFM::AbortTransaction();
+	});
+}
+
+TEST_CASE("API.OnPreAbort_MutableCapture")
+{
+	FString Message = "Hello";
+
+	AutoRTFM::Transact([&]
+	{
+		AutoRTFM::OnPreAbort([MessageCopy = Message]() mutable
 		{
 			MessageCopy += " World!";
 			REQUIRE(MessageCopy == "Hello World!");
@@ -1170,6 +1274,23 @@ TEST_CASE("API.OnAbortMacro_NoAbort")
 	REQUIRE(Value == 456);
 }
 
+TEST_CASE("API.OnPreAbortMacro_NoAbort")
+{
+	int Value = 123;
+
+	UE_AUTORTFM_TRANSACT
+	{
+		Value = 456;
+
+		UE_AUTORTFM_ONPREABORT(&Value)
+		{
+			Value = 123;
+		};
+	};
+
+	REQUIRE(Value == 456);
+}
+
 TEST_CASE("API.OnAbortMacro_WithAbort")
 {
 	int Value = 123;
@@ -1179,6 +1300,25 @@ TEST_CASE("API.OnAbortMacro_WithAbort")
 		Value = 234;
 
 		UE_AUTORTFM_ONABORT(&Value)
+		{
+			Value = 123;
+		};
+
+		AutoRTFM::AbortTransaction();
+	};
+
+	REQUIRE(Value == 123);
+}
+
+TEST_CASE("API.OnPreAbortMacro_WithAbort")
+{
+	int Value = 123;
+
+	UE_AUTORTFM_TRANSACT
+	{
+		Value = 234;
+
+		UE_AUTORTFM_ONPREABORT(&Value)
 		{
 			Value = 123;
 		};

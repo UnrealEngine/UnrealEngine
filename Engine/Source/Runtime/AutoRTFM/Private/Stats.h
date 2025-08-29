@@ -28,6 +28,8 @@ enum class EStatsKind : uint8_t
 	HitSetSkippedBecauseOfStackLocalMemory,
 	AverageCommitTasks,
 	MaximumCommitTasks,
+	AveragePreAbortTasks,
+	MaximumPreAbortTasks,
 	AverageAbortTasks,
 	MaximumAbortTasks,
 	NewMemoryTrackerHit,
@@ -69,6 +71,8 @@ template<EStatsKind Kind> constexpr bool IsStatsKindOneArg()
 	case EStatsKind::MaximumWriteLogBytes:
 	case EStatsKind::AverageCommitTasks:
 	case EStatsKind::MaximumCommitTasks:
+	case EStatsKind::AveragePreAbortTasks:
+	case EStatsKind::MaximumPreAbortTasks:
 	case EStatsKind::AverageAbortTasks:
 	case EStatsKind::MaximumAbortTasks:
 	case EStatsKind::AverageHitSetSize:
@@ -87,6 +91,7 @@ template<EStatsKind Kind> constexpr bool IsStatsKindAverage()
 	case EStatsKind::AverageWriteLogEntries:
 	case EStatsKind::AverageWriteLogBytes:
 	case EStatsKind::AverageCommitTasks:
+	case EStatsKind::AveragePreAbortTasks:
 	case EStatsKind::AverageAbortTasks:
 	case EStatsKind::AverageHitSetSize:
 	case EStatsKind::AverageHitSetCapacity:

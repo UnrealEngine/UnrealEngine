@@ -612,6 +612,13 @@ AUTORTFM_INTERNAL void RTFM_OnCommitInternal(TTask<void()> && Work)
 	Context->GetCurrentTransaction()->DeferUntilCommit(std::move(Work));
 }
 
+AUTORTFM_INTERNAL void RTFM_OnPreAbortInternal(TTask<void()>&& Work)
+{
+	FContext* Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	Context->GetCurrentTransaction()->DeferUntilPreAbort(std::move(Work));
+}
+
 AUTORTFM_INTERNAL void RTFM_OnAbortInternal(TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
@@ -671,6 +678,11 @@ AUTORTFM_INTERNAL void RTFM_PopAllOnAbortHandlersInternal(const void* Key)
 AUTORTFM_INTERNAL void RTFM_autortfm_on_commit(void (*Work)(void*), void* Arg)
 {
 	RTFM_OnCommitInternal([Work, Arg] { Work(Arg); });
+}
+
+AUTORTFM_INTERNAL void RTFM_autortfm_on_pre_abort(void (*Work)(void*), void* Arg)
+{
+	RTFM_OnPreAbortInternal([Work, Arg] { Work(Arg); });
 }
 
 AUTORTFM_INTERNAL void RTFM_autortfm_on_abort(void (*Work)(void*), void* Arg)
@@ -1090,6 +1102,13 @@ void ForTheRuntime::OnCommitInternal(TTask<void()> && Work)
 	Work();
 }
 
+void ForTheRuntime::OnPreAbortInternal(TTask<void()> && Work)
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_OnPreAbortInternal(std::move(Work));
+	}
+}
 void ForTheRuntime::OnAbortInternal(TTask<void()> && Work)
 {
 	if (autortfm_is_closed())
@@ -1216,6 +1235,14 @@ extern "C" void autortfm_on_commit(void (*Work)(void*), void* Arg)
 	}
 
     Work(Arg);
+}
+
+extern "C" void autortfm_on_pre_abort(void (*Work)(void*), void* Arg) noexcept
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_autortfm_on_pre_abort(Work, Arg);
+	}
 }
 
 extern "C" void autortfm_on_abort(void (*Work)(void*), void* Arg) noexcept
