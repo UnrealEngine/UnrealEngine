@@ -266,6 +266,8 @@ bool UWorldPartitionBlueprintLibrary::GetIntersectingActorDescs(const FBox& InBo
 
 bool UWorldPartitionBlueprintLibrary::GetActorDescsForActors(const TArray<AActor*>& InActors, TArray<FActorDesc>& OutActorDescs)
 {
+	bool bResult = false;
+
 #if WITH_EDITOR
 	if (UWorldPartition* WorldPartition = GetWorldPartition())
 	{
@@ -274,11 +276,13 @@ bool UWorldPartitionBlueprintLibrary::GetActorDescsForActors(const TArray<AActor
 			if (FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(Actor->GetActorGuid()))
 			{
 				OutActorDescs.Emplace(*ActorDescInstance);
+				bResult = true;
 			}
 		}
 	}
 #endif
-	return false;
+
+	return bResult;
 }
 
 UDataLayerManager* UWorldPartitionBlueprintLibrary::GetDataLayerManager(class UObject* WorldContextObject)
