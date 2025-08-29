@@ -130,7 +130,7 @@ bool UClothEditorWeightMapPaintToolBuilder::CanBuildTool(const FToolBuilderState
 {
 	if (UDataflowContextObject* const DataflowContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>())
 	{
-		return (DataflowContextObject->GetSelectedNode() != nullptr);
+		return (DataflowContextObject->GetSelectedNodeOfType<FChaosClothAssetWeightMapNode>() != nullptr);
 	}
 	return false;
 }
