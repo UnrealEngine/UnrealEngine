@@ -85,8 +85,18 @@ public:
 		TUniquePtr<FMeshDescription> Copy;
 	};
 	using FMeshDescriptionCache = TMap<int32, FCachedMeshDescription>;
+
 	// helper to get the mesh description with build scale applied, using/updating the cache as needed
-	static UE_API const FMeshDescription* GetMeshDescriptionWithScaleApplied(const UStaticMesh* Mesh, int32 UseLOD, FMeshDescriptionCache& Cache);
+	struct FGetMeshDescriptionOptions
+	{
+		bool bAllowRecomputeNormals = true;
+		bool bAllowRecomputeTangents = true;
+		static FGetMeshDescriptionOptions Default()
+		{
+			return FGetMeshDescriptionOptions{};
+		}
+	};
+	static UE_API const FMeshDescription* GetMeshDescriptionWithScaleApplied(const UStaticMesh* Mesh, int32 UseLOD, FMeshDescriptionCache& Cache, const FGetMeshDescriptionOptions& Options = FGetMeshDescriptionOptions::Default());
 
 protected:
 	TWeakObjectPtr<UStaticMesh> StaticMesh = nullptr;

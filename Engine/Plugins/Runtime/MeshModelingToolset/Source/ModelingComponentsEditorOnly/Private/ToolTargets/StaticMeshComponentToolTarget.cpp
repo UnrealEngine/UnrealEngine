@@ -133,8 +133,6 @@ const FMeshDescription* UStaticMeshComponentReadOnlyToolTarget::GetMeshDescripti
 {
 	if (ensure(IsValid()))
 	{
-		ensure(GetMeshParams.bWantMeshTangents == false);		// cannot support in this path because we have to modify the FoundMeshDescription pointer!
-
 		UStaticMesh* StaticMesh = Cast<UStaticMeshComponent>(Component)->GetStaticMesh();
 		EMeshLODIdentifier UseLOD = EditingLOD;
 		if (StaticMesh && GetMeshParams.bHaveRequestLOD)
