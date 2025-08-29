@@ -622,6 +622,8 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 		ResultInfo.ContentPaths = *BundleFileList;
 	}
 
+	FilterContentBundlePaths(Context, ResultInfo.ContentPaths);
+
 	for (const FString& Path : ResultInfo.ContentPaths)
 	{
 		if (Path.EndsWith(TEXTVIEW(".uondemandtoc")))
