@@ -53,7 +53,7 @@ void Wait(const double ToWaitSeconds);
  * old the thread until the provided variable evaluates to the inverse of the original value while ticking the engine.
  * @param bInWaitCondition Externally updatable variable that will trigger the end of the wait once the value it has differs from the original one.
  */
-void WaitUntilConditionChanges(const bool& bInWaitCondition);
+void WaitUntilConditionChanges(bool& bInWaitCondition);
 
 /**
  * Logs some configuration data related to how mutable will compile and then generate instances. We do this so we can later

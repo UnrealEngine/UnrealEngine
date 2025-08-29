@@ -69,7 +69,7 @@ void Wait(const double ToWaitSeconds)
 }
 
 
-void WaitUntilConditionChanges(const bool& bInWaitCondition)
+void WaitUntilConditionChanges(bool& bInWaitCondition)
 {
 	const bool bStartingCondition = bInWaitCondition;
 	// Exit the wait process once the provided conditional value changes
