@@ -1539,7 +1539,7 @@ ESubpassHint GetSubpassHint(const FStaticShaderPlatform Platform, bool bIsUsingG
 {
 	ESubpassHint SubpassHint = ESubpassHint::None;
 	
-	if (IsMobilePlatform(Platform))
+	if (IsMobilePlatform(Platform) && MobileAllowFramebufferFetch(Platform))
 	{
 		if (bIsUsingGBuffers)
 		{

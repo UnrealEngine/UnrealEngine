@@ -972,7 +972,7 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 	// subpass info set during the submission of the draws in mobile deferred renderer.
 	uint8 SubpassIndex = 0;
 	ESubpassHint SubpassHint = GetSubpassHint(GMaxRHIShaderPlatform, bDeferredShading, RenderTargetsInfo.MultiViewCount > 1, RenderTargetsInfo.NumSamples);
-	if (bTranslucentBasePass)
+	if (bTranslucentBasePass && MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
 	{
 		if (MeshPassType == EMeshPass::TranslucencyAfterDOF)
 		{

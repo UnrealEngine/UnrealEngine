@@ -947,8 +947,11 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 	{
 		FColorTargets ColorTargets = GetColorTargets_Deferred(SceneTextures);
 		BasePassRenderTargets = InitRenderTargetBindings_Deferred(SceneTextures, ColorTargets);
-		BasePassRenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
-		NumAdditionalSubpasses = 2;
+		if (MobileAllowFramebufferFetch(ShaderPlatform))
+		{
+			BasePassRenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
+			NumAdditionalSubpasses = 2;
+		}
 	}
 	else
 	{
