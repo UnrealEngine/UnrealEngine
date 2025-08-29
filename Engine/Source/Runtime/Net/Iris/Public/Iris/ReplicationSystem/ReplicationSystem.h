@@ -508,7 +508,7 @@ public:
 	IRISCORE_API uint32 GetOwningNetConnection(FNetRefHandle Handle) const;
 
 	/**
-	 * Sets a filter for a replicated object which will be used until the next call to SetFilter or SetConnectionFilter.
+	 * Sets a filter for a replicated object which will be used until the next call to SetFilter.
 	 * Filters are used prevent objects from being replicated to certain connections. An object that is filtered
 	 * out will cause the object to be destroyed on the remote side.
 	 * 
@@ -522,7 +522,6 @@ public:
 	 * the filter of the object is unspecified, it could be using a previous filter or use no filtering.
 	 * 
 	 * @see GetFilterHandle
-	 * @see SetConnectionFilter
 	 */
 	IRISCORE_API bool SetFilter(FNetRefHandle Handle, UE::Net::FNetObjectFilterHandle FilterHandle, FName FilterConfigProfile=NAME_None);
 
@@ -609,18 +608,6 @@ public:
 
 	/** Remove group from filtering system, will cancel effects of the group. */
 	IRISCORE_API void RemoveSubObjectFilter(FName GroupName);
-
-	/**
-	 * Set which connections the object is allowed to be replicated to. This will cancel the effect
-	 * of any previous SetFilter or SetConnectionFilter calls on the object.
-	 * It will also remove the object from any dynamic filters
-	 * @param Handle A valid handle to a replicated object.
-	 * @param Connections Set bits indicates the connection IDs that the object is allowed or not allowed to be replicated to depending on ReplicationStatus.
-	 * @param ReplicationStatus Whether the set bits in Connections indicate if the object is allowed or not allowed to be replicated to those connections.
-	 * @return true if the connection filter was properly set, false if not.
-	 * @see SetFilter
-	 */
-	IRISCORE_API bool SetConnectionFilter(FNetRefHandle Handle, const TBitArray<>& Connections, UE::Net::ENetFilterStatus ReplicationStatus);
 
 	/**
 	 * Enable or disable a replication condition for a single connection and do the inverse for all other connections. This will affect

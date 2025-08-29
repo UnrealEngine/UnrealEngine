@@ -173,7 +173,7 @@ static FIrisLogOnceTracker ReplicationFiltering_MootDependentObjectTracker;
 FReplicationFiltering::FReplicationFiltering()
 : bHasNewConnection(0)
 , bHasRemovedConnection(0)
-, bHasDirtyConnectionFilter(0)
+, bHasDirtyOwnerFilter(0)
 , bHasDirtyOwner(0)
 , bHasDynamicFilters(0)
 , bHasDirtyExclusionFilterGroup(0)
@@ -251,12 +251,11 @@ void FReplicationFiltering::SetNetObjectListsSize(FInternalNetRefIndex MaxIntern
 
 	// Increase NetBitArrays
 	{
-		ObjectsWithDirtyConnectionFilter.SetNumBits(MaxInternalIndex);
+		ObjectsWithDirtyOwnerFilter.SetNumBits(MaxInternalIndex);
 		ObjectsWithDirtyOwner.SetNumBits(MaxInternalIndex);
 		ObjectsWithOwnerFilter.SetNumBits(MaxInternalIndex);
 		ObjectsWithPerObjectInfo.SetNumBits(MaxInternalIndex);
 
-		AllConnectionFilteredObjects.SetNumBits(MaxInternalIndex);
 		DynamicFilterEnabledObjects.SetNumBits(MaxInternalIndex);
 		
 		ObjectsRequiringDynamicFilterUpdate.SetNumBits(MaxInternalIndex);
@@ -346,7 +345,7 @@ void FReplicationFiltering::Filter()
 
 	UpdateGroupInclusionFiltering();
 
-	UpdateOwnerAndConnectionFiltering();
+	UpdateOwnerFiltering();
 
 	UpdateSubObjectFilters();
 
@@ -416,7 +415,6 @@ void FReplicationFiltering::BuildAlwaysRelevantList(FNetBitArrayView OutAlwaysRe
 
 	// The different list of filtered objects
 	const uint32* const WithOwnerData = ObjectsWithOwnerFilter.GetDataChecked(MaxWords);
-	const uint32* const ConnectionFiltersData = AllConnectionFilteredObjects.GetDataChecked(MaxWords);
 	const uint32* const DynamicFilteredData = DynamicFilterEnabledObjects.GetDataChecked(MaxWords);
 
 	const FNetBitArrayView GroupFilteredOutView = Groups->GetGroupFilteredOutObjects();
@@ -427,7 +425,7 @@ void FReplicationFiltering::BuildAlwaysRelevantList(FNetBitArrayView OutAlwaysRe
 	for (uint32 WordIndex = 0; WordIndex < MaxWords; ++WordIndex)
 	{
 		// Build the list of always relevant objects, e.g. objects that have no filters
-		OutAlwaysRelevantListData[WordIndex] = ScopeListData[WordIndex] & ~(WithOwnerData[WordIndex] | ConnectionFiltersData[WordIndex] | DynamicFilteredData[WordIndex] | GroupFilteredOutData[WordIndex]);
+		OutAlwaysRelevantListData[WordIndex] = ScopeListData[WordIndex] & ~(WithOwnerData[WordIndex] | DynamicFilteredData[WordIndex] | GroupFilteredOutData[WordIndex]);
 	}
 }
 
@@ -458,8 +456,8 @@ void FReplicationFiltering::SetOwningConnection(FInternalNetRefIndex ObjectIndex
 		ObjectsWithDirtyOwner.SetBit(ObjectIndex);
 		if (HasOwnerFilter(ObjectIndex))
 		{
-			bHasDirtyConnectionFilter = 1;
-			ObjectsWithDirtyConnectionFilter.SetBit(ObjectIndex);
+			bHasDirtyOwnerFilter = 1;
+			ObjectsWithDirtyOwnerFilter.SetBit(ObjectIndex);
 		}
 	}
 }
@@ -502,10 +500,10 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 
 	auto ClearAndDirtyStaticFilter = [this](uint32 ObjIndex)
 	{
-		this->bHasDirtyConnectionFilter = 1;
+		this->bHasDirtyOwnerFilter = 1;
 
 		this->ObjectsWithOwnerFilter.ClearBit(ObjIndex);
-		this->ObjectsWithDirtyConnectionFilter.SetBit(ObjIndex);
+		this->ObjectsWithDirtyOwnerFilter.SetBit(ObjIndex);
 		this->FreePerObjectInfoForObject(ObjIndex);
 	};
 
@@ -585,54 +583,6 @@ bool FReplicationFiltering::IsUsingSpatialFilter(FInternalNetRefIndex ObjectInde
 	const FFilterInfo& FilterInfo = DynamicFilterInfos[DynamicFilterIndex];
 	const bool bIsUsingSpatialFilter = EnumHasAnyFlags(FilterInfo.Filter->GetFilterTraits(), ENetFilterTraits::Spatial);
 	return bIsUsingSpatialFilter;
-}
-
-bool FReplicationFiltering::SetConnectionFilter(FInternalNetRefIndex ObjectIndex, const FNetBitArrayView& ConnectionIndices, ENetFilterStatus ReplicationStatus)
-{
-	// If we have some sort of other filtering set then remove that. From now on we want to use connection filtering.
-	if (HasOwnerFilter(ObjectIndex))
-	{
-		ObjectsWithOwnerFilter.ClearBit(ObjectIndex);
-	}
-
-	const uint8 DynamicFilterIndex = ObjectIndexToDynamicFilterIndex[ObjectIndex];
-	if (DynamicFilterIndex != InvalidDynamicFilterIndex)
-	{
-		RemoveFromDynamicFilter(ObjectIndex, DynamicFilterIndex);
-	}
-
-	bHasDirtyConnectionFilter = 1;
-	ObjectsWithDirtyConnectionFilter.SetBit(ObjectIndex);
-
-	PerObjectInfoIndexType ObjectInfoIndex = ObjectIndexToPerObjectInfoIndex[ObjectIndex];
-	FPerObjectInfo* ObjectInfo = nullptr;
-	if (ObjectInfoIndex == 0)
-	{
-		ObjectInfo = AllocPerObjectInfoForObject(ObjectIndex);
-	}
-	else
-	{
-		ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
-	}
-
-	{
-		// The ConnectionIndices bit array does not necessarily have to have storage for the max amount of connections
-		const uint32 InWordCount = ConnectionIndices.GetNumWords();
-		const uint32 MaxWordCount = PerObjectInfoStorageCountForConnections;
-		const uint32 WordMask = (ReplicationStatus == ENetFilterStatus::Allow ? 0U : ~0U);
-		for (uint32 WordIt = 0, WordEndIt = FPlatformMath::Min(InWordCount, MaxWordCount); WordIt < WordEndIt; ++WordIt)
-		{
-			ObjectInfo->ConnectionIds[WordIt] = ConnectionIndices.GetWord(WordIt) ^ WordMask;
-		}
-
-		// Fill in connections that weren't passed in ConnectionIndices
-		for (uint32 WordIt = InWordCount; WordIt < MaxWordCount; ++WordIt)
-		{
-			ObjectInfo->ConnectionIds[WordIt] = WordMask;
-		}
-	}
-
-	return true;
 }
 
 FNetObjectFilterHandle FReplicationFiltering::GetFilterHandle(const FName FilterName) const
@@ -930,7 +880,7 @@ void FReplicationFiltering::UpdateObjectsInScope()
 	ModifiedWords.SetNumUninitialized(WordCountForObjectBitArrays);
 
 	uint32 ModifiedWordIndex = 0;
-	uint32* ObjectsWithDirtyConnectionFilterStorage = ObjectsWithDirtyConnectionFilter.GetDataChecked(WordCountForObjectBitArrays);
+	uint32* ObjectsWithDirtyOwnerFilterStorage = ObjectsWithDirtyOwnerFilter.GetDataChecked(WordCountForObjectBitArrays);
 	uint32* ObjectsWithDirtyOwnerStorage = ObjectsWithDirtyOwner.GetDataChecked(WordCountForObjectBitArrays);
 	const uint32* ObjectsInScopeStorage = ObjectsInScope.GetDataChecked(WordCountForObjectBitArrays);
 	uint32* FakePrevObjectsInScopeStorage = FakePrevObjectsInScope.GetDataChecked(WordCountForObjectBitArrays);
@@ -942,9 +892,9 @@ void FReplicationFiltering::UpdateObjectsInScope()
 		{
 			const uint32 ObjectsInScopeWord = ObjectsInScopeStorage[WordIt];
 			const uint32 PrevObjectsInScopeWord = PrevObjectsInScopeStorage[WordIt];
-			const uint32 ObjectsWithDirtyConnectionFilterWord = ObjectsWithDirtyConnectionFilterStorage[WordIt];
+			const uint32 ObjectsWithDirtyOwnerFilterWord = ObjectsWithDirtyOwnerFilterStorage[WordIt];
 			const uint32 ObjectsWithDirtyOwnerWord = ObjectsWithDirtyOwnerStorage[WordIt];
-			const uint32 SameFrameRemovedWord = ~(ObjectsInScopeWord | PrevObjectsInScopeWord) & (ObjectsWithDirtyConnectionFilterWord | ObjectsWithDirtyOwnerWord);
+			const uint32 SameFrameRemovedWord = ~(ObjectsInScopeWord | PrevObjectsInScopeWord) & (ObjectsWithDirtyOwnerFilterWord | ObjectsWithDirtyOwnerWord);
 
 			// Pretend that same frame removed objects existed in the previous frame.
 			FakePrevObjectsInScopeStorage[WordIt] = PrevObjectsInScopeWord | SameFrameRemovedWord;
@@ -975,7 +925,7 @@ void FReplicationFiltering::UpdateObjectsInScope()
 			const uint32 ExistingObjects = ObjectsInScopeStorage[WordIndex];
 
 			// Deleted objects can't be dirty and can't have filtering.
-			ObjectsWithDirtyConnectionFilterStorage[WordIndex] &= ExistingObjects;
+			ObjectsWithDirtyOwnerFilterStorage[WordIndex] &= ExistingObjects;
 			ObjectsWithOwnerFilterStorage[WordIndex] &= ExistingObjects;
 			ObjectsWithDirtyOwnerStorage[WordIndex] &= ExistingObjects;
 
@@ -1056,11 +1006,11 @@ void FReplicationFiltering::UpdateObjectsInScope()
 						ObjectsWithDirtyOwner.SetBit(ParentIndex);
 					}
 
-					if (HasOwnerFilter(ParentIndex) || HasConnectionFilter(ParentIndex))
+					if (HasOwnerFilter(ParentIndex))
 					{
-						bHasDirtyConnectionFilter = 1;
+						bHasDirtyOwnerFilter = 1;
 						// Updating the parent will update all subobjects.
-						ObjectsWithDirtyConnectionFilter.SetBit(ParentIndex);
+						ObjectsWithDirtyOwnerFilter.SetBit(ParentIndex);
 					}
 				}
 			}
@@ -1126,9 +1076,9 @@ uint32 FReplicationFiltering::GetOwningConnectionIfDirty(uint32 ObjectIndex) con
 	return ObjectIndexToOwningConnection[ObjectIndex];
 }
 
-void FReplicationFiltering::UpdateOwnerAndConnectionFiltering()
+void FReplicationFiltering::UpdateOwnerFiltering()
 {
-	if (!(bHasDirtyOwner || bHasDirtyConnectionFilter))
+	if (!(bHasDirtyOwner || bHasDirtyOwnerFilter))
 	{
 		return;
 	}
@@ -1158,14 +1108,9 @@ void FReplicationFiltering::UpdateOwnerAndConnectionFiltering()
 	const FNetBitArrayView CurrentFrameObjectsInScope = NetRefHandleManager->GetCurrentFrameScopableInternalIndices();
 
 	// Update filtering
-	if (bHasDirtyConnectionFilter)
+	if (bHasDirtyOwnerFilter)
 	{
-		IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateDirtyConnectionFilter);
-
-		ObjectsWithDirtyConnectionFilter.ForAllSetBits([this](uint32 DirtyObjectIndex)
-		{
-			AllConnectionFilteredObjects.SetBitValue(DirtyObjectIndex, HasConnectionFilter(DirtyObjectIndex));
-		});
+		IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateDirtyOwnerFilter);
 
 		auto UpdateConnectionScope = [this, &CurrentFrameObjectsInScope](uint32 ConnectionId)
 		{
@@ -1184,13 +1129,6 @@ void FReplicationFiltering::UpdateOwnerAndConnectionFiltering()
 						const uint32 OwningConnection = ObjectIndexToOwningConnection[ObjectIndex];
 						const bool bIsOwner = (ConnectionId == OwningConnection);
 						bObjectIsInScope = bIsOwner;
-					}
-					else if (HasConnectionFilter(ObjectIndex))
-					{
-						const PerObjectInfoIndexType ObjectInfoIndex = ObjectIndexToPerObjectInfoIndex[ObjectIndex];
-						const FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
-						const ENetFilterStatus ReplicationStatus = GetConnectionFilterStatus(*ObjectInfo, ConnectionId);
-						bObjectIsInScope = ReplicationStatus == ENetFilterStatus::Allow;
 					}
 
 					// Update scope for parent object.
@@ -1211,8 +1149,7 @@ void FReplicationFiltering::UpdateOwnerAndConnectionFiltering()
 					}
 				};
 
-				// Update the connection scope for dirty objects
-				ObjectsWithDirtyConnectionFilter.ForAllSetBits(MaskObject);
+				ObjectsWithDirtyOwnerFilter.ForAllSetBits(MaskObject);
 			}
 		};
 
@@ -1220,9 +1157,9 @@ void FReplicationFiltering::UpdateOwnerAndConnectionFiltering()
 	}
 	
 	// Clear out dirtiness
-	bHasDirtyConnectionFilter = 0;
+	bHasDirtyOwnerFilter = 0;
 	bHasDirtyOwner = 0;
-	ObjectsWithDirtyConnectionFilter.ClearAllBits();
+	ObjectsWithDirtyOwnerFilter.ClearAllBits();
 	ObjectsWithDirtyOwner.ClearAllBits();
 }
 
@@ -1846,12 +1783,6 @@ bool FReplicationFiltering::HasOwnerFilter(uint32 ObjectIndex) const
 {
 	const bool bHasOwnerFilter = ObjectsWithOwnerFilter.GetBit(ObjectIndex);
 	return bHasOwnerFilter;
-}
-
-bool FReplicationFiltering::HasConnectionFilter(uint32 ObjectIndex) const
-{
-	const bool bHasConnectionFilter = ObjectsWithPerObjectInfo.GetBit(ObjectIndex);
-	return bHasConnectionFilter;
 }
 
 FReplicationFiltering::PerObjectInfoIndexType FReplicationFiltering::AllocPerObjectInfo()
@@ -2788,15 +2719,6 @@ FString FReplicationFiltering::PrintFilterObjectInfo(FInternalNetRefIndex Object
 			const bool bIsOwner = (ConnectionId == OwningConnection);
 			
 			PrintBuilder.Appendf(TEXT("\r\t OwnerFilter to connectionId:%u | %s"), ConnectionId, bIsOwner?TEXT("relevant"):TEXT("not relevant"));
-		}
-		else if (HasConnectionFilter(ObjectIndex))
-		{
-			const PerObjectInfoIndexType ObjectInfoIndex = ObjectIndexToPerObjectInfoIndex[ObjectIndex];
-			const FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
-
-			ENetFilterStatus FilterStatus = GetConnectionFilterStatus(*ObjectInfo, ConnectionId);
-
-			PrintBuilder.Appendf(TEXT("\r\t ConnectionFilter to connectionId:%u | %s"), ConnectionId, LexToString(FilterStatus));
 		}
 
 		const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];

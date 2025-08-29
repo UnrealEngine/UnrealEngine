@@ -1679,57 +1679,6 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestSubobjectConditionOnSubo
 	UE_NET_ASSERT_EQ(ClientSubObject1->ConnectionFilteredComponents[0]->SkipOwnerA, ServerSubObject1->ConnectionFilteredComponents[0]->SkipOwnerA);
 }
 
-// Test sending attachment to connection filtered object and tear it off
-UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestTearOffOfConnectionFilteredObject)
-{
-	// Add clients
-	FReplicationSystemTestClient* ClientArray[] = {CreateClient(), CreateClient()};
-	TStrongObjectPtr<UMockNetObjectAttachmentHandler> ClientMockNetObjectAttachmentHandlers[UE_ARRAY_COUNT(ClientArray)];
-	for (FReplicationSystemTestClient*& Client : ClientArray)
-	{
-		RegisterNetBlobHandlers(Client);
-		ClientMockNetObjectAttachmentHandlers[&Client - ClientArray] = ClientMockNetObjectAttachmentHandler;
-	}
-
-	// Setup case where we have a new object for which we have an attachment which should execute a tearoff after we have confirmed creation
-	UReplicatedTestObject* ServerObject = Server->CreateObject();
-
-	// Apply connection filter
-	TBitArray<> AllowedConnections;
-	AllowedConnections.Init(false, Clients[0]->ConnectionIdOnServer + 1);
-	AllowedConnections[Clients[0]->ConnectionIdOnServer] = true;
-	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, AllowedConnections, ENetFilterStatus::Allow);
-
-	// Send update
-	Server->UpdateAndSend({ClientArray}, DeliverPacket);
-
-	// Create attachment
-	{
-		constexpr uint32 PayloadBitCount = 24;
-		const TRefCountPtr<FNetObjectAttachment>& Attachment = MockNetObjectAttachmentHandler->CreateReliableNetObjectAttachment(PayloadBitCount);
-		FNetObjectReference AttachmentTarget = FObjectReferenceCache::MakeNetObjectReference(ServerObject->NetRefHandle);
-		for (FReplicationSystemTestClient* Client : ClientArray)
-		{
-			Server->GetReplicationSystem()->QueueNetObjectAttachment(Client->ConnectionIdOnServer, AttachmentTarget, Attachment);
-		}
-	}
-
-	// Request tearoff
-	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
-
-	// Update once and fail sending to cause torn off object to no longer be in scope
-	Server->UpdateAndSend({ClientArray}, DoNotDeliverPacket);
-
-	// Deliver a packet, this should flush the object and deliver the attachment to the allowed connection
-	Server->UpdateAndSend({ClientArray}, DeliverPacket);
-
-	// Verify that the attachment has been received on the allowed connection
-	UE_NET_ASSERT_EQ(ClientMockNetObjectAttachmentHandlers[0]->GetFunctionCallCounts().OnNetBlobReceived, 1U);
-
-	// Verify that the attachment was not received on the disallowed connection
-	UE_NET_ASSERT_EQ(ClientMockNetObjectAttachmentHandlers[1]->GetFunctionCallCounts().OnNetBlobReceived, 0U);
-}
-
 // Test sending attachment to owner filtered object and tear it off
 UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestTearOffOfOwnerFilteredObject)
 {

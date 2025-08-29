@@ -1509,29 +1509,6 @@ FName UReplicationSystem::GetFilterName(UE::Net::FNetObjectFilterHandle Filter) 
 	return Impl->ReplicationSystemInternal.GetFiltering().GetFilterName(Filter);
 }
 
-bool UReplicationSystem::SetConnectionFilter(FNetRefHandle Handle, const TBitArray<>& Connections, UE::Net::ENetFilterStatus ReplicationStatus)
-{
-	using namespace UE::Net;
-	using namespace UE::Net::Private;
-
-	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
-	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
-
-	if (Impl->ReplicationSystemInternal.AreFilterChangesBlocked())
-	{
-		ensureMsgf(false, TEXT("Setting filter conditions is not yet supported during this operation. Filter condition on %s (%s) failed."), *GetNameSafe(NetRefHandleManager.GetReplicatedObjectInstance(ObjectInternalIndex)), *Handle.ToString());
-		return false;
-	}
-
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
-	{
-		return false;
-	}
-
-	FReplicationFiltering& Filtering = Impl->ReplicationSystemInternal.GetFiltering();
-	return Filtering.SetConnectionFilter(ObjectInternalIndex, MakeNetBitArrayView(Connections.GetData(), Connections.Num()), ReplicationStatus);
-}
-
 UE::Net::FNetObjectGroupHandle UReplicationSystem::GetOrCreateSubObjectFilter(FName GroupName)
 {
 	using namespace UE::Net;

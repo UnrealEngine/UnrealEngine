@@ -102,9 +102,6 @@ public:
 	 */
 	bool IsUsingSpatialFilter(FInternalNetRefIndex ObjectIndex) const;
 
-	// Set whether an object is allowed to be replicated to certain connections or not.
-	bool SetConnectionFilter(FInternalNetRefIndex ObjectIndex, const FNetBitArrayView& ConnectionIndices, ENetFilterStatus ReplicationStatus);
-
 	FNetObjectFilterHandle GetFilterHandle(const FName FilterName) const;
 	UNetObjectFilter* GetFilter(const FName FilterName) const;
 
@@ -222,7 +219,7 @@ private:
 	void InitNewConnections();
 	void ResetRemovedConnections();
 	void UpdateObjectsInScope();
-	void UpdateOwnerAndConnectionFiltering();
+	void UpdateOwnerFiltering();
 	void UpdateGroupExclusionFiltering();
 	void UpdateGroupInclusionFiltering();
 	void UpdateSubObjectFilters();
@@ -248,7 +245,6 @@ private:
 	// Helper to update and reset group inclusion filter effects if objects are removed from a filter or after a filter status change, returns true if the group filter was changed
 	bool ClearGroupInclusionFilterEffectsForObject(uint32 ObjectIndex, uint32 ConnectionId);
 	bool HasOwnerFilter(uint32 ObjectIndex) const;
-	bool HasConnectionFilter(uint32 ObjectIndex) const;
 
 	PerObjectInfoIndexType AllocPerObjectInfo();
 	void FreePerObjectInfo(PerObjectInfoIndexType Index);
@@ -349,7 +345,7 @@ private:
 	uint32 WordCountForObjectBitArrays = 0;
 
 	// Filter specifics
-	FNetBitArray ObjectsWithDirtyConnectionFilter;
+	FNetBitArray ObjectsWithDirtyOwnerFilter;
 	FNetBitArray ObjectsWithDirtyOwner;
 
 	FNetBitArray ObjectsWithOwnerFilter;
@@ -412,7 +408,7 @@ private:
 
 	uint32 bHasNewConnection : 1;
 	uint32 bHasRemovedConnection : 1;
-	uint32 bHasDirtyConnectionFilter: 1;
+	uint32 bHasDirtyOwnerFilter: 1;
 	uint32 bHasDirtyOwner : 1;
 	uint32 bHasDynamicFilters : 1;
 	uint32 bHasDirtyExclusionFilterGroup : 1;
