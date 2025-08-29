@@ -18,12 +18,14 @@ UTaggedAssetBrowserConfiguration::UTaggedAssetBrowserConfiguration()
 		UTaggedAssetBrowserFilter_UserAssetTag::StaticClass(),
 		UTaggedAssetBrowserFilter_UserAssetTagCollection::StaticClass(),
 		UTaggedAssetBrowserFilter_Recent::StaticClass(),
-		UTaggedAssetBrowserFilter_Directories::StaticClass()
+		UTaggedAssetBrowserFilter_Directories::StaticClass(),
+		UTaggedAssetBrowserFilter_Class::StaticClass()
 	};
 	StandaloneData.ExtensionFilterClasses = {
 		UTaggedAssetBrowserFilter_UserAssetTag::StaticClass(),
 		UTaggedAssetBrowserFilter_UserAssetTagCollection::StaticClass(),
 		UTaggedAssetBrowserFilter_Directories::StaticClass(),
+		UTaggedAssetBrowserFilter_Class::StaticClass()
 	};
 }
 

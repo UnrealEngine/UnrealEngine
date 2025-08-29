@@ -252,4 +252,15 @@ FSlateIcon UTaggedAssetBrowserFilter_Directories::GetIcon() const
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderClosed");
 }
 
+void UTaggedAssetBrowserFilter_Class::ModifyARFilterInternal(FARFilter& Filter) const
+{
+	for(UClass* Class : Classes)
+	{
+		if(Class)
+		{
+			Filter.ClassPaths.Add(Class->GetClassPathName());
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

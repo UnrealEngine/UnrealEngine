@@ -149,3 +149,17 @@ public:
 	UPROPERTY(EditAnywhere, Category="Filter", meta=(ContentDir))
 	TArray<FDirectoryPath> DirectoryPaths;
 };
+
+/** Filter for assets based on class. */
+UCLASS(DisplayName="Classes")
+class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_Class : public UTaggedAssetBrowserFilterBase
+{
+	GENERATED_BODY()
+public:
+	UTaggedAssetBrowserFilter_Class() = default;
+	
+	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
+
+	UPROPERTY(EditAnywhere, Category="Filter")
+	TArray<TObjectPtr<UClass>> Classes;
+};
