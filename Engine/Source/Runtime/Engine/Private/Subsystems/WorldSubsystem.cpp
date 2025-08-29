@@ -75,11 +75,11 @@ void UWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UWorldSubsystem::EnsureHasCalledPostInitialize() const
 {
-	ensureAlwaysMsgf(bHasCalledPostInitialize, TEXT("PostInitialize has not been called for subsystem %s"), *GetClass()->GetName());
+	ensureAlwaysMsgf(bHasCalledPostInitialize, TEXT("PostInitialize has not been called for subsystem %s, check for missing Super::PostInitialize call."), *GetClass()->GetName());
 }
 void UWorldSubsystem::EnsureHasCalledBeginPlay() const
 {
-	ensureAlwaysMsgf(bHasCalledBeginPlay, TEXT("OnWorldBeginPlay has not been called for subsystem %s"), *GetClass()->GetName());
+	ensureAlwaysMsgf(bHasCalledBeginPlay, TEXT("OnWorldBeginPlay has not been called for subsystem %s, check for missing Super::OnWorldBeginPlay call."), *GetClass()->GetName());
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
