@@ -73,6 +73,7 @@ void UNiagaraHierarchyEventHandler::Initialize(const FNiagaraEventScriptProperti
 {
 	FHierarchyElementIdentity EventHandlerIdentity;
 	EventHandlerIdentity.Guids.Add(EventHandler.Script->GetUsageId());
+	EventHandlerIdentity.Guids.Add(EventHandler.SourceEmitterID);
 	SetIdentity(EventHandlerIdentity);
 }
 
