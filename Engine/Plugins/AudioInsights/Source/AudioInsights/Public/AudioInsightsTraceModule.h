@@ -53,13 +53,14 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void ExecuteConsoleCommand(const FString& InCommandStr) const override;
 
+		UE_API virtual void SaveTraceSnapshot();
+
 #if !WITH_EDITOR
 		UE_API virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
 		UE_API virtual void RequestChannelUpdate() override;
 		UE_API virtual void ResetTicker() override;
 		UE_API virtual bool TraceControllerIsAvailable() const override;
 #else
-		UE_API virtual void SaveTraceSnapshot() override;
 		virtual bool IsAudioInsightsTrace() const override { return bIsAudioInsightsTrace; }
 #endif // !WITH_EDITOR
 
@@ -81,6 +82,7 @@ namespace UE::Audio::Insights
 		UE_API const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
 		UE_API bool GetAudioTracesAreEnabled() const;
 		UE_API void SendDiscoveryRequestToTraceController() const;
+		UE_API void OnSessionsUpdated();
 
 		UE_API bool Tick(float DeltaTime);
 #else

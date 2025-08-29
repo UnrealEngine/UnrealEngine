@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsTraceModule.h"
 
+#include "AudioInsightsLog.h"
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "CoreGlobals.h"
@@ -9,14 +10,11 @@
 #include "ISessionServicesModule.h"
 #include "Misc/App.h"
 #include "Providers/VirtualLoopTraceProvider.h"
+#include "SocketSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Trace.h"
 #include "TraceServices/Model/Channel.h"
 #include "TraceServices/Model/Diagnostics.h"
-
-#if WITH_EDITOR
-#include "AudioInsightsLog.h"
-#endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -44,6 +42,14 @@ namespace UE::Audio::Insights
 	{
 #if WITH_EDITOR
 		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FTraceModule::OnTraceStopped);
+#else
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+
+		const TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+		if (SessionManager.IsValid())
+		{
+			SessionManager->OnSessionsUpdated().AddRaw(this, &FTraceModule::OnSessionsUpdated);
+		}
 #endif // WITH_EDITOR
 	}
 
@@ -51,6 +57,17 @@ namespace UE::Audio::Insights
 	{
 #if WITH_EDITOR
 		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
+#else
+		if (FModuleManager::Get().IsModuleLoaded("SessionServices"))
+		{
+			ISessionServicesModule& SessionServicesModule = FModuleManager::GetModuleChecked<ISessionServicesModule>("SessionServices");
+
+			const TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+			if (SessionManager.IsValid())
+			{
+				SessionManager->OnSessionsUpdated().RemoveAll(this);
+			}
+		}
 #endif // WITH_EDITOR
 	}
 
@@ -364,37 +381,6 @@ namespace UE::Audio::Insights
 
 		bTraceAnalysisHasStarted = false;
 	}
-
-	void FTraceModule::SaveTraceSnapshot()
-	{
-		bool bSnapshotSaved = false;
-
-		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-
-		if (const UE::Trace::FStoreClient* StoreClient = UnrealInsightsModule.GetStoreClient())
-		{
-			if (const UE::Trace::FStoreClient::FStatus* Status = StoreClient->GetStatus())
-			{
-				const FString TraceStorePath = FString(Status->GetStoreDir());
-				FString SnapshotFileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AudioInsights.utrace"));
-
-				FString SnapshotFilePath = FPaths::Combine(TraceStorePath, SnapshotFileName);
-				FPaths::NormalizeFilename(SnapshotFilePath);
-
-				bSnapshotSaved = FTraceAuxiliary::WriteSnapshot(*SnapshotFilePath);
-
-				if (bSnapshotSaved)
-				{
-					UE_LOG(LogAudioInsights, Log, TEXT("Audio Insights snapshot has been saved in %s"), *SnapshotFilePath);
-				}
-			}
-		}
-
-		if (!bSnapshotSaved)
-		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot"));
-		}
-	}
 #endif // WITH_EDITOR
 
 	void FTraceModule::OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels)
@@ -480,6 +466,35 @@ namespace UE::Audio::Insights
 
 		return TraceController->HasAvailableInstance(InstanceID);
 	}
+
+	void FTraceModule::OnSessionsUpdated()
+	{
+		if (!InstanceID.IsValid())
+		{
+			const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+			TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = UnrealInsightsModule.GetAnalysisSession();
+			if (AnalysisSession.IsValid())
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession.Get());
+
+				const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*AnalysisSession.Get());
+				if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+				{
+					InstanceID = DiagnosticsProvider->GetSessionInfo().InstanceId;
+				}
+			}
+		}
+
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+
+		const TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (TraceController.IsValid() && !TraceController->HasAvailableInstance(InstanceID))
+		{
+			TraceController->SendDiscoveryRequest();
+			TraceController->SendStatusUpdateRequest();
+		}
+	}
 #endif // !WITH_EDITOR
 
 	void FTraceModule::ExecuteConsoleCommand(const FString& InCommandStr)const 
@@ -506,6 +521,79 @@ namespace UE::Audio::Insights
 				}
 			}
 		}
+	}
+	
+	void FTraceModule::SaveTraceSnapshot()
+	{
+		auto GetSnapshotFilePath = []()
+		{
+			auto GetTraceHostAddress = []() -> FString
+			{
+				TSharedPtr<FInternetAddr> RecorderAddress;
+				
+				if (ISocketSubsystem* Sockets = ISocketSubsystem::Get())
+				{
+					bool bCanBindAll = false;
+					RecorderAddress = Sockets->GetLocalHostAddr(*GLog, bCanBindAll);
+				}
+				
+				if (RecorderAddress.IsValid())
+				{
+					constexpr bool bAppendPort = false;
+					return RecorderAddress->ToString(bAppendPort);
+				}
+				
+				return "127.0.0.1";
+			};
+			
+			if (const UE::Trace::FStoreClient* StoreClient = UE::Trace::FStoreClient::Connect(*GetTraceHostAddress()))
+			{
+				if (const UE::Trace::FStoreClient::FStatus* StoreClientStatus = StoreClient->GetStatus())
+				{
+					const FString TraceStorePath = FString(StoreClientStatus->GetStoreDir());
+					FString SnapshotFileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AudioInsights.utrace"));
+					
+					FString SnapshotFilePath = FPaths::Combine(TraceStorePath, SnapshotFileName);
+					FPaths::NormalizeFilename(SnapshotFilePath);
+					
+					return SnapshotFilePath;
+				}
+			}
+
+			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to connect to the Trace Store Client when trying to save a snapshot, returning an empty snapshot path."));
+
+			return FString();
+		};
+
+		const FString SnapshotFilePath = GetSnapshotFilePath();
+		if (SnapshotFilePath.IsEmpty())
+		{
+			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. Snapshot path is empty."));
+			return;
+		}
+
+#if WITH_EDITOR
+		const bool bWriteSnapshotSuccess = FTraceAuxiliary::WriteSnapshot(*SnapshotFilePath);
+		if (!bWriteSnapshotSuccess)
+		{
+			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot in %s"), *SnapshotFilePath);
+		}
+#else
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+			
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (TraceController.IsValid())
+		{
+			TraceController->WithInstance(InstanceID, [SnapshotFilePath](const FTraceStatus& Status, ITraceControllerCommands& Commands)
+			{
+				Commands.SnapshotFile(SnapshotFilePath);
+			});
+		}
+		else
+		{
+			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. TraceController is invalid."));
+		}
+#endif // WITH_EDITOR
 	}
 
 	void FTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)

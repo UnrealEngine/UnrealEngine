@@ -32,6 +32,7 @@ public class AudioInsights : ModuleRules
 				"SessionServices",
 				"Slate",
 				"SlateCore",
+				"Sockets",
 				"TraceAnalysis",
 				"TraceLog",
 				"ToolMenus",

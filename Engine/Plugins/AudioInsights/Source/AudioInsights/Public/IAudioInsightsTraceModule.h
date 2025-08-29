@@ -29,6 +29,8 @@ public:
 
 	virtual void ExecuteConsoleCommand(const FString& InCommandStr) const = 0;
 
+	virtual void SaveTraceSnapshot() = 0;
+
 #if !WITH_EDITOR
 	virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) = 0;
 	virtual void RequestChannelUpdate() = 0;
@@ -36,6 +38,5 @@ public:
 	virtual bool TraceControllerIsAvailable() const = 0;
 #else
 	virtual bool IsAudioInsightsTrace() const = 0;
-	virtual void SaveTraceSnapshot() = 0;
 #endif // !WITH_EDITOR
 };
