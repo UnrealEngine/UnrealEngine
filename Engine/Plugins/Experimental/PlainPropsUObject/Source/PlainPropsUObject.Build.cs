@@ -23,7 +23,6 @@ public class PlainPropsUObject : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"UnrealEd", 		// for GEditor->SavePackage
 					"JsonUtilities", 	// for FJsonObjectConverter::UStructToJsonObjectString
 				}
 			);
