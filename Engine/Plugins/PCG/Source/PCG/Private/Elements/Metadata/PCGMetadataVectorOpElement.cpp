@@ -356,6 +356,14 @@ bool UPCGMetadataVectorSettings::IsPinDefaultValueEnabled(const FName PinLabel) 
 	return Super::IsPinDefaultValueEnabled(PinLabel);
 }
 
+EPCGMetadataTypes UPCGMetadataVectorSettings::GetPinInitialDefaultValueType(const FName PinLabel) const
+{
+	// Only the angle pin on Rotate Around Axis should be double, otherwise vector.
+	return Operation == EPCGMetadataVectorOperation::RotateAroundAxis && PinLabel == PCGMetadataVectorConstants::AngleLabel
+		? EPCGMetadataTypes::Double
+		: EPCGMetadataTypes::Vector;
+}
+
 FPCGElementPtr UPCGMetadataVectorSettings::CreateElement() const
 {
 	return MakeShared<FPCGMetadataVectorElement>();
