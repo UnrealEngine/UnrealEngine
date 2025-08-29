@@ -276,7 +276,7 @@ namespace Jupiter.Implementation
 					}
 					catch (BlobNotFoundException)
 					{
-						_logger.LogError("{Name} Failed to replicate {@Op} in {Namespace} because blob was not present in remote store. Skipping.", _name, @event, Info.NamespaceToReplicate);
+						_logger.LogWarning("{Name} Failed to replicate {@Op} in {Namespace} because blob was not present in remote store. Skipping.", _name, @event, Info.NamespaceToReplicate);
 					}
 				});
 
@@ -486,7 +486,7 @@ namespace Jupiter.Implementation
 
 			if (blobResponse.StatusCode == HttpStatusCode.NotFound)
 			{
-				_logger.LogError("Failed to replicate {Blob} in {Namespace} due to it not existing.", blob, ns);
+				_logger.LogWarning("Failed to replicate {Blob} in {Namespace} due to it not existing.", blob, ns);
 				return false;
 			}
 
