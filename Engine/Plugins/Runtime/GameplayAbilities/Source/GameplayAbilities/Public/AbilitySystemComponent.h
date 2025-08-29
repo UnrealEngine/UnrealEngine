@@ -21,7 +21,6 @@
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/GameplayAbility.h"
 #include "AbilitySystemReplicationProxyInterface.h"
-#include "Iris/IrisConfig.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "AbilitySystemComponent.generated.h"
 
@@ -615,15 +614,6 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Forcibly sets the number of instances of a given tag */
 	inline void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
 	{
-		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-		if (OwnerActor->HasAuthority())
-		{
-			if (TagRepState > EGameplayTagReplicationState::TagOnly)
-			{
-				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, NewCount);
-			}
-		}
-		
 		if (GameplayTagCountContainer.SetTagCount(Tag, NewCount, TagRepState))
 		{
 			OnTagUpdated(Tag, NewCount > 0);
