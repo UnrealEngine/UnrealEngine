@@ -3,8 +3,8 @@
 #if WITH_EDITOR
 
 #include "AudioDrivenAnimationCustomizations.h"
-
 #include "AudioDrivenAnimationConfig.h"
+#include "SEnumGroupsWidget.h"
 
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
@@ -29,7 +29,70 @@ void FAudioSolveOverridesPropertyTypeCustomization::CustomizeChildren(TSharedRef
 		GET_MEMBER_NAME_CHECKED(FAudioDrivenAnimationSolveOverrides, Mood)
 	).ToSharedRef();
 
-	StructBuilder.AddProperty(MoodPropertyHandle);
+	using MoodGroup = SEnumGroupsWidget<EAudioDrivenAnimationMood>::EnumGroup;
+
+	MoodGroup AutoDetect {FText::FromString("Auto Detect"), {
+		EAudioDrivenAnimationMood::AutoDetect
+	}};
+	MoodGroup Neutral {FText::FromString("Neutral"), {
+		EAudioDrivenAnimationMood::Neutral
+	}};
+	MoodGroup Happiness {FText::FromString("Happy"), {
+		EAudioDrivenAnimationMood::Happiness,
+		EAudioDrivenAnimationMood::Calm,
+		EAudioDrivenAnimationMood::Confidence,
+		EAudioDrivenAnimationMood::Excitement,
+		EAudioDrivenAnimationMood::Playfulness,
+		EAudioDrivenAnimationMood::Love
+	}};
+	MoodGroup Sadness {FText::FromString("Sad"), {
+		EAudioDrivenAnimationMood::Sadness,
+		EAudioDrivenAnimationMood::Boredom,
+		EAudioDrivenAnimationMood::Embarrassment,
+		EAudioDrivenAnimationMood::Empathy,
+		EAudioDrivenAnimationMood::Regret,
+		EAudioDrivenAnimationMood::Sulking		
+	}};
+	MoodGroup Disgust {FText::FromString("Disgust"), {
+		EAudioDrivenAnimationMood::Disgust,
+		EAudioDrivenAnimationMood::Contempt
+	}};
+	MoodGroup Anger {FText::FromString("Anger"), {
+		EAudioDrivenAnimationMood::Anger},
+		true
+	};
+	MoodGroup Surprise {FText::FromString("Surprise"), {
+		EAudioDrivenAnimationMood::Surprise,
+		EAudioDrivenAnimationMood::Envy,
+	}};
+	MoodGroup Fear {FText::FromString("Fear"), {
+		EAudioDrivenAnimationMood::Fear,
+		EAudioDrivenAnimationMood::Concern,
+		EAudioDrivenAnimationMood::Confusion
+	}};
+	
+	TArray<MoodGroup> EnumGroups = {AutoDetect, Neutral, Happiness, Sadness, Anger, Surprise, Fear};
+
+	EAudioDrivenAnimationMood InitialMood = EAudioDrivenAnimationMood::AutoDetect;
+	uint8 MoodPropertyValue;
+	if (const FPropertyAccess::Result Result = MoodPropertyHandle->GetValue(MoodPropertyValue); Result == FPropertyAccess::Success)
+	{
+		InitialMood = static_cast<EAudioDrivenAnimationMood>(MoodPropertyValue);
+	}
+	
+	StructBuilder.AddProperty(MoodPropertyHandle)
+	.CustomWidget()
+	.NameContent()[MoodPropertyHandle->CreatePropertyNameWidget()]
+	.ValueContent()
+	[
+		SNew(SEnumGroupsWidget<EAudioDrivenAnimationMood>)
+		.InitiallySelectedItem(InitialMood)
+		.EnumGroups(EnumGroups)
+		.OnSelectionChanged_Lambda([MoodPropertyHandle](EAudioDrivenAnimationMood SelectedMood)
+		{
+			MoodPropertyHandle->SetValue(static_cast<uint8>(SelectedMood));
+		})
+	];
 
 	TSharedRef<IPropertyHandle> MoodIntensityPropertyHandle = StructPropertyHandle->GetChildHandle(
 		GET_MEMBER_NAME_CHECKED(FAudioDrivenAnimationSolveOverrides, MoodIntensity)

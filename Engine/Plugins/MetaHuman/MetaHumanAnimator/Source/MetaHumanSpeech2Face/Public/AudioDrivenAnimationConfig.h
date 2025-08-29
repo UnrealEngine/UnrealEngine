@@ -34,29 +34,29 @@ enum class EAudioDrivenAnimationOutputControls : uint8
 UENUM(BlueprintType)
 enum class EAudioDrivenAnimationMood : uint8
 {
-	AutoDetect      = 255, // Auto-detect
+	AutoDetect      = 255 UMETA(DisplayName = "Auto Detect"),
 
-	Neutral         = 0,
-	Happiness       = 1,
-	Sadness         = 2,
-	Disgust         = 3,
-	Anger           = 4,
-	Surprise        = 5,
-	Fear            = 6,
-	Love            = 7,
-	Calm            = 8,
-	Embarrassment   = 9,
-	Confidence      = 10,
-	Envy            = 11,
-	Empathy         = 12,
-	Regret          = 13,
-	Excitement      = 14,
-	Boredom         = 15,
-	Contempt        = 16,
-	Playfulness     = 17,
-	Sulking         = 18,
-	Confusion       = 19,
-	Concern         = 20
+	Neutral         = 0 UMETA(DisplayName = "Neutral"),
+	Happiness       = 1 UMETA(DisplayName = "Happy"),
+	Sadness         = 2 UMETA(DisplayName = "Sad"),
+	Disgust         = 3 UMETA(DisplayName = "Disgust"),
+	Anger           = 4 UMETA(DisplayName = "Anger"),
+	Surprise        = 5 UMETA(DisplayName = "Surprise"),
+	Fear            = 6 UMETA(DisplayName = "Fear"),
+	Love            = 7 UMETA(DisplayName = "Love"),
+	Calm            = 8 UMETA(DisplayName = "Calm"),
+	Embarrassment   = 9 UMETA(DisplayName = "Embarrassed"),
+	Confidence      = 10 UMETA(DisplayName = "Confident"),
+	Envy            = 11 UMETA(DisplayName = "Envy"),
+	Empathy         = 12 UMETA(DisplayName = "Empathy"),
+	Regret          = 13 UMETA(DisplayName = "Regret"),
+	Excitement      = 14 UMETA(DisplayName = "Excited"),
+	Boredom         = 15 UMETA(DisplayName = "Bored"),
+	Contempt        = 16 UMETA(DisplayName = "Contempt"),
+	Playfulness     = 17 UMETA(DisplayName = "Playful"),
+	Sulking         = 18 UMETA(DisplayName = "Sulking"),
+	Confusion       = 19 UMETA(DisplayName = "Confused"),
+	Concern         = 20 UMETA(DisplayName = "Concerned")
 };
 
 USTRUCT(BlueprintType)
