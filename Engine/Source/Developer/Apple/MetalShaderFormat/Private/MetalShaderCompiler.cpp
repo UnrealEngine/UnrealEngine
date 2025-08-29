@@ -1361,8 +1361,8 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
             // Number of air per batch (limited by PlatformProcessLimits::MaxArgvParameters).
             static constexpr int32 NumArgcPerBatch = 96;
     
-            TArray<FString> AirPackArgsBatches;
-            FString AirPackArgs;
+            TArray<FString> MetalPackArgsBatches;
+            FString MetalPackArgs;
             uint32 CurPackArgsArgc = 0;
     
             uint32 Index = 0;
@@ -1377,21 +1377,21 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 
                 FString SourceFilePath = FString::Printf(TEXT("\"%s/%s\""), *FullyQualifiedWorkingDir, *FileName);
 
-                AirPackArgs += FString::Printf(TEXT("%s "), *SourceFilePath);
+				MetalPackArgs += FString::Printf(TEXT("%s "), *SourceFilePath);
                 CurPackArgsArgc++;
 
                 if (CurPackArgsArgc > NumArgcPerBatch)
                 {
-                    AirPackArgsBatches.Add(AirPackArgs);
-                    AirPackArgs.Empty(); // TODO: Might switch to SetNum(0); as Empty() implicitly reallocs (IIRC)
+					MetalPackArgsBatches.Add(MetalPackArgs);
+					MetalPackArgs.Empty(); // TODO: Might switch to SetNum(0); as Empty() implicitly reallocs (IIRC)
                     CurPackArgsArgc = 0;
                 }
             }
 
             // Add pending batch to the list.
-            if (AirPackArgs.Len() > 0)
+            if (MetalPackArgs.Len() > 0)
             {
-                AirPackArgsBatches.Add(AirPackArgs);
+				MetalPackArgsBatches.Add(MetalPackArgs);
             }
             bArchiveFileValid = (Shaders.Num() > 0);
 
@@ -1399,28 +1399,28 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
                 // handle compile error
                 if (ReturnCode == 0 && bArchiveFileValid)
                 {
-                    // AirPack each batch.
+                    // MetalPack each batch.
                     FString BatchMergeArgs;
-                    for (int32 BatchIdx = 0; BatchIdx < AirPackArgsBatches.Num(); BatchIdx++)
+                    for (int32 BatchIdx = 0; BatchIdx < MetalPackArgsBatches.Num(); BatchIdx++)
                     {
-                        FString BatchOutputFile = FString::Printf(TEXT("AirPackBatch_%d_"), BatchIdx);
+                        FString BatchOutputFile = FString::Printf(TEXT("MetalPackBatch_%d_"), BatchIdx);
                         FString BatchOutputPath = FPaths::CreateTempFilename(*FullyQualifiedWorkingDir, *BatchOutputFile);
 
                         BatchMergeArgs += FString::Printf(TEXT("\"%s\" "), *BatchOutputPath);
 
-                        UE_LOG(LogMetalShaderCompiler, Display, TEXT("[%d/%d] %s"), (BatchIdx + 1), AirPackArgsBatches.Num(), *BatchOutputPath);
+                        UE_LOG(LogMetalShaderCompiler, Display, TEXT("[%d/%d] %s"), (BatchIdx + 1), MetalPackArgsBatches.Num(), *BatchOutputPath);
 
-                        FString AirPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections internal %s -o \"%s\""), *AirPackArgsBatches[BatchIdx], *BatchOutputPath);
+                        FString MetalPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections internal %s -o \"%s\""), *MetalPackArgsBatches[BatchIdx], *BatchOutputPath);
                         ReturnCode = 0;
                         Results.Empty();
                         Errors.Empty();
 
-                        bool bSuccess = Toolchain->ExecAirPack(SDK, *AirPackParams, &ReturnCode, &Results, &Errors);
+                        bool bSuccess = Toolchain->ExecMetalPack(SDK, *MetalPackParams, &ReturnCode, &Results, &Errors);
 
                         // handle compile error
                         if (!bSuccess || ReturnCode != 0)
                         {
-                            UE_LOG(LogShaders, Error, TEXT("Archiving failed: air-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+                            UE_LOG(LogShaders, Error, TEXT("Archiving failed: metal-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
                         }
                     }
 
@@ -1434,12 +1434,12 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
                         UE_LOG(LogMetalShaderCompiler, Warning, TEXT("Archiving warning: target metallib already exists and will be overwritten: %s"), *LocalMetalLibPath);
                     }
 
-                    FString AirPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections internal %s -o \"%s\""), *BatchMergeArgs, *LocalMetalLibPath);
+                    FString MetalPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections internal %s -o \"%s\""), *BatchMergeArgs, *LocalMetalLibPath);
                     ReturnCode = 0;
                     Results.Empty();
                     Errors.Empty();
 
-                    bool bSuccess = Toolchain->ExecAirPack(SDK, *AirPackParams, &ReturnCode, &Results, &Errors);
+                    bool bSuccess = Toolchain->ExecMetalPack(SDK, *MetalPackParams, &ReturnCode, &Results, &Errors);
 
                     // handle compile error
                     if (bSuccess && ReturnCode == 0)
@@ -1455,12 +1455,12 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
                     }
                     else
                     {
-                        UE_LOG(LogShaders, Error, TEXT("Archiving failed: air-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+                        UE_LOG(LogShaders, Error, TEXT("Archiving failed: metal-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
                     }
                 }
                 else
                 {
-                    UE_LOG(LogShaders, Error, TEXT("Archiving failed: no valid input for air-pack."));
+                    UE_LOG(LogShaders, Error, TEXT("Archiving failed: no valid input for metal-pack."));
                 }
             }
         }

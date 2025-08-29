@@ -79,8 +79,8 @@ public:
 	bool ExecMetalLib(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
 	// Executes metal-ar for 'SDK' on the local or remote machine, depending on configuration
 	bool ExecMetalAr(EAppleSDKType SDK, const TCHAR* ScriptFile, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
-	// Executes air-pack for 'SDK' on the local or remote machine, depending on configuration
-    bool ExecAirPack(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
+	// Executes metal-pack for 'SDK' on the local or remote machine, depending on configuration
+    bool ExecMetalPack(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
 
 	// This toolchain is set up correctly and ready to use.
 	bool IsCompilerAvailable() const
@@ -195,8 +195,8 @@ public:
 	static FString MetalArBinary;
 	// The name of the metal binary packager - metallib
 	static FString MetalLibraryBinary;
-	// The name of air-pack
-    static FString AirPackBinary;
+	// The name of metal-pack
+    static FString MetalPackBinary;
 
 	// The extension of the mapping from shader to metallib for shared material libraries - .metalmap
 	static FString MetalMapExtension;
@@ -234,8 +234,8 @@ private:
 	// The command string to invoke 'metal-ar'
 	FString MetalArBinaryCommand[AppleSDKCount];
 
-	// The command string to invoke 'air-pack'
-    FString AirPackBinaryCommand[AppleSDKCount];
+	// The command string to invoke 'metal-pack'
+    FString MetalPackBinaryCommand[AppleSDKCount];
 
 	// The compiler version string, parsed out of metal -v
 	FString	MetalCompilerVersionString[AppleSDKCount];

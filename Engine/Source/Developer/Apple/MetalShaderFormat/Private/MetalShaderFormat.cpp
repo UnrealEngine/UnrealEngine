@@ -599,12 +599,12 @@ FString FMetalCompilerToolchain::MetalObjectExtension(TEXT(".air"));
 FString FMetalCompilerToolchain::MetalFrontendBinary(TEXT("metal.exe"));
 FString FMetalCompilerToolchain::MetalArBinary(TEXT("metal-ar.exe"));
 FString FMetalCompilerToolchain::MetalLibraryBinary(TEXT("metallib.exe"));
-FString FMetalCompilerToolchain::AirPackBinary(TEXT("air-pack.exe"));
+FString FMetalCompilerToolchain::MetalPackBinary(TEXT("metal-pack.exe"));
 #else
 FString FMetalCompilerToolchain::MetalFrontendBinary(TEXT("metal"));
 FString FMetalCompilerToolchain::MetalArBinary(TEXT("metal-ar"));
 FString FMetalCompilerToolchain::MetalLibraryBinary(TEXT("metallib"));
-FString FMetalCompilerToolchain::AirPackBinary(TEXT("air-pack"));
+FString FMetalCompilerToolchain::MetalPackBinary(TEXT("metal-pack"));
 #endif
 
 FString FMetalCompilerToolchain::MetalMapExtension(TEXT(".metalmap"));
@@ -865,16 +865,16 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 			MetalLibBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("macos") / TEXT("bin") / MetalLibraryBinary;
 			MetalLibBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("ios") / TEXT("bin") / MetalLibraryBinary;
 
-			AirPackBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("macos") / TEXT("bin") / AirPackBinary;
-            AirPackBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("ios") / TEXT("bin") / AirPackBinary;
+			MetalPackBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("macos") / TEXT("bin") / MetalPackBinary;
+            MetalPackBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("ios") / TEXT("bin") / MetalPackBinary;
 
 			if (!FPaths::FileExists(MetalArBinaryCommand[AppleSDKMac]) ||
 				!FPaths::FileExists(MetalArBinaryCommand[AppleSDKMobile]) ||
 				!FPaths::FileExists(MetalLibBinaryCommand[AppleSDKMac]) ||
 				!FPaths::FileExists(MetalLibBinaryCommand[AppleSDKMobile]) ||
 				!FPaths::FileExists(MetalLibBinaryCommand[AppleSDKMobile]) ||
-                !FPaths::FileExists(AirPackBinaryCommand[AppleSDKMac]) ||
-                !FPaths::FileExists(AirPackBinaryCommand[AppleSDKMobile]))
+                !FPaths::FileExists(MetalPackBinaryCommand[AppleSDKMac]) ||
+                !FPaths::FileExists(MetalPackBinaryCommand[AppleSDKMobile]))
 			{
 				UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing toolchain binaries in %s."), *ToolchainBase);
 				return EMetalToolchainStatus::ToolchainNotFound;
@@ -975,15 +975,15 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 	MetalLibBinaryCommand[AppleSDKMac] = MacBinaryBasePath / MetalLibraryBinary;
 	MetalLibBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / MetalLibraryBinary;
 
-	AirPackBinaryCommand[AppleSDKMac] = MacBinaryBasePath / AirPackBinary;
-    AirPackBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / AirPackBinary;
+	MetalPackBinaryCommand[AppleSDKMac] = MacBinaryBasePath / MetalPackBinary;
+	MetalPackBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / MetalPackBinary;
     
 	if (!FPaths::FileExists(MetalArBinaryCommand[AppleSDKMac]) ||
 		!FPaths::FileExists(MetalArBinaryCommand[AppleSDKMobile]) ||
 		!FPaths::FileExists(MetalLibBinaryCommand[AppleSDKMac]) ||
 		!FPaths::FileExists(MetalLibBinaryCommand[AppleSDKMobile]) ||
-        !FPaths::FileExists(AirPackBinaryCommand[AppleSDKMac]) ||
-        !FPaths::FileExists(AirPackBinaryCommand[AppleSDKMobile]))
+        !FPaths::FileExists(MetalPackBinaryCommand[AppleSDKMac]) ||
+        !FPaths::FileExists(MetalPackBinaryCommand[AppleSDKMobile]))
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
@@ -1027,18 +1027,18 @@ bool FMetalCompilerToolchain::ExecMetalLib(EAppleSDKType SDK, const TCHAR* Param
 	return ExecGenericCommand(*this->MetalLibBinaryCommand[SDK], Parameters, OutReturnCode, OutStdOut, OutStdErr);
 }
 
-bool FMetalCompilerToolchain::ExecAirPack(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const
+bool FMetalCompilerToolchain::ExecMetalPack(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const
 {
     check(this->bToolchainBinariesPresent);
 #if PLATFORM_MAC
-    if (this->AirPackBinaryCommand[SDK].IsEmpty())
+    if (this->MetalPackBinaryCommand[SDK].IsEmpty())
     {
-        FString BuiltParams = FString::Printf(TEXT("--sdk %s %s %s"), *SDKToString(SDK), *this->AirPackBinary, Parameters);
+        FString BuiltParams = FString::Printf(TEXT("--sdk %s %s %s"), *SDKToString(SDK), *this->MetalPackBinary, Parameters);
         return ExecGenericCommand(*XcrunPath, *BuiltParams, OutReturnCode, OutStdOut, OutStdErr);
     }
     else
 #endif
-    return ExecGenericCommand(*this->AirPackBinaryCommand[SDK], Parameters, OutReturnCode, OutStdOut, OutStdErr);
+    return ExecGenericCommand(*this->MetalPackBinaryCommand[SDK], Parameters, OutReturnCode, OutStdOut, OutStdErr);
 }
 
 bool FMetalCompilerToolchain::ExecMetalAr(EAppleSDKType SDK, const TCHAR* ScriptFile, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const
