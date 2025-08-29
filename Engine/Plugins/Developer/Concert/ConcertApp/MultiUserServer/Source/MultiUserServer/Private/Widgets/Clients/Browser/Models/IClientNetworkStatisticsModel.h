@@ -35,6 +35,7 @@ namespace UE::MultiUserServer
 		FString FormatTotalBytesReceived(const FMessageTransportStatistics& Stats);
 		FString FormatAverageRTT(const FMessageTransportStatistics& Stats);
 		FString FormatBytesInflight(const FMessageTransportStatistics& Stats);
+		FString FormatWindowSize(const FMessageTransportStatistics& Stats);		
 		FString FormatTotalBytesLost(const FMessageTransportStatistics& Stats);
 	}
 }

@@ -44,6 +44,11 @@ namespace UE::MultiUserServer::NetworkStatistics
 		return FString::Printf(TEXT("%lld %s"), Unit.Value, FUnitConversion::GetUnitDisplayString(Unit.Units));
 	}
 	
+	FString FormatWindowSize(const FMessageTransportStatistics& Stats)
+	{
+		return FString::Printf(TEXT("%lld"), Stats.WindowSize);
+	}
+	
 	FString FormatTotalBytesLost(const FMessageTransportStatistics& Stats)
 	{
 		const FNumericUnit<uint64> Unit = FUnitConversion::QuantizeUnitsToBestFit(Stats.TotalBytesLost, EUnit::Bytes);

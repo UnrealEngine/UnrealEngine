@@ -40,6 +40,7 @@ namespace UE::MultiUserServer
 		TSharedPtr<STextBlock> RoundTripTimeText;
 		TSharedPtr<STextBlock> InflightText;
 		TSharedPtr<STextBlock> LossText;
+		TSharedPtr<STextBlock> WindowSize;
 		
 		void UpdateStatistics(const FMessageTransportStatistics& Statistics) const;
 

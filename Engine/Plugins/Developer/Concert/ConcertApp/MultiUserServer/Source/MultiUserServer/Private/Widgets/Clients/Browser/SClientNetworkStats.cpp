@@ -40,6 +40,7 @@ namespace UE::MultiUserServer
 		ReceiveText->SetText(FText::FromString(NetworkStatistics::FormatTotalBytesReceived(Statistics)));
 		RoundTripTimeText->SetText(FText::FromString(NetworkStatistics::FormatAverageRTT(Statistics)));
 		InflightText->SetText(FText::FromString(NetworkStatistics::FormatBytesInflight(Statistics)));
+		WindowSize->SetText(FText::FromString(NetworkStatistics::FormatWindowSize(Statistics)));
 		LossText->SetText(FText::FromString(NetworkStatistics::FormatTotalBytesLost(Statistics)));
 	}
 
@@ -56,7 +57,7 @@ namespace UE::MultiUserServer
 		AddStatistic(Content, LOCTEXT("ReceiveLabel", "Received"), LOCTEXT("ReceiveTooltip", "Total bytes received from this client"), ReceiveText);
 		AddStatistic(Content, LOCTEXT("RttLabel", "RTT"), LOCTEXT("RttTooltip", "Round trip time"), RoundTripTimeText);
 		AddStatistic(Content, LOCTEXT("InflightLabel", "Inflight"), LOCTEXT("InflightTooltip", "Total reliable bytes awaiting an ack from client"), InflightText);
-
+		AddStatistic(Content, LOCTEXT("WindowLabel", "WSize"), LOCTEXT("WindowSizeTooltip", "The window size for the end point. This is how big of a window we utilize for sending data. Bigger values are better. Small values indicate poor performance."), WindowSize);
 		// Loss should be at the right
 		SHorizontalBox::FScopedWidgetSlotArguments LossSlat = Content->AddSlot();
 		AddStatistic(LossSlat, LOCTEXT("LossLabel", "Lost"), LOCTEXT("LostTooltip", "Total bytes lost while sending to the client"), LossText);
