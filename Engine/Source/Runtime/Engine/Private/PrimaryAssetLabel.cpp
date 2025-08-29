@@ -47,7 +47,11 @@ void UPrimaryAssetLabel::UpdateAssetBundleData()
 		FName PackagePath = FName(*FPackageName::GetLongPackagePath(GetOutermost()->GetName()));
 
 		TArray<FAssetData> DirectoryAssets;
-		AssetRegistry.GetAssetsByPath(PackagePath, DirectoryAssets, true);
+		FARFilter Filter;
+		Filter.bRecursivePaths = true;
+		Filter.PackagePaths.Add(PackagePath);
+		Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// Enumerate only on-disk packages when cooking to avoid indeterministic results
+		AssetRegistry.GetAssets(Filter, DirectoryAssets);
 
 		TArray<FTopLevelAssetPath> NewPaths;
 
