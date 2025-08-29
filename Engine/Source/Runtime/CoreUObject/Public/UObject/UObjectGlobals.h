@@ -1306,7 +1306,13 @@ public:
 	COREUOBJECT_API FObjectInitializer(UObject* InObj, UObject* InObjectArchetype, EObjectInitializerOptions InOptions, struct FObjectInstancingGraph* InInstanceGraph = nullptr);
 
 	/** Special constructor for static construct object internal that passes along the params block directly */
-	COREUOBJECT_API FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams, UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteObjectOverides = nullptr);
+	COREUOBJECT_API FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams);
+
+	UE_DEPRECATED(5.7, "FObjectInitializer constructor that takes remote object overrides is deprecated. Use FRemoteObjectConstructionOverridesScope instead.")
+	FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams, UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteObjectOverides)
+		: FObjectInitializer(InObj, StaticConstructParams)
+	{
+	}
 
 private:
 	/** Helper for the common behaviors in the constructors */
@@ -1735,13 +1741,11 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	/** Existing remote id for the object */
-	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
-
 public:
+	UE_DEPRECATED(5.7, "Use FRemoteObjectConstructionOverridesScope instead.")
 	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* GetRemoteSubObjectOverrides() const
 	{
-		return RemoteSubObjectOverrides;
+		return nullptr;
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 };
@@ -1795,6 +1799,7 @@ struct FStaticConstructObjectParameters
 	/** Existing remote id for the object */
 	FRemoteObjectId RemoteId;
 
+	UE_DEPRECATED(5.7, "Use FRemoteObjectConstructionOverridesScope instead.")
 	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 

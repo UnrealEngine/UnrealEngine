@@ -155,6 +155,28 @@ const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(
 	return nullptr;
 }
 
+FRemoteObjectConstructionOverridesStack& FRemoteObjectConstructionOverridesStack::Get()
+{
+	checkf(IsInGameThread(), TEXT("Currently FRemoteObjectConstructionOverridesStack singleton can only be accessed from the game thread"));
+	static FRemoteObjectConstructionOverridesStack Singleton;
+	return Singleton;
+}
+
+FRemoteObjectConstructionOverridesStack::~FRemoteObjectConstructionOverridesStack()
+{
+	checkf(Stack.Num() == 0, TEXT("RemoteObjectConstructionOverridesStack still contains overrides"));
+}
+
+const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverridesStack::Find(FName InName, UObject* InOuter) const
+{
+	const FRemoteObjectConstructionParams* Result = nullptr;
+	for (int32 StackIndex = Stack.Num() - 1; !Result && StackIndex >= 0; --StackIndex)
+	{
+		Result = Stack[StackIndex]->Find(InName, InOuter);
+	}
+	return Result;
+}
+
 enum class ERemoteReferenceType : uint8
 {
 	None = 0,
@@ -953,7 +975,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const TAr
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectConstructionOverrides* ConstructionOverrides, ERemoteObjectSerializationFlags DeserializeFlags)
+UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -1007,7 +1029,6 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 		Params.Template = Header.Archetype.Get();
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		Params.RemoteId = Header.RemoteId;
-		Params.RemoteSubObjectOverrides = ConstructionOverrides;
 #endif
 
 		{
@@ -1278,12 +1299,14 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			TRACE_CPUPROFILER_EVENT_SCOPE(ConstructRemoteObjects);
 
 			FRemoteObjectConstructionOverrides ConstructionOverrides(ObjectHeaders);
+			FRemoteObjectConstructionOverridesScope OverridesScope(ConstructionOverrides);
+
 			OutObjectRemoteIds.Reserve(ObjectHeaders.Num());
 			OutObjects.Reserve(ObjectHeaders.Num());
 			for (int32 ObjectIndex = 0; ObjectIndex < ObjectHeaders.Num(); ++ObjectIndex)
 			{
 				OutObjectRemoteIds.Add(ObjectHeaders[ObjectIndex].RemoteId);
-				OutObjects.Add(ConstructRemoteObject(ObjectHeaders[ObjectIndex], &ConstructionOverrides, DeserializeFlags));
+				OutObjects.Add(ConstructRemoteObject(ObjectHeaders[ObjectIndex], DeserializeFlags));
 			}
 		}
 

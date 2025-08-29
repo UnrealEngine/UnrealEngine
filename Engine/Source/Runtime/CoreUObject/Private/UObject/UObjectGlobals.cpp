@@ -3991,16 +3991,13 @@ FObjectInitializer::FObjectInitializer()
 	Construct_Internal();
 }	
 
-FObjectInitializer::FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams, UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* InRemoteSubObjectOverides)
+FObjectInitializer::FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams)
 	: Obj(InObj)
 	, ObjectArchetype(StaticConstructParams.Template)
 	, bCopyTransientsFromClassDefaults(StaticConstructParams.bCopyTransientsFromClassDefaults)
 	, bShouldInitializePropsFromArchetype(true)
 	, InstanceGraph(StaticConstructParams.InstanceGraph)
 	, PropertyInitCallback(StaticConstructParams.PropertyInitCallback)
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	, RemoteSubObjectOverrides(InRemoteSubObjectOverides)
-#endif
 {
 	if (StaticConstructParams.SubobjectOverrides)
 	{
@@ -4877,38 +4874,31 @@ FStaticConstructObjectParameters::FStaticConstructObjectParameters(const UClass*
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 namespace
 {
-	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* GetRemoteSubObjectOverridesFromObjectInitializer(FName InName, UObject* InOuter, int32& InOutSerialNumber, FRemoteObjectId& InOutRemoteId)
+	FORCENOINLINE void TryGetRemoteObjectOverrides(FName InName, UObject* InOuter, int32& InOutSerialNumber, FRemoteObjectId& InOutRemoteId)
 	{
 		using namespace UE::RemoteObject::Serialization;
 
-		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-		if (ThreadContext.IsInConstructor)
+		FRemoteObjectConstructionOverridesStack& OverridesStack = FRemoteObjectConstructionOverridesStack::Get();
+		if (!OverridesStack.IsEmpty())
 		{
-			// Try to get remote subobject overrides from FObjectInitializer so that if the object that's about to be constructed is a subobject
+			// Try to get remote subobject overrides so that if the object that's about to be constructed is a subobject
 			// it gets the right RemoteId and SerialNumber at the time of its construction because its owner constructor may be reading the id and/or 
 			// creating a weak pointer to the subobject (if not the owner directly maybe some code that gets called from the owner's constructor)
 
-			FObjectInitializer& ObjectInitializer = ThreadContext.TopInitializerChecked();
-			if (FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = ObjectInitializer.GetRemoteSubObjectOverrides())
+			if (const FRemoteObjectConstructionParams* ConstructionOverrides = OverridesStack.Find(InName, InOuter))
 			{
-				if (const FRemoteObjectConstructionParams* ConstructionOverrides = RemoteSubObjectOverrides->Find(InName, InOuter))
+				if (ConstructionOverrides->SerialNumber != 0)
 				{
-					if (ConstructionOverrides->SerialNumber != 0)
-					{
-						checkf(InOutSerialNumber == 0 || InOutSerialNumber == ConstructionOverrides->SerialNumber, TEXT("Attempting to override valid SerialNumber of %s.%s (%d -> %d)"), *GetPathNameSafe(InOuter), *InName.ToString(), InOutSerialNumber, ConstructionOverrides->SerialNumber);
-						InOutSerialNumber = ConstructionOverrides->SerialNumber;
-					}
-					if (ConstructionOverrides->RemoteId.IsValid())
-					{
-						checkf(!InOutRemoteId.IsValid() || InOutRemoteId == ConstructionOverrides->RemoteId, TEXT("Attempting to override valid RemoteId of %s.%s (%s -> %s)"), *GetPathNameSafe(InOuter), *InName.ToString(), *InOutRemoteId.ToString(), *ConstructionOverrides->RemoteId.ToString());
-						InOutRemoteId = ConstructionOverrides->RemoteId;
-					}
+					checkf(InOutSerialNumber == 0 || InOutSerialNumber == ConstructionOverrides->SerialNumber, TEXT("Attempting to override valid SerialNumber of %s.%s (%d -> %d)"), *GetPathNameSafe(InOuter), *InName.ToString(), InOutSerialNumber, ConstructionOverrides->SerialNumber);
+					InOutSerialNumber = ConstructionOverrides->SerialNumber;
 				}
-				return RemoteSubObjectOverrides;
+				if (ConstructionOverrides->RemoteId.IsValid())
+				{
+					checkf(!InOutRemoteId.IsValid() || InOutRemoteId == ConstructionOverrides->RemoteId, TEXT("Attempting to override valid RemoteId of %s.%s (%s -> %s)"), *GetPathNameSafe(InOuter), *InName.ToString(), *InOutRemoteId.ToString(), *ConstructionOverrides->RemoteId.ToString());
+					InOutRemoteId = ConstructionOverrides->RemoteId;
+				}
 			}
-
 		}
-		return nullptr;
 	}
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -4922,7 +4912,6 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	UObject* InTemplate = Params.Template;
 	int32 SerialNumber = Params.SerialNumber;
 	FRemoteObjectId RemoteId;
-	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
 
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_StaticConstructObjectInternal);
@@ -4952,11 +4941,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	RemoteId = Params.RemoteId;
-	RemoteSubObjectOverrides = Params.RemoteSubObjectOverrides;
-	if (!RemoteSubObjectOverrides)
-	{
-		RemoteSubObjectOverrides = GetRemoteSubObjectOverridesFromObjectInitializer(InName, InOuter, SerialNumber, RemoteId);
-	}
+	TryGetRemoteObjectOverrides(InName, InOuter, SerialNumber, RemoteId);
 #endif
 
 	FGCReconstructionGuard GCGuard;
@@ -4967,7 +4952,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	if (!bRecycledSubobject)
 	{		
 		STAT(FScopeCycleCounterUObject ConstructorScope(InClass->GetFName().IsNone() ? nullptr : InClass, GET_STATID(STAT_ConstructObject)));
-		(*InClass->ClassConstructor)(FObjectInitializer(Result, Params, RemoteSubObjectOverrides));
+		(*InClass->ClassConstructor)(FObjectInitializer(Result, Params));
 	}
 	// StaticAllocateObject might have locked GCGuard but it can only be unlocked after the object has been fully constructed so unlock it here
 	GCGuard.Unlock();

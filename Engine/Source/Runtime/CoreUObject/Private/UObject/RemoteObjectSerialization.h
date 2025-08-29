@@ -69,6 +69,58 @@ namespace UE::RemoteObject::Serialization
 	};
 
 	/**
+	* TLS singleton that stores the current stack of remote object construction overrides. 
+	* This singleton can be used to access construction overrides when constructing remote objects when they're being deserialized from a remote server
+	* or (in the future) when constructing objects from loaded packaeges with remote object ids baked in
+	*/
+	class FRemoteObjectConstructionOverridesStack final
+	{
+		friend TThreadSingleton<FRemoteObjectConstructionOverridesStack>;
+
+		TArray<const FRemoteObjectConstructionOverrides*> Stack;
+
+	public:
+
+		FRemoteObjectConstructionOverridesStack() = default;
+		virtual ~FRemoteObjectConstructionOverridesStack();
+
+		COREUOBJECT_API static FRemoteObjectConstructionOverridesStack& Get();
+
+		void Push(const FRemoteObjectConstructionOverrides& InOverrides)
+		{
+			Stack.Push(&InOverrides);
+		}
+		void Pop()
+		{
+			Stack.Pop(EAllowShrinking::No);
+		}
+		bool IsEmpty() const
+		{
+			return !Stack.Num();
+		}
+		COREUOBJECT_API const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
+	};
+
+	/**
+	* Pushes remote object construction overrides onto the FRemoteObjectConstructionOverridesStack on construction and pops them on destruction. 
+	*/
+	class FRemoteObjectConstructionOverridesScope final
+	{
+		FRemoteObjectConstructionOverridesStack& Stack;
+
+	public:
+		explicit FRemoteObjectConstructionOverridesScope(FRemoteObjectConstructionOverrides& InOverrides)
+			: Stack(FRemoteObjectConstructionOverridesStack::Get())
+		{
+			Stack.Push(InOverrides);
+		}
+		~FRemoteObjectConstructionOverridesScope()
+		{
+			Stack.Pop();
+		}
+	};
+
+	/**
 	* Serializes an object and its subobject (or if the object is a default subobject, its parent and the parent's subobjects)
 	* @param InObject Object to be serialized
 	* @param OutObjects All objects that have been serialized (Object and its subobjects and/or parent)
