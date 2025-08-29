@@ -132,6 +132,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
 	UE_API const ULearningAgentsRecording* GetRecordingAsset() const;
 
+protected:
+	UFUNCTION(BlueprintPure, Category="LearningAgents")
+	UE_API ULearningAgentsInteractor* GetInteractor() const;
 
 // ----- Private Data ----- 
 private:

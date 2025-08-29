@@ -406,6 +406,11 @@ const ULearningAgentsRecording* ULearningAgentsRecorder::GetRecordingAsset() con
 	return Recording;
 }
 
+ULearningAgentsInteractor* ULearningAgentsRecorder::GetInteractor() const
+{
+	return Interactor;
+}
+
 void ULearningAgentsRecorder::SaveSchemaConfig()
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
