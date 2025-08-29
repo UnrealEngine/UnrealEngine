@@ -95,6 +95,267 @@ namespace
 			}
 		}
 	}
+
+	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
+	{
+		// There are a number of different sources for file/metadata KVPs. 
+		// UMovieGraphPipeline - these are handled as resolve params to allow resolving during edit time
+		// UMoviePipelineExecutorJob - author, sequence, level, etc.
+		// UMovieGraphSettingNode - every node can contribute it's own file/metadata KVP based on their own settings
+
+		// Keep track of the resolve args that are generated JUST for this call to ResolveFilenameFormatArguments(). This generates a record of all tokens
+		// that were generated from MRG, and thus allows us to determine which tokens originate from outside MRG. These will be merged with
+		// OutMergedFormatArgs before the function returns.
+		FMovieGraphResolveArgs GeneratedResolveArgs;
+		
+		bool bOverwriteExisting = true;
+
+		// Data from the UMovieGraphPipeline comes from the resolve params themselves to allow resolving without a runtime instance.
+		{
+			// Zero-pad our frame numbers when we format the strings. Some programs struggle when ingesting frames that 
+			// go 1,2,3,...,10,11. To work around this issue we allow the user to specify how many zeros they want to
+			// pad the numbers with, 0001, 0002, etc. We also allow offsetting the output frame numbers, this is useful
+			// when your sequence starts at zero and you use handle frames (which would cause negative output frame 
+			// numbers), so we allow the user to add a fixed amount to all output to ensure they are positive.
+			int32 FrameNumberOffset = InParams.FrameNumberOffset;
+			FString FrameNumber = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.RootFrameNumber + FrameNumberOffset); // Sequence Frame #
+			FString FrameNumberShot = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.ShotFrameNumber + FrameNumberOffset); // Shot Frame #
+			FString FrameNumberRel = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.RootFrameNumberRel + FrameNumberOffset); // Relative to 0
+			FString FrameNumberShotRel = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.ShotFrameNumberRel + FrameNumberOffset); // Relative to 0 within the shot.
+
+			// If time dilation is in effect, RootFrameNumber and ShotFrameNumber will contain duplicates and the files will overwrite each other, 
+			// so we force them into relative mode and then warn users we did that (as their numbers will be out of sync with what they see in the level sequence now).
+			if (InFormatString.Contains(TEXT("{frame")) && InParams.bForceRelativeFrameNumbers && !InFormatString.Contains(TEXT("_rel}")))
+			{
+				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or the shot version) to remove this message."));
+			}
+
+			// Ensure they used relative frame numbers in the output so they get the right number of output frames.
+			if (InParams.bForceRelativeFrameNumbers)
+			{
+				FrameNumber = FrameNumberRel;
+				FrameNumberShot = FrameNumberShotRel;
+			}
+
+			FString ShotName = InParams.Shot ? InParams.Shot->OuterName : FString();
+			ShotName = ShotName.Len() > 0 ? ShotName : TEXT("NoShot");
+
+			// Use the legacy system to add filename and metadata kvp
+			MoviePipeline::GetOutputStateFormatArgs(GeneratedResolveArgs.FilenameArguments, GeneratedResolveArgs.FileMetadata, FrameNumber, FrameNumberShot, FrameNumberRel, FrameNumberShotRel, TEXT("DummyCameraToken"), ShotName);
+
+			// Add on Render Data Identifier, overwriting the dummy camera name above.
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("camera_name"), InParams.RenderDataIdentifier.CameraName);
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("renderer_name"), InParams.RenderDataIdentifier.RendererName);
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("renderer_sub_name"), InParams.RenderDataIdentifier.SubResourceName);
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("layer_name"), InParams.RenderDataIdentifier.LayerName);
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("branch_name"), InParams.RenderDataIdentifier.RootBranchName.ToString());
+
+			// TODO: Some of these are per render layer and need to be stored that way. EXRs will have the metadata for all the layers/cameras/etc. in one file.
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/cameraName"), InParams.RenderDataIdentifier.CameraName);
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/rendererName"), InParams.RenderDataIdentifier.RendererName);
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/subResourceName"), InParams.RenderDataIdentifier.SubResourceName);
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/layerName"), InParams.RenderDataIdentifier.LayerName);
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/branchName"), InParams.RenderDataIdentifier.RootBranchName.ToString());
+		}
+
+
+		// Add data from the job. ToDo: This probably needs to come from the job itself, so you can plug in different data sources eventually
+		{
+			// Frame Rate we handle separately, because it needs to be resolved.
+			double FrameRate = InParams.DefaultFrameRate.AsDecimal();
+			if (InParams.EvaluatedConfig)
+			{
+				const bool bIncludeCDOs = false;
+				UMovieGraphGlobalOutputSettingNode* OutputSettingNode = InParams.EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs);
+
+				if (OutputSettingNode)
+				{
+					FrameRate = UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(OutputSettingNode, InParams.DefaultFrameRate).AsDecimal();
+					bOverwriteExisting = OutputSettingNode->bOverwriteExistingOutput;
+				}
+			}
+
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("frame_rate"), FString::SanitizeFloat(FrameRate));
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/frameRate"), FString::SanitizeFloat(FrameRate));
+
+			FString LevelName;
+			FString SequenceName;
+			if (InParams.Job)
+			{
+				LevelName = InParams.Job->Map.GetAssetName();
+				SequenceName = InParams.Job->Sequence.GetAssetName();
+			}
+			
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("level_name"), LevelName);
+			GeneratedResolveArgs.FilenameArguments.Add(TEXT("sequence_name"), SequenceName);
+			
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/levelName"), LevelName);
+			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/sequenceName"), SequenceName);
+			
+			// Add KVP data from the job (date, time, job name, job author, job comment)
+			UE::MoviePipeline::GetSharedFormatArguments(GeneratedResolveArgs.FilenameArguments, GeneratedResolveArgs.FileMetadata, InParams.InitializationTime, InParams.Version, InParams.Job, InParams.InitializationTimeOffset);
+		}
+		
+
+		//  Now get the settings from our config. We need to gather KVP data from all possible nodes, even if not expressed in your configuration. This is because you might want to
+		// always use the {ts_count} token even if you don't have a Temporal Sample Count node to add it. We look at all possible class types and then get all instances of them in
+		// the evaluated graph. We look at all instances because "Named" nodes can end up having multiple copies in the final graph which may want to provide different data.
+		TArray<UClass*> AllSettingsNodeClasses = UE::MovieRenderPipeline::FindMoviePipelineSettingClasses(UMovieGraphSettingNode::StaticClass(), false);
+
+		// ToDo: This loops through class iterators every frame, we should probably initialize a copy of everything into the flattened config, since we could cache the classes
+		// once per run there. We don't cache the returned results here because you could potentially add/remove classes (via Blueprints) which would invalidate our cache.
+		for (UClass* InClass : AllSettingsNodeClasses)
+		{
+			TArray<UMovieGraphSettingNode*> SettingInstances;
+			if (InParams.EvaluatedConfig)
+			{
+				const bool bIncludeCDOs = true;
+				const bool bExactMatch = true;
+				SettingInstances = InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch);
+			}
+			else
+			{
+				// GetFormatResolveArgs is const, but GetSettingsForBranch doesn't return a const pointer array,
+				// so we just get a non-const CDO pointer here instead, knowing that the function being called is const.
+				SettingInstances.Add(GetMutableDefault<UMovieGraphSettingNode>(InClass));
+			}
+
+			for (UMovieGraphSettingNode* Instance : SettingInstances)
+			{
+				Instance->GetFormatResolveArgs(GeneratedResolveArgs, InParams.RenderDataIdentifier);
+			}
+		}
+
+		// Copy the metadata in the parameters into the merged output version
+		for (const TPair<FString, FString>& FileMetadata : InParams.FileMetadata)
+		{
+			GeneratedResolveArgs.FileMetadata.Add(FileMetadata.Key, FileMetadata.Value);
+		}
+
+		// We expect the incoming string to have a {file_dup} token where they want file duplication numbers to be handled
+		// but we don't actually want a value there (unless there's a collision). So we override it with an empty string by default.
+		GeneratedResolveArgs.FilenameArguments.Add(TEXT("file_dup"), FString());
+
+		// Format the {version} token so it's of the form "v###"
+		GeneratedResolveArgs.FilenameArguments.Add(TEXT("version"), FString::Printf(TEXT("v%0*d"), 3, InParams.Version));
+
+		// Overwrite any {tokens} with the user-supplied overrides if needed. This allows different requesters to share the same variables (ie: filename extension)
+		for (const TPair<FString, FString>& KVP : InParams.FileNameFormatOverrides)
+		{
+			GeneratedResolveArgs.FilenameArguments.Add(KVP.Key, KVP.Value);
+		}
+
+		// Convert from our Python/BP exposed <FString, FString> to a named argument array for the formatter.
+		FStringFormatNamedArguments NamedArgs;
+		for (const TPair<FString, FString>& Argument : GeneratedResolveArgs.FilenameArguments)
+		{
+			NamedArgs.Add(Argument.Key, Argument.Value);
+		}
+
+		// The format string may need to be modified from this point onwards, so make a copy so the source string isn't unintentionally changed.
+		FString FormatStringCopy = InFormatString;
+
+		// Resolve non-MRG tokens via the Naming Tokens system.
+		UpdateTokenMapsWithResolvedExternalTokens(FormatStringCopy, GeneratedResolveArgs.FilenameArguments, NamedArgs);
+
+		// Now that all format args have been discovered, add them to the merged format args.
+		OutMergedFormatArgs.FileMetadata.Append(GeneratedResolveArgs.FileMetadata);
+		OutMergedFormatArgs.FilenameArguments.Append(GeneratedResolveArgs.FilenameArguments);
+
+		// If no format string is provided, there's nothing left to do.
+		if (InFormatString.IsEmpty())
+		{
+			return FString();
+		}
+
+		// Apply all of our named args to create a formatted string. This may or may not be a file path.
+		FString FormattedString = FString::Format(*FormatStringCopy, NamedArgs);
+
+		// If not generating a file path, we can stop here.
+		if (!bResolveToPath)
+		{
+			return FormattedString;
+		}
+		
+		if (InParams.bEnsureAbsolutePath)
+		{
+			FormattedString = FPaths::ConvertRelativePathToFull(FormattedString);
+		}
+
+		// Fix-up slashes
+		{
+			FPaths::NormalizeFilename(FormattedString);
+
+			// Remove duplicate slashes. Recognize a double-slash at the beginning to ensure network paths remain intact. Note that this also works on
+			// network paths that start with "\\" because NormalizeFilename() will convert "\\" to "//".
+			if (FormattedString.StartsWith(TEXT("//")))
+			{
+				FormattedString.RightChopInline(1, EAllowShrinking::No);
+				FPaths::RemoveDuplicateSlashes(FormattedString);
+				FormattedString = TEXT("/") + MoveTemp(FormattedString);
+			}
+			else
+			{
+				FPaths::RemoveDuplicateSlashes(FormattedString);
+			}
+		}
+
+		// In the event of multiple dots in the filename, we need to replace them with a single dot to ensure a valid file name
+		while (FormattedString.Contains(".."))
+		{
+			FormattedString.ReplaceInline(TEXT(".."), TEXT("."));
+		}
+
+		// If we end with a "." character, remove it. The extension will put it back on. We can end up with this sometimes
+		// after resolving file format strings, ie: {sequence_name}.{frame_number} becomes {sequence_name}. for
+		// videos (which can't use frame_numbers).
+		FormattedString.RemoveFromEnd(TEXT("."));
+		
+		// If the extension is not resolved, ThisTry will be a path
+		const FString ExtToken = TEXT(".{ext}");
+		const FString Extension = FString::Format(*ExtToken, NamedArgs);
+		const FString ResolvedExtension = (Extension == ExtToken) ? FString() : Extension;
+		FString ThisTry = FormattedString + Extension;
+		
+		// Check that it's a valid path that we can write to.
+		if (UE::MoviePipeline::CanWriteToFile(*ThisTry, bOverwriteExisting))
+		{
+			return ThisTry;
+		}
+
+		// If we got here it means that there was already a file there with that name and bOverwriteExisting was false.
+		// So we start by swapping in _(2) where the file_dup token is, and try again. If that fails, _(3), etc. We start
+		// at _(2) because the file they're trying to write (foo.png) is technically "_(1)", so we start the rename process
+		// at _(2) so it accurately reflects that this is the second version of that file.
+		int32 DuplicateIndex = 2;
+		while (true)
+		{
+			NamedArgs.Add(TEXT("file_dup"), FString::Printf(TEXT("_(%d)"), DuplicateIndex));
+
+			// Re-resolve the format string now that we've reassigned frame_dup to a number.
+			ThisTry = FString::Format(*FormatStringCopy, NamedArgs) + ResolvedExtension;
+
+			// If the file doesn't exist, we can use that, else, increment the index and try again
+			if (UE::MoviePipeline::CanWriteToFile(*ThisTry, bOverwriteExisting))
+			{
+				return ThisTry;
+			}
+
+			++DuplicateIndex;
+		}
+	}
+}
+
+FString UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
+{
+	constexpr bool bResolveToPath = true;
+	return ResolveFormatArgumentsHelper(InFormatString, InParams, bResolveToPath, OutMergedFormatArgs);
+}
+
+FString UMovieGraphBlueprintLibrary::ResolveFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
+{
+	constexpr bool bResolveToPath = false;
+	return ResolveFormatArgumentsHelper(InFormatString, InParams, bResolveToPath, OutMergedFormatArgs);
 }
 
 FFrameRate UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(UMovieGraphGlobalOutputSettingNode* InNode, const FFrameRate& InDefaultRate)
@@ -105,248 +366,6 @@ FFrameRate UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(UMovieGraphGlobalO
 	}
 
 	return InDefaultRate;
-}
-
-FString UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
-{
-	// There are a number of different sources for file/metadata KVPs. 
-	// UMovieGraphPipeline - these are handled as resolve params to allow resolving during edit time
-	// UMoviePipelineExecutorJob - author, sequence, level, etc.
-	// UMovieGraphSettingNode - every node can contribute it's own file/metadata KVP based on their own settings
-
-	// Keep track of the resolve args that are generated JUST for this call to ResolveFilenameFormatArguments(). This generates a record of all tokens
-	// that were generated from MRG, and thus allows us to determine which tokens originate from outside MRG. These will be merged with
-	// OutMergedFormatArgs before the function returns.
-	FMovieGraphResolveArgs GeneratedResolveArgs;
-	
-	bool bOverwriteExisting = true;
-
-	// Data from the UMovieGraphPipeline comes from the resolve params themselves to allow resolving without a runtime instance.
-	{
-		// Zero-pad our frame numbers when we format the strings. Some programs struggle when ingesting frames that 
-		// go 1,2,3,...,10,11. To work around this issue we allow the user to specify how many zeros they want to
-		// pad the numbers with, 0001, 0002, etc. We also allow offsetting the output frame numbers, this is useful
-		// when your sequence starts at zero and you use handle frames (which would cause negative output frame 
-		// numbers), so we allow the user to add a fixed amount to all output to ensure they are positive.
-		int32 FrameNumberOffset = InParams.FrameNumberOffset;
-		FString FrameNumber = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.RootFrameNumber + FrameNumberOffset); // Sequence Frame #
-		FString FrameNumberShot = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.ShotFrameNumber + FrameNumberOffset); // Shot Frame #
-		FString FrameNumberRel = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.RootFrameNumberRel + FrameNumberOffset); // Relative to 0
-		FString FrameNumberShotRel = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, InParams.ShotFrameNumberRel + FrameNumberOffset); // Relative to 0 within the shot.
-
-		// If time dilation is in effect, RootFrameNumber and ShotFrameNumber will contain duplicates and the files will overwrite each other, 
-		// so we force them into relative mode and then warn users we did that (as their numbers will be out of sync with what they see in the level sequence now).
-		if (InFormatString.Contains(TEXT("{frame")) && InParams.bForceRelativeFrameNumbers && !InFormatString.Contains(TEXT("_rel}")))
-		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or the shot version) to remove this message."));
-		}
-
-		// Ensure they used relative frame numbers in the output so they get the right number of output frames.
-		if (InParams.bForceRelativeFrameNumbers)
-		{
-			FrameNumber = FrameNumberRel;
-			FrameNumberShot = FrameNumberShotRel;
-		}
-
-		FString ShotName = InParams.Shot ? InParams.Shot->OuterName : FString();
-		ShotName = ShotName.Len() > 0 ? ShotName : TEXT("NoShot");
-
-		// Use the legacy system to add filename and metadata kvp
-		MoviePipeline::GetOutputStateFormatArgs(GeneratedResolveArgs.FilenameArguments, GeneratedResolveArgs.FileMetadata, FrameNumber, FrameNumberShot, FrameNumberRel, FrameNumberShotRel, TEXT("DummyCameraToken"), ShotName);
-
-		// Add on Render Data Identifier, overwriting the dummy camera name above.
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("camera_name"), InParams.RenderDataIdentifier.CameraName);
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("renderer_name"), InParams.RenderDataIdentifier.RendererName);
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("renderer_sub_name"), InParams.RenderDataIdentifier.SubResourceName);
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("layer_name"), InParams.RenderDataIdentifier.LayerName);
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("branch_name"), InParams.RenderDataIdentifier.RootBranchName.ToString());
-
-		// TODO: Some of these are per render layer and need to be stored that way. EXRs will have the metadata for all the layers/cameras/etc. in one file.
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/cameraName"), InParams.RenderDataIdentifier.CameraName);
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/rendererName"), InParams.RenderDataIdentifier.RendererName);
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/subResourceName"), InParams.RenderDataIdentifier.SubResourceName);
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/layerName"), InParams.RenderDataIdentifier.LayerName);
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/branchName"), InParams.RenderDataIdentifier.RootBranchName.ToString());
-	}
-
-
-	// Add data from the job. ToDo: This probably needs to come from the job itself, so you can plug in different data sources eventually
-	{
-		// Frame Rate we handle separately, because it needs to be resolved.
-		double FrameRate = InParams.DefaultFrameRate.AsDecimal();
-		if (InParams.EvaluatedConfig)
-		{
-			const bool bIncludeCDOs = false;
-			UMovieGraphGlobalOutputSettingNode* OutputSettingNode = InParams.EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs);
-
-			if (OutputSettingNode)
-			{
-				FrameRate = GetEffectiveFrameRate(OutputSettingNode, InParams.DefaultFrameRate).AsDecimal();
-				bOverwriteExisting = OutputSettingNode->bOverwriteExistingOutput;
-			}
-		}
-
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("frame_rate"), FString::SanitizeFloat(FrameRate));
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/frameRate"), FString::SanitizeFloat(FrameRate));
-
-		FString LevelName;
-		FString SequenceName;
-		if (InParams.Job)
-		{
-			LevelName = InParams.Job->Map.GetAssetName();
-			SequenceName = InParams.Job->Sequence.GetAssetName();
-		}
-		
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("level_name"), LevelName);
-		GeneratedResolveArgs.FilenameArguments.Add(TEXT("sequence_name"), SequenceName);
-		
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/levelName"), LevelName);
-		GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/sequenceName"), SequenceName);
-		
-		// Add KVP data from the job (date, time, job name, job author, job comment)
-		UE::MoviePipeline::GetSharedFormatArguments(GeneratedResolveArgs.FilenameArguments, GeneratedResolveArgs.FileMetadata, InParams.InitializationTime, InParams.Version, InParams.Job, InParams.InitializationTimeOffset);
-	}
-	
-
-	//  Now get the settings from our config. We need to gather KVP data from all possible nodes, even if not expressed in your configuration. This is because you might want to
-	// always use the {ts_count} token even if you don't have a Temporal Sample Count node to add it. We look at all possible class types and then get all instances of them in
-	// the evaluated graph. We look at all instances because "Named" nodes can end up having multiple copies in the final graph which may want to provide different data.
-	TArray<UClass*> AllSettingsNodeClasses = UE::MovieRenderPipeline::FindMoviePipelineSettingClasses(UMovieGraphSettingNode::StaticClass(), false);
-
-	// ToDo: This loops through class iterators every frame, we should probably initialize a copy of everything into the flattened config, since we could cache the classes
-	// once per run there. We don't cache the returned results here because you could potentially add/remove classes (via Blueprints) which would invalidate our cache.
-	for (UClass* InClass : AllSettingsNodeClasses)
-	{
-		TArray<UMovieGraphSettingNode*> SettingInstances;
-		if (InParams.EvaluatedConfig)
-		{
-			const bool bIncludeCDOs = true;
-			const bool bExactMatch = true;
-			SettingInstances = InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch);
-		}
-		else
-		{
-			// GetFormatResolveArgs is const, but GetSettingsForBranch doesn't return a const pointer array,
-			// so we just get a non-const CDO pointer here instead, knowing that the function being called is const.
-			SettingInstances.Add(GetMutableDefault<UMovieGraphSettingNode>(InClass));
-		}
-
-		for (UMovieGraphSettingNode* Instance : SettingInstances)
-		{
-			Instance->GetFormatResolveArgs(GeneratedResolveArgs, InParams.RenderDataIdentifier);
-		}
-	}
-
-	// Copy the metadata in the parameters into the merged output version
-	for (const TPair<FString, FString>& FileMetadata : InParams.FileMetadata)
-	{
-		GeneratedResolveArgs.FileMetadata.Add(FileMetadata.Key, FileMetadata.Value);
-	}
-
-	// We expect the incoming string to have a {file_dup} token where they want file duplication numbers to be handled
-	// but we don't actually want a value there (unless there's a collision). So we override it with an empty string by default.
-	GeneratedResolveArgs.FilenameArguments.Add(TEXT("file_dup"), FString());
-
-	// Format the {version} token so it's of the form "v###"
-	GeneratedResolveArgs.FilenameArguments.Add(TEXT("version"), FString::Printf(TEXT("v%0*d"), 3, InParams.Version));
-
-	// Overwrite any {tokens} with the user-supplied overrides if needed. This allows different requesters to share the same variables (ie: filename extension)
-	for (const TPair<FString, FString>& KVP : InParams.FileNameFormatOverrides)
-	{
-		GeneratedResolveArgs.FilenameArguments.Add(KVP.Key, KVP.Value);
-	}
-
-	// Convert from our Python/BP exposed <FString, FString> to a named argument array for the formatter.
-	FStringFormatNamedArguments NamedArgs;
-	for (const TPair<FString, FString>& Argument : GeneratedResolveArgs.FilenameArguments)
-	{
-		NamedArgs.Add(Argument.Key, Argument.Value);
-	}
-
-	// The format string may need to be modified from this point onwards, so make a copy so the source string isn't unintentionally changed.
-	FString FormatStringCopy = InFormatString;
-
-	// Resolve non-MRG tokens via the Naming Tokens system.
-	UpdateTokenMapsWithResolvedExternalTokens(FormatStringCopy, GeneratedResolveArgs.FilenameArguments, NamedArgs);
-
-	// Now that all format args have been discovered, add them to the merged format args.
-	OutMergedFormatArgs.FileMetadata.Append(GeneratedResolveArgs.FileMetadata);
-	OutMergedFormatArgs.FilenameArguments.Append(GeneratedResolveArgs.FilenameArguments);
-
-	// If no format string is provided, there's nothing left to do.
-	if (InFormatString.IsEmpty())
-	{
-		return FString();
-	}
-
-	// Apply all of our named args to the file and generate a path.
-	FString BaseFilename = FString::Format(*FormatStringCopy, NamedArgs);
-	if (InParams.bEnsureAbsolutePath)
-	{
-		BaseFilename = FPaths::ConvertRelativePathToFull(BaseFilename);
-	}
-
-	// Fix-up slashes
-	{
-		FPaths::NormalizeFilename(BaseFilename);
-
-		// Remove duplicate slashes. Recognize a double-slash at the beginning to ensure network paths remain intact. Note that this also works on
-		// network paths that start with "\\" because NormalizeFilename() will convert "\\" to "//".
-		if (BaseFilename.StartsWith(TEXT("//")))
-		{
-			BaseFilename.RightChopInline(1, EAllowShrinking::No);
-			FPaths::RemoveDuplicateSlashes(BaseFilename);
-			BaseFilename = TEXT("/") + MoveTemp(BaseFilename);
-		}
-		else
-		{
-			FPaths::RemoveDuplicateSlashes(BaseFilename);
-		}
-	}
-
-	// In the event of multiple dots in the filename, we need to replace them with a single dot to ensure a valid file name
-	while (BaseFilename.Contains(".."))
-	{
-		BaseFilename.ReplaceInline(TEXT(".."), TEXT("."));
-	}
-
-	// If we end with a "." character, remove it. The extension will put it back on. We can end up with this sometimes
-	// after resolving file format strings, ie: {sequence_name}.{frame_number} becomes {sequence_name}. for
-	// videos (which can't use frame_numbers).
-	BaseFilename.RemoveFromEnd(TEXT("."));
-	
-	// If the extension is not resolved, ThisTry will be a path
-	const FString ExtToken = TEXT(".{ext}");
-	const FString Extension = FString::Format(*ExtToken, NamedArgs);
-	const FString ResolvedExtension = (Extension == ExtToken) ? FString() : Extension;
-	FString ThisTry = BaseFilename + Extension;
-	
-	// Check that it's a valid path that we can write to.
-	if (UE::MoviePipeline::CanWriteToFile(*ThisTry, bOverwriteExisting))
-	{
-		return ThisTry;
-	}
-
-	// If we got here it means that there was already a file there with that name and bOverwriteExisting was false.
-	// So we start by swapping in _(2) where the file_dup token is, and try again. If that fails, _(3), etc. We start
-	// at _(2) because the file they're trying to write (foo.png) is technically "_(1)", so we start the rename process
-	// at _(2) so it accurately reflects that this is the second version of that file.
-	int32 DuplicateIndex = 2;
-	while (true)
-	{
-		NamedArgs.Add(TEXT("file_dup"), FString::Printf(TEXT("_(%d)"), DuplicateIndex));
-
-		// Re-resolve the format string now that we've reassigned frame_dup to a number.
-		ThisTry = FString::Format(*FormatStringCopy, NamedArgs) + ResolvedExtension;
-
-		// If the file doesn't exist, we can use that, else, increment the index and try again
-		if (UE::MoviePipeline::CanWriteToFile(*ThisTry, bOverwriteExisting))
-		{
-			return ThisTry;
-		}
-
-		++DuplicateIndex;
-	}
 }
 
 int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion)

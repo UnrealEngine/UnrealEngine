@@ -12,6 +12,8 @@
 struct FMovieGraphRenderPassSetupData;
 struct FMovieGraphTimeStepData;
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
 * The UMovieGraphRenderPassNode node defines a render pass that MRQ may produce. This node can be implemented
 * in the graph multiple times, and the exact settings it should use can be created out of a mixture of nodes. Because
@@ -72,6 +74,14 @@ public:
 	 */
 	TArray<FSoftClassPath> GetOutputTypeRestrictions() const { return GetOutputTypeRestrictionsImpl(); }
 
+	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override
+	{
+		Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
+
+		ResolveFunc(RendererName);
+		ResolveFunc(RendererSubName);
+	}
+
 #if WITH_EDITOR
 	virtual FText GetMenuCategory() const override
 	{
@@ -116,3 +126,5 @@ protected:
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
 	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 
 };
+
+#undef UE_API

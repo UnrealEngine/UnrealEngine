@@ -312,7 +312,7 @@ struct FMovieGraphEvaluatedBranchConfig
 {
 	GENERATED_BODY()
 
-	UMovieGraphNode* GetNodeByClassExactMatch(const TSubclassOf<UMovieGraphNode>& InClass, const FString& InName)
+	UMovieGraphNode* GetNodeByClassExactMatch(const TSubclassOf<UMovieGraphNode>& InClass, const FString& InName) const
 	{
 		if (const FMovieGraphEvaluatedSettingsStack* FoundStack = NamedNodes.Find(InName))
 		{

@@ -282,3 +282,13 @@ void UMovieGraphPathTracerRenderPassNode::UpdateTelemetry(FMoviePipelineShotRend
 	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
 	InTelemetry->SpatialSampleCount = FMath::Max(InTelemetry->SpatialSampleCount, SpatialSampleCount);
 }
+
+void UMovieGraphPathTracerRenderPassNode::ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext)
+{
+	Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
+	
+	for (FMoviePipelinePostProcessPass& PostProcessPass : AdditionalPostProcessMaterials)
+	{
+		ResolveFunc(PostProcessPass.Name);
+	}
+}

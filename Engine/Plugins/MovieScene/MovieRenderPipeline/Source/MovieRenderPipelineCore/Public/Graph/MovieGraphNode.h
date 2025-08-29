@@ -97,6 +97,21 @@ struct FMovieGraphPropertyInfo
 	}
 };
 
+/**
+ * Additional context provided to ResolveTokenContainingProperties(). May be helpful if the node needs to implement custom {token} resolve
+ * behavior that goes beyond the default resolve behavior that MRG provides.
+ */
+USTRUCT(BlueprintType)
+struct FMovieGraphTokenResolveContext
+{
+	GENERATED_BODY()
+	
+	FMovieGraphTokenResolveContext() = default;
+	
+	const FMovieGraphRenderDataIdentifier* RenderDataIdentifier = nullptr;
+	const FMovieGraphTraversalContext* TraversalContext = nullptr;
+};
+
 /** Describes a restriction on what kind of branch a node can be created in within the graph. */
 UENUM(BlueprintType)
 enum class EMovieGraphBranchRestriction : uint8
@@ -503,6 +518,20 @@ public:
 	* resolving the settings of the graph, the node only needs to read its own values.
 	*/
 	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const {}
+
+	/**
+	 * Resolves the values of properties that contain {tokens} to their final value. Graph evaluation performs this step after after the graph has
+	 * been completely flattened, and it's the node's responsibility to implement this method if any of its properties have {tokens} that need to
+	 * be resolved.
+	 *
+	 * All properties that need to be resolved should have ResolveFunc() called on them; this will update the node's property with the resolved
+	 * value. Regular MRG tokens, as well as tokens from the Naming Tokens (CAT) system, will be resolved. Nodes can also implement custom resolver
+	 * behavior here if needed, using the additional context provided. Select MRG tokens may not be resolved correctly here due to the point in the
+	 * graph evaluation lifecycle that this resolve step occurs (eg, {camera_name}).
+	 *
+	 * Nodes that implement this method should also take care to call the super class in order to ensure inherited properties are covered.
+	 */
+	MOVIERENDERPIPELINECORE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext);
 	
 	/** Modify the Unreal URL and command line arguments when the node will be run in a new process. Only applies to nodes in the Globals branch. */
 	virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const { }

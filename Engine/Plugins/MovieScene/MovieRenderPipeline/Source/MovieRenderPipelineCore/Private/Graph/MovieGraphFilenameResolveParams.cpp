@@ -19,7 +19,11 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 	
 	int32 RootFrameNumberRelOffset = 0;
 	int32 ShotFrameNumberRelOffset = 0;
-	if (ensureAlwaysMsgf(InPipeline, TEXT("InPipeline is not valid - ResolveParams will be created, but will be missing critical information.")))
+
+	// Initialize the job/shot with the pipeline if available; otherwise, fall back to the traversal context.
+	// Using the traversal context may result in a slightly under-initialized set of resolve parameters, but generally
+	// these parameters aren't needed in the contexts that a pipeline isn't available.
+	if (IsValid(InPipeline))
 	{
 		Params.InitializationTime = InPipeline->GetInitializationTime();
 		Params.InitializationTimeOffset = InPipeline->GetInitializationTimeOffset();
@@ -27,20 +31,29 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 		
 		if (InPipeline->GetActiveShotList().IsValidIndex(InTraversalContext.ShotIndex))
 		{
-			const TObjectPtr<UMoviePipelineExecutorShot>& Shot = InPipeline->GetActiveShotList()[InTraversalContext.ShotIndex];
-			Params.Version = Shot->ShotInfo.VersionNumber;
-			Params.Shot = Shot;
-			
-			// Calculate the offset (in frames) that relative frame numbers need to add to themselves so that they are correctly
-			// offset by the starting frame of the root sequence/shot (to match new updated relative behavior).
-			// We use the first shot to calculate the root version of the relative frame number offset, because that'll have the correct
-			// root time for rendered frames (that should account for handle frames (included) vs warmup (not)). It's safe to assume index
-			// 0 exists here because we don't null check ShotIndex and it's either going to be >= 0.
-			const TObjectPtr<UMoviePipelineExecutorShot>& RootShot = InPipeline->GetActiveShotList()[0];
-			
-			RootFrameNumberRelOffset = FFrameRate::TransformTime(RootShot->ShotInfo.InitialTimeInRoot, RootShot->ShotInfo.CachedTickResolution, RootShot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
-			ShotFrameNumberRelOffset = FFrameRate::TransformTime(Shot->ShotInfo.InitialTimeInShot, Shot->ShotInfo.CachedTickResolution, Shot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
+			Params.Shot = InPipeline->GetActiveShotList()[InTraversalContext.ShotIndex];
 		}
+
+		// Calculate the offset (in frames) that relative frame numbers need to add to themselves so that they are correctly
+		// offset by the starting frame of the root sequence/shot (to match new updated relative behavior).
+		// We use the first shot to calculate the root version of the relative frame number offset, because that'll have the correct
+		// root time for rendered frames (that should account for handle frames (included) vs warmup (not)). It's safe to assume index
+		// 0 exists here because we don't null check ShotIndex and it's either going to be >= 0.
+		const TObjectPtr<UMoviePipelineExecutorShot>& RootShot = InPipeline->GetActiveShotList()[0];
+
+		RootFrameNumberRelOffset = FFrameRate::TransformTime(RootShot->ShotInfo.InitialTimeInRoot, RootShot->ShotInfo.CachedTickResolution, RootShot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
+	}
+	else
+	{
+		Params.Job = InTraversalContext.Job;
+		Params.Shot = InTraversalContext.Shot;
+	}
+
+	if (const TObjectPtr<UMoviePipelineExecutorShot>& Shot = Params.Shot)
+	{
+		Params.Version = Shot->ShotInfo.VersionNumber;
+		
+		ShotFrameNumberRelOffset = FFrameRate::TransformTime(Shot->ShotInfo.InitialTimeInShot, Shot->ShotInfo.CachedTickResolution, Shot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
 	}
         
 	Params.RenderDataIdentifier = InRenderId;

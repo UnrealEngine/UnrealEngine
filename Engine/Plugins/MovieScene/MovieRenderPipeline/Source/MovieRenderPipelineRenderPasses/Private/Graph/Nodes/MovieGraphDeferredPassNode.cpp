@@ -71,6 +71,16 @@ void UMovieGraphDeferredRenderPassNode::UpdateTelemetry(FMoviePipelineShotRender
 	InTelemetry->bUsesPageToSystemMemory |= bPageToSystemMemory;
 }
 
+void UMovieGraphDeferredRenderPassNode::ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext)
+{
+	Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
+
+	for (FMoviePipelinePostProcessPass& PostProcessPass : AdditionalPostProcessMaterials)
+	{
+		ResolveFunc(PostProcessPass.Name);
+	}
+}
+
 #if WITH_EDITOR
 FText UMovieGraphDeferredRenderPassNode::GetNodeTitle(const bool bGetDescriptive) const
 {

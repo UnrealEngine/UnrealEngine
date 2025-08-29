@@ -2253,6 +2253,54 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 		}
 	}
 
+	// For properties that contain {tokens}, resolve their values.
+	{
+		// The identifier needs to be updated for each branch that the tokens are resolved on. Some properties in the identifier cannot be resolved
+		// here (like {camera_name}) because there's not enough context at this point.
+		FMovieGraphRenderDataIdentifier Identifier = InContext.RenderDataIdentifier;
+
+		// This lambda, in combination with the resolve params, are used to resolve the format strings. The resolve args aren't used here, but are
+		// required (they're reset because ResolveFormatArguments() appends to them, and there's no reason to continuously allocate a larger and
+		// larger array).
+		FMovieGraphFilenameResolveParams ResolveParams =
+			FMovieGraphFilenameResolveParams::MakeResolveParams(Identifier, nullptr, InContext.Time.EvaluatedConfig, InContext, {});
+		FMovieGraphResolveArgs ResolveArgs;
+		TFunction<void(FString&)> ResolveToken = [&ResolveParams, &ResolveArgs, &Identifier](FString& InValue) -> void
+		{
+			ResolveArgs.FileMetadata.Reset();
+			ResolveArgs.FilenameArguments.Reset();
+
+			// The identifier is updated for each branch/layer
+			ResolveParams.RenderDataIdentifier = Identifier;
+
+			// Assign the resolved value back to the property that's being resolved
+			InValue = UMovieGraphBlueprintLibrary::ResolveFormatArguments(InValue, ResolveParams, ResolveArgs);
+		};
+
+		// Give each setting node a chance to resolve its properties
+		FMovieGraphTokenResolveContext AdditionalContext;
+		for (const TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)
+		{
+			for (TObjectPtr<UMovieGraphNode>& Node : Pair.Value.GetNodes())
+			{
+				if (UMovieGraphSettingNode* Setting = Cast<UMovieGraphSettingNode>(Node))
+				{
+					UMovieGraphRenderLayerNode* RenderLayerNode =
+						Cast<UMovieGraphRenderLayerNode>(Pair.Value.GetNodeByClassExactMatch(UMovieGraphRenderLayerNode::StaticClass(), FString()));
+
+					// Provide additional context for the resolve; some of the identifier's properties can't be populated here, though. These updates
+					// will be picked up by the ResolveToken() lambda above.
+					Identifier.RootBranchName = Pair.Key;
+					Identifier.LayerName = RenderLayerNode ? RenderLayerNode->LayerName : TEXT("Unknown");
+
+					AdditionalContext.RenderDataIdentifier = &Identifier;
+					AdditionalContext.TraversalContext = &InContext;
+					Setting->ResolveTokenContainingProperties(ResolveToken, AdditionalContext);
+				}
+			}
+		}
+	}
+
 	// Check all nodes for validation errors. If any, these will be logged, and the render will be halted.
 	TArray<FText> ValidationErrors;
 	for (const TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)

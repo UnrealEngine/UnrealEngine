@@ -71,6 +71,7 @@ public:
 	// ~UMovieGraphSettingNode Interface
 
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override;
 
 protected:
 	// UMovieGraphRenderPassNode Interface
