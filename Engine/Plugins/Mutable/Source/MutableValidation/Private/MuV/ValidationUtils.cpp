@@ -51,8 +51,8 @@ void Wait(const double ToWaitSeconds)
 {
 	check (ToWaitSeconds > 0);
 	
-	const double EndSeconds = FPlatformTime::Seconds() + ToWaitSeconds;
 	UE_LOG(LogMutable,Display,TEXT("Holding test execution for %f seconds."),ToWaitSeconds);
+	const double EndSeconds = FPlatformTime::Seconds() + ToWaitSeconds;
 	while (FPlatformTime::Seconds() < EndSeconds)
 	{
 		// Tick the engine
@@ -66,6 +66,24 @@ void Wait(const double ToWaitSeconds)
 	}
 
 	UE_LOG(LogMutable,Display,TEXT("Resuming test execution."));
+}
+
+
+void WaitUntilConditionChanges(const bool& bInWaitCondition)
+{
+	const bool bStartingCondition = bInWaitCondition;
+	// Exit the wait process once the provided conditional value changes
+	while (bInWaitCondition == bStartingCondition) 
+	{ 
+		// Tick the engine
+		CommandletHelpers::TickEngine();
+
+		// Stop if exit was requested
+		if (IsEngineExitRequested())
+		{
+			break;
+		}
+	}
 }
 
 

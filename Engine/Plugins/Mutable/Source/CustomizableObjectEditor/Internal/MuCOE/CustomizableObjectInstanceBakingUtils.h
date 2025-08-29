@@ -9,11 +9,12 @@
 /**
  * Schedules the async compilation of a given Customizable object and, if a Customizable Object Instance is provided, tries to compile only the data required
  * for that given COI. Use the delegate to know when the operation has completed.
- * @param InCustomizableObject The Customizable Object we want to compile.
  * @param InTargetInstance The Customizable Object Instance generated from the provided COI that we want to use to limit the scope of the CO compilation.
- * @param InCustomizableObjectCompilationDelegate Delegate invoked once the compilation has completed. 
+ * @param InCustomizableObjectCompilationDelegate Delegate invoked once the compilation has completed.
+ * @param bPerformPartialCompilation Instead of compiling all the data from the InTargetInstance Co just compile the data required for the provided instance.
+ * todo: UE-315780 Make this option true by default when the compilation warnings caused by it are resolved
  */
-CUSTOMIZABLEOBJECTEDITOR_API void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstance, const FCompileNativeDelegate& InCustomizableObjectCompilationDelegate);
+CUSTOMIZABLEOBJECTEDITOR_API void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstance, const FCompileNativeDelegate& InCustomizableObjectCompilationDelegate, const bool bPerformPartialCompilation = false);
 
 
 /**

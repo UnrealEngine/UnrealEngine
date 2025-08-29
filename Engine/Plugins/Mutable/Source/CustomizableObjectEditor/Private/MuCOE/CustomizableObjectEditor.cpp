@@ -1937,7 +1937,7 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 		else if (CurrentState == FCustomizableObjectStatusTypes::EState::NoModel)
 		{
 			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
-			CompileRequest->bSkipIfOutOfDate = true;
+			CompileRequest->bSkipIfNotOutOfDate = true;
 			CompileRequest->bSilentCompilation = false;
 			CompileRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
 

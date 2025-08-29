@@ -254,7 +254,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		return;
 	}
 
-	if (InCompileRequest->bSkipIfOutOfDate)
+	if (InCompileRequest->bSkipIfNotOutOfDate)
 	{
 		TArray<FName> OutOfDatePackages;
 		TArray<FName> AddedPackages;

@@ -182,9 +182,9 @@ struct FCompileParams
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	bool bSkipIfCompiled = false;
 
-	/** If true, skip the compilation if the Customizable Object or its contents are out of date (child Customizable Objects, Data Tables, referenced Materials...). */
+	/** If true, skip the compilation if the Customizable Object or its contents are not out of date (child Customizable Objects, Data Tables, referenced Materials...). */
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
-	bool bSkipIfOutOfDate = true;
+	bool bSkipIfNotOutOfDate = true;
 	
 	/** Gathers all asset references used in this Customizable Object. Marks the object as modified.*/
 	UPROPERTY(BlueprintReadWrite, Category = Compile)

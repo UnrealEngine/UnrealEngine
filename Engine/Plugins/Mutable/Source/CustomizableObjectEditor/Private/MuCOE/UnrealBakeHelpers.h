@@ -76,20 +76,20 @@ public:
 			TArray<FMaterialParameterInfo> StaticSwitchParameterInfoArray;
 			TArray<FGuid> GuidArray;
 			OriginMaterial.GetAllStaticSwitchParameterInfo(StaticSwitchParameterInfoArray, GuidArray);
-			for (int i = 0; i < StaticSwitchParameterInfoArray.Num(); ++i)
+			for (int32 ParametersArrayIndex = 0; ParametersArrayIndex < StaticSwitchParameterInfoArray.Num(); ++ParametersArrayIndex)
 			{
 				bool Value = false;
 				FGuid ExpressionsGuid;
-				if (OriginMaterial.GetStaticSwitchParameterValue(StaticSwitchParameterInfoArray[i].Name, Value, ExpressionsGuid, true))
+				if (OriginMaterial.GetStaticSwitchParameterValue(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value, ExpressionsGuid, true))
 				{
 					// For some reason UMaterialInstance::SetStaticSwitchParameterValueEditorOnly signature is different than UMaterial::SetStaticSwitchParameterValueEditorOnly
 					if constexpr (std::is_same_v<MaterialType, UMaterial>)
 					{
-						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[i].Name, Value, ExpressionsGuid);
+						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value, ExpressionsGuid);
 					}
 					else if (std::is_same_v<MaterialType, UMaterialInstanceConstant>)
 					{
-						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[i].Name, Value);
+						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value);
 					}
 					else
 					{

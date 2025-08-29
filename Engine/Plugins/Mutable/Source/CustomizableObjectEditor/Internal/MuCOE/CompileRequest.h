@@ -48,7 +48,7 @@ public:
 
 	bool bAsync = true;
 	bool bSkipIfCompiled = false;
-	bool bSkipIfOutOfDate = false;
+	bool bSkipIfNotOutOfDate = false;
 	bool bSilentCompilation = true;
 };
 

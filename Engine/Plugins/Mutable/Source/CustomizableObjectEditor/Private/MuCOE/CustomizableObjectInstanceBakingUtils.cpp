@@ -296,7 +296,7 @@ void OnInstanceUpdateFinish(const FUpdateContext& Result)
 }
 
 
-void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstance, const FCompileNativeDelegate& InCustomizableObjectCompilationDelegate)
+void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstance, const FCompileNativeDelegate& InCustomizableObjectCompilationDelegate, const bool bPerformPartialCompilation /*= false*/)
 {
 	// This prevents the queue of updates to have more than one instance for baking.
 	if (bIsBakeOperationAlreadyScheduled)
@@ -320,8 +320,26 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	FCompileParams CompileParams;
 	CompileParams.bAsync = true;
 	CompileParams.CallbackNative = InCustomizableObjectCompilationDelegate;
-	CompileParams.CompileOnlySelectedInstance = &InTargetInstance;
+	CompileParams.CompileOnlySelectedInstance = bPerformPartialCompilation ? &InTargetInstance : nullptr;
+	CompileParams.TextureCompression =  ECustomizableObjectTextureCompression::HighQuality;
+
+	// Decide if the recompilation should be forced or not based on the Texture quality settings used in the last compilation
+	CompileParams.bSkipIfCompiled = false;
+	CompileParams.bSkipIfNotOutOfDate = false;
 	
+	const UCustomizableObjectPrivate* CustomizableObjectPrivate = CustomizableObject->GetPrivate();
+	if (ensure(CustomizableObjectPrivate))
+	{
+		if (const UModelResources* ModelResources = CustomizableObjectPrivate->GetModelResources())
+		{
+			// Force the recompilation if the last compilation was not using high quality texture compression settings
+			const bool bShouldRecompileTheCO = !ModelResources->bCompiledWithHDTextureCompression;
+			
+			CompileParams.bSkipIfCompiled = !bShouldRecompileTheCO;
+			CompileParams.bSkipIfNotOutOfDate = !bShouldRecompileTheCO;
+		}
+	}
+
 	CustomizableObject->Compile(CompileParams);
 }
 
@@ -329,7 +347,7 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
 {
 	check(InInstance.GetCustomizableObject() && InInstance.GetCustomizableObject()->IsCompiled());
-	ensure(bIsBakeOperationAlreadyScheduled);	
+	ensureMsgf(bIsBakeOperationAlreadyScheduled, TEXT("In order to perform an update for baking you first need to schedule a compilation for bakng. That will ensure the compilation settings are the appropaite bor a bake."));	
 
 	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
 	
@@ -346,7 +364,6 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
-	
 
 	FCustomizableObjectEditorLogger::CreateLog(
 	LOCTEXT("CustomizableObjectInstanceBakingUtils_UpdateScheduled", "The COInstance Update operation for baking has been scheduled. Please hold."))
