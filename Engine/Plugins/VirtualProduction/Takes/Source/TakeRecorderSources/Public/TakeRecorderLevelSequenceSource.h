@@ -10,14 +10,16 @@ class UTexture;
 class ALevelSequenceActor;
 class ULevelSequence;
 
+#define UE_API TAKERECORDERSOURCES_API
+
 /** Plays level sequence actors when recording starts */
-UCLASS(Category="Other")
+UCLASS(MinimalAPI,Category="Other")
 class UTakeRecorderLevelSequenceSource : public UTakeRecorderSource
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderLevelSequenceSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderLevelSequenceSource(const FObjectInitializer& ObjInit);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source")
 	TArray<TObjectPtr<ULevelSequence>> LevelSequencesToTrigger;
@@ -25,12 +27,12 @@ public:
 private:
 
 	// UTakeRecorderSource
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
-	virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
-	virtual void StopRecording(class ULevelSequence* InSequence) override;
-	virtual FText GetDisplayTextImpl() const override;
-	virtual FText GetDescriptionTextImpl() const override;
-	virtual FText GetAddSourceDisplayTextImpl() const override;	
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
+	UE_API virtual void StopRecording(class ULevelSequence* InSequence) override;
+	UE_API virtual FText GetDisplayTextImpl() const override;
+	UE_API virtual FText GetDescriptionTextImpl() const override;
+	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;	
 
 	// This source does not support subscenes since it's a playback source instead of a recording
 	virtual bool SupportsSubscenes() const override { return false; }
@@ -38,3 +40,5 @@ private:
 	/** Transient level sequence actors to trigger, to be stopped and reset at the end of recording */
 	TArray<TWeakObjectPtr<ALevelSequenceActor>> ActorsToTrigger;
 };
+
+#undef UE_API

@@ -11,14 +11,16 @@
 class UTexture;
 class UTakeRecorderActorSource;
 
+#define UE_API TAKERECORDERSOURCES_API
+
 /** A recording source that detects actors spawned close to the current camera, and captures them as spawnables */
-UCLASS(Category="Actors")
+UCLASS(MinimalAPI, Category="Actors")
 class UTakeRecorderNearbySpawnedActorSource : public UTakeRecorderSource
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderNearbySpawnedActorSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderNearbySpawnedActorSource(const FObjectInitializer& ObjInit);
 
 	/** The proximity to the current camera that an actor must be spawned in order to be recorded as a spawnable. If 0, proximity is disregarded. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName="Spawn Proximity", Category="Source", meta=(units=cm))
@@ -35,11 +37,11 @@ public:
 private:
 
 	// UTakeRecorderSource
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
-	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	virtual FText GetDisplayTextImpl() const override;
-	virtual FText GetDescriptionTextImpl() const override;
-	virtual FText GetAddSourceDisplayTextImpl() const override;
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
+	UE_API virtual FText GetDisplayTextImpl() const override;
+	UE_API virtual FText GetDescriptionTextImpl() const override;
+	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;
 	// This source does not support subscenes (ie. "NearbySpawnedActors subscene"), but each of the spawned actors would be placed in subscenes if the option is enabled
 	virtual bool SupportsSubscenes() const override { return false; }
 
@@ -57,3 +59,5 @@ private:
 	/** Spawned actor sources to be removed at the end of recording */
 	TArray<TWeakObjectPtr<UTakeRecorderActorSource> > SpawnedActorSources;
 };
+
+#undef UE_API

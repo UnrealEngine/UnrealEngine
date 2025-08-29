@@ -17,6 +17,8 @@ class UMovieScene;
 class UMovieSceneTrackRecorderSettings;
 class UMovieSceneAnimationTrackRecorderEditorSettings;
 
+#define UE_API TAKERECORDERSOURCES_API
+
 DECLARE_LOG_CATEGORY_EXTERN(ActorSerialization, Verbose, All);
 
 UENUM(BlueprintType)
@@ -32,7 +34,7 @@ enum class ETakeRecorderActorRecordType : uint8
 * Records the properties of the actor and the components on the actor and safely
 * handles new components being spawned at runtime and the actor being destroyed.
 */
-UCLASS(Category="Actors")
+UCLASS(MinimalAPI, Category="Actors")
 class UTakeRecorderActorSource : public UTakeRecorderSource, public IMovieSceneTrackRecorderHost
 {
 public:
@@ -119,7 +121,7 @@ public:
 	 * @return The added source or the source already present with the same actor
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
-	static UTakeRecorderSource* AddSourceForActor(AActor* InActor, UTakeRecorderSources* InSources);
+	static UE_API UTakeRecorderSource* AddSourceForActor(AActor* InActor, UTakeRecorderSources* InSources);
 
 	/*
 	 * Remove the given actor from TakeRecorderSources.
@@ -128,7 +130,7 @@ public:
 	 * @param InSources The sources from where to remove the actor
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
-	static void RemoveActorFromSources(AActor* InActor, UTakeRecorderSources* InSources);
+	static UE_API void RemoveActorFromSources(AActor* InActor, UTakeRecorderSources* InSources);
 
 	/*
 	 * External Sequencers can set whether spawnables are allowed for this Take Recorder 
@@ -137,27 +139,27 @@ public:
 	static void SetAllowsSpawnableObjects(bool bInAllowsSpawnableObjects);
 
 public:
-	UTakeRecorderActorSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderActorSource(const FObjectInitializer& ObjInit);
 	
 	// UTakeRecorderSource Interface
-	virtual bool IsValid()const override;
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
-	virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
-	virtual void TickRecording(const FQualifiedFrameTime& CurrentSequenceTime) override;
-	virtual void StopRecording(class ULevelSequence* InSequence) override;
-	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	virtual void FinalizeRecording() override;
+	UE_API virtual bool IsValid() const override;
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
+	UE_API virtual void TickRecording(const FQualifiedFrameTime& CurrentSequenceTime) override;
+	UE_API virtual void StopRecording(class ULevelSequence* InSequence) override;
+	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
+	UE_API virtual void FinalizeRecording() override;
 	virtual TArray<UObject*> GetAdditionalSettingsObjects() const { return TArray<UObject*>(FactorySettings); }
-	virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
-	virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
-	virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
+	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
+	UE_API virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
+	UE_API virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
 	virtual FMovieSceneSequenceID GetSequenceID() const override { return TargetSequenceID; }
 
 	// ~UTakeRecorderSource Interface
 
 	/** Set the Target actor that we are going to record. Will reset the Recorded Property Map to defaults. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder Actor Source")
-	void SetSourceActor(TSoftObjectPtr<AActor> InTarget);
+	UE_API void SetSourceActor(TSoftObjectPtr<AActor> InTarget);
 
 	UFUNCTION(BlueprintPure, Category = "Take Recorder Actor Source")
 	TSoftObjectPtr<AActor> GetSourceActor() const { return Target; }
@@ -169,7 +171,7 @@ public:
 	}
 
 	/** Get the record type. If set to project default, gets the type from the project settings */
-	bool GetRecordToPossessable() const;
+	UE_API bool GetRecordToPossessable() const;
 
 protected:
 
@@ -261,15 +263,15 @@ protected:
 
 	// IMovieSceneTrackRecorderHost Interface
 	/** Returns true if the other actor is also being recorded by the owning UTakeRecorderSources. Useful for checking if we're recording something we own is attached to. */
-	bool IsOtherActorBeingRecorded(AActor* OtherActor) const override;
+	UE_API bool IsOtherActorBeingRecorded(AActor* OtherActor) const override;
 	/** Returns a valid guid if the other actor is also being recorded by the owning UTakeRecorderSources. Useful for knowing the guid of that Actor without knowing if it's a Possessable or a Spawnable. */
-	FGuid GetRecordedActorGuid(class AActor* OtherActor) const override;
+	UE_API FGuid GetRecordedActorGuid(class AActor* OtherActor) const override;
 	/** Returns id of the active level sequence for the given Actor*/
-	FMovieSceneSequenceID GetLevelSequenceID(class AActor* OtherActor) override;
+	UE_API FMovieSceneSequenceID GetLevelSequenceID(class AActor* OtherActor) override;
 	/** Returns generic track recorder settings */
-	FTrackRecorderSettings GetTrackRecorderSettings() const override;
+	UE_API FTrackRecorderSettings GetTrackRecorderSettings() const override;
 	/** Returns offset that may get set when recording a skeletal mesh animation. Needed to correctly transform attached children*/
-	FTransform GetRecordedActorAnimationInitialRootTransform(class AActor* OtherActor) const override;
+	UE_API FTransform GetRecordedActorAnimationInitialRootTransform(class AActor* OtherActor) const override;
 	/** Returns the root level sequence being recorded into */
 	ULevelSequence* GetRootLevelSequence() const override { return RootLevelSequence; };
 	// ~IMovieSceneTrackRecorderHost Interface
@@ -280,24 +282,24 @@ protected:
 	UMovieSceneTrackRecorderSettings* GetSettingsObjectForFactory(TSubclassOf<UMovieSceneTrackRecorderSettings> InClass) const;
 
 	/** This is called after a Spawnable object template is created. Use this to modify any settings on the template object that need to be changed (ie: disabling auto-possession of pawns). */
-	virtual void PostProcessCreatedObjectTemplateImpl(AActor* ObjectTemplate);
+	UE_API virtual void PostProcessCreatedObjectTemplateImpl(AActor* ObjectTemplate);
 	virtual void CleanExistingDataFromSequenceImpl(const FGuid& ForGuid, ULevelSequence& InSequence) {}
 	virtual void PostProcessTrackRecordersImpl() {}
 	
 	
 public:
 	// UObject Interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostEditUndo() override;
 	// ~UObject Interface
 private:
 
-	virtual const FSlateBrush* GetDisplayIconImpl() const override;
-	virtual FText GetCategoryTextImpl() const;
-	virtual FText GetDisplayTextImpl() const override;
-	virtual FText GetDescriptionTextImpl() const override;
-	virtual FText GetAddSourceDisplayTextImpl() const override;
+	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const override;
+	UE_API virtual FText GetCategoryTextImpl() const;
+	UE_API virtual FText GetDisplayTextImpl() const override;
+	UE_API virtual FText GetDescriptionTextImpl() const override;
+	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;
 	
 	void ProcessRecordedTimes(ULevelSequence* InSequence);
 
@@ -336,3 +338,5 @@ private:
 	FActorSerializer ActorSerializer;
 
 };
+
+#undef UE_API

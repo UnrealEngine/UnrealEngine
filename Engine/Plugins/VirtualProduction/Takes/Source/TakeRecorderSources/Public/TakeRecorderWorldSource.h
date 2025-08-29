@@ -12,16 +12,18 @@
 class UTexture;
 class UTakeRecorderActorSource;
 
+#define UE_API TAKERECORDERSOURCES_API
+
 /** A recording source that records world state */
-UCLASS(Abstract, config = EditorSettings, DisplayName = "World Recorder")
+UCLASS(Abstract, MinimalAPI, config = EditorSettings, DisplayName = "World Recorder")
 class UTakeRecorderWorldSourceSettings : public UTakeRecorderSource
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderWorldSourceSettings(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderWorldSourceSettings(const FObjectInitializer& ObjInit);
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Record world settings */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source")
@@ -34,23 +36,23 @@ public:
 
 
 /** A recording source that records world state */
-UCLASS(Category="Actors")
+UCLASS(MinimalAPI, Category="Actors")
 class UTakeRecorderWorldSource : public UTakeRecorderWorldSourceSettings
 {
 public:
 	GENERATED_BODY()
 
-		UTakeRecorderWorldSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderWorldSource(const FObjectInitializer& ObjInit);
 
 private:
 
 	// UTakeRecorderSource
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
-	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	virtual bool SupportsTakeNumber() const override { return false; }
-	virtual FText GetDisplayTextImpl() const override;
-	virtual FText GetAddSourceDisplayTextImpl() const override;		
-	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
+	UE_API virtual bool SupportsTakeNumber() const override { return false; }
+	UE_API virtual FText GetDisplayTextImpl() const override;
+	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;		
+	UE_API virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 
 	// This source does not support subscenes (ie. "World Settings subscene"), but the world settings actor would be placed in subscenes if the option is enabled
 	virtual bool SupportsSubscenes() const override { return false; }
@@ -64,3 +66,5 @@ private:
 
 	TWeakObjectPtr<UTakeRecorderActorSource> WorldSource;
 };
+
+#undef UE_API

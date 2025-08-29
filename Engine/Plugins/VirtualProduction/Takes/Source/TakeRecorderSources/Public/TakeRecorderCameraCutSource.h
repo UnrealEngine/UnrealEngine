@@ -13,23 +13,25 @@
 class UWorld;
 class UTakeRecorderActorSource;
 
+#define UE_API TAKERECORDERSOURCES_API
+
 /** A recording source that detects camera switching and creates a camera cut track */
-UCLASS(Category="Other")
+UCLASS(MinimalAPI, Category="Other")
 class UTakeRecorderCameraCutSource : public UTakeRecorderSource
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderCameraCutSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderCameraCutSource(const FObjectInitializer& ObjInit);
 
 private:
 
 	// UTakeRecorderSource
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
-	virtual void TickRecording(const FQualifiedFrameTime& CurrentTime) override;
-	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	virtual FText GetDisplayTextImpl() const override;
-	virtual FText GetAddSourceDisplayTextImpl() const override;		
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual void TickRecording(const FQualifiedFrameTime& CurrentTime) override;
+	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
+	UE_API virtual FText GetDisplayTextImpl() const override;
+	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;		
 	// This source does not support subscenes
 	virtual bool SupportsSubscenes() const override { return false; }
 
@@ -60,3 +62,5 @@ private:
 	/** Spawned actor sources to be removed at the end of recording */
 	TArray<TWeakObjectPtr<UTakeRecorderActorSource> > NewActorSources;
 };
+
+#undef UE_API
