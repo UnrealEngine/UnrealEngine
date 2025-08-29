@@ -7,6 +7,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
 
@@ -446,6 +447,10 @@ void FDynamicMaterialEditorStyle::SetupTextStyles()
 
 	Set("Font.Stage.Details.Small.Bold", FTextBlockStyle(NormalTextStyle)
 		.SetFont(IDetailLayoutBuilder::GetDetailFontBold()));
+
+	FEditableTextBoxStyle InlineEditableTextBoxStyle;
+	InlineEditableTextBoxStyle.SetBackgroundColor(FStyleColors::Transparent);
+	Set("InlineEditableTextBoxStyle", InlineEditableTextBoxStyle);
 }
 
 void FDynamicMaterialEditorStyle::SetupComponentIcons()
