@@ -72,6 +72,9 @@ public interface IBlobService
 	List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string blobName, string uploadId, ulong blobLength);
 	MultipartLimits? GetMultipartLimits(NamespaceId ns);
 	Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null);
+
+	bool IsRegional();
+	Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null);
 }
 
 public class BlobMetadata

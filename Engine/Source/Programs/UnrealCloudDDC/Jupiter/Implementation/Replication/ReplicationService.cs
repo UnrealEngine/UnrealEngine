@@ -30,7 +30,7 @@ namespace Jupiter.Implementation
 			return _settings.CurrentValue.Enabled;
 		}
 
-		public ReplicationService(IOptionsMonitor<ReplicationSettings> settings, IServiceProvider provider, ILeaderElection leaderElection, ILogger<ReplicationService> logger) : base(serviceName: nameof(ReplicationService), TimeSpan.FromSeconds(settings.CurrentValue.ReplicationPollFrequencySeconds), new ReplicationState(), logger, startAtRandomTime: true)
+		public ReplicationService(IOptionsMonitor<ReplicationSettings> settings, IOptionsMonitor<ClusterSettings> clusterSettings, IServiceProvider provider, ILeaderElection leaderElection, ILogger<ReplicationService> logger) : base(serviceName: nameof(ReplicationService), TimeSpan.FromSeconds(settings.CurrentValue.ReplicationPollFrequencySeconds), new ReplicationState(), logger, startAtRandomTime: true)
 		{
 			_settings = settings;
 			_leaderElection = leaderElection;
@@ -42,7 +42,7 @@ namespace Jupiter.Implementation
 			{
 				try
 				{
-					State.Replicators.Add(CreateReplicator(replicator, provider));
+					State.Replicators.Add(CreateReplicator(replicator, clusterSettings.CurrentValue, provider));
 				}
 				catch (Exception e)
 				{
@@ -65,14 +65,14 @@ namespace Jupiter.Implementation
 
 		}
 
-		private static IReplicator CreateReplicator(ReplicatorSettings replicatorSettings, IServiceProvider provider)
+		private static IReplicator CreateReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IServiceProvider provider)
 		{
 			switch (replicatorSettings.Version)
 			{
 				case ReplicatorVersion.Refs:
-					return ActivatorUtilities.CreateInstance<RefsReplicator>(provider, replicatorSettings);
+					return ActivatorUtilities.CreateInstance<RefsReplicator>(provider, replicatorSettings, clusterSettings);
 				case ReplicatorVersion.Blobs:
-					return ActivatorUtilities.CreateInstance<BlobsReplicator>(provider, replicatorSettings);
+					return ActivatorUtilities.CreateInstance<BlobsReplicator>(provider, replicatorSettings, clusterSettings);
 				default:
 					throw new NotImplementedException($"Unknown replicator version: {replicatorSettings.Version}");
 			}

@@ -194,7 +194,10 @@ namespace Jupiter
 	{
 		[Required] public string ConnectionString { get; set; } = "";
 
-		[Required] public string BucketName { get; set; } = "";
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Modified by settings")]
+		public Dictionary<string, Dictionary<string, string>> SiteBucketsPerStoragePool { get; set; } = new Dictionary<string, Dictionary<string, string>>();
+
+		public string BucketName { get; set; } = "";
 
 		public bool ForceAWSPathStyle { get; set; }
 		public bool AssumeHttpForRedirectUri { get; set; } = false;

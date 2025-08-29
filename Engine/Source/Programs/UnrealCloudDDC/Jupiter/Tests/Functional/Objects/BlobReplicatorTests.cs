@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection.Metadata;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -31,10 +32,13 @@ namespace Jupiter.FunctionalTests.Replication
 	[DoNotParallelize]
 	public class BlobsReplicatorTests
 	{
-		private TestServer? _server;
-		private IBlobService BlobStore { get; set; } = null!;
+		protected NamespaceId TestNamespace { get; } = new NamespaceId("test-namespace");
+		protected const string TestStoragePool = "test";
+		protected const string TestRegion = "test-peer";
 
-		private NamespaceId TestNamespace { get; } = new NamespaceId("test-namespace");
+		protected TestServer? Server { get; set; } = null;
+		private IBlobService BlobService { get; set; } = null!;
+
 		private BucketId TestBucket { get; } = new BucketId("test");
 
 		[TestInitialize]
@@ -58,14 +62,19 @@ namespace Jupiter.FunctionalTests.Replication
 				.UseStartup<JupiterStartup>()
 			);
 			server.CreateClient();
-			_server = server;
+			Server = server;
 
-			BlobStore = _server.Services.GetService<IBlobService>()!;
+			BlobService = Server.Services.GetService<IBlobService>()!;
 
 			await Task.CompletedTask;
 		}
 
-		private static IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		protected virtual IRegionalBlobStore? GetRegionalBlobStore()
+		{
+			return null;
+		}
+
+		protected virtual IEnumerable<KeyValuePair<string, string?>> GetSettings()
 		{
 			return new[]
 			{
@@ -88,9 +97,9 @@ namespace Jupiter.FunctionalTests.Replication
 		[TestCleanup]
 		public async Task TeardownAsync()
 		{
-			if (_server != null)
+			if (Server != null)
 			{
-				await TeardownDbAsync(_server.Services);
+				await TeardownDbAsync(Server.Services);
 			}
 		}
 
@@ -104,6 +113,163 @@ namespace Jupiter.FunctionalTests.Replication
 				NamespaceToReplicate = TestNamespace.ToString(),
 				ReplicatorName = "test-replicator",
 				Version = ReplicatorVersion.Blobs
+			};
+
+			ClusterSettings clusterSettings = new();
+
+			List<BlobReplicationLogEvent> replicationEvents0 = new();
+			List<BlobReplicationLogEvent> replicationEvents1 = new();
+			Dictionary<BlobId, byte[]> blobs = new();
+
+			DateTime initialReplicationBucketTimestamp = DateTime.UtcNow.AddMinutes(-10);
+			string replicationBucket0 = initialReplicationBucketTimestamp.ToReplicationBucket().ToReplicationBucketIdentifier();
+			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
+			string replicationBucket1 = initialReplicationBucketTimestamp.AddMinutes(5).ToReplicationBucket().ToReplicationBucketIdentifier();
+			string nextReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(10).ToReplicationBucket().ToReplicationBucketIdentifier();
+			const int CountOfTestEvents = 100;
+			for (int i = 0; i < CountOfTestEvents; i++)
+			{
+				byte[] blobContents = Encoding.UTF8.GetBytes($"random content {i}");
+				BlobId blob = BlobId.FromBlob(blobContents);
+				blobs.Add(blob, blobContents);
+				replicationEvents0.Add(new BlobReplicationLogEvent(TestNamespace, blob, Guid.NewGuid(), replicationBucket0, DateTime.UtcNow, BlobReplicationLogEvent.OpType.Added, TestBucket));
+			}
+
+			for (int i = 0; i < CountOfTestEvents; i++)
+			{
+				byte[] blobContents = Encoding.UTF8.GetBytes($"random content timebucket 1 {i}");
+				BlobId blob = BlobId.FromBlob(blobContents);
+				blobs.Add(blob, blobContents);
+				replicationEvents1.Add(new BlobReplicationLogEvent(TestNamespace, blob, Guid.NewGuid(), replicationBucket1, DateTime.UtcNow, BlobReplicationLogEvent.OpType.Added, TestBucket));
+			}
+
+			await Parallel.ForEachAsync(blobs, async (it, token) =>
+			{
+				// Clean up persistent objects
+				await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+			});
+			
+			// Verify empty state before starting replication
+			BlobId[] initialMissingBlobs = await BlobService.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
+			Assert.AreEqual(blobs.Count, initialMissingBlobs.Length);
+
+			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket0}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents0)), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents1)), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
+
+			foreach ((BlobId key, byte[] blobContent) in blobs)
+			{
+				handler.SetupRequest($"http://localhost/api/v1/blobs/{TestNamespace}/{key}").ReturnsResponse(blobContent, "application/octet-stream").Verifiable();
+			}
+
+			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
+			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
+			replicator.SetRefState(previousReplicationBucket);
+			bool didRun = await replicator.TriggerNewReplicationsAsync();
+
+			Assert.IsTrue(didRun);
+
+			handler.Verify();
+
+			// Verify that the objects are present
+			BlobId[] missingBlobs = await BlobService.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
+			Assert.IsFalse(missingBlobs.Any());
+		}
+
+		[TestMethod]
+		public async Task ReplicationNamespaceMissingAsync()
+		{
+			ReplicatorSettings replicatorSettings = new()
+			{
+				ConnectionString = "http://localhost",
+				MaxParallelReplications = 16,
+				NamespaceToReplicate = TestNamespace.ToString(),
+				ReplicatorName = "test-replicator",
+				Version = ReplicatorVersion.Blobs
+			};
+
+			ClusterSettings clusterSettings = new();
+
+			DateTime initialReplicationBucketTimestamp = DateTime.UtcNow.AddMinutes(-5);
+			string replicationBucket = initialReplicationBucketTimestamp.ToReplicationBucket().ToReplicationBucketIdentifier();
+			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
+
+			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket}").ReturnsResponse(HttpStatusCode.NotFound);
+
+			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
+			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
+			replicator.SetRefState(previousReplicationBucket);
+
+			await Assert.ThrowsExceptionAsync<NamespaceNotFoundException>( async () =>
+			{
+				await replicator.TriggerNewReplicationsAsync();
+			});
+
+			handler.Verify();
+		}
+
+		[TestMethod]
+		public async Task ReplicationNoDataFoundAsync()
+		{
+			ReplicatorSettings replicatorSettings = new()
+			{
+				ConnectionString = "http://localhost",
+				MaxParallelReplications = 16,
+				NamespaceToReplicate = TestNamespace.ToString(),
+				ReplicatorName = "test-replicator",
+				Version = ReplicatorVersion.Blobs
+			};
+
+			ClusterSettings clusterSettings = new();
+
+			DateTime initialReplicationBucketTimestamp = DateTime.UtcNow.AddMinutes(-5);
+			string replicationBucket = initialReplicationBucketTimestamp.ToReplicationBucket().ToReplicationBucketIdentifier();
+			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
+
+			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket}").ReturnsResponse(HttpStatusCode.BadRequest, JsonSerializer.Serialize(new ProblemDetails { Type = ProblemTypes.NoDataFound }));
+
+			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
+			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
+			replicator.SetRefState(previousReplicationBucket);
+			bool didRun = await replicator.TriggerNewReplicationsAsync();
+
+			Assert.IsFalse(didRun);
+
+			handler.Verify();
+		}
+
+		[TestMethod]
+		public async Task ReplicationIncrementalStateWithPeerLookupAsync()
+		{
+			ReplicatorSettings replicatorSettings = new()
+			{
+				SourceSite = TestRegion,
+				ConnectionString = "http://localhost:4321", // Should not get hit
+				MaxParallelReplications = 16,
+				NamespaceToReplicate = TestNamespace.ToString(),
+				ReplicatorName = "test-replicator",
+				Version = ReplicatorVersion.Blobs
+			};
+
+			ClusterSettings clusterSettings = new()
+			{
+				Peers = new List<PeerSettings> {
+					new()
+					{
+						Name = TestRegion,
+						FullName = TestRegion,
+						Endpoints = new List<PeerEndpoints> {
+							new()
+							{
+								Url = new Uri("http://localhost:1234"),
+								IsInternal = true
+							}
+						}
+					}
+				}
 			};
 
 			List<BlobReplicationLogEvent> replicationEvents0 = new();
@@ -132,18 +298,41 @@ namespace Jupiter.FunctionalTests.Replication
 				replicationEvents1.Add(new BlobReplicationLogEvent(TestNamespace, blob, Guid.NewGuid(), replicationBucket1, DateTime.UtcNow, BlobReplicationLogEvent.OpType.Added, TestBucket));
 			}
 
-			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket0}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents0)), "application/json");
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents1)), "application/json");
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
-
-			foreach ((BlobId key, byte[] blobContent) in blobs)
+			await Parallel.ForEachAsync(blobs, async (it, token) =>
 			{
-				handler.SetupRequest($"http://localhost/api/v1/blobs/{TestNamespace}/{key}").ReturnsResponse(blobContent, "application/octet-stream").Verifiable();
+				// Cleanup persistent objects
+				await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+
+				// Seed regional bucket if necessary
+				if (BlobService.IsRegional())
+				{
+					await GetRegionalBlobStore()!.PutObjectAsync(TestNamespace, it.Value, it.Key, replicatorSettings.SourceSite);
+				}
+			});
+			
+			// Verify empty state before starting replication
+			BlobId[] initialMissingBlobs = await BlobService.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
+			Assert.AreEqual(blobs.Count, initialMissingBlobs.Length);
+
+			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
+			
+			// Throw if we don't hit the correct URL
+			handler.SetupAnyRequest().Throws(new Exception("Unexpected URL"));
+			
+			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket0}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents0)), "application/json");
+			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents1)), "application/json");
+			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
+
+			if (!BlobService.IsRegional())
+			{
+				foreach ((BlobId key, byte[] blobContent) in blobs)
+				{
+					handler.SetupRequest($"http://localhost:1234/api/v1/blobs/{TestNamespace}/{key}").ReturnsResponse(blobContent, "application/octet-stream").Verifiable();
+				}
 			}
 
 			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
-			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(_server!.Services, replicatorSettings, httpClientFactory);
+			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
 			replicator.SetRefState(previousReplicationBucket);
 			bool didRun = await replicator.TriggerNewReplicationsAsync();
 
@@ -152,68 +341,32 @@ namespace Jupiter.FunctionalTests.Replication
 			handler.Verify();
 
 			// Verify that the objects are present
-			BlobId[] missingBlobs = await BlobStore.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
+			BlobId[] missingBlobs = await BlobService.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
 			Assert.IsFalse(missingBlobs.Any());
 		}
-
-		[TestMethod]
-		public async Task ReplicationNamespaceMissingAsync()
+	}
+	
+	[TestClass]
+	public class RegionalBlobsReplicatorTests : BlobsReplicatorTests
+	{
+		protected override IRegionalBlobStore GetRegionalBlobStore()
 		{
-			ReplicatorSettings replicatorSettings = new()
-			{
-				ConnectionString = "http://localhost",
-				MaxParallelReplications = 16,
-				NamespaceToReplicate = TestNamespace.ToString(),
-				ReplicatorName = "test-replicator",
-				Version = ReplicatorVersion.Blobs
-			};
-
-			DateTime initialReplicationBucketTimestamp = DateTime.UtcNow.AddMinutes(-5);
-			string replicationBucket = initialReplicationBucketTimestamp.ToReplicationBucket().ToReplicationBucketIdentifier();
-			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
-
-			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket}").ReturnsResponse(HttpStatusCode.NotFound);
-
-			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
-			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(_server!.Services, replicatorSettings, httpClientFactory);
-			replicator.SetRefState(previousReplicationBucket);
-
-			await Assert.ThrowsExceptionAsync<NamespaceNotFoundException>( async () =>
-			{
-				await replicator.TriggerNewReplicationsAsync();
-			});
-
-			handler.Verify();
+			return Server!.Services.GetService<AmazonS3Store>()!;
 		}
 
-		[TestMethod]
-		public async Task ReplicationNoDataFoundAsync()
+		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
 		{
-			ReplicatorSettings replicatorSettings = new()
+			return new[]
 			{
-				ConnectionString = "http://localhost",
-				MaxParallelReplications = 16,
-				NamespaceToReplicate = TestNamespace.ToString(),
-				ReplicatorName = "test-replicator",
-				Version = ReplicatorVersion.Blobs
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Memory.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.Memory.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Scylla.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Scylla.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BuildStoreImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Memory.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString()),
+				new KeyValuePair<string, string?>($"S3:SiteBucketsPerStoragePool:{TestStoragePool}:{TestRegion}", "remote-bucket")
 			};
-
-			DateTime initialReplicationBucketTimestamp = DateTime.UtcNow.AddMinutes(-5);
-			string replicationBucket = initialReplicationBucketTimestamp.ToReplicationBucket().ToReplicationBucketIdentifier();
-			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
-
-			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket}").ReturnsResponse(HttpStatusCode.BadRequest, JsonSerializer.Serialize(new ProblemDetails { Type = ProblemTypes.NoDataFound }));
-
-			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
-			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(_server!.Services, replicatorSettings, httpClientFactory);
-			replicator.SetRefState(previousReplicationBucket);
-			bool didRun = await replicator.TriggerNewReplicationsAsync();
-
-			Assert.IsFalse(didRun);
-
-			handler.Verify();
 		}
 	}
 }

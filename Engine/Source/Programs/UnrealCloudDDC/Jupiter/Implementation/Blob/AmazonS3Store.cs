@@ -30,7 +30,7 @@ using KeyNotFoundException = System.Collections.Generic.KeyNotFoundException;
 
 namespace Jupiter.Implementation
 {
-	public class AmazonS3Store : IBlobStore, IMultipartBlobStore
+	public class AmazonS3Store : IBlobStore, IMultipartBlobStore, IRegionalBlobStore
 	{
 		private readonly IAmazonS3 _amazonS3;
 		private readonly IBlobIndex _blobIndex;
@@ -38,9 +38,10 @@ namespace Jupiter.Implementation
 		private readonly ILogger<AmazonS3Store> _logger;
 		private readonly IServiceProvider _provider;
 		private readonly S3Settings _settings;
-		private readonly ConcurrentDictionary<NamespaceId, AmazonStorageBackend> _backends = new ConcurrentDictionary<NamespaceId, AmazonStorageBackend>();
+		private readonly JupiterSettings _jupiterSettings;
+		private readonly ConcurrentDictionary<string, AmazonStorageBackend> _backends = new ConcurrentDictionary<string, AmazonStorageBackend>();
 
-		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
+		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
 		{
 			_amazonS3 = amazonS3;
 			_blobIndex = blobIndex;
@@ -48,11 +49,13 @@ namespace Jupiter.Implementation
 			_logger = logger;
 			_provider = provider;
 			_settings = settings.CurrentValue;
+			_jupiterSettings = jupiterSettings.CurrentValue;
 		}
 
-		AmazonStorageBackend GetBackend(NamespaceId ns)
+		private AmazonStorageBackend GetBackend(NamespaceId ns, string? region = null)
 		{
-			return _backends.GetOrAdd(ns, x => ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, GetBucketName(x)));
+			region ??= _jupiterSettings.CurrentSite;
+			return _backends.GetOrAdd($"{ns}:{region}", x => ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, GetBucketName(ns, region)));
 		}
 
 		public async Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier)
@@ -104,12 +107,27 @@ namespace Jupiter.Implementation
 			return await PutObjectAsync(ns, stream, objectName);
 		}
 
-		private string GetBucketName(NamespaceId ns)
+		private string GetBucketName(NamespaceId ns, string region)
 		{
 			try
 			{
 				NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 				string storagePool = policy.StoragePool;
+
+				// Prefer explicitly defined bucket names for the current storage pool and region
+				if (_settings.SiteBucketsPerStoragePool.TryGetValue(storagePool, out Dictionary<string, string>? siteBuckets))
+				{
+					if (siteBuckets.TryGetValue(region, out string? bucketName))
+					{
+						return bucketName;
+					}
+				}
+
+				if (region != _jupiterSettings.CurrentSite)
+				{
+					throw new Exception("Unable to resolve bucket name for specific region. Please define regional bucket names in S3.SiteBucketsPerStoragePool");
+				}
+				
 				// if the bucket to use for the storage pool has been overriden we use the override
 				if (_settings.StoragePoolBucketOverride.TryGetValue(storagePool, out string? containerOverride))
 				{
@@ -174,7 +192,7 @@ namespace Jupiter.Implementation
 
 		public async Task DeleteNamespaceAsync(NamespaceId ns)
 		{
-			string bucketName = GetBucketName(ns);
+			string bucketName = GetBucketName(ns, _jupiterSettings.CurrentSite);
 			try
 			{
 				await _amazonS3.DeleteBucketAsync(bucketName);
@@ -294,6 +312,44 @@ namespace Jupiter.Implementation
 		private const int IdealS3ChunkSize = 32 * 1024 * 1024; // 32 MB parts - this means the largest file we can upload to S3 is 312GB
 
 		#endregion
+		
+		#region IRegionalBlobStore
+
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> content, BlobId objectName, string region)
+		{
+			await using MemoryStream stream = new MemoryStream(content.ToArray());
+			return await PutObjectAsync(ns, stream, objectName, region);
+		}
+
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, Stream stream, BlobId objectName, string region)
+		{
+			await GetBackend(ns, region).WriteAsync(objectName.AsS3Key(), stream, CancellationToken.None);
+			return objectName;
+		}
+
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] content, BlobId objectName, string region)
+		{
+			await using MemoryStream stream = new MemoryStream(content);
+			return await PutObjectAsync(ns, stream, objectName, region);
+		}
+
+		public async Task DeleteObjectAsync(NamespaceId ns, BlobId blobId, string region)
+		{
+			IStorageBackend backend = GetBackend(ns, region);
+			await backend.DeleteAsync(blobId.AsS3Key());
+		}
+
+		public async Task ImportBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId)
+		{
+			AmazonStorageBackend source = GetBackend(ns, sourceRegion);
+			
+			AmazonStorageBackend destination = GetBackend(ns);
+			await destination.EnsureBucketExistsAsync();
+			
+			await source.CopyBlobAsync(blobId.AsS3Key(), destination.GetBucketName(), blobId.AsS3Key());
+		}
+		
+		#endregion
 	}
 
 	public class AmazonStorageBackend : IStorageBackend
@@ -317,7 +373,7 @@ namespace Jupiter.Implementation
 			_payloadFactory = payloadFactory;
 		}
 
-		public async Task WriteAsync(string path, Stream stream, CancellationToken cancellationToken)
+		public async Task EnsureBucketExistsAsync(CancellationToken cancellationToken = default)
 		{
 			if (_settings.CurrentValue.CreateBucketIfMissing)
 			{
@@ -381,6 +437,11 @@ namespace Jupiter.Implementation
 					}
 				}
 			}
+		}
+
+		public async Task WriteAsync(string path, Stream stream, CancellationToken cancellationToken)
+		{
+			await EnsureBucketExistsAsync(cancellationToken);
 
 			if (_settings.CurrentValue.UseMultiPartUpload)
 			{

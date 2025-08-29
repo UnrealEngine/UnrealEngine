@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
@@ -44,7 +45,7 @@ namespace Jupiter.Implementation
 		private static Counter<long>? s_replicationAttempts;
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
-		public BlobsReplicator(ReplicatorSettings replicatorSettings, IBlobService blobService, IHttpClientFactory httpClientFactory, IReplicationLog replicationLog, IServiceCredentials serviceCredentials, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory,ILogger<BlobsReplicator> logger, Meter meter)
+		public BlobsReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IBlobService blobService, IHttpClientFactory httpClientFactory, IReplicationLog replicationLog, IServiceCredentials serviceCredentials, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory,ILogger<BlobsReplicator> logger, Meter meter)
 		{
 			_name = replicatorSettings.ReplicatorName;
 			_namespace = new NamespaceId(replicatorSettings.NamespaceToReplicate);
@@ -57,7 +58,28 @@ namespace Jupiter.Implementation
 			_logger = logger;
 
 			_httpClient = httpClientFactory.CreateClient();
-			_httpClient.BaseAddress = new Uri(replicatorSettings.ConnectionString);
+
+			// Prefer to look up the base address using the site name
+			if (replicatorSettings.SourceSite != null)
+			{
+				foreach (PeerSettings peerSettings in clusterSettings.Peers)
+				{
+					if (peerSettings.Name == replicatorSettings.SourceSite && peerSettings.Endpoints.Count > 0)
+					{
+						_httpClient.BaseAddress = peerSettings.Endpoints.First().Url;
+						break;
+					}
+				}
+
+				if (_httpClient.BaseAddress == null)
+				{
+					throw new Exception($"No replicator source base address could be determined for peer {replicatorSettings.SourceSite}");
+				}
+			}
+			else
+			{
+				_httpClient.BaseAddress = new Uri(replicatorSettings.ConnectionString);
+			}
 
 			ReplicatorState? replicatorState = _replicationLog.GetReplicatorStateAsync(_namespace, _name).Result;
 			if (replicatorState == null)
@@ -449,6 +471,17 @@ namespace Jupiter.Implementation
 
 			_logger.LogDebug("Attempting to replicate blob {Blob} in {Namespace}.", blob, ns);
 
+			if (_blobService.IsRegional() && _replicatorSettings.SourceSite != null)
+			{
+				await _blobService.ImportRegionalBlobAsync(ns, _replicatorSettings.SourceSite, blob, bucketHint);
+				return true;
+			}
+			
+			return await ReplicateBlobHttpAsync(ns, blob, bucketHint, cancellationToken);
+		}
+
+		private async Task<bool> ReplicateBlobHttpAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, CancellationToken cancellationToken)
+		{
 			const int RetryAttempts = 5;
 			Exception? lastException = null;
 			for (int i = 0; i < RetryAttempts; i++)

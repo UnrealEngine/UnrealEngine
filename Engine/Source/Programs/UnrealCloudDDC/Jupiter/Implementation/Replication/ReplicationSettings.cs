@@ -56,11 +56,16 @@ namespace Jupiter
 		public string ReplicatorName { get; set; } = "";
 
 		/// <summary>
+		/// The site name of the peer which will be replicated
+		/// </summary>
+		public string? SourceSite { get; set; } = null;
+
+		/// <summary>
 		/// The connection string to the remote jupiter instance which will be replicated
 		/// </summary>
-		[Required]
 		[Url]
 		public string ConnectionString { get; set; } = "";
+		
 		public ReplicatorVersion Version { get; set; } = ReplicatorVersion.Refs;
 
 		/// <summary>
