@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "0.1",
-	"FriendlyName": "Dataflow Extensions For Mutable",
+	"FriendlyName": "Mutable Dataflow Extensions",
 	"Description": "Adds Mutable functionality to work with Dataflow objects from the Dataflow plugin",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games, Inc.",
