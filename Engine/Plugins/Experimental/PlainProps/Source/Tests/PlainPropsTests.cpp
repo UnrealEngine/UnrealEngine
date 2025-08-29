@@ -174,7 +174,7 @@ private:
 
 	TArray<char> GetNameData() const;
 
-	virtual const FEnumDeclaration*		Find(FEnumId Id) const override { return &EnumDeclarations.Get(Id); }
+	virtual const FEnumDeclaration*		Find(FEnumId Id) const override { return EnumDeclarations.Find(Id); }
 	virtual const FStructDeclaration*	Find(FStructId Id) const override { return StructDeclarations.FindChecked(FDeclId(Id)); }
 	virtual FDeclId						Lower(FBindId Id) const override
 	{

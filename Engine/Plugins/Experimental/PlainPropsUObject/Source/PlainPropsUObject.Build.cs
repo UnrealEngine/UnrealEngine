@@ -18,5 +18,15 @@ public class PlainPropsUObject : ModuleRules
 				"Engine",
 				"PlainProps"
 		});
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"UnrealEd", 		// for GEditor->SavePackage
+					"JsonUtilities", 	// for FJsonObjectConverter::UStructToJsonObjectString
+				}
+			);
+		}
 	}
 }

@@ -7,6 +7,8 @@
 namespace PlainProps 
 {
 
+struct FBuiltStruct;
+
 struct FSaveContext : FBindContext
 {
 	FScratchAllocator&			Scratch;
@@ -22,6 +24,8 @@ FSaveContext MakeSaveContext(FScratchAllocator& Scratch)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 [[nodiscard]] PLAINPROPS_API FBuiltStruct*	SaveStruct(const void* Struct, FBindId BindId, const FSaveContext& Context);
+// todo: temp api for delta serialization with a superclass default object
+[[nodiscard]] PLAINPROPS_API FBuiltStruct*	SaveStructWithSuper(const void* Struct, FBuiltStruct* BuiltSuper, FBindId BindId, const FSaveContext& Context);
 [[nodiscard]] PLAINPROPS_API FBuiltStruct*	SaveStructDelta(const void* Struct, const void* Default, FBindId BindId, const FSaveContext& Context);
 [[nodiscard]] PLAINPROPS_API FBuiltStruct*	SaveStructDeltaIfDiff(const void* Struct, const void* Default, FBindId BindId, const FSaveContext& Context);
 [[nodiscard]] PLAINPROPS_API FBuiltRange*	SaveRange(const void* Range, FRangeMemberBinding Member, const FSaveContext& Ctx);

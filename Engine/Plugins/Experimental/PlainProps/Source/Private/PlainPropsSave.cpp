@@ -302,17 +302,29 @@ static void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, 
 	Out.AddStruct(Name, Member.Id, SaveStruct(At(Struct, Member.Offset), Member.Id, Ctx));
 }
 
-inline void SaveAllMembers(FMemberBuilder& Out, const void* Struct, const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const FSaveContext& Ctx)
+// Allow a super that has been prebuilt with SaveStructDelta
+inline void SaveAllMembers(FMemberBuilder& Out, const void* Struct, const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const FSaveContext& Ctx, FBuiltStruct* BuiltSuper = nullptr)
 {
 	FMemberVisitor It(Schema);
 	if (Declaration.Super)
 	{
 		FBindId SuperId = It.GrabSuper();
 		checkSlow(SuperId == ToOptionalStruct(Declaration.Super));
-		const FStructDeclaration* SuperDecl;
-		const FSchemaBinding& SuperSchema = Ctx.Schemas.GetStruct(SuperId, /* out */ SuperDecl);
-		SaveAllMembers(Out, Struct, SuperSchema, *SuperDecl, Ctx);
-		Out.BuildSuperStruct(Ctx.Scratch, *SuperDecl, Ctx.Schemas.GetDebug());
+		if (BuiltSuper)
+		{
+			Out.AddSuperStruct(SuperId, BuiltSuper);
+		}
+		else
+		{
+			const FStructDeclaration* SuperDecl;
+			const FSchemaBinding& SuperSchema = Ctx.Schemas.GetStruct(SuperId, /* out */ SuperDecl);
+			SaveAllMembers(Out, Struct, SuperSchema, *SuperDecl, Ctx);
+			Out.BuildSuperStruct(Ctx.Scratch, *SuperDecl, Ctx.Schemas.GetDebug());
+		}
+	}
+	else
+	{
+		checkSlow(!BuiltSuper);
 	}
 
 	for (FMemberId Name : Declaration.GetMemberOrder())
@@ -341,6 +353,20 @@ FBuiltStruct* SaveStruct(const void* Struct, FBindId Id, const FSaveContext& Ctx
 		SaveAllMembers(Out, Struct, Schema, *Declaration, Ctx);
 	}
 
+	return Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
+}
+
+
+FBuiltStruct* SaveStructWithSuper(const void* Struct, FBuiltStruct* BuiltSuper, FBindId Id, const FSaveContext& Ctx)
+{
+	check(BuiltSuper);
+	const FStructDeclaration* Declaration = nullptr;
+	check(!Ctx.Customs.FindStructToSave(Id, /* out */ Declaration));
+	FMemberBuilder Out;
+
+	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+	check(Declaration->Super);
+	SaveAllMembers(Out, Struct, Schema, *Declaration, Ctx, BuiltSuper);
 	return Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
 }
 

@@ -656,7 +656,7 @@ const FStructDeclaration& FBindContext::GetDeclaration(FBindId Id) const
 
 const FEnumDeclaration* FBindDeclarations::Find(FEnumId Id) const
 {
-	return &Enums.Get(Id);
+	return Enums.Find(Id);
 }
 
 const FStructDeclaration* FBindDeclarations::Find(FStructId Id) const

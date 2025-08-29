@@ -14,7 +14,8 @@
 		{
 			"Name": "PlainPropsUObject",
 			"Type": "Runtime",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "PreLoadingScreen",
+			"PlatformAllowList": [ "Win64" ],
 		}
 	],
 	"Plugins": [

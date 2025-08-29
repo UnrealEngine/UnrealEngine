@@ -361,7 +361,7 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 	// ...first the unnamed super member...
 	if (From.Inheritance != ESuper::No)
 	{
-		FBindId BindId = ToIt.GrabSuper();
+		FBindId DeclBindId = ToIt.GrabSuper();
 		if (UsesSuper(From.Inheritance))
 		{
 			FStructType FromType = From.Footer[0].AsStruct(); // To.Members[0].AsStruct().IsDynamic isn't set
@@ -371,7 +371,18 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 			if (!FromType.IsDynamic)
 			{
 				FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerSchemaIt);
-				FStructSchemaId LoadId = LoadIds.BindLoadId(ReadId, BindId);
+				FStructSchemaId LoadId;
+				if (From.Inheritance == ESuper::Reused)
+				{
+					LoadId = LoadIds.BindLoadId(ReadId, DeclBindId);
+				}
+				else
+				{
+					check(From.Inheritance == ESuper::Used);
+					// TODO: Handle type erasure in the used super scenario too,
+					// i.e. when reading a base of the declared super, needs UsedBindId.
+					LoadId = ReadId;
+				}
 				Footer.AddInnerSchema(LoadId);
 				++InnerSchemaIt;
 			}

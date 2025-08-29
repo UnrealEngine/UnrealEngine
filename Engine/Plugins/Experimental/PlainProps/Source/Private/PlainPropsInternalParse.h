@@ -178,7 +178,7 @@ struct FParseDeclarations final : IDeclarations
 	const FStructDeclaration&			Get(FDeclId Id) { return *Structs[Id.Idx]; }
 
 	virtual FDeclId						Lower(FBindId Id) const override final;
-	virtual const FEnumDeclaration*		Find(FEnumId Id) const override { return &Enums.Get(Id); }
+	virtual const FEnumDeclaration*		Find(FEnumId Id) const override { return Enums.Find(Id); }
 	virtual const FStructDeclaration*	Find(FStructId Id) const override;
 
 	FEnumDeclarations					Enums;

@@ -4,4 +4,8 @@
 
 #include "Modules/ModuleInterface.h"
 
-class FPlainPropsUObjectModule final : public IModuleInterface {};
+class FPlainPropsUObjectModule final : public IModuleInterface
+{
+	virtual void StartupModule();
+	virtual void ShutdownModule();
+};
