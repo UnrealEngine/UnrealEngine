@@ -135,7 +135,8 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
 	bInstancedSkinnedMesh = SceneExtensionProxy && SceneExtensionProxy->UseInstancing();
-	bDoesMeshBatchesUseSceneInstanceCount = true;
+	bDoesMeshBatchesUseSceneInstanceCount = bInstancedSkinnedMesh;
+	NumLODs = RenderData->LODRenderData.Num();
 
 #if RHI_RAYTRACING
 	bRayTraceStatic = bRenderStatic || bInstancedSkinnedMesh;
