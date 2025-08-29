@@ -282,13 +282,16 @@ bool FPCGIndirectionElement::PrepareDataInternal(FPCGContext* InContext) const
 
 		Context->InnerElement = InnerSettings->GetElement();
 		check(Context->InnerElement);
-				
-		if (!Context->InnerElement->ConvertInputsIfNeeded(Context))
+
+		if (!Context->InnerContext)
+		{
+			Context->SetupInnerContext();
+		}
+
+		if (!Context->InnerElement->ConvertInputsIfNeeded(Context->InnerContext))
 		{
 			return false;
 		}
-
-		Context->SetupInnerContext();
 
 #if WITH_EDITOR
 		// If we have an override, register for dynamic tracking.
