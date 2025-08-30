@@ -63,28 +63,6 @@ void HandleStructIdChanged(UObject& InObject, const FGuid& InOldStructId, const 
 }
 #endif
 
-bool ApplyBatch(const FApplyBatchParams& InParams)
-{
-	const FPropertyBindingIndex16 BatchIndex(InParams.BatchIndex);
-	if (!BatchIndex.IsValid())
-	{
-		return false;
-	}
-
-	bool bResult = true;
-
-	const FPropertyBindingCopyInfoBatch& Batch = InParams.BindingCollection.GetBatch(BatchIndex);
-	check(InParams.TargetDataView.GetStruct() == Batch.TargetStruct.Get().Struct);
-
-	for (const FPropertyBindingCopyInfo& Copy : InParams.BindingCollection.GetBatchCopies(Batch))
-	{
-		const FPropertyBindingDataView SourceView = InParams.FindSourceDataViewFunctor(Copy.SourceDataHandle.Get<FSceneStateBindingDataHandle>());
-		bResult &= InParams.BindingCollection.CopyProperty(Copy, SourceView, InParams.TargetDataView);
-	}
-
-	return bResult;
-}
-
 void PatchBindingCollection(const FPatchBindingParams& InParams)
 {
 	PatchBindingDescs(InParams);

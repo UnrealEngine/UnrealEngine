@@ -2,6 +2,10 @@
 
 #include "SceneStateUtils.h"
 #include "Engine/Engine.h"
+#include "PropertyBindingPath.h"
+#include "PropertyBindingTypes.h"
+#include "SceneStateBindingCollection.h"
+#include "SceneStateExecutionContext.h"
 #include "SceneStateLog.h"
 #include "SceneStateRange.h"
 #include "StructUtils/InstancedStructContainer.h"
@@ -61,6 +65,34 @@ TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& In
 	Range.Index = 0;
 	Range.Count = InStructContainer.Num();
 	return GetConstStructViews(InStructContainer, Range);
+}
+
+bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchParams& InParams)
+{
+	const FPropertyBindingIndex16 BindingsBatch(InParams.BindingsBatch);
+	if (!BindingsBatch.IsValid())
+	{
+		return false;
+	}
+
+	const FSceneStateBindingCollection* const BindingCollection = InContext.GetBindingCollection();
+	if (!BindingCollection)
+	{
+		return false;
+	}
+
+	bool bResult = true;
+
+	const FPropertyBindingCopyInfoBatch& Batch = BindingCollection->GetBatch(BindingsBatch);
+	check(InParams.TargetDataView.GetStruct() == Batch.TargetStruct.Get().Struct);
+
+	for (const FPropertyBindingCopyInfo& Copy : BindingCollection->GetBatchCopies(Batch))
+	{
+		const FPropertyBindingDataView SourceView = InContext.FindDataView(Copy.SourceDataHandle.Get<FSceneStateBindingDataHandle>());
+		bResult &= BindingCollection->CopyProperty(Copy, SourceView, InParams.TargetDataView);
+	}
+
+	return bResult;
 }
 
 void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath)

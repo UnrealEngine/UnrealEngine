@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/SceneStateTask.h"
-#include "SceneStateBindingUtils.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateObject.h"
 #include "SceneStateUtils.h"
@@ -160,36 +159,22 @@ bool FSceneStateTask::ApplyBindings(const FSceneStateExecutionContext& InContext
 {
 	QUICK_SCOPE_CYCLE_COUNTER(SceneStateTask_ApplyBindings);
 
-	const FSceneStateBindingCollection* const BindingCollection = InContext.GetBindingCollection();
-	if (!BindingCollection)
-	{
-		return false;
-	}
-
-	auto FindDataView =
-		[&InContext](const FSceneStateBindingDataHandle& InDataHandle)
-		{
-			return InContext.FindDataView(InDataHandle);
-		};
-
 	UE::SceneState::FApplyBatchParams ApplyBatchParams
 		{
-			.BatchIndex = BindingsBatch.Get(),
-			.TargetDataView = InTaskInstance,
-			.BindingCollection = *BindingCollection,
-			.FindSourceDataViewFunctor = FindDataView,
+			.BindingsBatch = BindingsBatch.Get(),
+			.TargetDataView = InTaskInstance
 		};
 
-	bool bResult = ApplyBatch(ApplyBatchParams);
+	bool bResult = ApplyBatch(InContext, ApplyBatchParams);
 
 	if (const FSceneStateTaskBindingExtension* BindingExtension = GetBindingExtension())
 	{
 		BindingExtension->VisitBindingBatches(InTaskInstance,
-			[&bResult, &ApplyBatchParams](uint16 InBatchIndex, FStructView InTargetDataView)
+			[&bResult, &InContext, &ApplyBatchParams](uint16 InBatchIndex, FStructView InTargetDataView)
 			{
-				ApplyBatchParams.BatchIndex = InBatchIndex;
+				ApplyBatchParams.BindingsBatch = InBatchIndex;
 				ApplyBatchParams.TargetDataView = InTargetDataView;
-				bResult &= ApplyBatch(ApplyBatchParams);
+				bResult &= ApplyBatch(InContext, ApplyBatchParams);
 			});
 	}
 

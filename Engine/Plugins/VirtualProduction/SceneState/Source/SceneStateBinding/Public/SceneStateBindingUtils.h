@@ -24,20 +24,6 @@ namespace UE::SceneState
 	SCENESTATEBINDING_API void HandleStructIdChanged(UObject& InObject, const FGuid& InOldStructId, const FGuid& InNewStructId);
 #endif
 
-	struct FApplyBatchParams
-	{
-		/** Batch within the Binding Collection to run */
-		uint16 BatchIndex;
-		/** Target Data to copy the source data to */
-		FPropertyBindingDataView TargetDataView;
-		/** Binding collection holding the Copy Batch to run */
-		const FSceneStateBindingCollection& BindingCollection;
-		/** Functor to find the Source Data View for a given Data Handle */
-		TFunctionRef<FPropertyBindingDataView(const FSceneStateBindingDataHandle&)> FindSourceDataViewFunctor;
-	};
-	/** Runs the Batch within the Binding Collection for a given Target Data */
-	SCENESTATEBINDING_API bool ApplyBatch(const FApplyBatchParams& InParams);
-
 	struct FPatchBindingParams
 	{
 		/** Binding collection to patch */
