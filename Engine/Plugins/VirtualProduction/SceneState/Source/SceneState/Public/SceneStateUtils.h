@@ -4,13 +4,17 @@
 
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
+#include "PropertyBindingDataView.h"
 #include "Templates/Function.h"
+
+#define UE_API SCENESTATE_API
 
 class UClass;
 class UObject;
 struct FConstStructView;
 struct FInstancedStructContainer;
 struct FPropertyVisitorPath;
+struct FSceneStateExecutionContext;
 struct FSceneStateRange;
 struct FStructView;
 template<typename T> struct TObjectPtr;
@@ -31,13 +35,23 @@ namespace UE::SceneState
 		}
 	}
 
-	SCENESTATE_API TArray<FStructView> GetStructViews(FInstancedStructContainer& InStructContainer, FSceneStateRange InRange);
+	UE_API TArray<FStructView> GetStructViews(FInstancedStructContainer& InStructContainer, FSceneStateRange InRange);
 
-	SCENESTATE_API TArray<FStructView> GetStructViews(FInstancedStructContainer& InStructContainer);
+	UE_API TArray<FStructView> GetStructViews(FInstancedStructContainer& InStructContainer);
 
-	SCENESTATE_API TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& InStructContainer, FSceneStateRange InRange);
+	UE_API TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& InStructContainer, FSceneStateRange InRange);
 
-	SCENESTATE_API TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& InStructContainer);
+	UE_API TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& InStructContainer);
+
+	struct FApplyBatchParams
+	{
+		/** Batch of the bindings to apply */
+		uint16 BindingsBatch;
+		/** Target Data to copy the source data to */
+		FPropertyBindingDataView TargetDataView;
+	};
+	/** Applies a given binding batch to a target view within an execution context */
+	bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchParams& InParams);
 
 	/**
 	 * Given a FPropertyVisitorPath, attempt to resolve that to a valid data pointer.
@@ -45,13 +59,13 @@ namespace UE::SceneState
 	 * TODO: FPropertyVisitorPath::GetPropertyDataPtr only takes a UObject ptr.
 	 * @see FPropertyVisitorPath::GetPropertyDataPtr
 	 */
-	SCENESTATE_API void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath);
+	UE_API void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath);
 
 	/**
 	 * Discards a given object by changing its outer to transient package and adding a prefix to it while also ensuring uniqueness
 	 * @param InObjectToDiscard the object to discard
 	 */
-	SCENESTATE_API void DiscardObject(UObject* InObjectToDiscard);
+	UE_API void DiscardObject(UObject* InObjectToDiscard);
 
 	/**
 	 * Discards an object with a given name in the given outer,
@@ -61,7 +75,7 @@ namespace UE::SceneState
 	 * @param InOnPreDiscardOldObject callback for when the old object is about to be trashed
 	 * @return the object that was discarded, or null if none was found
 	 */
-	SCENESTATE_API UObject* DiscardObject(UObject* InOuter
+	UE_API UObject* DiscardObject(UObject* InOuter
 		, const TCHAR* InObjectName
 		, TFunctionRef<void(UObject*)> InOnPreDiscardOldObject = [](UObject*){});
 
@@ -75,7 +89,7 @@ namespace UE::SceneState
 	 * @param InOnPreDiscardOldObject callback for when the old object is about to be trashed
 	 * @return true if the operation took place, false otherwise
 	 */
-	SCENESTATE_API bool ReplaceObject(UObject*& InOutObject
+	UE_API bool ReplaceObject(UObject*& InOutObject
 		, UObject* InOuter
 		, UClass* InClass
 		, const TCHAR* InObjectName
@@ -83,3 +97,5 @@ namespace UE::SceneState
 		, TFunctionRef<void(UObject*)> InOnPreDiscardOldObject = [](UObject*){});
 
 } // UE::SceneState
+
+#undef UE_API

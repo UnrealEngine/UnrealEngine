@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Transition/SceneStateTransition.h"
-#include "SceneStateBindingUtils.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateGeneratedClass.h"
 #include "SceneStateObject.h"
+#include "SceneStateUtils.h"
 #include "Transition/SceneStateTransitionEvaluation.h"
 #include "Transition/SceneStateTransitionInstance.h"
 #include "Transition/SceneStateTransitionLink.h"
@@ -83,27 +83,13 @@ bool FSceneStateTransition::ApplyBindings(const FSceneStateExecutionContext& InC
 {
 	QUICK_SCOPE_CYCLE_COUNTER(SceneStateTransition_ApplyBindings);
 
-	const FSceneStateBindingCollection* const BindingCollection = InContext.GetBindingCollection();
-	if (!BindingCollection)
-	{
-		return false;
-	}
-
-	auto FindDataView =
-		[&InContext](const FSceneStateBindingDataHandle& InDataHandle)
+	const UE::SceneState::FApplyBatchParams ApplyBatchParams
 		{
-			return InContext.FindDataView(InDataHandle);
-		};
-
-	UE::SceneState::FApplyBatchParams ApplyBatchParams
-		{
-			.BatchIndex = BindingsBatch.Get(),
+			.BindingsBatch = BindingsBatch.Get(),
 			.TargetDataView = InInstance.Parameters.GetMutableValue(),
-			.BindingCollection = *BindingCollection,
-			.FindSourceDataViewFunctor = FindDataView,
 		};
 
-	return ApplyBatch(ApplyBatchParams);
+	return ApplyBatch(InContext, ApplyBatchParams);
 }
 
 bool FSceneStateTransition::ContainsAllRequiredEvents(const UE::SceneState::FTransitionEvaluationParams& InParams) const
