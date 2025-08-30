@@ -739,6 +739,13 @@ class Setting(QtCore.QObject):
             ''' Captures override_device_name but not self to avoid memory leaks due to strong reference '''
             self_instance = self_weak_ref()
             if self_instance is not None:
+
+                # Disconnect signal_setting_changed to prevent accumulation
+                try:
+                    self_instance.signal_setting_changed.disconnect(pre_on_setting_changed_weak)
+                except (RuntimeError, TypeError):
+                    pass
+
                 self_instance._on_widget_destroyed(override_device_name=override_device_name)
 
         top_level_widget.destroyed.connect(on_widget_destroyed_weak)
@@ -1644,9 +1651,8 @@ class ListSetting(Setting):
         super()._on_widget_destroyed(destroyed_object, override_device_name)
         
         # Clean up the layout references to prevent exceptions related to accessing deleted Qt C++ objects.
-        if override_device_name is not None:
-            self.element_layouts.pop(override_device_name, None)
-            self.array_count_labels.pop(override_device_name, None)
+        self.element_layouts.pop(override_device_name, None)
+        self.array_count_labels.pop(override_device_name, None)
 
 
 class StringListSetting(ListSetting):
