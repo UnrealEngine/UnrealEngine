@@ -94,6 +94,13 @@ class DeviceAutoJoinMUServerUI(QtCore.QObject):
     def __init__(self, name, parent = None):
         super().__init__(parent)
         self.name = name
+        self._button = None
+
+    def __del__(self):
+        try:
+            CONFIG.MUSERVER_AUTO_JOIN.signal_setting_changed.disconnect(self.disable_enable_based_on_global)
+        except (RuntimeError, TypeError):
+            pass
 
     def is_autojoin_enabled(self):
         return self._button.isChecked()

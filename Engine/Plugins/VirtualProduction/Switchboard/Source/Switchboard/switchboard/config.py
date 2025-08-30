@@ -1640,6 +1640,14 @@ class ListSetting(Setting):
 
         self._update_array_count_label(override_device_name)
 
+    def _on_widget_destroyed(self, destroyed_object=None, override_device_name: str | None = None):
+        super()._on_widget_destroyed(destroyed_object, override_device_name)
+        
+        # Clean up the layout references to prevent exceptions related to accessing deleted Qt C++ objects.
+        if override_device_name is not None:
+            self.element_layouts.pop(override_device_name, None)
+            self.array_count_labels.pop(override_device_name, None)
+
 
 class StringListSetting(ListSetting):
     '''
