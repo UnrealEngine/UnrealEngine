@@ -3,12 +3,12 @@
 #include "SceneStateMachine.h"
 #include "Conduit/SceneStateConduit.h"
 #include "SceneState.h"
-#include "SceneStateBindingUtils.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateExecutionScope.h"
 #include "SceneStateLog.h"
 #include "SceneStateMachineInstance.h"
 #include "SceneStateObject.h"
+#include "SceneStateUtils.h"
 #include "Transition/SceneStateTransition.h"
 #include "Transition/SceneStateTransitionEvaluation.h"
 
@@ -229,27 +229,13 @@ bool FSceneStateMachine::ApplyBindings(const FSceneStateExecutionContext& InCont
 {
 	QUICK_SCOPE_CYCLE_COUNTER(SceneStateMachine_ApplyBindings);
 
-	const FSceneStateBindingCollection* const BindingCollection = InContext.GetBindingCollection();
-	if (!BindingCollection)
-	{
-		return false;
-	}
-
-	auto FindSourceDataView =
-		[&InContext](const FSceneStateBindingDataHandle& InDataHandle)
+	const UE::SceneState::FApplyBatchParams ApplyBatchParams
 		{
-			return InContext.FindDataView(InDataHandle);
-		};
-
-	UE::SceneState::FApplyBatchParams ApplyBatchParams
-		{
-			.BatchIndex = BindingsBatch.Get(),
+			.BindingsBatch = BindingsBatch.Get(),
 			.TargetDataView = InStateMachineInstance.Parameters.GetMutableValue(),
-			.BindingCollection = *BindingCollection,
-			.FindSourceDataViewFunctor = FindSourceDataView,
 		};
 
-	return ApplyBatch(ApplyBatchParams);
+	return ApplyBatch(InContext, ApplyBatchParams);
 }
 
 void FSceneStateMachine::StopActiveState(const FSceneStateExecutionContext& InContext, FSceneStateMachineInstance& InInstance) const
