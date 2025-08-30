@@ -31,6 +31,11 @@ class QtHandler(logging.Handler):
         self.formatter = logging.Formatter()
 
     def emit(self, record: logging.LogRecord):
+
+        # Filter spammy debug messages from UI (but they can still be found in the log file)
+        if record.name in ('quic', 'asyncio') and record.levelno < logging.WARNING:
+            return
+            
         html_record = self.format(record)
         ConsoleStream.stdout().write(html_record)
         ConsoleStream.stderr().write(html_record)
@@ -153,8 +158,11 @@ LOGGER = cast(SBLogger, logging.getLogger(DEFAULT_LOGGER_NAME))
 ROOT_LOGGER = logging.getLogger()
 
 QT_HANDLER = QtHandler()
-ROOT_LOGGER.addHandler(QT_HANDLER)
+ROOT_LOGGER.addHandler(QT_HANDLER) 
 
 FILE_HANDLER = logging.FileHandler(SBLogger.make_log_path())
 FILE_HANDLER.setFormatter(logging.Formatter(fmt=LOGGING_FMT))
 ROOT_LOGGER.addHandler(FILE_HANDLER)
+
+# Note: QUIC and asyncio debug message filtering is handled in QtHandler.emit()
+# This allows debug messages to still reach the file log while suppressing UI spam
