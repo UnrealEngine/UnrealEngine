@@ -687,9 +687,6 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		{
 			RealtimeSpeechToAnimSolver = MakeShared<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode>("RealtimeSpeechToAnimSolver");
 			RealtimeSpeechToAnimSolver->LoadModels();
-
-			RealtimeSpeechToAnimSolver->SetMood(RealtimeAudioDrivenAnimationSolveOverrides.Mood);
-			RealtimeSpeechToAnimSolver->SetMoodIntensity(RealtimeAudioDrivenAnimationSolveOverrides.MoodIntensity);
 		}
 		else
 		{
@@ -1267,8 +1264,6 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 	  * @EventParam <AudioNumChannels> <int32>
 	  * @EventParam <AudioDuration> <float>
 	  * @EventParam <RealtimeAudioSolve> <bool>
-	  * @EventParam <Mood> <string>
-	  * @EventParam <MoodIntensity> <float>
 	  * @EventParam <FrameRanges> <string>
 	  * @EventParam <ExcludedFrames> <string>
 	  * @EventParam <TimeTaken> <double>
@@ -1349,17 +1344,6 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("AudioNumChannels"), AudioForProcessing->NumChannels));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("AudioDuration"), AudioForProcessing->GetDuration()));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("RealtimeAudioSolve"), bRealtimeAudio));
-
-		if (bRealtimeAudio)
-		{
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mood"), UEnum::GetDisplayValueAsText(RealtimeAudioDrivenAnimationSolveOverrides.Mood).ToString()));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MoodIntensity"), RealtimeAudioDrivenAnimationSolveOverrides.MoodIntensity));
-		}
-		else
-		{
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mood"), UEnum::GetDisplayValueAsText(AudioDrivenAnimationSolveOverrides.Mood).ToString()));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MoodIntensity"), AudioDrivenAnimationSolveOverrides.MoodIntensity));
-		}
 	}
 
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRanges"), MetaHumanFrameRangesToString(PipelineFrameRanges)));
