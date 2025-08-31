@@ -46,7 +46,7 @@ namespace UE::AIAssistant
 	//	 X(Goodbye, "See-ya")
 	//
 	// The following generates a count of enum values stored in MyEnumCount.
-	// constexpr std::size_t MyEnumCount =
+	// constexpr uint32 MyEnumCount =
 	//     UE_ENUM_COUNT(MY_ENUM(UE_ENUM_COUNTER));
 	//
 	// The macro that defines an enum must *not* include a trailing comma.
@@ -79,7 +79,7 @@ namespace UE::AIAssistant
 	// * FString LexToString(EnumType Value) to convert from an enum value to string.
 	#define UE_ENUM_METADATA_DECLARE(EnumType, EnumDescriptionMacro)                        \
 		/* Number of members of EnumType */                                                 \
-		extern const std::size_t EnumType##Count;                                           \
+		extern const uint32 EnumType##Count;                                           \
 		                                                                                    \
 		/* Description of each member of EnumType */                                        \
 		extern const UE_ENUM_VALUE_DESCRIPTION_TYPE(EnumType, EnumDescriptionMacro)         \
@@ -93,7 +93,7 @@ namespace UE::AIAssistant
 
 	// Defines metadata for an enum in the current namespace. (use in a source file)
 	#define UE_ENUM_METADATA_DEFINE(EnumType, EnumDescriptionMacro)                         \
-		const std::size_t EnumType##Count =                                                 \
+		const uint32 EnumType##Count =                                                 \
 			UE_ENUM_COUNT(EnumDescriptionMacro(UE_ENUM_COUNTER));                           \
 		                                                                                    \
 		const UE_ENUM_VALUE_DESCRIPTION_TYPE(EnumType, EnumDescriptionMacro)                \
@@ -111,8 +111,8 @@ namespace UE::AIAssistant
 		                                                                                    \
 		FString LexToString(EnumType Value)                                                 \
 		{                                                                                   \
-			auto MaybeDescription =                                                         \
-				UE::AIAssistant::GetEnumValueDescription(EnumType##Descriptions, Value);    \
+			auto MaybeDescription = UE::AIAssistant::GetEnumValueDescription(                \
+				EnumType##Descriptions, Value);                                             \
 			return MaybeDescription.IsSet() ? **MaybeDescription : FString();               \
 		}
 
@@ -125,7 +125,7 @@ namespace UE::AIAssistant
 	};
 
 	// Get the description of an enum value.
-	template <typename T, std::size_t Size>
+	template <typename T, auto Size>
 	TOptional<const FString*> GetEnumValueDescription(
 		const TStaticArray<EnumValueDescription<T>, Size>& EnumValueDescriptions, T EnumValue)
 	{
@@ -142,7 +142,7 @@ namespace UE::AIAssistant
 	}
 
 	// Convert an enum description to an enum value returning no value if the description is not found.
-	template <typename T, std::size_t Size>
+	template <typename T, auto Size>
 	TOptional<T> GetEnumValueFromDescription(
 		const TStaticArray<EnumValueDescription<T>, Size>& EnumValueDescriptions,
 		const FString& Description, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive)

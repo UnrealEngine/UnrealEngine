@@ -71,7 +71,7 @@ void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
 		Handler = *HandlerPtrPtr;
 	}
 	bool RemoveHandler =
-		(*Handler)(FResultHandlerContext{ ResultJson, bResultJsonIsError, HandlerId });
+		(*Handler)(FResultHandlerContext{ { ResultJson, bResultJsonIsError }, HandlerId });
 	if (RemoveHandler)
 	{
 		UE::TUniqueLock Lock(ResultHandlersByIdLock);
