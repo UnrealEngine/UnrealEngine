@@ -429,6 +429,7 @@ public:
 				FTlsPeer(FTlsPeer&& Rhs)				{ Move(MoveTemp(Rhs)); }
 				FTlsPeer& operator = (FTlsPeer&& Rhs)	{ return Move(MoveTemp(Rhs)); }
 				FTlsPeer(FSocket InSocket, FCertRootsRef Certs=ECertRootsRefType::None, const char* HostName=nullptr);
+	bool		IsUsingTls() const;
 	FOutcome	Handshake();
 	FOutcome	Send(const char* Data, int32 Size);
 	FOutcome	Recv(char* Out, int32 MaxSize);
@@ -458,6 +459,12 @@ FTlsPeer::~FTlsPeer()
 	{
 		Ssl_Destroy(Ssl);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTlsPeer::IsUsingTls() const
+{
+	return (Ssl != nullptr);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
