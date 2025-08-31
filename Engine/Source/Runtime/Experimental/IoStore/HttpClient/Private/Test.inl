@@ -154,6 +154,17 @@ static void MiscTest()
 	check(FOutcome::Waiting().IsOk() == false);
 	check(FOutcome::Waiting().IsWaiting());
 	check(FOutcome::Waiting().IsError() == false);
+	check(FOutcome::Waiting().IsWaitData() == true);
+	check(FOutcome::Waiting().IsWaitBuffer() == false);
+	check(FOutcome::Waiting().IsWaitStream() == false);
+
+	check(FOutcome::WaitBuffer().IsWaitData() == false);
+	check(FOutcome::WaitBuffer().IsWaitBuffer() == true);
+	check(FOutcome::WaitBuffer().IsWaitStream() == false);
+
+	check(FOutcome::WaitStream().IsWaitData() == false);
+	check(FOutcome::WaitStream().IsWaitBuffer() == false);
+	check(FOutcome::WaitStream().IsWaitStream() == true);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
