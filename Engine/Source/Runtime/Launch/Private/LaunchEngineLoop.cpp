@@ -227,7 +227,7 @@
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	#include "ProfileVisualizerModule.h"
-#if UE_DEPRECATED_PROFILER_ENABLED
+#if defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
 	#include "IProfilerServiceModule.h"
 #endif // UE_DEPRECATED_PROFILER_ENABLED
 #endif
@@ -1837,7 +1837,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 #endif
 
-#if STATS && UE_STATS_MEMORY_PROFILER_ENABLED
+#if STATS && defined(UE_STATS_MEMORY_PROFILER_ENABLED) && UE_STATS_MEMORY_PROFILER_ENABLED
 	// Create the stats malloc profiler proxy.
 	if (FStatsMallocProfilerProxy::HasMemoryProfilerToken())
 	{
@@ -4281,7 +4281,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 	// Initialize profile visualizers.
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	FModuleManager::Get().LoadModule(TEXT("ProfileVisualizer"));
-#if UE_DEPRECATED_PROFILER_ENABLED
+#if defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
 	if (FPlatformProcess::SupportsMultithreading())
 	{
 		FModuleManager::Get().LoadModule(TEXT("ProfilerService"));
