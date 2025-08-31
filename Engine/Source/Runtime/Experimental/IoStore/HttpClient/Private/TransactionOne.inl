@@ -515,6 +515,7 @@ FOutcome FStatusHeaders::Parse()
 	if (IsContentless(StatusCode))
 	{
 		ContentLength = 0;
+		bChunked = false;
 	}
 
 	return FOutcome::Ok();
