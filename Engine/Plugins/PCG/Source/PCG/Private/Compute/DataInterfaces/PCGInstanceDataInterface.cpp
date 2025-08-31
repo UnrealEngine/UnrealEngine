@@ -155,19 +155,27 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 	}
 
 	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(ProducerKernel);
-
 	if (!FoundPrimitives)
 	{
 		return true;
 	}
 
-	TSharedPtr<IPCGRuntimePrimitiveFactory>& Factory = FoundPrimitives->PrimitiveFactory;
-	if (!Factory)
+	PrimitiveFactory = FoundPrimitives->PrimitiveFactory;
+	if (!PrimitiveFactory)
 	{
+		// Factory can be null if no primitives or no instances.
 		return true;
 	}
 
-	if (!Factory->IsRenderStateCreated())
+	// The factories enforce this limit, to simplify the logic here.
+	if (!ensure(PrimitiveFactory->GetNumPrimitives() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
+	{
+		UE_LOG(LogPCG, Error, TEXT("FPCGInstanceDataProvider: %d primitives provided which is more than the maximum limit (%d), instances will not be created."),
+			PrimitiveFactory->GetNumPrimitives(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+		return true;
+	}
+
+	if (!PrimitiveFactory->IsRenderStateCreated())
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("FPCGInstanceDataProvider: One or more scene proxies were not ready. Will try again on the next tick."));
 		return false;
@@ -175,24 +183,9 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 
 	NumInstancesAllPrimitives = 0;
 
-	int32 NumPrimitives = Factory->GetNumPrimitives();
-	if (NumPrimitives > PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
+	for (int32 Index = 0; Index < PrimitiveFactory->GetNumPrimitives(); ++Index)
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGInstanceDataProvider: %d primitives provided which is more than the maximum limit (%d), some primitives will not be created."),
-			NumPrimitives, PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
-		NumPrimitives = PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER;
-	}
-
-	Primitives.Reserve(NumPrimitives);
-
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
-	{
-		FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
-		check(SceneProxy);
-
-		const int32 NumInstances = Factory->GetNumInstances(PrimitiveIndex);
-		Primitives.Add(FPCGPrimitiveAndNumInstances(SceneProxy, NumInstances));
-		NumInstancesAllPrimitives += NumInstances;
+		NumInstancesAllPrimitives += PrimitiveFactory->GetNumInstances(Index);
 	}
 
 	NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
@@ -216,36 +209,45 @@ FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::GetRenderProxy);
 
-	return new FPCGInstanceDataProviderProxy(Primitives, NumInstancesAllPrimitives, NumCustomFloatsPerInstance, MakeWeakObjectPtr(this), ContextHandle);
+	FPCGInstanceDataProviderProxy::FParams Params =
+	{
+		.PrimitiveFactory = PrimitiveFactory,
+		.NumInstancesAllPrimitives = NumInstancesAllPrimitives,
+		.NumCustomFloatsPerInstance = NumCustomFloatsPerInstance,
+		.DataProvider = MakeWeakObjectPtr(this),
+		.ContextHandle = ContextHandle,
+	};
+
+	return new FPCGInstanceDataProviderProxy(Params);
 }
 
 void UPCGInstanceDataProvider::Reset()
 {
 	Super::Reset();
 
-	Primitives.Empty(Primitives.Num());
+	PrimitiveFactory.Reset();
 	NumInstancesAllPrimitives = 0;
 	NumCustomFloatsPerInstance = 0;
 	bWroteInstances = false;
 	ContextHandle.Reset();
 }
 
-FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiveAndNumInstances> InPrimitives, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance, TWeakObjectPtr<UPCGInstanceDataProvider> InDataProvider, TWeakPtr<FPCGContextHandle> InContextHandle)
-	: Primitives(MoveTemp(InPrimitives))
-	, NumInstancesAllPrimitives(InNumInstancesAllPrimitives)
-	, NumCustomFloatsPerInstance(InNumCustomFloatsPerInstance)
-	, DataProvider(InDataProvider)
-	, ContextHandle(InContextHandle)
+FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InParams)
+	: PrimitiveFactory(InParams.PrimitiveFactory)
+	, NumInstancesAllPrimitives(InParams.NumInstancesAllPrimitives)
+	, NumCustomFloatsPerInstance(InParams.NumCustomFloatsPerInstance)
+	, DataProvider(InParams.DataProvider)
+	, ContextHandle(InParams.ContextHandle)
 {
 	bIsValid = true;
 
-	if (ensure(InDataProvider.IsValid()))
+	if (ensure(DataProvider.IsValid()))
 	{
-		DataProviderGeneration = InDataProvider->GenerationCounter;
+		DataProviderGeneration = DataProvider->GenerationCounter;
 
 		if (NumInstancesAllPrimitives == 0)
 		{
-			InDataProvider->bWroteInstances = true;
+			DataProvider->bWroteInstances = true;
 		}
 	}
 	else
@@ -254,10 +256,21 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiv
 		bIsValid = false;
 	}
 
-	if (Algo::AnyOf(Primitives, [](const FPCGPrimitiveAndNumInstances& InPrimitive) { return !InPrimitive.Get<0>(); }))
+	if (!PrimitiveFactory)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGInstanceDataProviderProxy: One or more components were invalid, proxy is invalid, compute graph will not execute."));
 		bIsValid = false;
+	}
+	else
+	{
+		for (int32 Index = 0; Index < PrimitiveFactory->GetNumPrimitives(); ++Index)
+		{
+			if (!PrimitiveFactory->GetSceneProxy(Index))
+			{
+				UE_LOG(LogPCG, Warning, TEXT("FPCGInstanceDataProviderProxy: One or more component proxies were invalid, compute graph will not execute."));
+				bIsValid = false;
+				break;
+			}
+		}
 	}
 }
 
@@ -278,7 +291,7 @@ void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder,
 	InstanceCustomFloatDataSRV = GraphBuilder.CreateSRV(InstanceCustomFloatData);
 	InstanceCustomFloatDataUAV = GraphBuilder.CreateUAV(InstanceCustomFloatData);
 
-	const int32 NumCountersRequired = FMath::Max(1, Primitives.Num());
+	const int32 NumCountersRequired = FMath::Max(1, PrimitiveFactory->GetNumPrimitives());
 	WriteCounters = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCountersRequired), TEXT("PCGWriteCounters"));
 	WriteCountersSRV = GraphBuilder.CreateSRV(WriteCounters);
 	WriteCountersUAV = GraphBuilder.CreateUAV(WriteCounters);
@@ -293,7 +306,7 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumPrimitives = Primitives.Num();
+		Parameters.NumPrimitives = PrimitiveFactory->GetNumPrimitives();
 		Parameters.NumInstancesAllPrimitives = NumInstancesAllPrimitives;
 		Parameters.NumCustomFloatsPerInstance = NumCustomFloatsPerInstance;
 		Parameters.InstanceData = InstanceDataUAV;
@@ -301,9 +314,9 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 		Parameters.WriteCounters = WriteCountersUAV;
 
 		uint32 CumulativeInstanceCount = 0;
-		for (int32 Index = 0; Index < Primitives.Num(); ++Index)
+		for (int32 Index = 0; Index < PrimitiveFactory->GetNumPrimitives(); ++Index)
 		{
-			const uint32 PrimitiveInstanceCount = (Primitives[Index].Get<1>() > 0) ? static_cast<uint32>(Primitives[Index].Get<1>()) : 0u;
+			const uint32 PrimitiveInstanceCount = PrimitiveFactory->GetNumInstances(Index);
 
 			Parameters.PrimitiveParameters[Index] = FUintVector4(
 				PrimitiveInstanceCount,
@@ -359,18 +372,18 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 			return false;
 		}
 
-		for (int PrimitiveIndex = 0; PrimitiveIndex < DataProviderInner->Primitives.Num(); ++PrimitiveIndex)
-		{
-			FPCGPrimitiveAndNumInstances& PrimitiveAndInstanceCount = DataProviderInner->Primitives[PrimitiveIndex];
+		TSharedPtr<IPCGRuntimePrimitiveFactory> Factory = DataProviderInner->PrimitiveFactory;
 
-			const int32 PrimitiveNumInstances = PrimitiveAndInstanceCount.Get<1>();
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
+		{
+			const int32 PrimitiveNumInstances = Factory->GetNumInstances(PrimitiveIndex);
 			if (PrimitiveNumInstances <= 0)
 			{
 				UE_LOG(LogPCG, Warning, TEXT("Primitive with 0 instances encountered during instancing, should not happen."));
 				continue;
 			}
 
-			FPrimitiveSceneProxy* SceneProxy = PrimitiveAndInstanceCount.Get<0>();
+			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
 			check(SceneProxy);
 
 			if (SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
