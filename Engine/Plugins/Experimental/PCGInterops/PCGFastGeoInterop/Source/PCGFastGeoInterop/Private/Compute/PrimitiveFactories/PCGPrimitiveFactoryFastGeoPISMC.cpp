@@ -8,6 +8,7 @@
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "Components/PCGProceduralISMComponentDescriptor.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Engine/World.h"
 
 bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
@@ -94,9 +95,11 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	const FString DebugName = Component->GetExecutionState().GetDebugName();
 	TUniquePtr<FFastGeoComponentCluster> ComponentCluster = MakeUnique<FFastGeoComponentCluster>(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *DebugName));
 
-	MeshBounds.SetNumUninitialized(Descriptors.Num());
+	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 
-	for (int32 DescIndex = 0; DescIndex < Descriptors.Num(); ++DescIndex)
+	MeshBounds.SetNumUninitialized(NumToCreate);
+
+	for (int32 DescIndex = 0; DescIndex < NumToCreate; ++DescIndex)
 	{
 		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[DescIndex];
 
@@ -117,26 +120,22 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	FastGeo->Register();
 
 	int32 ComponentIndex = 0;
-	FastGeo->ForEachComponentCluster([This = this, &ComponentIndex, &Descriptors = Descriptors](FFastGeoComponentCluster& InComponentCluster)
+	FastGeo->ForEachComponentCluster([This=this, &ComponentIndex](FFastGeoComponentCluster& InComponentCluster)
+	{
+		InComponentCluster.ForEachComponent([This, &ComponentIndex](FFastGeoComponent& InComponent)
 		{
-			check(ComponentIndex == 0);
+			check(This->Descriptors.IsValidIndex(ComponentIndex));
+			const FPCGProceduralISMComponentDescriptor& Desc = This->Descriptors[ComponentIndex];
 
-			InComponentCluster.ForEachComponent([This, &ComponentIndex, &Descriptors](FFastGeoComponent& InComponent)
-				{
-					check(Descriptors.IsValidIndex(ComponentIndex));
-					const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[ComponentIndex];
+			// If not true, weakptr assignment below will fail.
+			check(InComponent.GetOwnerComponentCluster());
 
-					// If not true, weakptr assignment below will fail.
-					check(InComponent.GetOwnerComponentCluster());
+			This->Components.Add(&InComponent);
+			This->InstanceCounts.Add(Desc.NumInstances);
 
-					This->Components.Add(&InComponent);
-					This->InstanceCounts.Add(Desc.NumInstances);
-
-					++ComponentIndex;
-				});
-
-			check(ComponentIndex == Descriptors.Num());
+			++ComponentIndex;
 		});
+	});
 
 	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Component);
 	ManagedPrimitives->FastGeo = FastGeo;
