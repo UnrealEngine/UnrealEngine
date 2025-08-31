@@ -2072,7 +2072,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					for (int32 Frame = 0; Frame < TestHelper->FrameCompleteCount; ++Frame)
 					{
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("Realtime.Animation Out"));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), 251));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), Frame >= 30 ? 251 : 0)); // No anim will be produced in first 1.0s (30 frames)
 					}
 				}
 				else if (Test == "HyprsenseCompareColor")
