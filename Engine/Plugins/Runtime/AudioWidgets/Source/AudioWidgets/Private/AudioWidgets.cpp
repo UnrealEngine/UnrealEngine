@@ -3,6 +3,7 @@
 #include "AudioWidgets.h"
 #include "AdvancedWidgetsModule.h"
 #include "AudioAnalyzerRackUnitRegistry.h"
+#include "AudioLoudnessMeter.h"
 #include "AudioMeter.h"
 #include "AudioOscilloscope.h"
 #include "AudioSpectrogram.h"
@@ -24,6 +25,7 @@ void FAudioWidgetsModule::StartupModule()
 	FAudioWidgetsStyle::Get();
 
 	// Register standard analyzer rack units:
+	RegisterAudioAnalyzerRackUnitType(&FAudioLoudnessMeter::RackUnitTypeInfo);
 	RegisterAudioAnalyzerRackUnitType(&FAudioMeter::RackUnitTypeInfo);
 	RegisterAudioAnalyzerRackUnitType(&FAudioOscilloscope::RackUnitTypeInfo);
 	RegisterAudioAnalyzerRackUnitType(&FAudioVectorscope::RackUnitTypeInfo);
