@@ -591,7 +591,7 @@ FTransactRef FHttpPeer::Transact(FBuffer& Buffer)
 {
 	if (Proto == 1)
 	{
-		return FTransactRef(CreateTransactOne(Buffer));
+		return CreateTransactOne(Buffer);
 	}
 
 	check(!"unsupported");

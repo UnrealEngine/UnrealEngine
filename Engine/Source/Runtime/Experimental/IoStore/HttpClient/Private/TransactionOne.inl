@@ -870,13 +870,6 @@ public:
 	using DetailOne::FBody::FBody;
 };
 
-UPTRINT CreateTransactOne(FBuffer& Buffer)
-{
-	void* Ptr = FMemory::Malloc(sizeof(FTransactionOne), alignof(FTransactionOne));
-	new (Ptr) FTransactionOne(Buffer);
-	return UPTRINT(Ptr);
-}
-
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -920,21 +913,64 @@ class FTransactRef
 public:
 						FTransactRef() = default;
 						~FTransactRef();
-						FTransactRef(UPTRINT Ptr) : Self(Ptr) {}
 						FTransactRef(FTransactRef&&) = delete;
 						FTransactRef(const FTransactRef&) = delete;
 	void				operator = (const FTransactRef& Rhs) = delete;
-	void				operator = (FTransactRef&& Rhs) { Swap(Self, Rhs.Self); };
-	const FTransaction*	operator -> () const	{ return Get(); }
-	FTransaction*		operator -> ()			{ return Get(); }
-	bool				IsValid() const			{ return Get() != nullptr; }
-	const FTransaction*	Get() const				{ return (FTransaction*)Self; }
-	FTransaction*		Get()					{ return (FTransaction*)Self; }
-
+	void				operator = (FTransactRef&& Rhs);
+	const FTransaction*	operator -> () const;
+	FTransaction*		operator -> ();
+	bool				IsValid() const;
 
 private:
+	friend FTransactRef CreateTransactOne(FBuffer&);
+
+						FTransactRef(UPTRINT Ptr);
+	const FTransaction*	Get() const;
+	FTransaction*		Get();
 	UPTRINT				Self = 0;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+FTransactRef::FTransactRef(UPTRINT Ptr)
+: Self(Ptr)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTransactRef::operator = (FTransactRef&& Rhs)
+{
+	Swap(Self, Rhs.Self);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FTransaction*	FTransactRef::operator -> () const
+{
+	return Get();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FTransaction* FTransactRef::operator -> ()		
+{
+	return Get();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTransactRef::IsValid() const		
+{
+	return Get() != nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FTransaction* FTransactRef::Get() const			
+{
+	return (FTransaction*)Self;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FTransaction* FTransactRef::Get()				
+{
+	return (FTransaction*)Self;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FTransactRef::~FTransactRef()
@@ -945,6 +981,16 @@ FTransactRef::~FTransactRef()
 	}
 
 	Get()->Destruct();
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+FTransactRef CreateTransactOne(FBuffer& Buffer)
+{
+	void* Ptr = FMemory::Malloc(sizeof(FTransactionOne), alignof(FTransactionOne));
+	new (Ptr) FTransactionOne(Buffer);
+	return FTransactRef(UPTRINT(Ptr));
 }
 
 } // namespace UE::IoStore::HTTP

@@ -95,7 +95,7 @@ struct FActivity
 	void				Fail(const FOutcome& Outcome);
 	EStage				GetStage() const;
 	FTransactId			GetTransactId() const;
-	const FTransaction*	GetTransaction() const;
+	const FTransactRef&	GetTransaction() const;
 	FAnsiStringView		GetMethod() const;
 	FAnsiStringView		GetPath() const;
 	FHost*				GetHost() const;
@@ -316,11 +316,11 @@ FTransactId FActivity::GetTransactId() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-const FTransaction* FActivity::GetTransaction() const
+const FTransactRef& FActivity::GetTransaction() const
 {
 	check(State >= EState::Send && State <= EState::Completed);
 	check(Transaction.IsValid());
-	return Transaction.Get();
+	return Transaction;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
