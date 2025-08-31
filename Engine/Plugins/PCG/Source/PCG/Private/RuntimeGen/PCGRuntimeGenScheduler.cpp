@@ -54,7 +54,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 	static TAutoConsoleVariable<bool> CVarRuntimeGenerationEnableChangeDetection(
 		TEXT("pcg.RuntimeGeneration.EnableChangeDetection"),
-		false,
+		true,
 		TEXT("Skips execution of scheduling loop if generation sources and other world state have not changed."));
 
 	static TAutoConsoleVariable<int32> CVarNumGeneratingComponentsAtSameTime(
