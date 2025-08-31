@@ -314,10 +314,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationSolveOverrides AudioDrivenAnimationSolveOverrides;
 
-	/* Settings to change the behavior of the realtime audio driven animation solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
-	FRealtimeAudioDrivenAnimationSolveOverrides RealtimeAudioDrivenAnimationSolveOverrides;
-
 	/* Flag indicating whether processing diagnostics should be calculated during processing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Diagnostics", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipDiagnostics = false;
