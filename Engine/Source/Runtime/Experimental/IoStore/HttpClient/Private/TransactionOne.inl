@@ -511,6 +511,10 @@ FOutcome FStatusHeaders::Parse()
 	{
 		return FOutcome::Error("Received content when none was expected");
 	}
+	else
+	{
+		ContentLength = 0;
+	}
 
 	if (IsContentless(StatusCode))
 	{
