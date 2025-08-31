@@ -81,8 +81,8 @@ namespace UE::AIAssistant
 					auto VariantJsonObj = Serializer.GetObject()->GetObjectField(VariantFieldName);
 					if (VariantJsonObj.IsValid())
 					{
-						VariantField.Emplace<T>();
-						VariantField.Get<T>().FromJson(VariantJsonObj);
+						VariantField.template Emplace<T>();
+						VariantField.template Get<T>().FromJson(VariantJsonObj);
 					}
 					else
 					{
@@ -94,12 +94,12 @@ namespace UE::AIAssistant
 			}
 			else
 			{
-				if (VariantField.IsType<T>())
+				if (VariantField.template IsType<T>())
 				{
 					FString VariantTypeJson = LexToString(VariantTypeField);
 					Serializer.Serialize(VariantTypeFieldName, VariantTypeJson);
 					Serializer.StartObject(VariantFieldName);
-					VariantField.Get<T>().Serialize(Serializer, true);
+					VariantField.template Get<T>().Serialize(Serializer, true);
 					Serializer.EndObject();
 				}
 			}

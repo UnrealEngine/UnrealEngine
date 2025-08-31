@@ -24,7 +24,7 @@ enum class EAdjective
 
 static const EAdjective Adjectives[] = { ADJECTIVE_ENUM(UE_ENUM_VALUE) };
 
-static constexpr std::size_t AdjectivesCount =
+static constexpr uint32 AdjectivesCount =
   UE_ENUM_COUNT(ADJECTIVE_ENUM(UE_ENUM_COUNTER));
 
 static const UE_ENUM_VALUE_DESCRIPTION_TYPE(EAdjective, ADJECTIVE_ENUM)
