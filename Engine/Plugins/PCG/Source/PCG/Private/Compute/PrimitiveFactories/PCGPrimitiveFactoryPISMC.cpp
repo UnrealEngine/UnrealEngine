@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "Components/PCGProceduralISMComponent.h"
+#include "Compute/PCGComputeCommon.h"
 
 #include "Engine/StaticMesh.h"
 #include "Components/PrimitiveComponent.h"
@@ -53,7 +54,9 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 	FPCGProceduralISMCBuilderParameters Params;
 	Params.bAllowDescriptorChanges = false;
 
-	while (NumPrimitivesProcessed < Descriptors.Num())
+	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+
+	while (NumPrimitivesProcessed < NumToCreate)
 	{
 		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
 
@@ -70,13 +73,13 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 
 		++NumPrimitivesProcessed;
 
-		if (NumPrimitivesProcessed < Descriptors.Num() && InContext->AsyncState.ShouldStop())
+		if (NumPrimitivesProcessed < NumToCreate && InContext->AsyncState.ShouldStop())
 		{
 			return false;
 		}
 	}
 
-	return NumPrimitivesProcessed == Descriptors.Num();
+	return NumPrimitivesProcessed == NumToCreate;
 }
 
 FBox FPCGPrimitiveFactoryPISMC::GetMeshBounds(int32 InPrimitiveIndex) const

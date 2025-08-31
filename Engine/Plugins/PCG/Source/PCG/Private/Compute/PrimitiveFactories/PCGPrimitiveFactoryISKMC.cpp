@@ -6,6 +6,7 @@
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Helpers/PCGActorHelpers.h"
 
 #include "Components/PrimitiveComponent.h"
@@ -61,9 +62,11 @@ bool FPCGPrimitiveFactoryISKMC::Create(FPCGContext* InContext)
 		Params.Descriptor.Mobility = SceneComponent->Mobility;
 	}
 
+	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+
 	bool bAnyCreated = false;
 
-	while (NumPrimitivesProcessed < Descriptors.Num())
+	while (NumPrimitivesProcessed < NumToCreate)
 	{
 		const FPCGSoftSkinnedMeshComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
 
@@ -81,13 +84,13 @@ bool FPCGPrimitiveFactoryISKMC::Create(FPCGContext* InContext)
 
 		++NumPrimitivesProcessed;
 
-		if (NumPrimitivesProcessed < Descriptors.Num() && InContext->AsyncState.ShouldStop())
+		if (NumPrimitivesProcessed < NumToCreate && InContext->AsyncState.ShouldStop())
 		{
 			return false;
 		}
 	}
 
-	return NumPrimitivesProcessed == Descriptors.Num();
+	return NumPrimitivesProcessed == NumToCreate;
 }
 
 FBox FPCGPrimitiveFactoryISKMC::GetMeshBounds(int32 InPrimitiveIndex) const
