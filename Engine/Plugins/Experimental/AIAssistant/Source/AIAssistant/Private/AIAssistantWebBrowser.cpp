@@ -1,0 +1,232 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "AIAssistantWebBrowser.h"
+
+#include "Editor.h"
+#include "WebBrowserModule.h"
+#include "Internationalization/Regex.h"
+#include "IWebBrowserWindow.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
+
+#include "AIAssistantLog.h"
+#include "AIAssistantSubsystem.h"
+
+
+using namespace UE::AIAssistant;
+
+//
+// Macros.
+//
+
+
+// SWebBrowser::InitialURL() does not seem to load our initial URL. Loading after the SWebBrowser is created works instead. TODO - Investigate.
+#define UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG 0
+
+
+//
+// SAIAssistantWebBrowser
+//
+
+
+void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
+{
+	// Load config.
+	
+	LoadConfig();
+	
+
+	// We need to call this mainly to initialize CEF (Chromium Embedded Framework.)
+	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would not be necessary, and this would have been taken
+	// care of for us.
+
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
+	{
+		FCreateBrowserWindowSettings WindowSettings;
+		WindowSettings.bUseTransparency = true;
+		WindowSettings.BrowserFrameRate = 60;
+
+		IWebBrowserModule& WebBrowserModule = FModuleManager::LoadModuleChecked<IWebBrowserModule>("WebBrowser");
+		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
+		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+	}
+	
+	// Web Browser.
+
+	SAssignNew(WebBrowserWidget, SWebBrowser, /*passed to SWebBrowser ctr..*/ WebBrowserWindow)
+#if UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
+		.InitialURL(Config.MainUrl) 
+#endif
+		.ShowControls(false)
+		.Visibility(EVisibility::Visible)
+		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
+		{
+			// 'Navigation' means an attempt to redirect the current browser window.
+				
+			bool bOpenInThisBrowser = CanLoadUrl(Url);
+				
+			// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
+			// page to load.
+				
+			if (!bOpenInThisBrowser && Request.bIsRedirect)
+			{
+				bOpenInThisBrowser = CanLoadUrl(LastOpenedNonRedirectUrl);
+			}
+				
+			if (bOpenInThisBrowser)
+			{
+				if (!Request.bIsRedirect)
+				{
+					LastOpenedNonRedirectUrl = Url;
+				}
+				
+				return false; // ..means don't block navigation in THIS browser
+			}
+			else
+			{
+				return LoadUrl(Url, true); // ..open link externally instead
+			}
+		})
+		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
+		{
+			// 'Popup' means an attempt to open a new browser window.
+
+			return LoadUrl(Url, true); // ..open link externally instead
+		})
+		.OnConsoleMessage_Lambda([](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
+		{
+			// Logs messages from JavaScript.
+								
+			if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
+			{
+				UE_LOG(LogAIAssistant, Error, TEXT("JavaScript Error - '%s' @ %s:%d"), *Message, *Source, Line);
+			}
+			else if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Warning)
+			{
+				UE_LOG(LogAIAssistant, Warning, TEXT("JavaScript Warning - '%s' @ %s:%d"), *Message, *Source, Line);
+			}
+			else
+			{
+				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
+			}
+		})
+		.OnLoadStarted_Lambda([this]() -> void
+		{
+			// Moved BindUObject() call to below. See comments there. This is actually happens 'too late' for BindUObject().
+		})
+		.OnLoadCompleted_Lambda([this]() -> void
+		{
+			// Configure the agent's environment.
+			FAgentEnvironment AgentEnvironment;
+			AgentEnvironment.Descriptor.EnvironmentName = TEXT("UE");  // TODO: support switching to the UEFN profile.
+			AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
+			WebApi->AddAgentEnvironment(AgentEnvironment).Then(
+				[this](const auto& ResultFuture) mutable -> void
+				{
+					const auto& Result = ResultFuture.Get();
+					if (Result.HasError())
+					{
+						UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
+					}
+					else
+					{
+						WebApi->SetAgentEnvironment(Result.GetValue().Id);
+					}
+				});
+		});
+	
+	
+	// Bind the AI Assistant subsystem to the Web Browser, so it provides its Blueprint functions as JavaScript functions to it.
+	// This was in OnLoadStarted_Lambda() above. But that actually happens 'too late' for BindUObject(). It works when here.
+	// NOTE_JAVASCRIPT_CPP_FUNCTIONS
+
+	WebBrowserWidget->BindUObject("aiassistantsubsystem", GEditor->GetEditorSubsystem<UAIAssistantSubsystem>(), true);
+
+	check(!WebApi.IsSet());
+	WebApi.Emplace(*this, *this);
+
+#if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
+
+	// Load main URL.
+	
+	LoadUrl(Config.MainUrl, false);
+	
+#endif
+	
+	// Widget tree.
+	
+	ChildSlot
+	[
+		WebBrowserWidget.ToSharedRef()
+	];
+}
+
+
+bool SAIAssistantWebBrowser::LoadUrl(const FString& Url, const bool bOpenInExternalBrowser) const
+{
+	if (bOpenInExternalBrowser)
+	{
+		FString ErrorString;
+		FPlatformProcess::LaunchURL(*Url, TEXT(""), &ErrorString);
+		if (!ErrorString.IsEmpty())
+		{
+			UE_LOG(LogAIAssistant, Error, TEXT("%hs() - Could not open URL '%s' - '%s'."), __func__, *Url, *ErrorString);
+
+			return false;
+		}
+	}
+	else
+	{
+		WebBrowserWidget->LoadURL(Url);
+	}
+	
+
+	return true;
+}
+
+
+void SAIAssistantWebBrowser::ExecuteJavaScript(const FString& JavaScript)
+{
+	check(WebBrowserWidget);
+	WebBrowserWidget->ExecuteJavascript(JavaScript);
+}
+
+
+void SAIAssistantWebBrowser::BindUObject(const FString& Name, UObject* Object, bool bIsPermanent)
+{
+	check(WebBrowserWidget);
+	WebBrowserWidget->BindUObject(Name, Object, bIsPermanent);
+}
+
+
+void SAIAssistantWebBrowser::UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent)
+{
+	check(WebBrowserWidget);
+	WebBrowserWidget->UnbindUObject(Name, Object, bIsPermanent);
+}
+
+
+bool SAIAssistantWebBrowser::CanLoadUrl(const FString& Url) const
+{
+	for (const FRegexPattern& Pattern : AllowedUrlRegexPatterns)
+	{
+		if (FRegexMatcher(Pattern, Url).FindNext()) return true;
+	}
+	return false;
+}
+
+
+void SAIAssistantWebBrowser::LoadConfig()
+{
+	Config = FAIAssistantConfig::Load();
+	
+	// Cache regex patterns to avoid reallocation / compilation.
+	AllowedUrlRegexPatterns = Config.GetAllowedUrlRegexPatterns();
+}
+
+FWebApi& SAIAssistantWebBrowser::GetWebApi()
+{
+	return *WebApi;
+}
