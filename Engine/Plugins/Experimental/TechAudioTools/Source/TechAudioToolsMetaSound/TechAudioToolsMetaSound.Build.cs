@@ -11,7 +11,6 @@ public class TechAudioToolsMetaSound : ModuleRules
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
-	            "CommonUI",
                 "Core",
 				"MetasoundEngine",
 				"MetasoundFrontend",
