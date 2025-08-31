@@ -18,7 +18,6 @@ public class TechAudioTools : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
-	            "CommonUI",
                 "CoreUObject",
                 "Engine",
             }
