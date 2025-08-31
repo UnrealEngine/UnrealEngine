@@ -249,10 +249,6 @@ static void TlsTest()
 		check(Status.GetId() == FTicketStatus::EId::Content);
 	};
 
-	auto NotOkSink = [Dest=FIoBuffer()] (const FTicketStatus& Status) mutable {
-		check(Status.GetId() == FTicketStatus::EId::Error);
-	};
-
 	static const ANSICHAR* Url = "http://epicgames.com";
 
 	{
