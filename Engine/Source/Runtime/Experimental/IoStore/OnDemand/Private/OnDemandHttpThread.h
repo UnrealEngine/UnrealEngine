@@ -15,7 +15,23 @@
 #include "Templates/UniquePtr.h"
 #include "ThreadSafeIntrusiveQueue.h"
 
+#define UE_ALLOW_HTTP_PAUSE (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
+
 class FRunnableThread;
+
+#if UE_ALLOW_HTTP_PAUSE
+
+struct IConsoleCommand;
+
+struct FConsoleCommandUnregister
+{
+	void operator()(IConsoleCommand* ConsoleCommandPtr) const;
+};
+
+/** Experimental wrapper around a registered IConsoleCommand */
+using FConsoleCommandPtr = TUniquePtr<IConsoleCommand, FConsoleCommandUnregister>;
+
+#endif // UE_ALLOW_HTTP_PAUSE
 
 namespace UE::IoStore
 {
@@ -42,6 +58,17 @@ enum class EHttpRequestType : uint8
 	Installed,		/** IAD */
 
 	NUM_SOURCES
+};
+
+/** Allows requests to be filtered by type */
+enum class EHttpRequestTypeFilter : uint8
+{
+	None  = 0,
+
+	Streaming = 1 << 0,	/** IAS */
+	Installed = 1 << 1,	/** IAD */
+
+	All = Streaming | Installed
 };
 
 class FOnDemandHttpThread final
@@ -114,6 +141,15 @@ private:
 
 	void DestroyRequest(FHttpRequest* Request);
 
+#if UE_ALLOW_HTTP_PAUSE
+	/** Returns true if the request is now paused and has been places in the HttpPausedRequests queue. */
+	bool PauseRequest(FHttpRequest* Request);
+	void OnPauseCommand(bool bPause, const TArray<FString>& Args, FOutputDevice& Ar);
+	void OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter);
+
+	bool IsPaused(EHttpRequestType RequestType) const;
+#endif // UE_ALLOW_HTTP_PAUSE
+
 private:
 	TUniquePtr<FRunnableThread> Thread;
 
@@ -129,6 +165,15 @@ private:
 
 	TThreadSafeIntrusiveQueue<FHttpRequest> HttpRequests;
 
+#if UE_ALLOW_HTTP_PAUSE
+	TThreadSafeIntrusiveQueue<FHttpRequest> HttpPausedRequests;
+	FConsoleCommandPtr PauseCommand;
+	FConsoleCommandPtr UnpauseCommand;
+
+	UE::FMutex PausedMutex;
+	EHttpRequestTypeFilter  PauseFilter = EHttpRequestTypeFilter::None;
+#endif // UE_ALLOW_HTTP_PAUSE
+
 	EThreadPriority ThreadPriority = EThreadPriority::TPri_Normal;
 
 	std::atomic_bool bStopRequested = false;
@@ -140,3 +185,5 @@ private:
 };
 
 } //namespace UE::IoStore
+
+//#undef UE_ALLOW_HTTP_PAUSE

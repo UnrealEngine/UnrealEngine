@@ -48,6 +48,15 @@ static const TCHAR* LexToString(EThreadPriority Priority)
 	};
 }
 
+#if UE_ALLOW_HTTP_PAUSE
+
+void FConsoleCommandUnregister::operator()(IConsoleCommand* ConsoleCommandPtr) const
+{
+	IConsoleManager::Get().UnregisterConsoleObject(ConsoleCommandPtr);
+};
+
+#endif // UE_ALLOW_HTTP_PAUSE
+
 namespace UE::IoStore
 {
 
@@ -55,6 +64,8 @@ namespace UE::IoStore
 
 DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
 FOnRecreateHttpClient OnRecreateHttpClient;
+
+ENUM_CLASS_FLAGS(EHttpRequestTypeFilter);
 
 void OnHttpClientCVarChanged(IConsoleVariable* CVar)
 {
@@ -246,6 +257,26 @@ FOnDemandHttpThread::FOnDemandHttpThread()
 	{
 		TickThreadEvent->Trigger();
 	});
+
+#if UE_ALLOW_HTTP_PAUSE
+	PauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("iax.HttpPause"),
+		TEXT("Pause all http requests. Passing in 'IAD' or 'IAD' as an arg to only pause requests of that type"),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
+			{
+				OnPauseCommand(/*bShouldPause*/ true, Args, Ar);
+			}),
+		ECVF_Default));
+
+	UnpauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("iax.HttpUnpause"),
+		TEXT("Unause all http requests. Passing in 'IAD' or 'IAD' as an arg to only unpause requests of that type"),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
+			{
+				OnPauseCommand(/*bShouldPause*/ false, Args, Ar);
+			}),
+		ECVF_Default));
+#endif // UE_ALLOW_HTTP_PAUSE
 }
 
 FOnDemandHttpThread::~FOnDemandHttpThread()
@@ -286,7 +317,15 @@ FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(FOnDemandC
 
 	FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Request->Type);
 
+#if UE_ALLOW_HTTP_PAUSE
+	if (!PauseRequest(Request))
+	{
+		HttpRequests.EnqueueByPriority(Request);
+	}
+#else
 	HttpRequests.EnqueueByPriority(Request);
+#endif // UE_ALLOW_HTTP_PAUSE
+
 #if UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD 
 	// When threading is disabled the completion callback has already been triggered and the handle is destroyed before returned to the caller.
 	Tick();
@@ -409,6 +448,13 @@ void FOnDemandHttpThread::TickRequests()
 				NextHttpRequest = HttpRequest->NextRequest;
 				HttpRequest->NextRequest = nullptr;
 
+#if UE_ALLOW_HTTP_PAUSE
+				if (PauseRequest(HttpRequest))
+				{
+					continue;
+				}
+#endif // UE_ALLOW_HTTP_PAUSE
+
 				FOnDemandIoBackendStats::Get()->OnHttpDequeue(HttpRequest->Type);
 
 				if (HttpRequest->bCancelled)
@@ -524,6 +570,10 @@ void FOnDemandHttpThread::TickRequests()
 
 void FOnDemandHttpThread::DrainHttpRequests()
 {
+#if UE_ALLOW_HTTP_PAUSE
+	OnTogglePause(false, EHttpRequestTypeFilter::All);
+#endif // UE_ALLOW_HTTP_PAUSE
+
 	FHttpRequest* Iterator = HttpRequests.Dequeue();
 	while (Iterator != nullptr)
 	{
@@ -581,6 +631,107 @@ void FOnDemandHttpThread::DestroyRequest(FHttpRequest* Request)
 	UE::TUniqueLock _(AllocatorMutex);
 	RequestAllocator.Destroy(Request);
 }
+
+#if UE_ALLOW_HTTP_PAUSE
+
+bool FOnDemandHttpThread::PauseRequest(FHttpRequest* Request)
+{
+	UE::TUniqueLock _(PausedMutex);
+
+	if (IsPaused(Request->Type))
+	{
+		HttpPausedRequests.Enqueue(Request);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+void FOnDemandHttpThread::OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar)
+{
+	if (Args.Num() > 1)
+	{
+		Ar.Log(LogIas.GetCategoryName(), ELogVerbosity::Error, TEXT("Too many args for command, either 0 (all) or 1 (IAD/IAS) expected"));
+		return;
+	}
+
+	EHttpRequestTypeFilter Filter = EHttpRequestTypeFilter::All;
+
+	if (!Args.IsEmpty())
+	{
+		if (Args[0] == TEXT("IAD"))
+		{
+			Filter = EHttpRequestTypeFilter::Installed;
+		}
+		else if (Args[0] == TEXT("IAS"))
+		{
+			Filter = EHttpRequestTypeFilter::Streaming;
+		}
+		else
+		{
+			Ar.Log(LogIas.GetCategoryName(), ELogVerbosity::Error, TEXT("Invalid arg for command, expecting 'IAD' or 'IAS'"));
+			return;
+		}
+	}
+
+	OnTogglePause(bShouldPause, Filter);
+}
+
+void FOnDemandHttpThread::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter)
+{
+	UE::TUniqueLock _(PausedMutex);
+	
+	if (bPause)
+	{
+		EnumAddFlags(PauseFilter, Filter);
+
+
+	}
+	else
+	{
+		EnumRemoveFlags(PauseFilter, Filter);
+
+		FHttpRequest* PendingRequests = HttpPausedRequests.Dequeue();
+		while (PendingRequests != nullptr)
+		{
+			FHttpRequest* RequestToQueue = PendingRequests;
+			PendingRequests = PendingRequests->NextRequest;
+
+			RequestToQueue->NextRequest = nullptr;
+
+			if (IsPaused(RequestToQueue->Type))
+			{
+				HttpPausedRequests.Enqueue(RequestToQueue);
+			}
+			else
+			{
+				HttpRequests.EnqueueByPriority(RequestToQueue);
+			}
+		}
+
+		TickThreadEvent->Trigger();
+	}
+}
+
+bool FOnDemandHttpThread::IsPaused(EHttpRequestType RequestType) const
+{
+	switch (RequestType)
+	{
+		case EHttpRequestType::Installed:
+			return EnumHasAnyFlags(PauseFilter, EHttpRequestTypeFilter::Installed);
+		case EHttpRequestType::Streaming:
+			return EnumHasAnyFlags(PauseFilter, EHttpRequestTypeFilter::Streaming);
+		default:
+		{
+			checkNoEntry();
+			return false;
+		}
+	}
+}
+
+#endif // UE_ALLOW_HTTP_PAUSE
 
 } //namespace UE::IoStore
 
