@@ -127,4 +127,27 @@ FText UMovieSceneSpawnableDirectorBlueprintBinding::GetBindingTrackIconTooltip()
 }
 #endif
 
+void UMovieSceneSpawnableDirectorBlueprintBinding::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+	// If we were duplicated into a different package we can't reference the old function any more
+	//    For now we null it out, but it would be good to copy the endpoint as well (we currently can't do that
+	//    because there is no way to generically access the correct director BP class from UMovieSceneSequence
+	if (DynamicBinding.Function && GetTypedOuter<UMovieScene>() != nullptr)
+	{
+		UPackage* FunctionPackage = DynamicBinding.Function->GetPackage();
+		UPackage* Package = GetPackage();
+
+		if (Package != FunctionPackage)
+		{
+			DynamicBinding.Function = nullptr;
+			DynamicBinding.ResolveParamsProperty = nullptr;
+		#if WITH_EDITORONLY_DATA
+			DynamicBinding.WeakEndpoint = nullptr;
+		#endif
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

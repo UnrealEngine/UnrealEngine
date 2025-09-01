@@ -66,6 +66,8 @@ public:
 	UE_API UMovieSceneCustomBinding* CreateNewCustomBinding(UObject* SourceObject, UMovieScene& OwnerMovieScene) override final;
 
 protected:
+	/** UObject overrides */
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 
 	/*
 	* Must be implemented. Called during non-editor/runtime to resolve the binding dynamically. In editor worlds/Sequencer will instead use the PreviewSpawnable binding to spawn a preview object.

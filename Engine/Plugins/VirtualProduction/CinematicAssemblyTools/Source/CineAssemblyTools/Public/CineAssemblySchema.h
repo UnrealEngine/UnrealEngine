@@ -129,6 +129,14 @@ public:
 	UPROPERTY()
 	TArray<FString> FoldersToCreate;
 
+	/** Template to use when creating the assembly as a starting point. */
+	UPROPERTY()
+	FSoftObjectPath Template;
+
+	/** Templates to use for subassemblies that are created as part of this assembly. */
+	UPROPERTY()
+	TMap<FString, FSoftObjectPath> SubsequenceTemplates;
+
 	/** Mark this Schema as Data-Only. Assemblies made from this Schema will have their Data-Only defaulted to this value. */
 	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category = "Default", AdvancedDisplay, meta = (DisplayName = "Data-Only"))
 	bool bIsDataOnly = false;

@@ -143,17 +143,32 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	// If the configured assembly already has a MovieScene object (which could happen in case of a duplication), do not overwrite it with a new one
 	if (!ConfiguredAssembly->GetMovieScene())
 	{
-		// Do the same setup that ULevelSequence assets do when they are created
-		ConfiguredAssembly->Initialize();
-
-		if (UMovieScene* MovieScene = ConfiguredAssembly->GetMovieScene())
+		// if we have a template to build from, setup now
+		bool bBuiltFromTemplate = false;
+		if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
 		{
-			const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+			if (ULevelSequence* Template = Cast<ULevelSequence>(Schema->Template.TryLoad()))
+			{
+				ConfiguredAssembly->InitializeFromTemplate(Template);
+				// Confirm we have a valid MovieScene built.
+				bBuiltFromTemplate = ConfiguredAssembly->GetMovieScene() != nullptr;
+			}
+		}
 
-			const FFrameRate TickResolution = MovieScene->GetTickResolution();
-			const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
-			const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
-			MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
+		if (!bBuiltFromTemplate)
+		{
+			// Do the same setup that ULevelSequence assets do when they are created
+			ConfiguredAssembly->Initialize();
+
+			if (UMovieScene* MovieScene = ConfiguredAssembly->GetMovieScene())
+			{
+				const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+				const FFrameRate TickResolution = MovieScene->GetTickResolution();
+				const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
+				const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
+				MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
+			}
 		}
 	}
 

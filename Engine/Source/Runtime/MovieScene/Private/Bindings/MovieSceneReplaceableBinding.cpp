@@ -174,4 +174,22 @@ UMovieSceneCustomBinding* UMovieSceneReplaceableBindingBase::CreateNewCustomBind
 	return NewCustomBinding;
 }
 
+void UMovieSceneReplaceableBindingBase::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+#if WITH_EDITOR
+	if (PreviewSpawnable != nullptr)
+	{
+		// Only duplicate the inner PreviewSpawnable if this binding has been bound into a different valid UMovieScene.
+		if (UMovieScene* OwnerMovieScene = GetTypedOuter<UMovieScene>(); 
+			OwnerMovieScene != nullptr && PreviewSpawnable->GetTypedOuter<UMovieScene>() != OwnerMovieScene)
+		{
+			// Duplicate the inner spawnable into the new owning movie scene
+			PreviewSpawnable = Cast<UMovieSceneSpawnableBindingBase>(StaticDuplicateObject(PreviewSpawnable, OwnerMovieScene));
+		}
+	}
+#endif // WITH_EDITOR
+}
+
 #undef LOCTEXT_NAMESPACE
