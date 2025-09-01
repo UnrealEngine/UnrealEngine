@@ -44,6 +44,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"SourceControl",
+					"StructUtilsEditor",
 					"TimeManagement",
 					"TakeRecorder",
 					"TakesCore",
