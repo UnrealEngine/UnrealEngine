@@ -598,7 +598,7 @@ void FRayTracingShaderBindingTable::FlushAllocationsToClear(FRHICommandList& RHI
 			RHICmdList.SetBindingsOnShaderBindingTable(
 				PersistentSBT.ShaderBindingTable,
 				nullptr,
-				TotalRecordsToClear, LocalBindings,
+				LocalBindingIndex, LocalBindings,
 				ERayTracingBindingType::HitGroup,
 				bCopyDataToInlineStorage);
 		}
