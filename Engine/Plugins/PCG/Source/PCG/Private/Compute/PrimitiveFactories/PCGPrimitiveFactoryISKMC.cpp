@@ -9,6 +9,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Helpers/PCGActorHelpers.h"
 
+#include "PrimitiveSceneInfo.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/SkinnedAsset.h"
 
@@ -31,9 +32,10 @@ int32 FPCGPrimitiveFactoryISKMC::GetNumInstances(int32 InPrimitiveIndex) const
 
 bool FPCGPrimitiveFactoryISKMC::IsRenderStateCreated() const
 {
-	for (const TWeakObjectPtr<UPrimitiveComponent>& Component : Components)
+	for (int32 Index = 0; Index < GetNumPrimitives(); ++Index)
 	{
-		if (Component.IsValid() && !Component->GetSceneProxy())
+		FPrimitiveSceneProxy* SceneProxy = GetSceneProxy(Index);
+		if (!SceneProxy || !SceneProxy->GetPrimitiveSceneInfo() || SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
 		{
 			return false;
 		}
