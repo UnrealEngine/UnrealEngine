@@ -9,7 +9,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Calculate the luminance of an image into a new single - channel image. */

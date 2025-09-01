@@ -111,7 +111,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 		LLM_SCOPE_BYNAME(TEXT("CustomizableObjectBulkValidationCommandlet/COTest"));
 
 		const FAssetData& CustomizableObjectAssetData = FoundAssetData[AssetIndex];
-		TObjectPtr<UObject> FoundObject = MutablePrivate::LoadObject(CustomizableObjectAssetData);
+		TObjectPtr<UObject> FoundObject = UE::Mutable::Private::LoadObject(CustomizableObjectAssetData);
 		if (!FoundObject)
 		{
 			UE_LOG(LogMutable, Error, TEXT("Failed to load the asset with path : %s ."), *CustomizableObjectAssetData.GetSoftObjectPath().ToString())

@@ -5,37 +5,37 @@
 #include "Hash/xxhash.h"
 
 
-uint32 mu::GetTypeHash(const FGeneratedMeshKey& Key)
+uint32 UE::Mutable::Private::GetTypeHash(const FGeneratedMeshKey& Key)
 {
 	return HashCombineFast(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
 }
 
 
-uint32 mu::GetTypeHashPersistent(const FGeneratedMeshKey& Key)
+uint32 UE::Mutable::Private::GetTypeHashPersistent(const FGeneratedMeshKey& Key)
 {
 	return HashCombine(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
 }
 
 
-uint32 mu::GetTypeHash(const FGeneratedImageKey& Key)
+uint32 UE::Mutable::Private::GetTypeHash(const FGeneratedImageKey& Key)
 {
 	return HashCombineFast(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
 }
 
 
-uint32 mu::GetTypeHashPersistent(const FGeneratedImageKey& Key)
+uint32 UE::Mutable::Private::GetTypeHashPersistent(const FGeneratedImageKey& Key)
 {
 	return HashCombine(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
 }
 
 
-uint32 mu::GetTypeHash(const FGeneratedMaterialKey& Key)
+uint32 UE::Mutable::Private::GetTypeHash(const FGeneratedMaterialKey& Key)
 {
 	return HashCombineFast(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
 }
 
 
-uint32 mu::GetTypeHashPersistent(const FGeneratedMaterialKey& Key)
+uint32 UE::Mutable::Private::GetTypeHashPersistent(const FGeneratedMaterialKey& Key)
 {
 	return HashCombine(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
 }

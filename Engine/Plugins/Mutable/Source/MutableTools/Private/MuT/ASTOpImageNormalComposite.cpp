@@ -10,7 +10,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -54,7 +54,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageNormalComposite::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageNormalComposite::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpImageNormalComposite> N = new ASTOpImageNormalComposite();
 		N->Base = mapChild(Base.child());
@@ -144,7 +144,7 @@ namespace mu
 		}
 	}
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageNormalComposite::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageNormalComposite::GetImageSizeExpression() const
 	{
 		if (Base)
 		{

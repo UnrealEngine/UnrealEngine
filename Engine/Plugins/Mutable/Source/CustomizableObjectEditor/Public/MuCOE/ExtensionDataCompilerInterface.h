@@ -31,7 +31,7 @@ public:
 	 * TSoftObjectPtr, because the container will be moved to a different package during cooking
 	 * and your paths won't be automatically updated.
 	 */
-	UE_API TSharedPtr<const mu::FExtensionData> MakeStreamedExtensionData(FInstancedStruct&& Data);
+	UE_API TSharedPtr<const UE::Mutable::Private::FExtensionData> MakeStreamedExtensionData(FInstancedStruct&& Data);
 
 	/**
 	 * Register a new Extension Data compile-time constant that will always be loaded.
@@ -42,12 +42,12 @@ public:
 	 * Any UObjects referenced by the provided instanced struct that aren't in an asset package
 	 * should be created with the return value of GetOuterForAlwaysLoadedObjects as their Outer.
 	 *
-	 * Move the constant data into this function and use the resulting mu::FExtensionData in the
-	 * mu::Node graph, e.g. set it as the value of a mu::NodeExtensionDataConstant.
+	 * Move the constant data into this function and use the resulting UE::Mutable::Private::FExtensionData in the
+	 * UE::Mutable::Private::Node graph, e.g. set it as the value of a UE::Mutable::Private::NodeExtensionDataConstant.
 	 * 
 	 * As with MakeStreamedExtensionData, the provided instanced struct will be visible to the GC.
 	 */
-	UE_API TSharedPtr<const mu::FExtensionData> MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data);
+	UE_API TSharedPtr<const UE::Mutable::Private::FExtensionData> MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data);
 
 	/** The Outer to use for objects owned by always-loaded Extension Data constants. */
 	UE_API const UObject* GetOuterForAlwaysLoadedObjects();

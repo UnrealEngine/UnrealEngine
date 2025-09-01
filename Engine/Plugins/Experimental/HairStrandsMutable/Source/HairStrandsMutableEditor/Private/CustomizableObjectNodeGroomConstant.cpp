@@ -48,12 +48,12 @@ bool UCustomizableObjectNodeGroomConstant::IsExperimental() const
 }
 
 
-mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeGroomConstant::GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizableObjectNodeGroomConstant::GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const
 {
 	check(IsInGameThread());
 
 	// Create node and extension data container
-	mu::Ptr<mu::NodeExtensionDataConstant> Result = new mu::NodeExtensionDataConstant();
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionDataConstant> Result = new UE::Mutable::Private::NodeExtensionDataConstant();
 
 	FInstancedStruct Struct;
 	Struct.InitializeAs<FGroomPinData>(GroomData);

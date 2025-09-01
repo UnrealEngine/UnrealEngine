@@ -20,7 +20,7 @@ struct FCustomizableObjectMeshToMeshVertData;
 struct FClothingMeshData;
 struct FMorphTargetMeshData;
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FMesh;
 	class FMeshBufferSet;
@@ -63,9 +63,9 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::FMesh* InMutableMesh,
-		const TArray<mu::FBoneName>& InBoneMap,
-		const TMap<mu::FBoneName, TPair<FName, uint16>>& BoneInfoMap,
+		const UE::Mutable::Private::FMesh* InMutableMesh,
+		const TArray<UE::Mutable::Private::FBoneName>& InBoneMap,
+		const TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>>& BoneInfoMap,
 		const int32 InFirstBoneMapIndex,
 		const TArray<const FMutableSurfaceMetadata*>& SectionMetadata);
 
@@ -77,7 +77,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void InitVertexBuffersWithDummyData(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::FMesh* InMutableMesh,
+		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const bool bAllowCPUAccess);
 
 	/** Performs a copy of the data found on the vertex buffers on the mutable mesh to the buffers of the skeletal mesh
@@ -87,7 +87,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void CopyMutableVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::FMesh* InMutableMesh,
+		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const bool bAllowCPUAccess);
 
 	
@@ -98,7 +98,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void InitIndexBuffersWithDummyData(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::FMesh* InMutableMesh);
+		const UE::Mutable::Private::FMesh* InMutableMesh);
 
 	/**
 	 *Performs a copy of the data found on the index buffers on the mutable mesh to the buffers of the skeletal mesh
@@ -108,7 +108,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::FMesh* InMutableMesh,
+		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const TArray<uint32>& SurfaceIDs,
 		bool& bOutMarkRenderStateDirty);
 	
@@ -125,7 +125,7 @@ namespace UnrealConversionUtils
 		FSkeletalMeshLODRenderData& LODResource,
 		USkeletalMesh& Owner,
 		int32 LODIndex,
-		const mu::FMesh* InMutableMesh,
+		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const TArray<TPair<uint32, FName>>& InActiveProfiles
 		);
 
@@ -154,16 +154,16 @@ namespace UnrealConversionUtils
 		FSkeletalMeshLODRenderData& LODResource
 	);
 
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const mu::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex);
+	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex);
 
-	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TSharedPtr<mu::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames);
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TSharedPtr<UE::Mutable::Private::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames);
 
-	void GetSectionClothData(const mu::FMesh& MutableMesh, int32 LODIndex, const TMap<uint32, FClothingMeshData>& ClothingMeshData, TArray<FSectionClothData>& SectionsClothData, int32& NumClothingDataNotFound);
+	void GetSectionClothData(const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, const TMap<uint32, FClothingMeshData>& ClothingMeshData, TArray<FSectionClothData>& SectionsClothData, int32& NumClothingDataNotFound);
 	
 	void CopyMeshToMeshClothData(TArray<FSectionClothData>& SectionsClothData);
 
 	/** Based on FSkeletalMeshLODModel::GetClothMappingData() */
 	void CreateClothMapping(const FSectionClothData& SectionClothData, TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& ClothIndexMapping);
 	
-	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const mu::FMesh& MutableMesh, const TMap<uint32, FClothingMeshData>& ClothingMeshData, int32 LODIndex);
+	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FClothingMeshData>& ClothingMeshData, int32 LODIndex);
 }

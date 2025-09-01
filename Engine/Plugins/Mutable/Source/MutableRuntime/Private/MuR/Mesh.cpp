@@ -13,7 +13,7 @@
 #include "Spatial/PointHashGrid3.h"
 #include "Engine/SkeletalMesh.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EBoneUsageFlags);
@@ -570,20 +570,20 @@ int32 FMesh::FindBonePose(const FBoneName& BoneId) const
 }
 
 
-void mu::FMesh::SetBonePoseCount(int32 count)
+void UE::Mutable::Private::FMesh::SetBonePoseCount(int32 count)
 {
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 	BonePoses.SetNum(count);
 }
 
 
-int32 mu::FMesh::GetBonePoseCount() const
+int32 UE::Mutable::Private::FMesh::GetBonePoseCount() const
 {
 	return BonePoses.Num();
 }
 
 
-void mu::FMesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
+void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
 {
 	check(BonePoses.IsValidIndex(Index));
 	if (BonePoses.IsValidIndex(Index))
@@ -600,7 +600,7 @@ const FBoneName& FMesh::GetBonePoseId(int32 Index) const
 }
 
 
-void mu::FMesh::GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const
+void UE::Mutable::Private::FMesh::GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const
 {
 	check(BoneIndex >= 0 && BoneIndex < BonePoses.Num());
 	Transform = BoneIndex > INDEX_NONE ? BonePoses[BoneIndex].BoneTransform : FTransform3f::Identity;
@@ -1583,7 +1583,7 @@ void GetUVIsland(TArray<FTriangleInfo>& InTriangles,
 }
 
 
-void MeshCreateCollapsedVertexMap(const mu::FMesh* Mesh, TArray<int32>& CollapsedVertices)
+void MeshCreateCollapsedVertexMap(const UE::Mutable::Private::FMesh* Mesh, TArray<int32>& CollapsedVertices)
 {
 	MUTABLE_CPUPROFILER_SCOPE(LayoutUV_CreateCollapsedVertexMap);
 
@@ -1596,7 +1596,7 @@ void MeshCreateCollapsedVertexMap(const mu::FMesh* Mesh, TArray<int32>& Collapse
 	TArray<FVector3f> Vertices;
 	Vertices.SetNumUninitialized(NumVertices);
 
-	mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(Mesh->GetVertexBuffers(), mu::EMeshBufferSemantic::Position);
+	UE::Mutable::Private::UntypedMeshBufferIteratorConst ItPosition = UE::Mutable::Private::UntypedMeshBufferIteratorConst(Mesh->GetVertexBuffers(), UE::Mutable::Private::EMeshBufferSemantic::Position);
 
 	FVector3f* VertexData = Vertices.GetData();
 

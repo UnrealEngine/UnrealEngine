@@ -16,7 +16,7 @@
 #include "HAL/PlatformMath.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -94,7 +94,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpImageRasterMesh::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageRasterMesh::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpImageRasterMesh> n = new ASTOpImageRasterMesh();
 		n->mesh = mapChild(mesh.child());
@@ -254,7 +254,7 @@ namespace mu
 			{
 				// We remove the project from the raster children
 				const ASTOpMeshProject* MeshProjectOp = static_cast<const ASTOpMeshProject*>(sourceAt.get());
-				Ptr<ASTOpImageRasterMesh> NewOp = mu::Clone<ASTOpImageRasterMesh>(this);
+				Ptr<ASTOpImageRasterMesh> NewOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 				NewOp->mesh = MeshProjectOp->Mesh.child();
 				at = NewOp;
 			}
@@ -265,7 +265,7 @@ namespace mu
 		{
 			// TODO: should be sink only if no imageAt?
 			const ASTOpMeshMorph* typedSource = static_cast<const ASTOpMeshMorph*>(sourceAt.get());
-			Ptr<ASTOpImageRasterMesh> rasterOp = mu::Clone<ASTOpImageRasterMesh>(this);
+			Ptr<ASTOpImageRasterMesh> rasterOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 			rasterOp->mesh = typedSource->Base.child();
 			at = rasterOp;
 			break;
@@ -275,7 +275,7 @@ namespace mu
 		{
 			// Ignore metadata
 			const ASTOpMeshAddMetadata* typedSource = static_cast<const ASTOpMeshAddMetadata*>(sourceAt.get());
-			Ptr<ASTOpImageRasterMesh> rasterOp = mu::Clone<ASTOpImageRasterMesh>(this);
+			Ptr<ASTOpImageRasterMesh> rasterOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 			rasterOp->mesh = typedSource->Source.child();
 			at = rasterOp;
 			break;
@@ -283,14 +283,14 @@ namespace mu
 
 		case EOpType::ME_CONDITIONAL:
 		{
-			auto nop = mu::Clone<ASTOpConditional>(sourceAt.get());
+			auto nop = UE::Mutable::Private::Clone<ASTOpConditional>(sourceAt.get());
 			nop->type = EOpType::IM_CONDITIONAL;
 
-			Ptr<ASTOpImageRasterMesh> aOp = mu::Clone<ASTOpImageRasterMesh>(this);
+			Ptr<ASTOpImageRasterMesh> aOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 			aOp->mesh = nop->yes.child();
 			nop->yes = aOp;
 
-			Ptr<ASTOpImageRasterMesh> bOp = mu::Clone<ASTOpImageRasterMesh>(this);
+			Ptr<ASTOpImageRasterMesh> bOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 			bOp->mesh = nop->no.child();
 			nop->no = bOp;
 
@@ -301,12 +301,12 @@ namespace mu
 		case EOpType::ME_SWITCH:
 		{
 			// Make an image for every path
-			auto nop = mu::Clone<ASTOpSwitch>(sourceAt.get());
+			auto nop = UE::Mutable::Private::Clone<ASTOpSwitch>(sourceAt.get());
 			nop->Type = EOpType::IM_SWITCH;
 
 			if (nop->Default)
 			{
-				Ptr<ASTOpImageRasterMesh> defOp = mu::Clone<ASTOpImageRasterMesh>(this);
+				Ptr<ASTOpImageRasterMesh> defOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 				defOp->mesh = nop->Default.child();
 				nop->Default = defOp;
 			}
@@ -316,7 +316,7 @@ namespace mu
 			{
 				if (nop->Cases[o].Branch)
 				{
-					Ptr<ASTOpImageRasterMesh> bOp = mu::Clone<ASTOpImageRasterMesh>(this);
+					Ptr<ASTOpImageRasterMesh> bOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 					bOp->mesh = nop->Cases[o].Branch.child();
 					nop->Cases[o].Branch = bOp;
 				}
@@ -340,14 +340,14 @@ namespace mu
 				// TODO: Implement for image conditionals.
 				//case EOpType::ME_CONDITIONAL:
 				//{
-				//	auto nop = mu::Clone<ASTOpConditional>(sourceAt.get());
+				//	auto nop = UE::Mutable::Private::Clone<ASTOpConditional>(sourceAt.get());
 				//	nop->type = EOpType::IM_CONDITIONAL;
 
-				//	Ptr<ASTOpFixed> aOp = mu::Clone<ASTOpFixed>(this);
+				//	Ptr<ASTOpFixed> aOp = UE::Mutable::Private::Clone<ASTOpFixed>(this);
 				//	aOp->SetChild(aOp->op.Args.ImageRasterMesh.mesh, nop->yes);
 				//	nop->yes = aOp;
 
-				//	Ptr<ASTOpFixed> bOp = mu::Clone<ASTOpFixed>(this);
+				//	Ptr<ASTOpFixed> bOp = UE::Mutable::Private::Clone<ASTOpFixed>(this);
 				//	bOp->SetChild(bOp->op.Args.ImageRasterMesh.mesh, nop->no);
 				//	nop->no = bOp;
 
@@ -360,11 +360,11 @@ namespace mu
 				// TODO: Do this only if the projector is constant?
 
 				// Make a project for every path
-				auto nop = mu::Clone<ASTOpSwitch>(imageAt.get());
+				auto nop = UE::Mutable::Private::Clone<ASTOpSwitch>(imageAt.get());
 
 				if (nop->Default)
 				{
-					Ptr<ASTOpImageRasterMesh> defOp = mu::Clone<ASTOpImageRasterMesh>(this);
+					Ptr<ASTOpImageRasterMesh> defOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 					defOp->image = nop->Default.child();
 					nop->Default = defOp;
 				}
@@ -374,7 +374,7 @@ namespace mu
 				{
 					if (nop->Cases[o].Branch)
 					{
-						Ptr<ASTOpImageRasterMesh> bOp = mu::Clone<ASTOpImageRasterMesh>(this);
+						Ptr<ASTOpImageRasterMesh> bOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(this);
 						bOp->image = nop->Cases[o].Branch.child();
 						nop->Cases[o].Branch = bOp;
 					}

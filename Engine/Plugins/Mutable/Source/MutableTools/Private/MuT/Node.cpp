@@ -106,7 +106,7 @@
 #include "MuT/NodeMaterialParameter.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	// Static initialisation

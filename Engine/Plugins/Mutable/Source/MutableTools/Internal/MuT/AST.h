@@ -31,9 +31,9 @@ namespace std
 {
 
   template<typename T>
-  struct hash<mu::Ptr<T>>
+  struct hash<UE::Mutable::Private::Ptr<T>>
   {
-    uint64 operator()(const mu::Ptr<T>& k) const
+    uint64 operator()(const UE::Mutable::Private::Ptr<T>& k) const
     {
       return hash<const void*>()(k.get());
     }
@@ -51,7 +51,7 @@ namespace
 }
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class ASTOp;
 	class ASTOpFixed;
@@ -258,7 +258,7 @@ namespace mu
 
 			static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 			{
-				const mu::FMesh* Data = Key.Get();
+				const UE::Mutable::Private::FMesh* Data = Key.Get();
 				return HashCombineFast(
 					::GetTypeHash(Data->VertexBuffers.GetElementCount()),
 					::GetTypeHash(Data->IndexBuffers.GetElementCount())
@@ -278,7 +278,7 @@ namespace mu
 
 			static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 			{
-				const mu::FImage* Data = Key.Get();
+				const UE::Mutable::Private::FImage* Data = Key.Get();
 				uint32 Hash = HashCombineFast(::GetTypeHash(Data->GetFormat()), GetTypeHash(Data->GetSize()));
 
 				TArrayView<const uint8> DataView = Data->DataStorage.GetLOD(0);

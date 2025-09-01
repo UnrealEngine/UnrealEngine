@@ -4,7 +4,7 @@
 
 #include "Math/MathFwd.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 class FMesh;
 

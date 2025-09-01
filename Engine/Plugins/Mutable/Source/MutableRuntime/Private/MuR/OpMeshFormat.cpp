@@ -23,7 +23,7 @@
 
 #include "GPUSkinPublicDefs.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//-------------------------------------------------------------------------------------------------

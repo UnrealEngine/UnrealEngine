@@ -11,7 +11,7 @@
 #include "MuR/MutableRuntimeModule.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	template<typename T>
@@ -164,7 +164,7 @@ namespace mu
 			}
 		}
 
-		const bool bIsOverlayLayout = Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay;
+		const bool bIsOverlayLayout = Layout->GetLayoutPackingStrategy() == UE::Mutable::Private::EPackStrategy::Overlay;
 		if (bNormalizeUVs && !bIsOverlayLayout)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(NormalizeUVs);
@@ -231,7 +231,7 @@ namespace mu
 					// First: Assign the vertices to masked blocks in order
 					for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
 					{
-						const mu::FImage* Mask = nullptr;
+						const UE::Mutable::Private::FImage* Mask = nullptr;
 						int32 MaskIndex = Layout->Blocks[CandidateBlockIndex].MaskIndex;
 						if (Layout->Masks.IsValidIndex(MaskIndex))
 						{

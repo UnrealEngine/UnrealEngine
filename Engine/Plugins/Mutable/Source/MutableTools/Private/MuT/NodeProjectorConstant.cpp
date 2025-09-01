@@ -6,7 +6,7 @@
 #include "MuT/Node.h"
 #include "MuT/NodeProjector.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     void NodeProjectorConstant::GetValue( EProjectorType* OutType,

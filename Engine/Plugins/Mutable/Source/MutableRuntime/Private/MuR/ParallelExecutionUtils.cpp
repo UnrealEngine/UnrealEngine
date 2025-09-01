@@ -3,7 +3,7 @@
 #include <MuR/ParallelExecutionUtils.h>
 #include <Async/ParallelFor.h>
 
-namespace mu::ParallelExecutionUtils
+namespace UE::Mutable::Private::ParallelExecutionUtils
 {
 	void InvokeBatchParallelFor(int32 Num, TFunctionRef<void(int32)> Body)
 	{

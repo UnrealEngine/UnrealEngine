@@ -8,7 +8,7 @@
 #include "MuR/SystemPrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	CodeRunnerBegin::CodeRunnerBegin(FSystem& InSystem, const TSharedPtr<const FModel>& InModel, const TSharedPtr<const FParameters>& InParams, uint32 InLodMask) :
 		Model(InModel),
@@ -723,7 +723,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -766,7 +766,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -818,7 +818,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -869,7 +869,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -919,7 +919,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -968,7 +968,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -1026,7 +1026,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{
@@ -1069,7 +1069,7 @@ namespace mu
 		            	TSharedPtr<FInstance> Instance;
 		            	if (InInstance)
 		            	{
-		            		Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+		            		Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 		            	}
 		            	else
 		            	{
@@ -1221,7 +1221,7 @@ namespace mu
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = mu::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
 							}
 							else
 							{

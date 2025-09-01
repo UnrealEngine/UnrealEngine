@@ -29,7 +29,7 @@
 #include "MuT/ErrorLog.h"
 #include "Async/Mutex.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FLayout;
 	struct FObjectState;

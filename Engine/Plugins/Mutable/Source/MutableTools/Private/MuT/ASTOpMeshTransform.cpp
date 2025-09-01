@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpMeshTransform::ASTOpMeshTransform()
@@ -44,7 +44,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshTransform::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshTransform::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshTransform> n = new ASTOpMeshTransform();
 		n->matrix = matrix;

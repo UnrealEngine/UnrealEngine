@@ -172,7 +172,7 @@ void SMutableProjectorViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SMutableProjectorViewer::SetProjector(const mu::FProjector& InMutableProjector)
+void SMutableProjectorViewer::SetProjector(const UE::Mutable::Private::FProjector& InMutableProjector)
 {
 	MutableProjector = InMutableProjector;
 }
@@ -229,19 +229,19 @@ FText SMutableProjectorViewer::GetProjectorAngleAsText() const
 }
 
 
-mu::EProjectorType SMutableProjectorViewer::GetProjectorType() const
+UE::Mutable::Private::EProjectorType SMutableProjectorViewer::GetProjectorType() const
 {
-	const mu::EProjectorType ProjectorType = MutableProjector.type;
+	const UE::Mutable::Private::EProjectorType ProjectorType = MutableProjector.type;
 	return ProjectorType;
 }
 
 
 FText SMutableProjectorViewer::GetProjectorTypeAsText() const
 {
-	const mu::EProjectorType ProjectorType =  GetProjectorType();
+	const UE::Mutable::Private::EProjectorType ProjectorType =  GetProjectorType();
 	const uint32 TypeIndex = static_cast<uint32> (ProjectorType);
 
-	return FText::FromString(* FString(mu::TypeInfo::s_projectorTypeName[TypeIndex]));
+	return FText::FromString(* FString(UE::Mutable::Private::TypeInfo::s_projectorTypeName[TypeIndex]));
 }
 
 #undef LOCTEXT_NAMESPACE

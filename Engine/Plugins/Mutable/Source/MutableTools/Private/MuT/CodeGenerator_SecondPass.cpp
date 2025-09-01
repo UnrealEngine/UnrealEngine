@@ -12,7 +12,7 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -29,7 +29,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> SecondPassGenerator::GenerateTagCondition(int32 tagIndex,
+	UE::Mutable::Private::Ptr<ASTOp> SecondPassGenerator::GenerateTagCondition(int32 tagIndex,
 		const TSet<int32>& posSurf,
 		const TSet<int32>& negSurf,
 		const TSet<int32>& posTag,
@@ -147,7 +147,7 @@ namespace mu
 	}
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> SecondPassGenerator::GenerateDataCodition(int32 Index,
+	UE::Mutable::Private::Ptr<ASTOp> SecondPassGenerator::GenerateDataCodition(int32 Index,
 		const TArray<FString>& PositiveTags,
 		const TArray<FString>& NegativeTags,
 		const TSet<int32>& posSurf,

@@ -25,14 +25,14 @@
 
 class UCustomizableObjectSkeletalMesh;
 
-namespace mu 
+namespace UE::Mutable::Private 
 { 
 	class FModel;
 	struct FBoneName;
 }
 
 #if WITH_EDITOR
-namespace MutablePrivate
+namespace UE::Mutable::Private
 {
 	struct FClassifyNode;
 }
@@ -257,12 +257,12 @@ struct FMutableModelParameterProperties
 class FMeshCache
 {
 public:
-	UCustomizableObjectSkeletalMesh* Get(const TArray<mu::FMeshId>& Key);
+	UCustomizableObjectSkeletalMesh* Get(const TArray<UE::Mutable::Private::FMeshId>& Key);
 
-	void Add(const TArray<mu::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
+	void Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
 
 private:
-	using FMeshCacheRegistry = TRegistry<TArray<mu::FMeshId>, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>>;
+	using FMeshCacheRegistry = TRegistry<TArray<UE::Mutable::Private::FMeshId>, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>>;
 	
 	TSharedPtr<FMeshCacheRegistry> GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
 
@@ -277,7 +277,7 @@ class FTextureCache
 public:
 	struct FId
 	{
-		mu::FImageId Resource;
+		UE::Mutable::Private::FImageId Resource;
 
 		int32 SkippedMips = 0;
 
@@ -910,7 +910,7 @@ enum class EMutableFileFlags : uint8
 };
 
 
-namespace MutablePrivate
+namespace UE::Mutable::Private
 {
 	enum class EStreamableDataType : uint32 // uint32 for padding and DDC purposes
 	{
@@ -1062,8 +1062,8 @@ namespace MutablePrivate
 
 	struct FMutableCachedPlatformData
 	{
-		/** mu::Model */
-		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+		/** UE::Mutable::Private::Model */
+		TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model;
 		
 		/** UModelResources */
 		TStrongObjectPtr<UModelResources> ModelResources;
@@ -1089,7 +1089,7 @@ namespace MutablePrivate
 	 *  Resources will be split into two buckets for non-optional and optional BulkData.
 	 */
 	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithFileLimit(
-		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
 		bool bAllowSplit,
@@ -1098,7 +1098,7 @@ namespace MutablePrivate
 	/** Generate the list of BulkData files with a soft restriction to the size of the files.
 	 */
 	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithSizeLimit(
-		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		const ITargetPlatform* TargetPlatform,
 		uint64 TargetBulkDataFileBytes,
@@ -1108,7 +1108,7 @@ namespace MutablePrivate
 	 * the streamable's FileIds and Offsets.
 	 */
 	void GenerateBulkDataFilesList(
-		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& StreamableBulkData,
 		bool bUseRomTypeAndFlagsToFilter,
 		TFunctionRef<void(const FFileCategoryID&, const FClassifyNode&, TArray<FFile>&)> CreateFileList,
@@ -1212,28 +1212,28 @@ public:
 	UPROPERTY()
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
 
-	/** Skeletons used by the compiled mu::FModel. */
+	/** Skeletons used by the compiled UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USkeleton>> Skeletons;
 
-	/** Materials used by the compiled mu::FModel */
+	/** Materials used by the compiled UE::Mutable::Private::FModel */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
 
-	/** PassThrough textures used by the mu::FModel. */
+	/** PassThrough textures used by the UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTexture>> PassThroughTextures;
 
-	/** PassThrough meshes used by the mu::FModel. */
+	/** PassThrough meshes used by the UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UStreamableRenderAsset>> PassThroughMeshes;
 
 #if WITH_EDITORONLY_DATA
-	/** Runtime referenced textures used by the mu::FModel. */
+	/** Runtime referenced textures used by the UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTexture2D>> RuntimeReferencedTextures;
 	
-	/** Runtime referenced meshes used by the mu::FModel.
+	/** Runtime referenced meshes used by the UE::Mutable::Private::FModel.
 	* TODO: Move to FMutableSourceMeshData when runtime is really implemented.
 	*/
 	UPROPERTY()
@@ -1340,11 +1340,11 @@ public:
 	UPROPERTY()
 	TArray<FCustomizableObjectStreamedResourceData> StreamedResourceData;
 
-	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantAlwaysLoaded
+	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantAlwaysLoaded
 	UPROPERTY()
 	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
 
-	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantStreamed
+	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantStreamed
 	UPROPERTY()
 	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
 	
@@ -1710,7 +1710,7 @@ class UCustomizableObjectPrivate : public UObject
 {
 	GENERATED_BODY()
 
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> MutableModel;
+	TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> MutableModel;
 
 	/** Stores streamable data info to be used by MutableModel In-Game. Cooked resources. */
 	UPROPERTY()
@@ -1736,9 +1736,9 @@ class UCustomizableObjectPrivate : public UObject
 
 public:
 	/** Must be called after unlocking the CustomizableObject. */
-	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& GetModel();
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> GetModel() const;
+	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& GetModel();
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> GetModel() const;
 
 	CUSTOMIZABLEOBJECT_API UModelResources* GetModelResources();
 	CUSTOMIZABLEOBJECT_API const UModelResources* GetModelResources() const;
@@ -1793,7 +1793,7 @@ public:
 #endif
 	
 	/** Rebuild ParameterProperties from the current compiled model. */
-	CUSTOMIZABLEOBJECT_API void UpdateParameterPropertiesFromModel(const TSharedPtr<mu::FModel>& Model);
+	CUSTOMIZABLEOBJECT_API void UpdateParameterPropertiesFromModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model);
 
 	CUSTOMIZABLEOBJECT_API void AddUncompiledCOWarning(const FString& AdditionalLoggingInfo);
 
@@ -1832,7 +1832,7 @@ public:
 
 	CUSTOMIZABLEOBJECT_API void SetIsChildObject(bool bIsChildObject);
 
-	/** Return the names used by mutable to identify which mu::FImage should be considered of LowPriority. */
+	/** Return the names used by mutable to identify which UE::Mutable::Private::FImage should be considered of LowPriority. */
 	CUSTOMIZABLEOBJECT_API void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
 
 	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
@@ -1906,11 +1906,11 @@ public:
 	/** Cache of merged Skeletons */
 	FSkeletonCache SkeletonCache;
 
-	TSharedRef<mu::FMeshIdRegistry> MeshIdRegistry = MakeShared<mu::FMeshIdRegistry>();
+	TSharedRef<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry = MakeShared<UE::Mutable::Private::FMeshIdRegistry>();
 	
-	TSharedRef<mu::FImageIdRegistry> ImageIdRegistry = MakeShared<mu::FImageIdRegistry>();
+	TSharedRef<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
 
-	TSharedRef<mu::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<mu::FMaterialIdRegistry>();
+	TSharedRef<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<UE::Mutable::Private::FMaterialIdRegistry>();
 	
 	// See UCustomizableObjectSystem::LockObject. Must only be modified from the game thread
 	bool bLocked = false;
@@ -1928,7 +1928,7 @@ public:
 	FPostCompileDelegate PostCompileDelegate;
 
 	/** Map of PlatformName to CachedPlatformData. Only valid while cooking. */
-	TMap<FString, MutablePrivate::FMutableCachedPlatformData> CachedPlatformsData;
+	TMap<FString, UE::Mutable::Private::FMutableCachedPlatformData> CachedPlatformsData;
 
 #endif
 
@@ -1983,18 +1983,18 @@ public:
 
 /** Returns the DDC ValueId of the file owning a streamable resource.
 	* @ param StreamableDataType - UE level data type
-	* @ param ResourceType - mu::EDataType
+	* @ param ResourceType - UE::Mutable::Private::EDataType
 	*/
-CUSTOMIZABLEOBJECT_API UE::DerivedData::FValueId GetDerivedDataValueIdForResource(MutablePrivate::EStreamableDataType StreamableDataType, uint32 FileId, uint16 ResourceType, uint16 Flags);
+CUSTOMIZABLEOBJECT_API UE::DerivedData::FValueId GetDerivedDataValueIdForResource(UE::Mutable::Private::EStreamableDataType StreamableDataType, uint32 FileId, uint16 ResourceType, uint16 Flags);
 
 // Compose folder name where the data is stored
 CUSTOMIZABLEOBJECT_API FString GetCompiledDataFolderPath();
-CUSTOMIZABLEOBJECT_API FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
+CUSTOMIZABLEOBJECT_API FString GetDataTypeExtension(UE::Mutable::Private::EStreamableDataType DataType);
 
 CUSTOMIZABLEOBJECT_API uint32 GetECustomizableObjectVersionEnumHash();
 
 CUSTOMIZABLEOBJECT_API TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& Ar, const UCustomizableObject* Outer, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
 CUSTOMIZABLEOBJECT_API const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& Ar);
-CUSTOMIZABLEOBJECT_API const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar);
+CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar);
 
 #endif

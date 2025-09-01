@@ -10,7 +10,7 @@
 #include "MuR/OpImageBlend.h"
 #include "MuR/MutableRuntimeModule.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 namespace OpImageLayerInternal

@@ -4,7 +4,7 @@
 #include "MuR/MutableString.h"
 
 
-namespace mu 
+namespace UE::Mutable::Private 
 {
 
 	String::String( const FString& InValue)

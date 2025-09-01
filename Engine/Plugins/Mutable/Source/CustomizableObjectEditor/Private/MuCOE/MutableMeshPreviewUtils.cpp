@@ -30,17 +30,17 @@ namespace MutableMeshPreviewUtils
 		 * @return An identical mutable mesh to the provided one in terms of data but with the buffer structure that UE
 		 * requires
 		 */
-		TSharedPtr<const mu::FMesh> GenerateCompatibleMutableMesh(const mu::FMesh* InMutableMesh)
+		TSharedPtr<const UE::Mutable::Private::FMesh> GenerateCompatibleMutableMesh(const UE::Mutable::Private::FMesh* InMutableMesh)
 		{
 			// 1) Generate a mutable mesh to be the one hosting the buffer format we desire (it will be required for 
-			TSharedPtr<mu::FMesh> FormattedMutableMesh = MakeShared<mu::FMesh>();
-			mu::FMeshBufferSet& FormattedVertexBuffers = FormattedMutableMesh->GetVertexBuffers();
-			mu::FMeshBufferSet& FormattedIndexBuffers = FormattedMutableMesh->GetIndexBuffers();
+			TSharedPtr<UE::Mutable::Private::FMesh> FormattedMutableMesh = MakeShared<UE::Mutable::Private::FMesh>();
+			UE::Mutable::Private::FMeshBufferSet& FormattedVertexBuffers = FormattedMutableMesh->GetVertexBuffers();
+			UE::Mutable::Private::FMeshBufferSet& FormattedIndexBuffers = FormattedMutableMesh->GetIndexBuffers();
 			
 			// 2) Generate the buffers for that mesh with the format unreal expects
 			{
 				// 2.1)		Locate what buffers are present on the mutable constant mesh
-				const mu::FMeshBufferSet& OriginVertexBuffers = InMutableMesh->GetVertexBuffers();
+				const UE::Mutable::Private::FMeshBufferSet& OriginVertexBuffers = InMutableMesh->GetVertexBuffers();
 
 				// Data extracted from the original buffers to be used later when setting up the formatted mesh
 				bool bOriginDoesHaveVertexColorData = false;
@@ -60,8 +60,8 @@ namespace MutableMeshPreviewUtils
 					const int32 BufferChannelCount = OriginVertexBuffers.GetBufferChannelCount(BufferIndex);
 					for (int32 ChannelIndex = 0; ChannelIndex < BufferChannelCount; ChannelIndex ++)
 					{
-						mu::EMeshBufferSemantic BufferSemantic = mu::EMeshBufferSemantic::None;
-						mu::EMeshBufferFormat BufferFormat = mu::EMeshBufferFormat::None;
+						UE::Mutable::Private::EMeshBufferSemantic BufferSemantic = UE::Mutable::Private::EMeshBufferSemantic::None;
+						UE::Mutable::Private::EMeshBufferFormat BufferFormat = UE::Mutable::Private::EMeshBufferFormat::None;
 						int32 BufferComponentCount = 0;
 						int32 SemanticIndex = 0;
 
@@ -79,16 +79,16 @@ namespace MutableMeshPreviewUtils
 
 						switch (BufferSemantic)
 						{
-							case mu::EMeshBufferSemantic::Color:
+							case UE::Mutable::Private::EMeshBufferSemantic::Color:
 							{
 								// Does the original mesh have vert color data?
 								bOriginDoesHaveVertexColorData = true;
 								break;
 							}
 
-							case mu::EMeshBufferSemantic::TexCoords:
+							case UE::Mutable::Private::EMeshBufferSemantic::TexCoords:
 							{
-								// Store the texture semantic index to be later used during the buffer formatting process on  mu::MeshFormat
+								// Store the texture semantic index to be later used during the buffer formatting process on  UE::Mutable::Private::MeshFormat
 								TextureSemanticIndices[NumbOfTextCoordChannels] = SemanticIndex;
 									
 								// Store the amount of located texture data channels
@@ -96,18 +96,18 @@ namespace MutableMeshPreviewUtils
 								break;
 							}
 
-							case mu::EMeshBufferSemantic::BoneIndices:
+							case UE::Mutable::Private::EMeshBufferSemantic::BoneIndices:
 							{
 								// Store the amount of bones a vertex can be skinned to.
 								MaxNumBonesPerVertex = BufferComponentCount;
-								BoneIndicesSizeBytes = BufferFormat == mu::EMeshBufferFormat::Int16 ? 2 : 1;
+								BoneIndicesSizeBytes = BufferFormat == UE::Mutable::Private::EMeshBufferFormat::Int16 ? 2 : 1;
 								break;
 							}
 
-							case mu::EMeshBufferSemantic::BoneWeights:
+							case UE::Mutable::Private::EMeshBufferSemantic::BoneWeights:
 							{
 								// Store the amount of bones a vertex can be skinned to.
-								BoneWeightsSizeBytes = BufferFormat == mu::EMeshBufferFormat::NUInt16 ? 2 : 1;
+								BoneWeightsSizeBytes = BufferFormat == UE::Mutable::Private::EMeshBufferFormat::NUInt16 ? 2 : 1;
 								break;
 							}
 
@@ -174,11 +174,11 @@ namespace MutableMeshPreviewUtils
 			// At this point a new mutable mesh with no data but with the appropriate structure for UE to be able to convert it to an
 			// Skeletal mesh is ready to be used as an argument for the process of reformatting the Mutable Mesh we want to preview
 
-			// 3) Call mu::MeshFormat to get the mesh with the wanted buffer structure to have the data of the original mesh
-			TSharedPtr<mu::FMesh> FormatResult = MakeShared<mu::FMesh>();
+			// 3) Call UE::Mutable::Private::MeshFormat to get the mesh with the wanted buffer structure to have the data of the original mesh
+			TSharedPtr<UE::Mutable::Private::FMesh> FormatResult = MakeShared<UE::Mutable::Private::FMesh>();
 
 			bool bOutSuccess = false;
-			mu::MeshFormat(FormatResult.Get(), InMutableMesh, FormattedMutableMesh.Get(),
+			UE::Mutable::Private::MeshFormat(FormatResult.Get(), InMutableMesh, FormattedMutableMesh.Get(),
 				false, true, true, false,
 				bOutSuccess);
 		
@@ -192,19 +192,19 @@ namespace MutableMeshPreviewUtils
 		 * badly located inside the buffer set.
 		 * @return True if the buffers are where they should be, false if not correctly placed or missing.
 		 */
-		bool AreVertexBuffersCorrectlyLocated(const mu::FMesh* InMutableMesh, bool bLogFindingsToConsole = false )
+		bool AreVertexBuffersCorrectlyLocated(const UE::Mutable::Private::FMesh* InMutableMesh, bool bLogFindingsToConsole = false )
 		{
 			bool bCanBeConverted = true;
 
 			// At the moment requires the presence of all "mandatory" buffers. Only meshes designed to be displayed by unreal
 			// will therefore be processable at the moment and not always
-			const mu::FMeshBufferSet& VertexBuffers = InMutableMesh->GetVertexBuffers();
+			const UE::Mutable::Private::FMeshBufferSet& VertexBuffers = InMutableMesh->GetVertexBuffers();
 
 			int32 Buffer = -1;
 			int32 Channel = -1;
 
 			// POSITION BUFFER INDEX CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::Position, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(UE::Mutable::Private::EMeshBufferSemantic::Position, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)
@@ -228,7 +228,7 @@ namespace MutableMeshPreviewUtils
 			}
 
 			// SKIN WEIGHTS CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneIndices, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(UE::Mutable::Private::EMeshBufferSemantic::BoneIndices, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)
@@ -240,7 +240,7 @@ namespace MutableMeshPreviewUtils
 			}
 
 			// TANGENT BUFFER INDEX CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::Tangent, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(UE::Mutable::Private::EMeshBufferSemantic::Tangent, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)
@@ -264,7 +264,7 @@ namespace MutableMeshPreviewUtils
 			}
 
 			// TEX COORDS BUFFER INDEX CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::TexCoords, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(UE::Mutable::Private::EMeshBufferSemantic::TexCoords, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)
@@ -295,7 +295,7 @@ namespace MutableMeshPreviewUtils
 		 * @param OutSkeletalMesh - The skeletal mesh whose skeleton we want to generate.
 		 * @return True if the operation could be performed successfully, false if not.
 		 */
-		bool BuildSkeletalMeshSkeletonData(const mu::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
+		bool BuildSkeletalMeshSkeletonData(const UE::Mutable::Private::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
 		{
 			if (!InMutableMesh || !OutSkeletalMesh)
 			{
@@ -353,7 +353,7 @@ namespace MutableMeshPreviewUtils
 		 * @param InMutableMesh - The reference mutable mesh to be reading data from
 		 * @param OutSkeletalMesh - The skeletal mesh to be getting it's materials set up.
 		 */
-		void BuildSkeletalMeshElementData(const mu::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
+		void BuildSkeletalMeshElementData(const UE::Mutable::Private::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
 		{
 			// Set up Unreal's default material
 			UMaterialInterface* UnrealMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
@@ -380,7 +380,7 @@ namespace MutableMeshPreviewUtils
 		 * @param OutSkeletalMesh - The skeletal mesh to set up.
 		 * @return True if the operation could be performed successfully, false if not.
 		 */
-		bool BuildSkeletalMeshRenderData(const mu::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
+		bool BuildSkeletalMeshRenderData(const UE::Mutable::Private::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
 		{
 			OutSkeletalMesh->SetHasVertexColors(false);
 
@@ -388,11 +388,11 @@ namespace MutableMeshPreviewUtils
 			const int32 NumBonesInBoneMap = !InMutableMesh->GetBoneMap().IsEmpty() ? InMutableMesh->GetBoneMap().Num() : InMutableMesh->GetBonePoseCount();
 			
 			// Fill the bonemap with zeros
-			TArray<mu::FBoneName> BoneMap;
+			TArray<UE::Mutable::Private::FBoneName> BoneMap;
 			BoneMap.SetNumZeroed(FMath::Max(NumBonesInBoneMap, 1));
 
-			TMap <mu::FBoneName, TPair<FName, uint16>> BoneInfoMap;
-			BoneInfoMap.Add(mu::FBoneName(0), {NAME_None, 0});
+			TMap <UE::Mutable::Private::FBoneName, TPair<FName, uint16>> BoneInfoMap;
+			BoneInfoMap.Add(UE::Mutable::Private::FBoneName(0), {NAME_None, 0});
 
 			FSkeletalMeshLODRenderData& LODResource = OutSkeletalMesh->GetResourceForRendering()->LODRenderData[0];
 
@@ -457,7 +457,7 @@ namespace MutableMeshPreviewUtils
 	 * Publicly accessible functions of MutableMeshPreviewUtils
 	 */
 
-	USkeletalMesh* GenerateSkeletalMeshFromMutableMesh(const mu::FMesh* InMutableMesh)
+	USkeletalMesh* GenerateSkeletalMeshFromMutableMesh(const UE::Mutable::Private::FMesh* InMutableMesh)
 	{
 		if (!InMutableMesh)
 		{
@@ -469,7 +469,7 @@ namespace MutableMeshPreviewUtils
 			return nullptr;
 		}
 
-		TSharedPtr<const mu::FMesh> MeshCopy;
+		TSharedPtr<const UE::Mutable::Private::FMesh> MeshCopy;
 
 		// Buffer structures checks and corrective operations
 		{

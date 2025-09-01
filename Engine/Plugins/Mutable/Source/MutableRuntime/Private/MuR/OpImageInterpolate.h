@@ -7,7 +7,7 @@
 
 #include "MuR/ParallelExecutionUtils.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     inline void ImageInterpolate(FImage* DestImage, const FImage* BImage, float Factor)

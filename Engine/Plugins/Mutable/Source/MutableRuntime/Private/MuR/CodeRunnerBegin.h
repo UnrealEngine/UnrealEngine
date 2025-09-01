@@ -5,7 +5,7 @@
 #include "MuR/SystemPrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FProgramCache;
 	class FInstance;

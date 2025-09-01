@@ -7,7 +7,7 @@
 #include "MuR/Platform.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------

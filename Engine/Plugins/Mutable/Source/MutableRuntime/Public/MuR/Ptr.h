@@ -6,7 +6,7 @@
 
 // HEADER_UNIT_SKIP - Included through RefCounted
 
-namespace mu
+namespace UE::Mutable::Private
 {
     //! \brief Intrusive smart pointer similar to the one in the boost libraries (intrusive_ptr<>)
     //!

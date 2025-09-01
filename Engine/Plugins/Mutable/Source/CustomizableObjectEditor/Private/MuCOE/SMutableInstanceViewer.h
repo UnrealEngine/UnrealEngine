@@ -60,7 +60,7 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedPtr<FUnrealMutableResourceProvider>& InExternalResourceProvider);
 
 	/** Set the Mutable Instance to be used for this widget */
-	void SetInstance(const TSharedPtr<const mu::FInstance>&, const TSharedPtr<const mu::FModel>&, const TSharedPtr<const mu::FParameters>&, const mu::FSystem&);
+	void SetInstance(const TSharedPtr<const UE::Mutable::Private::FInstance>&, const TSharedPtr<const UE::Mutable::Private::FModel>&, const TSharedPtr<const UE::Mutable::Private::FParameters>&, const UE::Mutable::Private::FSystem&);
 	
 	/** */
 	TSharedRef<SWidget> GenerateLODsListView(const TSharedPtr<TArray<TSharedPtr<FMutableInstanceViewerLODElement>>>& InBufferChannelElements);
@@ -70,7 +70,7 @@ private:
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 	
 	/** Data backend for the widget. It represents the Instance that is being "displayed" */
-	TSharedPtr<const mu::FInstance> MutableInstance = nullptr;
+	TSharedPtr<const UE::Mutable::Private::FInstance> MutableInstance = nullptr;
 
 	/** Splitter used to separate the two sides of the slate (tables and viewport) */
 	TSharedPtr<SSplitter> SpaceSplitter;

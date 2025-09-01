@@ -10,7 +10,7 @@
 #include "HAL/Platform.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 struct FProgram;
 

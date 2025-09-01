@@ -7,7 +7,7 @@
 #include "MuR/Platform.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	struct FPackLayoutBlock

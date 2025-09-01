@@ -8,7 +8,7 @@
 #include "Math/IntVector.h"
 #include "Math/TransformCalculus.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     //---------------------------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 #include "MuR/MutableMath.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	void FImageOperator::ImageCompose(FImage* Base, const FImage* Block, const box< FIntVector2 >& Rect)

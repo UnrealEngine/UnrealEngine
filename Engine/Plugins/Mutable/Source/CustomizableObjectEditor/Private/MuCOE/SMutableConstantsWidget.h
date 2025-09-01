@@ -17,9 +17,9 @@ class SExpandableArea;
 class SMutableCodeViewer;
 class STableViewBase;
 class SWidget;
-namespace mu { struct FProgram; }
-namespace mu { struct FProjector; }
-namespace mu { struct FShape; }
+namespace UE::Mutable::Private { struct FProgram; }
+namespace UE::Mutable::Private { struct FProjector; }
+namespace UE::Mutable::Private { struct FShape; }
 
 /**
  * Base Structure to define the different elements used by the lists on this object
@@ -35,7 +35,7 @@ struct FMutableConstantElement
 */
 struct FMutableConstantImageElement : public FMutableConstantElement
 {
-	TSharedPtr<const mu::FImage> ImagePtr;
+	TSharedPtr<const UE::Mutable::Private::FImage> ImagePtr;
 };
 
 /**
@@ -43,7 +43,7 @@ struct FMutableConstantImageElement : public FMutableConstantElement
 */
 struct FMutableConstantMeshElement : public FMutableConstantElement
 {
-	TSharedPtr<const mu::FMesh> MeshPtr;
+	TSharedPtr<const UE::Mutable::Private::FMesh> MeshPtr;
 };
 
 /**
@@ -59,7 +59,7 @@ struct FMutableConstantStringElement : public FMutableConstantElement
 */
 struct FMutableConstantLayoutElement : public FMutableConstantElement
 {
-	TSharedPtr<const mu::FLayout> Layout;
+	TSharedPtr<const UE::Mutable::Private::FLayout> Layout;
 };
 
 /**
@@ -67,7 +67,7 @@ struct FMutableConstantLayoutElement : public FMutableConstantElement
 */
 struct FMutableConstantSkeletonElement : public FMutableConstantElement
 {
-	TSharedPtr<const mu::FSkeleton> Skeleton;
+	TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
 };
 
 /**
@@ -75,7 +75,7 @@ struct FMutableConstantSkeletonElement : public FMutableConstantElement
 */
 struct FMutableConstantPhysicsElement : public FMutableConstantElement
 {
-	TSharedPtr<const mu::FPhysicsBody> Physics;
+	TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics;
 };
 
 /**
@@ -83,7 +83,7 @@ struct FMutableConstantPhysicsElement : public FMutableConstantElement
 */
 struct FMutableConstantProjectorElement : public FMutableConstantElement
 {
-	const mu::FProjector* Projector = nullptr;
+	const UE::Mutable::Private::FProjector* Projector = nullptr;
 };
 
 /**
@@ -99,7 +99,7 @@ struct FMutableConstantMatrixElement : public FMutableConstantElement
 */
 struct FMutableConstantShapeElement : public FMutableConstantElement
 {
-	const mu::FShape* Shape = nullptr;
+	const UE::Mutable::Private::FShape* Shape = nullptr;
 };
 
 /**
@@ -123,22 +123,22 @@ public:
 
 	/** Builds the widget
 	 * @param InArgs - Arguments provided when generating this slate object
-	 * @param InMutableProgramPtr - Pointer to the mu::FProgram object that holds the constants data.
+	 * @param InMutableProgramPtr - Pointer to the UE::Mutable::Private::FProgram object that holds the constants data.
 	 * @param  InMutableCodeViewerPtr - Pointer to the MutableCodeViewer tasked with the previewing of the constant values
 	 */
-	void Construct(const FArguments& InArgs, const mu::FProgram*  InMutableProgramPtr ,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr);
+	void Construct(const FArguments& InArgs, const UE::Mutable::Private::FProgram*  InMutableProgramPtr ,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr);
 
 	/** It clears the selected element for all constant view slates (SListView and STileView) except the one that shows the data of the provided type
 	 * @param ExceptionDataType The type of data of the slate container that we want to skip when clearing the selected elements.
-	 * EX : We want to clear all selected elements but not the ones from the constant images. Provide as argument "mu::EDataType::Image"
+	 * EX : We want to clear all selected elements but not the ones from the constant images. Provide as argument "UE::Mutable::Private::EDataType::Image"
 	 * to clear all but the selected item/s of the Image type.
 	 */
-	void ClearSelectedConstantItems(mu::EDataType ExceptionDataType = mu::EDataType::None) const;
+	void ClearSelectedConstantItems(UE::Mutable::Private::EDataType ExceptionDataType = UE::Mutable::Private::EDataType::None) const;
 
 private:
 
 	/** Mutable object containing the constants data */
-	const mu::FProgram* MutableProgramPtr = nullptr;
+	const UE::Mutable::Private::FProgram* MutableProgramPtr = nullptr;
 
 	/** Slate capable of accessing the previewer object */
 	TSharedPtr<SMutableCodeViewer> MutableCodeViewerPtr = nullptr;
@@ -147,7 +147,7 @@ private:
 	 *Sets the back end for the operation of this widget. Each time this is done the ui backend gets updated
 	 * @param InProgram - Mutable program object holding all the constants data
 	 */
-	void SetProgram(const mu::FProgram* InProgram);
+	void SetProgram(const UE::Mutable::Private::FProgram* InProgram);
 
 	/*
 	 * Pointers to all slates showing the constants
@@ -183,7 +183,7 @@ private:
 	TArray<TSharedPtr<FMutableConstantPhysicsElement>> ConstantPhysicsElements;
 
 	/**
-	 * Load up all the elements with the data found on the mu::FProgram object onto TArrays after parsing the data found.
+	 * Load up all the elements with the data found on the UE::Mutable::Private::FProgram object onto TArrays after parsing the data found.
 	 */
 	void LoadConstantElements();
 	

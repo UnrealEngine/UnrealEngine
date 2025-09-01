@@ -5,7 +5,7 @@
 #include "MuR/ImagePrivate.h"
 #include "Math/VectorRegister.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	inline uint32 BlendChannel( uint32 // base

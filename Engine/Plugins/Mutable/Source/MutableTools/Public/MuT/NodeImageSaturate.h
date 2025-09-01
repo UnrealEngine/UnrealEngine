@@ -10,7 +10,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Change the saturation of an image.This node can be used to increase the saturation with a

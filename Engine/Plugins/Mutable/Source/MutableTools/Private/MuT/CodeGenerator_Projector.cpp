@@ -18,7 +18,7 @@
 #include "MuT/NodeRange.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 

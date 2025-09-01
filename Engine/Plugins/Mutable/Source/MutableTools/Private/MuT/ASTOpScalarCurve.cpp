@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -50,7 +50,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpScalarCurve::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpScalarCurve::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpScalarCurve> n = new ASTOpScalarCurve();
 		n->Curve = Curve;

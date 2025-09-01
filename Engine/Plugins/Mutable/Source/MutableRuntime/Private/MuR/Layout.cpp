@@ -10,7 +10,7 @@
 #include "MuR/SerialisationPrivate.h"
 
 
-namespace mu {
+namespace UE::Mutable::Private {
 
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FLayoutBlock);
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FLayoutBlock);

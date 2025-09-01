@@ -5,7 +5,7 @@
 #include "MuR/ImagePrivate.h"
 #include "MuR/OpImageBlend.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {	
 	/** Used function templates need to be manually instanciated in OpImageLayer.cpp */ 
 

@@ -12,7 +12,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node can clip part of a mesh using UV space-data (an image or a list of layout blocks). */

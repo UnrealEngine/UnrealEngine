@@ -8,7 +8,7 @@
 #include "MuR/ParallelExecutionUtils.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------

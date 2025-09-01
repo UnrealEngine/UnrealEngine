@@ -5,7 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 
 
-namespace MutablePrivate
+namespace UE::Mutable::Private
 {
 	UObject* LoadObject(const FAssetData& DataAsset)
 	{

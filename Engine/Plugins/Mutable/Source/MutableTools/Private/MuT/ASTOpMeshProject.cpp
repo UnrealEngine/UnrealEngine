@@ -10,7 +10,7 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpMeshProject::ASTOpMeshProject()
@@ -104,13 +104,13 @@ namespace mu
 			if (ProjectorAt->GetOpType() == EOpType::PR_CONSTANT)
 			{
 				// We move the project down the two paths
-				Ptr<ASTOpConditional> nop = mu::Clone<ASTOpConditional>(SourceAt);
+				Ptr<ASTOpConditional> nop = UE::Mutable::Private::Clone<ASTOpConditional>(SourceAt);
 
-				Ptr<ASTOpMeshProject> aOp = mu::Clone<ASTOpMeshProject>(this);
+				Ptr<ASTOpMeshProject> aOp = UE::Mutable::Private::Clone<ASTOpMeshProject>(this);
 				aOp->Mesh = nop->yes.child();
 				nop->yes = aOp;
 
-				Ptr<ASTOpMeshProject> bOp = mu::Clone<ASTOpMeshProject>(this);
+				Ptr<ASTOpMeshProject> bOp = UE::Mutable::Private::Clone<ASTOpMeshProject>(this);
 				bOp->Mesh = nop->no.child();
 				nop->no = bOp;
 
@@ -124,11 +124,11 @@ namespace mu
 			if (ProjectorAt->GetOpType() == EOpType::PR_CONSTANT)
 			{
 				// Move the format down all the paths
-				Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(SourceAt);
+				Ptr<ASTOpSwitch> nop = UE::Mutable::Private::Clone<ASTOpSwitch>(SourceAt);
 
 				if (nop->Default)
 				{
-					Ptr<ASTOpMeshProject> defOp = mu::Clone<ASTOpMeshProject>(this);
+					Ptr<ASTOpMeshProject> defOp = UE::Mutable::Private::Clone<ASTOpMeshProject>(this);
 					defOp->Mesh = nop->Default.child();
 					nop->Default = defOp;
 				}
@@ -138,7 +138,7 @@ namespace mu
 				{
 					if (nop->Cases[CaseIndex].Branch)
 					{
-						Ptr<ASTOpMeshProject> bOp = mu::Clone<ASTOpMeshProject>(this);
+						Ptr<ASTOpMeshProject> bOp = UE::Mutable::Private::Clone<ASTOpMeshProject>(this);
 						bOp->Mesh = nop->Cases[CaseIndex].Branch.child();
 						nop->Cases[CaseIndex].Branch = bOp;
 					}
@@ -152,11 +152,11 @@ namespace mu
 		case EOpType::ME_ADDMETADATA:
 		{
 			// Add the tags after layout
-			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = mu::Clone<ASTOpMeshAddMetadata>(SourceAt);
+			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(SourceAt);
 
 			if (NewAddMetadata->Source)
 			{
-				Ptr<ASTOpMeshProject> NewAt = mu::Clone<ASTOpMeshProject>(this);
+				Ptr<ASTOpMeshProject> NewAt = UE::Mutable::Private::Clone<ASTOpMeshProject>(this);
 				NewAt->Mesh = NewAddMetadata->Source.child();
 				NewAddMetadata->Source = NewAt;
 			}

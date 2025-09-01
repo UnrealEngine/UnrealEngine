@@ -9,7 +9,7 @@
 
 #include "CustomizableObjectInstance.generated.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FImage;
 }

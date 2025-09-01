@@ -9,7 +9,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node changes the colours of a selectd part of the image, applying a colour map from

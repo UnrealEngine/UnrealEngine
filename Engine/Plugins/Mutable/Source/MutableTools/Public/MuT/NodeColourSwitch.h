@@ -11,7 +11,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** This node selects an output Colour from a set of input Colours based on a parameter. 

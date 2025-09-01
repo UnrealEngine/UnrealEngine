@@ -47,14 +47,14 @@ public:
 
 private:
 
-	mu::Ptr<mu::Node> MutableRoot;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> MutableRoot;
 	TArray<FError> ArrayErrors;
 
-	TSharedPtr<mu::FImage> LoadImageResourceReferenced(int32 ID);
+	TSharedPtr<UE::Mutable::Private::FImage> LoadImageResourceReferenced(int32 ID);
 
 public:
 
-	FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, const TSharedRef<FCustomizableObjectCompiler>& InCompiler);
+	FCustomizableObjectCompileRunnable(UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> Root, const TSharedRef<FCustomizableObjectCompiler>& InCompiler);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -67,7 +67,7 @@ public:
 	//
 	const TArray<FError>& GetArrayErrors() const;
 
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model;
 
 	FCompilationOptions Options;
 
@@ -87,7 +87,7 @@ class FCustomizableObjectSaveDDRunnable : public FRunnable
 {
 public:
 
-	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<MutablePrivate::FMutableCachedPlatformData>& InPlatformData);
+	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<UE::Mutable::Private::FMutableCachedPlatformData>& InPlatformData);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -127,8 +127,8 @@ public:
 	TArray64<uint8> ModelResourcesData;
 
 	// Cached platform data
-	TSharedPtr<MutablePrivate::FMutableCachedPlatformData> PlatformData;
+	TSharedPtr<UE::Mutable::Private::FMutableCachedPlatformData> PlatformData;
 
 	// DDC Helpers
-	TArray<MutablePrivate::FFile> BulkDataFilesDDC;
+	TArray<UE::Mutable::Private::FFile> BulkDataFilesDDC;
 };

@@ -55,7 +55,7 @@ static TAutoConsoleVariable<bool> CVarCodeRunnerForceInline(
 
 DECLARE_CYCLE_STAT(TEXT("MutableCoreTask"), STAT_MutableCoreTask, STATGROUP_Game);
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_OpenTask, TEXT("MutableRuntime/OpenTask"));
@@ -2811,4 +2811,4 @@ namespace mu
 		return Issued;
 	}
 
-} // namespace mu
+} // namespace UE::Mutable::Private

@@ -28,7 +28,7 @@
 #endif
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FExtensionDataStreamer;
 
@@ -1062,7 +1062,7 @@ namespace mu
 			}
 			check(Data->DataTypeIndex != 0);
 
-			mu::UpdateLLMStats();
+			UE::Mutable::Private::UpdateLLMStats();
 		}
 
 		void SetMesh(FCacheAddress At, TSharedPtr<const FMesh> Value)
@@ -1086,7 +1086,7 @@ namespace mu
 			}
 			check(Data->DataTypeIndex != 0);
 
-			mu::UpdateLLMStats();
+			UE::Mutable::Private::UpdateLLMStats();
 		}
 
 		void SetLayout(FCacheAddress at, TSharedPtr<const FLayout> v)
@@ -1108,7 +1108,7 @@ namespace mu
 			}
 			check(Data->DataTypeIndex != 0);
 
-			mu::UpdateLLMStats();
+			UE::Mutable::Private::UpdateLLMStats();
 		}
 
 		void SetString(FCacheAddress at, TSharedPtr<const String> v)

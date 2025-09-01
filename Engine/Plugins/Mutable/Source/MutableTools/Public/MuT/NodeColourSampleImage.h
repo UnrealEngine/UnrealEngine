@@ -12,7 +12,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Obtain a colour by sampling an image at specific homogeneous coordinates.

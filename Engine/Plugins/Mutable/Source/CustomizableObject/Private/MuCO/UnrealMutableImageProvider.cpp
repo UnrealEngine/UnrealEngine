@@ -25,7 +25,7 @@
 
 namespace
 {
-	void ConvertTextureUnrealPlatformToMutable(mu::FImage* OutResult, UTexture2D* Texture, uint8 MipmapsToSkip)
+	void ConvertTextureUnrealPlatformToMutable(UE::Mutable::Private::FImage* OutResult, UTexture2D* Texture, uint8 MipmapsToSkip)
 	{		
 		check(Texture->GetPlatformData()->Mips[MipmapsToSkip].BulkData.IsBulkDataLoaded());
 
@@ -35,14 +35,14 @@ namespace
 		check(SizeX > 0 && SizeY > 0);
 
 		EPixelFormat Format = Texture->GetPlatformData()->PixelFormat;
-		mu::EImageFormat MutableFormat = mu::EImageFormat::None;
+		UE::Mutable::Private::EImageFormat MutableFormat = UE::Mutable::Private::EImageFormat::None;
 
 		switch (Format)
 		{
-		case EPixelFormat::PF_B8G8R8A8: MutableFormat = mu::EImageFormat::BGRA_UByte; break;
+		case EPixelFormat::PF_B8G8R8A8: MutableFormat = UE::Mutable::Private::EImageFormat::BGRA_UByte; break;
 			// This format is deprecated and using the enum fails to compile in some cases.
-			//case ETextureSourceFormat::TSF_RGBA8: MutableFormat = mu::EImageFormat::RGBA_UByte; break;
-		case EPixelFormat::PF_G8: MutableFormat = mu::EImageFormat::L_UByte; break;
+			//case ETextureSourceFormat::TSF_RGBA8: MutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte; break;
+		case EPixelFormat::PF_G8: MutableFormat = UE::Mutable::Private::EImageFormat::L_UByte; break;
 		default:
 			break;
 		}
@@ -53,37 +53,37 @@ namespace
 
 		if (pSource)
 		{
-			OutResult->Init(SizeX, SizeY, LODs, MutableFormat, mu::EInitializationType::NotInitialized);
+			OutResult->Init(SizeX, SizeY, LODs, MutableFormat, UE::Mutable::Private::EInitializationType::NotInitialized);
 			FMemory::Memcpy(OutResult->GetLODData(0), pSource, OutResult->GetLODDataSize(0));
 			Texture->GetPlatformData()->Mips[MipmapsToSkip].BulkData.Unlock();
 		}
 		else
 		{
 			check(false);
-			OutResult->Init(SizeX, SizeY, LODs, MutableFormat, mu::EInitializationType::Black);
+			OutResult->Init(SizeX, SizeY, LODs, MutableFormat, UE::Mutable::Private::EInitializationType::Black);
 		}
 	}
 }
 
 
-mu::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureFormat)
+UE::Mutable::Private::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureFormat)
 {
 	switch (InTextureFormat)
 	{
-	case PF_B8G8R8A8: return mu::EImageFormat::BGRA_UByte;
-	case PF_R8G8B8A8: return mu::EImageFormat::RGBA_UByte;
-	case PF_DXT1: return mu::EImageFormat::BC1;
-	case PF_DXT3: return mu::EImageFormat::BC2;
-	case PF_DXT5: return mu::EImageFormat::BC3;
-	case PF_BC4: return mu::EImageFormat::BC4;
-	case PF_BC5: return mu::EImageFormat::BC5;
-	case PF_G8: return mu::EImageFormat::L_UByte;
-	case PF_ASTC_4x4: return mu::EImageFormat::ASTC_4x4_RGBA_LDR;
-	case PF_ASTC_6x6: return mu::EImageFormat::ASTC_6x6_RGBA_LDR;
-	case PF_ASTC_8x8: return mu::EImageFormat::ASTC_8x8_RGBA_LDR;
-	case PF_ASTC_10x10: return mu::EImageFormat::ASTC_10x10_RGBA_LDR;
-	case PF_ASTC_12x12: return mu::EImageFormat::ASTC_12x12_RGBA_LDR;
-	default: return mu::EImageFormat::None;
+	case PF_B8G8R8A8: return UE::Mutable::Private::EImageFormat::BGRA_UByte;
+	case PF_R8G8B8A8: return UE::Mutable::Private::EImageFormat::RGBA_UByte;
+	case PF_DXT1: return UE::Mutable::Private::EImageFormat::BC1;
+	case PF_DXT3: return UE::Mutable::Private::EImageFormat::BC2;
+	case PF_DXT5: return UE::Mutable::Private::EImageFormat::BC3;
+	case PF_BC4: return UE::Mutable::Private::EImageFormat::BC4;
+	case PF_BC5: return UE::Mutable::Private::EImageFormat::BC5;
+	case PF_G8: return UE::Mutable::Private::EImageFormat::L_UByte;
+	case PF_ASTC_4x4: return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case PF_ASTC_6x6: return UE::Mutable::Private::EImageFormat::ASTC_6x6_RGBA_LDR;
+	case PF_ASTC_8x8: return UE::Mutable::Private::EImageFormat::ASTC_8x8_RGBA_LDR;
+	case PF_ASTC_10x10: return UE::Mutable::Private::EImageFormat::ASTC_10x10_RGBA_LDR;
+	case PF_ASTC_12x12: return UE::Mutable::Private::EImageFormat::ASTC_12x12_RGBA_LDR;
+	default: return UE::Mutable::Private::EImageFormat::None;
 	}
 }
 
@@ -94,7 +94,7 @@ FUnrealMutableResourceProvider::FUnrealMutableResourceProvider(const TSharedRef<
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetImageAsync);
@@ -106,7 +106,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	EPixelFormat Format = EPixelFormat::PF_Unknown;
 	int32 BulkDataSize = 0;
 
-	mu::EImageFormat MutImageFormat = mu::EImageFormat::None;
+	UE::Mutable::Private::EImageFormat MutImageFormat = UE::Mutable::Private::EImageFormat::None;
 	int32 MutImageDataSize = 0;
 
 	auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
@@ -136,7 +136,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	check(MipIndex >= 0);
 		
 	// In the editor the src data can be directly accessed
-	TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>();
+	TSharedPtr<UE::Mutable::Private::FImage> Image = MakeShared<UE::Mutable::Private::FImage>();
 
 	FMutableSourceTextureData Tex(*Texture2D);
 	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), Tex, MipIndex);
@@ -172,7 +172,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	MutImageFormat = GetMutablePixelFormat(Format);
 
 	// Check if it's a format we support
-	if (MutImageFormat == mu::EImageFormat::None)
+	if (MutImageFormat == UE::Mutable::Private::EImageFormat::None)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter [%s]. Unexpected image format. EImageFormat [%s]."), *Texture2D->GetName(), GetPixelFormatString(Format));
 		ResultCallback(CreateDummy());
@@ -183,7 +183,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	int32 SizeY = Texture2D->GetSizeY() >> MipIndex;
 
 	check(LODs == 1);
-	TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>(SizeX, SizeY, LODs, MutImageFormat, mu::EInitializationType::NotInitialized);
+	TSharedPtr<UE::Mutable::Private::FImage> Image = MakeShared<UE::Mutable::Private::FImage>(SizeX, SizeY, LODs, MutImageFormat, UE::Mutable::Private::EInitializationType::NotInitialized);
 	TArrayView<uint8> MutImageDataView = Image->DataStorage.GetLOD(0);
 
 	// In a packaged game the bulk data has to be loaded
@@ -326,7 +326,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedImageAsync);
@@ -367,7 +367,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	const int32 MipIndex = FMath::Min(static_cast<int32>(MipmapsToSkip), Texture2D->Source.CopyTornOff().GetNumMips() - 1);
 	check(MipIndex >= 0);
 
-	TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>();
+	TSharedPtr<UE::Mutable::Private::FImage> Image = MakeShared<UE::Mutable::Private::FImage>();
 	
 	FMutableSourceTextureData Tex(*Texture2D);
 	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), Tex, MipIndex);
@@ -396,7 +396,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 
 
 // This should mantain parity with the descriptor of the images generated by GetImageAsync 
-mu::FExtendedImageDesc FUnrealMutableResourceProvider::GetImageDesc(UTexture* Texture)
+UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImageDesc(UTexture* Texture)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetImageDesc);
 
@@ -414,12 +414,12 @@ mu::FExtendedImageDesc FUnrealMutableResourceProvider::GetImageDesc(UTexture* Te
 #if WITH_EDITOR
 	const FTextureSource& Source = Texture->Source.CopyTornOff();
 
-	const mu::FImageSize ImageSize = mu::FImageSize(Source.GetSizeX(), Source.GetSizeY());
+	const UE::Mutable::Private::FImageSize ImageSize = UE::Mutable::Private::FImageSize(Source.GetSizeX(), Source.GetSizeY());
 	const uint8 LODs = 1;
 
-	return mu::FExtendedImageDesc { mu::FImageDesc { ImageSize, mu::EImageFormat::None, LODs }, 0 };
+	return UE::Mutable::Private::FExtendedImageDesc { UE::Mutable::Private::FImageDesc { ImageSize, UE::Mutable::Private::EImageFormat::None, LODs }, 0 };
 #else
-	mu::FExtendedImageDesc Result;	
+	UE::Mutable::Private::FExtendedImageDesc Result;	
 
 	// It's safe to access TextureToLoad because ExternalImagesLock guarantees that the data in GlobalExternalImages is valid,
 	// not being modified by the game thread at the moment and the texture cannot be GCed because of the AddReferencedObjects
@@ -438,26 +438,26 @@ mu::FExtendedImageDesc FUnrealMutableResourceProvider::GetImageDesc(UTexture* Te
 	
 	// Texture format and the equivalent mutable format
 	const EPixelFormat Format = Texture2D->GetPlatformData()->PixelFormat;
-	const mu::EImageFormat MutableFormat = GetMutablePixelFormat(Format);
+	const UE::Mutable::Private::EImageFormat MutableFormat = GetMutablePixelFormat(Format);
 
 	// Check if it's a format we support
-	if (MutableFormat == mu::EImageFormat::None)
+	if (MutableFormat == UE::Mutable::Private::EImageFormat::None)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter descriptor. Unexpected image format. EImageFormat [%s]."), GetPixelFormatString(Format));
 		return CreateDummyDesc();
 	}
 
-	const mu::FImageDesc ImageDesc = mu::FImageDesc 
-		{ mu::FImageSize(Texture2D->GetSizeX(), Texture2D->GetSizeY()), MutableFormat, 1 }; 
+	const UE::Mutable::Private::FImageDesc ImageDesc = UE::Mutable::Private::FImageDesc 
+		{ UE::Mutable::Private::FImageSize(Texture2D->GetSizeX(), Texture2D->GetSizeY()), MutableFormat, 1 }; 
 
-	Result = mu::FExtendedImageDesc { ImageDesc, (uint8)FirstLODAvailable }; 
+	Result = UE::Mutable::Private::FExtendedImageDesc { ImageDesc, (uint8)FirstLODAvailable }; 
 
 	return Result;
 #endif
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<UE::Mutable::Private::FMesh>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
@@ -467,7 +467,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	};
 
-	TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
+	TSharedPtr<UE::Mutable::Private::FMesh> Result = MakeShared<UE::Mutable::Private::FMesh>();
 
 	if (!SkeletalMesh)
 	{
@@ -512,7 +512,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<T
 		{
 			UE_LOG(LogMutable, Warning, TEXT("Runtime Referenced Texture [%s] was not async loaded. Forcing load sync."), *RuntimeReferencedTexture->GetPathName());
 			
-			Texture = MutablePrivate::LoadObject(RuntimeReferencedTexture);
+			Texture = UE::Mutable::Private::LoadObject(RuntimeReferencedTexture);
 			if (!Texture)
 			{
 				UE_LOG(LogMutable, Warning, TEXT("Failed to force load sync [%s]."), *RuntimeReferencedTexture->GetPathName());
@@ -526,7 +526,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<T
 #endif
 
 
-TSharedPtr<mu::FImage> FUnrealMutableResourceProvider::CreateDummy()
+TSharedPtr<UE::Mutable::Private::FImage> FUnrealMutableResourceProvider::CreateDummy()
 {
 	// Create a dummy image
 	const int32 Size = DUMMY_IMAGE_DESC.m_size[0];
@@ -539,10 +539,10 @@ TSharedPtr<mu::FImage> FUnrealMutableResourceProvider::CreateDummy()
 	uint8 Colors[CheckerTileCount][4] = {{255, 255, 0, 0}, {0, 0, 255, 0}};
 #endif
 
-	TSharedPtr<mu::FImage> pResult = MakeShared<mu::FImage>(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, mu::EInitializationType::NotInitialized);
+	TSharedPtr<UE::Mutable::Private::FImage> pResult = MakeShared<UE::Mutable::Private::FImage>(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, UE::Mutable::Private::EInitializationType::NotInitialized);
 
 	check(pResult->GetLODCount() == 1);
-	check(pResult->GetFormat() == mu::EImageFormat::RGBA_UByte || pResult->GetFormat() == mu::EImageFormat::BGRA_UByte);
+	check(pResult->GetFormat() == UE::Mutable::Private::EImageFormat::RGBA_UByte || pResult->GetFormat() == UE::Mutable::Private::EImageFormat::BGRA_UByte);
 	uint8* pData = pResult->GetLODData(0);
 	for (int32 X = 0; X < Size; ++X)
 	{
@@ -561,8 +561,8 @@ TSharedPtr<mu::FImage> FUnrealMutableResourceProvider::CreateDummy()
 }
 
 
-mu::FExtendedImageDesc FUnrealMutableResourceProvider::CreateDummyDesc()
+UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::CreateDummyDesc()
 {
-	return mu::FExtendedImageDesc{ {DUMMY_IMAGE_DESC}, 0 };
+	return UE::Mutable::Private::FExtendedImageDesc{ {DUMMY_IMAGE_DESC}, 0 };
 }
 

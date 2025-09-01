@@ -280,7 +280,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());
 				if (SkeletalNode)
 				{
-					SkeletalMesh = MutablePrivate::LoadObject(SkeletalNode->SkeletalMesh);
+					SkeletalMesh = UE::Mutable::Private::LoadObject(SkeletalNode->SkeletalMesh);
 				}
 			}
 		}
@@ -296,7 +296,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());
 				if (SkeletalNode)
 				{
-					SkeletalMesh = MutablePrivate::LoadObject(SkeletalNode->SkeletalMesh);
+					SkeletalMesh = UE::Mutable::Private::LoadObject(SkeletalNode->SkeletalMesh);
 				}
 			}
 		}

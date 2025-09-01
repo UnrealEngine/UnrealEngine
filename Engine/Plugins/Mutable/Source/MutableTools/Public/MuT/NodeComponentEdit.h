@@ -9,7 +9,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node modifies a node of the parent object of the object that this node belongs to.

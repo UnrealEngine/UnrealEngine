@@ -5,13 +5,13 @@
 #include "MuR/ParametersPrivate.h"
 #include "Widgets/SCompoundWidget.h"
 
-namespace mu { enum class EProjectorType : uint32; }
+namespace UE::Mutable::Private { enum class EProjectorType : uint32; }
 
 
 class SMutableProjectorViewer final : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SMutableProjectorViewer) {}
-		SLATE_ARGUMENT(mu::FProjector,MutableProjector);
+		SLATE_ARGUMENT(UE::Mutable::Private::FProjector,MutableProjector);
 	SLATE_END_ARGS()
 
 public:
@@ -26,12 +26,12 @@ public:
 	 * Sets the projector object whose data we want to inspect
 	 * @param InMutableProjector - Projector we desire to inspect. It is the origin of the data shown on the UI
 	 */
-	void SetProjector(const mu::FProjector& InMutableProjector);
+	void SetProjector(const UE::Mutable::Private::FProjector& InMutableProjector);
 
 private:
 
 	/** The mutable projector witch data is being exposed on the UI */
-	mu::FProjector MutableProjector;
+	UE::Mutable::Private::FProjector MutableProjector;
 	
 	/** Get the float corresponding to the position of the projector on the targeted component index
 	 * @param VectorComponentIndex - Determines if you get the X, Y or Z value from the vector (0,1 and 2)
@@ -72,7 +72,7 @@ private:
 	 * It accesses the set projector and returns the type of it.
 	 * @return - The projector type.
 	 */
-	mu::EProjectorType GetProjectorType() const;
+	UE::Mutable::Private::EProjectorType GetProjectorType() const;
 	
 	/**
 	 * Provides the UI with the mutable type in a format it can display on an STextBlock

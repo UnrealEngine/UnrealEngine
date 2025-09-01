@@ -9,7 +9,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	//!
 	using FImageSize = UE::Math::TIntVector2<uint16>;

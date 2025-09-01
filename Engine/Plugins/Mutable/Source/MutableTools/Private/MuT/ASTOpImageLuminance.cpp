@@ -21,7 +21,7 @@
 #include "MuT/ASTOpImageResize.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageLuminance::ASTOpImageLuminance()

@@ -9,11 +9,11 @@ class UEdGraphPin;
 struct FMutableGraphGenerationContext;
 
 enum class ECustomizableObjectNumBoneInfluences:uint8;
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FMeshBufferSet;
 	class NodeSurface;
 }
 
-extern mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin* Pin, FMutableGraphGenerationContext & GenerationContext);
+extern UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin* Pin, FMutableGraphGenerationContext & GenerationContext);
 

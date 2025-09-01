@@ -9,7 +9,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpMeshAddMetadata::ASTOpMeshAddMetadata()
@@ -41,7 +41,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshAddMetadata::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshAddMetadata::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpMeshAddMetadata> NewOp = new ASTOpMeshAddMetadata();
 		NewOp->Source = MapChild(Source.child());

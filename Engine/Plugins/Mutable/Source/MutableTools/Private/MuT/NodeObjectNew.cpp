@@ -14,7 +14,7 @@
 #include "MuT/NodeSurfaceNew.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 

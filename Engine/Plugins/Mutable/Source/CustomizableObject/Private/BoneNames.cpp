@@ -16,7 +16,7 @@ FBoneNames::FBoneNames(const UModelResources& ModelResources)
 }
 
 
-mu::FBoneName* FBoneNames::Find(const FName& BoneName)
+UE::Mutable::Private::FBoneName* FBoneNames::Find(const FName& BoneName)
 {
 	FScopeLock Lock(&CriticalSection);
 
@@ -24,13 +24,13 @@ mu::FBoneName* FBoneNames::Find(const FName& BoneName)
 }
 
 
-mu::FBoneName FBoneNames::FindOrAdd(const FName& BoneName)
+UE::Mutable::Private::FBoneName FBoneNames::FindOrAdd(const FName& BoneName)
 {
 	FScopeLock Lock(&CriticalSection);
 
 	const FString BoneNameString = BoneName.ToString().ToLower();
 
-	if (mu::FBoneName* Result = BoneNamesMap.Find(BoneNameString))
+	if (UE::Mutable::Private::FBoneName* Result = BoneNamesMap.Find(BoneNameString))
 	{
 		return *Result;
 	}
@@ -43,7 +43,7 @@ mu::FBoneName FBoneNames::FindOrAdd(const FName& BoneName)
 	while (!bUnique)
 	{
 		bUnique = true;
-		TMap<FString, mu::FBoneName>::TConstIterator MapIterator = BoneNamesMap.CreateConstIterator();
+		TMap<FString, UE::Mutable::Private::FBoneName>::TConstIterator MapIterator = BoneNamesMap.CreateConstIterator();
 		while (MapIterator)
 		{
 			if (MapIterator.Value() == NewBoneId)

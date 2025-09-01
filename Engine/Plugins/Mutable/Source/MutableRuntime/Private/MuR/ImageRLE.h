@@ -11,7 +11,7 @@
 //#define MUTABLE_DEBUG_RLE
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
     //---------------------------------------------------------------------------------------------
     //! Compress to RLE if the compressed image fits in destData, which should be preallocated.

@@ -11,7 +11,7 @@
 
 #include <atomic>
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 

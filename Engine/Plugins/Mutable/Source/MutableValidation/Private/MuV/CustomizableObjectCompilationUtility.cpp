@@ -102,8 +102,8 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 #endif
 		
 		// Get the memory being used by mutable before the compilation
-		const int64 CompilationStartMutableBytes = mu::FGlobalMemoryCounter::GetAbsoluteCounter();
-		mu::FGlobalMemoryCounter::Zero();
+		const int64 CompilationStartMutableBytes = UE::Mutable::Private::FGlobalMemoryCounter::GetAbsoluteCounter();
+		UE::Mutable::Private::FGlobalMemoryCounter::Zero();
 		
 		UE_LOG(LogMutable,Display,TEXT("Compiling Customizable Object..."));
 		
@@ -160,7 +160,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		}
 		
 		// Get the peak mutable memory used during the compilation operation
-		const int64 CompilationEndPeakMutableBytes = mu::FGlobalMemoryCounter::GetPeak();
+		const int64 CompilationEndPeakMutableBytes = UE::Mutable::Private::FGlobalMemoryCounter::GetPeak();
 		const int64 CompilationEndRealMutablePeakBytes = CompilationStartMutableBytes + CompilationEndPeakMutableBytes;
 		UE_LOG(LogMutable, Display, TEXT("Pre-Compilation Mutable memory usage : %lld"), CompilationStartMutableBytes);
 		UE_LOG(LogMutable, Display, TEXT("Compilation Mutable peak memory usage : %lld"), CompilationEndPeakMutableBytes);

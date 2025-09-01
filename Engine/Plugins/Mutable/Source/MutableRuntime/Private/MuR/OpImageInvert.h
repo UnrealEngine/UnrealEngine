@@ -8,7 +8,7 @@
 
 #include "Math/VectorRegister.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	/** Invert the colour (RGB or L) components of an image. Leave alpha untouched. */
 	template<bool bUseVectorImpl = false>

@@ -10,7 +10,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** This node selects an output Scalar from a set of input Scalars based on a parameter. */

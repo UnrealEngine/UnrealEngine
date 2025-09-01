@@ -5,7 +5,7 @@
 
 #include "Math/IntVector.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FImage;
 	class FMesh;

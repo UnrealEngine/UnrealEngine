@@ -41,7 +41,7 @@
 #include "Tasks/Pipe.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class ASTOpParameter;
 	class FLayout;
@@ -118,7 +118,7 @@ namespace mu
 	struct FObjectState;
 	struct FProgram;
 
-    /** Converts mu::Node graphs into ASTOp graphs. */
+    /** Converts UE::Mutable::Private::Node graphs into ASTOp graphs. */
     class CodeGenerator
     {
 		

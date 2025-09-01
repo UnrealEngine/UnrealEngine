@@ -8,7 +8,7 @@
 #include "Math/IntVector.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	template<class VECTOR>

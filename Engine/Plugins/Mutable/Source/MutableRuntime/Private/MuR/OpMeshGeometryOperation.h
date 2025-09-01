@@ -12,7 +12,7 @@
 //#include "SpaceDeformerOps/TwistMeshOp.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------

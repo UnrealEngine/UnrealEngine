@@ -10,7 +10,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	struct FMeshMemoryCounter
 	{
@@ -18,7 +18,7 @@ namespace mu::MemoryCounters
 	};
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	/** Supported formats for the elements in mesh buffers. **/
 	enum class EMeshBufferFormat : uint32
@@ -173,8 +173,8 @@ namespace mu
 		TMemoryTrackedArray<uint8> Data;
 		uint32 ElementSize = 0;
 
-		void Serialise(mu::FOutputArchive& Arch) const;
-		inline void Unserialise(mu::FInputArchive& Arch);
+		void Serialise(UE::Mutable::Private::FOutputArchive& Arch) const;
+		inline void Unserialise(UE::Mutable::Private::FInputArchive& Arch);
 
 		inline bool operator==(const FMeshBuffer& Other) const
 		{

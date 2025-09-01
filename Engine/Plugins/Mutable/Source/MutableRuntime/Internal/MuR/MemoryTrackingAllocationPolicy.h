@@ -9,7 +9,7 @@
 #include <atomic>
 #include <type_traits>
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	
 	
@@ -180,7 +180,7 @@ namespace mu
 }
 
 template<typename BaseAlloc, typename Counter>
-struct TAllocatorTraits<mu::TMemoryTrackingAllocatorWrapper<BaseAlloc, Counter>> : public TAllocatorTraits<BaseAlloc>
+struct TAllocatorTraits<UE::Mutable::Private::TMemoryTrackingAllocatorWrapper<BaseAlloc, Counter>> : public TAllocatorTraits<BaseAlloc>
 {
 	enum { SupportsMoveFromOtherAllocator = false };
 };

@@ -18,7 +18,7 @@
 #define MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE	65
 #define MUTABLE_GROW_BORDER_VALUE					2
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Used to debug and log. */
@@ -1116,7 +1116,7 @@ namespace mu
     {
     public:
 
-		mu::FProgram Program;
+		UE::Mutable::Private::FProgram Program;
 
     	UE_API void UnloadRoms();
 

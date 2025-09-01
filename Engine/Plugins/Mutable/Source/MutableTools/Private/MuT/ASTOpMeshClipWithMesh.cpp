@@ -8,7 +8,7 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpMeshClipWithMesh::ASTOpMeshClipWithMesh()
@@ -98,10 +98,10 @@ namespace mu
 		{
 			case EOpType::ME_ADDMETADATA:
 			{
-				Ptr<ASTOpMeshAddMetadata> New = mu::Clone<ASTOpMeshAddMetadata>(MeshAt);
+				Ptr<ASTOpMeshAddMetadata> New = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(MeshAt);
 				if (New->Source)
 				{
-					Ptr<ASTOpMeshClipWithMesh> NewApplyPose = mu::Clone<ASTOpMeshClipWithMesh>(this);
+					Ptr<ASTOpMeshClipWithMesh> NewApplyPose = UE::Mutable::Private::Clone<ASTOpMeshClipWithMesh>(this);
 					NewApplyPose->Source = New->Source.child();
 					New->Source = NewApplyPose;
 				}

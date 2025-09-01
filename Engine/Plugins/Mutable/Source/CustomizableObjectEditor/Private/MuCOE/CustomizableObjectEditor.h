@@ -169,7 +169,7 @@ public:
 	/** Callback to notify the editor when the PreviewInstance has been updated */
 	void OnUpdatePreviewInstance(UCustomizableObjectInstance* Instance);
 
-	mu::Ptr<mu::Node> DebuggerCompile(TSharedPtr<mu::FModel>& Model,
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> DebuggerCompile(TSharedPtr<UE::Mutable::Private::FModel>& Model,
 		TArray<TSoftObjectPtr<const UTexture>>& RuntimeTextures,
 		TArray<FMutableSourceTextureData>& CompilerTextures,
 		TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& RuntimeMeshes,

@@ -9,7 +9,7 @@
 #include "MuT/AST.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 struct FProgram;
 

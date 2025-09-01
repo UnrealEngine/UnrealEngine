@@ -9,7 +9,7 @@
 
 #include "Math/NumericLimits.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** 

@@ -107,7 +107,7 @@ void FCustomizableObjectNodeExternalPinDetails::ParentObjectSelectionChanged(con
 {
 	const FScopedTransaction Transaction(LOCTEXT("ChangedImportPinCustomizableObjectTransaction", "Changed Import Pin Customizable Object"));
 	Node->Modify();
-	Node->ExternalObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(AssetData));
+	Node->ExternalObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(AssetData));
 	Node->SetExternalObjectNodeId(FGuid());
 
 	if (DetailBuilderPtr)

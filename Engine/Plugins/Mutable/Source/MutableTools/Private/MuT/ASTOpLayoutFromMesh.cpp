@@ -25,7 +25,7 @@
 #include "MuT/ASTOpLayoutMerge.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -62,9 +62,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpLayoutFromMesh::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpLayoutFromMesh::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpLayoutFromMesh> n = new ASTOpLayoutFromMesh();
+		UE::Mutable::Private::Ptr<ASTOpLayoutFromMesh> n = new ASTOpLayoutFromMesh();
 		n->Mesh = mapChild(Mesh.child());
 		n->LayoutIndex = LayoutIndex;
 		return n;
@@ -114,7 +114,7 @@ namespace mu
 		public:
 
 			// \TODO This is recursive and may cause stack overflows in big models.
-			mu::Ptr<ASTOp> Apply(const ASTOpLayoutFromMesh* InRoot)
+			UE::Mutable::Private::Ptr<ASTOp> Apply(const ASTOpLayoutFromMesh* InRoot)
 			{
 				InitialRoot = InRoot;
 				check(InitialRoot);
@@ -122,7 +122,7 @@ namespace mu
 				OldToNew.Empty();
 
 				InitialSource = InitialRoot->Mesh.child();
-				mu::Ptr<ASTOp> NewSource = Visit(InitialSource, InitialRoot);
+				UE::Mutable::Private::Ptr<ASTOp> NewSource = Visit(InitialSource, InitialRoot);
 
 				// If there is any change, it is the new root.
 				if (NewSource != InitialSource)
@@ -140,7 +140,7 @@ namespace mu
 			Ptr<ASTOp> InitialSource;
 			TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-			mu::Ptr<ASTOp> Visit(const mu::Ptr<ASTOp>& at, const ASTOpLayoutFromMesh* CurrentSinkingOp)
+			UE::Mutable::Private::Ptr<ASTOp> Visit(const UE::Mutable::Private::Ptr<ASTOp>& at, const ASTOpLayoutFromMesh* CurrentSinkingOp)
 			{
 				if (!at) return nullptr;
 
@@ -151,7 +151,7 @@ namespace mu
 					return *Cached;
 				}
 
-				mu::Ptr<ASTOp> newAt = at;
+				UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 				switch (at->GetOpType())
 				{
 
@@ -197,7 +197,7 @@ namespace mu
 
 				case EOpType::ME_CONDITIONAL:
 				{
-					Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(at);
+					Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 					NewConditional->type = EOpType::LA_CONDITIONAL;
 					NewConditional->yes = Visit(NewConditional->yes.child(), CurrentSinkingOp);
 					NewConditional->no = Visit(NewConditional->no.child(), CurrentSinkingOp);
@@ -207,7 +207,7 @@ namespace mu
 
 				case EOpType::ME_SWITCH:
 				{
-					Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
+					Ptr<ASTOpSwitch> NewOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 					NewOp->Type = EOpType::LA_SWITCH;
 					NewOp->Default = Visit(NewOp->Default.child(), CurrentSinkingOp);
 					for (ASTOpSwitch::FCase& c : NewOp->Cases)
@@ -232,7 +232,7 @@ namespace mu
 				default:
 					if (at != InitialSource)
 					{
-						mu::Ptr<ASTOpLayoutFromMesh> NewOp = mu::Clone<ASTOpLayoutFromMesh>(CurrentSinkingOp);
+						UE::Mutable::Private::Ptr<ASTOpLayoutFromMesh> NewOp = UE::Mutable::Private::Clone<ASTOpLayoutFromMesh>(CurrentSinkingOp);
 						NewOp->Mesh = at;
 						newAt = NewOp;
 					}
@@ -250,12 +250,12 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpLayoutFromMesh::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpLayoutFromMesh::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpLayoutFromMesh_Sink);
 
 		FSinkLayoutFromMesh Sinker;
-		mu::Ptr<ASTOp> at = Sinker.Apply(this);
+		UE::Mutable::Private::Ptr<ASTOp> at = Sinker.Apply(this);
 
 		return at;
 	}

@@ -13,7 +13,7 @@
 #include "MuR/System.h"
 #include "MuR/SystemPrivate.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** Decide what operations are an "add resource" since they are handled differently sometimes. */

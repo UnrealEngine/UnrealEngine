@@ -18,7 +18,7 @@ class SSplitter;
 class STableViewBase;
 class SWidget;
 class USkeletalMesh;
-namespace mu { class FMeshBufferSet; }
+namespace UE::Mutable::Private { class FMeshBufferSet; }
 struct FAssetData;
 
 
@@ -47,14 +47,14 @@ class SMutableMeshViewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMutableMeshViewer) {}
-		SLATE_ARGUMENT_DEFAULT(TSharedPtr<const mu::FMesh>, Mesh){nullptr};
+		SLATE_ARGUMENT_DEFAULT(TSharedPtr<const UE::Mutable::Private::FMesh>, Mesh){nullptr};
 	SLATE_END_ARGS()
 
 	/** Builds the widget */
 	void Construct(const FArguments& InArgs);
 
 	/** Set the Mutable Mesh to be used for this widget */
-	void SetMesh(const TSharedPtr<const mu::FMesh>& InMesh);
+	void SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh);
 
 	
 	/** Generate a new SListView for all the ChannelElements provided.
@@ -74,7 +74,7 @@ private:
 	TSharedRef<ITableRow> GenerateTagRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Data backend for the widget. It represents the mesh that is being "displayed" */
-	TSharedPtr<const mu::FMesh> MutableMesh = nullptr;
+	TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = nullptr;
 
 	/** Splitter used to separate the two sides of the slate (tables and viewport) */
 	TSharedPtr<SSplitter> SpaceSplitter;
@@ -134,7 +134,7 @@ private:
 	* @param OutBuffersDataArray - TArray witch will contain the parsed data from the provided mutable buffer set converted onto FBufferElements
 	* @param InHostListView - The slate list using the previously referenced array as data backend. 
 	*/
-	void FillTargetBufferSetDataArray(const mu::FMeshBufferSet& InMuMeshBufferSetPtr,
+	void FillTargetBufferSetDataArray(const UE::Mutable::Private::FMeshBufferSet& InMuMeshBufferSetPtr,
 	                                  TArray<TSharedPtr<FBufferElement>>& OutBuffersDataArray,
 	                                  TSharedPtr<SListView<TSharedPtr<FBufferElement>>>& InHostListView);
 

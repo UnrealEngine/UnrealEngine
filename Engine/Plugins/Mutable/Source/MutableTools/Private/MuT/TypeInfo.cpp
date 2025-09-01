@@ -5,7 +5,7 @@
 #include "MuR/ParametersPrivate.h"
 #include "MuR/Types.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	const char* TypeInfo::s_imageFormatName[size_t(EImageFormat::Count)] =

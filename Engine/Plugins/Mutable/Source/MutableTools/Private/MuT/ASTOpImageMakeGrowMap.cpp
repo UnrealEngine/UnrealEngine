@@ -18,7 +18,7 @@
 #include "MuT/ASTOpSwitch.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageMakeGrowMap::ASTOpImageMakeGrowMap()
@@ -54,9 +54,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMakeGrowMap::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageMakeGrowMap::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpImageMakeGrowMap> n = new ASTOpImageMakeGrowMap();
+		UE::Mutable::Private::Ptr<ASTOpImageMakeGrowMap> n = new ASTOpImageMakeGrowMap();
 		n->Mask = mapChild(Mask.child());
 		n->Border = Border;
 		return n;
@@ -89,9 +89,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMakeGrowMap::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageMakeGrowMap::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
 	{
-		mu::Ptr<ASTOp> at;
+		UE::Mutable::Private::Ptr<ASTOp> at;
 
 		switch (Mask.child()->GetOpType())
 		{
@@ -99,13 +99,13 @@ namespace mu
 		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the format down the two paths
-			Ptr<ASTOpConditional> nop = mu::Clone<ASTOpConditional>(Mask.child());
+			Ptr<ASTOpConditional> nop = UE::Mutable::Private::Clone<ASTOpConditional>(Mask.child());
 
-			Ptr<ASTOpImageMakeGrowMap> aOp = mu::Clone<ASTOpImageMakeGrowMap>(this);
+			Ptr<ASTOpImageMakeGrowMap> aOp = UE::Mutable::Private::Clone<ASTOpImageMakeGrowMap>(this);
 			aOp->Mask = nop->yes.child();
 			nop->yes = aOp;
 
-			Ptr<ASTOpImageMakeGrowMap> bOp = mu::Clone<ASTOpImageMakeGrowMap>(this);
+			Ptr<ASTOpImageMakeGrowMap> bOp = UE::Mutable::Private::Clone<ASTOpImageMakeGrowMap>(this);
 			bOp->Mask = nop->no.child();
 			nop->no = bOp;
 
@@ -116,11 +116,11 @@ namespace mu
 		case EOpType::IM_SWITCH:
 		{
 			// Move the format down all the paths
-			Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(Mask.child());
+			Ptr<ASTOpSwitch> nop = UE::Mutable::Private::Clone<ASTOpSwitch>(Mask.child());
 
 			if (nop->Default)
 			{
-				Ptr<ASTOpImageMakeGrowMap> defOp = mu::Clone<ASTOpImageMakeGrowMap>(this);
+				Ptr<ASTOpImageMakeGrowMap> defOp = UE::Mutable::Private::Clone<ASTOpImageMakeGrowMap>(this);
 				defOp->Mask = nop->Default.child();
 				nop->Default = defOp;
 			}
@@ -130,7 +130,7 @@ namespace mu
 			{
 				if (nop->Cases[v].Branch)
 				{
-					Ptr<ASTOpImageMakeGrowMap> bOp = mu::Clone<ASTOpImageMakeGrowMap>(this);
+					Ptr<ASTOpImageMakeGrowMap> bOp = UE::Mutable::Private::Clone<ASTOpImageMakeGrowMap>(this);
 					bOp->Mask = nop->Cases[v].Branch.child();
 					nop->Cases[v].Branch = bOp;
 				}
@@ -203,9 +203,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageMakeGrowMap::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageMakeGrowMap::GetImageSizeExpression() const
 	{
-		mu::Ptr<ImageSizeExpression> pRes;
+		UE::Mutable::Private::Ptr<ImageSizeExpression> pRes;
 
 		if (Mask.child())
 		{

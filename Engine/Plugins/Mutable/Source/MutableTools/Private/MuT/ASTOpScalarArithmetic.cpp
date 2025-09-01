@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpScalarArithmetic::ASTOpScalarArithmetic()

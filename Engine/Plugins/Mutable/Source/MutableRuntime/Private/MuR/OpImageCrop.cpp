@@ -6,7 +6,7 @@
 
 #include "Math/IntRect.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	bool FImageOperator::ImageCrop(TSharedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* InBase, const box< FIntVector2 >& Rect)
 	{

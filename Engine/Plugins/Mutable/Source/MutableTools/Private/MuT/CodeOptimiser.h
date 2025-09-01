@@ -7,7 +7,7 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuT/AST.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** Code optimiser: Rebuild an ASTOp graph so that it is more efficient. */

@@ -5,9 +5,9 @@
 #include "MuR/Operations.h"
 #include "MuT/AST.h"
 
-namespace mu { struct FProgram; }
+namespace UE::Mutable::Private { struct FProgram; }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class CompilerOptions;
 

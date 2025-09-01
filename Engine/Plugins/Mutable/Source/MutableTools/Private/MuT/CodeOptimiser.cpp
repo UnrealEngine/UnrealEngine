@@ -28,7 +28,7 @@
 #include "Tasks/Task.h"
 #include "Math/NumericLimits.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	namespace
@@ -427,7 +427,7 @@ namespace mu
 
 				if (MeshBuild)
 				{
-					mu::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::ME_CONSTANT;
 					ConstantOp->SetValue(MeshBuild, DiskCacheContext);
@@ -444,7 +444,7 @@ namespace mu
 
 				if (pImage)
 				{
-					mu::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::IM_CONSTANT;
 					ConstantOp->SetValue( pImage, DiskCacheContext );
@@ -461,7 +461,7 @@ namespace mu
 
 				if (pLayout)
 				{
-					mu::Ptr<ASTOpConstantResource> constantOp = new ASTOpConstantResource();
+					UE::Mutable::Private::Ptr<ASTOpConstantResource> constantOp = new ASTOpConstantResource();
 					constantOp->Type = EOpType::LA_CONSTANT;
 					constantOp->SetValue( pLayout, DiskCacheContext);
 					Result = constantOp;
@@ -486,7 +486,7 @@ namespace mu
 				ResultColor = System->GetPrivate()->BuildColour(nullptr, Model, LocalParams.Get(), at);
 
 				{
-					mu::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
+					UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
 					ConstantOp->Value = ResultColor;
 					Result = ConstantOp;
 				}
@@ -1003,12 +1003,12 @@ namespace mu
 		}
 
 		// List of meshes that require a skeleton
-		TArray<mu::Ptr<ASTOpConstantResource>> MeshesRequiringSkeleton;
+		TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> MeshesRequiringSkeleton;
 
 	private:
 
 		// Visitor_TopDown_Unique_Const<uint8_t> interface
-		bool Visit( const mu::Ptr<ASTOp>& node ) override
+		bool Visit( const UE::Mutable::Private::Ptr<ASTOp>& node ) override
 		{
 			// \todo: refine to avoid instruction branches with irrelevant skeletons.
 
@@ -1019,7 +1019,7 @@ namespace mu
 
 			case EOpType::ME_CONSTANT:
 			{
-				mu::Ptr<ASTOpConstantResource> typedOp = static_cast<ASTOpConstantResource*>(node.get());
+				UE::Mutable::Private::Ptr<ASTOpConstantResource> typedOp = static_cast<ASTOpConstantResource*>(node.get());
 
 				if (currentProtected)
 				{
@@ -1090,12 +1090,12 @@ namespace mu
 	// for this op.
 	struct FAddMeshSkeleton
 	{
-		mu::Ptr<ASTOp> AddMeshOp;
-		TArray<mu::Ptr<ASTOpConstantResource>> ContributingMeshes;
+		UE::Mutable::Private::Ptr<ASTOp> AddMeshOp;
+		TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> ContributingMeshes;
 		TSharedPtr<FSkeleton> FinalSkeleton;
 
-		FAddMeshSkeleton( const mu::Ptr<ASTOp>& InAddMeshOp,
-						  TArray<mu::Ptr<ASTOpConstantResource>>& InContributingMeshes,
+		FAddMeshSkeleton( const UE::Mutable::Private::Ptr<ASTOp>& InAddMeshOp,
+						  TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>>& InContributingMeshes,
 						  const TSharedPtr<FSkeleton>& InFinalSkeleton )
 		{
 			AddMeshOp = InAddMeshOp;
@@ -1105,7 +1105,7 @@ namespace mu
 	};
 
 
-	void SkeletonCleanerAST( TArray<mu::Ptr<ASTOp>>& roots, const FModelOptimizationOptions& options )
+	void SkeletonCleanerAST( TArray<UE::Mutable::Private::Ptr<ASTOp>>& roots, const FModelOptimizationOptions& options )
 	{
 		// This collects all the meshes that require a skeleton because they are used in operations
 		// that require it.
@@ -1113,7 +1113,7 @@ namespace mu
 
 		TArray<FAddMeshSkeleton> replacementsFound;
 
-		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](mu::Ptr<ASTOp>& at )
+		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
 		{
 			// Only recurse instance construction ops.
 			bool processChildren = GetOpDataType(at->GetOpType())== EDataType::Instance;
@@ -1121,20 +1121,20 @@ namespace mu
 			if ( at->GetOpType() == EOpType::IN_ADDMESH )
 			{
 				ASTOpInstanceAdd* typedNode = static_cast<ASTOpInstanceAdd*>(at.get());
-				mu::Ptr<ASTOp> meshRoot = typedNode->value.child();
+				UE::Mutable::Private::Ptr<ASTOp> meshRoot = typedNode->value.child();
 
 				if (meshRoot)
 				{
 					// Gather constant meshes contributing to the final mesh
-					TArray<mu::Ptr<ASTOpConstantResource>> subtreeMeshes;
-					TArray<mu::Ptr<ASTOp>> tempRoots;
+					TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> subtreeMeshes;
+					TArray<UE::Mutable::Private::Ptr<ASTOp>> tempRoots;
 					tempRoots.Add(meshRoot);
-					ASTOp::Traverse_TopDown_Unique_Imprecise( tempRoots, [&](mu::Ptr<ASTOp>& lat )
+					ASTOp::Traverse_TopDown_Unique_Imprecise( tempRoots, [&](UE::Mutable::Private::Ptr<ASTOp>& lat )
 					{
 						// \todo: refine to avoid instruction branches with irrelevant skeletons.
 						if ( lat->GetOpType() == EOpType::ME_CONSTANT )
 						{
-							mu::Ptr<ASTOpConstantResource> typedOp = static_cast<ASTOpConstantResource*>(lat.get());
+							UE::Mutable::Private::Ptr<ASTOpConstantResource> typedOp = static_cast<ASTOpConstantResource*>(lat.get());
 							if ( subtreeMeshes.Find(typedOp)
 								 ==
 								 INDEX_NONE )
@@ -1166,7 +1166,7 @@ namespace mu
 
 
 		// Iterate all meshes again
-		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](mu::Ptr<ASTOp>& at )
+		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
 		{
 			if (at->GetOpType()==EOpType::ME_CONSTANT)
 			{
@@ -1186,7 +1186,7 @@ namespace mu
 						if (bOutSuccess)
 						{
 							NewMesh->CheckIntegrity();
-							mu::Ptr<ASTOpConstantResource> newOp = new ASTOpConstantResource();
+							UE::Mutable::Private::Ptr<ASTOpConstantResource> newOp = new ASTOpConstantResource();
 							newOp->Type = EOpType::ME_CONSTANT;
 							newOp->SetValue(NewMesh, options.DiskCacheContext);
 							newOp->SourceDataDescriptor = at->GetSourceDataDescriptor();

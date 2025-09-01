@@ -37,7 +37,7 @@
 #include "MuT/CompilerPrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	

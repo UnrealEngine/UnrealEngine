@@ -19,7 +19,7 @@
 #include "MuR/Types.h"
 #include "Misc/AssertionMacros.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------
@@ -49,7 +49,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshExtractLayoutBlocks::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshExtractLayoutBlocks::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshExtractLayoutBlocks> n = new ASTOpMeshExtractLayoutBlocks();
 		n->Source = mapChild(Source.child());
@@ -101,9 +101,9 @@ namespace mu
 	}
 
 	 
-	mu::Ptr<ASTOp> ASTOpMeshExtractLayoutBlocks::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& Context) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshExtractLayoutBlocks::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& Context) const
 	{
-		mu::Ptr<ASTOp> NewOp = Context.MeshExtractLayoutBlocksSinker.Apply(this);
+		UE::Mutable::Private::Ptr<ASTOp> NewOp = Context.MeshExtractLayoutBlocksSinker.Apply(this);
 		return NewOp;
 	}
 
@@ -120,14 +120,14 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_MeshExtractLayoutBlocksAST::Apply(const ASTOpMeshExtractLayoutBlocks* root)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_MeshExtractLayoutBlocksAST::Apply(const ASTOpMeshExtractLayoutBlocks* root)
 	{
 		Root = root;
 
 		OldToNew.Reset();
 
 		InitialSource = Root->Source.child();
-		mu::Ptr<ASTOp> newSource = Visit(InitialSource, Root);
+		UE::Mutable::Private::Ptr<ASTOp> newSource = Visit(InitialSource, Root);
 
 		// If there is any change, it is the new root.
 		if (newSource != InitialSource)
@@ -138,7 +138,7 @@ namespace mu
 		return nullptr;
 	}
 
-	mu::Ptr<ASTOp> Sink_MeshExtractLayoutBlocksAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMeshExtractLayoutBlocks* currentSinkOp)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_MeshExtractLayoutBlocksAST::Visit(const UE::Mutable::Private::Ptr<ASTOp>& at, const ASTOpMeshExtractLayoutBlocks* currentSinkOp)
 	{
 		if (!at) return nullptr;
 
@@ -149,13 +149,13 @@ namespace mu
 			return *Cached;
 		}
 
-		mu::Ptr<ASTOp> newAt = at;
+		UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 		switch (at->GetOpType())
 		{
 
 		case EOpType::ME_APPLYLAYOUT:
 		{
-			Ptr<ASTOpMeshApplyLayout> NewOp = mu::Clone<ASTOpMeshApplyLayout>(at);
+			Ptr<ASTOpMeshApplyLayout> NewOp = UE::Mutable::Private::Clone<ASTOpMeshApplyLayout>(at);
 			NewOp->Mesh = Visit(NewOp->Mesh.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
@@ -197,7 +197,7 @@ namespace mu
 				if (at != InitialSource)
 				{
 					// We didn't optimize it, so create the end operation as in the switch "default" case.
-					mu::Ptr<ASTOpMeshExtractLayoutBlocks> newOp = mu::Clone<ASTOpMeshExtractLayoutBlocks>(currentSinkOp);
+					UE::Mutable::Private::Ptr<ASTOpMeshExtractLayoutBlocks> newOp = UE::Mutable::Private::Clone<ASTOpMeshExtractLayoutBlocks>(currentSinkOp);
 					newOp->Source = at;
 					newAt = newOp;
 				}
@@ -207,7 +207,7 @@ namespace mu
 
 		case EOpType::ME_SETSKELETON:
 		{
-			Ptr<ASTOpMeshSetSkeleton> NewOp = mu::Clone<ASTOpMeshSetSkeleton>(at);
+			Ptr<ASTOpMeshSetSkeleton> NewOp = UE::Mutable::Private::Clone<ASTOpMeshSetSkeleton>(at);
 			NewOp->Source = Visit( NewOp->Source.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
@@ -215,7 +215,7 @@ namespace mu
 
 		case EOpType::ME_ADDMETADATA:
 		{
-			Ptr<ASTOpMeshAddMetadata> NewOp = mu::Clone<ASTOpMeshAddMetadata>(at);
+			Ptr<ASTOpMeshAddMetadata> NewOp = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(at);
 			NewOp->Source = Visit(NewOp->Source.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
@@ -223,7 +223,7 @@ namespace mu
 
 		case EOpType::ME_CLIPMORPHPLANE:
 		{
-			Ptr<ASTOpMeshClipMorphPlane> NewOp = mu::Clone<ASTOpMeshClipMorphPlane>(at);
+			Ptr<ASTOpMeshClipMorphPlane> NewOp = UE::Mutable::Private::Clone<ASTOpMeshClipMorphPlane>(at);
 			NewOp->Source = Visit(NewOp->Source.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
@@ -231,7 +231,7 @@ namespace mu
 
 		case EOpType::ME_MORPH:
 		{
-			Ptr<ASTOpMeshMorph> NewOp = mu::Clone<ASTOpMeshMorph>(at);
+			Ptr<ASTOpMeshMorph> NewOp = UE::Mutable::Private::Clone<ASTOpMeshMorph>(at);
 			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
 			NewOp->Target = Visit(NewOp->Target.child(), currentSinkOp);
 			newAt = NewOp;
@@ -240,7 +240,7 @@ namespace mu
 
 		case EOpType::ME_MERGE:
 		{
-			Ptr<ASTOpMeshMerge> NewOp = mu::Clone<ASTOpMeshMerge>(at);
+			Ptr<ASTOpMeshMerge> NewOp = UE::Mutable::Private::Clone<ASTOpMeshMerge>(at);
 			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
 			NewOp->Added = Visit(NewOp->Added.child(), currentSinkOp);
 			newAt = NewOp;
@@ -249,7 +249,7 @@ namespace mu
 
 		case EOpType::ME_APPLYPOSE:
 		{
-			Ptr<ASTOpMeshApplyPose> NewOp = mu::Clone<ASTOpMeshApplyPose>(at);
+			Ptr<ASTOpMeshApplyPose> NewOp = UE::Mutable::Private::Clone<ASTOpMeshApplyPose>(at);
 			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
@@ -258,7 +258,7 @@ namespace mu
 		case EOpType::ME_REMOVEMASK:
 		{
 			// TODO: Make mask smaller?
-			Ptr<ASTOpMeshRemoveMask> newOp = mu::Clone<ASTOpMeshRemoveMask>(at);
+			Ptr<ASTOpMeshRemoveMask> newOp = UE::Mutable::Private::Clone<ASTOpMeshRemoveMask>(at);
 			newOp->source = Visit(newOp->source.child(), currentSinkOp);
 			newAt = newOp;
 			break;
@@ -266,7 +266,7 @@ namespace mu
 
 		case EOpType::ME_CONDITIONAL:
 		{
-			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+			Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 			newOp->yes = Visit(newOp->yes.child(), currentSinkOp);
 			newOp->no = Visit(newOp->no.child(), currentSinkOp);
 			newAt = newOp;
@@ -275,7 +275,7 @@ namespace mu
 
 		case EOpType::ME_SWITCH:
 		{
-			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+			Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 			newOp->Default = Visit(newOp->Default.child(), currentSinkOp);
 			for (ASTOpSwitch::FCase& c : newOp->Cases)
 			{
@@ -289,7 +289,7 @@ namespace mu
 		default:
 			if (at != InitialSource)
 			{
-				mu::Ptr<ASTOpMeshExtractLayoutBlocks> newOp = mu::Clone<ASTOpMeshExtractLayoutBlocks>(currentSinkOp);
+				UE::Mutable::Private::Ptr<ASTOpMeshExtractLayoutBlocks> newOp = UE::Mutable::Private::Clone<ASTOpMeshExtractLayoutBlocks>(currentSinkOp);
 				newOp->Source = at;
 				newAt = newOp;
 			}

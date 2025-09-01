@@ -149,17 +149,17 @@ void FMutableCompilationContext::Log(const FText& Message, const UObject* Contex
 }
 
 
-mu::FBoneName FMutableCompilationContext::GetBoneUnique(const FName& InBoneName)
+UE::Mutable::Private::FBoneName FMutableCompilationContext::GetBoneUnique(const FName& InBoneName)
 {
 	const FString BoneNameString = InBoneName.ToString().ToLower();
-	mu::FBoneName Bone(CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType)));
+	UE::Mutable::Private::FBoneName Bone(CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType)));
 
 	bool bNewRemappedBoneName = false;
 
 	FString& BoneName = UniqueBoneNames.FindOrAdd(Bone, BoneNameString);
 	while (BoneName != InBoneName)
 	{
-		if (mu::FBoneName* RemappedBoneName = RemappedBoneNames.Find(BoneNameString))
+		if (UE::Mutable::Private::FBoneName* RemappedBoneName = RemappedBoneNames.Find(BoneNameString))
 		{
 			Bone.Id = RemappedBoneName->Id;
 			break;
@@ -239,7 +239,7 @@ FString FMutableCompilationContext::GetObjectName() const
 }
 
 
-bool FMutableCompilationContext::FindBone(const FName& InBoneName, mu::FBoneName& OutBoneName) const
+bool FMutableCompilationContext::FindBone(const FName& InBoneName, UE::Mutable::Private::FBoneName& OutBoneName) const
 {
 	const FString BoneNameString = InBoneName.ToString().ToLower();
 	OutBoneName.Id = CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType));
@@ -248,7 +248,7 @@ bool FMutableCompilationContext::FindBone(const FName& InBoneName, mu::FBoneName
 		return true;
 	}
 
-	if (const mu::FBoneName* BoneName = RemappedBoneNames.Find(BoneNameString))
+	if (const UE::Mutable::Private::FBoneName* BoneName = RemappedBoneNames.Find(BoneNameString))
 	{
 		OutBoneName = *BoneName;
 		return true;
@@ -288,7 +288,7 @@ void FMutableGraphGenerationContext::Log(const FText& Message, const UObject* Co
 }
 
 
-TSharedPtr<mu::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const FGeneratedMeshData::FKey& Key )
+TSharedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const FGeneratedMeshData::FKey& Key )
 {
 	for (const FGeneratedMeshData& d : GeneratedMeshes)
 	{
@@ -377,7 +377,7 @@ FMutableComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
 
 UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject)
 {
-	return  MutablePrivate::LoadObject(SoftObject);
+	return  UE::Mutable::Private::LoadObject(SoftObject);
 }
 
 
@@ -535,7 +535,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCustomizableObjectNodeTextureFromChannels* TypedNodeFrom = Cast<UCustomizableObjectNodeTextureFromChannels>(Node))
 	{
-		mu::NodeImagePtr RNode, GNode, BNode, ANode;
+		UE::Mutable::Private::NodeImagePtr RNode, GNode, BNode, ANode;
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFrom->RPin()))
 		{
@@ -688,15 +688,15 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 }
 
 
-mu::Ptr<mu::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, mu::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, UE::Mutable::Private::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform)
 {
 	check(ArrayBoneName.Num() == ArrayTransform.Num());
 
-	TSharedPtr<mu::FMesh> MutableMesh = MakeShared<mu::FMesh>();
-	mu::Ptr<mu::NodeMeshConstant> PoseNodeMesh = new mu::NodeMeshConstant;
+	TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = MakeShared<UE::Mutable::Private::FMesh>();
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> PoseNodeMesh = new UE::Mutable::Private::NodeMeshConstant;
 	PoseNodeMesh->Value = MutableMesh;
 
-	TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
+	TSharedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = MakeShared<UE::Mutable::Private::FSkeleton>();
 	MutableMesh->SetSkeleton(MutableSkeleton);
 	MutableMesh->SetBonePoseCount(ArrayBoneName.Num());
 	MutableSkeleton->SetBoneCount(ArrayBoneName.Num());
@@ -704,14 +704,14 @@ mu::Ptr<mu::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationCo
 	for (int32 i = 0; i < ArrayBoneName.Num(); ++i)
 	{
 		const FName BoneName = ArrayBoneName[i];
-		const mu::FBoneName& BoneId = GenerationContext.CompilationContext->GetBoneUnique(BoneName);
+		const UE::Mutable::Private::FBoneName& BoneId = GenerationContext.CompilationContext->GetBoneUnique(BoneName);
 
 		MutableSkeleton->SetDebugName(i, BoneName);
 		MutableSkeleton->SetBoneName(i, { BoneId });
-		MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], mu::EBoneUsageFlags::Skinning);
+		MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
 	}
 
-	mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = new mu::NodeMeshApplyPose;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> NodeMeshApplyPose = new UE::Mutable::Private::NodeMeshApplyPose;
 	NodeMeshApplyPose->Base = InputMeshNode;
 	NodeMeshApplyPose->Pose = PoseNodeMesh;
 
@@ -800,7 +800,7 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 		return *Found;
 	}
 	
-	USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(SourceMetadata.Mesh));
+	USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SourceMetadata.Mesh));
 	
 	FMutableSurfaceMetadata SurfaceMetadata;
 
@@ -832,7 +832,7 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 
 
 // Convert a CustomizableObject Source Graph into a mutable source graph  
-mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableGraphGenerationContext & GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableGraphGenerationContext & GenerationContext)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSource);
 
@@ -846,18 +846,18 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSource), *Pin, *Node, GenerationContext, true);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
-		return static_cast<mu::NodeObject*>(Generated->Node.get());
+		return static_cast<UE::Mutable::Private::NodeObject*>(Generated->Node.get());
 	}
 
 	// Bool that determines if a node can be added to the cache of nodes.
 	// Most nodes need to be added to the cache but there are some that don't. For exampel, MacroInstanceNodes
 	bool bCacheNode = true;
 
-	mu::Ptr<mu::NodeObject> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> Result;
 	
 	if (const UCustomizableObjectNodeObject* TypedNodeObj = Cast<UCustomizableObjectNodeObject>(Node))
 	{
-		mu::Ptr<mu::NodeObjectNew> ObjectNode = new mu::NodeObjectNew();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObjectNew> ObjectNode = new UE::Mutable::Private::NodeObjectNew();
 		Result = ObjectNode;
 
 		ObjectNode->SetMessageContext(Node);
@@ -942,7 +942,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			TArray<UEdGraphPin*> ConnectedComponentPins = FollowInputPinArray(*ComponentsPin);
 			for (const UEdGraphPin* ComponentNodePin : ConnectedComponentPins)
 			{
-				mu::Ptr<mu::NodeComponent> ComponentNode = GenerateMutableSourceComponent(ComponentNodePin, GenerationContext);
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ComponentNode = GenerateMutableSourceComponent(ComponentNodePin, GenerationContext);
 				ObjectNode->Components.Add(ComponentNode);
 			}
 		}
@@ -959,7 +959,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 					GenerationContext.CurrentMeshComponent = Pair.ComponentName;
 					GenerationContext.CurrentAutoLODStrategy = Pair.Node->AutoLODStrategy;
 					
-					mu::Ptr<mu::NodeModifier> ModifierNode = GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> ModifierNode = GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
 					ObjectNode->Modifiers.Add(ModifierNode);
 
 					GenerationContext.CurrentMeshComponent = {};
@@ -996,7 +996,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 				
 				if (const ICustomizableObjectExtensionNode* ExtensionNode = Cast<ICustomizableObjectExtensionNode>(ConnectedNode))
 				{
-					if (mu::Ptr<mu::NodeExtensionData> GeneratedNode = ExtensionNode->GenerateMutableNode(GenerationContext.ExtensionDataCompilerInterface))
+					if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GeneratedNode = ExtensionNode->GenerateMutableNode(GenerationContext.ExtensionDataCompilerInterface))
 					{
 						ObjectNode->AddExtensionDataNode(GeneratedNode, TCHAR_TO_ANSI(*ExtensionInputPin.GlobalPinName.ToString()));
 					}
@@ -1010,14 +1010,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		ObjectNode->Children.Reserve(ConnectedChildrenPins.Num());
 		for (int32 ChildIndex = 0; ChildIndex < ConnectedChildrenPins.Num(); ++ChildIndex)
 		{
-			mu::Ptr<mu::NodeObject> ChildNode = GenerateMutableSource(ConnectedChildrenPins[ChildIndex], GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> ChildNode = GenerateMutableSource(ConnectedChildrenPins[ChildIndex], GenerationContext);
 			ObjectNode->Children.Add(ChildNode);
 		}
 	}
 
 	else if (const UCustomizableObjectNodeObjectGroup* TypedNodeGroup = Cast<UCustomizableObjectNodeObjectGroup>(Node))
 	{
-		mu::Ptr<mu::NodeObjectGroup> GroupNode = new mu::NodeObjectGroup();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObjectGroup> GroupNode = new UE::Mutable::Private::NodeObjectGroup();
 		Result = GroupNode;
 
 		// All sockets from all mesh parts plugged into this group node will have the following priority when there's a socket name clash
@@ -1053,13 +1053,13 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			GenerationContext.CurrentGroupProjectors.Pop();
 		};
 
-		mu::NodeObjectGroup::EChildSelection Type = mu::NodeObjectGroup::CS_ALWAYS_ALL;
+		UE::Mutable::Private::NodeObjectGroup::EChildSelection Type = UE::Mutable::Private::NodeObjectGroup::CS_ALWAYS_ALL;
 		switch (TypedNodeGroup->GroupType)
 		{
-		case ECustomizableObjectGroupType::COGT_ALL: Type = mu::NodeObjectGroup::CS_ALWAYS_ALL; break;
-		case ECustomizableObjectGroupType::COGT_TOGGLE: Type = mu::NodeObjectGroup::CS_TOGGLE_EACH; break;
-		case ECustomizableObjectGroupType::COGT_ONE: Type = mu::NodeObjectGroup::CS_ALWAYS_ONE; break;
-		case ECustomizableObjectGroupType::COGT_ONE_OR_NONE: Type = mu::NodeObjectGroup::CS_ONE_OR_NONE; break;
+		case ECustomizableObjectGroupType::COGT_ALL: Type = UE::Mutable::Private::NodeObjectGroup::CS_ALWAYS_ALL; break;
+		case ECustomizableObjectGroupType::COGT_TOGGLE: Type = UE::Mutable::Private::NodeObjectGroup::CS_TOGGLE_EACH; break;
+		case ECustomizableObjectGroupType::COGT_ONE: Type = UE::Mutable::Private::NodeObjectGroup::CS_ALWAYS_ONE; break;
+		case ECustomizableObjectGroupType::COGT_ONE_OR_NONE: Type = UE::Mutable::Private::NodeObjectGroup::CS_ONE_OR_NONE; break;
 		default:
 			GenerationContext.Log(LOCTEXT("UnsupportedGroupType", "Object Group Type not supported. Setting to 'ALL'."), Node);
 			break;
@@ -1091,7 +1091,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		const int32 TotalNumChildren = NumChildren + ExternalChildNodes.Num();
 
 		GroupNode->Children.SetNum(TotalNumChildren);
-		GroupNode->DefaultValue = (Type == mu::NodeObjectGroup::CS_ONE_OR_NONE ? -1 : 0);
+		GroupNode->DefaultValue = (Type == UE::Mutable::Private::NodeObjectGroup::CS_ONE_OR_NONE ? -1 : 0);
 		int32 ChildIndex = 0;
 
 		// UI data
@@ -1116,7 +1116,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(MacroContextPin->GetOwningNode());
 
 			const FString* SelectedOptionName = GenerationContext.CompilationContext->Options.ParamNamesToSelectedOptions.Find(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack)); // If the param is in the map restrict to only the selected option
-			mu::Ptr<mu::NodeObject> ChildNode;
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> ChildNode;
 
 			if (bConnectAtLeastTheLastChild || !SelectedOptionName || (CustomizableObjectNodeObject && *SelectedOptionName == CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack)) )
 			{
@@ -1146,7 +1146,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			}
 			else
 			{
-				ChildNode = new mu::NodeObjectNew;
+				ChildNode = new UE::Mutable::Private::NodeObjectNew;
 				ChildNode->SetName(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack));
 				GroupNode->Children[ChildIndex] = ChildNode;
 			}
@@ -1242,7 +1242,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(ExternalChildNode->OutputPin()->GetOwningNode());
 
 			const FString* SelectedOptionName = GenerationContext.CompilationContext->Options.ParamNamesToSelectedOptions.Find(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack)); // If the param is in the map restrict to only the selected option
-			mu::Ptr<mu::NodeObject> ChildNode;
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> ChildNode;
 
 			if (bConnectAtLeastTheLastChild || !SelectedOptionName || (CustomizableObjectNodeObject  && *SelectedOptionName == CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack)) )
 			{
@@ -1277,7 +1277,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			}
 			else
 			{
-				ChildNode = new mu::NodeObjectNew;
+				ChildNode = new UE::Mutable::Private::NodeObjectNew;
 				ChildNode->SetName(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack));
 				GroupNode->Children[ChildIndex] = ChildNode;
 			}
@@ -1326,14 +1326,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<mu::NodeObject>(*Pin, GenerationContext, GenerateMutableSource);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeObject>(*Pin, GenerationContext, GenerateMutableSource);
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<mu::NodeObject>(*Pin, GenerationContext, GenerateMutableSource);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeObject>(*Pin, GenerationContext, GenerateMutableSource);
 	}
 
 	else
@@ -1351,7 +1351,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 }
 
 
-int32 AddTagToMutableMeshUnique(mu::FMesh& MutableMesh, const FString& Tag)
+int32 AddTagToMutableMeshUnique(UE::Mutable::Private::FMesh& MutableMesh, const FString& Tag)
 {
 	const int32 TagCount = MutableMesh.GetTagCount();
 
@@ -1635,16 +1635,16 @@ int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings&
 }
 
 
-mu::FImageDesc GenerateImageDescriptor(UTexture* Texture)
+UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 {
 	check(Texture);
-	mu::FImageDesc ImageDesc;
+	UE::Mutable::Private::FImageDesc ImageDesc;
 
 	ImageDesc.m_size[0] = Texture->Source.GetSizeX();
 	ImageDesc.m_size[1] = Texture->Source.GetSizeY();
 	ImageDesc.m_lods = Texture->Source.GetNumMips();
 
-	mu::EImageFormat MutableFormat = mu::EImageFormat::RGBA_UByte;
+	UE::Mutable::Private::EImageFormat MutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte;
 	ETextureSourceFormat SourceFormat = Texture->Source.GetFormat();
 	switch (SourceFormat)
 	{
@@ -1652,7 +1652,7 @@ mu::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 	case ETextureSourceFormat::TSF_G16:
 	case ETextureSourceFormat::TSF_R16F:
 	case ETextureSourceFormat::TSF_R32F:
-		MutableFormat = mu::EImageFormat::L_UByte;
+		MutableFormat = UE::Mutable::Private::EImageFormat::L_UByte;
 		break;
 
 	default:
@@ -1665,7 +1665,7 @@ mu::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 }
 
 
-TSharedPtr<mu::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
+TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateImageConstant);
 
@@ -1692,7 +1692,7 @@ TSharedPtr<mu::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGen
 	// Create a descriptor for the image.
 	// \TODO: If passthrough (bIsReference) we should apply lod bias, and max texture size to this desc.
 	// For now it is not a problem because passthrough textures shouldn't mix with any other operations.
-	mu::FImageDesc ImageDesc = GenerateImageDescriptor(Texture);
+	UE::Mutable::Private::FImageDesc ImageDesc = GenerateImageDescriptor(Texture);
 
 	FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
 	InvalidEntry.ID = TNumericLimits<uint32>::Max();
@@ -1722,12 +1722,12 @@ TSharedPtr<mu::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGen
 	}
 	
 	// Compile-time references that are left should be resolved immediately (should only happen in editor).
-	TSharedPtr<mu::FImage> Result = mu::FImage::CreateAsReference(Entry->ID, ImageDesc, bForceLoad);
+	TSharedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(Entry->ID, ImageDesc, bForceLoad);
 	return Result;
 }
 
 
-TSharedPtr<mu::FMesh> GenerateMeshConstant(
+TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 	const FMutableSourceMeshData& Source,
 	FMutableGraphGenerationContext& GenerationContext)
 {
@@ -1783,12 +1783,12 @@ TSharedPtr<mu::FMesh> GenerateMeshConstant(
 		Entry->ID = Num - 1;
 	}
 
-	TSharedPtr<mu::FMesh> Result = mu::FMesh::CreateAsReference(Entry->ID, bForceLoad);
+	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(Entry->ID, bForceLoad);
 	return Result;
 }
 
 
-void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<mu::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext)
+void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext)
 {
 	for (int32 SocketIndex = 0; SocketIndex < SourceMesh->NumSockets(); ++SocketIndex)
 	{

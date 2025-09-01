@@ -215,7 +215,7 @@ bool FMutableSourceTextureData::IsNormalComposite() const
 }
 
 
-EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* OutResult, FMutableSourceTextureData& Tex, uint8 MipmapsToSkip)
+EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable::Private::FImage* OutResult, FMutableSourceTextureData& Tex, uint8 MipmapsToSkip)
 {
 	MUTABLE_CPUPROFILER_SCOPE(ConvertTextureUnrealSourceToMutable);
 
@@ -293,7 +293,7 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* 
 		MUTABLE_CPUPROFILER_SCOPE(NoConvert);
         check(LODs == 1);
 
-		OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::L_UByte, mu::EInitializationType::NotInitialized);
+		OutResult->Init(SizeX, SizeY, LODs, UE::Mutable::Private::EImageFormat::L_UByte, UE::Mutable::Private::EInitializationType::NotInitialized);
 		OutResult->DataStorage.GetInternalArray(0) = MoveTemp(TempImage.RawData);
 		break;
 	}
@@ -310,7 +310,7 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* 
 		if (bHasAlphaChannel)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ToRGBA);
-			OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::RGBA_UByte, mu::EInitializationType::NotInitialized);
+			OutResult->Init(SizeX, SizeY, LODs, UE::Mutable::Private::EImageFormat::RGBA_UByte, UE::Mutable::Private::EInitializationType::NotInitialized);
             check(LODs == 1);
             uint8* DataDest = OutResult->GetLODData(0);
 
@@ -329,8 +329,8 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* 
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ToRGB);
 
-			// TODO: add support for a mu::IF_RGBX_UBYTE?			
-			OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::RGB_UByte, mu::EInitializationType::NotInitialized);
+			// TODO: add support for a UE::Mutable::Private::IF_RGBX_UBYTE?			
+			OutResult->Init(SizeX, SizeY, LODs, UE::Mutable::Private::EImageFormat::RGB_UByte, UE::Mutable::Private::EInitializationType::NotInitialized);
 			check(LODs == 1);
             uint8* DataDest = OutResult->GetLODData(0);
 

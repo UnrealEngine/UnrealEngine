@@ -14,7 +14,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageLayerColor::ASTOpImageLayerColor()
@@ -63,7 +63,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpImageLayerColor::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageLayerColor::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpImageLayerColor> n = new ASTOpImageLayerColor();
 		n->base = mapChild(base.child());
@@ -162,7 +162,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ImageSizeExpression> ASTOpImageLayerColor::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageLayerColor::GetImageSizeExpression() const
 	{
 		if (base)
 		{
@@ -193,7 +193,7 @@ namespace mu
 				else if (FMath::IsNearlyEqual(colour[0], 1, UE_SMALL_NUMBER))
 				{
 					// If the mask is white, we can remove it
-					Ptr<ASTOpImageLayerColor> NewOp = mu::Clone<ASTOpImageLayerColor>(this);
+					Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
 					NewOp->mask = nullptr;
 					at = NewOp;
 				}
@@ -306,7 +306,7 @@ namespace mu
 
 				if (bAreAllSameAlpha)
 				{
-					Ptr<ASTOpImageLayerColor> NewOp = mu::Clone<ASTOpImageLayerColor>(this);
+					Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
 					NewOp->Flags |= OP::ImageLayerArgs::FLAGS::F_BASE_RGB_FROM_ALPHA;
 					NewOp->base = Source;
 					at = NewOp;
@@ -368,11 +368,11 @@ namespace mu
 			}
 
 			// Move the layer operation down base paths
-			Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(baseSwitch);
+			Ptr<ASTOpSwitch> nop = UE::Mutable::Private::Clone<ASTOpSwitch>(baseSwitch);
 
 			if (nop->Default)
 			{
-				Ptr<ASTOpImageLayerColor> defOp = mu::Clone<ASTOpImageLayerColor>(this);
+				Ptr<ASTOpImageLayerColor> defOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
 				defOp->base = nop->Default.child();
 				nop->Default = defOp;
 			}
@@ -381,7 +381,7 @@ namespace mu
 			{
 				if (nop->Cases[v].Branch)
 				{
-					Ptr<ASTOpImageLayerColor> bOp = mu::Clone<ASTOpImageLayerColor>(this);
+					Ptr<ASTOpImageLayerColor> bOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
 					bOp->base = nop->Cases[v].Branch.child();
 					nop->Cases[v].Branch = bOp;
 				}
@@ -400,10 +400,10 @@ namespace mu
 				break;
 			}
 
-			Ptr<ASTOpImageDisplace> NewDisplace = mu::Clone<ASTOpImageDisplace>(baseAt);
+			Ptr<ASTOpImageDisplace> NewDisplace = UE::Mutable::Private::Clone<ASTOpImageDisplace>(baseAt);
 
 			Ptr<ASTOp> SourceOp = NewDisplace->Source.child();
-			Ptr<ASTOpImageLayerColor> NewSource = mu::Clone<ASTOpImageLayerColor>(this);
+			Ptr<ASTOpImageLayerColor> NewSource = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
 			NewSource->base = SourceOp;
 			NewDisplace->Source = NewSource;
 
@@ -419,10 +419,10 @@ namespace mu
 				break;
 			}
 
-			Ptr<ASTOpImageRasterMesh> NewRaster = mu::Clone<ASTOpImageRasterMesh>(baseAt);
+			Ptr<ASTOpImageRasterMesh> NewRaster = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(baseAt);
 
 			Ptr<ASTOp> sourceOp = NewRaster->image.child();
-			Ptr<ASTOpImageLayerColor> NewSource = mu::Clone<ASTOpImageLayerColor>(this);
+			Ptr<ASTOpImageLayerColor> NewSource = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
 			NewSource->base = sourceOp;
 			NewRaster->image = NewSource;
 

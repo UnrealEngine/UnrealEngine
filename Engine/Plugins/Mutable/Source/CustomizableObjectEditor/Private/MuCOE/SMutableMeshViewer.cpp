@@ -200,7 +200,7 @@ void SMutableMeshViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SMutableMeshViewer::SetMesh(const TSharedPtr<const mu::FMesh>& InMesh)
+void SMutableMeshViewer::SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh)
 {
 	if (InMesh != MutableMesh)
 	{
@@ -219,7 +219,7 @@ void SMutableMeshViewer::SetMesh(const TSharedPtr<const mu::FMesh>& InMesh)
 			OnMeshChanged();
 
 			// Skeleton slate viewer update
-			if (TSharedPtr<const mu::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
+			if (TSharedPtr<const UE::Mutable::Private::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
 			{
 				MutableSkeletonViewer->SetSkeleton(MutableSkeleton);
 
@@ -564,8 +564,8 @@ TArray<FVector2f> SMutableMeshViewer::GetUVs() const
 		// TODO
 		int32 UVIndex = 0;
 
-		mu::UntypedMeshBufferIteratorConst ItIndices(MutableMesh->IndexBuffers, mu::EMeshBufferSemantic::VertexIndex, 0);
-		mu::UntypedMeshBufferIteratorConst It(MutableMesh->VertexBuffers, mu::EMeshBufferSemantic::TexCoords, UVIndex);
+		UE::Mutable::Private::UntypedMeshBufferIteratorConst ItIndices(MutableMesh->IndexBuffers, UE::Mutable::Private::EMeshBufferSemantic::VertexIndex, 0);
+		UE::Mutable::Private::UntypedMeshBufferIteratorConst It(MutableMesh->VertexBuffers, UE::Mutable::Private::EMeshBufferSemantic::TexCoords, UVIndex);
 		for (int32 FaceIndex=0; FaceIndex<NumFaces; ++FaceIndex)
 		{
 			uint32 V0 = (ItIndices + FaceIndex * 3 + 0).GetAsUINT32();
@@ -681,7 +681,7 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateBufferChannelsListView(
 
 void SMutableMeshViewer::OnMeshChanged()
 {
-	// Cache the data accessible from the mu::FMesh to be later used by the UI
+	// Cache the data accessible from the UE::Mutable::Private::FMesh to be later used by the UI
 	FillTargetBufferSetDataArray(MutableMesh->GetVertexBuffers(), VertexBuffers, VertexBuffersSlateView);
 	FillTargetBufferSetDataArray(MutableMesh->GetIndexBuffers(), IndexBuffers, IndexBuffersSlateView);
 
@@ -691,7 +691,7 @@ void SMutableMeshViewer::OnMeshChanged()
 }
 
 
-void SMutableMeshViewer::FillTargetBufferSetDataArray(const mu::FMeshBufferSet& InMuMeshBufferSet,
+void SMutableMeshViewer::FillTargetBufferSetDataArray(const UE::Mutable::Private::FMeshBufferSet& InMuMeshBufferSet,
                                                       TArray<TSharedPtr<FBufferElement>>& OutBuffersDataArray,
                                                       TSharedPtr<SListView<TSharedPtr<FBufferElement>>>& InHostListView)
 {
@@ -728,8 +728,8 @@ void SMutableMeshViewer::FillTargetBufferSetDataArray(const mu::FMeshBufferSet& 
 		{
 			TSharedPtr<FBufferChannelElement> NewChannelDefinition = MakeShareable(new FBufferChannelElement());
 
-			mu::EMeshBufferSemantic BufferChannelSemantic = mu::EMeshBufferSemantic::None;
-			mu::EMeshBufferFormat BufferFormat = mu::EMeshBufferFormat::None;
+			UE::Mutable::Private::EMeshBufferSemantic BufferChannelSemantic = UE::Mutable::Private::EMeshBufferSemantic::None;
+			UE::Mutable::Private::EMeshBufferFormat BufferFormat = UE::Mutable::Private::EMeshBufferFormat::None;
 			int32 BufferComponentCount = 0;
 			int32 SemanticIndex = -1;
 
@@ -749,12 +749,12 @@ void SMutableMeshViewer::FillTargetBufferSetDataArray(const mu::FMeshBufferSet& 
 			const int32 SemanticTypeIndex = static_cast<int32>(BufferChannelSemantic);
 			const int32 BufferFormatIndex = static_cast<int32>(BufferFormat);
 
-			// Using mu::TypeInfo find what is the name of the buffer semantic and the buffer format
+			// Using UE::Mutable::Private::TypeInfo find what is the name of the buffer semantic and the buffer format
 			NewChannelDefinition->SemanticIndex = FText::AsNumber(SemanticIndex);
 			NewChannelDefinition->BufferSemantic = FText::FromString(
-				*FString(mu::TypeInfo::s_meshBufferSemanticName[SemanticTypeIndex]));
+				*FString(UE::Mutable::Private::TypeInfo::s_meshBufferSemanticName[SemanticTypeIndex]));
 			NewChannelDefinition->BufferFormat = FText::FromString(
-				*FString(mu::TypeInfo::s_meshBufferFormatName[BufferFormatIndex]));
+				*FString(UE::Mutable::Private::TypeInfo::s_meshBufferFormatName[BufferFormatIndex]));
 			NewChannelDefinition->BufferComponentCount = FText::FromString(*FString::FromInt(BufferComponentCount));
 
 			ChannelsArray->Add(NewChannelDefinition);

@@ -4,7 +4,7 @@
 
 #include "MuR/MutableMath.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     void NodeModifierMeshClipMorphPlane::SetPlane(FVector3f Center, FVector3f Normal)

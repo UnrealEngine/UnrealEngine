@@ -18,7 +18,7 @@
 #include "MuT/ASTOpImageDisplace.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageCrop::ASTOpImageCrop()
@@ -188,7 +188,7 @@ namespace mu
 		{
 		case EOpType::IM_PLAINCOLOUR:
 		{
-			Ptr<ASTOpImagePlainColor> NewOp = mu::Clone<ASTOpImagePlainColor>(SourceAt.get());
+			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
 			NewOp->Size[0] = Size[0];
 			NewOp->Size[1] = Size[1];
 			NewOp->LODs = 1; // TODO
@@ -269,7 +269,7 @@ namespace mu
 		case EOpType::IM_CONDITIONAL:
 		{
 			// We move down the two paths
-			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+			Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 			newOp->yes = Visit(newOp->yes.child(), currentCropOp);
 			newOp->no = Visit(newOp->no.child(), currentCropOp);
 			newAt = newOp;
@@ -279,7 +279,7 @@ namespace mu
 		case EOpType::IM_SWITCH:
 		{
 			// We move down all the paths
-			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+			Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 			newOp->Default = Visit(newOp->Default.child(), currentCropOp);
 			for (auto& c : newOp->Cases)
 			{
@@ -291,7 +291,7 @@ namespace mu
 
 		case EOpType::IM_PIXELFORMAT:
 		{
-			Ptr<ASTOpImagePixelFormat> nop = mu::Clone<ASTOpImagePixelFormat>(at);
+			Ptr<ASTOpImagePixelFormat> nop = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(at);
 			nop->Source = Visit(nop->Source.child(), currentCropOp);
 			newAt = nop;
 			break;
@@ -325,13 +325,13 @@ namespace mu
 			{
 				// Crop the base with the full crop, and the patch with the intersected part,
 				// adapting the patch origin
-				Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
+				Ptr<ASTOpImagePatch> newOp = UE::Mutable::Private::Clone<ASTOpImagePatch>(at);
 				newOp->base = Visit(newOp->base.child(), currentCropOp);
 
 				box<FIntVector2> ibox = patchBox.Intersect2i(cropBox);
 				check(ibox.size[0] > 0 && ibox.size[1] > 0);
 
-				Ptr<ASTOpImageCrop> patchCropOp = mu::Clone<ASTOpImageCrop>(currentCropOp);
+				Ptr<ASTOpImageCrop> patchCropOp = UE::Mutable::Private::Clone<ASTOpImageCrop>(currentCropOp);
 				patchCropOp->Min[0] = ibox.min[0] - patchBox.min[0];
 				patchCropOp->Min[1] = ibox.min[1] - patchBox.min[1];
 				patchCropOp->Size[0] = ibox.size[0];
@@ -388,7 +388,7 @@ namespace mu
 			else
 			{
 				// combine into one crop
-				Ptr<ASTOpImageCrop> newCropOp = mu::Clone<ASTOpImageCrop>(currentCropOp);
+				Ptr<ASTOpImageCrop> newCropOp = UE::Mutable::Private::Clone<ASTOpImageCrop>(currentCropOp);
 				newCropOp->Min[0] = ibox.min[0];
 				newCropOp->Min[1] = ibox.min[1];
 				newCropOp->Size[0] = ibox.size[0];
@@ -403,7 +403,7 @@ namespace mu
 		case EOpType::IM_LAYER:
 		{
 			// We move the op down the arguments
-			Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
+			Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(at);
 
 			Ptr<ASTOp> aOp = nop->base.child();
 			nop->base = Visit(aOp, currentCropOp);
@@ -421,7 +421,7 @@ namespace mu
 		case EOpType::IM_LAYERCOLOUR:
 		{
 			// We move the op down the arguments
-			Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
+			Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);
 
 			Ptr<ASTOp> aOp = nop->base.child();
 			nop->base = Visit(aOp, currentCropOp);
@@ -436,7 +436,7 @@ namespace mu
 		case EOpType::IM_DISPLACE:
 		{
 			// We move the op down the arguments
-			Ptr<ASTOpImageDisplace> nop = mu::Clone<ASTOpImageDisplace>(at);
+			Ptr<ASTOpImageDisplace> nop = UE::Mutable::Private::Clone<ASTOpImageDisplace>(at);
 
 			Ptr<ASTOp> aOp = nop->Source.child();
 			nop->Source = Visit(aOp, currentCropOp);
@@ -452,7 +452,7 @@ namespace mu
 		{
 			// We add cropping data to the raster mesh if it doesn't have any
 			// \TODO: Is is possible to hit 2 crops on a raster mesh? Combine the crop.
-			Ptr<ASTOpImageRasterMesh> nop = mu::Clone<ASTOpImageRasterMesh>(at);
+			Ptr<ASTOpImageRasterMesh> nop = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(at);
 
 			bool bRasterHasCrop = nop->UncroppedSizeX != 0;
 			if (!bRasterHasCrop)
@@ -478,7 +478,7 @@ namespace mu
 		case EOpType::IM_INTERPOLATE:
 		{
 			// Move the op  down all the paths
-			Ptr<ASTOpImageInterpolate> NewOp = mu::Clone<ASTOpImageInterpolate>(at);
+			Ptr<ASTOpImageInterpolate> NewOp = UE::Mutable::Private::Clone<ASTOpImageInterpolate>(at);
 
 			for (int32 v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 			{
@@ -498,7 +498,7 @@ namespace mu
 		// end on line, replace with crop
 		if (at == newAt && at != InitialSource && !skipSinking)
 		{
-			Ptr<ASTOpImageCrop> newOp = mu::Clone<ASTOpImageCrop>(currentCropOp);
+			Ptr<ASTOpImageCrop> newOp = UE::Mutable::Private::Clone<ASTOpImageCrop>(currentCropOp);
 			check(newOp->GetOpType() == EOpType::IM_CROP);
 
 			newOp->Source = at;

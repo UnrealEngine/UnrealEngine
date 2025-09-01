@@ -25,7 +25,7 @@
 #include "Trace/Detail/Channel.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     int32 FErrorLog::GetMessageCount() const

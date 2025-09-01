@@ -18,7 +18,7 @@
 #include "MuR/MutableRuntimeModule.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	TArray<int32> MakeUniqueVertexMap(TArrayView<const FVector3f> Vertices)
 	{

@@ -189,7 +189,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::GenerateMorphsInfoList(
 {
     Items.Reset();
 
-    const USkeletalMesh* SkeletalMesh = MutablePrivate::LoadObject(Node->SkeletalMesh);
+    const USkeletalMesh* SkeletalMesh = UE::Mutable::Private::LoadObject(Node->SkeletalMesh);
     if (!SkeletalMesh)
     {
         return;

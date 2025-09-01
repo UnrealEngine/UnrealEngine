@@ -19,7 +19,7 @@
 #include "Spatial/PointHashGrid3.h"
 
 
-namespace mu { namespace 
+namespace UE::Mutable::Private { namespace 
 {
 
     //---------------------------------------------------------------------------------------------
@@ -41,7 +41,7 @@ namespace mu { namespace
 		OutCollapsedVertices.Init(INDEX_NONE, NumVertices);
 
 		// Get Vertices
-		mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), mu::EMeshBufferSemantic::Position);
+		UE::Mutable::Private::UntypedMeshBufferIteratorConst ItPosition = UE::Mutable::Private::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), UE::Mutable::Private::EMeshBufferSemantic::Position);
 		FVector3f* VertexData = OutVertices.GetData();
 
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -324,7 +324,7 @@ namespace mu { namespace
 		const FMeshBufferSet& MBSPriv = Base->GetVertexBuffers();
 		for (int32 b = 0; b < MBSPriv.Buffers.Num(); ++b)
 		{
-			const TArray<mu::FMeshBufferChannel>& Channels = MBSPriv.Buffers[b].Channels;
+			const TArray<UE::Mutable::Private::FMeshBufferChannel>& Channels = MBSPriv.Buffers[b].Channels;
 
 			for (int32 c = 0; c < Channels.Num(); ++c)
 			{
@@ -375,7 +375,7 @@ namespace mu { namespace
 		const FMeshBufferSet& MBSPriv = Base->GetVertexBuffers();
 		for (int32 b = 0; b < MBSPriv.Buffers.Num(); ++b)
 		{
-			const TArray<mu::FMeshBufferChannel>& Channels = MBSPriv.Buffers[b].Channels;
+			const TArray<UE::Mutable::Private::FMeshBufferChannel>& Channels = MBSPriv.Buffers[b].Channels;
 
 			for (int32 c = 0; c < Channels.Num(); ++c)
 			{
@@ -483,10 +483,10 @@ namespace mu { namespace
 		}
 	}
 
-}} // namespace mu::anonymous
+}} // namespace UE::Mutable::Private::anonymous
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	bool IsMeshClosed(const FMesh* Mesh)

@@ -5,20 +5,20 @@
 #include "ASTOpImageTransform.h"
 
 
-mu::ASTOpMeshTransformWithBoundingMesh::ASTOpMeshTransformWithBoundingMesh()
+UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::ASTOpMeshTransformWithBoundingMesh()
 	: source(this)
 	, boundingMesh(this)
 	, matrix(this)
 {
 }
 
-mu::ASTOpMeshTransformWithBoundingMesh::~ASTOpMeshTransformWithBoundingMesh()
+UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::~ASTOpMeshTransformWithBoundingMesh()
 {
 	// Explicit call needed to avoid recursive destruction
 	ASTOp::RemoveChildren();
 }
 
-uint64 mu::ASTOpMeshTransformWithBoundingMesh::Hash() const
+uint64 UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Hash() const
 {
 	uint64 res = std::hash<EOpType>()(GetOpType());
 	hash_combine(res, source.child());
@@ -28,7 +28,7 @@ uint64 mu::ASTOpMeshTransformWithBoundingMesh::Hash() const
 	return res;
 }
 
-bool mu::ASTOpMeshTransformWithBoundingMesh::IsEqual(const ASTOp& otherUntyped) const
+bool UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::IsEqual(const ASTOp& otherUntyped) const
 {
 	if (GetOpType() == otherUntyped.GetOpType())
 	{
@@ -38,7 +38,7 @@ bool mu::ASTOpMeshTransformWithBoundingMesh::IsEqual(const ASTOp& otherUntyped) 
 	return false;
 }
 
-mu::Ptr<mu::ASTOp> mu::ASTOpMeshTransformWithBoundingMesh::Clone(MapChildFuncRef mapChild) const
+UE::Mutable::Private::Ptr<UE::Mutable::Private::ASTOp> UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Clone(MapChildFuncRef mapChild) const
 {
 	Ptr<ASTOpMeshTransformWithBoundingMesh> n = new ASTOpMeshTransformWithBoundingMesh();
 	n->source = mapChild(source.child());
@@ -47,14 +47,14 @@ mu::Ptr<mu::ASTOp> mu::ASTOpMeshTransformWithBoundingMesh::Clone(MapChildFuncRef
 	return n;
 }
 
-void mu::ASTOpMeshTransformWithBoundingMesh::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+void UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 {
 	f(source);
 	f(boundingMesh);
 	f(matrix);
 }
 
-void mu::ASTOpMeshTransformWithBoundingMesh::Link(FProgram& program, FLinkerOptions* Options)
+void UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Link(FProgram& program, FLinkerOptions* Options)
 {
 	if (!linkedAddress)
 	{
@@ -79,7 +79,7 @@ void mu::ASTOpMeshTransformWithBoundingMesh::Link(FProgram& program, FLinkerOpti
 	}
 }
 
-mu::FSourceDataDescriptor mu::ASTOpMeshTransformWithBoundingMesh::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
+UE::Mutable::Private::FSourceDataDescriptor UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
 {
 	if (source)
 	{

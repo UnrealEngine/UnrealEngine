@@ -7,7 +7,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	// Forward declarations
 	class Node;

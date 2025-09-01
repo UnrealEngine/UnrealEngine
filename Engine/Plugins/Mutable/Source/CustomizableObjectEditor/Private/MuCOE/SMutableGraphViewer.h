@@ -39,7 +39,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const mu::NodePtr& InRootNode);
+	void Construct(const FArguments& InArgs, const UE::Mutable::Private::NodePtr& InRootNode);
 
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -47,7 +47,7 @@ public:
 
 private:
 	/** The Mutable Graph to show, represented by its root. */
-	mu::NodePtr RootNode;
+	UE::Mutable::Private::NodePtr RootNode;
 
 	/** Array of external referenced textures in MutableModel, indexed by id. */
 	TArray<TSoftObjectPtr<const UTexture>> ReferencedRuntimeTextures;
@@ -67,8 +67,8 @@ private:
 	*/
 	struct FItemCacheKey
 	{
-		const mu::Node* Parent = nullptr;
-		const mu::Node* Child = nullptr;
+		const UE::Mutable::Private::Node* Parent = nullptr;
+		const UE::Mutable::Private::Node* Child = nullptr;
 		uint32 ChildIndexInParent = 0;
 
 		friend FORCEINLINE bool operator == (const FItemCacheKey& A, const FItemCacheKey& B)
@@ -84,7 +84,7 @@ private:
 	TMap< FItemCacheKey, TSharedPtr<FMutableGraphTreeElement>> ItemCache;
 
 	/** Main tree item for each node. A graph node can be representes with multiple tree ndoes if it is reachable from different paths. */
-	TMap< const mu::Node*, TSharedPtr<FMutableGraphTreeElement>> MainItemPerNode;
+	TMap< const UE::Mutable::Private::Node*, TSharedPtr<FMutableGraphTreeElement>> MainItemPerNode;
 
 	/** */
 	void RebuildTree();
@@ -103,7 +103,7 @@ private:
 class FMutableGraphTreeElement : public TSharedFromThis<FMutableGraphTreeElement>
 {
 public:
-	FMutableGraphTreeElement(const mu::NodePtr& InNode, TSharedPtr<FMutableGraphTreeElement>* InDuplicatedOf=nullptr, const FString& InPrefix=FString() )
+	FMutableGraphTreeElement(const UE::Mutable::Private::NodePtr& InNode, TSharedPtr<FMutableGraphTreeElement>* InDuplicatedOf=nullptr, const FString& InPrefix=FString() )
 	{
 		MutableNode = InNode;
 		Prefix = InPrefix;
@@ -116,7 +116,7 @@ public:
 public:
 
 	/** Mutable Graph Node represented in this tree row. */
-	mu::NodePtr MutableNode;
+	UE::Mutable::Private::NodePtr MutableNode;
 
 	/** If this tree element is a duplicated of another node, this is the node. */
 	TSharedPtr<FMutableGraphTreeElement> DuplicatedOf;

@@ -11,7 +11,7 @@
 #include "MuT/NodeRange.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	void NodeProjectorParameter::SetName( const FString& InName )
 	{

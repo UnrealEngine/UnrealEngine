@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -47,7 +47,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshMorphReshape::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMorphReshape::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshMorphReshape> n = new ASTOpMeshMorphReshape();
 		n->Morph = mapChild(Morph.child());

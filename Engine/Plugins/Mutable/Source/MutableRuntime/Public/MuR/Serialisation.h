@@ -22,25 +22,25 @@ class USkeletalMesh;
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu
+namespace UE::Mutable::Private
 {    
     class FImage;
 	class FModel;
 	enum class EDataType : uint8;
 
 #define MUTABLE_DEFINE_POD_SERIALISABLE(Type)									\
-	void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const Type& T);			\
-	void DLLEXPORT operator>>(mu::FInputArchive& Arch, Type& T);
+	void DLLEXPORT operator<<(UE::Mutable::Private::FOutputArchive& Arch, const Type& T);			\
+	void DLLEXPORT operator>>(UE::Mutable::Private::FInputArchive& Arch, Type& T);
 
 #define MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(Type)							\
 	template<typename Alloc>													\
-	void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const TArray<Type, Alloc>& V);	\
+	void DLLEXPORT operator<<(UE::Mutable::Private::FOutputArchive& Arch, const TArray<Type, Alloc>& V);	\
 	template<typename Alloc>													\
-	void DLLEXPORT operator>>(mu::FInputArchive& Arch, TArray<Type, Alloc>& V);
+	void DLLEXPORT operator>>(UE::Mutable::Private::FInputArchive& Arch, TArray<Type, Alloc>& V);
 
 #define MUTABLE_DEFINE_ENUM_SERIALISABLE(Type)									\
-    void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const Type& T);			\
-    void DLLEXPORT operator>>(mu::FInputArchive& Arch, Type& T);
+    void DLLEXPORT operator<<(UE::Mutable::Private::FOutputArchive& Arch, const Type& T);			\
+    void DLLEXPORT operator>>(UE::Mutable::Private::FInputArchive& Arch, Type& T);
 	
 	
     /** This repesents a handle to Mutable resource. */

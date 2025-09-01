@@ -21,7 +21,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	struct FStreamingMemoryCounter
 	{
@@ -29,7 +29,7 @@ namespace mu::MemoryCounters
 	};
 }
 
-namespace  mu
+namespace  UE::Mutable::Private
 {
 	class FModel;
 	class FParameters;
@@ -156,7 +156,7 @@ namespace  mu
 
 		/** Load an external image asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback);
- 	    mu::FExtendedImageDesc GetExternalImageDesc(UTexture* Id);
+ 	    UE::Mutable::Private::FExtendedImageDesc GetExternalImageDesc(UTexture* Id);
 
 		/** Load an external mesh asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback);
@@ -732,7 +732,7 @@ namespace  mu
 }
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
-namespace mu::Private
+namespace UE::Mutable::Private::Private
 {
 	FString DumpItemScheduledCallstack(const FScheduledOp& Item);
 }

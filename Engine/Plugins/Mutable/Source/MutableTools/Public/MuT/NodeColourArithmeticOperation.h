@@ -9,7 +9,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** Perform a per - component arithmetic operation between two colours. 

@@ -7,7 +7,7 @@
 
 #include "Containers/BitArray.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FMesh;
 

@@ -55,7 +55,7 @@ static FAutoConsoleVariableRef CVarEnableDetailedMemoryBudgetExceededLogging (
 	ECVF_Default);
 }
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	std::atomic<SSIZE_T>& FInternalMemoryCounter::Get()
 	{
@@ -64,7 +64,7 @@ namespace mu::MemoryCounters
 	}
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(ETextureCompressionStrategy);
 
@@ -368,7 +368,7 @@ namespace mu
 
     TSharedRef<FImage> BlackImage()
     {
-    	return MakeShared<mu::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+    	return MakeShared<UE::Mutable::Private::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
     }
 	
 
@@ -422,7 +422,7 @@ namespace mu
 		
 		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
-		mu::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Image)
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
@@ -459,7 +459,7 @@ namespace mu
 
 					if (!Result)
 					{
-						Result = MakeShared<mu::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+						Result = MakeShared<UE::Mutable::Private::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
 					}
 
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
@@ -500,8 +500,8 @@ namespace mu
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
-		const mu::FModel* Model = LiveInstance->Model.Get();
-		const mu::FProgram& Program = Model->GetPrivate()->Program;
+		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
+		const UE::Mutable::Private::FProgram& Program = Model->GetPrivate()->Program;
 
 		// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
 		int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
@@ -510,7 +510,7 @@ namespace mu
 			m_pD->WorkingMemoryManager.CurrentInstanceCache->ClearDescCache();
 		}
 
-		mu::EOpType OpType = Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
 			// GetImageDesc may call normal execution paths where meshes are computed.
@@ -562,8 +562,8 @@ namespace mu
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
-		const mu::FModel* Model = LiveInstance->Model.Get();
-		const mu::FProgram& Program = Model->GetPrivate()->Program;
+		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
+		const UE::Mutable::Private::FProgram& Program = Model->GetPrivate()->Program;
 
 		// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
 		int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
@@ -573,7 +573,7 @@ namespace mu
 		}
 
 		m_pD->WorkingMemoryManager.BeginRunnerThread();
-		mu::EOpType OpType = Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Image)
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
@@ -670,7 +670,7 @@ namespace mu
 		
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 			
-		mu::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Mesh)
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
@@ -736,7 +736,7 @@ namespace mu
 		
 		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
 			
-		mu::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Material)
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
@@ -1132,7 +1132,7 @@ namespace mu
 
 		FVector4f Result(0,0,0,1);
 
-		mu::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
+		UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Color)
 		{
 			RunCode(ExternalResourceProvider, pModel, Params, at);
@@ -1173,7 +1173,7 @@ namespace mu
 
 		TSharedPtr<const FImage> Result;
 
-		mu::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
+		UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
 			RunCode(ExternalResourceProvider, pModel, Params, at, FSystem::AllLODs, uint8(MipsToSkip), InImageLOD);
@@ -1195,7 +1195,7 @@ namespace mu
 
 		TSharedPtr<const FMesh> Result;
 
-		mu::EOpType OpType = Model->GetPrivate()->Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = Model->GetPrivate()->Program.GetOpType(RootAddress);
 
 		if (GetOpDataType(OpType) == EDataType::Mesh)
 		{
@@ -1219,7 +1219,7 @@ namespace mu
 
 		TSharedPtr<const FInstance> Result;
 
-		mu::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
+		UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Instance)
 		{
 			RunCode(ExternalResourceProvider, pModel, Params, at);
@@ -1244,7 +1244,7 @@ namespace mu
 
 		if (pModel->GetPrivate()->Program.States[0].Root)
 		{
-			mu::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
+			UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 			if (GetOpDataType(OpType) == EDataType::Layout)
 			{
 				RunCode(ExternalResourceProvider, pModel, Params, at);
@@ -1270,7 +1270,7 @@ namespace mu
 
 		if (pModel->GetPrivate()->Program.States[0].Root)
 		{
-			mu::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
+			UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 			if (GetOpDataType(OpType) == EDataType::String)
 			{
 				RunCode(ExternalResourceProvider, pModel, Params, at);
@@ -1525,7 +1525,7 @@ namespace mu
 				TSharedPtr<const FModel> CacheModel = ModelCache.Model.Pin();
 				if (CacheModel)
 				{
-					mu::FProgram& Program = CacheModel->GetPrivate()->Program;
+					UE::Mutable::Private::FProgram& Program = CacheModel->GetPrivate()->Program;
 					check(ModelCache.RomWeights.Num() == Program.Roms.Num());
 	
 					check(Program.LoadedMemTrackedRoms.GetMaxIndex() <= Program.Roms.Num());

@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "SCustomizableObjectMacroLibraryList"
 
-/** Row on the tree representing the bone structure of the mu::FMesh. It represents the UI side of the BoneDefinition */
+/** Row on the tree representing the bone structure of the UE::Mutable::Private::FMesh. It represents the UI side of the BoneDefinition */
 class SMacroLibraryTreeRow : public STableRow<TSharedPtr<FMacroTreeEntry>>
 {
 public:

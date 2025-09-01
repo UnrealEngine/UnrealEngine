@@ -13,7 +13,7 @@
 // This header file provides additional information about data types defined in the runtime, that
 // can be useful only for the tools. For instance, it provides strings for some enumeration values.
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	class TypeInfo
@@ -28,7 +28,7 @@ namespace mu
 
 		static UE_API const char* s_blendModeName[uint32(EBlendType::_BT_COUNT) ];
 
-		static UE_API const char* s_projectorTypeName [ static_cast<uint32>(mu::EProjectorType::Count) ];
+		static UE_API const char* s_projectorTypeName [ static_cast<uint32>(UE::Mutable::Private::EProjectorType::Count) ];
 
 	};
 

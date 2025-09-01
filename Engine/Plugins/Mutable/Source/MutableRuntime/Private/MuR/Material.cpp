@@ -10,7 +10,7 @@
 #include "MuR/Image.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	void FMaterial::Serialise(const FMaterial* MaterialPtr, FOutputArchive& Arch)
 	{

@@ -3,7 +3,7 @@
 #include "MuR/ImageDataStorage.h"
 #include "MuR/SerialisationPrivate.h"
 
-namespace mu::FImageDataStorageInternal
+namespace UE::Mutable::Private::FImageDataStorageInternal
 {
 	FORCEINLINE FImageSize ComputeLODSize(FImageSize BaseSize, int32 LOD)
 	{
@@ -52,7 +52,7 @@ namespace mu::FImageDataStorageInternal
 	}
 }
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	std::atomic<SSIZE_T>& FImageMemoryCounter::Get()
 	{
@@ -61,7 +61,7 @@ namespace mu::MemoryCounters
 	}
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	FImageDataStorage::FImageDataStorage()
 	{

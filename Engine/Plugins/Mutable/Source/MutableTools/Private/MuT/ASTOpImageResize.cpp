@@ -24,7 +24,7 @@
 #include "MuT/ASTOpImageInvert.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageResize::ASTOpImageResize()
@@ -217,7 +217,7 @@ namespace mu
 		{
 		case EOpType::IM_PLAINCOLOUR:
 		{
-			Ptr<ASTOpImagePlainColor> NewOp = mu::Clone<ASTOpImagePlainColor>(SourceAt.get());
+			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
 			NewOp->Size[0] = Size[0];
 			NewOp->Size[1] = Size[1];
 			NewOp->LODs = 1; // TODO
@@ -248,7 +248,7 @@ namespace mu
 			// Keep top resize
 			Ptr<const ASTOpImageResize> SourceOp = static_cast<const ASTOpImageResize*>(SourceAt.get());
 
-			Ptr<ASTOpImageResize> NewOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> NewOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			NewOp->Source = SourceOp->Source.child();
 
 			Result = NewOp;
@@ -258,7 +258,7 @@ namespace mu
 		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Set the size in the children and remove resize
-			Ptr<ASTOpImagePlainColor> SourceOp = mu::Clone<ASTOpImagePlainColor>(SourceAt.get());
+			Ptr<ASTOpImagePlainColor> SourceOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
 			SourceOp->Size[0] = Size[0];
 			SourceOp->Size[1] = Size[1];
 			SourceOp->LODs = 1; // TODO
@@ -269,7 +269,7 @@ namespace mu
 		case EOpType::IM_TRANSFORM:
 		{
 			// Set the size in the children and remove resize
-			Ptr<ASTOpImageTransform> SourceOp = mu::Clone<ASTOpImageTransform>(SourceAt.get());
+			Ptr<ASTOpImageTransform> SourceOp = UE::Mutable::Private::Clone<ASTOpImageTransform>(SourceAt.get());
 			SourceOp->SizeX = Size[0];
 			SourceOp->SizeY = Size[1];
 			Result = SourceOp;
@@ -279,13 +279,13 @@ namespace mu
 		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the resize down the two paths
-			Ptr<ASTOpConditional> NewOp = mu::Clone<ASTOpConditional>(SourceAt);
+			Ptr<ASTOpConditional> NewOp = UE::Mutable::Private::Clone<ASTOpConditional>(SourceAt);
 
-			Ptr<ASTOpImageResize> AOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> AOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			AOp->Source = NewOp->yes.child();
 			NewOp->yes = AOp;
 
-			Ptr<ASTOpImageResize> BOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> BOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			BOp->Source = NewOp->no.child();
 			NewOp->no = BOp;
 
@@ -296,11 +296,11 @@ namespace mu
 		case EOpType::IM_SWITCH:
 		{
 			// Move the resize down all the paths
-			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(SourceAt);
+			Ptr<ASTOpSwitch> NewOp = UE::Mutable::Private::Clone<ASTOpSwitch>(SourceAt);
 
 			if (NewOp->Default)
 			{
-				Ptr<ASTOpImageResize> DefOp = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> DefOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				DefOp->Source = NewOp->Default.child();
 				NewOp->Default = DefOp;
 			}
@@ -309,7 +309,7 @@ namespace mu
 			{
 				if (Case.Branch)
 				{
-					Ptr<ASTOpImageResize> CaseOp = mu::Clone<ASTOpImageResize>(this);
+					Ptr<ASTOpImageResize> CaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 					CaseOp->Source = Case.Branch.child();
 					Case.Branch = CaseOp;
 				}
@@ -321,13 +321,13 @@ namespace mu
 
 		case EOpType::IM_SWIZZLE:
 		{
-			Ptr<ASTOpImageSwizzle> NewOp = mu::Clone<ASTOpImageSwizzle>(SourceAt);
+			Ptr<ASTOpImageSwizzle> NewOp = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(SourceAt);
 			for (int32 ChannelIndex = 0; ChannelIndex < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++ChannelIndex)
 			{
 				Ptr<ASTOp> OldChannelOp = NewOp->Sources[ChannelIndex].child();
 				if (OldChannelOp)
 				{
-					Ptr<ASTOpImageResize> ChannelResize = mu::Clone<ASTOpImageResize>(this);
+					Ptr<ASTOpImageResize> ChannelResize = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 					ChannelResize->Source = OldChannelOp;
 					NewOp->Sources[ChannelIndex] = ChannelResize;
 				}
@@ -338,19 +338,19 @@ namespace mu
 
 		case EOpType::IM_COMPOSE:
 		{
-			Ptr<ASTOpImageCompose> NewOp = mu::Clone<ASTOpImageCompose>(SourceAt);
+			Ptr<ASTOpImageCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(SourceAt);
 
-			Ptr<ASTOpImageResize> BaseOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> BaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			BaseOp->Source = NewOp->Base.child();
 			NewOp->Base = BaseOp;
 
-			Ptr<ASTOpImageResize> BlockOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> BlockOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			BlockOp->Source = NewOp->BlockImage.child();
 			NewOp->BlockImage = BlockOp;
 
 			if (NewOp->Mask)
 			{
-				Ptr<ASTOpImageResize> MaskOp = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> MaskOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				MaskOp->Source = NewOp->Mask.child();
 				NewOp->Mask = MaskOp;
 			}
@@ -361,7 +361,7 @@ namespace mu
 
 		case EOpType::IM_RASTERMESH:
 		{
-			Ptr<ASTOpImageRasterMesh> NewOp = mu::Clone<ASTOpImageRasterMesh>(SourceAt);
+			Ptr<ASTOpImageRasterMesh> NewOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(SourceAt);
 
 			//if ( NewOp->op.args.ImageRasterMesh.sizeX != op.args.ImageResize.size[0]
 			//     ||
@@ -372,7 +372,7 @@ namespace mu
 
 				if (NewOp->mask)
 				{
-					Ptr<ASTOpImageResize> MaskOp = mu::Clone<ASTOpImageResize>(this);
+					Ptr<ASTOpImageResize> MaskOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 					MaskOp->Source = NewOp->mask.child();
 					NewOp->mask = MaskOp;
 				}
@@ -381,7 +381,7 @@ namespace mu
 				// This should only be scaled with relative resizes, which come from LOD biases, etc.
 				//if (NewOp->op.args.ImageRasterMesh.image)
 				//{
-				//	Ptr<ASTOpImageResize> mop = mu::Clone<ASTOpImageResize>(this);
+				//	Ptr<ASTOpImageResize> mop = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				//	mop->SetChild(mop->op.args.ImageResize.source, NewOp->children[NewOp->op.args.ImageRasterMesh.image].child());
 				//	NewOp->SetChild(NewOp->op.args.ImageRasterMesh.image, mop);
 				//}
@@ -393,14 +393,14 @@ namespace mu
 
 		case EOpType::IM_INTERPOLATE:
 		{
-			Ptr<ASTOpImageInterpolate> NewOp = mu::Clone<ASTOpImageInterpolate>(SourceAt);
+			Ptr<ASTOpImageInterpolate> NewOp = UE::Mutable::Private::Clone<ASTOpImageInterpolate>(SourceAt);
 
 			for (int32 TargetIndex = 0; TargetIndex < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++TargetIndex)
 			{
 				Ptr<ASTOp> TargetAt = NewOp->Targets[TargetIndex].child();
 				if (TargetAt)
 				{
-					Ptr<ASTOpImageResize> SourceOp = mu::Clone<ASTOpImageResize>(this);
+					Ptr<ASTOpImageResize> SourceOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 					SourceOp->Source = TargetAt;
 					NewOp->Targets[TargetIndex] = SourceOp;
 				}
@@ -412,10 +412,10 @@ namespace mu
 
 		case EOpType::IM_INVERT:
 		{
-			Ptr<ASTOpImageInvert> NewOp = mu::Clone<ASTOpImageInvert>(SourceAt);
+			Ptr<ASTOpImageInvert> NewOp = UE::Mutable::Private::Clone<ASTOpImageInvert>(SourceAt);
 			Ptr<ASTOp> BaseAt = NewOp->Base.child();
 
-			Ptr<ASTOpImageResize> NewBase = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> NewBase = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			NewBase->Source = BaseAt;
 
 			NewOp->Base = NewBase;
@@ -433,12 +433,12 @@ namespace mu
 			FImageDesc PixelFormatSourceDesc = SourceTyped->Source->GetImageDesc();
 			if (PixelFormatSourceDesc.m_format != EImageFormat::None
 				&&
-				!mu::IsCompressedFormat(PixelFormatSourceDesc.m_format))
+				!UE::Mutable::Private::IsCompressedFormat(PixelFormatSourceDesc.m_format))
 			{
-				Ptr<ASTOpImagePixelFormat> NewOp = mu::Clone<ASTOpImagePixelFormat>(SourceAt);
+				Ptr<ASTOpImagePixelFormat> NewOp = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(SourceAt);
 				Ptr<ASTOp> BaseAt = NewOp->Source.child();
 
-				Ptr<ASTOpImageResize> NewBase = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> NewBase = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				NewBase->Source = BaseAt;
 
 				NewOp->Source = NewBase;
@@ -450,20 +450,20 @@ namespace mu
 
 		case EOpType::IM_LAYER:
 		{
-			Ptr<ASTOpImageLayer> NewOp = mu::Clone<ASTOpImageLayer>(SourceAt);
+			Ptr<ASTOpImageLayer> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(SourceAt);
 
-			Ptr<ASTOpImageResize> BaseOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> BaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			BaseOp->Source = NewOp->base.child();
 			NewOp->base = BaseOp;
 
-			Ptr<ASTOpImageResize> blendOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> blendOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			blendOp->Source = NewOp->blend.child();
 			NewOp->blend = blendOp;
 
 			Ptr<ASTOp> MaskAt = NewOp->mask.child();
 			if (MaskAt)
 			{
-				Ptr<ASTOpImageResize> ResizedMaskOp = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> ResizedMaskOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				ResizedMaskOp->Source = MaskAt;
 				NewOp->mask = ResizedMaskOp;
 			}
@@ -474,16 +474,16 @@ namespace mu
 
 		case EOpType::IM_LAYERCOLOUR:
 		{
-			Ptr<ASTOpImageLayerColor> NewOp = mu::Clone<ASTOpImageLayerColor>(SourceAt);
+			Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(SourceAt);
 
-			Ptr<ASTOpImageResize> BaseOp = mu::Clone<ASTOpImageResize>(this);
+			Ptr<ASTOpImageResize> BaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 			BaseOp->Source = NewOp->base.child();
 			NewOp->base = BaseOp;
 
 			Ptr<ASTOp> MaskAt = NewOp->mask.child();
 			if (MaskAt)
 			{
-				Ptr<ASTOpImageResize> ResizedMaskOp = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> ResizedMaskOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				ResizedMaskOp->Source = MaskAt;
 				NewOp->mask = ResizedMaskOp;
 			}
@@ -501,17 +501,17 @@ namespace mu
 			Ptr<ASTOp> OriginalDisplacementMapOp = SourceTyped->DisplacementMap.child();
 			if (OriginalDisplacementMapOp->GetOpType() == EOpType::IM_MAKEGROWMAP)
 			{
-				Ptr<ASTOpImageDisplace> NewOp = mu::Clone<ASTOpImageDisplace>(SourceAt);
+				Ptr<ASTOpImageDisplace> NewOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(SourceAt);
 
-				Ptr<ASTOpImageResize> BaseOp = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> BaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				BaseOp->Source = NewOp->Source.child();
 				NewOp->Source = BaseOp;
 
 				// Clone the map op and replace its children
-				Ptr<ASTOpImageMakeGrowMap> MapOp = mu::Clone<ASTOpImageMakeGrowMap>(OriginalDisplacementMapOp);
+				Ptr<ASTOpImageMakeGrowMap> MapOp = UE::Mutable::Private::Clone<ASTOpImageMakeGrowMap>(OriginalDisplacementMapOp);
 				NewOp->DisplacementMap = MapOp;
 
-				Ptr<ASTOpImageResize> MapSourceOp = mu::Clone<ASTOpImageResize>(this);
+				Ptr<ASTOpImageResize> MapSourceOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
 				MapSourceOp->Source = MapOp->Mask.child();
 				MapOp->Mask = MapSourceOp;
 
