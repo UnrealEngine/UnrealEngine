@@ -16,7 +16,9 @@ class USkeletalMesh;
 class UAnimationAsset;
 class UAnimBlueprint;
 class UAnimSequence;
-
+class USkeleton;
+class IAnimationDataModel;
+class IAnimationDataController;
 
 struct FAdditiveRetargetSettings
 {
@@ -158,10 +160,10 @@ private:
 	UE_API void RetargetAssets(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress);
 
 	// Convert animation on all the duplicates
-	UE_API void ConvertAnimation(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress);
+	UE_API void ConvertAnimation(const FIKRetargetBatchOperationContext& Context, FIKRetargetProcessor& OutProcessor, FScopedSlowTask& Progress);
 
-	// Copy/remap curves on all the duplicates
-	UE_API void RemapCurves(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress);
+	// Apply any curve operations on all the duplicates
+	UE_API void ApplyCurveOps(const FIKRetargetBatchOperationContext& Context, const FIKRetargetProcessor& InProcessor, FScopedSlowTask& Progress);
 
 	// Replace existing assets (optional)
 	UE_API void OverwriteExistingAssets(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress);
@@ -174,6 +176,11 @@ private:
 
 	// If user cancelled half way, cleanup all the duplicated assets
 	UE_API void CleanupIfCancelled(const FScopedSlowTask& Progress) const;
+
+	// Set the processed curve data into the target animation sequence
+	UE_API void AddCurveValuesToAnimSequence(const IAnimationDataModel* InSourceDataModel, USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData,
+		const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, const FFrameRate& InFrameRate, const TArray<FFrameTime>& InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const;
+
 	
 	// Lists of assets to retarget. Populated from selection during init
 	TArray<UAnimationAsset*>	AnimationAssetsToRetarget;

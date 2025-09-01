@@ -130,6 +130,41 @@ public:
 
 	/** (optional) called during the PostLoad of the owning asset. Can be used to apply patches to the data for backwards compatibility. */
 	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) {};
+
+	using FFrameValues = TArray<TArray<TOptional<float>>>;
+
+	struct FCurveData
+	{
+		TArray<FName> Names;
+		TArray<int32> Flags;
+		TArray<FLinearColor> Colors;
+	};
+
+	/** (optional) a function which can be used during batch processing to apply any operations to curve data for each frame of an anim sequence. By default, this just moves the input data to the output data*/
+	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
+		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const
+	{
+		OutCurveMetaData = MoveTemp(InCurveMetaData);
+		OutCurveFrameValues = MoveTemp(InCurveFrameValues);
+	}
+
+	/** (optional) a function which returns true if the operation performs curve processing, false otherwise (default is false) */
+	virtual bool HasCurveProcessing() const 
+	{
+		return false; 
+	}
+
+	/** a function which allows the user to manually indicate whether to take source curves from the source anim instance, or from the current pose context, since only the first enabled curve processing node must take inputs from the source anim instance*/
+	void SetTakeInputCurvesFromSourceAnimInstance(bool bInTakeInputCurvesFromSourceAnimInstance)
+	{
+		bTakeInputCurvesFromSourceAnimInstance = bInTakeInputCurvesFromSourceAnimInstance;
+	}
+
+	/** a function which allows the user to manually indicate whether to take source curves from the source anim instance, or from the current pose context, since only the first enabled curve processing node must take inputs from the source anim instance */
+	bool GetTakeInputCurvesFromSourceAnimInstance() const
+	{
+		return bTakeInputCurvesFromSourceAnimInstance;
+	}
 	
 	/** (optional) override to automate initial setup after being added to the stack */
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) {};
@@ -301,6 +336,10 @@ private:
 	/** (optional) some ops are considered as a group, this is the name of the group parent */
 	UPROPERTY()
 	FName ParentOpName;
+
+	/** (optional) determines whether input curves are taken from the source anim instance or from the current pose context (for example when we have multiple nodes which process curves). Can be set on the fly */
+	UPROPERTY()
+	bool bTakeInputCurvesFromSourceAnimInstance = true;
 
 protected:
 	

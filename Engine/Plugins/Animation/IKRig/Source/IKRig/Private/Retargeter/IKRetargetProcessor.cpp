@@ -1449,10 +1449,18 @@ void FIKRetargetProcessor::OnAnimGraphPreUpdateMainThread(
 
 void FIKRetargetProcessor::OnAnimGraphEvaluateAnyThread(FPoseContext& Output)
 {
+	// work out which (if any) op is the first enabled curve processing op, so that in this case, we know to copy the inputs from the source anim instance
+	// after that, we take input from the curves output by the previous node
+	bool bFirstCurveOp = true;
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.SetTakeInputCurvesFromSourceAnimInstance(bFirstCurveOp);
 		Op.AnimGraphEvaluateAnyThread(Output);
+		if (Op.IsEnabled() && Op.HasCurveProcessing())
+		{
+			bFirstCurveOp = false;
+		}
 	}
 }
 
