@@ -10,8 +10,8 @@ class SUniformGridPanel;
 class SWindow;
 class UTexture2D;
 
-DECLARE_DELEGATE_OneParam(FMetaHumanCharacterEditorColorSelectionChanged, FLinearColor Color);
-DECLARE_DELEGATE_RetVal_SixParams(FLinearColor, FMetaHumanCharacterEditorOnComputeVariantColor, const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift);
+DECLARE_DELEGATE_TwoParams(FOnColorTileSelected, FLinearColor Color, int32 TileIndex);
+DECLARE_DELEGATE_RetVal_SixParams(FLinearColor, FOnComputeVariantColor, const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift);
 
 /** The available color palette picker modes. */
 enum class EColorPalettePickerMode : uint8
@@ -26,17 +26,25 @@ class SMetaHumanCharacterEditorColorPaletteTile : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorColorPaletteTile)
 		: _Color(FLinearColor::Transparent)
+		, _TileIndex(INDEX_NONE)
 		, _UseSRGBInColorBlock(true)
+		, _IsSelected(false)
 		{}
 
 		/** The color displayed by the tile. */
 		SLATE_ARGUMENT(FLinearColor, Color)
 
+		/** The index this tile represents */
+		SLATE_ARGUMENT(int32, TileIndex)
+
 		/** Whether or not to use sRGB in the color block */
 		SLATE_ARGUMENT(bool, UseSRGBInColorBlock)
 
+		/** Whether or not this tile is selected */
+		SLATE_ATTRIBUTE(bool, IsSelected)
+
 		/** Called when this tile is selected. */
-		SLATE_EVENT(FMetaHumanCharacterEditorColorSelectionChanged, OnTileSelected)
+		SLATE_EVENT(FOnColorTileSelected, OnTileSelected)
 
 	SLATE_END_ARGS()
 
@@ -47,14 +55,11 @@ public:
 	const FLinearColor& GetColor() const { return Color; }
 
 	/** True if this tile is selected. */
-	bool IsSelected() const { return bIsSelected; }
-
-	/** Sets this tile selection state. */
-	void SetSelected(bool bSelect) { bIsSelected = bSelect; }
+	bool IsSelected() const { return bIsSelectedAttribute.Get(); }
 
 private:
-	/** Calle when this tile is clicked. */
-	FReply OnTileClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, FLinearColor InColor);
+	/** Called when this tile is clicked. */
+	FReply OnTileClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
 	/** Gets the tile border brush according to its state. */
 	const FSlateBrush* GetTileBorderBrush() const;
@@ -62,12 +67,12 @@ private:
 	/** Gets the tile size according to its state. */
 	FOptionalSize GetTileSize() const;
 
-	/** The selection state of this tile. */
-	bool bIsSelected = false;
-
 	// Slate Arguments
-	FMetaHumanCharacterEditorColorSelectionChanged OnTileSelectedDelegate;
+	FOnColorTileSelected OnTileSelectedDelegate;
 	FLinearColor Color;
+	int32 TileIndex = INDEX_NONE;
+
+	TAttribute<bool> bIsSelectedAttribute;
 };
 
 /**
@@ -100,25 +105,22 @@ public:
 		SLATE_ARGUMENT(bool, UseSRGBInColorBlock)
 
 		/** Called when a palette tile is selected. */
-		SLATE_EVENT(FMetaHumanCharacterEditorColorSelectionChanged, OnPaletteTileSelected)
+		SLATE_EVENT(FOnColorTileSelected, OnPaletteTileSelected)
 
 		/** Called to compute the variants of the palette default color. */
-		SLATE_EVENT(FMetaHumanCharacterEditorOnComputeVariantColor, OnComputeVariantColor)
+		SLATE_EVENT(FOnComputeVariantColor, OnComputeVariantColor)
 
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs);
 
-	/** Clears the palette selection. */
-	void ClearSelection();
-
 private:
 	/** Makes the color palette deriving the colors from the DefaultColor. */
 	void MakeColorPalette();
 
 	/** Called when the selected color has changed. */
-	void OnColorSelectionChanged(FLinearColor InColor);
+	void OnColorSelectionChanged(FLinearColor InColor, int32 TileIndex = INDEX_NONE);
 
 	/** The array of tiles of the palette. */
 	TArray<TSharedPtr<SMetaHumanCharacterEditorColorPaletteTile>> PaletteTiles;
@@ -128,11 +130,11 @@ private:
 
 	// Slate Attributes
 	TAttribute<FLinearColor> DefaultColor;
+	TAttribute<FLinearColor> SelectedColor;
 
 	// Slate Arguments
-	FMetaHumanCharacterEditorColorSelectionChanged OnPaletteTileSelectedDelegate;
-	FMetaHumanCharacterEditorOnComputeVariantColor OnComputeVariantColorDelegate;
-	FLinearColor SelectedColor;
+	FOnColorTileSelected OnPaletteTileSelectedDelegate;
+	FOnComputeVariantColor OnComputeVariantColorDelegate;
 	uint32 PaletteRows;
 	uint32 PaletteColumns;
 	bool bUseSRGBInColorBlock;
@@ -150,8 +152,9 @@ public:
 		: _PaletteDefaultColor(FLinearColor::Transparent)
 		, _SelectedColor(FLinearColor::Transparent)
 		, _PaletteLabel(NSLOCTEXT("SMetaHumanCharacterEditorColorPalettePicker", "PalettePickerLabel", "Palette Picker"))
-		, _ULabelOverride(FText::FromString("U"))
-		, _VLabelOverride(FText::FromString("V"))
+		, _PaletteColumns(7)
+		, _PaletteRows(5)
+		, _ColorPickerTexture{ nullptr }
 		, _UseSRGBInColorBlock(true)
 	{}
 
@@ -163,6 +166,10 @@ public:
 
 		/** The label of the palette picker, also used as the main window title. */
 		SLATE_ATTRIBUTE(FText, PaletteLabel)
+
+		/** The number of rows and columns to display in the preset mode*/
+		SLATE_ARGUMENT(int32, PaletteColumns)
+		SLATE_ARGUMENT(int32, PaletteRows)
 
 		/** Override for the U label in the picker window. */
 		SLATE_ATTRIBUTE(FText, ULabelOverride)
@@ -177,10 +184,10 @@ public:
 		SLATE_ARGUMENT(bool, UseSRGBInColorBlock)
 
 		/** Called when a new color is selected in the picker. */
-		SLATE_EVENT(FMetaHumanCharacterEditorColorSelectionChanged, OnPaletteColorSelectionChanged)
+		SLATE_EVENT(FOnColorTileSelected, OnPaletteColorSelectionChanged)
 
 		/** Called to compute the variants of the palette default color. */
-		SLATE_EVENT(FMetaHumanCharacterEditorOnComputeVariantColor, OnComputeVariantColor)
+		SLATE_EVENT(FOnComputeVariantColor, OnComputeVariantColor)
 
 	SLATE_END_ARGS()
 
@@ -201,7 +208,7 @@ private:
 	void OnPalettePickerModeChanged(EColorPalettePickerMode NewMode);
 
 	/** Called when the selected color of the palette picker has changed. */
-	void OnPaletteColorSelectionChanged(FLinearColor InColor);
+	void OnPaletteColorSelectionChanged(FLinearColor InColor, int32 InTileIndex = INDEX_NONE);
 
 	/** Called when the texture's UV coordinates of the UV picker have changed. */
 	void OnTextureUVChanged(const FVector2f& InUV, bool bInIsDragging);
@@ -221,6 +228,9 @@ private:
 	/** The current palette picker mode. */
 	EColorPalettePickerMode Mode = EColorPalettePickerMode::Preset;
 
+	/** The custom color picker widget */
+	TSharedPtr<class SCustomColorPicker> CustomColorPicker;
+
 	/** The color palette widget. */
 	TSharedPtr<SMetaHumanCharacterEditorColorPalette> ColorPalette;
 
@@ -229,14 +239,16 @@ private:
 
 	// Slate Attributes
 	TAttribute<FLinearColor> DefaultColor;
+	TAttribute<FLinearColor> SelectedColor;
 	TAttribute<FText> Label;
 	TAttribute<FText> ULabelOverride;
 	TAttribute<FText> VLabelOverride;
 
 	// Slate Arguments
-	FMetaHumanCharacterEditorColorSelectionChanged OnPaletteColorSelectionChangedDelegate;
-	FMetaHumanCharacterEditorOnComputeVariantColor OnComputeVariantColorDelegate;
-	FLinearColor SelectedColor;
+	FOnColorTileSelected OnPaletteColorSelectionChangedDelegate;
+	FOnComputeVariantColor OnComputeVariantColorDelegate;
 	TStrongObjectPtr<UTexture2D> ColorPickerTexture;
 	bool bUseSRGBInColorBlock;
+	int32 NumPaletteColumns;
+	int32 NumPaletteRows;
 };

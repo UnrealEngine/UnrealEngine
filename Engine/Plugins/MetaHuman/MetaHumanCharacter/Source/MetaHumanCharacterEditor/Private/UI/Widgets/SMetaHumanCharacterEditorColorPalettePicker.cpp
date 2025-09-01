@@ -28,9 +28,24 @@ namespace UE::MetaHuman::Private
 	static constexpr float HoveredTileSize = 32.f;
 }
 
+/**
+ * A custom colour picker that allows its current colour to be updated externally
+ */
+class SCustomColorPicker : public SColorPicker
+{
+public:
+	void UpdateColor(const FLinearColor& InNewColor)
+	{
+		SetNewTargetColorRGB(InNewColor);
+	}
+};
+
 void SMetaHumanCharacterEditorColorPaletteTile::Construct(const FArguments& InArgs)
 {
 	Color = InArgs._Color;
+	TileIndex = InArgs._TileIndex;
+
+	bIsSelectedAttribute = InArgs._IsSelected;
 
 	OnTileSelectedDelegate = InArgs._OnTileSelected;
 
@@ -53,23 +68,21 @@ void SMetaHumanCharacterEditorColorPaletteTile::Construct(const FArguments& InAr
 					.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
 					.ShowBackgroundForAlpha(true)
 					.CornerRadius(FVector4(4.f, 4.f, 4.f, 4.f))
-					.OnMouseButtonDown(this, &SMetaHumanCharacterEditorColorPaletteTile::OnTileClicked, Color)
+					.OnMouseButtonDown(this, &SMetaHumanCharacterEditorColorPaletteTile::OnTileClicked)
 				]
 			]
 		];
 }
 
-FReply SMetaHumanCharacterEditorColorPaletteTile::OnTileClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, FLinearColor InColor)
+FReply SMetaHumanCharacterEditorColorPaletteTile::OnTileClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	OnTileSelectedDelegate.ExecuteIfBound(InColor);
-	bIsSelected = true;
-
+	OnTileSelectedDelegate.ExecuteIfBound(Color, TileIndex);
 	return FReply::Handled();
 }
 
 const FSlateBrush* SMetaHumanCharacterEditorColorPaletteTile::GetTileBorderBrush() const
 {
-	if (bIsSelected)
+	if (IsSelected())
 	{
 		return FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.SelectedBrush");
 	}
@@ -95,7 +108,7 @@ FOptionalSize SMetaHumanCharacterEditorColorPaletteTile::GetTileSize() const
 void SMetaHumanCharacterEditorColorPalette::Construct(const FArguments& InArgs)
 {
 	DefaultColor = InArgs._PaletteDefaultColor;
-	SelectedColor = InArgs._SelectedColor.IsSet() ? InArgs._SelectedColor.Get() : DefaultColor.Get();
+	SelectedColor = InArgs._SelectedColor.IsSet() ? InArgs._SelectedColor : DefaultColor.Get();
 	PaletteRows = InArgs._PaletteRows;
 	PaletteColumns = InArgs._PaletteColumns;
 	bUseSRGBInColorBlock = InArgs._UseSRGBInColorBlock;
@@ -112,18 +125,6 @@ void SMetaHumanCharacterEditorColorPalette::Construct(const FArguments& InArgs)
 		];
 
 	MakeColorPalette();
-}
-
-void SMetaHumanCharacterEditorColorPalette::ClearSelection()
-{
-	for (const TSharedPtr<SMetaHumanCharacterEditorColorPaletteTile>& PaletteTile : PaletteTiles)
-	{
-		if (PaletteTile.IsValid())
-		{
-			constexpr bool bSelect = false;
-			PaletteTile->SetSelected(bSelect);
-		}
-	}
 }
 
 void SMetaHumanCharacterEditorColorPalette::MakeColorPalette()
@@ -147,6 +148,11 @@ void SMetaHumanCharacterEditorColorPalette::MakeColorPalette()
 			const TSharedRef<SMetaHumanCharacterEditorColorPaletteTile> Tile =
 				SNew(SMetaHumanCharacterEditorColorPaletteTile)
 				.Color(TileColor)
+				.TileIndex(TileIndex)
+				.IsSelected_Lambda([this, TileColor]
+								   {
+									   return SelectedColor.Get() == TileColor;
+								   })
 				.UseSRGBInColorBlock(bUseSRGBInColorBlock)
 				.OnTileSelected(this, &SMetaHumanCharacterEditorColorPalette::OnColorSelectionChanged);
 
@@ -162,21 +168,14 @@ void SMetaHumanCharacterEditorColorPalette::MakeColorPalette()
 					]
 				];
 
-			if (TileColor == SelectedColor)
-			{
-				Tile->SetSelected(true);
-			}
-
 			PaletteTiles.Add(Tile);
 		}	
 	}
 }
 
-void SMetaHumanCharacterEditorColorPalette::OnColorSelectionChanged(FLinearColor InColor)
+void SMetaHumanCharacterEditorColorPalette::OnColorSelectionChanged(FLinearColor InColor, int32 TileIndex)
 {
-	ClearSelection();
-
-	OnPaletteTileSelectedDelegate.ExecuteIfBound(InColor);
+	OnPaletteTileSelectedDelegate.ExecuteIfBound(InColor, TileIndex);
 }
 
 SMetaHumanCharacterEditorColorPalettePicker::~SMetaHumanCharacterEditorColorPalettePicker()
@@ -190,7 +189,10 @@ SMetaHumanCharacterEditorColorPalettePicker::~SMetaHumanCharacterEditorColorPale
 void SMetaHumanCharacterEditorColorPalettePicker::Construct(const FArguments& InArgs)
 {
 	DefaultColor = InArgs._PaletteDefaultColor;
-	SelectedColor = InArgs._SelectedColor.IsSet() ? InArgs._SelectedColor.Get() : DefaultColor.Get();
+	SelectedColor = InArgs._SelectedColor.IsBound() ? InArgs._SelectedColor : DefaultColor.Get();
+
+	NumPaletteColumns = InArgs._PaletteColumns;
+	NumPaletteRows = InArgs._PaletteRows;
 
 	Label = InArgs._PaletteLabel;
 	ULabelOverride = InArgs._ULabelOverride;
@@ -210,8 +212,8 @@ void SMetaHumanCharacterEditorColorPalettePicker::Construct(const FArguments& In
 
 	ChildSlot
 	[
-		SNew(SColorBlock)			
-		.Color_Lambda([this]() { return SelectedColor; })
+		SNew(SColorBlock)
+		.Color(SelectedColor)
 		.UseSRGB(InArgs._UseSRGBInColorBlock)
 		.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
 		.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
@@ -351,7 +353,7 @@ FReply SMetaHumanCharacterEditorColorPalettePicker::OnColorBlockClicked(const FG
 {
 	if (Window.IsValid())
 	{
-		Window->RequestDestroyWindow();
+		return FReply::Handled();
 	}
 
 	// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
@@ -424,6 +426,8 @@ FReply SMetaHumanCharacterEditorColorPalettePicker::OnColorBlockClicked(const FG
 						[
 							SAssignNew(ColorPalette,SMetaHumanCharacterEditorColorPalette)
 							.PaletteDefaultColor(DefaultColor)
+							.PaletteColumns(NumPaletteColumns)
+							.PaletteRows(NumPaletteRows)
 							.SelectedColor(SelectedColor)
 							.UseSRGBInColorBlock(bUseSRGBInColorBlock)
 							.OnPaletteTileSelected(this, &SMetaHumanCharacterEditorColorPalettePicker::OnPaletteColorSelectionChanged)
@@ -447,8 +451,8 @@ FReply SMetaHumanCharacterEditorColorPalettePicker::OnColorBlockClicked(const FG
 							.AutoHeight()
 							.Padding(8.f)
 							[
-								SNew(SColorPicker)
-								.TargetColorAttribute_Lambda([this]() { return SelectedColor; })
+								SAssignNew(CustomColorPicker, SCustomColorPicker)
+								.TargetColorAttribute(SelectedColor)
 								.UseAlpha(true)
 								.ExpandAdvancedSection(false)
 								.OnlyRefreshOnMouseUp(false)
@@ -456,7 +460,10 @@ FReply SMetaHumanCharacterEditorColorPalettePicker::OnColorBlockClicked(const FG
 								.ParentWindow(Window)
 								.sRGBOverride(bUseSRGBInColorBlock)
 								.OnColorPickerWindowClosed(this, &SMetaHumanCharacterEditorColorPalettePicker::OnWindowClosed)
-								.OnColorCommitted(this, &SMetaHumanCharacterEditorColorPalettePicker::OnPaletteColorSelectionChanged)
+								.OnColorCommitted_Lambda([this](FLinearColor NewColor)
+														 {
+															 OnPaletteColorSelectionChanged(NewColor, INDEX_NONE);
+														 })
 							]
 
 							// Custom Texture section
@@ -484,16 +491,20 @@ FReply SMetaHumanCharacterEditorColorPalettePicker::OnColorBlockClicked(const FG
 void SMetaHumanCharacterEditorColorPalettePicker::OnPalettePickerModeChanged(EColorPalettePickerMode NewMode)
 {
 	Mode = NewMode;
+
 	if (ColorPalette.IsValid() && Mode == EColorPalettePickerMode::Custom)
 	{
-		ColorPalette->ClearSelection();
+		if (CustomColorPicker.IsValid())
+		{
+			// Update the color of the custom color picker to match
+			CustomColorPicker->UpdateColor(SelectedColor.Get());
+		}
 	}
 }
 
-void SMetaHumanCharacterEditorColorPalettePicker::OnPaletteColorSelectionChanged(FLinearColor InColor)
+void SMetaHumanCharacterEditorColorPalettePicker::OnPaletteColorSelectionChanged(FLinearColor InColor, int32 TileIndex)
 {
-	SelectedColor = InColor;
-	OnPaletteColorSelectionChangedDelegate.ExecuteIfBound(InColor);
+	OnPaletteColorSelectionChangedDelegate.ExecuteIfBound(InColor, TileIndex);
 }
 
 void SMetaHumanCharacterEditorColorPalettePicker::OnTextureUVChanged(const FVector2f& InUV, bool bInIsDragging)
