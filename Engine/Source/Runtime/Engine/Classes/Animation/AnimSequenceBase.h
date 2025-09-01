@@ -288,7 +288,6 @@ public:
 	{
 		if(ShouldDataModelBeValid())
 		{
-			ValidateModel();
 			return DataModelInterface != nullptr;
 		}
 
