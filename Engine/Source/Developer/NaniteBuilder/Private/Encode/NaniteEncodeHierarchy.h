@@ -20,4 +20,6 @@ void BuildHierarchies(
 	uint32 NumMeshes
 );
 
+void CalculateFinalPageHierarchyDepth(const FResources& Resources, TArray<FPage>& Pages);
+
 }

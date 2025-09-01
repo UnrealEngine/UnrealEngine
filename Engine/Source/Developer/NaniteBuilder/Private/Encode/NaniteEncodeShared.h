@@ -105,13 +105,14 @@ struct FPageStreams
 
 struct FPage
 {
-	uint32	PartsStartIndex = 0;
-	uint32	PartsNum = 0;
-	uint32	NumClusters = 0;
-	uint32	MaxHierarchyDepth = 0;
-	uint32	MaxClusterBoneInfluences = 0;
-	uint32	MaxVoxelBoneInfluences = 0;
-	bool	bRelativeEncoding = false;
+	uint32	PartsStartIndex				= 0;
+	uint32	PartsNum					= 0;
+	uint32	NumClusters					= 0;
+	uint32	MaxHierarchyPartDepth		= 0;	// Max depth of referenced parts
+	uint32	MaxHierarchyDepth			= 0;	// Depth to guarantee next level can also be reached
+	uint32	MaxClusterBoneInfluences	= 0;
+	uint32	MaxVoxelBoneInfluences		= 0;
+	bool	bRelativeEncoding			= false;
 
 	FPageSections	GpuSizes;
 };

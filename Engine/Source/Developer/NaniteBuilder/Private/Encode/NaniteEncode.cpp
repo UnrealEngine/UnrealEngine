@@ -1270,6 +1270,11 @@ void Encode(
 	}
 
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::CalculateFinalPageHierarchyDepth);
+		CalculateFinalPageHierarchyDepth(Resources, Pages);
+	}
+
+	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::WritePages);
 		WritePages(Resources, Pages, ClusterDAG, GroupParts, EncodingInfos, PageFixups, ClusterDAG.bHasSkinning, OutTotalGPUSize);
 	}

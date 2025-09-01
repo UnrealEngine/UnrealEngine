@@ -7,6 +7,8 @@
 #include "ClusterDAG.h"
 #include "NaniteEncodeShared.h"
 
+#define BVH_BUILD_WRITE_GRAPHVIZ	0
+
 namespace Nanite
 {
 
@@ -37,38 +39,67 @@ struct FHierarchyNode
 	uint32		AssemblyTransformIndex[NANITE_MAX_BVH_NODE_FANOUT];
 };
 
-#define BVH_BUILD_WRITE_GRAPHVIZ	0
-
-#if BVH_BUILD_WRITE_GRAPHVIZ
-static void WriteDotGraph(const TArray<FIntermediateNode>& Nodes)
+static void WriteDotGraph(const TArray<FHierarchyNode>& Nodes)
 {
+	auto IsEnabled = [](const FHierarchyNode& Node, uint32 ChildIndex) -> bool
+		{
+			return Node.NumChildren[ChildIndex] != 0u;
+		};
+
+	auto IsLeaf = [](const FHierarchyNode& Node, uint32 ChildIndex) -> bool
+		{
+			return Node.ClusterGroupPartIndex[ChildIndex] != MAX_uint32;
+		};
+
 	FGenericPlatformMisc::LowLevelOutputDebugString(TEXT("digraph {\n"));
-	
+	FGenericPlatformMisc::LowLevelOutputDebugString(TEXT("node[shape = record]\n"));
+
+	TSet<uint32> ReferencedNodes;
+
 	const uint32 NumNodes = Nodes.Num();
 	for (uint32 NodeIndex = 0; NodeIndex < NumNodes; NodeIndex++)
 	{
-		const FIntermediateNode& Node = Nodes[NodeIndex];
-		if (!Node.bLeaf)
+		const FHierarchyNode& Node = Nodes[NodeIndex];
+
+		for (uint32 ChildIndex = 0; ChildIndex < NANITE_MAX_BVH_NODE_FANOUT; ChildIndex++)
 		{
-			uint32 NumLeaves = 0;
-			for (uint32 ChildIndex : Node.Children)
+			if (IsEnabled(Node, ChildIndex) && !IsLeaf(Node, ChildIndex))
 			{
-				if(Nodes[ChildIndex].bLeaf)
-				{
-					NumLeaves++;
-				}
-				else
-				{
-					FGenericPlatformMisc::LowLevelOutputDebugStringf(TEXT("\tn%d -> n%d;\n"), NodeIndex, ChildIndex);
-				}
+				const uint32 ChildNodeIndex = Node.ChildrenStartIndex[ChildIndex];
+
+				FGenericPlatformMisc::LowLevelOutputDebugStringf(TEXT("n%d->n%d\n"), NodeIndex, ChildNodeIndex);
+				ReferencedNodes.Add(NodeIndex);
+				ReferencedNodes.Add(ChildNodeIndex);
 			}
-			FGenericPlatformMisc::LowLevelOutputDebugStringf(TEXT("\tn%d [label=\"%d, %d\"];\n"), NodeIndex, Node.Children.Num(), NumLeaves);
 		}
 	}
-	FGenericPlatformMisc::LowLevelOutputDebugString(TEXT("}\n"));
-}
-#endif
 
+	for (uint32 NodeIndex : ReferencedNodes)
+	{
+		const FHierarchyNode& Node = Nodes[NodeIndex];
+
+		FString Str = FString::Printf(TEXT("n%d [label=\""), NodeIndex);
+		for (uint32 ChildIndex = 0; ChildIndex < NANITE_MAX_BVH_NODE_FANOUT; ChildIndex++)
+		{
+			if (IsEnabled(Node, ChildIndex))
+			{
+				if (ChildIndex != 0)
+					Str += TEXT("|");
+				
+				Str += FString::Printf(TEXT("{%.2f|<f%d>%.2f}"),
+					Node.MaxParentLODErrors[ChildIndex],
+					ChildIndex,
+					Node.LODBounds[ChildIndex].W
+				);
+			}
+		}
+		Str += TEXT("\"]\n");
+		FGenericPlatformMisc::LowLevelOutputDebugStringf(*Str);
+	}
+
+
+	FGenericPlatformMisc::LowLevelOutputDebugString(TEXT("\n}\n"));
+}
 
 static uint32 BuildHierarchyRecursive(
 	TArray<FHierarchyNode>& HierarchyNodes,
@@ -390,8 +421,7 @@ static uint32 BuildHierarchyLODRoots(TArray<FIntermediateNode>& Nodes, TArrayVie
 	}
 }
 
-// Update worst-case hierarchy depths for pages. These are used to determine how many node culling passes are needed at runtime.
-static void UpdatePageHierarchyDepths(TArray<FPage>& Pages, const TArray<FClusterGroupPart>& Parts, const TArray<FHierarchyNode>& HierarchyNodes, uint32 NodeIndex, uint32 Depth)
+static void CalculatePageHierarchyPartDepths(TArray<FPage>& Pages, const TArray<FClusterGroupPart>& Parts, const TArray<FHierarchyNode>& HierarchyNodes, uint32 NodeIndex, uint32 Depth)
 {
 	const FHierarchyNode& Node = HierarchyNodes[NodeIndex];
 
@@ -403,14 +433,53 @@ static void UpdatePageHierarchyDepths(TArray<FPage>& Pages, const TArray<FCluste
 			{
 				// Leaf node
 				const FClusterGroupPart& Part = Parts[Node.ClusterGroupPartIndex[i]];
-				uint32& MaxDepth = Pages[Part.PageIndex].MaxHierarchyDepth;
+				uint32& MaxDepth = Pages[Part.PageIndex].MaxHierarchyPartDepth;
 				MaxDepth = FMath::Max(MaxDepth, Depth);
 				check(MaxDepth <= NANITE_MAX_CLUSTER_HIERARCHY_DEPTH);
 			}
 			else
 			{
-				UpdatePageHierarchyDepths(Pages, Parts, HierarchyNodes, Node.ChildrenStartIndex[i], Depth + 1);
+				CalculatePageHierarchyPartDepths(Pages, Parts, HierarchyNodes, Node.ChildrenStartIndex[i], Depth + 1);
 			}
+		}
+	}
+}
+
+// Update worst-case hierarchy depths for pages.
+// These are used to determine how many node culling passes are needed at runtime.
+void CalculateFinalPageHierarchyDepth(const FResources& Resources, TArray<FPage>& Pages)
+{
+	// Calculate final MaxHierarchyDepth based hierarchy depth of the parts.
+
+	// Make sure all pages are reachable from at least one of its dependencies,
+	// otherwise we can potentially get into a situation where streaming can't progress any further.
+	for (uint32 PageIndex = 0; PageIndex < (uint32)Pages.Num(); PageIndex++)
+	{
+		Pages[PageIndex].MaxHierarchyDepth = FMath::Max(Pages[PageIndex].MaxHierarchyDepth, Pages[PageIndex].MaxHierarchyPartDepth);
+
+		const FPageStreamingState& PageStreamingState = Resources.PageStreamingStates[PageIndex];
+
+		// Determine max hierarchy depth of dependencies
+		uint32 DependencyMaxDepth = 0;
+		uint32 DependencyMaxDepthIndex = MAX_uint32;
+		for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
+		{
+			const uint32 DependencyPageIndex = Resources.PageDependencies[PageStreamingState.DependenciesStart + i];
+			check(DependencyPageIndex < PageIndex);
+
+			const uint32 DependencyPageDepth = Pages[DependencyPageIndex].MaxHierarchyDepth;
+			if (DependencyPageDepth > DependencyMaxDepth)
+			{
+				DependencyMaxDepth = DependencyPageDepth;
+				DependencyMaxDepthIndex = i;
+			}
+		}
+
+		// If page parts can't be reached, increase the depth of the dependency that already has the highest depth	
+		if (DependencyMaxDepthIndex != MAX_uint32 && DependencyMaxDepth < Pages[PageIndex].MaxHierarchyPartDepth)
+		{
+			const uint32 DependencyPageIndex = Resources.PageDependencies[PageStreamingState.DependenciesStart + DependencyMaxDepthIndex];
+			Pages[DependencyPageIndex].MaxHierarchyDepth = Pages[PageIndex].MaxHierarchyPartDepth;
 		}
 	}
 }
@@ -663,15 +732,15 @@ void BuildHierarchies(
 	{
 		const uint32 RootIndex = BuildHierarchy(Nodes, ClusterDAG, Parts, AssemblyRoots, RootMeshGroupParts[MeshIndex], false);
 
-#if BVH_BUILD_WRITE_GRAPHVIZ
-		WriteDotGraph(Nodes);
-#endif
-
 		TArray<FHierarchyNode> HierarchyNodes;
 		bool bIsInstanceDependent;
 		BuildHierarchyRecursive(HierarchyNodes, Nodes, ClusterDAG, Parts, MAX_uint32, RootIndex, bIsInstanceDependent);
 
-		UpdatePageHierarchyDepths(Pages, Parts, HierarchyNodes, 0, 0);
+		CalculatePageHierarchyPartDepths(Pages, Parts, HierarchyNodes, 0, 0);
+
+	#if BVH_BUILD_WRITE_GRAPHVIZ
+		WriteDotGraph(HierarchyNodes);
+	#endif
 
 		// Convert hierarchy to packed format
 		const uint32 NumHierarchyNodes = HierarchyNodes.Num();
