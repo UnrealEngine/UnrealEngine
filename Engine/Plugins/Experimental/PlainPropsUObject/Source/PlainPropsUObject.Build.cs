@@ -15,17 +15,8 @@ public class PlainPropsUObject : ModuleRules
 				"Core",
 				"CoreUObject",
 				"CorePreciseFP",
-				"Engine",
+				"JsonUtilities", 	// for FJsonObjectConverter::UStructToJsonObjectString
 				"PlainProps"
 		});
-
-		if (Target.bBuildEditor == true)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"JsonUtilities", 	// for FJsonObjectConverter::UStructToJsonObjectString
-				}
-			);
-		}
 	}
 }
