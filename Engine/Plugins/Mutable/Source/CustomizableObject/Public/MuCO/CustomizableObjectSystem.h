@@ -8,8 +8,6 @@
 #include "Engine/StreamableManager.h"
 #include "AssetRegistry/AssetData.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuR/Parameters.h"
-#include "MuR/Types.h"
 
 #include "CustomizableObjectSystem.generated.h"
 
