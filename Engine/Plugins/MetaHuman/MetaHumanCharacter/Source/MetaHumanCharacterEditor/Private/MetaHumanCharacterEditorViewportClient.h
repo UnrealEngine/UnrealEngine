@@ -27,6 +27,7 @@ public:
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
 	virtual bool ShouldOrbitCamera() const override;
 	virtual void Draw(FViewport* InViewport, FCanvas* InCanvas) override;
+	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void MouseMove(FViewport* InViewport, int32 X, int32 Y) override;
 	virtual void CapturedMouseMove(FViewport* InViewport, int32 X, int32 Y) override;
 	virtual void ProcessAccumulatedPointerInput(FViewport* InViewport) override;
@@ -45,6 +46,18 @@ public:
 
 	void ClearShortcuts();
 	void SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts);
+
+	void ShowFaceBonesOnCharacter(const bool InDrawFaceBones);
+	
+	void ShowBodyBonesOnCharacter(const bool InDrawBodyBones);
+
+	void DrawDebugBones(const USkeletalMeshComponent* MetaHumanSkeletalMeshComponent, bool bIsFaceComponent, FPrimitiveDrawInterface* PDI);
+
+	void ShowFaceNormalsOnCharacter(const bool InShowFaceNormals);
+	void ShowBodyNormalsOnCharacter(const bool InShowBodyNormals);
+
+	void ShowFaceTangentsOnCharacter(const bool InShowFaceTangents);
+	void ShowBodyTangentsOnCharacter(const bool InShowBodyTangents);
 
 private:
 
@@ -72,6 +85,12 @@ private:
 	/** Stores the last camera yaw value, used to rotate the light rig with the camera */
 	float LastCameraYaw = 0.0f;
 
+	/** Flag for showing Face bones in Draw function*/
+	bool bDrawFaceBones = false;
+
+	/** Flag for showing Body bones in Draw function*/
+	bool bDrawBodyBones = false;
+
 	/** Camera framing for auto framing mode. */
 	EMetaHumanCharacterCameraFrame AutoSelectedFrame;
 
@@ -87,4 +106,13 @@ private:
 	/** Previous mouse position */
 	TOptional<FInt32Point> PreviousMousePosition;
 	TOptional<FInt32Point> NextMousePosition;
+
+	/** Bone drawing information*/
+	TArray<FTransform> FaceBonesWorldTransforms;
+	TArray<FTransform> BodyBonesWorldTransforms;
+
+	TArray<FLinearColor> FaceBoneColors;
+	TArray<FLinearColor> BodyBoneColors;
+
+	TArray<TRefCountPtr<HHitProxy>> HitProxies;
 };

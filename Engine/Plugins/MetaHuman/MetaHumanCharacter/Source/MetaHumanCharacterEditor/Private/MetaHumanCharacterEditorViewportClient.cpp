@@ -16,7 +16,10 @@
 #include "Components/LightComponent.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "SkeletalDebugRendering.h"
+#include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
+#include "Animation/DebugSkelMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
 
@@ -74,6 +77,15 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 					SetTransmissionForAllLights(bShouldLightTransmissionBeEnabled);
 				}
 			});
+
+	// Bone drawing info initizalization
+	const USkeletalMeshComponent* MetaHumanSkeletalMeshFaceComponent = WeakCharacterActor.Get()->GetFaceComponent();
+	const USkeletalMeshComponent* MetaHumanSkeletalMeshBodyComponent = WeakCharacterActor.Get()->GetBodyComponent();
+
+	FaceBonesWorldTransforms.AddUninitialized(MetaHumanSkeletalMeshFaceComponent->GetNumComponentSpaceTransforms());
+	BodyBonesWorldTransforms.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
+	FaceBoneColors.AddUninitialized(MetaHumanSkeletalMeshFaceComponent->GetNumComponentSpaceTransforms());
+	BodyBoneColors.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
 }
 
 void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
@@ -548,7 +560,32 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			InCanvas->DrawItem(OptionalContentTextItem);
 			InCanvas->DrawItem(OptionalContentContextTextItem);
 		}
+	}	
+}
+
+void FMetaHumanCharacterViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
+{
+	FEditorViewportClient::Draw(View, PDI);
+
+	if (bDrawFaceBones)
+	{
+		if (WeakCharacterActor.Get())
+		{
+			if (WeakCharacterActor.Get())
+			{
+				DrawDebugBones(WeakCharacterActor.Get()->GetFaceComponent(), /*bIsFace*/ true, PDI);
+			}
+		}
 	}
+
+	if (bDrawBodyBones)
+	{
+		if (WeakCharacterActor.Get())
+		{
+			DrawDebugBones(WeakCharacterActor.Get()->GetBodyComponent(), /*bIsFace*/ false, PDI);
+		}
+	}
+
 }
 
 void FMetaHumanCharacterViewportClient::ClearShortcuts()
@@ -559,6 +596,107 @@ void FMetaHumanCharacterViewportClient::ClearShortcuts()
 void FMetaHumanCharacterViewportClient::SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts)
 {
 	Shortcuts = InShortcuts;
+}
+
+void FMetaHumanCharacterViewportClient::ShowFaceBonesOnCharacter(const bool InDrawFaceBones)
+{
+	bDrawFaceBones = InDrawFaceBones;
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::ShowBodyBonesOnCharacter(const bool InDrawBodyBones)
+{
+	bDrawBodyBones = InDrawBodyBones;
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshComponent* MetaHumanSkeletalMeshComponent, bool bIsFaceComponent, FPrimitiveDrawInterface* PDI)
+{
+	FSkelDebugDrawConfig DrawConfig;
+	DrawConfig.BoneDrawMode = EBoneDrawMode::All;
+	DrawConfig.BoneDrawSize = 1.0f;
+	DrawConfig.bForceDraw = true;
+	DrawConfig.bAddHitProxy = false;
+	DrawConfig.bUseMultiColorAsDefaultColor = true;
+	DrawConfig.DefaultBoneColor = FLinearColor::Green;
+	DrawConfig.AffectedBoneColor = FLinearColor::Red;
+	DrawConfig.SelectedBoneColor = FLinearColor::Blue;
+	DrawConfig.ParentOfSelectedBoneColor = FLinearColor::Black;
+
+	TArray<int32> SelectedBones;
+
+	if(bIsFaceComponent)
+	{
+		const TArray<FTransform>& FaceSpaceTransforms = MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms();
+
+		const TArray<FBoneIndexType>& DrawFaceBoneIndices = MetaHumanSkeletalMeshComponent->RequiredBones;
+		for (int32 Index = 0; Index < DrawFaceBoneIndices.Num(); ++Index)
+		{
+			const int32 BoneIndex = DrawFaceBoneIndices[Index];
+			FaceBonesWorldTransforms[BoneIndex] = FaceSpaceTransforms[BoneIndex] * MetaHumanSkeletalMeshComponent->GetComponentTransform();
+			FaceBoneColors[BoneIndex] = SkeletalDebugRendering::GetSemiRandomColorForBone(Index);
+		}
+
+		SkeletalDebugRendering::DrawBones(
+			PDI,
+			MetaHumanSkeletalMeshComponent->GetComponentLocation(),
+			MetaHumanSkeletalMeshComponent->RequiredBones,
+			MetaHumanSkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton(),
+			FaceBonesWorldTransforms,
+			SelectedBones,
+			FaceBoneColors,
+			HitProxies,
+			DrawConfig
+		);
+	}
+	else
+	{
+		const TArray<FTransform>& BodySpaceTransforms = MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms();
+
+		const TArray<FBoneIndexType>& DrawBodyBoneIndices = MetaHumanSkeletalMeshComponent->RequiredBones;
+		for (int32 Index = 0; Index < DrawBodyBoneIndices.Num(); ++Index)
+		{
+			const int32 BoneIndex = DrawBodyBoneIndices[Index];
+			BodyBonesWorldTransforms[BoneIndex] = BodySpaceTransforms[BoneIndex] * MetaHumanSkeletalMeshComponent->GetComponentTransform();
+			BodyBoneColors[BoneIndex] = SkeletalDebugRendering::GetSemiRandomColorForBone(Index);
+		}
+
+		SkeletalDebugRendering::DrawBones(
+			PDI,
+			MetaHumanSkeletalMeshComponent->GetComponentLocation(),
+			MetaHumanSkeletalMeshComponent->RequiredBones,
+			MetaHumanSkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton(),
+			BodyBonesWorldTransforms,
+			SelectedBones,
+			BodyBoneColors,
+			HitProxies,
+			DrawConfig
+		);
+	}
+}
+
+void FMetaHumanCharacterViewportClient::ShowFaceNormalsOnCharacter(const bool InShowFaceNormals)
+{
+	WeakCharacterActor.Get()->SetShowNormalsOnFace(InShowFaceNormals);
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::ShowBodyNormalsOnCharacter(const bool InShowBodyNormals)
+{
+	WeakCharacterActor.Get()->SetShowNormalsOnBody(InShowBodyNormals);
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::ShowFaceTangentsOnCharacter(const bool InShowFaceTangents)
+{
+	WeakCharacterActor.Get()->SetShowTangentsOnFace(InShowFaceTangents);
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::ShowBodyTangentsOnCharacter(const bool InShowBodyTangents)
+{
+	WeakCharacterActor.Get()->SetShowTangentsOnBody(InShowBodyTangents);
+	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)
