@@ -706,7 +706,7 @@ namespace UnrealGameSync
 			AddDepotConfigPaths_PlatformFolders(basePath + "/Restricted/*" + relativePath, fileName, searchPaths);
 		}
 
-		public static List<string> GetDepotConfigPaths(string enginePath, string projectPath)
+		public static List<string> GetDepotConfigPaths(string enginePath, string projectPath, string branchClientPath)
 		{
 			List<string> searchPaths = new List<string>();
 			AddDepotConfigPaths_PlatformExtensions(enginePath, "/Programs/UnrealGameSync", "UnrealGameSync.ini", searchPaths);
@@ -717,10 +717,16 @@ namespace UnrealGameSync
 			}
 			else if (projectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
-				string parentFolder = projectPath.Substring(0, projectPath.LastIndexOf('/'));
-				parentFolder = parentFolder.Substring(0, parentFolder.LastIndexOf('/'));
+				// We currently assume that UEFN projects never have their UGS build folder in the same directory as the UEFN project
+				string searchFolder = projectPath.Substring(0, projectPath.LastIndexOf('/'));
 
-				AddDepotConfigPaths_PlatformExtensions(parentFolder, "/Build", "UnrealGameSync.ini", searchPaths);
+				while (searchFolder.EndsWith("uefnprojects", StringComparison.OrdinalIgnoreCase) == false && 
+					searchFolder.Equals(branchClientPath, StringComparison.OrdinalIgnoreCase) == false)
+				{
+					searchFolder = searchFolder.Substring(0, searchFolder.LastIndexOf('/'));
+
+					AddDepotConfigPaths_PlatformExtensions(searchFolder, "/Build", "UnrealGameSync.ini", searchPaths);
+				}
 			}
 			else
 			{
