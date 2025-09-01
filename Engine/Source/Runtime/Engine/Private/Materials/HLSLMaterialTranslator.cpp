@@ -1505,18 +1505,19 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			}
 			else if (MaterialShadingModels.HasShadingModel(MSM_Eye))
 			{
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
 				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Eye;
 			}
 			else if (MaterialShadingModels.HasShadingModel(MSM_Hair))
 			{
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
 				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Hair;
 			}
 
 			if (MaterialShadingModels.HasAnyShadingModel({ MSM_Subsurface,MSM_SubsurfaceProfile,MSM_TwoSidedFoliage,MSM_Eye,MSM_PreintegratedSkin }))
 			{
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
+				// Override complexity only if this is Simple or Single
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = FMath::Max(uint8(SUBSTRATE_MATERIAL_TYPE_SINGLE), MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType);
 				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::SSS;
 			}
 		}
