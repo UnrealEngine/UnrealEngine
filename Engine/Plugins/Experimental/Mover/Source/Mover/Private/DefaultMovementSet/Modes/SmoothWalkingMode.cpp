@@ -21,8 +21,8 @@ void USmoothWalkingMode::SimulationTick_Implementation(const FSimulationTickPara
 	}
 }
 
-void USmoothWalkingMode::GenerateWalkMove(const FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	const FQuat& DesiredFacing, FVector& InOutVelocity, FQuat& InOutFacing) const
+void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+	const FQuat& DesiredFacing, FVector& InOutVelocity, FQuat& InOutFacing) 
 {
 	if (DeltaSeconds <= FLT_EPSILON)
 	{
@@ -35,11 +35,9 @@ void USmoothWalkingMode::GenerateWalkMove(const FMoverTickStartData& StartState,
 		return;
 	}
 
-	FMoverTickStartData* MutableStartData = const_cast<FMoverTickStartData*>(&StartState);
-	
 	// Find or add a FSmoothWalkingState to the SyncState
 	bool bSmoothWalkingStateAdded = false;
-	FSmoothWalkingState& SpringState = MutableStartData->SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>(bSmoothWalkingStateAdded);
+	FSmoothWalkingState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>(bSmoothWalkingStateAdded);
 
 	// If the state was not there already we need to initialize some of the intermediate state to whatever we have as the current state to avoid 
 	// a discontinuity. Unfortunately there is no way currently to initialize the angular velocities or accelerations right now as these are not 

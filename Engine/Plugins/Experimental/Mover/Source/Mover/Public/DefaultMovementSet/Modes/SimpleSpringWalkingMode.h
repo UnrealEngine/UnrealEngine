@@ -19,8 +19,8 @@ class USimpleSpringWalkingMode : public USimpleWalkingMode
 
 public:
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-	UE_API virtual void GenerateWalkMove(const FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-									 const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing) const override;
+	UE_API virtual void GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+									 const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing) override;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Spring Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "s"))

@@ -21,8 +21,13 @@ public:
 	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	// Override this to make a simple walking mode
-	UE_API virtual void GenerateWalkMove(const FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	                                     const FQuat& DesiredFacing, FVector& InOutVelocity, FQuat& InOutFacing) const;
+	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Simple Walk Move"))
+	UE_API void GenerateWalkMove(UPARAM(ref) FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+	                                     const FQuat& DesiredFacing,UPARAM(ref)  FVector& InOutVelocity, UPARAM(ref) FQuat& InOutFacing);
+
+	// If this value is greater or equal to 0, this will override the max speed read from the common legacy shared walk settings
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", meta = (ForceUnits = "cm/s"))
+	float MaxSpeedOverride = -1.0f;
 };
 
 #undef UE_API
