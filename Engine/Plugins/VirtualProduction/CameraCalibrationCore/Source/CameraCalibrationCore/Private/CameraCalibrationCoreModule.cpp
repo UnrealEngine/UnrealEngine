@@ -13,6 +13,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Models/AnamorphicLensModel.h"
+#include "Models/BrownConradyUDLensModel.h"
 #include "Models/SphericalLensModel.h"
 #include "Modules/ModuleManager.h"
 #include "ShaderCore.h"
@@ -121,6 +122,7 @@ void FCameraCalibrationCoreModule::RegisterDistortionModels()
 		UCameraCalibrationSubsystem* SubSystem = GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>();
 		SubSystem->RegisterDistortionModel(USphericalLensModel::StaticClass());
 		SubSystem->RegisterDistortionModel(UAnamorphicLensModel::StaticClass());
+		SubSystem->RegisterDistortionModel(UBrownConradyUDLensModel::StaticClass());
 	};
 
 	if (FApp::CanEverRender())
@@ -145,6 +147,7 @@ void FCameraCalibrationCoreModule::UnregisterDistortionModels()
 		{
 			SubSystem->UnregisterDistortionModel(USphericalLensModel::StaticClass());
 			SubSystem->UnregisterDistortionModel(UAnamorphicLensModel::StaticClass());
+			SubSystem->UnregisterDistortionModel(UBrownConradyUDLensModel::StaticClass());
 		}
 	}
 }
