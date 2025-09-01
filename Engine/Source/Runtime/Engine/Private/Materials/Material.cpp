@@ -7874,6 +7874,8 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 			Active = bUsesShadingModelFromMaterialExpression;
 			break;
 		case MP_SurfaceThickness:
+			Active = false; // Only shown when material is Shown as Substrate (e.g., with FrontMaterial connected)
+			break;
 		case MP_FrontMaterial:
 			{
 				Active = bSubstrateHiddenConversion;
