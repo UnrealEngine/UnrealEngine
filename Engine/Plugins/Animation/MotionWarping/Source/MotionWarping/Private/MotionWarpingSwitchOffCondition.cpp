@@ -37,6 +37,23 @@ FVector UMotionWarpingSwitchOffCondition::GetTargetLocation() const
 	return TargetActor->GetActorLocation();
 }
 
+FRotator UMotionWarpingSwitchOffCondition::GetTargetRotation() const
+{
+	if (bUseWarpTargetAsTargetLocation)
+	{
+		if (MotionWarpingTarget)
+		{
+			return MotionWarpingTarget->Rotator();
+		}
+
+		UE_LOG(LogMotionWarping, Warning, TEXT("Switch off condition is set to use warp target as target rotation, "
+			"however warp target appears to be null. Make sure warp target is correctly passed, "
+			"otherwise switch off condition will use target actor rotation."))
+	}
+
+	return TargetActor->GetActorRotation();
+}
+
 void UMotionWarpingSwitchOffCondition::SetWarpTargetForDestination(const FMotionWarpingTarget* InMotionWarpingTarget)
 {
 	MotionWarpingTarget = InMotionWarpingTarget;
