@@ -55,8 +55,7 @@ FLumenCardBasePassOutput LumenCardBasePass(FPixelMaterialInputs PixelMaterialInp
 
 
 		// Extract averaged DiffuseAlbedo / SpecularColor
-		SUBSTRATE_UNROLL_N(SUBSTRATE_CLAMPED_CLOSURE_COUNT)
-		for (int BSDFIdx = 0; BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount; ++BSDFIdx)
+		Substrate_for_unroll(int BSDFIdx = 0, BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount, ++BSDFIdx)
 		{
 			#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 			if (SubstrateIsBSDFVisible(CurrentBSDF))

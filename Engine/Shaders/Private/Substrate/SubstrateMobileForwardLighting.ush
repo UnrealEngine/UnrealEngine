@@ -91,12 +91,7 @@ float3 SubstrateMobileForwardLighting(
 		// Forward lighting
 		//
 		// 
-		#if SUBSTRATE_FORCE_SINGLE_BSDF
-		int BSDFIdx = 0;
-		#else
-		SUBSTRATE_UNROLL_N(SUBSTRATE_CLAMPED_CLOSURE_COUNT)
-		for (int BSDFIdx = 0; BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount; ++BSDFIdx)
-		#endif
+		Substrate_for_unroll(int BSDFIdx = 0, BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount, ++BSDFIdx)
 		{
 		#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 
