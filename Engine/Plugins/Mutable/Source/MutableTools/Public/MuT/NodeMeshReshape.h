@@ -10,7 +10,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Node that morphs a base mesh with one or two weighted targets from a sequence. */

@@ -7,7 +7,7 @@
 
 #include "MuR/OpMeshRemove.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
     inline void MeshExtractFromVertices( const FMesh* Source,
                                          FMesh* Result,

@@ -81,7 +81,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		}
 	
 		// Load the resource
-		UObject* FoundObject = MutablePrivate::LoadObject(FSoftObjectPath(CustomizableObjectInstanceAssetPath));
+		UObject* FoundObject = UE::Mutable::Private::LoadObject(FSoftObjectPath(CustomizableObjectInstanceAssetPath));
 		if (!FoundObject)
 		{
 			UE_LOG(LogMutable,Error,TEXT("Failed to retrieve UObject from path %s"),*CustomizableObjectInstanceAssetPath);

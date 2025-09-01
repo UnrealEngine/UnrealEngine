@@ -27,7 +27,7 @@ static FAutoConsoleVariableRef CVarEnableVectorImplementationForSmallResizes (
 
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	/** */
 	template< int32 NC >
@@ -699,7 +699,7 @@ namespace mu
 		default:
 			// Case not implemented
 			check(false);
-			//mu::Halt();
+			//UE::Mutable::Private::Halt();
 		}
 
 	}
@@ -1151,8 +1151,8 @@ namespace
 			BaseSize.X >= DestSize.X && BaseSize.Y >= DestSize.Y && 
 			BaseSize.X < DestSize.X*2 && BaseSize.Y < DestSize.Y*2; 
 
-		const bool bIsUncompressedFormat = !mu::IsCompressedFormat(InBase->GetFormat());  
-		const bool bIsBlockCompressedFormat = mu::IsBlockCompressedFormat(InBase->GetFormat());
+		const bool bIsUncompressedFormat = !UE::Mutable::Private::IsCompressedFormat(InBase->GetFormat());  
+		const bool bIsBlockCompressedFormat = UE::Mutable::Private::IsBlockCompressedFormat(InBase->GetFormat());
 
 		if (bIsDownSizeByLessThanTwo && (bIsUncompressedFormat || bIsBlockCompressedFormat) && bEnableImageResizeMemoryOptimizations)
 		{

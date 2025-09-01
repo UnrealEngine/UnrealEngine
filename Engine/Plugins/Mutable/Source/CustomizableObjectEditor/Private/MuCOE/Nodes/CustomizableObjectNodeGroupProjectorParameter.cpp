@@ -87,7 +87,7 @@ TArray<FGroupProjectorParameterImage> UCustomizableObjectNodeGroupProjectorParam
 		uint8* RowData = RowIt.Value();
 		FString PropertyValue(TEXT(""));
 		PropertyTexturePath->ExportText_InContainer(0, PropertyValue, RowData, RowData, nullptr, PPF_None);
-		UTexture2D* Texture = MutablePrivate::LoadObject<UTexture2D>(nullptr, *PropertyValue);
+		UTexture2D* Texture = UE::Mutable::Private::LoadObject<UTexture2D>(nullptr, *PropertyValue);
 
 		if (Texture == nullptr)
 		{

@@ -10,7 +10,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Select different component subgraphs based on active tags. */
@@ -49,6 +49,6 @@ namespace mu
 	};
 
 
-} // namespace mu
+} // namespace UE::Mutable::Private
 
 #undef UE_API

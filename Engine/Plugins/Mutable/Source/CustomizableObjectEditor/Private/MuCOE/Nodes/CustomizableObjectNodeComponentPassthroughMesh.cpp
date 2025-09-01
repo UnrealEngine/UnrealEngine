@@ -91,7 +91,7 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 	}
 	
 	// Support SkeletalMeshes only, for now.
-	USkeletalMesh* StrongSkeletalMesh = MutablePrivate::LoadObject<USkeletalMesh>(SkeletalMesh);
+	USkeletalMesh* StrongSkeletalMesh = UE::Mutable::Private::LoadObject<USkeletalMesh>(SkeletalMesh);
 	if (!StrongSkeletalMesh)
 	{
 		return;
@@ -161,7 +161,7 @@ void UCustomizableObjectNodeComponentPassthroughMesh::GetPinSection(const UEdGra
 
 UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterialFor(const UEdGraphPin* Pin) const
 {
-	USkeletalMesh* StrongSkeletalMesh = MutablePrivate::LoadObject<USkeletalMesh>(SkeletalMesh);
+	USkeletalMesh* StrongSkeletalMesh = UE::Mutable::Private::LoadObject<USkeletalMesh>(SkeletalMesh);
 	if (StrongSkeletalMesh)
 	{
 		if (FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterialFor(*Pin))
@@ -203,7 +203,7 @@ UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterial
 
 FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalMaterialFor(const int32 LODIndex, const int32 SectionIndex, const FSkeletalMeshModel* ImportedModel) const
 {
-	USkeletalMesh* StrongSkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(SkeletalMesh));
+	USkeletalMesh* StrongSkeletalMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SkeletalMesh));
 	if (!StrongSkeletalMesh)
 	{
 		return nullptr;

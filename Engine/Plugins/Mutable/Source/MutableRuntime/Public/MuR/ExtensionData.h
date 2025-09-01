@@ -9,7 +9,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	/** ExtensionData represents data types that Mutable doesn't support natively.
 	* Extensions can provide data, and functionality to operate on that data, without Mutable

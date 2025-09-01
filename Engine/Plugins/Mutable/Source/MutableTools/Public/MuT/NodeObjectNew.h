@@ -14,7 +14,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//! Node that creates a new object by setting its levels-of-detail and its children.

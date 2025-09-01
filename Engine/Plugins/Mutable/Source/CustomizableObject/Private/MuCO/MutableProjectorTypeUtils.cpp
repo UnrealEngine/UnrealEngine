@@ -5,21 +5,21 @@
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuR/Parameters.h"
 
-ECustomizableObjectProjectorType ProjectorUtils::GetEquivalentProjectorType (mu::EProjectorType ProjectorType)
+ECustomizableObjectProjectorType ProjectorUtils::GetEquivalentProjectorType (UE::Mutable::Private::EProjectorType ProjectorType)
 {
 	// Translate projector type from Mutable Core enum type to CO enum type
 	switch (ProjectorType)
 	{
-	case mu::EProjectorType::Planar:
+	case UE::Mutable::Private::EProjectorType::Planar:
 		return ECustomizableObjectProjectorType::Planar;
 		
-	case mu::EProjectorType::Cylindrical:
+	case UE::Mutable::Private::EProjectorType::Cylindrical:
 		return ECustomizableObjectProjectorType::Cylindrical;
 		
-	case mu::EProjectorType::Wrapping:
+	case UE::Mutable::Private::EProjectorType::Wrapping:
 		return ECustomizableObjectProjectorType::Wrapping;
 		
-	case mu::EProjectorType::Count:
+	case UE::Mutable::Private::EProjectorType::Count:
 	default:
 		checkNoEntry();
 		return ECustomizableObjectProjectorType::Planar;
@@ -27,21 +27,21 @@ ECustomizableObjectProjectorType ProjectorUtils::GetEquivalentProjectorType (mu:
 }
 
 
-mu::EProjectorType ProjectorUtils::GetEquivalentProjectorType (ECustomizableObjectProjectorType ProjectorType)
+UE::Mutable::Private::EProjectorType ProjectorUtils::GetEquivalentProjectorType (ECustomizableObjectProjectorType ProjectorType)
 {
-	if (GetEquivalentProjectorType(mu::EProjectorType::Planar) == ProjectorType)
+	if (GetEquivalentProjectorType(UE::Mutable::Private::EProjectorType::Planar) == ProjectorType)
 	{
-		return mu::EProjectorType::Planar;
+		return UE::Mutable::Private::EProjectorType::Planar;
 	}
-	if (GetEquivalentProjectorType(mu::EProjectorType::Wrapping) == ProjectorType)
+	if (GetEquivalentProjectorType(UE::Mutable::Private::EProjectorType::Wrapping) == ProjectorType)
 	{
-		return mu::EProjectorType::Wrapping;
+		return UE::Mutable::Private::EProjectorType::Wrapping;
 	}
-	if (GetEquivalentProjectorType(mu::EProjectorType::Cylindrical) == ProjectorType)
+	if (GetEquivalentProjectorType(UE::Mutable::Private::EProjectorType::Cylindrical) == ProjectorType)
 	{
-		return mu::EProjectorType::Cylindrical;
+		return UE::Mutable::Private::EProjectorType::Cylindrical;
 	}
 
 	checkNoEntry();
-	return mu::EProjectorType::Count;		// Invalid 
+	return UE::Mutable::Private::EProjectorType::Count;		// Invalid 
 }

@@ -280,7 +280,7 @@ void SMutableInstanceViewer::Construct(const FArguments& InArgs, const TSharedPt
 }
 
 
-void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& InInstance, const TSharedPtr<const mu::FModel>& Model, const TSharedPtr<const mu::FParameters>& Parameters, const mu::FSystem& System)
+void SMutableInstanceViewer::SetInstance(const TSharedPtr<const UE::Mutable::Private::FInstance>& InInstance, const TSharedPtr<const UE::Mutable::Private::FModel>& Model, const TSharedPtr<const UE::Mutable::Private::FParameters>& Parameters, const UE::Mutable::Private::FSystem& System)
 {
 	if (InInstance != MutableInstance)
 	{
@@ -309,19 +309,19 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& 
 					LODArray->Add(NewLOD);
 
 					NewLOD->LODIndex = FText::AsNumber(LODIndex);
-					mu::FMeshId MeshId = MutableInstance->GetMeshId(ComponentIndex, LODIndex);
+					UE::Mutable::Private::FMeshId MeshId = MutableInstance->GetMeshId(ComponentIndex, LODIndex);
 					NewLOD->MeshId = FText::FromString(MeshId.ToString());
 
 					// Generate the mesh to get some data
 					if (MeshId)
 					{
-						mu::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
-						TSharedPtr<const mu::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(
+						UE::Mutable::Private::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
+						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(
 								ExternalResourceProvider,
 								Model, 
 								Parameters.Get(), 
 								MeshRootAddress, 
-								mu::EMeshContentFlags::AllFlags);
+								UE::Mutable::Private::EMeshContentFlags::AllFlags);
 
 						if (MutableMesh && MutableMesh->IsReference())
 						{

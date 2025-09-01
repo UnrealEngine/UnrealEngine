@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpColorToSRGB::ASTOpColorToSRGB()
@@ -41,9 +41,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpColorToSRGB::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpColorToSRGB::Clone(MapChildFuncRef MapChild) const
 	{
-		mu::Ptr<ASTOpColorToSRGB> New = new ASTOpColorToSRGB();
+		UE::Mutable::Private::Ptr<ASTOpColorToSRGB> New = new ASTOpColorToSRGB();
 		New->Color = MapChild(Color.child());
 		return New;
 	}

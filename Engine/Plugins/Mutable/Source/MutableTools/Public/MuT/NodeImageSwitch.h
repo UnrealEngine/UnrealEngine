@@ -10,7 +10,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//! This node selects an output image from a set of input images based on a parameter.

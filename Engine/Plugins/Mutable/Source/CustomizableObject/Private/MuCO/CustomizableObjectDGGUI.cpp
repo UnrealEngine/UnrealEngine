@@ -26,7 +26,7 @@ void UDGGUI::OpenDGGUI(const int32 SlotID, UCustomizableObjectInstanceUsage* Sel
 		}
 
 		FSoftClassPath DGUIPath(DGGUIAssetPath);
-		if (UClass* DGUI = MutablePrivate::LoadClass<UDGGUI>(DGUIPath))
+		if (UClass* DGUI = UE::Mutable::Private::LoadClass<UDGGUI>(DGUIPath))
 		{
 			UDGGUI* WDGUI = CreateWidget<UDGGUI>(Player, DGUI);
 			if (WDGUI)

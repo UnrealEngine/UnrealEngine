@@ -6,7 +6,7 @@
 #include "MuR/SerialisationPrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	void FSkeleton::Serialise(const FSkeleton* In, FOutputArchive& Arch)

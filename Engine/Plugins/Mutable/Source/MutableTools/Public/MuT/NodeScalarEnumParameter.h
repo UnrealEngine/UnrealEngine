@@ -10,7 +10,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Node that defines a scalar model parameter to be selected from a set of named values. */

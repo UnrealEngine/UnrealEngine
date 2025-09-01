@@ -221,7 +221,7 @@ static const char* MutableNodeNames[] =
 	"ColorMaterialBreak",
 };
 
-static_assert(UE_ARRAY_COUNT(MutableNodeNames) == SIZE_T(mu::Node::EType::Count));
+static_assert(UE_ARRAY_COUNT(MutableNodeNames) == SIZE_T(UE::Mutable::Private::Node::EType::Count));
 
 
 class SMutableGraphTreeRow : public STableRow<TSharedPtr<FMutableGraphTreeElement>>
@@ -235,7 +235,7 @@ public:
 		FText MainLabel = FText::GetEmpty();
 		if (RowItem->MutableNode)
 		{
-			mu::Node::EType MutableType = RowItem->MutableNode->GetType()->Type;
+			UE::Mutable::Private::Node::EType MutableType = RowItem->MutableNode->GetType()->Type;
 			
 			FString NodeName = MutableNodeNames[int32(MutableType)];
 
@@ -301,7 +301,7 @@ FString SMutableGraphViewer::GetReferencerName() const
 }
 
 
-void SMutableGraphViewer::Construct(const FArguments& InArgs, const mu::NodePtr& InRootNode)
+void SMutableGraphViewer::Construct(const FArguments& InArgs, const UE::Mutable::Private::NodePtr& InRootNode)
 {
 	ReferencedRuntimeTextures = InArgs._ReferencedRuntimeTextures;
 	ReferencedCompileTextures = InArgs._ReferencedCompileTextures;
@@ -380,10 +380,10 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		return;
 	}
 
-	mu::Node* ParentNode = InInfo->MutableNode.get();
+	UE::Mutable::Private::Node* ParentNode = InInfo->MutableNode.get();
 	uint32 InputIndex = 0;
 
-	auto AddChildFunc = [this, ParentNode, &InputIndex, &OutChildren](mu::Node* ChildNode, const FString& Prefix)
+	auto AddChildFunc = [this, ParentNode, &InputIndex, &OutChildren](UE::Mutable::Private::Node* ChildNode, const FString& Prefix)
 	{
 		if (ChildNode)
 		{
@@ -416,9 +416,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		++InputIndex;
 	};
 
-	if (ParentNode->GetType() == mu::NodeObjectNew::GetStaticType())
+	if (ParentNode->GetType() == UE::Mutable::Private::NodeObjectNew::GetStaticType())
 	{
-		mu::NodeObjectNew* ObjectNew = StaticCast<mu::NodeObjectNew*>(ParentNode);
+		UE::Mutable::Private::NodeObjectNew* ObjectNew = StaticCast<UE::Mutable::Private::NodeObjectNew*>(ParentNode);
 		for (int32 l = 0; l < ObjectNew->Components.Num(); ++l)
 		{
 			AddChildFunc(ObjectNew->Components[l].get(), TEXT("COMP") );
@@ -435,18 +435,18 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeObjectGroup::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeObjectGroup::GetStaticType())
 	{
-		mu::NodeObjectGroup* ObjectGroup = StaticCast<mu::NodeObjectGroup*>(ParentNode);
+		UE::Mutable::Private::NodeObjectGroup* ObjectGroup = StaticCast<UE::Mutable::Private::NodeObjectGroup*>(ParentNode);
 		for (int32 l = 0; l < ObjectGroup->Children.Num(); ++l)
 		{
 			AddChildFunc(ObjectGroup->Children[l].get(), TEXT("CHILD"));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeSurfaceNew::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeSurfaceNew::GetStaticType())
 	{
-		mu::NodeSurfaceNew* SurfaceNew = StaticCast<mu::NodeSurfaceNew*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceNew* SurfaceNew = StaticCast<UE::Mutable::Private::NodeSurfaceNew*>(ParentNode);
 		AddChildFunc(SurfaceNew->Mesh.get(), TEXT("MESH"));
 
 		for (int32 l = 0; l < SurfaceNew->Images.Num(); ++l)
@@ -470,9 +470,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierSurfaceEdit::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierSurfaceEdit::GetStaticType())
 	{
-		mu::NodeModifierSurfaceEdit* SurfaceEdit = StaticCast<mu::NodeModifierSurfaceEdit*>(ParentNode);
+		UE::Mutable::Private::NodeModifierSurfaceEdit* SurfaceEdit = StaticCast<UE::Mutable::Private::NodeModifierSurfaceEdit*>(ParentNode);
 
 		AddChildFunc(SurfaceEdit->MorphFactor.get(), FString::Printf(TEXT("MORPH_FACTOR [%s]"), *SurfaceEdit->MeshMorph));
 
@@ -491,9 +491,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeSurfaceSwitch::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeSurfaceSwitch::GetStaticType())
 	{
-		mu::NodeSurfaceSwitch* SurfaceSwitch = StaticCast<mu::NodeSurfaceSwitch*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceSwitch* SurfaceSwitch = StaticCast<UE::Mutable::Private::NodeSurfaceSwitch*>(ParentNode);
 		AddChildFunc(SurfaceSwitch->Parameter.get(), TEXT("PARAM"));
 		for (int32 l = 0; l < SurfaceSwitch->Options.Num(); ++l)
 		{
@@ -501,9 +501,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeSurfaceVariation::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeSurfaceVariation::GetStaticType())
 	{
-		mu::NodeSurfaceVariation* SurfaceVar = StaticCast<mu::NodeSurfaceVariation*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceVariation* SurfaceVar = StaticCast<UE::Mutable::Private::NodeSurfaceVariation*>(ParentNode);
 		for (int32 l = 0; l < SurfaceVar->DefaultSurfaces.Num(); ++l)
 		{
 			AddChildFunc(SurfaceVar->DefaultSurfaces[l].get(), FString::Printf(TEXT("DEF SURF [%d]"), l));
@@ -515,7 +515,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 		for (int32 v = 0; v < SurfaceVar->Variations.Num(); ++v)
 		{
-			const mu::NodeSurfaceVariation::FVariation Var = SurfaceVar->Variations[v];
+			const UE::Mutable::Private::NodeSurfaceVariation::FVariation Var = SurfaceVar->Variations[v];
 			for (int32 l = 0; l < Var.Surfaces.Num(); ++l)
 			{
 				AddChildFunc(Var.Surfaces[l].get(), FString::Printf(TEXT("VAR [%s] SURF [%d]"), *Var.Tag, l));
@@ -527,9 +527,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeLOD::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeLOD::GetStaticType())
 	{
-		mu::NodeLOD* LodVar = StaticCast<mu::NodeLOD*>(ParentNode);
+		UE::Mutable::Private::NodeLOD* LodVar = StaticCast<UE::Mutable::Private::NodeLOD*>(ParentNode);
 
 		for (int32 SurfaceIndex = 0; SurfaceIndex < LodVar->Surfaces.Num(); SurfaceIndex++)
 		{
@@ -537,9 +537,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeComponentNew::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeComponentNew::GetStaticType())
 	{
-		mu::NodeComponentNew* ComponentVar = StaticCast<mu::NodeComponentNew*>(ParentNode);
+		UE::Mutable::Private::NodeComponentNew* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentNew*>(ParentNode);
 		for (int32 LODIndex = 0; LODIndex < ComponentVar->LODs.Num(); LODIndex++)
 		{
 			AddChildFunc(ComponentVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
@@ -548,18 +548,18 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ComponentVar->OverlayMaterial.get(), TEXT("OVERLAY MATERIAL"));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeComponentEdit::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeComponentEdit::GetStaticType())
 	{
-		mu::NodeComponentEdit* ComponentVar = StaticCast<mu::NodeComponentEdit*>(ParentNode);
+		UE::Mutable::Private::NodeComponentEdit* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentEdit*>(ParentNode);
 		for (int32 LODIndex = 0; LODIndex < ComponentVar->LODs.Num(); LODIndex++)
 		{
 			AddChildFunc(ComponentVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
 		}
 		}
 
-	else if (ParentNode->GetType() == mu::NodeComponentSwitch::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeComponentSwitch::GetStaticType())
 	{
-		mu::NodeComponentSwitch* ComponentSwitch = StaticCast<mu::NodeComponentSwitch*>(ParentNode);
+		UE::Mutable::Private::NodeComponentSwitch* ComponentSwitch = StaticCast<UE::Mutable::Private::NodeComponentSwitch*>(ParentNode);
 		AddChildFunc(ComponentSwitch->Parameter.get(), TEXT("PARAM"));
 		for (int32 OptionIndex = 0; OptionIndex < ComponentSwitch->Options.Num(); OptionIndex++)
 		{
@@ -567,67 +567,67 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeMeshConstant::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshConstant::GetStaticType())
 	{
-		mu::NodeMeshConstant* MeshConstantVar = StaticCast<mu::NodeMeshConstant*>(ParentNode);
+		UE::Mutable::Private::NodeMeshConstant* MeshConstantVar = StaticCast<UE::Mutable::Private::NodeMeshConstant*>(ParentNode);
 		for (int32 LayoutIndex = 0; LayoutIndex < MeshConstantVar->Layouts.Num(); LayoutIndex++)
 		{
 			AddChildFunc(MeshConstantVar->Layouts[LayoutIndex].get(), FString::Printf(TEXT("LAYOUT [%d]"), LayoutIndex));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageFormat::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageFormat::GetStaticType())
 	{
-		mu::NodeImageFormat* ImageFormatVar = StaticCast<mu::NodeImageFormat*>(ParentNode);
+		UE::Mutable::Private::NodeImageFormat* ImageFormatVar = StaticCast<UE::Mutable::Private::NodeImageFormat*>(ParentNode);
 		AddChildFunc(ImageFormatVar->Source.get(), FString::Printf(TEXT("SOURCE IMAGE")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeMeshFormat::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshFormat::GetStaticType())
 	{
-		mu::NodeMeshFormat* MeshFormatVar = StaticCast<mu::NodeMeshFormat*>(ParentNode);
+		UE::Mutable::Private::NodeMeshFormat* MeshFormatVar = StaticCast<UE::Mutable::Private::NodeMeshFormat*>(ParentNode);
 		AddChildFunc(MeshFormatVar->Source.get(), FString::Printf(TEXT("SOURCE MESH")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierMeshClipMorphPlane::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshClipMorphPlane::GetStaticType())
 	{
 		// Nothing to show
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierMeshClipWithMesh::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshClipWithMesh::GetStaticType())
 	{
-		mu::NodeModifierMeshClipWithMesh* ModifierMeshClipWithMeshVar = StaticCast<mu::NodeModifierMeshClipWithMesh*>(ParentNode);
+		UE::Mutable::Private::NodeModifierMeshClipWithMesh* ModifierMeshClipWithMeshVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipWithMesh*>(ParentNode);
 		AddChildFunc(ModifierMeshClipWithMeshVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierMeshClipDeform::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshClipDeform::GetStaticType())
 	{
-		mu::NodeModifierMeshClipDeform* ModifierMeshClipDeformVar = StaticCast<mu::NodeModifierMeshClipDeform*>(ParentNode);
+		UE::Mutable::Private::NodeModifierMeshClipDeform* ModifierMeshClipDeformVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipDeform*>(ParentNode);
 		AddChildFunc(ModifierMeshClipDeformVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierMeshClipWithUVMask::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshClipWithUVMask::GetStaticType())
 	{
-		mu::NodeModifierMeshClipWithUVMask* ModifierMeshClipWithUVMaskVar = StaticCast<mu::NodeModifierMeshClipWithUVMask*>(ParentNode);
+		UE::Mutable::Private::NodeModifierMeshClipWithUVMask* ModifierMeshClipWithUVMaskVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipWithUVMask*>(ParentNode);
 		AddChildFunc(ModifierMeshClipWithUVMaskVar->ClipMask.get(), FString::Printf(TEXT("CLIP MASK")));
 		AddChildFunc(ModifierMeshClipWithUVMaskVar->ClipLayout.get(), FString::Printf(TEXT("CLIP LAYOUT")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierMeshTransformInMesh::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshTransformInMesh::GetStaticType())
 	{
-		mu::NodeModifierMeshTransformInMesh* ModifierMeshTransformInMeshVar = StaticCast<mu::NodeModifierMeshTransformInMesh*>(ParentNode);
+		UE::Mutable::Private::NodeModifierMeshTransformInMesh* ModifierMeshTransformInMeshVar = StaticCast<UE::Mutable::Private::NodeModifierMeshTransformInMesh*>(ParentNode);
 		AddChildFunc(ModifierMeshTransformInMeshVar->BoundingMesh.get(), FString::Printf(TEXT("BOUNDING MESH")));
 		AddChildFunc(ModifierMeshTransformInMeshVar->MatrixNode.get(), FString::Printf(TEXT("MESH TRANSFORM")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeModifierMeshTransformWithBone::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshTransformWithBone::GetStaticType())
 	{
-		mu::NodeModifierMeshTransformWithBone* ModifierMeshTransformWithBoneVar = StaticCast<mu::NodeModifierMeshTransformWithBone*>(ParentNode);
+		UE::Mutable::Private::NodeModifierMeshTransformWithBone* ModifierMeshTransformWithBoneVar = StaticCast<UE::Mutable::Private::NodeModifierMeshTransformWithBone*>(ParentNode);
 		AddChildFunc(ModifierMeshTransformWithBoneVar->MatrixNode.get(), FString::Printf(TEXT("MESH TRANSFORM")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageSwitch::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageSwitch::GetStaticType())
 	{
-		mu::NodeImageSwitch* ImageSwitchVar = StaticCast<mu::NodeImageSwitch*>(ParentNode);
+		UE::Mutable::Private::NodeImageSwitch* ImageSwitchVar = StaticCast<UE::Mutable::Private::NodeImageSwitch*>(ParentNode);
 		AddChildFunc(ImageSwitchVar->Parameter.get(), FString::Printf(TEXT("PARAM")));
 		for (int32 OptionIndex = 0; OptionIndex < ImageSwitchVar->Options.Num(); OptionIndex++)
 		{
@@ -635,46 +635,46 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageMipmap::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageMipmap::GetStaticType())
 	{
-		mu::NodeImageMipmap* ImageMipMapVar = StaticCast<mu::NodeImageMipmap*>(ParentNode);
+		UE::Mutable::Private::NodeImageMipmap* ImageMipMapVar = StaticCast<UE::Mutable::Private::NodeImageMipmap*>(ParentNode);
 		AddChildFunc(ImageMipMapVar->Source.get(), FString::Printf(TEXT("SOURCE")));
 		AddChildFunc(ImageMipMapVar->Factor.get(), FString::Printf(TEXT("FACTOR")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageLayer::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageLayer::GetStaticType())
 	{
-		mu::NodeImageLayer* ImageLayerVar = StaticCast<mu::NodeImageLayer*>(ParentNode);
+		UE::Mutable::Private::NodeImageLayer* ImageLayerVar = StaticCast<UE::Mutable::Private::NodeImageLayer*>(ParentNode);
 		AddChildFunc(ImageLayerVar->Base.get(), FString::Printf(TEXT("BASE")));
 		AddChildFunc(ImageLayerVar->Mask.get(), FString::Printf(TEXT("MASK")));
 		AddChildFunc(ImageLayerVar->Blended.get(), FString::Printf(TEXT("BLEND")));
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeImageLayerColour::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageLayerColour::GetStaticType())
 	{
-		mu::NodeImageLayerColour* ImageLayerColourVar = StaticCast<mu::NodeImageLayerColour*>(ParentNode);
+		UE::Mutable::Private::NodeImageLayerColour* ImageLayerColourVar = StaticCast<UE::Mutable::Private::NodeImageLayerColour*>(ParentNode);
 		AddChildFunc(ImageLayerColourVar->Base.get(), FString::Printf(TEXT("BASE")));
 		AddChildFunc(ImageLayerColourVar->Mask.get(), FString::Printf(TEXT("MASK")));
 		AddChildFunc(ImageLayerColourVar->Colour.get(), FString::Printf(TEXT("COLOR")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageResize::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageResize::GetStaticType())
 	{
-		mu::NodeImageResize* ImageResizeVar = StaticCast<mu::NodeImageResize*>(ParentNode);
+		UE::Mutable::Private::NodeImageResize* ImageResizeVar = StaticCast<UE::Mutable::Private::NodeImageResize*>(ParentNode);
 		AddChildFunc(ImageResizeVar->Base.get(), FString::Printf(TEXT("BASE")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeMeshMorph::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshMorph::GetStaticType())
 	{
-		mu::NodeMeshMorph* MeshMorphVar = StaticCast<mu::NodeMeshMorph*>(ParentNode);
+		UE::Mutable::Private::NodeMeshMorph* MeshMorphVar = StaticCast<UE::Mutable::Private::NodeMeshMorph*>(ParentNode);
 		AddChildFunc(MeshMorphVar->Base.get(), FString::Printf(TEXT("BASE")));
 		AddChildFunc(MeshMorphVar->Morph.get(), FString::Printf(TEXT("MORPH")));
 		AddChildFunc(MeshMorphVar->Factor.get(), FString::Printf(TEXT("FACTOR")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageProject::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageProject::GetStaticType())
 	{
-		mu::NodeImageProject* ImageProjectVar = StaticCast<mu::NodeImageProject*>(ParentNode);
+		UE::Mutable::Private::NodeImageProject* ImageProjectVar = StaticCast<UE::Mutable::Private::NodeImageProject*>(ParentNode);
 		AddChildFunc(ImageProjectVar->Projector.get(), FString::Printf(TEXT("PROJECTOR")));
 		AddChildFunc(ImageProjectVar->Mesh.get(), FString::Printf(TEXT("MESH")));
 		AddChildFunc(ImageProjectVar->Image.get(), FString::Printf(TEXT("IMAGE")));
@@ -683,43 +683,43 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ImageProjectVar->AngleFadeEnd.get(), FString::Printf(TEXT("FADE END ANGLE")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImagePlainColour::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImagePlainColour::GetStaticType())
 	{
-		mu::NodeImagePlainColour* ImagePlainColourVar = StaticCast<mu::NodeImagePlainColour*>(ParentNode);
+		UE::Mutable::Private::NodeImagePlainColour* ImagePlainColourVar = StaticCast<UE::Mutable::Private::NodeImagePlainColour*>(ParentNode);
 		AddChildFunc(ImagePlainColourVar->Colour.get(), FString::Printf(TEXT("COLOR")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeLayout::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeLayout::GetStaticType())
 	{
 		// Nothing to show
 	}
 
-	else if (ParentNode->GetType() == mu::NodeScalarEnumParameter::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
 	{
-		mu::NodeScalarEnumParameter* ScalarEnumParameterVar = StaticCast<mu::NodeScalarEnumParameter*>(ParentNode);
+		UE::Mutable::Private::NodeScalarEnumParameter* ScalarEnumParameterVar = StaticCast<UE::Mutable::Private::NodeScalarEnumParameter*>(ParentNode);
 		for (int32 RangeIndex = 0; RangeIndex < ScalarEnumParameterVar->Ranges.Num(); RangeIndex++)
 		{
 			AddChildFunc(ScalarEnumParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeMeshFragment::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshFragment::GetStaticType())
 	{
-		mu::NodeMeshFragment* MeshFragmentVar = StaticCast<mu::NodeMeshFragment*>(ParentNode);
+		UE::Mutable::Private::NodeMeshFragment* MeshFragmentVar = StaticCast<UE::Mutable::Private::NodeMeshFragment*>(ParentNode);
 		AddChildFunc(MeshFragmentVar->SourceMesh.get(), FString::Printf(TEXT("MESH")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeColourSampleImage::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeColourSampleImage::GetStaticType())
 	{
-		mu::NodeColourSampleImage* ColorSampleImageVar = StaticCast<mu::NodeColourSampleImage*>(ParentNode);
+		UE::Mutable::Private::NodeColourSampleImage* ColorSampleImageVar = StaticCast<UE::Mutable::Private::NodeColourSampleImage*>(ParentNode);
 		AddChildFunc(ColorSampleImageVar->Image.get(), FString::Printf(TEXT("IMAGE")));
 		AddChildFunc(ColorSampleImageVar->X.get(), FString::Printf(TEXT("X")));
 		AddChildFunc(ColorSampleImageVar->Y.get(), FString::Printf(TEXT("Y")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageInterpolate::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageInterpolate::GetStaticType())
 	{
-		mu::NodeImageInterpolate* ImageInterpolateVar = StaticCast<mu::NodeImageInterpolate*>(ParentNode);
+		UE::Mutable::Private::NodeImageInterpolate* ImageInterpolateVar = StaticCast<UE::Mutable::Private::NodeImageInterpolate*>(ParentNode);
 		AddChildFunc(ImageInterpolateVar->Factor.get(), FString::Printf(TEXT("FACTOR")));
 		for (int32 TargetIndex = 0; TargetIndex < ImageInterpolateVar->Targets.Num(); TargetIndex++)
 		{
@@ -727,71 +727,71 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeScalarConstant::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeScalarConstant::GetStaticType())
 	{
 		// Nothing to show
 	}
 
-	else if (ParentNode->GetType() == mu::NodeScalarParameter::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeScalarParameter::GetStaticType())
 	{
-		mu::NodeScalarParameter* ScalarParameterVar = StaticCast<mu::NodeScalarParameter*>(ParentNode);
+		UE::Mutable::Private::NodeScalarParameter* ScalarParameterVar = StaticCast<UE::Mutable::Private::NodeScalarParameter*>(ParentNode);
 		for (int32 RangeIndex = 0; RangeIndex < ScalarParameterVar->Ranges.Num(); RangeIndex++)
 		{
 			AddChildFunc(ScalarParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeColourParameter::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeColourParameter::GetStaticType())
 	{
-		mu::NodeColourParameter* ColorParameterVar = StaticCast<mu::NodeColourParameter*>(ParentNode);
+		UE::Mutable::Private::NodeColourParameter* ColorParameterVar = StaticCast<UE::Mutable::Private::NodeColourParameter*>(ParentNode);
 		for (int32 RangeIndex = 0; RangeIndex < ColorParameterVar->Ranges.Num(); RangeIndex++)
 		{
 			AddChildFunc(ColorParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeColourConstant::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeColourConstant::GetStaticType())
 	{
 		// Nothing to show
 	}
 
 
-	else if (ParentNode->GetType() == mu::NodeImageConstant::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageConstant::GetStaticType())
 	{
 		// Nothing to show
 	}
 
 	
-	else if (ParentNode->GetType() == mu::NodeScalarCurve::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeScalarCurve::GetStaticType())
 	{
-		mu::NodeScalarCurve* ScalarCurveVar = StaticCast<mu::NodeScalarCurve*>(ParentNode);
+		UE::Mutable::Private::NodeScalarCurve* ScalarCurveVar = StaticCast<UE::Mutable::Private::NodeScalarCurve*>(ParentNode);
 		AddChildFunc(ScalarCurveVar->CurveSampleValue.get(), FString::Printf(TEXT("INPUT")));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeMeshMakeMorph::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshMakeMorph::GetStaticType())
 	{
-		mu::NodeMeshMakeMorph* MeshMakeMorphVar = StaticCast<mu::NodeMeshMakeMorph*>(ParentNode);
+		UE::Mutable::Private::NodeMeshMakeMorph* MeshMakeMorphVar = StaticCast<UE::Mutable::Private::NodeMeshMakeMorph*>(ParentNode);
 		AddChildFunc(MeshMakeMorphVar->Base.get(), FString::Printf(TEXT("BASE")));
 		AddChildFunc(MeshMakeMorphVar->Target.get(), FString::Printf(TEXT("TARGET")));
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeProjectorParameter::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeProjectorParameter::GetStaticType())
 	{
-		mu::NodeProjectorParameter* ProjectorParameterVar = StaticCast<mu::NodeProjectorParameter*>(ParentNode);
+		UE::Mutable::Private::NodeProjectorParameter* ProjectorParameterVar = StaticCast<UE::Mutable::Private::NodeProjectorParameter*>(ParentNode);
 		for (int32 RangeIndex = 0; RangeIndex < ProjectorParameterVar->Ranges.Num(); RangeIndex++)
 		{
 			AddChildFunc(ProjectorParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeProjectorConstant::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeProjectorConstant::GetStaticType())
 	{
 		// Nothing to show
 	}
 
-	else if (ParentNode->GetType() == mu::NodeColourSwitch::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeColourSwitch::GetStaticType())
 	{
-		mu::NodeColourSwitch* ColorSwitchVar = StaticCast<mu::NodeColourSwitch*>(ParentNode);
+		UE::Mutable::Private::NodeColourSwitch* ColorSwitchVar = StaticCast<UE::Mutable::Private::NodeColourSwitch*>(ParentNode);
 		AddChildFunc(ColorSwitchVar->Parameter.get(), TEXT("PARAM"));
 		for (int32 OptionIndex = 0; OptionIndex < ColorSwitchVar->Options.Num(); ++OptionIndex)
 		{
@@ -799,52 +799,52 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageSwizzle::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageSwizzle::GetStaticType())
 	{
-		mu::NodeImageSwizzle* ImageSwizzleVar = StaticCast<mu::NodeImageSwizzle*>(ParentNode);
+		UE::Mutable::Private::NodeImageSwizzle* ImageSwizzleVar = StaticCast<UE::Mutable::Private::NodeImageSwizzle*>(ParentNode);
 		for (int32 SourceIndex = 0; SourceIndex < ImageSwizzleVar->Sources.Num(); ++SourceIndex)
 		{
 			AddChildFunc(ImageSwizzleVar->Sources[SourceIndex].get(), FString::Printf(TEXT("SOURCE [%d]"), SourceIndex));
 		}
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeImageInvert::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageInvert::GetStaticType())
 	{
-		mu::NodeImageInvert* ImageInvertVar = StaticCast<mu::NodeImageInvert*>(ParentNode);
+		UE::Mutable::Private::NodeImageInvert* ImageInvertVar = StaticCast<UE::Mutable::Private::NodeImageInvert*>(ParentNode);
 		AddChildFunc(ImageInvertVar->Base.get(), TEXT("BASE"));
 	}
 
-	else if (ParentNode->GetType() == mu::NodeImageMultiLayer::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageMultiLayer::GetStaticType())
 	{
-		mu::NodeImageMultiLayer* ImageMultilayerVar = StaticCast<mu::NodeImageMultiLayer*>(ParentNode);
+		UE::Mutable::Private::NodeImageMultiLayer* ImageMultilayerVar = StaticCast<UE::Mutable::Private::NodeImageMultiLayer*>(ParentNode);
 		AddChildFunc(ImageMultilayerVar->Base.get(), FString::Printf(TEXT("BASE")));
 		AddChildFunc(ImageMultilayerVar->Mask.get(), FString::Printf(TEXT("MASK")));
 		AddChildFunc(ImageMultilayerVar->Blended.get(), FString::Printf(TEXT("BLEND")));
 		AddChildFunc(ImageMultilayerVar->Range.get(), FString::Printf(TEXT("RANGE")));
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeImageTable::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeImageTable::GetStaticType())
 	{
 		// No nodes to show
 	}
 
-	else if (ParentNode->GetType() == mu::NodeMeshTable::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshTable::GetStaticType())
 	{
-		mu::NodeMeshTable* MeshTableVar = StaticCast<mu::NodeMeshTable*>(ParentNode);
+		UE::Mutable::Private::NodeMeshTable* MeshTableVar = StaticCast<UE::Mutable::Private::NodeMeshTable*>(ParentNode);
 		for (int32 LayoutIndex = 0; LayoutIndex < MeshTableVar->Layouts.Num(); ++LayoutIndex)
 		{
 			AddChildFunc(MeshTableVar->Layouts[LayoutIndex].get(), FString::Printf(TEXT("LAYOUT [%d]"), LayoutIndex));
 		}
 	}
 
-	else if (ParentNode->GetType() == mu::NodeScalarTable::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeScalarTable::GetStaticType())
 	{
 		// Nothing to show
 	}
 
-	else if (ParentNode->GetType() == mu::NodeScalarSwitch::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeScalarSwitch::GetStaticType())
 	{
-		mu::NodeScalarSwitch* ScalarSwitchVar = StaticCast<mu::NodeScalarSwitch*>(ParentNode);
+		UE::Mutable::Private::NodeScalarSwitch* ScalarSwitchVar = StaticCast<UE::Mutable::Private::NodeScalarSwitch*>(ParentNode);
 		AddChildFunc(ScalarSwitchVar->Parameter.get(), TEXT("PARAM"));
 		for (int32 OptionIndex = 0; OptionIndex < ScalarSwitchVar->Options.Num(); ++OptionIndex)
 		{
@@ -852,9 +852,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 	
-	else if (ParentNode->GetType() == mu::NodeColourFromScalars::GetStaticType())
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeColourFromScalars::GetStaticType())
 	{
-		mu::NodeColourFromScalars* ScalarTableVar = StaticCast<mu::NodeColourFromScalars*>(ParentNode);
+		UE::Mutable::Private::NodeColourFromScalars* ScalarTableVar = StaticCast<UE::Mutable::Private::NodeColourFromScalars*>(ParentNode);
 		AddChildFunc(ScalarTableVar->X.get(), TEXT("X"));
 		AddChildFunc(ScalarTableVar->Y.get(), TEXT("Y"));
 		AddChildFunc(ScalarTableVar->Z.get(), TEXT("Z"));

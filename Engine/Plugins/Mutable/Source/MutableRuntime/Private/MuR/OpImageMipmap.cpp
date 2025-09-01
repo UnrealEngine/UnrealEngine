@@ -16,7 +16,7 @@ static FAutoConsoleVariableRef CVarEnableCompressedMipGenerationMemoryOptimizati
 	ECVF_Default);
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -537,10 +537,10 @@ namespace OpImageMipmapInternal
         check(DestImage->GetLODCount() == LevelCount);
 
 		EImageFormat DestFormat = DestImage->GetFormat();
-		if (mu::IsCompressedFormat(DestFormat))
+		if (UE::Mutable::Private::IsCompressedFormat(DestFormat))
 		{
 			// Is it a block format?
-			if (mu::GetImageFormatData(DestFormat).PixelsPerBlockX > 1)
+			if (UE::Mutable::Private::GetImageFormatData(DestFormat).PixelsPerBlockX > 1)
 			{
 				if (!bEnableCompressedMipGenerationMemoryOptimizations)
 				{
@@ -652,8 +652,8 @@ namespace OpImageMipmapInternal
 		}
 
 		EImageFormat BaseFormat = BaseImage->GetFormat();
-		const bool bIsBlockCompressedFormat = mu::IsBlockCompressedFormat(BaseFormat);
-		const bool bIsCompressedFormat = mu::IsCompressedFormat(BaseFormat);
+		const bool bIsBlockCompressedFormat = UE::Mutable::Private::IsBlockCompressedFormat(BaseFormat);
+		const bool bIsCompressedFormat = UE::Mutable::Private::IsCompressedFormat(BaseFormat);
 		
 		check(!bIsBlockCompressedFormat || bIsCompressedFormat);
 

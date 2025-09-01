@@ -2,7 +2,7 @@
 
 #include "MuR/Settings.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     void FSettings::SetProfile( bool bEnabled )

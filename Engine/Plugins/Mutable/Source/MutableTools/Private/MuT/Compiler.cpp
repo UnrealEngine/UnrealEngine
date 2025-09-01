@@ -35,7 +35,7 @@
 
 #include <inttypes.h>	// Required for 64-bit printf macros
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     const char* CompilerOptions::GetTextureLayoutStrategyName( CompilerOptions::TextureLayoutStrategy s )
@@ -557,7 +557,7 @@ namespace mu
 			}
 		}
 
-        mu::Private::RemoveDisabledAddInstanceOpsValues(m_pD->Options, States);
+        UE::Mutable::Private::Private::RemoveDisabledAddInstanceOpsValues(m_pD->Options, States);
 
         // Optimize the generated code
         {
@@ -737,7 +737,7 @@ namespace mu
 
 		uint64 EmbeddedDataBytesLimit = Options->GetPrivate()->EmbeddedDataBytesLimit;
 
-		mu::FProgram& Program = Model->GetPrivate()->Program;
+		UE::Mutable::Private::FProgram& Program = Model->GetPrivate()->Program;
 
 		// These are used for logging only.
 		int32 NumRoms = 0;

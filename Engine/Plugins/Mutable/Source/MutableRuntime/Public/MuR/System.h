@@ -46,7 +46,7 @@ enum class ETextureCompressionStrategy : uint8
 MUTABLE_DEFINE_ENUM_SERIALISABLE(ETextureCompressionStrategy);
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	// Forward references
 	class FModel;

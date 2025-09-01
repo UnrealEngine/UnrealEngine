@@ -16,7 +16,7 @@
 #include "MuT/ASTOpImageInterpolate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImagePlainColor::ASTOpImagePlainColor()

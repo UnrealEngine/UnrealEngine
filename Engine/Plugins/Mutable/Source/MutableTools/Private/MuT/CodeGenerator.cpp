@@ -98,7 +98,7 @@
 #include "Trace/Detail/Channel.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	CodeGenerator::CodeGenerator(CompilerOptions::Private* Options, TFunction<void()>& InWaitCallback)
@@ -868,7 +868,7 @@ namespace mu
 				FInt32Point BlockSize = BlockRectInPixels.Size();
 				if (!PatchMask)
 				{
-					PatchMask = MakeShared<FImage>(BlockSize[0], BlockSize[1], 1, mu::EImageFormat::L_UByte, mu::EInitializationType::Black);
+					PatchMask = MakeShared<FImage>(BlockSize[0], BlockSize[1], 1, UE::Mutable::Private::EImageFormat::L_UByte, UE::Mutable::Private::EInitializationType::Black);
 				}
 
 				uint8* Pixels = PatchMask->GetMipData(0);
@@ -1171,7 +1171,7 @@ namespace mu
 						continue;
 					}
 
-					if (SurfaceReferenceLayouts[LayoutIndex].Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay)
+					if (SurfaceReferenceLayouts[LayoutIndex].Layout->GetLayoutPackingStrategy() == UE::Mutable::Private::EPackStrategy::Overlay)
 					{
 						continue;
 					}
@@ -2671,7 +2671,7 @@ namespace mu
 					GenerateImage(ClipOptions, ClipMaskResult, TypedClipNode->ClipMask);
 
 					// It could be IF_L_UBIT, but since this should be optimized out at compile time, leave the most cpu efficient.
-					MaskImage = GenerateImageFormat(ClipMaskResult.op, mu::EImageFormat::L_UByte);
+					MaskImage = GenerateImageFormat(ClipMaskResult.op, UE::Mutable::Private::EImageFormat::L_UByte);
 				}
 				else if (TypedClipNode->ClipLayout)
 				{

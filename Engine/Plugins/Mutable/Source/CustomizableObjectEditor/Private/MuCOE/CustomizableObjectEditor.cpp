@@ -865,13 +865,13 @@ void FCustomizableObjectEditor::ShowGizmoClipMesh(UCustomizableObjectNode& Node,
 		{
 			if (const UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(ConnectedNode))
 			{
-				ClipMesh = MutablePrivate::LoadObject(StaticMeshNode->GetMesh());
+				ClipMesh = UE::Mutable::Private::LoadObject(StaticMeshNode->GetMesh());
 				StaticMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
 				MaterialSlotIndex = SectionIndex;
 			}
 			else if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(ConnectedNode))
 			{
-				ClipMesh = MutablePrivate::LoadObject(SkeletalMeshNode->GetMesh());
+				ClipMesh = UE::Mutable::Private::LoadObject(SkeletalMeshNode->GetMesh());
 				SkeletalMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
 				MaterialSlotIndex = SkeletalMeshNode->GetSkeletalMaterialIndexFor(*ConnectedPin);
 			}
@@ -1381,7 +1381,7 @@ const ITargetPlatform* GetTargetPlatform(const TSharedPtr<FString>& TargetPlatfo
 }
 
 
-mu::Ptr<mu::Node> FCustomizableObjectEditor::DebuggerCompile(TSharedPtr<mu::FModel>& Model,
+UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectEditor::DebuggerCompile(TSharedPtr<UE::Mutable::Private::FModel>& Model,
 	TArray<TSoftObjectPtr<const UTexture>>& RuntimeTextures,
 	TArray<FMutableSourceTextureData>& CompilerTextures,
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& RuntimeMeshes,
@@ -1404,7 +1404,7 @@ mu::Ptr<mu::Node> FCustomizableObjectEditor::DebuggerCompile(TSharedPtr<mu::FMod
 			CompilerTextures.Empty();
 			RuntimeMeshes.Empty();
 			CompilerMeshes.Empty();
-			mu::Ptr<mu::Node> RootNode = Compiler->Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = Compiler->Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 			if (!RootNode)
 			{
 				// TODO: Show errors
@@ -1428,7 +1428,7 @@ mu::Ptr<mu::Node> FCustomizableObjectEditor::DebuggerCompile(TSharedPtr<mu::FMod
 	CompilerTextures.Empty();
 	RuntimeMeshes.Empty();
 	CompilerMeshes.Empty();
-	mu::Ptr<mu::Node> RootNode = Compiler->Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = Compiler->Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	if (!RootNode)
 	{
 		// TODO: Show errors
@@ -1452,13 +1452,13 @@ mu::Ptr<mu::Node> FCustomizableObjectEditor::DebuggerCompile(TSharedPtr<mu::FMod
 
 void FCustomizableObjectEditor::GraphViewer() const
 {
-	TSharedPtr<mu::FModel> Model;
+	TSharedPtr<UE::Mutable::Private::FModel> Model;
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
 	TArray<FMutableSourceTextureData> CompilerTextures;
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
 	TArray<FMutableSourceMeshData> CompilerMeshes;
 
-	mu::Ptr<mu::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("GraphViewer", "Graph Viewer"))
@@ -1477,13 +1477,13 @@ void FCustomizableObjectEditor::GraphViewer() const
 
 void FCustomizableObjectEditor::CodeViewer() const
 {
-	TSharedPtr<mu::FModel> Model;
+	TSharedPtr<UE::Mutable::Private::FModel> Model;
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
 	TArray<FMutableSourceTextureData> CompilerTextures;
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
 	TArray<FMutableSourceMeshData> CompilerMeshes;
 
-	mu::Ptr<mu::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	
 	const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(*CustomizableObject->GetPrivate()->GetModelResources());
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);

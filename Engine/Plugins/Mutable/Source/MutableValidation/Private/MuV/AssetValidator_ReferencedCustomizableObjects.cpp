@@ -126,7 +126,7 @@ TSet< UCustomizableObject*> UAssetValidator_ReferencedCustomizableObjects::FindC
         	// We have found a referenced CustomizableObject
             if (ReferencerAssetData.GetClass() == UCustomizableObject::StaticClass())
             {
-				UObject* ReferencedAsset = MutablePrivate::LoadObject(ReferencerAssetData);
+				UObject* ReferencedAsset = UE::Mutable::Private::LoadObject(ReferencerAssetData);
             	if (ReferencedAsset)
             	{
             		UCustomizableObject* CastedCustomizableObject = Cast<UCustomizableObject>(ReferencedAsset);

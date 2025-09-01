@@ -81,8 +81,8 @@ namespace Impl
 		if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
 		{
 			// Cache memory used when starting the update of the image
-			OperationData->ImageUpdateStartBytes = mu::FGlobalMemoryCounter::GetAbsoluteCounter();
-			mu::FGlobalMemoryCounter::Zero();
+			OperationData->ImageUpdateStartBytes = UE::Mutable::Private::FGlobalMemoryCounter::GetAbsoluteCounter();
+			UE::Mutable::Private::FGlobalMemoryCounter::Zero();
 		}
 		
 		// Any external texture that may be needed for this update will be requested from Mutable Core's GetImage
@@ -101,8 +101,8 @@ namespace Impl
 
 		TRACE_BEGIN_REGION(UE_MUTABLE_MIPDATA_PROVIDER_UPDATE_IMAGE_REGION);
 		
-		TSharedPtr<mu::FSystem> System = OperationData->UpdateContext->System;
-		const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = OperationData->UpdateContext->Model;
+		TSharedPtr<UE::Mutable::Private::FSystem> System = OperationData->UpdateContext->System;
+		const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = OperationData->UpdateContext->Model;
 
 		auto EndUpdateImage = [](TSharedPtr<FMutableImageOperationData>& OperationData)
 		{
@@ -131,10 +131,10 @@ namespace Impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		mu::FInstance::FID InstanceID = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider);
+		UE::Mutable::Private::FInstance::FID InstanceID = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider);
 		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a single UpdateImage"), InstanceID)
 
-		TSharedPtr<const mu::FInstance> Instance;
+		TSharedPtr<const UE::Mutable::Private::FInstance> Instance;
 
 		// Main instance generation step
 		{
@@ -159,9 +159,9 @@ namespace Impl
 
 		// This ID may be different than the ID obtained the first time the image was generated, because the mutable
 		// runtime cannot remember all the resources it has built, and only remembers a fixed amount.
-		mu::FImageId MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
+		UE::Mutable::Private::FImageId MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
 
-		UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask = 
+		UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = 
 				System->GetImage(InstanceID, MipImageID, ImageRef.BaseMip + OperationData->MipsToSkip, ImageRef.LOD);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
@@ -169,7 +169,7 @@ namespace Impl
 				{
 					check(GetImageTask.IsCompleted());
 
-					TSharedPtr<const mu::FImage> ResultImage = GetImageTask.GetResult();
+					TSharedPtr<const UE::Mutable::Private::FImage> ResultImage = GetImageTask.GetResult();
 
 					check(ResultImage);
 
@@ -186,7 +186,7 @@ namespace Impl
 						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image."));
 
 						// Force the right number of mips. The missing data will be black.
-						TSharedPtr<mu::FImage> NewImage = MakeShared<mu::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), mu::EInitializationType::Black);
+						TSharedPtr<UE::Mutable::Private::FImage> NewImage = MakeShared<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 
 						// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
 						check(!NewImage->DataStorage.IsEmpty());
@@ -221,7 +221,7 @@ namespace Impl
 					{
 						double Time = FPlatformTime::Seconds() - StartTime;
 						// Report the peak memory used by the operation
-						const int64 PeakMemory = mu::FGlobalMemoryCounter::GetPeak();
+						const int64 PeakMemory = UE::Mutable::Private::FGlobalMemoryCounter::GetPeak();
 						// Report the peak memory used during the operation (operation + baseline)
 						const int64 RealMemoryPeak = PeakMemory + OperationData->ImageUpdateStartBytes;
 
@@ -366,7 +366,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 			uint32 MaxBlockSize = 0;
 
-			TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = UpdateContext->Model;
+			TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UpdateContext->Model;
 			check(Model);
 
 			if (!OperationData->Levels.IsEmpty())
@@ -402,8 +402,8 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 				const FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
 				PrefetchRequest->AddBlock(
 					ModelStreamableBulkData->ModelStreamables[RomId],
-					MutablePrivate::EStreamableDataType::Model,
-					(uint16)mu::EDataType::Image,
+					UE::Mutable::Private::EStreamableDataType::Model,
+					(uint16)UE::Mutable::Private::EDataType::Image,
 					TArrayView<uint8>(AllocatedMemory, Model->GetRomSize(RomId)));
 			}
 		}
@@ -483,7 +483,7 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 		// The counter must be zero meaning the Mutable image operation has finished
 		check(SyncOptions.Counter->GetValue() == 0);
 
-		TSharedPtr<const mu::FImage> Image = OperationData->Result;
+		TSharedPtr<const UE::Mutable::Private::FImage> Image = OperationData->Result;
 		
 		int32 ImageLODCount = 0;
 		if (Image)

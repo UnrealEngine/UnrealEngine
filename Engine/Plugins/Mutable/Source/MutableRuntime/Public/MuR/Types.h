@@ -31,7 +31,7 @@ enum class EClipVertexSelectionType : uint8
 };
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FOutputArchive;
 	class FInputArchive;

@@ -9,7 +9,7 @@
 #include "Async/ParallelFor.h"
 #include "MuR/ParallelExecutionUtils.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     inline uint8 MutableEncodeOffset(int32 X, int32 Y)

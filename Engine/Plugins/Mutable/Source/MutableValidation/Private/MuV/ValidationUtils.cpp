@@ -218,7 +218,7 @@ bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, con
 	
 	// GHet the total size of the streaming data of the model ---------------------------------------------- //
 	{
-		const TSharedPtr<const mu::FModel> MutableModel = InTargetCustomizableObject.GetPrivate()->GetModel();
+		const TSharedPtr<const UE::Mutable::Private::FModel> MutableModel = InTargetCustomizableObject.GetPrivate()->GetModel();
 		check (MutableModel);
 
 		// Roms ---------------------- //

@@ -7,7 +7,7 @@
 #include "MuT/NodeLayout.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	const FString& NodeObjectGroup::GetName() const

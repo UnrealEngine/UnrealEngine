@@ -7,7 +7,7 @@
 #include "MuR/Operations.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	// Mesh
 	struct FGeneratedMeshKey

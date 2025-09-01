@@ -7,7 +7,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/MutableMath.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
     TSharedPtr<FInstance> FInstance::Clone() const
     {

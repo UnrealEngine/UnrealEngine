@@ -17,7 +17,7 @@
 #include "HAL/PlatformMath.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageLayer::ASTOpImageLayer()
@@ -62,7 +62,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageLayer::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageLayer::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpImageLayer> n = new ASTOpImageLayer();
 		n->base = mapChild(base.child());
@@ -155,7 +155,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageLayer::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageLayer::GetImageSizeExpression() const
 	{
 		if (base)
 		{
@@ -213,7 +213,7 @@ namespace mu
 				else if (FMath::IsNearlyEqual(colour[0], 1, UE_SMALL_NUMBER))
 				{
 					// If the mask is white, we can remove it
-					Ptr<ASTOpImageLayer> NewOp = mu::Clone<ASTOpImageLayer>(this);
+					Ptr<ASTOpImageLayer> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 					NewOp->mask = nullptr;
 					at = NewOp;
 				}
@@ -367,7 +367,7 @@ namespace mu
 					)
 				{
 					// we can do something good here
-					Ptr<ASTOpImageLayer> NewLayer = mu::Clone<ASTOpImageLayer>(this);
+					Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 					NewLayer->mask = nullptr;
 					NewLayer->Flags |= OP::ImageLayerArgs::F_USE_MASK_FROM_BLENDED;
 					at = NewLayer;
@@ -426,7 +426,7 @@ namespace mu
 					&&
 					TypedBlend->SourceChannels[0]==3)
 				{
-					Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(this);
+					Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 					nop->Flags = Flags | OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
 					nop->blend = TypedBlend->Sources[0].child();
 					auto Desc = nop->blend->GetImageDesc(true);
@@ -500,7 +500,7 @@ namespace mu
 					cropBase->Size[0] = maskUsage.size[0];
 					cropBase->Size[1] = maskUsage.size[1];
 
-					Ptr<ASTOpImageLayer> newLayer = mu::Clone<ASTOpImageLayer>(this);
+					Ptr<ASTOpImageLayer> newLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 					newLayer->base = cropBase;
 					newLayer->blend = cropBlended;
 					newLayer->mask = cropMask;
@@ -571,11 +571,11 @@ namespace mu
 						bMaskIsCompatibleSwitch = MaskSwitch->IsCompatibleWith(BlendSwitch);
 					}
 
-					Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BlendSwitch);
+					Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(BlendSwitch);
 
 					if (NewSwitch->Default)
 					{
-						Ptr<ASTOpImageLayer> defOp = mu::Clone<ASTOpImageLayer>(this);
+						Ptr<ASTOpImageLayer> defOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 						defOp->blend = BlendSwitch->Default.child();
 						if (bMaskIsCompatibleSwitch)
 						{
@@ -588,7 +588,7 @@ namespace mu
 					{
 						if (NewSwitch->Cases[v].Branch)
 						{
-							Ptr<ASTOpImageLayer> BranchOp = mu::Clone<ASTOpImageLayer>(this);
+							Ptr<ASTOpImageLayer> BranchOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 							BranchOp->blend = BlendSwitch->Cases[v].Branch.child();
 							if (bMaskIsCompatibleSwitch)
 							{
@@ -638,11 +638,11 @@ namespace mu
 
 				if (bWorthSinking)
 				{
-					Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MaskSwitch);
+					Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(MaskSwitch);
 
 					if (NewSwitch->Default)
 					{
-						Ptr<ASTOpImageLayer> defOp = mu::Clone<ASTOpImageLayer>(this);
+						Ptr<ASTOpImageLayer> defOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 						defOp->mask = MaskSwitch->Default.child();
 						NewSwitch->Default = defOp;
 					}
@@ -651,7 +651,7 @@ namespace mu
 					{
 						if (NewSwitch->Cases[v].Branch)
 						{
-							Ptr<ASTOpImageLayer> BranchOp = mu::Clone<ASTOpImageLayer>(this);
+							Ptr<ASTOpImageLayer> BranchOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 							BranchOp->mask = MaskSwitch->Cases[v].Branch.child();
 							NewSwitch->Cases[v].Branch = BranchOp;
 						}

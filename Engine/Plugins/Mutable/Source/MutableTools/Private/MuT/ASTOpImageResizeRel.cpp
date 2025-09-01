@@ -29,7 +29,7 @@
 #include "MuT/ASTOpImageInvert.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageResizeRel::ASTOpImageResizeRel()
@@ -238,7 +238,7 @@ namespace mu
 		{
 		case EOpType::IM_RESIZE:
 		{
-			Ptr<ASTOpImageResize> NewOp = mu::Clone<ASTOpImageResize>(SourceAt.get());
+			Ptr<ASTOpImageResize> NewOp = UE::Mutable::Private::Clone<ASTOpImageResize>(SourceAt.get());
 			NewOp->Size[0] = int16(NewOp->Size[0] * Factor[0]);
 			NewOp->Size[1] = int16(NewOp->Size[1] * Factor[1]);
 
@@ -304,7 +304,7 @@ namespace mu
 			case EOpType::IM_CONDITIONAL:
 			{
 				// We move the mask creation down the two paths
-				auto NewOp = mu::Clone<ASTOpConditional>(at);
+				auto NewOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 				NewOp->yes = Visit(NewOp->yes.child(), CurrentSinkingOp);
 				NewOp->no = Visit(NewOp->no.child(), CurrentSinkingOp);
 				Result = NewOp;
@@ -314,7 +314,7 @@ namespace mu
 			case EOpType::IM_PIXELFORMAT:
 			{
 				// \todo: only if shrinking?
-				Ptr<ASTOpImagePixelFormat> NewOp = mu::Clone<ASTOpImagePixelFormat>(at);
+				Ptr<ASTOpImagePixelFormat> NewOp = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(at);
 				NewOp->Source = Visit(NewOp->Source.child(), CurrentSinkingOp);
 				Result = NewOp;
 				break;
@@ -323,7 +323,7 @@ namespace mu
 			case EOpType::IM_SWITCH:
 			{
 				// We move the mask creation down all the paths
-				Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
+				Ptr<ASTOpSwitch> NewOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 				NewOp->Default = Visit(NewOp->Default.child(), CurrentSinkingOp);
 				for (ASTOpSwitch::FCase& c : NewOp->Cases)
 				{
@@ -335,7 +335,7 @@ namespace mu
 
 			case EOpType::IM_SWIZZLE:
 			{
-				Ptr<ASTOpImageSwizzle> NewOp = mu::Clone<ASTOpImageSwizzle>(at);
+				Ptr<ASTOpImageSwizzle> NewOp = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(at);
 				for (int32 s = 0; s < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++s)
 				{
 					Ptr<ASTOp> channelOp = NewOp->Sources[s].child();
@@ -376,7 +376,7 @@ namespace mu
 
 				if (acceptable)
 				{
-					Ptr<ASTOpImageCompose> NewOp = mu::Clone<ASTOpImageCompose>(at);
+					Ptr<ASTOpImageCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(at);
 
 					Ptr<ASTOp> baseOp = NewOp->Base.child();
 					NewOp->Base = Visit(baseOp, CurrentSinkingOp);
@@ -392,7 +392,7 @@ namespace mu
 
 			case EOpType::IM_PATCH:
 			{
-				Ptr<ASTOpImagePatch> NewOp = mu::Clone<ASTOpImagePatch>(at);
+				Ptr<ASTOpImagePatch> NewOp = UE::Mutable::Private::Clone<ASTOpImagePatch>(at);
 
 				NewOp->base = Visit(NewOp->base.child(), CurrentSinkingOp);
 				NewOp->patch = Visit(NewOp->patch.child(), CurrentSinkingOp);
@@ -408,7 +408,7 @@ namespace mu
 
 			case EOpType::IM_MIPMAP:
 			{
-				Ptr<ASTOpImageMipmap> NewOp = mu::Clone<ASTOpImageMipmap>(at.get());
+				Ptr<ASTOpImageMipmap> NewOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(at.get());
 				Ptr<ASTOp> baseOp = NewOp->Source.child();
 				NewOp->Source = Visit(baseOp, CurrentSinkingOp);
 				Result = NewOp;
@@ -417,7 +417,7 @@ namespace mu
 
 			case EOpType::IM_INTERPOLATE:
 			{
-				Ptr<ASTOpImageInterpolate> NewOp = mu::Clone<ASTOpImageInterpolate>(at);
+				Ptr<ASTOpImageInterpolate> NewOp = UE::Mutable::Private::Clone<ASTOpImageInterpolate>(at);
 
 				for (int32 v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 				{
@@ -432,7 +432,7 @@ namespace mu
 
 			case EOpType::IM_MULTILAYER:
 			{
-				Ptr<ASTOpImageMultiLayer> nop = mu::Clone<ASTOpImageMultiLayer>(at);
+				Ptr<ASTOpImageMultiLayer> nop = UE::Mutable::Private::Clone<ASTOpImageMultiLayer>(at);
 				nop->base = Visit(nop->base.child(), CurrentSinkingOp);
 				nop->mask = Visit(nop->mask.child(), CurrentSinkingOp);
 				nop->blend = Visit(nop->blend.child(), CurrentSinkingOp);
@@ -442,7 +442,7 @@ namespace mu
 
 			case EOpType::IM_LAYER:
 			{
-				Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
+				Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(at);
 
 				Ptr<ASTOp> aOp = nop->base.child();
 				nop->base = Visit(aOp, CurrentSinkingOp);
@@ -459,7 +459,7 @@ namespace mu
 
 			case EOpType::IM_LAYERCOLOUR:
 			{
-				Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
+				Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);
 
 				Ptr<ASTOp> aOp = nop->base.child();
 				nop->base = Visit(aOp, CurrentSinkingOp);
@@ -473,7 +473,7 @@ namespace mu
 
 			case EOpType::IM_DISPLACE:
 			{
-				Ptr<ASTOpImageDisplace> nop = mu::Clone<ASTOpImageDisplace>(at);
+				Ptr<ASTOpImageDisplace> nop = UE::Mutable::Private::Clone<ASTOpImageDisplace>(at);
 
 				Ptr<ASTOp> sourceOp = nop->Source.child();
 				nop->Source = Visit(sourceOp, CurrentSinkingOp);
@@ -496,7 +496,7 @@ namespace mu
 
 			case EOpType::IM_MAKEGROWMAP:
 			{
-				Ptr<ASTOpImageMakeGrowMap> nop = mu::Clone<ASTOpImageMakeGrowMap>(at);
+				Ptr<ASTOpImageMakeGrowMap> nop = UE::Mutable::Private::Clone<ASTOpImageMakeGrowMap>(at);
 				Ptr<ASTOp> maskOp = nop->Mask.child();
 				nop->Mask = Visit(maskOp, CurrentSinkingOp);
 				Result = nop;
@@ -505,7 +505,7 @@ namespace mu
 
 			case EOpType::IM_INVERT:
 			{
-				Ptr<ASTOpImageInvert> nop = mu::Clone<ASTOpImageInvert>(at);
+				Ptr<ASTOpImageInvert> nop = UE::Mutable::Private::Clone<ASTOpImageInvert>(at);
 				Ptr<ASTOp> maskOp = nop->Base.child();
 				nop->Base = Visit(maskOp, CurrentSinkingOp);
 				Result = nop;
@@ -514,7 +514,7 @@ namespace mu
 
 			case EOpType::IM_SATURATE:
 			{
-				Ptr<ASTOpImageSaturate> NewOp = mu::Clone<ASTOpImageSaturate>(at);
+				Ptr<ASTOpImageSaturate> NewOp = UE::Mutable::Private::Clone<ASTOpImageSaturate>(at);
 				NewOp->Base = Visit(NewOp->Base.child(), CurrentSinkingOp);
 				Result = NewOp;
 				break;
@@ -526,7 +526,7 @@ namespace mu
 				const ASTOpImageTransform* TypedAt = static_cast<const ASTOpImageTransform*>(at.get());
 				if (TypedAt->SizeX == 0 && TypedAt->SizeY == 0)
 				{
-					Ptr<ASTOpImageTransform> NewOp = mu::Clone<ASTOpImageTransform>(at);
+					Ptr<ASTOpImageTransform> NewOp = UE::Mutable::Private::Clone<ASTOpImageTransform>(at);
 					Ptr<ASTOp> MaskOp = NewOp->Base.child();
 					NewOp->Base = Visit(MaskOp, CurrentSinkingOp);
 					Result = NewOp;
@@ -537,7 +537,7 @@ namespace mu
 
 			case EOpType::IM_RASTERMESH:
 			{
-				Ptr<ASTOpImageRasterMesh> nop = mu::Clone<ASTOpImageRasterMesh>(at);
+				Ptr<ASTOpImageRasterMesh> nop = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(at);
 				Ptr<ASTOp> maskOp = nop->mask.child();
 				nop->mask = Visit(maskOp, CurrentSinkingOp);
 
@@ -560,7 +560,7 @@ namespace mu
 			// end on line, replace with sinking op
 			if (at == Result && at != InitialSource)
 			{
-				Ptr<ASTOpImageResizeRel> NewOp = mu::Clone<ASTOpImageResizeRel>(CurrentSinkingOp);
+				Ptr<ASTOpImageResizeRel> NewOp = UE::Mutable::Private::Clone<ASTOpImageResizeRel>(CurrentSinkingOp);
 				NewOp->Source = at;
 
 				Result = NewOp;
@@ -586,7 +586,7 @@ namespace mu
 
 		case EOpType::IM_BLANKLAYOUT:
 		{
-			Ptr<ASTOpImageBlankLayout> NewOp = mu::Clone<ASTOpImageBlankLayout>(SourceAt);
+			Ptr<ASTOpImageBlankLayout> NewOp = UE::Mutable::Private::Clone<ASTOpImageBlankLayout>(SourceAt);
 			NewOp->BlockSize[0] = uint16(NewOp->BlockSize[0] * Factor[0] + 0.5f);
 			NewOp->BlockSize[1] = uint16(NewOp->BlockSize[1] * Factor[1] + 0.5f);
 			Result = NewOp;
@@ -595,7 +595,7 @@ namespace mu
 
 		case EOpType::IM_PLAINCOLOUR:
 		{
-			Ptr<ASTOpImagePlainColor> NewOp = mu::Clone<ASTOpImagePlainColor>(SourceAt);
+			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt);
 			NewOp->Size[0] = FMath::CeilToInt(NewOp->Size[0] * Factor[0]);
 			NewOp->Size[1] = FMath::CeilToInt(NewOp->Size[1] * Factor[1]);
 			NewOp->LODs = 1; // TODO
@@ -610,7 +610,7 @@ namespace mu
 			if (typedAt->SizeX != 0 && typedAt->SizeY != 0)
 			{
 				// Set the size in the children and remove resize
-				Ptr<ASTOpImageTransform> sourceOp = mu::Clone<ASTOpImageTransform>(SourceAt.get());
+				Ptr<ASTOpImageTransform> sourceOp = UE::Mutable::Private::Clone<ASTOpImageTransform>(SourceAt.get());
 				sourceOp->SizeX = FMath::CeilToInt32(sourceOp->SizeX * Factor[0]);
 				sourceOp->SizeY = FMath::CeilToInt32(sourceOp->SizeY * Factor[1]);
 				Result = sourceOp;

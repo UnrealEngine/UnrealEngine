@@ -62,7 +62,7 @@
 #include "MuT/TablePrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class Node;
 
@@ -468,7 +468,7 @@ namespace mu
 			[this] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
 			{
 				const FTableValue& Cell = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TSharedPtr<mu::FMesh> pMesh = Cell.Mesh;
+				TSharedPtr<UE::Mutable::Private::FMesh> pMesh = Cell.Mesh;
 				
 				if (!pMesh)
 				{
@@ -718,7 +718,7 @@ namespace mu
 		// Generate the chain of ops preparing the mesh for the layouts
 		for (int32 LayoutIndex = 0; LayoutIndex < OutResult.GeneratedLayouts.Num(); ++LayoutIndex)
 		{
-			TSharedPtr<const mu::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
+			TSharedPtr<const UE::Mutable::Private::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
 
 			Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource;
 			LayoutOp->Type = EOpType::LA_CONSTANT;

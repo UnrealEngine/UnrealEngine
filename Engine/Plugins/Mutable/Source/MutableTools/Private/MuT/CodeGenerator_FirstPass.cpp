@@ -31,7 +31,7 @@
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeScalarEnumParameter.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------
@@ -653,7 +653,7 @@ namespace mu
         // Parse the child objects
 		for ( int32 t=0; t< Node->Children.Num(); ++t )
         {
-            if ( mu::Ptr<const NodeObject> ChildNode = Node->Children[t] )
+            if ( UE::Mutable::Private::Ptr<const NodeObject> ChildNode = Node->Children[t] )
             {
                 // Overwrite the implicit condition
                 Ptr<ASTOp> paramOp = 0;

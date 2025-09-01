@@ -447,10 +447,10 @@ void SMutableCurveViewer::SetCurve(const FRichCurve& InMutableCurve)
 {
 	this->MutableCurve = InMutableCurve;
 
-	// Load the Curve Editor with the data found on the mu::Curve
+	// Load the Curve Editor with the data found on the UE::Mutable::Private::Curve
 	SetupMutableCurveGraph();
 	
-	// Load the data required by the SListView to display the data on the mu::Curve
+	// Load the data required by the SListView to display the data on the UE::Mutable::Private::Curve
 	SetupMutableCurveListView();
 }
 

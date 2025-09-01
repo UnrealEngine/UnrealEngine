@@ -26,16 +26,16 @@ FString UCustomizableObjectNodeExtensionDataSwitch::GetPinPrefix() const
 	return FString::Format(TEXT("{0} "), { GetOutputPinName() });
 }
 
-mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeExtensionDataSwitch::GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizableObjectNodeExtensionDataSwitch::GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const
 {
 	const int32 NumParameters = FollowInputPinArray(*SwitchParameter()).Num();
 
 	const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter());
-	mu::Ptr<mu::NodeScalar> SwitchParam = EnumPin ? GenerateMutableSourceFloat(EnumPin, InCompilerInterface.GenerationContext) : nullptr;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = EnumPin ? GenerateMutableSourceFloat(EnumPin, InCompilerInterface.GenerationContext) : nullptr;
 
 	const int32 NumSwitchOptions = GetNumElements();
 
-	mu::Ptr<mu::NodeExtensionDataSwitch> SwitchNode = new mu::NodeExtensionDataSwitch;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionDataSwitch> SwitchNode = new UE::Mutable::Private::NodeExtensionDataSwitch;
 	SwitchNode->SetParameter(SwitchParam);
 	SwitchNode->SetOptionCount(NumSwitchOptions);
 
@@ -47,7 +47,7 @@ mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeExtensionDataSwitch::Gener
 			{
 				if (const ICustomizableObjectExtensionNode* ExtensionNode = Cast<ICustomizableObjectExtensionNode>(ConnectedPin->GetOwningNode()))
 				{
-					if (mu::Ptr<mu::NodeExtensionData> ExtensionMutableNode = ExtensionNode->GenerateMutableNode(InCompilerInterface))
+					if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> ExtensionMutableNode = ExtensionNode->GenerateMutableNode(InCompilerInterface))
 					{
 						SwitchNode->SetOption(OptionIndex, ExtensionMutableNode);
 					}

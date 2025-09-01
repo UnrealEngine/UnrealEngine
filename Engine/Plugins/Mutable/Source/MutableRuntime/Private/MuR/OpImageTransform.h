@@ -10,7 +10,7 @@
 #include "Math/IntRect.h"
 #include "Math/Box2D.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	void ImageTransform(
 			FImage* pDestImage, const FImage* pImage,

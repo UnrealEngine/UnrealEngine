@@ -5,7 +5,7 @@
 #include "MuR/MeshPrivate.h"
 #include "MuR/Platform.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------

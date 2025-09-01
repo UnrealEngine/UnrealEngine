@@ -14,7 +14,7 @@
 #include "MuT/CodeOptimiser.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	bool LocalLogicOptimiserAST(ASTOpList& roots)
@@ -78,7 +78,7 @@ namespace mu
                                     else
                                     {
                                         // Other parents may not impose the same condition that allows the optimisation.
-                                        Ptr<ASTOpInstanceAdd> newAddSurface = mu::Clone<ASTOpInstanceAdd>(addSurface);
+                                        Ptr<ASTOpInstanceAdd> newAddSurface = UE::Mutable::Private::Clone<ASTOpInstanceAdd>(addSurface);
                                         newAddSurface->instance = bottomConditional->no.child();
                                         topConditional->yes = newAddSurface;
 										addSurface = newAddSurface.get();
@@ -134,7 +134,7 @@ namespace mu
                                     {
                                         // Other parents may not impose the same condition that allows
                                         // the optimisation.
-                                        Ptr<ASTOpMeshMerge> NewMerge = mu::Clone<ASTOpMeshMerge>(Merge);
+                                        Ptr<ASTOpMeshMerge> NewMerge = UE::Mutable::Private::Clone<ASTOpMeshMerge>(Merge);
 										NewMerge->Base = bottomConditional->no.child();
                                         topConditional->yes = NewMerge;
                                         Merge = NewMerge;

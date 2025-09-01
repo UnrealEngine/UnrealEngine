@@ -21,7 +21,7 @@
 
 #include <inttypes.h> // Required for 64-bit printf macros
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Proxy class for a temporary resource while compiling. 
@@ -258,7 +258,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpConstantResource::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantResource::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpConstantResource> n = new ASTOpConstantResource();
 		n->Type = Type;
@@ -993,7 +993,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpConstantResource::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpConstantResource::GetImageSizeExpression() const
 	{
 		if (Type==EOpType::IM_CONSTANT)
 		{

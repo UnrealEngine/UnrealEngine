@@ -8,7 +8,7 @@
 #include "MuR/Platform.h"
 #include "MuR/OpMeshRemove.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 

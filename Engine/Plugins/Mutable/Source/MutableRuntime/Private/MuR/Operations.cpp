@@ -7,7 +7,7 @@
 #include "MuR/ModelPrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
     MUTABLE_IMPLEMENT_POD_SERIALISABLE(OP);
     MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(OP);
@@ -670,7 +670,7 @@ namespace mu
         case EOpType::ME_REMOVEMASK:
         {
             const uint8* data = program.GetOpArgsPointer(at);
-            mu::OP::ADDRESS source;
+            UE::Mutable::Private::OP::ADDRESS source;
             FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) ); data+=sizeof(OP::ADDRESS);
             f(source);
 
@@ -682,11 +682,11 @@ namespace mu
 			FMemory::Memcpy( &removes, data, sizeof(uint16) ); data+=sizeof(uint16);
             for (uint16 r=0; r<removes; ++r)
             {
-                mu::OP::ADDRESS condition;
+                UE::Mutable::Private::OP::ADDRESS condition;
 				FMemory::Memcpy( &condition, data, sizeof(OP::ADDRESS) ); data+=sizeof(OP::ADDRESS);
                 f(condition);
 
-                mu::OP::ADDRESS mask;
+                UE::Mutable::Private::OP::ADDRESS mask;
 				FMemory::Memcpy( &mask, data, sizeof(OP::ADDRESS) ); data+=sizeof(OP::ADDRESS);
                 f(mask);
             }
@@ -718,7 +718,7 @@ namespace mu
         case EOpType::ME_EXTRACTLAYOUTBLOCK:
         {
             const uint8_t* data = program.GetOpArgsPointer(at);
-            mu::OP::ADDRESS source;
+            UE::Mutable::Private::OP::ADDRESS source;
 			FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) );
             f(source);
             break;

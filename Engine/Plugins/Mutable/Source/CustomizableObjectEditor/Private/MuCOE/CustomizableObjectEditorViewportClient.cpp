@@ -134,7 +134,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("ClipMorphMaterialName"), ClipMorphMaterialName);
 		if (!ClipMorphMaterialName.IsEmpty())
 		{
-			ClipMorphMaterial = TStrongObjectPtr<UMaterial>(MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMorphMaterialName));
+			ClipMorphMaterial = TStrongObjectPtr<UMaterial>(UE::Mutable::Private::LoadObject<UMaterial>(nullptr, *ClipMorphMaterialName));
 			ensure(ClipMorphMaterial);
 		}
 
@@ -143,7 +143,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("ClipMeshMaterialName"), ClipMeshMaterialName);
 		if (!ClipMeshMaterialName.IsEmpty())
 		{
-			ClipMeshMaterial = TStrongObjectPtr<UMaterial>(MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName));
+			ClipMeshMaterial = TStrongObjectPtr<UMaterial>(UE::Mutable::Private::LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName));
 			ensure(ClipMeshMaterial);
 		}
 	}

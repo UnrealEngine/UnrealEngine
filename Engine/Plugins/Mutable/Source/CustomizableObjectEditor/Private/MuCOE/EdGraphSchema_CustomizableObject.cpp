@@ -119,7 +119,7 @@ class IToolkit;
 
 #define SNAP_GRID (16) // @todo ensure this is the same as SNodePanel::GetSnapGridSize()
 
-namespace MutablePrivate
+namespace UE::Mutable::Private
 {
 	// Maximum distance a drag can be off a node edge to require 'push off' from node
 	const int32 NodeDistance = 60;
@@ -232,11 +232,11 @@ UEdGraphNode* FCustomizableObjectSchemaAction_NewNode::CreateNode(class UEdGraph
 		UEdGraphNode* PinNode = FromPin->GetOwningNode();
 		const float XDelta = FMath::Abs(PinNode->NodePosX - Location.X);
 
-		if (XDelta < MutablePrivate::NodeDistance)
+		if (XDelta < UE::Mutable::Private::NodeDistance)
 		{
 			// Set location to edge of current node minus the max move distance
 			// to force node to push off from connect node enough to give selection handle
-			XLocation = PinNode->NodePosX - MutablePrivate::NodeDistance;
+			XLocation = PinNode->NodePosX - UE::Mutable::Private::NodeDistance;
 		}
 	}
 
@@ -1129,7 +1129,7 @@ enum class ESpawnableObjectType : int32
 
 bool IsSpawnableAsset(const FAssetData& InAsset, ESpawnableObjectType& OutObjectType)
 {
-	UObject* Object = MutablePrivate::LoadObject(InAsset);
+	UObject* Object = UE::Mutable::Private::LoadObject(InAsset);
 
 	// Type used to know what kind of UObject this asset is
 	OutObjectType = ESpawnableObjectType::None;
@@ -1181,7 +1181,7 @@ void UEdGraphSchema_CustomizableObject::DroppedAssetsOnGraph(const TArray<FAsset
 
 		// At this point we know we are working with an asset we can spawn as a mutable node.
 		
-		UObject* Object = MutablePrivate::LoadObject(Asset);
+		UObject* Object = UE::Mutable::Private::LoadObject(Asset);
 		UEdGraphNode* GraphNode = nullptr;
 
 		// Depending on the UObjectType spawn one or another mutable node

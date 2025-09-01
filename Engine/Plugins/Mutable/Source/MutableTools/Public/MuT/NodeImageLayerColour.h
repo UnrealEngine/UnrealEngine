@@ -11,7 +11,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node applies a layer blending effect on a base image using a mask and a colour. */

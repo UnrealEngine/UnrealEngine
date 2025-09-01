@@ -4,7 +4,7 @@
 
 #include "Misc/AssertionMacros.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	FNodeType NodeExtensionDataVariation::StaticType = FNodeType(Node::EType::ExtensionDataVariation, NodeExtensionData::GetStaticType());
 

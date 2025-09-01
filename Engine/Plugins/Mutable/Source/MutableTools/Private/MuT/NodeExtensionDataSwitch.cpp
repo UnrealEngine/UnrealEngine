@@ -5,7 +5,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuT/NodeScalar.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	FNodeType NodeExtensionDataSwitch::StaticType = FNodeType(Node::EType::ExtensionDataSwitch, NodeExtensionData::GetStaticType());
 

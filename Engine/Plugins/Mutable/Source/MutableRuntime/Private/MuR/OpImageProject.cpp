@@ -29,7 +29,7 @@
 #include "MuR/Mesh.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 //-------------------------------------------------------------------------------------------------
@@ -938,7 +938,7 @@ void ImageRasterProjectedPlanar(const FMesh* pMesh, FImage* pImage,
 	UE::Math::TIntVector2<uint16> CropMin, UE::Math::TIntVector2<uint16> UncroppedSize,
 	FScratchImageProject* Scratch, bool bUseVectorImplementation)
 {
-	using namespace mu::Private;
+	using namespace UE::Mutable::Private::Private;
 
     check(!pMask || pMask->GetSizeX() == pImage->GetSizeX());
     check(!pMask || pMask->GetSizeY() == pImage->GetSizeY());
@@ -1153,7 +1153,7 @@ void ImageRasterProjectedWrapping( const FMesh* pMesh, FImage* pImage,
 	FScratchImageProject* Scratch, bool bUseVectorImplementation)
 {
 
-	using namespace mu::Private;
+	using namespace UE::Mutable::Private::Private;
     
 	check(!pMask || pMask->GetSizeX() == pImage->GetSizeX());
     check(!pMask || pMask->GetSizeY() == pImage->GetSizeY());
@@ -1367,7 +1367,7 @@ void ImageRasterProjectedCylindrical( const FMesh* pMesh, FImage* pImage,
 	FScratchImageProject* Scratch, bool bUseVectorImplementation)
 {
 
-	using namespace mu::Private;
+	using namespace UE::Mutable::Private::Private;
 
     check(!pMask || pMask->GetSizeX() == pImage->GetSizeX());
     check(!pMask || pMask->GetSizeY() == pImage->GetSizeY());
@@ -1723,7 +1723,7 @@ inline void MeshCreateCollapsedVertexMap( const FMesh* pMesh,
 	CollapsedVerticesMap.Reserve(NumVertices);
 
 	// Get Vertices
-	mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), mu::EMeshBufferSemantic::Position);
+	UE::Mutable::Private::UntypedMeshBufferIteratorConst ItPosition = UE::Mutable::Private::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), UE::Mutable::Private::EMeshBufferSemantic::Position);
 	FVector3f* VertexData = OutVertices.GetData();
 	
 	for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)

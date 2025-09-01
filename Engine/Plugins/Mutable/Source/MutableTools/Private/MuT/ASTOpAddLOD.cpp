@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -48,7 +48,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpAddLOD::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpAddLOD::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpAddLOD> n = new ASTOpAddLOD();
 		for (auto& c : lods)

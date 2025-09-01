@@ -10,7 +10,7 @@
 #include "MuR/MutableTrace.h"
 #include "ImageCore.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	FImage::FImage()
@@ -773,7 +773,7 @@ namespace mu
   //       GetNonBlackRect_Reference( debugRect );
   //       if (!(rect==debugRect))
   //       {
-  //           mu::Halt();
+  //           UE::Mutable::Private::Halt();
   //       }
     }
 

@@ -21,7 +21,7 @@
 #include "MuT/ASTOpImageResize.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageDisplace::ASTOpImageDisplace()
@@ -178,14 +178,14 @@ namespace mu
 
 				if (typedSource->condition == typedDisplacementMap->condition)
 				{
-					Ptr<ASTOpConditional> nop = mu::Clone<ASTOpConditional>(sourceAt);
+					Ptr<ASTOpConditional> nop = UE::Mutable::Private::Clone<ASTOpConditional>(sourceAt);
 
-					Ptr<ASTOpImageDisplace> aOp = mu::Clone<ASTOpImageDisplace>(this);
+					Ptr<ASTOpImageDisplace> aOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(this);
 					aOp->Source = typedSource->yes.child();
 					aOp->DisplacementMap = typedDisplacementMap->yes.child();
 					nop->yes = aOp;
 
-					Ptr<ASTOpImageDisplace> bOp = mu::Clone<ASTOpImageDisplace>(this);
+					Ptr<ASTOpImageDisplace> bOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(this);
 					bOp->Source = typedSource->no.child();
 					bOp->DisplacementMap = typedDisplacementMap->no.child();
 					nop->no = bOp;
@@ -206,11 +206,11 @@ namespace mu
 				if (typedSource->IsCompatibleWith(typedDisplacementMap))
 				{
 					// Move the format down all the paths
-					auto nop = mu::Clone<ASTOpSwitch>(sourceAt);
+					auto nop = UE::Mutable::Private::Clone<ASTOpSwitch>(sourceAt);
 
 					if (nop->Default)
 					{
-						Ptr<ASTOpImageDisplace> defOp = mu::Clone<ASTOpImageDisplace>(this);
+						Ptr<ASTOpImageDisplace> defOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(this);
 						defOp->Source = typedSource->Default.child();
 						defOp->DisplacementMap = typedDisplacementMap->Default.child();
 						nop->Default = defOp;
@@ -221,7 +221,7 @@ namespace mu
 					{
 						if (nop->Cases[v].Branch)
 						{
-							Ptr<ASTOpImageDisplace> bOp = mu::Clone<ASTOpImageDisplace>(this);
+							Ptr<ASTOpImageDisplace> bOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(this);
 							bOp->Source = typedSource->Cases[v].Branch.child();
 							bOp->DisplacementMap = typedDisplacementMap->FindBranch(typedSource->Cases[v].Condition);
 							nop->Cases[v].Branch = bOp;
@@ -236,11 +236,11 @@ namespace mu
 			if (OriginalAt == at)
 			{
 				// Make a project for every path
-				Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(sourceAt.get());
+				Ptr<ASTOpSwitch> nop = UE::Mutable::Private::Clone<ASTOpSwitch>(sourceAt.get());
 
 				if (nop->Default)
 				{
-					Ptr<ASTOpImageDisplace> defOp = mu::Clone<ASTOpImageDisplace>(this);
+					Ptr<ASTOpImageDisplace> defOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(this);
 					defOp->Source = nop->Default.child();
 					nop->Default = defOp;
 				}
@@ -250,7 +250,7 @@ namespace mu
 				{
 					if (nop->Cases[o].Branch)
 					{
-						Ptr<ASTOpImageDisplace> bOp = mu::Clone<ASTOpImageDisplace>(this);
+						Ptr<ASTOpImageDisplace> bOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(this);
 						bOp->Source = nop->Cases[o].Branch.child();
 						nop->Cases[o].Branch = bOp;
 					}

@@ -8,13 +8,13 @@
 class UEdGraphPin;
 struct FMutableGraphGenerationContext;
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class NodeComponent;
 }
 
 
-mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 
 
 void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerationContext& GenerationContext);

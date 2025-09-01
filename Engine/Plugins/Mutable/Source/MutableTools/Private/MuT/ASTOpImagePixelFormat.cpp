@@ -25,7 +25,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CompilerPrivate.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	template <class SCALAR> class vec4;
@@ -65,9 +65,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImagePixelFormat::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImagePixelFormat::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpImagePixelFormat> n = new ASTOpImagePixelFormat();
+		UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> n = new ASTOpImagePixelFormat();
 		n->Source = mapChild(Source.child());
 		n->Format = Format;
 		n->FormatIfAlpha = FormatIfAlpha;
@@ -105,7 +105,7 @@ namespace mu
 
 	Ptr<ASTOp> ASTOpImagePixelFormat::OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const
 	{
-		mu::Ptr<ASTOp> NewOp;
+		UE::Mutable::Private::Ptr<ASTOp> NewOp;
 
 		// Skip this operation if the source op format is already the one we want.
 		if (Source)
@@ -139,7 +139,7 @@ namespace mu
 		{
 			// Keep only the top pixel format
 			const ASTOpImagePixelFormat* typedSource = static_cast<const ASTOpImagePixelFormat*>(sourceAt.get());
-			mu::Ptr<ASTOpImagePixelFormat> formatOp = mu::Clone<ASTOpImagePixelFormat>(this);
+			UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> formatOp = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(this);
 			formatOp->Source = typedSource->Source.child();
 			at = formatOp;
 			break;
@@ -150,9 +150,9 @@ namespace mu
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
 			{
-				mu::Ptr<ASTOpImageDisplace> newOp = mu::Clone<ASTOpImageDisplace>(sourceAt);
+				UE::Mutable::Private::Ptr<ASTOpImageDisplace> newOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(sourceAt);
 
-				mu::Ptr<ASTOpImagePixelFormat> fop = mu::Clone<ASTOpImagePixelFormat>(this);
+				UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> fop = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(this);
 				fop->Source = newOp->Source.child();
 				newOp->Source = fop;
 
@@ -166,9 +166,9 @@ namespace mu
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
 			{
-				mu::Ptr<ASTOpImageInvert> newOp = mu::Clone<ASTOpImageInvert>(sourceAt);
+				UE::Mutable::Private::Ptr<ASTOpImageInvert> newOp = UE::Mutable::Private::Clone<ASTOpImageInvert>(sourceAt);
 
-				mu::Ptr<ASTOpImagePixelFormat> fop = mu::Clone<ASTOpImagePixelFormat>(this);
+				UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> fop = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(this);
 				fop->Source = newOp->Base.child();
 				newOp->Base = fop;
 
@@ -184,9 +184,9 @@ namespace mu
 				&&
 				static_cast<const ASTOpImageRasterMesh*>(sourceAt.get())->image)
 			{
-				Ptr<ASTOpImageRasterMesh> newOp = mu::Clone<ASTOpImageRasterMesh>(sourceAt);
+				Ptr<ASTOpImageRasterMesh> newOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(sourceAt);
 
-				mu::Ptr<ASTOpImagePixelFormat> fop = mu::Clone<ASTOpImagePixelFormat>(this);
+				UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> fop = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(this);
 				fop->Source = newOp->image.child();
 				newOp->image = fop;
 
@@ -198,7 +198,7 @@ namespace mu
 		case EOpType::IM_BLANKLAYOUT:
 		{
 			// Just make sure the layout format is the right one and forget the op
-			Ptr<ASTOpImageBlankLayout> NewOp = mu::Clone<ASTOpImageBlankLayout>(sourceAt);
+			Ptr<ASTOpImageBlankLayout> NewOp = UE::Mutable::Private::Clone<ASTOpImageBlankLayout>(sourceAt);
 
 			EImageFormat layoutFormat = NewOp->Format;
 			if (FormatIfAlpha != EImageFormat::None
@@ -216,7 +216,7 @@ namespace mu
 		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Just make sure the format is the right one and forget the op
-			Ptr<ASTOpImagePlainColor> NewOp = mu::Clone<ASTOpImagePlainColor>(sourceAt);
+			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(sourceAt);
 
 			EImageFormat LayoutFormat = NewOp->Format;
 			if (FormatIfAlpha != EImageFormat::None
@@ -314,9 +314,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImagePixelFormat::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImagePixelFormat::GetImageSizeExpression() const
 	{
-		mu::Ptr<ImageSizeExpression> pRes;
+		UE::Mutable::Private::Ptr<ImageSizeExpression> pRes;
 
 		if (Source.child())
 		{
@@ -345,7 +345,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_ImagePixelFormatAST::Apply(const ASTOpImagePixelFormat* root)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_ImagePixelFormatAST::Apply(const ASTOpImagePixelFormat* root)
 	{
 		Root = root;
 		OldToNew.Reset();
@@ -353,7 +353,7 @@ namespace mu
 		check(root->GetOpType() == EOpType::IM_PIXELFORMAT);
 
 		InitialSource = Root->Source.child();
-		mu::Ptr<ASTOp> newSource = Visit(InitialSource, Root);
+		UE::Mutable::Private::Ptr<ASTOp> newSource = Visit(InitialSource, Root);
 
 		Root = nullptr;
 
@@ -368,7 +368,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_ImagePixelFormatAST::Visit(mu::Ptr<ASTOp> at, const ASTOpImagePixelFormat* currentFormatOp)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_ImagePixelFormatAST::Visit(UE::Mutable::Private::Ptr<ASTOp> at, const ASTOpImagePixelFormat* currentFormatOp)
 	{
 		if (!at) return nullptr;
 
@@ -383,14 +383,14 @@ namespace mu
 			return *Cached;
 		}
 
-		mu::Ptr<ASTOp> newAt = at;
+		UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 		switch (at->GetOpType())
 		{
 
 		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the op down the two paths
-			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+			Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 			newOp->yes = Visit(newOp->yes.child(), currentFormatOp);
 			newOp->no = Visit(newOp->no.child(), currentFormatOp);
 			newAt = newOp;
@@ -400,7 +400,7 @@ namespace mu
 		case EOpType::IM_SWITCH:
 		{
 			// We move the op down all the paths
-			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+			Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 			newOp->Default = Visit(newOp->Default.child(), currentFormatOp);
 			for (ASTOpSwitch::FCase& c : newOp->Cases)
 			{
@@ -417,7 +417,7 @@ namespace mu
 				// Since blocks can be resized at runtime anyway, push the format down and rely on reformatting on the fly if necessary.
 
 				// We move the format down the two paths
-				Ptr<ASTOpImageCompose> newOp = mu::Clone<ASTOpImageCompose>(at);
+				Ptr<ASTOpImageCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(at);
 
 				// TODO: We have to make sure we don't end up with two different formats if
 				// there is an formatIfAlpha
@@ -439,7 +439,7 @@ namespace mu
 			if (isBlockFormat)
 			{
 				// We move the format down the two paths
-				Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
+				Ptr<ASTOpImagePatch> newOp = UE::Mutable::Private::Clone<ASTOpImagePatch>(at);
 
 				newOp->base = Visit(newOp->base.child(), currentFormatOp);
 				newOp->patch = Visit(newOp->patch.child(), currentFormatOp);
@@ -458,7 +458,7 @@ namespace mu
 			// generate the tail. To avoid optimization loop.
 			if (!bIsCompressedFormat || typedSource->bOnlyTail)
 			{
-				Ptr<ASTOpImageMipmap> newOp = mu::Clone<ASTOpImageMipmap>(typedSource);
+				Ptr<ASTOpImageMipmap> newOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(typedSource);
 
 				Ptr<ASTOp> baseOp = newOp->Source.child();
 				newOp->Source = Visit(baseOp, currentFormatOp);
@@ -474,7 +474,7 @@ namespace mu
 			if (!bIsCompressedFormat)
 			{
 				// Move the format down all the paths
-				Ptr<ASTOpImageInterpolate> newOp = mu::Clone<ASTOpImageInterpolate>(at);
+				Ptr<ASTOpImageInterpolate> newOp = UE::Mutable::Private::Clone<ASTOpImageInterpolate>(at);
 
 				for (int v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 				{
@@ -493,7 +493,7 @@ namespace mu
 			if (GetOpToolsDesc(at->GetOpType()).bSupportedBasePixelFormats[(size_t)format])
 			{
 				// We move the format down the two paths
-				Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
+				Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(at);
 
 				nop->base = Visit(nop->base.child(), currentFormatOp);
 				nop->blend = Visit(nop->blend.child(), currentFormatOp);
@@ -508,7 +508,7 @@ namespace mu
 			if (GetOpToolsDesc(at->GetOpType()).bSupportedBasePixelFormats[(size_t)format])
 			{
 				// We move the format down the base
-				Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
+				Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);
 
 				nop->base = Visit(nop->base.child(), currentFormatOp);
 
@@ -525,7 +525,7 @@ namespace mu
 		// end on tree branch, replace with format
 		if (at == newAt && at != InitialSource)
 		{
-			mu::Ptr<ASTOpImagePixelFormat> newOp = mu::Clone<ASTOpImagePixelFormat>(currentFormatOp);
+			UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> newOp = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(currentFormatOp);
 			check(newOp->GetOpType() == EOpType::IM_PIXELFORMAT);
 
 			newOp->Source = at;

@@ -12,12 +12,12 @@ class FBoneNames
 public:
 	CUSTOMIZABLEOBJECT_API FBoneNames(const UModelResources& ModelResources);
 
-	mu::FBoneName* Find(const FName& BoneName);
+	UE::Mutable::Private::FBoneName* Find(const FName& BoneName);
 	
-	mu::FBoneName FindOrAdd(const FName& BoneName);
+	UE::Mutable::Private::FBoneName FindOrAdd(const FName& BoneName);
 	
 private:
-	TMap<FString, mu::FBoneName> BoneNamesMap;
+	TMap<FString, UE::Mutable::Private::FBoneName> BoneNamesMap;
 
 	FCriticalSection CriticalSection;
 };

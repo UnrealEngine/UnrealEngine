@@ -7,9 +7,9 @@
 #include "Rendering/StaticMeshVertexBuffer.h"
 
 
-void MutableMeshBufferUtils::SetupVertexPositionsBuffer(const int32& InCurrentVertexBuffer, mu::FMeshBufferSet& OutTargetVertexBuffers)
+void MutableMeshBufferUtils::SetupVertexPositionsBuffer(const int32& InCurrentVertexBuffer, UE::Mutable::Private::FMeshBufferSet& OutTargetVertexBuffers)
 {
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = sizeof(FPositionVertex);
 	constexpr int32 ChannelCount = 1;
 	const EMeshBufferSemantic Semantics[ChannelCount] = {EMeshBufferSemantic::Position};
@@ -27,13 +27,13 @@ void MutableMeshBufferUtils::SetupVertexPositionsBuffer(const int32& InCurrentVe
 
 
 void MutableMeshBufferUtils::SetupTangentBuffer(const int32& InCurrentVertexBuffer,
-                                                mu::FMeshBufferSet& OutTargetVertexBuffers)
+                                                UE::Mutable::Private::FMeshBufferSet& OutTargetVertexBuffers)
 {
 	// \todo: support for high precision?
 	typedef TStaticMeshVertexTangentDatum<TStaticMeshVertexTangentTypeSelector<
 		EStaticMeshVertexTangentBasisType::Default>::TangentTypeT> TangentType;
 
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = sizeof(TangentType);
 	constexpr int32 ChannelCount = 2;
 	const EMeshBufferSemantic Semantics[ChannelCount] = {EMeshBufferSemantic::Tangent, EMeshBufferSemantic::Normal};
@@ -52,13 +52,13 @@ void MutableMeshBufferUtils::SetupTangentBuffer(const int32& InCurrentVertexBuff
 
 
 void MutableMeshBufferUtils::SetupTexCoordinatesBuffer(const int32& InCurrentVertexBuffer, const int32& InChannelCount, bool bHighPrecision,
-                                                       mu::FMeshBufferSet& OutTargetVertexBuffers,const int32* InTextureSemanticIndicesOverride /* = nullptr */)
+                                                       UE::Mutable::Private::FMeshBufferSet& OutTargetVertexBuffers,const int32* InTextureSemanticIndicesOverride /* = nullptr */)
 {	
 	int32 UVSize = bHighPrecision 
 		? sizeof(TStaticMeshVertexUVsDatum<TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT>)
 		: sizeof(TStaticMeshVertexUVsDatum<TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT>);
 
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = UVSize * InChannelCount;
 	constexpr int32 MaxChannelCount = MaxTexCordChannelCount;
 	const EMeshBufferSemantic Semantics[MaxChannelCount] = { EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords };
@@ -80,9 +80,9 @@ void MutableMeshBufferUtils::SetupSkinBuffer(const int32& InCurrentVertexBuffer,
 	const int32& MaxBoneIndexTypeSizeBytes,
 	const int32& MaxBoneWeightTypeSizeBytes,
 	const int32& MaxNumBonesPerVertex,
-	mu::FMeshBufferSet& OutTargetVertexBuffers)
+	UE::Mutable::Private::FMeshBufferSet& OutTargetVertexBuffers)
 {
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = (MaxBoneWeightTypeSizeBytes + MaxBoneIndexTypeSizeBytes) * MaxNumBonesPerVertex;
 	constexpr int32 ChannelCount = 2;
 	const EMeshBufferSemantic Semantics[ChannelCount] = {EMeshBufferSemantic::BoneIndices, EMeshBufferSemantic::BoneWeights};
@@ -92,32 +92,32 @@ void MutableMeshBufferUtils::SetupSkinBuffer(const int32& InCurrentVertexBuffer,
 	switch (MaxBoneIndexTypeSizeBytes)
 	{
 	case 0: // Fallback to something in this case.
-	case 1: Formats[0] = mu::EMeshBufferFormat::UInt8;
+	case 1: Formats[0] = UE::Mutable::Private::EMeshBufferFormat::UInt8;
 		break;
-	case 2: Formats[0] = mu::EMeshBufferFormat::UInt16;
+	case 2: Formats[0] = UE::Mutable::Private::EMeshBufferFormat::UInt16;
 		break;
-	case 4: Formats[0] = mu::EMeshBufferFormat::UInt32;
+	case 4: Formats[0] = UE::Mutable::Private::EMeshBufferFormat::UInt32;
 		break;
 	default:
 		// unsupported bone index type
 		check(false);
-		Formats[0] = mu::EMeshBufferFormat::None;
+		Formats[0] = UE::Mutable::Private::EMeshBufferFormat::None;
 		break;
 	}
 
 	switch (MaxBoneWeightTypeSizeBytes)
 	{
 	case 0: // Fallback to something in this case.
-	case 1: Formats[1] = mu::EMeshBufferFormat::NUInt8;
+	case 1: Formats[1] = UE::Mutable::Private::EMeshBufferFormat::NUInt8;
 		break;
-	case 2: Formats[1] = mu::EMeshBufferFormat::NUInt16;
+	case 2: Formats[1] = UE::Mutable::Private::EMeshBufferFormat::NUInt16;
 		break;
-	case 4: Formats[1] = mu::EMeshBufferFormat::NUInt32;
+	case 4: Formats[1] = UE::Mutable::Private::EMeshBufferFormat::NUInt32;
 		break;
 	default:
 		// unsupported bone weight type
 		check(false);
-		Formats[1] = mu::EMeshBufferFormat::None;
+		Formats[1] = UE::Mutable::Private::EMeshBufferFormat::None;
 		break;
 	}
 
@@ -134,9 +134,9 @@ void MutableMeshBufferUtils::SetupSkinBuffer(const int32& InCurrentVertexBuffer,
 
 
 void MutableMeshBufferUtils::SetupVertexColorBuffer(const int32& InCurrentVertexBuffer,
-                                                    mu::FMeshBufferSet& OutTargetVertexBuffers)
+                                                    UE::Mutable::Private::FMeshBufferSet& OutTargetVertexBuffers)
 {
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = sizeof(FColor);
 	constexpr int32 ChannelCount = 1;
 	const EMeshBufferSemantic Semantics[ChannelCount] = {EMeshBufferSemantic::Color};
@@ -151,11 +151,11 @@ void MutableMeshBufferUtils::SetupVertexColorBuffer(const int32& InCurrentVertex
 }
 
 
-void MutableMeshBufferUtils::SetupIndexBuffer(mu::FMeshBufferSet& OutTargetIndexBuffers)
+void MutableMeshBufferUtils::SetupIndexBuffer(UE::Mutable::Private::FMeshBufferSet& OutTargetIndexBuffers)
 {
 	OutTargetIndexBuffers.SetBufferCount(1);
 
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = sizeof(uint32);
 	//SkeletalMesh->GetImportedResource()->LODModels[LOD].MultiSizeIndexContainer.GetDataTypeSize();
 	constexpr int32 ChannelCount = 1;
@@ -178,9 +178,9 @@ void MutableMeshBufferUtils::SetupSkinWeightProfileBuffer(const int32& InCurrent
 	const int32& MaxBoneWeightTypeSizeBytes,
 	const int32& MaxNumBonesPerVertex,
 	const int32 SemanticsIndex,
-	mu::FMeshBufferSet& OutTargetVertexBuffers)
+	UE::Mutable::Private::FMeshBufferSet& OutTargetVertexBuffers)
 {
-	using namespace mu;
+	using namespace UE::Mutable::Private;
 	const int32 ElementSize = sizeof(int32) + (MaxBoneIndexTypeSizeBytes + 1) * MaxNumBonesPerVertex;
 	constexpr int32 ChannelCount = 3;
 	const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::AltSkinWeight, EMeshBufferSemantic::BoneIndices, EMeshBufferSemantic::BoneWeights };
@@ -189,35 +189,35 @@ void MutableMeshBufferUtils::SetupSkinWeightProfileBuffer(const int32& InCurrent
 	EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Int32, EMeshBufferFormat::UInt8, EMeshBufferFormat::NUInt8 };
 	switch (MaxBoneIndexTypeSizeBytes)
 	{
-	case 1: Formats[1] = mu::EMeshBufferFormat::UInt8;
+	case 1: Formats[1] = UE::Mutable::Private::EMeshBufferFormat::UInt8;
 		break;
-	case 2: Formats[1] = mu::EMeshBufferFormat::UInt16;
+	case 2: Formats[1] = UE::Mutable::Private::EMeshBufferFormat::UInt16;
 		break;
-	case 4: Formats[1] = mu::EMeshBufferFormat::UInt32;
+	case 4: Formats[1] = UE::Mutable::Private::EMeshBufferFormat::UInt32;
 		break;
 	default:
 		// unsupported bone index type
 		check(false);
-		Formats[1] = mu::EMeshBufferFormat::None;
+		Formats[1] = UE::Mutable::Private::EMeshBufferFormat::None;
 		break;
 	}
 
 	switch (MaxBoneWeightTypeSizeBytes)
 	{
-	case 1: Formats[2] = mu::EMeshBufferFormat::NUInt8;
+	case 1: Formats[2] = UE::Mutable::Private::EMeshBufferFormat::NUInt8;
 		break;
 	case 2:
 	{
 		unimplemented()
-		Formats[2] = mu::EMeshBufferFormat::NUInt16;
+		Formats[2] = UE::Mutable::Private::EMeshBufferFormat::NUInt16;
 		break;
 	}
-	case 4: Formats[2] = mu::EMeshBufferFormat::NUInt32;
+	case 4: Formats[2] = UE::Mutable::Private::EMeshBufferFormat::NUInt32;
 		break;
 	default:
 		// unsupported bone weight type
 		check(false);
-		Formats[2] = mu::EMeshBufferFormat::None;
+		Formats[2] = UE::Mutable::Private::EMeshBufferFormat::None;
 		break;
 	}
 

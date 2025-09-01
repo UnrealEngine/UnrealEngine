@@ -51,7 +51,7 @@ void FCustomizableObjectIdentifierCustomization::CustomizeHeader(TSharedRef<clas
 	{
 		for (auto Itr = OutAssetData.CreateIterator(); Itr; ++Itr)
 		{
-			UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(*Itr));
+			UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(*Itr));
 
 			if (CustomizableObject)
 			{
@@ -95,7 +95,7 @@ FString FCustomizableObjectIdentifierCustomization::OnGetObjectPath() const
 
 void FCustomizableObjectIdentifierCustomization::OnEventChanged(const FAssetData& InAssetData)
 {
-	SelectedCustomizableObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(InAssetData));
+	SelectedCustomizableObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(InAssetData));
 
 	if (SelectedCustomizableObject)
 	{

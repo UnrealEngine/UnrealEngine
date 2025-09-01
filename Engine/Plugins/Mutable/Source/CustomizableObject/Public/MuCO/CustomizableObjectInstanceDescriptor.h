@@ -24,7 +24,7 @@ struct FCustomizableObjectComponentIndex;
 
 typedef TMap<const UCustomizableObjectInstance*, FMutableUpdateCandidate> FMutableInstanceUpdateMap;
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FParameters;
 	
@@ -296,7 +296,7 @@ struct FCustomizableObjectInstanceDescriptor
 	UE_API void UpdateLayer(const FName& ParamName, int32 Index, const FMultilayerProjectorLayer& Layer);
 
 	/** Return a Mutable Core object containing all parameters. */
-	UE_API TSharedPtr<mu::FParameters> GetParameters() const;
+	UE_API TSharedPtr<UE::Mutable::Private::FParameters> GetParameters() const;
 
 	UE_API FString ToString() const;
 	

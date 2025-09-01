@@ -44,8 +44,8 @@ inline uint32 GetTypeHash(const FNodeMaterialParameterId& Key)
 }
 
 
-/** Equivalent to mu::NodeSurface but with limitations. Currently only nodes that generate a mu::NodeSurfaceNew inherit this (NodeMaterial and NodeCopyMaterial).
- * Nodes that generate mu::NodeSurfaceEdit (NodeEditMaterial, NodeExtendMaterial), mu::NodeSurfaceSwitch (NodeSwitchMaterial)... are excluded.
+/** Equivalent to UE::Mutable::Private::NodeSurface but with limitations. Currently only nodes that generate a UE::Mutable::Private::NodeSurfaceNew inherit this (NodeMaterial and NodeCopyMaterial).
+ * Nodes that generate UE::Mutable::Private::NodeSurfaceEdit (NodeEditMaterial, NodeExtendMaterial), UE::Mutable::Private::NodeSurfaceSwitch (NodeSwitchMaterial)... are excluded.
  *
  * WARNING: All methods in this class should be PURE_VIRTUAL!
  */

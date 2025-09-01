@@ -10,7 +10,7 @@
 
 #include "MuR/BlockCompression/Miro/Miro.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     //---------------------------------------------------------------------------------------------

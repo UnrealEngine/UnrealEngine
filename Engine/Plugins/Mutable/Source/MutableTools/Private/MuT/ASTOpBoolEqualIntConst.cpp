@@ -9,7 +9,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpBoolEqualIntConst::ASTOpBoolEqualIntConst()
@@ -36,7 +36,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpBoolEqualIntConst::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpBoolEqualIntConst::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpBoolEqualIntConst> n = new ASTOpBoolEqualIntConst();
 		n->Value = mapChild(Value.child());

@@ -26,7 +26,7 @@
 
 // TODO: This is a reference implementation with ample roof for optimization.
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	struct FClipDeformShapeMeshDescriptorApply

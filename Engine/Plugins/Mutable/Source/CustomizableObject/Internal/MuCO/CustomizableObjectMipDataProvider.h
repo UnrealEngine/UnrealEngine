@@ -15,8 +15,8 @@
 #include "CustomizableObjectMipDataProvider.generated.h"
 
 enum EPixelFormat : uint8;
-namespace mu { class FParameters; }
-namespace mu { class System; }
+namespace UE::Mutable::Private { class FParameters; }
+namespace UE::Mutable::Private { class System; }
 
 class FThreadSafeCounter;
 class UCustomizableObjectInstance;
@@ -41,21 +41,21 @@ public:
 
 	FName CustomizableObjectName;
 
-	TSharedPtr<mu::FSystem> System;
-	TSharedPtr<mu::FModel> Model;
+	TSharedPtr<UE::Mutable::Private::FSystem> System;
+	TSharedPtr<UE::Mutable::Private::FModel> Model;
 
-	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 	
-	TSharedPtr<const mu::FParameters> Parameters;
+	TSharedPtr<const UE::Mutable::Private::FParameters> Parameters;
 	int32 State = -1;
 
-	TArray<TSharedPtr<const mu::FImage>> ImageParameterValues;
+	TArray<TSharedPtr<const UE::Mutable::Private::FImage>> ImageParameterValues;
 };
 
 
@@ -72,7 +72,7 @@ struct FMutableMipUpdateLevel
 	EPixelFormat Format;
 };
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	struct FPrefetchMemoryCounter
 	{
@@ -93,13 +93,13 @@ struct FMutableImageOperationData
 
 	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
-	TSharedPtr<const mu::FImage> Result;
+	TSharedPtr<const UE::Mutable::Private::FImage> Result;
 
 	TArray<FMutableMipUpdateLevel> Levels;
 
 	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
 
-	using FPrefetchArray = TArray<uint8, mu::FDefaultMemoryTrackingAllocator<mu::MemoryCounters::FPrefetchMemoryCounter>>;
+	using FPrefetchArray = TArray<uint8, UE::Mutable::Private::FDefaultMemoryTrackingAllocator<UE::Mutable::Private::MemoryCounters::FPrefetchMemoryCounter>>;
 	FPrefetchArray AllocatedMemory;
 
 	// Used to sync with the FMutableTextureMipDataProvider and FRenderAssetUpdate::Tick

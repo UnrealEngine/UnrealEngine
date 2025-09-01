@@ -11,7 +11,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Node that multiplies the colors of an image, channel by channel. */

@@ -6,7 +6,7 @@
 #include "Containers/Array.h"
 #include "Math/Vector.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FMesh;
 	class FLayout;

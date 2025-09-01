@@ -18,10 +18,10 @@
 #include <atomic>
 
 
-std::atomic<uint32> mu::ASTOp::s_lastTraverseIndex(1);
+std::atomic<uint32> UE::Mutable::Private::ASTOp::s_lastTraverseIndex(1);
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 //-------------------------------------------------------------------------------------------------
@@ -212,7 +212,7 @@ int32 ASTOp::CountNodes( const TArray<Ptr<ASTOp>>& Roots )
 
 
 //-------------------------------------------------------------------------------------------------
-mu::Ptr<ASTOp> ASTOp::DeepClone( const Ptr<ASTOp>& root )
+UE::Mutable::Private::Ptr<ASTOp> ASTOp::DeepClone( const Ptr<ASTOp>& root )
 {
     MUTABLE_CPUPROFILER_SCOPE(AST_DeepClone);
 
@@ -315,7 +315,7 @@ void ASTOp::LogHistogram( ASTOpList& roots )
 	//			UE_LOG(LogMutableCore, Log, TEXT("    base is type %s:"), s_opNames[(int)Base->GetOpType()]);
 	//			if (Constant)
 	//			{
-	//				int Format = int( ((mu::FImage*)Constant->GetValue().get())->GetFormat() );
+	//				int Format = int( ((UE::Mutable::Private::FImage*)Constant->GetValue().get())->GetFormat() );
 	//				UE_LOG(LogMutableCore, Log, TEXT("    constant image format is %d:"), Format);
 	//			}
 	//			else
@@ -963,4 +963,4 @@ void ASTOp::LinkRange(FProgram& program,
 	}
 }
 
-} // namespace mu
+} // namespace UE::Mutable::Private

@@ -20,7 +20,7 @@ enum class ECustomizableObjectTextureLayoutPackingStrategy : uint8
 	Overlay = 2 UMETA(DisplayName = "Overlay Layout")
 };
 
-mu::EPackStrategy ConvertLayoutStrategy(const ECustomizableObjectTextureLayoutPackingStrategy LayoutPackStrategy);
+UE::Mutable::Private::EPackStrategy ConvertLayoutStrategy(const ECustomizableObjectTextureLayoutPackingStrategy LayoutPackStrategy);
 
 UENUM()
 enum class ECustomizableObjectLayoutAutomaticBlocksStrategy : uint8
@@ -33,7 +33,7 @@ enum class ECustomizableObjectLayoutAutomaticBlocksStrategy : uint8
 	Ignore = 2 UMETA(DisplayName = "Ignore"),
 };
 
-mu::EAutoBlocksStrategy ConvertAutomaticBlocksStrategy(const ECustomizableObjectLayoutAutomaticBlocksStrategy LayoutPackStrategy);
+UE::Mutable::Private::EAutoBlocksStrategy ConvertAutomaticBlocksStrategy(const ECustomizableObjectLayoutAutomaticBlocksStrategy LayoutPackStrategy);
 
 UENUM()
 enum class ECustomizableObjectLayoutAutomaticBlocksMergeStrategy : uint8

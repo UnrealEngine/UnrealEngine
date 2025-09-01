@@ -10,7 +10,7 @@
 #include "Templates/SharedPointer.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** Generic data about a Mutable operation that is needed at compile time. */

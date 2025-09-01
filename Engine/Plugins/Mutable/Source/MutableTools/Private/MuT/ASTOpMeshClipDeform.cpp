@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -46,7 +46,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshClipDeform::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshClipDeform::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshClipDeform> n = new ASTOpMeshClipDeform();
 		n->Mesh = mapChild(Mesh.child());

@@ -38,7 +38,7 @@
 #include <array>
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     RuntimeParameterVisitorAST::RuntimeParameterVisitorAST(const FStateCompilationData* InState)
@@ -395,27 +395,27 @@ namespace mu
                              )
                             {
                                 // Move the conditional down
-                                Ptr<ASTOpImageCompose> compOp = mu::Clone<ASTOpImageCompose>(typedYes);
+                                Ptr<ASTOpImageCompose> compOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(typedYes);
 
-                                Ptr<ASTOpConditional> baseCond = mu::Clone<ASTOpConditional>(TypedOp);
+                                Ptr<ASTOpConditional> baseCond = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                                 baseCond->yes = typedYes->Base.child();
                                 baseCond->no = typedNo->Base.child();
                                 compOp->Base = baseCond;
 
-                                Ptr<ASTOpConditional> blockCond = mu::Clone<ASTOpConditional>(TypedOp);
+                                Ptr<ASTOpConditional> blockCond = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                                 blockCond->yes = typedYes->BlockImage.child();
                                 blockCond->no = typedNo->BlockImage.child();
                                 compOp->BlockImage = blockCond;
 
                                 if (typedYes->Mask)
                                 {
-                                    Ptr<ASTOpConditional> maskCond = mu::Clone<ASTOpConditional>(TypedOp);
+                                    Ptr<ASTOpConditional> maskCond = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                                     maskCond->yes = typedYes->Mask.child();
                                     maskCond->no = typedNo->Mask.child();
                                     compOp->Mask = maskCond;
                                 }
 
-                                Ptr<ASTOpConditional> layCond = mu::Clone<ASTOpConditional>(TypedOp);
+                                Ptr<ASTOpConditional> layCond = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                                 layCond->type = EOpType::LA_CONDITIONAL;
                                 layCond->yes = typedYes->Layout.child();
                                 layCond->no = typedNo->Layout.child();
@@ -458,17 +458,17 @@ namespace mu
 							ResizeOp->Source = plainOp;
 							ResizeOp->SizeSource = typedYes->base.child();
 
-                            Ptr<ASTOpConditional> maskOp = mu::Clone<ASTOpConditional>(TypedOp);
+                            Ptr<ASTOpConditional> maskOp = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                             maskOp->no = ResizeOp;
 
                             // If there is no mask (because it is optional), we need to make a
                             // white plain image
                             maskOp->yes = EnsureValidMask( typedYes->mask.child(), typedYes->base.child() );
 
-							Ptr<ASTOpConditional> baseOp = mu::Clone<ASTOpConditional>(TypedOp);
+							Ptr<ASTOpConditional> baseOp = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                             baseOp->yes = typedYes->base.child();
 
-                            Ptr<ASTOpImageLayerColor> softOp = mu::Clone<ASTOpImageLayerColor>(typedYes);
+                            Ptr<ASTOpImageLayerColor> softOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(typedYes);
                             softOp->base = baseOp;
                             softOp->mask = maskOp;
 
@@ -559,17 +559,17 @@ namespace mu
 							ResizeOp->Source = plainOp;
 							ResizeOp->SizeSource = typedNo->base.child();
 
-                            Ptr<ASTOpConditional> maskOp = mu::Clone<ASTOpConditional>(TypedOp);
+                            Ptr<ASTOpConditional> maskOp = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                             maskOp->no = ResizeOp;
 
                             // If there is no mask (because it is optional), we need to make a
                             // white plain image
                             maskOp->no = EnsureValidMask( typedNo->mask.child(), typedNo->base.child() );
 
-                            Ptr<ASTOpConditional> baseOp = mu::Clone<ASTOpConditional>(TypedOp);
+                            Ptr<ASTOpConditional> baseOp = UE::Mutable::Private::Clone<ASTOpConditional>(TypedOp);
                             baseOp->no = typedNo->base.child();
 
-                            Ptr<ASTOpImageLayerColor> softOp = mu::Clone<ASTOpImageLayerColor>(typedNo);
+                            Ptr<ASTOpImageLayerColor> softOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(typedNo);
                             softOp->base = baseOp;
                             softOp->mask = maskOp;
 
@@ -872,17 +872,17 @@ namespace mu
 							Ptr<ASTOp> newBaseMask = EnsureValidMask(baseMask, baseImage);
 							Ptr<ASTOp> newBlockMask = EnsureValidMask(blockMask, blockImage);
 
-                            maskOp = mu::Clone<ASTOpImageCompose>(TypedOp);
+                            maskOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(TypedOp);
                             maskOp->Base = newBaseMask;
                             maskOp->BlockImage = newBlockMask;
                         }
 
                         // The base is composition of the bases of both layer effect
-						Ptr<ASTOpImageCompose> baseOp = mu::Clone<ASTOpImageCompose>(TypedOp);
+						Ptr<ASTOpImageCompose> baseOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(TypedOp);
                         baseOp->Base = baseImage;
                         baseOp->BlockImage = blockImage;
 
-                        Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(blockAt);
+                        Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(blockAt);
                         nop->mask = maskOp;
                         nop->base = baseOp;
 
@@ -914,22 +914,22 @@ namespace mu
 							Ptr<ASTOp> newBaseMask = EnsureValidMask(baseMask, baseImage);
 							Ptr<ASTOp> newBlockMask = EnsureValidMask(blockMask, blockImage);
 
-                            maskOp = mu::Clone<ASTOpImageCompose>(TypedOp);
+                            maskOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(TypedOp);
                             maskOp->Base = newBaseMask;
                             maskOp->BlockImage = newBlockMask;
                         }
 
                         // The base is composition of the bases of both layer effect
-						Ptr<ASTOpImageCompose> baseOp = mu::Clone<ASTOpImageCompose>(TypedOp);
+						Ptr<ASTOpImageCompose> baseOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(TypedOp);
                         baseOp->Base = baseImage;
                         baseOp->BlockImage = blockImage;
 
                         // The base is composition of the bases of both layer effect
-						Ptr<ASTOpImageCompose> blendedOp = mu::Clone<ASTOpImageCompose>(TypedOp);
+						Ptr<ASTOpImageCompose> blendedOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(TypedOp);
                         blendedOp->Base = baseBlended;
                         blendedOp->BlockImage = blockBlended;
 
-                        Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(blockAt);
+                        Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(blockAt);
                         nop->mask = maskOp;
                         nop->base = baseOp;
                         nop->blend = blendedOp;
@@ -960,10 +960,10 @@ namespace mu
                     optimised = true;
 
                     // Swap
-					Ptr<ASTOpImageCompose> childCompose = mu::Clone<ASTOpImageCompose>(At);
+					Ptr<ASTOpImageCompose> childCompose = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     childCompose->Base = typedBaseAt->Base.child();
 
-					Ptr<ASTOpImageCompose> parentCompose = mu::Clone<ASTOpImageCompose>(baseAt);
+					Ptr<ASTOpImageCompose> parentCompose = UE::Mutable::Private::Clone<ASTOpImageCompose>(baseAt);
                     parentCompose->Base = childCompose;
 
                     At = parentCompose;
@@ -999,7 +999,7 @@ namespace mu
                     Ptr<ASTOpImageCompose> maskOp;
                     if (blockMask || baseType!=EOpType::IM_BLANKLAYOUT)
                     {
-                        maskOp = mu::Clone<ASTOpImageCompose>(At);
+                        maskOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
 						Ptr<ASTOp> newMaskBlock = EnsureValidMask(blockMask, blockImage);
                         maskOp->BlockImage = newMaskBlock;
 
@@ -1021,10 +1021,10 @@ namespace mu
                     }
 
                     // The base is composition of the layer base on the compose base
-                    Ptr<ASTOpImageCompose> baseOp = mu::Clone<ASTOpImageCompose>(At);
+                    Ptr<ASTOpImageCompose> baseOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     baseOp->BlockImage = typedBlockAt->base.child();
 
-                    Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(blockAt);
+                    Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(blockAt);
                     nop->mask = maskOp;
                     nop->base = baseOp;
 
@@ -1049,7 +1049,7 @@ namespace mu
                     Ptr<ASTOpImageCompose> maskOp;
                     if (blockMask || baseType != EOpType::IM_BLANKLAYOUT)
                     {
-                        maskOp = mu::Clone<ASTOpImageCompose>(At);
+                        maskOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
 						Ptr<ASTOp> newMaskBlock = EnsureValidMask(blockMask, blockImage);
                         maskOp->BlockImage = newMaskBlock;
 
@@ -1072,7 +1072,7 @@ namespace mu
                     }
 
                     // The blended is a compose of the blended image on a blank image
-					Ptr<ASTOpImageCompose> blendedOp = mu::Clone<ASTOpImageCompose>(At);
+					Ptr<ASTOpImageCompose> blendedOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     {
                         blendedOp->BlockImage = blockBlended;
 
@@ -1095,10 +1095,10 @@ namespace mu
                     }
 
                     // The base is composition of the softlight base on the compose base
-                    Ptr<ASTOpImageCompose> baseOp = mu::Clone<ASTOpImageCompose>(At);
+                    Ptr<ASTOpImageCompose> baseOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     baseOp->BlockImage = typedBlockAt->base.child();
 
-                    Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(blockAt);
+                    Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(blockAt);
                     nop->base = baseOp;
                     nop->mask = maskOp;
                     nop->blend = blendedOp;
@@ -1153,7 +1153,7 @@ namespace mu
 
                     const ASTOpImageLayerColor* typedBaseAt = static_cast<const ASTOpImageLayerColor*>(baseAt.get());
 
-					Ptr<ASTOpImageCompose> maskOp = mu::Clone<ASTOpImageCompose>(At);
+					Ptr<ASTOpImageCompose> maskOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     {
                         Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
                         blackOp->Value = FVector4f(0,0,0,1);
@@ -1176,10 +1176,10 @@ namespace mu
                     }
 
                     // The base is composition of the softlight base on the compose base
-					Ptr<ASTOpImageCompose> baseOp = mu::Clone<ASTOpImageCompose>(At);
+					Ptr<ASTOpImageCompose> baseOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     baseOp->Base = typedBaseAt->base.child();
 
-                    Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(baseAt);
+                    Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(baseAt);
                     nop->base = baseOp;
                     nop->mask = maskOp;
 
@@ -1194,7 +1194,7 @@ namespace mu
 
                     const ASTOpImageLayer* typedBaseAt = static_cast<const ASTOpImageLayer*>(baseAt.get());
 
-					Ptr<ASTOpImageCompose> maskOp = mu::Clone<ASTOpImageCompose>(At);
+					Ptr<ASTOpImageCompose> maskOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     {
                         Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
 						blackOp->Value = FVector4f(0, 0, 0, 1);
@@ -1217,10 +1217,10 @@ namespace mu
                     }
 
                     // The base is composition of the effect base on the compose base
-                    Ptr<ASTOpImageCompose> baseOp = mu::Clone<ASTOpImageCompose>(At);
+                    Ptr<ASTOpImageCompose> baseOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(At);
                     baseOp->Base = typedBaseAt->base.child();
 
-                    Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(baseAt);
+                    Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(baseAt);
                     nop->base = baseOp;
                     nop->mask = maskOp;
 
@@ -1376,16 +1376,16 @@ namespace mu
                 {
                     bModified = true;
 
-					Ptr<ASTOpImageLayerColor> top = mu::Clone<ASTOpImageLayerColor>(sourceOp);
+					Ptr<ASTOpImageLayerColor> top = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(sourceOp);
 
-					Ptr<ASTOpImageMipmap> baseOp = mu::Clone<ASTOpImageMipmap>(At);
+					Ptr<ASTOpImageMipmap> baseOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(At);
                     baseOp->Source = typedSource->base.child();
                     top->base = baseOp;
 
 					Ptr<ASTOp> sourceMaskOp = typedSource->mask.child();
                     if (sourceMaskOp)
                     {
-						Ptr<ASTOpImageMipmap> maskOp = mu::Clone<ASTOpImageMipmap>(At);
+						Ptr<ASTOpImageMipmap> maskOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(At);
                         maskOp->Source = sourceMaskOp;
                         top->mask = maskOp;
                     }
@@ -1881,7 +1881,7 @@ namespace mu
 
 					if (isCompressedFormat)
 					{
-						Ptr<ASTOpInstanceAdd> NewOp = mu::Clone<ASTOpInstanceAdd>(At);
+						Ptr<ASTOpInstanceAdd> NewOp = UE::Mutable::Private::Clone<ASTOpInstanceAdd>(At);
 
 						// Add a new format operation to uncompress the image
 						Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
@@ -1959,7 +1959,7 @@ namespace mu
         	// Search for the first LOD that has a valid mesh.
         	const int32 FirstLOD = TypedOp->lods.IndexOfByPredicate([](const ASTChild& Element)
         	{
-        		TArray<mu::Ptr<ASTOp>> Roots;
+        		TArray<UE::Mutable::Private::Ptr<ASTOp>> Roots;
         		Roots.Add(Element.child());
         		
         		FFindMesh SearchMesh(Roots);
@@ -1971,7 +1971,7 @@ namespace mu
         	
             if (TypedOp->lods.Num() > NumLODs)
             {
-                Ptr<ASTOpAddLOD> NewOp = mu::Clone<ASTOpAddLOD>(At);
+                Ptr<ASTOpAddLOD> NewOp = UE::Mutable::Private::Clone<ASTOpAddLOD>(At);
                 while (NewOp->lods.Num() > NumLODs)
                 {
                     NewOp->lods.Pop();

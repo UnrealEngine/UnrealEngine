@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpConstantScalar::ASTOpConstantScalar(float InValue)
@@ -41,7 +41,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpConstantScalar::Clone(MapChildFuncRef) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantScalar::Clone(MapChildFuncRef) const
 	{
 		Ptr<ASTOpConstantScalar> New = new ASTOpConstantScalar();
 		New->Value = Value;

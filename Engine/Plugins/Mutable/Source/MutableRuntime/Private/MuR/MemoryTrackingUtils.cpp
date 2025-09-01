@@ -9,7 +9,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/IConsoleManager.h"
 
-namespace mu::Private
+namespace UE::Mutable::Private::Private
 {
 	// Call LLM system tick (we do this to simulate a frame since the LLM system is not entirelly designed to run over a program)
 	FORCEINLINE void UpdateLLMStats()
@@ -26,7 +26,7 @@ namespace mu::Private
 	}
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	struct FMemoryTrackingConsoleFlags
@@ -204,8 +204,8 @@ namespace mu
 				UE_LOG(LogMutableCore, 
 					   Display, 
 					   TEXT("Mutable Memory: Current %2.f MiB, Peak %2.f MiB"), 
-					   double(mu::FGlobalMemoryCounter::GetCounter()) / double(1024*1024),
-					   double(mu::FGlobalMemoryCounter::GetPeak())    / double(1024*1024)
+					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetCounter()) / double(1024*1024),
+					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetPeak())    / double(1024*1024)
 				);
 			})
 		);
@@ -230,8 +230,8 @@ namespace mu
 				UE_LOG(LogMutableCore, 
 					   Display, 
 					   TEXT("Mutable Memory: AbsoluteCurrent %2.f MiB, AbsolutePeak %2.f MiB"), 
-					   double(mu::FGlobalMemoryCounter::GetAbsoluteCounter()) / double(1024*1024),
-					   double(mu::FGlobalMemoryCounter::GetAbsolutePeak())    / double(1024*1024)
+					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetAbsoluteCounter()) / double(1024*1024),
+					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetAbsolutePeak())    / double(1024*1024)
 				);
 			})
 		);

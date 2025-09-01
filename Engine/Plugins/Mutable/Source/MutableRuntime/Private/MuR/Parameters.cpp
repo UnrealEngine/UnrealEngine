@@ -16,7 +16,7 @@
 #include "MuR/System.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
     MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EParameterType)              
     MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EProjectorType)

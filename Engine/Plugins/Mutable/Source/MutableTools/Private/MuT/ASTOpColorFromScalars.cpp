@@ -23,7 +23,7 @@
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpSwitch.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpColorFromScalars::ASTOpColorFromScalars()
@@ -67,9 +67,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpColorFromScalars::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpColorFromScalars::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpColorFromScalars> n = new ASTOpColorFromScalars();
+		UE::Mutable::Private::Ptr<ASTOpColorFromScalars> n = new ASTOpColorFromScalars();
 		for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 		{
 			n->V[i] = mapChild(V[i].child());

@@ -10,7 +10,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node removes from a mesh A all the faces that are also part of a mesh B. */

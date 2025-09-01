@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	void ASTOpConstantColor::ForEachChild(const TFunctionRef<void(ASTChild&)>)
@@ -46,7 +46,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpConstantColor::Clone(MapChildFuncRef) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantColor::Clone(MapChildFuncRef) const
 	{
 		Ptr<ASTOpConstantColor> New = new ASTOpConstantColor();
 		New->Value = Value;

@@ -21,6 +21,6 @@ class ICustomizableObjectExtensionNode
 	GENERATED_BODY()
 
 public:
-	/** Generate a mu::Node that produces FExtensionData */
-	virtual mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const = 0;
+	/** Generate a UE::Mutable::Private::Node that produces FExtensionData */
+	virtual UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const = 0;
 };

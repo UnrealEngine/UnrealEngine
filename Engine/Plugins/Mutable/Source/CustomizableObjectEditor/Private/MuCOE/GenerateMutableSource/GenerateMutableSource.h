@@ -74,7 +74,7 @@ struct FGeneratedImageProperties
 	/** Name in the Material. */
 	FString TextureParameterName;
 
-	/** Name in the mu::Surface. */
+	/** Name in the UE::Mutable::Private::Surface. */
 	int32 ImagePropertiesIndex = INDEX_NONE;
 
 	TEnumAsByte<TextureCompressionSettings> CompressionSettings = TC_Default;
@@ -123,7 +123,7 @@ struct FMorphNodeData
 	FString MorphTargetName;
 
 	// Pin to the node that generates the factor of the morph
-	mu::Ptr<mu::NodeScalar> FactorNode;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode;
 
 	// Pin of the mesh where the morphs will ble apllied
 	const UEdGraphPin* MeshPin;
@@ -238,14 +238,14 @@ struct FMutableGraphMeshGenerationData
 // Data stored for each processed unreal graph node, stored in the cache.
 struct FGeneratedData
 {
-	FGeneratedData(const UEdGraphNode* InSource, mu::NodePtr InNode)
+	FGeneratedData(const UEdGraphNode* InSource, UE::Mutable::Private::NodePtr InNode)
 	{
 		Source = InSource;
 		Node = InNode;
 	}
 
 	const UEdGraphNode* Source;
-	mu::NodePtr Node;
+	UE::Mutable::Private::NodePtr Node;
 };
 
 
@@ -299,12 +299,12 @@ struct FClothingMeshDataSource
 struct FGroupProjectorTempData
 {
 	class UCustomizableObjectNodeGroupProjectorParameter* CustomizableObjectNodeGroupProjectorParameter;
-	mu::Ptr<mu::NodeProjectorParameter> NodeProjectorParameterPtr;
-	mu::Ptr<mu::NodeImage> NodeImagePtr;
-	mu::Ptr<mu::NodeRange> NodeRange;
-	mu::Ptr<mu::NodeScalarParameter> NodeOpacityParameter;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjectorParameter> NodeProjectorParameterPtr;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> NodeImagePtr;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeRange> NodeRange;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> NodeOpacityParameter;
 
-	mu::Ptr<mu::NodeScalarEnumParameter> PoseOptionsParameter;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> PoseOptionsParameter;
 	TArray<FPoseBoneData> PoseBoneDataArray;
 
 	bool bAlternateResStateNameWarningDisplayed = false; // Used to display this warning only once
@@ -333,15 +333,15 @@ struct FGroupNodeIdsTempData
 
 struct FGroupProjectorImageInfo
 {
-	mu::Ptr<mu::NodeImage> ImageNode;
-	mu::Ptr<mu::NodeImage> ImageResizeNode;
-	mu::Ptr<mu::NodeSurfaceNew> SurfNode;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageResizeNode;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfNode;
 	UCustomizableObjectNodeMaterialBase* TypedNodeMat;
 	FString TextureName;
 	FString RealTextureName;
 	int32 UVLayout = 0;
 
-	FGroupProjectorImageInfo(mu::NodeImagePtr InImageNode, const FString& InTextureName, const FString& InRealTextureName, UCustomizableObjectNodeMaterialBase* InTypedNodeMat, mu::Ptr<mu::NodeSurfaceNew> InSurfNode, int32 InUVLayout)
+	FGroupProjectorImageInfo(UE::Mutable::Private::NodeImagePtr InImageNode, const FString& InTextureName, const FString& InRealTextureName, UCustomizableObjectNodeMaterialBase* InTypedNodeMat, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> InSurfNode, int32 InUVLayout)
 		: TypedNodeMat(InTypedNodeMat), TextureName(InTextureName), RealTextureName(InRealTextureName),
 		UVLayout(InUVLayout)
 	{
@@ -499,10 +499,10 @@ struct FMutableCompilationContext
 	TArray<FMutableComponentInfo> ComponentInfos;
 
 	/** Array of unique Bone identifiers. */
-	TMap<mu::FBoneName, FString> UniqueBoneNames;
+	TMap<UE::Mutable::Private::FBoneName, FString> UniqueBoneNames;
 
 	/** Bone identifiers that had a collision. */
-	TMap<FString, mu::FBoneName> RemappedBoneNames;
+	TMap<FString, UE::Mutable::Private::FBoneName> RemappedBoneNames;
 
 private:
 
@@ -528,10 +528,10 @@ public:
 	FMutableComponentInfo* GetComponentInfo(FName ComponentName);
 
 	/** Get unique identifier for BoneName built from its FString. */
-	mu::FBoneName GetBoneUnique(const FName& BoneName);
+	UE::Mutable::Private::FBoneName GetBoneUnique(const FName& BoneName);
 
 	/** */
-	bool FindBone(const FName& BoneName, mu::FBoneName& OutBone) const;
+	bool FindBone(const FName& BoneName, UE::Mutable::Private::FBoneName& OutBone) const;
 
 	/** */
 	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);
@@ -595,7 +595,7 @@ struct FMutableGraphGenerationContext
 	struct FGeneratedDataTablesData
 	{
 		// Pointer to the generated mutable Table
-		mu::Ptr<mu::FTable> GeneratedTable;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> GeneratedTable;
 
 		// Table Node used to fill this info
 		const UCustomizableObjectNodeTable* ReferenceNode;
@@ -611,10 +611,10 @@ struct FMutableGraphGenerationContext
 	TMap<FGeneratedGroupProjectorsKey, FGroupProjectorTempData> GeneratedGroupProjectors;
 
 	/** Key is the Node Uid. */
-	TMap<FString, mu::Ptr<mu::NodeScalarParameter>> GeneratedScalarParameters;
+	TMap<FString, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>> GeneratedScalarParameters;
 
 	/** Key is the Node Uid. */
-	TMap<FString, mu::Ptr<mu::NodeScalarEnumParameter>> GeneratedEnumParameters;
+	TMap<FString, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>> GeneratedEnumParameters;
 	
 	struct FGeneratedCompositeDataTablesData
 	{
@@ -633,13 +633,13 @@ struct FMutableGraphGenerationContext
 
 	// Cache of generated images, because sometimes they are reused by LOD, we use this as a second
 	// level cache
-	TMap<FGeneratedImageKey, mu::NodeImagePtr> GeneratedImages;
+	TMap<FGeneratedImageKey, UE::Mutable::Private::NodeImagePtr> GeneratedImages;
 
 	/** Data stored per-generated passthrough texture. */
 	struct FGeneratedReferencedTexture
 	{
 		uint32 ID;
-		//mu::FImageDesc ImageDesc;
+		//UE::Mutable::Private::FImageDesc ImageDesc;
 	};
 
 	/** Data stored per-generated passthrough mesh. */
@@ -716,7 +716,7 @@ struct FMutableGraphGenerationContext
 		FKey Key;
 
 		/** Generated mesh. */
-		TSharedPtr<mu::FMesh> Generated;
+		TSharedPtr<UE::Mutable::Private::FMesh> Generated;
 	};
 	TArray<FGeneratedMeshData> GeneratedMeshes;
 
@@ -724,7 +724,7 @@ struct FMutableGraphGenerationContext
 	{
 		FString PinName;
 		FName PinType;
-		const mu::Ptr<mu::FTable> Table;
+		const UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> Table;
 		const UCustomizableObjectNodeTable* TableNode;
 
 		bool operator==(const FGeneratedTableImageData& Other) const
@@ -751,7 +751,7 @@ struct FMutableGraphGenerationContext
 	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
 
 	/** Find a mesh if already generated for a given source and flags. */
-	TSharedPtr<mu::FMesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
+	TSharedPtr<UE::Mutable::Private::FMesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
 
 	/** Adds a streamed resource of type AssetUserData.
 	  * Returns resource index in the array of streamed resources. */
@@ -773,13 +773,13 @@ struct FMutableGraphGenerationContext
 	template<typename T>
 	T* LoadObject(const TSoftObjectPtr<T>& SoftObject)
 	{
-		return MutablePrivate::LoadObject<T>(SoftObject);
+		return UE::Mutable::Private::LoadObject<T>(SoftObject);
 	}
 
 	template<typename T>
 	UClass* LoadClass(const TSoftClassPtr<T>& SoftClass)
 	{
-		return MutablePrivate::LoadClass<T>(SoftClass);
+		return UE::Mutable::Private::LoadClass<T>(SoftClass);
 	}
 
 	/** Only compiled components. All components types. Index is the ObjectComponentIndex. */
@@ -810,7 +810,7 @@ struct FMutableGraphGenerationContext
 	FName CurrentMeshComponent;
 
 	/** If this is set, we are genreating materials for a "passthrough" component, with a fixed mesh. */
-	mu::Ptr<mu::NodeMesh> ComponentMeshOverride;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> ComponentMeshOverride;
 
 	TMap<FName, uint8> NumLODs;
 
@@ -861,7 +861,7 @@ struct FMutableGraphGenerationContext
 	FString CurrentMaterialTableParameter;
 
 	/** */
-	mu::ETableColumnType CurrentTableColumnType = mu::ETableColumnType::None;
+	UE::Mutable::Private::ETableColumnType CurrentTableColumnType = UE::Mutable::Private::ETableColumnType::None;
 
 	// Current material parameter id to find the corresponding column in a mutable table
 	FString CurrentMaterialParameterId;
@@ -906,8 +906,8 @@ struct FMutableGraphGenerationContext
 	NOTE: This is set when the material pin of a material breake node is compiled and then it must be reset to empty. */
 	FMaterialBreakParameter CurrentMaterialBreakParameter;
 
-	TMap<const UCustomizableObjectNodeMaterialParameter*, mu::Ptr<mu::NodeMaterialParameter>> MaterialParameterNodesCache;
-	TMap<const UCONodeMaterialConstant*, mu::Ptr<mu::NodeMaterialConstant>> MaterialConstantNodesCache;
+	TMap<const UCustomizableObjectNodeMaterialParameter*, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> MaterialParameterNodesCache;
+	TMap<const UCONodeMaterialConstant*, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant>> MaterialConstantNodesCache;
 };
 
 
@@ -967,7 +967,7 @@ namespace Private
 } //Private
 
 //
-mu::Ptr<mu::NodeObject> GenerateMutableSource(const class UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSource(const class UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 
 /** Populate an array with all the information related to the reference skeletal meshes we might need in-game to generate instances */
 void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext);
@@ -980,13 +980,13 @@ void CheckNumOutputs(const UEdGraphPin& Pin, const FMutableGraphGenerationContex
 UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 
 
-mu::Ptr<mu::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, mu::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform);
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, UE::Mutable::Private::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform);
 
 
 /** Adds Tag to MutableMesh uniquely, returns the index were the tag has been inserted or the index where an intance of the tag has been found */
-int32 AddTagToMutableMeshUnique(mu::FMesh& MutableMesh, const FString& Tag);
+int32 AddTagToMutableMeshUnique(UE::Mutable::Private::FMesh& MutableMesh, const FString& Tag);
 
-void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<mu::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext);
+void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext);
 
 // Generates the tag for an animation instance
 FString GenerateAnimationInstanceTag(const int32 AnimInstanceIndex, const FName& SlotIndex);
@@ -1006,11 +1006,11 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 // Max texture size of the texture with per platform MaxTextureSize and LODBias applied.
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings);
 
-TSharedPtr<mu::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
-TSharedPtr<mu::FMesh> GenerateMeshConstant(const FMutableSourceMeshData& Source, FMutableGraphGenerationContext&);
+TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
+TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(const FMutableSourceMeshData& Source, FMutableGraphGenerationContext&);
 
 /** Generates a mutable image descriptor from an unreal engine texture */
-mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);
+UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture);
 
 /** 
  * Add SurfaceMetadata gathered form Material and MeshSection to HashSurfaceMetadataSet.
@@ -1021,4 +1021,4 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, F
 
 /** Convert a mesh to Mutable format.
 */
-TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);
+TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);

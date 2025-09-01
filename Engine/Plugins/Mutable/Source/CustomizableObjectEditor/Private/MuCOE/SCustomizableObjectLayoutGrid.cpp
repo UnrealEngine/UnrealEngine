@@ -556,7 +556,7 @@ void SCustomizableObjectLayoutGrid::CloseMenu()
 
 void SCustomizableObjectLayoutGrid::OnMaskAssetSelected(const FAssetData& AssetData)
 {
-	UTexture2D* Mask = Cast<UTexture2D>(MutablePrivate::LoadObject(AssetData));
+	UTexture2D* Mask = Cast<UTexture2D>(UE::Mutable::Private::LoadObject(AssetData));
 	if (SelectedBlocks.Num())
 	{
 		OnSetBlockMask.ExecuteIfBound(Mask);

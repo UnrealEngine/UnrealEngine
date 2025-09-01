@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpConstantBool::ASTOpConstantBool(bool InValue)
@@ -41,7 +41,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpConstantBool::Clone(MapChildFuncRef) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantBool::Clone(MapChildFuncRef) const
 	{
 		Ptr<ASTOpConstantBool> New = new ASTOpConstantBool();
 		New->bValue = bValue;

@@ -8,7 +8,7 @@
 #include "MuR/Serialisation.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	void NodeImageConstant::SetValue(TSharedPtr<const FImage> Value)

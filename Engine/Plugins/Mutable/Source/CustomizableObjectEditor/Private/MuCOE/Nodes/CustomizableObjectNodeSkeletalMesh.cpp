@@ -36,7 +36,7 @@ static const TCHAR* SKELETAL_MESH_PIN_NAME = TEXT("Skeletal Mesh");
 
 void UCustomizableObjectNodeSkeletalMesh::LoadObjects()
 {
-	if (USkeletalMesh* LoadedMesh = MutablePrivate::LoadObject(SkeletalMesh))
+	if (USkeletalMesh* LoadedMesh = UE::Mutable::Private::LoadObject(SkeletalMesh))
 	{
 		ConditionalPostLoadReference(*LoadedMesh);
 
@@ -74,7 +74,7 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 	// Force the loading of the skeletal mesh so we can later access the internal WeakObjectPtr (may be null if no SKM is set)
-	MutablePrivate::LoadObject(SkeletalMesh);
+	UE::Mutable::Private::LoadObject(SkeletalMesh);
 	
 	if (!SkeletalMesh)
 	{
@@ -790,7 +790,7 @@ void SGraphNodeSkeletalMesh::Construct(const FArguments& InArgs, UEdGraphNode* I
 
 	// Thumbnail
 	AssetThumbnailPool = MakeShareable(new FAssetThumbnailPool(32));
-	USkeletalMesh* SkeletalMesh = MutablePrivate::LoadObject(NodeSkeletalMesh->SkeletalMesh);
+	USkeletalMesh* SkeletalMesh = UE::Mutable::Private::LoadObject(NodeSkeletalMesh->SkeletalMesh);
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 

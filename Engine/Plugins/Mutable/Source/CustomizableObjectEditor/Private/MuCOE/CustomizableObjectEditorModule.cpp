@@ -558,7 +558,7 @@ void GetReferencingPackages(const UCustomizableObject& Object, TArray<FAssetData
 	{
 		const TSoftObjectPtr SoftObjectPtr(ReferencingCustomizableObject.ToSoftObjectPath());
 
-		const UCustomizableObject* ChildCustomizableObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(SoftObjectPtr));
+		const UCustomizableObject* ChildCustomizableObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(SoftObjectPtr));
 		if (!ChildCustomizableObject)
 		{
 			continue;
@@ -1051,7 +1051,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 			}
 			else
 			{
-				DataTable = MutablePrivate::LoadObject(TableNode->Table);
+				DataTable = UE::Mutable::Private::LoadObject(TableNode->Table);
 			}
 
 			if (DataTable)
@@ -1312,7 +1312,7 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 			continue;
 		}
 
-		UCustomizableObject* Object = Cast<UCustomizableObject>(MutablePrivate::LoadObject(Asset));
+		UCustomizableObject* Object = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(Asset));
 		if (!Object || Object->IsCompiled() || Object->GetPrivate()->IsLocked())
 		{
 			continue;

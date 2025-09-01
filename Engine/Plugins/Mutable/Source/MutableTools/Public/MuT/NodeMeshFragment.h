@@ -8,7 +8,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node extracts a fragment of a mesh by some selection on a texture layout space. */

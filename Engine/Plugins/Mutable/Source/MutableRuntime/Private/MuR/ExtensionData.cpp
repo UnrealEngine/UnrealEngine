@@ -6,7 +6,7 @@
 #include "MuR/SerialisationPrivate.h"
 #include "Templates/TypeHash.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 //---------------------------------------------------------------------------------------------

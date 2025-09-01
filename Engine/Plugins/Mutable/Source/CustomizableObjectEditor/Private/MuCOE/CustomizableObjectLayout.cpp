@@ -39,22 +39,22 @@ void UCustomizableObjectLayout::SetLayout(int32 LODIndex, int32 MatIndex, int32 
 	UVChannel = UVIndex;
 }
 
-mu::EAutoBlocksStrategy ConvertAutomaticBlocksStrategy(const ECustomizableObjectLayoutAutomaticBlocksStrategy InAutomaticBlockStrategy)
+UE::Mutable::Private::EAutoBlocksStrategy ConvertAutomaticBlocksStrategy(const ECustomizableObjectLayoutAutomaticBlocksStrategy InAutomaticBlockStrategy)
 {
-	mu::EAutoBlocksStrategy AutoBlockStrategy = mu::EAutoBlocksStrategy::Rectangles;
+	UE::Mutable::Private::EAutoBlocksStrategy AutoBlockStrategy = UE::Mutable::Private::EAutoBlocksStrategy::Rectangles;
 
 	switch (InAutomaticBlockStrategy)
 	{
 	case ECustomizableObjectLayoutAutomaticBlocksStrategy::Rectangles:
-		AutoBlockStrategy = mu::EAutoBlocksStrategy::Rectangles;
+		AutoBlockStrategy = UE::Mutable::Private::EAutoBlocksStrategy::Rectangles;
 		break;
 
 	case ECustomizableObjectLayoutAutomaticBlocksStrategy::UVIslands:
-		AutoBlockStrategy = mu::EAutoBlocksStrategy::UVIslands;
+		AutoBlockStrategy = UE::Mutable::Private::EAutoBlocksStrategy::UVIslands;
 		break;
 
 	case ECustomizableObjectLayoutAutomaticBlocksStrategy::Ignore:
-		AutoBlockStrategy = mu::EAutoBlocksStrategy::Ignore;
+		AutoBlockStrategy = UE::Mutable::Private::EAutoBlocksStrategy::Ignore;
 		break;
 
 	default:
@@ -66,22 +66,22 @@ mu::EAutoBlocksStrategy ConvertAutomaticBlocksStrategy(const ECustomizableObject
 
 
 
-mu::EPackStrategy ConvertLayoutStrategy(const ECustomizableObjectTextureLayoutPackingStrategy LayoutPackStrategy)
+UE::Mutable::Private::EPackStrategy ConvertLayoutStrategy(const ECustomizableObjectTextureLayoutPackingStrategy LayoutPackStrategy)
 {
-	mu::EPackStrategy PackStrategy = mu::EPackStrategy::Fixed;
+	UE::Mutable::Private::EPackStrategy PackStrategy = UE::Mutable::Private::EPackStrategy::Fixed;
 
 	switch (LayoutPackStrategy)
 	{
 	case ECustomizableObjectTextureLayoutPackingStrategy::Fixed:
-		PackStrategy = mu::EPackStrategy::Fixed;
+		PackStrategy = UE::Mutable::Private::EPackStrategy::Fixed;
 		break;
 
 	case ECustomizableObjectTextureLayoutPackingStrategy::Resizable:
-		PackStrategy = mu::EPackStrategy::Resizeable;
+		PackStrategy = UE::Mutable::Private::EPackStrategy::Resizeable;
 		break;
 
 	case ECustomizableObjectTextureLayoutPackingStrategy::Overlay:
-		PackStrategy = mu::EPackStrategy::Overlay;
+		PackStrategy = UE::Mutable::Private::EPackStrategy::Overlay;
 		break;
 
 	default:
@@ -137,7 +137,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
-	mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, this, false);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, this, false);
 	check(LayoutNode);
 
 	if (PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Overlay)
@@ -155,7 +155,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		}
 	else // Convert Mesh and generate blocks
 	{
-		TSharedPtr<mu::FMesh> MutableMesh;
+		TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh;
 
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(GetMesh())))
 		{
@@ -228,7 +228,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		Block.bIsAutomatic = true;
 		Block.Id = FGuid::NewGuid();
 
-		TSharedPtr<mu::FImage> Mask = LayoutNode->Blocks[i].Mask;
+		TSharedPtr<UE::Mutable::Private::FImage> Mask = LayoutNode->Blocks[i].Mask;
 		if (Mask)
 		{
 			UTexture2D* UnrealImage = NewObject<UTexture2D>(UTexture2D::StaticClass());
@@ -265,7 +265,7 @@ void UCustomizableObjectLayout::ConsolidateAutomaticBlocks()
 
 void UCustomizableObjectLayout::GetUVs(TArray<FVector2f>& UVs) const
 {
-	if (const UObject* Mesh = MutablePrivate::LoadObject(GetMesh()))
+	if (const UObject* Mesh = UE::Mutable::Private::LoadObject(GetMesh()))
 	{
 		if (const USkeletalMesh* SkeletalMesh = Cast<const USkeletalMesh>(Mesh))
 		{

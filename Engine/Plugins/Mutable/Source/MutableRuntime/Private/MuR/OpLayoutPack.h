@@ -3,7 +3,7 @@
 #pragma once
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FLayout;
 

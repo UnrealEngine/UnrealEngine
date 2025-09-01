@@ -42,7 +42,7 @@ public:
 	//~End UCustomizableObjectNode interface
 
 	//~Begin ICustomizableObjectExtensionNode interface
-	UE_API virtual mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const override;
+	UE_API virtual UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const override;
 	//~End ICustomizableObjectExtensionNode interface
 
 	virtual FName GetCategory() const PURE_VIRTUAL(GetCategory(), return FName();)

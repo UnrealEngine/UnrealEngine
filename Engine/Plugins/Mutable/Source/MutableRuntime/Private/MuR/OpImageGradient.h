@@ -6,7 +6,7 @@
 #include "MuR/Platform.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	inline void ImageGradient( FImage* pDest, const FVector4f& c0, const FVector4f& c1 )

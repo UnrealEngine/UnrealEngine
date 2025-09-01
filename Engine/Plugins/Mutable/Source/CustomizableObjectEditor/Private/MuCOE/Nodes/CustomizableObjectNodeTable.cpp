@@ -229,13 +229,13 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SetDisplayNamePropertyAsPinNameOfTableNodes)
 	{
-		TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure);
+		TObjectPtr<UScriptStruct> LoadedStructure = UE::Mutable::Private::LoadObject(Structure);
 		if (LoadedStructure)
 		{
 			ConditionalPostLoadReference(*LoadedStructure);
 		}
 
-		TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table);
+		TObjectPtr<UDataTable> LoadedTable = UE::Mutable::Private::LoadObject(Table);
 		if (LoadedTable)
 		{
 			ConditionalPostLoadReference(*LoadedTable);
@@ -292,13 +292,13 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 	{
 		if (bDisableCheckedRows_DEPRECATED)
 		{
-			TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure);
+			TObjectPtr<UScriptStruct> LoadedStructure = UE::Mutable::Private::LoadObject(Structure);
 			if (LoadedStructure)
 			{
 				ConditionalPostLoadReference(*LoadedStructure);
 			}
 
-			TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table);
+			TObjectPtr<UDataTable> LoadedTable = UE::Mutable::Private::LoadObject(Table);
 			if (LoadedTable)
 			{
 				ConditionalPostLoadReference(*LoadedTable);
@@ -338,7 +338,7 @@ void UCustomizableObjectNodeTable::PreEditChange(FProperty* PropertyAboutToChang
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table);
+	TObjectPtr<UDataTable> LoadedTable = UE::Mutable::Private::LoadObject(Table);
 
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeTable, Table) &&
 		LoadedTable)
@@ -363,12 +363,12 @@ FText UCustomizableObjectNodeTable::GetNodeTitle(ENodeTitleType::Type TitleType)
 	}
 	else
 	{
-		if (TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table))
+		if (TObjectPtr<UDataTable> LoadedTable = UE::Mutable::Private::LoadObject(Table))
 		{
 			Args.Add(TEXT("TableName"), FText::FromString(LoadedTable->GetName()));
 			return FText::Format(LOCTEXT("TableNode_Title_DataTable", "{ParamName}\n{TableName} - Data Table"), Args);
 		}
-		else if (TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure))
+		else if (TObjectPtr<UScriptStruct> LoadedStructure = UE::Mutable::Private::LoadObject(Structure))
 		{
 			Args.Add(TEXT("StructureName"), FText::FromString(LoadedStructure->GetName()));
 			return FText::Format(LOCTEXT("TableNode_Title_ScriptedStruct", "{ParamName}\n{StructureName} - Script Struct"), Args);
@@ -416,7 +416,7 @@ void UCustomizableObjectNodeTable::PostEditChangeProperty(FPropertyChangedEvent&
 		}
 		else if (PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeTable, TableDataGatheringMode))
 		{
-			if (TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table))
+			if (TObjectPtr<UDataTable> LoadedTable = UE::Mutable::Private::LoadObject(Table))
 			{
 				LoadedTable->OnDataTableChanged().Remove(OnTableChangedDelegateHandle);
 			}
@@ -509,7 +509,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 
 				if (CellData)
 				{
-					Object = MutablePrivate::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
+					Object = UE::Mutable::Private::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
 				}
 
 				if (Object)
@@ -790,7 +790,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 
 				if (CellData)
 				{
-					Object = MutablePrivate::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
+					Object = UE::Mutable::Private::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
 				}
 
 				if (!Object)
@@ -1334,14 +1334,14 @@ const UScriptStruct* UCustomizableObjectNodeTable::GetTableNodeStruct() const
 
 	if (TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry)
 	{
-		if (TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure))
+		if (TObjectPtr<UScriptStruct> LoadedStructure = UE::Mutable::Private::LoadObject(Structure))
 		{
 			TableStruct = LoadedStructure;
 		}
 	}
 	else
 	{
-		if (TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table))
+		if (TObjectPtr<UDataTable> LoadedTable = UE::Mutable::Private::LoadObject(Table))
 		{
 			TableStruct = LoadedTable->GetRowStruct();
 		}
@@ -1460,7 +1460,7 @@ TArray<FAssetData> UCustomizableObjectNodeTable::GetParentTables() const
 		Filter.ClassPaths.Add(FTopLevelAssetPath(UDataTable::StaticClass()));
 		Filter.bRecursivePaths = true;
 
-		if (TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure))
+		if (TObjectPtr<UScriptStruct> LoadedStructure = UE::Mutable::Private::LoadObject(Structure))
 		{
 			TArray<FName> ReferencedTables;
 			AssetRegistry.Get()->GetReferencers(LoadedStructure.GetPackage().GetFName(), ReferencedTables, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::NoRequirements);

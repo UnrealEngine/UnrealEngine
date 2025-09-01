@@ -2,18 +2,18 @@
 
 #include "MuT/ASTOpConstantMatrix.h"
 
-mu::ASTOpConstantMatrix::ASTOpConstantMatrix(FMatrix44f InitValue) : value(InitValue)
+UE::Mutable::Private::ASTOpConstantMatrix::ASTOpConstantMatrix(FMatrix44f InitValue) : value(InitValue)
 {
 }
 
-uint64 mu::ASTOpConstantMatrix::Hash() const
+uint64 UE::Mutable::Private::ASTOpConstantMatrix::Hash() const
 {
 	uint64 res = std::hash<uint64>()(uint64(EOpType::MA_CONSTANT));
 	hash_combine(res, value.ComputeHash());
 	return res;
 }
 
-bool mu::ASTOpConstantMatrix::IsEqual(const ASTOp& otherUntyped) const
+bool UE::Mutable::Private::ASTOpConstantMatrix::IsEqual(const ASTOp& otherUntyped) const
 {
 	if (otherUntyped.GetOpType() == GetOpType())
 	{
@@ -24,14 +24,14 @@ bool mu::ASTOpConstantMatrix::IsEqual(const ASTOp& otherUntyped) const
 	return false;
 }
 
-mu::Ptr<mu::ASTOp> mu::ASTOpConstantMatrix::Clone(MapChildFuncRef mapChild) const
+UE::Mutable::Private::Ptr<UE::Mutable::Private::ASTOp> UE::Mutable::Private::ASTOpConstantMatrix::Clone(MapChildFuncRef mapChild) const
 {
 	Ptr<ASTOpConstantMatrix> n = new ASTOpConstantMatrix();
 	n->value = value;
 	return n;
 }
 
-void mu::ASTOpConstantMatrix::Link(FProgram& program, FLinkerOptions* Options)
+void UE::Mutable::Private::ASTOpConstantMatrix::Link(FProgram& program, FLinkerOptions* Options)
 {
 	if (!linkedAddress)
 	{

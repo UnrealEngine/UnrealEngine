@@ -453,7 +453,7 @@ void SCustomizableObjectCustomSettings::SetViewportLightsByAsset(const FAssetDat
 		return;	
 	}
 	
-	UCustomizableObjectEditorViewportLights* InLights = Cast<UCustomizableObjectEditorViewportLights>(MutablePrivate::LoadObject(InAsset));	
+	UCustomizableObjectEditorViewportLights* InLights = Cast<UCustomizableObjectEditorViewportLights>(UE::Mutable::Private::LoadObject(InAsset));	
 	if (!InLights)
 	{
 		return;

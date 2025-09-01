@@ -18,6 +18,6 @@ namespace MutableMeshPreviewUtils
 	 * @param InMutableMesh - The mutable mesh used as base for the generation of the USkeletalMesh
 	 * @return - A new Skeletal mesh based on the provided data. It may be a nullptr if the conversion fails.
 	 */
-	CUSTOMIZABLEOBJECTEDITOR_API USkeletalMesh* GenerateSkeletalMeshFromMutableMesh(const mu::FMesh*);
+	CUSTOMIZABLEOBJECTEDITOR_API USkeletalMesh* GenerateSkeletalMeshFromMutableMesh(const UE::Mutable::Private::FMesh*);
 
 }

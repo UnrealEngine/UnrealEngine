@@ -5,19 +5,19 @@
 #include "ASTOpImageTransform.h"
 
 
-mu::ASTOpMeshTransformWithBone::ASTOpMeshTransformWithBone()
+UE::Mutable::Private::ASTOpMeshTransformWithBone::ASTOpMeshTransformWithBone()
 	: SourceMesh(this)
 	, Matrix(this)
 {
 }
 
-mu::ASTOpMeshTransformWithBone::~ASTOpMeshTransformWithBone()
+UE::Mutable::Private::ASTOpMeshTransformWithBone::~ASTOpMeshTransformWithBone()
 {
 	// Explicit call needed to avoid recursive destruction
 	ASTOp::RemoveChildren();
 }
 
-uint64 mu::ASTOpMeshTransformWithBone::Hash() const
+uint64 UE::Mutable::Private::ASTOpMeshTransformWithBone::Hash() const
 {
 	uint64 res = std::hash<EOpType>()(GetOpType());
 	hash_combine(res, SourceMesh.child());
@@ -28,7 +28,7 @@ uint64 mu::ASTOpMeshTransformWithBone::Hash() const
 	return res;
 }
 
-bool mu::ASTOpMeshTransformWithBone::IsEqual(const ASTOp& OtherUntyped) const
+bool UE::Mutable::Private::ASTOpMeshTransformWithBone::IsEqual(const ASTOp& OtherUntyped) const
 {
 	if (GetOpType() == OtherUntyped.GetOpType())
 	{
@@ -41,7 +41,7 @@ bool mu::ASTOpMeshTransformWithBone::IsEqual(const ASTOp& OtherUntyped) const
 	return false;
 }
 
-mu::Ptr<mu::ASTOp> mu::ASTOpMeshTransformWithBone::Clone(MapChildFuncRef MapChild) const
+UE::Mutable::Private::Ptr<UE::Mutable::Private::ASTOp> UE::Mutable::Private::ASTOpMeshTransformWithBone::Clone(MapChildFuncRef MapChild) const
 {
 	Ptr<ASTOpMeshTransformWithBone> NewASTOp = new ASTOpMeshTransformWithBone();
 	NewASTOp->SourceMesh = MapChild(SourceMesh.child());
@@ -51,13 +51,13 @@ mu::Ptr<mu::ASTOp> mu::ASTOpMeshTransformWithBone::Clone(MapChildFuncRef MapChil
 	return NewASTOp;
 }
 
-void mu::ASTOpMeshTransformWithBone::ForEachChild(const TFunctionRef<void(ASTChild&)> Function)
+void UE::Mutable::Private::ASTOpMeshTransformWithBone::ForEachChild(const TFunctionRef<void(ASTChild&)> Function)
 {
 	Function(SourceMesh);
 	Function(Matrix);
 }
 
-void mu::ASTOpMeshTransformWithBone::Link(FProgram& Program, FLinkerOptions* Options)
+void UE::Mutable::Private::ASTOpMeshTransformWithBone::Link(FProgram& Program, FLinkerOptions* Options)
 {
 	if (!linkedAddress)
 	{
@@ -83,7 +83,7 @@ void mu::ASTOpMeshTransformWithBone::Link(FProgram& Program, FLinkerOptions* Opt
 	}
 }
 
-mu::FSourceDataDescriptor mu::ASTOpMeshTransformWithBone::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
+UE::Mutable::Private::FSourceDataDescriptor UE::Mutable::Private::ASTOpMeshTransformWithBone::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
 {
 	if (SourceMesh)
 	{

@@ -109,7 +109,7 @@ struct FMutableCurveElement
 
 
 /**
- * Object designed to be used as a way to inspect the data present on a Mutable Curve (mu::Curve)
+ * Object designed to be used as a way to inspect the data present on a Mutable Curve (UE::Mutable::Private::Curve)
  */
 class SMutableCurveViewer final : public SCompoundWidget
 {

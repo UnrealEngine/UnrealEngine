@@ -9,7 +9,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** Node that applies a pose to a mesh, baking it into the vertex data. */
