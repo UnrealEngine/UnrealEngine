@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/TVariant.h"
+#include "MuR/TVariant.h"
 #include "Math/MathFwd.h"
 
 #include "MuR/Parameters.h"
@@ -266,25 +267,6 @@ namespace Private
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
     static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");
-
-	// TVariant currently does not support this operator. Once supported remove it.
-	inline bool operator==(const FParameterValue& ValueA, const FParameterValue& ValueB)
-	{
-		const int32 IndexA = ValueA.GetIndex();
-		const int32 IndexB = ValueB.GetIndex();
-
-		if (IndexA != IndexB)
-		{
-			return false;
-		}
-
-		return Visit([&ValueB](const auto& StoredValueA)
-		{
-			using Type = typename TDecay<decltype(StoredValueA)>::Type;
-			return StoredValueA == ValueB.Get<Type>();
-		}, ValueA);
-	}
-	
 
     struct FParameterDesc
     {
