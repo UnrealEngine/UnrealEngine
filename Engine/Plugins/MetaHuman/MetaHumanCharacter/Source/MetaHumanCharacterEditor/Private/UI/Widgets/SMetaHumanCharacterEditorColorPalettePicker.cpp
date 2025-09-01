@@ -189,7 +189,7 @@ SMetaHumanCharacterEditorColorPalettePicker::~SMetaHumanCharacterEditorColorPale
 void SMetaHumanCharacterEditorColorPalettePicker::Construct(const FArguments& InArgs)
 {
 	DefaultColor = InArgs._PaletteDefaultColor;
-	SelectedColor = InArgs._SelectedColor.IsBound() ? InArgs._SelectedColor : DefaultColor.Get();
+	SelectedColor = InArgs._SelectedColor.IsSet() ? InArgs._SelectedColor : DefaultColor.Get();
 
 	NumPaletteColumns = InArgs._PaletteColumns;
 	NumPaletteRows = InArgs._PaletteRows;
