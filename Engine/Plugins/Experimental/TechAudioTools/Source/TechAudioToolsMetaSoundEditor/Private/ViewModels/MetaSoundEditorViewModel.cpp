@@ -29,7 +29,14 @@ void UMetaSoundEditorViewModel::InitializeMetaSound(const TScriptInterface<IMeta
 
 void UMetaSoundEditorViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 {
+	Reset();
+
 	Super::Initialize(InBuilder);
+
+	if (!InBuilder)
+	{
+		return;
+	}
 
 	const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = InBuilder->GetConstBuilder();
 	const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
