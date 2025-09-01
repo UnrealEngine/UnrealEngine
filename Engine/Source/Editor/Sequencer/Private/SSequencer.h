@@ -400,7 +400,11 @@ private:
 
 	TWeakPtr<FSequencer> GetSequencer() { return SequencerPtr; }
 
+	/** Builds the base UToolMenu for Sequencer's toolbar. */
 	static void PopulateToolBar(UToolMenu* InMenu);
+
+	/** Registers the tool menu for Sequencer.MainToolBar.ViewOptions. */
+	static void RegisterViewOptionsToolMenu();
 
 	/** Makes the toolbar. */
 	TSharedRef<SWidget> MakeToolBar();
@@ -412,7 +416,10 @@ private:
 	TSharedRef<SWidget> MakeActionsMenu();
 
 	/** Makes the view menu for the toolbar. */
-	TSharedRef<SWidget> MakeViewMenu();
+	TSharedRef<SWidget> MakeViewMenu(const FToolMenuContext& InContext);
+	
+	/** Populates the view options menu with the default sequencer entries. */
+	void PopulateViewOptionMenu(UToolMenu* ToolMenu);
 
 	/** Makes the plabacky menu for the toolbar. */
 	TSharedRef<SWidget> MakePlaybackMenu();

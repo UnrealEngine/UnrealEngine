@@ -1461,15 +1461,22 @@ TSharedRef<SWidget> SSequencer::ConstructSearchAndFilterRow()
 		];
 }
 
+namespace UE::Sequencer::ToolMenus
+{
+const FLazyName ToolbarMenuName("Sequencer.MainToolBar");
+const FLazyName ViewOptionsMenuName("Sequencer.MainToolBar.ViewOptions");
+}
+
 TSharedRef<SWidget> SSequencer::MakeToolBar()
 {
-	static const FName MenuName("Sequencer.MainToolBar");
+	using namespace UE::Sequencer::ToolMenus;
 	
-	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarMenuName))
 	{
-		UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::ToolBar);
+		UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu(ToolbarMenuName, NAME_None, EMultiBoxType::ToolBar);
 		Toolbar->AddDynamicSection("PopulateToolBar", FNewToolMenuDelegate::CreateStatic(&SSequencer::PopulateToolBar));
 	}
+	RegisterViewOptionsToolMenu();
 
 	TArray<TSharedPtr<FExtender>> AllExtenders;
 	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>("Sequencer");
@@ -1488,7 +1495,7 @@ TSharedRef<SWidget> SSequencer::MakeToolBar()
 	// Allow any toolkits to initialize their menu context
 	OnInitToolMenuContext.ExecuteIfBound(Context);
 
-	return UToolMenus::Get()->GenerateWidget(MenuName, Context);
+	return UToolMenus::Get()->GenerateWidget(ToolbarMenuName, Context);
 }
 
 void SSequencer::PopulateToolBar(UToolMenu* InMenu)
@@ -1600,7 +1607,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry ViewOptionsEntry = FToolMenuEntry::InitComboButton(
 			"ViewOptions",
 			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeViewMenu),
+			FNewToolMenuWidget::CreateSP(SequencerWidget, &SSequencer::MakeViewMenu),
 			LOCTEXT("ViewOptions", "View Options"),
 			LOCTEXT("ViewOptionsToolTip", "View Options"),
 			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visibility")
@@ -1691,6 +1698,26 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			CurveEditorSection.AddEntry(ShowCurveEditorEntry);
 		}
 	}
+}
+
+void SSequencer::RegisterViewOptionsToolMenu()
+{
+	using namespace UE::Sequencer::ToolMenus;
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewOptionsMenuName))
+	{
+		UToolMenu* ViewOptions = UToolMenus::Get()->RegisterMenu(ViewOptionsMenuName, NAME_None, EMultiBoxType::Menu);
+		ViewOptions->AddDynamicSection("Sequencer", FNewToolMenuDelegate::CreateLambda([](UToolMenu* Menu)
+		{
+			USequencerToolMenuContext* Context = Menu->FindContext<USequencerToolMenuContext>();
+			const TSharedPtr<ISequencer> SequencerPin = Context ? Context->WeakSequencer.Pin() : nullptr;
+			if (SequencerPin)
+			{
+				const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(SequencerPin->GetSequencerWidget());
+				SequencerWidget->PopulateViewOptionMenu(Menu);
+			}
+		}));
+	}	
 }
 
 TSharedRef<SWidget> SSequencer::MakeAddMenu()
@@ -1917,58 +1944,66 @@ void SSequencer::FillAdvancedMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.EndSection();
 }
 
-TSharedRef<SWidget> SSequencer::MakeViewMenu()
+TSharedRef<SWidget> SSequencer::MakeViewMenu(const FToolMenuContext& InContext)
 {
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	// This was created by the toolbar builder...
+	USequencerToolMenuContext* RootContextObject = InContext.FindContext<USequencerToolMenuContext>();
 
+	// ... and passing along RootContextObject allows for external modules to add view options that depend on state of ISequencer.
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	FToolMenuContext Context(Sequencer->GetCommandBindings());
+	Context.AddObject(RootContextObject);
+
+	// We want to support the legacy FExtender API for now
 	TArray<TSharedPtr<FExtender>> AllExtenders;
 	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>("Sequencer");
 	AllExtenders.Add(SequencerModule.GetViewMenuExtensibilityManager()->GetAllExtenders());
 	AllExtenders.Append(ViewMenuExtenders);
+	Context.AddExtender(FExtender::Combine(AllExtenders));
+	
+	return UToolMenus::Get()->GenerateWidget(UE::Sequencer::ToolMenus::ViewOptionsMenuName, Context);
+}
 
-	TSharedPtr<FExtender> Extender = FExtender::Combine(AllExtenders);
-	FMenuBuilder MenuBuilder(true, Sequencer->GetCommandBindings(), Extender);
+void SSequencer::PopulateViewOptionMenu(UToolMenu* InToolMenu)
+{
+	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 	
 	if (Sequencer->GetHostCapabilities().bSupportsSidebar)
 	{
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSidebarVisible );
+		InToolMenu->AddMenuEntry("Sidebar", FToolMenuEntry::InitMenuEntry(FSequencerCommands::Get().ToggleSidebarVisible));
 	}
 
 	if (Sequencer->IsLevelEditorSequencer())
 	{
-		MenuBuilder.BeginSection("PilotCamera", LOCTEXT("PilotCamera", "Pilot Camera"));
-		{
-			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TogglePilotCamera);
-			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleRestoreOriginalViewportOnCameraCutUnlock);
-			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TogglePreviewCameraCutsInSimulate);
-		}
-		MenuBuilder.EndSection();
+		FToolMenuSection& PilotCameraSection = InToolMenu->AddSection("PilotCamera", LOCTEXT("PilotCamera", "Pilot Camera"));
+		PilotCameraSection.AddMenuEntry(FSequencerCommands::Get().TogglePilotCamera);
+		PilotCameraSection.AddMenuEntry(FSequencerCommands::Get().ToggleRestoreOriginalViewportOnCameraCutUnlock);
+		PilotCameraSection.AddMenuEntry(FSequencerCommands::Get().TogglePreviewCameraCutsInSimulate);
 	}
 
-	MenuBuilder.BeginSection("SequencerSettings", LOCTEXT("SequencerSettings", "Sequencer Settings"));
+	FToolMenuSection& SequencerSettingsSection = InToolMenu->AddSection("SequencerSettings", LOCTEXT("SequencerSettings", "Sequencer Settings"));
 	{
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleAutoScroll );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleShowRangeSlider );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleLayerBars );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleKeyBars );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleChannelColors );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleShowInfoButton );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleShowPreAndPostRoll );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleAutoScroll );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleShowRangeSlider );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleLayerBars );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleKeyBars );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleChannelColors );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleShowInfoButton );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleShowPreAndPostRoll );
 
-		MenuBuilder.AddSubMenu(LOCTEXT("ViewDensityMenuLabel", "View Density"), FText::GetEmpty(), FNewMenuDelegate::CreateRaw(this, &SSequencer::FillViewDensityMenu));
+		SequencerSettingsSection.AddSubMenu("ViewDensityMenu", LOCTEXT("ViewDensityMenuLabel", "View Density"), FText::GetEmpty(), FNewMenuDelegate::CreateRaw(this, &SSequencer::FillViewDensityMenu));
 
 		// Menu Entry for Outliner Column Visibilities
 		if (OutlinerColumnVisibilities.Num() > 0)
 		{
-			MenuBuilder.AddSubMenu(LOCTEXT("ColumnVisibilityHeader", "Columns"), FText::GetEmpty(), FNewMenuDelegate::CreateRaw(this, &SSequencer::FillColumnVisibilityMenu));
+			SequencerSettingsSection.AddSubMenu("ColumnVisibility", LOCTEXT("ColumnVisibilityHeader", "Columns"), FText::GetEmpty(), FNewMenuDelegate::CreateRaw(this, &SSequencer::FillColumnVisibilityMenu));
 		}
 
 		// Menu entry for zero padding
-		auto OnZeroPadChanged = [this](uint8 NewValue) {
+		const auto OnZeroPadChanged = [this](uint8 NewValue) {
 			GetSequencerSettings()->SetZeroPadFrames(NewValue);
 		};
-
-		MenuBuilder.AddWidget(
+		const TSharedRef<SWidget> ZeroPaddingWidget = 
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 				[
@@ -1986,20 +2021,18 @@ TSharedRef<SWidget> SSequencer::MakeViewMenu()
 					.Value_Lambda([this]() -> uint8 {
 						return GetSequencerSettings()->GetZeroPadFrames();
 					})
-				],
-			LOCTEXT("ZeroPaddingText", "Zero Pad Frame Numbers"));
+				];
+		SequencerSettingsSection.AddEntry(
+			FToolMenuEntry::InitWidget("ZeroPadding", ZeroPaddingWidget, LOCTEXT("ZeroPaddingText", "Zero Pad Frame Numbers"))
+			);
 	}
-	MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection("MarkedFrames", LOCTEXT("MarkedFramesHeader", "Marked Frames"));
+	FToolMenuSection& MarkedFramesSection = InToolMenu->AddSection("MarkedFrames", LOCTEXT("MarkedFramesHeader", "Marked Frames"));
 	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFrames);
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFramesGlobally);
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ClearGlobalMarkedFrames);
+		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFrames);
+		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFramesGlobally);
+		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ClearGlobalMarkedFrames);
 	}
-	MenuBuilder.EndSection();
-
-	return MenuBuilder.MakeWidget();
 }
 
 void SSequencer::OpenTaggedBindingManager()
