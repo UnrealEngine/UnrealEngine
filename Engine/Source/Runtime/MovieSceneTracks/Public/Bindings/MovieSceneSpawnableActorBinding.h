@@ -140,6 +140,8 @@ public:
 #endif
 
 protected:
+	/* UObject overrides */
+	MOVIESCENETRACKS_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 
 	/* MovieSceneSpawnableBindingBase overrides*/
 	MOVIESCENETRACKS_API UWorld* GetWorldContext(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;

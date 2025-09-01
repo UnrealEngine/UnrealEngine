@@ -13,6 +13,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Tracks/MovieSceneSubTrack.h"
+#include "UniversalObjectLocator.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITOR
@@ -118,6 +119,47 @@ void UCineAssembly::PostLoad()
 void UCineAssembly::Initialize()
 {
 	Super::Initialize();
+}
+
+void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
+{
+	Initialize();
+
+	if (Template == nullptr)
+	{
+		return;
+	}
+
+	if (UMovieScene* TemplateMovieScene = Template->GetMovieScene())
+	{
+		// Attempt to duplicate the inner MovieScene. Assign only if duplication is a success to avoid leaving the assembly in a partially valid state.
+		// Duplicating the MovieScene will null any event track bindings which is the currently supported behaviour.
+		UMovieScene* DuplicateMovieScene = DuplicateObject(TemplateMovieScene, this);
+
+		if (DuplicateMovieScene == nullptr)
+		{
+			return;
+		}
+
+		MovieScene = DuplicateMovieScene;
+
+		// Fix up supported bindings
+		if (const FMovieSceneBindingReferences* TemplateBindingReferences = Template->GetBindingReferences())
+		{
+			FMovieSceneBindingReferences& ThisBindingReferencesRef = BindingReferences;
+
+			for (const FMovieSceneBindingReference& Reference : TemplateBindingReferences->GetAllReferences())
+			{
+				FUniversalObjectLocator NewLocator = Reference.Locator;
+
+				UMovieSceneCustomBinding* CustomBindingDuplicate = Reference.CustomBinding != nullptr 
+					? Cast<UMovieSceneCustomBinding>(StaticDuplicateObject(Reference.CustomBinding, MovieScene))
+					: nullptr;
+				
+				ThisBindingReferencesRef.AddBinding(Reference.ID, MoveTemp(NewLocator), Reference.ResolveFlags, CustomBindingDuplicate);
+			}
+		}
+	}
 }
 
 FGuid UCineAssembly::GetAssemblyGuid() const
@@ -295,7 +337,21 @@ void UCineAssembly::CreateSubAssemblies()
 		UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), nullptr));
 		if (SubAssembly)
 		{
-			SubAssembly->Initialize();
+			ULevelSequence* Template = nullptr;
+			// Check to see if there is a supplied templated for this Subsequence.
+			if (FSoftObjectPath* TemplatePath = BaseSchema->SubsequenceTemplates.Find(SubAssemblyName.Template))
+			{
+				Template = Cast<ULevelSequence>(TemplatePath->TryLoad());
+			}
+
+			if (Template != nullptr)
+			{
+				SubAssembly->InitializeFromTemplate(Template);
+			}
+			else
+			{
+				SubAssembly->Initialize();
+			}
 
 			const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
 			SubAssembly->GetMovieScene()->SetPlaybackRange(PlaybackRange);

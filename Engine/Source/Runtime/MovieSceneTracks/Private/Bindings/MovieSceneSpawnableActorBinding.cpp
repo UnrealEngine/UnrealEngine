@@ -549,4 +549,27 @@ FText UMovieSceneSpawnableActorBinding::GetBindingTypePrettyName() const
 }
 #endif
 
+void UMovieSceneSpawnableActorBinding::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+	// Post duplication, the Actor Template will still be pointing to the original Sequence.
+	// We therefore need to rebuild the object template
+	if (ActorTemplate != nullptr)
+	{
+		// Only duplicate the inner ActorTemplate if this binding has been bound into a different valid UMovieScene.
+		if (UMovieScene* OuterMovieScene = GetTypedOuter<UMovieScene>(); 
+			OuterMovieScene != nullptr && ActorTemplate->GetTypedOuter<UMovieScene>() != OuterMovieScene)
+		{
+			// Reparent the actor template to the duplicated movie scene
+			ActorTemplate = Cast<AActor>(StaticDuplicateObject(ActorTemplate, OuterMovieScene));
+			if (ActorTemplate)
+			{
+				FMovieSceneSpawnable::MarkSpawnableTemplate(*ActorTemplate);
+			}
+			AutoSetNetAddressableName();
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
