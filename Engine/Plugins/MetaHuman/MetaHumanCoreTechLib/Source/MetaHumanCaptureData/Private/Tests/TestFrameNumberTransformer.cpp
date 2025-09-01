@@ -78,7 +78,6 @@ bool FFrameNumberTransformerTest_TargetRate2xSourceRate::RunTest(const FString& 
 		);
 
 		UTEST_EQUAL(FailureMessage, FrameNumberTransformer.Transform(0), 0);
-		UTEST_EQUAL(FailureMessage, FrameNumberTransformer.Transform(0), 0);
 		UTEST_EQUAL(FailureMessage, FrameNumberTransformer.Transform(1), 0);
 		UTEST_EQUAL(FailureMessage, FrameNumberTransformer.Transform(2), 1);
 		UTEST_EQUAL(FailureMessage, FrameNumberTransformer.Transform(3), 1);
