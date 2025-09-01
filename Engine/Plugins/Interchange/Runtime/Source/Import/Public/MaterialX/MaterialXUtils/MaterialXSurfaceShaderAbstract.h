@@ -336,6 +336,9 @@ protected:
 	/** <not> */
 	void ConnectNotInputToOutput(const FConnectNode& Connect);
 
+	/** <sparse_volume> is define in Engine/Binaries/ThirdParty/MaterialX/libraries/Interchange */
+	void ConnectSparseVolumeInputToOutput(const FConnectNode& Connect);
+
 	/** End Connect MaterialX nodes*/
 
 	/**

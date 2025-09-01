@@ -22,12 +22,14 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
 #include "Sampling/MeshMapBaker.h"
 #include "Sampling/MeshPropertyMapEvaluator.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticMeshAttributes.h"
 
 #include "UnrealUSDWrapper.h"
@@ -302,6 +304,17 @@ namespace UE::InterchangeUsdPipeline::Private
 					(FactoryNode->*FoundEnumSetter)(static_cast<EInterchangeSparseVolumeTextureFormat>(Value));
 				}
 			}
+		}
+
+		int32 NumberPrimvar = 0;
+		VolumeNode->GetInt32Attribute(Primvar::Number, NumberPrimvar);
+		FactoryNode->AddInt32Attribute(Primvar::Number, NumberPrimvar);
+		for (int32 Index = 0; Index < NumberPrimvar; ++Index)
+		{
+			FString PrimvarName;
+			FString Attribute = Primvar::ShaderNodeSparseVolumeTextureSample + FString::FromInt(Index);
+			VolumeNode->GetStringAttribute(Attribute, PrimvarName);
+			FactoryNode->AddStringAttribute(Attribute, PrimvarName);
 		}
 	}
 
@@ -1274,9 +1287,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 			FString ShaderNodeTextureSampleUID;
 			FactoryNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(IndexPrimvar), ShaderNodeTextureSampleUID);
-			if (UInterchangeMaterialExpressionFactoryNode* TextureSampleExpressionFactoryNode = Cast<UInterchangeMaterialExpressionFactoryNode>(
-					NodeContainer->GetFactoryNode(ShaderNodeTextureSampleUID)
-				))
+			if (UInterchangeMaterialExpressionFactoryNode* TextureSampleExpressionFactoryNode = Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(ShaderNodeTextureSampleUID)))
 			{
 				if (FString ExpressionPath;
 					TextureSampleExpressionFactoryNode->GetStringAttribute(Factory::Expression::Path.ToString(), ExpressionPath))
@@ -1427,6 +1438,70 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 			using namespace UE::InterchangeUsdPipeline::Private;
 			FUsdPrimvarBaker Baker(StaticMeshAsset, BaseNodeContainer, FactoryNode);
 			Baker.Bake();
+		}
+	}
+
+	// Assign the right SVT asset to the corresponding SVT material expression
+	if (USparseVolumeTexture* SparseVolumeAsset = Cast<USparseVolumeTexture>(CreatedAsset))
+	{
+		using namespace UE::Interchange::USD;
+		using namespace UE::Interchange::Materials;
+
+		TArray<UMaterialExpression*> MaterialExpressions;
+		TSet<UMaterial*> Materials;
+		TSet<FString> VolumePrimvars; // if one of the names is the same as the attribute in the ShaderNode then we'll assign the SVT asset
+
+		int32 Number = 0;
+		FactoryNode->GetInt32Attribute(Primvar::Number, Number);
+		VolumePrimvars.Reserve(Number);
+		for (int32 Index = 0; Index < Number; ++Index)
+		{
+			FString SVTSampleName;
+			FactoryNode->GetStringAttribute(Primvar::ShaderNodeSparseVolumeTextureSample + FString::FromInt(Index), SVTSampleName);
+			VolumePrimvars.Emplace(SVTSampleName);
+		}
+
+		using UMaterialExpressionSVTSample = UMaterialExpressionSparseVolumeTextureSampleParameter;
+
+		BaseNodeContainer->BreakableIterateNodesOfType<UInterchangeShaderNode>(
+			[BaseNodeContainer, SparseVolumeAsset, &MaterialExpressions, &VolumePrimvars](const FString&, UInterchangeShaderNode* ShaderNode)
+			{
+				if (FString SparseVolumeName; ShaderNode->GetStringAttribute(Primvar::ShaderNodeSparseVolumeTextureSample, SparseVolumeName))
+				{
+					if (VolumePrimvars.Contains(SparseVolumeName))
+					{
+						if (UInterchangeMaterialExpressionFactoryNode* MaterialExpressionFactoryNode =
+							Cast<UInterchangeMaterialExpressionFactoryNode>(BaseNodeContainer->GetFactoryNode(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNode->GetUniqueID()))))
+						{
+							FString ExpressionPath;
+							MaterialExpressionFactoryNode->GetStringAttribute(Factory::Expression::Path.ToString(), ExpressionPath);
+
+							if (UMaterialExpressionSVTSample* SparseVolumeSample =
+								Cast<UMaterialExpressionSVTSample>(FSoftObjectPath{ ExpressionPath }.TryLoad()))
+							{
+								SparseVolumeSample->SparseVolumeTexture = SparseVolumeAsset;
+								MaterialExpressions.Emplace(SparseVolumeSample);
+								return true;
+							}
+						}
+					}
+				}
+				return false;
+			});
+
+		// Update materials and material expressions rendering
+		for (UMaterialExpression* Expression : MaterialExpressions)
+		{
+			Materials.FindOrAdd(Expression->Material);
+			Expression->PostEditChange();
+			Expression->Modify();
+		}
+
+		for (UMaterial* Material : Materials)
+		{
+			Material->PostEditChange();
+			Material->ForceRecompileForRendering();
+			Material->MarkPackageDirty();
 		}
 	}
 #endif	  // USE_USD_SDK && WITH_EDITORONLY_DATA

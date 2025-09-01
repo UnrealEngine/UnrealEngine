@@ -78,6 +78,8 @@ namespace UE::Interchange::USD
 		const FString TangentSpace = TEXT("USD_PrimvarTangentSpace");
 		// Attribute that informs about the UID of a ShaderNode of type TextureSample
 		const FString ShaderNodeTextureSample = TEXT("USD_ShaderNodeTextureSample");
+		// Attribute that informs about the UID of a ShaderNode of type SparseVolumeTextureSample
+		const FString ShaderNodeSparseVolumeTextureSample = TEXT("USD_ShaderNodeSparseVolumeTextureSample");
 		// Attribute that informs how we should handle primvars on MeshDescriptions
 		const FString Import = TEXT("USD_Import_Primvars");
 	}
