@@ -275,7 +275,8 @@ static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* Fac
 	}
 
 	// Get the Texture for the slot with the same name as the TextureType
-	const FName TextureSlotName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(TextureType);
+	const bool bWithVTSupport = Character->HasHighResolutionTextures();
+	const FName TextureSlotName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(TextureType, bWithVTSupport);
 	UTexture* OutTexture = nullptr;
 	if (!FaceMaterial->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureSlotName), OutTexture))
 	{

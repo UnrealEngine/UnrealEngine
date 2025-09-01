@@ -870,8 +870,11 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 				{
 					if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = GeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMapType))
 					{
-						const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType);
-						BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, *FoundAnimatedMap);
+						const TObjectPtr<UTexture2D> AnimatedMap = *FoundAnimatedMap;
+
+						const bool bUseVTParameterName = AnimatedMap->IsCurrentlyVirtualTextured();
+						const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType, bUseVTParameterName);
+						BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, AnimatedMap);
 					}
 				}
 
@@ -1908,6 +1911,9 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 {
 	TNotNull<UMetaHumanMaterialBakingSettings*> BakingSettings = InMaterialBakingOptions.BakingSettings.LoadSynchronous();
 
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	const bool bUseVirtualTextures = Settings->ShouldUseVirtualTextures();
+
 	FScopedSlowTask BakeTask{ 4, LOCTEXT("BakingFaceMaterialsTaskLabel", "Baking Face Materials") };
 	BakeTask.MakeDialog();
 
@@ -1932,7 +1938,17 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			continue;
 		}
 
-		UMaterialInstance* BakedMaterialInstance = Cast<UMaterialInstance>(BakedMaterial.Material);
+		UMaterialInstance* BakedMaterialInstance = nullptr;
+
+		if (BakedMaterial.bOutputsMaterialWithVirtualTextures && bUseVirtualTextures)
+		{
+			BakedMaterialInstance = Cast<UMaterialInstance>(BakedMaterial.MaterialVT);
+		}
+		else
+		{
+			BakedMaterialInstance = Cast<UMaterialInstance>(BakedMaterial.Material);
+		}
+		
 		if (BakedMaterialInstance == nullptr)
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error()
@@ -1972,7 +1988,15 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		}
 
 		// Add the replacement material to the list
-		InOutGeneratedAssets.Metadata.Emplace(NewEntry.MaterialInstance.Get(), BakedMaterial.OutputMaterialFolder, BakedMaterial.OutputMaterialName.ToString());
+		FName OutputMaterialName = BakedMaterial.OutputMaterialName;
+		
+		// Select the material name based on the use of Virtual Texture or not
+		if (bUseVirtualTextures && BakedMaterial.bOutputsMaterialWithVirtualTextures)
+		{
+			OutputMaterialName = BakedMaterial.OutputMaterialNameVT;
+		}
+
+		InOutGeneratedAssets.Metadata.Emplace(NewEntry.MaterialInstance.Get(), BakedMaterial.OutputMaterialFolder, OutputMaterialName.ToString());
 
 		NewMaterialInstances.Add(BakedMaterial.PrimaryMaterialSlotName, NewEntry);
 	}
@@ -1982,6 +2006,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		UMaterialInstanceConstant* MaterialInstance = nullptr;
 		FName ParameterName;
 		TSoftObjectPtr<UTexture> Texture;
+		bool bSetToVirtual = false;
 	};
 
 	TArray<FGeneratedTexture> GeneratedTextures;
@@ -2166,9 +2191,19 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 
 			OutputSettings->FolderPath = *(BaseOutputFolder / OutputTexture.OutputTextureFolder);
 
-			if (OutputTexture.OutputTextureName != NAME_None)
+			if (bUseVirtualTextures && OutputTexture.bOutputsVirtualTexture)
 			{
-				OutputSettings->BaseName = OutputTexture.OutputTextureName;
+				if (OutputTexture.OutputVirtualTextureName != NAME_None)
+				{
+					OutputSettings->BaseName = OutputTexture.OutputVirtualTextureName;
+				}
+			}
+			else
+			{
+				if (OutputTexture.OutputTextureName != NAME_None)
+				{
+					OutputSettings->BaseName = OutputTexture.OutputTextureName;
+				}
 			}
 
 			// Override the texture resolution if specified by the pipeline
@@ -2202,11 +2237,21 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 				{
 					FGeneratedTexture& GeneratedTexture = GeneratedTextures.AddDefaulted_GetRef();
 					GeneratedTexture.MaterialInstance = NewMaterialInstances[OutputMaterialSlotName].MaterialInstance.Get();
-					GeneratedTexture.ParameterName = OutputTexture.OutputMaterialParameterName;
+
+					if (OutputTexture.bOutputsVirtualTexture && bUseVirtualTextures)
+					{
+						GeneratedTexture.ParameterName = OutputTexture.OutputMaterialParameterNameVT;
+					}
+					else
+					{
+						GeneratedTexture.ParameterName = OutputTexture.OutputMaterialParameterName;
+					}
+					
 
 					const FString PackageName = OutputSettings->FolderPath.ToString() / OutputSettings->BaseName.ToString();
 					const FString AssetPath = FString::Format(TEXT("{0}.{1}"), { PackageName, OutputSettings->BaseName.ToString() });
 					GeneratedTexture.Texture = TSoftObjectPtr<UTexture>(FSoftObjectPath(AssetPath));
+					GeneratedTexture.bSetToVirtual = OutputTexture.bOutputsVirtualTexture && bUseVirtualTextures;
 				}
 				else
 				{
@@ -2262,6 +2307,14 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 				FMetaHumanGeneratedAssetMetadata TextureMetadata;
 				TextureMetadata.Object = ActualTexture;
 				InOutGeneratedAssets.Metadata.Emplace(TextureMetadata);
+			}
+
+			if (GeneratedTexture.bSetToVirtual && !ActualTexture->IsCurrentlyVirtualTextured())
+			{
+				ActualTexture->PreEditChange(nullptr);
+				ActualTexture->VirtualTextureStreaming = GeneratedTexture.bSetToVirtual;
+				ActualTexture->UpdateResource();
+				ActualTexture->PostEditChange();
 			}
 
 			GeneratedTexture.MaterialInstance->SetTextureParameterValueEditorOnly(GeneratedTexture.ParameterName, ActualTexture);
@@ -2543,7 +2596,6 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 		}
 	}
 
-	// Remove Textures that are not used based on features enabled in the remaining materials
 	auto IsStaticSwitchEnabled = [](const TArray<FSkeletalMaterial>& Materials, FName ParamName)
 	{
 		return Algo::AnyOf(Materials,
@@ -2562,6 +2614,7 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 						   });
 	};
 
+	// Remove Textures that are not used based on features enabled in the remaining materials
 	if (!IsStaticSwitchEnabled(InGeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseAnimatedMapsParamName))
 	{
 		// Remove the animated maps if they are not being used by any of the face materials

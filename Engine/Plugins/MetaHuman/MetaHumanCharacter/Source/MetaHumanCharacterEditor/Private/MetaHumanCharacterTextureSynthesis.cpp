@@ -106,8 +106,8 @@ namespace UE::MetaHuman
 		Texture->CompressionSettings = TextureTypeToCompressionSettings[static_cast<int32>(InType)];
 		Texture->AlphaCoverageThresholds.W = 1.0f;
 
-		// Disable MIPs for albedo
-		Texture->MipGenSettings = bIsAlbedoTexture ? TMGS_NoMipmaps : TMGS_FromTextureGroup;
+		// Set new default settings that are desired for textures. This is the default for new textures
+		Texture->SetModernSettingsForNewOrChangedTexture();
 
 		// Set texture to the "Character" texture group (rather than the default "World")
 		Texture->LODGroup = TextureTypeToTextureGroup[static_cast<int32>(InType)];
@@ -122,8 +122,8 @@ namespace UE::MetaHuman
 		{
 			const FPixelFormatInfo& FormatInfo = GPixelFormats[InTexture2D->GetPixelFormat()];
 
-			return	InImage.SizeX == TexturePlatformData->Mips[0].SizeX ||
-					InImage.SizeY == TexturePlatformData->Mips[0].SizeY ||
+			return	InImage.SizeX == TexturePlatformData->SizeX &&
+					InImage.SizeY == TexturePlatformData->SizeY &&
 					InImage.GetBytesPerPixel() == FormatInfo.BlockBytes;
 		}
 
@@ -341,6 +341,12 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureEditable(EFace
 	if (Texture)
 	{
 		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
+
+		if (InTextureType == EFaceTextureType::Basecolor)
+		{
+			// Disable MIPs for albedo as the texture will be updated when the skin tone changes
+			Texture->MipGenSettings = TMGS_NoMipmaps;
+		}
 	}
 
 	return Texture;
@@ -373,11 +379,22 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 		Texture->Source.Init(InTextureImage);
 
 		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
-		// TODO: Revisit mips generation, storing mips creates issues with textures in the MHC asset editor
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+
+		// Enable Mips as the texture will be marked as virtual
+		Texture->MipGenSettings = TMGS_FromTextureGroup;
+
+		if (InTextureType == EFaceTextureType::Basecolor ||
+			InTextureType == EFaceTextureType::Normal ||
+			InTextureType == EFaceTextureType::Cavity)
+		{
+			// Enable virtual texture streaming for texture that can be set to virtual
+			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+			Texture->VirtualTextureStreaming = Settings->ShouldUseVirtualTextures();
+		}
 
 		Texture->UpdateResource();
 		Texture->PostEditChange();
+
 		FTextureCompilingManager::Get().FinishCompilation({ Texture });
 	}
 

@@ -15,6 +15,7 @@
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCollection.h"
@@ -958,10 +959,12 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
 	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
 
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
-	UpdateActorsSkinPreviewMaterial(CharacterData, InParams.PreviewMaterial);
+	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
+	UpdateActorsSkinPreviewMaterial(CharacterData, InParams.PreviewMaterial, bUseFaceMaterialsWithVTSupport);
 
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
 	bool bTexturesHaveBeenRegenerated = false;
@@ -1642,8 +1645,13 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 
 void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial)
 {
-	OutFaceMaterials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);	
-	OutBodyMaterial = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+
+	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
+	const bool bUseBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
+
+	OutFaceMaterials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseFaceMaterialsWithVTSupport);
+	OutBodyMaterial = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseBodyMaterialsWithVTSupport);
 
 	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(OutFaceMaterials, InCharacter->SynthesizedFaceTextures);
 	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(OutFaceMaterials, OutBodyMaterial, InCharacter->SkinSettings);
@@ -2899,14 +2907,17 @@ int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 	return FaceTextureSynthesizer.GetMaxHighFrequencyIndex();
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial)
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const
 {
 	InCharacter->PreviewMaterialType = InPreviewMaterial;
 	InCharacter->MarkPackageDirty();
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial);
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+
+	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
+	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial, bUseFaceMaterialsWithVTSupport);
 
 	// When switching to editable, ensure that all textures are updated for the material
 	// Also consider the clay material to apply the normal maps in the material
@@ -2950,11 +2961,14 @@ void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMeta
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
+void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInUseFaceMaterialsWithVTSupport)
 {
-	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType);
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType, bInUseFaceMaterialsWithVTSupport);
 
-	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(InPreviewMaterialType);
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	const bool bUseBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
+
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(InPreviewMaterialType, bUseBodyMaterialsWithVTSupport);
 	check(BodyPreviewMaterialInstance);
 
 	if (InPreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Clay)
@@ -3201,14 +3215,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 	
 	if (FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(InResponse, FaceTextureSynthesizer, CharacterData, InMetaHumanCharacter))
 	{
-		// Build a texture set with only the face textures considering their overrides
-		const FMetaHumanCharacterSkinTextureSet FinalFaceTextureSet =
-			InMetaHumanCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-				{
-					.Face = InMetaHumanCharacter->GetValidFaceTextures()
-				});
-
-		UpdateSkinTextures(CharacterData, InMetaHumanCharacter->SkinSettings.Skin, FinalFaceTextureSet);
+		UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InMetaHumanCharacter->PreviewMaterialType);
 	}
 
 	const FText Message = FText::Format(LOCTEXT("DownloadSourceFaceTexturesCompleted", "Download of source face textures finished in {0} seconds"), ElapsedTime);
@@ -3550,17 +3557,24 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	const bool bForceUseExistingTextures = false;
 	bool bTexturesHaveBeenRegenerated = false;
 	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures,bTexturesHaveBeenRegenerated);
-	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 
 	if (bTexturesHaveBeenRegenerated)
 	{
+		const bool bHadHighResolutionTextures = InCharacter->HasHighResolutionTextures();
 		InCharacter->SetHasHighResolutionTextures(false);
 		InCharacter->ResetUnreferencedHighResTextureData();
-	}
+
+		if (bHadHighResolutionTextures)
+		{
+			// Update the preview material to ensure the Virtual/Regular version is loaded
+			UpdateCharacterPreviewMaterial(InCharacter, InCharacter->PreviewMaterialType);
+		}
+	}	
 
 	// Update the Sclera tint based on the skin tone if needed and reapply the eye settings
 	FMetaHumanCharacterSkinMaterials::ApplyEyeScleraTintBasedOnSkinTone(InSkinSettings, InCharacter->EyesSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
+	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
@@ -4714,7 +4728,7 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 	UpdateCharacterPreviewMaterialBodyHiddenFacesMask(InCharacter);
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	const TObjectPtr<UTexture2D>& BodyHiddenFaceMap = CharacterDataMap[InCharacter]->BodyHiddenFaceMap;
 	bool bApplyHiddenFaces = UE::MetaHuman::CVarMHCharacterPreviewHiddenFaces.GetValueOnAnyThread();
