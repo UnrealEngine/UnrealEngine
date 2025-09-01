@@ -84,6 +84,12 @@ public:
 	UE_API FVector GetTargetLocation() const;
 
 	/**
+	* If bUseWarpTargetAsTargetLocation is true, this will return target FMotionWarpingTarget rotation.
+	* If bUseWarpTargetAsTargetLocation is false, this will return target actor rotation.
+	*/
+	UE_API FRotator GetTargetRotation() const;
+
+	/**
 	 * Set warp target as context for calculating switch off condition result
 	 * if bUseWarpTargetAsTargetLocation is set to true
 	 */

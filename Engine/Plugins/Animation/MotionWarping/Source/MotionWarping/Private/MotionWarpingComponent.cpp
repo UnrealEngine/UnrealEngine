@@ -397,16 +397,8 @@ void UMotionWarpingComponent::UpdateSwitchOffConditions()
 					if (WarpTargets[i].bFollowComponent)
 					{
 						WarpTargets[i].bFollowComponent = false;
-
-						if (const USceneComponent* Component = WarpTargets[i].Component.Get())
-						{
-							WarpTargets[i].Location = Component->GetComponentLocation();
-							WarpTargets[i].Rotation = Component->GetComponentRotation();
-						}
-						else
-						{
-							UE_LOG(LogMotionWarping, Warning, TEXT("Switch off condition on warp target %s failed. Trying to cancel follow component, but component isn't valid."), *WarpTargets[i].Name.ToString());
-						}
+						WarpTargets[i].Location = Condition->GetTargetLocation();
+						WarpTargets[i].Rotation = Condition->GetTargetRotation();
 					}
 					break;
 				case ESwitchOffConditionEffect::CancelWarping:
