@@ -42,7 +42,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	}
 	
 	
-	float MaxMoveSpeed = CommonLegacySettings->MaxSpeed;
+	float MaxMoveSpeed = MaxSpeedOverride >= 0.0f ? MaxSpeedOverride : CommonLegacySettings->MaxSpeed;
 
 	// Subtract vertical component but keep same magnitude
 	float DesiredVelMag = DesiredVelocity.Length();
@@ -92,7 +92,12 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 
 	FQuat OutputFacing = CurrentFacing;
 	OutProposedMove.LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
-	GenerateWalkMove(StartState, DeltaSeconds, DesiredVelocity, DesiredFacing, OutProposedMove.LinearVelocity, OutputFacing);
+	
+	// Hack const_cast stuff
+	// Why is this needed?
+	// Because some modes want to mutate their data inside the generate walk move
+	USimpleWalkingMode* MutableSimpleWalkMode  = const_cast<USimpleWalkingMode*>(this);
+	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, OutProposedMove.LinearVelocity, OutputFacing);
 
 	// Calc angular velocity
 	FQuat Diff = (PrevFacing.Inverse() * OutputFacing);
@@ -104,8 +109,8 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	OutProposedMove.AngularVelocity = AngularVelocity;
 }
 
-void USimpleWalkingMode::GenerateWalkMove(const FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing) const
+void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+	const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing)
 {
 	OutVelocity = DesiredVelocity;
 	OutFacing = DesiredFacing;

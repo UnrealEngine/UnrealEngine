@@ -19,8 +19,8 @@ class USmoothWalkingMode : public USimpleWalkingMode
 
 public:
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-	UE_API virtual void GenerateWalkMove(const FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-									 const FQuat& DesiredFacing, FVector& InOutVelocity, FQuat& InOutFacing) const override;
+	UE_API virtual void GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+									 const FQuat& DesiredFacing, FVector& InOutVelocity, FQuat& InOutFacing) override;
 
 
 protected: // Velocity Controls
