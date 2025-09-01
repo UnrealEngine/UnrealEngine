@@ -91,7 +91,8 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(ChunkId: {ChunkId})"));
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(MissingCount: {MissingCount})"));
+	Writer.AddInteger(ANSITEXTVIEW("MissingCount"), Ctx.ChunkIds.Num());
 	//Writer.BeginArray(TEXT("ChunkIds"));
 	//Writer.EndArray();
 	Writer.EndObject();
@@ -152,6 +153,6 @@ namespace UE::IoStore
 
 using FResult = TValueOrError<void, UE::UnifiedError::FError>;
 
-} // namespace UE::UnifiedError::IoStore
+} // namespace UE::IoStore
 
 #undef UE_API
