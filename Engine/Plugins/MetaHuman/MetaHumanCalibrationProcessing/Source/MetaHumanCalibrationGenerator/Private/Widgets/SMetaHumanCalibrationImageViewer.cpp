@@ -23,110 +23,16 @@
 
 #include "Templates/Greater.h"
 #include "Settings/MetaHumanCalibrationGeneratorSettings.h"
+#include "Utils/MetaHumanCalibrationUtils.h"
 
-namespace UE::MetaHuman::Private
-{
-
-FVector2D MapTexturePointToLocalWidgetSpace(const FVector2D& InPoint,
-											const FVector2D& InTextureSize,
-											const FBox2D& InUV,
-											const FVector2D& InWidgetSize)
-{
-	FVector2D UVMin = InUV.Min;
-	FVector2D UVSize = InUV.GetSize();
-
-	FVector2D NormalizedUV = InPoint / InTextureSize;
-	FVector2D RelativeUV = (NormalizedUV - UVMin) / UVSize;
-
-	return RelativeUV * InWidgetSize;
-}
-
-FVector2D MapWidgetPointToTextureSpace(const FVector2D& InWidgetPoint,
-									   const FVector2D& InWidgetSize,
-									   const FBox2D& InUV,
-									   const FVector2D& InTextureSize)
-{
-	FVector2D UVMin = InUV.Min;
-	FVector2D UVSize = InUV.GetSize();
-
-	FVector2D NormalizedUV = InWidgetPoint / InWidgetSize;
-	FVector2D RelativeUV = (NormalizedUV * UVSize) + UVMin;
-
-	return RelativeUV * InTextureSize;
-}
-
-FVector2D MapTextureSizeToLocalWidgetSize(const FVector2D& InBeginPoint,
-										  const FVector2D& InCurrentSize,
-										  const FVector2D& InTextureSize,
-										  const FBox2D& InUV,
-										  const FVector2D& InWidgetSize)
-{
-	FVector2D BeginPoint = MapTexturePointToLocalWidgetSpace(InBeginPoint, InTextureSize, InUV, InWidgetSize);
-	FVector2D EndPoint = MapTexturePointToLocalWidgetSpace(InBeginPoint + InCurrentSize, InTextureSize, InUV, InWidgetSize);
-
-	BeginPoint = FVector2D::Clamp(BeginPoint, FVector2D(0.0, 0.0), InWidgetSize);
-	EndPoint = FVector2D::Clamp(EndPoint, FVector2D(0.0, 0.0), InWidgetSize);
-
-	return EndPoint - BeginPoint;
-}
-
-FVector2D MapRealTextureSizeToLocalWidgetSize(const FVector2D& InBeginPoint,
-											  const FVector2D& InCurrentSize,
-											  const FVector2D& InTextureSize,
-											  const FBox2D& InUV,
-											  const FVector2D& InWidgetSize)
-{
-	FVector2D BeginPoint = MapTexturePointToLocalWidgetSpace(InBeginPoint, InTextureSize, InUV, InWidgetSize);
-	FVector2D EndPoint = MapTexturePointToLocalWidgetSpace(InBeginPoint + InCurrentSize, InTextureSize, InUV, InWidgetSize);
-
-	return EndPoint - BeginPoint;
-}
-
-bool IsOutsideWidgetBounds(const FVector2D& ScaledPoint, const FVector2D& WidgetSize)
-{
-	return ScaledPoint.X < 0.0f || ScaledPoint.Y < 0.0f ||
-		ScaledPoint.X > WidgetSize.X || ScaledPoint.Y > WidgetSize.Y;
-}
-
-TArray<FString> GetImagePaths(TObjectPtr<UImgMediaSource> InImgMediaSource)
-{
-	FString ImageDirectoryPath;
-	TArray<FString> ImageNames;
-	TArray<FString> ImagePaths;
-	FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(InImgMediaSource, ImageDirectoryPath, ImageNames);
-
-	for (FString ImageName : ImageNames)
-	{
-		ImagePaths.Add(FPaths::Combine(ImageDirectoryPath, ImageName));
-	}
-
-	return ImagePaths;
-}
-
-FString GetStringFromTimespan(const FTimespan& InTimespan)
-{
-	FString Result;
-	if (InTimespan.GetHours() == 0)
-	{
-		Result = InTimespan.ToString(TEXT("%m:%s.%f"));
-	}
-	else
-	{
-		Result = InTimespan.ToString();
-	}
-
-	// Deleting + or - at the beginning of the string
-	Result.RemoveAt(0, 1);
-
-	return Result;
-}
-
-}
+#include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationImageViewer"
 
 void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const TSharedPtr<SWindow>& OwningWindow, const TSharedRef<class SDockTab>& OwningTab)
 {
+	using namespace UE::MetaHuman;
+
 	FrameSelected = InArgs._FrameSelected;
 	State = InArgs._State;
 	check(State.Pin());
@@ -145,7 +51,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	{
 		TSharedPtr<SMetaHumanCalibrationSingleImageViewer> CameraImageViewer =
 			SNew(SMetaHumanCalibrationSingleImageViewer)
-			.Images(UE::MetaHuman::Private::GetImagePaths(CaptureData->ImageSequences[Index]))
+			.Images(Image::GetImagePaths(CaptureData->ImageSequences[Index]))
 			.OnAddOverlays(this, &SMetaHumanCalibrationImageViewer::AddOverlay, Index);
 
 		SingleImageViewers.Add(MoveTemp(CameraImageViewer));
@@ -198,122 +104,89 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			.ForegroundColor(FLinearColor::Gray)
-			.Padding(6.0f)
+			.Padding(2.0f)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
+				SAssignNew(ScrubberSlider, SMetaHumanImageViewerScrubber)
+				.Style(&FMetaHumanCalibrationStyle::Get().GetWidgetStyle<FSliderStyle>("MetaHumanCalibration.Scrubber"))
+				.OnValueChanged(this, &SMetaHumanCalibrationImageViewer::OnScrubberValueChanged)
+				.AllowVisualization(true)
+				.FrameRate(CaptureData->Metadata.FrameRate)
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 4.0f, 0.0f, 2.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.BorderBackgroundColor(FSlateColor(EStyleColor::ForegroundHeader))
+			.Padding(0.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					SNew(SOverlay)
-					+ SOverlay::Slot()
-					.VAlign(VAlign_Bottom)
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
+					.Text(LOCTEXT("SelectFrame", "Select"))
+					.HAlign(HAlign_Center)
+					.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnFrameSelectedClicked)
 					[
-						SAssignNew(ScrubberSlider, SMetaHumanImageViewerScrubber)
-						.Style(&FMetaHumanCalibrationStyle::Get().GetWidgetStyle<FSliderStyle>("MetaHumanCalibration.Scrubber"))
-						.ToolTipText(LOCTEXT("ScrubberTooltip", "Use A and D keys go to the previous/next frame\nUse Shift + A and Shift + D key to jump to the previous/next frame by a step factor"))
-						.OnValueChanged(this, &SMetaHumanCalibrationImageViewer::OnScrubberValueChanged)
+						SNew(SImage)
+						.Image(this, &SMetaHumanCalibrationImageViewer::GetSelectFrameButtonImage)
 					]
 				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
+					.Text(LOCTEXT("PreviousSelectedFrame", "Previous"))
+					.ToolTipText(LOCTEXT("PreviousSelectedFrame_Tooltip", "Jumps to the previous selected frame"))
+					.HAlign(HAlign_Center)
+					.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnPreviousSelectedFrameClicked)
+					.IsEnabled(this, &SMetaHumanCalibrationImageViewer::IsPreviousNextButtonEnabled)
 					[
-						SNew(SButton)
-						.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
-						.Text(LOCTEXT("SelectFrame", "Select"))
-						.HAlign(HAlign_Center)
-						.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnFrameSelectedClicked)
-						[
-							SNew(SImage)
-							.Image(this, &SMetaHumanCalibrationImageViewer::GetSelectFrameButtonImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-						]
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.ArrowLeft"))
 					]
-					+ SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
+					.Text(LOCTEXT("NextSelectedFrame", "Next"))
+					.ToolTipText(LOCTEXT("NextSelectedFrame_Tooltip", "Jumps to the next selected frame"))
+					.HAlign(HAlign_Center)
+					.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnNextSelectedFrameClicked)
+					.IsEnabled(this, &SMetaHumanCalibrationImageViewer::IsPreviousNextButtonEnabled)
 					[
-						SNew(SButton)
-						.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
-						.Text(LOCTEXT("PreviousSelectedFrame", "Previous"))
-						.ToolTipText(LOCTEXT("PreviousSelectedFrame_Tooltip", "Jumps to the previous selected frame"))
-						.HAlign(HAlign_Center)
-						.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnPreviousSelectedFrameClicked)
-						.IsEnabled(this, &SMetaHumanCalibrationImageViewer::IsPreviousNextButtonEnabled)
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("Icons.ArrowLeft"))
-							.ColorAndOpacity(FSlateColor::UseForeground())
-						]
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.ArrowRight"))
 					]
-					+ SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
+					.Text(LOCTEXT("ResetCurrentState", "Reset State"))
+					.ToolTipText(LOCTEXT("ResetCurrentState_Tooltip", "Resets the current state"))
+					.HAlign(HAlign_Center)
+					.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnResetButtonClicked)
 					[
-						SNew(SButton)
-						.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
-						.Text(LOCTEXT("NextSelectedFrame", "Next"))
-						.ToolTipText(LOCTEXT("NextSelectedFrame_Tooltip", "Jumps to the next selected frame"))
-						.HAlign(HAlign_Center)
-						.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnNextSelectedFrameClicked)
-						.IsEnabled(this, &SMetaHumanCalibrationImageViewer::IsPreviousNextButtonEnabled)
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("Icons.ArrowRight"))
-							.ColorAndOpacity(FSlateColor::UseForeground())
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
-					[
-						SNew(SButton)
-						.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
-						.Text(LOCTEXT("ResetCurrentState", "Reset State"))
-						.ToolTipText(LOCTEXT("ResetCurrentState_Tooltip", "Resets the current state"))
-						.HAlign(HAlign_Center)
-						.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnResetButtonClicked)
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("Icons.Refresh"))
-							.ColorAndOpacity(FSlateColor::UseForeground())
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
-					.Padding(8.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SSpacer)
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(this, &SMetaHumanCalibrationImageViewer::HandleTimerTextBlock)
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(12.0f, 0.0f, 0.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(this, &SMetaHumanCalibrationImageViewer::HandleFrameTextBlock)
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(12.0f, 0.0f, 0.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(this, &SMetaHumanCalibrationImageViewer::HandleFrameRateBlock)
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Refresh"))
 					]
 				]
 			]
@@ -327,7 +200,6 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	SetCanTick(true);
 
 	ScrubberSlider->SetMinAndMaxValues(0.f, SingleImageViewers[0]->GetImageNum() - 1);
-	ScrubberSlider->SetNumberOfFrames(SingleImageViewers[0]->GetImageNum());
 
 	PendingValueChange = 0;
 
@@ -489,6 +361,8 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 													int32& OutLayerId, 
 													int32 InCameraIndex)
 {
+	using namespace UE::MetaHuman::Points;
+
 	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
 	const FVector2D ImageSize = FVector2D(SingleImageViewers[InCameraIndex]->GetImageSize());
 
@@ -524,13 +398,13 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 			FVector2D BeginCellPoint = FVector2D(X, Y) * CellSize;
 
 			FVector2D ActualCellSize =
-				UE::MetaHuman::Private::MapTextureSizeToLocalWidgetSize(BeginCellPoint, CellSize, ImageSize, InUVRegion, WidgetSize);
+				MapTextureSizeToLocalWidgetSize(BeginCellPoint, CellSize, ImageSize, InUVRegion, WidgetSize);
 
 			FVector2D RealCellSize =
-				UE::MetaHuman::Private::MapRealTextureSizeToLocalWidgetSize(BeginCellPoint, CellSize, ImageSize, InUVRegion, WidgetSize);
+				MapRealTextureSizeToLocalWidgetSize(BeginCellPoint, CellSize, ImageSize, InUVRegion, WidgetSize);
 
 			BeginCellPoint =
-				UE::MetaHuman::Private::MapTexturePointToLocalWidgetSpace(BeginCellPoint, ImageSize, InUVRegion, WidgetSize);
+				MapTexturePointToLocalWidgetSpace(BeginCellPoint, ImageSize, InUVRegion, WidgetSize);
 
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
@@ -563,8 +437,8 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 			FontLocation.X -= FontSize.X / 2;
 			FontLocation.Y -= FontSize.Y / 2;
 
-			if (!UE::MetaHuman::Private::IsOutsideWidgetBounds(FontLocation, WidgetSize) &&
-				!UE::MetaHuman::Private::IsOutsideWidgetBounds(FontLocation + FontSize, WidgetSize))
+			if (!IsOutsideWidgetBounds(FontLocation, WidgetSize) &&
+				!IsOutsideWidgetBounds(FontLocation + FontSize, WidgetSize))
 			{
 				FSlateDrawElement::MakeText(OutDrawElements,
 											OutLayerId,
@@ -585,6 +459,8 @@ void SMetaHumanCalibrationImageViewer::ShowSingleFrameDetectedPoints(const FMeta
 																	 int32& OutLayerId, 
 																	 int32 InCameraIndex)
 {
+	using namespace UE::MetaHuman::Points;
+
 	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
 	const FIntVector2 ImageSize = SingleImageViewers[InCameraIndex]->GetImageSize();
 
@@ -600,9 +476,9 @@ void SMetaHumanCalibrationImageViewer::ShowSingleFrameDetectedPoints(const FMeta
 	TArray<FVector2D> LinePoints;
 	for (int32 PointIndex = 0; PointIndex < DetectedPoints.Num(); ++PointIndex)
 	{
-		FVector2D ScaledCameraPoint = UE::MetaHuman::Private::MapTexturePointToLocalWidgetSpace(DetectedPoints[PointIndex], ImageSizeVector, InUVRegion, WidgetSize);
+		FVector2D ScaledCameraPoint = MapTexturePointToLocalWidgetSpace(DetectedPoints[PointIndex], ImageSizeVector, InUVRegion, WidgetSize);
 
-		if (UE::MetaHuman::Private::IsOutsideWidgetBounds(ScaledCameraPoint, WidgetSize))
+		if (IsOutsideWidgetBounds(ScaledCameraPoint, WidgetSize))
 		{
 			continue;
 		}
@@ -634,6 +510,8 @@ void SMetaHumanCalibrationImageViewer::ShowSingleFrameDetectedPoints(const FMeta
 void SMetaHumanCalibrationImageViewer::ShowAreaOfInterest(FBox2d InUVRegion, const FGeometry& InAllottedGeometry,
 														  FSlateWindowElementList& OutDrawElements, int32& OutLayerId, int32 InCameraIndex)
 {
+	using namespace UE::MetaHuman::Points;
+
 	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
 	const FIntVector2 ImageSize = SingleImageViewers[InCameraIndex]->GetImageSize();
 
@@ -660,10 +538,10 @@ void SMetaHumanCalibrationImageViewer::ShowAreaOfInterest(FBox2d InUVRegion, con
 	}
 
 	FVector2D ActualCellSize =
-		UE::MetaHuman::Private::MapTextureSizeToLocalWidgetSize(AreaOfInterest.Min, AreaOfInterest.GetSize(), ImageSizeVector, InUVRegion, WidgetSize);
+		MapTextureSizeToLocalWidgetSize(AreaOfInterest.Min, AreaOfInterest.GetSize(), ImageSizeVector, InUVRegion, WidgetSize);
 
 	FVector2D TopLeft = 
-		UE::MetaHuman::Private::MapTexturePointToLocalWidgetSpace(AreaOfInterest.Min, ImageSizeVector, InUVRegion, WidgetSize);
+		MapTexturePointToLocalWidgetSpace(AreaOfInterest.Min, ImageSizeVector, InUVRegion, WidgetSize);
 
 	TopLeft = FVector2D::Clamp(TopLeft, FVector2D::ZeroVector, WidgetSize);
 
@@ -834,48 +712,6 @@ FReply SMetaHumanCalibrationImageViewer::OnResetButtonClicked()
 	return FReply::Handled();
 }
 
-FText SMetaHumanCalibrationImageViewer::HandleTimerTextBlock() const
-{
-	if (TStrongObjectPtr<UFootageCaptureData> StrongCaptureData = CaptureData.Pin())
-	{
-		FFrameNumber FrameNumber(static_cast<int32>(FMath::Floor(ScrubberSlider->GetValue())));
-		FFrameNumber LastFrameNumber(SingleImageViewers[0]->GetImageNum() - 1);
-
-		FFrameRate FrameRate = ConvertFrameRate(StrongCaptureData->Metadata.FrameRate);
-
-		const double NumberOfSeconds = FrameNumber.Value * FrameRate.AsInterval();
-		FTimespan CurrentTime = FTimespan::FromSeconds(NumberOfSeconds);
-
-		const double DurationInSeconds = LastFrameNumber.Value * FrameRate.AsInterval();
-		FTimespan Duration = FTimespan::FromSeconds(DurationInSeconds);
-
-		FString CurrentTimeString = UE::MetaHuman::Private::GetStringFromTimespan(CurrentTime);
-		FString DurationString = UE::MetaHuman::Private::GetStringFromTimespan(Duration);
-
-		return FText::Format(LOCTEXT("TimerTextBlock", "{0} / {1}"), FText::FromString(CurrentTimeString), FText::FromString(DurationString));
-	}
-
-	return FText();
-}
-
-FText SMetaHumanCalibrationImageViewer::HandleFrameTextBlock() const
-{
-	FFrameNumber FrameNumber(static_cast<int32>(FMath::Floor(ScrubberSlider->GetValue())));
-	FFrameNumber LastFrameNumber(SingleImageViewers[0]->GetImageNum() - 1);
-
-	return FText::Format(LOCTEXT("FrameTextBlock", "{0} / {1}"), FText::AsNumber(FrameNumber.Value), FText::AsNumber(LastFrameNumber.Value));
-}
-
-FText SMetaHumanCalibrationImageViewer::HandleFrameRateBlock() const
-{
-	if (TStrongObjectPtr<UFootageCaptureData> StrongCaptureData = CaptureData.Pin())
-	{
-		return ConvertFrameRate(StrongCaptureData->Metadata.FrameRate).ToPrettyText();
-	}
-
-	return FText();
-}
-
 TSharedPtr<SWidget> SMetaHumanCalibrationImageViewer::GetViewToolbarWidget(int32 InCameraIndex)
 {
 	check(CaptureData->ImageSequences.IsValidIndex(InCameraIndex));
@@ -945,6 +781,8 @@ void SMetaHumanCalibrationImageViewer::UpdateAfterSelection(FSlateRect InSlateRe
 															FBox2d InUvRegion, 
 															FVector2D InWidgetSize, int32 InCameraIndex)
 {
+	using namespace UE::MetaHuman::Points;
+
 	if (TSharedPtr<FMetaHumanCalibrationGeneratorState> SharedState = State.Pin())
 	{
 		check(SharedState->Options->AreaOfInterestsForCameras.IsValidIndex(InCameraIndex));
@@ -952,8 +790,8 @@ void SMetaHumanCalibrationImageViewer::UpdateAfterSelection(FSlateRect InSlateRe
 
 		FVector2D TextureSize = FVector2D(SingleImageViewers[InCameraIndex]->GetImageSize());
 
-		FVector2D TopLeft = UE::MetaHuman::Private::MapWidgetPointToTextureSpace(InSlateRect.GetTopLeft(), InWidgetSize, InUvRegion, TextureSize);
-		FVector2D BottomRight = UE::MetaHuman::Private::MapWidgetPointToTextureSpace(InSlateRect.GetBottomRight(), InWidgetSize, InUvRegion, TextureSize);
+		FVector2D TopLeft = MapWidgetPointToTextureSpace(InSlateRect.GetTopLeft(), InWidgetSize, InUvRegion, TextureSize);
+		FVector2D BottomRight = MapWidgetPointToTextureSpace(InSlateRect.GetBottomRight(), InWidgetSize, InUvRegion, TextureSize);
 
 		TopLeft = FVector2D::Clamp(TopLeft, FVector2D::ZeroVector, TextureSize);
 		BottomRight = FVector2D::Clamp(BottomRight, FVector2D::ZeroVector, TextureSize);
@@ -980,11 +818,6 @@ void SMetaHumanCalibrationImageViewer::ToggleView(int32 InIndex, EViewOptions In
 	{
 		EnumAddFlags(ShowViewOptions[InIndex], InView);
 	}
-}
-
-bool SMetaHumanCalibrationImageViewer::CanToggleView(int32 InIndex, EViewOptions InView) const
-{
-	return (EnumHasAnyFlags(ShowViewOptions[InIndex], InView) || ShowViewOptions[InIndex] == EViewOptions::Nothing);
 }
 
 ECheckBoxState SMetaHumanCalibrationImageViewer::IsViewToggled(int32 InIndex, EViewOptions InView) const

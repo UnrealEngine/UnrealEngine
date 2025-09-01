@@ -3,6 +3,34 @@
 #include "Widgets/SMetaHumanImageViewerScrubber.h"
 #include "Widgets/SOverlay.h"
 
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Layout/SSpacer.h"
+
+#include "Utils/MetaHumanCalibrationUtils.h"
+#include "ParseTakeUtils.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanImageViewerScrubber"
+
+namespace Private
+{
+
+static FLinearColor GetColorForFrameState(EFrameState::Type InState)
+{
+	switch (InState)
+	{
+		case EFrameState::Ok:
+			return FLinearColor(0.07059, 0.32941, 0.07059);
+		case EFrameState::Bad:
+			return FLinearColor(0.32941, 0.07059, 0.07059);
+		case EFrameState::Neutral:
+		default:
+			return FLinearColor::White;
+	}
+}
+
+}
+
 class SMetaHumanImageViewerStateVisualizer : public SLeafWidget
 {
 public:
@@ -47,23 +75,21 @@ private:
 		const TMap<int32, EFrameState::Type>& FrameStates = FrameStateProvider->GetFrameStates();
 		int32 NumberOfFrames = FrameStateProvider->GetNumberOfFrames();
 
-		if (FrameStates.IsEmpty() || NumberOfFrames <= 1)
+		if (FrameStates.IsEmpty() || NumberOfFrames == 0)
 		{
 			return InLayerId;
 		}
 
 		++InLayerId;
 
-		float BlockSize = InAllottedGeometry.Size.X / (NumberOfFrames - 1);
+		float BlockSize = InAllottedGeometry.Size.X / NumberOfFrames;
 
 		for (const TPair<int32, EFrameState::Type>& FrameStatePair : FrameStates)
 		{
-			FLinearColor Color = FrameStatePair.Value == EFrameState::Ok ?
-				FLinearColor(0.07059, 0.32941, 0.07059) : // Greenish
-				FLinearColor(0.32941, 0.07059, 0.07059); // Redish
+			FLinearColor Color = Private::GetColorForFrameState(FrameStatePair.Value);
 
 			float ActualDrawSize = BlockSize;
-			if (FrameStatePair.Key == 0 || FrameStatePair.Key == (NumberOfFrames - 1))
+			if (FrameStatePair.Key == 0 || FrameStatePair.Key == NumberOfFrames)
 			{
 				ActualDrawSize *= 0.5;
 			}
@@ -95,7 +121,7 @@ private:
 
 void SMetaHumanImageViewerScrubber::Construct(const FArguments& InArgs)
 {
-	NumberOfFrames = InArgs._NumberOfFrames;
+	FrameRate = FMath::IsNearlyZero(InArgs._FrameRate) ? 60.0 : InArgs._FrameRate;
 
 	TSharedRef<SOverlay> OverlayWidget =
 		SNew(SOverlay)
@@ -132,13 +158,55 @@ void SMetaHumanImageViewerScrubber::Construct(const FArguments& InArgs)
 
 	ChildSlot
 		[
-			OverlayWidget
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				.VAlign(VAlign_Bottom)
+				[
+					OverlayWidget
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(8.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SSpacer)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &SMetaHumanImageViewerScrubber::HandleTimerTextBlock)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &SMetaHumanImageViewerScrubber::HandleFrameTextBlock)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &SMetaHumanImageViewerScrubber::HandleFrameRateBlock)
+				]
+			]
 		];
-}
-
-void SMetaHumanImageViewerScrubber::SetNumberOfFrames(int32 InNumberOfFrames)
-{
-	NumberOfFrames = InNumberOfFrames;
 }
 
 void SMetaHumanImageViewerScrubber::SetFrameStates(const TMap<int32, EFrameState::Type>& InFrameState)
@@ -179,14 +247,13 @@ void SMetaHumanImageViewerScrubber::SetMinAndMaxValues(float InMinValue, float I
 
 int32 SMetaHumanImageViewerScrubber::GetNumberOfFrames() const
 {
-	return NumberOfFrames;
+	return Scrubber->GetMaxValue();
 }
 
 const TMap<int32, EFrameState::Type>& SMetaHumanImageViewerScrubber::GetFrameStates() const
 {
 	return FrameStates;
 }
-
 
 FReply SMetaHumanImageViewerScrubber::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
@@ -207,3 +274,39 @@ FReply SMetaHumanImageViewerScrubber::OnMouseMove(const FGeometry& InGeometry, c
 {
 	return Scrubber->OnMouseMove(InGeometry, InMouseEvent);
 }
+
+FText SMetaHumanImageViewerScrubber::HandleTimerTextBlock() const
+{
+	using namespace UE::MetaHuman::Image;
+
+	FFrameNumber FrameNumber(static_cast<int32>(FMath::Floor(GetValue())));
+	FFrameNumber LastFrameNumber(GetNumberOfFrames());
+
+	FFrameRate ConvertedFrameRate = ConvertFrameRate(FrameRate);
+
+	const double NumberOfSeconds = FrameNumber.Value * ConvertedFrameRate.AsInterval();
+	FTimespan CurrentTime = FTimespan::FromSeconds(NumberOfSeconds);
+
+	const double DurationInSeconds = LastFrameNumber.Value * ConvertedFrameRate.AsInterval();
+	FTimespan Duration = FTimespan::FromSeconds(DurationInSeconds);
+
+	FString CurrentTimeString = GetStringFromTimespan(CurrentTime);
+	FString DurationString = GetStringFromTimespan(Duration);
+
+	return FText::Format(LOCTEXT("TimerTextBlock", "{0} / {1}"), FText::FromString(CurrentTimeString), FText::FromString(DurationString));
+}
+
+FText SMetaHumanImageViewerScrubber::HandleFrameTextBlock() const
+{
+	FFrameNumber FrameNumber(static_cast<int32>(FMath::Floor(GetValue())));
+	FFrameNumber LastFrameNumber(GetNumberOfFrames());
+
+	return FText::Format(LOCTEXT("FrameTextBlock", "{0} / {1}"), FText::AsNumber(FrameNumber.Value), FText::AsNumber(LastFrameNumber.Value));
+}
+
+FText SMetaHumanImageViewerScrubber::HandleFrameRateBlock() const
+{
+	return ConvertFrameRate(FrameRate).ToPrettyText();
+}
+
+#undef LOCTEXT_NAMESPACE

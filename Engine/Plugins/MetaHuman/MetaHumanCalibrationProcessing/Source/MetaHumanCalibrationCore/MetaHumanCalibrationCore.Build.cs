@@ -33,7 +33,6 @@ public class MetaHumanCalibrationCore : ModuleRules
 			"MetaHumanCalibrationLib",
 			"CaptureDataEditor",
 			"CaptureDataUtils",
-			"MetaHumanCaptureData",
 			"SlateCore",
 			"Slate",
 			"ImageWrapper",
