@@ -283,19 +283,10 @@ bool FPropertyPermissionList::DoesDetailTreeNodePassFilter(const UStruct* Object
 
 const FNamePermissionList& FPropertyPermissionList::GetCachedPermissionListForStruct(const UStruct* Struct) const
 {
-	const FPropertyPermissionListEntry* CachedPermissionList = CachedPropertyPermissionList.Find(Struct);
-	if (CachedPermissionList)
-	{
-		return CachedPermissionList->PermissionList;
-	}
-
-	// Default value doesn't matter since it's a no-op until the first PermissionList is encountered, at which
-	// point the rules will re-assign the value.
-	bool bShouldPermissionListAllProperties = false;
-	return GetCachedPermissionListForStructHelper(Struct, bShouldPermissionListAllProperties);
+	return GetCachedPermissionListEntryForStructHelper(Struct).PermissionList;
 }
 
-const FNamePermissionList& FPropertyPermissionList::GetCachedPermissionListForStructHelper(const UStruct* Struct, bool& bInOutShouldAllowListAllProperties) const
+const FPropertyPermissionListEntry& FPropertyPermissionList::GetCachedPermissionListEntryForStructHelper(const UStruct* Struct) const
 {
 	check(Struct);
 
@@ -311,94 +302,27 @@ const FNamePermissionList& FPropertyPermissionList::GetCachedPermissionListForSt
 	}
 #endif
 
-	auto IsAllowListAllProps = [](const FPropertyPermissionListEntry* InEntry)
-		{
-			return InEntry ? (InEntry->PermissionList.GetAllowList().Num() == 0 || InEntry->Rules == EPropertyPermissionListRules::AllowListAllProperties) : true;
-		};
+	// Is this struct already cached? If so, we can just return its result
+	if (const FPropertyPermissionListEntry* CachedPermissionList = CachedPropertyPermissionList.Find(Struct))
+	{
+		return *CachedPermissionList;
+	}
 
 	const FPropertyPermissionListEntry* Entry = RawPropertyPermissionList.Find(Struct);
-	// If an entry is set to AllowListAll, then treat it as if it has no manually-defined properties.
-	const bool bIsThisAllowListEmpty = IsAllowListAllProps(Entry);
 
-	// Normally this case would be caught in GetCachedPermissionListForStruct, but when being called recursively from a subclass
-	// we still need to update bInOutShouldAllowListAllProperties so that new PermissionLists cache properly.
-	FPropertyPermissionListEntry* PermissionListEntry = CachedPropertyPermissionList.Find(Struct);
-	if (PermissionListEntry)
-	{
-		// Same check as below, but it specifically has to come after the recursive call so we have to duplicate the code here
-		if (Entry && Entry->Rules == EPropertyPermissionListRules::AllowListAllProperties)
+	FNamePermissionList NewPermissionList;
+
+	auto AllowAllFields =
+		[&NewPermissionList](const UStruct* InStruct, const EFieldIterationFlags InIterationFlags)
 		{
-			bInOutShouldAllowListAllProperties = true;
-		}
-		// This is to properly support propagation of AllowListAllSubclassProperties for classes that do not have a raw entry
-		if (PermissionListEntry->Rules == EPropertyPermissionListRules::AllowListAllProperties)
-		{
-			bInOutShouldAllowListAllProperties = true;
-		}
-	}
-	else
-	{
-		FNamePermissionList NewPermissionList;
-
-		UStruct* SuperStruct = Struct->GetSuperStruct();
-		// Recursively fill the cache for all parent structs
-		if (SuperStruct)
-		{
-			NewPermissionList.Append(GetCachedPermissionListForStructHelper(SuperStruct, bInOutShouldAllowListAllProperties));
-		}
-
-		// Append this struct's PermissionList on top of the parent's PermissionList
-		if (Entry)
-		{
-			if (bIsThisAllowListEmpty)
-			{
-				// If the AllowList is empty, we only want to append the DenyLists
-				FNamePermissionList DuplicatePermissionList = Entry->PermissionList;
-				// Hack to get around the fact that there's no easy way to only clear an AllowList
-				TMap<FName, FPermissionListOwners>& AllowList = const_cast<TMap<FName, FPermissionListOwners>&>(DuplicatePermissionList.GetAllowList());
-				AllowList.Empty();
-				NewPermissionList.Append(DuplicatePermissionList);
-			}
-			else
-			{
-				// if the parent struct is explicitly allowing all properties and has an empty allow list, add all its prop to new list, before adding the current entry
-				if (bInOutShouldAllowListAllProperties && NewPermissionList.GetAllowList().Num() == 0 && SuperStruct)
-				{
-					for (TFieldIterator<FProperty> Property(SuperStruct, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); Property; ++Property)
-					{
-						NewPermissionList.AddAllowListItem(PropertyEditorPermissionList::PropertyPermissionListOwner, Property->GetFName());
-					}
-
-					if (PropertyEditorPermissionList::bSupportAllowAllFunctions)
-					{
-						for (TFieldIterator<UFunction> FunctionIter(SuperStruct, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); FunctionIter; ++FunctionIter)
-						{
-							UFunction* TestFunction = *FunctionIter;
-							if ((TestFunction->ParmsSize == 0) && TestFunction->GetBoolMetaData(PropertyEditorPermissionList::NAME_CallInEditor))
-							{
-								NewPermissionList.AddAllowListItem(PropertyEditorPermissionList::PropertyPermissionListOwner, TestFunction->GetFName());
-							}
-						}
-					}
-				}
-				NewPermissionList.Append(Entry->PermissionList);
-			}
-
-			bInOutShouldAllowListAllProperties = IsAllowListAllProps(Entry);
-		}
-
-		// PermissionList all properties if the flag is set, the parent Struct has a PermissionList, and this Struct has no PermissionList
-		// If the parent Struct's PermissionList is empty then that already implies all properties are visible
-		if (bInOutShouldAllowListAllProperties && NewPermissionList.GetAllowList().Num() > 0)
-		{
-			for (TFieldIterator<FProperty> Property(Struct, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); Property; ++Property)
+			for (TFieldIterator<FProperty> Property(InStruct, InIterationFlags); Property; ++Property)
 			{
 				NewPermissionList.AddAllowListItem(PropertyEditorPermissionList::PropertyPermissionListOwner, Property->GetFName());
 			}
 
 			if (PropertyEditorPermissionList::bSupportAllowAllFunctions)
 			{
-				for (TFieldIterator<UFunction> FunctionIter(Struct, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); FunctionIter; ++FunctionIter)
+				for (TFieldIterator<UFunction> FunctionIter(InStruct, InIterationFlags); FunctionIter; ++FunctionIter)
 				{
 					UFunction* TestFunction = *FunctionIter;
 					if ((TestFunction->ParmsSize == 0) && TestFunction->GetBoolMetaData(PropertyEditorPermissionList::NAME_CallInEditor))
@@ -407,25 +331,88 @@ const FNamePermissionList& FPropertyPermissionList::GetCachedPermissionListForSt
 					}
 				}
 			}
-		}
+		};
 
-		PermissionListEntry = &CachedPropertyPermissionList.Add(Struct, { MoveTemp(NewPermissionList),
-			// Note: The AdditionalOwnerNames are only used to prevent removal from RawPropertyPermissionList by calls to RemoveOwner()
-			TArray<FName>(),
-			// propagate the allow list all properties setting, this is to make AllowListAllSubclassProperties work properly 
-			// when a sub class was already previously cached from a base class that has AllowListAllSubclassProperties set on it and another class is then building its list off of the cached subclass list
-			bInOutShouldAllowListAllProperties ? EPropertyPermissionListRules::AllowListAllProperties : EPropertyPermissionListRules::UseExistingPermissionList });
-	}
-	
-	// If this Struct has no PermissionList, then the ShouldPermissionListAllProperties rule just forwards its current value on to the next subclass.
-	// This causes an issue in the case where a Struct should have no PermissionListed properties but wants to PermissionList all subclass properties.
-	// In this case, simply add a dummy entry to the Struct's PermissionList that (likely) won't ever collide with a real property name
-	if (!bIsThisAllowListEmpty)
+	// Recursively fill the cache for all parent structs
+	UStruct* SuperStruct = Struct->GetSuperStruct();
+	EPropertyPermissionListRules SuperEntryRule = EPropertyPermissionListRules::UseExistingPermissionList;
+	if (SuperStruct)
 	{
-		bInOutShouldAllowListAllProperties = Entry && Entry->Rules == EPropertyPermissionListRules::AllowListAllSubclassProperties;
+		const FPropertyPermissionListEntry& SuperPermissionList = GetCachedPermissionListEntryForStructHelper(SuperStruct);
+		SuperEntryRule = SuperPermissionList.Rules;
+		NewPermissionList.Append(SuperPermissionList.PermissionList);
 	}
 
-	return PermissionListEntry->PermissionList;
+	// Resolve the permission list rule for this entry
+	EPropertyPermissionListRules EntryRule = EPropertyPermissionListRules::UseExistingPermissionList;
+	if (Entry)
+	{
+		// This causes an issue in the case where a struct should have no AllowList properties but wants use AllowListAllSubclassProperties
+		// In this case, simply add a dummy AllowList entry that (likely) won't ever collide with a real property name
+		if (Entry->PermissionList.GetAllowList().Num() == 0 || Entry->Rules == EPropertyPermissionListRules::AllowListAllProperties)
+		{
+			EntryRule = EPropertyPermissionListRules::AllowListAllProperties;
+		}
+		else if (Entry->Rules == EPropertyPermissionListRules::AllowListAllSubclassProperties)
+		{
+			EntryRule = EPropertyPermissionListRules::AllowListAllSubclassProperties;
+		}
+	}
+	else
+	{
+		// If we don't have a raw entry then we propagate the rule from our parent struct to avoid breaking AllowListAllProperties or AllowListAllSubclassProperties chains
+		EntryRule = SuperEntryRule;
+	}
+
+	// If this entry has explicit rules, append them on-top of any permission rules inherited from our parent(s)
+	if (Entry)
+	{
+		if (EntryRule == EPropertyPermissionListRules::AllowListAllProperties)
+		{
+			// Allow all fields if requested
+			// If the allow list inherited from our parent(s) is empty then that already implies all fields are visible, so we can just keep the list as empty
+			if (NewPermissionList.GetAllowList().Num() > 0)
+			{
+				AllowAllFields(Struct, EFieldIterationFlags::None);
+			}
+
+			// If the AllowList is empty, we only want to append the DenyLists
+			FNamePermissionList DuplicatePermissionList = Entry->PermissionList;
+			// Hack to get around the fact that there's no easy way to only clear an AllowList
+			TMap<FName, FPermissionListOwners>& AllowList = const_cast<TMap<FName, FPermissionListOwners>&>(DuplicatePermissionList.GetAllowList());
+			AllowList.Empty();
+			NewPermissionList.Append(DuplicatePermissionList);
+		}
+		else
+		{
+			check(Entry->PermissionList.GetAllowList().Num() > 0);
+
+			// If the parent struct is explicitly allowing all properties but has an empty allow list, then we need to explicitly allow all of its fields before appending our permissions
+			if (SuperEntryRule == EPropertyPermissionListRules::AllowListAllProperties && NewPermissionList.GetAllowList().Num() == 0)
+			{
+				check(SuperStruct);
+				AllowAllFields(SuperStruct, EFieldIterationFlags::IncludeSuper);
+			}
+			NewPermissionList.Append(Entry->PermissionList);
+		}
+	}
+
+	// Did our super class ask for sub-classes to expose all their properties? If so, respect that request unless we define our own permission rules
+	EPropertyPermissionListRules EntryRuleToPropagate = EntryRule;
+	if ((!Entry || EntryRule == EPropertyPermissionListRules::AllowListAllProperties) && SuperEntryRule == EPropertyPermissionListRules::AllowListAllSubclassProperties)
+	{
+		EntryRuleToPropagate = EPropertyPermissionListRules::AllowListAllSubclassProperties;
+		if (NewPermissionList.GetAllowList().Num() > 0)
+		{
+			AllowAllFields(Struct, EFieldIterationFlags::None);
+		}
+	}
+
+	return CachedPropertyPermissionList.Add(Struct, {
+		MoveTemp(NewPermissionList),
+		TArray<FName>(), // Note: The AdditionalOwnerNames are only used to prevent removal from RawPropertyPermissionList by calls to RemoveOwner()
+		EntryRuleToPropagate
+		});
 }
 
 bool FPropertyPermissionList::HasSpecificList(const UStruct* ObjectStruct) const
