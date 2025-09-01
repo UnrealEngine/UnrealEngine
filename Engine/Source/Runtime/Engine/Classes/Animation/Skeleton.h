@@ -634,18 +634,7 @@ public:
 
 	typedef TArray<FBoneNode> FBoneTreeType;
 
-	
-	UE_DEPRECATED(5.4, "Public access to this member variable is deprecated.")
-	FCriticalSection LinkupCacheLock;
-
-	/** Non-serialised cache of linkups between different skeletal meshes and this Skeleton. */
-	UE_DEPRECATED(5.4, "Public access to this member variable is deprecated.")
-	TArray<struct FSkeletonToMeshLinkup> LinkupCache;
-
 private:
-	UE_DEPRECATED(5.4, "Please, use SkinnedAssetLinkupCache.")
-	TMap<TWeakObjectPtr<USkinnedAsset>, int32> SkinnedAsset2LinkupCache;
-	
 	//Use this Lock everytime you change or access SkinnedAssetLinkupCache member.
 	FTransactionallySafeRWLock SkinnedAssetLinkupCacheLock;
 
@@ -653,9 +642,6 @@ private:
 	TMap<TObjectKey<USkinnedAsset>, TUniquePtr<FSkeletonToMeshLinkup>> SkinnedAssetLinkupCache;
 
 public:
-	UE_DEPRECATED(5.1, "Public access to this member variable is deprecated.")
-	TMap<TWeakObjectPtr<USkeletalMesh>, int32> SkelMesh2LinkupCache;
-
 	/** A cached soft object pointer of this skeleton. This is done for performance reasons when searching for compatible skeletons when using IsCompatible(Skeleton). */
 	TSoftObjectPtr<USkeleton> CachedSoftObjectPtr;
 
@@ -795,9 +781,6 @@ public:
 
 	/** Clears all cache data **/
 	ENGINE_API void ClearCacheData();
-
-	UE_DEPRECATED(5.4, "Please use FindOrAddMeshLinkupData.")
-	ENGINE_API int32 GetMeshLinkupIndex(const USkinnedAsset* InSkinnedAsset);
 
 	/**
 	 * Find a mesh linkup table (mapping of skeleton bone tree indices to refpose indices) for a particular SkinnedAsset
@@ -963,15 +946,6 @@ protected:
 	 * @return true if matches till root. false if not. 
 	 */
 	bool DoesParentChainMatch(int32 StartBoneTreeIndex, const USkinnedAsset* InSkinnedAsset) const;
-
-	/**
-	 * Build Look up between SkinnedAsset to BoneTree
-	 *
-	 * @param	InSkinnedAsset	: SkinnedAsset to build look up for
-	 * @return	Index of LinkupCache that this SkelMesh is linked to
-	 */
-	UE_DEPRECATED(5.4, "Please use BuildLinkup with USkinnedAsset and FSkeletonToMeshLinkup parameters.")
-	int32 BuildLinkup(const USkinnedAsset* InSkinnedAsset);
 
 	/**
 	 * Build Look up between SkinnedAsset to BoneTree
