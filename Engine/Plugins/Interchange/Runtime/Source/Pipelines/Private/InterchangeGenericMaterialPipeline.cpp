@@ -2230,20 +2230,29 @@ void UInterchangeGenericMaterialPipeline::HandleTextureSampleNode(const UInterch
 
 	if (const UInterchangeTextureNode* TextureNode = Cast<const UInterchangeTextureNode>(BaseNodeContainer->GetNode(TextureUid)))
 	{
-		TMap<UClass*, FString> TextureNodeSampleExpression
+		if (TextureNode->IsA<UInterchangeTextureCubeNode>())
 		{
-			{UInterchangeTextureCubeNode::StaticClass(), UMaterialExpressionTextureSampleParameterCube::StaticClass()->GetName()},
-			{UInterchangeTexture2DArrayNode::StaticClass(), UMaterialExpressionTextureSampleParameter2DArray::StaticClass()->GetName()},
-			{UInterchangeTextureBlurNode::StaticClass(), UMaterialExpressionMaterialXTextureSampleParameterBlur::StaticClass()->GetName()},
-			{UInterchangeTexture2DNode::StaticClass(), UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName()},
-			{UInterchangeTextureNode::StaticClass(), UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName()},
-			{UInterchangeVolumeTextureNode::StaticClass(), UMaterialExpressionSparseVolumeTextureSampleParameter::StaticClass()->GetName()},
-		};
-
-		ExpressionClassName = UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName();
-		if(FString* ExpressionFound = TextureNodeSampleExpression.Find(TextureNode->GetClass()))
+			ExpressionClassName = UMaterialExpressionTextureSampleParameterCube::StaticClass()->GetName();
+		}
+		else if (TextureNode->IsA<UInterchangeTexture2DArrayNode>())
 		{
-			ExpressionClassName = *ExpressionFound;
+			ExpressionClassName = UMaterialExpressionTextureSampleParameter2DArray::StaticClass()->GetName();
+		}
+		else if (TextureNode->IsA<UInterchangeTextureBlurNode>())
+		{
+			ExpressionClassName = UMaterialExpressionMaterialXTextureSampleParameterBlur::StaticClass()->GetName();
+		}
+		else if (TextureNode->IsA<UInterchangeTexture2DNode>())
+		{
+			ExpressionClassName = UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName();
+		}
+		else if (TextureNode->IsA<UInterchangeVolumeTextureNode>())
+		{
+			ExpressionClassName = UMaterialExpressionSparseVolumeTextureSampleParameter::StaticClass()->GetName();
+		}
+		else
+		{
+			ExpressionClassName = UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName();
 		}
 
 		HandleTextureNode(TextureNode, MaterialFactoryNode, TextureSampleFactoryNode, ExpressionClassName, bIsAParameter);
