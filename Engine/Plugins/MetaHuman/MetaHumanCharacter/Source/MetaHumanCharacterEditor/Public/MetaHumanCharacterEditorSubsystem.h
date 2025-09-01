@@ -788,12 +788,12 @@ public:
 	/**
 	 * Update the currently active preview material for the character
 	 */
-	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial);
+	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const;
 
 	/**
 	* Compare the face textures for the two supplied characters
 	* Does NOT require the characters to have been added for edit
-	* Returns true if face textures are identical to within the specifed tolerance for each channel of each pixel, false otherwise
+	* Returns true if face textures are identical to within the specified tolerance for each channel of each pixel, false otherwise
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Testing")
 	static bool CompareFaceTextures(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, int32 InPixelTolerance);
@@ -813,7 +813,7 @@ private:
 	/**
 	 * Update the preview material for the actors corresponding to the character data
 	 */
-	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInUseFaceMaterialsWithVTSupport);
 
 	/** 
 	 * Updates the editing state of the Character with the given skin settings.
@@ -1549,7 +1549,7 @@ private:
 	/**
 	 * Updates hidden faces map on body material
 	 */
-	void UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	void UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 private:
 

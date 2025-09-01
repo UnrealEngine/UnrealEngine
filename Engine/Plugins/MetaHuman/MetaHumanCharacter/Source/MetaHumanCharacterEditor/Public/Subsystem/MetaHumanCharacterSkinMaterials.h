@@ -71,13 +71,15 @@ struct FMetaHumanCharacterSkinMaterials
 
 	/**
 	 * Returns the material parameter name for the a given synthesized texture type
+	 * 
+	 * @param bInWithVTSupport Whether or not to return the virtual texture parameter name if supported
 	 */
-	METAHUMANCHARACTEREDITOR_API static FName GetFaceTextureParameterName(EFaceTextureType InTextureType);
+	METAHUMANCHARACTEREDITOR_API static FName GetFaceTextureParameterName(EFaceTextureType InTextureType, bool bInWithVTSupport = false);
 
 	/**
 	 * Returns the material parameter name for the a given synthesized texture type
 	 */
-	METAHUMANCHARACTEREDITOR_API static FName GetBodyTextureParameterName(EBodyTextureType InTextureType);
+	METAHUMANCHARACTEREDITOR_API static FName GetBodyTextureParameterName(EBodyTextureType InTextureType, bool bInWithVTSupport = false);
 
 	static const FName EyeLeftSlotName;
 	static const FName EyeRightSlotName;
@@ -198,14 +200,18 @@ struct FMetaHumanCharacterSkinMaterials
 	static void ApplyTeethPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterTeethProperties& InTeethProperties);
 
 	/**
-	 * Returns a new material instance for the head for a given preview material type
+	 * @brief Returns a new material instance for the head for a given preview material type
+	 * 
+	 * @param bInWithVTSupport Returns the materials that have support for virtual textures
 	 */
-	static FMetaHumanCharacterFaceMaterialSet GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+	static FMetaHumanCharacterFaceMaterialSet GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInWithVTSupport);
 
 	/**
 	 * Returns a new material instance for the body for a given preview material type
+	 * 
+	 * @param bInWithVTSupport Returns the materials that have support for virtual texures
 	 */
-	static class UMaterialInstanceDynamic* GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+	static class UMaterialInstanceDynamic* GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInWithVTSupport);
 
 	/**
 	 * Set the parent of InMaterial to InNewParent preserving overrides and static switches

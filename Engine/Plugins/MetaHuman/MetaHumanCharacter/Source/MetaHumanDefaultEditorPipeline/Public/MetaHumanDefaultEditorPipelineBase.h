@@ -93,6 +93,14 @@ struct FMetaHumanOutputTextureProperties
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputTextureName;
 
+	/** Indicates this will output a virtual texture if support is enabled */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking" )
+	bool bOutputsVirtualTexture = false;
+
+	/** Name of the texture asset if virtual texture support is enabled */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (EditCondition = "bOutputsVirtualTexture", EditConditionHides))
+	FName OutputVirtualTextureName;
+
 	/** Names of the material slots where this texture will be set */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FName> OutputMaterialSlotNames;
@@ -100,6 +108,10 @@ struct FMetaHumanOutputTextureProperties
 	/** The name of the material parameter that this texture should be set on on the output material */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputMaterialParameterName;
+
+	/** The name of the material parameter that this texture should be set if Virtual Texture its a Virtual Texture */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (EditCondition = "bOutputsVirtualTexture", EditConditionHides))
+	FName OutputMaterialParameterNameVT;
 };
 
 USTRUCT()
@@ -132,6 +144,14 @@ public:
 	/** The material to use as the parent for the generated material instance */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TObjectPtr<UMaterialInterface> Material;
+	
+	/** Indicates this may output a material with Virtual Texture support if enabled */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	bool bOutputsMaterialWithVirtualTextures = false;
+	
+	/** The material to use as parent of for the generated material instance if Virtual Texture support is enabled */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (EditCondition = "bOutputsMaterialWithVirtualTextures", EditConditionHides))
+	TObjectPtr<UMaterialInterface> MaterialVT;
 
 	/** The name of any other material slots on the baked mesh that this material should be set on */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
@@ -144,6 +164,10 @@ public:
 	/** The name that the generated material instance should be given */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputMaterialName;
+
+	/** The name that the generated material instance should be given if Virtual Texture support is enabled */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (EditCondition = "bOutputsMaterialWithVirtualTextures", EditConditionHides))
+	FName OutputMaterialNameVT;
 
 	/** List of parameters to copy from the input material defined in PrimaryMaterialSlotName */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")

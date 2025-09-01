@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorSettings.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
 #include "SceneView.h"
@@ -124,9 +125,14 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 	// Thumbnails for face and body should be rendered with clay preview material
 	const EMetaHumanCharacterSkinPreviewMaterial PreviewMode = EMetaHumanCharacterSkinPreviewMaterial::Clay;
 
-	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(PreviewMode);
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 
-	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewMode);
+	const bool bGetFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
+	const bool bGetBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
+
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(PreviewMode, bGetFaceMaterialsWithVTSupport);
+
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewMode, bGetBodyMaterialsWithVTSupport);
 	check(BodyPreviewMaterialInstance);
 
 	// Switch to clay preview material by updating the parameter on face and body skeletal meshes

@@ -4,8 +4,57 @@
 #include "MetaHumanSDKSettings.h"
 #include "ObjectTools.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "Engine/Texture.h"
+#include "Editor/EditorEngine.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Algo/Transform.h"
+#include "Misc/MessageDialog.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorSettings"
+
+extern UNREALED_API UEditorEngine* GEditor;
+
+namespace UE::MetaHuman::Private
+{
+	static bool CanUpdateVirtualTextureSupport()
+	{
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+
+		const TArray<UObject*> OpenAssets = AssetEditorSubsystem->GetAllEditedAssets();
+		TArray<UMetaHumanCharacter*> OpenCharacters;
+
+		Algo::TransformIf(OpenAssets,
+						  OpenCharacters,
+						  [](UObject* Asset)
+						  {
+							  return Asset->IsA<UMetaHumanCharacter>();
+						  },
+						  [](UObject* Asset)
+						  {
+							  return Cast<UMetaHumanCharacter>(Asset);
+						  });
+
+		if (!OpenCharacters.IsEmpty())
+		{
+			// Get confirmation from the user that its ok to proceed
+			const FText Title = LOCTEXT("UpdateVTSupport_Title", "Change Virtual Texture Support");
+			const FText Message = LOCTEXT("UpdateVTSupport_CloseAssetsMessage", "Changing Virtual Texture support for MetaHuman Characters requires"
+																				"currently opened editors to be closed. Would you like to continue?");
+			const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::YesNo, Message, Title);
+			if (Response == EAppReturnType::No)
+			{
+				return false;
+			}
+
+			for (UMetaHumanCharacter* Character : OpenCharacters)
+			{
+				AssetEditorSubsystem->CloseAllEditorsForAsset(Character);
+			}			
+		}
+
+		return true;
+	}
+}
 
 UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 {
@@ -25,6 +74,16 @@ UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Epic);
 }
 
+void UMetaHumanCharacterEditorSettings::PreEditChange(FProperty* InPropertyAboutToChange)
+{
+	Super::PreEditChange(InPropertyAboutToChange);
+
+	if (InPropertyAboutToChange && InPropertyAboutToChange->GetName() == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
+	{
+		bPreEditChangeUseVirtualTextures = bUseVirtualTextures;
+	}
+}
+
 void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -32,30 +91,30 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
 	const FName MemberPropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, MigratedPackagePath))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MigratedPackagePath))
 	{
 		ObjectTools::SanitizeInvalidCharsInline(MigratedPackagePath.Path, INVALID_LONGPACKAGE_CHARACTERS);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, MigratedNamePrefix))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MigratedNamePrefix))
 	{
 		ObjectTools::SanitizeInvalidCharsInline(MigratedNamePrefix, INVALID_LONGPACKAGE_CHARACTERS);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, MigratedNameSuffix))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MigratedNameSuffix))
 	{
 		ObjectTools::SanitizeInvalidCharsInline(MigratedNameSuffix, INVALID_LONGPACKAGE_CHARACTERS);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, bEnableExperimentalWorkflows))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bEnableExperimentalWorkflows))
 	{
 		OnExperimentalAssemblyOptionsStateChanged.ExecuteIfBound();
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths)
-		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, WardrobePaths)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, WardrobePaths))
 	{
 		ObjectTools::SanitizeInvalidCharsInline(MigratedPackagePath.Path, INVALID_LONGPACKAGE_CHARACTERS);
 		OnWardrobePathsChanged.Broadcast();
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories)
-		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, PresetsDirectories)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, PresetsDirectories))
 	{
 		for (FDirectoryPath& PresetDirectory : PresetsDirectories)
 		{
@@ -63,6 +122,14 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 		}
 
 		OnPresetsDirectoriesChanged.ExecuteIfBound();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
+	{
+		if (!UE::MetaHuman::Private::CanUpdateVirtualTextureSupport())
+		{
+			// Revert back to the value from PreEditChange
+			bUseVirtualTextures = bPreEditChangeUseVirtualTextures;
+		}
 	}
 }
 
@@ -74,11 +141,21 @@ void UMetaHumanCharacterEditorSettings::PostTransacted(const FTransactionObjectE
 	{
 		TArray<FName> PropertiesChanged = InTransactionEvent.GetChangedProperties();
 
-		if (PropertiesChanged.Contains(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths)))
+		if (PropertiesChanged.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, WardrobePaths)))
 		{
 			OnWardrobePathsChanged.Broadcast();
 		}
 	}
+}
+
+bool UMetaHumanCharacterEditorSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
+	{
+		return  UTexture::IsVirtualTexturingEnabled();
+	}
+
+	return Super::CanEditChange(InProperty);
 }
 
 FText UMetaHumanCharacterEditorSettings::GetSectionText() const
@@ -89,6 +166,11 @@ FText UMetaHumanCharacterEditorSettings::GetSectionText() const
 FText UMetaHumanCharacterEditorSettings::GetSectionDescription() const
 {
 	return LOCTEXT("MetaHumanCharacterEditorSettingsDescription", "Configure the MetaHuman Character Editor plugin");
+}
+
+const bool UMetaHumanCharacterEditorSettings::ShouldUseVirtualTextures() const
+{
+	return UTexture::IsVirtualTexturingEnabled() && bUseVirtualTextures;
 }
 
 #undef LOCTEXT_NAMESPACE

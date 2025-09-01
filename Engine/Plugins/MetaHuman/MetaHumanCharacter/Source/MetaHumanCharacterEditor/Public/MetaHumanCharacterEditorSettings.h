@@ -40,8 +40,10 @@ public:
 	UMetaHumanCharacterEditorSettings();
 
 	//~Begin UObject interface
+	virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	//~End UObject interface
 
 	//~Begin UDeveloperSettings interface
@@ -53,12 +55,20 @@ public:
 	virtual FText GetSectionDescription() const override;
 	//~End UDeveloperSettings interface
 
+	/**
+	 * @brief Whether or not we should use virtual textures in the MetaHuman Character Editor
+	 */
+	const bool ShouldUseVirtualTextures() const;
+
 	/** Gets a reference to the OnPresetsDirectoriesChanged delegate */
 	FSimpleDelegate& GetOnPresetsDirectoriesChanged() { return OnPresetsDirectoriesChanged; }
 
 private:
 	/** The delegate executed when the presets directory paths have been changed */
 	FSimpleDelegate OnPresetsDirectoriesChanged;
+
+	/** Stores the value of bUseVirtualTextures */
+	bool bPreEditChangeUseVirtualTextures = false;
 
 public:
 
@@ -129,8 +139,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe|Validation")
 	bool bSupressMessageLogWhenValidatingItems = false;
 	
-	UPROPERTY(config, EditAnywhere, Category = "RenderingQuality", EditFixedSize, NoClear)
+	UPROPERTY(config, EditAnywhere, Category = "Rendering", EditFixedSize, NoClear)
 	TMap<EMetaHumanCharacterRenderingQuality, FPostProcessSettings> DefaultRenderingQualities;
+
+	// If Virtual Texture support is enabled this can be used to enable or disable the use of virtual textures within the MetaHuman Character editor
+	// This option is disabled if Virtual Textures are disabled in the Project Settings
+	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
+	bool bUseVirtualTextures = true;
 
 	/** Triggers when we change the wardrobe paths */
 	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);
