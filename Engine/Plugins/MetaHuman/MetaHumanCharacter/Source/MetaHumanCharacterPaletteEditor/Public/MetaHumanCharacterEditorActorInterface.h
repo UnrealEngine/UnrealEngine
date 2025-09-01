@@ -11,7 +11,6 @@ class UMaterialInterface;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterInstance;
 class USkeletalMesh;
-class USkeletalMeshComponent;
 
 UENUM(BlueprintType)
 enum class EMetaHumanHairVisibilityState : uint8
@@ -137,7 +136,7 @@ public:
 	 * 
 	 * @param DrivingSkelMeshComponent The skeleletal mesh component that will be the retargeting source
 	 */
-	virtual void SetDrivingSkeletalMesh(USkeletalMeshComponent* DrivingSkelMeshComponent) = 0;	
+	virtual void SetDrivingSkeletalMesh(USkeletalMeshComponent* DrivingSkelMeshComponent) = 0;
 
 	/** 
 	 * Will be called when the Face mesh is updated.
@@ -185,4 +184,15 @@ public:
 	 * The original materials should be restored on the next time the state is changed.
 	 */
 	virtual void SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial = nullptr) = 0;
+
+
+	/**
+	* Called when turning on debug options for face/body skeletal mesh component 
+	*/
+
+	virtual void SetShowNormalsOnFace(const bool InShowNormals) = 0;
+	virtual void SetShowNormalsOnBody(const bool InShowNormals) = 0;
+
+	virtual void SetShowTangentsOnFace(const bool InShowNormals) = 0;
+	virtual void SetShowTangentsOnBody(const bool InShowNormals) = 0;
 };

@@ -407,18 +407,6 @@ TSharedPtr<SMetaHumanCharacterEditorViewport> GetMetaHumanCharacterEditorViewpor
 	return MetaHumanCharacterEditorViewport;
 }
 
-void PopulateEnvironmentMenu(UToolMenu* InMenu)
-{
-	TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InMenu->FindContext<UUnrealEdViewportToolbarContext>());
-	if (!MetaHumanCharacterEditorViewport.IsValid())
-	{
-		return;
-	}
-
-	FToolMenuSection& EnvironmentSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_EnvironmentSelection", LOCTEXT("EnvironmentSubmenuLabel", "Environment Submenu"));
-	EnvironmentSection.AddEntry(FToolMenuEntry::InitWidget(NAME_None, CreateEnvironmentWidget(MetaHumanCharacterEditorViewport), LOCTEXT("EnvironmentSelectionSubmenuLabel", "Environment Selection")));
-}
-
 FToolMenuEntry CreateEnvironmentSubmenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(
@@ -753,6 +741,276 @@ FToolMenuEntry CreateRenderingQualitySubmenu()
 	);
 }
 
+void PopulateDebugSubmenu(UToolMenu* InMenu)
+{
+	TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InMenu->FindContext<UUnrealEdViewportToolbarContext>());
+	if (!WeakMetaHumanCharacterEditorViewport.IsValid())
+	{
+		return;
+	}
+
+	FToolMenuSection& FaceDebugOptionsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_FaceDebug", LOCTEXT("FaceDebugSubmenuLabel", "Face"));
+	FToolMenuSection& BodyDebugOptionsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_BodyDebug", LOCTEXT("BodyDebugSubmenuLabel", "Body"));
+
+	FaceDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+			.Padding(5.0f)
+			.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+				{
+					bool Value = false;
+					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+					{
+						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+						return MetaHumanCharacter->ViewportSettings.bShowFaceBones ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}
+				
+					return ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+					MetaHumanCharacter->ViewportSettings.bShowFaceBones = NewState == ECheckBoxState::Checked ? true : false;
+					MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowFaceBonesOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+				}
+			})
+			.Content()
+			[
+				SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnFace", "Show Bones"))
+			]
+		]
+		,
+		FText(),
+		true
+	));
+
+	BodyDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f,1.0)
+		[
+			SNew(SCheckBox)
+			.Padding(5.0f)
+			.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+			{
+				bool Value = false;
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+					return MetaHumanCharacter->ViewportSettings.bShowBodyBones ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+
+				return ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+					MetaHumanCharacter->ViewportSettings.bShowBodyBones = NewState == ECheckBoxState::Checked ? true : false;
+					MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyBonesOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+				}
+			})
+			.Content()
+			[
+				SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnBody", "Show Bones"))
+			]
+		]
+		,
+		FText(),
+		true
+	));
+
+	FaceDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+				.Padding(5.0f)
+				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+					{
+						bool Value = false;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowFaceNormals ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.bShowFaceNormals = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowFaceNormalsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+						}
+					})
+				.Content()
+				[
+					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowNormalsOnFace", "Show Normals"))
+				]
+		]
+	,
+		FText(),
+		true
+	));
+
+	BodyDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+				.Padding(5.0f)
+				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+					{
+						bool Value = false;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowBodyNormals ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.bShowBodyNormals = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyNormalsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+						}
+					})
+				.Content()
+				[
+					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowNormalsOnBody", "Show Normals"))
+				]
+		]
+	,
+		FText(),
+		true
+	));
+
+	FaceDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+				.Padding(5.0f)
+				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+					{
+						bool Value = false;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowFaceTangents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.bShowFaceTangents = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowFaceTangentsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+						}
+					})
+				.Content()
+				[
+					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowTangentsOnFace", "Show Tangents"))
+				]
+		]
+	,
+		FText(),
+		true
+	));
+
+	BodyDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+				.Padding(5.0f)
+				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+					{
+						bool Value = false;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowBodyTangents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.bShowBodyTangents = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyTangentsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+						}
+					})
+				.Content()
+				[
+					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowTangentsOnBody", "Show Tangents"))
+				]
+		]
+	,
+		FText(),
+		true
+	));
+
+}
+
+FToolMenuEntry CreateDebugSubmenu()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicDebugOptions",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				const TAttribute<FText> Label = TAttribute<FText>(LOCTEXT("DebugSkeletalMeshSelectionLabel", ""));
+				
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
+					"DebugSkeletalMesh",
+					Label,
+					LOCTEXT("DebugSkeletalMeshSubmenuTooltip", "Rendering debug options for SkeletalMeshes"),
+					FNewToolMenuDelegate::CreateLambda(
+						[](UToolMenu* Submenu)->void
+						{
+							PopulateDebugSubmenu(Submenu);
+						}
+					),
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visibility", "Icons.Visibility.Small")
+				);
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+			}
+		)
+	);
+
+}
+
 void PopulatePreviewMaterialMenu(UToolMenu* InMenu)
 {
 	TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InMenu->FindContext<UUnrealEdViewportToolbarContext>());
@@ -873,5 +1131,7 @@ FToolMenuEntry CreateViewportOverlayToggle()
 		)
 	);
 }
+
+
 
 #undef LOCTEXT_NAMESPACE

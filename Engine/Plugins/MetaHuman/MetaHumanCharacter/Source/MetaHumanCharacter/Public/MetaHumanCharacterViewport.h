@@ -102,4 +102,22 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowViewportOverlays = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowFaceBones = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowBodyBones = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowFaceNormals = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowBodyNormals = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowFaceTangents = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowBodyTangents = false;
 };

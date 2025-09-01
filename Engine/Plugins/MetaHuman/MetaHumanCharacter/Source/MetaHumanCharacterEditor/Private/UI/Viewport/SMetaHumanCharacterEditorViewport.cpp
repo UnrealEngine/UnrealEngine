@@ -51,6 +51,7 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 			RightSection.AddEntry(CreateCameraSelectionSubmenu());
 			RightSection.AddEntry(CreateLODSubmenu());
 			RightSection.AddEntry(CreateRenderingQualitySubmenu());
+			RightSection.AddEntry(CreateDebugSubmenu());
 			RightSection.AddEntry(CreateViewportOverlayToggle());
 		}
 	}

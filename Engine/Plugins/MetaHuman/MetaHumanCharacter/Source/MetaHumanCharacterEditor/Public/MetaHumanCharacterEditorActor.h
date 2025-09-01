@@ -57,6 +57,10 @@ public:
 	virtual void ResetAnimation() override;
 	virtual void SetHairVisibilityState(EMetaHumanHairVisibilityState State) override;
 	virtual void SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial = nullptr) override;
+	virtual void SetShowNormalsOnFace(const bool InShowNormals);
+	virtual void SetShowNormalsOnBody(const bool InShowNormals);
+	virtual void SetShowTangentsOnFace(const bool InShowTangents);
+	virtual void SetShowTangentsOnBody(const bool InShowTangents);
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:
@@ -84,10 +88,10 @@ protected:
 	TObjectPtr<const class UMetaHumanCharacterInstance> CharacterInstance;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
-	TObjectPtr<class USkeletalMeshComponent> BodyComponent;
+	TObjectPtr<class UDebugSkelMeshComponent> BodyComponent;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
-	TObjectPtr<class USkeletalMeshComponent> FaceComponent;
+	TObjectPtr<class UDebugSkelMeshComponent> FaceComponent;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<class ULODSyncComponent> LODSyncComponent;

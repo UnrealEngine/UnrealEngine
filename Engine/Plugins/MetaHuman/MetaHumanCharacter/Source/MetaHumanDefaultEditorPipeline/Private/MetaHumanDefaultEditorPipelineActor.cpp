@@ -12,6 +12,7 @@
 #include "Algo/Find.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/DebugSkelMeshComponent.h"
 #include "GroomComponent.h"
 #include "Logging/StructuredLog.h"
 
