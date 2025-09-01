@@ -61,17 +61,19 @@ namespace UE::MetaHuman::Authentication
 			}
 			 
 			EOS_UserInfo_CopyBestDisplayNameWithPlatformOptions Options = {};
-			Options.ApiVersion = EOS_USERINFO_COPYBESTDISPLAYNAME_API_LATEST;
+			Options.ApiVersion = EOS_USERINFO_COPYBESTDISPLAYNAMEWITHPLATFORM_API_LATEST;
 			Options.LocalUserId = EpicAccountId;
 			Options.TargetUserId = EpicAccountId;
 			Options.TargetPlatformType = EOS_OPT_Epic;
 			EOS_UserInfo_BestDisplayName* BestDisplayName;
 			EOS_EResult Result = EOS_UserInfo_CopyBestDisplayNameWithPlatform(UserInfoHandle, &Options, &BestDisplayName);
+			FString DisplayNameString;
 			if (Result == EOS_EResult::EOS_Success)
 			{
-				return { BestDisplayName->DisplayName };
+				DisplayNameString = BestDisplayName->DisplayName;
+				EOS_UserInfo_BestDisplayName_Release(BestDisplayName);
 			}
-			return {};
+			return DisplayNameString;
 		}
 		bool CheckedGetAuthHandle()
 		{
