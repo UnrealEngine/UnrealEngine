@@ -446,14 +446,17 @@ void FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(const FMe
 		FoundationMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/Foundation/T_FoundationConcealer_001.T_FoundationConcealer_001'"));
 	}
 
+	// Compute the concealer color by doing shifting the value of the final foundation color
+	const FLinearColor ConcealerColor = ShiftFoundationColor(InFoundationMakeupProperties.Color, 0, 1, 1, 0.0f, 0.17f);
+
 	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-		[FoundationMask, &InFoundationMakeupProperties](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		[FoundationMask, &InFoundationMakeupProperties, &ConcealerColor](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 		{
 			Material->SetTextureParameterValue(TEXT("Makeup FoundationConcealer Mask"), FoundationMask);
 			Material->SetVectorParameterValue(TEXT("Makeup Foundation Color"), InFoundationMakeupProperties.Color);
 			Material->SetScalarParameterValue(TEXT("Makeup Foundation Roughness"), InFoundationMakeupProperties.Roughness);
 			Material->SetScalarParameterValue(TEXT("Makeup Foundation Opacity"), InFoundationMakeupProperties.Intensity);
-			Material->SetVectorParameterValue(TEXT("Makeup Concealer Color"), ShiftFoundationColor(InFoundationMakeupProperties.Color, 0, 1, 1, 1.0f, 1.0f));
+			Material->SetVectorParameterValue(TEXT("Makeup Concealer Color"), ConcealerColor);
 			Material->SetScalarParameterValue(TEXT("Makeup Concealer Opacity"), InFoundationMakeupProperties.Concealer);
 		}
 	);
