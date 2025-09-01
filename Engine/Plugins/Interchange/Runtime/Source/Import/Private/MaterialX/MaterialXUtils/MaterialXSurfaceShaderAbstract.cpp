@@ -3,13 +3,13 @@
 #if WITH_EDITOR
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceShaderAbstract.h"
 
-#include "InterchangeImportLog.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureBlurNode.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
 #include "MaterialX/MaterialExpressions/MaterialExpressionTextureSampleParameterBlur.h"
+#include "Usd/InterchangeUsdDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "MaterialXSurfaceShaderAbstract"
 
@@ -1376,6 +1376,38 @@ void FMaterialXSurfaceShaderAbstract::ConnectNotInputToOutput(const FConnectNode
 	ConnectLogicalInputToOutput(Connect, UE::MaterialFunctions::Path::MxNot);
 }
 
+void FMaterialXSurfaceShaderAbstract::ConnectSparseVolumeInputToOutput(const FConnectNode& Connect)
+{
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	// the sparse_volume node is not standard, it's only here for USD, just like <geompropvalue> baked from primvars coming from a surface material
+	// this one should only be created from a volume material in USD
+	// we'll set the SparseVolumeTexture in the PostProcessFactory
+	int32 OutputIndex = Connect.OutputName == "outA" ? 0 : 1;
+	UInterchangeShaderNode* TextureShaderNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), TEXT("SparseVolumeTextureSampleParameter"));
+	if (Connect.UpstreamNode->hasAttribute(mx::Attributes::GeomPropSparseVolume))
+	{
+		TextureShaderNode->AddStringAttribute(UE::Interchange::USD::Primvar::ShaderNodeSparseVolumeTextureSample, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropSparseVolume).c_str());
+	}
+	const std::string& OutputTypeA = Connect.UpstreamNode->getNodeDef()->getOutput("outA")->getType();
+	
+	std::unordered_map<std::string, uint8> Masks{ 
+		{mx::Type::Vector2, 0b1100},
+		{mx::Type::Vector3, 0b1110},
+		{mx::Type::Color3, 0b1100},
+		{mx::Type::Float, 0b1000},
+	};
+
+	UInterchangeShaderNode* MaskNode = TextureShaderNode;
+	if (OutputTypeA != mx::Type::Color4 && OutputTypeA != mx::Type::Vector4)
+	{
+		MaskNode = CreateMaskShaderNode(Masks[OutputTypeA], Connect.UpstreamNode, (Connect.UpstreamNode->getName() + "_Mask").c_str(), Connect.OutputName);
+		UInterchangeShaderPortsAPI::ConnectOuputToInputByIndex(MaskNode, Mask::Inputs::Input.ToString(), TextureShaderNode->GetUniqueID(), OutputIndex);
+		OutputIndex = 0;
+	}
+
+	UInterchangeShaderPortsAPI::ConnectOuputToInputByIndex(Connect.ParentShaderNode, Connect.InputChannelName, MaskNode->GetUniqueID(), OutputIndex);
+}
+
 UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::CreateMaskShaderNode(uint8 RGBA, mx::ElementPtr Element, const FString& NodeName, const FString& OutputName)
 {
 	bool bR = (0b1000 & RGBA) >> 3;
@@ -1616,6 +1648,7 @@ void FMaterialXSurfaceShaderAbstract::RegisterConnectNodeOutputToInputDelegates(
 	MatchingConnectNodeDelegates.Add(mx::Category::Or,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectOrInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::Xor,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectXorInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::Not,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectNotInputToOutput));
+	MatchingConnectNodeDelegates.Add(mx::Category::SparseVolume,	FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSparseVolumeInputToOutput));
 }
 
 void FMaterialXSurfaceShaderAbstract::SetMatchingInputsNames(MaterialX::NodePtr Node) const

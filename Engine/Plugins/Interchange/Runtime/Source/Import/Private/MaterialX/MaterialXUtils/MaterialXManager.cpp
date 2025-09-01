@@ -357,6 +357,7 @@ FMaterialXManager::FMaterialXManager()
 	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxOr);
 	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxNot);
 	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxXor);
+	MaterialFunctionPackage(UE::MaterialFunctions::Path::DitherMask);
 
 	if (bIsSubstrateEnabled)
 	{

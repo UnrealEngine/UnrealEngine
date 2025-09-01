@@ -24,6 +24,8 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 	this->SurfaceShaderNode = StandardSurfaceNode;
 	
 	using namespace UE::Interchange::Materials;
+	using namespace UE::Interchange::MaterialX;
+	using namespace UE::Interchange::Materials::Standard::Nodes;
 
 	UInterchangeShaderNode* StandardSurfaceShaderNode = FMaterialXSurfaceShaderAbstract::Translate(EInterchangeMaterialXShaders::StandardSurface);
 
@@ -38,22 +40,125 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 
 	if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission))
 	{
-		StandardSurfaceShaderNode->AddInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumType, UE::Interchange::MaterialX::IndexSurfaceShaders);
-		StandardSurfaceShaderNode->AddInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumValue, int32(EInterchangeMaterialXShaders::StandardSurfaceTransmission));
+		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumType, IndexSurfaceShaders);
+		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumValue, int32(EInterchangeMaterialXShaders::StandardSurfaceTransmission));
 	}
 
 	// Outputs
 	if(bIsSubstrateEnabled)
 	{
-		if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission))
+		auto CreateShaderNodeInternal = [this]<class T>(mx::NodePtr StandardSurfaceNode, const FString& PathOrShaderType, const FString& DisplayLabel)
+		{
+			T* Node;
+
+			const FString NodeUID = UInterchangeShaderNode::MakeNodeUid(GetUniqueName(StandardSurfaceNode) + DisplayLabel, FStringView{});
+
+			if (Node = const_cast<T*>(Cast<T>(NodeContainer.GetNode(NodeUID))); !Node)
+			{
+				Node = NewObject<T>(&NodeContainer);
+				NodeContainer.SetupNode(Node, NodeUID, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
+				if constexpr (std::is_same_v<T, UInterchangeFunctionCallShaderNode>)
+				{
+					Node->SetCustomMaterialFunction(PathOrShaderType);
+				}
+				else
+				{
+					Node->SetCustomShaderType(PathOrShaderType);
+				}
+			}
+
+			return Node;
+		};
+
+		if (UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission) &&
+			UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Subsurface) &&
+			UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::BaseColor))
+		{
+			// 1. Set the Material as Opaque with Mask Mode
+			StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumType, IndexSurfaceShaders);
+			StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumValue, int32(EInterchangeMaterialXShaders::StandardSurface));
+			ShaderGraphNode->SetCustomBlendMode(EBlendMode::BLEND_Masked);
+
+			//2. Disconnect the transmission inputs
+			FString TransmissionNodeUid, TransmissionOutputName;
+			UInterchangeShaderPortsAPI::DisconnectInputFromOutputNode(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission.ToString(), TransmissionNodeUid, TransmissionOutputName);
+			UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionColor.ToString());
+			UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionDepth.ToString());
+			UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionDispersion.ToString());
+			UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionExtraRoughness.ToString());
+			UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionScatter.ToString());
+			UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionScatterAnisotropy.ToString());
+
+			//3. Create DitherMask node
+			UInterchangeShaderNode* DitherMaskNode = CreateShaderNodeInternal.operator()<UInterchangeFunctionCallShaderNode>(StandardSurfaceNode, UE::MaterialFunctions::Path::DitherMask, TEXT("DitherMaskNode"));
+
+			//4. Connect the surface shader and the transmission to the MF_DitherMask
+			if (const UInterchangeShaderNode* TransmissionNode = Cast<UInterchangeShaderNode>(NodeContainer.GetNode(TransmissionNodeUid)))
+			{
+				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(DitherMaskNode, TEXT("BSDF"), StandardSurfaceShaderNode->GetUniqueID(), StandardSurface::SubstrateMaterial::Outputs::Opaque.ToString());
+				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(DitherMaskNode, TEXT("transmission"), TransmissionNode->GetUniqueID(), TransmissionOutputName);
+			}
+
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), DitherMaskNode->GetUniqueID(), TEXT("Dither"));
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, SubstrateMaterial::Parameters::OpacityMask.ToString(), DitherMaskNode->GetUniqueID(), SubstrateMaterial::Parameters::OpacityMask.ToString());
+		}
+		else if (UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission) &&
+				 UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Subsurface))
 		{
 			ShaderGraphNode->SetCustomBlendMode(EBlendMode::BLEND_TranslucentColoredTransmittance);
-			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, PBRMR::Parameters::Opacity.ToString(), StandardSurfaceShaderNode->GetUniqueID(), PBRMR::Parameters::Opacity.ToString());
+			auto ReplaceInputConnection = [this, StandardSurfaceShaderNode](const FString& InputToRemove, const FString& InputName)
+			{
+				UInterchangeShaderPortsAPI::DisconnectInput(StandardSurfaceShaderNode, InputToRemove);
+
+				FString NodeUid, NodeOutputName;
+				UInterchangeShaderPortsAPI::GetInputConnection(StandardSurfaceShaderNode, InputName, NodeUid, NodeOutputName);
+				if (const UInterchangeShaderNode* ShaderNode = Cast<UInterchangeShaderNode>(NodeContainer.GetNode(NodeUid)))
+				{
+					UInterchangeShaderPortsAPI::ConnectOuputToInputByName(StandardSurfaceShaderNode, InputToRemove, ShaderNode->GetUniqueID(), NodeOutputName);
+				}
+			};
+
+			//1. subsurface_color input now replaces the base_color
+			if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::SubsurfaceColor))
+			{
+				ReplaceInputConnection(StandardSurface::Parameters::BaseColor.ToString(), StandardSurface::Parameters::SubsurfaceColor.ToString());
+			}
+
+			//2. replace base by subsurface
+			ReplaceInputConnection(StandardSurface::Parameters::Base.ToString(), StandardSurface::Parameters::Subsurface.ToString());
+
+			//3. scale the subsurface_radius by 600 (empirical value that gives better results, need further testing though)
+			FString SubsurfaceRadiusNodeUid, SubsurfaceRadiusNodeOutputName;
+			if (UInterchangeShaderPortsAPI::GetInputConnection(StandardSurfaceShaderNode, StandardSurface::Parameters::SubsurfaceRadius.ToString(), SubsurfaceRadiusNodeUid, SubsurfaceRadiusNodeOutputName))
+			{
+				UInterchangeShaderNode* ScaleSubsurfaceRadiusNode = CreateShaderNodeInternal.operator()<UInterchangeShaderNode>(StandardSurfaceNode, Multiply::Name.ToString(), TEXT("ScaleSubsurfaceRadius"));
+				ScaleSubsurfaceRadiusNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(Multiply::Inputs::B.ToString()), 600);
+				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ScaleSubsurfaceRadiusNode, Multiply::Inputs::A.ToString(), SubsurfaceRadiusNodeUid, SubsurfaceRadiusNodeOutputName);
+
+				// 4. Multiply the scaled SubsurfaceRadius by the TransmissionColor if any
+				FString TransmissionColorNodeUid, TransmissionColorNodeOutputName;
+				if(UInterchangeShaderPortsAPI::DisconnectInputFromOutputNode(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionColor.ToString(), TransmissionColorNodeUid, TransmissionColorNodeOutputName))
+				{
+					UInterchangeShaderNode* SubsurfaceTransmissionColorNode = CreateShaderNodeInternal.operator()<UInterchangeShaderNode>(StandardSurfaceNode, Multiply::Name.ToString(), TEXT("SubsurfaceRadiusTransmissionColorMult"));
+					UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SubsurfaceTransmissionColorNode, Multiply::Inputs::A.ToString(), TransmissionColorNodeUid, TransmissionColorNodeOutputName);
+					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(SubsurfaceTransmissionColorNode, Multiply::Inputs::B.ToString(), ScaleSubsurfaceRadiusNode->GetUniqueID());
+					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionColor.ToString(), SubsurfaceTransmissionColorNode->GetUniqueID());
+				}
+				else
+				{
+					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(StandardSurfaceShaderNode, StandardSurface::Parameters::TransmissionColor.ToString(), ScaleSubsurfaceRadiusNode->GetUniqueID());
+				}
+			}
+
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), StandardSurfaceShaderNode->GetUniqueID(), StandardSurface::SubstrateMaterial::Outputs::Translucent.ToString());
+		}
+		else if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission))
+		{
+			ShaderGraphNode->SetCustomBlendMode(EBlendMode::BLEND_TranslucentColoredTransmittance);
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), StandardSurfaceShaderNode->GetUniqueID(), StandardSurface::SubstrateMaterial::Outputs::Translucent.ToString());
 		}
 		else
 		{
-
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), StandardSurfaceShaderNode->GetUniqueID(), StandardSurface::SubstrateMaterial::Outputs::Opaque.ToString());
 			if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Opacity))
 			{

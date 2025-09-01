@@ -22,6 +22,7 @@
 #include "InterchangeTextureCubeNode.h"
 #include "InterchangeTextureFactoryNode.h"
 #include "InterchangeTextureNode.h"
+#include "InterchangeVolumeTextureNode.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -38,6 +39,7 @@
 #include "Materials/MaterialExpressionRotator.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSine.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionSwitch.h"
@@ -2228,25 +2230,20 @@ void UInterchangeGenericMaterialPipeline::HandleTextureSampleNode(const UInterch
 
 	if (const UInterchangeTextureNode* TextureNode = Cast<const UInterchangeTextureNode>(BaseNodeContainer->GetNode(TextureUid)))
 	{
-		if (TextureNode->IsA<UInterchangeTextureCubeNode>())
+		TMap<UClass*, FString> TextureNodeSampleExpression
 		{
-			ExpressionClassName = UMaterialExpressionTextureSampleParameterCube::StaticClass()->GetName();
-		}
-		else if (TextureNode->IsA<UInterchangeTexture2DArrayNode>())
+			{UInterchangeTextureCubeNode::StaticClass(), UMaterialExpressionTextureSampleParameterCube::StaticClass()->GetName()},
+			{UInterchangeTexture2DArrayNode::StaticClass(), UMaterialExpressionTextureSampleParameter2DArray::StaticClass()->GetName()},
+			{UInterchangeTextureBlurNode::StaticClass(), UMaterialExpressionMaterialXTextureSampleParameterBlur::StaticClass()->GetName()},
+			{UInterchangeTexture2DNode::StaticClass(), UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName()},
+			{UInterchangeTextureNode::StaticClass(), UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName()},
+			{UInterchangeVolumeTextureNode::StaticClass(), UMaterialExpressionSparseVolumeTextureSampleParameter::StaticClass()->GetName()},
+		};
+
+		ExpressionClassName = UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName();
+		if(FString* ExpressionFound = TextureNodeSampleExpression.Find(TextureNode->GetClass()))
 		{
-			ExpressionClassName = UMaterialExpressionTextureSampleParameter2DArray::StaticClass()->GetName();
-		}
-		else if(TextureNode->IsA<UInterchangeTextureBlurNode>())
-		{
-			ExpressionClassName = UMaterialExpressionMaterialXTextureSampleParameterBlur::StaticClass()->GetName();
-		}
-		else if (TextureNode->IsA<UInterchangeTexture2DNode>())
-		{
-			ExpressionClassName = UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName();
-		}
-		else
-		{
-			ExpressionClassName = UMaterialExpressionTextureSampleParameter2D::StaticClass()->GetName();
+			ExpressionClassName = *ExpressionFound;
 		}
 
 		HandleTextureNode(TextureNode, MaterialFactoryNode, TextureSampleFactoryNode, ExpressionClassName, bIsAParameter);

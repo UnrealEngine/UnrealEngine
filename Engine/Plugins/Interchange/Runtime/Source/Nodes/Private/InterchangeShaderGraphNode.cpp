@@ -116,6 +116,20 @@ bool UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(UInterchangeBaseNode
 	return InterchangeNode->AddStringAttribute(MakeInputConnectionKey(InputName), ExpressionUid);
 }
 
+bool UInterchangeShaderPortsAPI::DisconnectInput(UInterchangeBaseNode* InterchangeNode, const FString& InputName)
+{
+	return InterchangeNode->RemoveAttribute(MakeInputConnectionKey(InputName));
+}
+
+bool UInterchangeShaderPortsAPI::DisconnectInputFromOutputNode(UInterchangeBaseNode* InterchangeNode, const FString& InputName, FString& OutExpressionUid, FString& OutputName)
+{
+	if (GetInputConnection(InterchangeNode, InputName, OutExpressionUid, OutputName))
+	{
+		return DisconnectInput(InterchangeNode, InputName);
+	}
+	return false;
+}
+
 bool UInterchangeShaderPortsAPI::ConnectOuputToInputByName(UInterchangeBaseNode* InterchangeNode, const FString& InputName, const FString& ExpressionUid, const FString& OutputName)
 {
 	if (OutputName.IsEmpty())
