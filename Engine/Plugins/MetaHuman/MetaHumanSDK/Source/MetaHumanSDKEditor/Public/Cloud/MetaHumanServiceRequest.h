@@ -63,7 +63,13 @@ namespace UE::MetaHuman
 	namespace ServiceAuthentication
 	{
 		DECLARE_DELEGATE_OneParam(FOnLoginCompleteDelegate, FString);
-		DECLARE_DELEGATE_TwoParams(FOnCheckHasLoggedInUserCompleteDelegate, bool, FString);
+		/// <summary>
+		/// delegate invoked when CheckHasLoggedInUserAsync completes
+		/// </summary>
+		/// <param name="bLoggedIn">user is logged</param>
+		/// <param name="AccountId">if logged in, account id of user</param>
+		/// <param name="AccountUserName">if logged in, a user name or handle for the user</param>
+		DECLARE_DELEGATE_ThreeParams(FOnCheckHasLoggedInUserCompleteDelegate, bool, FString, FString);
 		DECLARE_DELEGATE(FOnLoginFailedDelegate);
 		DECLARE_DELEGATE(FOnLogoutCompleteDelegate);
 
