@@ -23,20 +23,13 @@ namespace UE::Audio::Insights
 
 		CurrentChunkSize += Message->GetSizeOf();
 
-		{
-			FScopeLock Lock(&MessagesCriticalSection);
-
-			TSharedPtr<TraceServices::TPagedArray<TSharedPtr<IAudioCachedMessage>>>& CachedMessages = Messages.FindOrAdd(Message->GetMessageName(), MakeShared<TraceServices::TPagedArray<TSharedPtr<IAudioCachedMessage>>>(Allocator, 4096));
-			CachedMessages->EmplaceBack(Message);
-		}
+		TSharedPtr<TraceServices::TPagedArray<TSharedPtr<IAudioCachedMessage>>>& CachedMessages = Messages.FindOrAdd(Message->GetMessageName(), MakeShared<TraceServices::TPagedArray<TSharedPtr<IAudioCachedMessage>>>(Allocator, 4096));
+		CachedMessages->EmplaceBack(Message);
     }
 
 	void FAudioCachedMessageChunk::ClearChunk()
 	{
-		{
-			FScopeLock Lock(&MessagesCriticalSection);
-			Messages.Reset();
-		}
+		Messages.Reset();
 		
 		CurrentChunkSize = 0u;
 
