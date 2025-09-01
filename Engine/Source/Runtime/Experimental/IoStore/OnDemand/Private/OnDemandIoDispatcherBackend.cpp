@@ -50,7 +50,7 @@
 /** When enabled we will run some limited testing on start up for issues that are hard to reproduce with normal gameplay */
 #define UE_ENABLE_IAS_TESTING 0 && !UE_BUILD_SHIPPING
 
-/** When enabled it is possible to disable request cancellation via the cvar '' */
+/** When enabled it is possible to disable request cancellation via the cvar 'ias.EnableCancelation' */
 #define UE_ALLOW_DISABLE_CANCELLING 1 && !UE_BUILD_SHIPPING
 
 namespace UE::IoStore
