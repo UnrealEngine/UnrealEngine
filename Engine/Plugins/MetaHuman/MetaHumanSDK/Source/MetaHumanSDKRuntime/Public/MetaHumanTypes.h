@@ -46,7 +46,8 @@ enum class EBodyTextureType : uint8
 	Chest_Underwear_Normal			UMETA(DisplayName = "Chest Underwear Normal"),
 
 	Count UMETA(Hidden)
-};ENUM_RANGE_BY_COUNT(EBodyTextureType, EBodyTextureType::Count);
+};
+ENUM_RANGE_BY_COUNT(EBodyTextureType, EBodyTextureType::Count);
 
 UENUM()
 enum class EMetaHumanQualityLevel : uint8
