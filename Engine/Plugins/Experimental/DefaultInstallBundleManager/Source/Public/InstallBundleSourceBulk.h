@@ -68,7 +68,7 @@ protected:
 	UE_API virtual FString GetOnDemandTocRelativeURL();
 
 	// Optionally used to modify what ContentPaths are returned in the base implementation of RequestUpdateContent
-	UE_API virtual void FilterContentBundlePaths(const FRequestUpdateContentBundleContext& BundleContext, TArray<FString>& InOutContentPaths) {}
+	virtual void FilterContentBundlePaths(const FRequestUpdateContentBundleContext& BundleContext, TArray<FString>& InOutContentPaths) {}
 
 protected:
 	FTSTicker::FDelegateHandle TickHandle;
