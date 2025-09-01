@@ -374,6 +374,22 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 		TSharedPtr<IPCGRuntimePrimitiveFactory> Factory = DataProviderInner->PrimitiveFactory;
 
+#if WITH_EDITOR
+		// When launching Editor in background/unfocused, it appears the render setup does not make progress and can be not ready here.
+		// Does not seem to repro in standalone build.
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
+		{
+			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
+			check(SceneProxy);
+
+			if (SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
+			{
+				UE_LOG(LogPCG, Verbose, TEXT("Primitive instances not allocated in GPU scene, retrying next frame."));
+				return true;
+			}
+		}
+#endif // WITH_EDITOR
+
 		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
 		{
 			const int32 PrimitiveNumInstances = Factory->GetNumInstances(PrimitiveIndex);
@@ -385,12 +401,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
 			check(SceneProxy);
-
-			if (SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
-			{
-				UE_LOG(LogPCG, Error, TEXT("Primitive not allocated in GPU scene, should not happen."));
-				continue;
-			}
+			check(SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() != -1);
 
 #if UE_BUILD_SHIPPING
 			const bool bTriggerCapture = false;
