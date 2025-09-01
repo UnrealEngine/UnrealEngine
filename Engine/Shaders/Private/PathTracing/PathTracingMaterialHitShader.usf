@@ -1621,8 +1621,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 		float NoV = 0.0f;
 		float3 LocalSigmaT = 0.0f;
 		float Ior = 0.0;
-		SUBSTRATE_UNROLL_N(SUBSTRATE_CLAMPED_CLOSURE_COUNT)
-		for (int BSDFIdx = 0; BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount; ++BSDFIdx)
+		Substrate_for_unroll(int BSDFIdx = 0, BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount, ++BSDFIdx)
 		{
 #define BSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 			if (BSDF.bIsBottom)
@@ -1666,7 +1665,9 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 						break;
 					}
 				}
+			#if SUBSTRATE_CLAMPED_CLOSURE_COUNT > 1 // Only break when Substrate_for_unroll is a for loop.
 				break; // Found BSDF bottom, exit loop
+			#endif
 			}
 #undef BSDF
 		}
