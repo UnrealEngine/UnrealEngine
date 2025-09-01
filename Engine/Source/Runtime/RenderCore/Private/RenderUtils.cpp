@@ -551,13 +551,6 @@ RENDERCORE_API uint32 GetPlatformShadingModelsMask(const FStaticShaderPlatform P
 
 using ShaderPlatformMaskType = TStaticBitArray<EShaderPlatform::SP_NumPlatforms>;
 
-RENDERCORE_API ShaderPlatformMaskType GMobileAmbientOcclusionPlatformMask;
-
-RENDERCORE_API bool IsMobileAmbientOcclusionEnabled(const FStaticShaderPlatform Platform)
-{
-	return IsMobilePlatform(Platform) && (GMobileAmbientOcclusionPlatformMask[(int)Platform] || IsMobileDistanceFieldAOEnabled(Platform));
-}
-
 RENDERCORE_API bool AreMobileScreenSpaceReflectionsEnabled(const FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> MobileScreenSpaceReflectionsIniValue(TEXT("r.Mobile.ScreenSpaceReflections"));
@@ -594,12 +587,13 @@ RENDERCORE_API bool MobileForwardEnableClusteredReflections(const FStaticShaderP
 
 RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Platform)
 {
-	const bool bMoveablePointOrSpotLightShadowsEnabled = (IsMobileMovableSpotlightShadowsEnabled(Platform) || FReadOnlyCVARCache::EnablePointLightShadows(Platform)) && MobileForwardEnableLocalLights(Platform);
+	const bool bMoveablePointOrSpotLightShadowsEnabledForward = !IsMobileDeferredShadingEnabled(Platform) &&
+		(IsMobileMovableSpotlightShadowsEnabled(Platform) || FReadOnlyCVARCache::EnablePointLightShadows(Platform)) && MobileForwardEnableLocalLights(Platform);
 	const bool bMobileCapsuleShadowsEnabled = IsMobileCapsuleDirectShadowsEnabled(Platform);
-	const bool bForcedDepthPrepass = FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1; // In case forward has a forced depth-pre pass use use shadowmask
-	// Only distance field shadow needs to render shadow mask texture on mobile deferred, normal shadows need to be rendered separately because of handling lighting channels.
-	// Besides distance field shadow, with clustered lighting and shadow of local light enabled, shadows will render to shadow mask texture on mobile forward, lighting channels are handled in base pass shader.
-	return IsMobileDistanceFieldEnabled(Platform) || (!IsMobileDeferredShadingEnabled(Platform) && (bForcedDepthPrepass || bMobileCapsuleShadowsEnabled || bMoveablePointOrSpotLightShadowsEnabled));
+	const bool bMobileDistanceFieldEnabled = IsMobileDistanceFieldEnabled(Platform);
+	const bool bForcedDepthPrepass = FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1; 
+	// In case any of these feature are used force shadowmask path
+	return (bForcedDepthPrepass || bMobileDistanceFieldEnabled || bMobileCapsuleShadowsEnabled || bMoveablePointOrSpotLightShadowsEnabledForward);
 }
 
 // Whether to support more than 4 color attachments for GBuffer 
@@ -637,11 +631,14 @@ RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Plat
 RENDERCORE_API bool MobileUsesFullDepthPrepass(const FStaticShaderPlatform Platform)
 {
 	const bool bForcedDepthPrepass = (FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1 || IsUsingDBuffers(Platform) || IsStencilForLODDitherEnabled(Platform));
-	// Forward or single-pass deferred
-	if (!bForcedDepthPrepass && (!IsMobileDeferredShadingEnabled(Platform) || MobileAllowFramebufferFetch(Platform))) 
+	if (!bForcedDepthPrepass) 
 	{
-		// Features that require full depth before lighting
-		return (MobileUsesShadowMaskTexture(Platform) || IsMobileAmbientOcclusionEnabled(Platform));
+		// Forward or single-pass deferred
+		if (!IsMobileDeferredShadingEnabled(Platform) || MobileAllowFramebufferFetch(Platform))
+		{
+			// Features that require full depth before lighting
+			return MobileUsesShadowMaskTexture(Platform);
+		}
 	}
 	return bForcedDepthPrepass;
 }
@@ -808,9 +805,6 @@ RENDERCORE_API void RenderUtilsInit()
 	GRayTracingPlatformMask.Fill(false);
 	GRayTracingShadersPlatformMask.Fill(false);
 
-	static IConsoleVariable* MobileAmbientOcclusionCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AmbientOcclusion"));
-	GMobileAmbientOcclusionPlatformMask.Fill(MobileAmbientOcclusionCVar && MobileAmbientOcclusionCVar->GetInt());
-
 #if WITH_EDITOR
 	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager();
 	if (TargetPlatformManager)
@@ -851,8 +845,6 @@ RENDERCORE_API void RenderUtilsInit()
 					GSimpleSkyDiffusePlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->ForcesSimpleSkyDiffuse();
 
 					GVelocityEncodeDepthPlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->VelocityEncodeDepth();
-
-					GMobileAmbientOcclusionPlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->UsesMobileAmbientOcclusion();
 				}
 			}
 

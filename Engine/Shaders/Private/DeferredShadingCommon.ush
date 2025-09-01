@@ -859,6 +859,18 @@ FGBufferData MobileFetchAndDecodeGBuffer(in float2 UV, in float2 PixelPos)
 	return MobileFetchAndDecodeGBuffer(UV, PixelPos, 0);
 }
 
+// Mirror desktop GetGBufferData() 
+FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
+{
+	float PixelPos = trunc(UV * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);
+	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UV, PixelPos);
+	if (bGetNormalizedNormal)
+	{
+		GBuffer.WorldNormal = normalize(GBuffer.WorldNormal);
+	}
+	return GBuffer;
+}
+
 #endif //SHADING_PATH_MOBILE
 
 /** Populates OutGBufferA, B and C */
