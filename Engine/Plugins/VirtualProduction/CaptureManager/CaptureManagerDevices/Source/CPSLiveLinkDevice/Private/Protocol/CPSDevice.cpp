@@ -165,7 +165,7 @@ TProtocolResult<TArray<FGetTakeMetadataResponse::FTakeObject>> FCPSDevice::Fetch
 		return FCaptureProtocolError(MoveTemp(Message));
 	}
 
-	TProtocolResult<FGetTakeListResponse> TakeListRequestResult = ControlMessenger.SendRequest(FGetTakeListRequest());
+	TProtocolResult<FGetTakeListResponse> TakeListRequestResult = ControlMessenger.GetTakeList();
 	CHECK_LOG_RETURN_VAL(TakeListRequestResult.HasError(), TEXT("Failed to fetch the take list from the remote host."));
 
 	FGetTakeListResponse TakeListResponse = TakeListRequestResult.StealValue();

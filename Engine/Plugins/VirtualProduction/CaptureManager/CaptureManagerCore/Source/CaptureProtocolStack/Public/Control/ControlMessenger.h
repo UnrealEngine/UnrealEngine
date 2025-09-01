@@ -62,6 +62,7 @@ public:
 
 	UE_API TProtocolResult<void> StartSession();
 	UE_API TProtocolResult<FGetServerInformationResponse> GetServerInformation();
+	UE_API TProtocolResult<FGetTakeListResponse> GetTakeList();
 
 	template<class RequestType>
 	TProtocolResult<typename RequestType::ResponseType> SendRequest(RequestType InRequest)
