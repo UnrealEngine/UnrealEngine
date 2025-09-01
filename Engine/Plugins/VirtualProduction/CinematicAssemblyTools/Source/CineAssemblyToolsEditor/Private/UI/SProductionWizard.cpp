@@ -3,8 +3,10 @@
 #include "SProductionWizard.h"
 
 #include "CineAssemblyToolsStyle.h"
+#include "CineAssemblyToolsEditorModule.h"
 #include "ProductionSettings.h"
 #include "UI/SNamingTokensPanel.h"
+#include "UI/SActiveProductionExtendedDataDetailsView.h"
 #include "UI/SAssetNamingPanel.h"
 #include "UI/SFolderHierarchyPanel.h"
 #include "UI/SProductionListPanel.h"
@@ -185,6 +187,85 @@ FReply SProductionWizard::OnNextClicked()
 	return FReply::Handled();
 }
 
+void SProductionWizard::MakeMenuExtensions()
+{
+	// Grab all User Settings extensions to add
+	FCineAssemblyToolsEditorModule& CatEdModule = FModuleManager::Get().GetModuleChecked<FCineAssemblyToolsEditorModule>("CineAssemblyToolsEditor");
+	const FProductionExtensions& Extensions = CatEdModule.GetProductionExtensions();
+
+	for (const TPair<FName, FProductionWizardUserSettingsExtensionParameters>& Entry : Extensions.GetProductionWizardUserSettingsExtensions())
+	{
+		TSharedPtr<SWidget> CustomWidget = nullptr;
+		
+		if (Entry.Value.MakeCustomWidget.IsBound())
+		{
+			CustomWidget = Entry.Value.MakeCustomWidget.Execute();
+		}
+
+		if (CustomWidget == nullptr)
+		{
+			continue;
+		}
+
+		TSharedPtr<FProductionWizardMenuEntry> UserSettingsExtensionEntry = MakeShared<FProductionWizardMenuEntry>();
+		UserSettingsExtensionEntry->Label = Entry.Value.Label;
+
+		if (Entry.Value.Icon.IsSet())
+		{
+			UserSettingsExtensionEntry->Icon = Entry.Value.Icon.Get();
+		}
+
+		UserSettingsExtensionEntry->Panel = CustomWidget;
+
+		UserMenuEntries.Add(MoveTemp(UserSettingsExtensionEntry));
+	}
+
+	// Grab all production settings extensions and customizations to add
+	const TMap<const UScriptStruct*, FProductionWizardCustomizationParameters>& WizardCustomizations = Extensions.GetProductionWizardCustomizations();
+
+	for (const UScriptStruct* ProductionExtensionType : Extensions.GetProductionExtensions())
+	{
+		TSharedPtr<FProductionWizardMenuEntry> ExtensionMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+		ExtensionMenuEntry->Label = FText::FromName(ProductionExtensionType->GetFName());
+
+		bool bShowProductionSelection = true;
+		TSharedPtr<SWidget> InnerWidget = nullptr;
+
+		if (const FProductionWizardCustomizationParameters* Customization = WizardCustomizations.Find(ProductionExtensionType))
+		{
+			// Only add the entry if the customization is not hiding it from the wizard.
+			if (Customization->bHideInWizard)
+			{
+				continue;
+			}
+
+			bShowProductionSelection = Customization->bShowProductionSelection;
+
+			if (Customization->MakeCustomWidget.IsBound())
+			{
+				InnerWidget = Customization->MakeCustomWidget.Execute();
+			}
+
+			if (Customization->Label.IsSet())
+			{
+				ExtensionMenuEntry->Label = Customization->Label.Get();
+			}
+
+			if (Customization->Icon.IsSet())
+			{
+				ExtensionMenuEntry->Icon = Customization->Icon.Get();
+			}
+		}
+
+		ExtensionMenuEntry->Panel = SNew(SActiveProductionExtendedDataDetailsView)
+			.bShowProductionSelection(bShowProductionSelection)
+			.InnerWidget(InnerWidget)
+			.TargetScriptStruct(ProductionExtensionType);
+
+		ProductionMenuEntries.Add(MoveTemp(ExtensionMenuEntry));
+	}
+}
+
 TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 {
 	// Build the Revision Control menu entry, including its content panel
@@ -230,6 +311,9 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	ProductionMenuEntries.Add(NamingTokensMenuEntry);
 	ProductionMenuEntries.Add(AssetNamingMenuEntry);
 	ProductionMenuEntries.Add(FolderHierarchyMenuEntry);
+
+	// Make any registered extensions
+	MakeMenuExtensions();
 
 	// Construct the list view for the user menu entries
 	UserMenuListView = SNew(SListView<TSharedPtr<FProductionWizardMenuEntry>>)

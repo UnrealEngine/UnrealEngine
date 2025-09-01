@@ -102,6 +102,27 @@ void FCineAssemblyToolsEditorModule::UnregisterProductionExtension(const UScript
 	ProductionExtensions.UnregisterProductionExtension(DataScriptStruct);
 }
 
+void FCineAssemblyToolsEditorModule::RegisterProductionWizardCustomization(const UScriptStruct& ForDataScriptStruct, FGetWidget MakeCustomWidget, 
+	TAttribute<FText> Label, TAttribute<FSlateIcon> Icon, bool bShowProductionSelection, bool bHideInWizard)
+{
+	ProductionExtensions.RegisterProductionWizardCustomization(ForDataScriptStruct, MakeCustomWidget, Label, Icon, bShowProductionSelection, bHideInWizard);
+}
+
+void FCineAssemblyToolsEditorModule::UnregisterProductionWizardCustomization(const UScriptStruct& ForDataScriptStruct)
+{
+	ProductionExtensions.UnregisterProductionWizardCustomization(ForDataScriptStruct);
+}
+
+void FCineAssemblyToolsEditorModule::RegisterProductionWizardUserSettings(const FName Name, FGetWidget MakeCustomWidget, TAttribute<FText> Label, TAttribute<FSlateIcon> Icon)
+{
+	ProductionExtensions.RegisterProductionWizardUserSettings(Name, MakeCustomWidget, Label, Icon);
+}
+
+void FCineAssemblyToolsEditorModule::UnregisterProductionWizardUserSettings(const FName Name)
+{
+	ProductionExtensions.UnregisterProductionWizardUserSettings(Name);
+}
+
 void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 {
 	TakeRecorderIntegration = MakeUnique<FCineAssemblyTakeRecorderIntegration>();
