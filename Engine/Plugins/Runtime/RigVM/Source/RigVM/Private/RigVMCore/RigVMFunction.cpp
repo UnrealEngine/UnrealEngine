@@ -133,41 +133,67 @@ const TArray<TRigVMTypeIndex>& FRigVMFunction::GetArgumentTypeIndices_NoLock(FRi
 	
 	if(ArgumentTypeIndices.IsEmpty() && !Arguments.IsEmpty())
 	{
-		if(Struct)
-		{
-			for(const FRigVMFunctionArgument& Argument : Arguments)
-			{
-				if(const FProperty* Property = Struct->FindPropertyByName(Argument.Name))
-				{
-					FName CPPType = NAME_None;
-					UObject* CPPTypeObject = nullptr;
-					RigVMPropertyUtils::GetTypeFromProperty(Property, CPPType, CPPTypeObject);
-
-					const FRigVMTemplateArgumentType Type(CPPType, CPPTypeObject);
-					ArgumentTypeIndices.Add(InRegistry->FindOrAddType_NoLock(Type));
-				}
-			}
-		}
-		else if(InRegistry->GetTemplates_NoLock().IsValidIndex(TemplateIndex))
-		{
-			const FRigVMTemplate* Template = &InRegistry->GetTemplates_NoLock()[TemplateIndex];
-			
-			check(PermutationIndex != INDEX_NONE);
-			check(PermutationIndex == Template->FindPermutation_NoLock(this, InRegistry));
-
-			for(const FRigVMFunctionArgument& FunctionArgument : Arguments)
-			{
-				const FRigVMTemplateArgument* TemplateArgument = Template->FindArgument(FunctionArgument.Name);
-				check(TemplateArgument);
-				ArgumentTypeIndices.Add(TemplateArgument->GetTypeIndex_NoLock(PermutationIndex, InRegistry));
-			}
-		}
-		else
-		{
-			// checkNoEntry();
-		}
+		GetArgumentTypeIndices_NoLock(InRegistry, ArgumentTypeIndices);
 	}
 	return ArgumentTypeIndices;
+}
+
+void FRigVMFunction::GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegistry, TArray<TRigVMTypeIndex>& OutTypeIndices) const
+{
+	OutTypeIndices.Reset();
+	
+	if(Struct)
+	{
+		for(const FRigVMFunctionArgument& Argument : Arguments)
+		{
+			if(const FProperty* Property = Struct->FindPropertyByName(Argument.Name))
+			{
+				FName CPPType = NAME_None;
+				UObject* CPPTypeObject = nullptr;
+				RigVMPropertyUtils::GetTypeFromProperty(Property, CPPType, CPPTypeObject);
+
+				const FRigVMTemplateArgumentType Type(CPPType, CPPTypeObject);
+				OutTypeIndices.Add(InRegistry->FindOrAddType_NoLock(Type));
+			}
+			else
+			{
+				OutTypeIndices.Add(INDEX_NONE);
+			}
+		}
+	}
+	else if(InRegistry->GetTemplates_NoLock().IsValidIndex(TemplateIndex))
+	{
+		const FRigVMTemplate* Template = &InRegistry->GetTemplates_NoLock()[TemplateIndex];
+			
+		check(PermutationIndex != INDEX_NONE);
+		check(PermutationIndex == Template->FindPermutation_NoLock(this, InRegistry));
+
+		for(const FRigVMFunctionArgument& FunctionArgument : Arguments)
+		{
+			TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FunctionArgument.Type);
+			
+			// fall back on the template just in case
+			if(TypeIndex == INDEX_NONE)
+			{
+				if (const FRigVMTemplateArgument* TemplateArgument = Template->FindArgument(FunctionArgument.Name))
+				{
+					TypeIndex = TemplateArgument->GetTypeIndex_NoLock(PermutationIndex, InRegistry);
+				}
+			}
+#if WITH_EDITOR
+			if(TypeIndex != INDEX_NONE)
+			{
+				const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(TypeIndex); 
+				check(FunctionArgument.Type == Type.CPPType.ToString());
+			}
+#endif 
+			OutTypeIndices.Add(TypeIndex);
+		}
+	}
+	else
+	{
+		// checkNoEntry();
+	}
 }
 
 const FRigVMTemplate* FRigVMFunction::GetTemplate() const

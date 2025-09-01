@@ -1141,7 +1141,7 @@ protected:
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 
 	FTransactionallySafeCriticalSection ResolveFunctionsMutex;
-	FTransactionallySafeCriticalSection CreateLocalizedRegistryMutex;
+	mutable FTransactionallySafeCriticalSection CreateLocalizedRegistryMutex;
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;

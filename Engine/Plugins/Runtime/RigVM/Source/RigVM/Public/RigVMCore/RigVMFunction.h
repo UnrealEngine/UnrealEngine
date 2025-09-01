@@ -183,6 +183,7 @@ struct FRigVMFunction
 	const TArray<FRigVMFunctionArgument>& GetArguments() const { return Arguments; }
 	RIGVM_API const TArray<TRigVMTypeIndex>& GetArgumentTypeIndices() const;
 	RIGVM_API const TArray<TRigVMTypeIndex>& GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegistry) const;
+	RIGVM_API void GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegistry, TArray<TRigVMTypeIndex>& OutTypeIndices) const;
 	RIGVM_API const FRigVMTemplate* GetTemplate() const;
 	RIGVM_API const FRigVMTemplate* GetTemplate_NoLock(const FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API const UScriptStruct* GetExecuteContextStruct() const;
