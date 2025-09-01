@@ -198,7 +198,7 @@ namespace UE::MetaHuman
 											SharedFromThis,
 											Request = MoveTemp(Request)
 										]
-									(bool bIsLoggedIn, FString)
+									(bool bIsLoggedIn, FString, FString)
 										{
 											if (bIsLoggedIn)
 											{
