@@ -78,12 +78,14 @@ bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchP
 	const FPropertyBindingIndex16 BindingsBatch(InParams.BindingsBatch);
 	if (!BindingsBatch.IsValid())
 	{
+		// Normal behavior if object is not a target of any binding, and so does not have a binding batch.
 		return false;
 	}
 
 	const FSceneStateBindingCollection* const BindingCollection = InContext.GetBindingCollection();
 	if (!BindingCollection)
 	{
+		UE_LOG(LogSceneState, Error, TEXT("[%s] ApplyBatch failed. Binding Collection is invalid."), *InContext.GetExecutionContextName())
 		return false;
 	}
 

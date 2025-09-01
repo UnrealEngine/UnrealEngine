@@ -72,11 +72,8 @@ void FSceneStateBindingCollection::CopyBindingsInternal(const FGuid InFromStruct
 	TArray<TTuple<FGuid, FGuid>, TInlineAllocator<8>> StructIds;
 	StructIds.Emplace(InFromStructId, InToStructId);
 
-	// Worst case: all bindings have unique struct id and are added to the array
-	const int32 IndexCeiling = Bindings.Num();
-
 	// Find the StructId and copy the binding. If we find functions, then copy the function and copy the functions binding recursively.
-	for (int32 Index = 0; Index < StructIds.Num() && ensure(Index < IndexCeiling); ++Index)
+	for (int32 Index = 0; Index < StructIds.Num(); ++Index)
 	{
 		const TTuple<FGuid, FGuid>& StructId = StructIds[Index];
 
