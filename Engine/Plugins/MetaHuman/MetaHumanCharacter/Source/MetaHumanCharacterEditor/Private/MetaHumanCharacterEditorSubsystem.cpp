@@ -3012,11 +3012,6 @@ void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(UMetaHumanCharacter*
 	}
 
 	InCharacter->SkinSettings = InSkinSettings;
-	if (!InCharacter->MakeupSettings.Foundation.bApplyFoundation)
-	{
-		const FVector2f UV = FVector2f(InCharacter->SkinSettings.Skin.U, InCharacter->SkinSettings.Skin.V);
-		InCharacter->MakeupSettings.Foundation.Color = GetSkinTone(UV);
-	}
 
 	FMetaHumanCharacterBodyTextureUtils::UpdateBodySkinBiasGain(FaceTextureSynthesizer, InCharacter->SkinSettings.Skin);
 	InCharacter->MarkPackageDirty();
@@ -3553,6 +3548,22 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 												  .Face = InCharacter->GetValidFaceTextures(),
 												  .Body = InCharacter->BodyTextures
 											  });
+
+	// Update the Foundation Color based on the skin tone if a preset was selected
+	const int32 FoundationColorIndex = InCharacter->MakeupSettings.Foundation.PresetIndex;
+	if (FoundationColorIndex != INDEX_NONE)
+	{
+		const FVector2f UV{ InSkinSettings.Skin.U, InSkinSettings.Skin.V };
+		const FLinearColor SkinToneColor = GetSkinTone(UV);
+
+		const FLinearColor FoundationColor = FMetaHumanCharacterSkinMaterials::ShiftFoundationColor(SkinToneColor,
+																									FoundationColorIndex,
+																									FMetaHumanCharacterSkinMaterials::FoundationPaletteColumns,
+																									FMetaHumanCharacterSkinMaterials::FoundationPaletteRows,
+																									FMetaHumanCharacterSkinMaterials::FoundationSaturationShift,
+																									FMetaHumanCharacterSkinMaterials::FoundationValueShift);
+		InCharacter->MakeupSettings.Foundation.Color = FoundationColor;
+	}
 
 	const bool bForceUseExistingTextures = false;
 	bool bTexturesHaveBeenRegenerated = false;

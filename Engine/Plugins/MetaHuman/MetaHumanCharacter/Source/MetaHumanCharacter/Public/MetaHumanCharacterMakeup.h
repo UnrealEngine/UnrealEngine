@@ -14,6 +14,9 @@ struct FMetaHumanCharacterFoundationMakeupProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Apply Foundation", Category = "Foundation")
 	bool bApplyFoundation = false;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation")
+	int32 PresetIndex = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Color", Category = "Foundation", meta = (HideAlphaChannel, EditCondition = "bApplyFoundation"))
 	FLinearColor Color = FLinearColor{ ForceInit };
 
@@ -30,6 +33,7 @@ struct FMetaHumanCharacterFoundationMakeupProperties
 	{
 		return bApplyFoundation == InOther.bApplyFoundation &&
 			Color == InOther.Color &&
+			PresetIndex == InOther.PresetIndex &&
 			Intensity == InOther.Intensity &&
 			Roughness == InOther.Roughness &&
 			Concealer == InOther.Concealer;

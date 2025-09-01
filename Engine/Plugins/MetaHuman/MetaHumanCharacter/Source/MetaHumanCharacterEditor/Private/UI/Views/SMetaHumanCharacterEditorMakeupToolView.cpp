@@ -80,6 +80,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 
 	FProperty* ApplyFoundationProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, bApplyFoundation));
 	FProperty* ColorProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Color));
+	FProperty* PresetIndexProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, PresetIndex));
 	FProperty* IntensityProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Intensity));
 	FProperty* RoughnessProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Roughness));
 	FProperty* ConcealerProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Concealer));
@@ -104,13 +105,18 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertyCheckBoxWidget(ApplyFoundationProperty->GetDisplayNameText(), ApplyFoundationProperty, FoundationProperties)
 			]
 
-			// Color color picker section
+			// Foundation color picker section
 			+SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyPalettePickerWidget(ColorProperty, FoundationProperties, ColorProperty->GetDisplayNameText(), DefaultPaletteColor)
+				CreatePropertyPalettePickerWidget(ColorProperty,
+												  PresetIndexProperty,
+												  FoundationProperties,
+												  FMetaHumanCharacterSkinMaterials::FoundationPaletteColumns,
+												  FMetaHumanCharacterSkinMaterials::FoundationPaletteRows,
+												  ColorProperty->GetDisplayNameText(), DefaultPaletteColor)
 			]
 
 			// Intensity spinbox section

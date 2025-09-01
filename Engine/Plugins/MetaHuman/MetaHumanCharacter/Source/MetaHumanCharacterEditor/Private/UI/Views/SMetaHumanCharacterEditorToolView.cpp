@@ -372,9 +372,18 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePickerWidget(FProperty* Property, void* PropertyContainerPtr, const FText& LabelText, const FLinearColor& DefaultColor, UTexture2D* CustomPickerTexture, const FText& InULabelOverride, const FText& InVLabelOverride)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePickerWidget(FProperty* ColorProperty,
+																						 FProperty* ColorIndexProperty,
+																						 void* PropertyContainerPtr,
+																						 int32 NumPaletteColumns,
+																						 int32 NumPaletteRows,
+																						 const FText& LabelText,
+																						 const FLinearColor& DefaultColor,
+																						 UTexture2D* CustomPickerTexture,
+																						 const FText& InULabelOverride,
+																						 const FText& InVLabelOverride)
 {
-	if (!Property || !PropertyContainerPtr)
+	if (!ColorProperty || !PropertyContainerPtr)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -411,13 +420,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 			[
 				SNew(SMetaHumanCharacterEditorColorPalettePicker)
 				.PaletteDefaultColor(DefaultColor)
-				.SelectedColor(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, Property, PropertyContainerPtr)
+				.SelectedColor(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, ColorProperty, PropertyContainerPtr)
 				.ColorPickerTexture(CustomPickerTexture)
 				.PaletteLabel(LabelText)
+				.PaletteColumns(NumPaletteColumns)
+				.PaletteRows(NumPaletteRows)
 				.ULabelOverride(ULabel)
 				.VLabelOverride(VLabel)
 				.UseSRGBInColorBlock(false)
-				.OnPaletteColorSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnColorPropertyValueChanged, /*bIsInteractive*/ false, Property, PropertyContainerPtr)
+				.OnPaletteColorSelectionChanged_Lambda([this, ColorProperty, ColorIndexProperty, PropertyContainerPtr](FLinearColor Color, int32 TileIndex)
+														{
+															const bool bIsInteractive = false;
+															OnColorPropertyValueChanged(Color, bIsInteractive, ColorProperty, PropertyContainerPtr);
+															OnIntPropertyValueChanged(TileIndex, bIsInteractive, ColorIndexProperty, PropertyContainerPtr);
+														})
 				.OnComputeVariantColor_Static(&FMetaHumanCharacterSkinMaterials::ShiftFoundationColor)
 			]
 		]
@@ -557,12 +573,13 @@ TOptional<int32> SMetaHumanCharacterEditorToolView::GetIntPropertyValue(FPropert
 
 TOptional<int32> SMetaHumanCharacterEditorToolView::GetIntPropertyMinValue(FProperty* Property) const
 {
+	const FName Key = TEXT("UIMin");
+
 	TOptional<int32> PropertyMinValue;
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
-	if (NumericProperty)
+	if (NumericProperty && NumericProperty->HasMetaData(Key))
 	{
-		const FString& MinValueAsString = Property->GetMetaData(TEXT("UIMin"));
-		PropertyMinValue = FCString::Atoi(*MinValueAsString);
+		PropertyMinValue = NumericProperty->GetIntMetaData(Key);
 	}
 
 	return PropertyMinValue;
@@ -570,12 +587,13 @@ TOptional<int32> SMetaHumanCharacterEditorToolView::GetIntPropertyMinValue(FProp
 
 TOptional<int32> SMetaHumanCharacterEditorToolView::GetIntPropertyMaxValue(FProperty* Property) const
 {
+	const FName Key = TEXT("UIMax");
+
 	TOptional<int32> PropertyMaxValue;
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
-	if (NumericProperty)
+	if (NumericProperty && NumericProperty->HasMetaData(Key))
 	{
-		const FString& MaxValueAsString = Property->GetMetaData(TEXT("UIMax"));
-		PropertyMaxValue = FCString::Atoi(*MaxValueAsString);
+		PropertyMaxValue = NumericProperty->GetIntMetaData(Key);
 	}
 
 	return PropertyMaxValue;
@@ -710,7 +728,7 @@ void SMetaHumanCharacterEditorToolView::OnPostEditChangeProperty(FProperty* Prop
 	}
 }
 
-void SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged(const int32 Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr)
+void SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged(int32 Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr)
 {
 	UInteractiveToolPropertySet* ToolProperties = GetToolProperties();
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
@@ -718,10 +736,19 @@ void SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged(const int32 Va
 	{
 		const TOptional<int32> MinValue = GetIntPropertyMinValue(Property);
 		const TOptional<int32> MaxValue = GetIntPropertyMaxValue(Property);
-		const int32 ClampedValue = FMath::Clamp(Value, MinValue.GetValue(), MaxValue.GetValue());
+
+		if (MinValue.IsSet())
+		{
+			Value = FMath::Max(Value, MinValue.GetValue());
+		}
+
+		if (MaxValue.IsSet())
+		{
+			Value = FMath::Min(Value, MaxValue.GetValue());
+		}
 
 		int32* PropertyValuePtr = NumericProperty->ContainerPtrToValuePtr<int32>(PropertyContainerPtr);
-		NumericProperty->SetIntPropertyValue(PropertyValuePtr, static_cast<int64>(ClampedValue));
+		NumericProperty->SetIntPropertyValue(PropertyValuePtr, static_cast<int64>(Value));
 
 		OnPostEditChangeProperty(Property, bIsInteractive);
 	}
