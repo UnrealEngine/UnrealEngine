@@ -6,7 +6,7 @@
 #include "MuR/Platform.h"
 #include "MuR/ParallelExecutionUtils.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	inline void ImageLuminance(FImage* DestImage, const FImage* AImage)

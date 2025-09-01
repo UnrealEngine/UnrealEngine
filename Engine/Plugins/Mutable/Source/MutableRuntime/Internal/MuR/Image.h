@@ -20,7 +20,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
     /** 2D image resource with mipmaps.
 	*/

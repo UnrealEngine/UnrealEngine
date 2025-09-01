@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -50,7 +50,7 @@ uint64 ASTOpAddExtensionData::Hash() const
 	return Result;
 }
 
-mu::Ptr<ASTOp> ASTOpAddExtensionData::Clone(MapChildFuncRef MapChild) const
+UE::Mutable::Private::Ptr<ASTOp> ASTOpAddExtensionData::Clone(MapChildFuncRef MapChild) const
 {
 	Ptr<ASTOpAddExtensionData> NewInstance = new ASTOpAddExtensionData();
 

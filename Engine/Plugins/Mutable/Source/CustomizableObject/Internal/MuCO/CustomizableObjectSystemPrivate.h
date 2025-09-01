@@ -54,7 +54,7 @@ extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
 /** Key to identify an image inside a generated mutable runtime instance. */
 struct FMutableImageReference
 {
-	mu::FImageId ImageID;
+	UE::Mutable::Private::FImageId ImageID;
 
 	uint32 SurfaceId = 0;
 
@@ -108,23 +108,23 @@ struct FMappedMorphTargetMeshData
  * @param Mesh Used to know which MappedMorphTargets vertices must be removed.
  * @param GlobalNames
  * @param OutMorphTargets resulting Morph Targets with the indices pointing to GlobalNames. */
-void ReconstructMorphTargets(const mu::FMesh& Mesh, const TArray<FName>& GlobalNames, const TMap<uint32, FMappedMorphTargetMeshData>& MappedMorphTargets, TArray<FMorphTargetLODModel>& OutMorphTargets);
+void ReconstructMorphTargets(const UE::Mutable::Private::FMesh& Mesh, const TArray<FName>& GlobalNames, const TMap<uint32, FMappedMorphTargetMeshData>& MappedMorphTargets, TArray<FMorphTargetLODModel>& OutMorphTargets);
 
 
 /** Request the Mutable Data Streamer to load Morph Target blocks. Does not stream them.
  *  @param MutableDataStreamer Streamer to request the blocks.
  *  @param Mesh Mutable mesh to obtain which blocks to load.
  *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
 
-void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
 
 
 /** Request the Mutable Data Streamer to load Cloth blocks. Does not stream them.
  *  @param MutableDataStreamer Streamer to request the blocks.
  *  @param Mesh Mutable mesh to obtain which blocks to load.
  *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FClothingMeshData>& StreamingResult);
+void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FClothingMeshData>& StreamingResult);
 
 
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
@@ -273,7 +273,7 @@ class FMutablePendingInstanceWork
 
 	TSet<FMutablePendingInstanceDiscard, FPendingInstanceDiscardKeyFuncs> PendingInstanceDiscards;
 
-	TSet<mu::FInstance::FID> PendingIDsToRelease;
+	TSet<UE::Mutable::Private::FInstance::FID> PendingIDsToRelease;
 
 public:
 	// Returns the number of pending instance updates, LOD Updates and discards.
@@ -301,13 +301,13 @@ public:
 		return PendingInstanceDiscards.CreateIterator();
 	}
 
-	TSet<mu::FInstance::FID>::TIterator GetIDsToReleaseIterator()
+	TSet<UE::Mutable::Private::FInstance::FID>::TIterator GetIDsToReleaseIterator()
 	{
 		return PendingIDsToRelease.CreateIterator();
 	}
 
 	void AddDiscard(const FMutablePendingInstanceDiscard& TaskToEnqueue);
-	void AddIDRelease(mu::FInstance::FID IDToRelease);
+	void AddIDRelease(UE::Mutable::Private::FInstance::FID IDToRelease);
 
 	void RemoveAllUpdatesAndDiscardsAndReleases();
 };
@@ -344,7 +344,7 @@ struct FGeneratedMaterial
 	uint32 SurfaceId = 0;
 
 	// Core Material. Strong object pointer to a material or a material index
-	TSharedPtr<const mu::FMaterial> Material;
+	TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
 
 #if WITH_EDITORONLY_DATA
 	// Name of the component that contains this material
@@ -374,14 +374,14 @@ struct FInstanceUpdateData
 	struct FImage
 	{
 		FName Name;
-		mu::FImageId ImageID;
+		UE::Mutable::Private::FImageId ImageID;
 		
 		// LOD of the ImageId. If the texture is shared between LOD, first LOD where this image can be found. 
 		int32 BaseLOD;
 		int32 BaseMip;
 		
 		uint16 FullImageSizeX, FullImageSizeY;
-		TSharedPtr<const mu::FImage> Image;
+		TSharedPtr<const UE::Mutable::Private::FImage> Image;
 		TWeakObjectPtr<UTexture2D> Cached;
 
 		TArray<int32> ConstantImagesNeededToGenerate;
@@ -423,14 +423,14 @@ struct FInstanceUpdateData
 		/** Id of the metadata associated with this surface. */ 
 		uint32 SurfaceMetadataId = 0;
 
-		mu::FMaterialId MaterialId;
-		TSharedPtr<const mu::FMaterial> Material;
+		UE::Mutable::Private::FMaterialId MaterialId;
+		TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
 	};
 
 	struct FLOD
 	{		
-		mu::FMeshId MeshId;
-		TSharedPtr<const mu::FMesh> Mesh;
+		UE::Mutable::Private::FMeshId MeshId;
+		TSharedPtr<const UE::Mutable::Private::FMesh> Mesh;
 
 		/** Range in the Surfaces array */
 		uint16 FirstSurface = 0;
@@ -454,8 +454,8 @@ struct FInstanceUpdateData
 		uint16 LODCount = 0;
 
 		/** Overlay material. Only one per mesh, if any. */
-		mu::FMaterialId OverlayMaterialId;
-		TSharedPtr<const mu::FMaterial> OverlayMaterial;
+		UE::Mutable::Private::FMaterialId OverlayMaterialId;
+		TSharedPtr<const UE::Mutable::Private::FMaterial> OverlayMaterial;
 	};
 
 	TArray<FComponent> Components;
@@ -465,15 +465,15 @@ struct FInstanceUpdateData
 	TArray<FVector> Vectors;
 	TArray<FScalar> Scalars;
 
-	TArray<mu::FBoneName> ActiveBones;
-	TArray<mu::FBoneName> BoneMaps;
+	TArray<UE::Mutable::Private::FBoneName> ActiveBones;
+	TArray<UE::Mutable::Private::FBoneName> BoneMaps;
 	
 	struct FBone
 	{
-		mu::FBoneName Name;
+		UE::Mutable::Private::FBoneName Name;
 		FMatrix44f MatrixWithScale;
 
-		bool operator==(const mu::FBoneName& OtherName) const { return Name == OtherName; };
+		bool operator==(const UE::Mutable::Private::FBoneName& OtherName) const { return Name == OtherName; };
 	};
 	
 	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
@@ -493,7 +493,7 @@ struct FInstanceUpdateData
 
 		TArray<FBone> BonePose;
 
-		TMap<mu::FBoneName, TPair<FName, uint16>> BoneInfoMap;
+		TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>> BoneInfoMap;
 	};
 
 	// Access by instance component index
@@ -501,7 +501,7 @@ struct FInstanceUpdateData
 
 	struct FNamedExtensionData
 	{
-		TSharedPtr<const mu::FExtensionData> Data;
+		TSharedPtr<const UE::Mutable::Private::FExtensionData> Data;
 		FName Name;
 	};
 	TArray<FNamedExtensionData> ExtendedInputPins;
@@ -573,8 +573,8 @@ private:
 
 public:
 	/** Instance parameters at the time of the operation request. */
-	TSharedPtr<mu::FParameters> Parameters; 
-	TSharedPtr<mu::FSystem> MutableSystem;
+	TSharedPtr<UE::Mutable::Private::FParameters> Parameters; 
+	TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem;
 
 	bool bOnlyUpdateIfNotGenerated = false;
 	bool bIgnoreCloseDist = false;
@@ -619,13 +619,13 @@ public:
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
 
-	mu::FInstance::FID InstanceID = 0; // Redundant
-	TSharedPtr<const mu::FInstance> MutableInstance;
+	UE::Mutable::Private::FInstance::FID InstanceID = 0; // Redundant
+	TSharedPtr<const UE::Mutable::Private::FInstance> MutableInstance;
 
-	TSharedPtr<mu::FModel> Model;
-	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FModel> Model;
+	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
@@ -655,22 +655,22 @@ public:
 	
 	TMap<FName, uint8> FirstResidentLOD;
 
-	TMap<mu::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
+	TMap<UE::Mutable::Private::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
 
 	EUpdateResult UpdateResult = EUpdateResult::Success;
 
-	mu::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
+	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
 private:
 
 	/** Mutable Meshes required for each component. Outermost index is the object component index, inner index is the LOD. */
-	TArray<TArray<mu::FMeshId>> MeshDescriptors;
+	TArray<TArray<UE::Mutable::Private::FMeshId>> MeshDescriptors;
 
 public:
 
 	void InitMeshDescriptors(int32 Size);
-	const TArray<TArray<mu::FMeshId>>& GetMeshDescriptors() const;
-	TArray<mu::FMeshId>* GetMeshDescriptors(FCustomizableObjectComponentIndex Index);
+	const TArray<TArray<UE::Mutable::Private::FMeshId>>& GetMeshDescriptors() const;
+	TArray<UE::Mutable::Private::FMeshId>* GetMeshDescriptors(FCustomizableObjectComponentIndex Index);
 
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
 	  * The index of the array is the instance component's index.
@@ -715,14 +715,14 @@ public:
 	// between AdditionalAssetsAsyncLoaded() and their setting into the generated materials in BuildMaterials()
 	TArray<TStrongObjectPtr<const UStreamableRenderAsset>> LoadedPassThroughMeshesPendingSetMaterial;
 	
-	TArray<mu::FImageId> CachedTextures;
+	TArray<UE::Mutable::Private::FImageId> CachedTextures;
 };
 
 
 /** Runtime data used during a mutable instance update */
 struct FMutableReleasePlatformOperationData
 {
-	TMap<mu::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
+	TMap<UE::Mutable::Private::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
 };
 
 
@@ -822,7 +822,7 @@ public:
 	static UCustomizableObjectSystem* SSystem;
 
 	// Pointer to the lower level mutable system that actually does the work.
-	TSharedPtr<mu::FSystem> MutableSystem;
+	TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem;
 
 	/** Store the last streaming memory size in bytes, to change it when it is safe. */
 	uint64 LastWorkingMemoryBytes = 0;
@@ -843,7 +843,7 @@ public:
 	static int32 SkeletalMeshMinLodQualityLevel;
 
 #if WITH_EDITOR
-	mu::FImageOperator::FImagePixelFormatFunc ImageFormatOverrideFunc;
+	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc ImageFormatOverrideFunc;
 #endif
 
 	// IStreamingManager interface
@@ -868,7 +868,7 @@ public:
 	void InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance);
 
 	// Init the async release of a Mutable Core Instance ID and all the temp resources associated with it
-	void InitInstanceIDRelease(mu::FInstance::FID IDToRelease);
+	void InitInstanceIDRelease(UE::Mutable::Private::FInstance::FID IDToRelease);
 
 	void GetMipStreamingConfig(const UCustomizableObjectInstance& Instance, bool bTextureStreamingEnabled, bool& bOutNeverStream, int32& OutMipsToSkip) const;
 	
@@ -1004,7 +1004,7 @@ namespace impl
 
 
 /** Set OnlyLOD to -1 to generate all mips */
-CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSharedPtr<const mu::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
+CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSharedPtr<const UE::Mutable::Private::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
 
 
 /** Return true if Streaming is enabled for the given Object. */

@@ -25,7 +25,7 @@ const TSharedPtr<FModelStreamableBulkData>& FMutableStreamRequest::GetModelStrea
 }
 
 
-void FMutableStreamRequest::AddBlock(const FMutableStreamableBlock& Block, MutablePrivate::EStreamableDataType DataType, uint16 ResourceType, TArrayView<uint8> AllocatedMemoryView)
+void FMutableStreamRequest::AddBlock(const FMutableStreamableBlock& Block, UE::Mutable::Private::EStreamableDataType DataType, uint16 ResourceType, TArrayView<uint8> AllocatedMemoryView)
 {
 	if (bIsStreaming)
 	{
@@ -293,7 +293,7 @@ void FMutableStreamRequest::Cancel()
 
 
 FMutableStreamRequest::FBlockReadInfo::FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView,
-	uint32 InFileId, MutablePrivate::EStreamableDataType InDataType, uint16 InResourceType, uint16 InResourceFlags)
+	uint32 InFileId, UE::Mutable::Private::EStreamableDataType InDataType, uint16 InResourceType, uint16 InResourceFlags)
 	: Offset(InOffset)
 	, FileHandle(InFileHandle)
 	, AllocatedMemoryView(InAllocatedMemoryView)

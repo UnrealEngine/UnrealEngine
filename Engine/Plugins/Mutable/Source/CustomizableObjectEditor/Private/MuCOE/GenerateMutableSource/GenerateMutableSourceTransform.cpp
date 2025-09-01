@@ -12,7 +12,7 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-mu::Ptr<mu::NodeMatrix> GenerateMutableSourceTransform(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrix> GenerateMutableSourceTransform(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 {
 	check(Pin);
 
@@ -24,7 +24,7 @@ mu::Ptr<mu::NodeMatrix> GenerateMutableSourceTransform(const UEdGraphPin* Pin, F
 	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceTransform), *Pin, *Node, GenerationContext);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
-		return static_cast<mu::NodeMatrix*>(Generated->Node.get());
+		return static_cast<UE::Mutable::Private::NodeMatrix*>(Generated->Node.get());
 	}
 
 	if (Node->IsNodeOutDatedAndNeedsRefresh())
@@ -32,16 +32,16 @@ mu::Ptr<mu::NodeMatrix> GenerateMutableSourceTransform(const UEdGraphPin* Pin, F
 		Node->SetRefreshNodeWarning();
 	}
 
-	mu::Ptr<mu::NodeMatrix> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrix> Result;
 	if (const UCustomizableObjectNodeTransformConstant* TypedNodeTransformConstant = Cast<UCustomizableObjectNodeTransformConstant>(Node))
 	{
-		mu::Ptr<mu::NodeMatrixConstant> MatrixNode = new mu::NodeMatrixConstant{};
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrixConstant> MatrixNode = new UE::Mutable::Private::NodeMatrixConstant{};
 		Result = MatrixNode;
 		MatrixNode->Value = FMatrix44f(TypedNodeTransformConstant->Value.ToMatrixWithScale());
 	}
 	else if (const UCustomizableObjectNodeTransformParameter* TypedNodeTransformParameter = Cast<UCustomizableObjectNodeTransformParameter>(Node))
 	{
-		mu::Ptr<mu::NodeMatrixParameter> MatrixNode = new mu::NodeMatrixParameter();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrixParameter> MatrixNode = new UE::Mutable::Private::NodeMatrixParameter();
 		Result = MatrixNode;
 		
 		MatrixNode->Name = TypedNodeTransformParameter->GetParameterName(&GenerationContext.MacroNodesStack);

@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -38,7 +38,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpConstantProjector::Clone(MapChildFuncRef) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantProjector::Clone(MapChildFuncRef) const
 	{
 		Ptr<ASTOpConstantProjector> n = new ASTOpConstantProjector();
 		n->value = value;

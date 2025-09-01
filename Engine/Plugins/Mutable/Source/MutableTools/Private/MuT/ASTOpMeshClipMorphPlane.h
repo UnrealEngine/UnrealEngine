@@ -8,7 +8,7 @@
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	struct FProgram;
 
@@ -40,7 +40,7 @@ namespace mu
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual void Link(FProgram& program, FLinkerOptions* Options) override;
-		virtual mu::Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
+		virtual UE::Mutable::Private::Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 	};
 

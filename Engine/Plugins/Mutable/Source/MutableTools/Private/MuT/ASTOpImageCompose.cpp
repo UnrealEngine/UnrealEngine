@@ -17,7 +17,7 @@
 #include "MuT/ASTOpImageResize.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -71,9 +71,9 @@ uint64 ASTOpImageCompose::Hash() const
 
 
 //-------------------------------------------------------------------------------------------------
-mu::Ptr<ASTOp> ASTOpImageCompose::Clone(MapChildFuncRef mapChild) const
+UE::Mutable::Private::Ptr<ASTOp> ASTOpImageCompose::Clone(MapChildFuncRef mapChild) const
 {
-	mu::Ptr<ASTOpImageCompose> n = new ASTOpImageCompose();
+	UE::Mutable::Private::Ptr<ASTOpImageCompose> n = new ASTOpImageCompose();
     n->Layout = mapChild(Layout.child());
 	n->Base = mapChild(Base.child());
 	n->BlockImage = mapChild(BlockImage.child());
@@ -159,7 +159,7 @@ FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDesc
 }
 
 
-mu::Ptr<ImageSizeExpression> ASTOpImageCompose::GetImageSizeExpression() const
+UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageCompose::GetImageSizeExpression() const
 {
     if ( Base )
     {
@@ -227,13 +227,13 @@ void ASTOpImageCompose::GetLayoutBlockSize(int32* pBlockX, int32* pBlockY)
 }
 
 
-mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const
+UE::Mutable::Private::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const
 {
-	mu::Ptr<ASTOp> at;
+	UE::Mutable::Private::Ptr<ASTOp> at;
 
-	mu::Ptr<ASTOp> baseAt = Base.child();
-	mu::Ptr<ASTOp> blockAt = BlockImage.child();
-	mu::Ptr<ASTOp> layoutAt = Layout.child();
+	UE::Mutable::Private::Ptr<ASTOp> baseAt = Base.child();
+	UE::Mutable::Private::Ptr<ASTOp> blockAt = BlockImage.child();
+	UE::Mutable::Private::Ptr<ASTOp> layoutAt = Layout.child();
 	if (layoutAt
 		&&
 		layoutAt->GetOpType() == EOpType::LA_CONSTANT
@@ -243,7 +243,7 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 		blockAt)
 	{
 		const ASTOpConstantResource* typedLayout = static_cast<const ASTOpConstantResource*>(layoutAt.get());
-		const mu::FLayout* pLayout = static_cast<const mu::FLayout*>(typedLayout->GetValue().Get());
+		const UE::Mutable::Private::FLayout* pLayout = static_cast<const UE::Mutable::Private::FLayout*>(typedLayout->GetValue().Get());
 
 		// Constant single-block full layout?
 		if (pLayout->GetBlockCount() == 1
@@ -257,8 +257,8 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 		{
 			// We could only take the block, but we must make sure it will have the format
 			// and size of the base.
-			mu::FImageDesc BaseDesc = baseAt->GetImageDesc(true);
-			mu::FImageDesc BlockDesc = blockAt->GetImageDesc(true);
+			UE::Mutable::Private::FImageDesc BaseDesc = baseAt->GetImageDesc(true);
+			UE::Mutable::Private::FImageDesc BlockDesc = blockAt->GetImageDesc(true);
 
 			at = blockAt;
 
@@ -267,7 +267,7 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 				&&
 				BaseDesc.m_format != EImageFormat::None)
 			{
-				mu::Ptr<ASTOpImagePixelFormat> Reformat = new ASTOpImagePixelFormat;
+				UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> Reformat = new ASTOpImagePixelFormat;
 				Reformat->Format = BaseDesc.m_format;
 				Reformat->FormatIfAlpha = EImageFormat::None;
 				Reformat->Source = at;
@@ -280,7 +280,7 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 				&&
 				BaseDesc.m_size[1] != 0)
 			{
-				mu::Ptr<ASTOpImageResize> Resize = new ASTOpImageResize;
+				UE::Mutable::Private::Ptr<ASTOpImageResize> Resize = new ASTOpImageResize;
 				Resize->Size[0] = BaseDesc.m_size[0];
 				Resize->Size[1] = BaseDesc.m_size[1];
 				Resize->Source = at;

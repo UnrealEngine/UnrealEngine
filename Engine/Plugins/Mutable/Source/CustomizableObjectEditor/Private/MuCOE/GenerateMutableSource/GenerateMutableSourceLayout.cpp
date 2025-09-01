@@ -12,16 +12,16 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-mu::Ptr<mu::NodeLayout> CreateDefaultLayout()
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> CreateDefaultLayout()
 {
 	constexpr int32 GridSize = 4;
 
-	mu::Ptr<mu::NodeLayout> LayoutNode = new mu::NodeLayout();
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = new UE::Mutable::Private::NodeLayout();
 	LayoutNode->Size = { GridSize, GridSize };
 	LayoutNode->MaxSize = { GridSize, GridSize };
-	LayoutNode->AutoBlockStrategy = mu::EAutoBlocksStrategy::Ignore;
-	LayoutNode->Strategy = mu::EPackStrategy::Resizeable;
-	LayoutNode->ReductionMethod = mu::EReductionMethod::Halve;
+	LayoutNode->AutoBlockStrategy = UE::Mutable::Private::EAutoBlocksStrategy::Ignore;
+	LayoutNode->Strategy = UE::Mutable::Private::EPackStrategy::Resizeable;
+	LayoutNode->ReductionMethod = UE::Mutable::Private::EReductionMethod::Halve;
 	LayoutNode->TexCoordsIndex = 0;
 	LayoutNode->Blocks.SetNum(1);
 	LayoutNode->Blocks[0].Min = { 0, 0 };
@@ -34,9 +34,9 @@ mu::Ptr<mu::NodeLayout> CreateDefaultLayout()
 }
 
 
-mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectLayout* UnrealLayout, bool bIgnoreLayoutWarnings)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectLayout* UnrealLayout, bool bIgnoreLayoutWarnings)
 {
-	mu::Ptr<mu::NodeLayout> LayoutNode = new mu::NodeLayout;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = new UE::Mutable::Private::NodeLayout;
 
 	LayoutNode->Size = FIntVector2(UnrealLayout->GetGridSize().X, UnrealLayout->GetGridSize().Y);
 	LayoutNode->MaxSize = FIntVector2(UnrealLayout->GetMaxGridSize().X, UnrealLayout->GetMaxGridSize().Y);
@@ -45,7 +45,7 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 	LayoutNode->AutoBlockStrategy = ConvertAutomaticBlocksStrategy(UnrealLayout->AutomaticBlocksStrategy);
 	LayoutNode->bMergeChildBlocks = UnrealLayout->AutomaticBlocksMergeStrategy == ECustomizableObjectLayoutAutomaticBlocksMergeStrategy::MergeChildBlocks;
 	LayoutNode->Strategy = ConvertLayoutStrategy(UnrealLayout->PackingStrategy);
-	LayoutNode->ReductionMethod = UnrealLayout->BlockReductionMethod == ECustomizableObjectLayoutBlockReductionMethod::Halve ? mu::EReductionMethod::Halve : mu::EReductionMethod::Unitary;
+	LayoutNode->ReductionMethod = UnrealLayout->BlockReductionMethod == ECustomizableObjectLayoutBlockReductionMethod::Halve ? UE::Mutable::Private::EReductionMethod::Halve : UE::Mutable::Private::EReductionMethod::Unitary;
 
 	if (bIgnoreLayoutWarnings)
 	{
@@ -67,9 +67,9 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 }
 
 
-mu::FSourceLayoutBlock ToMutable(FMutableGraphGenerationContext& GenerationContext, const FCustomizableObjectLayoutBlock& UnrealBlock)
+UE::Mutable::Private::FSourceLayoutBlock ToMutable(FMutableGraphGenerationContext& GenerationContext, const FCustomizableObjectLayoutBlock& UnrealBlock)
 {
-	mu::FSourceLayoutBlock MutableBlock;
+	UE::Mutable::Private::FSourceLayoutBlock MutableBlock;
 
 	MutableBlock.Min = { uint16(UnrealBlock.Min.X), uint16(UnrealBlock.Min.Y) };
 	FIntPoint Size = UnrealBlock.Max - UnrealBlock.Min;
@@ -82,7 +82,7 @@ mu::FSourceLayoutBlock ToMutable(FMutableGraphGenerationContext& GenerationConte
 	if (UnrealBlock.Mask)
 	{
 		// In the editor the src data can be directly accessed
-		TSharedPtr<mu::FImage> MaskImage = MakeShared<mu::FImage>();
+		TSharedPtr<UE::Mutable::Private::FImage> MaskImage = MakeShared<UE::Mutable::Private::FImage>();
 
 		FMutableSourceTextureData Tex(*UnrealBlock.Mask);
 		EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(MaskImage.Get(), Tex, 0);

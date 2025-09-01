@@ -29,7 +29,7 @@
 #include "MuT/ASTOpColorSwizzle.h"
 #include "MuT/ASTOpSwitch.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageSwizzle::ASTOpImageSwizzle()
@@ -78,9 +78,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageSwizzle::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageSwizzle::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpImageSwizzle> n = new ASTOpImageSwizzle();
+		UE::Mutable::Private::Ptr<ASTOpImageSwizzle> n = new ASTOpImageSwizzle();
 		for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 		{
 			n->Sources[i] = mapChild(Sources[i].child());
@@ -123,7 +123,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageSwizzle::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageSwizzle::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
 		Ptr<ASTOpImageSwizzle> sat;
 
@@ -142,7 +142,7 @@ namespace mu
 			{
 				if (!sat)
 				{
-					sat = mu::Clone<ASTOpImageSwizzle>(this);
+					sat = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 				}
 				const ASTOpImageSwizzle* typedCandidate = static_cast<const ASTOpImageSwizzle*>(candidate.get());
 				int candidateChannel = SourceChannels[c];
@@ -167,7 +167,7 @@ namespace mu
 					{
 						if (!sat)
 						{
-							sat = mu::Clone<ASTOpImageSwizzle>(this);
+							sat = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 						}
 						sat->Sources[c] = formatSource;
 					}
@@ -203,7 +203,7 @@ namespace mu
 		}
 	}
 
-	mu::Ptr<ASTOp> ASTOpImageSwizzle::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageSwizzle::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
 	{
 		MUTABLE_CPUPROFILER_SCOPE(OptimiseSwizzleAST);
 
@@ -301,19 +301,19 @@ namespace mu
 				{
 					// We can combine the 2 multilayers into the composite blend+lighten mode
 
-					Ptr<ASTOpImageSwizzle> NewBase = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> NewBase = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					NewBase->Sources[0] = ColorMultiLayer->base.child();
 					NewBase->Sources[1] = ColorMultiLayer->base.child();
 					NewBase->Sources[2] = ColorMultiLayer->base.child();
 					NewBase->Sources[3] = AlphaMultiLayer->base.child();
 
-					Ptr<ASTOpImageSwizzle> NewBlended = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> NewBlended = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					NewBlended->Sources[0] = ColorMultiLayer->blend.child();
 					NewBlended->Sources[1] = ColorMultiLayer->blend.child();
 					NewBlended->Sources[2] = ColorMultiLayer->blend.child();
 					NewBlended->Sources[3] = AlphaMultiLayer->blend.child();
 
-					Ptr<ASTOpImageMultiLayer> NewMultiLayer = mu::Clone<ASTOpImageMultiLayer>(ColorMultiLayer);
+					Ptr<ASTOpImageMultiLayer> NewMultiLayer = UE::Mutable::Private::Clone<ASTOpImageMultiLayer>(ColorMultiLayer);
 					NewMultiLayer->blendTypeAlpha = AlphaMultiLayer->blendType;
 					NewMultiLayer->BlendAlphaSourceChannel = 3;
 					NewMultiLayer->base = NewBase;
@@ -358,19 +358,19 @@ namespace mu
 				{
 					// We can combine the 2 image_layers into the composite blend+lighten mode
 
-					Ptr<ASTOpImageSwizzle> NewBase = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> NewBase = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					NewBase->Sources[0] = ColorLayer->base.child();
 					NewBase->Sources[1] = ColorLayer->base.child();
 					NewBase->Sources[2] = Sources[2] ? ColorLayer->base.child() : nullptr;
 					NewBase->Sources[3] = AlphaLayer->base.child();
 
-					Ptr<ASTOpImageSwizzle> NewBlended = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> NewBlended = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					NewBlended->Sources[0] = ColorLayer->blend.child();
 					NewBlended->Sources[1] = ColorLayer->blend.child();
 					NewBlended->Sources[2] = Sources[2] ? ColorLayer->blend.child() : nullptr;
 					NewBlended->Sources[3] = AlphaLayer->blend.child();
 
-					Ptr<ASTOpImageLayer> NewLayer = mu::Clone<ASTOpImageLayer>(ColorLayer);
+					Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(ColorLayer);
 					NewLayer->blendTypeAlpha = AlphaLayer->blendType;
 					NewLayer->BlendAlphaSourceChannel = 3;
 					NewLayer->base = NewBase;
@@ -415,11 +415,11 @@ namespace mu
 				if (bAreAllSwitchesCompatible)
 				{
 					// Move the swizzle down all the paths
-					Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(channelSourceAt);
+					Ptr<ASTOpSwitch> nop = UE::Mutable::Private::Clone<ASTOpSwitch>(channelSourceAt);
 
 					if (nop->Default)
 					{
-						Ptr<ASTOpImageSwizzle> defOp = mu::Clone<ASTOpImageSwizzle>(this);
+						Ptr<ASTOpImageSwizzle> defOp = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 						for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 						{
 							const ASTOpSwitch* ChannelSwitch = static_cast<const ASTOpSwitch*>(Sources[c].child().get());
@@ -435,7 +435,7 @@ namespace mu
 					{
 						if (nop->Cases[v].Branch)
 						{
-							Ptr<ASTOpImageSwizzle> branchOp = mu::Clone<ASTOpImageSwizzle>(this);
+							Ptr<ASTOpImageSwizzle> branchOp = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 							for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 							{
 								const ASTOpSwitch* ChannelSwitch = static_cast<const ASTOpSwitch*>(Sources[c].child().get());
@@ -476,9 +476,9 @@ namespace mu
 				if (bAreAllDisplacesCompatible)
 				{
 					// Move the swizzle down all the paths
-					Ptr<ASTOpImageDisplace> NewDisplace = mu::Clone<ASTOpImageDisplace>(FirstDisplace);
+					Ptr<ASTOpImageDisplace> NewDisplace = UE::Mutable::Private::Clone<ASTOpImageDisplace>(FirstDisplace);
 
-					Ptr<ASTOpImageSwizzle> SourceOp = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> SourceOp = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 					{
 						const ASTOpImageDisplace* ChannelDisplace = static_cast<const ASTOpImageDisplace*>(Sources[c].child().get());
@@ -536,9 +536,9 @@ namespace mu
 				if (bAreAllRasterMeshesCompatible)
 				{
 					// Move the swizzle down all the paths
-					Ptr<ASTOpImageRasterMesh> NewRaster = mu::Clone<ASTOpImageRasterMesh>(FirstRasterMesh);
+					Ptr<ASTOpImageRasterMesh> NewRaster = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(FirstRasterMesh);
 
-					Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 					{
 						const ASTOpImageRasterMesh* ChannelRaster = static_cast<const ASTOpImageRasterMesh*>(Sources[c].child().get());
@@ -606,9 +606,9 @@ namespace mu
 				if (bAreAllTransformsCompatible)
 				{
 					// Move the swizzle down all the paths
-					Ptr<ASTOpImageTransform> NewTransform = mu::Clone<ASTOpImageTransform>(FirstTransform);
+					Ptr<ASTOpImageTransform> NewTransform = UE::Mutable::Private::Clone<ASTOpImageTransform>(FirstTransform);
 
-					Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+					Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 					{
 						const ASTOpImageTransform* ChannelTransform = static_cast<const ASTOpImageTransform*>(Sources[c].child().get());
@@ -652,9 +652,9 @@ namespace mu
 			//	if (bAreAllResizesCompatible)
 			//	{
 			//		// Move the swizzle down all the paths
-			//		Ptr<ASTOpFixed> NewResize = mu::Clone<ASTOpFixed>(FirstResize);
+			//		Ptr<ASTOpFixed> NewResize = UE::Mutable::Private::Clone<ASTOpFixed>(FirstResize);
 
-			//		Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+			//		Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 			//		for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 			//		{
 			//			const ASTOpFixed* ChannelResize = static_cast<const ASTOpFixed*>(Sources[c].child().get());
@@ -696,7 +696,7 @@ namespace mu
 				if (bAreAllFormatsCompatible)
 				{
 					// Move the swizzle down all the paths
-					Ptr<ASTOpImagePixelFormat> NewFormat = mu::Clone<ASTOpImagePixelFormat>(FirstFormat);
+					Ptr<ASTOpImagePixelFormat> NewFormat = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(FirstFormat);
 					NewFormat->Format = Format;
 					at = NewFormat;
 				}
@@ -705,7 +705,7 @@ namespace mu
 			// Swizzle down plaincolours.
 			if (!at && sourceType == EOpType::IM_PLAINCOLOUR)
 			{
-				Ptr<ASTOpImagePlainColor> NewPlain = mu::Clone<ASTOpImagePlainColor>(channelSourceAt);
+				Ptr<ASTOpImagePlainColor> NewPlain = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(channelSourceAt);
 				Ptr<ASTOpColorSwizzle> NewSwizzle = new ASTOpColorSwizzle;
 				for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 				{
@@ -734,9 +734,9 @@ namespace mu
 		//	)
 		//{
 		//	// Move the swizzle down all the paths
-		//	Ptr<ASTOpImageLayerColor> NewLayerColour = mu::Clone<ASTOpImageLayerColor>(Sources[3].child());
+		//	Ptr<ASTOpImageLayerColor> NewLayerColour = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(Sources[3].child());
 
-		//	Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+		//	Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 		//	NewSwizzle->Sources[3] = NewLayerColour->base.child();
 
 		//	NewLayerColour->blendTypeAlpha = NewLayerColour->blendType;
@@ -759,9 +759,9 @@ namespace mu
 		//	Sources[3] && Sources[3]->GetOpType() == EOpType::IM_LAYER)
 		//{
 		//	// Move the swizzle down all the paths
-		//	Ptr<ASTOpImageLayer> NewLayer = mu::Clone<ASTOpImageLayer>(Sources[3].child());
+		//	Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(Sources[3].child());
 
-		//	Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+		//	Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 		//	NewSwizzle->Sources[3] = NewLayer->base.child();
 
 		//	NewLayer->blendTypeAlpha = NewLayer->blendType;
@@ -787,10 +787,10 @@ namespace mu
 			!(Sources[3]==Sources[0]) )
 		{
 			// Move the swizzle down all the rgb path
-			Ptr<ASTOpImageLayerColor> NewLayerColour = mu::Clone<ASTOpImageLayerColor>(Sources[0].child());
+			Ptr<ASTOpImageLayerColor> NewLayerColour = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(Sources[0].child());
 			check(NewLayerColour);
 
-			Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+			Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 			NewSwizzle->Sources[0] = NewLayerColour->base.child();
 			NewSwizzle->Sources[1] = Sources[1] ? NewLayerColour->base.child() : nullptr;
 			NewSwizzle->Sources[2] = Sources[2] ? NewLayerColour->base.child() : nullptr;
@@ -814,7 +814,7 @@ namespace mu
 					// Remove the saturate for this channel
 					if (!NewSwizzle)
 					{
-						NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+						NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 					}
 
 					const ASTOpImageSaturate* OldSaturate = static_cast<const ASTOpImageSaturate*>(Sources[Channel].child().get());
@@ -841,10 +841,10 @@ namespace mu
 			)
 		{
 			// Move the swizzle down 
-			Ptr<ASTOpImageSaturate> NewSaturate = mu::Clone<ASTOpImageSaturate>(Sources[0].child());
+			Ptr<ASTOpImageSaturate> NewSaturate = UE::Mutable::Private::Clone<ASTOpImageSaturate>(Sources[0].child());
 			check(NewSaturate);
 
-			Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+			Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 			Ptr<ASTOp> OldSaturateBase = NewSaturate->Base.child();
 			NewSwizzle->Sources[0] = OldSaturateBase;
 			NewSwizzle->Sources[1] = OldSaturateBase;
@@ -938,7 +938,7 @@ namespace mu
 				NewBase->Source = Sources[0].child();
 				NewBase->Format = Format;
 
-				Ptr<ASTOpImageLayer> NewLayer = mu::Clone<ASTOpImageLayer>(OldLayer);
+				Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(OldLayer);
 				NewLayer->blend = OldLayer->base.child();
 				NewLayer->base = NewBase;
 				NewLayer->blendTypeAlpha = NewLayer->blendType;
@@ -992,11 +992,11 @@ namespace mu
 						NewBlendSwizzle->Sources[0] = OldLayer->blend.child();
 						NewBlendSwizzle->SourceChannels[0] = SourceChannels[3];
 
-						Ptr<ASTOpImageLayer> NewLayer = mu::Clone<ASTOpImageLayer>(OldLayer);
+						Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(OldLayer);
 						NewLayer->base = NewBaseSwizzle;
 						NewLayer->blend = NewBlendSwizzle;
 
-						Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
+						Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
 						NewSwizzle->Sources[3] = NewLayer;
 
 						at = NewSwizzle;
@@ -1076,9 +1076,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageSwizzle::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageSwizzle::GetImageSizeExpression() const
 	{
-		mu::Ptr<ImageSizeExpression> pRes;
+		UE::Mutable::Private::Ptr<ImageSizeExpression> pRes;
 
 		if (Sources[0].child())
 		{
@@ -1131,7 +1131,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_ImageSwizzleAST::Apply(const ASTOpImageSwizzle* InRoot)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_ImageSwizzleAST::Apply(const ASTOpImageSwizzle* InRoot)
 	{
 		Root = InRoot;
 		OldToNew.Reset();
@@ -1163,7 +1163,7 @@ namespace mu
 		}
 
 		InitialSource = Source;
-		mu::Ptr<ASTOp> NewSource = Visit(InitialSource, Root);
+		UE::Mutable::Private::Ptr<ASTOp> NewSource = Visit(InitialSource, Root);
 
 		Root = nullptr;
 
@@ -1178,7 +1178,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_ImageSwizzleAST::Visit(mu::Ptr<ASTOp> at, const ASTOpImageSwizzle* CurrentSwizzleOp)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_ImageSwizzleAST::Visit(UE::Mutable::Private::Ptr<ASTOp> at, const ASTOpImageSwizzle* CurrentSwizzleOp)
 	{
 		if (!at) return nullptr;
 
@@ -1189,14 +1189,14 @@ namespace mu
 			return *Cached;
 		}
 
-		mu::Ptr<ASTOp> newAt = at;
+		UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 		switch (at->GetOpType())
 		{
 
 		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the op down the two paths
-			auto newOp = mu::Clone<ASTOpConditional>(at);
+			auto newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 			newOp->yes = Visit(newOp->yes.child(), CurrentSwizzleOp);
 			newOp->no = Visit(newOp->no.child(), CurrentSwizzleOp);
 			newAt = newOp;
@@ -1206,7 +1206,7 @@ namespace mu
 		case EOpType::IM_SWITCH:
 		{
 			// We move the op down all the paths
-			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+			Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 			newOp->Default = Visit(newOp->Default.child(), CurrentSwizzleOp);
 			for (ASTOpSwitch::FCase& c : newOp->Cases)
 			{
@@ -1218,7 +1218,7 @@ namespace mu
 
 		case EOpType::IM_COMPOSE:
 		{
-			Ptr<ASTOpImageCompose> newOp = mu::Clone<ASTOpImageCompose>(at);
+			Ptr<ASTOpImageCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(at);
 			newOp->Base = Visit(newOp->Base.child(), CurrentSwizzleOp);
 			newOp->BlockImage = Visit(newOp->BlockImage.child(), CurrentSwizzleOp);
 			newAt = newOp;
@@ -1227,7 +1227,7 @@ namespace mu
 
 		case EOpType::IM_PATCH:
 		{
-			Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
+			Ptr<ASTOpImagePatch> newOp = UE::Mutable::Private::Clone<ASTOpImagePatch>(at);
 			newOp->base = Visit(newOp->base.child(), CurrentSwizzleOp);
 			newOp->patch = Visit(newOp->patch.child(), CurrentSwizzleOp);
 			newAt = newOp;
@@ -1236,7 +1236,7 @@ namespace mu
 
 		case EOpType::IM_MIPMAP:
 		{
-			Ptr<ASTOpImageMipmap> newOp = mu::Clone<ASTOpImageMipmap>(at);
+			Ptr<ASTOpImageMipmap> newOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(at);
 			newOp->Source = Visit(newOp->Source.child(), CurrentSwizzleOp);
 			newAt = newOp;
 			break;
@@ -1244,7 +1244,7 @@ namespace mu
 
 		case EOpType::IM_INTERPOLATE:
 		{
-			Ptr<ASTOpImageInterpolate> NewOp = mu::Clone<ASTOpImageInterpolate>(at);
+			Ptr<ASTOpImageInterpolate> NewOp = UE::Mutable::Private::Clone<ASTOpImageInterpolate>(at);
 
 			for (int32 v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 			{
@@ -1257,7 +1257,7 @@ namespace mu
 
 		case EOpType::IM_LAYER:
 		{
-			Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
+			Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(at);
 			nop->base = Visit(nop->base.child(), CurrentSwizzleOp);
 			nop->blend = Visit(nop->blend.child(), CurrentSwizzleOp);
 			newAt = nop;
@@ -1266,7 +1266,7 @@ namespace mu
 
 		case EOpType::IM_LAYERCOLOUR:
 		{
-			Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
+			Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);
 			nop->base = Visit(nop->base.child(), CurrentSwizzleOp);
 
 			// We need to swizzle the colour too
@@ -1284,7 +1284,7 @@ namespace mu
 
 		case EOpType::IM_DISPLACE:
 		{
-			Ptr<ASTOpImageDisplace> NewOp = mu::Clone<ASTOpImageDisplace>(at);
+			Ptr<ASTOpImageDisplace> NewOp = UE::Mutable::Private::Clone<ASTOpImageDisplace>(at);
 
 			Ptr<ASTOp> Child = NewOp->Source.child();
 			Ptr<ASTOp> NewSource = Visit(Child, CurrentSwizzleOp);
@@ -1296,7 +1296,7 @@ namespace mu
 
 		case EOpType::IM_INVERT:
 		{
-			Ptr<ASTOpImageInvert> NewOp = mu::Clone<ASTOpImageInvert>(at);
+			Ptr<ASTOpImageInvert> NewOp = UE::Mutable::Private::Clone<ASTOpImageInvert>(at);
 
 			Ptr<ASTOp> Child = NewOp->Base.child();
 			Ptr<ASTOp> NewSource = Visit(Child, CurrentSwizzleOp);
@@ -1308,7 +1308,7 @@ namespace mu
 
 		case EOpType::IM_RASTERMESH:
 		{
-			Ptr<ASTOpImageRasterMesh> NewOp = mu::Clone<ASTOpImageRasterMesh>(at);
+			Ptr<ASTOpImageRasterMesh> NewOp = UE::Mutable::Private::Clone<ASTOpImageRasterMesh>(at);
 
 			NewOp->image = Visit(NewOp->image.child(), CurrentSwizzleOp);
 
@@ -1331,7 +1331,7 @@ namespace mu
 
 		case EOpType::IM_TRANSFORM:
 		{
-			Ptr<ASTOpImageTransform> nop = mu::Clone<ASTOpImageTransform>(at);
+			Ptr<ASTOpImageTransform> nop = UE::Mutable::Private::Clone<ASTOpImageTransform>(at);
 			nop->Base = Visit(nop->Base.child(), CurrentSwizzleOp);
 			newAt = nop;
 			break;
@@ -1352,7 +1352,7 @@ namespace mu
 
 			if (bSameChannelOrder)
 			{
-				Ptr<ASTOpImagePixelFormat> NewOp = mu::Clone<ASTOpImagePixelFormat>(at);
+				Ptr<ASTOpImagePixelFormat> NewOp = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(at);
 				NewOp->Format = CurrentSwizzleOp->Format;
 				newAt = NewOp;
 			}
@@ -1364,7 +1364,7 @@ namespace mu
 			// We can remove the swizzle entirely.
 			// It is not 100% equivalent, because blank layouts are initialized with 0,0,0,1 so the result could be
 			// different, but those pixels shouldn't be used anyway.
-			newAt = mu::Clone<ASTOp>(at);
+			newAt = UE::Mutable::Private::Clone<ASTOp>(at);
 			break;
 		}
 
@@ -1375,7 +1375,7 @@ namespace mu
 		// end on tree branch, replace with format
 		if (at == newAt && at != InitialSource)
 		{
-			mu::Ptr<ASTOpImageSwizzle> NewOp = mu::Clone<ASTOpImageSwizzle>(CurrentSwizzleOp);
+			UE::Mutable::Private::Ptr<ASTOpImageSwizzle> NewOp = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(CurrentSwizzleOp);
 			check(NewOp->GetOpType() == EOpType::IM_SWIZZLE);
 
 			ReplaceAllSources(NewOp, at);

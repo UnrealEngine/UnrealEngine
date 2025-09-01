@@ -30,7 +30,7 @@ public:
 	const TSharedPtr<FModelStreamableBulkData>& GetModelStreamableBulkData() const;
 
 	/** Add a block to stream. */
-	void AddBlock(const FMutableStreamableBlock& Block, MutablePrivate::EStreamableDataType DataType, uint16 InResourceType, TArrayView<uint8> AllocatedMemoryView);
+	void AddBlock(const FMutableStreamableBlock& Block, UE::Mutable::Private::EStreamableDataType DataType, uint16 InResourceType, TArrayView<uint8> AllocatedMemoryView);
 
 	/** Stream the previously requested data. */
 	UE::Tasks::FTask Stream();
@@ -42,7 +42,7 @@ private:
 	struct FBlockReadInfo
 	{
 		FBlockReadInfo() = default;
-		FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView, uint32 InFileId, MutablePrivate::EStreamableDataType InDataType, uint16 InResourceType, uint16 InResourceFlags);
+		FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView, uint32 InFileId, UE::Mutable::Private::EStreamableDataType InDataType, uint16 InResourceType, uint16 InResourceFlags);
 
 		uint64 Offset;
 		IAsyncReadFileHandle* FileHandle;
@@ -51,7 +51,7 @@ private:
 		uint16 ResourceType;
 		uint16 ResourceFlags;
 
-		MutablePrivate::EStreamableDataType DataType;
+		UE::Mutable::Private::EStreamableDataType DataType;
 	};
 	
 	const TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;

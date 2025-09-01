@@ -204,8 +204,8 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	}
 
 	// Create a mutable image from the platform data.
-	mu::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SourceTexture->GetPlatformData()->PixelFormat, SourceTexture->HasAlphaChannel());
-	TSharedPtr<mu::FImage> PlatformImage = MakeShared<mu::FImage>(SourceTextureSizeX, SourceTextureSizeY, 1, MutableFormat, mu::EInitializationType::NotInitialized);
+	UE::Mutable::Private::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SourceTexture->GetPlatformData()->PixelFormat, SourceTexture->HasAlphaChannel());
+	TSharedPtr<UE::Mutable::Private::FImage> PlatformImage = MakeShared<UE::Mutable::Private::FImage>(SourceTextureSizeX, SourceTextureSizeY, 1, MutableFormat, UE::Mutable::Private::EInitializationType::NotInitialized);
 
 	constexpr int32 MipIndex = 0;
 	const uint8* SourceData = reinterpret_cast<const uint8*>(SourceTexture->GetPlatformData()->Mips[MipIndex].BulkData.LockReadOnly());
@@ -217,23 +217,23 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	SourceTexture->GetPlatformData()->Mips[MipIndex].BulkData.Unlock();
 
 	// Reformat the mutable image
-	mu::EImageFormat UncompressedMutableFormat = mu::EImageFormat::RGBA_UByte;
+	UE::Mutable::Private::EImageFormat UncompressedMutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte;
 	switch (SourceTexture->GetPlatformData()->PixelFormat)
 	{
 	case PF_G8:
 	case PF_L8:
 	case PF_A8:
 	case PF_BC4:
-		UncompressedMutableFormat = mu::EImageFormat::L_UByte;
+		UncompressedMutableFormat = UE::Mutable::Private::EImageFormat::L_UByte;
 		break;
 
 	default:
 		break;
 	}
 
-	mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
+	UE::Mutable::Private::FImageOperator ImOp = UE::Mutable::Private::FImageOperator::GetDefault(UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc());
 	int32 Quality = 4; // Doesn't matter for decompression.
-	TSharedPtr<mu::FImage> UncompressedImage = ImOp.ImagePixelFormat(Quality, PlatformImage.Get(), UncompressedMutableFormat);
+	TSharedPtr<UE::Mutable::Private::FImage> UncompressedImage = ImOp.ImagePixelFormat(Quality, PlatformImage.Get(), UncompressedMutableFormat);
 
 	// Copy the decompressed data to the texture source data
 	int32 SourceDataSize = DupTex->Source.CalcMipSize(MipIndex);

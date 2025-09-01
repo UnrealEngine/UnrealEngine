@@ -6,7 +6,7 @@
 #include "MuR/OpImageLayer.h"
 #include "MuR/OpImageBlend.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	inline void ImageNormalCombine(FImage* pResult, const FImage* pBase, FVector4f col)

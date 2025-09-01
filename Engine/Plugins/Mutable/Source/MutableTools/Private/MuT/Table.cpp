@@ -13,7 +13,7 @@
 #include "MuT/TablePrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(ETableColumnType)
 

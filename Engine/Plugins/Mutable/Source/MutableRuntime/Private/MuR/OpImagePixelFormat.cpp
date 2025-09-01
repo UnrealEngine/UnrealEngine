@@ -15,7 +15,7 @@
 #include "MuR/Ptr.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 

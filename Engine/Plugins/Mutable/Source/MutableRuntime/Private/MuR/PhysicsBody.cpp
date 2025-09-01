@@ -4,7 +4,7 @@
 
 #include "MuR/SerialisationPrivate.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 

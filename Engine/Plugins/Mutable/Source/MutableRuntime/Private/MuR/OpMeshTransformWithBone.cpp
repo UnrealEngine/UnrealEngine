@@ -10,7 +10,7 @@
 #include "MuR/ParallelExecutionUtils.h"
 #include "PackedNormal.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -82,7 +82,7 @@ void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const
 	const uint16 MinWeightThreshold = (BoneWeightsIterBegin.GetFormat() == EMeshBufferFormat::NUInt8 ? MAX_uint8 : MAX_uint16) * InThresholdFactor;
 
 	// Classify which vertices in the SourceMesh are completely bounded by the BoundingMesh geometry.
-	// If no BoundingMesh is provided, this defaults to act exactly like mu::MeshTransform
+	// If no BoundingMesh is provided, this defaults to act exactly like UE::Mutable::Private::MeshTransform
 	TBitArray<> VertexInBoneHierarchy;
 	VertexInBoneHierarchy.Init(false, NumVertices);
 	{

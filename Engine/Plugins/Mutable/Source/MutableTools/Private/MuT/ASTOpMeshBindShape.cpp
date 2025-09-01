@@ -14,7 +14,7 @@
 #include "MuT/ASTOpMeshAddMetadata.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -96,7 +96,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshBindShape::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshBindShape::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshBindShape> NewOp = new ASTOpMeshBindShape();
 		NewOp->Mesh = mapChild(Mesh.child());
@@ -199,7 +199,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshBindShape::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshBindShape::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
 	{
 		Ptr<ASTOp> NewOp;
 
@@ -236,11 +236,11 @@ namespace mu
 				}
 
 				// Move the operation down all the paths
-				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MeshAt);
+				Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(MeshAt);
 
 				if (NewSwitch->Default)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = MeshSwitch->Default.child();
 					NewBind->Shape = ShapeSwitch->Default.child();
 					NewSwitch->Default = NewBind;
@@ -250,7 +250,7 @@ namespace mu
 				{
 					if (NewSwitch->Cases[v].Branch)
 					{
-						Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+						Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 						NewBind->Mesh = MeshSwitch->Cases[v].Branch.child();
 						NewBind->Shape = ShapeSwitch->FindBranch(MeshSwitch->Cases[v].Condition);
 						NewSwitch->Cases[v].Branch = NewBind;
@@ -272,11 +272,11 @@ namespace mu
 					break;
 				}
 
-				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(MeshAt);
+				Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(MeshAt);
 
 				if (NewConditional->yes)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = MeshConditional->yes.child();
 					NewBind->Shape = ShapeConditional->yes.child();
 					NewConditional->yes = NewBind;
@@ -284,7 +284,7 @@ namespace mu
 
 				if (NewConditional->no)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = MeshConditional->no.child();
 					NewBind->Shape = ShapeConditional->no.child();
 					NewConditional->no = NewBind;
@@ -312,11 +312,11 @@ namespace mu
 			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MeshAt);
+				Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(MeshAt);
 
 				if (NewSwitch->Default)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = NewSwitch->Default.child();
 					NewSwitch->Default = NewBind;
 				}
@@ -325,7 +325,7 @@ namespace mu
 				{
 					if (NewSwitch->Cases[v].Branch)
 					{
-						Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+						Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 						NewBind->Mesh = NewSwitch->Cases[v].Branch.child();
 						NewSwitch->Cases[v].Branch = NewBind;
 					}
@@ -338,18 +338,18 @@ namespace mu
 			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(MeshAt);
+				Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(MeshAt);
 
 				if (NewConditional->yes)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = NewConditional->yes.child();
 					NewConditional->yes = NewBind;
 				}
 
 				if (NewConditional->no)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = NewConditional->no.child();
 					NewConditional->no = NewBind;
 				}
@@ -363,10 +363,10 @@ namespace mu
 				// We bind something that could have a part removed: we can reorder to bind the entire mesh
 				// and apply remove later at runtime.
 
-				Ptr<ASTOpMeshRemoveMask> NewRemove = mu::Clone<ASTOpMeshRemoveMask>(MeshAt);
+				Ptr<ASTOpMeshRemoveMask> NewRemove = UE::Mutable::Private::Clone<ASTOpMeshRemoveMask>(MeshAt);
 				if (NewRemove->source)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = NewRemove->source.child();
 					NewRemove->source = NewBind;
 				}
@@ -377,10 +377,10 @@ namespace mu
 
 			case EOpType::ME_ADDMETADATA:
 			{
-				Ptr<ASTOpMeshAddMetadata> New = mu::Clone<ASTOpMeshAddMetadata>(MeshAt);
+				Ptr<ASTOpMeshAddMetadata> New = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(MeshAt);
 				if (New->Source)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = New->Source.child();
 					New->Source = NewBind;
 				}
@@ -391,10 +391,10 @@ namespace mu
 
 			case EOpType::ME_PREPARELAYOUT:
 			{
-				Ptr<ASTOpMeshPrepareLayout> New = mu::Clone<ASTOpMeshPrepareLayout>(MeshAt);
+				Ptr<ASTOpMeshPrepareLayout> New = UE::Mutable::Private::Clone<ASTOpMeshPrepareLayout>(MeshAt);
 				if (New->Mesh)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Mesh = New->Mesh.child();
 					New->Mesh = NewBind;
 				}
@@ -419,11 +419,11 @@ namespace mu
 			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(ShapeAt);
+				Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(ShapeAt);
 
 				if (NewSwitch->Default)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Shape = NewSwitch->Default.child();
 					NewSwitch->Default = NewBind;
 				}
@@ -432,7 +432,7 @@ namespace mu
 				{
 					if (NewSwitch->Cases[v].Branch)
 					{
-						Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+						Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 						NewBind->Shape = NewSwitch->Cases[v].Branch.child();
 						NewSwitch->Cases[v].Branch = NewBind;
 					}
@@ -445,18 +445,18 @@ namespace mu
 			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(ShapeAt);
+				Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(ShapeAt);
 
 				if (NewConditional->yes)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Shape = NewConditional->yes.child();
 					NewConditional->yes = NewBind;
 				}
 
 				if (NewConditional->no)
 				{
-					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 					NewBind->Shape = NewConditional->no.child();
 					NewConditional->no = NewBind;
 				}
@@ -468,7 +468,7 @@ namespace mu
 			case EOpType::ME_ADDMETADATA:
 			{
 				// Ignore the tags in the shape
-				Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+				Ptr<ASTOpMeshBindShape> NewBind = UE::Mutable::Private::Clone<ASTOpMeshBindShape>(this);
 				const ASTOpMeshAddMetadata* New = static_cast<const ASTOpMeshAddMetadata*>(ShapeAt.get());
 				NewBind->Shape = New->Source.child();
 				NewOp = NewBind;

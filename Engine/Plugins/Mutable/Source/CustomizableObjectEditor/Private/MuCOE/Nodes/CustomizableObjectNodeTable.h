@@ -360,7 +360,7 @@ public:
 
 					if (CellData)
 					{
-						Object = MutablePrivate::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
+						Object = UE::Mutable::Private::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
 					}
 
 					if (Object)

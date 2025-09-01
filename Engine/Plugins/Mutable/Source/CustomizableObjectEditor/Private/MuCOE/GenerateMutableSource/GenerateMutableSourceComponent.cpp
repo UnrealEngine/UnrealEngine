@@ -42,7 +42,7 @@
 /** Generate LOD pins of the given NodeComponentBase (NodeComponent, NodeComponentExtend...).
  * @param TypedComponentMesh Given component node.
  * @param NodeComponent Core node to connect LOD generated pins. */
-void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& GenerationContext, const ICustomizableObjectNodeComponentMeshInterface& TypedComponentMesh, mu::Ptr<mu::NodeComponent> NodeComponent)
+void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& GenerationContext, const ICustomizableObjectNodeComponentMeshInterface& TypedComponentMesh, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> NodeComponent)
 {
 	int32 FirstLOD = -1;
 
@@ -53,10 +53,10 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 
 		if (!NodeComponent->LODs.IsValidIndex(CurrentLOD))
 		{
-			NodeComponent->LODs.Add(new mu::NodeLOD());
+			NodeComponent->LODs.Add(new UE::Mutable::Private::NodeLOD());
 		}
 
-		mu::Ptr<mu::NodeLOD> LODNode = NodeComponent->LODs[CurrentLOD];
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = NodeComponent->LODs[CurrentLOD];
 
 		LODNode->SetMessageContext(&TypedComponentMesh);
 
@@ -101,7 +101,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 					continue;
 				}
 				
-				mu::Ptr<mu::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
 				LODNode->Surfaces.Add(SurfaceNode);
 			}
 		}
@@ -113,7 +113,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 }
 
 
-mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
@@ -125,14 +125,14 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceComponent), *Pin, *Node, GenerationContext, false);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
-		return static_cast<mu::NodeComponent*>(Generated->Node.get());
+		return static_cast<UE::Mutable::Private::NodeComponent*>(Generated->Node.get());
 	}
 
 	// Bool that determines if a node can be added to the cache of nodes.
 	// Most nodes need to be added to the cache but there are some that don't. For example, MacroInstanceNodes
 	bool bCacheNode = true;
 	
-	mu::Ptr<mu::NodeComponent> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> Result;
 	
 	if (const UCustomizableObjectNodeComponentMesh* TypedComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Node))
 	{
@@ -144,7 +144,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			return nullptr; // Not generated in the first pass.
 		}
 		
-		mu::Ptr<mu::NodeComponentNew> NodeComponentNew = new mu::NodeComponentNew();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> NodeComponentNew = new UE::Mutable::Private::NodeComponentNew();
 		const FName& ComponentName = TypedComponentMesh->GetComponentName(&GenerationContext.MacroNodesStack);
 
 		NodeComponentNew->Id = GenerationContext.ComponentNames.Find(ComponentName);
@@ -154,12 +154,12 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		if (const UEdGraphPin* ConnectedPin = MaterialAssetPin ? FollowInputPin(*MaterialAssetPin) : nullptr)
 		{
 			GenerationContext.CurrentMaterialParameterId = ConnectedPin->PinId.ToString();
-			mu::Ptr<mu::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
 			NodeComponentNew->OverlayMaterial = MaterialNode;
 		}
 		else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
 		{
-			mu::Ptr<mu::NodeMaterialConstant> MaterialNode = new mu::NodeMaterialConstant();
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
 			MaterialNode->MaterialId = GenerationContext.ReferencedMaterials.AddUnique(OverlayMaterial);
 			NodeComponentNew->OverlayMaterial = MaterialNode;
 		}
@@ -196,7 +196,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			TArray<const UCustomizableObjectNodeMacroInstance*> MacroContextCopy = GenerationContext.MacroNodesStack;
 			GenerationContext.MacroNodesStack = FindResult->MacroContext;
 
-			mu::Ptr<mu::NodeComponent> ParentNodeComponent = GenerateMutableSourceComponent(TypedParentComponentMesh->OutputPin.Get(), GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ParentNodeComponent = GenerateMutableSourceComponent(TypedParentComponentMesh->OutputPin.Get(), GenerationContext);
 
 			// Get the parent name using the parent's macro context
 			GenerationContext.CurrentMeshComponent = TypedParentComponentMesh->GetComponentName(&GenerationContext.MacroNodesStack);
@@ -204,7 +204,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			// Restore GenerationContext MacroContex
 			GenerationContext.MacroNodesStack = MacroContextCopy;
 
-			mu::Ptr<mu::NodeComponentEdit> NodeComponentEdit = new mu::NodeComponentEdit();
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentEdit> NodeComponentEdit = new UE::Mutable::Private::NodeComponentEdit();
 			NodeComponentEdit->Parent = ParentNodeComponent.get();
 			NodeComponentEdit->SetMessageContext(TypedComponentMeshExtend);
 		
@@ -254,20 +254,20 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		}
 
 		// Create the referenced mesh node.
-		mu::Ptr<mu::NodeMeshConstant> MeshNode;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> MeshNode;
 		{
-			MeshNode = new mu::NodeMeshConstant();
+			MeshNode = new UE::Mutable::Private::NodeMeshConstant();
 
 			FMutableSourceMeshData Source;
 			Source.Mesh = SkeletalMesh;
 			Source.bIsPassthrough = true;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, 0, 0, 0, 0, {}, GenerationContext, Node);
+			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, 0, 0, 0, 0, {}, GenerationContext, Node);
 
 			MeshNode->Value = MutableMesh;
 		}
 
 		// Create the component node
-		mu::Ptr<mu::NodeComponentNew> ComponentNode = new mu::NodeComponentNew;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> ComponentNode = new UE::Mutable::Private::NodeComponentNew;
 		if (GenerationContext.ComponentNames.Contains(ComponentName))
 		{
 			FString Msg = FString::Printf(TEXT("More than one component with the same name [%s] have been found. This is not supported."), *ComponentName.ToString());
@@ -280,7 +280,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		int32 SkeletalMeshLODCount = Model->LODModels.Num();
 		for (int32 LODIndex=0; LODIndex<SkeletalMeshLODCount; ++LODIndex)
 		{
-			mu::Ptr<mu::NodeLOD> LODNode = new mu::NodeLOD;
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = new UE::Mutable::Private::NodeLOD;
 			ComponentNode->LODs.Add(LODNode);
 
 			const FSkeletalMeshLODModel& LODModel = Model->LODModels[LODIndex];
@@ -294,7 +294,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 					{
 						GenerationContext.ComponentMeshOverride = MeshNode;
 					
-						mu::Ptr<mu::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ConnectedMaterialPin, GenerationContext);
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ConnectedMaterialPin, GenerationContext);
 						LODNode->Surfaces.Add(SurfaceNode);
 
 						GenerationContext.ComponentMeshOverride = nullptr;
@@ -302,7 +302,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 					else
 					{
 						// Add an empty surface node anyway.
-						mu::Ptr<mu::NodeSurfaceNew> SurfaceNode = new mu::NodeSurfaceNew;
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfaceNode = new UE::Mutable::Private::NodeSurfaceNew;
 						SurfaceNode->Mesh = MeshNode;
 						SurfaceNode->SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedComponentPassthroughMesh);
 						LODNode->Surfaces.Add(SurfaceNode);
@@ -314,7 +314,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 					// This may happen if the node was saved without pins but with a SKM set (old bug)
 					
 					// Add an empty surface node anyway.
-					mu::Ptr<mu::NodeSurfaceNew> SurfaceNode = new mu::NodeSurfaceNew;
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfaceNode = new UE::Mutable::Private::NodeSurfaceNew;
 					SurfaceNode->Mesh = MeshNode;
 					SurfaceNode->SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedComponentPassthroughMesh);
 					LODNode->Surfaces.Add(SurfaceNode);
@@ -336,7 +336,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 				// Check Switch Parameter arity preconditions.
 				if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
 				{
-					mu::Ptr<mu::NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
 
 					// Switch Param not generated
 					if (!SwitchParam)
@@ -351,7 +351,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 						return Result;
 					}
 
-					if (SwitchParam->GetType() != mu::NodeScalarEnumParameter::GetStaticType())
+					if (SwitchParam->GetType() != UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
 					{
 						const FText Message = LOCTEXT("WrongSwitchParamType", "Switch parameter of incorrect type.");
 						GenerationContext.Log(Message, Node);
@@ -361,14 +361,14 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 
 					const int32 NumSwitchOptions = TypedNodeSwitch->GetNumElements();
 
-					mu::NodeScalarEnumParameter* EnumParameter = static_cast<mu::NodeScalarEnumParameter*>(SwitchParam.get());
+					UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 					if (NumSwitchOptions != EnumParameter->Options.Num())
 					{
 						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
 						GenerationContext.Log(Message, Node);
 					}
 
-					mu::Ptr<mu::NodeComponentSwitch> SwitchNode = new mu::NodeComponentSwitch;
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentSwitch> SwitchNode = new UE::Mutable::Private::NodeComponentSwitch;
 					SwitchNode->Parameter = SwitchParam;
 					SwitchNode->Options.SetNum(NumSwitchOptions);
 
@@ -376,7 +376,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 					{
 						if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeSwitch->GetElementPin(SelectorIndex)))
 						{
-							mu::Ptr<mu::NodeComponent> ChildNode = GenerateMutableSourceComponent(ConnectedPin, GenerationContext);
+							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ChildNode = GenerateMutableSourceComponent(ConnectedPin, GenerationContext);
 							if (ChildNode)
 							{
 								SwitchNode->Options[SelectorIndex] = ChildNode;
@@ -401,12 +401,12 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 
 	else if (const UCustomizableObjectNodeComponentVariation* TypedNodeVar = Cast<UCustomizableObjectNodeComponentVariation>(Node))
 	{
-		mu::Ptr<mu::NodeComponentVariation> SurfNode = new mu::NodeComponentVariation();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentVariation> SurfNode = new UE::Mutable::Private::NodeComponentVariation();
 		Result = SurfNode;
 
 		for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*TypedNodeVar->DefaultPin()))
 		{
-			mu::Ptr<mu::NodeComponent> ChildNode = GenerateMutableSourceComponent(ConnectedPin, GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ChildNode = GenerateMutableSourceComponent(ConnectedPin, GenerationContext);
 			if (ChildNode)
 			{
 				SurfNode->DefaultComponent = ChildNode;
@@ -421,7 +421,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		SurfNode->Variations.SetNum(NumVariations);
 		for (int VariationIndex = 0; VariationIndex < NumVariations; ++VariationIndex)
 		{
-			mu::NodeSurfacePtr VariationSurfaceNode;
+			UE::Mutable::Private::NodeSurfacePtr VariationSurfaceNode;
 
 			if (UEdGraphPin* VariationPin = TypedNodeVar->VariationPin(VariationIndex))
 			{
@@ -429,7 +429,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 				for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*VariationPin))
 				{
 					// Is it a modifier?
-					mu::Ptr<mu::NodeComponent> ChildNode = GenerateMutableSourceComponent(ConnectedPin, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ChildNode = GenerateMutableSourceComponent(ConnectedPin, GenerationContext);
 					if (ChildNode)
 					{
 						SurfNode->Variations[VariationIndex].Component = ChildNode;
@@ -447,13 +447,13 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<mu::NodeComponent>(*Pin, GenerationContext, GenerateMutableSourceComponent);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeComponent>(*Pin, GenerationContext, GenerateMutableSourceComponent);
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
 		bCacheNode = false;
-		Result = GenerateMutableSourceMacro<mu::NodeComponent>(*Pin, GenerationContext, GenerateMutableSourceComponent);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeComponent>(*Pin, GenerationContext, GenerateMutableSourceComponent);
 	}
 
 	else

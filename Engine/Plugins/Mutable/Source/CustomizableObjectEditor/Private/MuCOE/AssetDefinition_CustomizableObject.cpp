@@ -59,7 +59,7 @@ EAssetCommandResult UAssetDefinition_CustomizableObject::ActivateAssets(const FA
 		if ( ActivateArgs.Assets.Num() == 1 )
 		{
 			const FAssetData* FirstAsset = AssetsToActivate.GetData();
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(MutablePrivate::LoadObject(*FirstAsset));
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(UE::Mutable::Private::LoadObject(*FirstAsset));
 		}
 		else if ( ActivateArgs.Assets.Num() > 1 )
 		{
@@ -68,7 +68,7 @@ EAssetCommandResult UAssetDefinition_CustomizableObject::ActivateAssets(const FA
 			ObjectsToOpen.Reserve(AssetsToActivate.Num());
 			for (const FAssetData& ToOpen : AssetsToActivate)
 			{
-				ObjectsToOpen.Add(MutablePrivate::LoadObject(ToOpen));
+				ObjectsToOpen.Add(UE::Mutable::Private::LoadObject(ToOpen));
 			}
 			ObjectsToOpen.Shrink();
 			
@@ -231,7 +231,7 @@ namespace MenuExtension_CustomizableObject
 						continue;
 					}
 
-					UCustomizableObject* Object = Cast<UCustomizableObject>(MutablePrivate::LoadObject(Asset));
+					UCustomizableObject* Object = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(Asset));
 					if (Object)
 					{
 						TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);

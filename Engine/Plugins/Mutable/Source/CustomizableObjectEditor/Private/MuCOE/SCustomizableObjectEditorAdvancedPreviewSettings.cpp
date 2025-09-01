@@ -482,7 +482,7 @@ void SCustomizableObjectEditorAdvancedPreviewSettings::LoadProfileEnvironment()
 		if (!DefaultSettings->Profiles[i].EnvironmentCubeMapPath.IsEmpty())
 		{
 			UObject* LoadedObject = nullptr;
-			LoadedObject = MutablePrivate::LoadObject<UObject>(nullptr, *DefaultSettings->Profiles[i].EnvironmentCubeMapPath);
+			LoadedObject = UE::Mutable::Private::LoadObject<UObject>(nullptr, *DefaultSettings->Profiles[i].EnvironmentCubeMapPath);
 			while (UObjectRedirector* Redirector = Cast<UObjectRedirector>(LoadedObject))
 			{
 				LoadedObject = Redirector->DestinationObject;

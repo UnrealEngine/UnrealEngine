@@ -38,7 +38,7 @@ bool LevelProfileManage::LoadProfileUObjectNames(const FString& AssetPath,
 											     TArray<FString>& ArrayPostProcess,
 											     TArray<FString>& ArraySkyLight)
 {
-	UWorld* World = MutablePrivate::LoadObject<UWorld>(nullptr, *AssetPath);
+	UWorld* World = UE::Mutable::Private::LoadObject<UWorld>(nullptr, *AssetPath);
 
 	if (World == nullptr)
 	{
@@ -100,7 +100,7 @@ bool LevelProfileManage::LoadProfileUObjects(const FString& AssetPath,
 								             APostProcessVolume*& PostProcessVolume,
 								             ASkyLight*& SkyLight)
 {
-	UWorld* World = MutablePrivate::LoadObject<UWorld>(nullptr, *AssetPath);
+	UWorld* World = UE::Mutable::Private::LoadObject<UWorld>(nullptr, *AssetPath);
 
 	DirectionalLight = nullptr;
 	PostProcessVolume = nullptr;

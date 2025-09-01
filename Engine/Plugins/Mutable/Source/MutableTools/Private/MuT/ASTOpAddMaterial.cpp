@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/CodeOptimiser.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -49,7 +49,7 @@ uint64 ASTOpAddMaterial::Hash() const
 	return Result;
 }
 
-mu::Ptr<ASTOp> ASTOpAddMaterial::Clone(MapChildFuncRef MapChild) const
+UE::Mutable::Private::Ptr<ASTOp> ASTOpAddMaterial::Clone(MapChildFuncRef MapChild) const
 {
 	Ptr<ASTOpAddMaterial> NewInstance = new ASTOpAddMaterial();
 

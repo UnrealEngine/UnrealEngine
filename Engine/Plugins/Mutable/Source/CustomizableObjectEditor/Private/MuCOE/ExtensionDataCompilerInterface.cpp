@@ -13,10 +13,10 @@ FExtensionDataCompilerInterface::FExtensionDataCompilerInterface(FMutableGraphGe
 {
 }
 
-TSharedPtr<const mu::FExtensionData> FExtensionDataCompilerInterface::MakeStreamedExtensionData(FInstancedStruct&& Data)
+TSharedPtr<const UE::Mutable::Private::FExtensionData> FExtensionDataCompilerInterface::MakeStreamedExtensionData(FInstancedStruct&& Data)
 {
-	TSharedPtr<mu::FExtensionData> Result = MakeShared<mu::FExtensionData>();
-	Result->Origin = mu::FExtensionData::EOrigin::ConstantStreamed;
+	TSharedPtr<UE::Mutable::Private::FExtensionData> Result = MakeShared<UE::Mutable::Private::FExtensionData>();
+	Result->Origin = UE::Mutable::Private::FExtensionData::EOrigin::ConstantStreamed;
 	Result->Index = GenerationContext.StreamedExtensionData.Num();
 	
 	FCustomizableObjectResourceData* CompileTimeExtensionData = &GenerationContext.StreamedExtensionData.AddDefaulted_GetRef();
@@ -25,10 +25,10 @@ TSharedPtr<const mu::FExtensionData> FExtensionDataCompilerInterface::MakeStream
 	return Result;
 }
 
-TSharedPtr<const mu::FExtensionData> FExtensionDataCompilerInterface::MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data)
+TSharedPtr<const UE::Mutable::Private::FExtensionData> FExtensionDataCompilerInterface::MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data)
 {
-	TSharedPtr<mu::FExtensionData> Result = MakeShared<mu::FExtensionData>();
-	Result->Origin = mu::FExtensionData::EOrigin::ConstantAlwaysLoaded;
+	TSharedPtr<UE::Mutable::Private::FExtensionData> Result = MakeShared<UE::Mutable::Private::FExtensionData>();
+	Result->Origin = UE::Mutable::Private::FExtensionData::EOrigin::ConstantAlwaysLoaded;
 	Result->Index = GenerationContext.AlwaysLoadedExtensionData.Num();
 
 	FCustomizableObjectResourceData* CompileTimeExtensionData = &GenerationContext.AlwaysLoadedExtensionData.AddDefaulted_GetRef();

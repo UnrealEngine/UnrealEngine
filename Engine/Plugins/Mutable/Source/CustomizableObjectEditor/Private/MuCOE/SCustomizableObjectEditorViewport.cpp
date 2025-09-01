@@ -1019,7 +1019,7 @@ FReply SCustomizableObjectEditorViewportTabBody::OnDrop(const FGeometry& MyGeome
 		if (DragDropOp->GetAssets().Num())
 		{
 			// This cast also includes UPoseAsset assets.
-			UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(MutablePrivate::LoadObject(DragDropOp->GetAssets()[0]));
+			UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(UE::Mutable::Private::LoadObject(DragDropOp->GetAssets()[0]));
 			if (AnimationAsset)
 			{
 				FObjectEditorUtils::SetPropertyValue(WeakEditor.Pin()->GetCustomSettings(), GET_MEMBER_NAME_CHECKED(UCustomSettings, Animation), AnimationAsset);

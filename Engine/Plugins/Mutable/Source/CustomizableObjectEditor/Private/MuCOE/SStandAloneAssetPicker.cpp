@@ -154,7 +154,7 @@ void SStandAloneAssetPicker::OnAssetSelectedFromPicker(const struct FAssetData& 
 {
 	AssetPickerAnchor->SetIsOpen(false);
 
-	CurrentAsset = MutablePrivate::LoadObject(AssetData);
+	CurrentAsset = UE::Mutable::Private::LoadObject(AssetData);
 
 	OnAssetSelected.ExecuteIfBound(CurrentAsset.Get());
 
@@ -168,7 +168,7 @@ void SStandAloneAssetPicker::OnAssetEnterPressedFromPicker(const TArray<struct F
 	CurrentAsset = nullptr;
 	if (AssetData.Num() > 0)
 	{
-		CurrentAsset = MutablePrivate::LoadObject(AssetData[0]);
+		CurrentAsset = UE::Mutable::Private::LoadObject(AssetData[0]);
 	}
 
 	OnAssetSelected.ExecuteIfBound(CurrentAsset.Get());

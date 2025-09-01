@@ -5,7 +5,7 @@
 #include "MuR/MemoryTrackingAllocationPolicy.h"
 
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	struct FInternalMemoryCounter
 	{
@@ -14,7 +14,7 @@ namespace mu::MemoryCounters
 }
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	using AllocType = FDefaultMemoryTrackingAllocator<MemoryCounters::FInternalMemoryCounter>;
 

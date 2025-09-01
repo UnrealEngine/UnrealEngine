@@ -43,7 +43,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 		}
 	
 		// Load the resource
-		UObject* FoundObject = MutablePrivate::LoadObject(FSoftObjectPath(CustomizableObjectAssetPath));
+		UObject* FoundObject = UE::Mutable::Private::LoadObject(FSoftObjectPath(CustomizableObjectAssetPath));
 		if (!FoundObject)
 		{
 			UE_LOG(LogMutable, Error, TEXT("Failed to retrieve UObject from path %s"), *CustomizableObjectAssetPath);

@@ -31,7 +31,7 @@
 #include "Misc/AssertionMacros.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     //---------------------------------------------------------------------------------------------

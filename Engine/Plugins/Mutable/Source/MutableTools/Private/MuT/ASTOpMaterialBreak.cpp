@@ -11,7 +11,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	ASTOpMaterialBreak::ASTOpMaterialBreak()
 		: Material(this)
@@ -44,7 +44,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMaterialBreak::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMaterialBreak::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpMaterialBreak> Result = new ASTOpMaterialBreak();
 		Result->Type = Type;

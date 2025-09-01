@@ -19,7 +19,7 @@
 #include "MuT/ASTOpSwitch.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpLayoutPack::ASTOpLayoutPack()
@@ -53,9 +53,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpLayoutPack::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpLayoutPack::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpLayoutPack> n = new ASTOpLayoutPack();
+		UE::Mutable::Private::Ptr<ASTOpLayoutPack> n = new ASTOpLayoutPack();
 		n->Source = mapChild(Source.child());
 		return n;
 	}

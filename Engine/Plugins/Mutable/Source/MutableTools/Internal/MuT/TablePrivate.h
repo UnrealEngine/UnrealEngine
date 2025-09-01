@@ -6,7 +6,7 @@
 #include "MuR/MutableMath.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(ETableColumnType)
 

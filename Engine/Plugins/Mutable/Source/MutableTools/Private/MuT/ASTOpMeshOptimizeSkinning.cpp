@@ -13,7 +13,7 @@
 #include "HAL/PlatformMath.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpMeshOptimizeSkinning::ASTOpMeshOptimizeSkinning()
@@ -47,7 +47,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpMeshOptimizeSkinning> n = new ASTOpMeshOptimizeSkinning();
 		n->Source = MapChild(Source.child());
@@ -82,7 +82,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& Context) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& Context) const
 	{
 		return Context.MeshOptimizeSkinningSinker.Apply(this);
 	}
@@ -104,14 +104,14 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Apply(const ASTOpMeshOptimizeSkinning* InRoot)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Apply(const ASTOpMeshOptimizeSkinning* InRoot)
 	{
 		Root = InRoot;
 
 		OldToNew.Reset();
 
 		InitialSource = Root->Source.child();
-		mu::Ptr<ASTOp> NewSource = Visit(InitialSource, Root);
+		UE::Mutable::Private::Ptr<ASTOp> NewSource = Visit(InitialSource, Root);
 
 		// If there is any change, it is the new root.
 		if (NewSource != InitialSource)
@@ -123,7 +123,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMeshOptimizeSkinning* CurrentSinkOp)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Visit(const UE::Mutable::Private::Ptr<ASTOp>& at, const ASTOpMeshOptimizeSkinning* CurrentSinkOp)
 	{
 		if (!at)
 		{
@@ -140,13 +140,13 @@ namespace mu
 			return *Cached;
 		}
 
-		mu::Ptr<ASTOp> NewAt = at;
+		UE::Mutable::Private::Ptr<ASTOp> NewAt = at;
 		switch (at->GetOpType())
 		{
 
 		case EOpType::ME_APPLYLAYOUT:
 		{
-			Ptr<ASTOpMeshApplyLayout> NewOp = mu::Clone<ASTOpMeshApplyLayout>(at);
+			Ptr<ASTOpMeshApplyLayout> NewOp = UE::Mutable::Private::Clone<ASTOpMeshApplyLayout>(at);
 			NewOp->Mesh = Visit(NewOp->Mesh.child(), CurrentSinkOp);
 			NewAt = NewOp;
 			break;
@@ -154,7 +154,7 @@ namespace mu
 
 		case EOpType::ME_ADDMETADATA:
 		{
-			Ptr<ASTOpMeshAddMetadata> NewOp = mu::Clone<ASTOpMeshAddMetadata>(at);
+			Ptr<ASTOpMeshAddMetadata> NewOp = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(at);
 			NewOp->Source = Visit(NewOp->Source.child(), CurrentSinkOp);
 			NewAt = NewOp;
 			break;
@@ -162,7 +162,7 @@ namespace mu
 
 		case EOpType::ME_CONDITIONAL:
 		{
-			Ptr<ASTOpConditional> NewOp = mu::Clone<ASTOpConditional>(at);
+			Ptr<ASTOpConditional> NewOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 			NewOp->yes = Visit(NewOp->yes.child(), CurrentSinkOp);
 			NewOp->no = Visit(NewOp->no.child(), CurrentSinkOp);
 			NewAt = NewOp;
@@ -171,7 +171,7 @@ namespace mu
 
 		case EOpType::ME_SWITCH:
 		{
-			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
+			Ptr<ASTOpSwitch> NewOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 			NewOp->Default = Visit(NewOp->Default.child(), CurrentSinkOp);
 			for (ASTOpSwitch::FCase& c : NewOp->Cases)
 			{
@@ -185,7 +185,7 @@ namespace mu
 		default:
 			if (at != InitialSource)
 			{
-				mu::Ptr<ASTOpMeshOptimizeSkinning> NewOp = mu::Clone<ASTOpMeshOptimizeSkinning>(CurrentSinkOp);
+				UE::Mutable::Private::Ptr<ASTOpMeshOptimizeSkinning> NewOp = UE::Mutable::Private::Clone<ASTOpMeshOptimizeSkinning>(CurrentSinkOp);
 				NewOp->Source = at;
 				NewAt = NewOp;
 			}

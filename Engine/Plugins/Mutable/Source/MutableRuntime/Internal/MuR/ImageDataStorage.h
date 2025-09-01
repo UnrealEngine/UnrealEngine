@@ -13,7 +13,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	struct FImageMemoryCounter
 	{
@@ -22,12 +22,12 @@ namespace mu::MemoryCounters
 }
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	using FImageArray = TArray<uint8, FDefaultMemoryTrackingAllocator<MemoryCounters::FImageMemoryCounter>>;
 }
 
-namespace mu::FImageDataStorageInternal
+namespace UE::Mutable::Private::FImageDataStorageInternal
 {
 	inline int32 ComputeNumLODsForSize(FImageSize Size)
 	{
@@ -35,7 +35,7 @@ namespace mu::FImageDataStorageInternal
 	}
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 class FImageDataStorage
 {

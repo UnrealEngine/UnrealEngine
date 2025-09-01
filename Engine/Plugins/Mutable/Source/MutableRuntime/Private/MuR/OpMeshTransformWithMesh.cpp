@@ -10,7 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "PackedNormal.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 void MeshTransformWithMesh(FMesh* Result, const FMesh* SourceMesh, const FMesh* BoundingMesh, const FMatrix44f& Transform, bool& bOutSuccess)
 {
@@ -27,7 +27,7 @@ void MeshTransformWithMesh(FMesh* Result, const FMesh* SourceMesh, const FMesh* 
 	Result->CopyFrom(*SourceMesh);
 
 	// Classify which vertices in the SourceMesh are completely bounded by the BoundingMesh geometry.
-	// If no BoundingMesh is provided, this defaults to act exactly like mu::MeshTransform
+	// If no BoundingMesh is provided, this defaults to act exactly like UE::Mutable::Private::MeshTransform
 	TBitArray<> VertexInBoundaryMesh;  
 	if (BoundingMesh)
 	{

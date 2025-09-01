@@ -10,7 +10,7 @@
 
 #include "Math/IntVector.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	inline bool PointInBoundingBox(const FVector3f& Point, const FShape& SelectionShape)
 	{

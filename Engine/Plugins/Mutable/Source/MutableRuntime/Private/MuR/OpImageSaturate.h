@@ -8,7 +8,7 @@
 
 #include "Math/VectorRegister.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	template<bool bUseVectorImpl = false>

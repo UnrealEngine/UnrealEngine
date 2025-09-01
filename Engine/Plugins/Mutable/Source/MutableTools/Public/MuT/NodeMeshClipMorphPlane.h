@@ -11,7 +11,7 @@
 #define UE_API MUTABLETOOLS_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     //! This node applies a geometric transform represented by a 4x4 matrix to a mesh

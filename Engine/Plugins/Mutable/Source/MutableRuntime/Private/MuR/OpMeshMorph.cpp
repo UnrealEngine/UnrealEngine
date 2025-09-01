@@ -12,7 +12,7 @@
 #include "Animation/MorphTarget.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 
-void mu::MeshMorph(FMesh* Mesh, const FName& MorphName, const float Factor)
+void UE::Mutable::Private::MeshMorph(FMesh* Mesh, const FName& MorphName, const float Factor)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshMorph_Parameter);
 
@@ -212,7 +212,7 @@ void mu::MeshMorph(FMesh* Mesh, const FName& MorphName, const float Factor)
 	}
 }
 
-void mu::MeshMorph(FMesh* BaseMesh, const FMesh* MaxMesh, const float Factor)
+void UE::Mutable::Private::MeshMorph(FMesh* BaseMesh, const FMesh* MaxMesh, const float Factor)
 {
     MUTABLE_CPUPROFILER_SCOPE(MeshMorph_Compiled);
 

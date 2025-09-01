@@ -14,7 +14,7 @@
 #include "Misc/AssertionMacros.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	FNodeType NodeLayout::StaticType = FNodeType(Node::EType::Layout, Node::GetStaticType() );

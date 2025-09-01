@@ -9,7 +9,7 @@
 
 #include "MuR/ParallelExecutionUtils.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	inline void SetPoseAsReference(FMesh* InOutResult, const FMesh* PoseMesh)
 	{

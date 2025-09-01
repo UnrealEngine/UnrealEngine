@@ -11,7 +11,7 @@ struct FAssetData;
 struct FSoftObjectPtr;
 
 
-namespace MutablePrivate
+namespace UE::Mutable::Private
 {
 	CUSTOMIZABLEOBJECT_API UObject* LoadObject(const FAssetData& DataAsset);
 

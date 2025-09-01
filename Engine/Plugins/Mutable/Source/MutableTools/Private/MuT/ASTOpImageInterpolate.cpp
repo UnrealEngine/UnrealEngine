@@ -23,7 +23,7 @@
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpSwitch.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageInterpolate::ASTOpImageInterpolate()
@@ -70,9 +70,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageInterpolate::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageInterpolate::Clone(MapChildFuncRef MapChild) const
 	{
-		mu::Ptr<ASTOpImageInterpolate> n = new ASTOpImageInterpolate();
+		UE::Mutable::Private::Ptr<ASTOpImageInterpolate> n = new ASTOpImageInterpolate();
 		n->Factor = MapChild(Factor.child());
 		for (int32 i = 0; i < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++i)
 		{
@@ -164,9 +164,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageInterpolate::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageInterpolate::GetImageSizeExpression() const
 	{
-		mu::Ptr<ImageSizeExpression> pRes;
+		UE::Mutable::Private::Ptr<ImageSizeExpression> pRes;
 
 		if (Targets[0].child())
 		{

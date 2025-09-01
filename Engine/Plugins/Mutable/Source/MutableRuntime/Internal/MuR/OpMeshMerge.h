@@ -13,7 +13,7 @@
 
 #include "UObject/StrongObjectPtr.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	struct FMeshMergeScratchMeshes

@@ -24,7 +24,7 @@ class USkeletalMesh;
 class UMaterialInterface;
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRomDataRuntime);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRomDataCompile);
@@ -146,7 +146,7 @@ namespace mu
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		mu::FProgram& Program = p->m_pD->Program;
+		UE::Mutable::Private::FProgram& Program = p->m_pD->Program;
 
 		FOutputMemoryStream MemStream(16 * 1024 * 1024);
 

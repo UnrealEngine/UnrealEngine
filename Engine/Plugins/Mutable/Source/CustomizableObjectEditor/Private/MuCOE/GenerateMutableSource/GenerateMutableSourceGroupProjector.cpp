@@ -35,7 +35,7 @@ class UPoseAsset;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const int32 ImageIndex, mu::NodeMeshPtr MeshNode, FMutableGraphGenerationContext& GenerationContext,
+UE::Mutable::Private::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const int32 ImageIndex, UE::Mutable::Private::NodeMeshPtr MeshNode, FMutableGraphGenerationContext& GenerationContext,
 	UCustomizableObjectNodeMaterialBase* TypedNodeMat, UCustomizableObjectNodeModifierExtendMeshSection* TypedNodeExt, bool& bShareProjectionTexturesBetweenLODs, bool& bIsGroupProjectorImage,
 	UTexture2D*& GroupProjectionReferenceTexture)
 {
@@ -43,10 +43,10 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 
 	if (!MeshNode.get())
 	{
-		return mu::NodeImagePtr();
+		return UE::Mutable::Private::NodeImagePtr();
 	}
 
-	TArray<mu::Ptr<mu::NodeImageProject>> ImageNodes;
+	TArray<UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageProject>> ImageNodes;
 	TArray<FGroupProjectorTempData> ImageNodes_ProjectorTempData;
 
 	int32 TextureSize = 512;
@@ -127,23 +127,23 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 					continue;
 				}
 				
-				mu::Ptr<mu::NodeImageProject> ImageNode = new mu::NodeImageProject();
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageProject> ImageNode = new UE::Mutable::Private::NodeImageProject();
 				bIsGroupProjectorImage = true;
 				ImageNode->Layout = ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->UVLayout;
 
 				{
-					mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant;
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarConstant> ScalarNode = new UE::Mutable::Private::NodeScalarConstant;
 					ScalarNode->Value = 120.f;
 					ImageNode->AngleFadeStart = ScalarNode;
 				}
 
 				{
-					mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant;
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarConstant> ScalarNode = new UE::Mutable::Private::NodeScalarConstant;
 					ScalarNode->Value = 150.f;
 					ImageNode->AngleFadeEnd = ScalarNode;
 				}
 
-				mu::Ptr<mu::NodeMeshSwitch> MeshSwitchNode = new mu::NodeMeshSwitch;
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSwitch> MeshSwitchNode = new UE::Mutable::Private::NodeMeshSwitch;
 				MeshSwitchNode->Parameter = ProjectorTempData.PoseOptionsParameter;
 				MeshSwitchNode->Options.SetNum(ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->OptionPoses.Num() + 1);
 				MeshSwitchNode->Options[0] = MeshNode;
@@ -152,7 +152,7 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 				{
 					if (ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->OptionPoses[SelectorIndex].OptionPose)
 					{
-						mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = CreateNodeMeshApplyPose(GenerationContext, MeshNode,
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> NodeMeshApplyPose = CreateNodeMeshApplyPose(GenerationContext, MeshNode,
 							ProjectorTempData.PoseBoneDataArray[SelectorIndex].ArrayBoneName, ProjectorTempData.PoseBoneDataArray[SelectorIndex].ArrayTransform);
 
 						if (!NodeMeshApplyPose)
@@ -184,27 +184,27 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 	
 	if (ImageNodes.Num() == 0)
 	{
-		return mu::NodeImagePtr();
+		return UE::Mutable::Private::NodeImagePtr();
 	}
 	
-	mu::Ptr<mu::NodeColourConstant> ZeroColorNode = new mu::NodeColourConstant();
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourConstant> ZeroColorNode = new UE::Mutable::Private::NodeColourConstant();
 	ZeroColorNode->Value = FVector4f(0.f, 0.f, 0.f, 1.0f);
 
-	mu::Ptr<mu::NodeImagePlainColour> ZeroPlainColourNode = new mu::NodeImagePlainColour;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColour> ZeroPlainColourNode = new UE::Mutable::Private::NodeImagePlainColour;
 	ZeroPlainColourNode->SizeX = TextureSize;
 	ZeroPlainColourNode->SizeY = TextureSize;
 	ZeroPlainColourNode->Colour = ZeroColorNode;
 
-	mu::Ptr<mu::NodeImageSwizzle> ZeroChannelNode = new mu::NodeImageSwizzle;
-	ZeroChannelNode->SetFormat( mu::EImageFormat::L_UByte );
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> ZeroChannelNode = new UE::Mutable::Private::NodeImageSwizzle;
+	ZeroChannelNode->SetFormat( UE::Mutable::Private::EImageFormat::L_UByte );
 	ZeroChannelNode->Sources[0] = ZeroPlainColourNode;
 	ZeroChannelNode->SourceChannels[0] = 2; // Just take a zeroed channel for the base alpha
 
-	mu::Ptr<mu::NodeScalarConstant> OneConstantNode = new mu::NodeScalarConstant;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarConstant> OneConstantNode = new UE::Mutable::Private::NodeScalarConstant;
 	OneConstantNode->Value = 1.f;
 
-	mu::NodeImagePtr ResultAlpha = ZeroChannelNode;
-	mu::NodeImagePtr ResultImage = ZeroPlainColourNode;
+	UE::Mutable::Private::NodeImagePtr ResultAlpha = ZeroChannelNode;
+	UE::Mutable::Private::NodeImagePtr ResultImage = ZeroPlainColourNode;
 
 	for (int32 i = 0; i < ImageNodes.Num(); ++i)
 	{
@@ -221,69 +221,69 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 			{
 				TextureSize = NewTextureSize;
 
-				ZeroPlainColourNode = new mu::NodeImagePlainColour;
+				ZeroPlainColourNode = new UE::Mutable::Private::NodeImagePlainColour;
 				ZeroPlainColourNode->SizeX = TextureSize;
 				ZeroPlainColourNode->SizeY = TextureSize;
 				ZeroPlainColourNode->Colour = ZeroColorNode;
 			}
 		}
 
-		mu::Ptr<mu::NodeImageSwizzle> ImageNodesAlphaChannelNode = new mu::NodeImageSwizzle;
-		ImageNodesAlphaChannelNode->SetFormat( mu::EImageFormat::L_UByte );
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> ImageNodesAlphaChannelNode = new UE::Mutable::Private::NodeImageSwizzle;
+		ImageNodesAlphaChannelNode->SetFormat( UE::Mutable::Private::EImageFormat::L_UByte );
 		ImageNodesAlphaChannelNode->Sources[0] = ImageNodes[i];
 		ImageNodesAlphaChannelNode->SourceChannels[0] = 3;
 
-		mu::Ptr<mu::NodeColourFromScalars> ColourFromScalars = new mu::NodeColourFromScalars;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourFromScalars> ColourFromScalars = new UE::Mutable::Private::NodeColourFromScalars;
 		ColourFromScalars->X = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
 		ColourFromScalars->Y = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
 		ColourFromScalars->Z = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
 		ColourFromScalars->W = OneConstantNode;
 
-		mu::Ptr<mu::NodeImageLayerColour> OpacityMultiLayerNode = new mu::NodeImageLayerColour;
-		OpacityMultiLayerNode->Type = mu::EBlendType::BT_MULTIPLY;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageLayerColour> OpacityMultiLayerNode = new UE::Mutable::Private::NodeImageLayerColour;
+		OpacityMultiLayerNode->Type = UE::Mutable::Private::EBlendType::BT_MULTIPLY;
 		OpacityMultiLayerNode->Colour = ColourFromScalars;
 		OpacityMultiLayerNode->Base = ImageNodesAlphaChannelNode;
 		//OpacityMultiLayerNode->SetMask(OneChannelNode); // No mask needed
 
-		mu::Ptr<mu::NodeImageSwizzle> MultiplySwizzleNode = new mu::NodeImageSwizzle;
-		MultiplySwizzleNode->SetFormat( mu::EImageFormat::L_UByte );
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> MultiplySwizzleNode = new UE::Mutable::Private::NodeImageSwizzle;
+		MultiplySwizzleNode->SetFormat( UE::Mutable::Private::EImageFormat::L_UByte );
 		MultiplySwizzleNode->Sources[0] = OpacityMultiLayerNode;
 		MultiplySwizzleNode->SourceChannels[0] = 0;
 
-		mu::Ptr<mu::NodeImageMultiLayer> BaseAlphaMultiLayerNode = new mu::NodeImageMultiLayer;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageMultiLayer> BaseAlphaMultiLayerNode = new UE::Mutable::Private::NodeImageMultiLayer;
 		BaseAlphaMultiLayerNode->Range = ImageNodes_ProjectorTempData[i].NodeRange;
-		BaseAlphaMultiLayerNode->Type = mu::EBlendType::BT_LIGHTEN;
+		BaseAlphaMultiLayerNode->Type = UE::Mutable::Private::EBlendType::BT_LIGHTEN;
 		BaseAlphaMultiLayerNode->Base = ResultAlpha;
 		BaseAlphaMultiLayerNode->Blended = MultiplySwizzleNode;
 		//BaseAlphaMultiLayerNode->SetMask(MultiplySwizzleNode); // No mask needed
 		ResultAlpha = BaseAlphaMultiLayerNode;
 
-		mu::Ptr<mu::NodeImageMultiLayer> BaseMultiLayerNode = new mu::NodeImageMultiLayer;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageMultiLayer> BaseMultiLayerNode = new UE::Mutable::Private::NodeImageMultiLayer;
 		BaseMultiLayerNode->Range = ImageNodes_ProjectorTempData[i].NodeRange;
-		BaseMultiLayerNode->Type = mu::EBlendType::BT_BLEND;
+		BaseMultiLayerNode->Type = UE::Mutable::Private::EBlendType::BT_BLEND;
 		BaseMultiLayerNode->Base = ResultImage;
 		BaseMultiLayerNode->Blended = ImageNodes[i];
 		BaseMultiLayerNode->Mask = MultiplySwizzleNode;
 		ResultImage = BaseMultiLayerNode;
 	}
 
-	mu::Ptr<mu::NodeImageSwizzle> SwizzleNodeR = new mu::NodeImageSwizzle;
-	SwizzleNodeR->SetFormat(mu::EImageFormat::L_UByte);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> SwizzleNodeR = new UE::Mutable::Private::NodeImageSwizzle;
+	SwizzleNodeR->SetFormat(UE::Mutable::Private::EImageFormat::L_UByte);
 	SwizzleNodeR->Sources[0] = ResultImage;
 	SwizzleNodeR->SourceChannels[0] = 0;
 
-	mu::Ptr<mu::NodeImageSwizzle> SwizzleNodeG = new mu::NodeImageSwizzle;
-	SwizzleNodeG->SetFormat(mu::EImageFormat::L_UByte);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> SwizzleNodeG = new UE::Mutable::Private::NodeImageSwizzle;
+	SwizzleNodeG->SetFormat(UE::Mutable::Private::EImageFormat::L_UByte);
 	SwizzleNodeG->Sources[0] = ResultImage;
 	SwizzleNodeG->SourceChannels[0] = 1;
 
-	mu::Ptr<mu::NodeImageSwizzle> SwizzleNodeB = new mu::NodeImageSwizzle;
-	SwizzleNodeB->SetFormat(mu::EImageFormat::L_UByte);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> SwizzleNodeB = new UE::Mutable::Private::NodeImageSwizzle;
+	SwizzleNodeB->SetFormat(UE::Mutable::Private::EImageFormat::L_UByte);
 	SwizzleNodeB->Sources[0] = ResultImage;
 	SwizzleNodeB->SourceChannels[0] = 2;
 
-	mu::Ptr<mu::NodeImageSwizzle> FinalSwizzleNode = new mu::NodeImageSwizzle;
-	FinalSwizzleNode->SetFormat(mu::EImageFormat::RGBA_UByte);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> FinalSwizzleNode = new UE::Mutable::Private::NodeImageSwizzle;
+	FinalSwizzleNode->SetFormat(UE::Mutable::Private::EImageFormat::RGBA_UByte);
 	FinalSwizzleNode->Sources[0] = SwizzleNodeR;
 	FinalSwizzleNode->SourceChannels[0] = 0;
 	FinalSwizzleNode->Sources[1] = SwizzleNodeG;
@@ -312,8 +312,8 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 	
 	const FCompilationOptions& CompilationOptions = GenerationContext.CompilationContext->Options;
 
-	// The static cast works here because it's already known to be a mu::NodeProjectorParameter* because of the UE5 Cast in the previous line
-	GroupProjectorTempData.NodeProjectorParameterPtr = static_cast<mu::NodeProjectorParameter*>(GenerateMutableSourceProjector(&ProjParamNode->OutputPin(), GenerationContext).get());
+	// The static cast works here because it's already known to be a UE::Mutable::Private::NodeProjectorParameter* because of the UE5 Cast in the previous line
+	GroupProjectorTempData.NodeProjectorParameterPtr = static_cast<UE::Mutable::Private::NodeProjectorParameter*>(GenerateMutableSourceProjector(&ProjParamNode->OutputPin(), GenerationContext).get());
 
 	if (GroupProjectorTempData.NodeProjectorParameterPtr)
 	{
@@ -341,14 +341,14 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 
 		GroupProjectorTempData.CustomizableObjectNodeGroupProjectorParameter = ProjParamNode;
 
-		mu::Ptr<mu::NodeScalarParameter> NodeScalarParam;
-		if (mu::Ptr<mu::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(NumLayersParamUid.ToString()))
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> NodeScalarParam;
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(NumLayersParamUid.ToString()))
 		{
 			NodeScalarParam = *FindResult;
 		}
 		else
 		{
-			NodeScalarParam = new mu::NodeScalarParameter;
+			NodeScalarParam = new UE::Mutable::Private::NodeScalarParameter;
 			FString NodeScalarParamName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + NUM_LAYERS_PARAMETER_POSTFIX;
 			NodeScalarParam->Name = NodeScalarParamName;
 			NodeScalarParam->UID = NumLayersParamUid.ToString();
@@ -360,20 +360,20 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			GenerationContext.GeneratedScalarParameters.Add(NumLayersParamUid.ToString(), NodeScalarParam);
 		}
 
-		mu::Ptr<mu::NodeRangeFromScalar> NodeRangeFromScalar = new mu::NodeRangeFromScalar;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeRangeFromScalar> NodeRangeFromScalar = new UE::Mutable::Private::NodeRangeFromScalar;
 		NodeRangeFromScalar->Size = NodeScalarParam;
 		GroupProjectorTempData.NodeRange = NodeRangeFromScalar;
 		GroupProjectorTempData.NodeProjectorParameterPtr->SetRangeCount(1);
 		GroupProjectorTempData.NodeProjectorParameterPtr->SetRange(0, NodeRangeFromScalar);
 		
-		mu::Ptr<mu::NodeScalarEnumParameter> PoseEnumParameterNode;
-		if (mu::Ptr<mu::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedPoseParamUid.ToString()))
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> PoseEnumParameterNode;
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedPoseParamUid.ToString()))
 		{
 			PoseEnumParameterNode = *FindResult;
 		}
 		else
 		{
-			PoseEnumParameterNode = new mu::NodeScalarEnumParameter;
+			PoseEnumParameterNode = new UE::Mutable::Private::NodeScalarEnumParameter;
 			FString PoseNodeEnumParamName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + POSE_PARAMETER_POSTFIX;
 			PoseEnumParameterNode->Name = PoseNodeEnumParamName;
 			PoseEnumParameterNode->UID = SelectedPoseParamUid.ToString();
@@ -387,14 +387,14 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		FMutableParameterData(ProjParamNode->ParamUIMetadata, EMutableParameterType::Int));
 		}
 		
-		mu::Ptr<mu::NodeScalarParameter> OpacityParameterNode;
-		if (mu::Ptr<mu::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(OpacityParamUid.ToString()))
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> OpacityParameterNode;
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(OpacityParamUid.ToString()))
 		{
 			OpacityParameterNode = *FindResult;
 		}
 		else
 		{
-			OpacityParameterNode = new mu::NodeScalarParameter;
+			OpacityParameterNode = new UE::Mutable::Private::NodeScalarParameter;
 			FString OpacityParameterNodeName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + OPACITY_PARAMETER_POSTFIX;
 			OpacityParameterNode->Name = OpacityParameterNodeName;
 			OpacityParameterNode->UID = OpacityParamUid.ToString();
@@ -450,14 +450,14 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 				GroupProjectorTempData.PoseBoneDataArray[PoseIndex].ArrayBoneName, GroupProjectorTempData.PoseBoneDataArray[PoseIndex].ArrayTransform);
 		}
 	
-		mu::Ptr<mu::NodeScalarEnumParameter> EnumParameterNode;
-		if (mu::Ptr<mu::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedImageParamUid.ToString()))
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> EnumParameterNode;
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedImageParamUid.ToString()))
 		{
 			EnumParameterNode = *FindResult;
 		}
 		else
 		{
-			EnumParameterNode = new mu::NodeScalarEnumParameter;
+			EnumParameterNode = new UE::Mutable::Private::NodeScalarEnumParameter;
 
 			FString NodeEnumParamName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + IMAGE_PARAMETER_POSTFIX;
 			EnumParameterNode->Name = NodeEnumParamName;
@@ -490,7 +490,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			GenerationContext.ParameterUIDataMap.Add(NodeEnumParamName, ParameterUIData);
 		}
 
-		mu::Ptr<mu::NodeImageSwitch> SwitchNode = new mu::NodeImageSwitch;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwitch> SwitchNode = new UE::Mutable::Private::NodeImageSwitch;
 		SwitchNode->Parameter = EnumParameterNode;
 		SwitchNode->Options.SetNum(ArrayOptionTexture.Num());
 
@@ -498,9 +498,9 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		{
 			if (const TObjectPtr<UTexture2D>& Texture = ArrayOptionTexture[SelectorIndex].OptionTexture)
 			{
-				TSharedPtr<mu::FImage> ImageConstant = GenerateImageConstant(ArrayOptionTexture[SelectorIndex].OptionTexture, GenerationContext, false);
+				TSharedPtr<UE::Mutable::Private::FImage> ImageConstant = GenerateImageConstant(ArrayOptionTexture[SelectorIndex].OptionTexture, GenerationContext, false);
 
-				mu::Ptr<mu::NodeImageConstant> ImageNode = new mu::NodeImageConstant();
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
 				ImageNode->SetValue(ImageConstant);
 
 				const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture, ProjParamNode->ReferenceTexture);

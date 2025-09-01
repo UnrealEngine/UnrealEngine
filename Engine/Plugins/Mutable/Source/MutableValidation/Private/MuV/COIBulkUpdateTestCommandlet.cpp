@@ -66,7 +66,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	TMap<UCustomizableObject*, TArray<TStrongObjectPtr<UCustomizableObjectInstance>>>  MutableResources;
 	for (const FAssetData& Data : FoundAssetData)
 	{
-		UObject* LoadedAsset =  MutablePrivate::LoadObject(Data);
+		UObject* LoadedAsset =  UE::Mutable::Private::LoadObject(Data);
 		check (LoadedAsset);
 		UCustomizableObjectInstance* LoadedInstance =  Cast<UCustomizableObjectInstance>(LoadedAsset);
 		check (LoadedInstance)

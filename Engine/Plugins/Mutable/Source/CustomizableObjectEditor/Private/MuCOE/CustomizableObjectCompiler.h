@@ -26,14 +26,14 @@ class UCustomizableObjectNode;
 class UModelResources;
 struct FMutableGraphGenerationContext;
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class NodeObject;
 	class Node;
 }
 
 
-mu::Ptr<mu::NodeObject> GenerateMutableRoot(const UCustomizableObject* Object, FMutableGraphGenerationContext& GenerationContext);
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(const UCustomizableObject* Object, FMutableGraphGenerationContext& GenerationContext);
 
 
 class FCustomizableObjectCompiler : public TSharedFromThis<FCustomizableObjectCompiler>, public FTickableEditorObject, public FTickableCookObject, public FTickableGameObject, public FGCObject
@@ -53,7 +53,7 @@ public:
 	virtual void TickCook(float DeltaTime, bool bCookCompete) override;
 	
 	/** Generate the Mutable Graph from the Unreal Graph. */
-	mu::Ptr<mu::Node> Export(UCustomizableObject* Object, const FCompilationOptions& Options, 
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> Export(UCustomizableObject* Object, const FCompilationOptions& Options, 
 		TArray<TSoftObjectPtr<const UTexture>>& OutRuntimeReferencedTextures, 
 		TArray<FMutableSourceTextureData>& OutCompilerReferencedTextures,
 		TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& OutRuntimeReferencedMeshes,
@@ -162,7 +162,7 @@ private:
 	TArray<TObjectPtr<UObject>> ArrayGCProtect;
 
 	/** Cached Platform Data. */
-	TSharedPtr<MutablePrivate::FMutableCachedPlatformData> PlatformData;
+	TSharedPtr<UE::Mutable::Private::FMutableCachedPlatformData> PlatformData;
 
 	// Protected from GC with FCustomizableObjectCompiler::AddReferencedObjects
 	TObjectPtr<UCustomizableObject> CurrentObject = nullptr;

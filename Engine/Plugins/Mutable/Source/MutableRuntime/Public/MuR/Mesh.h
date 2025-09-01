@@ -27,7 +27,7 @@
 class FString;
 class USkeletalMesh;
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	// Forward references

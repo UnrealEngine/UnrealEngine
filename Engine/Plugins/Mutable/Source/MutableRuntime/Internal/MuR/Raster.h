@@ -6,7 +6,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Templates/Function.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	template<int NUM_INTERPOLATORS>

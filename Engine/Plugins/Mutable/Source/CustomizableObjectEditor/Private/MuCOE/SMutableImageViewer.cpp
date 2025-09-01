@@ -267,16 +267,16 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 		{
 			// If the image format is not supported in the editor platform (for instance, it is a mobile-specific format)
 			// convert the mutable image to a generic format so that it can be previewed.
-			TSharedPtr<const mu::FImage> ImageToConvert = MutableImage;
+			TSharedPtr<const UE::Mutable::Private::FImage> ImageToConvert = MutableImage;
 
 			// \TODO: This test is a bit weak
-			if (MutableImage->GetFormat() >= mu::EImageFormat::ASTC_4x4_RGB_LDR
+			if (MutableImage->GetFormat() >= UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR
 				&&
-				MutableImage->GetFormat() <= mu::EImageFormat::ASTC_10x10_RG_LDR)
+				MutableImage->GetFormat() <= UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR)
 			{
-				mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
+				UE::Mutable::Private::FImageOperator ImOp = UE::Mutable::Private::FImageOperator::GetDefault(UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc());
 				int32 Quality = 4;
-				ImageToConvert = ImOp.ImagePixelFormat(Quality, MutableImage.Get(), mu::GetUncompressedFormat(MutableImage->GetFormat()) );
+				ImageToConvert = ImOp.ImagePixelFormat(Quality, MutableImage.Get(), UE::Mutable::Private::GetUncompressedFormat(MutableImage->GetFormat()) );
 			}
 
 			// Should we extract a single channel?
@@ -305,7 +305,7 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 }
 
 
-void SMutableImageViewer::SetImage(const TSharedPtr<const mu::FImage>& InMutableImage, int32 CurrentLOD)
+void SMutableImageViewer::SetImage(const TSharedPtr<const UE::Mutable::Private::FImage>& InMutableImage, int32 CurrentLOD)
 {
 	MutableImage = InMutableImage;
 	CurrentVisibleLOD = CurrentLOD;
@@ -330,9 +330,9 @@ FText SMutableImageViewer::GetImageDescriptionLabel() const
 		return FText::FromString(TEXT("No image."));
 	}
 
-	mu::EImageFormat Format = MutableImage->GetFormat();
+	UE::Mutable::Private::EImageFormat Format = MutableImage->GetFormat();
 	FString Label = FString::Printf(TEXT("%s - %d x %d - %d LODs"), 
-		StringCast<TCHAR>(mu::TypeInfo::s_imageFormatName[(size_t)Format]).Get(),
+		StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[(size_t)Format]).Get(),
 		MutableImage->GetSizeX(), 
 		MutableImage->GetSizeY(),
 		MutableImage->GetLODCount() );

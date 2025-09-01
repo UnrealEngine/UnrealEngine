@@ -26,7 +26,7 @@ public:
 	virtual bool IsExperimental() const override;
 	
 	/** ICustomizableObjectExtensionNode interface */
-	virtual mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const override;
+	virtual UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const override;
 
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FGroomPinData GroomData;

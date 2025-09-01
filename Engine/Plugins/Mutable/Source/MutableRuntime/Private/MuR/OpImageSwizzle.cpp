@@ -4,7 +4,7 @@
 #include "MuR/Operations.h"
 #include "MuR/ParallelExecutionUtils.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	void ImageSwizzle(FImage* Result, const TSharedPtr<const FImage> Sources[], const uint8 Channels[])
 	{
@@ -218,7 +218,7 @@ namespace mu
 
 		TSharedPtr<FImage> Dest = CreateImage(ResultSize.X, ResultSize.Y, ResultNumLODs, Format, EInitializationType::Black);
 
-		mu::ImageSwizzle(Dest.Get(), Sources, Channels);
+		UE::Mutable::Private::ImageSwizzle(Dest.Get(), Sources, Channels);
 
 		return Dest;
 	}

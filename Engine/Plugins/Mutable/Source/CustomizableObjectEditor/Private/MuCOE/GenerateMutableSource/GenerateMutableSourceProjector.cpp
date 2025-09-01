@@ -11,7 +11,7 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
@@ -23,20 +23,20 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceProjector), *Pin, *Node, GenerationContext, true);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
-		return static_cast<mu::NodeProjector*>(Generated->Node.get());
+		return static_cast<UE::Mutable::Private::NodeProjector*>(Generated->Node.get());
 	}
 
-	mu::Ptr<mu::NodeProjector> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjector> Result;
 	
 	if (const UCustomizableObjectNodeProjectorConstant* TypedNodeConst = Cast<UCustomizableObjectNodeProjectorConstant>(Node))
 	{
-		mu::Ptr<mu::NodeProjectorConstant> ProjectorNode = new mu::NodeProjectorConstant();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjectorConstant> ProjectorNode = new UE::Mutable::Private::NodeProjectorConstant();
 		Result = ProjectorNode;
 
-		const mu::EProjectorType ProjectorType = ProjectorUtils::GetEquivalentProjectorType(TypedNodeConst->Value.ProjectionType);
+		const UE::Mutable::Private::EProjectorType ProjectorType = ProjectorUtils::GetEquivalentProjectorType(TypedNodeConst->Value.ProjectionType);
 		switch (ProjectorType) 
 		{ 
-			case mu::EProjectorType::Planar:
+			case UE::Mutable::Private::EProjectorType::Planar:
 				ProjectorNode->SetValue(
 					ProjectorType,
 					TypedNodeConst->Value.Position,
@@ -46,7 +46,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 					TypedNodeConst->Value.Angle);
 				break;
 			
-			case mu::EProjectorType::Cylindrical:
+			case UE::Mutable::Private::EProjectorType::Cylindrical:
 				{
 					// Apply strange swizzle for scales
 					// TODO: try to avoid this
@@ -62,7 +62,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 				}
 				break;
 			
-			case mu::EProjectorType::Wrapping:
+			case UE::Mutable::Private::EProjectorType::Wrapping:
 				ProjectorNode->SetValue(
 					ProjectorType,
 					TypedNodeConst->Value.Position,
@@ -72,7 +72,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 					TypedNodeConst->Value.Angle);
 				break;
 			
-			case mu::EProjectorType::Count: 
+			case UE::Mutable::Private::EProjectorType::Count: 
 			default:
 				checkNoEntry();
 		}
@@ -80,7 +80,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 
 	else if (const UCustomizableObjectNodeProjectorParameter* TypedNodeParam = Cast<UCustomizableObjectNodeProjectorParameter>(Node))
 	{
-		mu::Ptr<mu::NodeProjectorParameter> ProjectorNode = new mu::NodeProjectorParameter();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjectorParameter> ProjectorNode = new UE::Mutable::Private::NodeProjectorParameter();
 		Result = ProjectorNode;
 
 		ProjectorNode->SetName(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack));
@@ -89,7 +89,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 		{
 		case 0:
 			ProjectorNode->SetDefaultValue(
-				mu::EProjectorType::Planar,
+				UE::Mutable::Private::EProjectorType::Planar,
 				TypedNodeParam->DefaultValue.Position,
 				TypedNodeParam->DefaultValue.Direction,
 				TypedNodeParam->DefaultValue.Up,
@@ -104,7 +104,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 			float Radius = FMath::Abs(TypedNodeParam->DefaultValue.Scale[0] / 2.0f);
 			float Height = TypedNodeParam->DefaultValue.Scale[2];
 			ProjectorNode->SetDefaultValue(
-				mu::EProjectorType::Cylindrical,
+				UE::Mutable::Private::EProjectorType::Cylindrical,
 				TypedNodeParam->DefaultValue.Position,
 				-TypedNodeParam->DefaultValue.Direction,
 				-TypedNodeParam->DefaultValue.Up,
@@ -115,7 +115,7 @@ mu::Ptr<mu::NodeProjector> GenerateMutableSourceProjector(const UEdGraphPin* Pin
 
 		case 2:
 			ProjectorNode->SetDefaultValue(
-				mu::EProjectorType::Wrapping,
+				UE::Mutable::Private::EProjectorType::Wrapping,
 				TypedNodeParam->DefaultValue.Position,
 				TypedNodeParam->DefaultValue.Direction,
 				TypedNodeParam->DefaultValue.Up,

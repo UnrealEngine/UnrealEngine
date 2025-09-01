@@ -9,7 +9,7 @@
 #include "MuR/Raster.h"
 #include "MuR/ConvertData.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	class WhitePixelProcessor

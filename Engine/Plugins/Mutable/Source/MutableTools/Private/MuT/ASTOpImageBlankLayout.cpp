@@ -15,7 +15,7 @@
 #include "MuT/ASTOpImageRasterMesh.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageBlankLayout::ASTOpImageBlankLayout()

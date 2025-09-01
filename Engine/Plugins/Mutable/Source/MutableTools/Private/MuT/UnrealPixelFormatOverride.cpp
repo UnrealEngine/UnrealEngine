@@ -18,36 +18,36 @@
 
 static ITextureFormatManagerModule* STextureFormatManager = nullptr;
 
-static FName SPrefixedMutableTextureFormatNameTable[(uint32)mu::EImageFormat::Count];
+static FName SPrefixedMutableTextureFormatNameTable[(uint32)UE::Mutable::Private::EImageFormat::Count];
 static bool SbPrefixedMutableTextureFormatNameTableInitialized = false;
 
 namespace
 {
 
-FName GetMutableFormatTextureFormatName(mu::EImageFormat MutableFormat)
+FName GetMutableFormatTextureFormatName(UE::Mutable::Private::EImageFormat MutableFormat)
 {
 	switch (MutableFormat)
 	{
-		case mu::EImageFormat::BC1                 : return FName(TEXT("DXT1"));
-		case mu::EImageFormat::BC2                 : return FName(TEXT("DXT3"));
-		case mu::EImageFormat::BC3                 : return FName(TEXT("DXT5"));
-		case mu::EImageFormat::BC4                 : return FName(TEXT("BC4"));
-		case mu::EImageFormat::BC5                 : return FName(TEXT("BC5"));
-		case mu::EImageFormat::ASTC_4x4_RGB_LDR    : return FName(TEXT("ASTC_RGBA_HQ"));
-    	case mu::EImageFormat::ASTC_4x4_RGBA_LDR   : return FName(TEXT("ASTC_RGBA_HQ"));
-    	case mu::EImageFormat::ASTC_4x4_RG_LDR     : return FName(TEXT("ASTC_RGB"));
-    	case mu::EImageFormat::ASTC_8x8_RGB_LDR    : return FName(TEXT("ASTC_RGBA"));   
-    	case mu::EImageFormat::ASTC_8x8_RGBA_LDR   : return FName(TEXT("ASTC_RGBA"));  
-    	case mu::EImageFormat::ASTC_8x8_RG_LDR     : return FName(TEXT("ASTC_NormalLA"));
-    	case mu::EImageFormat::ASTC_12x12_RGB_LDR  : return FName(TEXT("ASTC_RGBA"));
-    	case mu::EImageFormat::ASTC_12x12_RGBA_LDR : return FName(TEXT("ASTC_RGBA"));	 
-    	case mu::EImageFormat::ASTC_12x12_RG_LDR   : return FName(TEXT("ASTC_NormalRG"));
-    	case mu::EImageFormat::ASTC_6x6_RGB_LDR    : return FName(TEXT("ASTC_RGBA"));
-    	case mu::EImageFormat::ASTC_6x6_RGBA_LDR   : return FName(TEXT("ASTC_RGBA"));   
-    	case mu::EImageFormat::ASTC_6x6_RG_LDR     : return FName(TEXT("ASTC_NormalRG"));
-    	case mu::EImageFormat::ASTC_10x10_RGB_LDR  : return FName(TEXT("ASTC_RGBA"));
-    	case mu::EImageFormat::ASTC_10x10_RGBA_LDR : return FName(TEXT("ASTC_RGBA"));  
-    	case mu::EImageFormat::ASTC_10x10_RG_LDR   : return FName(TEXT("ASTC_NormalRG"));
+		case UE::Mutable::Private::EImageFormat::BC1                 : return FName(TEXT("DXT1"));
+		case UE::Mutable::Private::EImageFormat::BC2                 : return FName(TEXT("DXT3"));
+		case UE::Mutable::Private::EImageFormat::BC3                 : return FName(TEXT("DXT5"));
+		case UE::Mutable::Private::EImageFormat::BC4                 : return FName(TEXT("BC4"));
+		case UE::Mutable::Private::EImageFormat::BC5                 : return FName(TEXT("BC5"));
+		case UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR    : return FName(TEXT("ASTC_RGBA_HQ"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR   : return FName(TEXT("ASTC_RGBA_HQ"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR     : return FName(TEXT("ASTC_RGB"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RGB_LDR    : return FName(TEXT("ASTC_RGBA"));   
+    	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RGBA_LDR   : return FName(TEXT("ASTC_RGBA"));  
+    	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RG_LDR     : return FName(TEXT("ASTC_NormalLA"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RGB_LDR  : return FName(TEXT("ASTC_RGBA"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RGBA_LDR : return FName(TEXT("ASTC_RGBA"));	 
+    	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RG_LDR   : return FName(TEXT("ASTC_NormalRG"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RGB_LDR    : return FName(TEXT("ASTC_RGBA"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RGBA_LDR   : return FName(TEXT("ASTC_RGBA"));   
+    	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RG_LDR     : return FName(TEXT("ASTC_NormalRG"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RGB_LDR  : return FName(TEXT("ASTC_RGBA"));
+    	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RGBA_LDR : return FName(TEXT("ASTC_RGBA"));  
+    	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR   : return FName(TEXT("ASTC_NormalRG"));
 
 		default: return NAME_None;
 	}
@@ -70,9 +70,9 @@ void PrepareUnrealCompression()
 		const ITargetPlatformSettings* TargetPlatformSettings = GetTargetPlatformManagerRef().GetRunningTargetPlatform()->GetTargetPlatformSettings();
 		check(TargetPlatformSettings);
 
-		for (uint32 FormatEnumIndex = 0; FormatEnumIndex < (uint32)mu::EImageFormat::Count; ++FormatEnumIndex)
+		for (uint32 FormatEnumIndex = 0; FormatEnumIndex < (uint32)UE::Mutable::Private::EImageFormat::Count; ++FormatEnumIndex)
 		{
-			FName TextureFormatName = GetMutableFormatTextureFormatName(mu::EImageFormat(FormatEnumIndex));
+			FName TextureFormatName = GetMutableFormatTextureFormatName(UE::Mutable::Private::EImageFormat(FormatEnumIndex));
 			SPrefixedMutableTextureFormatNameTable[FormatEnumIndex] = TextureFormatName;
 				
 			// Based on ConditionalGetPrefixedFormat in Texture.cpp
@@ -109,7 +109,7 @@ void PrepareUnrealCompression()
 	}
 }
 
-void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& bOutHasAlpha, mu::EImageFormat Format)
+void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& bOutHasAlpha, UE::Mutable::Private::EImageFormat Format)
 {
 	Settings.MipGenSettings = TMGS_NoMipmaps;
 
@@ -119,81 +119,81 @@ void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& b
 
 	switch (Format)
 	{
-	case mu::EImageFormat::ASTC_4x4_RGBA_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR:
 		Settings.CompressionQuality = 4; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = true;
 		break;
-	case mu::EImageFormat::ASTC_6x6_RGBA_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RGBA_LDR:
 		Settings.CompressionQuality = 3; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = true;
 		break;
-	case mu::EImageFormat::ASTC_8x8_RGBA_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RGBA_LDR:
 		Settings.CompressionQuality = 2; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = true;
 		break;
-	case mu::EImageFormat::ASTC_10x10_RGBA_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RGBA_LDR:
 		Settings.CompressionQuality = 1; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = true;
 		break;
-	case mu::EImageFormat::ASTC_12x12_RGBA_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RGBA_LDR:
 		Settings.CompressionQuality = 0; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = true;
 		break;
 
-	case mu::EImageFormat::ASTC_4x4_RGB_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR:
 		Settings.CompressionQuality = 4; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_6x6_RGB_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RGB_LDR:
 		Settings.CompressionQuality = 3; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_8x8_RGB_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RGB_LDR:
 		Settings.CompressionQuality = 2; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_10x10_RGB_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RGB_LDR:
 		Settings.CompressionQuality = 1; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_12x12_RGB_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RGB_LDR:
 		Settings.CompressionQuality = 0; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
 
-	case mu::EImageFormat::ASTC_4x4_RG_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR:
 		Settings.CompressionQuality = 4; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_6x6_RG_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RG_LDR:
 		Settings.CompressionQuality = 3; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_8x8_RG_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RG_LDR:
 		Settings.CompressionQuality = 2; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_10x10_RG_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR:
 		Settings.CompressionQuality = 1; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::ASTC_12x12_RG_LDR:
+	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RG_LDR:
 		Settings.CompressionQuality = 0; // See GetQualityFormat in TextureFormatASTC.cpp
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::BC1:
+	case UE::Mutable::Private::EImageFormat::BC1:
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::BC2:
+	case UE::Mutable::Private::EImageFormat::BC2:
 		bOutHasAlpha = true;
 		break;
-	case mu::EImageFormat::BC3:
+	case UE::Mutable::Private::EImageFormat::BC3:
 		bOutHasAlpha = true;
 		break;
-	case mu::EImageFormat::BC4:
+	case UE::Mutable::Private::EImageFormat::BC4:
 		bOutHasAlpha = false;
 		break;
-	case mu::EImageFormat::BC5:
+	case UE::Mutable::Private::EImageFormat::BC5:
 		bOutHasAlpha = true;
 		break;
 	default:
@@ -204,27 +204,27 @@ void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& b
 }
 
 
-void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD, bool bSwizzleRGBHack)
+void MutableToImageCore(const UE::Mutable::Private::FImage* InMutable, FImage& CoreImage, int32 LOD, bool bSwizzleRGBHack)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MutableToImageCore);
 
-	TSharedPtr<mu::FImage> TempMutable;
+	TSharedPtr<UE::Mutable::Private::FImage> TempMutable;
 
 	ERawImageFormat::Type CoreImageFormat;
 	switch (InMutable->GetFormat())
 	{
-	case mu::EImageFormat::BGRA_UByte: 
+	case UE::Mutable::Private::EImageFormat::BGRA_UByte: 
 		CoreImageFormat = ERawImageFormat::BGRA8; 
 		break;
 		
-	//case mu::EImageFormat::L_UByte: CoreImageFormat = ERawImageFormat::G8; break;
+	//case UE::Mutable::Private::EImageFormat::L_UByte: CoreImageFormat = ERawImageFormat::G8; break;
 
 	default:
 	{
 		// Unsupported format: force conversion
-		mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
+		UE::Mutable::Private::FImageOperator ImOp = UE::Mutable::Private::FImageOperator::GetDefault(UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc());
 
-		TempMutable = ImOp.ImagePixelFormat(4, InMutable, mu::EImageFormat::BGRA_UByte, LOD);
+		TempMutable = ImOp.ImagePixelFormat(4, InMutable, UE::Mutable::Private::EImageFormat::BGRA_UByte, LOD);
 		InMutable = TempMutable.Get();
 
 		if (bSwizzleRGBHack)
@@ -254,7 +254,7 @@ void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LO
 }
 
 
-bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::FImage* Mutable, int32 LOD)
+bool ImageCoreToMutable(const FCompressedImage2D& Compressed, UE::Mutable::Private::FImage* Mutable, int32 LOD)
 {
 	TArrayView<uint8> MutableView = Mutable->DataStorage.GetLOD(LOD);
 
@@ -275,56 +275,56 @@ bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::FImage* Mutabl
 }
 
 
-mu::EImageFormat UnrealToMutablePixelFormat(EPixelFormat PlatformFormat, bool bHasAlpha)
+UE::Mutable::Private::EImageFormat UnrealToMutablePixelFormat(EPixelFormat PlatformFormat, bool bHasAlpha)
 {
 	switch (PlatformFormat)
 	{
-	case PF_ASTC_4x4: return bHasAlpha ? mu::EImageFormat::ASTC_4x4_RGBA_LDR : mu::EImageFormat::ASTC_4x4_RGB_LDR;
-	case PF_ASTC_6x6: return bHasAlpha ? mu::EImageFormat::ASTC_6x6_RGBA_LDR : mu::EImageFormat::ASTC_6x6_RGB_LDR;
-	case PF_ASTC_8x8: return bHasAlpha ? mu::EImageFormat::ASTC_8x8_RGBA_LDR : mu::EImageFormat::ASTC_8x8_RGB_LDR;
-	case PF_ASTC_10x10: return bHasAlpha ? mu::EImageFormat::ASTC_10x10_RGBA_LDR : mu::EImageFormat::ASTC_10x10_RGB_LDR;
-	case PF_ASTC_12x12: return bHasAlpha ? mu::EImageFormat::ASTC_12x12_RGBA_LDR : mu::EImageFormat::ASTC_12x12_RGB_LDR;
-	case PF_ASTC_4x4_NORM_RG: return mu::EImageFormat::ASTC_4x4_RG_LDR;
-	case PF_ASTC_6x6_NORM_RG: return mu::EImageFormat::ASTC_6x6_RG_LDR;
-	case PF_ASTC_8x8_NORM_RG: return mu::EImageFormat::ASTC_8x8_RG_LDR;
-	case PF_ASTC_10x10_NORM_RG: return mu::EImageFormat::ASTC_10x10_RG_LDR;
-	case PF_ASTC_12x12_NORM_RG: return mu::EImageFormat::ASTC_12x12_RG_LDR;
-	case PF_DXT1: return mu::EImageFormat::BC1;
-	case PF_DXT3: return mu::EImageFormat::BC2;
-	case PF_DXT5: return mu::EImageFormat::BC3;
-	case PF_BC4: return mu::EImageFormat::BC4;
-	case PF_BC5: return mu::EImageFormat::BC5;
-	case PF_G8: return mu::EImageFormat::L_UByte;
-	case PF_L8: return mu::EImageFormat::L_UByte;
-	case PF_A8: return mu::EImageFormat::L_UByte;
-	case PF_R8G8B8A8: return mu::EImageFormat::RGBA_UByte;
-	case PF_A8R8G8B8: return mu::EImageFormat::RGBA_UByte;
-	case PF_B8G8R8A8: return mu::EImageFormat::BGRA_UByte;
+	case PF_ASTC_4x4: return bHasAlpha ? UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR : UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR;
+	case PF_ASTC_6x6: return bHasAlpha ? UE::Mutable::Private::EImageFormat::ASTC_6x6_RGBA_LDR : UE::Mutable::Private::EImageFormat::ASTC_6x6_RGB_LDR;
+	case PF_ASTC_8x8: return bHasAlpha ? UE::Mutable::Private::EImageFormat::ASTC_8x8_RGBA_LDR : UE::Mutable::Private::EImageFormat::ASTC_8x8_RGB_LDR;
+	case PF_ASTC_10x10: return bHasAlpha ? UE::Mutable::Private::EImageFormat::ASTC_10x10_RGBA_LDR : UE::Mutable::Private::EImageFormat::ASTC_10x10_RGB_LDR;
+	case PF_ASTC_12x12: return bHasAlpha ? UE::Mutable::Private::EImageFormat::ASTC_12x12_RGBA_LDR : UE::Mutable::Private::EImageFormat::ASTC_12x12_RGB_LDR;
+	case PF_ASTC_4x4_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR;
+	case PF_ASTC_6x6_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_6x6_RG_LDR;
+	case PF_ASTC_8x8_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_8x8_RG_LDR;
+	case PF_ASTC_10x10_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR;
+	case PF_ASTC_12x12_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_12x12_RG_LDR;
+	case PF_DXT1: return UE::Mutable::Private::EImageFormat::BC1;
+	case PF_DXT3: return UE::Mutable::Private::EImageFormat::BC2;
+	case PF_DXT5: return UE::Mutable::Private::EImageFormat::BC3;
+	case PF_BC4: return UE::Mutable::Private::EImageFormat::BC4;
+	case PF_BC5: return UE::Mutable::Private::EImageFormat::BC5;
+	case PF_G8: return UE::Mutable::Private::EImageFormat::L_UByte;
+	case PF_L8: return UE::Mutable::Private::EImageFormat::L_UByte;
+	case PF_A8: return UE::Mutable::Private::EImageFormat::L_UByte;
+	case PF_R8G8B8A8: return UE::Mutable::Private::EImageFormat::RGBA_UByte;
+	case PF_A8R8G8B8: return UE::Mutable::Private::EImageFormat::RGBA_UByte;
+	case PF_B8G8R8A8: return UE::Mutable::Private::EImageFormat::BGRA_UByte;
 	default:
-		return mu::EImageFormat::None;
+		return UE::Mutable::Private::EImageFormat::None;
 	}
 }
 
 
-mu::EImageFormat QualityAndPerformanceFix(mu::EImageFormat Format)
+UE::Mutable::Private::EImageFormat QualityAndPerformanceFix(UE::Mutable::Private::EImageFormat Format)
 {
 	switch (Format)
 	{
-	case mu::EImageFormat::ASTC_8x8_RGB_LDR:	return mu::EImageFormat::ASTC_4x4_RGB_LDR; 
-	case mu::EImageFormat::ASTC_8x8_RGBA_LDR:	return mu::EImageFormat::ASTC_4x4_RGBA_LDR;
-	case mu::EImageFormat::ASTC_8x8_RG_LDR:		return mu::EImageFormat::ASTC_4x4_RG_LDR;
-	case mu::EImageFormat::ASTC_12x12_RGB_LDR:	return mu::EImageFormat::ASTC_4x4_RGB_LDR; 
-	case mu::EImageFormat::ASTC_12x12_RGBA_LDR:	return mu::EImageFormat::ASTC_4x4_RGBA_LDR;
-	case mu::EImageFormat::ASTC_12x12_RG_LDR:	return mu::EImageFormat::ASTC_4x4_RG_LDR;
-	case mu::EImageFormat::ASTC_6x6_RGB_LDR:	return mu::EImageFormat::ASTC_4x4_RGB_LDR; 
-	case mu::EImageFormat::ASTC_6x6_RGBA_LDR:	return mu::EImageFormat::ASTC_4x4_RGBA_LDR;
-	case mu::EImageFormat::ASTC_6x6_RG_LDR:		return mu::EImageFormat::ASTC_4x4_RG_LDR;
-	case mu::EImageFormat::ASTC_10x10_RGB_LDR:	return mu::EImageFormat::ASTC_4x4_RGB_LDR; 
-	case mu::EImageFormat::ASTC_10x10_RGBA_LDR:	return mu::EImageFormat::ASTC_4x4_RGBA_LDR;
-	case mu::EImageFormat::ASTC_10x10_RG_LDR:	return mu::EImageFormat::ASTC_4x4_RG_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RGB_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR; 
+	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RGBA_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_8x8_RG_LDR:		return UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RGB_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR; 
+	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RGBA_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_12x12_RG_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RGB_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR; 
+	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RGBA_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_6x6_RG_LDR:		return UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RGB_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR; 
+	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RGBA_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR:	return UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR;
 
 	// This is more of a performance fix.
-	case mu::EImageFormat::BGRA_UByte:			return mu::EImageFormat::RGBA_UByte;
+	case UE::Mutable::Private::EImageFormat::BGRA_UByte:			return UE::Mutable::Private::EImageFormat::RGBA_UByte;
 
 	default:
 		break;
@@ -334,7 +334,7 @@ mu::EImageFormat QualityAndPerformanceFix(mu::EImageFormat Format)
 }
 
 
-void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target, const mu::FImage* Source, int32 OnlyLOD)
+void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, UE::Mutable::Private::FImage* Target, const UE::Mutable::Private::FImage* Source, int32 OnlyLOD)
 {
 	// If this fails, PrepareUnrealCompression wasn't called before.
 	check(STextureFormatManager);
@@ -365,11 +365,11 @@ void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target,
 
 	// This seems to be necessary because of a probable double swizzling that happens during conversions.
 	bool bSwizzleRGBHack =
-		Target->GetFormat() == mu::EImageFormat::ASTC_4x4_RG_LDR ||
-		Target->GetFormat() == mu::EImageFormat::ASTC_6x6_RG_LDR ||
-		Target->GetFormat() == mu::EImageFormat::ASTC_8x8_RG_LDR ||
-		Target->GetFormat() == mu::EImageFormat::ASTC_10x10_RG_LDR ||
-		Target->GetFormat() == mu::EImageFormat::ASTC_12x12_RG_LDR;
+		Target->GetFormat() == UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR ||
+		Target->GetFormat() == UE::Mutable::Private::EImageFormat::ASTC_6x6_RG_LDR ||
+		Target->GetFormat() == UE::Mutable::Private::EImageFormat::ASTC_8x8_RG_LDR ||
+		Target->GetFormat() == UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR ||
+		Target->GetFormat() == UE::Mutable::Private::EImageFormat::ASTC_12x12_RG_LDR;
 
 	for (int32 LOD = FirstLOD; bOutSuccess && (LOD < LODCount); ++LOD)
 	{
@@ -391,7 +391,7 @@ void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target,
 }
 
 
-void DebugImageDump(const mu::FImage* Image, const FString& FileName)
+void DebugImageDump(const UE::Mutable::Private::FImage* Image, const FString& FileName)
 {
 	int32 LOD = 0;
 
@@ -430,8 +430,8 @@ void DebugImageDump(const mu::FImage* Image, const FString& FileName)
 	Header.dim_y[2] = (SizeY >> 16) & 0xff;
 	Header.dim_z[0] = 1;
 
-	Header.block_x = mu::GetImageFormatData(Image->GetFormat()).PixelsPerBlockX;
-	Header.block_y = mu::GetImageFormatData(Image->GetFormat()).PixelsPerBlockY;
+	Header.block_x = UE::Mutable::Private::GetImageFormatData(Image->GetFormat()).PixelsPerBlockX;
+	Header.block_y = UE::Mutable::Private::GetImageFormatData(Image->GetFormat()).PixelsPerBlockY;
 	Header.block_z = 1;
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();

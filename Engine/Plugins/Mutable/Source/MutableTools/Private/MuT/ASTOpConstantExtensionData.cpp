@@ -6,7 +6,7 @@
 #include "MuR/ModelPrivate.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -24,7 +24,7 @@ bool ASTOpConstantExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 
 
 //-------------------------------------------------------------------------------------------------
-mu::Ptr<ASTOp> ASTOpConstantExtensionData::Clone(MapChildFuncRef MapChild) const
+UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantExtensionData::Clone(MapChildFuncRef MapChild) const
 {
 	Ptr<ASTOpConstantExtensionData> Result = new ASTOpConstantExtensionData();
 

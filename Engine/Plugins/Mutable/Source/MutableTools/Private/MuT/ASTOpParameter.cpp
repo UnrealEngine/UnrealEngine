@@ -11,7 +11,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -55,7 +55,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpParameter::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpParameter::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpParameter> n = new ASTOpParameter();
 		n->Type = Type;

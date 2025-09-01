@@ -8,7 +8,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	/** This node selects an output Mesh from a set of input Meshs based on a parameter. */

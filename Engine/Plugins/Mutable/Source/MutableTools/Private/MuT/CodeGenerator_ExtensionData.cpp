@@ -24,7 +24,7 @@
 #include "MuT/NodeExtensionDataVariation.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 class Node;
 

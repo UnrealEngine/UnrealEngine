@@ -9,7 +9,7 @@
 #include "MuT/AST.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	struct FProgram;
 
@@ -47,7 +47,7 @@ namespace mu
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual void Link(FProgram& program, FLinkerOptions* Options) override;
-		virtual mu::Ptr<ASTOp> OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const override;
+		virtual UE::Mutable::Private::Ptr<ASTOp> OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const override;
 		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const override;
 		virtual FImageDesc GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const override;
 		virtual void GetLayoutBlockSize(int* pBlockX, int* pBlockY) override;

@@ -8,7 +8,7 @@
 #include "Math/Float16.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------

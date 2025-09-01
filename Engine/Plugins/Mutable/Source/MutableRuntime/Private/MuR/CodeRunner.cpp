@@ -107,7 +107,7 @@ static FAutoConsoleVariableRef CVarUseImageTransformVectorImpl (
 
 #define AddOp(...) Invoke([&](){ AddOp(__VA_ARGS__); });
 
-namespace mu::Private
+namespace UE::Mutable::Private::Private
 {
 	FString DumpItemScheduledCallstack(const FScheduledOp& Item)
 	{
@@ -130,7 +130,7 @@ namespace mu::Private
 
 #endif
 
-namespace mu::MemoryCounters
+namespace UE::Mutable::Private::MemoryCounters
 {
 	std::atomic<SSIZE_T>& FStreamingMemoryCounter::Get()
 	{
@@ -139,7 +139,7 @@ namespace mu::MemoryCounters
 	}
 }
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	TSharedRef<CodeRunner> CodeRunner::Create(
@@ -547,7 +547,7 @@ namespace mu
                 }
                 else
                 {
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
                 }
 
                 if ( Args.value )
@@ -592,7 +592,7 @@ namespace mu
                 }
                 else
                 {
-                    Result = mu::CloneOrTakeOver<FInstance>(Base);
+                    Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
                 }
 
                 if ( Args.value )
@@ -637,7 +637,7 @@ namespace mu
                 }
                 else
                 {
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
 				}
 
                 if ( Args.value )
@@ -682,7 +682,7 @@ namespace mu
                 }
                 else
                 {
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
 				}
 
                 if ( Args.value )
@@ -728,7 +728,7 @@ namespace mu
 				TSharedPtr<FInstance> Result;
 				if (Base)
 				{
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
 				}
 				else
 				{
@@ -882,7 +882,7 @@ namespace mu
 					TSharedPtr<FInstance> Instance;
 					if (Args.Instance)
 					{
-						Instance = mu::CloneOrTakeOver<FInstance>(LoadInstance(FCacheAddress(Args.Instance, Item)));
+						Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(LoadInstance(FCacheAddress(Args.Instance, Item)));
 					}
 					else
 					{
@@ -950,7 +950,7 @@ namespace mu
                 }
                 else
                 {
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
 				}
 
                 if ( Args.value )
@@ -991,7 +991,7 @@ namespace mu
                 }
                 else
                 {
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
 				}
 
                 if ( Args.value )
@@ -1040,7 +1040,7 @@ namespace mu
         				}
         				else
         				{
-        					Result = mu::CloneOrTakeOver<FInstance>(Base);
+        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
         				}
 
         				if (Args.Material)
@@ -1078,7 +1078,7 @@ namespace mu
         				TSharedPtr<FInstance> Result;
         				if (Base)
         				{
-        					Result = mu::CloneOrTakeOver<FInstance>(Base);
+        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
         				}
         				else
         				{
@@ -1168,7 +1168,7 @@ namespace mu
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 
 			// Assume the ROM has been loaded previously
-			TSharedPtr<const mu::FExtensionData> SourceConst;
+			TSharedPtr<const UE::Mutable::Private::FExtensionData> SourceConst;
 			Program.GetExtensionDataConstant(Args.value, SourceConst);
 
 			check(SourceConst);
@@ -5598,7 +5598,7 @@ namespace mu
 	
 	TSharedPtr<FRangeIndex> CodeRunner::BuildCurrentOpRangeIndex(const FScheduledOp& Item, int32 ParameterIndex)
 	{
-		return mu::BuildCurrentOpRangeIndex(Item, *Params, *Model.Get(), GetMemory(), ParameterIndex);
+		return UE::Mutable::Private::BuildCurrentOpRangeIndex(Item, *Params, *Model.Get(), GetMemory(), ParameterIndex);
 	}
 
     //---------------------------------------------------------------------------------------------

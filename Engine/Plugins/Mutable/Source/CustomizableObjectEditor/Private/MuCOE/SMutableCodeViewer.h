@@ -41,8 +41,8 @@ class SMutableSkeletonViewer;
 class SMutableStringViewer;
 class STextComboBox;
 class SWidget;
-namespace mu { struct FProjector; }
-namespace mu { struct FShape; }
+namespace UE::Mutable::Private { struct FProjector; }
+namespace UE::Mutable::Private { struct FShape; }
 struct FGeometry;
 
 /** This widget shows the internal Mutable Code for debugging purposes. 
@@ -58,7 +58,7 @@ public:
 		
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UCustomizableObject& InObject, UCustomizableObjectInstance& InInstance, const TSharedPtr<mu::FModel>& InMutableModel);
+	void Construct(const FArguments& InArgs, UCustomizableObject& InObject, UCustomizableObjectInstance& InInstance, const TSharedPtr<UE::Mutable::Private::FModel>& InMutableModel);
 
 	// SWidget interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -71,7 +71,7 @@ private:
 	TStrongObjectPtr<UCustomizableObjectInstance> Instance;
 	
 	/** The Mutable Model that we are showing. */
-	TSharedPtr<mu::FModel> MutableModel;
+	TSharedPtr<UE::Mutable::Private::FModel> MutableModel;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 	
@@ -80,10 +80,10 @@ private:
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> ReferencedMeshes;
 
 	/** Selected model operation for preview. */
-	mu::OP::ADDRESS SelectedOperationAddress = 0;
+	UE::Mutable::Private::OP::ADDRESS SelectedOperationAddress = 0;
 
 	/** Mutable parameters used in the preview. */
-	TSharedPtr<mu::FParameters> PreviewParameters;
+	TSharedPtr<UE::Mutable::Private::FParameters> PreviewParameters;
 
 	/** Widget showing the parameters that affect the current preview. */
 	TSharedPtr<SMutableParametersWidget> ParametersWidget;
@@ -148,8 +148,8 @@ private:
 	*/
 	struct FItemCacheKey
 	{
-		mu::OP::ADDRESS Parent=0;
-		mu::OP::ADDRESS Child=0;
+		UE::Mutable::Private::OP::ADDRESS Parent=0;
+		UE::Mutable::Private::OP::ADDRESS Child=0;
 		uint32 ChildIndexInParent=0;
 
 		friend FORCEINLINE bool operator == (const FItemCacheKey& A, const FItemCacheKey& B)
@@ -176,13 +176,13 @@ private:
 	TMap< FItemCacheKey, TSharedPtr<FMutableCodeTreeElement>> ItemCache;
 
 	/** Main tree item for each op. An op can be represented with multiple tree nodes if it is reachable from different paths. */
-	TMap< mu::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> MainItemPerOp;
+	TMap< UE::Mutable::Private::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> MainItemPerOp;
 
 	/** List with all the elements related to nodes displayed on the tree. */
 	TArray<TSharedPtr<FMutableCodeTreeElement>> TreeElements;
 
 	/** Array with all the elements that have been manually expanded by the user */
-	TMap< mu::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
+	TMap< UE::Mutable::Private::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
 
 	/** Before any UI operation generate all the elements that may be navigable over the tree. No children of duplicated 
 	 * addresses will be generated.
@@ -190,11 +190,11 @@ private:
 	void GenerateAllTreeElements();
 
 	/** Support GenerateAllTreeElements by generating the elements recursively */
-	void GenerateElementRecursive( const int32& InStateIndex, mu::OP::ADDRESS InParentAddress, const mu::FProgram& InProgram);
+	void GenerateElementRecursive( const int32& InStateIndex, UE::Mutable::Private::OP::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
 
 	
 	/** The addresses of the root operations. Cached when this object gets loaded on the Construct method of this slate */
-	TArray<mu::OP::ADDRESS> RootNodeAddresses;
+	TArray<UE::Mutable::Private::OP::ADDRESS> RootNodeAddresses;
 	
 	/** Utility method that provides you with the addresses of the root nodes of the program */
 	void CacheRootNodeAddresses();
@@ -203,32 +203,32 @@ private:
 	bool bIsElementHighlighted = false;
 
 	/** Operation that is currently being highlighted */
-	mu::OP::ADDRESS HighlightedOperation{};
+	UE::Mutable::Private::OP::ADDRESS HighlightedOperation{};
 
 	/*
 	 * Operations computational cost reference collections
 	 */
 
 	/** Collection with all very expensive to run operation types */
-	const TArray<mu::EOpType> VeryExpensiveOperationTypes
+	const TArray<UE::Mutable::Private::EOpType> VeryExpensiveOperationTypes
 	{
-		mu::EOpType::ME_BINDSHAPE,
-		mu::EOpType::ME_MASKCLIPMESH,
-		mu::EOpType::ME_MASKCLIPUVMASK,
-		mu::EOpType::ME_FORMAT,
-		mu::EOpType::ME_MASKDIFF,
-		mu::EOpType::ME_DIFFERENCE,
-		mu::EOpType::ME_EXTRACTLAYOUTBLOCK,
-		mu::EOpType::IM_MAKEGROWMAP,
+		UE::Mutable::Private::EOpType::ME_BINDSHAPE,
+		UE::Mutable::Private::EOpType::ME_MASKCLIPMESH,
+		UE::Mutable::Private::EOpType::ME_MASKCLIPUVMASK,
+		UE::Mutable::Private::EOpType::ME_FORMAT,
+		UE::Mutable::Private::EOpType::ME_MASKDIFF,
+		UE::Mutable::Private::EOpType::ME_DIFFERENCE,
+		UE::Mutable::Private::EOpType::ME_EXTRACTLAYOUTBLOCK,
+		UE::Mutable::Private::EOpType::IM_MAKEGROWMAP,
 	};
 
 	/** Collection with all expensive to run operation types */
-	const TArray<mu::EOpType> ExpensiveOperationTypes
+	const TArray<UE::Mutable::Private::EOpType> ExpensiveOperationTypes
 	{
-		mu::EOpType::IM_PIXELFORMAT,
-		mu::EOpType::IM_SWIZZLE,
-		mu::EOpType::ME_PROJECT,
-		mu::EOpType::ME_TRANSFORMWITHMESH,
+		UE::Mutable::Private::EOpType::IM_PIXELFORMAT,
+		UE::Mutable::Private::EOpType::IM_SWIZZLE,
+		UE::Mutable::Private::EOpType::ME_PROJECT,
+		UE::Mutable::Private::EOpType::ME_TRANSFORMWITHMESH,
 	};
 	
 	/** Enum designed to be able to notify the row generation of the type of operation being generated */
@@ -253,7 +253,7 @@ private:
 	 * @param OperationType The operation type you want to know the computational cost of
 	 * @return The enum value representing the computational cost of the operation type provided.
 	 */
-	EOperationComputationalCost GetOperationTypeComputationalCost(mu::EOpType OperationType) const;
+	EOperationComputationalCost GetOperationTypeComputationalCost(UE::Mutable::Private::EOpType OperationType) const;
 	
 	
 	/*
@@ -278,11 +278,11 @@ private:
 	TSharedPtr<const FMutableOperationElement> CurrentlySelectedOperationTypeElement;
 	
 	/** Operation type we are using to search for tree nodes. Driven primarily by the UI */
-	mu::EOpType OperationTypeToSearch = mu::EOpType::NONE;
+	UE::Mutable::Private::EOpType OperationTypeToSearch = UE::Mutable::Private::EOpType::NONE;
 
 	/** Operation types present on the currently set mutable model.
 	 * The value of the TPair represents the amount of times operations using it have been found (not duplicates) */
-	TArray< TPair< mu::EOpType,uint32>> ModelOperationTypes;
+	TArray< TPair< UE::Mutable::Private::EOpType,uint32>> ModelOperationTypes;
 	
 	/** Array with all the names for each of the operations available on mutable. Used by the UI  */
 	TArray<FString> ModelOperationTypeNames;
@@ -388,7 +388,7 @@ private:
 	struct FElementsSearchCache
 	{
 		/** Set of addresses that have already been searched for relevant data */
-		TSet<mu::OP::ADDRESS> ProcessedAddresses;
+		TSet<UE::Mutable::Private::OP::ADDRESS> ProcessedAddresses;
 
 		/** Collection of elements that have been found during the search. They may be related by OP_Type or used constant resource*/
 		TArray<TSharedPtr<FMutableCodeTreeElement>> FoundElements;
@@ -405,7 +405,7 @@ private:
 		 * start of the search operation.
 		 * @param InRootNodeAddresses The addresses of the root operations of the operations tree
 		 */
-		void SetupRootBatch(const TArray<mu::OP::ADDRESS>& InRootNodeAddresses)
+		void SetupRootBatch(const TArray<UE::Mutable::Private::OP::ADDRESS>& InRootNodeAddresses)
 		{
 			check (InRootNodeAddresses.Num());
 			// This method should only be called once when no data is present on this cache
@@ -437,7 +437,7 @@ private:
 		* @param InItemCache Cache with all the elements of the tree. Here is where we search for the element based on
 		* the OpAddress and the parent and ChildIndexInParent provided thanks to IndexAsChildOfInputAddress
 		*/
-		void AddToFoundElements(const mu::OP::ADDRESS OpAddress,const int32 IndexAsChildOfInputAddress,
+		void AddToFoundElements(const UE::Mutable::Private::OP::ADDRESS OpAddress,const int32 IndexAsChildOfInputAddress,
 		                        const TMap<FItemCacheKey, TSharedPtr<FMutableCodeTreeElement>>& InItemCache)
 		{
 			FItemCacheKey Key;
@@ -468,8 +468,8 @@ private:
 		 * @note It will not add the children of any provided ParentAddress for the next batch if the parent address provided
 		 * has already been processed and therefore whose children have already been searched or prepared for searching.
 		 */
-		void CacheChildrenOfAddressIfNotProcessed(mu::OP::ADDRESS InParentAddress,
-		                                          const mu::FProgram& InProgram,
+		void CacheChildrenOfAddressIfNotProcessed(UE::Mutable::Private::OP::ADDRESS InParentAddress,
+		                                          const UE::Mutable::Private::FProgram& InProgram,
 		                                          TArray<FItemCacheKey>& OutFoundChildrenData)
 		{
 			if (!ProcessedAddresses.Contains(InParentAddress))
@@ -479,7 +479,7 @@ private:
 	
 				// Generic case for unnamed children traversal.
 				uint32 ChildIndex = 0;
-				mu::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( mu::OP::ADDRESS ChildAddress)
+				UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( UE::Mutable::Private::OP::ADDRESS ChildAddress)
 				{
 					// If the parent does have a child then process it
 					// Ignoring child address 0 since those can not have children
@@ -518,9 +518,9 @@ private:
 	 * the other. It also stores the found elements and other data.
 	 * @param InProgram The mutable program holding the data to be searched over
 	 */
-	void GetOperationsOfType(const mu::EOpType& TargetOperationType,
+	void GetOperationsOfType(const UE::Mutable::Private::EOpType& TargetOperationType,
 	                         FElementsSearchCache& InSearchPayload,
-	                         const mu::FProgram& InProgram);
+	                         const UE::Mutable::Private::FProgram& InProgram);
 
 	/*
 	 * Navigation : Navigation based on constant resource relation with addresses
@@ -534,11 +534,11 @@ public:
 	 * @note The output of this operation will be cached onto NavigationOPAddresses so we can navigate over them.
 	 * @param ConstantDataType The constant data type to locate operations referencing it: It is required for the
 	 * system to know what operations should be checked for the usage of the provided constant resource. For example, a
-	 * type of mu::EDataType::DT_Curve will try to locate operations that we know operate with constant curves.
+	 * type of UE::Mutable::Private::EDataType::DT_Curve will try to locate operations that we know operate with constant curves.
 	 * @param IndexOnConstantsArray The index of the constant on its constants array. If it is, for example, a constant mesh
-	 * this value represents the index of the constant inside constantMeshes array on mu::program.
+	 * this value represents the index of the constant inside constantMeshes array on UE::Mutable::Private::program.
 	 */
-	void CacheAddressesRelatedWithConstantResource(const mu::EDataType ConstantDataType, const int32 IndexOnConstantsArray);
+	void CacheAddressesRelatedWithConstantResource(const UE::Mutable::Private::EDataType ConstantDataType, const int32 IndexOnConstantsArray);
 
 private:
 	
@@ -551,10 +551,10 @@ private:
 	 * resource
 	 * @param InProgram The mutable program containing all the operations of the graph.
 	 */
-	void GetOperationsReferencingConstantResource(const mu::EDataType ConstantDataType,
+	void GetOperationsReferencingConstantResource(const UE::Mutable::Private::EDataType ConstantDataType,
 	                                              const int32 IndexOnConstantsArray,
 	                                              FElementsSearchCache& InSearchPayload,
-	                                              const mu::FProgram& InProgram);
+	                                              const UE::Mutable::Private::FProgram& InProgram);
 
 	/**
 	 * Provided an operation address this method tells us if that address is making use of our constant resource or not.
@@ -569,8 +569,8 @@ private:
 	 * @return True if the operation at OperationAddress does make use of the provided constant resource. False otherwise
 	 */
 	bool IsConstantResourceUsedByOperation(const int32 IndexOnConstantsArray,
-	                                       const mu::EDataType ConstantDataType, const mu::OP::ADDRESS OperationAddress,
-	                                       const mu::FProgram& InProgram) const;
+	                                       const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::OP::ADDRESS OperationAddress,
+	                                       const UE::Mutable::Private::FProgram& InProgram) const;
 	
 
 	/*
@@ -588,7 +588,7 @@ private:
 	/** Last search configuration -> Prevents recurrent searches with the same search parameters */
 	FString LastSearchedString;
 	bool bWasLastSearchRegEx = false;
-	TSharedPtr<mu::FModel> LastSearchedModel;
+	TSharedPtr<UE::Mutable::Private::FModel> LastSearchedModel;
 
 	/** A collection with all the elements we have found to be related with the SearchString. */
 	TArray<TSharedPtr<FMutableCodeTreeElement>> NameBasedNavigationElements;
@@ -641,7 +641,7 @@ private:
 	 * @param SearchPayload Structure containing the operations to be used as the origin of the search. This object will also contain the results of the search.
 	 * @param InProgram MutableProgram used to allow the search of the children of the operations being currently processed.
 	 */
-	void GetOperationsMatchingStringPattern(const FString& InStringPattern,const bool bIsRegularExpression, FElementsSearchCache& SearchPayload, const mu::FProgram& InProgram);
+	void GetOperationsMatchingStringPattern(const FString& InStringPattern,const bool bIsRegularExpression, FElementsSearchCache& SearchPayload, const UE::Mutable::Private::FProgram& InProgram);
 
 	/** Provided a ItemCacheKey this method returns the string that represents it. It will not take in consideration duplicated entries since those are not part
 	 * of said ItemCache.
@@ -698,10 +698,10 @@ private:
 	struct FProcessedOperationsBuffer
 	{
 		/** Array with the operation addresses of all original (not duplicates) expanded operations. */
-		TArray<mu::OP::ADDRESS> ExpandedOriginalOperations;
+		TArray<UE::Mutable::Private::OP::ADDRESS> ExpandedOriginalOperations;
 
 		/** Array with the operation addresses of all duplicated expanded operations. */
-		TArray<mu::OP::ADDRESS> ExpandedDuplicatedOperations;
+		TArray<UE::Mutable::Private::OP::ADDRESS> ExpandedDuplicatedOperations;
 	};
 	
 	/** 
@@ -719,7 +719,7 @@ private:
 	*/
 	void TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeElement>>& InElementsToExpand,
 		bool bForceExpandDuplicates = false,
-		mu::EDataType FilteringDataType = mu::EDataType::None,
+		UE::Mutable::Private::EDataType FilteringDataType = UE::Mutable::Private::EDataType::None,
 		TSharedPtr<FProcessedOperationsBuffer> InExpandedOperationsBuffer = nullptr);
 	
 
@@ -791,15 +791,15 @@ private:
 	 */
 
 public:
-	void PreviewMutableImage (TSharedPtr<const mu::FImage> InImagePtr);
-	void PreviewMutableMesh (TSharedPtr<const mu::FMesh> InMeshPtr);
-	void PreviewMutableLayout(TSharedPtr<const mu::FLayout> Layout);
-	void PreviewMutableSkeleton(TSharedPtr<const mu::FSkeleton> Skeleton);
-	void PreviewMutablePhysics(TSharedPtr<const mu::FPhysicsBody> Physics);
+	void PreviewMutableImage (TSharedPtr<const UE::Mutable::Private::FImage> InImagePtr);
+	void PreviewMutableMesh (TSharedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
+	void PreviewMutableLayout(TSharedPtr<const UE::Mutable::Private::FLayout> Layout);
+	void PreviewMutableSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
+	void PreviewMutablePhysics(TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics);
 	void PreviewMutableString(const FString& InString);
-	void PreviewMutableProjector(const mu::FProjector* Projector);
+	void PreviewMutableProjector(const UE::Mutable::Private::FProjector* Projector);
 	void PreviewMutableMatrix(const FMatrix44f& Mat);
-	void PreviewMutableShape(const mu::FShape* Shape);
+	void PreviewMutableShape(const UE::Mutable::Private::FShape* Shape);
 	void PreviewMutableCurve(const FRichCurve& Curve);
 	
 private:
@@ -815,14 +815,14 @@ private:
 class FMutableOperationElement : public TSharedFromThis<FMutableOperationElement>
 {
 public:
-	FMutableOperationElement(mu::EOpType InOperationType,FText OperationTypeName,uint32 OperationTypeInstanceCount,FSlateColor OperationColor)
+	FMutableOperationElement(UE::Mutable::Private::EOpType InOperationType,FText OperationTypeName,uint32 OperationTypeInstanceCount,FSlateColor OperationColor)
 	{
 		OperationType = InOperationType;
 		OperationTextColor = OperationColor;
 
 		// Show the amount of instances of the operation type is found on model.
 		// @note This if block will not be triggered when working with an operation type that is not present on the model
-		// but added manually to the list of operation types (currently mu::OP_Type::None is an example of this)
+		// but added manually to the list of operation types (currently UE::Mutable::Private::OP_Type::None is an example of this)
 		FText OperationsCountText = FText::GetEmpty();
 		if (OperationTypeInstanceCount > 0)
 		{
@@ -832,14 +832,14 @@ public:
 	}
 
 public:
-	mu::EOpType OperationType;
+	UE::Mutable::Private::EOpType OperationType;
 	FText OperationTypeText;
 	FSlateColor OperationTextColor;
 
 	/** Get the type of visibility an slate representing this objects should have. */
 	EVisibility GetEntryVisibility() const
 	{
-		return OperationType == mu::EOpType::NONE ? EVisibility::Collapsed : EVisibility::Visible;
+		return OperationType == UE::Mutable::Private::EOpType::NONE ? EVisibility::Collapsed : EVisibility::Visible;
 	}
 };
 
@@ -849,7 +849,7 @@ public:
 class FMutableCodeTreeElement : public TSharedFromThis<FMutableCodeTreeElement>
 {
 public:
-	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InModel, mu::OP::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
+	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::OP::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
 	
 	void SetElementCurrentState(const int32& InStateIndex);
 
@@ -860,10 +860,10 @@ public:
 public:
 
 	/** Model this operation is part of */
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> MutableModel;
+	TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> MutableModel;
 	
 	/** Mutable Graph Node represented in this tree row. */
-	mu::OP::ADDRESS MutableOperation;
+	UE::Mutable::Private::OP::ADDRESS MutableOperation;
 
 	/** If this tree element is a duplicated of another op, this is the op. */
 	TSharedPtr<FMutableCodeTreeElement> DuplicatedOf;

@@ -12,7 +12,7 @@
 #include "MuT/ASTOpMeshAddMetadata.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------
@@ -46,7 +46,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshDifference::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshDifference::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshDifference> n = new ASTOpMeshDifference();
 		n->Base = mapChild(Base.child());
@@ -104,7 +104,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshDifference::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshDifference::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
 	{
 		Ptr<ASTOp> NewOp;
 
@@ -141,11 +141,11 @@ namespace mu
 				}
 
 				// Move the operation down all the paths
-				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BaseAt);
+				Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(BaseAt);
 
 				if (NewSwitch->Default)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = BaseSwitch->Default.child();
 					NewDiff->Target = TargetSwitch->Default.child();
 					NewSwitch->Default = NewDiff;
@@ -155,7 +155,7 @@ namespace mu
 				{
 					if (NewSwitch->Cases[v].Branch)
 					{
-						Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+						Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 						NewDiff->Base = BaseSwitch->Cases[v].Branch.child();
 						NewDiff->Target = TargetSwitch->FindBranch(BaseSwitch->Cases[v].Condition);
 						NewSwitch->Cases[v].Branch = NewDiff;
@@ -177,11 +177,11 @@ namespace mu
 					break;
 				}
 
-				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(BaseAt);
+				Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(BaseAt);
 
 				if (NewConditional->yes)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = BaseConditional->yes.child();
 					NewDiff->Target = TargetConditional->yes.child();
 					NewConditional->yes = NewDiff;
@@ -189,7 +189,7 @@ namespace mu
 
 				if (NewConditional->no)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = BaseConditional->no.child();
 					NewDiff->Target = TargetConditional->no.child();
 					NewConditional->no = NewDiff;
@@ -217,11 +217,11 @@ namespace mu
 			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BaseAt);
+				Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(BaseAt);
 
 				if (NewSwitch->Default)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = NewSwitch->Default.child();
 					NewSwitch->Default = NewDiff;
 				}
@@ -230,7 +230,7 @@ namespace mu
 				{
 					if (NewSwitch->Cases[v].Branch)
 					{
-						Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+						Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 						NewDiff->Base = NewSwitch->Cases[v].Branch.child();
 						NewSwitch->Cases[v].Branch = NewDiff;
 					}
@@ -243,18 +243,18 @@ namespace mu
 			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(BaseAt);
+				Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(BaseAt);
 
 				if (NewConditional->yes)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = NewConditional->yes.child();
 					NewConditional->yes = NewDiff;
 				}
 
 				if (NewConditional->no)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = NewConditional->no.child();
 					NewConditional->no = NewDiff;
 				}
@@ -265,11 +265,11 @@ namespace mu
 
 			case EOpType::ME_ADDMETADATA:
 			{
-				Ptr<ASTOpMeshAddMetadata> NewAdd = mu::Clone<ASTOpMeshAddMetadata>(BaseAt);
+				Ptr<ASTOpMeshAddMetadata> NewAdd = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(BaseAt);
 
 				if (NewAdd->Source)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Base = NewAdd->Source.child();
 					NewAdd->Source = NewDiff;
 				}
@@ -294,11 +294,11 @@ namespace mu
 			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(TargetAt);
+				Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(TargetAt);
 
 				if (NewSwitch->Default)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Target = NewSwitch->Default.child();
 					NewSwitch->Default = NewDiff;
 				}
@@ -307,7 +307,7 @@ namespace mu
 				{
 					if (NewSwitch->Cases[v].Branch)
 					{
-						Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+						Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 						NewDiff->Target = NewSwitch->Cases[v].Branch.child();
 						NewSwitch->Cases[v].Branch = NewDiff;
 					}
@@ -320,18 +320,18 @@ namespace mu
 			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
-				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(TargetAt);
+				Ptr<ASTOpConditional> NewConditional = UE::Mutable::Private::Clone<ASTOpConditional>(TargetAt);
 
 				if (NewConditional->yes)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Target = NewConditional->yes.child();
 					NewConditional->yes = NewDiff;
 				}
 
 				if (NewConditional->no)
 				{
-					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+					Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 					NewDiff->Target = NewConditional->no.child();
 					NewConditional->no = NewDiff;
 				}
@@ -345,7 +345,7 @@ namespace mu
 				// Ignore tags in this branch
 				const ASTOpMeshAddMetadata* Add = static_cast<const ASTOpMeshAddMetadata*>(TargetAt.get());
 
-				Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
+				Ptr<ASTOpMeshDifference> NewDiff = UE::Mutable::Private::Clone<ASTOpMeshDifference>(this);
 				NewDiff->Target = Add->Source.child();
 				NewOp = NewDiff;
 				break;

@@ -24,7 +24,7 @@
 #include "MuT/ASTOpColorFromScalars.h"
 #include "MuT/ASTOpSwitch.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpColorSwizzle::ASTOpColorSwizzle()
@@ -72,9 +72,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpColorSwizzle::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpColorSwizzle::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpColorSwizzle> n = new ASTOpColorSwizzle();
+		UE::Mutable::Private::Ptr<ASTOpColorSwizzle> n = new ASTOpColorSwizzle();
 		for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 		{
 			n->Sources[i] = mapChild(Sources[i].child());
@@ -115,7 +115,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpColorSwizzle::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpColorSwizzle::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
 		Ptr<ASTOp> at;
 
@@ -139,7 +139,7 @@ namespace mu
 				{
 					if (!NewSwizzle)
 					{
-						NewSwizzle = mu::Clone<ASTOpColorSwizzle>(this);
+						NewSwizzle = UE::Mutable::Private::Clone<ASTOpColorSwizzle>(this);
 					}
 					const ASTOpColorSwizzle* TypedCandidate = static_cast<const ASTOpColorSwizzle*>(Candidate.get());
 					int32 CandidateChannel = SourceChannels[ChannelIndex];

@@ -7,7 +7,7 @@
 #include "MuR/ConvertData.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------

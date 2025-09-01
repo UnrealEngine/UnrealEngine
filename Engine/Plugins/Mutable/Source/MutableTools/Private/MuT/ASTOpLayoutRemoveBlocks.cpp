@@ -19,7 +19,7 @@
 #include "MuT/ASTOpSwitch.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpLayoutRemoveBlocks::ASTOpLayoutRemoveBlocks()
@@ -55,9 +55,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpLayoutRemoveBlocks::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpLayoutRemoveBlocks::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpLayoutRemoveBlocks> n = new ASTOpLayoutRemoveBlocks();
+		UE::Mutable::Private::Ptr<ASTOpLayoutRemoveBlocks> n = new ASTOpLayoutRemoveBlocks();
 		n->Source = mapChild(Source.child());
 		n->ReferenceLayout = mapChild(ReferenceLayout.child());
 		return n;

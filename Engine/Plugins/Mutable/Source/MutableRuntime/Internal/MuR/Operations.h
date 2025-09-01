@@ -14,7 +14,7 @@
 #define MUTABLE_OP_MAX_INTERPOLATE_COUNT	6
 #define MUTABLE_OP_MAX_SWIZZLE_CHANNELS		4
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	enum class EImageFormat : uint8;
 

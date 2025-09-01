@@ -16,7 +16,7 @@
 	#endif
 #endif
 
-namespace mu
+namespace UE::Mutable::Private
 {
 #if UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK 
 	struct FGlobalMemoryCounter

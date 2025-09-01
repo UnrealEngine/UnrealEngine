@@ -6,7 +6,7 @@
 
 #define UE_API MUTABLETOOLS_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	/** Base class of any node that outputs a colour.
 	*/

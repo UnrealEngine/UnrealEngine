@@ -25,7 +25,7 @@ enum class EMutableMultipleTagPolicy : uint8
 };
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	// Forward definitions

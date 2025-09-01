@@ -9,7 +9,7 @@
 #include "HAL/PlatformMath.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshMorph::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMorph::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshMorph> n = new ASTOpMeshMorph();
 		n->Name = Name;
@@ -98,7 +98,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshMorph::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMorph::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
 	{
 		Ptr<ASTOp> NewOp;
 
@@ -115,11 +115,11 @@ namespace mu
 		case EOpType::ME_ADDMETADATA:
 		{
 			// Add the base tags after morphing
-			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = mu::Clone<ASTOpMeshAddMetadata>(Base.child());
+			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(Base.child());
 
 			if (NewAddMetadata->Source)
 			{
-				Ptr<ASTOpMeshMorph> New = mu::Clone<ASTOpMeshMorph>(this);
+				Ptr<ASTOpMeshMorph> New = UE::Mutable::Private::Clone<ASTOpMeshMorph>(this);
 				New->Base = NewAddMetadata->Source.child();
 				NewAddMetadata->Source = New;
 			}
@@ -146,7 +146,7 @@ namespace mu
 				// Ignore the morph target tags
 				const ASTOpMeshAddMetadata* AddMetadata = static_cast<const ASTOpMeshAddMetadata*>(Target.child().get());
 
-				Ptr<ASTOpMeshMorph> New = mu::Clone<ASTOpMeshMorph>(this);
+				Ptr<ASTOpMeshMorph> New = UE::Mutable::Private::Clone<ASTOpMeshMorph>(this);
 				New->Target = AddMetadata->Source.child();
 				NewOp = New;
 

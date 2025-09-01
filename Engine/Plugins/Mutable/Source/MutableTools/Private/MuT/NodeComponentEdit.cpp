@@ -5,7 +5,7 @@
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeSurface.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	const NodeComponentNew* NodeComponentEdit::GetParentComponentNew() const

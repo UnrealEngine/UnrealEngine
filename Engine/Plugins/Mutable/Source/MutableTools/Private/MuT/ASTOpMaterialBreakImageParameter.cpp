@@ -5,7 +5,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	ASTOpImageFromMaterialParameter::ASTOpImageFromMaterialParameter()
 	{
@@ -35,7 +35,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageFromMaterialParameter::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageFromMaterialParameter::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpImageFromMaterialParameter> Result = new ASTOpImageFromMaterialParameter();
 		Result->ParameterName = ParameterName;

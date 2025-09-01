@@ -12,7 +12,7 @@
 #include "Containers/Set.h"
 #include "Containers/Map.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	inline bool SetsEquals(const TSet<int32>& Left, const TSet<int32>& Right)
 	{

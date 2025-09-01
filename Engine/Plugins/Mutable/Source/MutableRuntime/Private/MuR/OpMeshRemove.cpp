@@ -10,7 +10,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	void MeshRemoveMeshMorphs(FMesh& Result, TConstArrayView<int32> VertexIndexRemap)
 	{

@@ -9,7 +9,7 @@
 #include "MuR/OpImageLayer.h"
 #include "MuR/OpImageBlend.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	inline void ImageNormalComposite(FImage* pResult, const FImage* pBase, const FImage* pNormal, ECompositeImageMode mode, float power)

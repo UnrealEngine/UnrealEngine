@@ -11,7 +11,7 @@
 #define UE_API MUTABLERUNTIME_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
     /** Container for text string data. */

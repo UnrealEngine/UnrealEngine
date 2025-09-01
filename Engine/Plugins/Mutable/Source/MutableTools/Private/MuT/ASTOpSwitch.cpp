@@ -13,7 +13,7 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpSwitch::ASTOpSwitch()
@@ -46,7 +46,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpSwitch::Clone(MapChildFuncRef MapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpSwitch::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpSwitch> New = new ASTOpSwitch();
 
@@ -98,7 +98,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpSwitch::GetFirstValidValue()
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpSwitch::GetFirstValidValue()
 	{
 		for (const FCase& Case : Cases)
 		{
@@ -151,7 +151,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpSwitch::FindBranch(int32 Condition) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpSwitch::FindBranch(int32 Condition) const
 	{
 		for (const FCase& Case : Cases)
 		{
@@ -483,7 +483,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpSwitch::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpSwitch::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
 		// Constant Condition?
 		if (Variable->GetOpType() == EOpType::NU_CONSTANT)
@@ -751,7 +751,7 @@ namespace mu
 					New->SkeletonIds = SkeletonIds;
 
 					{
-						Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(this);
+						Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(this);
 
 						// Replace all branches removing the "add tags" operation.
 						if (Default)
@@ -793,7 +793,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpSwitch::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpSwitch::GetImageSizeExpression() const
 	{
 		Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
 

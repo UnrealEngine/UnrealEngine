@@ -6,7 +6,7 @@
 #include "Templates/Decay.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	// TVariant currently does not support this operator. Once supported remove it.
 	template<typename ...T>

@@ -10,7 +10,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -49,7 +49,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshRemoveMask::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshRemoveMask::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshRemoveMask> n = new ASTOpMeshRemoveMask();
 		n->source = mapChild(source.child());
@@ -127,13 +127,13 @@ namespace mu
 
 			// \TODO This is recursive and may cause stack overflows in big models.
 
-			mu::Ptr<ASTOp> Apply(const ASTOpMeshRemoveMask* root)
+			UE::Mutable::Private::Ptr<ASTOp> Apply(const ASTOpMeshRemoveMask* root)
 			{
 				Root = root;
 				m_oldToNew.Empty();
 
 				InitialSource = root->source.child();
-				mu::Ptr<ASTOp> newSource = Visit(InitialSource);
+				UE::Mutable::Private::Ptr<ASTOp> newSource = Visit(InitialSource);
 
 				// If there is any change, it is the new root.
 				if (newSource != InitialSource)
@@ -147,11 +147,11 @@ namespace mu
 		protected:
 
 			const ASTOpMeshRemoveMask* Root;
-			mu::Ptr<ASTOp> InitialSource;
-			TMap<mu::Ptr<ASTOp>, mu::Ptr<ASTOp>> m_oldToNew;
-			TArray<mu::Ptr<ASTOp>> m_newOps;
+			UE::Mutable::Private::Ptr<ASTOp> InitialSource;
+			TMap<UE::Mutable::Private::Ptr<ASTOp>, UE::Mutable::Private::Ptr<ASTOp>> m_oldToNew;
+			TArray<UE::Mutable::Private::Ptr<ASTOp>> m_newOps;
 
-			mu::Ptr<ASTOp> Visit(const mu::Ptr<ASTOp>& at)
+			UE::Mutable::Private::Ptr<ASTOp> Visit(const UE::Mutable::Private::Ptr<ASTOp>& at)
 			{
 				if (!at) return nullptr;
 
@@ -168,13 +168,13 @@ namespace mu
 					return *cacheIt;
 				}
 
-				mu::Ptr<ASTOp> newAt = at;
+				UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 				switch (at->GetOpType())
 				{
 
 				case EOpType::ME_MORPH:
 				{
-					mu::Ptr<ASTOpMeshMorph> newOp = mu::Clone<ASTOpMeshMorph>(at);
+					UE::Mutable::Private::Ptr<ASTOpMeshMorph> newOp = UE::Mutable::Private::Clone<ASTOpMeshMorph>(at);
 					newOp->Base = Visit(newOp->Base.child());
 					newAt = newOp;
 					break;
@@ -182,7 +182,7 @@ namespace mu
 
 				case EOpType::ME_ADDMETADATA:
 				{
-					mu::Ptr<ASTOpMeshAddMetadata> newOp = mu::Clone<ASTOpMeshAddMetadata>(at);
+					UE::Mutable::Private::Ptr<ASTOpMeshAddMetadata> newOp = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(at);
 					newOp->Source = Visit(newOp->Source.child());
 					newAt = newOp;
 					break;
@@ -191,7 +191,7 @@ namespace mu
 				// disabled to avoid code explosion (or bug?) TODO
 //            case EOpType::ME_CONDITIONAL:
 //            {
-//                Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+//                Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 //                newOp->yes = Visit(newOp->yes.child());
 //                newOp->no = Visit(newOp->no.child());
 //                newAt = newOp;
@@ -200,7 +200,7 @@ namespace mu
 
 //            case EOpType::ME_SWITCH:
 //            {
-//                auto newOp = mu::Clone<ASTOpSwitch>(at);
+//                auto newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 //                newOp->def = Visit(newOp->def.child());
 //                for( auto& c:newOp->cases )
 //                {
@@ -215,7 +215,7 @@ namespace mu
 					//
 					if (at != InitialSource)
 					{
-						Ptr<ASTOpMeshRemoveMask> newOp = mu::Clone<ASTOpMeshRemoveMask>(Root);
+						Ptr<ASTOpMeshRemoveMask> newOp = UE::Mutable::Private::Clone<ASTOpMeshRemoveMask>(Root);
 						newOp->source = at;
 						newAt = newOp;
 					}
@@ -233,10 +233,10 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshRemoveMask::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshRemoveMask::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
 	{
 		Sink_MeshRemoveMaskAST sinker;
-		mu::Ptr<ASTOp> at = sinker.Apply(this);
+		UE::Mutable::Private::Ptr<ASTOp> at = sinker.Apply(this);
 
 		// If not optimized already, see if we can optimize the "remove" branches
 		if (!at)
@@ -258,7 +258,7 @@ namespace mu
 					// It can be ignored.
 					if (!NewOp)
 					{
-						NewOp = mu::Clone<ASTOpMeshRemoveMask>(this);
+						NewOp = UE::Mutable::Private::Clone<ASTOpMeshRemoveMask>(this);
 					}
 
 					const ASTOpMeshAddMetadata* Add = static_cast<const ASTOpMeshAddMetadata*>(removes[RemoveIndex].Value.child().get());

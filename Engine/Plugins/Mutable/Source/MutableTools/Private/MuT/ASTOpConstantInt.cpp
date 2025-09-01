@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpConstantInt::ASTOpConstantInt(int32 InValue)
@@ -41,7 +41,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpConstantInt::Clone(MapChildFuncRef) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantInt::Clone(MapChildFuncRef) const
 	{
 		Ptr<ASTOpConstantInt> New = new ASTOpConstantInt();
 		New->Value = Value;

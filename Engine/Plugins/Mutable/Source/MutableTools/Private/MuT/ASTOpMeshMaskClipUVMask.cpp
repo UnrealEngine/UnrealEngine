@@ -13,7 +13,7 @@
 #include "MuT/ASTOpSwitch.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -65,7 +65,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshMaskClipUVMask::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMaskClipUVMask::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshMaskClipUVMask> n = new ASTOpMeshMaskClipUVMask();
 		n->Source = mapChild(Source.child());
@@ -121,13 +121,13 @@ namespace mu
 
 			// \TODO This is recursive and may cause stack overflows in big models.
 
-			mu::Ptr<ASTOp> Apply(const ASTOpMeshMaskClipUVMask* root)
+			UE::Mutable::Private::Ptr<ASTOp> Apply(const ASTOpMeshMaskClipUVMask* root)
 			{
 				Root = root;
 				m_oldToNew.Empty();
 
 				InitialSource = root->Source.child();
-				mu::Ptr<ASTOp> NewSource = Visit(InitialSource);
+				UE::Mutable::Private::Ptr<ASTOp> NewSource = Visit(InitialSource);
 
 				// If there is any change, it is the new root.
 				if (NewSource != InitialSource)
@@ -141,11 +141,11 @@ namespace mu
 		protected:
 
 			const ASTOpMeshMaskClipUVMask* Root;
-			mu::Ptr<ASTOp> InitialSource;
-			TMap<mu::Ptr<ASTOp>, mu::Ptr<ASTOp>> m_oldToNew;
-			TArray<mu::Ptr<ASTOp>> m_newOps;
+			UE::Mutable::Private::Ptr<ASTOp> InitialSource;
+			TMap<UE::Mutable::Private::Ptr<ASTOp>, UE::Mutable::Private::Ptr<ASTOp>> m_oldToNew;
+			TArray<UE::Mutable::Private::Ptr<ASTOp>> m_newOps;
 
-			mu::Ptr<ASTOp> Visit(const mu::Ptr<ASTOp>& at)
+			UE::Mutable::Private::Ptr<ASTOp> Visit(const UE::Mutable::Private::Ptr<ASTOp>& at)
 			{
 				if (!at) return nullptr;
 
@@ -156,13 +156,13 @@ namespace mu
 				}
 
 				// Already visited?
-				mu::Ptr<ASTOp>* cacheIt = m_oldToNew.Find(at);
+				UE::Mutable::Private::Ptr<ASTOp>* cacheIt = m_oldToNew.Find(at);
 				if (cacheIt)
 				{
 					return *cacheIt;
 				}
 
-				mu::Ptr<ASTOp> newAt = at;
+				UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 				switch (at->GetOpType())
 				{
 
@@ -188,7 +188,7 @@ namespace mu
 
 				case EOpType::ME_ADDMETADATA:
 				{
-					Ptr<ASTOpMeshAddMetadata> newOp = mu::Clone<ASTOpMeshAddMetadata>(at);
+					Ptr<ASTOpMeshAddMetadata> newOp = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(at);
 					newOp->Source = Visit(newOp->Source.child());
 					newAt = newOp;
 					break;
@@ -208,7 +208,7 @@ namespace mu
 					// It always needs to be a clone because otherwise we could be modifying an
 					// instruction that shouldn't if the parent was a ME_REMOVEMASK above and we
 					// skipped the cloning for the parent.
-					Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+					Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 					newOp->yes = Visit(newOp->yes.child());
 					newOp->no = Visit(newOp->no.child());
 					newAt = newOp;
@@ -218,7 +218,7 @@ namespace mu
 				case EOpType::ME_SWITCH:
 				{
 					// We move the mask creation down all the paths
-					Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+					Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 					newOp->Default = Visit(newOp->Default.child());
 					for (ASTOpSwitch::FCase& c : newOp->Cases)
 					{
@@ -244,7 +244,7 @@ namespace mu
 					//
 					if (at != InitialSource)
 					{
-						Ptr<ASTOpMeshMaskClipUVMask> newOp = mu::Clone<ASTOpMeshMaskClipUVMask>(Root);
+						Ptr<ASTOpMeshMaskClipUVMask> newOp = UE::Mutable::Private::Clone<ASTOpMeshMaskClipUVMask>(Root);
 						newOp->Source = at;
 						newAt = newOp;
 					}
@@ -266,13 +266,13 @@ namespace mu
 
 			// \TODO This is recursive and may cause stack overflows in big models.
 
-			mu::Ptr<ASTOp> Apply(const ASTOpMeshMaskClipUVMask* root)
+			UE::Mutable::Private::Ptr<ASTOp> Apply(const ASTOpMeshMaskClipUVMask* root)
 			{
 				Root = root;
 				m_oldToNew.Empty();
 
 				m_initialClip = root->MaskImage.child();
-				mu::Ptr<ASTOp> NewClip = Visit(m_initialClip);
+				UE::Mutable::Private::Ptr<ASTOp> NewClip = Visit(m_initialClip);
 
 				// If there is any change, it is the new root.
 				if (NewClip != m_initialClip)
@@ -286,11 +286,11 @@ namespace mu
 		protected:
 
 			const ASTOpMeshMaskClipUVMask* Root;
-			mu::Ptr<ASTOp> m_initialClip;
-			TMap<mu::Ptr<ASTOp>, mu::Ptr<ASTOp>> m_oldToNew;
-			TArray<mu::Ptr<ASTOp>> m_newOps;
+			UE::Mutable::Private::Ptr<ASTOp> m_initialClip;
+			TMap<UE::Mutable::Private::Ptr<ASTOp>, UE::Mutable::Private::Ptr<ASTOp>> m_oldToNew;
+			TArray<UE::Mutable::Private::Ptr<ASTOp>> m_newOps;
 
-			mu::Ptr<ASTOp> Visit(const mu::Ptr<ASTOp>& at)
+			UE::Mutable::Private::Ptr<ASTOp> Visit(const UE::Mutable::Private::Ptr<ASTOp>& at)
 			{
 				if (!at) return nullptr;
 
@@ -301,13 +301,13 @@ namespace mu
 				}
 
 				// Already visited?
-				mu::Ptr<ASTOp>* cacheIt = m_oldToNew.Find(at);
+				UE::Mutable::Private::Ptr<ASTOp>* cacheIt = m_oldToNew.Find(at);
 				if (cacheIt)
 				{
 					return *cacheIt;
 				}
 
-				mu::Ptr<ASTOp> newAt = at;
+				UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 				switch (at->GetOpType())
 				{
 
@@ -317,7 +317,7 @@ namespace mu
 					// It always needs to be a clone because otherwise we could be modifying an
 					// instruction that shouldn't if the parent was a ME_REMOVEMASK above and we
 					// skipped the cloning for the parent.
-					Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+					Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 					newOp->yes = Visit(newOp->yes.child());
 					newOp->no = Visit(newOp->no.child());
 					newAt = newOp;
@@ -327,7 +327,7 @@ namespace mu
 				case EOpType::ME_SWITCH:
 				{
 					// We move the mask creation down all the paths
-					Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+					Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 					newOp->Default = Visit(newOp->Default.child());
 					for (ASTOpSwitch::FCase& c : newOp->Cases)
 					{
@@ -343,7 +343,7 @@ namespace mu
 					//
 					if (at != m_initialClip)
 					{
-						Ptr<ASTOpMeshMaskClipUVMask> newOp = mu::Clone<ASTOpMeshMaskClipUVMask>(Root);
+						Ptr<ASTOpMeshMaskClipUVMask> newOp = UE::Mutable::Private::Clone<ASTOpMeshMaskClipUVMask>(Root);
 						newOp->MaskImage = at;
 						newAt = newOp;
 					}
@@ -362,13 +362,13 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshMaskClipUVMask::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMaskClipUVMask::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const
 	{
 		// \TODO: Add logic state to the sinkers to avoid explosion with switches in both branches and similar cases.
 
 		// This will sink the operation down the Source
 		Sink_MeshMaskClipUVMaskSource SinkerSource;
-		mu::Ptr<ASTOp> at = SinkerSource.Apply(this);
+		UE::Mutable::Private::Ptr<ASTOp> at = SinkerSource.Apply(this);
 
 		// If we didn't sink it.
 		if (!at || at == this)

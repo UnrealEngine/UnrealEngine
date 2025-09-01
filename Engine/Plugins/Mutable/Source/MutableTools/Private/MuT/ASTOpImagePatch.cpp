@@ -8,7 +8,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImagePatch::ASTOpImagePatch()
@@ -51,7 +51,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpImagePatch::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImagePatch::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpImagePatch> n = new ASTOpImagePatch();
 		n->base = mapChild(base.child());
@@ -131,7 +131,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ImageSizeExpression> ASTOpImagePatch::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImagePatch::GetImageSizeExpression() const
 	{
 		if (base)
 		{

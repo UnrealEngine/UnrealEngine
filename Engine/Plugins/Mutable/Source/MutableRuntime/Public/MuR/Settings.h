@@ -8,7 +8,7 @@
 #define UE_API MUTABLERUNTIME_API
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
     /** Settings class that can be used to create a customised System instance. */
     class FSettings

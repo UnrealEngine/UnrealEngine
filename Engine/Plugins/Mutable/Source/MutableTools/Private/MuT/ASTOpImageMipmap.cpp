@@ -20,7 +20,7 @@
 #include "MuT/ASTOpSwitch.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	ASTOpImageMipmap::ASTOpImageMipmap()
@@ -61,9 +61,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMipmap::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageMipmap::Clone(MapChildFuncRef mapChild) const
 	{
-		mu::Ptr<ASTOpImageMipmap> n = new ASTOpImageMipmap();
+		UE::Mutable::Private::Ptr<ASTOpImageMipmap> n = new ASTOpImageMipmap();
 		n->Source = mapChild(Source.child());
 		n->Levels = Levels;
 		n->BlockLevels = BlockLevels;
@@ -106,9 +106,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
-		mu::Ptr<ASTOp> at;
+		UE::Mutable::Private::Ptr<ASTOp> at;
 
 		// \TODO: This seems to fail with the bandit test model.
 		//if (Source.child())
@@ -127,18 +127,18 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& context) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& context) const
 	{
-		mu::Ptr<ASTOp> at;
+		UE::Mutable::Private::Ptr<ASTOp> at;
 
-		mu::Ptr<ASTOp> sourceAt = Source.child();
+		UE::Mutable::Private::Ptr<ASTOp> sourceAt = Source.child();
 		switch (sourceAt->GetOpType())
 		{
 
 		case EOpType::IM_BLANKLAYOUT:
 		{
 			// Set the mipmap generation on the blank layout operation
-			Ptr<ASTOpImageBlankLayout> NewOp = mu::Clone<ASTOpImageBlankLayout>(sourceAt);
+			Ptr<ASTOpImageBlankLayout> NewOp = UE::Mutable::Private::Clone<ASTOpImageBlankLayout>(sourceAt);
 			NewOp->GenerateMipmaps = 1;    // true
 			NewOp->MipmapCount = Levels;
 			at = NewOp;
@@ -148,7 +148,7 @@ namespace mu
 		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Set the mipmap generation on the plaincolour operation
-			Ptr<ASTOpImagePlainColor> mop = mu::Clone<ASTOpImagePlainColor>(sourceAt);
+			Ptr<ASTOpImagePlainColor> mop = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(sourceAt);
 			mop->LODs = Levels;
 			at = mop;
 			break;
@@ -158,8 +158,8 @@ namespace mu
 		{
 			// Swap unless the mipmap operation builds only the tail or is compressed.
 			// Otherwise, we could fall in a loop of swapping mipmaps and pixelformats.
-			mu::Ptr<ASTOpImageMipmap> mop = mu::Clone<ASTOpImageMipmap>(this);
-			mu::Ptr<ASTOpImagePixelFormat> fop = mu::Clone<ASTOpImagePixelFormat>(sourceAt);
+			UE::Mutable::Private::Ptr<ASTOpImageMipmap> mop = UE::Mutable::Private::Clone<ASTOpImageMipmap>(this);
+			UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> fop = UE::Mutable::Private::Clone<ASTOpImagePixelFormat>(sourceAt);
 			bool isCompressedFormat = IsCompressedFormat(fop->Format);
 			if (isCompressedFormat && !mop->bOnlyTail)
 			{
@@ -255,9 +255,9 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageMipmap::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageMipmap::GetImageSizeExpression() const
 	{
-		mu::Ptr<ImageSizeExpression> pRes;
+		UE::Mutable::Private::Ptr<ImageSizeExpression> pRes;
 
 		if (Source.child())
 		{
@@ -286,7 +286,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_ImageMipmapAST::Apply(const ASTOpImageMipmap* InRoot)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_ImageMipmapAST::Apply(const ASTOpImageMipmap* InRoot)
 	{
 		Root = InRoot;
 		OldToNew.Empty();
@@ -296,7 +296,7 @@ namespace mu
 			return nullptr;
 		}
 
-		mu::Ptr<ASTOp> newSource;
+		UE::Mutable::Private::Ptr<ASTOp> newSource;
 		InitialSource = Root->Source.child();
 
 		// Before sinking, see if it is worth splitting into miptail and mip.
@@ -304,14 +304,14 @@ namespace mu
 		if (!Root->bPreventSplitTail)
 		{
 			// the block mipmaps can be done before composition is done.
-			mu::Ptr<ASTOpImageMipmap> newMip = mu::Clone<ASTOpImageMipmap>(Root);
+			UE::Mutable::Private::Ptr<ASTOpImageMipmap> newMip = UE::Mutable::Private::Clone<ASTOpImageMipmap>(Root);
 			newMip->Levels = Root->BlockLevels;
 			newMip->BlockLevels = Root->BlockLevels;
 			newMip->bOnlyTail = false;
 			newMip->bPreventSplitTail = true;
 
 			// the smallest mipmaps after the composition is done.
-			mu::Ptr<ASTOpImageMipmap> topMipOp = mu::Clone<ASTOpImageMipmap>(Root);
+			UE::Mutable::Private::Ptr<ASTOpImageMipmap> topMipOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(Root);
 			topMipOp->bOnlyTail = true;
 			topMipOp->bPreventSplitTail = true;
 
@@ -341,7 +341,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> Sink_ImageMipmapAST::Visit(mu::Ptr<ASTOp> at, const ASTOpImageMipmap* currentMipmapOp)
+	UE::Mutable::Private::Ptr<ASTOp> Sink_ImageMipmapAST::Visit(UE::Mutable::Private::Ptr<ASTOp> at, const ASTOpImageMipmap* currentMipmapOp)
 	{
 		if (!at) return nullptr;
 
@@ -352,14 +352,14 @@ namespace mu
 			return *Cached;
 		}
 
-		mu::Ptr<ASTOp> newAt = at;
+		UE::Mutable::Private::Ptr<ASTOp> newAt = at;
 		switch (at->GetOpType())
 		{
 
 		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the op down the two paths
-			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
+			Ptr<ASTOpConditional> newOp = UE::Mutable::Private::Clone<ASTOpConditional>(at);
 			newOp->yes = Visit(newOp->yes.child(), currentMipmapOp);
 			newOp->no = Visit(newOp->no.child(), currentMipmapOp);
 			newAt = newOp;
@@ -369,7 +369,7 @@ namespace mu
 		case EOpType::IM_SWITCH:
 		{
 			// We move the op down all the paths
-			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+			Ptr<ASTOpSwitch> newOp = UE::Mutable::Private::Clone<ASTOpSwitch>(at);
 			newOp->Default = Visit(newOp->Default.child(), currentMipmapOp);
 			for (ASTOpSwitch::FCase& c : newOp->Cases)
 			{
@@ -389,7 +389,7 @@ namespace mu
 				!typedAt->Mask
 				)
 			{
-				Ptr<ASTOpImageCompose> newOp = mu::Clone<ASTOpImageCompose>(at);
+				Ptr<ASTOpImageCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(at);
 
 				Ptr<ASTOp> baseOp = newOp->Base.child();
 				newOp->Base = Visit(baseOp, currentMipmapOp);
@@ -438,12 +438,12 @@ namespace mu
 
 				if (currentMipmapOp->Levels!= PatchBlockLevels || currentMipmapOp->BlockLevels!= PatchBlockLevels)
 				{
-					mu::Ptr<ASTOpImageMipmap> newMip = mu::Clone<ASTOpImageMipmap>(currentMipmapOp);
+					UE::Mutable::Private::Ptr<ASTOpImageMipmap> newMip = UE::Mutable::Private::Clone<ASTOpImageMipmap>(currentMipmapOp);
 					newMip->Levels = PatchBlockLevels;
 					newMip->BlockLevels = PatchBlockLevels;
 					newMip->bOnlyTail = false;
 
-					Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
+					Ptr<ASTOpImagePatch> newOp = UE::Mutable::Private::Clone<ASTOpImagePatch>(at);
 					newOp->base = Visit(newOp->base.child(), newMip.get());
 					newOp->patch = Visit(newOp->patch.child(), newMip.get());
 					newAt = newOp;
@@ -455,7 +455,7 @@ namespace mu
 						)
 					{
 						// We need to add a mipmap on top to finish the mipmapping
-						mu::Ptr<ASTOpImageMipmap> topMipOp = mu::Clone<ASTOpImageMipmap>(currentMipmapOp);
+						UE::Mutable::Private::Ptr<ASTOpImageMipmap> topMipOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(currentMipmapOp);
 						topMipOp->Source = newOp;
 						topMipOp->bOnlyTail = true;
 						newAt = topMipOp;
@@ -464,7 +464,7 @@ namespace mu
 				else
 				{
 					// The patch supports the same amount of mips that we are currently sinking.
-					Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
+					Ptr<ASTOpImagePatch> newOp = UE::Mutable::Private::Clone<ASTOpImagePatch>(at);
 					newOp->base = Visit(newOp->base.child(), currentMipmapOp);
 					newOp->patch = Visit(newOp->patch.child(), currentMipmapOp);
 					newAt = newOp;
@@ -481,7 +481,7 @@ namespace mu
 		// end on line, replace with mipmap
 		if (at == newAt && at != InitialSource)
 		{
-			mu::Ptr<ASTOpImageMipmap> newOp = mu::Clone<ASTOpImageMipmap>(currentMipmapOp);
+			UE::Mutable::Private::Ptr<ASTOpImageMipmap> newOp = UE::Mutable::Private::Clone<ASTOpImageMipmap>(currentMipmapOp);
 			check(newOp->GetOpType() == EOpType::IM_MIPMAP);
 
 			newOp->Source = at;

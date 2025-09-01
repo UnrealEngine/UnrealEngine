@@ -3,7 +3,7 @@
 #include "MuR/ImageTypes.h"
 #include "MuR/SerialisationPrivate.h"
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EBlendType);
 	MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EMipmapFilterType);

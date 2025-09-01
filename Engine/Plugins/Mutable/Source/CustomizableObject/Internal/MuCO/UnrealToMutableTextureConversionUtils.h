@@ -15,7 +15,7 @@ class UAnimInstance;
 class USkeletalMesh;
 struct FMutableCompilationContext;
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	class FImage;
 	class FMesh;
@@ -137,7 +137,7 @@ enum class EUnrealToMutableConversionError
     Unknown
 };
 
-UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
+UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable::Private::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
 
 /** Mesh conversion context. */
 class FMeshConversionContext
@@ -156,7 +156,7 @@ public:
 	// Keep strong references to meshes and other UObjects involved in the conversion
 	TArray<TStrongObjectPtr<UObject>> ReferencedObjects;
 
-	TSharedPtr<mu::FMesh> Result;
+	TSharedPtr<UE::Mutable::Private::FMesh> Result;
 };
 
 #endif

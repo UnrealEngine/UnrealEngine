@@ -7,7 +7,7 @@
 #include "MuT/NodeLayout.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	NodeMeshPtr NodeMeshClipMorphPlane::GetSource() const

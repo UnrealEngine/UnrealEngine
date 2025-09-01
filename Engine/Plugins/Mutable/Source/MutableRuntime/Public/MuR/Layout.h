@@ -12,7 +12,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
-namespace mu
+namespace UE::Mutable::Private
 {
 	//! Types of automatic block strategies 
 	enum class EAutoBlocksStrategy : uint32

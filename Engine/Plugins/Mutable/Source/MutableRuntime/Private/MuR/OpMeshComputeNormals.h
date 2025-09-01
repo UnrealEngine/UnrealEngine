@@ -15,7 +15,7 @@
 #include "MuR/MutableTrace.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	float ComputeTangentBasisDeterminantSign(const FVector3f& N, const FVector3f& T, const FVector3f& B)

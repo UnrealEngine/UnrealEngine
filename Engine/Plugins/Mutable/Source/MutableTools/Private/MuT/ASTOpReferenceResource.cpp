@@ -9,7 +9,7 @@
 #include "MuR/Types.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 	void ASTOpReferenceResource::ForEachChild(const TFunctionRef<void(ASTChild&)>)
@@ -30,7 +30,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpReferenceResource::Clone(MapChildFuncRef) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpReferenceResource::Clone(MapChildFuncRef) const
 	{
 		Ptr<ASTOpReferenceResource> n = new ASTOpReferenceResource();
 		n->Type = Type;
@@ -122,7 +122,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpReferenceResource::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpReferenceResource::GetImageSizeExpression() const
 	{
 		Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
 		pRes->type = ImageSizeExpression::ISET_UNKNOWN;

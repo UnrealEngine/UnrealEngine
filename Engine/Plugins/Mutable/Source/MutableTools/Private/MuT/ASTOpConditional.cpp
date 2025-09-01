@@ -12,7 +12,7 @@
 #include "MuT/ASTOpConstantBool.h"
 
 
-namespace mu
+namespace UE::Mutable::Private
 {
 
 
@@ -49,7 +49,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpConditional::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConditional::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpConditional> n = new ASTOpConditional();
 		n->type = type;
@@ -281,7 +281,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpConditional::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpConditional::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
 		if (!condition)
 		{
@@ -317,7 +317,7 @@ namespace mu
 					||
 					*condition.child() == *typedYes->condition.child())
 				{
-					auto op = mu::Clone<ASTOpConditional>(this);
+					auto op = UE::Mutable::Private::Clone<ASTOpConditional>(this);
 					op->yes = typedYes->yes.child();
 					return op;
 				}
@@ -331,7 +331,7 @@ namespace mu
 					||
 					*condition.child() == *typedNo->condition.child())
 				{
-					auto op = mu::Clone<ASTOpConditional>(this);
+					auto op = UE::Mutable::Private::Clone<ASTOpConditional>(this);
 					op->no = typedNo->no.child();
 					return op;
 				}
@@ -343,7 +343,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ImageSizeExpression> ASTOpConditional::GetImageSizeExpression() const
+	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpConditional::GetImageSizeExpression() const
 	{
 		Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
 		pRes->type = ImageSizeExpression::ISET_CONDITIONAL;
