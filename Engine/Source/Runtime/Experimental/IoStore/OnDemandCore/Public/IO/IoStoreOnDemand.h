@@ -6,11 +6,13 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringFwd.h"
 #include "Containers/SharedString.h"
+#include "IO/OnDemandError.h"
 #include "IO/OnDemandHostGroup.h"
 #include "IO/OnDemandToc.h"
 #include "IO/PackageId.h"
 #include "Misc/EnumClassFlags.h"
 #include "Features/IModularFeature.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -276,12 +278,14 @@ using FOnDemandInstallProgressed = TFunction<void(FOnDemandInstallProgress)>;
 /** Holds information about an install request. */
 struct FOnDemandInstallResult
 {
-	/** The status of the install request. */
-	FIoStatus Status;
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
 	/** Final progress for the install request. */
 	FOnDemandInstallProgress Progress;
+	/** Error information about the request. */ 
+	TOptional<UE::UnifiedError::FError> Error;
 };
 
 /** Install completion callback. */
@@ -341,10 +345,12 @@ struct FOnDemandPurgeArgs
 /** Holds information about a purge request */
 struct FOnDemandPurgeResult
 {
-	/** The status of the purge request. */
-	FIoStatus Status;
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
+	/** Error information about the request. */ 
+	TOptional<UE::UnifiedError::FError> Error;
 };
 
 /** Purge completion callback */
@@ -372,10 +378,12 @@ struct FOnDemandDefragArgs
 /** Holds information about a defrag request */
 struct FOnDemandDefragResult
 {
-	/** The status of the defrag request. */
-	FIoStatus Status;
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
+	/** Error information about the request. */ 
+	TOptional<UE::UnifiedError::FError> Error;
 };
 
 /** Defrag completion callback */
@@ -476,10 +484,12 @@ struct FOnDemandCacheUsage
 /** Result from verifying the install cache. */
 struct FOnDemandVerifyCacheResult
 {
-	/** The status of the cache verification request. */
-	FIoStatus Status;
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
+	/** Error information about the request. */ 
+	TOptional<UE::UnifiedError::FError> Error;
 };
 
 /** Verify cache completion callback. */

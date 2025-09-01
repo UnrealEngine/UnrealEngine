@@ -4,7 +4,9 @@
 
 #include "Async/Mutex.h"
 #include "Containers/Set.h"
+#include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandError.h"
 #include "IO/PackageId.h"
 #include "IO/IoStoreOnDemandInternals.h"
 #include "IO/IoAllocators.h"
@@ -154,6 +156,11 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FFlushLastAccess>(MoveTemp(OnCompleted));
 		}
 
+		bool				IsCancelled() const			{ return bCancelled.load(std::memory_order_relaxed); }
+		bool				TryCancel()					{ bool bExpected = false; return bCancelled.compare_exchange_strong(bExpected, true); }
+		bool				IsOk() const				{ return !IsCancelled() && !Result.HasError(); }
+		FString				GetErrorString() const		{ return IsOk() ? TEXT("Ok") : IsCancelled() ? TEXT("Cancelled") : LexToString(Result.GetError()); }
+
 		bool				IsInstall() const			{ return Variant.IsType<FInstall>(); }
 		bool				IsPurge() const				{ return Variant.IsType<FPurge>(); }
 		bool				IsDefrag() const			{ return Variant.IsType<FDefrag>(); }
@@ -166,13 +173,15 @@ class FOnDemandContentInstaller
 		FVerify&			AsVerify()			{ return Variant.Get<FVerify>(); }
 		FFlushLastAccess&	AsFlushLastAccess()	{ return Variant.Get<FFlushLastAccess>(); }
 
+		TOptional<UE::UnifiedError::FError> ConsumeError();
+
 		static uint32	NextSeqNo;
 
 		uint32						SeqNo = NextSeqNo++;
 		int32						Priority = 0;
 		uint64						StartTimeCycles = FPlatformTime::Cycles64();
-		FString						ErrorReason;
-		std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
+		FResult						Result = MakeValue();
+		std::atomic_bool			bCancelled{false};
 		FRequestVariant				Variant;
 	};
 

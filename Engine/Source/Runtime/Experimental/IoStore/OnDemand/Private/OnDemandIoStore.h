@@ -313,10 +313,12 @@ void FOnDemandChunkInfo::GetUrl(FAnsiStringBuilderBase& Url) const
 /** Result from flushing cache last access times. */
 struct FOnDemandFlushLastAccessResult
 {
-	/** The status of the request. */
-	FIoStatus Status;
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
+	/** Error information about the request. */ 
+	TOptional<UE::UnifiedError::FError> Error;
 };
 
 /** Flush last access completion callback. */

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IO/IoDispatcherBackend.h"
+#include "IO/OnDemandError.h"
 #include "Templates/SharedPointer.h"
 #include "Containers/StringFwd.h"
 
@@ -34,13 +35,13 @@ public:
 													TConstArrayView<int32> EntryIndices,
 													FOnDemandContentHandle ContentHandle,
 													TArray<int32>& OutMissing) = 0;
-	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
-	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) = 0;
-	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
-	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) = 0;
-	virtual FIoStatus							Verify() = 0;
-	virtual FIoStatus							Flush() = 0;
-	virtual FIoStatus							FlushLastAccess() = 0;
+	virtual FResult								PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
+	virtual FResult								Purge(TSet<FIoHash>&& ChunksToInstall) = 0;
+	virtual FResult								PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
+	virtual FResult								DefragAll(const uint64* BytesToFree = nullptr) = 0;
+	virtual FResult								Verify() = 0;
+	virtual FResult								Flush() = 0;
+	virtual FResult								FlushLastAccess() = 0;
 	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes) = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };

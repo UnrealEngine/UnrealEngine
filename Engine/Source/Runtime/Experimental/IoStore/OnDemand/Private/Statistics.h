@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/LowLevelMemTracker.h"
+#include "IO/OnDemandError.h"
 #include "Misc/CoreDelegates.h"
 #include "OnDemandBackendStatus.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -127,13 +128,13 @@ class FOnDemandContentInstallerStats
 public:
 	static void OnRequestEnqueued() IAS_STATISTICS_IMPL()
 	static void OnRequestCompleted(
+		const FResult& Result,
 		uint64 RequestedChunkCount,
 		uint64 RequestedBytes,
 		uint64 DownloadedChunkCount,
 		uint64 DownloadedBytes,
 		double CacheHitRatio,
-		uint64 DurationCycles,
-		EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
+		uint64 DurationCycles) IAS_STATISTICS_IMPL()
 	static void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) IAS_STATISTICS_IMPL()
 };
 
@@ -142,16 +143,16 @@ class FOnDemandInstallCacheStats
 {
 public:
 	static void OnStartupError(EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
-	static void OnFlush(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
+	static void OnFlush(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnCasVerificationError(int32 RemoveChunks) IAS_STATISTICS_IMPL()
 	static void OnPurge(
-		const FIoStatus& Status,
+		const FResult& Result,	
 		uint64 MaxCacheSize,
 		uint64 NewCacheSize,
 		uint64 BytesToPurge,
 		uint64 PurgedBytes) IAS_STATISTICS_IMPL()
-	static void OnDefrag(const FIoStatus& Status, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
+	static void OnDefrag(const FResult& Result, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
 	static void OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		uint64 MaxCacheSize,
