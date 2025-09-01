@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "MuR/Types.h"
-
 #include "CustomizableObjectParameterTypeDefinitions.generated.h"
 
 class UTexture;
