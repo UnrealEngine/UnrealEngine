@@ -217,7 +217,6 @@ FScreenPassTexture AddGTAOSpatialFilter(
 FScreenPassTexture AddGTAOUpsamplePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FGTAOCommonParameters& CommonParameters,
 	FScreenPassTexture Input,
 	FScreenPassTexture SceneDepth,
 	FScreenPassRenderTarget Output);

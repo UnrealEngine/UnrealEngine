@@ -202,7 +202,6 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		ReflectedSkyLightHistory.GetGPUSizeBytes(bLogSizes) +
 		PolychromaticPenumbraHarmonicsHistory.GetGPUSizeBytes(bLogSizes) +
 		GetRenderTargetGPUSizeBytes(MobileBloomSetup_EyeAdaptation, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(MobileAmbientOcclusion, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(VisualizeMotionVectors, bLogSizes);
 
 	for (const TPair<const ULightComponent*, TSharedPtr<FScreenSpaceDenoiserHistory>>& ShadowHistoryIt : ShadowHistories)

@@ -8,6 +8,4 @@
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
 
-FRDGTextureRef CreateMobileScreenSpaceAOTexture(FRDGBuilder& GraphBuilder, const struct FSceneTexturesConfig& Config);
-
-bool IsUsingMobileAmbientOcclusion(EShaderPlatform ShaderPlatform);
+bool RequiresMobileAmbientOcclusionPass(class FScene* Scene, const FViewInfo& View);

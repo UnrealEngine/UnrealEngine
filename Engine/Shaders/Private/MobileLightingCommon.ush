@@ -266,37 +266,32 @@ FLightAccumulator GetTranslucencySHLighting(FGBufferData GBuffer, FDeferredLight
 /*------------------------------------------------------------------------------
 	Mobile Directional Light.
 ------------------------------------------------------------------------------*/
-
-FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, float4 SvPosition, inout half4 OutDynamicShadowFactors, inout half OutDynamicShadowing, uint EyeIndex)
+half4 SampleScreenSpaceShadowMask(float2 BufferUV, uint EyeIndex)
 {
 #if ENABLE_SHADOWMASKTEXTURE 
-	half4 PreviewShadowMapChannelMask = half4(1.0f, 0.0f, 0.0f, 0.0f);
 	#if MOBILE_MULTI_VIEW
-		OutDynamicShadowFactors = Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(SvPositionToBufferUV(SvPosition), EyeIndex));
+		return Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(BufferUV, EyeIndex));
 	#else
-		OutDynamicShadowFactors = Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, SvPositionToBufferUV(SvPosition));
+		return Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, BufferUV);
 	#endif
-		OutDynamicShadowFactors = DecodeLightAttenuation(OutDynamicShadowFactors);
-	#if ALLOW_STATIC_LIGHTING
-		PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask >> 4);
-		OutDynamicShadowing = dot(PreviewShadowMapChannelMask, OutDynamicShadowFactors);
-	#else
-		OutDynamicShadowing = OutDynamicShadowFactors.r;
-	#endif
-#else
+#endif
+	return 1.0;
+}
+
+FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half OutDynamicShadowing)
+{
 	float  ShadowPositionZ = 0;
 	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, ScreenPosition.w, ShadowPositionZ);
 	OutDynamicShadowing = 1.0f;
 
-   #if !MOBILE_DEFERRED_SHADING && DIRECTIONAL_LIGHT_CSM
+#if !MOBILE_DEFERRED_SHADING && DIRECTIONAL_LIGHT_CSM
 	// Cascaded Shadow Map
 	if (IsCSMEnabled())
 	{		
 		OutDynamicShadowing = ShadowMap;
 	}
-  #elif MOBILE_DEFERRED_SHADING
+#elif MOBILE_DEFERRED_SHADING
 	OutDynamicShadowing = ShadowMap;
-  #endif
 #endif
 
 	FDeferredLightData LightData = (FDeferredLightData)0;
@@ -313,10 +308,22 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, float4 SvPosit
 	return LightData;
 }
 
-void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, float4 ScreenPosition, float4 SvPosition, inout half4 DynamicShadowFactors, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting, uint EyeIndex)
+void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, float4 ScreenPosition, in half4 DynamicShadowFactors, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting)
 {
 	half DynamicShadowing = 1.0f;
-	FDeferredLightData LightData = GetDirectionalLightData(ScreenPosition, SvPosition, DynamicShadowFactors, DynamicShadowing, EyeIndex);
+	FDeferredLightData LightData = GetDirectionalLightData(ScreenPosition, DynamicShadowing);
+
+#if ENABLE_SHADOWMASKTEXTURE 
+	half4 PreviewShadowMapChannelMask = half4(1.0f, 0.0f, 0.0f, 0.0f);
+	DynamicShadowFactors = DecodeLightAttenuation(DynamicShadowFactors);
+	#if ALLOW_STATIC_LIGHTING
+		PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask >> 4);
+		DynamicShadowing = dot(PreviewShadowMapChannelMask, DynamicShadowFactors);
+	#else
+		DynamicShadowing = DynamicShadowFactors.r;
+	#endif
+#endif
+
 	half4 LightAttenuation = half4(1, 1, DynamicShadowing, DynamicShadowing);
 
 #if TRANSLUCENCY_SH_LIGHTING

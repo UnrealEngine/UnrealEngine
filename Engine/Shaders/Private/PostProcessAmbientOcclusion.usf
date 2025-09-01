@@ -154,6 +154,38 @@
 // To be included after defines
 #include "PostProcessAmbientOcclusionCommon.ush"
 
+#if UPSAMPLE_FILTER_SHADER
+
+/*
+ *    UPSAMPLE FILTER
+ *
+ */
+Texture2D GTAOUpsampleTexture;
+SamplerState GTAOUpsampleSampler;
+float2 GTAOUpsamplePixelSize;
+
+
+float GTAOUpsamplePSAndCS(float2 UV)
+{
+	float2 Offset = GTAOUpsamplePixelSize * 0.25;
+
+	float AOC = saturate(Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV).r);
+	float AO0 = saturate(Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(-Offset.x, -Offset.y)).r);
+	float AO1 = saturate(Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(Offset.x, -Offset.y)).r);
+	float AO2 = saturate(Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(-Offset.x, Offset.y)).r);
+	float AO3 = saturate(Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(Offset.x, Offset.y)).r);
+
+	float AO = min(min(AO0, AO1), min(AO2, AO3));
+	return AO;
+}
+
+void GTAOUpsamplePS(in noperspective float4 UVAndScreenPos : TEXCOORD0, out float4 OutColor : SV_Target0)
+{
+	OutColor = GTAOUpsamplePSAndCS(UVAndScreenPos.xy);
+}
+
+#else // UPSAMPLE_FILTER_SHADER
+
 // downsample the input of the ambient occlusion pass for better performance, can take input from setup or another downsample pass
 void MainSetupPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor0 : SV_Target0)
 {
@@ -1337,36 +1369,6 @@ void GTAOTemporalFilterCS(
 #endif
 
 
-
- /*
- *    UPSAMPLE FILTER
- *
- */
-Texture2D GTAOUpsampleTexture;
-SamplerState GTAOUpsampleSampler;
-float2 GTAOUpsamplePixelSize;
-
-
-float GTAOUpsamplePSAndCS(float2 UV)
-{
-	float2 Offset = GTAOUpsamplePixelSize * 0.25;
-
-	float AOC = saturate( Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV ) .r);
-	float AO0 = saturate( Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(-Offset.x, -Offset.y)) .r);
-	float AO1 = saturate( Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(Offset.x,  -Offset.y)) .r);
-	float AO2 = saturate( Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(-Offset.x, Offset.y)) .r);
-	float AO3 = saturate( Texture2DSample(GTAOUpsampleTexture, GTAOUpsampleSampler, UV + float2(Offset.x, Offset.y)) .r);
-
-	float AO = min(min(AO0, AO1), min(AO2, AO3));
-	return AO;
-}
-
-void GTAOUpsamplePS(in noperspective float4 UVAndScreenPos : TEXCOORD0,  out float4 OutColor : SV_Target0)
-{
-	OutColor = GTAOUpsamplePSAndCS(UVAndScreenPos.xy);
-}
-
-
 #if COMPUTE_SHADER
 
 Texture2D GTAOSpatialFilterTexture;
@@ -1810,3 +1812,4 @@ void SmartUpsample(
 
 #endif
 
+#endif // UPSAMPLE_FILTER_SHADER
