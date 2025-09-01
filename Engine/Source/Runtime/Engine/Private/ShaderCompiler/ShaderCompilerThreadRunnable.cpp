@@ -130,7 +130,7 @@ struct FShaderCompileWorkerInfo
 	{
 		if (WorkerProcess.IsValid())
 		{
-			FPlatformProcess::TerminateProc(WorkerProcess);
+			FPlatformProcess::TerminateProc(WorkerProcess, true);
 			if (!bAsynchronous)
 			{
 				while (FPlatformProcess::IsProcRunning(WorkerProcess))
