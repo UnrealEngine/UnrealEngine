@@ -5,6 +5,8 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
+#include "MuR/Operations.h"
+#include "MuR/TVariant.h"
 
 #include "UObject/StrongObjectPtr.h"
 #include "Materials/MaterialInterface.h"
@@ -50,7 +52,7 @@ namespace mu
 
 		int32 ReferenceID = INDEX_NONE;
 
-		TMap<FName, TSharedPtr<const FImage>> ImageParameters;
+		TMap<FName, TVariant<OP::ADDRESS, TSharedPtr<const FImage>>> ImageParameters;
 		TMap<FName, FVector4f> ColorParameters;
 		TMap<FName, float> ScalarParameters;
 	};
