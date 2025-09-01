@@ -625,13 +625,13 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 						FToolUIActionChoice(
 							FExecuteAction::CreateLambda([Context]
 								{
-									UE::MetaHuman::ServiceAuthentication::CheckHasLoggedInUserAsync(UE::MetaHuman::ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([](bool bLoggedIn, FString InAccountIdString)
+									UE::MetaHuman::ServiceAuthentication::CheckHasLoggedInUserAsync(UE::MetaHuman::ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([](bool bLoggedIn, FString InAccountIdString, FString InAccountUserName)
 										{
 											static FText WindowTitle = FText::FromString(TEXT("MetaHuman Cloud Authentication"));
 											if (bLoggedIn)
 											{
 												EAppReturnType::Type Result = UEditorDialogLibrary::ShowMessage(WindowTitle,
-													FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LoggedIn", "Account ID {0} is logged in\nSign out?"), FText::FromString(InAccountIdString)), EAppMsgType::OkCancel);
+													FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LoggedIn", "{0} (ID {1}) is logged in\nSign out?"), FText::FromString(InAccountUserName), FText::FromString(InAccountIdString)), EAppMsgType::OkCancel);
 												if (Result == EAppReturnType::Ok)
 												{
 													UE::MetaHuman::ServiceAuthentication::LogoutFromAuthEnvironment(UE::MetaHuman::ServiceAuthentication::FOnLogoutCompleteDelegate::CreateLambda([InAccountIdString] {

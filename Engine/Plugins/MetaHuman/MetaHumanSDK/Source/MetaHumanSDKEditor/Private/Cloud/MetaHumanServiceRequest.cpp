@@ -129,39 +129,32 @@ namespace UE::MetaHuman
 		{
 			CheckCreateClient();
 
-			if (false) //bLoginStatusChecked)
+			bool bNotBusy = false;
+			if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
 			{
-				OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, {});
+				AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn, FString InUserId, FString InUserName)
+					{
+						CompleteLogin(bUserLoggedIn);
+						OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, InUserId, InUserName);
+						bAuthBusy = false;
+					}));
 			}
 			else
 			{
-				bool bNotBusy = false;
-				if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
+				AsyncTask(ENamedThreads::Type::AnyBackgroundThreadNormalTask, [OnCheckHasLoggedInUserCompleteDelegate = Forward<FOnCheckHasLoggedInUserCompleteDelegate>(OnCheckHasLoggedInUserCompleteDelegate)] () mutable
 				{
-					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn, FString InUserId)
-						{
-							CompleteLogin(bUserLoggedIn);
-							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, InUserId);
-							bAuthBusy = false;
-						}));
-				}
-				else
-				{
-					AsyncTask(ENamedThreads::Type::AnyBackgroundThreadNormalTask, [OnCheckHasLoggedInUserCompleteDelegate = Forward<FOnCheckHasLoggedInUserCompleteDelegate>(OnCheckHasLoggedInUserCompleteDelegate)] () mutable
+					while (!bShuttingDown && bAuthBusy)
 					{
-						while (!bShuttingDown && bAuthBusy)
-						{
-							FPlatformProcess::Sleep(0.75f);
-						}
-						if (!bShuttingDown)
-						{
-							// move to the game task since most of the delegates for this deal with UI or Rendering in some form
-							AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)]() {
-								OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, AuthClient->GetLoggedInAccountId());
-							});
-						}
-					});
-				}
+						FPlatformProcess::Sleep(0.75f);
+					}
+					if (!bShuttingDown)
+					{
+						// move to the game task since most of the delegates for this deal with UI or Rendering in some form
+						AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)]() {
+							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, AuthClient->GetLoggedInAccountId(), AuthClient->GetLoggedInAccountUserName());
+						});
+					}
+				});
 			}
 		}
 

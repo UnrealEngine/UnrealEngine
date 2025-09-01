@@ -11,6 +11,7 @@
 #include "eos_auth.h"
 #include "eos_sdk.h"
 #include "eos_connect.h"
+#include "eos_userinfo.h"
 #include "IEOSSDKManager.h"
 
 #define USE_EOS_LOGGED_IN_CHECK 1
@@ -25,6 +26,7 @@ namespace UE::MetaHuman::Authentication
 	{
 		FCriticalSection StateLock;
 		EOS_HAuth AuthHandle = nullptr;
+		EOS_HUserInfo UserInfoHandle = nullptr;
 		EOS_EpicAccountId EpicAccountId = nullptr;
 		IEOSPlatformHandlePtr PlatformHandle = nullptr;
 		EEosEnvironmentType EnvironmentType = EEosEnvironmentType::Prod;
@@ -45,6 +47,31 @@ namespace UE::MetaHuman::Authentication
 			EOS_EpicAccountId_ToString(EpicAccountId, AccountIdBuffer, &AccountIdBufferLength);
 			AccountIdBuffer[AccountIdBufferLength - 1] = 0;
 			return ANSI_TO_TCHAR(AccountIdBuffer);
+		}
+		FString GetLoggedInUserName()
+		{
+			if (AuthHandle == nullptr)
+			{
+				return {};
+			}
+			if (UserInfoHandle == nullptr)
+			{
+				UserInfoHandle = EOS_Platform_GetUserInfoInterface(*PlatformHandle);
+				check(UserInfoHandle != nullptr);
+			}
+			 
+			EOS_UserInfo_CopyBestDisplayNameWithPlatformOptions Options = {};
+			Options.ApiVersion = EOS_USERINFO_COPYBESTDISPLAYNAME_API_LATEST;
+			Options.LocalUserId = EpicAccountId;
+			Options.TargetUserId = EpicAccountId;
+			Options.TargetPlatformType = EOS_OPT_Epic;
+			EOS_UserInfo_BestDisplayName* BestDisplayName;
+			EOS_EResult Result = EOS_UserInfo_CopyBestDisplayNameWithPlatform(UserInfoHandle, &Options, &BestDisplayName);
+			if (Result == EOS_EResult::EOS_Success)
+			{
+				return { BestDisplayName->DisplayName };
+			}
+			return {};
 		}
 		bool CheckedGetAuthHandle()
 		{
@@ -157,6 +184,8 @@ namespace UE::MetaHuman::Authentication
 						ClientState->EpicAccountId = AccountId;
 					}
 				}
+
+				UE_LOGFMT(LogMetaHumanAuth, Display, "User name is {BestUserName}", ClientState->GetLoggedInUserName());
 
 				// Perform a "Connect" login to ensure a ProductUserID exists on the EOS back end for this user
 				EOS_Auth_Token* UserAuthTokenPtr = nullptr;
@@ -501,18 +530,18 @@ namespace UE::MetaHuman::Authentication
 			CallbackContext->ClientState = this;
 			CallbackContext->OnLoginCompleteDelegate = FOnLoginCompleteDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate](TSharedRef<FClient> Client)
 				{
-					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true, Client->GetLoggedInAccountId());
+					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true, Client->GetLoggedInAccountId(), Client->GetLoggedInAccountUserName());
 				});
 			CallbackContext->OnLoginFailedDelegate = FOnLoginFailedDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate]()
 				{
-					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false, {});
+					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false, {}, {});
 				});
 			EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginPersistCompleteCallbackFn);
 		}
 		else
 		{
 			// note that if the auth handle is 0 the account ID is just an empty string
-			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(AuthHandle != nullptr, GetLoggedInAccountId());
+			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(AuthHandle != nullptr, GetLoggedInAccountId(), GetLoggedInUserName());
 		}
 #else
 		OnCheckLoggedInCompletedDelegate.ExecuteIfBound(CheckedGetAuthHandle() && EOS_Auth_GetLoggedInAccountsCount(AuthHandle) > 0);
@@ -554,6 +583,11 @@ namespace UE::MetaHuman::Authentication
 	FString FClient::GetLoggedInAccountId() const
 	{
 		return ClientState->GetLoggedInAccountId();
+	}
+
+	FString FClient::GetLoggedInAccountUserName() const
+	{
+		return ClientState->GetLoggedInUserName();
 	}
 
 	void FClient::Tick()
