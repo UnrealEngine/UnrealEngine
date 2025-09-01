@@ -37,6 +37,7 @@ public:
 		, bAutoSaveAnimSequence(true)
 		, bFortniteCompatibility(true)
 		, ExportRange(EPerformanceExportRange::WholeSequence)
+		, bRemoveRedundantKeys(true)
 	{}
 
 	// Whether or not to enable the Head Movement in the exported Animation Sequence, default to true if head pose available
@@ -67,6 +68,10 @@ public:
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
+
+	// Whether or not to remove redundant keys, default to true
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
+	uint8 bRemoveRedundantKeys : 1;
 
 	// The name of the level sequence. If bShowExportDialog is true the user will be able to select this value
 	UPROPERTY(BlueprintReadWrite, Category = "Asset Placement")
@@ -116,6 +121,7 @@ public:
 		, bExportTransformTrack(true)
 		, bKeepFrameRange(true)
 		, bEnableMetaHumanHeadMovement(true)
+		, bRemoveRedundantKeys(true)
 	{}
 
 
@@ -195,6 +201,10 @@ public:
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
+
+	// Whether or not to remove redundant keys, default to true
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
+	uint8 bRemoveRedundantKeys : 1;
 };
 
 /////////////////////////////////////////////////////
