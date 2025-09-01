@@ -2,8 +2,9 @@
 
 #pragma once
 
+#include "ICineAssemblyToolsEditorModule.h"
 #include "Modules/ModuleManager.h"
-
+#include "ProductionExtensions.h"
 #include "TakeRecorder/CineAssemblyTakeRecorderIntegration.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -15,7 +16,7 @@ class UMoviePipelineExecutorJob;
 class ULevelSequence;
 struct FCinematicProduction;
 
-class FCineAssemblyToolsEditorModule : public IModuleInterface
+class FCineAssemblyToolsEditorModule : public ICineAssemblyToolsEditorModule
 {
 public:
 
@@ -26,6 +27,14 @@ public:
 
 	/** Opens a window to edit the properties of the input assembly schema */
 	void OpenSchemaForEdit(UCineAssemblySchema* Schema);
+
+	/** Get the ProductionExtensions object. */
+	inline const FProductionExtensions& GetProductionExtensions() { return ProductionExtensions; }
+
+	//~ Begin ICineAssemblyToolsEditorModule interface
+	virtual void RegisterProductionExtension(const UScriptStruct& DataScriptStruct) override;
+	virtual void UnregisterProductionExtension(const UScriptStruct& DataScriptStruct) override;
+	//~ End ICineAssemblyToolsEditorModule interface
 
 private:
 	void OnPostEngineInit();
@@ -76,6 +85,9 @@ private:
 private:
 	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
 	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
+
+	/** Extensions for the Production data and Production Wizard. */
+	FProductionExtensions ProductionExtensions;
 
 	/** Map of TabIds to Asset IDs to track which assets are open in which tabs */
 	TMap<FTabId, FGuid> ManagedAssemblyTabs;
