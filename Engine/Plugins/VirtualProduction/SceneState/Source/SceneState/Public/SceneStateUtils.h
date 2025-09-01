@@ -47,14 +47,6 @@ namespace UE::SceneState
 	/** Determines whether the given begin and end forms a valid range */
 	bool IsValidRange(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd);
 
-	struct FSetupBatchParams
-	{
-		/** Batch of the bindings to apply */
-		uint16 BindingsBatch;
-	};
-	/** Sets up a given binding batch to then apply */
-	bool SetupBatch(const FSceneStateExecutionContext& InContext, const FSetupBatchParams& InParams);
-
 	struct FApplyBatchParams
 	{
 		/** Batch of the bindings to apply */

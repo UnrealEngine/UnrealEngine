@@ -324,7 +324,7 @@ bool FindBindingDescById(const USceneStateBlueprint& InBlueprint, const FGuid& I
 		return true;
 	}
 
-	return Result == EResult::FoundValid;
+	return false;
 }
 
 bool FindDataViewById(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId, FPropertyBindingDataView& OutDataView)
