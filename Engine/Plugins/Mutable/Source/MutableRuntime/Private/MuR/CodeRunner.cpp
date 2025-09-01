@@ -5512,7 +5512,7 @@ namespace mu
 
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
 				
 				if (!Image)
 				{
@@ -5520,17 +5520,17 @@ namespace mu
 				}
 				else
 				{
-					if (Image->Get()->IsLazy())
+					if (Image->IsType<OP::ADDRESS>())
 					{
 						FScheduledOp ItemNextStage(Item.At, Item, 2);
-						ItemNextStage.CustomState = Image->Get()->LazyAddress;
+						ItemNextStage.CustomState = Image->Get<OP::ADDRESS>();
 
 						AddOp(ItemNextStage,
-							FScheduledOp(Image->Get()->LazyAddress, Item));
+							FScheduledOp(Image->Get<OP::ADDRESS>(), Item));
 					}
 					else
 					{
-						StoreImage(Item, *Image);
+						StoreImage(Item, Image->Get<TSharedPtr<const FImage>>());
 					}
 				}
 				break;
@@ -5541,9 +5541,9 @@ namespace mu
 
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
 
-				TSharedPtr<const FImage> pImage = LoadImage(FCacheAddress(Image->Get()->LazyAddress, Item));
+				TSharedPtr<const FImage> pImage = LoadImage(FCacheAddress(Image->Get<OP::ADDRESS>(), Item));
 				StoreImage(Item, pImage);
 				break;
 			}
@@ -6446,10 +6446,9 @@ namespace mu
 
 					if (bParameterFound)
 					{
-						TSharedPtr<FImage> NewParameterImage = MakeShared<FImage>();
-						NewParameterImage->Texture = TStrongObjectPtr(Texture);
-						NewParameterImage->LazyAddress = ImageParameterOperations[ParameterIndex];
-
+						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewParameterImage;
+						NewParameterImage.Set<OP::ADDRESS>(ImageParameterOperations[ParameterIndex]);
+						
 						Material->ImageParameters.Add(FName(ParameterName), NewParameterImage);
 					}
 				}
@@ -7879,7 +7878,7 @@ namespace mu
 				{
 					check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 					const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-					const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
 
 					if (!Image)
 					{
@@ -7888,13 +7887,13 @@ namespace mu
 					}
 					else
 					{
-						if (Image->Get()->IsLazy())
+						if (Image->IsType<OP::ADDRESS>())
 						{
 							FScheduledOp ItemNextStage(Item.At, Item, 2);
-							ItemNextStage.CustomState = Image->Get()->LazyAddress;
+							ItemNextStage.CustomState = Image->Get<OP::ADDRESS>();
 
 							AddOp(ItemNextStage,
-								FScheduledOp(Image->Get()->LazyAddress, Item));
+								FScheduledOp(Image->Get<OP::ADDRESS>(), Item));
 						}
 						else
 						{
@@ -7921,10 +7920,10 @@ namespace mu
 				{
 					check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 					const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-					const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
 
 					FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-					Result = ImageDescResults.FindChecked(Image->Get()->LazyAddress);
+					Result = ImageDescResults.FindChecked(Image->Get<OP::ADDRESS>());
 				}
 
 				StoreValidDesc(Item);

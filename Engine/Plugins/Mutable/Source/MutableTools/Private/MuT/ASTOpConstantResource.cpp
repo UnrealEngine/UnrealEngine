@@ -682,8 +682,8 @@ namespace mu
 					// Store linked child images into the material constant
 					for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
 					{
-						TSharedPtr<FImage> NewImage = MakeShared<FImage>();
-						NewImage->LazyAddress = ImageOperation.Value->linkedAddress;
+						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewImage;
+						NewImage.Set<OP::ADDRESS>(ImageOperation.Value->linkedAddress);
 
 						MaterialValue->ImageParameters.Add(FName(ImageOperation.Key), NewImage);
 					}
