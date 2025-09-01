@@ -170,11 +170,11 @@ private:
 UENUM(BlueprintType)
 enum class EWarpTargetLocationOffsetDirection : uint8
 {
-	/* Location Offset's X is target component's forward vector. */
+	/* LocationOffset.X translates the target transform along the target component's forward vector. */
 	TargetsForwardVector,
-	/* Location Offset's X is vector from owner to target. */
+	/* LocationOffset.X translates the target transform along the vector from the target to the owning actor. */
 	VectorFromTargetToOwner,
-	/* Location Offset's X is world space X. */
+	/* LocationOffset moves the target transform in world space */
 	WorldSpace
 };
 
@@ -182,7 +182,7 @@ enum class EWarpTargetLocationOffsetDirection : uint8
 ///////////////////////////////////////////////////////////////
 
 /** Represents a point of alignment in the world */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/MotionWarping.MotionWarpingFunctionLibrary.MakeMotionWarpingTarget"))
 struct FMotionWarpingTarget
 {
 	GENERATED_BODY()
@@ -207,11 +207,13 @@ struct FMotionWarpingTarget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	FName BoneName;
 
-	/** Whether the target transform calculated from a component and an optional bone should be updated during the warp */
+	/** Whether the target transform calculated from a component and an optional bone should be updated during the warp 
+	Only relevant when the warp target is created from a component  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	bool bFollowComponent;
 
-	/** Direction of offset context vector */
+	/** Determines how LocationOffset is applied by FMotionWarpingTarget when calculating a target transform
+	Only relevant when the warp target is created from a component */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector;
 
