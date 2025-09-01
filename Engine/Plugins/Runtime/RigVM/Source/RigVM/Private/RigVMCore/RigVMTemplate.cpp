@@ -2815,7 +2815,10 @@ TArray<FRigVMTemplateArgumentInfo> FRigVMTemplate::GetFlattenedArgumentInfosForF
 		check(Function->OwnerRegistry == this->OwnerRegistry);
 		check(Function->TemplateIndex == this->Index);
 
-		const TArray<TRigVMTypeIndex>& TypeIndicesForFunction = Function->GetArgumentTypeIndices_NoLock(InRegistry);
+		TArray<TRigVMTypeIndex> TypeIndicesForFunction;
+		Function->GetArgumentTypeIndices_NoLock(InRegistry, TypeIndicesForFunction);
+		check(TypeIndicesForFunction.Num() == Function->Arguments.Num());
+
 		for (int32 ArgumentIndex = 0; ArgumentIndex < Function->Arguments.Num(); ArgumentIndex++)
 		{
 			TypeIndices.FindOrAdd(Function->Arguments[ArgumentIndex].Name).Add(TypeIndicesForFunction[ArgumentIndex]);
