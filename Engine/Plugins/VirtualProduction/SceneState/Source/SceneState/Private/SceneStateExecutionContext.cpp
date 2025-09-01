@@ -92,6 +92,11 @@ void FSceneStateExecutionContext::Reset()
 	StateInstances.Reset();
 	StateMachineInstances.Reset();
 	TransitionInstances.Reset();
+	ConduitInstances.Reset();
+	TaskInstanceContainers.Reset();
+	StateMachineExecutionStack.Reset();
+	FunctionInstanceBatches.Reset();
+	FunctionInstanceViews.Reset();
 
 	if (TSharedPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistry = ContextRegistryWeak.Pin())
 	{
