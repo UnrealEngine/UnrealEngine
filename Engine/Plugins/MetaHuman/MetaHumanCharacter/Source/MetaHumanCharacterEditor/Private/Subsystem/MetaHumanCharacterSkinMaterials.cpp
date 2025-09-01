@@ -82,9 +82,9 @@ FName FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(EMetaHumanCharac
 	return SlotToName[static_cast<int32>(InSlot)];
 }
 
-FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTextureType InTextureType)
+FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTextureType InTextureType, bool bInWithVTSuport)
 {
-	static const TMap<EFaceTextureType, FName> TextureParamNameMap =
+	static const TSortedMap<EFaceTextureType, FName> TextureParamNameMap =
 	{
 		{ EFaceTextureType::Basecolor, TEXT("Basecolor") },
 		{ EFaceTextureType::Basecolor_Animated_CM1, TEXT("Basecolor Animated Delta cm1") },
@@ -97,12 +97,23 @@ FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTexture
 		{ EFaceTextureType::Cavity, TEXT("Cavity") },
 	};
 
-	return TextureParamNameMap[InTextureType];
+	FName ParamName = TextureParamNameMap[InTextureType];
+
+	const bool bSupportsVT = InTextureType == EFaceTextureType::Basecolor ||
+							 InTextureType == EFaceTextureType::Normal ||
+							 InTextureType == EFaceTextureType::Cavity;
+
+	if (bInWithVTSuport && bSupportsVT)
+	{
+		ParamName = FName{ ParamName.ToString() + TEXT(" VT") };
+	}
+
+	return ParamName;
 }
 
-FName FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(EBodyTextureType InTextureType)
+FName FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(EBodyTextureType InTextureType, bool bInWithVTSupport)
 {
-	static const TMap<EBodyTextureType, FName> TextureParamNameMap =
+	static const TSortedMap<EBodyTextureType, FName> TextureParamNameMap =
 	{
 		{ EBodyTextureType::Body_Basecolor, TEXT("Basecolor") },
 		{ EBodyTextureType::Body_Normal, TEXT("Normal") },
@@ -116,7 +127,19 @@ FName FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(EBodyTexture
 		{ EBodyTextureType::Chest_Underwear_Basecolor, TEXT("Underwear_Chest_BaseColor") },
 		{ EBodyTextureType::Chest_Underwear_Normal, TEXT("Underwear_Chest_Normal") },
 	};
-	return TextureParamNameMap[InTextureType];
+
+	FName ParamName = TextureParamNameMap[InTextureType];
+
+	const bool bSupportsVT = InTextureType == EBodyTextureType::Body_Basecolor ||
+							 InTextureType == EBodyTextureType::Body_Normal ||
+							 InTextureType == EBodyTextureType::Body_Cavity;
+
+	if (bSupportsVT && bInWithVTSupport)
+	{
+		ParamName = FName{ ParamName.ToString() + TEXT(" VT") };
+	}
+
+	return ParamName;
 }
 
 void FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TNotNull<class USkeletalMesh*> InMesh)
@@ -524,7 +547,8 @@ void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(co
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 			[TextureType, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
-				const FName ParameterName = GetFaceTextureParameterName(TextureType);
+				const bool bWithVTSupport = Texture->IsCurrentlyVirtualTextured();
+				const FName ParameterName = GetFaceTextureParameterName(TextureType, bWithVTSupport);
 				Material->SetTextureParameterValue(ParameterName, Texture);
 			}
 		);
@@ -734,7 +758,7 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 	return EyelashesMask;
 }
 
-FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
+FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInWithVTSupport)
 {
 	UMaterialInterface* BaseHeadMaterialLOD0 = nullptr;
 	UMaterialInterface* BaseHeadMaterialLOD1 = nullptr;
@@ -772,12 +796,26 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 
 		case EMetaHumanCharacterSkinPreviewMaterial::Editable:
 		case EMetaHumanCharacterSkinPreviewMaterial::Clay:
-			BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD0.MI_Skin_Head_UI_LOD0'"));
-			BaseHeadMaterialLOD1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD1.MI_Skin_Head_UI_LOD1'"));
-			BaseHeadMaterialLOD2 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD2.MI_Skin_Head_UI_LOD2'"));
-			BaseHeadMaterialLOD3 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD3.MI_Skin_Head_UI_LOD3'"));
-			BaseHeadMaterialLOD4 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD4.MI_Skin_Head_UI_LOD4'"));
-			BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD57.MI_Skin_Head_UI_LOD57'"));
+		{
+			if (bInWithVTSupport)
+			{
+				BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD0_VT.MI_Skin_Head_UI_LOD0_VT'"));
+				BaseHeadMaterialLOD1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD1_VT.MI_Skin_Head_UI_LOD1_VT'"));
+				BaseHeadMaterialLOD2 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD2_VT.MI_Skin_Head_UI_LOD2_VT'"));
+				BaseHeadMaterialLOD3 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD3_VT.MI_Skin_Head_UI_LOD3_VT'"));
+				BaseHeadMaterialLOD4 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD4_VT.MI_Skin_Head_UI_LOD4_VT'"));
+				BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD57_VT.MI_Skin_Head_UI_LOD57_VT'"));
+			}
+			else
+			{
+				BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD0.MI_Skin_Head_UI_LOD0'"));
+				BaseHeadMaterialLOD1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD1.MI_Skin_Head_UI_LOD1'"));
+				BaseHeadMaterialLOD2 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD2.MI_Skin_Head_UI_LOD2'"));
+				BaseHeadMaterialLOD3 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD3.MI_Skin_Head_UI_LOD3'"));
+				BaseHeadMaterialLOD4 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD4.MI_Skin_Head_UI_LOD4'"));
+				BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD57.MI_Skin_Head_UI_LOD57'"));
+			}
+
 			BaseLeftEyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eye_Left_MHC.MI_Eye_Left_MHC'"));
 			BaseRightEyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eye_Right_MHC.MI_Eye_Right_MHC'"));
 			BaseLacrimalFluidMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Lookdev_UHM/Eye/Materials/MI_eye_lacrimal_fluid_unified.MI_eye_lacrimal_fluid_unified'"));
@@ -785,8 +823,9 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 			BaseTeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Teeth_MHC_UI.MI_Teeth_MHC_UI'"));
 			BaseEyelashesMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eyelashes_LowerLODs.MI_Eyelashes_LowerLODs'"));
 			BaseEyelashesMaterialHiLODs = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eyelashes_HigherLODs.MI_Eyelashes_HigherLODs'"));
-			break;
 
+			break;
+		}
 		default:
 			break;
 	};
@@ -826,7 +865,7 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 	};
 }
 
-UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
+UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInWithVTSupport)
 {
 	UMaterialInterface* BaseBodyMaterial = nullptr;
 
@@ -838,9 +877,17 @@ UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMateri
 
 		case EMetaHumanCharacterSkinPreviewMaterial::Editable:
 		case EMetaHumanCharacterSkinPreviewMaterial::Clay:
-			BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Body_MHC.MI_Skin_Body_MHC'"));
+		{
+			if (bInWithVTSupport)
+			{
+				BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Body_MHC_VT.MI_Skin_Body_MHC_VT'"));
+			}
+			else
+			{
+				BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Body_MHC.MI_Skin_Body_MHC'"));
+			}
 			break;
-
+		}
 		default:
 			break;
 	};
