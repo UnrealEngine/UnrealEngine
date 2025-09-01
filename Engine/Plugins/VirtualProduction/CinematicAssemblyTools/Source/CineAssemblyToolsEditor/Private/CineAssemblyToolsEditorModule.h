@@ -34,6 +34,11 @@ public:
 	//~ Begin ICineAssemblyToolsEditorModule interface
 	virtual void RegisterProductionExtension(const UScriptStruct& DataScriptStruct) override;
 	virtual void UnregisterProductionExtension(const UScriptStruct& DataScriptStruct) override;
+	virtual void RegisterProductionWizardCustomization(const UScriptStruct& ForDataScriptStruct,
+		FGetWidget MakeCustomWidget, TAttribute<FText> Label, TAttribute<FSlateIcon> Icon, bool bShowProductionSelection, bool bHideInWizard) override;
+	virtual void UnregisterProductionWizardCustomization(const UScriptStruct& ForDataScriptStruct) override;
+	virtual void RegisterProductionWizardUserSettings(const FName Name, FGetWidget MakeCustomWidget, TAttribute<FText> Label, TAttribute<FSlateIcon> Icon) override;
+	virtual void UnregisterProductionWizardUserSettings(const FName Name) override;
 	//~ End ICineAssemblyToolsEditorModule interface
 
 private:

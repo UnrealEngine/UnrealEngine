@@ -46,7 +46,7 @@ public:
 	*/
 	FScopedModifyProductionExtendedData(FCinematicProduction& InProduction, const UScriptStruct& InTargetStruct);
 
-	/** Destructor that will call Finish if the instance is still active. */
+	/** Destructor that will call Finish. */
 	virtual ~FScopedModifyProductionExtendedData();
 
 	/**

@@ -111,10 +111,10 @@ public:
 	* e.g.
 	*
 	* ```
-	* if (FInstancedStruct* Data = Production.FindOrLoadExtendedData(*MySTruct::StaticStruct()))
+	* if (FInstancedStruct* Data = Production.FindOrLoadExtendedData(*FMyStruct::StaticStruct()))
 	* {
-	*		FScopedModifyProductionExtendedData ModifyGuard(Production, *MyStruct::StaticStruct());
-	*		MyStruct& MyStructRef = Data->GetMutable();
+	*		FScopedModifyProductionExtendedData ModifyGuard(Production, FMyStruct::StaticStruct());
+	*		FMyStruct& MyStructRef = Data->GetMutable();
 	* 
 	*		...
 	*		// Modify MyStructRef
@@ -171,7 +171,7 @@ private:
 	/** Uniquely add an instance of the given struct type, returning a reference to either the existing data or the newly created data. */
 	FInstancedStruct& AddUniqueExtendedData(const UScriptStruct& ScriptStruct);
 
-	/** Broadcast the ExtendedDataExported if bNotifyExtendedDataExported is true with the given exported struct type. */
+	/** Broadcast the ExtendedDataExported if bBlockNotifyExtendedDataExported is false with the given exported struct type. */
 	void NotifyExtendedDataExported(const UScriptStruct* ExportedStruct);
 
 	/** Delegate called when the one or more ExtendedData structs are exported to ExtendedDataConfig. */
