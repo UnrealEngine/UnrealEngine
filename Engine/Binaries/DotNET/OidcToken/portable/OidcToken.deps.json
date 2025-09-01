@@ -527,8 +527,8 @@
         },
         "runtime": {
           "EpicGames.OIDC.dll": {
-            "assemblyVersion": "5.6.0.0",
-            "fileVersion": "5.6.0.0"
+            "assemblyVersion": "5.7.0.0",
+            "fileVersion": "5.7.0.0"
           }
         }
       }
