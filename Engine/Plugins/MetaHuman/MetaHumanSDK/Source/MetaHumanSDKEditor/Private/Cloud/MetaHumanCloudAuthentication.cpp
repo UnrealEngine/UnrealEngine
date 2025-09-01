@@ -524,14 +524,12 @@ namespace UE::MetaHuman::Authentication
 		ClientState = MakePimpl<FClientState>();
 	}
 
-#pragma optimize("",off)	
 	TSharedRef<FClient> FClient::CreateClient(EEosEnvironmentType EnvironmentType, void* InReserved)
 	{
 		TSharedRef<FClient> Client = MakeShared<FClient>(FClient::FPrivateToken());
 		Client->ClientState->Init(Client, EnvironmentType, InReserved);
 		return Client;
 	}
-#pragma optimize("",on)
 
 	void FClient::HasLoggedInUser(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
 	{
