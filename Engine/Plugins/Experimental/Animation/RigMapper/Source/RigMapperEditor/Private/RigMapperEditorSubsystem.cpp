@@ -343,6 +343,47 @@ bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Targ
 	return true;
 }
 
+
+bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSequence* InSource, const USkeleton* InSourceSkeleton, TArray<FName>& OutCurveNames, TArray<FFrameTime>& OutFrameTimes, FFrameValues& OutCurveValuesPerFrame,
+	TArray<int32>& OutCurveFlags, TArray<FLinearColor>& OutCurveColors)
+{
+	TArray<FString> CurveNames;
+	if (LoadCurveValuesFromAnimSequence(InSource, CurveNames, OutFrameTimes, OutCurveValuesPerFrame))
+	{
+		OutCurveNames.Reserve(CurveNames.Num());
+		OutCurveFlags.Reserve(CurveNames.Num());
+		OutCurveColors.Reserve(CurveNames.Num());
+
+		const IAnimationDataModel* SourceDataModel = InSource->GetDataModel();
+
+		for (const FString& CurveName : CurveNames)
+		{
+			const FName CurCurveName(*CurveName);
+			const FAnimationCurveIdentifier CurCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(InSourceSkeleton, CurCurveName, ERawCurveTrackTypes::RCT_Float);
+
+			const FFloatCurve* SourceCurve = SourceDataModel->FindFloatCurve(CurCurveId);
+			if (SourceCurve)
+			{
+				OutCurveFlags.Add(SourceCurve->GetCurveTypeFlags());
+				OutCurveColors.Add(SourceCurve->Color);
+			}
+			else
+			{
+				return false;
+			}
+
+			OutCurveNames.Add(CurCurveName);
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
 bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSequence* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame)
 {
 	FFramePoses Poses;

@@ -19,6 +19,7 @@ class UAnimSequence;
 class ULevelSequence;
 class UControlRig;
 class UMovieSceneControlRigParameterSection;
+class USkeleton;
 
 /**
  * URigMapperEditorSubsystem
@@ -148,9 +149,15 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
 	static UE_API void SetAnimSequenceRate(UAnimSequence* AnimSequence, FFrameRate FrameRate, bool bSetImportProperties);
-	
-private:
+
 	using FFrameValues = TArray<FRigMapperProcessor::FPoseValues>;
+	/**
+	 * Load curve values from animation sequence (not blueprint callable)
+	 */
+	static UE_API bool LoadCurveValuesFromAnimSequence(const UAnimSequence* InSource, const USkeleton* InSourceSkeleton, TArray<FName>& OutCurveNames, TArray<FFrameTime>& OutFrameTimes, FFrameValues& OutCurveValuesPerFrame, TArray<int32> & OutCurveFlags, TArray<FLinearColor> & OutCurveColors);
+
+
+private:
 	using FFramePoses = TArray<FRigMapperProcessor::FPose>;
 	
 	static UE_API bool ConvertCurveValuesToCsv(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, const FFilePath& OutputFile, const TArray<URigMapperDefinition*>& Definitions, bool bOutputIntermediateCsvFiles);

@@ -12,7 +12,8 @@ public class RigMapperEditor : ModuleRules
 				"EditorSubsystem",
 				"UnrealEd",
 				"GraphEditor",
-				"Engine"
+				"Engine",
+				"RigMapper"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -34,8 +35,7 @@ public class RigMapperEditor : ModuleRules
 				"ContentBrowser",
 				"MessageLog",
 				"InputCore",
-				"Sequencer",
-				"RigMapper"
+				"Sequencer"
 			});
 	}
 }
