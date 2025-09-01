@@ -54,6 +54,7 @@ public:
 	// Export options
 	bool bEnableHeadMovement = false;
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
+	bool bRemoveRedundantKeys = true;
 
 	// Skeleton or SkelMesh used for exported anim sequence
 	TSoftObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;

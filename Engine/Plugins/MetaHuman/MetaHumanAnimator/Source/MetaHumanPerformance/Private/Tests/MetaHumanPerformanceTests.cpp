@@ -172,25 +172,39 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	ExportAnimSettings->bShowExportDialog = false;
 	ExportAnimSettings->TargetSkeletonOrSkeletalMesh = FaceArchetypeSkeleton;
 	ExportAnimSettings->ExportRange = EPerformanceExportRange::ProcessingRange;
+	ExportAnimSettings->bRemoveRedundantKeys = false;
 
 	// Export the animation sequence so we can compare the data in the Anim Sequence with the reference data
 	UAnimSequence* ExportedAnimSequence = UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportAnimSettings);
 
+	// Clean up anim sequence
+	ON_SCOPE_EXIT
+	{
+		// Notify the asset registry
+		FAssetRegistryModule::AssetDeleted(ExportedAnimSequence);
+	
+		// Rename the objects we created out of the way
+		ExportedAnimSequence->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+	
+		ExportedAnimSequence->MarkAsGarbage();
+		ObjectTools::DeleteAssets({ ExportedAnimSequence }, false);
+	};
+	
 	UTEST_NOT_NULL("Exported Animation Sequence", ExportedAnimSequence);
-
+	
 	const FAnimationCurveData& CurveData = ExportedAnimSequence->GetDataModel()->GetCurveData();
 	for (const FFloatCurve& Curve : CurveData.FloatCurves)
 	{
 		const FString CurveNameStr = Curve.GetName().ToString();
-
+	
 		if (CurveNameStr.StartsWith(TEXT("CTRL_")))
 		{
 			TArray<float> KeyTimes, KeyValues;
 			Curve.GetKeys(KeyTimes, KeyValues);
-
+	
 			UTEST_EQUAL(*FString::Format(TEXT("Number of key times for curve {0}"), { CurveNameStr }), KeyTimes.Num(), ReferenceTimes.Num());
 			UTEST_EQUAL(*FString::Format(TEXT("Number of key values for curve {0}"), { CurveNameStr }), KeyValues.Num(), ReferenceValues.Num());
-
+	
 			for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
 			{
 				UTEST_EQUAL(*FString::Format(TEXT("Key time for frame {0} in curve {1}"), { FrameIndex, CurveNameStr }), KeyTimes[FrameIndex], ReferenceTimes[FrameIndex]);
@@ -198,16 +212,46 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 			}
 		}
 	}
-	// Notify the asset registry
-	FAssetRegistryModule::AssetDeleted(ExportedAnimSequence);
 	
-	// Rename the objects we created out of the way
-	ExportedAnimSequence->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
 
-	ExportedAnimSequence->MarkAsGarbage();
-	ObjectTools::DeleteAssets({ ExportedAnimSequence }, false);
+	// Export with key reduction and check result matches
+	ExportAnimSettings->bRemoveRedundantKeys = true;
+	ExportAnimSettings->PackagePath = FPackageName::GetLongPackagePath(Performance->GetPathName());
+	ExportAnimSettings->AssetName = TEXT("KeyReductionTest");
+	UAnimSequence* ExportedWithKeyReductionAnimSequence = UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportAnimSettings);
 
+	// Clean up anim sequence
+	ON_SCOPE_EXIT
+	{
+   		//Notify the asset registry
+   		FAssetRegistryModule::AssetDeleted(ExportedWithKeyReductionAnimSequence);
+		
+   		// Rename the objects we created out of the way
+   		ExportedWithKeyReductionAnimSequence->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+		
+   		ExportedWithKeyReductionAnimSequence->MarkAsGarbage();
+   		ObjectTools::DeleteAssets({ ExportedWithKeyReductionAnimSequence }, false);
+	};
+	
+	UTEST_NOT_NULL("Exported with key reduction Animation Sequence", ExportedWithKeyReductionAnimSequence);
 
+	const FAnimationCurveData& KeyReducedCurveData = ExportedWithKeyReductionAnimSequence->GetDataModel()->GetCurveData();
+
+	// Check result against reference curves is within tolerance
+	for (const FFloatCurve& Curve : KeyReducedCurveData.FloatCurves)
+	{
+		const FString CurveNameStr = Curve.GetName().ToString();	
+		if (CurveNameStr.StartsWith(TEXT("CTRL_")))
+		{
+			for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
+			{
+				const float ReferenceTime = ReferenceTimes[FrameIndex];
+				const float ReferenceValue = ReferenceValues[FrameIndex];
+				const float KeyReducedValue = Curve.Evaluate(ReferenceTime);
+				UTEST_NEARLY_EQUAL(*FString::Format(TEXT("Key reduced evaluated value for frame {0} in curve {1}"), { FrameIndex, CurveNameStr }), KeyReducedValue, ReferenceValue, UE_KINDA_SMALL_NUMBER);
+			}
+		}
+	}
 	return true;
 }
 
