@@ -2,6 +2,7 @@
 
 #include "SceneStateUtils.h"
 #include "Engine/Engine.h"
+#include "Functions/SceneStateFunction.h"
 #include "PropertyBindingPath.h"
 #include "PropertyBindingTypes.h"
 #include "SceneStateBindingCollection.h"
@@ -67,6 +68,11 @@ TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& In
 	return GetConstStructViews(InStructContainer, Range);
 }
 
+bool IsValidRange(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd)
+{
+	return InBegin.IsValid() && InEnd.IsValid() && InBegin.Get() < InEnd.Get();
+}
+
 bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchParams& InParams)
 {
 	const FPropertyBindingIndex16 BindingsBatch(InParams.BindingsBatch);
@@ -85,6 +91,21 @@ bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchP
 
 	const FPropertyBindingCopyInfoBatch& Batch = BindingCollection->GetBatch(BindingsBatch);
 	check(InParams.TargetDataView.GetStruct() == Batch.TargetStruct.Get().Struct);
+
+	// If there were valid functions found on setup, execute them now
+	if (UE::SceneState::IsValidRange(Batch.PropertyFunctionsBegin, Batch.PropertyFunctionsEnd))
+	{
+		const FSceneStateRange FunctionRange = FSceneStateRange::MakeBeginEndRange(Batch.PropertyFunctionsBegin.Get(), Batch.PropertyFunctionsEnd.Get());
+
+		for (uint16 FunctionIndex = FunctionRange.Index; FunctionIndex <= FunctionRange.GetLastIndex(); ++FunctionIndex)
+		{
+			if (const FSceneStateFunction* Function = InContext.FindFunction(FunctionIndex).GetPtr<const FSceneStateFunction>())
+			{
+				FStructView FunctionInstance = InContext.FindFunctionInstance(FunctionIndex);
+				Function->Execute(InContext, FunctionInstance);
+			}
+		}
+	}
 
 	for (const FPropertyBindingCopyInfo& Copy : BindingCollection->GetBatchCopies(Batch))
 	{

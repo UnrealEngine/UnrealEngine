@@ -13,6 +13,7 @@ enum class ESceneStateDataType : uint8
 	TaskExtension,
 	StateMachine,
 	Transition,
+	Function,
 };
 
 USTRUCT()
@@ -50,6 +51,11 @@ struct FSceneStateBindingDataHandle
 	bool IsExternalDataType() const
 	{
 		return Type > std::numeric_limits<uint8>::max();
+	}
+
+	bool IsDataType(ESceneStateDataType InDataType) const
+	{
+		return Type == static_cast<uint16>(InDataType); 
 	}
 
 	uint8 GetDataType() const

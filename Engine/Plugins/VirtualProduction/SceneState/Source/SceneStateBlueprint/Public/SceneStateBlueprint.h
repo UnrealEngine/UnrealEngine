@@ -4,21 +4,23 @@
 
 #include "Containers/Array.h"
 #include "Engine/Blueprint.h"
-#include "PropertyBindingBindingCollectionOwner.h"
 #include "SceneStateBindingCollection.h"
+#include "SceneStateBindingCollectionOwner.h"
 #include "SceneStateBlueprint.generated.h"
+
+#define UE_API SCENESTATEBLUEPRINT_API
 
 class USceneStateGeneratedClass;
 class USceneStateMachineGraph;
 class USceneStateMachineStateNode;
 
 UCLASS(MinimalAPI, DisplayName="Motion Design Scene State Blueprint")
-class USceneStateBlueprint : public UBlueprint, public IPropertyBindingBindingCollectionOwner
+class USceneStateBlueprint : public UBlueprint, public ISceneStateBindingCollectionOwner
 {
 	GENERATED_BODY()
 
 public:
-	SCENESTATEBLUEPRINT_API USceneStateBlueprint(const FObjectInitializer& InObjectInitializer);
+	UE_API USceneStateBlueprint(const FObjectInitializer& InObjectInitializer);
 
 	const FGuid& GetRootId() const
 	{
@@ -31,31 +33,39 @@ public:
 		return Cast<T>(FindExtension(T::StaticClass()));
 	}
 
-	SCENESTATEBLUEPRINT_API UBlueprintExtension* FindExtension(TSubclassOf<UBlueprintExtension> InClass) const;
+	UE_API UBlueprintExtension* FindExtension(TSubclassOf<UBlueprintExtension> InClass) const;
 
-	SCENESTATEBLUEPRINT_API FSceneStateBindingDesc CreateRootBinding() const;
+	UE_API FSceneStateBindingDesc CreateRootBinding() const;
+
+	//~ Begin ISceneStateBindingCollectionOwner
+	UE_API virtual FSceneStateBindingCollection& GetBindingCollection() override;
+	UE_API virtual const FSceneStateBindingCollection& GetBindingCollection() const override;
+	UE_API virtual bool ForEachBindableFunction(TFunctionRef<bool(const FSceneStateBindingDesc&, const UE::SceneState::FBindingFunctionInfo&)> InFunc) const override;
+	UE_API virtual bool ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&)> InFunc) const;
+	//~ End ISceneStateBindingCollectionOwner
 
 	//~ Begin IPropertyBindingBindingCollectionOwner
-	SCENESTATEBLUEPRINT_API virtual void GetBindableStructs(const FGuid InTargetStructId, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
-	SCENESTATEBLUEPRINT_API virtual bool GetBindableStructByID(const FGuid InStructId, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const override;
-	SCENESTATEBLUEPRINT_API virtual bool GetBindingDataViewByID(const FGuid InStructId, FPropertyBindingDataView& OutDataView) const override;
-	SCENESTATEBLUEPRINT_API virtual FPropertyBindingBindingCollection* GetEditorPropertyBindings() override;
-	SCENESTATEBLUEPRINT_API virtual const FPropertyBindingBindingCollection* GetEditorPropertyBindings() const override;
-	SCENESTATEBLUEPRINT_API virtual bool CanCreateParameter(const FGuid InStructId) const override;
-	SCENESTATEBLUEPRINT_API virtual void CreateParametersForStruct(const FGuid InStructId, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
+	UE_API virtual void GetBindableStructs(const FGuid InTargetStructId, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
+	UE_API virtual bool GetBindableStructByID(const FGuid InStructId, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const override;
+	UE_API virtual bool GetBindingDataViewByID(const FGuid InStructId, FPropertyBindingDataView& OutDataView) const override;
+	UE_API virtual FPropertyBindingBindingCollection* GetEditorPropertyBindings() override;
+	UE_API virtual const FPropertyBindingBindingCollection* GetEditorPropertyBindings() const override;
+	UE_API virtual bool CanCreateParameter(const FGuid InStructId) const override;
+	UE_API virtual void CreateParametersForStruct(const FGuid InStructId, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
+	UE_API virtual void AppendBindablePropertyFunctionStructs(TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& InOutStructs) const override;
 	//~ End IPropertyBindingBindingCollectionOwner
 
 	//~ Begin UBlueprint
-	SCENESTATEBLUEPRINT_API virtual void SetObjectBeingDebugged(UObject* InNewObject) override;
-	SCENESTATEBLUEPRINT_API virtual UClass* GetBlueprintClass() const override;
-	SCENESTATEBLUEPRINT_API virtual void GetReparentingRules(TSet<const UClass*>& OutAllowedChildrenOfClasses, TSet<const UClass*>& OutDisallowedChildrenOfClasses) const override;
-	SCENESTATEBLUEPRINT_API virtual bool SupportedByDefaultBlueprintFactory() const override;
-	SCENESTATEBLUEPRINT_API virtual void LoadModulesRequiredForCompilation() override;
-	SCENESTATEBLUEPRINT_API virtual bool IsValidForBytecodeOnlyRecompile() const override;
+	UE_API virtual void SetObjectBeingDebugged(UObject* InNewObject) override;
+	UE_API virtual UClass* GetBlueprintClass() const override;
+	UE_API virtual void GetReparentingRules(TSet<const UClass*>& OutAllowedChildrenOfClasses, TSet<const UClass*>& OutDisallowedChildrenOfClasses) const override;
+	UE_API virtual bool SupportedByDefaultBlueprintFactory() const override;
+	UE_API virtual void LoadModulesRequiredForCompilation() override;
+	UE_API virtual bool IsValidForBytecodeOnlyRecompile() const override;
 	//~ End UBlueprint
 
 	//~ Begin UObject
-	SCENESTATEBLUEPRINT_API virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
 
 	/** The top level State Machine Graphs of this State. Does not include the state machine graphs of nested state nodes */
@@ -89,3 +99,5 @@ private:
 	/** Handle to the delegate when a state machine graph parameters have changed */
 	FDelegateHandle OnGraphParametersChangedHandle;
 };
+
+#undef UE_API

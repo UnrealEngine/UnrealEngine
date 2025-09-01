@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateBindingCompiler.h"
+#include "Functions/SceneStateFunction.h"
 #include "Misc/EnumerateRange.h"
+#include "SceneStateBindingFunction.h"
 #include "SceneStateBindingUtils.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintCompilerContext.h"
@@ -57,6 +59,14 @@ EDataAccessType GetBindingBatchingType(const FSceneStateBindingCollection& InBin
 
 } // UE::SceneState::Editor::Private
 
+FBindingCompiler::FBindingCompiler(FBlueprintCompilerContext& InContext, USceneStateBlueprint* InBlueprint, USceneStateGeneratedClass* InGeneratedClass)
+	: Context(InContext)
+	, Blueprint(InBlueprint)
+	, Class(InGeneratedClass)
+	, BindingFunctionCompiler(InGeneratedClass)
+{
+}
+
 void FBindingCompiler::Compile()
 {
 	check(Blueprint && Class);
@@ -70,11 +80,14 @@ void FBindingCompiler::Compile()
 
 	ValidBindingMap.Reserve(BindingDescInitialCount);
 
+	BindingFunctionCompiler.Compile();
+
 	AddRootBindingDesc();
 	AddStateMachineBindingDescs();
 	AddTransitionBindingDescs();
 	AddTaskBindingDescs();
 	AddEventHandlerBindingDescs();
+	AddFunctionBindingDescs();
 
 	RemoveInvalidBindings();
 
@@ -217,6 +230,26 @@ void FBindingCompiler::AddEventHandlerBindingDescs()
 		BindingDesc.Name = EventSchema->Name;
 		BindingDesc.Struct = EventSchema->Struct;
 		BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::EventHandler, EventHandlerIndex);
+
+		AddBindingDesc(MoveTemp(BindingDesc));
+	}
+}
+
+void FBindingCompiler::AddFunctionBindingDescs()
+{
+	check(Class->Functions.Num() == Class->FunctionMetadata.Num()
+		&& Class->Functions.Num() == Class->FunctionInstances.Num());
+
+	for (int32 FunctionIndex = 0; FunctionIndex < Class->Functions.Num(); ++FunctionIndex)
+	{
+		const FStructView FunctionInstance = Class->FunctionInstances[FunctionIndex];
+		const FSceneStateFunctionMetadata& FunctionMetadata = Class->FunctionMetadata[FunctionIndex];
+
+		FSceneStateBindingDesc BindingDesc;
+		BindingDesc.ID = FunctionMetadata.FunctionId;
+		BindingDesc.Name = FName(TEXT("Function"), FunctionIndex);
+		BindingDesc.Struct = FunctionInstance.GetScriptStruct();
+		BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Function, FunctionIndex);
 
 		AddBindingDesc(MoveTemp(BindingDesc));
 	}
@@ -373,6 +406,15 @@ void FBindingCompiler::CompileCopies()
 
 		// Binding end is one past the last binding.
 		CopyBatch.BindingsEnd = FPropertyBindingIndex16(BindingIndex);
+
+		// Get the compiled function range for this struct
+		const FSceneStateRange FunctionRange = BindingFunctionCompiler.GetFunctionRange(TargetDesc->ID);
+		if (FunctionRange.IsValid())
+		{
+			CopyBatch.PropertyFunctionsBegin = FPropertyBindingIndex16(FunctionRange.Index);
+			CopyBatch.PropertyFunctionsEnd = FPropertyBindingIndex16(FunctionRange.Index + FunctionRange.Count);
+		}
+
 		OnBindingsBatchCompiled(BatchBindings, CopyBinding.TargetDataHandle);
 	}
 }
@@ -469,6 +511,11 @@ void FBindingCompiler::OnBindingsBatchCompiled(FPropertyBindingIndex16 InBinding
 		FSceneStateTransition& Transition = Class->Transitions[DataIndex];
 		Transition.BindingsBatch = InBindingsBatch;
 	}
+	else if (DataType == ESceneStateDataType::Function)
+	{
+		FSceneStateFunction& Function = Class->Functions[DataIndex].Get<FSceneStateFunction>();
+		Function.BindingsBatch = InBindingsBatch;
+	}
 	else
 	{
 		// No other Data Types are supported as Targets at the moment
@@ -537,6 +584,16 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 		if (BindingExtension && BindingExtension->FindDataById(TaskInstance, InStructId, DataView, DataIndex))
 		{
 			return FSceneStateBindingDataHandle(ESceneStateDataType::TaskExtension, TaskIndex, DataIndex);
+		}
+	}
+
+	// Functions
+	for (int32 FunctionIndex = 0; FunctionIndex < Class->Functions.Num(); ++FunctionIndex)
+	{
+		const FSceneStateFunctionMetadata& FunctionMetadata = Class->FunctionMetadata[FunctionIndex];
+		if (FunctionMetadata.FunctionId == InStructId)
+		{
+			return FSceneStateBindingDataHandle(ESceneStateDataType::Function, FunctionIndex);
 		}
 	}
 

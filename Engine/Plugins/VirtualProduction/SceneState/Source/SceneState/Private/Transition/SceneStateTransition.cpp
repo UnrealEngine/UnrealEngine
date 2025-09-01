@@ -41,6 +41,7 @@ void FSceneStateTransition::Setup(const FSceneStateExecutionContext& InContext) 
 		return;
 	}
 
+	InContext.SetupFunctionInstances(BindingsBatch);
 	Instance->Parameters = InContext.GetTemplateTransitionParameter(*this);
 
 	// Setup the conduit chaining this transition
@@ -71,6 +72,7 @@ bool FSceneStateTransition::Evaluate(const UE::SceneState::FTransitionEvaluation
 void FSceneStateTransition::Exit(const FSceneStateExecutionContext& InContext) const
 {
 	InContext.RemoveTransitionInstance(*this);
+	InContext.RemoveFunctionInstances(BindingsBatch);
 
 	// Exit the conduit chaining this transition
 	if (const FSceneStateConduit* Conduit = FindConduitTarget(InContext))

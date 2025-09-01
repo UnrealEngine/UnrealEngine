@@ -8,11 +8,18 @@
 #include "SceneStateBindingReference.h"
 #include "SceneStateBindingCollection.generated.h"
 
+#define UE_API SCENESTATEBINDING_API
+
 struct FSceneStatePropertyReference;
 
-namespace UE::SceneState::Editor
+namespace UE::SceneState
 {
-	class FBindingCompiler;
+	struct FBindingFunctionInfo;
+
+	namespace Editor
+	{
+		class FBindingCompiler;
+	}
 }
 
 /** Holds all the property bindings to use in execution */
@@ -31,37 +38,47 @@ struct FSceneStateBindingCollection : public FPropertyBindingBindingCollection
 		return Bindings;
 	}
 
+	TConstArrayView<FSceneStateBinding> GetBindings() const
+	{
+		return Bindings;
+	}
+
+#if WITH_EDITOR
+	UE_API FPropertyBindingPath AddBindingFunction(const UE::SceneState::FBindingFunctionInfo& InFunctionInfo, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FPropertyBindingPath& InTargetPath);
+#endif
+
 	/** Finds the binding desc matching the given data handle */
-	SCENESTATEBINDING_API const FSceneStateBindingDesc* FindBindingDesc(FSceneStateBindingDataHandle InDataHandle) const;
+	UE_API const FSceneStateBindingDesc* FindBindingDesc(FSceneStateBindingDataHandle InDataHandle) const;
 
 	/** Retrieves the resolved reference for the given property reference */
-	SCENESTATEBINDING_API const FSceneStateBindingResolvedReference* FindResolvedReference(const FSceneStatePropertyReference& InPropertyReference) const;
+	UE_API const FSceneStateBindingResolvedReference* FindResolvedReference(const FSceneStatePropertyReference& InPropertyReference) const;
 
 	/**
 	 * Resolves the property access for the given reference and data view
 	 * @note This does not deal with recursive resolution (for cases where the reference is to another reference).
 	 * Prefer using UE::SceneState::ResolveProperty instead.
 	 */
-	SCENESTATEBINDING_API uint8* ResolveProperty(const FSceneStateBindingResolvedReference& InResolvedReference, FPropertyBindingDataView InDataView) const;
+	UE_API uint8* ResolveProperty(const FSceneStateBindingResolvedReference& InResolvedReference, FPropertyBindingDataView InDataView) const;
 
 	//~ Begin FPropertyBindingBindingCollection
 #if WITH_EDITOR
-	SCENESTATEBINDING_API virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	SCENESTATEBINDING_API virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
-	SCENESTATEBINDING_API virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
-	SCENESTATEBINDING_API virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	UE_API virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	UE_API virtual void CopyBindingsInternal(const FGuid InFromStructId, const FGuid InToStructId) override;
+	UE_API virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
+	UE_API virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	UE_API virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
 #endif
-	SCENESTATEBINDING_API virtual int32 GetNumBindings() const override;
-	SCENESTATEBINDING_API virtual int32 GetNumBindableStructDescriptors() const override;
-	SCENESTATEBINDING_API virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
-	SCENESTATEBINDING_API virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	SCENESTATEBINDING_API virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
-	SCENESTATEBINDING_API virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
-	SCENESTATEBINDING_API virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	SCENESTATEBINDING_API virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
-	SCENESTATEBINDING_API virtual void OnReset() override;
-	SCENESTATEBINDING_API virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor&)> InFunction) const override;
-	[[nodiscard]] SCENESTATEBINDING_API virtual bool OnResolvingPaths() override;
+	UE_API virtual int32 GetNumBindings() const override;
+	UE_API virtual int32 GetNumBindableStructDescriptors() const override;
+	UE_API virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
+	UE_API virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	UE_API virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
+	UE_API virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
+	UE_API virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	UE_API virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
+	UE_API virtual void OnReset() override;
+	UE_API virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor&)> InFunction) const override;
+	[[nodiscard]] UE_API virtual bool OnResolvingPaths() override;
 	//~ End FPropertyBindingBindingCollection
 
 private:
@@ -85,3 +102,5 @@ private:
 
 	friend UE::SceneState::Editor::FBindingCompiler;
 };
+
+#undef UE_API

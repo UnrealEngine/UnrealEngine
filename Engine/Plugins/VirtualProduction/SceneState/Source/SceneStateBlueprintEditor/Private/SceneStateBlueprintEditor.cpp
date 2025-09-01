@@ -3,6 +3,7 @@
 #include "SceneStateBlueprintEditor.h"
 #include "AppModes/SceneStateAppModes.h"
 #include "AppModes/SceneStateBlueprintEditorMode.h"
+#include "DetailsView/SceneStateBindingsChildrenCustomization.h"
 #include "DetailsView/SceneStateMachineTaskNodeCustomization.h"
 #include "DetailsView/SceneStatePropertyBindingExtension.h"
 #include "Framework/Application/SlateApplication.h"
@@ -116,6 +117,7 @@ void FSceneStateBlueprintEditor::CreateDefaultTabContents(const TArray<UBlueprin
 			, FOnGetDetailCustomizationInstance::CreateStatic(&FStateMachineTaskNodeCustomization::MakeInstance));
 
 		DetailsView->SetExtensionHandler(MakeShared<FBindingExtension>());
+		DetailsView->SetChildrenCustomizationHandler(MakeShared<FBindingsChildrenCustomization>());
 	}
 }
 
