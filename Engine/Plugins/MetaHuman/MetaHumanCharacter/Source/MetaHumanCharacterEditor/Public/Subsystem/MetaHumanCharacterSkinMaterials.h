@@ -70,14 +70,18 @@ struct FMetaHumanCharacterSkinMaterials
 	METAHUMANCHARACTEREDITOR_API static FName GetSkinMaterialSlotName(EMetaHumanCharacterSkinMaterialSlot InSlot);
 
 	/**
-	 * Returns the material parameter name for the a given synthesized texture type
+	 * @brief Returns the material parameter name for the a given synthesized texture type
 	 * 
+	 * @param InTextureType the face texture type to get the parameter name for
 	 * @param bInWithVTSupport Whether or not to return the virtual texture parameter name if supported
 	 */
 	METAHUMANCHARACTEREDITOR_API static FName GetFaceTextureParameterName(EFaceTextureType InTextureType, bool bInWithVTSupport = false);
 
 	/**
-	 * Returns the material parameter name for the a given synthesized texture type
+	 * @brief Returns the material parameter name for the a given body texture type
+	 * 
+	 * @param InTextureType the body texture type to get the parameter name for
+	 * @param bInWithVTSupport Whether or not to return the virtual texture parameter name if supported
 	 */
 	METAHUMANCHARACTEREDITOR_API static FName GetBodyTextureParameterName(EBodyTextureType InTextureType, bool bInWithVTSupport = false);
 

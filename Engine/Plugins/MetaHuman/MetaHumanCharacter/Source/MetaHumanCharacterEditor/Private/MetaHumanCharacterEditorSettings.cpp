@@ -39,7 +39,7 @@ namespace UE::MetaHuman::Private
 			// Get confirmation from the user that its ok to proceed
 			const FText Title = LOCTEXT("UpdateVTSupport_Title", "Change Virtual Texture Support");
 			const FText Message = LOCTEXT("UpdateVTSupport_CloseAssetsMessage", "Changing Virtual Texture support for MetaHuman Characters requires"
-																				"currently opened editors to be closed. Would you like to continue?");
+																				" currently opened editors to be closed. Would you like to continue?");
 			const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::YesNo, Message, Title);
 			if (Response == EAppReturnType::No)
 			{

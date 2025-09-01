@@ -2317,6 +2317,15 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 				ActualTexture->PostEditChange();
 			}
 
+			if (GeneratedTexture.ParameterName == NAME_None)
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName)
+					.Warning(LOCTEXT("BakeMaterials_InvalidTextureParamName1", "Invalid texture parameter name for generated texture"))
+					->AddToken(FUObjectToken::Create(ActualTexture))
+					->AddText(LOCTEXT("BakeMaterials_InvalidTextureParamName2", "when trying to set texture in material"))
+					->AddToken(FUObjectToken::Create(GeneratedTexture.MaterialInstance));
+			}
+
 			GeneratedTexture.MaterialInstance->SetTextureParameterValueEditorOnly(GeneratedTexture.ParameterName, ActualTexture);
 		}
 		else
