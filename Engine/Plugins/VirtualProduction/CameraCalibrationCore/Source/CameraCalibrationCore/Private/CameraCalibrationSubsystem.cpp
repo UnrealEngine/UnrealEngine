@@ -72,12 +72,20 @@ void UCameraCalibrationSubsystem::UnregisterDistortionModelHandler(UCineCameraCo
 
 void UCameraCalibrationSubsystem::RegisterDistortionModel(TSubclassOf<ULensModel> LensModel)
 {
-	LensModelMap.Add(LensModel->GetDefaultObject<ULensModel>()->GetModelName(), LensModel);
+	// Since this may be looked by from a live link stream, we relax the lookup to be case-insensitive
+
+	const FName ModelName = LensModel->GetDefaultObject<ULensModel>()->GetModelName();
+	const FString ModelNameStr = ModelName.ToString().ToLower();
+
+	LensModelMap.Add(FName(*ModelNameStr), LensModel);
 }
 
 void UCameraCalibrationSubsystem::UnregisterDistortionModel(TSubclassOf<ULensModel> LensModel)
 {
-	LensModelMap.Remove(LensModel->GetDefaultObject<ULensModel>()->GetModelName());
+	const FName ModelName = LensModel->GetDefaultObject<ULensModel>()->GetModelName();
+	const FString ModelNameStr = ModelName.ToString().ToLower();
+
+	LensModelMap.Remove(FName(*ModelNameStr));
 }
 
 void UCameraCalibrationSubsystem::RegisterOverlayMaterial(const FName& MaterialName, const FSoftObjectPath& MaterialPath)
@@ -92,10 +100,16 @@ void UCameraCalibrationSubsystem::UnregisterOverlayMaterial(const FName& Materia
 
 TSubclassOf<ULensModel> UCameraCalibrationSubsystem::GetRegisteredLensModel(FName ModelName) const
 {
-	if (LensModelMap.Contains(ModelName))
+	// Keys are stored in lower case to make the lookup case-insensitive.
+
+	const FString ModelNameStr = ModelName.ToString().ToLower();
+	const FName LowercaseModelName = FName(*ModelNameStr);
+	
+	if (LensModelMap.Contains(LowercaseModelName))
 	{
-		return LensModelMap[ModelName];
+		return LensModelMap[LowercaseModelName];
 	}
+
 	return nullptr;
 }
 

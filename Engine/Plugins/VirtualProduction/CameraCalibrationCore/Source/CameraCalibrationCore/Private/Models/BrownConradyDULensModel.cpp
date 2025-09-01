@@ -12,10 +12,10 @@ UScriptStruct* UBrownConradyDULensModel::GetParameterStruct() const
 
 FName UBrownConradyDULensModel::GetModelName() const
 {
-	return FName("Brown-Conrady D-U Lens Model");
+	return FName("Brown-Conrady D-U");
 }
 
 FName UBrownConradyDULensModel::GetShortModelName() const
 {
-	return FName("BrownConradyDU");
+	return FName("Brown-Conrady D-U");
 }

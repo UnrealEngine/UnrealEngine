@@ -1579,6 +1579,9 @@ namespace UE::OpenTrackIO
 {
 	/** Brown-Conrady D-U, the default for nameless distortion model per opentrackio.org */
 	static const FName BrownConradyDU = TEXT("Brown-Conrady D-U");
+	
+	/** Brown-Conrady U-D distortion model */
+	static const FName BrownConradyUD = TEXT("Brown-Conrady U-D");
 
 	/** Name of the FOpenTrackIOOptional "bIsSet" property */
 	static const FName OptionalTypeIsSetName = GET_MEMBER_NAME_CHECKED(FOpenTrackIOOptionalFloat, bIsSet);

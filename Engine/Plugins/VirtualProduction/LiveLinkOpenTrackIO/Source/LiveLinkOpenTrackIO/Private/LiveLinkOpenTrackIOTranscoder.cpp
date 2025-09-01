@@ -136,6 +136,8 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 		}
 		else
 		{
+			// Use the model name directly because Unreal comes with Lens Models named the same as OpenTrackIO.
+			// If that ever changed, we'd need a name mapping function here.
 			NewStaticData.LensModel = Distortion.Model;
 		}
 
