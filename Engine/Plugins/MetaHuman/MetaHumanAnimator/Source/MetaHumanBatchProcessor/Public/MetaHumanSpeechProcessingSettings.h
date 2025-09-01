@@ -52,11 +52,14 @@ public:
 	/** The Skeleton or Skeletal Mesh to be used when recording the Animation Sequence */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;
-	
 
 	/** This defines how values between keys are calculated for curves */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
+
+	/** Whether or not to remove redundant keys, default to true */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
+	bool bRemoveRedundantKeys = true;
 };
 
 USTRUCT(BlueprintType)
@@ -72,6 +75,10 @@ public:
 	/** This defines how values between keys are calculated for curves */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
+
+	/** Whether or not to remove redundant keys, default to true */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
+	bool bRemoveRedundantKeys = true;
 
 	/** Target actor to be spawned in the exported level sequence */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", DisplayName = "Target MetaHuman Class")
