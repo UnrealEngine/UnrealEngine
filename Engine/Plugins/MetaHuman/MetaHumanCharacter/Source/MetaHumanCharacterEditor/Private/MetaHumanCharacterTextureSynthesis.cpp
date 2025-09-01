@@ -380,7 +380,7 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 
 		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
 
-		// Enable Mips as the texture will be marked as virtual
+		// Enable Mips as the texture is being created from source
 		Texture->MipGenSettings = TMGS_FromTextureGroup;
 
 		if (InTextureType == EFaceTextureType::Basecolor ||
