@@ -78,6 +78,8 @@ namespace UE::Audio::Insights
 
 		uint32 CurrentChunkSize = 0u;
 		const uint32 MaxChunkSize = 0u;
+
+		FCriticalSection MessagesCriticalSection;
 	};
 } // namespace UE::Audio::Insights
 
