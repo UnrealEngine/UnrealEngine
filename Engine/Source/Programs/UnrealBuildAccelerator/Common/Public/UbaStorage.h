@@ -149,6 +149,7 @@ namespace uba
 		virtual bool GetZone(StringBufferBase& out) override;
 		virtual bool Reset() override;
 		bool DeleteAllCas();
+		bool IsCasTableLoaded() const { return m_casTableLoaded; }
 
 		virtual bool StoreCompressed() const final { return m_storeCompressed; }
 		virtual void PrintSummary(Logger& logger) override;

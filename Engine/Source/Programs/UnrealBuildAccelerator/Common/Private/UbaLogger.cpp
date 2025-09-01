@@ -463,6 +463,40 @@ namespace uba
 
 	TimeToText::operator StringView () const { return ToView(str); }
 
+	#if PLATFORM_WINDOWS
+	#define TStrFtime ::wcsftime
+	#define TLocalTime(a, b) ::localtime_s(a, b) == 0
+	#else
+	#define TStrFtime ::strftime
+	#define TLocalTime(a, b) ::localtime_s(a, b) != 0
+	#endif
+
+	DateToText::DateToText(float seconds)
+	{
+		auto rawTime = (time_t)seconds;
+		struct tm timeinfo;
+		if (TLocalTime(&timeinfo, &rawTime))
+			TStrFtime(str, sizeof_array(str), TC("%Y-%m-%d %H:%M:%S"), &timeinfo);
+		else
+			str[0] = 0;
+	}
+
+	DateToText::DateToText(u64 fileTime)
+	{
+		#if PLATFORM_WINDOWS
+		u64 unixNs = (fileTime - 116444736'000'000'000ull) * 100ull;
+		#else
+		u64 unixNs = fileTime * 100;
+		#endif
+
+		time_t sec = (time_t)(unixNs / 1'000'000'000ull);
+		struct tm timeinfo;
+		if (TLocalTime(&timeinfo, &sec))
+			TStrFtime(str, sizeof_array(str), TC("%Y-%m-%d %H:%M:%S"), &timeinfo);
+		else
+			TStrcpy_s(str, sizeof_array(str), TC("BADTIME"));
+	}
+
 #if UBA_DEBUG_LOGGER || UBA_DEBUG
 	thread_local u32 t_debugLogScopeCount = 0;
 
