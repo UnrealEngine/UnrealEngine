@@ -1776,7 +1776,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			// This should be pretty small, so not going to worry about progress here.
 			IoStoreOnDemandContext->InstallRequests.Add(
 				IoStore->Install(MoveTemp(InstallArgs),
-				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+				[this, LambdaOnDemandContext = IoStoreOnDemandContext](UE::IoStore::FOnDemandInstallResult&& OnDemandInstallResult)
 				{
 					if (!LambdaOnDemandContext->bStateValid)
 					{
@@ -1784,14 +1784,13 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 						return;
 					}
 
-					if (!OnDemandInstallResult.Status.IsOk() && !Result.HasError())
+					if (!OnDemandInstallResult.IsOk() && !Result.HasError())
 					{
-						const FString StatusString = OnDemandInstallResult.Status.ToString();
-						FString ErrorCode = GetIoErrorText(OnDemandInstallResult.Status.GetErrorCode());
-						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+						const FText ErrorMessage	= OnDemandInstallResult.Error.GetValue().GetErrorMessage();
+						FString ErrorCode			= FString(OnDemandInstallResult.Error.GetValue().GetModuleIdAndErrorCodeString());
 
-						// IOStore errors aren't localized 
-						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(StatusString));
+						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(ErrorMessage));
 						TryCancelState();
 					}
 
@@ -3005,14 +3004,13 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 						return;
 					}
 
-					if (!OnDemandInstallResult.Status.IsOk() && !Result.HasError())
+					if (!OnDemandInstallResult.IsOk() && !Result.HasError())
 					{
-						const FString StatusString = OnDemandInstallResult.Status.ToString();
-						FString ErrorCode = GetIoErrorText(OnDemandInstallResult.Status.GetErrorCode());
-						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+						const FText ErrorMessage	= OnDemandInstallResult.Error.GetValue().GetErrorMessage();
+						FString ErrorCode			= FString(OnDemandInstallResult.Error.GetValue().GetModuleIdAndErrorCodeString());
 
-						// IOStore errors aren't localized 
-						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(StatusString));
+						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, ErrorMessage);
 						TryCancelState();
 					}
 

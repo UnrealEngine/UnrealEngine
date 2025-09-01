@@ -81,13 +81,13 @@ static void PurgeInstallCache(const TArray<FString>& Args)
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache"));
 		IoStore->Purge(MoveTemp(PurgeArgs), [](const FOnDemandPurgeResult& Result)
 		{
-			if (Result.Status.IsOk())
+			if (Result.IsOk())
 			{
 				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purged on demand install cache"));
 			}
 			else
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed Purged on demand install cache: %s"), *Result.Status.ToString());
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed Purged on demand install cache: %s"), *LexToString(Result.Error.GetValue()));
 			}
 		});
 	}
@@ -119,13 +119,13 @@ static void DefragInstallCache(const TArray<FString>& Args)
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragging on demand install cache"));
 		IoStore->Defrag(MoveTemp(DefragArgs), [](const FOnDemandDefragResult& Result)
 		{
-			if (Result.Status.IsOk())
+			if (Result.IsOk())
 			{
 				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragmented on demand install cache"));
 			}
 			else
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to defragment on demand install cache: %s"), *Result.Status.ToString());
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to defragment on demand install cache: %s"), *LexToString(Result.Error.GetValue()));
 			}
 		});
 	}
@@ -346,14 +346,14 @@ static void InstallPackage(const TArray<FString>& Args)
 		MoveTemp(InstallArgs),
 		[PackageName = MoveTemp(PackageName)](FOnDemandInstallResult InstallResult)
 		{
-			if (InstallResult.Status.IsOk())
+			if (InstallResult.IsOk())
 			{
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Successfully installed package '%s'"), *PackageName);
 			}
 			else
 			{
 				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to install package '%s', reason '%s'"),
-					*PackageName, *InstallResult.Status.ToString());
+					*PackageName, *LexToString(InstallResult.Error.GetValue()));
 			}
 		});
 }
@@ -370,22 +370,14 @@ static void VerifyCache()
 
 	IoStore->Verify([](FOnDemandVerifyCacheResult&& VerifyResult)
 	{
-		if (VerifyResult.Status.IsOk())
+		if (VerifyResult.IsOk())
 		{
 			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache verified OK!"));
 		}
 		else
 		{
-			if (VerifyResult.Status.GetErrorCode() == EIoErrorCode::NotFound)
-			{
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Verify install cache failed, reason '%s'"),
-					*VerifyResult.Status.ToString());
-			}
-			else
-			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Verify install cache failed, reason '%s'"),
-					*VerifyResult.Status.ToString());
-			}
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Verify install cache failed, reason '%s'"),
+				*LexToString(VerifyResult.Error.GetValue()));
 		}
 	});
 }

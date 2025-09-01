@@ -6,6 +6,7 @@
 #include "Async/UniqueLock.h"
 #include "Algo/MaxElement.h"
 #include "AnalyticsEventAttribute.h"
+#include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "IO/IoStatus.h"
@@ -104,32 +105,22 @@ static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
 	}
 }
 
-static FString GetAnalyticErrorCode(const FIoStatus& Status)
+FOnDemandImmediateAnalytic MakeAnalyticsEventFromResult(const TCHAR* EventName, const FResult& Result)
 {
-	FString RetCode;
+	FString ErrorCode = TEXT("Success");
+	FString ErrorJson = TEXT("{\"Root\":{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UnifiedError\"}}");
 
-	FStringView ErrorId = Status.GetErrorMessage();
-	if (Status.GetErrorCode() != EIoErrorCode::Ok && ErrorId.StartsWith(TEXT('<')))
+	if (Result.HasError())
 	{
-		ErrorId.RightChopInline(1);
-
-		int32 Idx;
-		if (ErrorId.FindChar(TEXT('>'), Idx))
-		{
-			ErrorId.LeftInline(Idx);
-
-			RetCode = FString::Format(TEXT("{0}:{1}"), { GetIoErrorText(Status.GetErrorCode()), ErrorId });
-		}
+		ErrorCode = FString(Result.GetError().GetModuleIdAndErrorCodeString());
+		ErrorJson = Result.GetError().SerializeToJsonForAnalytics();
 	}
 
-	if (RetCode.IsEmpty())
+	return FOnDemandImmediateAnalytic
 	{
-		RetCode = GetIoErrorText(Status.GetErrorCode());
-	}
-
-	RetCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
-
-	return RetCode;
+		.EventName		= EventName,
+		.AnalyticsArray	= MakeAnalyticsEventAttributeArray(TEXT("ErrorCode"), ErrorCode, TEXT("ErrorJson"), FJsonFragment(MoveTemp(ErrorJson)))
+	};
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1309,14 +1300,21 @@ void FOnDemandContentInstallerStats::OnRequestEnqueued()
 }
 
 void FOnDemandContentInstallerStats::OnRequestCompleted(
+		const FResult& Result,
 		uint64 RequestedChunkCount,
 		uint64 RequestedBytes,
 		uint64 DownloadedChunkCount,
 		uint64 DownloadedBytes,
 		double CacheHitRatio,
-		uint64 DurationCycles,
-		EIoErrorCode ErrorCode) 
+		uint64 DurationCycles) 
 {
+#if COUNTERSTRACE_ENABLED
+	{
+		TUniqueLock Lock(InstallerTraceCounters);
+		InstallerTraceCounters.InflightInstallCount.Decrement();
+	}
+#endif // COUNTERSTRACE_ENABLED
+
 	if (RequestedChunkCount == 0)
 	{
 		return;
@@ -1326,7 +1324,6 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 	{
 		TUniqueLock Lock(InstallerTraceCounters);
 		InstallerTraceCounters.InstallCount.Increment();
-		InstallerTraceCounters.InflightInstallCount.Decrement();
 		InstallerTraceCounters.DownloadedBytes.Add(DownloadedBytes);
 		InstallerTraceCounters.InstallDurationMs.Increment(FPlatformTime::ToMilliseconds64(DurationCycles));
 		InstallerTraceCounters.CacheHitRatio.Increment(CacheHitRatio);
@@ -1337,7 +1334,7 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 
 	{
 		TUniqueLock Lock(InstallerAnalytics);
-		if (ErrorCode != EIoErrorCode::Ok && ErrorCode != EIoErrorCode::Cancelled)
+		if (Result.HasError() && !UE::UnifiedError::IsCancellationError(Result.GetError()))
 		{
 			InstallerAnalytics.InstallErrorCount++;
 		}
@@ -1415,15 +1412,15 @@ void FOnDemandInstallCacheStats::OnStartupError(EIoErrorCode ErrorCode)
 	}
 }
 
-void FOnDemandInstallCacheStats::OnFlush(EIoErrorCode ErrorCode, int64 ByteCount)
+void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount)
 {
-	if (ErrorCode == EIoErrorCode::Cancelled)
+	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
 
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	if (ErrorCode != EIoErrorCode::Ok)
+	if (Result.HasError())
 	{
 		InstallCacheAnalytics.FlushErrorCount++;
 	}
@@ -1453,20 +1450,20 @@ void FOnDemandInstallCacheStats::OnCasVerificationError(int32 RemoveChunks)
 }
 
 void FOnDemandInstallCacheStats::OnPurge(
-	const FIoStatus& Status,
+	const FResult& Result,
 	uint64 MaxCacheSize,
 	uint64 NewCacheSize,
 	uint64 BytesToPurge,
 	uint64 PurgedBytes)
 {
-	if (Status.GetErrorCode() == EIoErrorCode::Cancelled)
+	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
 
 	{
 		UE::TUniqueLock Lock(InstallCacheAnalytics);
-		if (Status.IsOk() == false)
+		if (Result.HasError())
 		{
 			InstallCacheAnalytics.PurgeErrorCount++;
 		}
@@ -1474,27 +1471,21 @@ void FOnDemandInstallCacheStats::OnPurge(
 		InstallCacheAnalytics.PurgedBytes += PurgedBytes;
 	}
 
-	SendImmediateAnalytic(FOnDemandImmediateAnalytic
-	{
-		TEXT("IadCachePurge"),
-		MakeAnalyticsEventAttributeArray(
-			TEXT("Success"), Status.IsOk(),
-			TEXT("ErrorCode"), GetAnalyticErrorCode(Status),
-			TEXT("PurgedBytes"), PurgedBytes
-		)
-	});
+	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadCachePurge"), Result);
+	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray, TEXT("PurgedBytes"), PurgedBytes);
+	SendImmediateAnalytic(MoveTemp(Event));
 }
 
-void FOnDemandInstallCacheStats::OnDefrag(const FIoStatus& Status, uint64 FragmentedBytes)
+void FOnDemandInstallCacheStats::OnDefrag(const FResult& Result, uint64 FragmentedBytes)
 {
-	if (Status.GetErrorCode() == EIoErrorCode::Cancelled)
+	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
 
 	{
 		UE::TUniqueLock Lock(InstallCacheAnalytics);
-		if (Status.IsOk() == false)
+		if (Result.HasError())
 		{
 			InstallCacheAnalytics.DefragErrorCount++;
 		}
@@ -1502,15 +1493,9 @@ void FOnDemandInstallCacheStats::OnDefrag(const FIoStatus& Status, uint64 Fragme
 		InstallCacheAnalytics.FragmentedBytes += FragmentedBytes;
 	}
 
-	SendImmediateAnalytic(FOnDemandImmediateAnalytic
-	{
-		TEXT("IadCacheDefrag"),
-		MakeAnalyticsEventAttributeArray(
-			TEXT("Success"), Status.IsOk(),
-			TEXT("ErrorCode"), GetAnalyticErrorCode(Status),
-			TEXT("FragmentedBytes"), FragmentedBytes
-		)
-	});
+	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadCacheDefrag"), Result);
+	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray, TEXT("FragmentedBytes"), FragmentedBytes);
+	SendImmediateAnalytic(MoveTemp(Event));
 }
 
 void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag)

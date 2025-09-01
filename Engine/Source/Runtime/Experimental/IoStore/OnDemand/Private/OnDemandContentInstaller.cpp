@@ -3,22 +3,22 @@
 #include "OnDemandContentInstaller.h"
 
 #include "Algo/Accumulate.h"
-#include "Algo/RemoveIf.h"
 #include "Async/UniqueLock.h"
 #include "Containers/RingBuffer.h"
+#include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/Platform.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
-#include "IO/IoStoreOnDemand.h"
-#include "Serialization/PackageStore.h"
 #include "IO/IoStatus.h"
+#include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandError.h"
 #include "Misc/Timespan.h"
-#include "Misc/PackageName.h"
 #include "OnDemandHttpThread.h"
 #include "OnDemandInstallCache.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandPackageStoreBackend.h"
+#include "Serialization/PackageStore.h"
 #include "Statistics.h"
 #include <atomic>
 
@@ -37,6 +37,12 @@ namespace UE::IoStore
 	}
 namespace Private
 {
+
+////////////////////////////////////////////////////////////////////////////////
+int32 SecondsToMillicseconds(double Seconds)
+{
+	return Seconds > 0.0 ? int32(Seconds / 1000.0) : 0;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 void ResolvePackageDependencies(
@@ -223,6 +229,20 @@ void ResolveChunksToInstall(
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FOnDemandContentInstaller::FRequest::NextSeqNo = 0;
 
+TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::ConsumeError()
+{
+	if (Result.HasError())
+	{
+		return TOptional<UE::UnifiedError::FError>(Result.StealError());
+	}
+	else if (IsCancelled())
+	{
+		return TOptional<UE::UnifiedError::FError>(UE::UnifiedError::Core::CancellationError::MakeError());
+	}
+
+	return TOptional<UE::UnifiedError::FError>();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, FOnDemandHttpThread& InHttpClient)
 	: IoStore(InIoStore)
@@ -317,8 +337,7 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 
 				FRequest* Request = reinterpret_cast<FRequest*>(InstallRequest->InstallerRequest);
 
-				EIoErrorCode Expected = EIoErrorCode::Unknown;
-				if (Request->ErrorCode.compare_exchange_strong(Expected, EIoErrorCode::Cancelled) == false)
+				if (Request->TryCancel() == false)
 				{
 					return;
 				}
@@ -510,9 +529,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	if (InstallRequest.Args.ContentHandle.IsValid() == false)
 	{
-		Request.ErrorCode	= EIoErrorCode::InvalidParameter;
-		Request.ErrorReason	= TEXT("Invalid content handle");
-
+		Request.Result = MakeError(UE::UnifiedError::Core::ArgumentError::MakeError(TEXT("ContentHandle"), TEXT("Invalid content handle")));
 		return CompleteInstallRequest(Request);
 	}
 
@@ -532,9 +549,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		ContainersForInstallation,
 		PackageIdsToInstall); !Status.IsOk())
 	{
-		Request.ErrorCode	= Status.GetErrorCode();
-		Request.ErrorReason	= Status.ToString(); 
-
+		Request.Result = MakeError(UE::UnifiedError::Core::ArgumentError::MakeError(TEXT("InstallArgs"), Status.ToString()));
 		return CompleteInstallRequest(Request);
 	}
 
@@ -544,15 +559,16 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		if (FCString::Strstr(*ContentHandle->DebugName, *UE::IoStore::CVars::IoStoreErrorOnRequest) != nullptr || 
 			FCString::Strstr(*InstallRequest.Args.DebugName, *UE::IoStore::CVars::IoStoreErrorOnRequest) != nullptr)
 		{
-			Request.ErrorCode	= (EIoErrorCode)((FMath::Rand() / (RAND_MAX / ((int)EIoErrorCode::Last-2))) + 2); // ignore unknown and ok states
-			Request.ErrorReason = FString::Printf(TEXT("Debug error requested on debug name %s"), *UE::IoStore::CVars::IoStoreErrorOnRequest);
-
+			Request.Result = MakeError(
+				UE::UnifiedError::Core::ArgumentError::MakeError(
+					TEXT("InstallArgs"),
+					FString::Printf(TEXT("Debug error requested on debug name %s"), *UE::IoStore::CVars::IoStoreErrorOnRequest)));
 			return CompleteInstallRequest(Request);
 		}
 	}
 #endif
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled())
 	{
 		return CompleteInstallRequest(Request);
 	}
@@ -572,32 +588,32 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	if (Missing.IsEmpty() == false)
 	{
 		FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
-		uint32 MissingCount = 0;
-
+		TArray<FIoChunkId> MissingChunkIds;
 		for (const FPackageId& PackageId : Missing)
 		{
 			const FIoChunkId ChunkId = CreatePackageDataChunkId(PackageId);
 			if (IoDispatcher.DoesChunkExist(ChunkId) == false)
 			{
-				UE_CLOG(MissingCount == 0, LogIoStoreOnDemand, Warning, TEXT("Failed to resolve the following chunk(s) for content handle '%s':"),
+				UE_CLOG(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, TEXT("Failed to resolve the following chunk(s) for content handle '%s':"),
 					*LexToString(InstallRequest.Args.ContentHandle));
 
 				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("\tChunkId='%s'"), *LexToString(ChunkId));
-				MissingCount++;
+				MissingChunkIds.Add(ChunkId);
 			}
 		}
 
-		if (MissingCount > 0 && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies))
+		if (MissingChunkIds.IsEmpty() == false && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies))
 		{
-			Request.ErrorCode	= EIoErrorCode::UnknownChunkID;
-			Request.ErrorReason	= FString::Printf(TEXT("Missing chunk(s), Count=%u, ContentHandle='%s'"),
-				MissingCount, *LexToString(InstallRequest.Args.ContentHandle));
-
+			Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::ChunkMissingError::MakeError(
+				UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext
+				{
+					.ChunkIds = MoveTemp(MissingChunkIds)
+				}));
 			return CompleteInstallRequest(Request);
 		}
 	}
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled())
 	{
 		return CompleteInstallRequest(Request);
 	}
@@ -644,12 +660,10 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	if (TotalInstallSize == 0)
 	{
-		Request.ErrorCode = EIoErrorCode::Ok;
-
 		return CompleteInstallRequest(Request);
 	}
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled())
 	{
 		return CompleteInstallRequest(Request);
 	}
@@ -671,7 +685,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Executing install request, SeqNo=%u, Priority=%d, ContentHandle=(%s)"),
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled())
 	{
 		return CompleteInstallRequest(Request);
 	}
@@ -705,14 +719,12 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	if (InstallRequest.HttpRequestHandles.IsEmpty())
 	{
-		Request.ErrorCode = EIoErrorCode::Ok;
 		return CompleteInstallRequest(Request);
 	}
 
 	if (EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::DoNotDownload))
 	{
-		Request.ErrorCode = EIoErrorCode::Disabled;
-		Request.ErrorReason = TEXT("DoNotDownload Set");
+		Request.Result = MakeError(UE::UnifiedError::Core::ArgumentError::MakeError(TEXT("Options"), TEXT("DoNotDownload flag specified when download required")));
 		return CompleteInstallRequest(Request);
 	}
 
@@ -727,16 +739,13 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			ChunksToInstall.Add(ChunkEntry.Hash);
 		}
 
-		if (FIoStatus Status = IoStore.InstallCache->Purge(MoveTemp(ChunksToInstall)); !Status.IsOk())
+		if (Request.Result = IoStore.InstallCache->Purge(MoveTemp(ChunksToInstall)); Request.Result.HasError())
 		{
-			Request.ErrorCode	= Status.GetErrorCode();
-			Request.ErrorReason	= Status.ToString(); 
-
 			return CompleteInstallRequest(Request);
 		}
 	}
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled())
 	{
 		return CompleteInstallRequest(Request);
 	}
@@ -833,20 +842,12 @@ void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing purge request, BytesToPurge=%llu, Defrag='%s'"),
 		BytesToPurge != nullptr ? *BytesToPurge : -1, bDefrag ? TEXT("True") : TEXT("False"));
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled() == false)
 	{
-		return CompletePurgeRequest(Request);
+		Request.Result = IoStore.InstallCache->PurgeAllUnreferenced(bDefrag, BytesToPurge);
 	}
 
-	const FIoStatus Status	= IoStore.InstallCache->PurgeAllUnreferenced(bDefrag, BytesToPurge);
-	Request.ErrorCode		= Status.GetErrorCode();
-
-	if (!Status.IsOk())
-	{
-		Request.ErrorReason = Status.ToString();
-	}
-
-	CompletePurgeRequest(Request); 
+	CompletePurgeRequest(Request);
 }
 
 void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
@@ -860,20 +861,12 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing defrag request, BytesToFree=%llu"),
 		BytesToFree != nullptr ? *BytesToFree : -1); 
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled() == false)
 	{
-		return CompleteDefragRequest(Request);
+		Request.Result = IoStore.InstallCache->DefragAll(BytesToFree);
 	}
 
-	const FIoStatus Status	= IoStore.InstallCache->DefragAll(BytesToFree);
-	Request.ErrorCode		= Status.GetErrorCode();
-
-	if (!Status.IsOk())
-	{
-		Request.ErrorReason = Status.ToString();
-	}
-
-	CompleteDefragRequest(Request); 
+	CompleteDefragRequest(Request);
 }
 
 void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
@@ -883,17 +876,9 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing verify cache request"));
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled() == false)
 	{
-		return CompleteVerifyRequest(Request);
-	}
-
-	const FIoStatus Status	= IoStore.InstallCache->Verify();
-	Request.ErrorCode		= Status.GetErrorCode();
-
-	if (!Status.IsOk())
-	{
-		Request.ErrorReason = Status.ToString();
+		Request.Result = IoStore.InstallCache->Verify();
 	}
 
 	CompleteVerifyRequest(Request); 
@@ -906,18 +891,9 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing flush last access request"));
 
-	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	if (Request.IsCancelled() == false)
 	{
-		CompleteFlushLastAccessRequest(Request);
-		return;
-	}
-
-	const FIoStatus Status	= IoStore.InstallCache->FlushLastAccess();
-	Request.ErrorCode		= Status.GetErrorCode();
-
-	if (!Status.IsOk())
-	{
-		Request.ErrorReason = Status.ToString();
+		Request.Result = IoStore.InstallCache->FlushLastAccess();
 	}
 
 	CompleteFlushLastAccessRequest(Request);
@@ -943,7 +919,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0, HttpStatusCode);
 
-	if (Request.ErrorCode == EIoErrorCode::Unknown)
+	if (Request.IsOk())
 	{
 		const bool bHttpOk = HttpStatusCode > 199 && HttpStatusCode < 300 && Chunk.GetSize() > 0;
 		if (bHttpOk)
@@ -953,47 +929,41 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 			if (ChunkEntry.Hash == ChunkHash)
 			{
 				check(ChunkEntry.GetDiskSize() == Chunk.GetSize());
-
-				if (FIoStatus Status = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash); !Status.IsOk())
-				{
-					Request.ErrorCode	= Status.GetErrorCode();
-					Request.ErrorReason	= Status.ToString();
-				}
+				Request.Result = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
 			}
 			else
 			{
-				Request.ErrorCode	= EIoErrorCode::ReadError;
-				Request.ErrorReason	= FString::Printf(TEXT("Hash mismatch, ChunkId='%s', ExpectedHash='%s', ActualHash='%s'"),
-					*LexToString(ChunkId), *LexToString(ChunkEntry.Hash), *LexToString(ChunkHash));
+				Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::ChunkHashError::MakeError(
+					UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
+					{
+						.ChunkId		= ChunkId,
+						.ExpectedHash	= ChunkEntry.Hash,
+						.ActualHash		= ChunkHash
+					}));
 			}
 		}
 		else
 		{
-			Request.ErrorCode	= EIoErrorCode::ReadError;
-			Request.ErrorReason	= FString::Printf(TEXT("Http failure, StatusCode=%u, Reason=%s"), HttpStatusCode, *ErrorReason);
+			Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::HttpError::MakeError(HttpStatusCode));
 		}
 	}
 
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
-		if (FIoStatus Status = IoStore.InstallCache->Flush(); !Status.IsOk())
+		//TODO: Don't flush after every install request
+		FResult FlushResult = IoStore.InstallCache->Flush();
+		if (FlushResult.HasError() && !Request.Result.HasError())
 		{
-			Request.ErrorCode	= Status.GetErrorCode();
-			Request.ErrorReason	= Status.ToString();
+			Request.Result = MoveTemp(FlushResult);
 		}
-		if (Request.ErrorCode == EIoErrorCode::Unknown)
-		{
-			Request.ErrorCode = EIoErrorCode::Ok;
-		}
-
 		CompleteInstallRequest(Request);
 	}
 	else 
 	{
 		NotifyInstallProgress(Request);
 
-		if (Request.ErrorCode != EIoErrorCode::Unknown)
+		if (Request.IsOk() == false)
 		{
 			int32 NumCancelled = 0;
 			if (FHttpIoDispatcher::IsInitialized())
@@ -1078,7 +1048,6 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	using namespace UE::IoStore::Private;
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
-	ensure(Request.ErrorCode != EIoErrorCode::Unknown);
 
 #if !UE_BUILD_SHIPPING
 	TArray<FString> DebugInfo;
@@ -1094,7 +1063,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	);
 
 	// Mark all resolved chunk(s) as referenced by the content handle and notify the package store to update
-	if (Request.ErrorCode == EIoErrorCode::Ok && ResolvedChunkCount > 0)
+	if (Request.IsOk() && ResolvedChunkCount > 0)
 	{
 		{
 			FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
@@ -1120,32 +1089,34 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		IoStore.PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
 	}
 
-	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles; 
-	const double CacheHitRatio	= InstallRequest.Progress.TotalContentSize > 0
+	const bool bCancelled			= Request.IsCancelled();
+	const uint64 DurationCycles		= FPlatformTime::Cycles64() - Request.StartTimeCycles;
+	const double DurationInSeconds	= FPlatformTime::ToSeconds64(DurationCycles);
+	const double CacheHitRatio		= InstallRequest.Progress.TotalContentSize > 0
 		? double(InstallRequest.Progress.TotalContentSize - InstallRequest.Progress.TotalInstallSize) / double(InstallRequest.Progress.TotalContentSize)
 		: 0.0;
-
-	FOnDemandInstallResult InstallResult;
-	InstallResult.Status				= Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
-	InstallResult.Progress				= InstallRequest.Progress;
-	InstallResult.DurationInSeconds		= FPlatformTime::ToSeconds64(DurationCycles);
-
-	FOnDemandContentInstallerStats::OnRequestCompleted(
-		ResolvedChunkCount,
-		InstallResult.Progress.TotalContentSize,
-		static_cast<uint64>(InstallRequest.HttpRequestHandles.Num()),
-		InstallResult.Progress.CurrentInstallSize,
-		CacheHitRatio,
-		DurationCycles,
-		Request.ErrorCode);
 
 #if !UE_BUILD_SHIPPING
 	FString DebugInfoString = FString::Join(DebugInfo, TEXT(","));
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("ContentHandle=(%s), ResolvedChunks(%s)"), *LexToString(InstallRequest.Args.ContentHandle), *DebugInfoString);
 #endif
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Install request completed, Result='%s', SeqNo=%u, Priority=%d, ContentHandle=(%s), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms"),
-		GetIoErrorText(InstallResult.Status.GetErrorCode()), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallResult.Progress.TotalContentSize) / 1024.0 / 1024.0,
-		double(InstallResult.Progress.TotalInstallSize) / 1024.0 / 1024.0, int32(CacheHitRatio * 100), int32(InstallResult.DurationInSeconds * 1000));
+		*Request.GetErrorString(), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallRequest.Progress.TotalContentSize) / 1024.0 / 1024.0,
+		double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0, int32(CacheHitRatio * 100), Private::SecondsToMillicseconds(DurationInSeconds));
+
+	FOnDemandContentInstallerStats::OnRequestCompleted(
+		Request.Result,
+		ResolvedChunkCount,
+		InstallRequest.Progress.TotalContentSize,
+		static_cast<uint64>(InstallRequest.HttpRequestHandles.Num()),
+		InstallRequest.Progress.CurrentInstallSize,
+		CacheHitRatio,
+		DurationCycles);
+
+	FOnDemandInstallResult InstallResult;
+	InstallResult.Progress			= InstallRequest.Progress;
+	InstallResult.DurationInSeconds	= DurationInSeconds;
+	InstallResult.Error				= Request.ConsumeError();
 
 	{
 		UE::TUniqueLock Lock(Mutex);
@@ -1159,19 +1130,11 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 
 	TryExecuteNextRequest();
 
-	FOnDemandInstallRequest::EStatus FinalRequestStatus = FOnDemandInstallRequest::EStatus::None;
-	switch (InstallResult.Status.GetErrorCode())
-	{
-		case EIoErrorCode::Ok:
-			FinalRequestStatus = FOnDemandInstallRequest::Ok;
-			break;
-		case EIoErrorCode::Cancelled:
-			FinalRequestStatus = FOnDemandInstallRequest::Cancelled;
-			break;
-		default:
-			FinalRequestStatus = FOnDemandInstallRequest::Error;
-			break;
-	}
+	const FOnDemandInstallRequest::EStatus FinalRequestStatus = bCancelled
+		? FOnDemandInstallRequest::EStatus::Cancelled
+		: InstallResult.Error.IsSet()
+			? FOnDemandInstallRequest::EStatus::Error
+			: FOnDemandInstallRequest::Ok;
 
 	if (!InstallRequest.OnCompleted)
 	{
@@ -1212,15 +1175,15 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 {
 	check(&Request == CurrentRequest);
 
-	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles; 
+	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
+	
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Purge request completed, Result='%s', Duration=%d ms"),
+		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
 	
 	FOnDemandPurgeResult PurgeResult;
-	PurgeResult.Status				= Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
-	PurgeResult.DurationInSeconds	= FPlatformTime::ToSeconds64(DurationCycles);
+	PurgeResult.DurationInSeconds	= DurationInSeconds;
+	PurgeResult.Error				= Request.ConsumeError();
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Purge request completed, Result='%s', Duration=%d ms"),
-		GetIoErrorText(PurgeResult.Status.GetErrorCode()), int32(PurgeResult.DurationInSeconds * 1000));
-	
 	const bool bCallbackOnGameThread	= EnumHasAnyFlags(Request.AsPurge().Args.Options, EOnDemandPurgeOptions::CallbackOnGameThread);
 	FOnDemandPurgeCompleted OnCompleted = MoveTemp(Request.AsPurge().OnCompleted);
 	{
@@ -1258,14 +1221,14 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 {
 	check(&Request == CurrentRequest);
 
-	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles; 
-
-	FOnDemandDefragResult DefragResult;
-	DefragResult.Status				= Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
-	DefragResult.DurationInSeconds	= FPlatformTime::ToSeconds64(DurationCycles);
+	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Defrag request completed, Result='%s', Duration=%d ms"),
-		GetIoErrorText(DefragResult.Status.GetErrorCode()), int32(DefragResult.DurationInSeconds * 1000));
+		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+
+	FOnDemandDefragResult DefragResult;
+	DefragResult.DurationInSeconds	= DurationInSeconds;
+	DefragResult.Error				= Request.ConsumeError();
 
 	const bool bCallbackOnGameThread		= EnumHasAnyFlags(Request.AsDefrag().Args.Options, EOnDemandDefragOptions::CallbackOnGameThread);
 	FOnDemandDefragCompleted OnCompleted	= MoveTemp(Request.AsDefrag().OnCompleted);
@@ -1302,14 +1265,14 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 
 void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 {
-	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles; 
-
-	FOnDemandVerifyCacheResult VerifyResult;
-	VerifyResult.Status = Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
-	VerifyResult.DurationInSeconds	= FPlatformTime::ToSeconds64(DurationCycles);
+	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verify request completed, Result='%s', Duration=%d ms"),
-		GetIoErrorText(VerifyResult.Status.GetErrorCode()), int32(VerifyResult.DurationInSeconds * 1000));
+		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+
+	FOnDemandVerifyCacheResult VerifyResult;
+	VerifyResult.DurationInSeconds	= DurationInSeconds;
+	VerifyResult.Error				= Request.ConsumeError();
 
 	FOnDemandVerifyCacheCompleted OnCompleted = MoveTemp(Request.AsVerify().OnCompleted);
 	{
@@ -1331,14 +1294,14 @@ void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 
 void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request)
 {
-	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles;
-
-	FOnDemandFlushLastAccessResult Result;
-	Result.Status = Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
-	Result.DurationInSeconds = FPlatformTime::ToSeconds64(DurationCycles);
+	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Flush last access request completed, Result='%s', Duration=%d ms"),
-		GetIoErrorText(Result.Status.GetErrorCode()), int32(Result.DurationInSeconds * 1000));
+		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+
+	FOnDemandFlushLastAccessResult FlushResult;
+	FlushResult.DurationInSeconds	= DurationInSeconds;
+	FlushResult.Error				= Request.ConsumeError();
 
 	FOnDemandFlushLastAccessCompleted OnCompleted = MoveTemp(Request.AsFlushLastAccess().OnCompleted);
 	{
@@ -1355,7 +1318,7 @@ void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request
 		return;
 	}
 
-	OnCompleted(MoveTemp(Result));
+	OnCompleted(MoveTemp(FlushResult));
 }
 
 void FOnDemandContentInstaller::Shutdown()
@@ -1407,7 +1370,7 @@ void FOnDemandContentInstaller::Shutdown()
 			break;
 		}
 
-		NextRequest->ErrorCode = EIoErrorCode::Cancelled;
+		NextRequest->TryCancel();
 		ExecuteRequest(*NextRequest);
 	}
 }

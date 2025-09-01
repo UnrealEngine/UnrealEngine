@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BundlePrereqCombinedStatusHelper.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "Dom/JsonValue.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "GameFeaturesProjectPolicies.h"
@@ -3018,7 +3019,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	TArray<UE::IoStore::FOnDemandContentHandle> IoStoreContentHandles;
 	TArray<UE::IoStore::FOnDemandInstallRequest> IoStoreInstallRequests;
 	TArray<UE::IoStore::FOnDemandInstallProgress> IoStoreProgress;
-	FIoStatus IoStoreStatus;
+	TOptional<UE::UnifiedError::FError> IoStoreError;
 	int32 IoStorePendingInstalls = 0;
 
 	float Progress = 0.0f;
@@ -3446,14 +3447,13 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 			IoStoreInstallRequests[i] = IoStore->Install(MoveTemp(InstallArgs),
 				// On Complete
-				[this, Context = SharedThis(this), i](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+				[this, Context = SharedThis(this), i](UE::IoStore::FOnDemandInstallResult&& OnDemandInstallResult)
 				{
 					UE::TUniqueLock Lock(IoStoreMutex);
 
-					if (!OnDemandInstallResult.Status.IsOk() && IoStoreStatus.IsOk())
+					if (!OnDemandInstallResult.IsOk() && !IoStoreError.IsSet())
 					{
-						IoStoreStatus = OnDemandInstallResult.Status;
-
+						IoStoreError = MoveTemp(OnDemandInstallResult.Error);
 						CancelIoStoreRequests();
 					}
 
@@ -3487,17 +3487,17 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		{
 			SetCompleteCanceled();
 		}
-		else if (!IoStoreStatus.IsOk())
+		else if (IoStoreError.IsSet())
 		{
-			UE_LOGFMT(LogGameFeatures, Error, "GFP Predownload failed to install iostore on demand assets, Error: {Error}", ("Error", IoStoreStatus.ToString()));
+			UE_LOGFMT(LogGameFeatures, Error, "GFP Predownload failed to install iostore on demand assets, Error: {Error}", IoStoreError.GetValue());
 
-			const FString StatusString = IoStoreStatus.ToString();
-			FString ErrorCode = GetIoErrorText(IoStoreStatus.GetErrorCode());
+			const FText ErrorMessage	= IoStoreError.GetValue().GetErrorMessage();
+			FString ErrorCode			= FString(IoStoreError.GetValue().GetModuleIdAndErrorCodeString());
+
 			ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
-			
 			UE::GameFeatures::FResult ErrorResult(MakeError(
-				FString::Printf(TEXT("%.*s%s"), PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(), *ErrorCode)), 
-				FText::AsCultureInvariant(StatusString)); // IOStore errors aren't localized 
+				FString::Printf(TEXT("%.*s%s"), PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(), *ErrorCode)),
+				ErrorMessage);	
 			SetComplete(MoveTemp(ErrorResult));
 		}
 		else
