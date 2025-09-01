@@ -992,7 +992,7 @@ namespace uba
 
 		SCOPED_FUTEX(m_casTableLoadSaveLock, loadSaveLock);
 
-		UBA_ASSERT(!m_casTableLoaded);
+		UBA_ASSERTF(!m_casTableLoaded, TC("CasTable already loaded..."));
 		m_casTableLoaded = true;
 		u64 startTime = GetTime();
 		tchar isRunningName[256];
@@ -1143,9 +1143,10 @@ namespace uba
 			FileHandle fh = uba::CreateFileW(isRunningName, 0, FILE_SHARE_ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
 			auto fhg = MakeGuard([&]() { uba::CloseFile(isRunningName, fh); });
 			if (fh != InvalidFileHandle)
-				GetFileLastWriteTime(fileTime, fh);
+				if (!GetFileLastWriteTime(fileTime, fh))
+					m_logger.Warning(TC("Failed to get lastwritetime of %s (%s)"), isRunningName, LastErrorToText().data);
 
-			m_logger.Info(TC("Previous run was not gracefully shutdown. Reparsing cas directory %s to check for added/missing files"), m_rootDir.data);
+			m_logger.Info(TC("Previous run was not gracefully shutdown. Reparsing cas directory %s to check for added/missing/corrupt files (Saved %s)"), m_rootDir.data, DateToText(fileTime).str);
 
 			if (!CheckAllCasFiles(fileTime))
 				return false;

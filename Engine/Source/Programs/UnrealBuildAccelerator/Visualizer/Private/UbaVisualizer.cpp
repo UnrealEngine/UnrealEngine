@@ -3615,13 +3615,7 @@ namespace uba
 
 	StringBuffer<128> Visualizer::GetWorldTime(float seconds)
 	{
-		time_t rawTime = m_traceView.traceSystemStartTimeUs / 1'000'000;
-		rawTime += (time_t)seconds;
-		struct tm timeinfo;
-		localtime_s(&timeinfo, &rawTime);
-		StringBuffer<128> buffer;
-		buffer.count = u32(wcsftime(buffer.data, buffer.capacity, L"%Y-%m-%d %H:%M:%S", &timeinfo));
-		return buffer;
+		return StringBuffer<128>(DateToText(float(m_traceView.traceSystemStartTimeUs / 1'000'000) + seconds).str);
 	}
 
 	void Visualizer::PostNewTrace(u32 replay, bool paused)

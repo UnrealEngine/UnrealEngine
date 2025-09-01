@@ -121,6 +121,13 @@ namespace uba
 		tchar str[32];
 	};
 
+	struct DateToText
+	{
+		DateToText(float seconds);
+		DateToText(u64 fileTime);
+		tchar str[128];
+	};
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#if UBA_DEBUG_LOGGER || UBA_DEBUG
