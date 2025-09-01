@@ -15,23 +15,6 @@ class UCameraComponent;
 class FLensDistortionSceneViewExtension : public FSceneViewExtensionBase
 {
 public:
-	/** The distortion model to use when creating distortion maps */
-	enum class EDistortionModel : uint8
-	{
-		None,
-		
-		/** Distortion maps generated from distortion parameters with a spherical distortion equation */
-		SphericalDistortion,
-
-		/** Distortion maps generated from distortion parameters with an anamorphic distortion equation */
-		AnamorphicDistortion,
-
-		/** Distortion maps generated from UV-based ST maps */
-		STMap,
-		MAX
-	};
-	
-public:
 
 	FLensDistortionSceneViewExtension(const FAutoRegister& AutoRegister);
 
@@ -54,10 +37,10 @@ public:
 
 private:
 	/** Use the input distortion state to draw a distortion displacement map */
-	void DrawDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FLensDistortionState& CurrentState, EDistortionModel DistortionModel, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMapWithOverscan) const;
+	void DrawDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FLensDistortionState& CurrentState, class ULensDistortionModelHandlerBase* ModelHandler, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMapWithOverscan) const;
 
 	/** Use the input blend parameters to draw multiple displacement maps and blend them together into a final distortion displacement map */
-	void BlendDisplacementMaps_RenderThread(FRDGBuilder& GraphBuilder, const FDisplacementMapBlendingParams& BlendState, EDistortionModel DistortionModel, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMapWithOverscan) const;
+	void BlendDisplacementMaps_RenderThread(FRDGBuilder& GraphBuilder, const FDisplacementMapBlendingParams& BlendState, class ULensDistortionModelHandlerBase* ModelHandler, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMapWithOverscan) const;
 
 	/** Crop the input overscanned distortion map to the original requested resolution */
 	void CropDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InDistortionMapWithOverscan, FRDGTextureRef& OutDistortionMap) const;
@@ -71,11 +54,6 @@ private:
 	/** Recenters the specified distortion map within an overscanned map, filling the overscanned region with zeros */
 	void RecenterSTDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InDisplacementMap, float InOverscan, FRDGTextureRef& OutRecenteredDisplacementMap) const;
 	
-	/** Gets whether the specified distortion model is forward distorting (generating the distort map first, then inverting for the undistort) or inverse distorting */
-	bool IsDistortionModelForwardDistorting(EDistortionModel InDistortionModel) const;
-
-	/** Computes the overscan needed to invert the distortion map */
-	float GetInverseOverscan(ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionModel InDistortionModel) const;
 	
 private:
 

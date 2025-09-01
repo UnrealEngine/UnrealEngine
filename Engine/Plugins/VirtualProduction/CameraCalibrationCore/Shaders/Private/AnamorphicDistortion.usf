@@ -1,78 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	DrawDisplacementMaps.usf
+	Implements the 3DE4 Anamorphic - Standard, Degree 4 model for distortion.
 =============================================================================*/
 
 #include "/Engine/Public/Platform.ush"
 #include "/Engine/Private/Common.ush"
 
-#define SPHERICAL_DISTORTION 1
-#define ANAMORPHIC_DISTORTION 2
-
+// Shared parameters
 float2 ThreadIdToUV;
-
 float InverseOverscan;
 float CameraOverscan;
-
 RWTexture2D<float2> OutDistortionMap;
 
-#if DISTORTION_MODEL == SPHERICAL_DISTORTION
-
-float2 FocalLength;
-float2 ImageCenter;
-float K1;
-float K2;
-float K3;
-float P1;
-float P2;
-
-float2 SphericalDistort(float2 InputUV)
-{
-	float x_prime = (InputUV.x - ImageCenter.x) / FocalLength.x;
-	float y_prime = (InputUV.y - ImageCenter.y) / FocalLength.y;
-
-	float x_prime2 = x_prime * x_prime;
-	float y_prime2 = y_prime * y_prime;
-
-	float r2 = x_prime2 + y_prime2;
-	float r4 = r2 * r2;
-	float r6 = r2 * r2 * r2;
-
-	// Compute radial distortion
-	float dr = 1 + K1 * r2 + K2 * r4 + K3 * r6;
-
-	// Compute tangential distortion
-	float dtx = 2 * P1 * x_prime * y_prime + P2 * (r2 + 2 * x_prime2);
-	float dty = P1 * (r2 + 2 * y_prime2) + 2 * P2 * x_prime * y_prime;
-
-	// Compute total distortion
-	float x_double_prime = (x_prime * dr) + dtx;
-	float y_double_prime = (y_prime * dr) + dty;
-
-	float x_undistort = (FocalLength.x * x_double_prime) + ImageCenter.x;
-	float y_undistort = (FocalLength.y * y_double_prime) + ImageCenter.y;
-
-	float2 result;
-	result.x = x_undistort;
-	result.y = y_undistort;
-
-	return result;
-}
-
-#elif DISTORTION_MODEL == ANAMORPHIC_DISTORTION
-
+// Anamorphic distortion parameters (3DE4 Anamorphic - Standard, Degree 4 model)
 float PixelAspect;
 float2 FilmbackSize;
 float2 Squeeze;
 float LensRotation;
-
 float CX02;
 float CX04;
 float CX22;
 float CX24;
 float CX44;
-
 float CY02;
 float CY04;
 float CY22;
@@ -127,17 +77,9 @@ float2 AnamorphicDistort(float2 InputUV)
 	return output_uv;
 }
 
-#endif
-
 float2 Distort(float2 InputUV)
 {
-#if DISTORTION_MODEL == SPHERICAL_DISTORTION
-	return SphericalDistort(InputUV);
-#elif DISTORTION_MODEL == ANAMORPHIC_DISTORTION
 	return AnamorphicDistort(InputUV);
-#else
-	return InputUV;
-#endif
 }
 
 bool IsDistortionWellOriented(float2 InputUV, float2 DistortedUV, float2 UVOffset)
