@@ -92,7 +92,10 @@ struct TStructOpsTypeTraits<FSceneStateFunction> : TStructOpsTypeTraitsBase2<FSc
 {
 	enum
 	{
+	#if WITH_EDITOR
+		// The pure virtual functions in FSceneStateFunction are editor-only
 		WithPureVirtual = true,
+	#endif
 	};
 };
 
