@@ -205,7 +205,7 @@ void UBrownConradyUDLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuil
 {
 	FIntPoint DistortionMapResolution = OutDistortionMap->Desc.Extent;
 
-	// Early out if the distortion map has zero dimensions.
+	// Early out if the distortion map has invalid dimensions.
 	if (DistortionMapResolution.X <= 0 || DistortionMapResolution.Y <= 0)
 	{
 		UE_LOG(LogCameraCalibrationCore, Warning, 
