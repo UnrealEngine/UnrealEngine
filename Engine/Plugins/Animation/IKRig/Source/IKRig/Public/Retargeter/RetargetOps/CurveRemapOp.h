@@ -101,6 +101,14 @@ struct FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 
 	virtual bool IsSingleton() const override { return true; };
 
+	virtual bool HasCurveProcessing() const override 
+	{ 
+		return true; 
+	}
+
+	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
+		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues)const override;
+
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
 	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;

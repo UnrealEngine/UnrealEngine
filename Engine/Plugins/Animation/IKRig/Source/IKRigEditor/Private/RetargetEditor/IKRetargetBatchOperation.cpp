@@ -7,7 +7,6 @@
 #include "AnimationBlueprintLibrary.h"
 #include "AnimPose.h"
 #include "AssetToolsModule.h"
-#include "Animation/AnimSequence.h"
 #include "ContentBrowserModule.h"
 #include "EditorReimportHandler.h"
 #include "IContentBrowserSingleton.h"
@@ -22,10 +21,10 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Animation/AnimMontage.h"
 #include "Retargeter/IKRetargetOps.h"
-#include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "ObjectTools.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
+#include "RigMapperEditorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetBatchOperation)
 
@@ -212,6 +211,7 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	USkeleton* NewSkeleton = Context.TargetMesh->GetSkeleton();
 
 	TArray<FAdditiveRetargetSettings> SettingsToRestoreAfterRetarget;
+
 	
 	for (UAnimationAsset* AssetToRetarget : AnimationAssetsToRetarget)
 	{
@@ -225,9 +225,6 @@ void UIKRetargetBatchOperation::RetargetAssets(
 		{
 			FString AssetName = AnimSequenceToRetarget->GetName();
 			Progress.EnterProgressFrame(1.f, FText::Format(LOCTEXT("PreparingAsset", "Preparing asset: {0}"), FText::FromString(AssetName)));
-			
-			// copy curve data from source asset, preserving data in the target if present.
-			UAnimationBlueprintLibrary::CopyAnimationCurveNamesToSkeleton(OldSkeleton, NewSkeleton, AnimSequenceToRetarget, ERawCurveTrackTypes::RCT_Float);	
 
 			// clear transform curves since those curves won't work in new skeleton
 			IAnimationDataController& Controller = AnimSequenceToRetarget->GetController();
@@ -277,8 +274,20 @@ void UIKRetargetBatchOperation::RetargetAssets(
 		AssetToRetarget->MarkPackageDirty();
 	}
 
-	// convert the animation using the IK retargeter
-	ConvertAnimation(Context,Progress);
+	// convert the animation using the IK retargeter	
+	// initialize the retarget processor
+	FIKRetargetProcessor Processor;
+	FRetargetProfile RetargetProfile;
+	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
+	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
+	if (!Processor.IsInitialized())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
+		return;
+	}
+
+	ConvertAnimation(Context, Processor, Progress);
+
 
 	// optionally restore the additive flags
 	if (Context.bRetainAdditiveFlags)
@@ -324,27 +333,17 @@ void UIKRetargetBatchOperation::RetargetAssets(
 		AnimBlueprint->MarkPackageDirty();
 	}
 
-	// copy/remap curves to duplicate sequences
-	RemapCurves(Context, Progress);
+	// apply any curve operations to duplicate sequences
+	ApplyCurveOps(Context, Processor, Progress);
 }
 
 void UIKRetargetBatchOperation::ConvertAnimation(
 	const FIKRetargetBatchOperationContext& Context,
+	FIKRetargetProcessor& OutProcessor,
 	FScopedSlowTask& Progress)
 {
-	// initialize the retargeter
-	FIKRetargetProcessor Processor;
-	FRetargetProfile RetargetProfile;
-	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
-	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
-	if (!Processor.IsInitialized())
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
-		return;
-	}
-
 	// target skeleton data
-	const FRetargetSkeleton& TargetSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+	const FRetargetSkeleton& TargetSkeleton = OutProcessor.GetSkeleton(ERetargetSourceOrTarget::Target);
 	const TArray<FName>& TargetBoneNames = TargetSkeleton.BoneNames;
 	const int32 NumTargetBones = TargetBoneNames.Num();
 
@@ -353,7 +352,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	BoneTracks.SetNumZeroed(NumTargetBones);
 
 	// source skeleton data
-	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
+	const FRetargetSkeleton& SourceSkeleton = OutProcessor.GetSkeleton(ERetargetSourceOrTarget::Source);
 	const TArray<FName>& SourceBoneNames = SourceSkeleton.BoneNames;
 	const int32 NumSourceBones = SourceBoneNames.Num();
 
@@ -418,7 +417,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 		EvaluationOptions.bIncorporateRootMotionIntoPose = true;
 
 		// reset playback of ops
-		Processor.OnPlaybackReset();
+		OutProcessor.OnPlaybackReset();
 		
 		// retarget each frame's pose from source to target
 		for (int32 FrameIndex=0; FrameIndex<NumFrames; ++FrameIndex)
@@ -476,10 +475,10 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			SettingsProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
 
 			// give processor the pose to apply source scaling (if needed)
-			Processor.ScaleSourcePose(SourceComponentPose);
+			OutProcessor.ScaleSourcePose(SourceComponentPose);
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = Processor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
+			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;
@@ -522,47 +521,37 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	}
 }
 
-void UIKRetargetBatchOperation::RemapCurves(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress)
+void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationContext& Context, const FIKRetargetProcessor& InProcessor, FScopedSlowTask& Progress)
 {
 	USkeleton* SourceSkeleton = Context.SourceMesh->GetSkeleton();
 	USkeleton* TargetSkeleton = Context.TargetMesh->GetSkeleton();
-	
-	// get map of curves to remap (Source:Target)
-	bool bCopyAllSourceCurves = true;
-	TMap<FAnimationCurveIdentifier, FAnimationCurveIdentifier> CurvesToRemap;
-	const TArray<FInstancedStruct>& OpStack = Context.IKRetargetAsset->GetRetargetOps();
-	for (const FInstancedStruct& OpStruct : OpStack)
-	{
-		if (OpStruct.GetScriptStruct() != FIKRetargetCurveRemapOp::StaticStruct())
-		{
-			continue;
-		}
-		
-		const FIKRetargetCurveRemapOp* CurveRemapOp = OpStruct.GetPtr<FIKRetargetCurveRemapOp>();
-		if (!CurveRemapOp)
-		{
-			continue;
-		}
-
-		if (!CurveRemapOp->IsEnabled())
-		{
-			continue;
-		}
-
-		for (const FCurveRemapPair& CurveToRemap : CurveRemapOp->Settings.CurvesToRemap)
-		{
-			const FAnimationCurveIdentifier SourceCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(SourceSkeleton, CurveToRemap.SourceCurve, ERawCurveTrackTypes::RCT_Float);
-			const FAnimationCurveIdentifier TargetCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(TargetSkeleton, CurveToRemap.TargetCurve, ERawCurveTrackTypes::RCT_Float);
-			CurvesToRemap.Add(SourceCurveId, TargetCurveId);
-		}
-
-		bCopyAllSourceCurves &= CurveRemapOp->Settings.bCopyAllSourceCurves;
-	}
 
 	// update progress bar
-	Progress.EnterProgressFrame(1.f, FText::Format(LOCTEXT("RemappingCurves", "Remapping {0} curves on animation assets..."), FText::AsNumber(CurvesToRemap.Num())));
+	Progress.EnterProgressFrame(1.f, FText(LOCTEXT("ApplyCurveOps", "Applying Curve Operations")));
 
-	// for each exported animation, remap curves from source to target anim
+	auto NoCurveOps = [](const TArray<FInstancedStruct>&InOpStack)
+		{
+			for (const FInstancedStruct& OpStruct : InOpStack)
+			{
+				const UStruct* StructType = OpStruct.GetScriptStruct();
+				if (StructType && StructType->IsChildOf(FIKRetargetOpBase::StaticStruct()) &&
+					OpStruct.Get<FIKRetargetOpBase>().HasCurveProcessing())
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+
+	const TArray<FInstancedStruct>& OpStack = Context.IKRetargetAsset->GetRetargetOps();
+
+	// for each exported animation, apply any required operations to curves, but if no curve ops, skip entirely for efficiency
+	if (NoCurveOps(OpStack))
+	{
+		return;
+	}
+	
 	for (TPair<UAnimationAsset*, UAnimationAsset*>& Pair : DuplicatedAnimAssets)
 	{
 		UAnimSequence* SourceSequence = Cast<UAnimSequence>(Pair.Key);
@@ -578,67 +567,96 @@ void UIKRetargetBatchOperation::RemapCurves(const FIKRetargetBatchOperationConte
 			return;
 		}
 
-		// all curves were copied when we duplicated the animation sequence, so now we have to rename curves
-		// based on the remapping defined in the curve remap op(s)
+		// all curves were copied when we duplicated the animation sequence, so now we have to modify curves based upon the operations in the Op Stack
 		IAnimationDataController& TargetSeqController = TargetSequence->GetController();
 		constexpr bool bShouldTransact = false;
-		TargetSeqController.OpenBracket(FText::FromString("Remapping Curve Data"), bShouldTransact);
+		TargetSeqController.OpenBracket(FText::FromString("Applying Curve Operations"), bShouldTransact);
 
-		const IAnimationDataModel* SourceDataModel = SourceSequence->GetDataModel();
-		
-		for (const TTuple<FAnimationCurveIdentifier, FAnimationCurveIdentifier>& CurveToRemap : CurvesToRemap)
+		FIKRetargetOpBase::FFrameValues InputCurveFrameValues;
+		FIKRetargetOpBase::FCurveData InputCurveMetaData;
+
+		TArray<FFrameTime> InputFrameTimes;
+		bool bLoadedData = URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(SourceSequence, SourceSkeleton, InputCurveMetaData.Names, InputFrameTimes, InputCurveFrameValues, InputCurveMetaData.Flags, InputCurveMetaData.Colors);
+		if (bLoadedData)
 		{
-			// get the source curve to copy from
-			const FFloatCurve* SourceCurve =  SourceDataModel->FindFloatCurve(CurveToRemap.Key);
-			if (!SourceCurve)
-			{
-				continue; // missing source curve to remap
-			}
+			FIKRetargetOpBase::FFrameValues OutputCurveFrameValues;
+			FIKRetargetOpBase::FCurveData OutputCurveMetaData;
 
-			// add a curve to the target to house the keys
-			FAnimationCurveIdentifier TargetCurveID = CurveToRemap.Value;
-			if (!TargetCurveID.IsValid())
+			for (const FInstancedStruct& OpStruct : InProcessor.GetRetargetOps())
 			{
-				continue; // must provide a valid name for the target curve
-			}
-			TargetSeqController.AddCurve(TargetCurveID, SourceCurve->GetCurveTypeFlags(), bShouldTransact);
-			
-			// copy data into target curve
-			TargetSeqController.SetCurveKeys(TargetCurveID, SourceCurve->FloatCurve.GetConstRefOfKeys(), bShouldTransact);
-			TargetSeqController.SetCurveColor(TargetCurveID, SourceCurve->GetColor(), bShouldTransact);
-		}
-
-		// optionally remove all source curves from the target asset
-		// (remove all curves that were copied when the source sequence was duplicated UNLESS they are remapped)
-		if (!bCopyAllSourceCurves)
-		{
-			// get list of target curves to keep
-			TArray<FAnimationCurveIdentifier> TargetCurvesToKeep;
-			CurvesToRemap.GenerateValueArray(TargetCurvesToKeep);
-
-			// get list of target curves to remove
-			const TArray<FFloatCurve>& AllTargetCurves = TargetSeqController.GetModel()->GetFloatCurves();
-			TArray<FAnimationCurveIdentifier> CurvesToRemove;
-			for (const FFloatCurve& TargetCurve : AllTargetCurves)
-			{
-				const FAnimationCurveIdentifier TargetCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(TargetSkeleton, TargetCurve.GetName(), ERawCurveTrackTypes::RCT_Float);
-				if (TargetCurvesToKeep.Contains(TargetCurveId))
+				const UStruct* StructType = OpStruct.GetScriptStruct();
+				if (StructType)
 				{
-					continue;
+					const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+					if (Op.IsEnabled())
+					{
+						Op.ProcessAnimSequenceCurves(InputCurveMetaData, InputCurveFrameValues, OutputCurveMetaData, OutputCurveFrameValues);
+
+						// Move everything so that it is input for the next stack op
+						InputCurveMetaData = MoveTemp(OutputCurveMetaData);
+						InputCurveFrameValues = MoveTemp(OutputCurveFrameValues);
+					}
 				}
-				CurvesToRemove.Add(TargetCurveId);
 			}
 
-			// remove the curves
-			for (const FAnimationCurveIdentifier& CurveToRemove : CurvesToRemove)
+			// set the output values and metadata into the anim sequence
+			// note that outputs are contained in the Input data variables since they are moved there after each operation
+			const IAnimationDataModel* SourceDataModel = SourceSequence->GetDataModel();
+			if (SourceDataModel)
 			{
-				TargetSeqController.RemoveCurve(CurveToRemove, bShouldTransact);
+				const FFrameRate InputFrameRate = URigMapperEditorSubsystem::GetAnimSequenceRate(SourceSequence);
+				AddCurveValuesToAnimSequence(SourceDataModel, SourceSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
 			}
+			else
+			{
+				bLoadedData = false;
+			}
+		}
+			
+		if(!bLoadedData)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. Failed to get data from Anim Sequence."));
 		}
 
 		TargetSeqController.CloseBracket(bShouldTransact);
 	}
 }
+
+
+void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(const IAnimationDataModel* InSourceDataModel, USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData, const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, 
+	const FFrameRate& InFrameRate, const TArray<FFrameTime> & InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const
+{
+
+	// remove existing float curves, as we will replace them all
+	OutTargetSeqController.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, bInShouldTransact);
+
+	// AnimSequence should start on frame 0
+	const double TimeOffset = InFrameRate.AsSeconds(InFrameTimes[0]);
+
+	for (int32 CurveIndex = 0; CurveIndex < InCurveMetaData.Names.Num(); CurveIndex++)
+	{
+		FAnimationCurveIdentifier CurveId = UAnimationCurveIdentifierExtensions::GetCurveIdentifier(InTargetSkeleton, InCurveMetaData.Names[CurveIndex], ERawCurveTrackTypes::RCT_Float);
+
+		if (CurveId.IsValid())
+		{
+			OutTargetSeqController.AddCurve(CurveId, InCurveMetaData.Flags[CurveIndex], bInShouldTransact);
+
+			for (int32 FrameIndex = 0; FrameIndex < InFrameTimes.Num(); FrameIndex++)
+			{
+				const double Time = InFrameRate.AsSeconds(InFrameTimes[FrameIndex]) - TimeOffset;
+				const TOptional<float> Value = InCurveValuesPerFrame[FrameIndex][CurveIndex];
+
+				if (Value.IsSet())
+				{
+					OutTargetSeqController.SetCurveKey(CurveId, FRichCurveKey(static_cast<float>(Time), Value.GetValue()), bInShouldTransact);
+				}
+			}
+		}
+
+		OutTargetSeqController.SetCurveColor(CurveId, InCurveMetaData.Colors[CurveIndex], bInShouldTransact);
+	}
+}
+
 
 void UIKRetargetBatchOperation::OverwriteExistingAssets(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress)
 {
