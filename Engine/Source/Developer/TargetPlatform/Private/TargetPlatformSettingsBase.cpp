@@ -102,12 +102,6 @@ int32 FTargetPlatformSettingsBase::GetHeightFogModeForOpaque() const
 	return 0;
 }
 
-bool FTargetPlatformSettingsBase::UsesMobileAmbientOcclusion() const
-{
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AmbientOcclusion"));
-	return CVar ? (CVar->GetInt() != 0) : false;
-}
-
 bool FTargetPlatformSettingsBase::UsesMobileDBuffer() const
 {
 	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.DBuffer"));

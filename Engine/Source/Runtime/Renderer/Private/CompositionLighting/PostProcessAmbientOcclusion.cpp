@@ -1618,15 +1618,11 @@ public:
 	DECLARE_GLOBAL_SHADER(FGTAOUpsamplePS);
 	SHADER_USE_PARAMETER_STRUCT(FGTAOUpsamplePS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 0);
+		OutEnvironment.SetDefine(TEXT("UPSAMPLE_FILTER_SHADER"), 1);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1642,7 +1638,6 @@ IMPLEMENT_GLOBAL_SHADER(FGTAOUpsamplePS, "/Engine/Private/PostProcessAmbientOccl
 FScreenPassTexture AddGTAOUpsamplePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FGTAOCommonParameters& CommonParameters,
 	FScreenPassTexture Input,
 	FScreenPassTexture SceneDepth,
 	FScreenPassRenderTarget Output)
@@ -1652,6 +1647,9 @@ FScreenPassTexture AddGTAOUpsamplePass(
 
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
+
+	// Mobile path writes to texture alpha channel only
+	FRHIBlendState* BlendState = (View.GetFeatureLevel() == ERHIFeatureLevel::ES3_1 ? TStaticBlendState<CW_ALPHA>::GetRHI() : TStaticBlendState<>::GetRHI());
 
 	// Pixel Shader
 	FGTAOUpsamplePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOUpsamplePS::FParameters>();
@@ -1672,7 +1670,7 @@ FScreenPassTexture AddGTAOUpsamplePass(
 		InputViewport,
 		VertexShader,
 		PixelShader,
-		TStaticBlendState<>::GetRHI(),
+		BlendState,
 		TStaticDepthStencilState<false, CF_Always>::GetRHI(),
 		PassParameters);
 

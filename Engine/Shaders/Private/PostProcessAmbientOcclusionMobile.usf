@@ -1138,8 +1138,7 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 		OutColor.r = pow(1 - OutColor.r, 16);	// constnt is tweaked with radius and sample count
 	}
 
-	// we don't support ddx_fine() for SM4 and ES3.1
-#if QUAD_MESSAGE_PASSING_BLUR > 0 && (SWITCH_PROFILE || SWITCH_PROFILE_FORWARD || FEATURE_LEVEL >= FEATURE_LEVEL_SM5)
+#if QUAD_MESSAGE_PASSING_BLUR > 0 
 	{	// .x: AO output, .y:SceneDepth .zw:view space normal
 		float4 CenterPixel = float4(OutColor.r, SceneDepth, normalize(ViewSpaceNormal).xy); 
 

@@ -295,7 +295,6 @@ static FScreenPassTexture AddPostProcessingGTAOAllPasses(
 				AddGTAOUpsamplePass(
 					GraphBuilder,
 					View,
-					CommonParameters,
 					CurrentOutput,
 					CommonParameters.SceneDepth,
 					FinalTarget);
@@ -396,7 +395,6 @@ static FScreenPassTexture AddPostProcessingGTAOPostAsync(
 				AddGTAOUpsamplePass(
 					GraphBuilder,
 					View,
-					CommonParameters,
 					CurrentOutput,
 					CommonParameters.SceneDepth,
 					FinalTarget);

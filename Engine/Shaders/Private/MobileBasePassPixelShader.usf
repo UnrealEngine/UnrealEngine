@@ -37,20 +37,7 @@
 #define PreIntegratedGFSampler	MobileBasePass.PreIntegratedGFSampler
 #endif
 
-#define APPLY_AO 0
-
-#if (MATERIALBLENDING_MASKED || MATERIALBLENDING_SOLID) 
-	#if ENABLE_AMBIENT_OCCLUSION && !MATERIAL_SHADINGMODEL_UNLIT
-		#undef APPLY_AO
-		#define APPLY_AO 1
-	#endif
-#endif
-
-#if APPLY_AO
-#define AmbientOcclusionTexture			MobileBasePass.AmbientOcclusionTexture
-#define AmbientOcclusionSampler			MobileBasePass.AmbientOcclusionSampler
-#define AmbientOcclusionStaticFraction	MobileBasePass.AmbientOcclusionStaticFraction
-#endif
+#define APPLY_AO (MATERIALBLENDING_MASKED || MATERIALBLENDING_SOLID) && !MATERIAL_SHADINGMODEL_UNLIT
 
 #if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 	#ifdef SINGLE_LAYER_WATER_SHADING_QUALITY
@@ -407,11 +394,17 @@ void Main(
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
 
+	float2 BufferUV = SvPositionToBufferUV(SvPosition);
+	half4 ScreenSpaceShadowMaskSample = SampleScreenSpaceShadowMask(BufferUV, EyeIndex);
+
 	half MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
 #if APPLY_AO
 	{
-		half4 GatheredAmbientOcclusion = Texture2DSample(AmbientOcclusionTexture, AmbientOcclusionSampler, SvPositionToBufferUV(SvPosition));
-		MaterialAO *= lerp(1.0, GatheredAmbientOcclusion.r, AmbientOcclusionStaticFraction);
+		half GatheredAmbientOcclusion = ScreenSpaceShadowMaskSample.a;
+		#if ALLOW_STATIC_LIGHTING
+			GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
+		#endif
+		MaterialAO *= GatheredAmbientOcclusion;
 	}
 #endif
 
@@ -500,8 +493,6 @@ void Main(
 		BRANCH
 		if (ValidDBufferTargetMask)
 		{
-			float2 BufferUV = SvPositionToBufferUV(SvPosition);
-
 		#if TEMPLATE_USES_SUBSTRATE
 			#if SUBSTRATE_INLINE_SHADING && !SUBSTRATE_OPTIMIZED_UNLIT
 			const FSubstrateDBuffer SubstrateBufferData = SubstrateGetDBufferData(BufferUV, ValidDBufferTargetMask, EyeIndex);
@@ -692,8 +683,6 @@ void Main(
 
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
 	half3 CameraVector = -MaterialParameters.CameraVector;
-	float2 ScreenUV = ScreenPositionToBufferUV(MaterialParameters.ScreenPosition);
-
 
 #if MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING
 
@@ -933,7 +922,7 @@ void Main(
 			VolumetricLightmapBrickTextureUVs,
 			MaterialParameters,
 			SceneDepth,
-			ScreenUV,
+			BufferUV,
 			SubstratePixelHeader,
 			SubstrateData,
 			DualBlendSurfaceTransmittancePreCoverage,
@@ -1090,12 +1079,11 @@ void Main(
 
 	half3 CameraVector = -MaterialParameters.CameraVector;
 
-	half4 DynamicShadowFactors = 1.0f;
+	half4 DynamicShadowFactors = half4(ScreenSpaceShadowMaskSample.rgb, 1.0);
 	float DirectionalLightShadow = 1.0f;
-
 	// Directional light
 #if !MATERIAL_SHADINGMODEL_UNLIT
-	AccumulateDirectionalLighting(GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, MaterialParameters.ScreenPosition, SvPosition, DynamicShadowFactors, DirectionalLightShadow, DirectLighting, EyeIndex);
+	AccumulateDirectionalLighting(GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, MaterialParameters.ScreenPosition, DynamicShadowFactors, DirectionalLightShadow, DirectLighting);
 #endif
 
 	float2 LocalPosition = SvPosition.xy - ResolvedView.ViewRectMin.xy;

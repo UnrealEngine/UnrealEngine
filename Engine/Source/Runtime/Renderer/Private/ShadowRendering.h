@@ -70,9 +70,6 @@ void OverrideWithDefaultMaterialForShadowDepth(
 	ERHIFeatureLevel::Type InFeatureLevel
 	);
 
-void InitMobileShadowProjectionOutputs(FRHICommandListImmediate& RHICmdList, const FIntPoint& Extent, const bool bRequireMultiView);
-void ReleaseMobileShadowProjectionOutputs();
-
 enum EShadowDepthRenderMode
 {
 	/** The render mode used by regular shadows */

@@ -789,9 +789,6 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 	}
 
 	// Create the SSAO randomization texture
-	static const auto MobileAmbientOcclusionCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AmbientOcclusion"));
-	if ((CurrentFeatureLevel < ERHIFeatureLevel::SM5 && InFeatureLevel >= ERHIFeatureLevel::SM5) ||
-		(CurrentFeatureLevel < ERHIFeatureLevel::ES3_1 && MobileAmbientOcclusionCVar != nullptr && MobileAmbientOcclusionCVar->GetValueOnAnyThread()>0))
 	{
 		{
 			float g_AngleOff1 = 127;

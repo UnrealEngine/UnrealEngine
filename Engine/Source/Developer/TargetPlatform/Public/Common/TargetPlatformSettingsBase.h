@@ -36,7 +36,6 @@ public:
 	TARGETPLATFORM_API virtual bool ForcesSimpleSkyDiffuse() const override;
 	TARGETPLATFORM_API virtual float GetDownSampleMeshDistanceFieldDivider() const override;
 	TARGETPLATFORM_API virtual int32 GetHeightFogModeForOpaque() const override;
-	TARGETPLATFORM_API virtual bool UsesMobileAmbientOcclusion() const override;
 	TARGETPLATFORM_API virtual bool UsesMobileDBuffer() const override;
 	TARGETPLATFORM_API virtual bool UsesASTCHDR() const override;
 	TARGETPLATFORM_API virtual FName GetFallbackASTCHDR() const override;
