@@ -3163,7 +3163,14 @@ namespace UE::InterchangeUsdTranslator::Private
 					);
 
 					if (VolumeNode)
-					{
+					{						
+						// The USD shader graph, in case of a volume material, reference the OpenVDBAsset as a primvar
+						// In the MaterialX Translator we create a SparseVolumeTextureSampleParameter that references this 'primvar' name, the SparseVolumeTexture asset
+						VolumeNode->AddInt32Attribute(Primvar::Number, VolumePrimInfo.VolumeFieldNames.Num());
+						for (int32 IndexPrimvar = 0; IndexPrimvar < VolumePrimInfo.VolumeFieldNames.Num(); ++IndexPrimvar)
+						{
+							VolumeNode->AddStringAttribute(Primvar::ShaderNodeSparseVolumeTextureSample + FString::FromInt(IndexPrimvar), VolumePrimInfo.VolumeFieldNames[IndexPrimvar]);
+						}
 						AnimationIDToVolumeNode.Add(AnimationID, VolumeNode);
 					}
 				}

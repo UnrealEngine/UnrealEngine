@@ -306,6 +306,7 @@ namespace UE
 			constexpr const TCHAR* BreakOutFloat2Components = TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat2Components.BreakOutFloat2Components");
 			constexpr const TCHAR* BreakOutFloat3Components = TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components.BreakOutFloat3Components");
 			constexpr const TCHAR* BreakOutFloat4Components = TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat4Components.BreakOutFloat4Components");
+			constexpr const TCHAR* DitherMask= TEXT("/InterchangeAssets/Substrate/MF_DitherMask.MF_DitherMask");
 			constexpr const TCHAR* HeightToNormalSmooth = TEXT("/Engine/Functions/Engine_MaterialFunctions03/Procedurals/HeightToNormalSmooth.HeightToNormalSmooth");
 			constexpr const TCHAR* MxACEScgToRec709 = TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709");
 			constexpr const TCHAR* MxAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709");
@@ -671,6 +672,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* ParentName = "UE:ParentName";
 		static constexpr const char* UniqueName = "UE:UniqueName";
 		static constexpr const char* GeomPropImage = "UE:GeomPropImage";
+		static constexpr const char* GeomPropSparseVolume = "UE:GeomPropSparseVolume";
 	}
 
 	namespace Category
@@ -871,6 +873,8 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* ViewDirection = "viewdirection";
 		// Volume shaders
 		static constexpr const char* Volume = "volume";
+		// Unreal Engine nodes defined in Engine\Binaries\ThirdParty\MaterialX\libraries\Interchange\Interchange_defs.mtlx
+		static constexpr const char* SparseVolume = "sparse_volume";
 	}
 
 	namespace NodeDefinition

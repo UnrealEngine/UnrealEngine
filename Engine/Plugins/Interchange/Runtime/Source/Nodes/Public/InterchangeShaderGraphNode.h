@@ -87,6 +87,26 @@ public:
 	static UE_API bool ConnectDefaultOuputToInput(UInterchangeBaseNode* InterchangeNode, const FString& InputName, const FString& ExpressionUid);
  
 	/**
+	 * Remove an input connection attribute.
+	 * @param InterchangeNode	The node to disconnect the input from.
+	 * @param InputName			The name of the input to disconnect.
+	 * @return					True if the input connection was successfully removed from the node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	static UE_API bool DisconnectInput(UInterchangeBaseNode* InterchangeNode, const FString& InputName);
+ 
+	/**
+	 * Remove an input connection attribute by also retrieving the node unique id and the output name connected to the given input, if any.
+	 * @param InterchangeNode	The node to disconnect the input from.
+	 * @param InputName			The name of the input to disconnect.
+	 * @param OutExpressionUid  The Uid of the node that was disconnected from the input.
+	 * @param OutputName        The name of node output.
+	 * @return					True if the input connection was successfully removed from the node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	static UE_API bool DisconnectInputFromOutputNode(UInterchangeBaseNode* InterchangeNode, const FString& InputName, FString& OutExpressionUid, FString& OutputName);
+
+	/**
 	 * Adds an input connection attribute.
 	 * @param InterchangeNode	The node to create the input on.
 	 * @param InputName			The name to give to the input.

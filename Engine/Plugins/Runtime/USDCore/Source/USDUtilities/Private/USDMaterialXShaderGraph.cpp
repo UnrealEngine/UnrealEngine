@@ -202,6 +202,7 @@ void FUsdMaterialXShaderGraph::CreateMaterial(const pxr::UsdShadeMaterial& UsdSh
 	// if that's the case let's just suffix the name of the volume material to avoid collision during the creation of the node
 	if (VolumeSource)
 	{
+		TGuardValue<bool> GuardSparseVolume{ bConvertGeomPropValueToSparseVolume, true };
 		if (mx::NodePtr VolumeShader = CreateShaderGraph(VolumeSource, Document))
 		{
 			mx::NodeDefPtr VolumeMaterialNodeDef = Document->getNodeDef("ND_volumematerial");
@@ -277,9 +278,16 @@ bool FUsdMaterialXShaderGraph::ComputeShaderGraph(mx::NodePtr Node, const pxr::U
 			}
 
 			Input->setConnectedNode(ConnectedNode);
+			std::string OutputName = Source.sourceName.GetString();
+
+			// we can only assume at this point that the output for a sparse volume is the 'Attributes A'
+			if (ConnectedNode->getCategory() == "sparse_volume")
+			{
+				OutputName = "outA";
+			}
 
 			// no need to add the default output
-			if (const std::string& OutputName = Source.sourceName.GetString(); OutputName != "out")
+			if (OutputName != "out")
 			{
 				Input->setOutputString(OutputName);
 			}
@@ -465,6 +473,14 @@ mx::NodePtr FUsdMaterialXShaderGraph::GetNode(const pxr::UsdShadeConnectionSourc
 		{
 			ConnectedNode->setTypedAttribute("UE:GeomPropImage", bIsGeomPropValue);
 		}
+		else if (ConnectedNode->getCategory() == "sparse_volume")
+		{
+			// the name of the geompropvalue (which is the name of a volume primvar), in that case the name that the SparseVolumeAsset will be named at
+			// we'll use that name later in the ExecutePostFactoryPipeline to assign the asset to the SparseVolumeTextureSample
+			TUsdStore<std::string> GeomPropName;
+			pxr::UsdShadeShader{ Source.source.GetPrim() }.GetInput(pxr::TfToken{ "geomprop" }).Get<std::string>(&(*GeomPropName));
+			ConnectedNode->setAttribute("UE:GeomPropSparseVolume", *GeomPropName);
+		}
 		bIsNodeAlreadyExist = false;
 	}
 
@@ -537,13 +553,22 @@ mx::NodeDefPtr FUsdMaterialXShaderGraph::GetNodeDef(const pxr::UsdShadeConnectio
 		}
 		else
 		{
-			bIsGeomPropValue = true;
-			// Here we just replace the replace nodedef of a <geompropvalue> by the <image> one
+			if (bConvertGeomPropValueToSparseVolume)
+			{
+				// we convert the geompropvalue to a sparse_volume node
+				// at this point we can only assume that the output is attached to the 'Attributes A' of the SparseVolumeTexture
+				NodeName = "sparse_volume_A";
+			}
+			else
+			{
+				bIsGeomPropValue = true;
+			}
+			// we replace the nodedef of a <geompropvalue> by either an <image> or a <sparse_volume> 
 			// e.g: ND_geompropvalue_vector3
 			//		ND_image_vector3
-			// for integers/bool, <image> has no such node definitions, we just consider it as floats
-			// e.g: ND_geompropvalue_integer
-			//		ND_image_float
+			// or   ND_sparse_volume_A_vector3
+			// for integers/bool let's just convert them to float
+
 			if (std::size_t pos = NodeDefString.rfind("integer"); pos != std::string::npos)
 			{
 				NodeDefString.replace(pos, sizeof("integer") - 1, "float");

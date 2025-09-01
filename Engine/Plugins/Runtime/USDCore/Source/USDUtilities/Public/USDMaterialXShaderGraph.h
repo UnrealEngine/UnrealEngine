@@ -99,6 +99,8 @@ private:
 
 	bool bTangentSpaceInput = false;
 
+	bool bConvertGeomPropValueToSparseVolume = false;
+
 private:
 
 	// complex template to just retrieve the right type, basically a mapping between Usd and Mtlx for Vector types, otherwise we just
