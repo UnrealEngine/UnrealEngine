@@ -84,7 +84,7 @@ namespace OidcToken
 				if (hordeAuthConfig.IsAnonymous())
 				{
 					// Indicate to the caller that auth is disabled.
-					return 11;
+					return (int)ExitCodeHelper.ExitCode.AuthIsDisabled;
 				}
 
 				profileName = hordeAuthConfig.ProfileName;
@@ -98,47 +98,63 @@ namespace OidcToken
 					throw new FormatException($"AuthConfigUrl {options.AuthConfigUrl} is not a valid url");
 				}
 				Uri uri = new Uri(options.AuthConfigUrl);
-				remoteAuthConfig = await ProviderConfigurationFactory.ReadRemoteAuthConfigurationAsync(uri, options.AuthEncryptionKey);
-
-				if (remoteAuthConfig == null)
+				try
 				{
-					// if we fail to read the config try the old horde path for backwards compatibility
-					GetHordeAuthConfigResponse hordeResponse = await ReadHordeConfigurationAsync(uri);
-
-					profileName = hordeResponse.ProfileName;
-					if (String.IsNullOrEmpty(profileName))
+					remoteAuthConfig = await ProviderConfigurationFactory.ReadRemoteAuthConfigurationAsync(uri, options.AuthEncryptionKey);
+					if (remoteAuthConfig == null)
 					{
-						profileName = options.AuthConfigUrl.ToString();
-					}
-
-					Dictionary<string, object> values = new Dictionary<string, object>
-					{
-						{ "Method", hordeResponse.Method },
-						{ "ProfileName", profileName },
-						{ "ServerUri", hordeResponse.ServerUrl },
-						{ "ClientId", hordeResponse.ClientId },
-						{ "PossibleRedirectUri", hordeResponse.LocalRedirectUrls },
-						{ "Scopes", string.Join(" ", hordeResponse.Scopes ?? Array.Empty<string>()) }
-					};
-
-					remoteAuthConfig = new ClientAuthConfigurationV1()
-					{
-						DefaultProvider = profileName,
-						Method = hordeResponse.Method,
-						Providers = new Dictionary<string, ProviderInfo>()
+						// if we fail to read the config try the old horde path for backwards compatibility
+						try
 						{
+							GetHordeAuthConfigResponse hordeResponse = await ReadHordeConfigurationAsync(uri);
+
+							profileName = hordeResponse.ProfileName;
+							if (String.IsNullOrEmpty(profileName))
 							{
-								hordeResponse.ProfileName, new ProviderInfo()
-								{
-									ServerUri = new Uri(hordeResponse.ServerUrl),
-									ClientId = hordeResponse.ClientId,
-									PossibleRedirectUri = hordeResponse.LocalRedirectUrls.Select(s => new Uri(s)).ToList(),
-									Scopes = string.Join(" ", hordeResponse.Scopes ?? Array.Empty<string>())
-								}
+								profileName = options.AuthConfigUrl.ToString();
 							}
+
+							Dictionary<string, object> values = new Dictionary<string, object>
+							{
+								{ "Method", hordeResponse.Method },
+								{ "ProfileName", profileName },
+								{ "ServerUri", hordeResponse.ServerUrl },
+								{ "ClientId", hordeResponse.ClientId },
+								{ "PossibleRedirectUri", hordeResponse.LocalRedirectUrls },
+								{ "Scopes", string.Join(" ", hordeResponse.Scopes ?? Array.Empty<string>()) }
+							};
+
+							remoteAuthConfig = new ClientAuthConfigurationV1()
+							{
+								DefaultProvider = profileName,
+								Method = hordeResponse.Method,
+								Providers = new Dictionary<string, ProviderInfo>()
+								{
+									{
+										hordeResponse.ProfileName, new ProviderInfo()
+										{
+											ServerUri = new Uri(hordeResponse.ServerUrl),
+											ClientId = hordeResponse.ClientId,
+											PossibleRedirectUri = hordeResponse.LocalRedirectUrls.Select(s => new Uri(s)).ToList(),
+											Scopes = string.Join(" ", hordeResponse.Scopes ?? Array.Empty<string>())
+										}
+									}
+								}
+							};
 						}
-					};
+						catch (InvalidDataException)
+						{
+							// if we still haven't been able to read the config then its format must be incorrect
+							return (int)ExitCodeHelper.ExitCode.UnableToParseConfiguration;
+						}
+						
+					}
 				}
+				catch (HttpRequestException)
+				{
+					return (int)ExitCodeHelper.ExitCode.NetworkError;
+				}
+
 				if (!string.IsNullOrEmpty(remoteAuthConfig.DefaultProvider))
 				{
 					profileName = remoteAuthConfig.DefaultProvider;
@@ -149,14 +165,15 @@ namespace OidcToken
 				}
 				else
 				{
-					throw new Exception($"No DefaultProvider set from url {options.AuthConfigUrl} and more then 1 provider returned, this is ambiguous, please set DefaultProvider.");
+					Log.Logger.Error("No DefaultProvider set from url {Url} and more then 1 provider returned, this is ambiguous, please set DefaultProvider.", options.AuthConfigUrl);
+					return (int)ExitCodeHelper.ExitCode.UnableToParseConfiguration;
 				}
 
 				// Horde supports being able to know that auth is disabled, no other service has this as we always assume auth is set to oidc if oidc token is invoked.
 				if (remoteAuthConfig.Method.Equals("Anonymous", StringComparison.OrdinalIgnoreCase))
 				{
 					// Indicate to the caller that auth is disabled.
-					return 11;
+					return (int)ExitCodeHelper.ExitCode.AuthIsDisabled;
 				}
 			}
 
@@ -297,6 +314,41 @@ namespace OidcToken
 			}
 
 			return authConfig;
+		}
+	}
+
+	static class ExitCodeHelper
+	{
+		public enum ExitCode
+		{
+			/// <summary>
+			/// Successful run
+			/// </summary>
+			Success = 0,
+			/// <summary>
+			/// Unknown error
+			/// </summary>
+			UnknownError = 1,
+			/// <summary>
+			/// Unable to start the http server, mostly likely a port collision
+			/// </summary>
+			UnableToStartHttpServer = 2,
+			/// <summary>
+			/// Network error, likely caused by bad or lack of network connection. Includes DNS resolve issues.
+			/// </summary>
+			NetworkError = 3,
+			/// <summary>
+			/// Successfully fetched a remote configuration but there were some parsing or logic issue with it
+			/// </summary>
+			UnableToParseConfiguration = 9,
+			/// <summary>
+			/// Something went wrong when trying to allocate a new access token. Most often the refresh token is expired, and we are running with --unattended so we can not trigger a new interactive login.
+			/// </summary>
+			UnableToAllocateToken = 10,
+			/// <summary>
+			/// Auth is disabled according to the remote configuration
+			/// </summary>
+			AuthIsDisabled= 11,
 		}
 	}
 }

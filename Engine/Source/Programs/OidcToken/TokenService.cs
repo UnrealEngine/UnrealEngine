@@ -84,22 +84,22 @@ namespace OidcToken
 				{
 					Logger.LogDebug("OidcToken started with arguments: {@Settings}", Settings.CurrentValue);
 					await Main();
-					ExitCode = 0;
+					ExitCode = (int)ExitCodeHelper.ExitCode.Success;
 				}
 				catch (UnableToAllocateTokenException)
 				{
 					Logger.LogWarning("Was unable to allocate a token");
-					ExitCode = 10;
+					ExitCode = (int)ExitCodeHelper.ExitCode.UnableToAllocateToken;
 				}
 				catch (HttpServerException e)
 				{
 					Logger.LogWarning("Unable to start http server:" + e.Message);
-					ExitCode = 2;
+					ExitCode = (int)ExitCodeHelper.ExitCode.UnableToStartHttpServer;
 				}
 				catch (Exception ex)
 				{
 					Logger.LogError(ex, "Unhandled exception!");
-					ExitCode = 1;
+					ExitCode = (int)ExitCodeHelper.ExitCode.UnknownError;
 				}
 				finally
 				{
