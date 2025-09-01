@@ -280,7 +280,10 @@ namespace uba
 			CasKey key = casEntry.key;
 			entryLock.Leave();
 			Sleep(100);
-			entryLock.Enter();
+			auto g = MakeGuard([&]() { entryLock.Enter(); });
+
+			if (connectionInfo.ShouldDisconnect())
+				return false;
 
 			if (++waitCount < 12*60*10)
 				continue;
