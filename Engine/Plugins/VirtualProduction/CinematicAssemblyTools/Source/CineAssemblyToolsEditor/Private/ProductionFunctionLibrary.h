@@ -63,6 +63,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	static void RenameProduction(FGuid ProductionID, FString NewName);
 
+	/** Given a ProductionID and an Extended Data Struct type, returns the Extended Data object for that production if found. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	static bool GetProductionExtendedData(FGuid ProductionID, const UScriptStruct* DataStruct, FInstancedStruct& OutData);
+
+	/** Given a ProductionID and an Extended Data Struct, sets the struct data on the production if the production already contains that type. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	static bool SetProductionExtendedData(FGuid ProductionID, const FInstancedStruct& Data);
+
 	/** 
 	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
 	 * If bUseDefaultNameFromSchema is true, the default assembly name from the specified schema will be used as the new asset name.

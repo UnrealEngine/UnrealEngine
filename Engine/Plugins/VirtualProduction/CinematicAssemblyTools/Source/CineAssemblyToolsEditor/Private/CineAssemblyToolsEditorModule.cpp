@@ -92,6 +92,16 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 	}
 }
 
+void FCineAssemblyToolsEditorModule::RegisterProductionExtension(const UScriptStruct& DataScriptStruct)
+{
+	ProductionExtensions.RegisterProductionExtension(DataScriptStruct);
+}
+
+void FCineAssemblyToolsEditorModule::UnregisterProductionExtension(const UScriptStruct& DataScriptStruct)
+{
+	ProductionExtensions.UnregisterProductionExtension(DataScriptStruct);
+}
+
 void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 {
 	TakeRecorderIntegration = MakeUnique<FCineAssemblyTakeRecorderIntegration>();
