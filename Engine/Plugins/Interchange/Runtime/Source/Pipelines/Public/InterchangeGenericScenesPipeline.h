@@ -69,10 +69,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Reimport Assets"))
 	bool bDeleteMissingAssets = false;
 
-	/* If enabled, Normal SceneComponents found under a given Actor will be ignored and their transforms baked into collapsed Instanced Meshes. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Component properties", DisplayName = "Collapse ISM Scene Components"))
-	bool bCollapseISMSceneComponents = true;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Component properties", DisplayName = "Use Hierarchical ISM Components"))
 	bool bUseHierarchicalISMComponents = false;
 
@@ -136,18 +132,6 @@ protected:
 	 * Use to set up the given factory node's component's attributes after its initialization.
 	 */
 	UE_API virtual void SetUpComponents(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode) const;
-
-	/**
-	 * Genereates and sets up the collected Collapsed InstancedStaticMesh transforms.
-	 * Note: Collapsing will ignore User Defined Attributes from the nodes being collapsed.
-	 */
-	UE_API virtual void CreateAndSetUpCollapsedISMComponents(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode) const;
-
-	/**
-	 * Collects InstancedStaticMeshComponentNodes collapses them to have 1 Component per Mesh with the required baked transforms on the InstanceTransforms.
-	 * Only collects ISM Components marked as Visible/(Not Marked as InVisible).
-	 */
-	UE_API virtual void CollectCollapsedInstancedStaticMeshTransforms(const TArray<FString>& SceneComponentUids, TMap<FString, TArray<FTransform>>& InstanceTransformsPerMeshes, FTransform ParentGlobalTransform) const;
 
 	UE_API virtual void SetUpComponentDependencies(UInterchangeActorFactoryNode* ActorFactoryNode, const TArray<FString>& SceneComponentUids) const;
 	

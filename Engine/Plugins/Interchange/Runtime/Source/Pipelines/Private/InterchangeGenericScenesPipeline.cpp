@@ -273,13 +273,9 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 	// Find all translated node we need for this pipeline
 	PopulateSceneNodesPreImport(SceneNodes, SceneComponentNodes, LodGroupFactoryNodeLookUp, SkinnedMeshNodes);
 
-	//If bCollapseISMSceneComponents is true then the UInterchangeInstancedStaticMeshComponentFactoryNode  will be created from ExecuteSceneNodePreImport.
-	if (!bCollapseISMSceneComponents)
+	for (UInterchangeSceneComponentNode* SceneComponentNode : SceneComponentNodes)
 	{
-		for (UInterchangeSceneComponentNode* SceneComponentNode : SceneComponentNodes)
-		{
-			CreateComponentFactoryNode(SceneComponentNode);
-		}
+		CreateComponentFactoryNode(SceneComponentNode);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -558,81 +554,6 @@ void UInterchangeGenericLevelPipeline::PopulateSceneNodesPreImport(TArray<UInter
 	});
 }
 
-void UInterchangeGenericLevelPipeline::CreateAndSetUpCollapsedISMComponents(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode) const
-{
-	TArray<FString> ComponentUids;
-	SceneNode->GetComponentUids(ComponentUids);
-
-	TMap<FString, TArray<FTransform>> InstanceTransformsPerMeshes;
-	CollectCollapsedInstancedStaticMeshTransforms(ComponentUids, InstanceTransformsPerMeshes, FTransform::Identity);
-
-	for (const TPair<FString, TArray<FTransform>>& Entry : InstanceTransformsPerMeshes)
-	{
-		const UInterchangeBaseNode* MeshBaseNode = BaseNodeContainer->GetNode(Entry.Key);
-		
-		if (!MeshBaseNode)
-		{
-			continue;
-		}
-
-		FString DisplayLabel = MeshBaseNode->GetDisplayLabel();
-		FString UniqueId = ActorFactoryNode->GetUniqueID() + TEXT("\\CollapsedISM\\") + Entry.Key;
-		
-		UInterchangeInstancedStaticMeshComponentFactoryNode * ISMComponentFactoryNode = NewObject<UInterchangeInstancedStaticMeshComponentFactoryNode >(BaseNodeContainer, NAME_None);
-		BaseNodeContainer->SetupNode(ISMComponentFactoryNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::FactoryData, ActorFactoryNode->GetUniqueID());
-		
-		FString MeshFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(Entry.Key);
-		
-		ISMComponentFactoryNode->SetCustomInstancedAssetUid(MeshFactoryNodeUid);
-		ISMComponentFactoryNode->AddInstanceTransforms(Entry.Value);
-		ISMComponentFactoryNode->SetCustomHierarchicalISM(bUseHierarchicalISMComponents);
-
-		ActorFactoryNode->AddFactoryDependencyUid(MeshFactoryNodeUid);
-		ActorFactoryNode->AddComponentUid(UniqueId);
-	}
-}
-
-void UInterchangeGenericLevelPipeline::CollectCollapsedInstancedStaticMeshTransforms(const TArray<FString>& SceneComponentUids, TMap<FString, TArray<FTransform>>& InstanceTransformsPerMeshes, FTransform ParentGlobalTransform) const
-{
-	for (const FString& SceneComponentUid : SceneComponentUids)
-	{
-		if (const UInterchangeSceneComponentNode* SceneComponentNode = Cast<const UInterchangeSceneComponentNode>(BaseNodeContainer->GetNode(SceneComponentUid)))
-		{
-			bool bVisible = true;
-			SceneComponentNode->GetCustomComponentVisibility(bVisible);
-			if (bVisible)
-			{
-				if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentNode>(SceneComponentNode))
-				{
-					TArray<FTransform> InstanceTransforms;
-					ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
-					for (FTransform& Transform : InstanceTransforms)
-					{
-						Transform = Transform * ParentGlobalTransform;
-					}
-
-					FString MeshUid;
-					ISMComponentNode->GetCustomInstancedAssetUid(MeshUid);
-					TArray<FTransform>& InstanceTransformsPerMesh = InstanceTransformsPerMeshes.FindOrAdd(MeshUid);
-					InstanceTransformsPerMesh.Append(InstanceTransforms);
-				}
-			}
-			
-
-			TArray<FString> SubSceneComponentUids;
-			SceneComponentNode->GetComponentUids(SubSceneComponentUids);
-			if (SubSceneComponentUids.Num())
-			{
-				FTransform LocalTransform;
-				SceneComponentNode->GetCustomLocalTransform(LocalTransform);
-				FTransform GlobalTransform = LocalTransform * ParentGlobalTransform;
-
-				CollectCollapsedInstancedStaticMeshTransforms(SubSceneComponentUids, InstanceTransformsPerMeshes, GlobalTransform);
-			}
-		}
-	}
-}
-
 void UInterchangeGenericLevelPipeline::SetUpComponents(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode) const
 {
 	TArray<FString> SceneComponentUids;
@@ -909,14 +830,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 		SetUpFactoryNode(ActorFactoryNode, SceneNode, TranslatedAssetNode);
 	}
 
-	if (bCollapseISMSceneComponents)
-	{
-		CreateAndSetUpCollapsedISMComponents(ActorFactoryNode, SceneNode);
-	}
-	else
-	{
-		SetUpComponents(ActorFactoryNode, SceneNode);
-	}
+	SetUpComponents(ActorFactoryNode, SceneNode);
 	
 
 	//Make sure all actor factory nodes and dependencies have the specified strategy
