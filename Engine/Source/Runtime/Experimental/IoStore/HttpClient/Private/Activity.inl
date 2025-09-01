@@ -492,6 +492,10 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 			return Outcome;
 		}
 	}
+	else if (ContentLength < 0)
+	{
+		return FOutcome::Error("Invalid content length");
+	}
 
 	// Call out to the sink to get a content destination
 	FIoBuffer* PriorDest = Dest; // to retain unioned Host ptr (redirect uses it in sink)
