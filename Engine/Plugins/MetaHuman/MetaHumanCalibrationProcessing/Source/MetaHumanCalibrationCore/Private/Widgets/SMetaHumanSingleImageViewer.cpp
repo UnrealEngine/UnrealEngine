@@ -10,6 +10,7 @@ void SMetaHumanCalibrationSingleImageViewer::Construct(const FArguments& InArgs)
 
 	Images = InArgs._Images;
 	OnAddOverlays = InArgs._OnAddOverlays;
+	OnImageClick = InArgs._OnImageClick;
 
 	SetImage(&CameraImageViewerBrush);
 	SetNonConstBrush(&CameraImageViewerBrush);
@@ -144,12 +145,21 @@ FReply SMetaHumanCalibrationSingleImageViewer::OnMouseButtonUp(const FGeometry& 
 {
 	if (!OnSelectionEnded.IsBound())
 	{
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+		{
+			FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FBox2d UvRegion = CameraImageViewerBrush.GetUVRegion();
+			FVector2D WidgetSize = InGeometry.GetLocalSize();
+
+			OnImageClick.ExecuteIfBound(MoveTemp(LocalMouse), MoveTemp(UvRegion), MoveTemp(WidgetSize));
+			return FReply::Handled();
+		}
+
 		return SMetaHumanImageViewer::OnMouseButtonUp(InGeometry, InMouseEvent);
 	}
 
 	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
-		OnSelectionEnded = nullptr;
 		return SMetaHumanImageViewer::OnMouseButtonUp(InGeometry, InMouseEvent);
 	}
 

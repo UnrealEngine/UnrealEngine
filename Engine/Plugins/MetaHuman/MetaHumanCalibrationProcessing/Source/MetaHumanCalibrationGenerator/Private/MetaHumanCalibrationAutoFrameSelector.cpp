@@ -18,6 +18,8 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 														  const UMetaHumanCalibrationGeneratorConfig* InConfig,
 														  const UMetaHumanCalibrationGeneratorOptions* InOptions)
 {
+	using namespace UE::MetaHuman::Image;
+
 	if (!IsValid(InCaptureData))
 	{
 		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Capture Data asset provided"));
@@ -77,14 +79,13 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, Settings->ScaleFactor);
 
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
-	FFrameCameraPaths CameraPaths = 
-		UE::MetaHuman::FilterFramePaths(InCaptureData, [](int32 InFrameIndex) -> bool
+	FFrameCameraPaths CameraPaths = FilterFramePaths(InCaptureData, [](int32 InFrameIndex) -> bool
 	{
 		return true;
 	});
 
 	TArray<int32> FilteredFrameIndices =
-		UE::MetaHuman::FilterFrameIndices(CameraPaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
+		FilterFrameIndices(CameraPaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
 	{
 		return InFrame % SampleRate == 0;
 	});

@@ -38,22 +38,6 @@
 namespace UE::MetaHuman::Private
 {
 
-TArray<FString> GetImageSequenceFiles(const UImgMediaSource* InImageSequence)
-{
-	FString ImageDirectoryPath;
-	TArray<FString> ImageNames;
-
-	FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(InImageSequence, ImageDirectoryPath, ImageNames);
-
-	TArray<FString> ImagePaths;
-	for (FString ImageName : ImageNames)
-	{
-		ImagePaths.Add(FPaths::Combine(ImageDirectoryPath, ImageName));
-	}
-
-	return ImagePaths;
-}
-
 TSharedRef<FJsonObject> ConfigToJson(const UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
 	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
@@ -500,6 +484,7 @@ void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS()
 
 void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 {
+	using namespace UE::MetaHuman::Image;
 	using FDetectedFrame = FMetaHumanCalibrationPatternDetector::FDetectedFrame;
 
 	SMetaHumanCalibrationImageViewer::FPairArray FramePaths = ImageViewer->GetFramePaths();
@@ -507,8 +492,7 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 	const UMetaHumanCalibrationGeneratorSettings* Settings =
 		GetDefault<UMetaHumanCalibrationGeneratorSettings>();
 
-	TArray<int32> FilteredFrameIndices =
-		UE::MetaHuman::FilterFrameIndices(FramePaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
+	TArray<int32> FilteredFrameIndices = FilterFrameIndices(FramePaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
 	{
 		return InFrame % SampleRate == 0;
 	});

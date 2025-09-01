@@ -14,6 +14,7 @@ class SMetaHumanCalibrationSingleImageViewer : public SMetaHumanImageViewer
 {
 public:
 	DECLARE_DELEGATE_FourParams(FOnAddOverlays, FBox2d, const FGeometry&, FSlateWindowElementList&, int32&);
+	DECLARE_DELEGATE_ThreeParams(FOnImageClick, FVector2D, FBox2d, FVector2D);
 
 	SLATE_BEGIN_ARGS(SMetaHumanCalibrationSingleImageViewer)
 		{
@@ -21,6 +22,7 @@ public:
 
 		SLATE_ARGUMENT(TArray<FString>, Images)
 		SLATE_EVENT(FOnAddOverlays, OnAddOverlays)
+		SLATE_EVENT(FOnImageClick, OnImageClick)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs);
@@ -51,7 +53,7 @@ private:
 
 	TArray<FString> Images;
 	FOnAddOverlays OnAddOverlays;
-
+	FOnImageClick OnImageClick;
 	FSlateBrush CameraImageViewerBrush;
 	TStrongObjectPtr<UTexture2D> CameraImageTexture;
 

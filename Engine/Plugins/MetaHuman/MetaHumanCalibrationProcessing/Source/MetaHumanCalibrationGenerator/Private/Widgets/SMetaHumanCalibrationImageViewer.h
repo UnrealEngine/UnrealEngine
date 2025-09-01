@@ -134,10 +134,6 @@ private:
 	bool IsPreviousNextButtonEnabled() const;
 	FReply OnResetButtonClicked();
 
-	FText HandleTimerTextBlock() const;
-	FText HandleFrameTextBlock() const;
-	FText HandleFrameRateBlock() const;
-
 	TSharedPtr<SWidget> GetViewToolbarWidget(int32 InCameraIndex);
 	void RegisterCommandHandlers();
 
@@ -155,7 +151,6 @@ private:
 	void UpdateAfterSelection(FSlateRect InSlateRect, FBox2d InUvRegion, FVector2D InWidgetSize, int32 InCameraIndex);
 	void ResetView(int32 InCameraIndex);
 	void ToggleView(int32 InIndex, EViewOptions InView);
-	bool CanToggleView(int32 InIndex, EViewOptions InView) const;
 	ECheckBoxState IsViewToggled(int32 InIndex, EViewOptions InView) const;
 
 	TSharedRef<SWidget> FillDisplayOptionsForViewMenu(int32 InCameraIndex);

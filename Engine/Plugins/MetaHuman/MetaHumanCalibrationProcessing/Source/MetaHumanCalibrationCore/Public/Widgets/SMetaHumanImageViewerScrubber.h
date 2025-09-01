@@ -15,7 +15,8 @@ namespace EFrameState
 enum Type
 {
 	Ok = 0,
-	Bad = 1
+	Bad = 1,
+	Neutral = 2
 };
 
 }
@@ -37,6 +38,7 @@ public:
 		: _OnValueChanged()
 		, _Style()
 		, _NumberOfFrames(0)
+		, _FrameRate(0.0)
 		, _AllowVisualization(true)
 		{
 		}
@@ -45,12 +47,12 @@ public:
 		SLATE_STYLE_ARGUMENT(FSliderStyle, Style)
 
 		SLATE_ARGUMENT(int32, NumberOfFrames)
+		SLATE_ARGUMENT(double, FrameRate)
 		SLATE_ARGUMENT(bool, AllowVisualization)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs);
 
-	UE_API void SetNumberOfFrames(int32 InNumberOfFrames);
 	UE_API void SetFrameStates(const TMap<int32, EFrameState::Type>& InFrameStates);
 	UE_API void SetFrameState(int32 InFrameNumber, EFrameState::Type InFrameState);
 	UE_API void RemoveFrameState(int32 InFrameNumber);
@@ -72,10 +74,14 @@ private:
 	UE_API virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	// End SSlider API
 
+	FText HandleTimerTextBlock() const;
+	FText HandleFrameTextBlock() const;
+	FText HandleFrameRateBlock() const;
+
 	TSharedPtr<SSlider> Scrubber;
 
 	TMap<int32, EFrameState::Type> FrameStates;
-	int32 NumberOfFrames;
+	double FrameRate;
 };
 
 #undef UE_API
