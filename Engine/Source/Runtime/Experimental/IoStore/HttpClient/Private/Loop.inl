@@ -258,6 +258,7 @@ void FActivityList::Prepend(FActivityNode* Node)
 ////////////////////////////////////////////////////////////////////////////////
 void FActivityList::Append(FActivityNode* Node)
 {
+	check(Node->Next == nullptr);
 	if (Head == nullptr)
 	{
 		Head = Node;
