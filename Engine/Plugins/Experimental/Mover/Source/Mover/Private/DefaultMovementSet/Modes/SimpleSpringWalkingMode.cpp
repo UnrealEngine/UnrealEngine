@@ -21,15 +21,14 @@ void USimpleSpringWalkingMode::SimulationTick_Implementation(const FSimulationTi
 	}
 }
 
-void USimpleSpringWalkingMode::GenerateWalkMove(const FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing) const
+void USimpleSpringWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+	const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing)
 {
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	FVector CurrentPosition = StartingSyncState->GetLocation_WorldSpace();
 	FVector PrevPosition = CurrentPosition;
 
-	FMoverTickStartData* MutableStartData = const_cast<FMoverTickStartData*>(&StartState);
-	FSimpleSpringState& SpringState = MutableStartData->SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>();
+	FSimpleSpringState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>();
 
 	// Linear //
 	SpringMath::SpringCharacterUpdate(CurrentPosition, SpringState.CurrentVelocity, SpringState.CurrentAccel, DesiredVelocity, VelocitySmoothingTime, DeltaSeconds, VelocityDeadzoneThreshold);
