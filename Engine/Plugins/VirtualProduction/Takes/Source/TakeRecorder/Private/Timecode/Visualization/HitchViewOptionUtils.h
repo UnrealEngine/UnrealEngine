@@ -14,13 +14,17 @@ namespace UE::TakeRecorder
 class FHitchViewModel_AnalyzedData;
 	
 /**
- * Builds an extender for the Sequencer view options adding:
+ * Extends Sequencer view options adding:
  * - Show Frame Drop Markers
  * - Show Catchup Ranges
  * - Clear Recording Integrity Markers and Ranges 
  */
-TSharedRef<FExtender> ExtendSequencerViewOptionsWithHitchVisualization();
+void ExtendSequencerViewOptionsWithHitchVisualization();
 
+/**
+ * Extends the top-time slider context menu with:
+ * - Clear Recording Integrity Markers and Ranges
+ */
 void ExtendSequencerTimeSliderContextMenu();
 
 /** Handles the FTakeRecorderCommands::Get().ClearRecordingIntegrityData. */

@@ -35,14 +35,13 @@ static void UnmapInjectedCommands(const TArray<TWeakPtr<ISequencer>>& InCustomiz
 }
 	
 FSequencerHitchVisualizer::FSequencerHitchVisualizer()
-	: ViewOptionsExtender(TakeRecorder::ExtendSequencerViewOptionsWithHitchVisualization())
 {
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(
 		FOnSequencerCreated::FDelegate::CreateRaw(this, &FSequencerHitchVisualizer::OnSequencerCreated)
 		);
-	SequencerModule.GetViewMenuExtensibilityManager()->AddExtender(ViewOptionsExtender);
 
+	ExtendSequencerViewOptionsWithHitchVisualization();
 	ExtendSequencerTimeSliderContextMenu();
 }
 
@@ -51,8 +50,6 @@ FSequencerHitchVisualizer::~FSequencerHitchVisualizer()
 	if (ISequencerModule* SequencerModule = FModuleManager::Get().GetModulePtr<ISequencerModule>("Sequencer"))
 	{
 		SequencerModule->UnregisterOnSequencerCreated(OnSequencerCreatedHandle);
-		SequencerModule->GetViewMenuExtensibilityManager()->RemoveExtender(ViewOptionsExtender);
-
 		Private::UnmapInjectedCommands(CustomizedSequencers);
 	}
 }
