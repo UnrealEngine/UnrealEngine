@@ -2,10 +2,61 @@
 
 #include "AnamorphicLensDistortionModelHandler.h"
 
+#include "CameraCalibrationCoreLog.h"
 #include "CameraCalibrationSettings.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "GlobalShader.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "ShaderParameterUtils.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnamorphicLensDistortionModelHandler)
+
+// Anamorphic distortion shader parameter structure
+BEGIN_SHADER_PARAMETER_STRUCT(FAnamorphicDistortionParams, )
+	SHADER_PARAMETER(float, PixelAspect)
+	SHADER_PARAMETER(FVector2f, FilmbackSize)
+	SHADER_PARAMETER(FVector2f, Squeeze)
+	SHADER_PARAMETER(float, LensRotation)
+	SHADER_PARAMETER(float, CX02)
+	SHADER_PARAMETER(float, CX04)
+	SHADER_PARAMETER(float, CX22)
+	SHADER_PARAMETER(float, CX24)
+	SHADER_PARAMETER(float, CX44)
+	SHADER_PARAMETER(float, CY02)
+	SHADER_PARAMETER(float, CY04)
+	SHADER_PARAMETER(float, CY22)
+	SHADER_PARAMETER(float, CY24)
+	SHADER_PARAMETER(float, CY44)
+END_SHADER_PARAMETER_STRUCT()
+
+// Dedicated anamorphic distortion compute shader
+class FAnamorphicDistortionCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAnamorphicDistortionCS);
+	SHADER_USE_PARAMETER_STRUCT(FAnamorphicDistortionCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FVector2f, ThreadIdToUV)
+		SHADER_PARAMETER(float, InverseOverscan)
+		SHADER_PARAMETER(float, CameraOverscan)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutDistortionMap)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAnamorphicDistortionParams, AnamorphicDistortionParams)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FAnamorphicDistortionCS, "/Plugin/CameraCalibrationCore/Private/AnamorphicDistortion.usf", "MainCS", SF_Compute);
 
 void UAnamorphicLensDistortionModelHandler::InitializeHandler()
 {
@@ -184,4 +235,74 @@ void UAnamorphicLensDistortionModelHandler::UpdateMaterialParameters()
 void UAnamorphicLensDistortionModelHandler::InterpretDistortionParameters()
 {
 	LensModelClass->GetDefaultObject<ULensModel>()->FromArray<FAnamorphicDistortionParameters>(CurrentState.DistortionInfo.Parameters, AnamorphicParameters);
+}
+
+FString UAnamorphicLensDistortionModelHandler::GetDistortionShaderPath() const
+{
+	return TEXT("/Plugin/CameraCalibrationCore/Private/AnamorphicDistortion.usf");
+}
+
+
+void UAnamorphicLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& GraphBuilder, const FLensDistortionState& InCurrentState, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMap) const
+{
+	FIntPoint DistortionMapResolution = OutDistortionMap->Desc.Extent;
+
+	FAnamorphicDistortionCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FAnamorphicDistortionCS::FParameters>();
+	
+	ShaderParams->OutDistortionMap = GraphBuilder.CreateUAV(OutDistortionMap);
+	ShaderParams->ThreadIdToUV = FVector2f(1.0f) / FVector2f(DistortionMapResolution);
+	ShaderParams->InverseOverscan = InverseOverscan;
+	ShaderParams->CameraOverscan = CameraOverscan;
+
+	// Setup anamorphic distortion parameters
+	// Anamorphic model requires exactly 14 parameters (PixelAspect, CX02-CX44, CY02-CY44, SqueezeX, SqueezeY, LensRotation)
+	if (InCurrentState.DistortionInfo.Parameters.Num() == 14)
+	{
+		const float PixelAspect = InCurrentState.DistortionInfo.Parameters[0];
+		ShaderParams->AnamorphicDistortionParams.FilmbackSize = FVector2f(SensorSize.X * PixelAspect, SensorSize.Y);
+		ShaderParams->AnamorphicDistortionParams.PixelAspect = PixelAspect;
+		ShaderParams->AnamorphicDistortionParams.CX02 = InCurrentState.DistortionInfo.Parameters[1];
+		ShaderParams->AnamorphicDistortionParams.CX04 = InCurrentState.DistortionInfo.Parameters[2];
+		ShaderParams->AnamorphicDistortionParams.CX22 = InCurrentState.DistortionInfo.Parameters[3];
+		ShaderParams->AnamorphicDistortionParams.CX24 = InCurrentState.DistortionInfo.Parameters[4];
+		ShaderParams->AnamorphicDistortionParams.CX44 = InCurrentState.DistortionInfo.Parameters[5];
+		ShaderParams->AnamorphicDistortionParams.CY02 = InCurrentState.DistortionInfo.Parameters[6];
+		ShaderParams->AnamorphicDistortionParams.CY04 = InCurrentState.DistortionInfo.Parameters[7];
+		ShaderParams->AnamorphicDistortionParams.CY22 = InCurrentState.DistortionInfo.Parameters[8];
+		ShaderParams->AnamorphicDistortionParams.CY24 = InCurrentState.DistortionInfo.Parameters[9];
+		ShaderParams->AnamorphicDistortionParams.CY44 = InCurrentState.DistortionInfo.Parameters[10];
+		ShaderParams->AnamorphicDistortionParams.Squeeze = FVector2f(InCurrentState.DistortionInfo.Parameters[11], InCurrentState.DistortionInfo.Parameters[12]);
+		ShaderParams->AnamorphicDistortionParams.LensRotation = InCurrentState.DistortionInfo.Parameters[13];
+	}
+	else
+	{
+		UE_LOG(LogCameraCalibrationCore, Warning, 
+			TEXT("AnamorphicLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 14. Using default values."), 
+			InCurrentState.DistortionInfo.Parameters.Num()
+		);
+
+		ShaderParams->AnamorphicDistortionParams.FilmbackSize = FVector2f(SensorSize.X, SensorSize.Y);
+		ShaderParams->AnamorphicDistortionParams.PixelAspect = 1.0f;
+		ShaderParams->AnamorphicDistortionParams.CX02 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CX04 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CX22 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CX24 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CX44 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CY02 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CY04 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CY22 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CY24 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.CY44 = 0.0f;
+		ShaderParams->AnamorphicDistortionParams.Squeeze = FVector2f(1.0f, 1.0f);
+		ShaderParams->AnamorphicDistortionParams.LensRotation = 0.0f;
+	}
+
+
+	TShaderMapRef<FAnamorphicDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("AnamorphicDistortionDisplacementMap"),
+		ComputeShader,
+		ShaderParams,
+		FIntVector(FMath::DivideAndRoundUp(DistortionMapResolution.X, 8), FMath::DivideAndRoundUp(DistortionMapResolution.Y, 8), 1));
 }

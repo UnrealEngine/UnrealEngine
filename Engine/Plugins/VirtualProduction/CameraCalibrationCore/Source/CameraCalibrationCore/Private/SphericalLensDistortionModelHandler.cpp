@@ -2,11 +2,50 @@
 
 #include "SphericalLensDistortionModelHandler.h"
 
-#include "Engine/TextureRenderTarget2D.h"
+#include "CameraCalibrationCoreLog.h"
 #include "CameraCalibrationSettings.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "GlobalShader.h"
 #include "Math/NumericLimits.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "ShaderParameterUtils.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SphericalLensDistortionModelHandler)
+
+// Spherical distortion shader parameter structure
+BEGIN_SHADER_PARAMETER_STRUCT(FSphericalDistortionParams, )
+	SHADER_PARAMETER(FVector2f, FocalLength)
+	SHADER_PARAMETER(FVector2f, ImageCenter)
+	SHADER_PARAMETER(float, K1)
+	SHADER_PARAMETER(float, K2)
+	SHADER_PARAMETER(float, K3)
+	SHADER_PARAMETER(float, P1)
+	SHADER_PARAMETER(float, P2)
+END_SHADER_PARAMETER_STRUCT()
+
+// Dedicated spherical distortion compute shader
+class FSphericalDistortionCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSphericalDistortionCS);
+	SHADER_USE_PARAMETER_STRUCT(FSphericalDistortionCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FVector2f, ThreadIdToUV)
+		SHADER_PARAMETER(float, InverseOverscan)
+		SHADER_PARAMETER(float, CameraOverscan)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSphericalDistortionParams, SphericalDistortionParams)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutDistortionMap)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSphericalDistortionCS, "/Plugin/CameraCalibrationCore/Private/SphericalDistortion.usf", "MainCS", SF_Compute);
 
 void USphericalLensDistortionModelHandler::InitializeHandler()
 {
@@ -15,74 +54,72 @@ void USphericalLensDistortionModelHandler::InitializeHandler()
 
 FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector2D& InScreenUV) const
 {
-	// These distances cannot be zero in real-life. If they are, the current distortion state must be bad
-	if ((CurrentState.FocalLengthInfo.FxFy.X == 0.0f) || (CurrentState.FocalLengthInfo.FxFy.Y == 0.0f))
+	const FVector2D FxFy = CurrentState.FocalLengthInfo.FxFy;
+	const FVector2D CxCy = CurrentState.ImageCenter.PrincipalPoint;
+
+	if (FMath::IsNearlyZero(FxFy.X) || FMath::IsNearlyZero(FxFy.Y))
 	{
 		return InScreenUV;
 	}
-	
-	FVector2D NormalizedDistanceFromImageCenter = (InScreenUV - FVector2D(0.5f, 0.5f)) / CurrentState.FocalLengthInfo.FxFy;
 
-	const FVector2D DistanceSquared = NormalizedDistanceFromImageCenter * NormalizedDistanceFromImageCenter;
-	const float RSquared = DistanceSquared.X + DistanceSquared.Y;
+	FVector2D X = (InScreenUV - CxCy) / FxFy; // normalized coords (undistorted)
 
-	// Compute radial distortion
-	const float RadialDistortion = 1.0f + (SphericalParameters.K1 * RSquared) + (SphericalParameters.K2 * RSquared * RSquared) + (SphericalParameters.K3 * RSquared * RSquared * RSquared);
-	
-	// Compute tangential distortion
-	const FVector2D TangentialDistortion = 
-	{
-		(SphericalParameters.P2 * (RSquared + (2.0f * DistanceSquared.X))) + (2.0f * SphericalParameters.P1 * NormalizedDistanceFromImageCenter.X * NormalizedDistanceFromImageCenter.Y),
-		(SphericalParameters.P1 * (RSquared + (2.0f * DistanceSquared.Y))) + (2.0f * SphericalParameters.P2 * NormalizedDistanceFromImageCenter.X * NormalizedDistanceFromImageCenter.Y)
-	};
+	const float R2 = X.X * X.X + X.Y * X.Y;
+	const float R4 = R2 * R2;
+	const float R6 = R4 * R2;
 
-	// Compute total distortion
-	NormalizedDistanceFromImageCenter = NormalizedDistanceFromImageCenter * RadialDistortion + TangentialDistortion;
+	const float Radial = 1.0f
+		+ SphericalParameters.K1 * R2
+		+ SphericalParameters.K2 * R4
+		+ SphericalParameters.K3 * R6;
 
-	const FVector2D DistortedUV = (NormalizedDistanceFromImageCenter * CurrentState.FocalLengthInfo.FxFy) + CurrentState.ImageCenter.PrincipalPoint;
-	return DistortedUV;
+	const FVector2D Tangential(
+		SphericalParameters.P2 * (R2 + 2.0f * X.X * X.X) + 2.0f * SphericalParameters.P1 * X.X * X.Y,
+		SphericalParameters.P1 * (R2 + 2.0f * X.Y * X.Y) + 2.0f * SphericalParameters.P2 * X.X * X.Y
+	);
+
+	X = X * Radial + Tangential;
+
+	return X * FxFy + CxCy; // distorted UV
 }
 
-FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& InScreenUV) const
+FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& DistortedUV) const
 {
-	// These distances cannot be zero in real-life. If they are, the current distortion state must be bad
-	if ((CurrentState.FocalLengthInfo.FxFy.X == 0.0f) || (CurrentState.FocalLengthInfo.FxFy.Y == 0.0f))
+	const FVector2D FxFy = CurrentState.FocalLengthInfo.FxFy;
+	const FVector2D CxCy = CurrentState.ImageCenter.PrincipalPoint;
+
+	if (FMath::IsNearlyZero(FxFy.X) || FMath::IsNearlyZero(FxFy.Y))
 	{
-		return InScreenUV;
+		return DistortedUV;
 	}
 
-	FVector2D NormalizedDistanceFromImageCenter = (InScreenUV - CurrentState.ImageCenter.PrincipalPoint) / CurrentState.FocalLengthInfo.FxFy;
-	const FVector2D OriginalDistance = NormalizedDistanceFromImageCenter;
+	const FVector2D Pd = (DistortedUV - CxCy) / FxFy;
 
-	// Iterative approach to distort an undistorted UV using coefficients that were designed to undistort
-	constexpr uint32 NumIterations = 5;
-	for (int32 Index = 0; Index < NumIterations; ++Index)
+	FVector2D P = Pd; // initial guess
+
+	constexpr int32 MaxIters = 5;
+
+	for (int32 It = 0; It < MaxIters; ++It)
 	{
-		const FVector2D DistanceSquared = NormalizedDistanceFromImageCenter * NormalizedDistanceFromImageCenter;
-		const float RSquared = DistanceSquared.X + DistanceSquared.Y;
+		const float R2 = P.X * P.X + P.Y * P.Y;
+		const float R4 = R2 * R2;
+		const float R6 = R4 * R2;
 
-		const float RadialDistortion = 1.0f + (SphericalParameters.K1 * RSquared) + (SphericalParameters.K2 * RSquared * RSquared) + (SphericalParameters.K3 * RSquared * RSquared * RSquared);
+		const float Radial = 1.0f
+			+ SphericalParameters.K1 * R2
+			+ SphericalParameters.K2 * R4
+			+ SphericalParameters.K3 * R6;
 
-		const FVector2D TangentialDistortion = 
-		{
-			(SphericalParameters.P2 * (RSquared + (2.0f * DistanceSquared.X))) + (2.0f * SphericalParameters.P1 * NormalizedDistanceFromImageCenter.X * NormalizedDistanceFromImageCenter.Y),
-			(SphericalParameters.P1 * (RSquared + (2.0f * DistanceSquared.Y))) + (2.0f * SphericalParameters.P2 * NormalizedDistanceFromImageCenter.X * NormalizedDistanceFromImageCenter.Y)
-		};
+		const FVector2D Tangential(
+			SphericalParameters.P2 * (R2 + 2.0f * P.X * P.X) + 2.0f * SphericalParameters.P1 * P.X * P.Y,
+			SphericalParameters.P1 * (R2 + 2.0f * P.Y * P.Y) + 2.0f * SphericalParameters.P2 * P.X * P.Y
+		);
 
-		// Guard against divide-by-zero errors
-		if (RadialDistortion == 0.0f)
-		{
-			NormalizedDistanceFromImageCenter = FVector2D(TNumericLimits<float>::Max(), TNumericLimits<float>::Max());
-			break;
-		}
-		else
-		{
-			NormalizedDistanceFromImageCenter = (OriginalDistance - TangentialDistortion) / RadialDistortion;
-		}
+		const float InvRadial = FMath::IsNearlyZero(Radial, KINDA_SMALL_NUMBER) ? 1.0f : (1.0f / Radial);
+
+		P = (Pd - Tangential) * InvRadial;
 	}
-
-	const FVector2D DistortedUV = (NormalizedDistanceFromImageCenter * CurrentState.FocalLengthInfo.FxFy) + FVector2D(0.5f, 0.5f);
-	return DistortedUV;
+	return P * FxFy + CxCy; // undistorted UV
 }
 
 void USphericalLensDistortionModelHandler::InitDistortionMaterials()
@@ -137,3 +174,58 @@ void USphericalLensDistortionModelHandler::InterpretDistortionParameters()
 {
 	LensModelClass->GetDefaultObject<ULensModel>()->FromArray<FSphericalDistortionParameters>(CurrentState.DistortionInfo.Parameters, SphericalParameters);
 }
+
+FString USphericalLensDistortionModelHandler::GetDistortionShaderPath() const
+{
+	return TEXT("/Plugin/CameraCalibrationCore/Private/SphericalDistortion.usf");
+}
+
+
+void USphericalLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& GraphBuilder, const FLensDistortionState& InCurrentState, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMap) const
+{
+	FIntPoint DistortionMapResolution = OutDistortionMap->Desc.Extent;
+
+	FSphericalDistortionCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FSphericalDistortionCS::FParameters>();
+	
+	ShaderParams->OutDistortionMap = GraphBuilder.CreateUAV(OutDistortionMap);
+	ShaderParams->ThreadIdToUV = FVector2f(1.0f) / FVector2f(DistortionMapResolution);
+	ShaderParams->InverseOverscan = InverseOverscan;
+	ShaderParams->CameraOverscan = CameraOverscan;
+
+	// Setup spherical distortion parameters
+
+	ShaderParams->SphericalDistortionParams.ImageCenter = FVector2f(InCurrentState.ImageCenter.PrincipalPoint);
+	ShaderParams->SphericalDistortionParams.FocalLength = FVector2f(InCurrentState.FocalLengthInfo.FxFy);
+	
+	// Spherical model requires exactly 5 parameters (K1, K2, K3, P1, P2)
+	if (InCurrentState.DistortionInfo.Parameters.Num() == 5)
+	{
+		ShaderParams->SphericalDistortionParams.K1 = InCurrentState.DistortionInfo.Parameters[0];
+		ShaderParams->SphericalDistortionParams.K2 = InCurrentState.DistortionInfo.Parameters[1];
+		ShaderParams->SphericalDistortionParams.K3 = InCurrentState.DistortionInfo.Parameters[2];
+		ShaderParams->SphericalDistortionParams.P1 = InCurrentState.DistortionInfo.Parameters[3];
+		ShaderParams->SphericalDistortionParams.P2 = InCurrentState.DistortionInfo.Parameters[4];
+	}
+	else
+	{
+		UE_LOG(LogCameraCalibrationCore, Warning, 
+			TEXT("SphericalLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 5. Using default values."), 
+			InCurrentState.DistortionInfo.Parameters.Num()
+		);
+
+		ShaderParams->SphericalDistortionParams.K1 = 0.0f;
+		ShaderParams->SphericalDistortionParams.K2 = 0.0f;
+		ShaderParams->SphericalDistortionParams.K3 = 0.0f;
+		ShaderParams->SphericalDistortionParams.P1 = 0.0f;
+		ShaderParams->SphericalDistortionParams.P2 = 0.0f;
+	}
+
+	TShaderMapRef<FSphericalDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("SphericalDistortionDisplacementMap"),
+		ComputeShader,
+		ShaderParams,
+		FIntVector(FMath::DivideAndRoundUp(DistortionMapResolution.X, 8), FMath::DivideAndRoundUp(DistortionMapResolution.Y, 8), 1));
+}
+

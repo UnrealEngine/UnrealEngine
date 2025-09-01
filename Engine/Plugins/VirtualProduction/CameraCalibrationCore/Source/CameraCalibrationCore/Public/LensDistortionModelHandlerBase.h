@@ -11,6 +11,11 @@
 
 #include "LensDistortionModelHandlerBase.generated.h"
 
+// Forward declarations for RDG types
+class FRDGBuilder;
+class FRDGTexture;
+using FRDGTextureRef = FRDGTexture*;
+
 #define UE_API CAMERACALIBRATIONCORE_API
 
 USTRUCT(BlueprintType)
@@ -127,6 +132,12 @@ public:
 	/** Create two displacement maps, for distortion and undistortion, using the input resolution */
 	UE_API void CreateDisplacementMaps(const FIntPoint DisplacementMapResolution);
 
+	/** Execute the distortion shader with the specified parameters, which enables a modular SVE that doesn't need to know lens model specifics. */
+	virtual void ExecuteDistortionShader(class FRDGBuilder& GraphBuilder, const FLensDistortionState& InCurrentState, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMap) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ExecuteDistortionShader);
+
+	/** Returns true if this model performs forward distortion (needs inverse overscan), false if reverse distortion (needs forward overscan) */
+	virtual bool IsForwardDistorting() const { return true; }
+
 protected:
 	/** Initialize the handler. Derived classes must set the LensModelClass that they support, if not already set */
 	virtual void InitializeHandler() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InitializeHandler);
@@ -145,6 +156,9 @@ protected:
 
 	/** Convert the generic distortion parameter array into the specific structure of parameters used by the supported lens model */
 	virtual void InterpretDistortionParameters() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InterpretDistortionParameters);
+
+	/** Return the shader path for this model's distortion compute shader, promoting a modular shader architecture */
+	virtual FString GetDistortionShaderPath() const PURE_VIRTUAL(ULensDistortionModelHandlerBase::GetDistortionShaderPath, return FString(););
 
 private:
 	/** Tests whether the input material's shaders have been compiled, indicating the material can be used for drawing */
