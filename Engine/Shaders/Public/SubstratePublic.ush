@@ -126,7 +126,7 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 	Out.Specular			= GBuffer.Specular;
 	Out.Metallic			= GBuffer.Metallic;
 	Out.WorldNormal			= GBuffer.WorldNormal;
-	Out.Opacity				= HasCustomGBufferData(GBuffer.ShadingModelID) ?  GBuffer.CustomData.a : 1;
+	Out.Opacity				= GBuffer.CustomData.a;
 	Out.Roughness			= GBuffer.Roughness;
 	Out.MaterialAO			= GBuffer.GBufferAO;
 	Out.ShadingModelColor	= GetShadingModelColor(GBuffer.ShadingModelID);
