@@ -6,12 +6,17 @@
 #include <limits>
 #include "SceneStateRange.generated.h"
 
+#define UE_API SCENESTATE_API
+
 USTRUCT()
 struct FSceneStateRange
 {
 	GENERATED_BODY()
 
 	static constexpr uint16 InvalidIndex = std::numeric_limits<uint16>::max();
+
+	/** Makes a range with the given begin and end range, where end is exclusive */
+	UE_API static FSceneStateRange MakeBeginEndRange(uint16 InBegin, uint16 InEnd);
 
 	uint16 GetLastIndex() const
 	{
@@ -30,3 +35,5 @@ struct FSceneStateRange
 	UPROPERTY()
 	uint16 Count = 0;
 };
+
+#undef UE_API

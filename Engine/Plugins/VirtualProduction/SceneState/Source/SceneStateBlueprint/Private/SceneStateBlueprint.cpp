@@ -4,12 +4,14 @@
 #include "Blueprint/BlueprintExtension.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "Functions/SceneStateFunction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/SceneStateMachineStateNode.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateBindingDesc.h"
+#include "SceneStateBindingFunction.h"
 #include "SceneStateBindingUtils.h"
 #include "SceneStateBlueprintBindingUtils.h"
 #include "SceneStateBlueprintDelegates.h"
@@ -17,6 +19,7 @@
 #include "SceneStateBlueprintUtils.h"
 #include "SceneStateGeneratedClass.h"
 #include "SceneStateMachineGraph.h"
+#include "UObject/UObjectIterator.h"
 
 USceneStateBlueprint::USceneStateBlueprint(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
@@ -56,6 +59,69 @@ FSceneStateBindingDesc USceneStateBlueprint::CreateRootBinding() const
 	return CreateBindingDesc(*this);
 }
 
+FSceneStateBindingCollection& USceneStateBlueprint::GetBindingCollection()
+{
+	return BindingCollection;
+}
+
+const FSceneStateBindingCollection& USceneStateBlueprint::GetBindingCollection() const
+{
+	return BindingCollection;
+}
+
+bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FSceneStateBindingDesc&, const UE::SceneState::FBindingFunctionInfo&)> InFunc) const
+{
+	const FName MD_Hidden = TEXT("Hidden");
+	const FName MD_Category = TEXT("Category");
+
+	const FString BaseCategory = TEXT("Functions|");
+
+	// Todo: cache functions for faster iteration
+	for (const UScriptStruct* Struct : TObjectRange<UScriptStruct>())
+	{
+		if (!Struct->IsChildOf<FSceneStateFunction>() || Struct->HasMetaData(MD_Hidden))
+		{
+			continue;
+		}
+
+		const UScriptStruct* InstanceType = TInstancedStruct<FSceneStateFunction>(Struct).Get().GetFunctionDataType();
+
+		FSceneStateBindingDesc BindingDesc;
+		BindingDesc.Struct = InstanceType;
+		BindingDesc.Name = *Struct->GetDisplayNameText().ToString();
+		BindingDesc.ID = FGuid::NewDeterministicGuid(Struct->GetStructPathName().ToString());
+		BindingDesc.Category = BaseCategory + Struct->GetMetaData(MD_Category);
+		BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Function);
+
+		UE::SceneState::FBindingFunctionInfo FunctionInfo;
+		FunctionInfo.FunctionType = Struct;
+		FunctionInfo.InstanceType = InstanceType;
+
+		if (!InFunc(BindingDesc, FunctionInfo))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool USceneStateBlueprint::ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&)> InFunc) const
+{
+	for (const FPropertyBindingBinding& Binding : BindingCollection.GetBindings())
+	{
+		const FSceneStateBindingFunction* BindingFunction = Binding.GetPropertyFunctionNode().GetPtr<const FSceneStateBindingFunction>();
+		if (BindingFunction && BindingFunction->IsValid())
+		{
+			if (!InFunc(*BindingFunction))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
 {
 	using namespace UE::SceneState::Graph;
@@ -64,6 +130,7 @@ void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArr
 	if (USceneStateMachineGraph* SceneStateMachine = FindStateMachineMatchingId(*this, InTargetStructId))
 	{
 		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
+		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
 		GetStateMachineBindingDescs(*this, *SceneStateMachine, BindingDescs);
 		OutStructDescs.Append(MoveTemp(BindingDescs));
 		return;
@@ -73,6 +140,7 @@ void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArr
 	if (USceneStateMachineTransitionNode* TransitionNode = FindTransitionMatchingId(*this, InTargetStructId))
 	{
 		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
+		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
 		GetTransitionBindingDescs(*this, *TransitionNode, BindingDescs);
 		OutStructDescs.Append(MoveTemp(BindingDescs));
 		return;
@@ -85,7 +153,17 @@ void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArr
 	if (const USceneStateMachineTaskNode* TargetTaskNode = FindTaskNodeContainingId(*this, InTargetStructId))
 	{
 		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
+		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
 		GetTaskBindingDescs(*this, *TargetTaskNode, BindingDescs);
+		OutStructDescs.Append(MoveTemp(BindingDescs));
+		return;
+	}
+
+	// Add global bindable structs if the target struct is a binding function
+	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(*this, InTargetStructId))
+	{
+		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
+		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
 		OutStructDescs.Append(MoveTemp(BindingDescs));
 	}
 }
@@ -141,6 +219,16 @@ void USceneStateBlueprint::CreateParametersForStruct(const FGuid InStructId, TAr
 	{
 		CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, StateMachineGraph->Parameters);
 	}
+}
+
+void USceneStateBlueprint::AppendBindablePropertyFunctionStructs(TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& InOutStructs) const
+{
+	ForEachBindableFunction(
+		[&InOutStructs](const FSceneStateBindingDesc& InBindingDesc, const UE::SceneState::FBindingFunctionInfo& InFunctionInfo)
+		{
+			InOutStructs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(InBindingDesc));
+			return true; // continue
+		});
 }
 
 void USceneStateBlueprint::SetObjectBeingDebugged(UObject* InNewObject)

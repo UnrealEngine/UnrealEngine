@@ -5,6 +5,7 @@
 #include "Misc/Guid.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateBindingDataHandle.h"
+#include "SceneStateBindingFunctionCompiler.h"
 #include "UObject/ObjectPtr.h"
 
 class USceneStateBlueprint;
@@ -32,12 +33,7 @@ enum class EDataAccessType : uint8
 class FBindingCompiler
 {
 public:
-	explicit FBindingCompiler(FBlueprintCompilerContext& InContext, USceneStateBlueprint* InBlueprint, USceneStateGeneratedClass* InGeneratedClass)
-		: Context(InContext)
-		, Blueprint(InBlueprint)
-		, Class(InGeneratedClass)
-	{
-	}
+	explicit FBindingCompiler(FBlueprintCompilerContext& InContext, USceneStateBlueprint* InBlueprint, USceneStateGeneratedClass* InGeneratedClass);
 
 	void Compile();
 
@@ -50,6 +46,7 @@ private:
 	void AddTransitionBindingDescs();
 	void AddTaskBindingDescs();
 	void AddEventHandlerBindingDescs();
+	void AddFunctionBindingDescs();
 
 	bool ValidateBinding(const FSceneStateBinding& InBinding) const;
 
@@ -72,6 +69,9 @@ private:
 
 	/** The generated class to compile bindings for */
 	TObjectPtr<USceneStateGeneratedClass> Class;
+
+	/** Compiler for the functions found within the bindings */
+	FBindingFunctionCompiler BindingFunctionCompiler;
 
 	/** Map of struct ids to their binding data view */
 	TMap<FGuid, const FPropertyBindingDataView> ValidBindingMap;

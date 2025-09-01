@@ -14,6 +14,7 @@ class USceneStateMachineTransitionNode;
 struct FGuid;
 struct FPropertyBindingDataView;
 struct FSceneStateBindingDesc;
+struct FSceneStateBindingFunction;
 template<typename BaseStructT> struct TInstancedStruct;
 
 namespace UE::SceneState::Graph
@@ -34,6 +35,17 @@ namespace UE::SceneState::Graph
 
 	/** Creates the Binding Struct Desc for the Parameters in the given Transition Node */
 	FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineTransitionNode& InTransitionNode);
+
+	/** Creates the Binding Struct Desc for the given binding function */
+	FSceneStateBindingDesc CreateBindingDesc(const FSceneStateBindingFunction& InBindingFunctionChecked);
+
+	/**
+	 * Gathers all the global binding descs. Here 'global' means within the scope of the blueprint.
+	 * @param InBlueprint the blueprint
+	 * @param InTargetStructId the struct to gather the binding descs for
+	 * @param OutBindingDescs all the binding descs that can be bound for the target struct
+	 */
+	void GetGlobalBindingDescs(const USceneStateBlueprint& InBlueprint, const FGuid& InTargetStructId, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs);
 
 	/**
 	 * Finds the state machine graph with id that matches the given struct id.
@@ -66,6 +78,14 @@ namespace UE::SceneState::Graph
 	 * @param OutBindingDescs all the binding descs that can be bound for the task node
 	 */
 	void GetTaskBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneStateMachineTaskNode& InTaskNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs);
+
+	/**
+	 * Finds the binding function that matches the given struct id.
+	 * @param InBlueprint the blueprint to look into
+	 * @param InStructId the struct id to look for
+	 * @return the found binding function containing the given struct id
+	 */
+	const FSceneStateBindingFunction* FindBindingFunctionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId);
 
 	/**
 	 * Finds the transition node with id that matches the given struct id.

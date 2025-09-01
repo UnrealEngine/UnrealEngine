@@ -202,6 +202,9 @@ const UStruct* USceneStateGeneratedClass::FindDataStruct(const FSceneStateBindin
 
 	case ESceneStateDataType::StateMachine:
 		return StateMachines[DataIndex].GetParametersStruct();
+
+	case ESceneStateDataType::Function:
+		return FunctionInstances[DataIndex].GetScriptStruct();
 	}
 
 	return nullptr;
@@ -232,6 +235,8 @@ void USceneStateGeneratedClass::Reset()
 	Tasks.Reset();
 	TaskPrerequisites.Reset();
 	TaskInstances.Reset();
+	Functions.Reset();
+	FunctionInstances.Reset();
 	States.Reset();
 	Conduits.Reset();
 	ConduitLinks.Reset();
@@ -245,6 +250,7 @@ void USceneStateGeneratedClass::Reset()
 
 #if WITH_EDITOR
 	TaskMetadata.Reset();
+	FunctionMetadata.Reset();
 	StateMetadata.Reset();
 	TransitionMetadata.Reset();
 	StateNodeToIndex.Reset();
