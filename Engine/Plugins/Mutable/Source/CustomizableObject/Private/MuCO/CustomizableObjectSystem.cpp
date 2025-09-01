@@ -37,6 +37,8 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuT/UnrealPixelFormatOverride.h"
+#include "MuR/Parameters.h"
+#include "MuR/Types.h"
 #else
 #include "Engine/Engine.h"
 #endif
