@@ -3084,6 +3084,7 @@ FResult FOnDemandInstallCache::Defrag(
 		const TBitArray<>& IsReferenced = ChunkEntryIndices[Index++];
 		for (int32 EntryIndex = 0; const FOnDemandChunkEntry& Entry : Container->ChunkEntries)
 		{
+			const FIoChunkId& ChunkId = Container->ChunkIds[EntryIndex];
 			if (bool bIsReferenced = IsReferenced[EntryIndex++]; bIsReferenced == false)
 			{
 				continue;
@@ -3096,7 +3097,7 @@ FResult FOnDemandInstallCache::Defrag(
 					DefragBlock->ReferencedChunks.Add(FDefragBlockReferencedChunk
 					{
 						.Hash = Entry.Hash,
-						.ChunkId = Container->ChunkIds[EntryIndex],
+						.ChunkId = ChunkId,
 						.BlockOffset = Loc.BlockOffset,
 						.DiskSize = Entry.GetDiskSize(),
 					});
