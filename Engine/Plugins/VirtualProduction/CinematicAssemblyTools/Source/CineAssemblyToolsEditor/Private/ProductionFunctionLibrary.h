@@ -67,7 +67,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	static bool GetProductionExtendedData(FGuid ProductionID, const UScriptStruct* DataStruct, FInstancedStruct& OutData);
 
-	/** Given a ProductionID and an Extended Data Struct, sets the struct data on the production if the production already contains that type. */
+	/** Given a ProductionID and an Extended Data Struct, sets the struct data on the production. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	static bool SetProductionExtendedData(FGuid ProductionID, const FInstancedStruct& Data);
 

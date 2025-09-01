@@ -23,3 +23,40 @@ void FProductionExtensions::UnregisterProductionExtension(const UScriptStruct& D
 {
 	ProductionExtensions.Remove(&DataScriptStruct);
 }
+
+void FProductionExtensions::RegisterProductionWizardCustomization(const UScriptStruct& ForDataScriptStruct, FGetWidget MakeCustomWidget, 
+	TAttribute<FText> Label, TAttribute<FSlateIcon> Icon, bool bShowProductionSelection, bool bHideInWizard)
+{
+	// only register known extension types
+	if (!ProductionExtensions.Contains(&ForDataScriptStruct))
+	{
+		return;
+	}
+
+	FProductionWizardCustomizationParameters Customization;
+	Customization.Label = Label;
+	Customization.Icon = Icon;
+	Customization.MakeCustomWidget = MakeCustomWidget;
+	Customization.bShowProductionSelection = bShowProductionSelection;
+	Customization.bHideInWizard = bHideInWizard;
+	ProductionWizardCustomizations.Add(&ForDataScriptStruct, Customization);
+}
+
+void FProductionExtensions::UnregisterProductionWizardCustomization(const UScriptStruct& ForDataScriptStruct)
+{
+	ProductionWizardCustomizations.Remove(&ForDataScriptStruct);
+}
+
+void FProductionExtensions::RegisterProductionWizardUserSettings(const FName Name, FGetWidget MakeCustomWidget, TAttribute<FText> Label, TAttribute<FSlateIcon> Icon)
+{
+	FProductionWizardUserSettingsExtensionParameters Context;
+	Context.Label = Label.IsSet() ? Label.Get() : FText::FromString(Name.ToString());
+	Context.MakeCustomWidget = MakeCustomWidget;
+	Context.Icon = Icon;
+	ProductionWizardExtendedUserSettings.Add(Name, Context);
+}
+
+void FProductionExtensions::UnregisterProductionWizardUserSettings(const FName Name)
+{
+	ProductionWizardExtendedUserSettings.Remove(Name);
+}

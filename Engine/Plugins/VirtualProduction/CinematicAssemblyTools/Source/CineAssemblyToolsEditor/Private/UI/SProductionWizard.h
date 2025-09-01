@@ -57,6 +57,9 @@ private:
 	/** Cycles forwards through the available panels */
 	FReply OnNextClicked();
 
+	/** Adds User Settings and Production Settings extensions to the Menu Panel. */
+	void MakeMenuExtensions();
+
 private:
 	/** Slots for the menu and menu entry content panels */
 	SSplitter::FSlot* MenuPanelSlot = nullptr;

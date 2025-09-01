@@ -61,21 +61,25 @@ void FScopedModifyProductionExtendedData::Finish()
 			}
 		}
 		bExported = true;
+
+		// Reset the block flag
+		TargetProduction->bBlockNotifyExtendedDataExported = bOriginalBlockValue;
+
+		if (bExported)
+		{
+			TargetProduction->NotifyExtendedDataExported(ExportedStruct);
+		}
 	}
 
-	// Reset the block flag
-	TargetProduction->bBlockNotifyExtendedDataExported = bOriginalBlockValue;
-
-	if (bExported)
-	{
-		TargetProduction->NotifyExtendedDataExported(ExportedStruct);
-	}
 	bHasFinished = true;
 }
 
 void FScopedModifyProductionExtendedData::Start()
 {
 	bHasFinished = false;
-	bOriginalBlockValue = TargetProduction->bBlockNotifyExtendedDataExported;
-	TargetProduction->bBlockNotifyExtendedDataExported = true;
+	if (TargetProduction.IsValid())
+	{
+		bOriginalBlockValue = TargetProduction->bBlockNotifyExtendedDataExported;
+		TargetProduction->bBlockNotifyExtendedDataExported = true;
+	}
 }
