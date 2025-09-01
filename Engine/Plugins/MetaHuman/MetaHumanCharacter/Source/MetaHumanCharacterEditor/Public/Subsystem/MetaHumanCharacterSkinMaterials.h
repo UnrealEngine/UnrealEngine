@@ -102,8 +102,15 @@ struct FMetaHumanCharacterSkinMaterials
 	 */
 	METAHUMANCHARACTEREDITOR_API static FMetaHumanCharacterFaceMaterialSet GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh);
 
+	// Number of rows and columns to use when building the foundation color picker palette
+	static constexpr int32 FoundationPaletteColumns = 7;
+	static constexpr int32 FoundationPaletteRows = 5;
+	static constexpr float FoundationSaturationShift = 0.1f;
+	static constexpr float FoundationValueShift = 0.1f;
+
 	/**
-	 * Copy of UMetaHumanUtils::ShiftFoundationColor from MetaHumanTool
+	 * Shifts the input color based on the preset index to calculate the final foundation color to apply.
+	 * If InColorIndex is INDEX_NONE returns InColor so that no shift happens.
 	 */
 	METAHUMANCHARACTEREDITOR_API static FLinearColor ShiftFoundationColor(const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift);
 

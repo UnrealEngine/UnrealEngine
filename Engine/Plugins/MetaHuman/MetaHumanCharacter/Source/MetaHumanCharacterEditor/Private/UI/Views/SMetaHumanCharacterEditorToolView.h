@@ -111,8 +111,11 @@ protected:
 	TSharedRef<SWidget> CreatePropertyColorPickerWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr);
 
 	/** Creates a color palette picker widget for the given Color Property, if valid. */
-	TSharedRef<SWidget> CreatePropertyPalettePickerWidget(FProperty* Property, 
-														  void* PropertyContainerPtr, 
+	TSharedRef<SWidget> CreatePropertyPalettePickerWidget(FProperty* ColorProperty,
+														  FProperty* ColorIndexProperty,
+														  void* PropertyContainerPtr,
+														  int32 NumPaletteColumns,
+														  int32 NumPaletteRows,
 														  const FText& LabelText,
 														  const FLinearColor& DefaultColor = FLinearColor::Transparent, 
 														  UTexture2D* CustomPickerTexture = nullptr,
@@ -174,7 +177,7 @@ protected:
 	void OnPostEditChangeProperty(FProperty* Property, bool bIsInteractive);
 
 	/** Called when the value of a Numeric Property is changed, if valid. */
-	void OnIntPropertyValueChanged(const int32 Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
+	void OnIntPropertyValueChanged(int32 Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
 
 	/** Called when the value of a Numeric Property is changed, if valid. */
 	void OnFloatPropertyValueChanged(const float Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
