@@ -7,6 +7,7 @@
 #include "MetaHumanCharacter.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/DebugSkelMeshComponent.h"
 #include "Components/LODSyncComponent.h"
 #include "Interfaces/IPluginManager.h"
 #include "Animation/AnimInstance.h"
@@ -20,8 +21,8 @@
 AMetaHumanCharacterEditorActor::AMetaHumanCharacterEditorActor()
 {
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-	BodyComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Body"));
-	FaceComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Face"));
+	BodyComponent = CreateDefaultSubobject<UDebugSkelMeshComponent>(TEXT("Body"));
+	FaceComponent = CreateDefaultSubobject<UDebugSkelMeshComponent>(TEXT("Face"));
 	LODSyncComponent = CreateDefaultSubobject<ULODSyncComponent>(TEXT("LODSync"));
 
 	FaceComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -245,4 +246,28 @@ void AMetaHumanCharacterEditorActor::OnRiggingStateChanged()
 {
 	// Make sure the animation mode is up to date with the rigging state of the character
 	ReinitAnimation();
+}
+
+void AMetaHumanCharacterEditorActor::SetShowNormalsOnFace(const bool InShowNormals)
+{
+	FaceComponent->bDrawNormals = InShowNormals;
+	FaceComponent->MarkRenderStateDirty();
+}
+
+void AMetaHumanCharacterEditorActor::SetShowNormalsOnBody(const bool InShowNormals)
+{
+	BodyComponent->bDrawNormals = InShowNormals;
+	BodyComponent->MarkRenderStateDirty();
+}
+
+void AMetaHumanCharacterEditorActor::SetShowTangentsOnFace(const bool InShowTangents)
+{
+	FaceComponent->bDrawTangents = InShowTangents;
+	FaceComponent->MarkRenderStateDirty();
+}
+
+void AMetaHumanCharacterEditorActor::SetShowTangentsOnBody(const bool InShowTangents)
+{
+	BodyComponent->bDrawTangents = InShowTangents;
+	BodyComponent->MarkRenderStateDirty();
 }
