@@ -723,7 +723,13 @@ namespace UnrealGameSync
 				while (searchFolder.EndsWith("uefnprojects", StringComparison.OrdinalIgnoreCase) == false && 
 					searchFolder.Equals(branchClientPath, StringComparison.OrdinalIgnoreCase) == false)
 				{
-					searchFolder = searchFolder.Substring(0, searchFolder.LastIndexOf('/'));
+					int index = searchFolder.LastIndexOf('/');
+					if (index <= 0)
+					{
+						break;
+					}
+
+					searchFolder = searchFolder.Substring(0, index);
 
 					AddDepotConfigPaths_PlatformExtensions(searchFolder, "/Build", "UnrealGameSync.ini", searchPaths);
 				}
