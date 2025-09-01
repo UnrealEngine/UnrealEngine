@@ -6,6 +6,7 @@
 #include "Nodes/SceneStateMachineTransitionNode.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateBindingDesc.h"
+#include "SceneStateBindingFunction.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintUtils.h"
@@ -86,6 +87,34 @@ FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineTransitionNode&
 	return BindingDesc;
 }
 
+FSceneStateBindingDesc CreateBindingDesc(const FSceneStateBindingFunction& InBindingFunctionChecked)
+{
+	FSceneStateBindingDesc BindingDesc;
+	BindingDesc.Struct = InBindingFunctionChecked.FunctionInstance.GetScriptStruct();
+	BindingDesc.Name = *InBindingFunctionChecked.Function.GetScriptStruct()->GetDisplayNameText().ToString();
+	BindingDesc.ID = InBindingFunctionChecked.FunctionId;
+	return BindingDesc;
+}
+
+void GetGlobalBindingDescs(const USceneStateBlueprint& InBlueprint, const FGuid& InTargetStructId, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs)
+{
+	OutBindingDescs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(InBlueprint)));
+
+	for (const FPropertyBindingBinding& Binding : InBlueprint.GetBindingCollection().GetBindings())
+	{
+		if (Binding.GetTargetPath().GetStructID() != InTargetStructId)
+		{
+			continue;
+		}
+
+		const FSceneStateBindingFunction* BindingFunction = Binding.GetPropertyFunctionNode().GetPtr<const FSceneStateBindingFunction>();
+		if (BindingFunction && BindingFunction->IsValid())
+		{
+			OutBindingDescs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*BindingFunction)));
+		}
+	}
+}
+
 USceneStateMachineGraph* FindStateMachineMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId)
 {
 	USceneStateMachineGraph* FoundGraph = nullptr;
@@ -105,8 +134,6 @@ USceneStateMachineGraph* FindStateMachineMatchingId(const USceneStateBlueprint& 
 
 void GetStateMachineBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneStateMachineGraph& InGraph, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs)
 {
-	OutBindingDescs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(InBlueprint)));
-
 	// If this State Machine is under a parent state node, add the event handlers of the state (recursively)
 	USceneStateMachineStateNode* ParentStateNode = InGraph.GetTypedOuter<USceneStateMachineStateNode>(); 
 	GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
@@ -133,8 +160,6 @@ USceneStateMachineTaskNode* FindTaskNodeContainingId(const USceneStateBlueprint&
 
 void GetTaskBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneStateMachineTaskNode& InTaskNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs)
 {
-	OutBindingDescs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(InBlueprint)));
-
 	// Gather the Binding Descs starting from the directly connected State node.
 	if (USceneStateMachineStateNode* const StateNode = USceneStateMachineGraphSchema::FindConnectedStateNode(&InTaskNode))
 	{
@@ -150,6 +175,24 @@ void GetTaskBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneSt
 		USceneStateMachineStateNode* ParentStateNode = StateMachineGraph->GetTypedOuter<USceneStateMachineStateNode>(); 
 		GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
 	}
+}
+
+const FSceneStateBindingFunction* FindBindingFunctionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId)
+{
+	const FSceneStateBindingFunction* Result = nullptr;
+
+	InBlueprint.ForEachBindingFunction(
+		[&InStructId, &Result](const FSceneStateBindingFunction& InBindingFunction)
+		{
+			if (InBindingFunction.FunctionId == InStructId)
+			{
+				Result = &InBindingFunction;
+				return false; // break
+			}
+			return true; // continue
+		});
+
+	return Result;
 }
 
 USceneStateMachineTransitionNode* FindTransitionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId)
@@ -172,8 +215,6 @@ USceneStateMachineTransitionNode* FindTransitionMatchingId(const USceneStateBlue
 
 void GetTransitionBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneStateMachineTransitionNode& InTransitionNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs)
 {
-	OutBindingDescs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(InBlueprint)));
-
 	// Gather the Binding Descs starting from the directly outer state machine.
 	if (USceneStateMachineGraph* StateMachineGraph = Cast<USceneStateMachineGraph>(InTransitionNode.GetGraph()))
 	{
@@ -271,6 +312,18 @@ bool FindBindingDescById(const USceneStateBlueprint& InBlueprint, const FGuid& I
 			}
 		});
 
+	// Early exit if the struct desc has already been found (even if invalid)
+	if (Result != EResult::NotFound)
+	{
+		return Result == EResult::FoundValid;
+	}
+
+	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(InBlueprint, InStructId))
+	{
+		OutBindingDesc = TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*BindingFunction));
+		return true;
+	}
+
 	return Result == EResult::FoundValid;
 }
 
@@ -341,7 +394,19 @@ bool FindDataViewById(const USceneStateBlueprint& InBlueprint, const FGuid& InSt
 			}
 		});
 
-	return bDataViewFound;
+	// Early exit if data view has already been found
+	if (bDataViewFound)
+	{
+		return true;
+	}
+
+	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(InBlueprint, InStructId))
+	{
+		OutDataView = BindingFunction->FunctionInstance;
+		return true;
+	}
+
+	return false;
 }
 
 } // namespace UE::SceneState::Graph

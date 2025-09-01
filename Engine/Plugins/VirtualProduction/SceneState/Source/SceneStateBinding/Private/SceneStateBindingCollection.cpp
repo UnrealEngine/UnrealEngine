@@ -2,8 +2,24 @@
 
 #include "SceneStateBindingCollection.h"
 #include "PropertyBindingDataView.h"
+#include "SceneStateBindingFunction.h"
 #include "SceneStatePropertyReference.h"
 #include "SceneStatePropertyReferenceUtils.h"
+
+#if WITH_EDITOR
+FPropertyBindingPath FSceneStateBindingCollection::AddBindingFunction(const UE::SceneState::FBindingFunctionInfo& InFunctionInfo, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FPropertyBindingPath& InTargetPath)
+{
+	FInstancedStruct BindingFunction(FSceneStateBindingFunction::StaticStruct());
+	BindingFunction.InitializeAs<FSceneStateBindingFunction>(InFunctionInfo);
+
+	Super::RemoveBindings(InTargetPath, ESearchMode::Exact);
+
+	FPropertyBindingPath SourcePath = FPropertyBindingPath(BindingFunction.Get<FSceneStateBindingFunction>().FunctionId, InSourcePathSegments);
+	Bindings.Emplace(MoveTemp(BindingFunction), SourcePath, InTargetPath);
+
+	return SourcePath;
+}
+#endif
 
 const FSceneStateBindingDesc* FSceneStateBindingCollection::FindBindingDesc(FSceneStateBindingDataHandle InDataHandle) const
 {
@@ -42,6 +58,56 @@ uint8* FSceneStateBindingCollection::ResolveProperty(const FSceneStateBindingRes
 FPropertyBindingBinding* FSceneStateBindingCollection::AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
 {
 	return &Bindings.Emplace_GetRef(InSourcePath, InTargetPath);
+}
+
+void FSceneStateBindingCollection::CopyBindingsInternal(const FGuid InFromStructId, const FGuid InToStructId)
+{
+	struct FFunctionBindingCopyInfo
+	{
+		UE::SceneState::FBindingFunctionInfo FunctionInfo;
+		FPropertyBindingPath SourcePath;
+		FPropertyBindingPath TargetPath;
+	};
+
+	TArray<TTuple<FGuid, FGuid>, TInlineAllocator<8>> StructIds;
+	StructIds.Emplace(InFromStructId, InToStructId);
+
+	// Worst case: all bindings have unique struct id and are added to the array
+	const int32 IndexCeiling = Bindings.Num();
+
+	// Find the StructId and copy the binding. If we find functions, then copy the function and copy the functions binding recursively.
+	for (int32 Index = 0; Index < StructIds.Num() && ensure(Index < IndexCeiling); ++Index)
+	{
+		const TTuple<FGuid, FGuid>& StructId = StructIds[Index];
+
+		TArray<FFunctionBindingCopyInfo, TInlineAllocator<8>> FunctionBindingsToCopy;
+
+		CopyBindingsImplementation(StructId.Get<0>(), StructId.Get<1>(),
+			[ToStructId = StructId.Get<1>(), &FunctionBindingsToCopy](const FPropertyBindingBinding& InBinding)
+			{
+				bool bCanCopyBinding = true;
+				if (const FSceneStateBindingFunction* BindingFunction = InBinding.GetPropertyFunctionNode().GetPtr<const FSceneStateBindingFunction>())
+				{
+					FFunctionBindingCopyInfo& CopyInfo = FunctionBindingsToCopy.AddDefaulted_GetRef();
+					CopyInfo.FunctionInfo.FunctionType = BindingFunction->Function.GetScriptStruct();
+					CopyInfo.FunctionInfo.InstanceType = BindingFunction->FunctionInstance.GetScriptStruct();
+					CopyInfo.SourcePath = InBinding.GetSourcePath();
+					CopyInfo.TargetPath = FPropertyBindingPath(ToStructId, InBinding.GetTargetPath().GetSegments());
+
+					bCanCopyBinding = false;
+				}
+				return bCanCopyBinding;
+			});
+
+		// Copy all functions bindings that target "FromStructId" and retarget them to "ToStructId".
+		for (const FFunctionBindingCopyInfo& CopyInfo : FunctionBindingsToCopy)
+		{
+			const FGuid NewId = AddBindingFunction(CopyInfo.FunctionInfo, CopyInfo.SourcePath.GetSegments(), CopyInfo.TargetPath).GetStructID();
+
+			// Adds the new function binding to the list of copy bindings to look for.
+			StructIds.AddUnique(TTuple<FGuid, FGuid>{CopyInfo.SourcePath.GetStructID(), NewId});
+		}
+	}
 }
 
 void FSceneStateBindingCollection::RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate)

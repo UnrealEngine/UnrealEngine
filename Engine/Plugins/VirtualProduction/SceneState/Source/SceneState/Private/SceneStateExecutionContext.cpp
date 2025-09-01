@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateExecutionContext.h"
+#include "Functions/SceneStateFunction.h"
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingTypes.h"
 #include "SceneState.h"
@@ -161,6 +162,9 @@ FPropertyBindingDataView FSceneStateExecutionContext::FindDataView(const FSceneS
 			return StateMachineInstance->Parameters.GetMutableValue();
 		}
 		break;
+
+	case ESceneStateDataType::Function:
+		return FindFunctionInstance(DataIndex);
 	}
 
 	// The data handle could be exclusively on the parent context, so call FindDataView on the parent too
@@ -705,6 +709,122 @@ void FSceneStateExecutionContext::RemoveConduitInstance(const FSceneStateConduit
 	{
 		ConduitInstances.Remove(ConduitIndex);
 	}
+}
+
+bool FSceneStateExecutionContext::SetupFunctionInstances(FPropertyBindingIndex16 InBindingsBatch) const
+{
+	if (!InBindingsBatch.IsValid())
+	{
+		// Normal to not have a valid binding batch.
+		return false;
+	}
+
+	const FSceneStateBindingCollection* const BindingCollection = GetBindingCollection();
+	if (!BindingCollection)
+	{
+		UE_LOG(LogSceneState, Error, TEXT("[%s] Failed to setup function instances for batch %d. Binding Collection is null")
+			, *GetExecutionContextName()
+			, InBindingsBatch.Get());
+		return false;
+	}
+
+	const FPropertyBindingCopyInfoBatch& CopyInfoBatch = BindingCollection->GetBatch(InBindingsBatch);
+
+	if (!UE::SceneState::IsValidRange(CopyInfoBatch.PropertyFunctionsBegin, CopyInfoBatch.PropertyFunctionsEnd))
+	{
+		// Binding batch could be valid, but might not have functions bound.
+		return false;
+	}
+
+	FSceneStateFunctionInstanceBatch& FunctionInstanceBatch = FunctionInstanceBatches.Add(InBindingsBatch);
+	FunctionInstanceBatch.FunctionRange = FSceneStateRange::MakeBeginEndRange(CopyInfoBatch.PropertyFunctionsBegin.Get(), CopyInfoBatch.PropertyFunctionsEnd.Get());
+
+	// Initialize the function instances to the templates in the generated class
+	{
+		TArray<FConstStructView> TemplateFunctionInstances;
+		TemplateFunctionInstances.Reserve(FunctionInstanceBatch.FunctionRange.Count);
+
+		for (uint16 FunctionIndex = FunctionInstanceBatch.FunctionRange.Index; FunctionIndex <= FunctionInstanceBatch.FunctionRange.GetLastIndex(); ++FunctionIndex)
+		{
+			TemplateFunctionInstances.Add(GeneratedClass->GetFunctionInstances()[FunctionIndex]);
+		}
+
+		FunctionInstanceBatch.FunctionInstances.Append(TemplateFunctionInstances);
+	}
+
+	// Store a map of the absolute indices to the struct views in the batch for quick access from a single index (rather than going through batch index -> relative index)
+	for (uint16 FunctionIndex = FunctionInstanceBatch.FunctionRange.Index; FunctionIndex <= FunctionInstanceBatch.FunctionRange.GetLastIndex(); ++FunctionIndex)
+	{
+		const uint16 RelativeIndex = FunctionIndex - FunctionInstanceBatch.FunctionRange.Index;
+		FunctionInstanceViews.Add(FunctionIndex, FunctionInstanceBatch.FunctionInstances[RelativeIndex]);
+	}
+
+	// Set up these functions as they could be bound to other functions
+	for (uint16 FunctionIndex = FunctionInstanceBatch.FunctionRange.Index; FunctionIndex <= FunctionInstanceBatch.FunctionRange.GetLastIndex(); ++FunctionIndex)
+	{
+		if (const FSceneStateFunction* Function = GeneratedClass->GetFunctions()[FunctionIndex].GetPtr<const FSceneStateFunction>())
+		{
+			Function->Setup(*this);
+		}
+	}
+
+	return true;
+}
+
+void FSceneStateExecutionContext::RemoveFunctionInstances(FPropertyBindingIndex16 InBindingsBatch) const
+{
+	if (!InBindingsBatch.IsValid())
+	{
+		return;
+	}
+
+	FSceneStateRange FunctionRange;
+	if (FSceneStateFunctionInstanceBatch* Batch = FunctionInstanceBatches.Find(InBindingsBatch))
+	{
+		FunctionRange = Batch->FunctionRange;
+	}
+	else
+	{
+		return;
+	}
+
+	// Clean up the functions used resources (e.g. other function instance data)
+	for (uint16 FunctionIndex = FunctionRange.Index; FunctionIndex <= FunctionRange.GetLastIndex(); ++FunctionIndex)
+	{
+		if (const FSceneStateFunction* Function = GeneratedClass->GetFunctions()[FunctionIndex].GetPtr<const FSceneStateFunction>())
+		{
+			Function->Cleanup(*this);
+		}
+	}
+
+	// Remove the allocated instance data for each function
+	for (uint16 FunctionIndex = FunctionRange.Index; FunctionIndex <= FunctionRange.GetLastIndex(); ++FunctionIndex)
+	{
+		FunctionInstanceViews.Remove(FunctionIndex);
+	}
+	FunctionInstanceBatches.Remove(InBindingsBatch);
+}
+
+FConstStructView FSceneStateExecutionContext::FindFunction(uint16 InAbsoluteIndex) const
+{
+	if (!GeneratedClass)
+	{
+		return {};
+	}
+
+	const FInstancedStructContainer& Functions = GeneratedClass->GetFunctions();
+
+	if (!Functions.IsValidIndex(InAbsoluteIndex))
+	{
+		return {};
+	}
+
+	return Functions[InAbsoluteIndex];
+}
+
+FStructView FSceneStateExecutionContext::FindFunctionInstance(uint16 InAbsoluteIndex) const
+{
+	return FunctionInstanceViews.FindRef(InAbsoluteIndex);
 }
 
 const FSceneStateExecutionContext* FSceneStateExecutionContext::FindParentContext() const

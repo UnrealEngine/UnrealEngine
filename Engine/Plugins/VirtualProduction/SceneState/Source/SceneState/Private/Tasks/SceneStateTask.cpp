@@ -77,6 +77,7 @@ void FSceneStateTask::Setup(const FSceneStateExecutionContext& InContext, FStruc
 	}
 
 	Instance->SetStatus(EExecutionStatus::NotStarted);
+	InContext.SetupFunctionInstances(BindingsBatch);
 	OnSetup(InContext, InTaskInstance);
 }
 
@@ -137,6 +138,7 @@ void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStruct
 		OnStop(InContext, InTaskInstance, InStopReason);
 	}
 
+	InContext.RemoveFunctionInstances(BindingsBatch);
 	Instance->SetStatus(Private::GetTaskStatus(InStopReason));
 }
 

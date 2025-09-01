@@ -4,6 +4,7 @@
 
 #include "Conduit/SceneStateConduitInstance.h"
 #include "Containers/Array.h"
+#include "Functions/SceneStateFunctionInstanceBatch.h"
 #include "SceneStateExecutionContextHandle.h"
 #include "SceneStateInstance.h"
 #include "SceneStateMachineInstance.h"
@@ -25,6 +26,7 @@ struct FSceneStateBindingCollection;
 struct FSceneStateBindingDataHandle;
 struct FSceneStateConduit;
 struct FSceneStateEventHandler;
+struct FSceneStateFunction;
 struct FSceneStateMachine;
 struct FSceneStateMetadata;
 struct FSceneStatePropertyReference;
@@ -222,6 +224,21 @@ struct FSceneStateExecutionContext
 	/** Removes the conduit instance of this context for the given conduit */
 	void RemoveConduitInstance(const FSceneStateConduit& InConduit) const;
 
+	/**
+	 * Allocates the function instance data for a given binding batch
+	 * @return true if there were valid functions within the batch, false otherwise
+	 */
+	bool SetupFunctionInstances(FPropertyBindingIndex16 InBindingsBatch) const;
+
+	/** Removes the function instance data for a given binding batch */
+	void RemoveFunctionInstances(FPropertyBindingIndex16 InBindingsBatch) const;
+
+	/** Returns the function of this context for the given function absolute index. Returns an invalid view if not found */
+	FConstStructView FindFunction(uint16 InAbsoluteIndex) const;
+
+	/** Returns the function instance of this context for the given function absolute index. Returns an invalid view if not found */
+	FStructView FindFunctionInstance(uint16 InAbsoluteIndex) const;
+
 private:
 	/** Retrieves the parent execution context if existing. Can be null */
 	const FSceneStateExecutionContext* FindParentContext() const;
@@ -283,6 +300,19 @@ private:
 	 */
 	UPROPERTY()
 	mutable TMap<uint16, FSceneStateConduitInstance> ConduitInstances;
+
+	/**
+	 * Map of the batch index to the function instances within the batch
+	 * It's allocated when its owner is setup, and removed on the owners exit
+	 */
+	UPROPERTY()
+	mutable TMap<FPropertyBindingIndex16, FSceneStateFunctionInstanceBatch> FunctionInstanceBatches;
+
+	/**
+	 * Map of the function absolute index to the view of the function instance
+	 * It's allocated when its owner is setup, and removed on the owners exit
+	 */
+	mutable TMap<uint16, FStructView> FunctionInstanceViews;
 
 	/** Context handle to the parent execution context. Can be invalid. */
 	UE::SceneState::FExecutionContextHandle ParentHandle;

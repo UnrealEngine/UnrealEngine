@@ -28,6 +28,8 @@ void FSceneStateMachine::Setup(const FSceneStateExecutionContext& InContext) con
 		return;
 	}
 
+	InContext.SetupFunctionInstances(BindingsBatch);
+
 	// Initialize Instance
 	Instance->ActiveIndex = EntryIndex;
 	Instance->Parameters = Parameters;
@@ -119,6 +121,7 @@ void FSceneStateMachine::Stop(const FSceneStateExecutionContext& InContext) cons
 
 	StopActiveState(InContext, *Instance);
 
+	InContext.RemoveFunctionInstances(BindingsBatch);
 	InContext.RemoveStateMachineInstance(*this);
 }
 

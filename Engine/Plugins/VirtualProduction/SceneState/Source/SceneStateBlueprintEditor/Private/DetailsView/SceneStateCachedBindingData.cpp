@@ -7,7 +7,10 @@
 #include "Misc/EnumerateRange.h"
 #include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingDataView.h"
+#include "SceneStateBindingCollection.h"
+#include "SceneStateBindingCollectionOwner.h"
 #include "SceneStateBindingDesc.h"
+#include "SceneStateBindingFunction.h"
 #include "SceneStateBlueprintPropertyReference.h"
 #include "SceneStatePropertyReference.h"
 #include "SceneStatePropertyReferenceMetadata.h"
@@ -18,6 +21,44 @@
 
 namespace UE::SceneState::Editor
 {
+
+bool IsOutputProperty(const TSharedPtr<IPropertyHandle>& InPropertyHandle)
+{
+	return InPropertyHandle.IsValid() && InPropertyHandle->HasMetaData(TEXT("Output"));
+}
+
+bool IsOutputProperty(const FProperty* InProperty)
+{
+	return InProperty && InProperty->HasMetaData(TEXT("Output"));
+}
+
+const FProperty* FindSingleOutputProperty(const UStruct* InStruct)
+{
+	const FProperty* OutputProperty = nullptr;
+
+	for (const FProperty* Property : TFieldRange<FProperty>(InStruct, EFieldIterationFlags::IncludeSuper))
+	{
+		if (IsOutputProperty(Property))
+		{
+			if (OutputProperty)
+			{
+				return nullptr;
+			}
+			OutputProperty = Property;
+		}
+	}
+
+	return OutputProperty;
+}
+
+const FProperty* FSceneStateCachedBindingData::GetProperty() const
+{
+	if (const IPropertyHandle* PropertyHandlePtr = GetPropertyHandle())
+	{
+		return PropertyHandlePtr->GetProperty();
+	}
+	return nullptr;
+}
 
 void FSceneStateCachedBindingData::UpdatePropertyReferenceTooltip(const FProperty& InProperty, FTextBuilder& InOutTextBuilder) const
 {
@@ -61,7 +102,7 @@ bool FSceneStateCachedBindingData::IsPropertyReference(const FProperty& InProper
 
 void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, const FPropertyBindingPath& InSourcePath, FString& OutString)
 {
-	const FPropertyBindingBindableStructDescriptor* Descriptor = InDescriptor.GetPtr();
+	const FSceneStateBindingDesc* Descriptor = InDescriptor.GetPtr<FSceneStateBindingDesc>();
 	if (!Descriptor || !Descriptor->Struct)
 	{
 		return;
@@ -73,10 +114,18 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 		return;
 	}
 
-	FStringBuilderBase Result;
-	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(InSourcePath.GetSegments()))
+	int32 FirstSegment = 0;
+
+	// Making first segment of the path invisible for the user if it's property function's single output property.
+	if (Descriptor->DataHandle.IsDataType(ESceneStateDataType::Function) && FindSingleOutputProperty(Descriptor->Struct))
 	{
-		const int32 SegmentIndex = Segment.GetIndex();
+		FirstSegment = 1;
+	}
+
+	FStringBuilderBase Result;
+	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(InSourcePath.GetSegments().RightChop(FirstSegment)))
+	{
+		const int32 SegmentIndex = Segment.GetIndex() + FirstSegment;
 
 		const FPropertyBindingPathIndirection* Indirection = Indirections.FindByPredicate(
 			[SegmentIndex](const FPropertyBindingPathIndirection& InIndirection)
@@ -89,7 +138,7 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 			return;
 		}
 
-		if (SegmentIndex > 0)
+		if (SegmentIndex > FirstSegment)
 		{
 			Result += TEXT(".");
 		}
@@ -118,6 +167,149 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 	}
 
 	OutString = Result.ToString();
+}
+
+bool FSceneStateCachedBindingData::CanBindToContextStructInternal(const UStruct* InStruct, const int32 InStructIndex)
+{
+	const FSceneStateBindingDesc& BindingDesc = GetBindableStructDescriptor(InStructIndex).Get<FSceneStateBindingDesc>();
+
+	// Binding directly into function's struct is allowed if it contains a compatible single output property.
+	if (BindingDesc.DataHandle.IsDataType(ESceneStateDataType::Function))
+	{
+		const ISceneStateBindingCollectionOwner* BindingOwner = Cast<ISceneStateBindingCollectionOwner>(GetOwner());
+		FPropertyBindingDataView DataView;
+
+		// If DataView exists, struct is an instance of already bound function.
+		if (!BindingOwner || BindingOwner->GetBindingDataViewByID(BindingDesc.ID, DataView))
+		{
+			return false;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(GetProperty()))
+		{
+			// Disallow PropertyRef binding to property functions
+			if (StructProperty->Struct && StructProperty->Struct->IsChildOf<FSceneStatePropertyReference>())
+			{
+				return false;
+			}
+		}
+
+		if (const FProperty* OutputProperty = FindSingleOutputProperty(BindingDesc.Struct))
+		{
+			return CanBindToProperty(OutputProperty, { FBindingChainElement(nullptr, InStructIndex), FBindingChainElement(const_cast<FProperty*>(OutputProperty)) });
+		}
+	}
+
+	return Super::CanBindToContextStructInternal(InStruct, InStructIndex);
+}
+
+bool FSceneStateCachedBindingData::CanAcceptPropertyOrChildrenInternal(const FProperty& InSourceProperty, TConstArrayView<FBindingChainElement, int> InBindingChain)
+{
+	if (InBindingChain.IsEmpty())
+	{
+		return Super::CanAcceptPropertyOrChildrenInternal(InSourceProperty, InBindingChain);
+	}
+
+	const int32 StructIndex = InBindingChain[0].ArrayIndex;
+	const FSceneStateBindingDesc& BindingDesc = GetBindableStructDescriptor(StructIndex).Get<FSceneStateBindingDesc>();
+
+	if (BindingDesc.DataHandle.IsDataType(ESceneStateDataType::Function))
+	{
+		const ISceneStateBindingCollectionOwner* BindingOwner = Cast<ISceneStateBindingCollectionOwner>(GetOwner());
+		FPropertyBindingDataView DataView;
+
+		// If DataView exists, struct is an instance of already bound function.
+		if (!BindingOwner || BindingOwner->GetBindingDataViewByID(BindingDesc.ID, DataView))
+		{
+			return false;
+		}
+
+		// To avoid duplicates, PropertyFunction struct's children are not allowed to be bound if it contains a compatible single output property.
+		if (const FProperty* OutputProperty = FindSingleOutputProperty(BindingDesc.Struct))
+		{
+			if (CanBindToProperty(OutputProperty, { FBindingChainElement(nullptr, StructIndex), FBindingChainElement(const_cast<FProperty*>(OutputProperty)) }))
+			{
+				return false;
+			}
+		}
+
+		// Binding to non-output PropertyFunctions properties is not allowed.
+		if (InBindingChain.Num() == 1 && !IsOutputProperty(&InSourceProperty))
+		{
+			return false;
+		}
+	}
+
+	return Super::CanAcceptPropertyOrChildrenInternal(InSourceProperty, InBindingChain);
+}
+
+void FSceneStateCachedBindingData::GetSourceDataViewForNewBinding(TNotNull<IPropertyBindingBindingCollectionOwner*> InBindingsOwner, TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingDataView& OutSourceDataView)
+{
+	const FSceneStateBindingDesc& BindingDesc = InDescriptor.Get<FSceneStateBindingDesc>();
+
+	if (BindingDesc.DataHandle.IsDataType(ESceneStateDataType::Function))
+	{
+		OutSourceDataView = FPropertyBindingDataView(BindingDesc.Struct, nullptr);
+	}
+	else
+	{
+		Super::GetSourceDataViewForNewBinding(InBindingsOwner, InDescriptor, OutSourceDataView);
+	}
+}
+
+bool FSceneStateCachedBindingData::AddBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath)
+{
+	const FSceneStateBindingDesc& BindingDesc = InDescriptor.Get<FSceneStateBindingDesc>();
+
+	// Only functions have custom add binding logic
+	if (!BindingDesc.DataHandle.IsDataType(ESceneStateDataType::Function))
+	{
+		return false;
+	}
+
+	ISceneStateBindingCollectionOwner* BindingsOwner = Cast<ISceneStateBindingCollectionOwner>(GetOwner());
+	if (!ensure(BindingsOwner))
+	{
+		return false;
+	}
+
+	UE::SceneState::FBindingFunctionInfo FunctionInfo;
+
+	BindingsOwner->ForEachBindableFunction(
+		[ID = BindingDesc.ID, &FunctionInfo](const FSceneStateBindingDesc& InBindingDesc, const UE::SceneState::FBindingFunctionInfo& InFunctionInfo)->bool
+		{
+			if (InBindingDesc.ID == ID)
+			{
+				FunctionInfo = InFunctionInfo;
+				return false; // break
+			}
+			return true; // continue
+		});
+
+	if (!ensure(FunctionInfo.FunctionType))
+	{
+		return false;
+	}
+
+	FSceneStateBindingCollection& BindingCollection = BindingsOwner->GetBindingCollection();
+
+	// If there are no segments, bindings leads directly into source struct's single output property. Its path has to be recovered.
+	if (InOutSourcePath.NumSegments() == 0)
+	{
+		const FProperty* OutputProperty = FindSingleOutputProperty(BindingDesc.Struct);
+		if (!ensure(OutputProperty))
+		{
+			return false;
+		}
+
+		FPropertyBindingPathSegment OutputPropertySegment = FPropertyBindingPathSegment(OutputProperty->GetFName());
+		InOutSourcePath = BindingCollection.AddBindingFunction(FunctionInfo, MakeArrayView(&OutputPropertySegment, 1), InTargetPath);
+	}
+	else
+	{
+		InOutSourcePath = BindingCollection.AddBindingFunction(FunctionInfo, InOutSourcePath.GetSegments(), InTargetPath);
+	}
+	return true;
 }
 
 void FSceneStateCachedBindingData::AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const

@@ -5,6 +5,7 @@
 #include "Conduit/SceneStateConduit.h"
 #include "Conduit/SceneStateConduitLink.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Functions/SceneStateFunctionMetadata.h"
 #include "SceneState.h"
 #include "SceneStateBindingCollection.h"
 #include "SceneStateEventHandler.h"
@@ -26,6 +27,7 @@ class UUserDefinedStruct;
 namespace UE::SceneState::Editor
 {
 	class FBindingCompiler;
+	class FBindingFunctionCompiler;
 	class FBlueprintCompilerContext;
 	class FStateMachineCompiler;
 }
@@ -96,6 +98,16 @@ public:
 	TConstArrayView<FSceneStateMachine> GetStateMachines() const
 	{
 		return StateMachines;
+	}
+
+	const FInstancedStructContainer& GetFunctions() const
+	{
+		return Functions;
+	}
+
+	const FInstancedStructContainer& GetFunctionInstances() const
+	{
+		return FunctionInstances;
 	}
 
 #if WITH_EDITOR
@@ -187,6 +199,14 @@ private:
 	UPROPERTY()
 	FInstancedStructContainer TaskInstances;
 
+	/** Holds all the compiled functions (including from nested sources) in a contiguous block of memory */
+	UPROPERTY()
+	FInstancedStructContainer Functions;
+
+	/** Templates used to instantiate the function data */
+	UPROPERTY()
+	FInstancedStructContainer FunctionInstances;
+
 	/** Holds all the compiled event handlers (including from nested sources) contiguously */
 	UPROPERTY()
 	TArray<FSceneStateEventHandler> EventHandlers;
@@ -227,6 +247,10 @@ private:
 	UPROPERTY()
 	TArray<FSceneStateTaskMetadata> TaskMetadata;
 
+	/** Holds all the function editor-only metadata. This array matches in index with the functions. */
+	UPROPERTY()
+	TArray<FSceneStateFunctionMetadata> FunctionMetadata;
+
 	/** Holds all the transition editor-only metadata. This array matches in index with the transitions array. */
 	UPROPERTY()
 	TArray<FSceneStateTransitionMetadata> TransitionMetadata;
@@ -245,6 +269,7 @@ private:
 #endif
 
 	friend UE::SceneState::Editor::FBindingCompiler;
+	friend UE::SceneState::Editor::FBindingFunctionCompiler;
 	friend UE::SceneState::Editor::FBlueprintCompilerContext;
 	friend UE::SceneState::Editor::FStateMachineCompiler;
 	friend class USceneStateBlueprint;

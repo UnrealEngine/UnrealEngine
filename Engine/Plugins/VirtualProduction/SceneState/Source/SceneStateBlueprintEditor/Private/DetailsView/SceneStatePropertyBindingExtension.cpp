@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStatePropertyBindingExtension.h"
+#include "EdGraphSchema_K2.h"
 #include "GameFramework/Actor.h"
+#include "IPropertyAccessEditor.h"
+#include "SceneStateBindingDesc.h"
 #include "SceneStateBindingMetadata.h"
 #include "SceneStateBlueprintEditorUtils.h"
 #include "SceneStateCachedBindingData.h"
@@ -65,6 +68,32 @@ bool FBindingExtension::GetPromotionToParameterOverrideInternal(const FProperty&
 		}
 	}
 	return false;
+}
+
+void FBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const
+{
+	const FSceneStateBindingDesc& BindingDesc = InStructDesc.Get<FSceneStateBindingDesc>();
+
+	// Function overrides it's struct's icon color.
+	if (BindingDesc.DataHandle.IsDataType(ESceneStateDataType::Function))
+	{
+		if (const FProperty* OutputProperty = FindSingleOutputProperty(BindingDesc.Struct))
+		{
+			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+
+			FEdGraphPinType PinType;
+			if (ensure(Schema) && Schema->ConvertPropertyToPinType(OutputProperty, PinType))
+			{
+				InOutContextStruct.Color = Schema->GetPinTypeColor(PinType);
+			}
+		}
+	}
+}
+
+bool FBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
+{
+	const FProperty* PropertyToBind = InPropertyHandle.GetProperty();
+	return PropertyToBind && !IsOutputProperty(PropertyToBind);
 }
 
 bool FBindingExtension::CanBindToArrayElements() const
