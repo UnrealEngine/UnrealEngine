@@ -150,16 +150,17 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 													float InSharpnessThreshold)
 {
 	using namespace UE::Wrappers;
+	using namespace UE::MetaHuman;
 
 	FString FirstCameraImagePath = InFramePath.Key;
-	TOptional<FImage> FirstCameraImageOpt = UE::MetaHuman::GetGrayscaleImage(FirstCameraImagePath);
+	TOptional<FImage> FirstCameraImageOpt = Image::GetGrayscaleImage(FirstCameraImagePath);
 	if (!FirstCameraImageOpt.IsSet())
 	{
 		return {};
 	}
 
 	FString SecondCameraImagePath = InFramePath.Value;
-	TOptional<FImage> SecondCameraImageOpt = UE::MetaHuman::GetGrayscaleImage(SecondCameraImagePath);
+	TOptional<FImage> SecondCameraImageOpt = Image::GetGrayscaleImage(SecondCameraImagePath);
 	if (!SecondCameraImageOpt.IsSet())
 	{
 		return {};
@@ -191,8 +192,8 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 	{
 		if (Scale.IsSet())
 		{
-			UE::MetaHuman::ScalePointsInPlace(FirstCameraImageCornerPoints, Scale.GetValue());
-			UE::MetaHuman::ScalePointsInPlace(SecondCameraImageCornerPoints, Scale.GetValue());
+			Points::ScalePointsInPlace(FirstCameraImageCornerPoints, Scale.GetValue());
+			Points::ScalePointsInPlace(SecondCameraImageCornerPoints, Scale.GetValue());
 		}
 
 		FDetectedFrame ValidFrame;

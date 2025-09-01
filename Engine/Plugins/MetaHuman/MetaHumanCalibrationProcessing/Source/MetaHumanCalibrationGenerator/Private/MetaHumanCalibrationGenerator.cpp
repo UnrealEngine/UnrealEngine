@@ -196,6 +196,7 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions)
 {
 	using namespace UE::MetaHuman::Private;
+	using namespace UE::MetaHuman::Image;
 	using namespace UE::CaptureManager;
 
 	if (!bInitialized)
@@ -227,7 +228,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
 
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
-	FFrameCameraPaths AllCameraPaths = UE::MetaHuman::FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
+	FFrameCameraPaths AllCameraPaths = FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
 	{
 		return true;
 	});
@@ -239,14 +240,14 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	FFrameCameraPaths SelectedFramePaths;
 	if (!InOptions->SelectedFrames.IsEmpty())
 	{
-		SelectedFramePaths = UE::MetaHuman::FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
+		SelectedFramePaths = FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
 		{
 			return InOptions->SelectedFrames.Contains(InFrameIndex);
 		});
 	}
 	else
 	{
-		SelectedFramePaths = UE::MetaHuman::FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
+		SelectedFramePaths = FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
 		{
 			return (InFrameIndex % InOptions->SampleRate) == 0;
 		});
