@@ -405,7 +405,7 @@ FOutcome FActivity::Transact(FHttpPeer& Peer)
 
 	Transaction->Begin(GetMethod(), GetPath());
 
-	Transaction->AddHeader("Host", GetHost()->GetHostName());
+	Transaction->AddHeader("host", GetHost()->GetHostName());
 
 	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
 	if (!GetHost()->IsPooled())
