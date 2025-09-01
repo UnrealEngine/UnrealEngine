@@ -530,8 +530,8 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 			FEventRef InstallDone;
 			Install(MoveTemp(InstallArgs.GetValue()), [&InstallDone](FOnDemandInstallResult InstallResult)
 			{
-				UE_CLOG(!InstallResult.Status.IsOk(), LogIoStoreOnDemand, Error,
-					TEXT("Failed to install content, reason '%s'"), *InstallResult.Status.ToString());
+				UE_CLOG(!InstallResult.IsOk(), LogIoStoreOnDemand, Error,
+					TEXT("Failed to install content, reason '%s'"), *LexToString(InstallResult.Error.GetValue()));
 				InstallDone->Trigger();
 			});
 			InstallDone->Wait();
@@ -1012,9 +1012,9 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 
 			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Filling install cache with %.2lf MiB of dummy data"), double(FillSize) / 1024.0 / 1024.0);
 
-			FIoStatus	Status = FIoStatus::Ok;
+			FResult		Result = MakeValue();
 			uint64		Seed = 1;
-			while (FillSize >= 0 && Status.IsOk())
+			while (FillSize >= 0 && Result.HasError() == false)
 			{
 				const uint64		ChunkSize = 256 << 10;
 				FIoBuffer			Chunk(ChunkSize);
@@ -1026,17 +1026,17 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				}
 
 				const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView());
-				Status = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+				Result = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
 				Seed++;
 				FillSize -= ChunkSize;
 			}
 
-			if (Status.IsOk())
+			if (Result.HasError() == false)
 			{
-				Status = InstallCache->Flush();
+				Result = InstallCache->Flush();
 			}
 
-			UE_CLOG(!Status.IsOk(), LogIoStoreOnDemand, Warning, TEXT("Failed to fill install cache with dummy data"));
+			UE_CLOG(Result.HasError(), LogIoStoreOnDemand, Warning, TEXT("Failed to fill install cache with dummy data, reason '%s'"), *LexToString(Result.GetError()));
 		}
 	}
 #endif

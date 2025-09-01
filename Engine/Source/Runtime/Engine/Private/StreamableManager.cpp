@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StreamableManager.h"
+#include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Engine/Experimental/StreamableManagerError.h"
 #include "Experimental/IO/IoStatusError.h"
@@ -464,12 +465,12 @@ namespace UE::StreamableManager::Private
 
 			
 			InstallRequest = IoStore->Install(MoveTemp(InstallArgs),
-				[WeakOwningHandle = OwningHandle.ToWeakPtr(), DebugString = OwningHandle->GetDebugName()](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+				[WeakOwningHandle = OwningHandle.ToWeakPtr(), DebugString = OwningHandle->GetDebugName()](UE::IoStore::FOnDemandInstallResult&& OnDemandInstallResult)
 				{
 					TSharedPtr<FStreamableHandle> OwningHandle = WeakOwningHandle.Pin();
 					if (OwningHandle && OwningHandle->DownloadContext)
 					{
-						OwningHandle->DownloadContext->OnInstallComplete(OwningHandle.ToSharedRef(), OnDemandInstallResult);
+						OwningHandle->DownloadContext->OnInstallComplete(OwningHandle.ToSharedRef(), MoveTemp(OnDemandInstallResult));
 					}
 					else
 					{
@@ -487,21 +488,21 @@ namespace UE::StreamableManager::Private
 			);
 		}
 
-		void OnInstallComplete(const TSharedRef<FStreamableHandle>& OwningHandle, const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+		void OnInstallComplete(const TSharedRef<FStreamableHandle>& OwningHandle, UE::IoStore::FOnDemandInstallResult&& OnDemandInstallResult)
 		{
 			// Destroy self at end of scope
 			TUniquePtr<FDownloadContext> Self = MoveTemp(OwningHandle->DownloadContext);
 			OwningHandle->DownloadContext = nullptr;
 
-			if (!OnDemandInstallResult.Status.IsOk())
+			if (!OnDemandInstallResult.IsOk())
 			{
-				if (OwningHandle->WasCanceled() && OnDemandInstallResult.Status.GetErrorCode() == EIoErrorCode::Cancelled)
+				if (OwningHandle->WasCanceled() && UE::UnifiedError::IsCancellationError(OnDemandInstallResult.Error.GetValue()))
 				{
 					CompleteLoad(OwningHandle);
 				}
 				else
 				{
-					CompleteLoad(OwningHandle, UE::UnifiedError::IoStore::ConvertError(OnDemandInstallResult.Status));
+					CompleteLoad(OwningHandle, MoveTemp(OnDemandInstallResult.Error.GetValue()));
 				}
 
 				return;

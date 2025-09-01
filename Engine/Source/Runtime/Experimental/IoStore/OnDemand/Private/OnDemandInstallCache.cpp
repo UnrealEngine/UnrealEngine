@@ -20,6 +20,7 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoChunkEncoding.h"
 #include "Logging/StructuredLog.h"
+#include "IO/OnDemandError.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -55,9 +56,6 @@
 
 namespace UE::IoStore
 {
-///////////////////////////////////////////////////////////////////////////////
-FNamespacedIoStatusBuilderBuilder InstallCacheStatusBuilder(TEXT("IADCache"));
-
 ///////////////////////////////////////////////////////////////////////////////
 namespace CVars
 {
@@ -226,18 +224,20 @@ struct FCas
 	FCas::FLastAccess			GetAndClearDirtyLastAccess();
 
 	// Returns the place holder timestamp to use if a timestamp is not found in the LastAccess table
-	static int64			GetTimestampForMissingLastAccess();
-	static uint32			GetMaxBlockSize()
+	static int64				GetTimestampForMissingLastAccess();
+	static uint32				GetMaxBlockSize()
 	{
 		const uint32 MaxBlockSize = 32 << 20; //TODO: Make configurable	
 		return MaxBlockSize;
 	}
 
-	static uint32			GetMinBlockSize()
+	static uint32				GetMinBlockSize()
 	{
 		const uint32 MinBlockSize = 32 << 19; //TODO: Make configurable	
 		return MinBlockSize;
 	}
+
+	FString						GetRootDirectory() const { return FString(RootDirectory); }
 
 private:
 	FStringView				RootDirectory;
@@ -279,7 +279,7 @@ FIoStatus FCas::Initialize(FStringView Directory, bool bDeleteExisting)
 
 		if (Ifm.DeleteDirectory(Path.ToString(), bRequireExists, bTree) == false)
 		{
-			return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+			return FIoStatusBuilder(EIoErrorCode::DeleteError, FPlatformMisc::GetLastError())
 				<< TEXT("Failed to delete CAS blocks directory '")
 				<< Path.ToString()
 				<< TEXT("'");
@@ -291,15 +291,14 @@ FIoStatus FCas::Initialize(FStringView Directory, bool bDeleteExisting)
 		const bool bTree = true;
 		if (Ifm.MakeDirectory(Path.ToString(), bTree) == false)
 		{
-			FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+			return FIoStatusBuilder(EIoErrorCode::WriteError, FPlatformMisc::GetLastError())
 				<< TEXT("Failed to create directory '")
 				<< Path.ToString()
 				<< TEXT("'");
-			return Status;
 		}
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return FIoStatus::Ok;
 };
 
 FCasLocation FCas::FindChunk(const FIoHash& Hash) const
@@ -368,7 +367,7 @@ FIoStatus FCas::DeleteBlock(FCasBlockId BlockId, TArray<FCasAddr>& OutAddrs)
 
 			if (FPlatformTime::ToMilliseconds(FPlatformTime::Cycles() - StartTimeCycles) > DeleteBlockMaxWaitTimeMs)
 			{
-				return InstallCacheStatusBuilder(EIoErrorCode::Timeout)
+				return FIoStatusBuilder(EIoErrorCode::Timeout)
 					<< TEXT("Timed out waiting for pending read(s) while deleting CAS block"); 
 			}
 
@@ -384,7 +383,7 @@ FIoStatus FCas::DeleteBlock(FCasBlockId BlockId, TArray<FCasAddr>& OutAddrs)
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deleting CAS block '%s'"), *Filename);
 	if (Ipf.DeleteFile(*Filename) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::DeleteError) << TEXT("Failed to delete CAS block");
+		return FIoStatusBuilder(EIoErrorCode::DeleteError, FPlatformMisc::GetLastError()) << TEXT("Failed to delete CAS block");
 	}
 
 	BlockIds.Remove(BlockId);
@@ -399,7 +398,7 @@ FIoStatus FCas::DeleteBlock(FCasBlockId BlockId, TArray<FCasAddr>& OutAddrs)
 		}
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return FIoStatus::Ok;
 }
 
 FString FCas::GetBlockFilename(FCasBlockId BlockId) const
@@ -643,7 +642,7 @@ FIoStatus FCas::Verify(TArray<FCasAddr>& OutAddrs)
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalSize = GetBlockInfo(BlockInfo);
 	uint64				TotalVerifiedBytes = 0;
-	FIoStatus			Status = InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	FIoStatus			Status = FIoStatus::Ok;
 
 	const int64 Now = FDateTime::UtcNow().GetTicks();
 	const int64 TimestampForMissingLastAccess = FCas::GetTimestampForMissingLastAccess();
@@ -699,11 +698,12 @@ FIoStatus FCas::Verify(TArray<FCasAddr>& OutAddrs)
 		}
 
 		const FString Filename = GetBlockFilename(BlockId);
-		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Missing CAS block '%s'"), *Filename);
+		const FString ErrroMessage = FString::Printf(TEXT("Missing CAS block '%s'"), *Filename);
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("%s"), *ErrroMessage);
 
 		LastAccess.Remove(BlockId);
 		BlockIt.RemoveCurrent();
-		Status = InstallCacheStatusBuilder(EIoErrorCode::NotFound);
+		Status = FIoStatus(EIoErrorCode::NotFound, ErrroMessage);
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verified %d CAS blocks of total %.2lf MiB"),
@@ -734,7 +734,7 @@ FIoStatus FCas::Verify(TArray<FCasAddr>& OutAddrs)
 			OutAddrs.Add(It->Key);
 			It.RemoveCurrent();
 
-			Status = InstallCacheStatusBuilder(EIoErrorCode::NotFound);
+			Status = FIoStatus(EIoErrorCode::NotFound);
 		}
 	}
 
@@ -797,7 +797,8 @@ struct FCasJournal
 	{
 		static const inline uint8 MagicSequence[16] = {'C', 'A', 'S', 'J', 'O', 'U', 'R', 'N', 'A', 'L', 'H', 'E', 'A', 'D', 'E', 'R'};
 
-		bool		IsValid() const;
+		bool			IsValid() const;
+		static int64	Size() { return sizeof(FHeader); }
 
 		uint8		Magic[16] = {0};
 		EVersion	Version = EVersion::Invalid;
@@ -809,7 +810,8 @@ struct FCasJournal
 	{
 		static const inline uint8 MagicSequence[16] = {'C', 'A', 'S', 'J', 'O', 'U', 'R', 'N', 'A', 'L', 'F', 'O', 'O', 'T', 'E', 'R'};
 
-		bool IsValid() const;
+		bool			IsValid() const;
+		static int64	Size() { return sizeof(FFooter); }
 
 		uint8 Magic[16] = {0};
 	};
@@ -860,7 +862,8 @@ struct FCasJournal
 			FCriticalError	CriticalError;
 		};
 
-		EType Type() const { return *reinterpret_cast<const EType*>(this); }
+		EType			Type() const { return *reinterpret_cast<const EType*>(this); }
+		static int64	Size() { return sizeof(FEntry); }
 	};
 	static_assert(sizeof(FEntry) == 24);
 
@@ -943,54 +946,54 @@ FIoStatus FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handle
 
 	if (Ipf.FileExists(*JournalFile) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::NotFound);
+		return FIoStatus(EIoErrorCode::NotFound);
 	}
 
 	TUniquePtr<IFileHandle> FileHandle(Ipf.OpenRead(*JournalFile));
 	if (FileHandle.IsValid() == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::FileNotOpen);
+		return FIoStatus(EIoErrorCode::FileOpenFailed, FPlatformMisc::GetLastError());
 	}
 
 	FHeader Header;
-	if ((FileHandle->Read(reinterpret_cast<uint8*>(&Header), sizeof(FHeader)) == false) || (Header.IsValid() == false))
+	if ((FileHandle->Read(reinterpret_cast<uint8*>(&Header), FHeader::Size()) == false) || (Header.IsValid() == false))
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+		return FIoStatusBuilder(EIoErrorCode::ReadError, FPlatformMisc::GetLastError())
 			<< TEXT("Failed to validate journal header '")
 			<< JournalFile
 			<< TEXT("'");
 	}
 
 	const int64 FileSize	= FileHandle->Size();
-	const int64 EntryCount	= (FileSize - sizeof(FHeader) - sizeof(FFooter)) / sizeof(FEntry);
+	const int64 EntryCount	= (FileSize - FHeader::Size() - FFooter::Size()) / FEntry::Size();
 
 	if (EntryCount < 0)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::ReadError);
+		return FIoStatus(EIoErrorCode::ReadError);
 	}
 
 	if (EntryCount == 0)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return FIoStatus::Ok;
 	}
 
-	const int64 FooterPos = FileSize - sizeof(FFooter);
+	const int64 FooterPos = FileSize - FFooter::Size();
 	if (FooterPos < 0)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::CorruptToc)
+		return FIoStatusBuilder(EIoErrorCode::FileCorrupt)
 			<< TEXT("Invalid journal footer");
 	}
 
 	const int64 EntriesPos = FileHandle->Tell();
 	if (FileHandle->Seek(FooterPos) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::ReadError);
+		return FIoStatus(EIoErrorCode::FileSeekFailed, FPlatformMisc::GetLastError());
 	}
 
 	FFooter Footer;
-	if ((FileHandle->Read(reinterpret_cast<uint8*>(&Footer), sizeof(FFooter)) == false) || (Footer.IsValid() == false))
+	if ((FileHandle->Read(reinterpret_cast<uint8*>(&Footer), FFooter::Size()) == false) || (Footer.IsValid() == false))
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+		return FIoStatusBuilder(EIoErrorCode::ReadError, FPlatformMisc::GetLastError())
 			<< TEXT("Failed to validate journal footer '")
 			<< JournalFile
 			<< TEXT("'");
@@ -998,19 +1001,19 @@ FIoStatus FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handle
 
 	if (FileHandle->Seek(EntriesPos) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::ReadError);
+		return FIoStatus(EIoErrorCode::FileSeekFailed, FPlatformMisc::GetLastError());
 	}
 
 	TArray<FEntry> Entries;
 	Entries.SetNumZeroed(IntCastChecked<int32>(EntryCount));
 
-	if (FileHandle->Read(reinterpret_cast<uint8*>(Entries.GetData()), sizeof(FEntry) * EntryCount) == false)
+	if (FileHandle->Read(reinterpret_cast<uint8*>(Entries.GetData()), FEntry::Size() * EntryCount) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::ReadError);
+		return FIoStatus(EIoErrorCode::ReadError, FPlatformMisc::GetLastError());
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Replaying %" INT64_FMT " CAS journal entries of total %.2lf KiB from '%s'"),
-		EntryCount, ToKiB(sizeof(FEntry) * EntryCount), *JournalFile);
+		EntryCount, ToKiB(FEntry::Size() * EntryCount), *JournalFile);
 
 	for (const FEntry& Entry : Entries)
 	{
@@ -1020,13 +1023,13 @@ FIoStatus FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handle
 			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found critical error entry '%s' (%d) in journal '%s'"),
 				GetErrorText(Error.ErrorCode), Error.ErrorCode, *JournalFile);
 
-			return InstallCacheStatusBuilder(EIoErrorCode::ReadError) << GetErrorText(Error.ErrorCode);
+			return FIoStatus(EIoErrorCode::InvalidCode);
 		}
 
 		Handler(Entry);
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return FIoStatus::Ok;
 }
 
 FIoStatus FCasJournal::Create(const FString& JournalFile)
@@ -1037,26 +1040,26 @@ FIoStatus FCasJournal::Create(const FString& JournalFile)
 	TUniquePtr<IFileHandle> FileHandle(Ipf.OpenWrite(*JournalFile));
 	if (FileHandle.IsValid() == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::FileNotOpen);
+		return FIoStatus(EIoErrorCode::FileOpenFailed, FPlatformMisc::GetLastError());
 	}
 
 	FHeader Header;
 	FMemory::Memcpy(&Header.Magic, &FHeader::MagicSequence, sizeof(FHeader::MagicSequence));
 	Header.Version = EVersion::Latest;
 
-	if (FileHandle->Write(reinterpret_cast<uint8*>(&Header), sizeof(FHeader)) == false)
+	if (FileHandle->Write(reinterpret_cast<uint8*>(&Header), FHeader::Size()) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::WriteError, FPlatformMisc::GetLastError());
 	}
 
 	FFooter Footer;
 	FMemory::Memcpy(&Footer.Magic, &FFooter::MagicSequence, sizeof(FFooter::MagicSequence));
-	if (FileHandle->Write(reinterpret_cast<uint8*>(&Footer), sizeof(FFooter)) == false)
+	if (FileHandle->Write(reinterpret_cast<uint8*>(&Footer), FFooter::Size()) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::WriteError, FPlatformMisc::GetLastError());
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return FIoStatus::Ok;
 }
 
 FCasJournal::FTransaction FCasJournal::Begin(FString&& JournalFile)
@@ -1071,44 +1074,54 @@ FIoStatus FCasJournal::Commit(FTransaction&& Transaction)
 {
 	if (Transaction.Entries.IsEmpty())
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return FIoStatus::Ok;
 	}
 
-	IPlatformFile&	Ipf = FPlatformFileManager::Get().GetPlatformFile();
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 
 	// Validate header and footer
 	{
 		TUniquePtr<IFileHandle> FileHandle(Ipf.OpenRead(*Transaction.JournalFile));
-		const int64				FileSize = FileHandle.IsValid() ? FileHandle->Size() : -1;
-
-		if (FileSize < sizeof(FHeader))
+		if (FileHandle.IsValid() == false)
 		{
-			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::ReadError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::FileOpenFailed)
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::FileOpenFailed, 0);
+			return FIoStatusBuilder(EIoErrorCode::FileOpenFailed, LastError)
+				<< TEXT("Failed to validate CAS journal file");
+		}
+
+		const int64 FileSize = FileHandle->Size();
+		if (FileSize < FHeader::Size())
+		{
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::FileCorrupt, 0);
+			return FIoStatusBuilder(EIoErrorCode::FileCorrupt, FPlatformMisc::GetLastError())
 				<< TEXT("Failed to validate CAS journal file");
 		}
 
 		FHeader Header;
-		if ((FileHandle->Read(reinterpret_cast<uint8*>(&Header), sizeof(FHeader)) == false) || (Header.IsValid() == false))
+		if ((FileHandle->Read(reinterpret_cast<uint8*>(&Header), FHeader::Size()) == false) || (Header.IsValid() == false))
 		{
-			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::SignatureError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::ReadError, 0);
+			return FIoStatusBuilder(EIoErrorCode::ReadError, LastError)
 				<< TEXT("Failed to validate CAS journal header");
 		}
 
-		const int64 FooterPos = FileSize - sizeof(FFooter);
+		const int64 FooterPos = FileSize - FFooter::Size();
 		if (FileHandle->Seek(FooterPos) == false)
 		{
-			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::SignatureError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::FileSeekFailed, 0);
+			return FIoStatusBuilder(EIoErrorCode::FileSeekFailed, LastError)
 				<< TEXT("Failed to validate CAS journal footer");
 		}
 
 		FFooter Footer;
-		if ((FileHandle->Read(reinterpret_cast<uint8*>(&Footer), sizeof(FFooter)) == false) || (Footer.IsValid() == false))
+		if ((FileHandle->Read(reinterpret_cast<uint8*>(&Footer), FFooter::Size()) == false) || (Footer.IsValid() == false))
 		{
-			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::SignatureError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::ReadError, 0);
+			return FIoStatusBuilder(EIoErrorCode::ReadError, LastError)
 				<< TEXT("Failed to validate CAS journal footer");
 		}
 	}
@@ -1118,38 +1131,50 @@ FIoStatus FCasJournal::Commit(FTransaction&& Transaction)
 		const bool				bAppend = true;
 		TUniquePtr<IFileHandle> FileHandle(Ipf.OpenWrite(*Transaction.JournalFile, bAppend));
 		const int64				FileSize	= FileHandle.IsValid() ? FileHandle->Size() : -1;
-		const int64				EntriesPos	= FileSize > 0 ? FileSize - sizeof(FFooter) : -1;
+		const int64				EntriesPos	= FileSize > 0 ? FileSize - FFooter::Size() : -1;
 
-		if ((EntriesPos < 0) || (FileHandle->Seek(EntriesPos) == false))
+		if (EntriesPos < 0) 
 		{
-			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::WriteError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::FileOpenFailed)
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::FileOpenFailed, 0);
+			return FIoStatusBuilder(EIoErrorCode::FileOpenFailed, LastError)
 				<< TEXT("Failed to open CAS journal");
 		}
 
-		const int64 TotalEntrySize = Transaction.Entries.Num() * sizeof(FEntry);
+		if (FileHandle->Seek(EntriesPos) == false)
+		{
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::FileSeekFailed, 0);
+			return FIoStatusBuilder(EIoErrorCode::FileSeekFailed, LastError)
+				<< TEXT("Failed to seek to entries in CAS journal");
+		}
+
+		const int64 TotalEntrySize = Transaction.Entries.Num() * FEntry::Size();
 		if (FileHandle->Write(
 			reinterpret_cast<const uint8*>(Transaction.Entries.GetData()),
 			TotalEntrySize) == false)
 		{
+			const uint32 LastError = FPlatformMisc::GetLastError();
 			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::WriteError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+			return FIoStatusBuilder(EIoErrorCode::WriteError, LastError)
 				<< TEXT("Failed to write CAS journal entries");
 		}
 
 		FFooter Footer;
 		FMemory::Memcpy(&Footer.Magic, &FFooter::MagicSequence, sizeof(FFooter::MagicSequence));
-		if (FileHandle->Write(reinterpret_cast<uint8*>(&Footer), sizeof(FFooter)) == false)
+		if (FileHandle->Write(reinterpret_cast<uint8*>(&Footer), FFooter::Size()) == false)
 		{
+			const uint32 LastError = FPlatformMisc::GetLastError();
 			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::WriteError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+			return FIoStatusBuilder(EIoErrorCode::WriteError, LastError)
 				<< TEXT("Failed to write CAS journal footer");
 		}
 
 		if (FileHandle->Flush() == false)
 		{
-			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::WriteError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+			const uint32 LastError = FPlatformMisc::GetLastError();
+			FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::FileFlushFailed, 0);
+			return FIoStatusBuilder(EIoErrorCode::FileFlushFailed, FPlatformMisc::GetLastError())
 				<< TEXT("Failed to flush CAS journal");
 		}
 
@@ -1158,7 +1183,7 @@ FIoStatus FCasJournal::Commit(FTransaction&& Transaction)
 
 		FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode::Ok, TotalEntrySize);
 
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return FIoStatus::Ok;
 	}
 }
 
@@ -1226,7 +1251,8 @@ struct FCasSnapshot
 	{
 		static const inline uint8 MagicSequence[16] = {'+', 'S', 'N', 'A', 'P', 'S', 'H', 'O', 'T', 'H', 'E', 'A', 'D', 'E', 'R', '+'};
 
-		bool		IsValid() const;
+		bool			IsValid() const;
+		static int64	Size() { return sizeof(FHeader); }
 
 		uint8		Magic[16] = {0};
 		EVersion	Version = EVersion::Invalid;
@@ -1238,7 +1264,8 @@ struct FCasSnapshot
 	{
 		static const inline uint8 MagicSequence[16] = {'+', 'S', 'N', 'A', 'P', 'S', 'H', 'O', 'T', 'F', 'O', 'O', 'T', 'E', 'R', '+'};
 
-		bool IsValid() const;
+		static int64	Size() { return sizeof(FFooter); }
+		bool			IsValid() const;
 
 		uint8 Magic[16] = {0};
 	};
@@ -1377,19 +1404,20 @@ TIoStatusOr<int64> FCasSnapshot::Save(const FCasSnapshot& Snapshot, const FStrin
 	TUniquePtr<FArchive> Ar(Ifm.CreateFileWriter(*TmpSnapshotFile));
 	if (Ar.IsValid() == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::FileNotOpen);
+		return FIoStatus(EIoErrorCode::FileOpenFailed, FPlatformMisc::GetLastError());
 	}
 
 	FHeader Header;
 	FMemory::Memcpy(&Header.Magic, &FHeader::MagicSequence, sizeof(FHeader::MagicSequence));
 	Header.Version = EVersion::Latest;
 
-	Ar->Serialize(reinterpret_cast<uint8*>(&Header), sizeof(FHeader));
+	Ar->Serialize(reinterpret_cast<uint8*>(&Header), FHeader::Size());
 	if (Ar->IsError())
 	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*TmpSnapshotFile);
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::WriteError, LastError);
 	}
 
 	FCasSnapshot& NonConst = *const_cast<FCasSnapshot*>(&Snapshot);
@@ -1399,33 +1427,37 @@ TIoStatusOr<int64> FCasSnapshot::Save(const FCasSnapshot& Snapshot, const FStrin
 
 	if (Ar->IsError())
 	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*TmpSnapshotFile);
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::WriteError, LastError);
 	}
 
 	FFooter Footer;
 	FMemory::Memcpy(&Footer.Magic, &FFooter::MagicSequence, sizeof(FFooter::MagicSequence));
-	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), sizeof(FFooter));
+	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), FFooter::Size());
 	if (Ar->IsError())
 	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*TmpSnapshotFile);
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::WriteError, LastError);
 	}
 
 	const int64 FileSize = Ar->TotalSize();
 	if (Ar->Close() == false)
 	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*TmpSnapshotFile);
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::FileCloseFailed, LastError);
 	}
 
 	if (Ifm.Move(*SnapshotFile, *TmpSnapshotFile) == false)
 	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ifm.Delete(*TmpSnapshotFile);
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::FileMoveFailed, LastError);
 	}
 
 	return FileSize; 
@@ -1438,18 +1470,17 @@ TIoStatusOr<FCasSnapshot> FCasSnapshot::Load(const FString& SnapshotFile, int64*
 	TUniquePtr<FArchive> Ar(Ifm.CreateFileReader(*SnapshotFile));
 	if (Ar.IsValid() == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::NotFound);
+		return FIoStatus(EIoErrorCode::NotFound, FPlatformMisc::GetLastError());
 	}
 
 	FHeader Header;
-	Ar->Serialize(reinterpret_cast<uint8*>(&Header), sizeof(FHeader));
+	Ar->Serialize(reinterpret_cast<uint8*>(&Header), FHeader::Size());
 	if (Ar->IsError() || Header.IsValid() == false)
 	{
-		FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+		return FIoStatusBuilder(EIoErrorCode::ReadError, FPlatformMisc::GetLastError())
 			<< TEXT("Failed to validate snapshot header '")
 			<< SnapshotFile 
 			<< TEXT("'");
-		return Status;
 	}
 
 	FCasSnapshot Snapshot;
@@ -1458,14 +1489,13 @@ TIoStatusOr<FCasSnapshot> FCasSnapshot::Load(const FString& SnapshotFile, int64*
 	*Ar << Snapshot.CurrentBlockId;
 
 	FFooter Footer;
-	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), sizeof(FFooter));
+	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), FFooter::Size());
 	if (Ar->IsError() || Footer.IsValid() == false)
 	{
-		FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::ReadError)
+		return FIoStatusBuilder(EIoErrorCode::ReadError, FPlatformMisc::GetLastError())
 			<< TEXT("Failed to validate snapshot footer '")
 			<< SnapshotFile 
 			<< TEXT("'");
-		return Status;
 	}
 
 	if (OutFileSize != nullptr)
@@ -1482,7 +1512,7 @@ TIoStatusOr<int64> FCasSnapshot::TryCreateAndResetJournal(const FString& Snapsho
 	const int64 JournalFileSize = Ifm.FileSize(*JournalFile);
 	if (JournalFileSize < 0)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::NotFound);
+		return FIoStatus(EIoErrorCode::NotFound);
 	}
 
 	// Load the snapshot from the journal
@@ -1518,12 +1548,13 @@ TIoStatusOr<int64> FCasSnapshot::TryCreateAndResetJournal(const FString& Snapsho
 
 	if (Ifm.Move(*JournalFile , *TmpJournalFile) == false)
 	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
 		if (Ifm.Delete(*SnapshotFile) == false)
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to delete CAS snapshot '%s'"), *SnapshotFile); 
 		}
 
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError);
+		return FIoStatus(EIoErrorCode::FileMoveFailed, LastError);
 	}
 
 	return SnapshotSize;
@@ -1667,13 +1698,13 @@ public:
 													TConstArrayView<int32> EntryIndices,
 													FOnDemandContentHandle ContentHandle,
 													TArray<int32>& OutMissing) override;
-	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
-	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) override;
-	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) override;
-	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) override;
-	virtual FIoStatus							Verify() override;
-	virtual FIoStatus							Flush() override;
-	virtual FIoStatus							FlushLastAccess() override;
+	virtual FResult								PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
+	virtual FResult								Purge(TSet<FIoHash>&& ChunksToInstall) override;
+	virtual FResult								PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) override;
+	virtual FResult								DefragAll(const uint64* BytesToFree = nullptr) override;
+	virtual FResult								Verify() override;
+	virtual FResult								Flush() override;
+	virtual FResult								FlushLastAccess() override;
 	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes) override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
@@ -1687,8 +1718,8 @@ private:
 													const TSet<FIoHash>& ChunksToInstall,
 													FCasBlockInfoMap& BlockInfoMap,
 													uint64& OutTotalReferencedBytes) const;
-	FIoStatus									Purge(FCasBlockInfoMap& BlockInfo, uint64 TotalBytesToPurge, uint64& OutTotalPurgedBytes);
-	FIoStatus									Defrag(
+	FResult										Purge(FCasBlockInfoMap& BlockInfo, uint64 TotalBytesToPurge, uint64& OutTotalPurgedBytes);
+	FResult										Defrag(
 													const TArray<FSharedOnDemandContainer>& Containers,
 													const TArray<TBitArray<>>& ChunkEntryIndices,
 													FCasBlockInfoMap& BlockInfo, 
@@ -1696,10 +1727,11 @@ private:
 													uint64* OutTotalFreedBytes = nullptr);
 	bool										Resolve(FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
-	FIoStatus									FlushPendingChunks(FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
-	FIoStatus									FlushPendingChunksImpl(FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
+	FResult										FlushPendingChunks(FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
+	FResult										FlushPendingChunksImpl(FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
+	void										CaptureCacheState(UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext& OutCtx);
 
 	FOnDemandIoStore&			IoStore;
 	FString						CacheDirectory;
@@ -1977,19 +2009,18 @@ TIoStatusOr<uint64> FOnDemandInstallCache::GetSizeForChunk(const FIoChunkId& Chu
 		return ChunkInfo.RawSize();
 	}
 
-	return InstallCacheStatusBuilder(ErrorCode);
+	return FIoStatus(ErrorCode);
 }
 
 TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options)
 {
-	return InstallCacheStatusBuilder(EIoErrorCode::FileOpenFailed);
+	return FIoStatus(EIoErrorCode::FileOpenFailed, TEXT("On-demand install cache does not support memory mapped files."));
 }
 
 const TCHAR* FOnDemandInstallCache::GetName() const
 {
 	return TEXT("OnDemandInstallCache");
 }
-
 
 bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 {
@@ -2193,7 +2224,7 @@ bool FOnDemandInstallCache::TryPinChunks(
 	return true;
 }
 
-FIoStatus FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash)
+FResult FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash)
 {
 	if (PendingChunks.IsValid() == false)
 	{
@@ -2202,18 +2233,18 @@ FIoStatus FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& Chun
 
 	if (PendingChunks->TotalSize > FPendingChunks::MaxPendingBytes)
 	{
-		if (FIoStatus Status = FlushPendingChunks(*PendingChunks); Status.IsOk() == false)
+		if (FResult Result = FlushPendingChunks(*PendingChunks); Result.HasError())
 		{
-			return Status;
+			return Result;
 		}
 		check(PendingChunks->IsEmpty());
 	}
 
 	PendingChunks->Append(MoveTemp(Chunk), ChunkHash);
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return MakeValue();
 }
 
-FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
+FResult FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 {
 	TUniqueLock Lock(PurgeDefragMutex);
 
@@ -2271,7 +2302,7 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 	{
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Skipping cache purge, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedBytes=%.2lf MiB, UncachedSize=%.2lf MiB"),
 			ToMiB(MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes), ToMiB(FragmentedBytes), ToMiB(TotalUncachedBytes));
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return MakeValue();
 	}
 
 	//TODO: Compute fragmentation metric and redownload chunks when this number gets too high
@@ -2281,8 +2312,7 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 
 	const uint64	TotalBytesToPurge	= TotalRequiredBytes - MaxCacheSize;
 	uint64			TotalPurgedBytes	= 0;
-
-	FIoStatus Status = Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
+	FResult			Result				= Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
 
 	if (TotalPurgedBytes > 0)
 	{
@@ -2296,31 +2326,33 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 			ToMiB(NewCachedBytes - MaxCacheSize), 100.0 * (double(NewCachedBytes - MaxCacheSize) / double(MaxCacheSize)));
 
 	uint64 DefragPurgedBytes = 0;
-	if (Status.IsOk() && TotalPurgedBytes < TotalBytesToPurge)
+	if (Result.HasError() == false && TotalPurgedBytes < TotalBytesToPurge)
 	{
 		if (UE::IoStore::CVars::GIoStoreOnDemandEnableDefrag)
 		{
 			// Attempt to defrag
 			const uint64 DefragBytesToPurge = TotalBytesToPurge - TotalPurgedBytes;
-			FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge, &DefragPurgedBytes);
-			if (DefragStatus.IsOk() == false)
-			{
-				Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError)
-					<< FString::Printf(TEXT("Defrag failed (%s)"), *DefragStatus.ToString());
-			}
+			Result = Defrag(Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge, &DefragPurgedBytes);
 		}
 		else
 		{
-			Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError) << TEXT("Failed to purge required size from install cache");
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= FIoStatus(EIoErrorCode::InvalidCode, TEXT("Failed to purge required size from install cache")),
+				.CacheSize		= TotalCachedBytes,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Logical
+			};
+			CaptureCacheState(Ctx);
+			Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCachePurgeError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
 		}
 	}
 
-	FOnDemandInstallCacheStats::OnPurge(Status, MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes + DefragPurgedBytes);
-
-	return Status;
+	FOnDemandInstallCacheStats::OnPurge(Result, MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes + DefragPurgedBytes);
+	return Result;
 }
 
-FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge /*= nullptr*/)
+FResult FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge /*= nullptr*/)
 {
 	TUniqueLock Lock(PurgeDefragMutex);
 
@@ -2345,7 +2377,7 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64
 
 	const uint64	TotalBytesToPurge	= BytesToPurge ? *BytesToPurge : MaxCacheSize;
 	uint64			TotalPurgedBytes	= 0;
-	FIoStatus Status = Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
+	FResult			Result				= Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
 
 	if (TotalPurgedBytes > 0)
 	{
@@ -2364,35 +2396,31 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64
 		{
 			// Attempt to defrag
 			const uint64 DefragBytesToPurge = TotalBytesToPurge - TotalPurgedBytes;
-			FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
-			if (DefragStatus.IsOk() == false)
-			{
-				Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError)
-					<< FString::Printf(TEXT("Defrag failed (%s)"), *DefragStatus.ToString());
-			}
+			Result = Defrag(Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
 		}
 		else
 		{
-			Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError) << TEXT("Failed to purge required size from install cache");
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= FIoStatus(EIoErrorCode::InvalidCode, TEXT("Failed to purge all unreferenced cache block(s)")),
+				.CacheSize		= TotalCachedBytes,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Logical
+			};
+			CaptureCacheState(Ctx);
+			Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCachePurgeError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
 		}
 	}
 	else if (bDefrag)
 	{
-		// Just do Full Defrag
-		FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo);
-		if (DefragStatus.IsOk() == false)
-		{
-			Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError)
-				<< FString::Printf(TEXT("Defrag failed (%s)"), *DefragStatus.ToString());
-		}
+		Result = Defrag(Containers, ChunkEntryIndices, BlockInfo);
 	}
 
-	FOnDemandInstallCacheStats::OnPurge(Status, MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
-
-	return Status;
+	FOnDemandInstallCacheStats::OnPurge(Result, MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
+	return Result;
 }
 
-FIoStatus FOnDemandInstallCache::DefragAll(const uint64* BytesToFree /*= nullptr*/)
+FResult FOnDemandInstallCache::DefragAll(const uint64* BytesToFree /*= nullptr*/)
 {
 	TUniqueLock Lock(PurgeDefragMutex);
 
@@ -2418,7 +2446,7 @@ FIoStatus FOnDemandInstallCache::DefragAll(const uint64* BytesToFree /*= nullptr
 	return Defrag(Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
 }
 
-FIoStatus FOnDemandInstallCache::Verify()
+FResult FOnDemandInstallCache::Verify()
 {
 	struct FChunkLookup
 	{
@@ -2498,7 +2526,7 @@ FIoStatus FOnDemandInstallCache::Verify()
 	if (ChunkCount == 0)
 	{
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verify skipped, install cache is empty"));
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return MakeValue();
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verifying %d installed chunks..."), ChunkCount);
@@ -2594,23 +2622,19 @@ FIoStatus FOnDemandInstallCache::Verify()
 			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("%s"), *Reason);
 		}
 
-		if (CorruptChunkCount > 0)
-		{
-			return InstallCacheStatusBuilder(EIoErrorCode::SignatureError);
-		}
-
-		if (ReadErrorCount > 0)
-		{
-			return InstallCacheStatusBuilder(EIoErrorCode::ReadError);
-		}
-
-		return InstallCacheStatusBuilder(EIoErrorCode::NotFound);
+		return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheVerificationError::MakeError(
+			UE::UnifiedError::IoStoreOnDemand::FVerificationErrorContext
+			{
+				.CorruptChunkCount	= CorruptChunkCount,
+				.MissingChunkCount	= MissingChunkCount,
+				.ReadErrorCount		= ReadErrorCount
+			}));
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Successfully verified %d chunk(s) of total %.2lf MiB"),
 		ChunkCount, ToMiB(TotalVerifiedBytes));
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return MakeValue();
 }
 
 void FOnDemandInstallCache::RegisterConsoleCommands()
@@ -2646,7 +2670,7 @@ FIoStatus FOnDemandInstallCache::Reset()
 
 	if (Ifm.DeleteDirectory(*CacheDirectory, false, bTree) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+		return FIoStatusBuilder(EIoErrorCode::DeleteError, FPlatformMisc::GetLastError())
 			<< TEXT("Failed to delete directory '")
 			<< CacheDirectory
 			<< TEXT("'");
@@ -2654,7 +2678,7 @@ FIoStatus FOnDemandInstallCache::Reset()
 
 	if (Ifm.MakeDirectory(*CacheDirectory, bTree) == false)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
+		return FIoStatusBuilder(EIoErrorCode::WriteError, FPlatformMisc::GetLastError())
 			<< TEXT("Failed to create directory '")
 			<< CacheDirectory
 			<< TEXT("'");
@@ -2672,7 +2696,7 @@ FIoStatus FOnDemandInstallCache::Reset()
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Created CAS journal '%s'"), *JournalFile);
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return FIoStatus::Ok;
 }
 
 FIoStatus FOnDemandInstallCache::InitialVerify()
@@ -2711,22 +2735,29 @@ FIoStatus FOnDemandInstallCache::InitialVerify()
 			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Cache size is greater than disk quota - Purging install cache, MaxCacheSize=%.2lf MiB, TotalSize=%.2lf MiB, TotalBytesToPurge=%.2lf MiB"),
 				ToMiB(MaxCacheSize), ToMiB(CacheSize), ToMiB(TotalBytesToPurge));
 
-			FIoStatus PurgeStatus = Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
-			if (PurgeStatus.IsOk() && TotalPurgedBytes >= TotalBytesToPurge)
+			if (FResult Result = Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes); Result.HasError())
 			{
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Successfully purged %.2lf MiB from install cache"), ToMiB(TotalPurgedBytes));
+				const FString ErrorMessage = FString::Printf(TEXT("Failed to purge %.2lf MiB from install cache reason '%s'"),
+					ToMiB(TotalBytesToPurge), *LexToString(Result.GetError()));
+
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMessage);
+				return FIoStatus(EIoErrorCode::WriteError, ErrorMessage);
 			}
-			else
+
+			if (TotalPurgedBytes < TotalBytesToPurge)
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to purge %.2lf MiB from install cache. Actually purged %.2lf MiB from install cache"),
+				const FString ErrorMessage = FString::Printf(TEXT("Failed to purge %.2lf MiB from install cache. Actually purged %.2lf MiB from install cache"),
 					ToMiB(TotalBytesToPurge), ToMiB(TotalPurgedBytes));
 
-				return InstallCacheStatusBuilder(EIoErrorCode::WriteError) << FString::Printf(TEXT("Failed to purge overbudget cache (%s)"), *PurgeStatus.ToString());
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMessage);
+				return FIoStatus(EIoErrorCode::WriteError, ErrorMessage);
 			}
+
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Successfully purged %.2lf MiB from install cache"), ToMiB(TotalPurgedBytes));
 		}
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return FIoStatus::Ok;
 }
 
 uint64 FOnDemandInstallCache::AddReferencesToBlocks(
@@ -2780,7 +2811,7 @@ uint64 FOnDemandInstallCache::AddReferencesToBlocks(
 
 				if (bIsReferenced)
 				{
-					UE_LOGFMT(LogIoStoreOnDemand, Error, "Installing a chunk but its already cached! ChunkId={ChunkId}, Container={Container}", 
+					UE_LOGFMT(LogIoStoreOnDemand, Error, "Installing a chunk but its already cached! ChunkId={ChunkId}, Container={Container}",
 						LexToString(Container->ChunkIds[EntryIndex]), Container->Name);
 					ensure(false);
 				}
@@ -2798,7 +2829,7 @@ uint64 FOnDemandInstallCache::AddReferencesToBlocks(
 	return TotalUncachedBytes;
 }
 
-FIoStatus FOnDemandInstallCache::Purge(FCasBlockInfoMap& BlockInfo, const uint64 TotalBytesToPurge, uint64& OutTotalPurgedBytes)
+FResult FOnDemandInstallCache::Purge(FCasBlockInfoMap& BlockInfo, const uint64 TotalBytesToPurge, uint64& OutTotalPurgedBytes)
 {
 	BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
 	{
@@ -2821,7 +2852,14 @@ FIoStatus FOnDemandInstallCache::Purge(FCasBlockInfoMap& BlockInfo, const uint64
 
 		if (FIoStatus Status = Cas.DeleteBlock(BlockId, RemovedChunks); !Status.IsOk())
 		{
-			return Status;
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= Status,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+			};
+			CaptureCacheState(Ctx);
+			return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCachePurgeError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
 		}
 
 		FOnDemandInstallCacheStats::OnBlockDeleted(Info.LastAccess, false /*FromDefrag*/);
@@ -2842,7 +2880,14 @@ FIoStatus FOnDemandInstallCache::Purge(FCasBlockInfoMap& BlockInfo, const uint64
 
 		if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); !Status.IsOk())
 		{
-			return Status;
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= Status,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Journal
+			};
+			CaptureCacheState(Ctx);
+			return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCachePurgeError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
 		}
 		
 		if (OutTotalPurgedBytes >= TotalBytesToPurge)
@@ -2851,10 +2896,10 @@ FIoStatus FOnDemandInstallCache::Purge(FCasBlockInfoMap& BlockInfo, const uint64
 		}
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return MakeValue();
 }
 
-FIoStatus FOnDemandInstallCache::Defrag(
+FResult FOnDemandInstallCache::Defrag(
 	const TArray<FSharedOnDemandContainer>& Containers,
 	const TArray<TBitArray<>>& ChunkEntryIndices,
 	FCasBlockInfoMap& BlockInfo, 
@@ -2863,7 +2908,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 {
 	if (TotalBytesToFree && *TotalBytesToFree == 0)
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return MakeValue();
 	}
 
 	const uint64 TotalCachedBytes = Algo::TransformAccumulate(BlockInfo,
@@ -2877,8 +2922,16 @@ FIoStatus FOnDemandInstallCache::Defrag(
 			ToMiB(MaxCacheSize));
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMsg);
 
-		FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError) << ErrorMsg;
-		FOnDemandInstallCacheStats::OnDefrag(Status, 0);
+		UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+		{
+			.Error			= FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMsg),
+			.CacheSize		= TotalCachedBytes,
+			.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Logical
+		};
+		CaptureCacheState(Ctx);
+		FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+			MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+		FOnDemandInstallCacheStats::OnDefrag(Result, 0);
 
 		// Append a critical error entry to clear the cache at next startup
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
@@ -2889,14 +2942,15 @@ FIoStatus FOnDemandInstallCache::Defrag(
 				*JournalStatus.ToString());
 		}
 
-		return Status;
+		return Result;
 	}
 
 	struct FDefragBlockReferencedChunk
 	{
-		uint32 BlockOffset = 0;
-		uint32 DiskSize = 0;
-		FIoHash Hash;
+		FIoHash		Hash;
+		FIoChunkId	ChunkId; 
+		uint32		BlockOffset = 0;
+		uint32		DiskSize = 0;
 	};
 
 	struct FDefragBlock
@@ -2963,9 +3017,16 @@ FIoStatus FOnDemandInstallCache::Defrag(
 
 		if (!bPossibleToFreeBytes)
 		{
-			FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::WriteError) << TEXT("Defrag cannot free requested storage space");
-			FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-			return Status;
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.CacheSize		= TotalCachedBytes,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Logical
+			};
+			CaptureCacheState(Ctx);
+			FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+			FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+			return Result;
 		}
 	}
 	else
@@ -3002,7 +3063,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 		{
 			// Already defragged
 			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Cache not fragmented."));
-			return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+			return MakeValue();
 		}
 	}
 
@@ -3033,12 +3094,12 @@ FIoStatus FOnDemandInstallCache::Defrag(
 				if (FDefragBlock* DefragBlock = Algo::FindBy(BlocksToDefrag, Loc.BlockId, &FDefragBlock::BlockId))
 				{
 					DefragBlock->ReferencedChunks.Add(FDefragBlockReferencedChunk
-						{
-							.BlockOffset = Loc.BlockOffset,
-							.DiskSize = Entry.GetDiskSize(),
-							.Hash = Entry.Hash,
-						});
-
+					{
+						.Hash = Entry.Hash,
+						.ChunkId = Container->ChunkIds[EntryIndex],
+						.BlockOffset = Loc.BlockOffset,
+						.DiskSize = Entry.GetDiskSize(),
+					});
 					TotalRefBytes += Entry.GetDiskSize();
 				}
 			}
@@ -3062,9 +3123,17 @@ FIoStatus FOnDemandInstallCache::Defrag(
 			{
 				const FString ErrorMsg = FileOpenResult.GetError().GetMessage();
 				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Defrag failed to open CAS block for reading, reason '%s'"), *ErrorMsg);
-				FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::FileOpenFailed) << ErrorMsg;
-				FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-				return Status;
+				UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+				{
+					.Error			= FIoStatus(EIoErrorCode::FileNotOpen, FPlatformMisc::GetLastError(), ErrorMsg),
+					.CacheSize		= TotalCachedBytes,
+					.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+				};
+				CaptureCacheState(Ctx);
+				FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+					MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+				FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+				return Result;
 			}
 
 			FSharedFileHandle FileHandle = FileOpenResult.StealValue();
@@ -3073,22 +3142,50 @@ FIoStatus FOnDemandInstallCache::Defrag(
 
 			for (const FDefragBlockReferencedChunk& ReffedChunk : DefragBlock.ReferencedChunks)
 			{
-				FileHandle->Seek(ReffedChunk.BlockOffset);
+				FIoBuffer		Buffer(ReffedChunk.DiskSize);
+				FIoStatus		ChunkStatus = FIoStatus::Invalid;
 
-				FIoBuffer Buffer(ReffedChunk.DiskSize);
-				const bool bOk = FileHandle->Read(Buffer.GetData(), Buffer.GetSize());
-				if (!bOk)
+				for (int32 Attempt = 0, MaxAttempts = 3; Attempt < MaxAttempts; ++Attempt)
 				{
-					FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::ReadError);
-					FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-					return Status;
+					if (FileHandle->Seek(ReffedChunk.BlockOffset) == false)
+					{
+						ChunkStatus = FIoStatusBuilder(EIoErrorCode::FileSeekFailed, FPlatformMisc::GetLastError())
+							<< FString::Printf(TEXT("Failed to seek to offset %d in cache block %d"),
+								ReffedChunk.BlockOffset, DefragBlock.BlockId.Id);
+						continue;
+					}
+					if (FileHandle->Read(Buffer.GetData(), Buffer.GetSize()) == false)
+					{
+						ChunkStatus = FIoStatusBuilder(EIoErrorCode::ReadError, FPlatformMisc::GetLastError())
+							<< FString::Printf(TEXT("Failed to read %ull bytes at offset %d in cache block %d"),
+								Buffer.GetSize(), ReffedChunk.BlockOffset, DefragBlock.BlockId.Id);
+						continue;
+					}
+
+					ChunkStatus = FIoStatus::Ok;
+					break;
+				}
+
+				if (ChunkStatus.IsOk() == false)
+				{
+					UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+					{
+						.Error			= ChunkStatus,
+						.CacheSize		= TotalCachedBytes,
+						.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+					};
+					CaptureCacheState(Ctx);
+					FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+						MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+					FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+					return Result;
 				}
 
 				const FIoHash ChunkHash = FIoHash::HashBuffer(Buffer.GetView());
 				if (ChunkHash != ReffedChunk.Hash)
 				{
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Found chunk with invalid hash while defragging block, BlockId=%u, BlockOffset=%u"),
-						DefragBlock.BlockId.Id, ReffedChunk.BlockOffset);
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Found chunk with invalid hash while defragging block, ChunkId='%s', BlockId=%u, BlockOffset=%u"),
+						*LexToString(ReffedChunk.ChunkId), DefragBlock.BlockId.Id, ReffedChunk.BlockOffset);
 
 					// Append a critical error entry to clear the cache at next startup
 					FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
@@ -3099,23 +3196,29 @@ FIoStatus FOnDemandInstallCache::Defrag(
 							*Status.ToString());
 					}
 
-					if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Status.IsOk() == false)
+					if (FResult Result = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
-						FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-						return Status;
+						FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+						return Result;
 					}
 	
-					FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::SignatureError);
-					FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-					return Status;
+					FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+						UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
+						{
+							.ChunkId		= ReffedChunk.ChunkId,
+							.ExpectedHash	= ReffedChunk.Hash,
+							.ActualHash		= ChunkHash
+						}));
+					FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+					return Result;
 				}
 
 				if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
 				{
-					if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Status.IsOk() == false)
+					if (FResult Result = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
-						FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-						return Status;
+						FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+						return Result;
 					}
 					check(DefragPendingChunks.IsEmpty());
 				}
@@ -3125,10 +3228,10 @@ FIoStatus FOnDemandInstallCache::Defrag(
 
 			FileHandle.Reset();
 
-			if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Status.IsOk() == false)
+			if (FResult Result = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Result.HasError()) 
 			{
-				FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-				return Status;
+				FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+				return Result;
 			}
 			check(DefragPendingChunks.IsEmpty());
 		}
@@ -3140,8 +3243,18 @@ FIoStatus FOnDemandInstallCache::Defrag(
 		TArray<FCasAddr> DeletedChunkAddresses;
 		if (FIoStatus Status = Cas.DeleteBlock(DefragBlock.BlockId, DeletedChunkAddresses); !Status.IsOk())
 		{
-			FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-			return Status;
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= Status,
+				.CacheSize		= TotalCachedBytes,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+			};
+			CaptureCacheState(Ctx);
+			FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+			FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+
+			return Result;
 		}
 
 		FOnDemandInstallCacheStats::OnBlockDeleted(DefragBlock.LastAccess, true /*FromDefrag*/);
@@ -3154,25 +3267,34 @@ FIoStatus FOnDemandInstallCache::Defrag(
 
 		if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); !Status.IsOk())
 		{
-			FOnDemandInstallCacheStats::OnDefrag(Status, 0);
-			return Status;
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= Status,
+				.CacheSize		= TotalCachedBytes,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Journal
+			};
+			CaptureCacheState(Ctx);
+			FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheDefragError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+			FOnDemandInstallCacheStats::OnDefrag(Result, 0);
+
+			return Result;
 		}
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), FragmentedBytes, TotalBlockSize, BlocksToDefrag.Num());
-
-	FIoStatus Status = InstallCacheStatusBuilder(EIoErrorCode::Ok);
-	FOnDemandInstallCacheStats::OnDefrag(Status, FragmentedBytes);
 
 	if (OutTotalFreedBytes)
 	{
 		*OutTotalFreedBytes = FragmentedBytes;
 	}
 
-	return Status;
+	FResult Result = MakeValue();
+	FOnDemandInstallCacheStats::OnDefrag(Result, FragmentedBytes);
+	return Result;
 }
 
-FIoStatus FOnDemandInstallCache::Flush()
+FResult FOnDemandInstallCache::Flush()
 {
 	if (PendingChunks.IsValid())
 	{
@@ -3181,16 +3303,16 @@ FIoStatus FOnDemandInstallCache::Flush()
 	}
 
 	Cas.Compact();
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return MakeValue();
 }
 
-FIoStatus FOnDemandInstallCache::FlushLastAccess()
+FResult FOnDemandInstallCache::FlushLastAccess()
 {
 	const FCas::FLastAccess DirtyLastAccess = Cas.GetAndClearDirtyLastAccess();
 
 	if (DirtyLastAccess.IsEmpty())
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return MakeValue();
 	}
 
 	const FString JournalFile = GetJournalFilename();
@@ -3202,10 +3324,17 @@ FIoStatus FOnDemandInstallCache::FlushLastAccess()
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to update CAS journal '%s' with block timestamp(s), reason '%s'"),
 			*JournalFile, *Status.ToString());
 
-		return Status;
+		UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+		{
+			.Error			= Status,
+			.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Journal
+		};
+		CaptureCacheState(Ctx);
+		return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheFlushLastAccessError::MakeError(
+			MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return MakeValue();
 }
 
 void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes)
@@ -3283,15 +3412,15 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 	};
 }
 
-FIoStatus FOnDemandInstallCache::FlushPendingChunks(FPendingChunks& Chunks, int64 UtcAccessTicks)
+FResult FOnDemandInstallCache::FlushPendingChunks(FPendingChunks& Chunks, int64 UtcAccessTicks)
 {
 	if (Chunks.IsEmpty())
 	{
-		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+		return MakeValue();
 	}
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-	UE::Tasks::TTask<FIoStatus> Task = ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &Chunks, UtcAccessTicks]
+	UE::Tasks::TTask<FResult> Task = ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &Chunks, UtcAccessTicks]
 	{
 		return FlushPendingChunksImpl(Chunks, UtcAccessTicks);
 	}, UE::Tasks::ETaskPriority::BackgroundHigh);
@@ -3305,7 +3434,7 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunks(FPendingChunks& Chunks, int6
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 }
 
-FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, int64 UtcAccessTicks)
+FResult FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, int64 UtcAccessTicks)
 {
 	ON_SCOPE_EXIT { Chunks.Reset(); };
 
@@ -3334,8 +3463,16 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 		TUniquePtr<IFileHandle>	CasFileHandle = Cas.OpenWrite(CurrentBlockId, bAppendToBlock);
 		if (CasFileHandle.IsValid() == false)
 		{
-			FOnDemandInstallCacheStats::OnFlush(EIoErrorCode::WriteError, 0);
-			return InstallCacheStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open cache block file");
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= FIoStatus(EIoErrorCode::FileOpenFailed, FPlatformMisc::GetLastError()),
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+			};
+			CaptureCacheState(Ctx);
+			FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheFlushError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+			FOnDemandInstallCacheStats::OnFlush(Result, 0);
+			return Result;
 		}
 
 		const int64 CasBlockOffset = CasFileHandle->Tell();
@@ -3367,8 +3504,16 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 
 			if (CasFileHandle->Write(Ar.GetData(), Ar.Tell()) == false)
 			{
-				return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
-					<< TEXT("Failed to serialize chunks to cache block");
+				UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+				{
+					.Error			= FIoStatus(EIoErrorCode::WriteError, FPlatformMisc::GetLastError()),
+					.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+				};
+				CaptureCacheState(Ctx);
+				FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheFlushError::MakeError(
+					MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+				FOnDemandInstallCacheStats::OnFlush(Result, 0);
+				return Result;
 			}
 
 			constexpr const bool bDirty = false;
@@ -3388,12 +3533,19 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 
 			if (CasFileHandle->Flush() == false)
 			{
-				FOnDemandInstallCacheStats::OnFlush(EIoErrorCode::WriteError, Ar.Tell());
-				return InstallCacheStatusBuilder(EIoErrorCode::WriteError)
-					<< TEXT("Failed to flush cache block to disk");
+				UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+				{
+					.Error			= FIoStatus(EIoErrorCode::FileFlushFailed, FPlatformMisc::GetLastError()),
+					.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Cas
+				};
+				CaptureCacheState(Ctx);
+				FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheFlushError::MakeError(
+					MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+				FOnDemandInstallCacheStats::OnFlush(Result, Ar.Tell());
+				return Result;
 			}
 
-			FOnDemandInstallCacheStats::OnFlush(EIoErrorCode::Ok, Ar.Tell());
+			FOnDemandInstallCacheStats::OnFlush(MakeValue(), Ar.Tell());
 
 			check(ChunkHashes.Num() == Offsets.Num());
 			check(CurrentBlockId.IsValid());
@@ -3416,7 +3568,16 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 
 		if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); Status.IsOk() == false)
 		{
-			return Status;
+			UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx
+			{
+				.Error			= Status,
+				.ErrorCategory	= UE::UnifiedError::IoStoreOnDemand::EErrorCategory::Journal
+			};
+			CaptureCacheState(Ctx);
+			FResult Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCacheFlushError::MakeError(
+				MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+			FOnDemandInstallCacheStats::OnFlush(Result, Ar.Tell());
+			return Result;
 		}
 
 		if (ChunkIdx < Chunks.Chunks.Num())
@@ -3425,7 +3586,7 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 		}
 	}
 
-	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	return MakeValue();
 }
 
 void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status)
@@ -3477,6 +3638,13 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 	}
 
 	BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+}
+
+void FOnDemandInstallCache::CaptureCacheState(UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext& OutCtx)
+{
+	const FString CachRootDirectory = Cas.GetRootDirectory();
+	OutCtx.bDiskQuerySucceeded		= FPlatformMisc::GetDiskTotalAndFreeSpace(CachRootDirectory, OutCtx.DiskTotalBytes, OutCtx.DiskFreeBytes);
+	OutCtx.MaxCacheSize				= MaxCacheSize;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
