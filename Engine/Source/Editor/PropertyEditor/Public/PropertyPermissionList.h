@@ -116,7 +116,7 @@ public:
 	/** Check whether a property exists on the DenyList for a specific Struct - this will return false if the property is DenyListed on a parent Struct */
 	UE_API bool IsSpecificPropertyDenyListed(const UStruct* ObjectStruct, FName PropertyName) const;
 
-	/** Gets a read-only copy of the original, un-flattened PermissionList. */
+	/** Gets a read-only reference to the original, un-flattened PermissionList. */
 	const TMap<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry>& GetRawPermissionList() const { return RawPropertyPermissionList; }
 
 	/** Clear CachedPropertyPermissionList to cause the PermissionListed property list to be regenerated next time it's queried */
@@ -156,8 +156,8 @@ private:
 	mutable TMap<TWeakObjectPtr<const UStruct>, FPropertyPermissionListEntry> CachedPropertyPermissionList;
 
 	/** Get or create the cached PermissionList for a specific UStruct */
-	UE_API const FNamePermissionList& GetCachedPermissionListForStruct(const UStruct* Struct) const;
-	UE_API const FNamePermissionList& GetCachedPermissionListForStructHelper(const UStruct* Struct, bool& bInOutShouldAllowListAllProperties) const;
+	const FNamePermissionList& GetCachedPermissionListForStruct(const UStruct* Struct) const;
+	const FPropertyPermissionListEntry& GetCachedPermissionListEntryForStructHelper(const UStruct* Struct) const;
 };
 
 class FPropertyEditorPermissionList : public FPropertyPermissionList
