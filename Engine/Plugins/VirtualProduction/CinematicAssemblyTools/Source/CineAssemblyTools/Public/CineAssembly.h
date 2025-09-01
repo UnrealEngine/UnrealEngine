@@ -29,6 +29,9 @@ public:
 	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface
 
+	/** Given a ULevelSequence as a template, initialize this assembly from it. */
+	CINEASSEMBLYTOOLS_API void InitializeFromTemplate(ULevelSequence* Template);
+
 	//~ Begin UObject Interface
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	virtual void PostInitProperties() override;

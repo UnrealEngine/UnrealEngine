@@ -6,6 +6,7 @@
 
 #include "CineAssemblySchema.h"
 #include "Input/DragAndDrop.h"
+#include "PropertyCustomizationHelpers.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -20,12 +21,25 @@ enum class ESchemaConfigMode : uint8
 	Edit
 };
 
+/** Schema asset parameters describing a configured asset for the schema. */
+struct FSchemaAssetParameters
+{
+	/** Name of the asset. */
+	FString Name;
+
+	/** Template object to use to create the asset. */
+	FSoftObjectPath Template;
+};
+
 /** Row widget for the asset list view */
-class SSchemaAssetTableRow : public STableRow<TSharedPtr<FString>>
+class SSchemaAssetTableRow : public STableRow<TSharedPtr<FSchemaAssetParameters>>
 {
 public:
 	/** Editable text widget stored in this row to easily trigger edit mode */
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
+
+	/** Object entry box for picking possible Template sequences, and stored in this row to easily trigger edit mode. */
+	TSharedPtr<SObjectPropertyEntryBox> TemplateObjectEntry;
 };
 
 /** An entry in the content folder tree view with knowledge of its path, children, and parent */
@@ -53,8 +67,14 @@ struct FSchemaTreeItem
 	/** The children of this item in the tree that are Folder types */
 	TArray<TSharedPtr<FSchemaTreeItem>> ChildFolders;
 
+	/** Asset Template soft path when this item represents an asset. */
+	FSoftObjectPath AssetTemplate;
+
 	/** The text widget that displays this item's name and supports renaming */
 	TSharedPtr<SInlineEditableTextBlock> NameWidget;
+
+	/** Object entry box for picking possible Template sequences and supports changing the template. */
+	TSharedPtr<SObjectPropertyEntryBox> TemplateObjectEntry;
 };
 
 /** Drag and Drop operation to handle dragging schema assets and folders  */
@@ -68,7 +88,7 @@ public:
 
 	FSchemaAssetDragDrop() = default;
 
-	static TSharedRef<FSchemaAssetDragDrop> New(const FString& InName);
+	static TSharedRef<FSchemaAssetDragDrop> New(const FSchemaAssetParameters& InParameters);
 
 	// Begin FDragDropOperation overrides
 	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
@@ -81,6 +101,9 @@ public:
 
 	/** The name of the item being displayed, used by the decorator and to name the new tree item that will get made when dropped */
 	FString ItemName;
+
+	/** Template object path. */
+	FSoftObjectPath Template;
 
 	/** Callback to handle the case where an item is dropped somewhere not on the tree view */
 	FOnDropNotHanlded OnDropNotHandled;
@@ -164,7 +187,7 @@ private:
 	FReply OnAddFolderClicked();
 
 	/** Generates a row in the asset list view */
-	TSharedRef<ITableRow> OnGenerateAssetRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> OnGenerateAssetRow(TSharedPtr<FSchemaAssetParameters> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Callback when the asset list view rebuilds itself, used to make the textbox in the most recently added row editable */
 	void OnAssetListRebuilt();
@@ -200,7 +223,7 @@ private:
 	void GetFolderListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& FolderList) const;
 
 	/** Recursively get the path of every asset item in the tree view */
-	void GetAssetListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& AssetPathList) const;
+	void GetAssetListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& AssetPathList, TMap<FString, FSoftObjectPath>& Templates) const;
 
 	/** Returns the tree item whose path matches the input path */
 	TSharedPtr<FSchemaTreeItem> FindItemAtPathRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, const FString& Path) const;
@@ -209,10 +232,13 @@ private:
 	void SetChildrenPathRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, const FString& NewPath);
 
 	/** Finds the row for the input item and puts its textblock into edit mode */
-	void EnterEditMode(TSharedPtr<FString> ItemToRename);
+	void EnterEditMode(TSharedPtr<FSchemaAssetParameters> ItemToRename);
 
 	/** Renames the tree item, and updates the paths of all of its children */
 	void OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<FSchemaTreeItem> TreeItem);
+
+	/** Updates the Template object of the given tree item. */
+	void OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<FSchemaTreeItem> TreeItem);
 
 	/** Callback when one of the properties of the schema being configured changes */
 	void OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -224,7 +250,7 @@ private:
 	bool ValidateFolderName(const FText& InText, FText& OutErrorMessage, TSharedPtr<FSchemaTreeItem> TreeItem) const;
 
 	/** Remove the input item from the asset list */
-	void DeleteAssetItem(TSharedPtr<FString> InItem);
+	void DeleteAssetItem(TSharedPtr<FSchemaAssetParameters> InItem);
 
 	/** Remove the input item and its children from the tree view */
 	void DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeItem);
@@ -271,10 +297,10 @@ private:
 	FString CreateAssetPath;
 
 	/** List items sources for the asset list view */
-	TArray<TSharedPtr<FString>> AssetListItems;
+	TArray<TSharedPtr<FSchemaAssetParameters>> AssetListItems;
 
 	/** List view of assets that will be associate with the schema */
-	TSharedPtr<SListView<TSharedPtr<FString>>> AssetListView;
+	TSharedPtr<SListView<TSharedPtr<FSchemaAssetParameters>>> AssetListView;
 
 	/** Items source for the tree view */
 	TArray<TSharedPtr<FSchemaTreeItem>> TreeItems;
