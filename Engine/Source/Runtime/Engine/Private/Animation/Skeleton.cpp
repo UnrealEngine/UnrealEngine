@@ -752,13 +752,6 @@ void USkeleton::ClearCacheData()
 		UE::TWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
 		SkinnedAssetLinkupCache.Empty();
 	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FScopeLock ScopeLock(&LinkupCacheLock);
-	LinkupCache.Empty();
-	SkelMesh2LinkupCache.Empty();
-	SkinnedAsset2LinkupCache.Empty();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const FSkeletonToMeshLinkup& USkeleton::FindOrAddMeshLinkupData(const USkinnedAsset* InSkinnedAsset)
@@ -796,80 +789,12 @@ const FSkeletonToMeshLinkup& USkeleton::AddMeshLinkupData(const USkinnedAsset* I
 	}
 }
 
-int32 USkeleton::GetMeshLinkupIndex(const USkinnedAsset* InSkinnedAsset)
-{
-	int32* IndexPtr = nullptr;
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FScopeLock ScopeLock(&LinkupCacheLock);
-		IndexPtr = SkinnedAsset2LinkupCache.Find(MakeWeakObjectPtr(const_cast<USkinnedAsset*>(InSkinnedAsset)));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	int32 LinkupIndex = INDEX_NONE;
-
-	if ( IndexPtr == NULL )
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		LinkupIndex = BuildLinkup(InSkinnedAsset);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	else
-	{
-		LinkupIndex = *IndexPtr;
-	}
-
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FScopeLock ScopeLock(&LinkupCacheLock);
-		// make sure it's not out of range
-		check(LinkupIndex < LinkupCache.Num());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	return LinkupIndex;
-}
-
 void USkeleton::RemoveLinkup(const USkinnedAsset* InSkinnedAsset)
 {
 	{
 		UE::TWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
 		SkinnedAssetLinkupCache.Remove(InSkinnedAsset);
 	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FScopeLock ScopeLock(&LinkupCacheLock);
-	if (const USkeletalMesh* const InSkelMesh = Cast<const USkeletalMesh>(InSkinnedAsset))
-	{
-		SkelMesh2LinkupCache.Remove(MakeWeakObjectPtr(const_cast<USkeletalMesh*>(InSkelMesh)));
-	}
-	SkinnedAsset2LinkupCache.Remove(MakeWeakObjectPtr(const_cast<USkinnedAsset*>(InSkinnedAsset)));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-int32 USkeleton::BuildLinkup(const USkinnedAsset* InSkinnedAsset)
-{
-	// @todoanim : need to refresh NULL SkeletalMeshes from Cache
-	// since now they're autoweak pointer, they will go away if not used
-	// so whenever map transition happens, this links will need to clear up
-	FSkeletonToMeshLinkup NewMeshLinkup;
-
-	BuildLinkupData(InSkinnedAsset, NewMeshLinkup);
-
-	int32 NewIndex = INDEX_NONE;
-	//LinkupCache lock scope
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FScopeLock ScopeLock(&LinkupCacheLock);
-		NewIndex = LinkupCache.Add(NewMeshLinkup);
-		check(NewIndex != INDEX_NONE);
-			if (const USkeletalMesh* const InSkelMesh = Cast<const USkeletalMesh>(InSkinnedAsset))
-			{
-				SkelMesh2LinkupCache.Add(MakeWeakObjectPtr(const_cast<USkeletalMesh*>(InSkelMesh)), NewIndex);
-			}
-		SkinnedAsset2LinkupCache.Add(MakeWeakObjectPtr(const_cast<USkinnedAsset*>(InSkinnedAsset)), NewIndex);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	return NewIndex;
 }
 
 void USkeleton::BuildLinkupData(const USkinnedAsset* InSkinnedAsset, FSkeletonToMeshLinkup& NewMeshLinkup)
