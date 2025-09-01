@@ -185,6 +185,15 @@ void USphericalLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& 
 {
 	FIntPoint DistortionMapResolution = OutDistortionMap->Desc.Extent;
 
+	// Early out if the distortion map has zero dimensions.
+	if (DistortionMapResolution.X <= 0 || DistortionMapResolution.Y <= 0)
+	{
+		UE_LOG(LogCameraCalibrationCore, Warning, 
+			TEXT("SphericalLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)"), 
+			DistortionMapResolution.X, DistortionMapResolution.Y);
+		return;
+	}
+
 	FSphericalDistortionCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FSphericalDistortionCS::FParameters>();
 	
 	ShaderParams->OutDistortionMap = GraphBuilder.CreateUAV(OutDistortionMap);

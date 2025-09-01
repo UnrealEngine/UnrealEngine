@@ -247,6 +247,15 @@ void UAnamorphicLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder&
 {
 	FIntPoint DistortionMapResolution = OutDistortionMap->Desc.Extent;
 
+	// Early out if the distortion map has zero dimensions.
+	if (DistortionMapResolution.X <= 0 || DistortionMapResolution.Y <= 0)
+	{
+		UE_LOG(LogCameraCalibrationCore, Warning, 
+			TEXT("AnamorphicLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)"), 
+			DistortionMapResolution.X, DistortionMapResolution.Y);
+		return;
+	}
+
 	FAnamorphicDistortionCS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FAnamorphicDistortionCS::FParameters>();
 	
 	ShaderParams->OutDistortionMap = GraphBuilder.CreateUAV(OutDistortionMap);
