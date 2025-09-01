@@ -504,6 +504,9 @@ void FRayTracingShaderBindingTable::FreeStaticRange(const FRayTracingSBTAllocati
 		
 			MarkSet(RefAllocation->Allocation, false);
 
+			// TODO: pool static allocations as well?
+			delete RefAllocation->Allocation;
+
 			TrackedAllocationMap.Remove(Key);
 		}
 	}
@@ -577,10 +580,14 @@ void FRayTracingShaderBindingTable::FlushAllocationsToClear(FRHICommandList& RHI
 	uint32 LocalBindingIndex = 0;
 	for (TConstSetBitIterator<> It(PersistentRecordsToClear); It; ++It)
 	{
-		FRayTracingLocalShaderBindings& RecordBindingToClear = LocalBindings[LocalBindingIndex++];
-		RecordBindingToClear = FRayTracingLocalShaderBindings();
-		RecordBindingToClear.RecordIndex = It.GetIndex();
-		RecordBindingToClear.BindingType = ERayTracingLocalShaderBindingType::Clear;
+		uint32 RecordIndexToClear = It.GetIndex();
+		if (RecordIndexToClear < MaxNumValidRecords)
+		{
+			FRayTracingLocalShaderBindings& RecordBindingToClear = LocalBindings[LocalBindingIndex++];
+			RecordBindingToClear = FRayTracingLocalShaderBindings();
+			RecordBindingToClear.RecordIndex = RecordIndexToClear;
+			RecordBindingToClear.BindingType = ERayTracingLocalShaderBindingType::Clear;
+		}
 	}
 
 	const bool bCopyDataToInlineStorage = false; // Storage is already allocated from RHICmdList, no extra copy necessary
