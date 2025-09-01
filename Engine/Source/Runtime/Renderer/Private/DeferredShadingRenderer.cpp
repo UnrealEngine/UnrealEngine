@@ -1117,15 +1117,6 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		DirtyPersistentRayTracingShaderBindings = Scene->RayTracingSBT.GetDirtyBindings(VisibleRayTracingShaderBindings, bForceAllDirty);
 	}
 
-	GraphBuilder.AddPass(RDG_EVENT_NAME("FlushRayTracingSBTAllocationsToClear"), ERDGPassFlags::NeverCull,
-		[Scene = Scene](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FlushRayTracingSBTAllocationsToClear);
-
-			Scene->RayTracingSBT.FlushAllocationsToClear(RHICmdList);
-		}
-	);
-
 	FRDGBufferRef LumenHardwareRayTracingHitDataBuffer = nullptr;
 	if (bAnyInlineHardwareRayTracingPassEnabled)
 	{
