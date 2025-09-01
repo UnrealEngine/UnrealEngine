@@ -118,6 +118,31 @@ TProtocolResult<FGetServerInformationResponse> FControlMessenger::GetServerInfor
 	return SendRequest(FGetServerInformationRequest());
 }
 
+TProtocolResult<FGetTakeListResponse> FControlMessenger::GetTakeList()
+{
+	TProtocolResult<FGetTakeListResponse> Response =
+		SendRequest(FGetTakeListRequest());
+
+	if (Response.HasError())
+	{
+		return Response;
+	}
+
+	TArray<FString> TakeNames = Response.GetValue().GetNames();
+	TakeNames.Sort();
+	
+	for (int32 Index = 0; Index < TakeNames.Num() - 1; ++Index)
+	{
+		if (TakeNames[Index] == TakeNames[Index + 1])
+		{
+			FString Message = FString::Format(TEXT("Response for Get Take List Request contains duplicate take name: {0}. Take names are expected to be unique"), { TakeNames[Index] });
+			return FCaptureProtocolError(MoveTemp(Message));
+		}
+	}
+
+	return Response;
+}
+
 void FControlMessenger::SendPacket(FControlPacket InPacket)
 {
 	Communication.SendMessage(MoveTemp(InPacket));
