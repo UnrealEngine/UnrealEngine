@@ -6043,8 +6043,6 @@ void FControlRigBaseEditor::HandleMakeMetadataGetterSetter(const bool bIsGetter,
 		return;
 	}
 
-	Controller->OpenUndoBracket(TEXT("Adding Nodes from Hierarchy"));
-
 	const FRigVMDispatchFactory* GetterDispatchFactory = FRigVMRegistry::Get().FindOrAddDispatchFactory(FRigDispatch_GetMetadata::StaticStruct());
 	const FRigVMDispatchFactory* SetterDispatchFactory = FRigVMRegistry::Get().FindOrAddDispatchFactory(FRigDispatch_SetMetadata::StaticStruct());
 	if (!ensureMsgf(GetterDispatchFactory && SetterDispatchFactory, TEXT("Cannot find factory for meta data getter and setter nodes, skip creating nodes.")))
@@ -6056,6 +6054,8 @@ void FControlRigBaseEditor::HandleMakeMetadataGetterSetter(const bool bIsGetter,
 	check(Factory);
 
 	const FVector2D NodePositionIncrement = bIsGetter ? FVector2D(0.0, 200.0) : FVector2D(360.0, 0.0);
+
+	Controller->OpenUndoBracket(TEXT("Adding Nodes from Hierarchy"));
 
 	TArray<FName> NewNodes;
 	for (int32 Index = 0; Index < Keys.Num(); Index++)
