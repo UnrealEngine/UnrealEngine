@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "PlainPropsRoundtripTest.h"
 #include "PlainPropsUObjectRuntime.h"
-#include "PlainPropsUeCoreBindings.h"
+#include "PlainPropsUObjectModule.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsParse.h"
 #include "PlainPropsPrint.h"
 #include "PlainPropsRead.h"
-#include "PlainPropsUObjectModule.h"
+#include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsVisualize.h"
 #include "PlainPropsWrite.h"
 #include "Algo/Compare.h"
@@ -951,17 +952,6 @@ static bool DenyMaxValue(FName Enum)
 		"ECameraFocusMethod" };
 	return !Algo::Find(AllowsMax, Enum);
 }
-
-enum class ERoundtrip : uint8
-{
-	None 		= 0,
-	PP 			= 1 << 0,
-	TPS 		= 1 << 1,
-	UPS 		= 1 << 2,
-	TextMemory	= 1 << 3,
-	TextStable	= 1 << 4,
-};
-ENUM_CLASS_FLAGS(ERoundtrip);
 
 static FEnumId DeclareEnum(UEnum* Enum)
 {
@@ -3406,136 +3396,140 @@ FStructDeclarationPtr FPropertyBinder::Declare() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FTypeBinder
+static EPropertyFlags GDontBind;
+
+static bool ShouldBind(const UStruct* Struct);
+
+static bool ShouldBind(const FProperty* Property)
 {
-	EPropertyFlags ExcludedPropertyFlags = EPropertyFlags::CPF_None;
-
-	inline bool ShouldBind(const FProperty* Property)
+	if (Property->PropertyFlags & GDontBind)
 	{
-		if (Property->PropertyFlags & ExcludedPropertyFlags)
-		{
-			return false;
-		}
-
-		if (HasAny<CASTCLASS_FStructProperty>(Property->GetCastFlags()))
-		{
-			return ShouldBind(static_cast<const FStructProperty*>(Property)->Struct);
-		}
-
-		return true;
-	}
-
-	bool ShouldBind(const UStruct* Struct)
-	{
-		for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
-		{
-			if (ShouldBind(Property))
-			{
-				return true;
-			}
-		}
 		return false;
 	}
 
-	inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
+	if (HasAny<CASTCLASS_FStructProperty>(Property->GetCastFlags()))
 	{
-		for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
+		return ShouldBind(static_cast<const FStructProperty*>(Property)->Struct);
+	}
+
+	return true;
+}
+
+static bool ShouldBind(const UStruct* Struct)
+{
+	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	{
+		if (ShouldBind(Property))
 		{
-			if (ShouldBind(It))
+			return true;
+		}
+	}
+	return false;
+}
+
+inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
+{
+	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
+	{
+		if (ShouldBind(It))
+		{
+			Out.BindMember(It);
+		}
+	}
+}
+
+static void BindSuperMembers(FPropertyBinder& Out, const UStruct* Struct)
+{
+	if (const UStruct* Super = Struct->GetInheritanceSuper())
+	{
+		BindSuperMembers(Out, Super);
+		if (ShouldBind(Super))
+		{
+			BindMembers(Out, Super);
+		}
+	}
+}
+
+static const UStruct* GetSuperToBind(const UStruct* Struct)
+{
+	const UStruct* Super = Struct->GetInheritanceSuper();
+	while (Super)
+	{
+		if (ShouldBind(Super))
+		{
+			return SkipEmptyBases(Super);
+		}
+		Super = Super->GetInheritanceSuper();
+	}
+	return nullptr;
+}
+
+static void BindStruct(FBindId Id, const UStruct* Struct)
+{
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return;
+	}
+
+	if (GUE.Schemas.FindStruct(Id))
+	{
+		return;
+	}
+
+	FPropertyBinder Binder(Id, GetOccupancy(Struct));
+	if (const UStruct* Super = GetSuperToBind(Struct))
+	{
+		if (Binder.IsDense())
+		{
+			// Flatten inheritance chain for dense structs
+			for (; Super; Super = GetSuperToBind(Super))
 			{
-				Out.BindMember(It);
+				BindMembers(/* out */ Binder, Super);	
 			}
+		}
+		else
+		{
+			FDeclId SuperId = GUE.Names.IndexDeclId(IndexType(Super));
+			Binder.BindSuper(SuperId);
 		}
 	}
 
-	void BindSuperMembers(FPropertyBinder& Out, const UStruct* Struct)
-	{
-		if (const UStruct* Super = Struct->GetInheritanceSuper())
-		{
-			BindSuperMembers(Out, Super);
-			if (ShouldBind(Super))
-			{
-				BindMembers(Out, Super);
-			}
-		}
-	}
+	BindMembers(/* out */ Binder, Struct);
 
-	const UStruct* GetSuperToBind(const UStruct* Struct)
-	{
-		const UStruct* Super = Struct->GetInheritanceSuper();
-		while (Super)
-		{
-			if (ShouldBind(Super))
-			{
-				return SkipEmptyBases(Super);
-			}
-			Super = Super->GetInheritanceSuper();
-		}
-		return nullptr;
-	}
-
-	void BindStruct(FBindId Id, const UStruct* Struct)
-	{
-		if (GUE.Customs.FindStruct(Id))
-		{
-			return;
-		}
-
-		if (GUE.Schemas.FindStruct(Id))
-		{
-			return;
-		}
-
-		FPropertyBinder Binder(Id, GetOccupancy(Struct));
-		if (const UStruct* Super = GetSuperToBind(Struct))
-		{
-			if (Binder.IsDense())
-			{
-				// Flatten inheritance chain for dense structs
-				for (; Super; Super = GetSuperToBind(Super))
-				{
-					BindMembers(/* out */ Binder, Super);	
-				}
-			}
-			else
-			{
-				FDeclId SuperId = GUE.Names.IndexDeclId(IndexType(Super));
-				Binder.BindSuper(SuperId);
-			}
-		}
-
-		BindMembers(/* out */ Binder, Struct);
-
-		GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
+	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
 		
-		// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 
-		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
-		{
-			GUE.Defaults.Bind(Id, static_cast<const UScriptStruct*>(Struct));
-		}
-	}
-
-	void BindAllTypes()
+	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 	{
-		// Declare all UEnums
-		for (TObjectIterator<UEnum> It; It; ++It)
-		{
-			DeclareEnum(*It);
-		}
+		GUE.Defaults.Bind(Id, static_cast<const UScriptStruct*>(Struct));
+	}
+}
 
-		// Bind all UScriptStruct/UClass/UFunction
-		static const FBindId SkipStructs[] = { GUE.Structs.VerseFunction };
-		for (TObjectIterator<UStruct> It; It; ++It)
+void DontBind(EPropertyFlags Skip)
+{
+	GDontBind = Skip;
+}
+
+void BindAllTypes()
+{
+	// Declare all UEnums
+	for (TObjectIterator<UEnum> It; It; ++It)
+	{
+		DeclareEnum(*It);
+	}
+
+	// Bind all UScriptStruct/UClass/UFunction
+	static const FBindId SkipStructs[] = { GUE.Structs.VerseFunction };
+	for (TObjectIterator<UStruct> It; It; ++It)
+	{
+		const UStruct* Struct = *It;
+		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
+		if (!Algo::Find(SkipStructs, Id))
 		{
-			const UStruct* Struct = *It;
-			FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
-			if (!Algo::Find(SkipStructs, Id))
-			{
-				BindStruct(Id, Struct);
-			}
+			BindStruct(Id, Struct);
 		}
 	}
-};
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -4829,22 +4823,18 @@ TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FLinkerBatch>> FPlainPropsLinke
 
 ////////////////////////////////////////////////////////////////////////////////
 
-static int32 RoundtripObjects(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 {
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Binding types to PlainProps schemas...");
-	FTypeBinder TypeBinder;
-	TypeBinder.BindAllTypes();
-
 	TArray<FInstance> Instances;
 	if (Objects.Num())
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering UObjects in Assets...");
 		for (const UObject* Object : Objects)
 		{
-			ForEachObjectWithPackage(Object->GetPackage(), [&Instances,&TypeBinder](UObject* Obj)
+			ForEachObjectWithPackage(Object->GetPackage(), [&Instances](UObject* Obj)
 			{
 				UClass* Class = Obj->GetClass();
-				if (TypeBinder.ShouldBind(Class) && IncludeClass(Class))
+				if (ShouldBind(Class) && IncludeClass(Class))
 				{
 					Instances.Emplace(Obj->GetPathName(), Obj);
 				}
@@ -4860,7 +4850,7 @@ static int32 RoundtripObjects(TConstArrayView<UObject*> Objects, ERoundtrip Opti
 		{
 			UObject* Object = *It;
 			UClass* Class = Object->GetClass();
-			if (TypeBinder.ShouldBind(Class) && IncludeClass(Class))
+			if (ShouldBind(Class) && IncludeClass(Class))
 			{
 				Instances.Emplace(Object->GetPathName(), Object);
 			}
@@ -5069,12 +5059,8 @@ static int32 RoundtripObjects(TConstArrayView<UObject*> Objects, ERoundtrip Opti
 
 ////////////////////////////////////////////////////////////////////////////////
 
-#if WITH_EDITOR
-static int32 RoundtripPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 {
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Binding types to PlainProps schemas...");
-	FTypeBinder{ .ExcludedPropertyFlags = CPF_Transient | CPF_Deprecated }.BindAllTypes();
-
 	TArray<UPackage*> Packages;
 	TArray<UObject*> AllPackages;
 
@@ -5128,6 +5114,7 @@ static int32 RoundtripPackages(TConstArrayView<UObject*> Objects, ERoundtrip Opt
 	}
 
 #if PP_WITH_ENGINE_HOOKS
+	// Todo consider TGuardValue
 	FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
 	SavePackageSettings.ExternalWriteExportsFunc = &FPlainPropsLinkerSandbox::SavePlainProps;
 	SavePackageSettings.ExternalWriteFileFunc = &FPlainPropsLinkerSandbox::SavePackageToMemory;
@@ -5149,6 +5136,7 @@ static int32 RoundtripPackages(TConstArrayView<UObject*> Objects, ERoundtrip Opt
 		UPackage::Save(Package, Asset, *TempFilename, SaveArgs);
 	}
 
+#if WITH_EDITOR
 	FPlainPropsLinkerSandbox::SavedPackages.Reserve(Packages.Num());
 	FPlainPropsLinkerSandbox::LoadBatches.Reserve(Packages.Num());
 
@@ -5163,6 +5151,7 @@ static int32 RoundtripPackages(TConstArrayView<UObject*> Objects, ERoundtrip Opt
 	{
 		FPlainPropsLinkerSandbox::LoadPackageFromMemory(Package->GetFName());
 	}
+#endif
 
 #if PP_WITH_ENGINE_HOOKS
 	SavePackageSettings.ExternalWriteExportsFunc = nullptr;
@@ -5171,7 +5160,6 @@ static int32 RoundtripPackages(TConstArrayView<UObject*> Objects, ERoundtrip Opt
 
 	return 0;
 }
-#endif
 
 struct FPlainPropsBindingScope
 {
@@ -5205,7 +5193,6 @@ struct FPlainPropsBindingScope
 
 } // namespace PlainProps::UE
 
-
 static TUniquePtr<PlainProps::UE::FPlainPropsBindingScope> BindingScopePtr = nullptr;
 static TUniquePtr<PlainProps::DbgVis::FIdScope> DebugIdScopePtr = nullptr;
 
@@ -5222,92 +5209,4 @@ void FPlainPropsUObjectModule::ShutdownModule()
 {
 	BindingScopePtr.Reset();
 	DebugIdScopePtr.Reset();
-}
-
-#include "PlainPropsCommandlets.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-
-UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& Init)
-: Super(Init)
-{}
-
-int32 UTestPlainPropsCommandlet::Main(const FString& Params)
-{
-	using namespace PlainProps;
-	using namespace PlainProps::UE;
-
-	TArray<UObject*> Objects;
-	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
-	{
-		// E.g.
-		// -run=TestPlainProps -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd.FrontEnd
-		// -run=TestPlainProps -load=/Game/Maps/Highrise.Highrise -save
-
-		const TCHAR* It = &Params[LoadIdx + 6];
-		FStringView Assets(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading {Assets}...", Assets);
-
-		int32 CommaIndex;
-		while (Assets.FindChar(',', CommaIndex))
-		{
-			FSoftObjectPath AssetPath(Assets.Left(CommaIndex)); 
-			UObject* Object = AssetPath.TryLoad();
-			check(Object);
-			Objects.Add(Object);
-			Assets.RightChopInline(CommaIndex + 1);
-		}
-
-		FSoftObjectPath AssetPath(Assets);
-		UObject* Object = AssetPath.TryLoad();
-		check(Object);
-		Objects.Add(Object);
-	}
-	else if (Params.Find("-loadmaps") != INDEX_NONE)
-	{
-		// load all .umaps in asset registry
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading asset registry...");
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
-		AssetRegistryModule.Get().SearchAllAssets(true);
-
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering all maps...");
-		TArray<FAssetData> Maps;
-		AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Maps, true);
-
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading all {Maps} maps...", Maps.Num());
-		for (FAssetData& Map : Maps)
-		{
-			FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
-			AssetPath.LoadAsync({});
-		}
-	}
-
-	FlushAsyncLoading();
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Starting test...");
-
-	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS;
-	if (Params.Find("-pp") != INDEX_NONE)
-	{
-		Options = ERoundtrip::PP | ERoundtrip::TextMemory;
-	}
-	else if (Params.Find("-text") != INDEX_NONE)
-	{
-		Options = ERoundtrip::TextMemory | ERoundtrip::TextStable;
-	}
-
-#if WITH_EDITOR && PP_WITH_ENGINE_HOOKS
-	bool bSave = Params.Find("-save") != INDEX_NONE;
-	if (bSave)
-	{
-		RoundtripPackages(Objects, Options);
-	}
-	else
-#endif
-	{ 
-		RoundtripObjects(Objects, Options);
-	}
-	
-	FPlatformMisc::RequestExit(true, TEXT("TestPlainProps"));
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Done!");
-	return 0;
 }
