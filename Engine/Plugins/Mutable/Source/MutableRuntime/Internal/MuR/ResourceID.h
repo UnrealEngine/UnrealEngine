@@ -22,15 +22,11 @@ namespace mu
 	struct FGeneratedMeshData
 	{
 	};
+	
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMeshKey& Key);
 
-	/**
-	 * Generates a hash based on the provided mesh key
-	 * @param Key The key you want to hash
-	 * @param bGenerateDeterministicHash Determines what hashing approach to follow.
-	 * @return The mesh key hash
-	 */
-	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMeshKey& Key, const bool bGenerateDeterministicHash = false);
-
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FGeneratedMeshKey& Key);
+	
 	typedef TRegistry<FGeneratedMeshKey, FGeneratedMeshData>::FHandle FMeshId;
 
 	typedef TRegistry<FGeneratedMeshKey, FGeneratedMeshData> FMeshIdRegistry;
@@ -50,13 +46,9 @@ namespace mu
 	{
 	};
 	
-	/**
-     * Generates a hash based on the provided image key
-     * @param Key The key you want to hash
-     * @param bGenerateDeterministicHash Determines what hashing approach to follow.
-     * @return The image key hash
-     */
-	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedImageKey& Key, const bool bGenerateDeterministicHash = false);
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedImageKey& Key);
+
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FGeneratedImageKey& Key);
 
 	typedef TRegistry<FGeneratedImageKey, FGeneratedImageData>::FHandle FImageId;
 
@@ -79,6 +71,8 @@ namespace mu
 	
 	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMaterialKey& Key);
 
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FGeneratedMaterialKey& Key);
+	
 	typedef TRegistry<FGeneratedMaterialKey, FGeneratedMaterialData>::FHandle FMaterialId;
 
 	typedef TRegistry<FGeneratedMaterialKey, FGeneratedMaterialData> FMaterialIdRegistry;

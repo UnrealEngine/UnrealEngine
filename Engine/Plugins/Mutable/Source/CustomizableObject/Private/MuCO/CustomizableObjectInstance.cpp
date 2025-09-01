@@ -148,7 +148,7 @@ public:
 
 	friend uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder);
 	
-	friend uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, const bool bGenerateDeterministicHash);
+	friend uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, const bool bPersistent);
 };
 
 
@@ -186,19 +186,19 @@ uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder)
 }
 
 
-uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, bool bGenerateDeterministicHash)
+uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, bool bPersistent)
 {
-	static auto FastApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
+	auto FastApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
 	{
 		return HashCombineFast(HashA, HashB);
 	};
 
-	static auto BackwardsCompatibleApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
+	auto BackwardsCompatibleApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
 	{
 		return HashCombine(HashA,HashB);
 	};
 
-	auto HashingMethod = bGenerateDeterministicHash ? BackwardsCompatibleApproach : FastApproach;
+	auto HashingMethod = bPersistent ? BackwardsCompatibleApproach : FastApproach;
 	
 	uint32 Hash = GetTypeHash(PlaceHolder.ParentMaterialID);
 
@@ -2291,7 +2291,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		{
 			const mu::FGeneratedMeshKey* MeshKey = (*MeshDescriptors)[LODIndex].GetKey();
 			check(MeshKey);
-			const uint32 MeshIDHash = GetTypeHash(*MeshKey, Context->bBake);
+			const uint32 MeshIDHash = GetTypeHashPersistent(*MeshKey);
 
 			if (!Context->bBake)
 			{
@@ -6217,7 +6217,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 								FString MutableTextureName;
 								{
-									const uint32 MutableImageHash = GetTypeHash(*Image.ImageID.GetKey(), Context->bBake);
+									const uint32 MutableImageHash = mu::GetTypeHashPersistent(*Image.ImageID.GetKey());
 									MutableTextureName = FString::Printf(TEXT("T_%s_%lu"), *Props.TextureParameterName, MutableImageHash);
 									MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
 
