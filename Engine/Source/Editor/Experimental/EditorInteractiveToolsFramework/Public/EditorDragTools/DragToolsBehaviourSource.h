@@ -81,7 +81,7 @@ public:
 	/**
 	 * Renders the active tool on the specified View/Canvas
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const;
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas) const;
 
 private:
 	void OnActivateTool(EDragTool::Type InDragToolType);
@@ -95,7 +95,9 @@ private:
 	 */
 	FEditorDragToolBehaviorTarget* GetActiveTool() const;
 
-	FEditorViewportClient* GetEditorViewportClient() const;
+	FEditorViewportClient* GetFocusedEditorViewportClient() const;
+
+	FEditorViewportClient* GetHoveredEditorViewportClient() const;
 
 	/**
 	 * Hosting drag tools behaviors
