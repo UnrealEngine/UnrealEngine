@@ -52,6 +52,17 @@ bool FIKRetargetRunIKRigOp::Initialize(
 			LOCTEXT("CouldNotInitializeIKRig", "Run IK Rig Op: unable to initialize the IK Rig, {0} for the Skeletal Mesh {1}. See previous warnings."),
 			FText::FromString(Settings.IKRigAsset->GetName()), FText::FromString(InTargetSkeleton.SkeletalMesh->GetName())));
 	}
+
+	// cache goal bone indices
+	GoalBoneIndicesMap.Reset();
+	for (UIKRigEffectorGoal* Goal : Settings.IKRigAsset->GetGoalArray())
+	{
+		const int32 BoneIndex = InTargetSkeleton.FindBoneIndexByName(Goal->BoneName);
+		if (BoneIndex != INDEX_NONE)
+		{
+			GoalBoneIndicesMap.Add(Goal->BoneName, BoneIndex);
+		}
+	}
 	
 	bIsInitialized = IKRigProcessor.IsInitialized();
 	return bIsInitialized;
@@ -104,6 +115,50 @@ void FIKRetargetRunIKRigOp::Run(
 	// (must be AFTER the IK solve because the IK Rig processor resolves the final goal transforms)
 	SaveCurrentGoalTransformsIntoDebugData();
 #endif
+}
+
+void FIKRetargetRunIKRigOp::RunBeforeChildren(
+	FIKRetargetProcessor& InProcessor,
+	const double InDeltaTime,
+	const TArray<FTransform>& InSourceGlobalPose,
+	TArray<FTransform>& OutTargetGlobalPose)
+{
+	auto ResetGoalContainer = [this, &OutTargetGlobalPose](FIKRigGoalContainer& InGoalContainer)
+	{
+		// if no IK Rig assigned, leave container empty
+		if (!Settings.IKRigAsset)
+		{
+			InGoalContainer.Empty();
+			return;
+		}
+
+		// add all the goals from the IK Rig (empties and refills)
+		InGoalContainer.FillWithGoalArray(Settings.IKRigAsset->GetGoalArray());
+
+		// set all goals to the input pose in component space
+		for (FIKRigGoal& Goal : InGoalContainer.GetGoalArray())
+		{
+			const int32* BoneIndexPtr = GoalBoneIndicesMap.Find(Goal.BoneName);
+			if (BoneIndexPtr)
+			{
+				Goal.PositionSpace = EIKRigGoalSpace::Component;
+				Goal.RotationSpace = EIKRigGoalSpace::Component;
+				Goal.Position = OutTargetGlobalPose[*BoneIndexPtr].GetLocation();
+				Goal.Rotation = OutTargetGlobalPose[*BoneIndexPtr].GetRotation().Rotator();
+			}
+			else
+			{
+				Goal.PositionSpace = EIKRigGoalSpace::Additive;
+				Goal.RotationSpace = EIKRigGoalSpace::Additive;
+				Goal.Position = FVector::ZeroVector;
+				Goal.Rotation = FRotator::ZeroRotator;
+			}
+		}
+	};
+
+	// reset the goal container for this IK Rig
+	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
+	ResetGoalContainer(GoalContainer);
 }
 
 void FIKRetargetRunIKRigOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)

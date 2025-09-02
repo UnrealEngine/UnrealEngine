@@ -84,6 +84,12 @@ struct FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 	
 	virtual bool CanHaveChildOps() const override { return true; };
 
+	UE_API virtual void RunBeforeChildren(
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) override;
+
 	UE_API virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
 
 	UE_API virtual FRetargetChainMapping* GetChainMapping() override;
@@ -122,6 +128,8 @@ private:
 
 	/** The IK Rig processor for running IK on the target */
 	FIKRigProcessor IKRigProcessor;
+
+	TMap<FName, int32> GoalBoneIndicesMap;
 };
 
 /* The blueprint/python API for editing a Run IK Rig Op */

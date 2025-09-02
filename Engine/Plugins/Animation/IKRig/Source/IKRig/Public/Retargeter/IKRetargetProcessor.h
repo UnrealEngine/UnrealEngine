@@ -429,7 +429,7 @@ public:
 	UE_API TArray<const FIKRetargetOpBase*> GetRetargetOpsByType(const UScriptStruct* OpType) const;
 
 	/** Get an op with the given name */
-	UE_API const FIKRetargetOpBase* GetRetargetOpByName(const FName InOpName) const;
+	UE_API FIKRetargetOpBase* GetRetargetOpByName(const FName InOpName);
 
 	/** Get the first op in the stack of the given type */
 	template <typename T>
@@ -571,9 +571,6 @@ private:
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
 	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
-
-	/** Setup the goal container for IK Rigs to use */
-	void ResetIKRigGoalContainer();
 
 	/** Initial setup of the retarget op stack (copies op stack from asset into processor) */
 	void InitialOpStackSetup(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
