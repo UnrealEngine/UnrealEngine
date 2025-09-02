@@ -3205,6 +3205,8 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		}
 	}
 
+	const bool bShouldForceTaggedPropertySerialization = Parameters.SourceObject->GetClass() != Parameters.DestClass;
+
 	// Read from the source object(s)
 	FDuplicateDataWriter Writer(
 		DuplicatedObjectAnnotation,				// Ref: Object annotation which stores the duplicated object for each source object
@@ -3218,6 +3220,11 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		&InstanceGraph,							// Instancing graph
 		Parameters.PortFlags,					// PortFlags	
 		Parameters.bAssignExternalPackages);	// Assign duplicate external packages
+
+	if (bShouldForceTaggedPropertySerialization)
+	{
+		Writer.SetUseUnversionedPropertySerialization(false);
+	}
 
 	TArray<UObject*> SerializedObjects;
 
@@ -3240,6 +3247,12 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 
 	TRefCountPtr<FUObjectSerializeContext> LoadContext(FUObjectThreadContext::Get().GetSerializeContext());
 	FDuplicateDataReader Reader(DuplicatedObjectAnnotation, ObjectData.Get(), Parameters.PortFlags, Parameters.DestOuter);
+
+	if (bShouldForceTaggedPropertySerialization)
+	{
+		Reader.SetUseUnversionedPropertySerialization(false);
+	}
+
 	for(int32 ObjectIndex = 0;ObjectIndex < SerializedObjects.Num();ObjectIndex++)
 	{
 		UObject* SerializedObject = SerializedObjects[ObjectIndex];
