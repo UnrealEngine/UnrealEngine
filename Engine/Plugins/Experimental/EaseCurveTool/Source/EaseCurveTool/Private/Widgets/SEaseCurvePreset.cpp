@@ -133,13 +133,15 @@ void SEaseCurvePreset::HandleLibraryChanged(const TWeakObjectPtr<UEaseCurveLibra
 
 void SEaseCurvePreset::HandlePresetChanged()
 {
+	if (!PresetComboBox.IsValid())
+	{
+		return;
+	}
+
 	FEaseCurvePreset Preset;
 	const bool bHasSelectedItem = PresetComboBox->GetSelectedItem(Preset);
 
-	if (PresetComboBox.IsValid())
-	{
-		PresetComboBox->Reload();
-	}
+	PresetComboBox->Reload();
 
 	if (bHasSelectedItem)
 	{

@@ -69,6 +69,9 @@ FEaseCurveStyle::FEaseCurveStyle()
 		.SetPadding(ToolButtonPadding);
 	Set("ToolToggleButton", ToolToggleButtonStyle);
 
+	Set("Editor.Border", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.f, FStyleColors::Dropdown, 1.f));
+	Set("Editor.Border.Hover", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.f, FStyleColors::DropdownOutline, 1.f));
+
 	Set("Editor.LabelFont", FSlateFontInfo(FCoreStyle::GetDefaultFont(), 7, TEXT("Regular")));
 	Set("Editor.ErrorFont", FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, TEXT("Italic")));
 

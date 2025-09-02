@@ -102,12 +102,6 @@ void SEaseCurveEditor::Construct(const FArguments& InArgs, const TSharedRef<FEas
 	OnDragStart = InArgs._OnDragStart;
 	OnDragEnd = InArgs._OnDragEnd;
 
-	// If editor size is set, use it, otherwise, use default value
-	if (DesiredSize.Get().IsZero())
-	{
-		DesiredSize.Set(FVector2D(128));
-	}
-
 	if (GEditor)
 	{
 		GEditor->RegisterForUndo(this);
@@ -146,7 +140,8 @@ SEaseCurveEditor::~SEaseCurveEditor()
 
 FVector2D SEaseCurveEditor::ComputeDesiredSize(const float InLayoutScaleMultiplier) const
 {
-	return DesiredSize.Get();
+	const TOptional<FVector2D> SizeFromAttribute = DesiredSize.Get(TOptional<FVector2D>());
+	return SizeFromAttribute.Get(FVector2D::ZeroVector);
 }
 
 int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
