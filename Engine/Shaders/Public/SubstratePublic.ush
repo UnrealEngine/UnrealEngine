@@ -42,7 +42,7 @@ struct FSubstrateGBuffer
 	bool   bIsFirstPerson;
 };
 
-FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCoord)
+FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCoord, bool bGetNormalizedNormal = true)
 {
 	FSubstrateGBuffer Out = (FSubstrateGBuffer)0; 
 	Out.bIsValid = false;
@@ -117,7 +117,7 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 	}
 	#elif SUBSTRATE_GBUFFER_FORMAT == 0
 	const float2 UV = (float2(PixelCoord) + 0.5) * View.BufferSizeAndInvSize.zw;
-	const FGBufferData GBuffer = GetScreenSpaceData(UV).GBuffer;
+	const FGBufferData GBuffer = GetScreenSpaceData(UV, bGetNormalizedNormal).GBuffer;
 	Out.bIsValid			= GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
 	Out.DiffuseColor		= GBuffer.DiffuseColor;
 	Out.SpecularColor		= GBuffer.SpecularColor;
