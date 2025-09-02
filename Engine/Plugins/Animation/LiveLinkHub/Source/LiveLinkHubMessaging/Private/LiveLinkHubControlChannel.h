@@ -271,7 +271,7 @@ private:
 		FLiveLinkHubMessagingModule& Module = FModuleManager::Get().GetModuleChecked<FLiveLinkHubMessagingModule>("LiveLinkHubMessaging");
 		ELiveLinkTopologyMode Mode = Module.GetHostTopologyMode();
 
-		bool bShouldConnect = UE::LiveLink::Messaging::CanReceiveFrom(Mode, Message.Mode)
+		bool bShouldConnect = GetDefault<ULiveLinkHubMessagingSettings>()->CanReceiveFrom(Mode, Message.Mode)
 			&& LiveLinkHubConnectionManager::CanConnectTo(Message.MachineName, *Context, Module.GetInstanceId());
 		if (bShouldConnect)
 		{
