@@ -1176,7 +1176,11 @@ protected:
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
 	UE_API void SetupNextTransition(const FTransitionArguments& Args, FStateTreeTransitionResult& OutTransitionResult);
 
-	/** Tick the states transitions. */
+	/**
+	 * Tick (if needed) event, delayed, delegate and, tick state completion transitions.
+	 * Test the completed state transitions.
+	 * @return if the transition is valid and should be entered.
+	 */
 	UE_API bool TriggerTransitions();
 
 	UE_DEPRECATED(5.7, "Use ForceTransition")
