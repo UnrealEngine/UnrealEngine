@@ -63,6 +63,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_ADDCUSTOMPROPERTIES = 39,
 	LAUNCHERSERVICES_INCREMENTALCOOKMODE = 40,
 	LAUNCHERSERVICES_AUTOMATEDTESTS = 41,
+	LAUNCHERSERVICES_FASTITERATE = 42,
 	//ADD NEW STUFF HERE
 
 
@@ -861,6 +862,11 @@ public:
 		return bBuild;
 	}
 
+	virtual bool IsFastIterate() const override
+	{
+		return bFastIterate;
+	}
+	
 	virtual bool IsBuildingUAT() const override
 	{
 		return BuildUAT;
@@ -1393,6 +1399,7 @@ public:
 		Writer.WriteValue("CustomStringProperties", CustomStringProperties);
 		Writer.WriteValue("CustomBoolProperties", CustomBoolProperties);
 		Writer.WriteValue("IncrementalCookMode", IncrementalCookMode);
+		Writer.WriteValue("FastIterate", bFastIterate);
 
 		// serialize the default launch role
 		DefaultLaunchRole->Save(Writer, TEXT("DefaultRole"));
@@ -2187,6 +2194,10 @@ public:
 			bWantAutomatedTestBuild = Object.GetBoolField(TEXT("WantAutomatedTestBuild"));
 		}
 
+		if (Version >= LAUNCHERSERVICES_FASTITERATE)
+		{
+			bFastIterate = Object.GetBoolField(TEXT("FastIterate"));
+		}
 
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
@@ -2263,6 +2274,7 @@ public:
 
 		// default build settings
 		BuildMode = ELauncherProfileBuildModes::Auto;
+		bFastIterate = false;
 		BuildUAT = !FApp::GetEngineIsPromotedBuild() && !FApp::IsEngineInstalled();
 		BuildTargetSpecified = false;
 
@@ -2359,6 +2371,11 @@ public:
 		}
 	}
 
+	virtual void SetFastIterate(bool Enable) override
+	{
+		bFastIterate = Enable;
+	}
+	
 	virtual void SetBuildUAT(bool Build) override
 	{
 		if (BuildUAT != Build)
@@ -3492,6 +3509,9 @@ private:
 	// Holds the build mode
 	TEnumAsByte<ELauncherProfileBuildModes::Type> BuildMode;
 
+	// Holds a flag indicating whether fast iteration is enabled 
+	bool bFastIterate;
+	
 	// Holds a flag indicating whether UAT should be built
 	bool BuildUAT;
 

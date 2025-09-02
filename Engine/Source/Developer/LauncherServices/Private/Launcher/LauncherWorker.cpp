@@ -683,6 +683,11 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		CommandStart = TEXT("********** BUILD COMMAND STARTED **********");
 		// @todo: server
 	}
+	
+	if (InProfile->IsFastIterate())
+	{
+		UATCommand += TEXT(" -FastIterate -ubtargs=\"-FastIterate\"");
+	}
 
 	// snapshot import
 	if (InProfile->IsImportingZenSnapshot())

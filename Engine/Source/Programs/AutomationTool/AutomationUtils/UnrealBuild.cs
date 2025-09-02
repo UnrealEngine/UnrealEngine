@@ -148,21 +148,31 @@ namespace AutomationTool
 
 		void BuildWithUBT(List<BuildTarget> Targets, Dictionary<BuildTarget, BuildManifest> TargetToManifest, bool DisableXGE, bool AllCores, bool SkipBuild)
 		{
-			List<FileReference> ManifestFiles = new List<FileReference>(Targets.Count);
+			List<FileReference> ManifestFiles = TargetToManifest != null ? new List<FileReference>(Targets.Count) : null;
 
 			StringBuilder FullCommandLine = new StringBuilder();
 			if (Targets.Count == 1)
 			{
-				ManifestFiles.Add(GetManifestFile(Targets[0], -1));
-				FullCommandLine.Append(GetTargetArguments(Targets[0], ManifestFiles[0]));
+				FileReference ManifestFile = null;
+				if (TargetToManifest != null)
+				{
+					ManifestFiles.Add(GetManifestFile(Targets[0], -1));
+					ManifestFile = ManifestFiles[0];
+				}
+				FullCommandLine.Append(GetTargetArguments(Targets[0], ManifestFile));
 			}
 			else
 			{
 				List<string> Arguments = new List<string>();
 				for (int Idx = 0; Idx < Targets.Count; Idx++)
 				{
-					ManifestFiles.Add(GetManifestFile(Targets[Idx], Idx));
-					Arguments.Add("-Target=" + GetTargetArguments(Targets[Idx], ManifestFiles[Idx]));
+					FileReference ManifestFile = null;
+					if (TargetToManifest != null)
+					{
+						ManifestFiles.Add(GetManifestFile(Targets[Idx], Idx));
+						ManifestFile = ManifestFiles[Idx];
+					}
+					Arguments.Add("-Target=" + GetTargetArguments(Targets[Idx], ManifestFile));
 				}
 				FullCommandLine.Append(CommandLine.FormatCommandLine(Arguments));
 			}
@@ -182,19 +192,25 @@ namespace AutomationTool
 
 			PrepareUBT();
 
-			for (int Idx = 0; Idx < ManifestFiles.Count; Idx++)
+			if (TargetToManifest != null)
 			{
-				CommandUtils.DeleteFile(ManifestFiles[Idx]);
+				for (int Idx = 0; Idx < ManifestFiles.Count; Idx++)
+				{
+					CommandUtils.DeleteFile(ManifestFiles[Idx]);
+				}
 			}
 
 			CommandUtils.RunUBT(CommandUtils.CmdEnv, UnrealBuildToolDll, FullCommandLine.ToString());
 
-			for (int Idx = 0; Idx < Targets.Count; Idx++)
+			if (TargetToManifest != null)
 			{
-				FileReference ManifestFile = ManifestFiles[Idx];
-				BuildManifest Manifest = AddBuildProductsFromManifest(ManifestFile);
-				CommandUtils.DeleteFile(ManifestFile);
-				TargetToManifest?.Add(Targets[Idx], Manifest);
+				for (int Idx = 0; Idx < Targets.Count; Idx++)
+				{
+					FileReference ManifestFile = ManifestFiles[Idx];
+					BuildManifest Manifest = AddBuildProductsFromManifest(ManifestFile);
+					CommandUtils.DeleteFile(ManifestFile);
+					TargetToManifest?.Add(Targets[Idx], Manifest);
+				}
 			}
 		}
 

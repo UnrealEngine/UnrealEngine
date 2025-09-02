@@ -88,6 +88,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine(Prefix = "-FromMsBuild", Value = "true")]
 		public bool bFromMSBuild = false;
+		bool IAndroidDeploy.bFromMSBuild => bFromMSBuild;
 
 		/// <summary>
 		/// Forcing bDontBundleLibrariesInAPK to "true" or "false" ignoring any other option.
@@ -100,6 +101,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-ScudoMemoryTracing", Value = "true")]
 		public bool bEnableScudoMemoryTracing = false;
+
+		/// <summary>
+		/// Makes build interation faster 
+		/// </summary>
+		[CommandLine("-FastIterate", Value = "true")]
+		public bool bFastIterate = false;
+		bool IAndroidDeploy.bFastIterate => bFastIterate;
 
 		public UEDeployAndroid(FileReference? InProjectFile, bool InForcePackageData, ILogger InLogger)
 			: base(InLogger)
@@ -3698,7 +3706,7 @@ namespace UnrealBuildTool
 
 		private bool BundleEnabled()
 		{
-			if (ForceAPKGeneration)
+			if (bFastIterate || ForceAPKGeneration)
 			{
 				return false;
 			}
@@ -4365,14 +4373,20 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			File.WriteAllText(GradleBuildScriptAdditionsFilename, UPL.ProcessPluginNode(NDKArch, "buildscriptGradleAdditions", ""));
 		}
 
-		public static bool GetDontBundleLibrariesInAPK(FileReference? ProjectFile, bool? bForceDontBundleLibrariesInAPK, UnrealTargetConfiguration Configuration, bool bIsArchive, bool bFromMSBuild, bool bIsFromUAT, ILogger? Logger)
+		public bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration Configuration, bool bIsArchive, bool bIsFromUAT)
 		{
-			if (bForceDontBundleLibrariesInAPK.HasValue)
+			if (ForceDontBundleLibrariesInAPK.HasValue)
 			{
-				Logger?.LogInformation("bDontBundleLibrariesInAPK is force set to {ForceDontBundleLibrariesInAPK} via command line option.", bForceDontBundleLibrariesInAPK.Value);
-				return bForceDontBundleLibrariesInAPK.Value;
+				Logger?.LogInformation("bDontBundleLibrariesInAPK is force set to {ForceDontBundleLibrariesInAPK} via command line option.", ForceDontBundleLibrariesInAPK.Value);
+				return ForceDontBundleLibrariesInAPK.Value;
 			}
 
+			if (bFastIterate)
+			{
+				return true;
+			}
+
+			// Deprecated in 5.7, remove everything below in 5.9 and just return bFastIterate
 			// this feature requires extra step to install the app besides just .apk install
 			// limit where the feature is enabled because we're not in control of deployment step but in VS/AGDE and UAT
 			if (!(bFromMSBuild || bIsFromUAT))
@@ -4397,11 +4411,6 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDontBundleLibrariesInAPK", out bool bDontBundleLibrariesInAPK);
 			Logger?.LogInformation("bDontBundleLibrariesInAPK is set to {DontBundleLibrariesInAPK}, based on AndroidRuntimeSettings.", bDontBundleLibrariesInAPK);
 			return bDontBundleLibrariesInAPK;
-		}
-
-		private bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration Configuration, bool bIsArchive, bool bIsFromUAT, bool bVerbose = false)
-		{
-			return GetDontBundleLibrariesInAPK(ProjectFile, ForceDontBundleLibrariesInAPK, Configuration, bIsArchive, bFromMSBuild, bIsFromUAT, bVerbose ? Logger : null);
 		}
 
 		private bool GetJavaPerfettoMarkers(ConfigHierarchy Ini, UnrealTargetConfiguration Configuration, bool bDistribution)
@@ -4436,7 +4445,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			}
 
 			// we do not need to really build an engine UnrealGame.apk so short-circuit it
-			if (!ForceAPKGeneration && ProjectName == "UnrealGame" && OutputPath.Replace("\\", "/").Contains("/Engine/Binaries/Android/") && Path.GetFileNameWithoutExtension(OutputPath).StartsWith("UnrealGame"))
+			if (!bFastIterate && !ForceAPKGeneration && ProjectName == "UnrealGame" && OutputPath.Replace("\\", "/").Contains("/Engine/Binaries/Android/") && Path.GetFileNameWithoutExtension(OutputPath).StartsWith("UnrealGame"))
 			{
 				if (!bSkipGradleBuild)
 				{
@@ -4728,7 +4737,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				}
 			}
 
-			bool bDontBundleLibrariesInAPK = GetDontBundleLibrariesInAPK(Configuration, bIsArchive, bIsFromUAT, bVerbose: !bIsFromUAT);
+			bool bDontBundleLibrariesInAPK = GetDontBundleLibrariesInAPK(Configuration, bIsArchive, bIsFromUAT);
 
 			string ZenProjectStoreFileName = Path.Combine(Path.GetDirectoryName(ObbFileLocation)!, Path.GetFileNameWithoutExtension(ObbFileLocation), "ue.projectstore");
 			bool bUsesZenStreaming = File.Exists(ZenProjectStoreFileName);
@@ -4870,13 +4879,21 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				foreach ((UnrealArch Arch, string _) in Archs)
 				{
 					string SOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
-					if (!File.Exists(SOName))
+					FileInfo SOFile = new(SOName);
+					if (!SOFile.Exists)
 					{
 						Logger.LogWarning("Did not find compiled .so [{SOName}]", SOName);
+						continue;
 					}
 
 					string SONameStripped = Path.Combine(Path.GetDirectoryName(SOName)!, Path.GetFileNameWithoutExtension(SOName) + "-stripped" + Path.GetExtension(SOName));
-					StripDebugSymbols(SOName, SONameStripped, Arch, Logger, true);
+					FileInfo SOFileStripped = new(SONameStripped);
+					if (!SOFileStripped.Exists || SOFileStripped.CreationTime != SOFile.CreationTime || SOFileStripped.LastWriteTime != SOFile.LastWriteTime)
+					{
+						StripDebugSymbols(SOName, SONameStripped, Arch, Logger, true);
+						SOFileStripped.CreationTime = SOFile.CreationTime;
+						SOFileStripped.LastWriteTime = SOFile.LastWriteTime;
+					}
 
 					// LLDB (in Android Studio and AGDE) needs to see a file that is matching the filename on the device ("libUnreal.so") to resolve symbols,
 					// otherwise it will try to download libUnreal.so and fail due to adb pull not having permissions to access it.
@@ -4888,6 +4905,18 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 					Utils.LinkOrCopyIfDifferent(Path.Combine(LLDBExtraSymbolsDirectory, "libUnreal.so"), SOName);
 
 					LLDBExtraSymbolsDirectories.Add(LLDBExtraSymbolsDirectory);
+				}
+			}
+			else
+			{
+				foreach ((UnrealArch Arch, string _) in Archs)
+				{
+					string SOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
+					string SONameStripped = Path.Combine(Path.GetDirectoryName(SOName)!, Path.GetFileNameWithoutExtension(SOName) + "-stripped" + Path.GetExtension(SOName));
+					string LLDBExtraSymbolsDirectory = Path.Combine(IntermediateAndroidPath, "LLDBSymbolsLibs", Arch.ToString().ToLower());
+					
+					SafeDeleteFile(SONameStripped);
+					SafeDeleteFile(Path.Combine(LLDBExtraSymbolsDirectory, "libUnreal.so"));
 				}
 			}
 

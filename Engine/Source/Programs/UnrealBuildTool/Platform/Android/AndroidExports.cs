@@ -32,9 +32,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
+		bool bFromMSBuild { get; }
+		
+		/// <summary>
+		/// 
+		/// </summary>
+		bool bFastIterate { get; }
+		
+		/// <summary>
+		/// 
+		/// </summary>
 		/// <returns></returns>
 		bool GetPackageDataInsideApk();
 
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="Configuration"></param>
+		/// <param name="bIsArchive"></param>
+		/// <param name="bIsFromUAT"></param>
+		bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration Configuration, bool bIsArchive, bool bIsFromUAT);
+		
 		/// <summary>
 		/// 
 		/// </summary>
@@ -114,21 +132,6 @@ namespace UnrealBuildTool
 		{
 			AndroidToolChain ToolChain = new AndroidToolChain(null, Logger);
 			ToolChain.StripSymbols(SourceFile, TargetFile, Logger);
-		}
-
-		/// <summary>
-		/// 
-		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="bForceDontBundleLibrariesInAPK"></param>
-		/// <param name="Configuration"></param>
-		/// <param name="bIsArchive"></param>
-		/// <param name="bFromMSBuild"></param>
-		/// <param name="bIsFromUAT"></param>
-		/// <param name="Logger"></param>
-		public static bool GetDontBundleLibrariesInAPK(FileReference? ProjectFile, bool? bForceDontBundleLibrariesInAPK, UnrealTargetConfiguration Configuration, bool bIsArchive, bool bFromMSBuild, bool bIsFromUAT, ILogger? Logger)
-		{
-			return UEDeployAndroid.GetDontBundleLibrariesInAPK(ProjectFile, bForceDontBundleLibrariesInAPK, Configuration, bIsArchive, bFromMSBuild, bIsFromUAT, Logger);
 		}
 
 		/// <summary>
