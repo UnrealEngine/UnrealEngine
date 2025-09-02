@@ -98,6 +98,13 @@ static FAutoConsoleVariableRef CVarEnableForceNetUpdate(
 	TEXT("When true the system only allows ForceNetUpdate to skip the poll frequency of objects. When false any MarkDirty object will be immediately polled.")
 	);
 
+static FString IgnoreProtocolMismatchForClasses;
+static FAutoConsoleVariableRef CVarIgnoreProtocolMismatchClasses(
+	TEXT("net.Iris.Protocols.IgnoreMismatchForClasses"),
+	IgnoreProtocolMismatchForClasses,
+	TEXT("Array of class names that when wildcard matched will disable the protocol validation between the server and client. Should be only used temporarely to unblock replication while trying to fix the source of the protocol mismatch.")
+);
+
 #if UE_BUILD_SHIPPING
 static int32 GInvalidLocationWarnings = 0; // don't check OOB locations in Shipping
 #else
@@ -207,6 +214,9 @@ void UObjectReplicationBridge::Initialize(UReplicationSystem* InReplicationSyste
 
 	LoadConfig();
 
+	IgnoreProtocolMismatchForClasses.RemoveSpacesInline();
+	IgnoreProtocolMismatchForClasses.ParseIntoArray(ClassNamesToIgnoreProtocolMismatch, TEXT(","));
+
 	InitConditionalPropertyDelegates();
 	InitNetObjectFactories();
 }
@@ -300,7 +310,7 @@ UE::Net::FNetObjectReference UObjectReplicationBridge::GetOrCreateObjectReferenc
 	return GetObjectReferenceCache()->GetOrCreateObjectReference(Path, Outer);
 }
 
-void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const UE::Net::FDestructionParameters& Parameters)
+void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const FDestructionParameters& Parameters)
 {
 	UE::Net::FNetObjectReference ObjectRef = GetOrCreateObjectReference(ObjectPath, Outer);
 	if (ObjectRef.IsValid())
@@ -1084,13 +1094,32 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	const FReplicationProtocol* ReplicationProtocol = ProtocolManager->GetReplicationProtocol(ReceivedProtocolId, TemplateKey);
 	if (!ReplicationProtocol)
 	{
+		// Make sure the local protocol hash matches the one sent by the server
+		bool bValidateProtocol = true;
+
+		const FString ClassName = InstancePtr->GetClass()->GetName();
+
+		if (ClassNamesToIgnoreProtocolMismatch.Num())
+		{
+			for (const FString& ClassNameToIgnore : ClassNamesToIgnoreProtocolMismatch)
+			{
+				if (ClassName.Contains(ClassNameToIgnore))
+				{
+					// This class wants to keep working even if a protocol mismatch is detected.
+					bValidateProtocol = false;
+					break;
+				}
+			}
+		}
+
+
 		// Create the protocol and compare the received hash ID to make sure it is identical to the one on the server
 		const FCreateReplicationProtocolParameters CreateProtocolParams 
 		{
 			.TemplateKey = TemplateKey, 
-			.bValidateProtocolId = true, // Make sure the local protocol hash matches the one sent by the server
+			.bValidateProtocolId = bValidateProtocol,
 		};
-		ReplicationProtocol = ProtocolManager->CreateReplicationProtocol(ReceivedProtocolId, RegisteredFragments, *(InstancePtr->GetClass()->GetName()), CreateProtocolParams);
+		ReplicationProtocol = ProtocolManager->CreateReplicationProtocol(ReceivedProtocolId, RegisteredFragments, *ClassName, CreateProtocolParams);
 	}
 	else
 	{
