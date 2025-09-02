@@ -20,6 +20,9 @@ enum class ELearningAgentsActivationFunction : uint8
 
 	/** TanH Activation - Smooth activation function that is slower to train and evaluate but sometimes more stable for certain tasks. */
 	TanH	UMETA(DisplayName = "TanH"),
+
+	/** GELU Activation - Gaussian Error Linear Unit. */
+	GELU	UMETA(DisplayName = "GELU"),
 };
 
 class ULearningNeuralNetworkData;

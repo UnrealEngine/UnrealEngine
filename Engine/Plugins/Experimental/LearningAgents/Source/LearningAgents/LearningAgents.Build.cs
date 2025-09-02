@@ -22,6 +22,8 @@ public class LearningAgents : ModuleRules
 			{
 				"NNE",
 				"NNERuntimeBasicCpu",
+				"Json",
+				"JsonUtilities",
 			});
 	}
 }
