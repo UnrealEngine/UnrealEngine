@@ -33,7 +33,7 @@ namespace UE::RigVMEditor
 		 * @param InRigVMAssetInterface			The Rig VM Asset Interface for which this registry is constructed 
 		 * @param InRigVMNodeClass				The Rig VM Node Class for which Ed Graph nodes are held
 		 * 
-		 * @return								The reistry instance
+		 * @return								The registry instance
 		 */
 		static TSharedRef<FRigVMEdGraphNodeRegistry> GetOrCreateRegistry(const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass);
 
