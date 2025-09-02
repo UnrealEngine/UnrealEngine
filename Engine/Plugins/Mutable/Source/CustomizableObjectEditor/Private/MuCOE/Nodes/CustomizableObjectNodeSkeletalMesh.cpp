@@ -710,7 +710,10 @@ FSkeletalMaterial* UCustomizableObjectNodeSkeletalMesh::GetSkeletalMaterialFor(c
 
 	// TODO UE-312665: Cache data and remove sync load
 	USkeletalMesh* LoadedMesh = UE::Mutable::Private::LoadObject(SkeletalMesh);
-	ensure(LoadedMesh);
+	if (!LoadedMesh)
+	{
+		return nullptr;
+	}
 
 	const int32 SkeletalMeshMaterialIndex = GetSkeletalMaterialIndexFor(LODIndex, SectionIndex);
 	if (LoadedMesh->GetMaterials().IsValidIndex(SkeletalMeshMaterialIndex))

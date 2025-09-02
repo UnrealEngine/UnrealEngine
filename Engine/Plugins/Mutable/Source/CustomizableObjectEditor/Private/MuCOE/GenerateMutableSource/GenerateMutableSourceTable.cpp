@@ -297,7 +297,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 			}
 			else
 			{
-				FString msg = FString::Printf(TEXT("Error converting skeletal mesh LOD %d, Section %d from column [%s] row [%s] to mutable."),
+				FString msg = FString::Printf(TEXT("Error converting static mesh LOD %d, Section %d from column [%s] row [%s] to mutable."),
 					BaseMeshData.BaseLODIndex, BaseMeshData.BaseSectionIndex, *ColumnName, *RowName);
 				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
 			}

@@ -1713,7 +1713,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
 		
-		ModelResources->SocketArray = MoveTemp(CompilationContext->SocketArray);
+		ModelResources->Sockets = MoveTemp(CompilationContext->Sockets);
 
 		const int32 NumBones = CompilationContext->UniqueBoneNames.Num() + CompilationContext->RemappedBoneNames.Num();
 		ModelResources->BoneNamesMap.Reserve(NumBones);

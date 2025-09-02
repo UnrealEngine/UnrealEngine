@@ -581,25 +581,10 @@ namespace UE::Mutable::Private
 					case EOpType::ME_APPLYPOSE:
 					case EOpType::ME_REMOVEMASK:
 					case EOpType::ME_PREPARELAYOUT:
+					case EOpType::ME_ADDMETADATA:
 					case EOpType::IM_PLAINCOLOUR:
 						bHasSpecialOpInSubgraph = true;
 						break;
-
-					case EOpType::ME_ADDMETADATA:
-					{
-						const ASTOpMeshAddMetadata* AddMetadata = static_cast<const ASTOpMeshAddMetadata*>(SubgraphRoot.get());
-						if (AddMetadata->Source && AddMetadata->Source->GetParentCount() == 1)
-						{
-							// We could resolve the constant if there are no other constraints since this op's mesh op is only referenced once.
-							bGetFromChildren = true;
-						}
-						else
-						{
-							// Don't reduce constant to avoid duplicating mesh data.
-							bHasSpecialOpInSubgraph = true;
-						}
-						break;
-					}
 
 					case EOpType::IM_RASTERMESH:
 					{

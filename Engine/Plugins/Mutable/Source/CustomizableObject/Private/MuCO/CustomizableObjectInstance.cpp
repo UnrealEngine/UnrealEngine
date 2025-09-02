@@ -4052,35 +4052,34 @@ void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelR
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildMeshSockets_MutableSockets);
 
-		for (int32 TagIndex = 0; TagIndex < MutableMesh->GetTagCount(); ++TagIndex)
+		const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
+
+		for (uint64 ResourceId : StreamedResources)
 		{
-			FString Tag = MutableMesh->GetTag(TagIndex);
+			FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
 
-			if (Tag.RemoveFromStart("__Socket:"))
+			if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::Socket)
 			{
-				check(Tag.IsNumeric());
-				const int32 MutableSocketIndex = FCString::Atoi(*Tag);
-
-				if (ModelResources.SocketArray.IsValidIndex(MutableSocketIndex))
+				check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
+				if (const FMutableRefSocket* MutableSocket = ModelResources.Sockets.Find(TypedResourceId.Id))
 				{
-					const FMutableRefSocket& MutableSocket = ModelResources.SocketArray[MutableSocketIndex];
 					int32 IndexToWriteSocket = -1;
 
-					if (TTuple<int32, int32>* FoundSocket = SocketMap.Find(MutableSocket.SocketName))
+					if (TTuple<int32, int32>* FoundSocket = SocketMap.Find(MutableSocket->SocketName))
 					{
-						if (FoundSocket->Value < MutableSocket.Priority)
+						if (FoundSocket->Value < MutableSocket->Priority)
 						{
 							// Overwrite the existing socket because the new mesh part one is higher priority
 							IndexToWriteSocket = FoundSocket->Key;
-							FoundSocket->Value = MutableSocket.Priority;
+							FoundSocket->Value = MutableSocket->Priority;
 						}
 					}
 					else
 					{
 						// New Socket
-						USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, MutableSocket.SocketName);
+						USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, MutableSocket->SocketName);
 						IndexToWriteSocket = Sockets.Add(Socket);
-						SocketMap.Add(MutableSocket.SocketName, TTuple<int32, int32>(IndexToWriteSocket, MutableSocket.Priority));
+						SocketMap.Add(MutableSocket->SocketName, TTuple<int32, int32>(IndexToWriteSocket, MutableSocket->Priority));
 					}
 
 					if (IndexToWriteSocket >= 0)
@@ -4089,14 +4088,14 @@ void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelR
 
 						USkeletalMeshSocket* SocketToWrite = Sockets[IndexToWriteSocket];
 
-						SocketToWrite->SocketName = MutableSocket.SocketName;
-						SocketToWrite->BoneName = MutableSocket.BoneName;
+						SocketToWrite->SocketName = MutableSocket->SocketName;
+						SocketToWrite->BoneName = MutableSocket->BoneName;
 
-						SocketToWrite->RelativeLocation = MutableSocket.RelativeLocation;
-						SocketToWrite->RelativeRotation = MutableSocket.RelativeRotation;
-						SocketToWrite->RelativeScale = MutableSocket.RelativeScale;
+						SocketToWrite->RelativeLocation = MutableSocket->RelativeLocation;
+						SocketToWrite->RelativeRotation = MutableSocket->RelativeRotation;
+						SocketToWrite->RelativeScale = MutableSocket->RelativeScale;
 
-						SocketToWrite->bForceAlwaysAnimated = MutableSocket.bForceAlwaysAnimated;
+						SocketToWrite->bForceAlwaysAnimated = MutableSocket->bForceAlwaysAnimated;
 					}
 				}
 			}

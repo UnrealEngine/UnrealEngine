@@ -42,7 +42,8 @@ public:
 	 * In other words, the pin still represents a LOD 3 but the asset no longer has this third LOD.
 	 * 
 	 * @param Pin In. Node's owning pin.
-	 * @param LODIndex Out. */
+	 * @param LODIndex Out.
+	 * @param SectionIndex Out. */
 	virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMesh::GetPinSection, );
 };
 

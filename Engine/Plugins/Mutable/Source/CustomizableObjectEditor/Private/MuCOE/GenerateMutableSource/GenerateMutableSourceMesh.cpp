@@ -1141,6 +1141,10 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 
 	if (!bIgnoreSkinning)
 	{
+		constexpr uint32 InvalidResourceId = 0;
+
+		TArray<uint8> SocketData;
+
 		for (int32 SocketIndex = 0; SocketIndex < SkeletalMesh->NumSockets(); ++SocketIndex)
 		{
 			USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(SocketIndex);
@@ -1154,10 +1158,54 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 			MutableSocket.bForceAlwaysAnimated = Socket->bForceAlwaysAnimated;
 			MutableSocket.Priority = Source.SocketPriority;
 
-			int32 SocketArrayIndex = Context.SocketArray.AddUnique(MutableSocket);
-			FString SocketTag = FString::Printf(TEXT("__Socket:%d"), SocketArrayIndex); // TODO PERE: Convert to StreamedResource and remove string
+			SocketData.SetNum(0, EAllowShrinking::No);
+			FMemoryWriter MemoryWriter(SocketData);
+			MemoryWriter << MutableSocket;
 
-			AddTagToMutableMeshUnique(*MutableMesh, SocketTag);
+			uint32 SocketDataHash = CityHash32(reinterpret_cast<const char*>(SocketData.GetData()), SocketData.Num());
+			const FMutableRefSocket* FoundData = Context.Sockets.Find(SocketDataHash);
+
+			// NOTE: This way of unique hash generation guarantees all valid values can be used but given its 
+			// sequential nature a cascade of changes can occur if new meshes are added. Not many hash collisions 
+			// are expected so it should not be problematic.
+			if (FoundData && *FoundData != MutableSocket)
+			{
+				uint32 NumTries = 0;
+				for (; NumTries < TNumericLimits<uint32>::Max(); ++NumTries)
+				{
+					SocketDataHash++;
+
+					if (SocketDataHash == InvalidResourceId)
+					{
+						continue;
+					}
+
+					FoundData = Context.Sockets.Find(SocketDataHash);
+
+					if (!FoundData || *FoundData == MutableSocket)
+					{
+						break;
+					}
+				}
+
+				if (NumTries == TNumericLimits<uint32>::Max())
+				{
+					UE_LOG(LogMutable, Warning, TEXT("Maximum number of mesh sockets reached, some meshes may not work as expected."));
+					SocketDataHash = InvalidResourceId;
+				}
+				
+			}
+
+			if (SocketDataHash != InvalidResourceId)
+			{
+				Context.Sockets.Add(SocketDataHash, MutableSocket);
+
+				FCustomizableObjectStreameableResourceId StreamedMorphResource;
+				StreamedMorphResource.Id = SocketDataHash;
+				StreamedMorphResource.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::Socket);
+
+				MutableMesh->AddStreamedResource(BitCast<uint64>(StreamedMorphResource));
+			}
 		}
 	}
 
@@ -3799,7 +3847,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = TypedNodeSkel->SkeletalMesh;
 			Source.AnimInstance = TypedNodeSkel->AnimInstance;
-			TSharedPtr<UE::Mutable::Private::FMesh > MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, MeshUniqueTags, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
+			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, MeshUniqueTags, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
 
 			if (MutableMesh)
 			{
@@ -4480,7 +4528,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 							const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
 								|| GenerationContext.CurrentLOD == GenerationContext.FromLOD;
 
-							if (true || bGenerateLayouts)
+							if (bGenerateLayouts)
 							{
 
 								TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
