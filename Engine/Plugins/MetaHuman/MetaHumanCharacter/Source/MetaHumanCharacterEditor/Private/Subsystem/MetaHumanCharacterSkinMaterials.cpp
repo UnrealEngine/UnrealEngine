@@ -467,7 +467,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(const FMe
 	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 		[FoundationMask, &InFoundationMakeupProperties, &ConcealerColor](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 		{
-			if (FoundationMask->VirtualTextureStreaming)
+			if (IsValid(FoundationMask) && FoundationMask->VirtualTextureStreaming)
 			{
 				Material->SetTextureParameterValue(TEXT("Makeup FoundationConcealer Mask VT"), FoundationMask);
 			}
