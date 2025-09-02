@@ -113,19 +113,19 @@ namespace UE::Editor::DataStorage::Queries::Private
 			static TConstArrayView<const UScriptStruct*> Result =
 				[&]()
 				{
-					static const UScriptStruct* ResultColumns[ColumnCount];
+					static const UScriptStruct* Columns[ColumnCount];
 					int32 Index = 0;
 					(
 						[&]
 						{
 							if constexpr (EnumHasAllFlags(TArgument<Args>::Flags, Flags))
 							{
-								ResultColumns[Index++] = TArgument<Args>::ColumnType::StaticStruct();
+								Columns[Index++] = TArgument<Args>::ColumnType::StaticStruct();
 							}
 						}(), ...
 					);
 
-					return TConstArrayView<const UScriptStruct*>(ResultColumns, ColumnCount);
+					return TConstArrayView<const UScriptStruct*>(Columns, ColumnCount);
 				}();
 			return Result;
 		}

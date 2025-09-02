@@ -9,8 +9,6 @@
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "Elements/Framework/TypedElementQueryBuilder.h"
-#include "TedsOutlinerFilter.h"
 
 #define UE_API TEDSOUTLINER_API
 
@@ -24,8 +22,6 @@ namespace UE::Editor::DataStorage
 		class FRowQueryResultsNode;
 		class IQueryNode;
 		class FRowMonitorNode;
-		class FRowMergeNode;
-		class FRowFilterNode;
 		class IRowNode;
 	}
 
@@ -108,17 +104,19 @@ struct FTedsOutlinerParams
 
 	SSceneOutliner* SceneOutliner;
 
-	// The query description that will be used to populate rows in the TEDS Outliner
+	// The query description that will be used to populate rows in the TEDS-Outliner
 	DataStorage::FQueryDescription QueryDescription;
 
-	// The query description that will be used to populate the initial columns in the TEDS Outliner
+	// The query description that will be used to populate the initial columns in the Teds Outliner
 	DataStorage::FQueryDescription ColumnQueryDescription;
 	
-	// TEDS Filters that utilize QueryDescriptions or QueryFunctions in this TEDS Outliner
-	TArray<FTedsFilterData> Filters;
+	// TEDS queries that will be used to create filters in this Outliner
+	// TEDS-Outliner TODO: Can we consolidate this with the SceneOutliner API to create filters? Currently has to be separate because FTEDSOutlinerFilter
+	// needs a reference to the mode which is not possible since filters with the Outliner API are added before the mode is init
+	TMap<FName, const DataStorage::FQueryDescription> FilterQueries;
 
-	// Class types to create filters for in this TEDS Outliner
-	TArray<UClass*> ClassFilters;
+	// If true, this Outliner will automatically add all TEDS tags and columns as filters
+	bool bUseDefaultTedsFilters;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
@@ -197,20 +195,12 @@ public:
 	// Get the hierarchy data associated with this table viewer
 	UE_API const TOptional<FTedsOutlinerHierarchyData>& GetHierarchyData();
 	
-	// Add an external query description to the Outliner
-	UE_API void AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle);
-	UE_API void RemoveExternalQuery(const FName& QueryName);
+	// Add an external query to the Outliner
+	UE_API void AddExternalQuery(FName QueryName, const DataStorage::FQueryDescription& InQueryDescription);
+	UE_API void RemoveExternalQuery(FName QueryName);
 
-	// Append all external queries into the given query description
+	// Append all external queries into the given query
 	UE_API void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
-
-	// Add an external query function to the Outliner
-	UE_API void AddExternalQueryFunction(const FName& QueryName, const TQueryFunction<bool>& InQueryFunction);
-	UE_API void RemoveExternalQueryFunction(const FName& QueryName);
-
-	// Add an external class query function to the Outliner (uses OR) 
-	UE_API void AddClassQueryFunction(const FName& ClassName, const TQueryFunction<bool>& InClassQueryFunction);
-	UE_API void RemoveClassQueryFunction(const FName& ClassName);
 	
 	// Outliner specific functionality
 	UE_API void CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode);
@@ -219,10 +209,7 @@ public:
 	// Get the parent row for a given row
 	UE_API DataStorage::RowHandle GetParentRow(DataStorage::RowHandle InRowHandle);
 
-	UE_API bool ShouldForceShowParentRows() const;
-
-	// Refresh the primary query node and its filters; use instead of RecompileQueries if the queries have not changed 
-	UE_API void RefreshQueries() const;
+	UE_API bool ShouldForceShowParentRows();
 
 	// Recompile all queries used by this table viewer
 	UE_API void RecompileQueries();
@@ -276,34 +263,14 @@ protected:
 	// Initial query provided by user
 	DataStorage::FQueryDescription InitialQueryDescription;
 
-	// External query descriptions that are currently active (e.g Filters)
+	// External queries that are currently active (e.g Filters)
 	TMap<FName, TSharedPtr<DataStorage::QueryStack::IQueryNode>> ExternalQueries;
-	
-	// External query functions that are currently active (e.g Filters)
-    TMap<FName, DataStorage::Queries::TQueryFunction<bool>> ExternalQueryFunctions;
-
-	// External query functions used to filter by class, these are the only filters that use OR instead of AND
-	TMap<FName, DataStorage::Queries::TQueryFunction<bool>> ClassFilters;
-
-	// Array to store all filter nodes created from the active query functions
-	TArray<TSharedPtr<DataStorage::QueryStack::FRowFilterNode>> FilterNodes;
-
-	// Array to store all filter nodes created from the active class filters
-	TArray<TSharedPtr<DataStorage::QueryStack::FRowFilterNode>> ClassFilterNodes;
 
 	// Optional Hierarchy Data
 	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
-	// The query stack node responsible for collecting all rows that match the initial query on FullRefresh()
-	TSharedPtr<DataStorage::QueryStack::FRowQueryResultsNode> InitialRowCollectorNode;
+
 	// The query stack node responsible for collecting all rows that match the composite query on FullRefresh()
-	TSharedPtr<DataStorage::QueryStack::FRowQueryResultsNode> CombinedRowCollectorNode;
-
-	// The query stack node responsible for combining class filters - utilizes the unique merge approach (OR)
-	TSharedPtr<DataStorage::QueryStack::IRowNode> CombinedClassFilterRowNode;
-
-	// The query stack node responsible for combining all filters and queries as the 'final' node responsible
-	// for getting all desired rows - utilizes the repeating merge approach (AND)
-	TSharedPtr<DataStorage::QueryStack::IRowNode> FinalCombinedRowNode;
+	TSharedPtr<DataStorage::QueryStack::FRowQueryResultsNode> RowCollectorNode;
 
 	// The query stack node responsible for tracking and row addition/removals that happen in between refreshes
 	TSharedPtr<DataStorage::QueryStack::FRowMonitorNode> RowMonitorNode;
