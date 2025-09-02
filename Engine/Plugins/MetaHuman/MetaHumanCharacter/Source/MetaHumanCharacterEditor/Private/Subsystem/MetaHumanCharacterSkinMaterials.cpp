@@ -512,7 +512,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(const FMetaHuman
 	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 		[EyeMaskTexture, &InEyeMakeupProperties](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 		{
-			if (EyeMaskTexture->VirtualTextureStreaming)
+			if (IsValid(EyeMaskTexture) && EyeMaskTexture->VirtualTextureStreaming)
 			{
 				Material->SetTextureParameterValue(TEXT("Makeup EyeMask VT"), EyeMaskTexture);				
 			}

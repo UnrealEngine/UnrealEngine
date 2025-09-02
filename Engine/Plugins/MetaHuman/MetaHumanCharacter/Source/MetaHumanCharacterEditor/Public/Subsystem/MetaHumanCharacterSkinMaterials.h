@@ -160,23 +160,14 @@ struct FMetaHumanCharacterSkinMaterials
 	static void ApplyFrecklesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterFrecklesProperties& InFrecklesProperties);
 
 	/**
-	 * Apply the foundation makeup properties to the given face material
+	 * @brief Apply makeup settings to the given face material set
+	 * 
+	 * @param InFaceMaterialSet the set of face materials to where the foundation properties are going to be applied
+	 * @param bInWithVTSupport Whether or not apply textures to virtual texture slots when supported
 	 */
 	static void ApplyFoundationMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterFoundationMakeupProperties& InFoundationMakeupProperties, bool bInWithVTSupport);
-
-	/**
-	 * Apply the eye makeup properties to the given face material
-	 */
 	static void ApplyEyeMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeMakeupProperties& InEyeMakeupProperties, bool bInWithVTSupport);
-
-	/**
-	 * Apply the blush makeup properties to given face material
-	 */
 	static void ApplyBlushMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterBlushMakeupProperties& InBlushMakeupProperties, bool bInWithVTSupport);
-
-	/**
-	 * Apply the lipstick makeup properties to the given face material
-	 */
 	static void ApplyLipsMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterLipsMakeupProperties& InLipsMakeupProperties, bool bInWithVTSupport);
 
 	/**
