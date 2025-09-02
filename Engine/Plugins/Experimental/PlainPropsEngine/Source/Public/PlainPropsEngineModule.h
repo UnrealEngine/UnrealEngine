@@ -3,9 +3,6 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
-#include "Logging/StructuredLog.h"
-
-DECLARE_LOG_CATEGORY_EXTERN(LogPlainPropsEngine, Log, All);
 
 class FPlainPropsEngineModule final : public IModuleInterface
 {

@@ -2,12 +2,15 @@
 
 #pragma once
 
-#include "CoreTypes.h"
+#include "Containers/ArrayView.h"
 #include "Misc/EnumClassFlags.h"
-#include "UObject/ObjectMacros.h"
+
+class UObject;
 
 namespace PlainProps::UE
 {
+
+enum class EBindMode : uint8 { All, Source, Runtime };
 
 enum class ERoundtrip : uint8
 {
@@ -20,9 +23,7 @@ enum class ERoundtrip : uint8
 };
 ENUM_CLASS_FLAGS(ERoundtrip);
 
-
-PLAINPROPSUOBJECT_API void DontBind(EPropertyFlags Skip);
-PLAINPROPSUOBJECT_API void BindAllTypes();
+PLAINPROPSUOBJECT_API void SchemaBindAllTypes(EBindMode Mode);
 PLAINPROPSUOBJECT_API int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 PLAINPROPSUOBJECT_API int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 
