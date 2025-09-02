@@ -4,6 +4,7 @@
 
 #include "Containers/Set.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -86,11 +87,32 @@ TArray<FRegexPattern> FAIAssistantConfig::GetAllowedUrlRegexPatterns() const
 
 TArray<FString> FAIAssistantConfig::GetDefaultSearchDirectories()
 {
-	return {
+	TArray<FString> BaseSearchPaths =
+	{
 		FPaths::EngineConfigDir(),
 		FPaths::EngineUserDir(),
 		FPaths::EngineVersionAgnosticUserDir(),
 	};
+	TArray<FString> AllPathsToSearch;
+	TArray<TOptional<FPaths::EPathConversion>> PathConversions =
+	{
+		TOptional(FPaths::EPathConversion::Engine_NotForLicensees),
+		TOptional(FPaths::EPathConversion::Engine_NoRedist),
+		TOptional(FPaths::EPathConversion::Engine_LimitedAccess),
+		TOptional<FPaths::EPathConversion>(),
+	};
+	for (const TOptional<FPaths::EPathConversion>& PathConversion : PathConversions)
+	{
+		for (const FString& BaseSearchPath : BaseSearchPaths)
+		{
+			AllPathsToSearch.Emplace(
+				PathConversion.IsSet()
+				? FPaths::ConvertPath(BaseSearchPath, PathConversion.GetValue())
+				: BaseSearchPath);
+		}
+		
+	}
+	return AllPathsToSearch;
 }
 
 FString FAIAssistantConfig::FindConfigFile(const TArray<FString>& SearchDirectories)
