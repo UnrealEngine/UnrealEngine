@@ -38,6 +38,8 @@ namespace UE::Audio::Insights
 		virtual bool ProcessMessages() override;
 
 #if WITH_EDITOR
+		virtual void OnTimeControlMethodReset() override;
+
 		void HandleOnSubmixAssetAdded(const TSharedPtr<FSubmixDashboardEntry>& InSubmixDashboardEntry);
 		void HandleOnSubmixAssetRemoved(const uint32 InSubmixId);
 		void HandleOnSubmixAssetListUpdated(const TArray<TSharedPtr<FSubmixDashboardEntry>>& InSubmixAssetEntries);

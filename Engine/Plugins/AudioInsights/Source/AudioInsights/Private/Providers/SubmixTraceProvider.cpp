@@ -2,11 +2,14 @@
 
 #include "Providers/SubmixTraceProvider.h"
 
+#include "AudioInsightsModule.h"
+#include "Async/ParallelFor.h"
+#include "Cache/AudioInsightsCacheManager.h"
+
 #if WITH_EDITOR
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #else
-#include "Async/ParallelFor.h"
 #include "Common/PagedArray.h"
 #endif // WITH_EDITOR
 
@@ -87,31 +90,54 @@ namespace UE::Audio::Insights
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FSubmixTraceAnalyzer"));
 
+#if WITH_EDITOR
+				if (ShouldIgnoreNewEvents())
+				{
+					return true;
+				}
+#endif // WITH_EDITOR
+
 				FSubmixMessages& Messages = GetProvider<FSubmixTraceProvider>().TraceMessages;
 
 				switch (RouteId)
 				{
 					case RouteId_Loaded:
 					{
+#if WITH_EDITOR
+						CacheMessage<FSubmixLoadedMessage>(Context, Messages.LoadedMessages);
+#else
 						Messages.LoadedMessages.Enqueue(FSubmixLoadedMessage{ Context });
+#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_HasActivity:
 					{
+#if WITH_EDITOR
+						CacheMessage<FSubmixHasActivityMessage>(Context, Messages.HasActivityMessages);
+#else
 						Messages.HasActivityMessages.Enqueue(FSubmixHasActivityMessage{ Context });
+#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_EnvelopeValues:
 					{
+#if WITH_EDITOR
+						CacheMessage<FSubmixEnvelopeValuesMessage>(Context, Messages.EnvelopeValuesMessages);
+#else
 						Messages.EnvelopeValuesMessages.Enqueue(FSubmixEnvelopeValuesMessage{ Context });
+#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Unloaded:
 					{
+#if WITH_EDITOR
+						CacheMessage<FSubmixUnloadedMessage>(Context, Messages.UnloadedMessages);
+#else
 						Messages.UnloadedMessages.Enqueue(FSubmixUnloadedMessage{ Context });
+#endif // WITH_EDITOR
 						break;
 					}
 
@@ -148,8 +174,12 @@ namespace UE::Audio::Insights
 
 	bool FSubmixTraceProvider::ProcessMessages()
 	{
+		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
+		{
+			return true;
+		}
+
 		// Helper lambdas
-#if !WITH_EDITOR
 		auto CreateEntry = [this](const FSubmixMessageBase& Msg)
 		{
 			TSharedPtr<FSubmixDashboardEntry>* ToReturn = nullptr;
@@ -169,7 +199,6 @@ namespace UE::Audio::Insights
 
 			return ToReturn;
 		};
-#endif // !WITH_EDITOR
 
 		auto GetEntry = [this](const FSubmixMessageBase& Msg)
 		{
@@ -177,14 +206,15 @@ namespace UE::Audio::Insights
 		};
 
 		// Process messages
-#if !WITH_EDITOR
 		ProcessMessageQueue<FSubmixLoadedMessage>(TraceMessages.LoadedMessages, CreateEntry,
 		[this](const FSubmixLoadedMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
 		{
+#if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
 				SessionCachedMessages->LoadedCachedMessages.EmplaceBack(Msg);
 			}
+#endif // !WITH_EDITOR
 
 			if (OutEntry)
 			{
@@ -194,7 +224,6 @@ namespace UE::Audio::Insights
 				EntryRef.bIsMainSubmix = Msg.bIsMainSubmix;
 			}
 		});
-#endif // !WITH_EDITOR
 
 		ProcessMessageQueue<FSubmixHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
 		[this](const FSubmixHasActivityMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
@@ -217,6 +246,13 @@ namespace UE::Audio::Insights
 		ProcessMessageQueue<FSubmixEnvelopeValuesMessage>(TraceMessages.EnvelopeValuesMessages, GetEntry,
 		[this](const FSubmixEnvelopeValuesMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
 		{
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->EnvelopeValuesCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+				
 			if (OutEntry)
 			{
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
@@ -226,21 +262,21 @@ namespace UE::Audio::Insights
 			}
 		});
 
-#if !WITH_EDITOR
 		ProcessMessageQueue<FSubmixUnloadedMessage>(TraceMessages.UnloadedMessages, GetEntry,
 		[this](const FSubmixUnloadedMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
 		{
+#if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
 				SessionCachedMessages->UnloadedCachedMessages.EmplaceBack(Msg);
 			}
+#endif // !WITH_EDITOR
 
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
 				RemoveDeviceEntry(Msg.DeviceId, Msg.SubmixId);
 			}
 		});
-#endif // !WITH_EDITOR
 
 		return true;
 	}
@@ -344,17 +380,45 @@ namespace UE::Audio::Insights
 
 	void FSubmixTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
-#if !WITH_EDITOR
 		using namespace FSubmixTraceProviderPrivate;
 
+#if !WITH_EDITOR
 		if (!SessionCachedMessages.IsValid())
 		{
 			return;
 		}
+#endif // !WITH_EDITOR
 
 		DeviceDataMap.Empty();
 
 		// Collect all the submix loaded messages registered until this point in time 
+		auto ProcessSubmixLoadedMessage = [this](const FSubmixLoadedMessage& Msg)
+		{
+			UpdateDeviceEntry(Msg.DeviceId, Msg.SubmixId, [&Msg](TSharedPtr<FSubmixDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FSubmixDashboardEntry>();
+					Entry->SubmixId = Msg.SubmixId;
+				}
+
+				Entry->Timestamp = Msg.Timestamp;
+
+				Entry->Name = *Msg.Name;
+				Entry->AudioMeterInfo->NumChannels = Msg.NumChannels;
+				Entry->bIsMainSubmix = Msg.bIsMainSubmix;
+			});
+
+		};
+
+#if WITH_EDITOR
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		CacheManager.IterateTo<FSubmixLoadedMessage>(SubmixMessageNames::SubmixLoaded, TimeMarker, [&ProcessSubmixLoadedMessage](const FSubmixLoadedMessage& SubmixLoadedCachedMessage)
+		{
+			ProcessSubmixLoadedMessage(SubmixLoadedCachedMessage);
+		});
+
+#else
 		for (const FSubmixLoadedMessage& SubmixLoadedCachedMessage : SessionCachedMessages->LoadedCachedMessages)
 		{
 			if (SubmixLoadedCachedMessage.Timestamp > TimeMarker)
@@ -362,24 +426,28 @@ namespace UE::Audio::Insights
 				break;
 			}
 
-			UpdateDeviceEntry(SubmixLoadedCachedMessage.DeviceId, SubmixLoadedCachedMessage.SubmixId, [&SubmixLoadedCachedMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
-			{
-				if (!Entry.IsValid())
-				{
-					Entry = MakeShared<FSubmixDashboardEntry>();
-					Entry->SubmixId = SubmixLoadedCachedMessage.SubmixId;
-				}
-
-				Entry->Timestamp = SubmixLoadedCachedMessage.Timestamp;
-
-				Entry->Name = *SubmixLoadedCachedMessage.Name;
-				Entry->AudioMeterInfo->NumChannels = SubmixLoadedCachedMessage.NumChannels;
-				Entry->bIsMainSubmix = SubmixLoadedCachedMessage.bIsMainSubmix;
-			});
+			ProcessSubmixLoadedMessage(SubmixLoadedCachedMessage);
 		}
+#endif // WITH_EDITOR
 
 		// Selectively remove loaded messages collected in the step above by knowing which submixes were unloaded.
 		// With this we will know what are the available submixes at this point in time.
+		auto ProcessSubmixUnloadedMessage = [this](const FSubmixUnloadedMessage& Msg)
+		{
+			auto* OutEntry = FindDeviceEntry(Msg.DeviceId, Msg.SubmixId);
+
+			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
+			{
+				RemoveDeviceEntry(Msg.DeviceId, Msg.SubmixId);
+			}
+		};
+
+#if WITH_EDITOR
+		CacheManager.IterateTo<FSubmixUnloadedMessage>(SubmixMessageNames::SubmixUnloaded, TimeMarker, [&ProcessSubmixUnloadedMessage](const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage)
+		{
+			ProcessSubmixUnloadedMessage(SubmixUnloadedCachedMessage);
+		});
+#else
 		for (const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage : SessionCachedMessages->UnloadedCachedMessages)
 		{
 			if (SubmixUnloadedCachedMessage.Timestamp > TimeMarker)
@@ -387,13 +455,9 @@ namespace UE::Audio::Insights
 				break;
 			}
 
-			auto* OutEntry = FindDeviceEntry(SubmixUnloadedCachedMessage.DeviceId, SubmixUnloadedCachedMessage.SubmixId);
-
-			if (OutEntry && (*OutEntry)->Timestamp < SubmixUnloadedCachedMessage.Timestamp)
-			{
-				RemoveDeviceEntry(SubmixUnloadedCachedMessage.DeviceId, SubmixUnloadedCachedMessage.SubmixId);
-			}
+			ProcessSubmixUnloadedMessage(SubmixUnloadedCachedMessage);
 		}
+#endif // WITH_EDITOR
 
 		const FDeviceData* DeviceData = FindFilteredDeviceData();
 		if (DeviceData)
@@ -402,6 +466,7 @@ namespace UE::Audio::Insights
 			struct CachedEntryInfo
 			{
 				TOptional<FSubmixHasActivityMessage> HasActivityMessage;
+				TOptional<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessage;
 			};
 
 			TArray<uint32> SubmixIdArray;
@@ -411,15 +476,34 @@ namespace UE::Audio::Insights
 			CachedEntryInfos.SetNum(SubmixIdArray.Num());
 
 			ParallelFor(SubmixIdArray.Num(),
+#if WITH_EDITOR
+			[&SubmixIdArray, &CachedEntryInfos, &CacheManager, TimeMarker, this](const int32 Index)
+#else
 			[&SubmixIdArray, &CachedEntryInfos, TimeMarker, this](const int32 Index)
+#endif // WITH_EDITOR
 			{
 				const uint32 SubmixId = SubmixIdArray[Index];
 
 				// HasActivity
+#if WITH_EDITOR
+				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasActivityMessage>(SubmixMessageNames::SubmixHasActivity, TimeMarker, SubmixId);
+#else
 				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HasActivityCachedMessages, TimeMarker, SubmixId);
+#endif // WITH_EDITOR
 				if (FoundHasActivityCachedMessage)
 				{
 					CachedEntryInfos[Index].HasActivityMessage = *FoundHasActivityCachedMessage;
+				}
+
+				// EnvelopeValues
+#if WITH_EDITOR
+				const FSubmixEnvelopeValuesMessage* FoundEnvelopeValuesCachedMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::SubmixEnvelopeValues, TimeMarker, SubmixId);
+#else
+				const FSubmixEnvelopeValuesMessage* FoundEnvelopeValuesCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->EnvelopeValuesCachedMessages, TimeMarker, SubmixId);
+#endif // WITH_EDITOR
+				if (FoundEnvelopeValuesCachedMessage)
+				{
+					CachedEntryInfos[Index].EnvelopeValuesMessage = *FoundEnvelopeValuesCachedMessage;
 				}
 			});
 
@@ -443,12 +527,38 @@ namespace UE::Audio::Insights
 						Entry->bHasActivity = HasActivityMessage.bHasActivity;
 					});
 				}
+				if (CachedEntryInfo.EnvelopeValuesMessage.IsSet())
+				{
+					const FSubmixEnvelopeValuesMessage& EnvelopeValuesMessage = CachedEntryInfo.EnvelopeValuesMessage.GetValue();
+
+					UpdateDeviceEntry(EnvelopeValuesMessage.DeviceId, EnvelopeValuesMessage.SubmixId, [&EnvelopeValuesMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FSubmixDashboardEntry>();
+							Entry->SubmixId = EnvelopeValuesMessage.SubmixId;
+						}
+
+						Entry->Timestamp = EnvelopeValuesMessage.Timestamp;
+
+						Entry->AudioMeterInfo->NumChannels = EnvelopeValuesMessage.EnvelopeValues.Num();
+						for (const auto& EnvelopeValue : EnvelopeValuesMessage.EnvelopeValues)
+						{
+							Entry->AudioMeterInfo->EnvelopeValues.Emplace(EnvelopeValue);
+						}
+					});
+				}
 			}
 		}
-
-#endif // !WITH_EDITOR
 
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
+
+#if WITH_EDITOR
+	void FSubmixTraceProvider::OnTimeControlMethodReset()
+	{
+		SubmixAssetProvider.RequestEntriesUpdate();
+	}
+#endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
