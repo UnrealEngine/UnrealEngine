@@ -32,6 +32,7 @@ struct FActivityNode
 		: public FActivity::FParams
 	{
 		bool				bFollow30x = false;
+		EHttpVersion		HttpVersion = EHttpVersion::Default;
 	};
 
 	static FActivityNode*	Create(FParams& Params, FAnsiStringView Url={}, FCertRootsRef VerifyCert={});
@@ -130,9 +131,13 @@ FActivityNode* FActivityNode::Create(FParams& Params, FAnsiStringView Url, FCert
 	memcpy(HostNamePtr, HostName.GetData(), HostNameLength);
 	HostNamePtr[HostNameLength] = '\0';
 
+	EHttpVersion Version = Params.HttpVersion;
+	Version = (Version != EHttpVersion::Two) ? EHttpVersion::One : Version;
+
 	new (Host) FHost({
 		.HostName	= HostNamePtr,
 		.Port		= Port,
+		.HttpVersion= Version,
 		.VerifyCert = VerifyCert,
 	});
 
@@ -693,7 +698,7 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 			.Socket = MoveTemp(Socket),
 			.Certs = Host.GetVerifyCert(),
 			.HostName = Host.GetHostName().GetData(),
-			.Version = 1,
+			.HttpVersion = Host.GetHttpVersion(),
 		};
 		Peer = FHttpPeer(MoveTemp(Params));
 	}
@@ -1149,6 +1154,7 @@ FRequest FEventLoop::Request(
 	ActivityParams.bFollow30x = (Params->bAutoRedirect == true);
 	ActivityParams.bAllowChunked = (Params->bAllowChunked == true);
 	ActivityParams.ContentSizeEst = Params->ContentSizeEst;
+	ActivityParams.HttpVersion = Params->HttpVersion;
 
 	FActivityNode* Activity = FActivityNode::Create(ActivityParams, Url, Params->VerifyCert);
 	if (Activity == nullptr)
@@ -1168,6 +1174,7 @@ FRequest FEventLoop::Request(
 {
 	check(Pool.Ptr != nullptr);
 	check(Params == nullptr || Params->VerifyCert == ECertRootsRefType::None); // add cert to FConPool instead
+	check(Params == nullptr || Params->HttpVersion == EHttpVersion::Default); // set protocol version via FConPool
 
 	Params = (Params != nullptr) ? Params : &GDefaultParams;
 
