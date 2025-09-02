@@ -509,9 +509,6 @@ namespace UE::RivermaxCore::Private
 		// TODO: There must be a better place for this.
 		FGuid MonitoringGuid;
 
-		/** Future returned by the async initialization job we launch. Used to detect if it has completed during shutdown. */
-		TFuture<void> InitializationFuture;
-
 		/** Cached cvar values */
 		FOutputStreamCachedCVars CachedCVars;
 
