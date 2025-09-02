@@ -307,15 +307,6 @@ private:
 		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.UniformBuffers), BaseIndex);
 		if (FoundIndex >= 0)
 		{
-#if VALIDATE_UNIFORM_BUFFER_LIFETIME
-			if (const FRHIUniformBuffer* Previous = GetUniformBufferStart()[FoundIndex])
-			{
-				const int32 NumMeshCommandReferencesForDebugging = --Previous->NumMeshCommandReferencesForDebugging;
-				check(NumMeshCommandReferencesForDebugging >= 0);
-			}
-			Value->NumMeshCommandReferencesForDebugging++;
-#endif
-
 			GetUniformBufferStart()[FoundIndex] = Value;
 		}
 
