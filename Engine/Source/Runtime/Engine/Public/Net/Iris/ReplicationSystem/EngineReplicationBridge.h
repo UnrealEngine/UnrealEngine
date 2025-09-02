@@ -27,9 +27,26 @@ namespace UE::Net
 // If actor should be replicated using IRIS or old replication system
 ENGINE_API bool ShouldUseIrisReplication(const UObject* Actor);
 
+// Currently just a direct mapping of EEEndPlayReason::Type but we might want to add more specific reasons later on
+enum class EStopReplicatingReason : uint32
+{
+	/** When the Actor or Component is explicitly destroyed. */
+	Destroyed = 0,
+	/** When the world is being unloaded for a level transition. */
+	LevelTransition,
+	/** When the world is being unloaded because PIE is ending. */
+	EndPlayInEditor,
+	/** When the level it is a member of is streamed out. */
+	RemovedFromWorld,
+	/** When the application is being exited. */
+	Quit,
+};
+
+ENGINE_API const TCHAR* LexToString(EStopReplicatingReason Reason);
+
 }
 
-struct FActorReplicationParams
+struct FStartReplicatingActorParameters
 {
 	enum EFilterType
 	{
@@ -54,6 +71,21 @@ struct FActorReplicationParams
 	FName ExplicitDynamicFilterName;
 };
 
+// TODO: Remove when we can remove BeginRepliction
+struct FActorReplicationParams : public FStartReplicatingActorParameters
+{
+};
+
+struct FStopReplicatingActorParameters
+{
+	explicit ENGINE_API FStopReplicatingActorParameters(EEndPlayReason::Type);
+
+	UE::Net::EStopReplicatingReason StopReplicatingReason = UE::Net::EStopReplicatingReason::Destroyed;
+
+	//$TODO: Remove when we can remove EndReplication
+	EEndPlayReason::Type EndPlayReason = EEndPlayReason::Type::Destroyed;
+};
+
 #endif // UE_WITH_IRIS
 
 UCLASS(Transient, MinimalAPI, config=Engine)
@@ -76,13 +108,13 @@ public:
 	inline UNetDriver* GetNetDriver() const { return NetDriver; }
 
 	/** Begin replication of an actor and its registered ActorComponents and SubObjects. */
-	ENGINE_API FNetRefHandle StartReplicatingActor(AActor* Instance, const FActorReplicationParams& Params);
+	ENGINE_API FNetRefHandle StartReplicatingActor(AActor* Instance);
 
-	/** Stop replicating an actor. This will destroy the handle of the actor and those of his subobjects. */
-	ENGINE_API void StopReplicatingActor(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+	/** Stop replicating an actor. This will destroy the handle of the actor and those of it's compponents and subobjects. */
+	ENGINE_API void StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParameters& Parameters);
 
-	/** Convert EndPlayReason types into the proper EndReplicationFlags */
-	ENGINE_API EEndReplicationFlags ConvertEndPlayIntoEndReplication(EEndPlayReason::Type EndPlayReason) const;
+	/** Convert StopReplication reason to EndReplicationFlags */
+	ENGINE_API EEndReplicationFlags ConvertToEndReplicationFlags(UE::Net::EStopReplicatingReason StopReplicatingReason) const;
 		
 	/**
 	 * Begin replication of an ActorComponent and its registered SubObjects, 

@@ -575,7 +575,7 @@ void AGameplayDebuggerCategoryReplicator::BeginPlay()
 }
 
 #if UE_WITH_IRIS
-void AGameplayDebuggerCategoryReplicator::BeginReplication()
+void AGameplayDebuggerCategoryReplicator::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
 {
 	if (UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
 	{
@@ -585,7 +585,7 @@ void AGameplayDebuggerCategoryReplicator::BeginReplication()
 		bOnlyRelevantToOwner = true;
 	}
 
-	Super::BeginReplication();
+	Super::OnReplicationStartedForIris(Params);
 }
 
 const AActor* AGameplayDebuggerCategoryReplicator::GetNetOwner() const 

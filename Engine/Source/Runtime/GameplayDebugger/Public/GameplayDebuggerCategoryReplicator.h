@@ -128,7 +128,7 @@ protected:
 	GAMEPLAYDEBUGGER_API virtual void BeginPlay() override;
 
 #if UE_WITH_IRIS
-	GAMEPLAYDEBUGGER_API virtual void BeginReplication() override;
+	GAMEPLAYDEBUGGER_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&) override;
 
 	GAMEPLAYDEBUGGER_API virtual const AActor* GetNetOwner() const override;
 #endif

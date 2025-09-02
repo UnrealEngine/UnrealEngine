@@ -377,7 +377,7 @@ public:
 
 protected:
 #if UE_WITH_IRIS
-	ENGINE_API virtual void BeginReplication() override;
+	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&) override;
 #endif // UE_WITH_IRIS
 
 private:
@@ -1987,7 +1987,7 @@ public:
 
 	/** 
 	 * Get the server network address
-	 * @return the adress
+	 * @return the address
 	 */
 	ENGINE_API FString GetServerNetworkAddress();
 

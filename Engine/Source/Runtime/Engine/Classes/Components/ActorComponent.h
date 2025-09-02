@@ -34,6 +34,12 @@ class UPrimitiveComponent;
 struct FSimpleMemberReference;
 struct FAsyncRegisterLevelContext;
 class IPrimitiveComponent;
+class UEngineReplicationBridge;
+
+namespace UE::Net
+{
+	struct FReplicationSystemUtil;
+}
 
 ENGINE_API extern int32 GEnableDeferredPhysicsCreation;
 
@@ -742,14 +748,34 @@ public:
 	/** Register all replication fragments */
 	ENGINE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 	
+	struct FOnReplicationStartedParameters
+	{
+	};
+
+	/** Called when we start replicating this component with iris, Do not be call explicitly. */
+	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&);
+
+	struct FOnStopReplicationParameters
+	{
+	};
+	/** Called before we end replicating this component with ris, Do not be call explicitly. */
+	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParameters&);
+
 	/** Called when we want to start replicating this component, should not be called explicitly.*/
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnReplicationStartedForIris instead.")
 	ENGINE_API virtual void BeginReplication();
 
 	/** Tell component to end replication, should not be called explicitly. */
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
 	ENGINE_API virtual void EndReplication();
 #endif // UE_WITH_IRIS
 
 private:
+
+#if UE_WITH_IRIS
+	//ENGINE_API static void StartReplicatingForIris(UActorComponent* ActorComponent);
+	//ENGINE_API static void StopReplicatingForIris(UActorComponent* ActorComponent);
+#endif
 
 	/** If WorldPrivate isn't set this will determine the world from outers */
 	ENGINE_API UWorld* GetWorld_Uncached() const;
@@ -1411,6 +1437,7 @@ private:
 	friend class FComponentReregisterContextBase;
 	friend class FComponentRecreateRenderStateContext;
 	friend struct FActorComponentTickFunction;
+	friend struct UE::Net::FReplicationSystemUtil;
 #if WITH_EDITOR
 	friend struct SkeletalMeshUCSModifiedDataCleanupHelper;
 #endif
