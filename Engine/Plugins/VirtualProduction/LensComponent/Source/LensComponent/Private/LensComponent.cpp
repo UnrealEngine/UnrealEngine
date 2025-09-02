@@ -189,7 +189,16 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 		{
 			if (LensDistortionHandler && bWasDistortionEvaluated)
 			{
-				if (DistortionRenderingMode == EDistortionRenderingMode::PostProcessMaterial)
+				const EDistortionRenderingMode ResolvedRenderingMode = GetDistortionRenderingMode();
+				
+				// Check if the resolved rendering mode has changed (can happen with Preferred mode)
+				if (bIsDistortionSetup && ResolvedRenderingMode != LastAppliedRenderingMode)
+				{
+					// Clean up the previous mode before switching
+					CleanupDistortion(CineCameraComponent);
+				}
+				
+				if (ResolvedRenderingMode == EDistortionRenderingMode::PostProcessMaterial)
 				{
 					// Get the current distortion MID from the lens distortion handler
 					UMaterialInstanceDynamic* NewDistortionMID = LensDistortionHandler->GetDistortionMID();
@@ -205,8 +214,9 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 					LastDistortionMID = NewDistortionMID;
 
 					bIsDistortionSetup = true;
+					LastAppliedRenderingMode = ResolvedRenderingMode;
 				}
-				else if (DistortionRenderingMode == EDistortionRenderingMode::SceneViewExtension)
+				else if (ResolvedRenderingMode == EDistortionRenderingMode::SceneViewExtension)
 				{
 					if (UCameraCalibrationSubsystem* SubSystem = GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>())
 					{
@@ -217,6 +227,7 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 					}
 
 					bIsDistortionSetup = true;
+					LastAppliedRenderingMode = ResolvedRenderingMode;
 				}
 
 				// Set the camera's overscan settings
@@ -228,7 +239,7 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 					// The overscan factor used by the post process material needs to be equivalent to what is set on the camera in order for the PPM and SVE paths to render the same
 					LensDistortionHandler->SetOverscanFactor(CineCameraComponent->Overscan + 1.0f);
 
- 					CineCameraComponent->bCropOverscan = (DistortionRenderingMode == EDistortionRenderingMode::SceneViewExtension);
+ 					CineCameraComponent->bCropOverscan = (ResolvedRenderingMode == EDistortionRenderingMode::SceneViewExtension);
 				}
 			}
 			else
@@ -766,6 +777,37 @@ ULensDistortionModelHandlerBase* ULensComponent::GetLensDistortionHandler() cons
 	return LensDistortionHandlerMap.FindRef(LensModel);
 }
 
+EDistortionRenderingMode ULensComponent::GetDistortionRenderingMode() const
+{
+	// If not Preferred, return as specified.
+	if (DistortionRenderingMode != EDistortionRenderingMode::Preferred)
+	{
+		return DistortionRenderingMode;
+	}
+
+	// Get the handler for the current lens model
+	const ULensDistortionModelHandlerBase* LensDistortionHandler = LensDistortionHandlerMap.FindRef(LensModel);
+	if (LensDistortionHandler)
+	{
+		// Let the lens model decide its preferred rendering mode
+		const EDistortionRenderingMode PreferredMode = LensDistortionHandler->GetPreferredRenderingMode();
+		
+		// If the handler unexpectedly returns Preferred, use default behavior based on IsForwardDistorting()
+		if (PreferredMode == EDistortionRenderingMode::Preferred)
+		{
+			// Reverse distorting models prefer PPM for accuracy, forward distorting prefer SVE
+			return LensDistortionHandler->IsForwardDistorting() 
+				? EDistortionRenderingMode::SceneViewExtension 
+				: EDistortionRenderingMode::PostProcessMaterial;
+		}
+		
+		return PreferredMode;
+	}
+
+	// Default to SVE if no handler is found
+	return EDistortionRenderingMode::SceneViewExtension;
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FDistortionHandlerPicker ULensComponent::GetDistortionHandlerPicker() const
 {
@@ -833,6 +875,7 @@ void ULensComponent::CleanupDistortion(UCineCameraComponent* const CineCameraCom
 	}
 
 	bIsDistortionSetup = false;
+	LastAppliedRenderingMode = EDistortionRenderingMode::Preferred;
 }
 
 void ULensComponent::ClearDistortionState()

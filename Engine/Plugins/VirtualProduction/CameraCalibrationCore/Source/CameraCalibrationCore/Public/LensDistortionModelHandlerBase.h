@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CameraCalibrationTypes.h"
 #include "CineCameraSettings.h"
 #include "CoreMinimal.h"
 #include "LensData.h"
@@ -137,6 +138,14 @@ public:
 
 	/** Returns true if this model performs forward distortion (needs inverse overscan), false if reverse distortion (needs forward overscan) */
 	virtual bool IsForwardDistorting() const { return true; }
+
+	/** 
+	 * Returns the preferred rendering mode for this lens model.
+	 * By default, reverse distorting models prefer PPM for accuracy, forward distorting models prefer SVE.
+	 * Override this to customize the preference for specific lens models.
+	 * Return Preferred to use the default behavior based on IsForwardDistorting().
+	 */
+	UE_API virtual EDistortionRenderingMode GetPreferredRenderingMode() const;
 
 protected:
 	/** Initialize the handler. Derived classes must set the LensModelClass that they support, if not already set */
