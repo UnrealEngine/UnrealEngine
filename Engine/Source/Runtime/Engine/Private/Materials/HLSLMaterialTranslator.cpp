@@ -7115,23 +7115,9 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	// Select LoadVirtualPageTable function name for this context
 	FString BaseFunctionName = bAdaptive ? TEXT("TextureLoadVirtualPageTableAdaptive") : TEXT("TextureLoadVirtualPageTable");
 
-	// Count number of existing samples that generate feedback
-	int32 FeedbackRequestIndex = 0;
-	if (bGenerateFeedback)
-	{
-		const int32 NumStacks = VTStacks.Num() - 1; // Exclude current stack
-		for (int32 Index = 0; Index < NumStacks; ++Index)
-		{
-			if (VTStacks[Index].bGenerateFeedback)
-			{
-				++FeedbackRequestIndex;
-			}
-		}
-	}
-
 	// Optionally sample without virtual texture feedback but only for miplevel mode
 	check(bGenerateFeedback || MipValueMode == TMVM_MipLevel)
-	FString FeedbackParameter = bGenerateFeedback ? FString::Printf(TEXT(", %dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback"), FeedbackRequestIndex) : TEXT("");
+	FString FeedbackParameter = bGenerateFeedback ? FString::Printf(TEXT(", Parameters.VirtualTextureFeedback")) : TEXT("");
 
 	EDerivativeStatus UVDerivativeStatus = GetDerivativeStatus(CoordinateIndex);
 	const bool bHasValidDerivative = IsAnalyticDerivEnabled() && IsDerivativeValid(UVDerivativeStatus);
@@ -7151,11 +7137,10 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"0, Parameters.SvPosition.xy, "
-			"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
+			"Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
-			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
-			StackIndex);
+			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV));
 
 		if (bHasValidDerivative)
 		{
@@ -7165,12 +7150,11 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 				"VTPageTableUniform_Unpack(%s), "
 				"%s, %s, %s, "
 				"%s, %s, Parameters.SvPosition.xy, "
-				"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
+				"Parameters.VirtualTextureFeedback)"),
 				*BaseFunctionName,
 				*PageTable, *PageTableUniform,
 				*UV_Value, GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
-				*UV_Ddx, *UV_Ddy,
-				StackIndex);
+				*UV_Ddx, *UV_Ddy);
 			Entry.CodeIndex = AddCodeChunkInnerDeriv(*SampleCodeFinite, *SampleCodeAnalytic, MCT_VTPageTableResult, false, EDerivativeStatus::NotValid);
 		}
 		else
@@ -7188,12 +7172,11 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s, Parameters.SvPosition.xy, "
-			"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
+			"Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
 			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
-			*CoerceParameter(MipValue0Index, MCT_Float1),
-			StackIndex);
+			*CoerceParameter(MipValue0Index, MCT_Float1));
 		if (bHasValidDerivative)
 		{
 			FString SampleCodeAnalytic = FString::Printf(TEXT(
@@ -7202,12 +7185,11 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 				"VTPageTableUniform_Unpack(%s), "
 				"%s, %s, %s, "
 				"%s, %s, Parameters.SvPosition.xy, "
-				"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
+				"Parameters.VirtualTextureFeedback)"),
 				*BaseFunctionName,
 				*PageTable, *PageTableUniform,
 				*UV_Value, GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
-				*UV_Ddx, *UV_Ddy,
-				StackIndex);
+				*UV_Ddx, *UV_Ddy);
 			Entry.CodeIndex = AddCodeChunkInnerDeriv(*SampleCodeFinite, *SampleCodeAnalytic, MCT_VTPageTableResult, false, EDerivativeStatus::NotValid);
 		}
 		else
@@ -7237,12 +7219,11 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s, %s, Parameters.SvPosition.xy, "
-			"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
+			"Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
 			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
-			*CoerceParameter(MipValue0Index, MCT_Float2), *CoerceParameter(MipValue1Index, MCT_Float2),
-			StackIndex);
+			*CoerceParameter(MipValue0Index, MCT_Float2), *CoerceParameter(MipValue1Index, MCT_Float2));
 		break;
 	default:
 		checkNoEntry();

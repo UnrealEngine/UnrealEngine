@@ -279,7 +279,6 @@ static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MI
 	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, bGenerateFeedback);
 
 	VTPageTableRead->VTStackIndex = VTStackIndex;
-	VTPageTableRead->VTFeedbackRequestIndex = INDEX_NONE;
 
 	// Check if VT layer is already known. Otherwise, acquire VT layer
 	int32 VTLayerIndex = GetVTLayerIndex(VTPageTableRead->TextureObject);
@@ -297,22 +296,6 @@ static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MI
 			VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
 		}
 		VTPageTableRead->VTPageTableIndex = VTLayerIndex;
-	}
-
-	// Acquire VT feedback request index
-	if (bGenerateFeedback)
-	{
-		// Exclude current stack
-		int32 VTFeedbackRequestIndex = 0;
-		for (int32 VTStackSearchIndex = 0; VTStackSearchIndex + 1 < Analyzer.VTStacks.Num(); ++VTStackSearchIndex)
-		{
-			const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackSearchIndex];
-			if (VTStack.bGenerateFeedback)
-			{
-				++VTFeedbackRequestIndex;
-			}
-		}
-		VTPageTableRead->VTFeedbackRequestIndex = VTFeedbackRequestIndex;
 	}
 }
 

@@ -1014,9 +1014,6 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 	// Index of the VT page table. This is determined in the analysis stage.
 	int32 VTPageTableIndex : 16;
 
-	// Index of the VT feedback request. This is determined in the analysis stage.
-	int32 VTFeedbackRequestIndex : 16;
-
 	// Texture address mode for U axis.
 	TextureAddress AddressU : 8;
 
