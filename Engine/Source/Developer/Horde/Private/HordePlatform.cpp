@@ -88,7 +88,7 @@ void FHordePlatform::CreateUniqueIdentifier(char* NameBuffer, size_t NameBufferL
 	uint64 Time = (uint64)(ts.tv_sec%100000);
 #endif
 
-	TStringBuilderBase<char> Builder(NameBuffer, NameBufferLen);
+	TExternalStringBuilder<char> Builder(NameBuffer, NameBufferLen);
 
 	// Encode to be as short as possible.. 
 	auto AppendValue = [&](auto Value)
