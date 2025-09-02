@@ -22,6 +22,7 @@ FSubstrateMaterialCompilationOutput::FSubstrateMaterialCompilationOutput()
 	, bIsThin(0)
 	, MaterialType(0)
 	, bMaterialOutOfBudgetHasBeenSimplified(0)
+	, bMaterialUsesLegacyGBufferDataPassThrough(0)
 	, RootOperatorIndex(0)
 #endif
 {

@@ -225,6 +225,8 @@ public:
 
 	/** The byte per pixel count supported by the platform the material has been compiled against */
 	LAYOUT_FIELD_EDITORONLY(uint8, bMaterialOutOfBudgetHasBeenSimplified, 1);
+	/** True if the blendable GBuffer is used by Substrate and the Front material pin is not plugged in: in this case we can passthough substrate and use legacy base pass material shader.*/
+	LAYOUT_FIELD_EDITORONLY(uint8, bMaterialUsesLegacyGBufferDataPassThrough, 1);
 
 	LAYOUT_FIELD_EDITORONLY(int8, RootOperatorIndex);
 	LAYOUT_ARRAY_EDITORONLY(FSubstrateOperator, Operators, SUBSTRATE_COMPILATION_OUTPUT_MAX_OPERATOR);
