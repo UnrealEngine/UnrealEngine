@@ -27,8 +27,10 @@ inline FString LexToString(EReplicationProxyTarget A)
 // The parameters for NetSerialize that are passed around the system. Everything should use this, expecting to have to add more.
 struct FNetSerializeParams
 {
-	FNetSerializeParams(FArchive& InAr) : Ar(InAr) { }
+	FNetSerializeParams(FArchive& InAr, UPackageMap* InMap=nullptr) : Ar(InAr), Map(InMap) { }
+
 	FArchive& Ar;
+	UPackageMap* Map;
 };
 
 // Redirects NetSerialize to a dynamically set NetSerializeFunc.

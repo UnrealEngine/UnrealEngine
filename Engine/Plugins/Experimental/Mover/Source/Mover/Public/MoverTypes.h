@@ -162,6 +162,10 @@ struct FMoverDataStructBase
 	 * Override for: Types that compose INPUT data for physics-based movement
 	 */
 	virtual void Decay(float DecayAmount) {};
+
+
+	/** Used to differentiate between this type, and a proxy data type. RARELY overridden by derived types. */
+	UE_API virtual const UScriptStruct* GetDataScriptStruct() const;
 };
 
 template<>
@@ -320,7 +324,7 @@ protected:
 	static UE_API TSharedPtr<FMoverDataStructBase> CreateDataByType(const UScriptStruct* DataStructType);
 	
 	/** Helper function for serializing array of data */
-	static UE_API void NetSerializeDataArray(FArchive& Ar, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray);
+	static UE_API void NetSerializeDataArray(FArchive& Ar, UPackageMap* Map, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray);
 
 	/** All data in this collection */
 	TArray< TSharedPtr<FMoverDataStructBase> > DataArray;
