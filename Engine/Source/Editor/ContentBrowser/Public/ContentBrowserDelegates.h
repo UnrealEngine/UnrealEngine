@@ -119,6 +119,7 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateAssetViewExtraS
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FPathViewStateIconGenerator, const FContentBrowserItem& /*ContentBrowserItem*/);
 
 /** Called to get ContentBrowserItemData attribute values. */
+UE_EXPERIMENTAL(5.7, "FGetItemDataAttribute is experimental while a newer system is in active development.")
 DECLARE_DELEGATE_RetVal_FourParams(bool, FGetItemDataAttribute, const FContentBrowserItemData& /*InItem*/, const bool /*InIncludeMetaData*/, const FName /*InAttributeKey*/, FContentBrowserItemDataAttributeValue& /*OutAttributeValue*/);
 
 /** Called when an asset item visualizes its tooltip */
