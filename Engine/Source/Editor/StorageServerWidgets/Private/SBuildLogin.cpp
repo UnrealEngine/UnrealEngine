@@ -34,6 +34,19 @@ void SBuildLogin::Construct(const FArguments& InArgs)
 			GetGridPanel()
 		]
 	];
+
+	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	{
+		ServiceInstance->Connect(false, [ServiceInstance]
+			(UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState,
+				UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason FailureReason)
+			{
+				if (ConnectionState == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
+				{
+					ServiceInstance->RefreshNamespacesAndBuckets();
+				}
+			});
+	}
 }
 
 TSharedRef<SWidget> SBuildLogin::GetGridPanel()
@@ -55,7 +68,7 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 	];
 
 	Panel->AddSlot(1, 0)
-	.Padding(FMargin(ColumnMargin, RowMargin))
+	.Padding(FMargin(2.0f, RowMargin))
 	[
 		SNew(STextBlock)
 		.Text_Lambda([this]
@@ -93,39 +106,69 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 	];
 
 	Panel->AddSlot(2, 0)
-	.Padding(FMargin(ColumnMargin, RowMargin))
+	.Padding(FMargin(2.0f, RowMargin))
 	[
-		SNew(SHyperlink)
-		.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
-		.Text_Lambda([this]
-		{
-			FText BrowseText = LOCTEXT("BuildLogin_ConnectLink", "Click to connect");
-			return BrowseText;
-		})
-		.OnNavigate_Lambda([this]
-		{
-			if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
-			{
-				ServiceInstance->Connect([ServiceInstance](UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState)
-					{
-						if (ConnectionState == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
-						{
-							ServiceInstance->RefreshNamespacesAndBuckets();
-						}
-					});
-			}
-		})
+		SNew(SHorizontalBox)
 		.Visibility_Lambda([this]
 		{
 			if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 			{
-				if (ServiceInstance->GetConnectionState() == UE::Zen::Build::FBuildServiceInstance::EConnectionState::NotStarted)
+				if (ServiceInstance->GetConnectionState() != UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionInProgress)
 				{
 					return EVisibility::Visible;
 				}
 			}
 			return EVisibility::Hidden;
 		})
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT("(")))
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SHyperlink)
+			.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
+			.Text_Lambda([this]
+			{
+				if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+				{
+					switch (ServiceInstance->GetConnectionState())
+					{
+					case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded:
+					case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionFailed:
+						return LOCTEXT("BuildLogin_ReconnectLink", "reconnect");
+					}
+				}
+				return LOCTEXT("BuildLogin_ConnectLink", "Click to connect");
+			})
+			.OnNavigate_Lambda([this]
+			{
+				if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+				{
+					ServiceInstance->Connect(true, [ServiceInstance]
+						(UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState,
+							UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason FailureReason)
+						{
+							if (ConnectionState == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
+							{
+								ServiceInstance->RefreshNamespacesAndBuckets();
+							}
+						});
+				}
+			})
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT(")")))
+		]
 	];
 
 

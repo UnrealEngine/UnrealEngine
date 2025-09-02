@@ -21,6 +21,9 @@
 
 #define UE_API ZEN_API
 
+
+enum class EDesktopLoginInteractionLevel : uint8;
+
 namespace UE { class IHttpClient; }
 namespace UE::Zen { class FScopeZenService; }
 namespace UE::Zen::Build::Private { class FAccessToken; }
@@ -65,6 +68,15 @@ public:
 		ConnectionFailed
 	};
 
+	enum class EConnectionFailureReason
+	{
+		FailedToResolveHost,
+		FailedToAcquireAccessToken,
+		UnexpectedState,
+		Unknown,
+		None
+	};
+
 	struct FBuildRecord
 	{
 		FCbObjectId BuildId;
@@ -100,7 +112,7 @@ public:
 		friend class UE::Zen::Build::FBuildServiceInstance;
 	};
 
-	typedef TUniqueFunction<void(EConnectionState)> FOnConnectionComplete;
+	typedef TUniqueFunction<void(EConnectionState, EConnectionFailureReason)> FOnConnectionComplete;
 	typedef TUniqueFunction<void()> FOnRefreshNamespacesAndBucketsComplete;
 	typedef TUniqueFunction<void(TArray<FBuildRecord>&& ListBuildRecords)> FOnListBuildsComplete;
 
@@ -110,7 +122,7 @@ public:
 
 	UE_API virtual ~FBuildServiceInstance();
 
-	UE_API void Connect(FOnConnectionComplete&& OnConnectionComplete = {});
+	UE_API void Connect(bool bAllowInteractive, FOnConnectionComplete&& OnConnectionComplete = {});
 	UE_API void RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete = {});
 	[[nodiscard]] UE_API EConnectionState GetConnectionState() const;
 	[[nodiscard]] UE_API FAnsiStringView GetEffectiveDomain() const;
@@ -129,7 +141,7 @@ private:
 	typedef TUniqueFunction<void(bool)> FOnZenUtilityInvocationComplete;
 
 	void Initialize();
-	bool AcquireAccessToken();
+	bool AcquireAccessToken(EDesktopLoginInteractionLevel InteractionLevel);
 	void SetAccessTokenAndUnlock(FScopeLock &Lock, FStringView Token, double RefreshDelay = 0.0);
 	[[nodiscard]] FString GetAccessToken() const;
 	FString AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const;
