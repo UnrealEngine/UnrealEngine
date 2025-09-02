@@ -99,7 +99,7 @@ void UCineAssemblyNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 		{
 #if WITH_EDITOR
 			return InAssembly.IsValid()
-				? FText::FromString(InAssembly->GetCreatedIso8601String()) 
+				? FText::FromString(InAssembly->GetCreatedString()) 
 				: FText::GetEmpty();
 #else // WITH_EDITOR
 			return FText::GetEmpty();

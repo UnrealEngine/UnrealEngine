@@ -105,9 +105,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetAuthor(const FString& InAuthor);
 
-	/** Gets the created date-time of this assembly as an Iso 8601 format string. */
+	/** Gets the created date-time of this assembly as a localtime formatted string. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
-	CINEASSEMBLYTOOLS_API FString GetCreatedIso8601String() const;
+	CINEASSEMBLYTOOLS_API FString GetCreatedString() const;
 
 	/** Gets the date this assembly was created as a YYYY-MM-DD string. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
