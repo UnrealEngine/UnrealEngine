@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "GameFramework/Actor.h"
+#include "Dom/JsonObject.h"
 
 #include "NNERuntimeBasicCpuBuilder.h"
 
@@ -27,6 +28,7 @@ namespace UE::Learning::Agents::Policy::Private
 		case ELearningAgentsActivationFunction::ReLU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
 		case ELearningAgentsActivationFunction::ELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU;
 		case ELearningAgentsActivationFunction::TanH: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
+		case ELearningAgentsActivationFunction::GELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU;
 		default:
 			UE_LOG(LogLearning, Error, TEXT("Unknown Activation Function"));
 			return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
@@ -93,7 +95,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 	const bool bReinitializeEncoderNetwork,
 	const bool bReinitializePolicyNetwork,
 	const bool bReinitializeDecoderNetwork,
-	const FLearningAgentsPolicySettings& PolicySettings,
+	const FLearningAgentsPolicySettings& InPolicySettings,
 	const int32 Seed)
 {
 	if (IsSetup())
@@ -142,10 +144,12 @@ void ULearningAgentsPolicy::SetupPolicy(
 
 	Manager = InManager;
 	Interactor = InInteractor;
+	PolicySettings = InPolicySettings;
 
 	// Compatibility Hashes and Sizes
 
-	const int32 MemoryStateSize = PolicySettings.bUseMemory ? PolicySettings.MemoryStateSize : 0;
+	const int32 MemoryStateSize = PolicySettings.MemoryCell == ELearningAgentsMemoryCell::NoMemoryCell ? 0: PolicySettings.MemoryStateSize;
+
 	const int32 ObservationVectorSize = Interactor->GetObservationVectorSize();
 	const int32 ObservationEncodedVectorSize = Interactor->GetObservationEncodedVectorSize();
 	const int32 ActionEncodedVectorSize = Interactor->GetActionEncodedVectorSize();
@@ -267,35 +271,86 @@ void ULearningAgentsPolicy::SetupPolicy(
 		MemoryCellWeightSettings.WeightInitializationSettings.Scale = 0.1f;
 
 		TArray<uint8> FileData;
-		uint32 PolicyInputSize, PolicyOutputSize;
-		Builder.WriteFileDataAndReset(FileData, PolicyInputSize, PolicyOutputSize,
-			Builder.MakeMemoryBackbone(
-				MemoryStateSize,
-				Builder.MakeMLP(
-					ObservationEncodedVectorSize,
-					PolicyHiddenLayerSize,
-					PolicyHiddenLayerSize,
-					PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
-					UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction),
-					true),
-				Builder.MakeMemoryCellLayer(
-					PolicyHiddenLayerSize,
-					PolicyHiddenLayerSize,
-					MemoryStateSize,
-					MemoryCellWeightSettings),
+		uint32 PolicyInputSize = 0, PolicyOutputSize = 0;
+
+		switch (PolicySettings.MemoryCell)
+		{
+		case ELearningAgentsMemoryCell::NoMemoryCell:
+			Builder.WriteFileDataAndReset(FileData, PolicyInputSize, PolicyOutputSize,
 				Builder.MakeSequence({
 					Builder.MakeMLP(
-						PolicyHiddenLayerSize,
+						ObservationEncodedVectorSize,
 						ActionEncodedVectorSize,
 						PolicyHiddenLayerSize,
-						PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
+						PolicyHiddenLayerNum + 2, // Add 2 to account for input and output layers
 						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
 					Builder.MakeDenormalize(
 						ActionEncodedVectorSize,
 						Builder.MakeValuesZero(ActionEncodedVectorSize),
-						Builder.MakeValuesConstant(ActionEncodedVectorSize, PolicyInitialEncodedActionScale))
-					})
-			));
+						Builder.MakeValuesConstant(ActionEncodedVectorSize, PolicyInitialEncodedActionScale)) }));
+			break;
+		case ELearningAgentsMemoryCell::LearningAgentsGRU:
+			Builder.WriteFileDataAndReset(FileData, PolicyInputSize, PolicyOutputSize,
+				Builder.MakeMemoryBackbone(
+					MemoryStateSize,
+					Builder.MakeMLP(
+						ObservationEncodedVectorSize,
+						PolicyHiddenLayerSize,
+						PolicyHiddenLayerSize,
+						PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
+						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction),
+						true),
+					Builder.MakeMemoryCellLayer(
+						PolicyHiddenLayerSize,
+						PolicyHiddenLayerSize,
+						MemoryStateSize,
+						MemoryCellWeightSettings),
+					Builder.MakeSequence({
+						Builder.MakeMLP(
+							PolicyHiddenLayerSize,
+							ActionEncodedVectorSize,
+							PolicyHiddenLayerSize,
+							PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
+							UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
+						Builder.MakeDenormalize(
+							ActionEncodedVectorSize,
+							Builder.MakeValuesZero(ActionEncodedVectorSize),
+							Builder.MakeValuesConstant(ActionEncodedVectorSize, PolicyInitialEncodedActionScale))
+						})
+				));
+			break;
+		case ELearningAgentsMemoryCell::StandardGRU:
+			Builder.WriteFileDataAndReset(FileData, PolicyInputSize, PolicyOutputSize,
+				Builder.MakeMemoryBackbone(
+					MemoryStateSize,
+					Builder.MakeMLP(
+						ObservationEncodedVectorSize,
+						PolicyHiddenLayerSize,
+						PolicyHiddenLayerSize,
+						PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
+						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction),
+						true),
+					Builder.MakeGRUCellLayer(
+						PolicyHiddenLayerSize,
+						MemoryStateSize,
+						MemoryCellWeightSettings),
+					Builder.MakeSequence({
+						Builder.MakeMLP(
+							MemoryStateSize,
+							ActionEncodedVectorSize,
+							PolicyHiddenLayerSize,
+							PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
+							UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
+						Builder.MakeDenormalize(
+							ActionEncodedVectorSize,
+							Builder.MakeValuesZero(ActionEncodedVectorSize),
+							Builder.MakeValuesConstant(ActionEncodedVectorSize, PolicyInitialEncodedActionScale))
+						})
+				));
+			break;
+		default:
+			checkNoEntry();
+		}
 
 		check(PolicyInputSize == ObservationEncodedVectorSize + MemoryStateSize);
 		check(PolicyOutputSize == ActionEncodedVectorSize + MemoryStateSize);
@@ -412,6 +467,19 @@ void ULearningAgentsPolicy::SetupPolicy(
 	bIsSetup = true;
 
 	Manager->AddListener(this);
+}
+
+TSharedRef<FJsonObject> ULearningAgentsPolicy::AsJsonConfig() const
+{
+	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
+
+	ConfigObject->SetNumberField(TEXT("HiddenLayerNum"), PolicySettings.HiddenLayerNum);
+	ConfigObject->SetNumberField(TEXT("HiddenLayerSize"), PolicySettings.HiddenLayerSize);
+	ConfigObject->SetStringField(TEXT("MemoryCell"), StaticEnum<ELearningAgentsMemoryCell>()->GetNameStringByValue(static_cast<int64>(PolicySettings.MemoryCell)));
+	ConfigObject->SetNumberField(TEXT("MemoryStateSize"), GetMemoryStateSize());
+	ConfigObject->SetNumberField(TEXT("InitialEncodedActionScale"), PolicySettings.InitialEncodedActionScale);
+	ConfigObject->SetStringField(TEXT("ActivationFunction"), StaticEnum<ELearningAgentsActivationFunction>()->GetNameStringByValue(static_cast<int64>(PolicySettings.ActivationFunction)));
+	return ConfigObject;
 }
 
 void ULearningAgentsPolicy::OnAgentsAdded_Implementation(const TArray<int32>& AgentIds)

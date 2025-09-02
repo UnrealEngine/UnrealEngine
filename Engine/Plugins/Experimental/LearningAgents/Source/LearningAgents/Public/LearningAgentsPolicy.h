@@ -19,6 +19,15 @@ namespace UE::Learning
 }
 
 class ULearningAgentsNeuralNetwork;
+class FJsonObject;
+
+UENUM(BlueprintType)
+enum class ELearningAgentsMemoryCell : uint8
+{
+	NoMemoryCell UMETA(DisplayName = "No Memory Cell"),
+	LearningAgentsGRU UMETA(DisplayName = "Learning Agents GRU"),
+	StandardGRU UMETA(DisplayName = "Standard GRU")
+};
 
 /** The configurable settings for a ULearningAgentsPolicy. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
@@ -36,9 +45,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
 	int32 HiddenLayerSize = 128;
 
-	/** If this network should use memory or not. Setting this to false is equivalent to setting MemoryStateSize to 0. */
+	/** The type of memory cell to use. Setting this to NoMemoryCell is equivalent to setting MemoryStateSize to 0. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	bool bUseMemory = true;
+	ELearningAgentsMemoryCell MemoryCell = ELearningAgentsMemoryCell::LearningAgentsGRU;
 
 	/** Number of neurons in the memory state of the policy network */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))
@@ -137,8 +146,10 @@ public:
 		const bool bReinitializeEncoderNetwork = true,
 		const bool bReinitializePolicyNetwork = true,
 		const bool bReinitializeDecoderNetwork = true,
-		const FLearningAgentsPolicySettings& PolicySettings = FLearningAgentsPolicySettings(),
+		const FLearningAgentsPolicySettings& InPolicySettings = FLearningAgentsPolicySettings(),
 		const int32 Seed = 1234);
+
+	UE_API TSharedRef<FJsonObject> AsJsonConfig() const;
 
 public:
 
@@ -300,6 +311,9 @@ private:
 	/** Temp buffers used to record the set of agents that are valid for evaluation */
 	TArray<int32> ValidAgentIds;
 	UE::Learning::FIndexSet ValidAgentSet;
+
+	FLearningAgentsPolicySettings PolicySettings;
+
 };
 
 #undef UE_API
