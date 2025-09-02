@@ -201,6 +201,9 @@ public:
 	virtual TObjectPtr<URigVMGraph> CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name) = 0;
 };
 
+#if WITH_EDITOR
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigVMClientPostGraphModified, ERigVMGraphNotifType /** InNotifType */, URigVMGraph* /** InGraph */, UObject* /** InSubject */);
+#endif // WITH_EDITOR
 
 // A management struct containing graphs and controllers.
 USTRUCT()
@@ -332,6 +335,9 @@ public:
 
 #if WITH_EDITOR
 	UE_API bool UpgradeAllOccurencesOfNodes(const TArray<URigVMNode*>& InNodesToUpgrade,  UObject* InOuter, bool bSetupUndoRedo = true);
+
+	/** Returns a delegate raised after a graph in this client was modified. Useful to track changes without keeping track of graphs. */
+	FRigVMClientPostGraphModified& GetPostGraphModified() { return PostGraphModifiedDelegate; }
 #endif
 
 	static constexpr TCHAR RigVMModelPrefix[] = TEXT("RigVMModel");
@@ -392,6 +398,11 @@ private:
 	FName OuterClientPropertyName;
 
 	TWeakInterfacePtr<IRigVMClientExternalModelHost> ExternalModelHost;
+
+#if WITH_EDITOR
+	/** Returns a delegate raised after any graph in this client was modified and after the client adopted these changes */
+	FRigVMClientPostGraphModified PostGraphModifiedDelegate;
+#endif // WITH_EDITOR
 
 	friend class UEngineTestClientHost;
 	friend class URigVMBlueprint;
