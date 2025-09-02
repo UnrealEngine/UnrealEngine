@@ -11,6 +11,33 @@ struct FIKRigGoal;
 
 #define UE_API IKRIG_API
 
+USTRUCT(BlueprintType)
+struct FIKRigStretchLimbBoneSettings : public FIKRigBoneSettingsBase
+{
+	GENERATED_BODY()
+
+	FIKRigStretchLimbBoneSettings() = default;
+	FIKRigStretchLimbBoneSettings(FName InBoneName) { Bone = InBoneName; }
+	
+	/** The direction to push this bone when the limb is squashed. This is relative to the local bone axes.
+	 * NOTE: This direction is used by the "Squash Strength" feature of the stretch limb solver.
+	 * If no custom Squash direction is specified, the solver will push the bone in the direction away from its projection onto the pole vector.
+	 * If the bone is lying directly on the pole vector, the default squash direction is undefined and the bone may mot squash in a deterministic manner.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Preferred Squash Direction")
+	FVector SquashDirection = FVector::ZAxisVector;
+
+	int32 CachedChainIndex;
+};
+
+UENUM(BlueprintType)
+enum class EStretchLimbSquashMode : uint8
+{
+	None,
+	Uniform,
+	Bulge
+};
+
 UENUM(BlueprintType)
 enum class EStretchLimbRotationMode : uint8
 {
@@ -57,12 +84,17 @@ struct FIKRigStretchLimbSettings : public FIKRigSolverSettingsBase
 	double RotateEndBoneWithGoal = 1.0f;
 
 	/** Number of FABRIK iterations to correct bones lengths. Adjust until the end bone converges on the goal. Default is 8. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving", meta = (UIMin = "0", UIMax = "50.0"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving", meta = (UIMin = "0", UIMax = "20.0"))
 	int32 Iterations = 8;
 
+	/** Control the falloff shape of the squash effect applied to the bones when the goal compresses the limb. Default is Uniform.
+	 * NOTE: this has no effect if the Squash Strength is 0. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving")
+	EStretchLimbSquashMode SquashMode = EStretchLimbSquashMode::Uniform;
+	
 	/** The distance to squash the bones perpendicular to the pole vector when the limb is fully compressed.
 	 * NOTE: tune this to help dense chains achieve a reasonable pose. Must be used with constraint iterations to fix bones lengths. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving", meta = (UIMin = "0", UIMax = "5000.0"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving", meta = (UIMin = "0", UIMax = "200.0"))
 	double SquashStrength = 50;
 };
 
@@ -89,6 +121,16 @@ struct FIKRigStretchLimbSolver : public FIKRigSolverBase
 
 	// goal settings
 	virtual bool UsesCustomGoalSettings() const override { return false; };
+
+	// bone settings
+	UE_API virtual bool UsesCustomBoneSettings() const override;
+	UE_API virtual void AddSettingsToBone(const FName& InBoneName) override;
+	UE_API virtual void RemoveSettingsOnBone(const FName& InBoneName) override;
+	UE_API virtual FIKRigBoneSettingsBase* GetBoneSettings(const FName& InBoneName) override;
+	UE_API virtual const UScriptStruct* GetBoneSettingsType() const override;
+	UE_API virtual bool HasSettingsOnBone(const FName& InBoneName) const override;
+	UE_API virtual void GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const override;
+	// END bone settings
 	
 	// start bone can be set on this solver
 	virtual bool UsesStartBone() const override { return true; };
@@ -106,6 +148,9 @@ struct FIKRigStretchLimbSolver : public FIKRigSolverBase
 
 	UPROPERTY()
 	FIKRigStretchLimbSettings Settings;
+
+	UPROPERTY()
+	TArray<FIKRigStretchLimbBoneSettings> AllBoneSettings;
 
 private:
 
