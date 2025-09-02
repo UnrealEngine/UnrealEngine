@@ -576,7 +576,7 @@ void UNetworkPhysicsComponent::UninitializeComponent()
 		{
 			AsyncInput->ActorComponent = nullptr;
 			AsyncInput->PhysicsObject = nullptr;
-			AsyncInput->ImplementationInterface = nullptr;
+			AsyncInput->ImplementationInterface_Internal = nullptr;
 		}
 	}
 
@@ -1231,7 +1231,6 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 			ClientInputs.History->ValidateDataInHistory(ActorComponent.Get());
 		}
 
-		AsyncInput->InputData->ResetFast();
 		AsyncInput->InputData->ResizeDataHistory(ClientInputs.History->GetHistorySize(), EAllowShrinking::No);
 		AsyncInput->InputData->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
 		ClientInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
@@ -1357,11 +1356,16 @@ void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const
 			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ClientInputCollection.DataArray.Num());
 		}
 
-		AsyncInput->InputData->ResetFast();
 		AsyncInput->InputData->ResizeDataHistory(ClientInputCollection.DataArray.Num(), EAllowShrinking::No);
 		AsyncInput->InputData->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
 
 		InputHelper->CopyData(ClientInputCollection, AsyncInput->InputData.Get());
+
+		// Validate Inputs
+		if (ImplementationInterface_External)
+		{
+			InputHelper->ValidateData(AsyncInput->InputData.Get(), *ImplementationInterface_External);
+		}
 
 		// Send received inputs to remote clients
 		ReplicatedRemoteInputCollection.DataArray.SetNum(InputsToNetwork_Simulated);
@@ -1602,9 +1606,9 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 				{
 					AsyncInput->ActorComponent = ActorComponent;
 				}
-				if (ImplementationInterface)
+				if (ImplementationInterface_Internal)
 				{
-					AsyncInput->ImplementationInterface = ImplementationInterface;
+					AsyncInput->ImplementationInterface_Internal = ImplementationInterface_Internal;
 				}
 			}
 		}
@@ -1621,9 +1625,9 @@ void UNetworkPhysicsComponent::CreateAsyncDataHistory()
 			{
 				AsyncInput->ActorComponent = ActorComponent;
 			}
-			if (ImplementationInterface)
+			if (ImplementationInterface_Internal)
 			{
-				AsyncInput->ImplementationInterface = ImplementationInterface;
+				AsyncInput->ImplementationInterface_Internal = ImplementationInterface_Internal;
 			}
 
 			if (InputHelper)
@@ -1698,7 +1702,7 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 	, bIsUsingLegacyData(false)
 	, SettingsComponent(nullptr)
 	, ActorComponent(nullptr)
-	, ImplementationInterface(nullptr)
+	, ImplementationInterface_Internal(nullptr)
 	, PhysicsObject(nullptr)
 	, bCompareStateToTriggerRewind(false)
 	, bCompareStateToTriggerRewindIncludeSimProxies(false)
@@ -1799,9 +1803,9 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			{
 				ActorComponent = *AsyncInput->ActorComponent;
 			}
-			if (AsyncInput->ImplementationInterface.IsSet())
+			if (AsyncInput->ImplementationInterface_Internal.IsSet())
 			{
-				ImplementationInterface = *AsyncInput->ImplementationInterface;
+				ImplementationInterface_Internal = *AsyncInput->ImplementationInterface_Internal;
 			}
 			if (AsyncInput->PhysicsObject.IsSet())
 			{
@@ -1897,20 +1901,20 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			if (AsyncInput->InputData && AsyncInput->InputData->HasDataInHistory())
 			{
 				// Validate data in the received inputs on the server
-				if (!ComponentSettings.GetValidateDataOnGameThread() && bIsServer)
+				if (bIsServer)
 				{
 					if (bIsUsingLegacyData)
 					{
-						if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+						if (!ComponentSettings.GetValidateDataOnGameThread() && ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
 						{
 							AsyncInput->InputData->ValidateDataInHistory(ActorComponent.Get());
 						}
 					}
 					else
 					{
-						if (InputHelper && ensure(ImplementationInterface))
+						if (InputHelper && ensure(ImplementationInterface_Internal))
 						{
-							InputHelper->ValidateDataInHistory(AsyncInput->InputData.Get(), *ImplementationInterface);
+							InputHelper->ValidateData(AsyncInput->InputData.Get(), *ImplementationInterface_Internal);
 						}
 					}
 				}
@@ -1994,7 +1998,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		const bool bApplySimProxyState = ComponentSettings.GetApplySimProxyStateAtRuntime() && !bIsServer && !IsLocallyControlled();
 		if ((bApplySimProxyState || bIsSolverResim) && StateHistory && StateData)
 		{
-			FNetworkPhysicsBase* PhysicsData = StateData.Get();
+			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
 			PhysicsData->LocalFrame = PhysicsStep;
 			const bool bExactFrame = PhysicsReplicationCVars::ResimulationCVars::bAllowRewindToClosestState ? !bIsSolverReset : true;
 			if (StateHistory->ExtractData(PhysicsStep, bIsSolverReset, PhysicsData, (bExactFrame && bIsSolverResim)) && PhysicsData->bReceivedData)
@@ -2009,9 +2013,9 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				}
 				else
 				{
-					if (ensure(ImplementationInterface))
+					if (ensure(ImplementationInterface_Internal))
 					{
-						ImplementationInterface->ApplyState(*PhysicsData);
+						ImplementationInterface_Internal->ApplyState(*PhysicsData);
 					}
 				}
 #if DEBUG_NETWORK_PHYSICS
@@ -2033,7 +2037,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		const bool bApplyServerInput = bIsServer && !IsLocallyControlled();
 		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData)
 		{
-			FNetworkPhysicsBase* PhysicsData = InputData.Get();
+			FNetworkPhysicsPayload* PhysicsData = InputData.Get();
 			int32 NextExpectedLocalFrame = PhysicsData->LocalFrame + 1;
 
 			// There are important inputs earlier than upcoming input to apply
@@ -2055,9 +2059,9 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 /* // Importance is not implemented into the new network flow (yet?)
 					else
 					{
-						if (InputHelper && ensure(ImplementationInterface))
+						if (InputHelper && ensure(ImplementationInterface_Internal))
 						{
-							InputHelper->ApplyDataRange(InputHistory.Get(), NewImportantInputFrame, NextExpectedLocalFrame - 1, *ImplementationInterface);
+							InputHelper->ApplyDataRange(InputHistory.Get(), NewImportantInputFrame, NextExpectedLocalFrame - 1, *ImplementationInterface_Internal);
 						}
 					}
 */
@@ -2127,9 +2131,9 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 								}
 								else
 								{
-									if (ensure(ImplementationInterface))
+									if (ensure(ImplementationInterface_Internal))
 									{
-										ImplementationInterface->ApplyInput(*PhysicsData);
+										ImplementationInterface_Internal->ApplyInput(*PhysicsData);
 									}
 								}
 							}
@@ -2164,9 +2168,9 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				}
 				else
 				{
-					if (ensure(ImplementationInterface))
+					if (ensure(ImplementationInterface_Internal))
 					{
-						ImplementationInterface->ApplyInput(*PhysicsData);
+						ImplementationInterface_Internal->ApplyInput(*PhysicsData);
 					}
 				}
 
@@ -2214,7 +2218,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 	if (bShouldCacheInputHistory && (InputData != nullptr))
 	{
 		// Prepare to gather input data
-		FNetworkPhysicsBase* PhysicsData = InputData.Get();
+		FNetworkPhysicsPayload* PhysicsData = InputData.Get();
 		PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
 
 		if (bIsUsingLegacyData)
@@ -2228,10 +2232,10 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		}
 		else
 		{
-			if (ensure(ImplementationInterface))
+			if (ensure(ImplementationInterface_Internal))
 			{
 				// Gather input data from implementation
-				ImplementationInterface->BuildInput(*PhysicsData);
+				ImplementationInterface_Internal->BuildInput(*PhysicsData);
 			}
 		}
 
@@ -2253,7 +2257,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 	if (StateHistory && StateData && bShouldCacheStateHistory)
 	{
 		// Prepare to gather state data
-		FNetworkPhysicsBase* PhysicsData = StateData.Get();
+		FNetworkPhysicsPayload* PhysicsData = StateData.Get();
 		PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
 
 		if (bIsUsingLegacyData)
@@ -2267,10 +2271,10 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		}
 		else
 		{
-			if (ensure(ImplementationInterface))
+			if (ensure(ImplementationInterface_Internal))
 			{
 				// Gather state data from implementation
-				ImplementationInterface->BuildState(*PhysicsData);
+				ImplementationInterface_Internal->BuildState(*PhysicsData);
 			}
 		}
 
@@ -2460,7 +2464,7 @@ void FAsyncNetworkPhysicsComponent::TriggerResimulation(int32 ResimFrame)
 	}
 }
 
-const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPhysicsBase* PhysicsData)
+const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPhysicsPayload* PhysicsData)
 {
 	if (!PhysicsData)
 	{
