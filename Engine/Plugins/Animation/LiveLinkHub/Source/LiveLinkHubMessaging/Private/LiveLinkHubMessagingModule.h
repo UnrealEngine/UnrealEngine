@@ -14,6 +14,7 @@
 class FLiveLinkHubConnectionManager;
 class FLiveLinkHubMessageBusSource;
 
+
 class FLiveLinkHubMessagingModule : public ILiveLinkHubMessagingModule
 {
 public:
@@ -33,10 +34,13 @@ public:
 	virtual FLiveLinkHubInstanceId GetInstanceId() const override;
 	virtual void SetInstanceId(const FLiveLinkHubInstanceId& Id) override;
 	virtual ELiveLinkTopologyMode GetHostTopologyMode() const override;
+	virtual bool RegisterAuxChannelRequestHandler(UScriptStruct* InRequestTypeStruct, FAuxChannelRequestHandlerFunc&& InHandlerFunc) override;
+	virtual bool UnregisterAuxChannelRequestHandler(UScriptStruct* InRequestTypeStruct) override;
 	//~ End ILiveLinkHubMessagingModule interface
 
 	/** Used by the LiveLinkHubMessageBusSource to acquire a control channel when it's created. */
 	TSharedPtr<class FLiveLinkHubControlChannel> GetControlChannel();
+
 private:
 	/**
 	 * Note: Invoked on the UI (Game) thread.
@@ -46,6 +50,9 @@ private:
 
 	/** Handle a discovery request from LLH to populate its address book with the ControlEndpoint's address. */
 	void OnDiscoveryRequest(const struct FMessageAddress& RemoteAddress) const;
+
+	/** Handle aux channel request messages. */
+	bool OnAuxRequest(const FLiveLinkHubAuxChannelRequestMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
 	/** Register settings related to LiveLinkHub messaging. */
 	void RegisterSettings();
@@ -80,5 +87,7 @@ private:
 
 	/** Control channel used to communicate with LLH Providers built on 5.7+. */
 	TSharedPtr<class FLiveLinkHubControlChannel> ControlChannel;
+
+	TMap<const UScriptStruct*, FAuxChannelRequestHandlerFunc> AuxChannelRequestHandlers;
 };
 
