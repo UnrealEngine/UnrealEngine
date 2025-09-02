@@ -1,0 +1,87 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ConstrainToolsManager.h"
+
+#include "EditMode/ControlRigEditModeToolkit.h"
+#include "Framework/Docking/TabManager.h"
+#include "SConstrainToolsRoot.h"
+#include "Widgets/Docking/SDockTab.h"
+
+#define LOCTEXT_NAMESPACE "FConstrainToolsManager"
+
+namespace UE::ControlRigEditor
+{
+FConstrainToolsManager::FConstrainToolsManager(
+	const TSharedRef<FTabManager>& InToolkitTabManager, 
+	FControlRigEditMode& InOwningEditMode,
+	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
+	)
+	: TabManager(InToolkitTabManager)
+	, OwningEditMode(InOwningEditMode)
+	, SelectionViewModel(InSelectionViewModel)
+{
+	RegisterTabSpawner(TabManager);
+}
+
+FConstrainToolsManager::~FConstrainToolsManager()
+{
+	HideWidget();
+	UnregisterTabSpawner(TabManager);
+}
+
+void FConstrainToolsManager::ToggleVisibility() const
+{
+	if (IsShowingWidget())
+	{
+		HideWidget();
+	}
+	else
+	{
+		ShowWidget();
+	}
+}
+
+void FConstrainToolsManager::ShowWidget() const
+{
+	TabManager->TryInvokeTab(FControlRigEditModeToolkit::ConstrainingTabName);
+}
+
+void FConstrainToolsManager::HideWidget() const
+{
+	if (const TSharedPtr<SDockTab> Tab = SpawnedTab.Pin())
+	{
+		Tab->RequestCloseTab();
+	}
+}
+
+bool FConstrainToolsManager::IsShowingWidget() const
+{
+	return SpawnedTab.IsValid();
+}
+
+void FConstrainToolsManager::RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager)
+{
+	InTabManager->RegisterTabSpawner(
+		FControlRigEditModeToolkit::ConstrainingTabName, FOnSpawnTab::CreateRaw(this, &FConstrainToolsManager::SpawnSnapperTab)
+		)
+		.SetDisplayName(LOCTEXT("Tab.Title", "Constraining"))
+		.SetTooltipText(LOCTEXT("Tab.ToolTip", "Snap child objects to a parent object over a set of frames."))
+		.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")));
+	InTabManager->RegisterDefaultTabWindowSize(FControlRigEditModeToolkit::ConstrainingTabName, FVector2D(380, 500));
+}
+
+void FConstrainToolsManager::UnregisterTabSpawner(const TSharedRef<FTabManager>& InTabManager)
+{
+	InTabManager->UnregisterTabSpawner(FControlRigEditModeToolkit::ConstrainingTabName);
+}
+
+TSharedRef<SDockTab> FConstrainToolsManager::SpawnSnapperTab(const FSpawnTabArgs& Args)
+{
+	return SAssignNew(SpawnedTab, SDockTab)
+	[
+		SNew(SConstrainToolsRoot, OwningEditMode, SelectionViewModel)
+	];
+}
+}
+
+#undef LOCTEXT_NAMESPACE

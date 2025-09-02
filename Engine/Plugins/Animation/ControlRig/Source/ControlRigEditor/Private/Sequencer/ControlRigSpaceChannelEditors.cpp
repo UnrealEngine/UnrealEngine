@@ -599,7 +599,6 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 
 				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 				{
-					FMovieSceneControlRigSpaceBaseKey Value;
 					switch (ControlElement->Settings.ControlType)
 					{
 					case ERigControlType::Position:
@@ -797,7 +796,6 @@ void FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(UControlRig* 
 
 			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 			{
-				FMovieSceneControlRigSpaceBaseKey Value;
 				switch (ControlElement->Settings.ControlType)
 				{
 					case ERigControlType::Position:
@@ -1259,7 +1257,6 @@ void FControlRigSpaceChannelHelpers::HandleSpaceKeyTimeChanged(UControlRig* Cont
 				FFrameNumber Delta = NextFrame - CurrentFrame;
 				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 				{
-					FMovieSceneControlRigSpaceBaseKey Value;
 					switch (ControlElement->Settings.ControlType)
 					{
 						case ERigControlType::Position:
@@ -1358,7 +1355,7 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 	UControlRig* ControlRig,
 	ISequencer* Sequencer,
 	UMovieSceneControlRigParameterSection* Section,
-	TOptional<FFrameNumber>& OptionalTime, 
+	const TOptional<FFrameNumber>& OptionalTime, 
 	bool bCompPreviousTick)
 {
 	if (bDoNotCompensate == true)
@@ -1535,7 +1532,6 @@ FReply FControlRigSpaceChannelHelpers::OpenBakeDialog(ISequencer* Sequencer, FMo
 			FRigSpacePickerBakeSettings Settings;
 
 			const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-			FMovieSceneControlRigSpaceBaseKey Value;
 
 			URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
 			Settings.TargetSpace = URigHierarchy::GetDefaultParentKey();

@@ -18,96 +18,103 @@
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
 #include "ControlRigSpaceChannelEditors.h"
+#include "Models/RigSelectionViewModel.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigSpacePicker"
 
-void SControlRigSpacePicker::Construct(const FArguments& InArgs, FControlRigEditMode& InEditMode)
+void SControlRigSpacePicker::Construct(
+	const FArguments& InArgs, FControlRigEditMode& InEditMode, const TSharedRef<UE::ControlRigEditor::FRigSelectionViewModel>& InSelectionViewModel
+	)
 {
+	SelectionViewModel = InSelectionViewModel;
+	SelectionViewModel->OnControlSelected().AddSP(this, &SControlRigSpacePicker::HandleControlSelected);
 	
 	ChildSlot
+	[
+		SNew(SScrollBox)
+		+ SScrollBox::Slot()
 		[
-			SNew(SScrollBox)
-			+ SScrollBox::Slot()
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(SVerticalBox)
-				+SVerticalBox::Slot()
-				.AutoHeight()
+				SAssignNew(PickerExpander, SExpandableArea)
+				.InitiallyCollapsed(InArgs._InitiallyCollapsed)
+				.AreaTitle(LOCTEXT("Picker_SpaceWidget", "Spaces"))
+				.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
+				.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
+				.Padding(FMargin(8.f))
+				.HeaderContent()
 				[
-					SAssignNew(PickerExpander, SExpandableArea)
-					.InitiallyCollapsed(true)
-					.AreaTitle(LOCTEXT("Picker_SpaceWidget", "Spaces"))
-					.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
-					.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
-					.Padding(FMargin(8.f))
-					.HeaderContent()
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 0.f, 0.f)
 					[
-						SNew(SHorizontalBox)
-
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(0.f, 0.f, 0.f, 0.f)
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("Picker_SpaceWidget", "Spaces"))
-							.Font(FCoreStyle::Get().GetFontStyle("ExpandableArea.TitleFont"))
-						]
-					
-						+SHorizontalBox::Slot()
-						.FillWidth(1.f)
-						[
-							SNew(SSpacer)
-						]
-
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Right)
-						.VAlign(VAlign_Center)
-						.Padding(0.f, 2.f, 8.f, 2.f)
-						[
-							SNew(SButton)
-							.ContentPadding(0.0f)
-							.ButtonStyle(FAppStyle::Get(), "NoBorder")
-							.OnClicked(this, &SControlRigSpacePicker::HandleAddSpaceClicked)
-							.Cursor(EMouseCursor::Default)
-							.ToolTipText(LOCTEXT("AddSpace", "Add Space"))
-							[
-								SNew(SImage)
-								.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
-							]
-							.Visibility_Lambda([this]()
-							{
-								return GetAddSpaceButtonVisibility();
-							})
-						]
+						SNew(STextBlock)
+						.Text(LOCTEXT("Picker_SpaceWidget", "Spaces"))
+						.Font(FCoreStyle::Get().GetFontStyle("ExpandableArea.TitleFont"))
 					]
-					.BodyContent()
+				
+					+SHorizontalBox::Slot()
+					.FillWidth(1.f)
 					[
-						SAssignNew(SpacePickerWidget, SRigSpacePickerWidget)
-						.AllowDelete(true)
-						.AllowReorder(true)
-						.AllowAdd(false)
-						.ShowBakeAndCompensateButton(true)
-						.GetControlCustomization(this, &SControlRigSpacePicker::HandleGetControlElementCustomization)
-						.OnActiveSpaceChanged(this, &SControlRigSpacePicker::HandleActiveSpaceChanged)
-						.OnSpaceListChanged(this, &SControlRigSpacePicker::HandleSpaceListChanged)
-						.OnCompensateKeyButtonClicked(this, &SControlRigSpacePicker::OnCompensateKeyClicked)
-						.OnCompensateAllButtonClicked(this, &SControlRigSpacePicker::OnCompensateAllClicked)
-						.OnBakeButtonClicked(this, &SControlRigSpacePicker::OnBakeControlsToNewSpaceButtonClicked)
-						// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
+						SNew(SSpacer)
+					]
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 2.f, 8.f, 2.f)
+					[
+						SNew(SButton)
+						.ContentPadding(0.0f)
+						.ButtonStyle(FAppStyle::Get(), "NoBorder")
+						.OnClicked(this, &SControlRigSpacePicker::HandleAddSpaceClicked)
+						.Cursor(EMouseCursor::Default)
+						.ToolTipText(LOCTEXT("AddSpace", "Add Space"))
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
+						]
+						.Visibility_Lambda([this]()
+						{
+							return GetAddSpaceButtonVisibility();
+						})
 					]
 				]
-
+				.BodyContent()
+				[
+					SAssignNew(SpacePickerWidget, SRigSpacePickerWidget)
+					.AllowDelete(true)
+					.AllowReorder(true)
+					.AllowAdd(false)
+					.Hierarchy(InArgs._Hierarchy)
+					.Controls(InArgs._Controls)
+					.ShowBakeAndCompensateButton(true)
+					.GetControlCustomization(this, &SControlRigSpacePicker::HandleGetControlElementCustomization)
+					.OnActiveSpaceChanged(this, &SControlRigSpacePicker::HandleActiveSpaceChanged)
+					.OnSpaceListChanged(this, &SControlRigSpacePicker::HandleSpaceListChanged)
+					.OnCompensateKeyButtonClicked(this, &SControlRigSpacePicker::OnCompensateKeyClicked)
+					.OnCompensateAllButtonClicked(this, &SControlRigSpacePicker::OnCompensateAllClicked)
+					.OnBakeButtonClicked(this, &SControlRigSpacePicker::OnBakeControlsToNewSpaceButtonClicked)
+					// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
+				]
 			]
-		];
+
+		]
+	];
 
 	SetEditMode(InEditMode);
 }
 
 SControlRigSpacePicker::~SControlRigSpacePicker()
 {
-	//base class handles control rig related cleanup
+	SelectionViewModel->OnControlSelected().RemoveAll(this);
 }
 
 UControlRig* SControlRigSpacePicker::GetControlRig() const

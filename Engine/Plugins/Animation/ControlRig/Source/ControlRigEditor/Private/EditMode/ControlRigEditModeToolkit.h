@@ -8,6 +8,7 @@
 #include "EditorModes.h"
 #include "Toolkits/BaseToolkit.h"
 #include "EditorModeManager.h"
+#include "Constrain/ConstrainToolsManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "Tween/ControlRigTweenModel.h"
@@ -59,12 +60,19 @@ public:
 	void TryInvokeToolkitUI(const FName InName);
 	bool IsToolkitUIActive(const FName InName) const;
 
+	/** Called when the global array of control rigs changed the user is working on has changed. */
+	void OnControlsChanged(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs) const;
+
+	/** @return The constraining UI tools, which is a window containing tabs for spaces, constraining, and snapping. */
+	UE::ControlRigEditor::FConstrainToolsManager* GetConstrainToolsManager() const { return ConstrainToolsManager.Get(); }
+
 public:
 	
 	static const FName PoseTabName;
 	static const FName MotionTrailTabName;
 	static const FName AnimLayerTabName;
 	static const FName TweenOverlayName;
+	static const FName ConstrainingTabName;
 	static const FName SnapperTabName;
 	static const FName DetailsTabName;
 	static const FName OutlinerTabName;
@@ -88,12 +96,20 @@ protected:
 	static bool bPoseTabOpen;
 	static bool bSnapperTabOpen;
 	static bool bTweenOpen;
+	static bool bConstraintsOpen;
 	
 private:
 	
 	/** The edit mode we are bound to */
 	FControlRigEditMode& EditMode;
+
+	/** View model for selection changing. Used by UI that depends on selected control rig. */
+	TSharedPtr<UE::ControlRigEditor::FRigSelectionViewModel> SelectionViewModel;
+	
+	/** Manages the tween viewport UI overlay. */
 	TUniquePtr<UE::ControlRigEditor::FTweenOverlayManager> TweenOverlayManager;
+	/** Manages the constraining UI tools, which is a window containing tabs for spaces, constraining, and snapping. */
+	TUniquePtr<UE::ControlRigEditor::FConstrainToolsManager> ConstrainToolsManager;
 
 	/** The tools widget */
 	TSharedPtr<SControlRigEditModeTools> ModeTools;

@@ -225,6 +225,24 @@ public:
 			}
 
 		}
+
+		// Tabs
+		{
+			FCheckBoxStyle BaseCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
+			Set("ControlRig.TabButton", BaseCheckBoxStyle
+				.SetUncheckedImage(FSlateRoundedBoxBrush(FStyleColors::Header, 4.0f, FStyleColors::Input, 1.0f))
+				.SetUncheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f, FStyleColors::Input, 1.0f))
+				.SetUncheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f, FStyleColors::Input, 1.0f))
+				.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::Primary, 4.0f, FStyleColors::Input, 1.0f))
+				.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f, FStyleColors::Input, 1.0f))
+				.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f, FStyleColors::Input, 1.0f))
+				.SetPadding(FMargin(16, 6))
+			);
+			
+			Set("ControlRig.Constrain.Spaces", new IMAGE_BRUSH_SVG("Slate/Tab_Spaces_16x", Icon16x16));
+			Set("ControlRig.Constrain.Constraints", new IMAGE_BRUSH_SVG("Slate/Tab_Constraints_16x", Icon16x16));
+			Set("ControlRig.Constrain.Snapper", new IMAGE_BRUSH_SVG("Slate/Tab_RigSnapper_16x", Icon16x16));
+		}
 		
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
