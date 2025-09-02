@@ -7,17 +7,17 @@
 
 /** Function instance for all double-precision float operation functions involving two operands, left and right, and a result */
 USTRUCT()
-struct FSceneStateDoubleFunctionInstance
+struct FSceneStateDoubleOpFunctionInstance
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="Math")
 	double Left = 0.0;
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="Math")
 	double Right = 0.0;
 
-	UPROPERTY(EditAnywhere, Category="Core", meta=(Output))
+	UPROPERTY(EditAnywhere, Category="Math", meta=(Output))
 	double Output = 0.0;
 };
 
@@ -27,7 +27,7 @@ struct FSceneStateDoubleFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
 
-	using FInstanceDataType = FSceneStateDoubleFunctionInstance;
+	using FInstanceDataType = FSceneStateDoubleOpFunctionInstance;
 
 protected:
 	//~ Begin FSceneStateFunction

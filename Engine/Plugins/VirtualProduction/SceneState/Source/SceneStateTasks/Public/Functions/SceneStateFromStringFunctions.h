@@ -11,7 +11,7 @@ struct FSceneStateFromStringFunctionInstance
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="String")
 	FString String;
 };
 
@@ -23,11 +23,11 @@ struct FSceneStateTextFromStringFunctionInstance : public FSceneStateFromStringF
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core", meta=(Output))
+	UPROPERTY(EditAnywhere, Category="String", meta=(Output))
 	FText Output;
 };
 
-USTRUCT(DisplayName="String to Text", Category="Core")
+USTRUCT(DisplayName="String to Text", Category="String")
 struct FSceneStateTextFromStringFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
@@ -54,11 +54,11 @@ struct FSceneStateNameFromStringFunctionInstance : public FSceneStateFromStringF
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core", meta=(Output))
+	UPROPERTY(EditAnywhere, Category="String", meta=(Output))
 	FName Output;
 };
 
-USTRUCT(DisplayName="String to Name", Category="Core")
+USTRUCT(DisplayName="String to Name", Category="String")
 struct FSceneStateNameFromStringFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
