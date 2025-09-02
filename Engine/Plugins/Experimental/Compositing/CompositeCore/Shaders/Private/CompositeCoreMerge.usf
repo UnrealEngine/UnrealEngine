@@ -17,23 +17,26 @@
 
 #define ECompositeCoreMergeOp_None        0
 #define ECompositeCoreMergeOp_Over        1
-#define ECompositeCoreMergeOp_Add         2
-#define ECompositeCoreMergeOp_Subtract    3
-#define ECompositeCoreMergeOp_Mul         4
-#define ECompositeCoreMergeOp_Div         5
-#define ECompositeCoreMergeOp_Min         6
-#define ECompositeCoreMergeOp_Max         7
+#define ECompositeCoreMergeOp_Under       2
+#define ECompositeCoreMergeOp_Add         3
+#define ECompositeCoreMergeOp_Subtract    4
+#define ECompositeCoreMergeOp_Mul         5
+#define ECompositeCoreMergeOp_Div         6
+#define ECompositeCoreMergeOp_Min         7
+#define ECompositeCoreMergeOp_Max         8
+#define ECompositeCoreMergeOp_In          9
+#define ECompositeCoreMergeOp_Mask        10
 // Advanced blending modes
-#define ECompositeCoreMergeOp_Screen      8
-#define ECompositeCoreMergeOp_Overlay     9
-#define ECompositeCoreMergeOp_Darken      10
-#define ECompositeCoreMergeOp_Lighten     11
-#define ECompositeCoreMergeOp_ColorDodge  12
-#define ECompositeCoreMergeOp_ColorBurn   13
-#define ECompositeCoreMergeOp_HardLight   14
-#define ECompositeCoreMergeOp_SoftLight   15
-#define ECompositeCoreMergeOp_Difference  16
-#define ECompositeCoreMergeOp_Exclusion   17
+#define ECompositeCoreMergeOp_Screen      11
+#define ECompositeCoreMergeOp_Overlay     12
+#define ECompositeCoreMergeOp_Darken      13
+#define ECompositeCoreMergeOp_Lighten     14
+#define ECompositeCoreMergeOp_ColorDodge  15
+#define ECompositeCoreMergeOp_ColorBurn   16
+#define ECompositeCoreMergeOp_HardLight   17
+#define ECompositeCoreMergeOp_SoftLight   18
+#define ECompositeCoreMergeOp_Difference  19
+#define ECompositeCoreMergeOp_Exclusion   20
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input0)
 SCREEN_PASS_TEXTURE_VIEWPORT(Input1)
@@ -167,6 +170,10 @@ void MainPS(
     {
         OutColor = Color0 + Color1 * (1.0 - Color0.a);
     }
+	else if (MergeOp == ECompositeCoreMergeOp_Under)
+	{
+		OutColor = Color0 * (1.0 - Color1.a) + Color1;
+	}
     else if(MergeOp == ECompositeCoreMergeOp_Add)
     {
         OutColor = Color0 + Color1;
@@ -191,6 +198,14 @@ void MainPS(
     {
         OutColor = max(Color0, Color1);
     }
+	else if (MergeOp == ECompositeCoreMergeOp_In)
+	{
+		OutColor = Color0 * Color1.a;
+	}
+	else if (MergeOp == ECompositeCoreMergeOp_Mask)
+	{
+		OutColor = Color1 * Color0.a;
+	}
     //~ Start advanced blending modes
     else if(MergeOp == ECompositeCoreMergeOp_Screen)
     {
