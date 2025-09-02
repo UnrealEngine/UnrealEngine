@@ -12,6 +12,7 @@
 #include "Polygroups/PolygroupSet.h"
 #include "GroupTopology.h"
 #include "Operations/PolygroupRemesh.h"
+#include "Operations/MeshClusterSimplifier.h"
 #include "ConstrainedDelaunay2.h"
 
 #if WITH_EDITOR
@@ -141,73 +142,110 @@ namespace UE::PrivateSimplifyHelper
 		return false;
 #endif
 	}
-}
 
 
-template<typename SimplificationType>
-void DoSimplifyMesh(
-	FDynamicMesh3& EditMesh, 
-	FGeometryScriptSimplifyMeshOptions Options,
-	bool bTargetIsTriCount,
-	int32 TargetCount,
-	FMeshProjectionTarget* ProjectionTarget = nullptr,
-	double GeometricTolerance = -1 // Note: Values < 0 will skip using GeometricTolerance
-)
-{
-	SimplificationType Simplifier(&EditMesh);
-
-	Simplifier.ProjectionMode = SimplificationType::ETargetProjectionMode::NoProjection;
-	if (ProjectionTarget != nullptr)
+	enum class ESimplifyTargetMode
 	{
-		Simplifier.SetProjectionTarget(ProjectionTarget);
-	}
+		TriangleCount,
+		VertexCount,
+		EdgeLength
+	};
 
-	Simplifier.DEBUG_CHECK_LEVEL = 0;
-	Simplifier.bRetainQuadricMemory = Options.bRetainQuadricMemory; 
-	Simplifier.bAllowSeamCollapse = Options.bAllowSeamCollapse;
-	if (Options.bAllowSeamCollapse)
+	template<typename SimplificationType>
+	static void DoSimplifyMesh(
+		FDynamicMesh3& EditMesh,
+		FGeometryScriptSimplifyMeshOptions Options,
+		ESimplifyTargetMode SimplifyTargetMode,
+		int32 TargetCount,
+		double TargetMinEdgeLength = 0.,
+		FMeshProjectionTarget* ProjectionTarget = nullptr,
+		double GeometricTolerance = -1 // Note: Values < 0 will skip using GeometricTolerance
+	)
 	{
-		Simplifier.SetEdgeFlipTolerance(1.e-5);
-		if (EditMesh.HasAttributes())
+		SimplificationType Simplifier(&EditMesh);
+
+		Simplifier.ProjectionMode = SimplificationType::ETargetProjectionMode::NoProjection;
+		if (ProjectionTarget != nullptr)
 		{
-			EditMesh.Attributes()->SplitAllBowties();	// eliminate any bowties that might have formed on attribute seams.
+			Simplifier.SetProjectionTarget(ProjectionTarget);
+		}
+
+		Simplifier.DEBUG_CHECK_LEVEL = 0;
+		Simplifier.bRetainQuadricMemory = Options.bRetainQuadricMemory;
+		Simplifier.bAllowSeamCollapse = Options.bAllowSeamCollapse;
+		if (Options.bAllowSeamCollapse)
+		{
+			Simplifier.SetEdgeFlipTolerance(1.e-5);
+			if (EditMesh.HasAttributes())
+			{
+				EditMesh.Attributes()->SplitAllBowties();	// eliminate any bowties that might have formed on attribute seams.
+			}
+		}
+
+		// do these flags matter here since we are not flipping??
+		EEdgeRefineFlags MeshBoundaryConstraints = EEdgeRefineFlags::NoFlip;
+		EEdgeRefineFlags GroupBorderConstraints = EEdgeRefineFlags::NoConstraint;
+		EEdgeRefineFlags MaterialBorderConstraints = EEdgeRefineFlags::NoConstraint;
+
+		FMeshConstraints Constraints;
+		FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
+			MeshBoundaryConstraints, GroupBorderConstraints, MaterialBorderConstraints,
+			Options.bAllowSeamSplits, Options.bAllowSeamSmoothing, Options.bAllowSeamCollapse);
+		Simplifier.SetExternalConstraints(MoveTemp(Constraints));
+
+		if (Options.bPreserveVertexPositions)
+		{
+			Simplifier.CollapseMode = SimplificationType::ESimplificationCollapseModes::MinimalExistingVertexError;
+		}
+
+		if (ProjectionTarget != nullptr && GeometricTolerance >= 0)
+		{
+			Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
+			Simplifier.GeometricErrorTolerance = GeometricTolerance;
+		}
+
+		if (SimplifyTargetMode == ESimplifyTargetMode::TriangleCount)
+		{
+			Simplifier.SimplifyToTriangleCount(FMath::Max(1, TargetCount));
+		}
+		else if (SimplifyTargetMode == ESimplifyTargetMode::VertexCount)
+		{
+			Simplifier.SimplifyToVertexCount(FMath::Max(1, TargetCount));
+		}
+		else // SimplifyTargetMode == ESimplifyTargetMode::EdgeLength
+		{
+			Simplifier.SimplifyToEdgeLength(TargetMinEdgeLength);
+		}
+
+		if (Options.bAutoCompact)
+		{
+			EditMesh.CompactInPlace();
 		}
 	}
 
-	// do these flags matter here since we are not flipping??
-	EEdgeRefineFlags MeshBoundaryConstraints = EEdgeRefineFlags::NoFlip;
-	EEdgeRefineFlags GroupBorderConstraints = EEdgeRefineFlags::NoConstraint;
-	EEdgeRefineFlags MaterialBorderConstraints = EEdgeRefineFlags::NoConstraint;
-
-	FMeshConstraints Constraints;
-	FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
-		MeshBoundaryConstraints, GroupBorderConstraints, MaterialBorderConstraints,
-		Options.bAllowSeamSplits, Options.bAllowSeamSmoothing, Options.bAllowSeamCollapse);
-	Simplifier.SetExternalConstraints(MoveTemp(Constraints));
-
-	if (Options.bPreserveVertexPositions)
+	static void DoSimplifyMesh(
+		EGeometryScriptRemoveMeshSimplificationType SimplificationType,
+		FDynamicMesh3& EditMesh,
+		FGeometryScriptSimplifyMeshOptions Options,
+		ESimplifyTargetMode SimplifyTargetMode,
+		int32 TargetCount,
+		double TargetMinEdgeLength = 0.,
+		FMeshProjectionTarget* ProjectionTarget = nullptr,
+		double GeometricTolerance = -1 // Note: Values < 0 will skip using GeometricTolerance
+	)
 	{
-		Simplifier.CollapseMode = SimplificationType::ESimplificationCollapseModes::MinimalExistingVertexError;
-	}
-
-	if ( ProjectionTarget != nullptr && GeometricTolerance >= 0)
-	{
-		Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
-		Simplifier.GeometricErrorTolerance = GeometricTolerance;
-	}
-
-	if (bTargetIsTriCount)
-	{
-		Simplifier.SimplifyToTriangleCount( FMath::Max(1,TargetCount) );
-	}
-	else
-	{
-		Simplifier.SimplifyToVertexCount( FMath::Max(1,TargetCount) );
-	}
-
-	if (Options.bAutoCompact)
-	{
-		EditMesh.CompactInPlace();
+		if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::AttributeAware)
+		{
+			DoSimplifyMesh<FAttrMeshSimplification>(EditMesh, Options, SimplifyTargetMode, TargetCount, TargetMinEdgeLength, ProjectionTarget, GeometricTolerance);
+		}
+		else if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::VolumePreserving)
+		{
+			DoSimplifyMesh<FVolPresMeshSimplification>(EditMesh, Options, SimplifyTargetMode, TargetCount, TargetMinEdgeLength, ProjectionTarget, GeometricTolerance);
+		}
+		else // EGeometryScriptRemoveMeshSimplificationType::StandardQEM
+		{
+			DoSimplifyMesh<FQEMSimplification>(EditMesh, Options, SimplifyTargetMode, TargetCount, TargetMinEdgeLength, ProjectionTarget, GeometricTolerance);
+		}
 	}
 }
 
@@ -269,19 +307,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToTrian
 
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
 	{
-		if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::AttributeAware)
-		{
-			DoSimplifyMesh<FAttrMeshSimplification>(EditMesh, Options, true, TriangleCount);
-		}
-		else if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::VolumePreserving)
-		{
-			DoSimplifyMesh<FVolPresMeshSimplification>(EditMesh, Options, true, TriangleCount);
-		}
-		else
-		{
-			DoSimplifyMesh<FQEMSimplification>(EditMesh, Options, true, TriangleCount);
-		}
-
+		using namespace UE::PrivateSimplifyHelper;
+		DoSimplifyMesh(Options.Method, EditMesh, Options, ESimplifyTargetMode::TriangleCount, TriangleCount);
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
 	return TargetMesh;
@@ -304,19 +331,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToVerte
 
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
 	{
-		if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::AttributeAware)
-		{
-			DoSimplifyMesh<FAttrMeshSimplification>(EditMesh, Options, false, VertexCount);
-		}
-		else if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::VolumePreserving)
-		{
-			DoSimplifyMesh<FVolPresMeshSimplification>(EditMesh, Options, false, VertexCount);
-		}
-		else
-		{
-			DoSimplifyMesh<FQEMSimplification>(EditMesh, Options, false, VertexCount);
-		}
-
+		using namespace UE::PrivateSimplifyHelper;
+		DoSimplifyMesh(Options.Method, EditMesh, Options, ESimplifyTargetMode::VertexCount, VertexCount);
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
 	return TargetMesh;
@@ -344,19 +360,95 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToToler
 		FMeshProjectionTarget ProjTarget(&TempCopy, &Spatial);
 		float UseTolerance = FMath::Max(0.0, Tolerance);
 
-		if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::AttributeAware)
-		{
-			DoSimplifyMesh<FAttrMeshSimplification>(EditMesh, Options, true, 1, &ProjTarget, UseTolerance);
-		}
-		else if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::VolumePreserving)
-		{
-			DoSimplifyMesh<FVolPresMeshSimplification>(EditMesh, Options, true, 1, &ProjTarget, UseTolerance);
-		}
-		else
-		{
-			DoSimplifyMesh<FQEMSimplification>(EditMesh, Options, true, 1, &ProjTarget, UseTolerance);
-		}
+		using namespace UE::PrivateSimplifyHelper;
+		DoSimplifyMesh(Options.Method, EditMesh, Options, ESimplifyTargetMode::TriangleCount, 1, -1., &ProjTarget, UseTolerance);
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToEdgeLength(
+	UDynamicMesh* TargetMesh,
+	double EdgeLength,
+	FGeometryScriptSimplifyMeshOptions Options,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplySimplifyToVertexCount_InvalidInput", "ApplySimplifyToVertexCount: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&EdgeLength, &Options](FDynamicMesh3& EditMesh) 
+	{
+		// Clamp target length to non-negative
+		double UseEdgeLength = FMath::Max(0.f, EdgeLength);
+
+		using namespace UE::PrivateSimplifyHelper;
+		DoSimplifyMesh(Options.Method, EditMesh, Options, ESimplifyTargetMode::EdgeLength, 1, UseEdgeLength);
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplyClusterSimplifyToEdgeLength(
+	UDynamicMesh* TargetMesh,
+	double EdgeLength,
+	FGeometryScriptClusterSimplifyMeshOptions Options,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplySimplifyToVertexCount_InvalidInput", "ApplySimplifyToVertexCount: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&EdgeLength, &Options](FDynamicMesh3& EditMesh) 
+	{
+		// Clamp target length to non-negative
+		double UseEdgeLength = FMath::Max(0.f, EdgeLength);
+
+		MeshClusterSimplify::FSimplifyOptions SimplifyOptions;
+		SimplifyOptions.TargetEdgeLength = UseEdgeLength;
+		SimplifyOptions.FixBoundaryAngleTolerance = Options.FixBoundaryAngleTolerance;
+
+		auto ConvertConstraintLevel = [](EGeometryScriptClusterSimplifyConstraintLevel ConstraintLevel) -> MeshClusterSimplify::FSimplifyOptions::EConstraintLevel
+			{
+				switch (ConstraintLevel)
+				{
+				default:
+					ensure(false);
+				case EGeometryScriptClusterSimplifyConstraintLevel::Free:
+					return MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+				case EGeometryScriptClusterSimplifyConstraintLevel::Constrained:
+					return MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Constrained;
+				case EGeometryScriptClusterSimplifyConstraintLevel::Fixed:
+					return MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Fixed;
+				}
+			};
+		SimplifyOptions.bTransferGroups = true;
+
+		SimplifyOptions.PreserveEdges.Boundary = ConvertConstraintLevel(Options.EdgeConstraints.MeshBoundary);
+		SimplifyOptions.PreserveEdges.PolyGroup = ConvertConstraintLevel(Options.EdgeConstraints.GroupBoundary);
+		SimplifyOptions.PreserveEdges.Material = ConvertConstraintLevel(Options.EdgeConstraints.MaterialBoundary);
+		SimplifyOptions.PreserveEdges.UVSeam = ConvertConstraintLevel(Options.EdgeConstraints.UVSeam);
+		SimplifyOptions.PreserveEdges.ColorSeam = ConvertConstraintLevel(Options.EdgeConstraints.ColorSeam);
+		SimplifyOptions.PreserveEdges.NormalSeam = ConvertConstraintLevel(Options.EdgeConstraints.NormalSeam);
+
+		// Note: Currently not exposing tangent seam constraints; they usually should be left free
+		SimplifyOptions.PreserveEdges.TangentSeam = MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+
+		if (Options.bDiscardAttributes)
+		{
+			// if discarding attributes, also discard constraints from the attribute layer
+			SimplifyOptions.PreserveEdges.SetSeamConstraints(MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free);
+			SimplifyOptions.PreserveEdges.Material = MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+			SimplifyOptions.bTransferAttributes = false;
+		}
+		
+		FDynamicMesh3 ResultMesh;
+		MeshClusterSimplify::Simplify(EditMesh, ResultMesh, SimplifyOptions);
+		EditMesh = ResultMesh;
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
 	return TargetMesh;
