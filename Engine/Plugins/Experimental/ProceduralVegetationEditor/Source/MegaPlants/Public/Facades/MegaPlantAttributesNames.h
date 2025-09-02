@@ -77,8 +77,10 @@ namespace MegaPlants::AttributeNames
 	inline static const FName BoneParentIndex = FName(TEXT("BoneParentIndex"));
 	inline static const FName BonePose = FName(TEXT("BonePose"));
 	inline static const FName BonePointIndex = FName(TEXT("BonePointIndex"));
-	inline static const FName BoneParentPointIndex = FName(TEXT("BoneParentPointIndex"));
+	inline static const FName BoneAbsolutePosition = FName(TEXT("BoneAbsolutePosition"));
 	inline static const FName BoneBranchIndex = FName(TEXT("BoneBranchIndex"));
 	inline static const FName NjordPixelId = FName(TEXT("NjordPixelId"));
+	inline static const FName VertexPointIds = FName(TEXT("VertexPointIds"));
+	inline static const FName BoneId = FName(TEXT("BoneId"));
 }
 
