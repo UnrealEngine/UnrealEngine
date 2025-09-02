@@ -12,23 +12,38 @@
 #include "Misc/FrameNumber.h"
 #include "Editor/SRigSpacePickerWidget.h"
 
-
 class ISequencer;
 class SExpandableArea;
 class SSearchableRigHierarchyTreeView;
 class UControlRig;
+namespace UE::ControlRigEditor { class FRigSelectionViewModel; }
 
 class SControlRigSpacePicker : public SCompoundWidget, public FControlRigBaseDockableView
 {
 
 	SLATE_BEGIN_ARGS(SControlRigSpacePicker)
+		: _InitiallyCollapsed(true)
 	{}
+		/** Whether or not the area is initially collapsed */
+		SLATE_ARGUMENT(bool, InitiallyCollapsed)
+		/** The initially selected hierarchy. */
+		SLATE_ARGUMENT(URigHierarchy*, Hierarchy)
+		/** The initially selected controls. */
+		SLATE_ARGUMENT(TArray<FRigElementKey>, Controls)
 	SLATE_END_ARGS()
-		~SControlRigSpacePicker();
 
-	void Construct(const FArguments& InArgs, FControlRigEditMode& InEditMode);
+	virtual ~SControlRigSpacePicker() override;
+
+	void Construct(
+		const FArguments& InArgs, 
+		FControlRigEditMode& InEditMode, const TSharedRef<UE::ControlRigEditor::FRigSelectionViewModel>& InSelectionViewModel
+		);
 
 private:
+	
+	/** View model for when control rig selection changes. */
+	TSharedPtr<UE::ControlRigEditor::FRigSelectionViewModel> SelectionViewModel;
+	
 	virtual void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected) override;
 
 	/** Space picker widget*/

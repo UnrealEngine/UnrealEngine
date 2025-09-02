@@ -223,7 +223,6 @@ private:
 	//used for setting up the details
 	TSharedPtr<TStructOnScope<FRigSpacePickerBakeSettings>> Settings;
 
-	ISequencer* Sequencer;
 	FRigControlElementCustomization Customization;
 	
 	TWeakPtr<SWindow> DialogWindow;
