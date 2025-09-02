@@ -139,6 +139,11 @@ namespace PrimitiveComponentCVars
 		TEXT("p.EnableFastOverlapCheck"),
 		bEnableFastOverlapCheck,
 		TEXT("Enable fast overlap check against sweep hits, avoiding UpdateOverlaps (for the swept component)."));
+
+	static TAutoConsoleVariable<bool> CVarDisplayExcludeFromHLODLevelsProperty(
+		TEXT("p.DisplayExcludeFromHLODLevelsProperty"),
+		false,
+		TEXT("Enable display of the legacy UPrimitiveComponent::ExcludeFromHLODLevels property in the editor."));
 }
 
 namespace PhysicsReplicationCVars
@@ -4950,7 +4955,7 @@ void UPrimitiveComponent::SetLODParentPrimitive(UPrimitiveComponent * InLODParen
 
 bool UPrimitiveComponent::AllowHLODLevelsExclusion() const
 {
-	return bEnableAutoLODGeneration && !UWorld::IsPartitionedWorld(GetWorld());
+	return bEnableAutoLODGeneration && (!UWorld::IsPartitionedWorld(GetWorld()) || PrimitiveComponentCVars::CVarDisplayExcludeFromHLODLevelsProperty.GetValueOnAnyThread());
 }
 
 UPrimitiveComponent* UPrimitiveComponent::GetLODParentPrimitive() const
