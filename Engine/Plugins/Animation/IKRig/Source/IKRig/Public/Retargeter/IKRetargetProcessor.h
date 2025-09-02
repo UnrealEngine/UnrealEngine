@@ -31,6 +31,22 @@ struct FResolvedBoneChain;
 struct FIKRetargetDebugDrawState;
 
 
+struct FRetargetPoseScaleWithPivot
+{
+	FRetargetPoseScaleWithPivot() = default;
+	FRetargetPoseScaleWithPivot(const double InFactor, const FVector& InPivot) : Factor(InFactor), Pivot(InPivot) {};
+
+	bool operator==(const FRetargetPoseScaleWithPivot& Other) const
+	{
+		return FMath::IsNearlyEqual(Factor, Other.Factor) && Pivot.Equals(Other.Pivot);
+	}
+
+	bool ScalePose(TArray<FTransform>& InOutGlobalPose) const;
+	
+	double Factor = 1.0;
+	FVector Pivot = FVector::ZeroVector;
+};
+
 // cached retarget pose transforms (both local and global) after it has been applied/resolved on a specific skeletal mesh
 struct FResolvedRetargetPose
 {
@@ -38,7 +54,7 @@ struct FResolvedRetargetPose
 	
 	FName Name;						// the name of the retarget pose this was initialized with
 	int32 Version;					// the version of the retarget pose this was initialized with (transient)
-	double Scale;					// the scale of the retarget pose this was initialized with (transient)
+	FRetargetPoseScaleWithPivot PoseScale;			// the scale of the retarget pose this was initialized with (transient)
 	
 	TArray<FTransform> LocalPose;	// local space retarget pose
 	TArray<FTransform> GlobalPose;	// global space retarget pose
@@ -55,7 +71,7 @@ struct FResolvedRetargetPoseSet
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* InRetargetPose,
 		const FName PelvisBoneName,
-		const double ScaleFactor);
+		const FRetargetPoseScaleWithPivot& InSourceScale);
 
 	UE_API const FResolvedRetargetPose* FindRetargetPoseByName(const FName InRetargetPoseName) const;
 	
@@ -93,7 +109,7 @@ struct FRetargetSkeleton
 		const ERetargetSourceOrTarget InSourceOrTarget,
 		const UIKRetargeter* InRetargetAsset,
 		const FName PelvisBoneName,
-		const double ScaleFactor);
+		const FRetargetPoseScaleWithPivot& InPoseScale);
 	
 	UE_API void Reset();
 
@@ -169,7 +185,8 @@ struct FTargetSkeleton : public FRetargetSkeleton
 		const USkeletalMesh* InSkeletalMesh,
 		const ERetargetSourceOrTarget InSourceOrTarget,
 		const UIKRetargeter* InRetargetAsset,
-		const FName RetargetRootBone);
+		const FName RetargetRootBone,
+		const FRetargetPoseScaleWithPivot& InPoseScale);
 
 	void Reset();
 
@@ -359,14 +376,6 @@ public:
 		const bool bSuppressWarnings=false);
 
 	/**
-	 * This scales the input source pose according to the source scale factor
-	 * This must be called outside of the retargeter itself because otherwise the pose may be scaled multiple times.
-	 * This is because we don't copy the source pose and we don't control when it's updated.
-	 * By explicitly scaling outside of RunRetargeter(), outside systems can scale it whenever they update it.
-	 * @param InOutSourceGlobalPose: an array of global space transforms for each bone in the source input pose */ 
-	UE_API void ScaleSourcePose(TArray<FTransform>& InOutSourceGlobalPose) const;
-
-	/**
 	* Run the retarget to generate a new pose.
 	* @param InSourceGlobalPose -  is the source mesh input pose in Component/Global space
 	* @param InProfile -  the retarget profile to use for this update
@@ -471,8 +480,20 @@ public:
 	/** Get name of the pelvis bone for either the source or target skeleton. */
 	UE_API FName GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget, ERetargetOpsToSearch InOpsToSearch) const;
 
+	/**
+	 * This scales the input source pose according to the source scale factor
+	 * This must be called outside of the retargeter itself because otherwise the pose may be scaled multiple times.
+	 * This is because we don't copy the source pose and we don't control when it's updated.
+	 * By explicitly scaling outside of RunRetargeter(), outside systems can scale it whenever they update it.
+	 * @param InOutSourceGlobalPose: an array of global space transforms for each bone in the source input pose
+	 */
+	UE_API void ApplySourceScaleToPose(TArray<FTransform>& InOutSourceGlobalPose) const;
+
 	/** Get the scale factor for the source pose (comes from presence of SourceScaleOp)*/
 	UE_API double GetSourceScaleFactor() const;
+
+	/** Get the scale factor and pivot for the retarget pose (comes from presence of SourceScaleOp)*/
+	UE_API const FRetargetPoseScaleWithPivot& GetPoseScale(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** The logging system */
 	FIKRigLogger Log;
@@ -541,6 +562,9 @@ private:
 
 	/** The collection of operations to run to transfer animation from source to target. */
 	TArray<FInstancedStruct> OpStack;
+
+	/** cached source scaling */
+	mutable FRetargetPoseScaleWithPivot CurrentSourceScale;
 
 	/** Apply the settings stored in a retarget profile. Called inside RunRetargeter(). */
 	void ApplyProfileAtRuntime(const FRetargetProfile& Profile);

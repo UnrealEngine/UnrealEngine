@@ -13,7 +13,7 @@
 
 void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor)
 {
-	SourceScaleFactor = Processor.GetSourceScaleFactor();
+	LastUsedSourceScale = Processor.GetPoseScale(ERetargetSourceOrTarget::Source);
 
     // get skeletons we are copying from/to
     const FRetargetSkeleton& SkeletonToCopyFrom = Processor.GetSkeleton(InSkeletonToCopyFrom);
@@ -115,7 +115,7 @@ bool FIKRetargetPinBoneOp::Initialize(
 		}
 
 		// force reinitialization
-		PinData.SourceScaleFactor = -1.0f;
+		PinData.LastUsedSourceScale.Factor = -1.0f;
 	}
 	
 	// always treat this op as "initialized", individual pins will only execute if their prerequisites are met
@@ -141,7 +141,7 @@ void FIKRetargetPinBoneOp::Run(
 		}
 
 		// recache the offsets if the source is scaled differently
-		if (!FMath::IsNearlyEqual(PinData.SourceScaleFactor, Processor.GetSourceScaleFactor()))
+		if (PinData.LastUsedSourceScale != Processor.GetPoseScale(ERetargetSourceOrTarget::Source))
 		{
 			PinData.CachePinData(Settings.SkeletonToCopyFrom, Processor);
 		}
