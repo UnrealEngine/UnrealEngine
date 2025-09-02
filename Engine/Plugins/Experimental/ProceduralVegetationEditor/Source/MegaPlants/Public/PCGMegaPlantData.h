@@ -15,6 +15,7 @@ enum class EMegaPlantRenderType : uint8
 	Skeleton 	= 1 << 0,
 	Mesh 		= 1 << 1,
 	Foliage 	= 1 << 2,
+	Bones 		= 1 << 3,
 
 	// Add new renter type above
 	Count	

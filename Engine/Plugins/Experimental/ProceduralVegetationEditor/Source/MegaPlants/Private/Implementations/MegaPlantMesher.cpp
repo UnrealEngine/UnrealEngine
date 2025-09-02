@@ -35,7 +35,7 @@ void FMegaPlantMesher::GenerateGeometryCollection(const FManagedArrayCollection&
 		TriangleCount += Triangles.Num();
 	}
 
-	TManagedArray<float>& NjordPixelIds = BoneFacade.ModifyNjordPixelIds();
+	TManagedArray<int32>& PointIDs = BoneFacade.ModifyVertexPointIds();
 
 	OutGeometryCollection.AddElements(1, OutGeometryCollection.TransformGroup);
 	OutGeometryCollection.AddElements(1, OutGeometryCollection.GeometryGroup);
@@ -93,7 +93,7 @@ void FMegaPlantMesher::GenerateGeometryCollection(const FManagedArrayCollection&
 			Vertices[VertexIndex] = static_cast<FVector3f>(Vertex.Position);
 			Normals[VertexIndex] = static_cast<FVector3f>(Vertex.Normal);
 			UVs[VertexIndex] = Vertex.UV;
-			NjordPixelIds[VertexIndex] = Vertex.NjordPixelId;
+			PointIDs[VertexIndex] = Vertex.NjordPixelId;
 			++VertexIndex;
 		}
 
@@ -606,7 +606,7 @@ void FMegaPlantMesher::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, cons
 	for (int32 Index = 0; Index <= MaxIndex; ++Index)
 	{
 		const int32& PointIndex = PrimitivePoints[Index];
-		const float NjordPixelId = PointFacade.GetNjordPixelIndex(PointIndex);
+		const float NjordPixelId = PointIndex;//PointFacade.GetNjordPixelIndex(PointIndex);
 
 		float TextureCoordV = PointFacade.GetTextureCoordV(PointIndex);
 		float TextureCoordUOffset = PointFacade.GetTextureCoordUOffset(PointIndex);

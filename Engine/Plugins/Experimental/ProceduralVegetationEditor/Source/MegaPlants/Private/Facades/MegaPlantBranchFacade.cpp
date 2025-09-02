@@ -194,7 +194,7 @@ namespace MegaPlants::Facades
 
 		return INDEX_NONE;
 	}
-
+	
 	void FBranchFacade::SetTrunkMaterialPath(const FString& InPath)
 	{
 		check(!IsConst());
@@ -268,5 +268,19 @@ namespace MegaPlants::Facades
 				
 			return Index1Hierarchy < Index2Hierarchy;
 		});
+	}
+
+	int32 FBranchFacade::GetBranchIndexFromPointIndex(const int32 PointIndex) const
+	{
+		for (int BranchIndex = 0; BranchIndex < GetElementCount(); BranchIndex++)
+		{
+			TArray<int32> PointInexes = GetPoints(BranchIndex);
+			if (PointInexes.Contains(PointIndex))
+			{
+				return BranchIndex;
+			}
+		}
+
+		return INDEX_NONE;
 	}
 }

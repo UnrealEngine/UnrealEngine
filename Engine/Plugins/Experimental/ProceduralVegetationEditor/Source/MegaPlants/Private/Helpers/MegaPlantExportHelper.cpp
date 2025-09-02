@@ -631,25 +631,35 @@ namespace MegaPlants::Export::Internal
 		TArray<TObjectPtr<UMaterialInterface>> Materials = GetMaterialsFromCollection(ExportedCollection);
 
 		TArray<Facades::FBoneNode> BoneNodes;
-		BoneFacade.CreateBoneData(BoneNodes);
+		BoneNodes = BoneFacade.GetBoneDataFromCollection();
+
+		//if bones already not created with bone reduction node create bones with full density
+		if (BoneNodes.IsEmpty())
+		{
+			BoneFacade.CreateBoneData(BoneNodes, 0);
+		}
+		
 		AssignBoneIDsToFoliage(BoneNodes, ExportedCollection);
 		
 		int32 BoneCount = BoneNodes.Num();
 		MeshAttributes->EnableBones(BoneCount);
 
-		//NjordPixel id is set per vertex
-		TArray<float> NjordPixelIDs;
-		BoneFacade.GetNjordPixelIds(NjordPixelIDs);
+		TArray<int32> VertexPointIDs;
+		BoneFacade.GetPointIds(VertexPointIDs);
 
 		TArray<int32> VertexBoneIDs;
-		//Assign the Bone id to every vertex in the base mesh through NjordPixelId
-		for (const float& NjordPixelId : NjordPixelIDs)
+		//Assign the Bone id to every vertex in the base mesh through VertexPointIDs
+		for (const int32& PointID : VertexPointIDs)
 		{
-			Facades::FBoneNode* BoneNode = BoneNodes.FindByPredicate([&NjordPixelId](const Facades::FBoneNode& Node)
+			if (Facades::FBoneNode* BoneNode = Facades::FBoneFacade::FindClosestBone(ExportedCollection, BoneNodes, PointID))
 			{
-				return FMath::FloorToInt(Node.NjordPixelID) == FMath::FloorToInt(NjordPixelId);
-			});
-			VertexBoneIDs.Add(BoneNode->BoneIndex);
+				VertexBoneIDs.Add(BoneNode->BoneIndex);
+			}
+			else
+			{
+				VertexBoneIDs.Add(INDEX_NONE);
+				UE_LOG(LogMegaPlants, Log, TEXT("Invalid Bone Assigned to PointID %i") , PointID);
+			}
 		}
 		int FoliageVertexStart = VertexBoneIDs.Num();
 
@@ -721,7 +731,7 @@ namespace MegaPlants::Export::Internal
 		const FName ProfileName = SkinProfile.GetProfileName();
 		
 		//Here we make the correction to the weights
-		RemoveUnwantedSkinWeights(DynamicMesh, ProfileName, VertexBoneIDs, NjordPixelIDs, FoliageVertexStart,BoneNodes);
+		RemoveUnwantedSkinWeights(DynamicMesh, ProfileName, VertexBoneIDs, FoliageVertexStart,BoneNodes);
 		
 		UGeometryScriptLibrary_StaticMeshFunctions::CopySkinWeightProfileToSkeletalMesh(
 			DynamicMesh,
@@ -819,7 +829,7 @@ namespace MegaPlants::Export::Internal
 		}
 	}
 
-	void RemoveUnwantedSkinWeights(TObjectPtr<UDynamicMesh> DynamicMesh, const FName ProfileName, const TArray<int32>& VertexBoneIDs, const TArray<float>& NjordIDs, int32 FoliageVertexStart, const TArray<Facades::FBoneNode>& BoneNodes)
+	void RemoveUnwantedSkinWeights(TObjectPtr<UDynamicMesh> DynamicMesh, const FName ProfileName, const TArray<int32>& VertexBoneIDs, int32 FoliageVertexStart, const TArray<Facades::FBoneNode>& BoneNodes)
 	{
 		auto InMesh = DynamicMesh->GetMeshPtr();
 		check(InMesh)
@@ -832,42 +842,50 @@ namespace MegaPlants::Export::Internal
 			ParallelFor(NumVertices, [&](const int32 VertexIdx)
 			{
 				int32 BoneID = VertexBoneIDs[VertexIdx];
-				int32 ParentBoneID = BoneNodes[BoneID].ParentBoneIndex;
-			
-				//UE_LOG(LogMegaPlants, Warning, TEXT("Remove Bones, VertexId{%i} BoneID{%i} BoneParentIndex{%i}"), VertexIdx, BoneID, ParentBoneID);
 
-				UE::AnimationCore::FBoneWeights Weights;
-				SkinWeights->GetValue(VertexIdx, Weights);
-
-				auto NextBone = BoneNodes.FindByPredicate([&](const Facades::FBoneNode& Node)
+				if(BoneID != INDEX_NONE)
 				{
-					return Node.BoneIndex == BoneID + 1 && Node.BranchIndex == BoneNodes[BoneID].BranchIndex;
-				});
+					int32 ParentBoneID = BoneNodes[BoneID].ParentBoneIndex;
+				
+					//UE_LOG(LogMegaPlants, Warning, TEXT("Remove Bones, VertexId{%i} BoneID{%i} BoneParentIndex{%i}"), VertexIdx, BoneID, ParentBoneID);
 
-				for (int32 WeightID = Weights.Num() - 1 ; WeightID >= 0; WeightID--)
-				{
-					auto Weight = Weights[WeightID];
+					UE::AnimationCore::FBoneWeights Weights;
+					SkinWeights->GetValue(VertexIdx, Weights);
 
-					bool bValidBone = (Weight.GetBoneIndex() == ParentBoneID);
-					bValidBone |= (Weight.GetBoneIndex() == BoneID);
-					bValidBone |= NextBone && (Weight.GetBoneIndex() == NextBone->BoneIndex);
-					
-					if (!bValidBone || VertexIdx > FoliageVertexStart || BoneID == 0)
+					auto NextBone = BoneNodes.FindByPredicate([&](const Facades::FBoneNode& Node)
+					{
+						return Node.BoneIndex == BoneID + 1 && Node.BranchIndex == BoneNodes[BoneID].BranchIndex;
+					});
+
+					for (int32 WeightID = Weights.Num() - 1 ; WeightID >= 0; WeightID--)
+					{
+						auto Weight = Weights[WeightID];
+
+						bool bValidBone = (Weight.GetBoneIndex() == ParentBoneID);
+						bValidBone |= (Weight.GetBoneIndex() == BoneID);
+						bValidBone |= NextBone && (Weight.GetBoneIndex() == NextBone->BoneIndex);
+						
+						if (!bValidBone || VertexIdx > FoliageVertexStart || BoneID == 0)
+						{
+							UE::AnimationCore::FBoneWeightsSettings Settings;
+							Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
+							Weights.RemoveBoneWeight(Weight.GetBoneIndex(),Settings);
+						}
+					}
+
+					if (VertexIdx > FoliageVertexStart || BoneID == 0 || Weights.Num() == 0)
 					{
 						UE::AnimationCore::FBoneWeightsSettings Settings;
 						Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
-						Weights.RemoveBoneWeight(Weight.GetBoneIndex(),Settings);
+						Weights.SetBoneWeight(UE::AnimationCore::FBoneWeight(BoneID, 1.0f), Settings);
 					}
+					
+					SkinWeights->SetNewValue(VertexIdx, Weights);
 				}
-
-				if (VertexIdx > FoliageVertexStart || BoneID == 0 || Weights.Num() == 0)
+				else
 				{
-					UE::AnimationCore::FBoneWeightsSettings Settings;
-					Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
-					Weights.SetBoneWeight(UE::AnimationCore::FBoneWeight(BoneID, 1.0f), Settings);
+					UE_LOG(LogMegaPlants, Log, TEXT("Invalid bone index found while removing bones for vertex %i"), VertexIdx);
 				}
-				
-				SkinWeights->SetNewValue(VertexIdx, Weights);
 			});
 				
 		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
