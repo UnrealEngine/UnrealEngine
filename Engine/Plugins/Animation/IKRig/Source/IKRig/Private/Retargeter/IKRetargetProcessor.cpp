@@ -26,14 +26,14 @@ FResolvedRetargetPose& FResolvedRetargetPoseSet::AddOrUpdateRetargetPose(
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* InRetargetPose,
 	const FName PelvisBoneName,
-	const double ScaleFactor)
+	const FRetargetPoseScaleWithPivot& InSourceScale)
 {
 	// add retarget pose if it doesn't already exist
 	FResolvedRetargetPose& RetargetPose = FindOrAddRetargetPose(InRetargetPoseName);
 	
 	// record the version of the retarget pose (prevents re-initialization if profile swaps it)
 	RetargetPose.Version = InRetargetPose->GetVersion();
-	RetargetPose.Scale = ScaleFactor;
+	RetargetPose.PoseScale = InSourceScale;
 	
 	// initialize retarget pose to the skeletal mesh reference pose
 	RetargetPose.LocalPose = InSkeleton.SkeletalMesh->GetRefSkeleton().GetRefBonePose();
@@ -77,15 +77,9 @@ FResolvedRetargetPose& FResolvedRetargetPoseSet::AddOrUpdateRetargetPose(
 	// update global transforms based on local pose modified by the retarget pose offsets
 	InSkeleton.UpdateGlobalTransformsBelowBone(INDEX_NONE, RetargetPose.LocalPose, RetargetPose.GlobalPose);
 
-	// scale the retarget pose
-	if (!FMath::IsNearlyEqual(ScaleFactor, 1.0f))
+	// scale the global retarget pose
+	if (RetargetPose.PoseScale.ScalePose(RetargetPose.GlobalPose))
 	{
-		// scale translations of global transforms
-		for (FTransform& BoneTransform : RetargetPose.GlobalPose)
-		{
-			BoneTransform.SetTranslation(BoneTransform.GetTranslation() * ScaleFactor);
-		}
-
 		// update the local transforms
 		InSkeleton.UpdateLocalTransformsBelowBone(INDEX_NONE, RetargetPose.LocalPose, RetargetPose.GlobalPose);
 	}
@@ -166,7 +160,7 @@ void FRetargetSkeleton::Initialize(
 	const ERetargetSourceOrTarget InSourceOrTarget,
 	const UIKRetargeter* InRetargetAsset,
 	const FName PelvisBoneName,
-	const double ScaleFactor)
+	const FRetargetPoseScaleWithPivot& InPoseScale)
 {
 	// reset all skeleton data
 	Reset();
@@ -188,7 +182,7 @@ void FRetargetSkeleton::Initialize(
 	// add default retarget pose for this skeleton
 	static FName DefaultRetargetPoseName = UIKRetargeter::GetDefaultPoseName();
 	const FIKRetargetPose* DefaultRetargetPose = InRetargetAsset->GetRetargetPoseByName(InSourceOrTarget, UIKRetargeter::GetDefaultPoseName());
-	RetargetPoses.AddOrUpdateRetargetPose(*this,DefaultRetargetPoseName, DefaultRetargetPose, PelvisBoneName, ScaleFactor);
+	RetargetPoses.AddOrUpdateRetargetPose(*this,DefaultRetargetPoseName, DefaultRetargetPose, PelvisBoneName, InPoseScale);
 	RetargetPoses.CurrentRetargetPoseName = DefaultRetargetPoseName;
 
 	// add current retarget pose
@@ -196,7 +190,7 @@ void FRetargetSkeleton::Initialize(
 	const FIKRetargetPose* CurrentRetargetPose = InRetargetAsset->GetRetargetPoseByName(InSourceOrTarget, CurrentRetargetPoseName);
 	if (CurrentRetargetPose)
 	{
-		RetargetPoses.AddOrUpdateRetargetPose(*this,CurrentRetargetPoseName, CurrentRetargetPose, PelvisBoneName, ScaleFactor);
+		RetargetPoses.AddOrUpdateRetargetPose(*this,CurrentRetargetPoseName, CurrentRetargetPose, PelvisBoneName, InPoseScale);
 		// set this as the current pose to use (may be overridden by ops)
 		RetargetPoses.CurrentRetargetPoseName = CurrentRetargetPoseName;
 	}
@@ -488,12 +482,12 @@ void FTargetSkeleton::Initialize(
 const USkeletalMesh* InSkeletalMesh,
 	const ERetargetSourceOrTarget InSourceOrTarget,
 	const UIKRetargeter* InRetargetAsset,
-	const FName RetargetRootBone)
+	const FName RetargetRootBone,
+	const FRetargetPoseScaleWithPivot& InPoseScale)
 {
 	Reset();
-
-	constexpr double TargetSkeletonScaleFactor = 1.0;
-	FRetargetSkeleton::Initialize(InSkeletalMesh, InSourceOrTarget, InRetargetAsset, RetargetRootBone, TargetSkeletonScaleFactor);
+	
+	FRetargetSkeleton::Initialize(InSkeletalMesh, InSourceOrTarget, InRetargetAsset, RetargetRootBone, InPoseScale);
 
 	// make storage for per-bone "Is Retargeted" flag (used for hierarchy updates)
 	// these are bones that are in a target chain that is mapped to a source chain (ie, will actually be retargeted)
@@ -1134,14 +1128,15 @@ void FIKRetargetProcessor::Initialize(
 		ERetargetSourceOrTarget::Source,
 		RetargeterAsset,
 		GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::AssetOps),
-		GetSourceScaleFactor());
+		GetPoseScale(ERetargetSourceOrTarget::Source));
 	
 	// initialize target skeleton
 	TargetSkeleton.Initialize(
 		TargetSkeletalMesh,
 		ERetargetSourceOrTarget::Target,
 		RetargeterAsset,
-		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps));
+		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps),
+		GetPoseScale(ERetargetSourceOrTarget::Target));
 
 	// setup the goal container
 	ResetIKRigGoalContainer();
@@ -1329,19 +1324,6 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	RunRetargetOps(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose, InDeltaTime, InLOD);
 	
 	return TargetSkeleton.OutputGlobalPose;
-}
-
-void FIKRetargetProcessor::ScaleSourcePose(TArray<FTransform>& InOutSourceGlobalPose) const
-{
-	// scale the input pose
-	const double SourceScaleFactor = GetSourceScaleFactor();
-	if (!FMath::IsNearlyEqual(SourceScaleFactor, 1.0f))
-	{
-		for (FTransform& SourceBoneTransform : InOutSourceGlobalPose)
-		{
-			SourceBoneTransform.SetTranslation(SourceBoneTransform.GetTranslation() * SourceScaleFactor);
-		}
-	}
 }
 
 void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
@@ -1794,15 +1776,15 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	{
 		// load the pose and resolve it onto the current skeleton
 		const FName PelvisBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::ProcessorOps);
-		const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GetSourceScaleFactor() : 1.0;
 		const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
+		const FRetargetPoseScaleWithPivot PoseScale = GetPoseScale(SourceOrTarget);
 		FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
 		FResolvedRetargetPose& ResolvedPose = RetargetSkeleton.RetargetPoses.AddOrUpdateRetargetPose(
 			RetargetSkeleton,
 			RetargetPoseToUseName,
 			PoseToLoad,
 			PelvisBoneName,
-			ScaleFactor);
+			PoseScale);
 
 		// set this as the current pose to use
 		RetargetSkeleton.RetargetPoses.CurrentRetargetPoseName = RetargetPoseToUseName;
@@ -1838,8 +1820,7 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	const FResolvedRetargetPose& CurrentResolvedPose = RetargetSkeleton.RetargetPoses.FindOrAddRetargetPose(CurrentRetargetPoseName);
 	const bool bSameRetargetPose = CurrentResolvedPose.Name == ResolvedPoseToUse->Name;
 	const bool bSameVersion = CurrentResolvedPose.Version == UnresolvedPoseFromAsset->GetVersion();
-	const double SourceScaleFactor = GetSourceScaleFactor();
-	const bool bSameGlobalScale = bIsSource ? FMath::IsNearlyEqual(CurrentResolvedPose.Scale, SourceScaleFactor) : true;
+	const bool bSameGlobalScale = GetPoseScale(SourceOrTarget) == CurrentResolvedPose.PoseScale;
 	if (bSameRetargetPose && bSameVersion && bSameGlobalScale)
 	{
 		return; // retarget pose has not changed since it was initialized
@@ -1872,6 +1853,48 @@ FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget
 	return NAME_None;
 }
 
+void FIKRetargetProcessor::ApplySourceScaleToPose(TArray<FTransform>& InOutSourceGlobalPose) const
+{
+	const FIKRetargetScaleSourceOp* ScaleSourceOp = GetFirstRetargetOpOfType<FIKRetargetScaleSourceOp>();
+	if (!ScaleSourceOp)
+	{
+		return;
+	}
+	
+	auto GetScalePivot = [this, &InOutSourceGlobalPose, ScaleSourceOp]() -> FVector
+		{
+			switch (ScaleSourceOp->Settings.ScalePivot)
+			{
+			case EScaleSourcePivot::ComponentOrigin:
+				{
+					return FVector::ZeroVector;
+				}
+			case EScaleSourcePivot::Bone:
+				{
+					const int32 ScalePivotBoneIndex = ScaleSourceOp->GetScalePivotBoneIndex(SourceSkeleton);
+					if (!InOutSourceGlobalPose.IsValidIndex(ScalePivotBoneIndex))
+					{
+						return FVector::ZeroVector;
+					}
+
+					// optionally project to floor
+					const FVector Projection = ScaleSourceOp->Settings.bProjectScalePivotToFloor ? FVector(1,1,0) : FVector::OneVector;
+					return InOutSourceGlobalPose[ScalePivotBoneIndex].GetTranslation() * Projection;
+				}
+			default:
+				checkNoEntry();
+				return FVector::ZeroVector;
+			}
+		};
+
+	// record latest scale pivot and factor
+	CurrentSourceScale.Factor = ScaleSourceOp->Settings.SourceScaleFactor;
+	CurrentSourceScale.Pivot = GetScalePivot();
+	
+	// scale the input pose
+	CurrentSourceScale.ScalePose(InOutSourceGlobalPose);
+}
+
 double FIKRetargetProcessor::GetSourceScaleFactor() const
 {
 	// first try get it from the processor
@@ -1885,6 +1908,12 @@ double FIKRetargetProcessor::GetSourceScaleFactor() const
 
 	// if no source scale op is present, then we don't do any scaling
 	return 1.0;
+}
+
+const FRetargetPoseScaleWithPivot& FIKRetargetProcessor::GetPoseScale(const ERetargetSourceOrTarget InSourceOrTarget) const
+{
+	static FRetargetPoseScaleWithPivot TargetPoseScale;
+	return InSourceOrTarget == ERetargetSourceOrTarget::Source ? CurrentSourceScale : TargetPoseScale;
 }
 
 #undef LOCTEXT_NAMESPACE

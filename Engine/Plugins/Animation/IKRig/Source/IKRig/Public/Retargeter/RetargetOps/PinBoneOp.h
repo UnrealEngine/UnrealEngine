@@ -4,6 +4,7 @@
 
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/IKRetargetProcessor.h"
 
 #include "PinBoneOp.generated.h"
 
@@ -35,7 +36,7 @@ struct FPinBoneData
 	FBoneReference BoneToCopyTo;
 
 	// the scale factor used to calculate all the cached offset (lazy evaluated when scale factor is modified)
-	double SourceScaleFactor;
+	FRetargetPoseScaleWithPivot LastUsedSourceScale;
 	// the local transform of the BoneToCopyTo in the ref pose
 	FTransform LocalRefPoseBoneToCopyTo;
 	// the local transform of the BoneToCopyFrom in the ref pose

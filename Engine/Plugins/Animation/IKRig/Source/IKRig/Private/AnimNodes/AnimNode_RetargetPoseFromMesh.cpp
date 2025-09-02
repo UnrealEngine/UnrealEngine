@@ -3,12 +3,10 @@
 #include "AnimNodes/AnimNode_RetargetPoseFromMesh.h"
 
 #include "IKRigObjectVersion.h"
-#include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RetargetPoseFromMesh)
@@ -168,8 +166,8 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		// convert to component space
 		FAnimationRuntime::FillUpComponentSpaceTransforms(TargetRefSkeleton, InputLocalTransforms, PoseToRetargetFromComponentSpace);
 
-		// let the retargeter scale the input pose
-		Processor.ScaleSourcePose(PoseToRetargetFromComponentSpace);
+		// scale it accorrding to the scale source op (if used)
+		Processor.ApplySourceScaleToPose(PoseToRetargetFromComponentSpace);
 	};
 	
 	auto ApplyRetargetedPose = [this, &Output](const TArray<FTransform>& RetargetedPose)
@@ -240,7 +238,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	ApplyRetargetedPose(RetargetedPose);
 
 	// editor profiling
-#ifdef WITH_EDITOR
+#if WITH_EDITOR
 	constexpr double FrameWindow = 30.0;
 	constexpr double Alpha = 2.0 / (FrameWindow + 1.0);
 	AverageExecutionTime += Alpha * ((FPlatformTime::Seconds() - StartTime) - AverageExecutionTime);
@@ -305,9 +303,8 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 		{
 			Transform.SetScale3D(FVector::OneVector);
 		}
-		
-		// let the retargeter scale the input pose
-		Processor.ScaleSourcePose(PoseToRetargetFromComponentSpace);
+
+		Processor.ApplySourceScaleToPose(PoseToRetargetFromComponentSpace);
 	};
 
 	// copy all the data from the source component
@@ -431,8 +428,10 @@ void FAnimNode_RetargetPoseFromMesh::PostSerialize(const FArchive& Ar)
 #endif // WITH_EDITORONLY_DATA
 }
 
+#if WITH_EDITOR
 double FAnimNode_RetargetPoseFromMesh::GetAverageExecutionTime() const
 {
 	return AverageExecutionTime;
 }
+#endif
 

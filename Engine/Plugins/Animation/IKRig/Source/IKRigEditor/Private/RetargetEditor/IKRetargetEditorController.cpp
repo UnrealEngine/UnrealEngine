@@ -370,26 +370,43 @@ void FIKRetargetEditorController::UpdateSkeletalMeshComponents() const
 			return;
 		}
 		
-		USceneComponent* Component = GetSkeletalMeshComponent(SourceOrTarget);
-		if (!Component)
+		UDebugSkelMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent(SourceOrTarget);
+		if (!SkelMeshComponent)
 		{
 			return;
 		}
 
-		// set component transform
-		const bool bIsSource  = SourceOrTarget == ERetargetSourceOrTarget::Source;
-		const FVector Position = bIsSource ? Asset->SourceMeshOffset : Asset->TargetMeshOffset;
-		const double SourceScaleFactor = GetRetargetProcessor()->GetSourceScaleFactor();
-		const double Scale = bIsSource ? SourceScaleFactor : Asset->TargetMeshScale;
+		// generate component transform
+		FTransform ComponentTransform = FTransform::Identity;
+		if (SourceOrTarget == ERetargetSourceOrTarget::Source)
+		{
+			// compose a delta FTransform that scales the source component about the scale pivot
+			FIKRetargetProcessor* Processor = GetRetargetProcessor();
+			const FRetargetPoseScaleWithPivot& PoseScale = Processor->GetPoseScale(ERetargetSourceOrTarget::Source);
+			const FVector TranslationDelta = (1.0 - PoseScale.Factor) * PoseScale.Pivot;
+			const FVector Scale(PoseScale.Factor,PoseScale.Factor,PoseScale.Factor);
+			FTransform Delta(FQuat::Identity, TranslationDelta, Scale);
+
+			// apply delta to the source component
+			ComponentTransform = FTransform(FQuat::Identity, Asset->SourceMeshOffset, FVector::OneVector);
+			ComponentTransform = Delta * ComponentTransform;
+		}
+		else
+		{
+			const double Scale = Asset->TargetMeshScale;
+			ComponentTransform.SetTranslation(Asset->TargetMeshOffset);
+			ComponentTransform.SetScale3D(FVector(Scale,Scale,Scale));
+		}
+			
+		// apply component transform
 		constexpr bool bSweep = false;
 		constexpr FHitResult* OutSweepHitResult = nullptr;
 		constexpr ETeleportType Teleport = ETeleportType::TeleportPhysics;
-		Component->SetWorldLocation(Position, bSweep, OutSweepHitResult, Teleport);
-		Component->SetWorldScale3D(FVector(Scale,Scale,Scale));
+		SkelMeshComponent->SetWorldTransform(ComponentTransform, bSweep, OutSweepHitResult, Teleport);
 			
 		// toggle mesh visibility
-		const bool bIsVisible = bIsSource ? Asset->bShowSourceMesh : Asset->bShowTargetMesh;
-		Component->SetVisibility(bIsVisible);	
+		const bool bIsVisible = SourceOrTarget == ERetargetSourceOrTarget::Source ? Asset->bShowSourceMesh : Asset->bShowTargetMesh;
+		SkelMeshComponent->SetVisibility(bIsVisible);	
 	};
 
 	UpdateMeshComponent(ERetargetSourceOrTarget::Source);
@@ -1683,15 +1700,14 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 		return;
 	}
 
-	const double SourceScaleFactor = GetRetargetProcessor()->GetSourceScaleFactor();
-	const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceScaleFactor : 1.0;
+	const FRetargetPoseScaleWithPivot& PoseScale = GetRetargetProcessor()->GetPoseScale(SourceOrTarget);
 	FRetargetSkeleton DummySkeleton;
 	DummySkeleton.Initialize(
 		SkeletalMesh,
 		SourceOrTarget,
 		AssetController->GetAsset(),
 		RetargetRootBoneName,
-		ScaleFactor);
+		PoseScale);
 
 	const int32 RootBoneIndex = DummySkeleton.FindBoneIndexByName(RetargetRootBoneName);
 	if (RootBoneIndex == INDEX_NONE)
