@@ -210,7 +210,7 @@ void FNetBlob::FQuantizedBlobState::Protect()
 			constexpr bool bCanWrite = false;
 			FPlatformMemory::PageProtect(StateBuffer, AllocationSize, bCanRead, bCanWrite);
 		};
-		UE_AUTORTFM_ONPREABORT(this)
+		UE_AUTORTFM_ONPREABORT(StateBuffer = this->StateBuffer, AllocationSize = this->AllocationSize)
 		{
 			constexpr bool bCanRead = true;
 			constexpr bool bCanWrite = true;
