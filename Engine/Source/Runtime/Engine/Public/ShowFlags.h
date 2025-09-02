@@ -444,6 +444,7 @@ private:
 		SetHLODColoration(false);
 		SetVisualizeGPUSkinCache(false);
 		SetVisualizeLWCComplexity(false);
+		SetVisualizeShadowCasters(false);
 		SetStreamingBounds(false);
 		SetHISMCOcclusionBounds(false);
 		SetHISMCClusterTree(false);

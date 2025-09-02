@@ -7,6 +7,7 @@
 #include "../ColorMap.ush"
 #include "../Visualization.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapPageCacheCommon.ush"
+#include "../VirtualShadowMaps/VirtualShadowMapVisualize.ush"
 #include "../SplineMeshCommon.ush"
 #include "../MeshPaintTextureCommon.ush"
 
@@ -181,6 +182,10 @@ FVisualizeEffects GetVisualizeModeEffects(uint VisualizeMode)
 		break;
 
 	case NANITE_VISUALIZE_PICKING:
+		Output.bApplySobel = false;
+		break;
+
+	case NANITE_VISUALIZE_SHADOW_CASTERS:
 		Output.bApplySobel = false;
 		break;
 	}
@@ -642,62 +647,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_SHADOW_CASTERS)
 		{
-			const bool bCastShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0;
-			if (bCastShadow)
-			{
-				// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
-				const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
-				const bool bCastShadowAsStatic = ShouldCacheInstanceAsStatic(VisibleCluster.InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
-				const bool bIsDeforming = GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
-				if (bCastShadowAsStatic)
-				{
-					if (InstanceDynamicData.bHasMoved || bIsDeforming)
-					{
-						Result = float3(1, 0, 0);
-						Opacity = 0.75f;
-					}
-					else
-					{
-						Result = float3(0, 1, 0);
-						Opacity = 0.25f;
-					}
-				}
-				else
-				{
-					// Might not actually invalidate if outside WPO range.
-					bool bMayInvalidate = bAllowWPO;
-					bool bDefinitelyInvalidating = InstanceDynamicData.bHasMoved || bIsDeforming;
-					if (bDefinitelyInvalidating)
-					{
-						Result = float3(0.5f, 0, 0.5f);
-						Opacity = 0.75f;
-					}
-					else if (bMayInvalidate)
-					{
-						Result = float3(0, 0, 1);
-						Opacity = 0.75f;
-					}
-					else
-					{
-						Result = float3(0, 1, 1);
-						Opacity = 0.75f;
-					}
-				}
-			}
-			else
-			{
-				const bool bCastContactShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW) != 0;
-				if (bCastContactShadow)
-				{
-					Result = float3(1, 1, 0);
-					Opacity = 0.75f;
-				}
-				else
-				{
-					Result = float3(0.5f, 0.5f, 0.5f);
-					Opacity = 0.15f;
-				}
-			}
+			Result = GetShadowCasterColor(NaniteView, InstanceData, InstanceViewData, InstanceDynamicData, PrimitiveData);
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_DISPLACEMENT_SCALE)
 		{
@@ -835,7 +785,9 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				Opacity = 0.5f;
 			}
 		}
-		else if (GetVisualizeMode() == NANITE_VISUALIZE_VERTEX_COLOR || GetVisualizeMode() == NANITE_VISUALIZE_MESH_PAINT_TEXTURE)
+		else if (GetVisualizeMode() == NANITE_VISUALIZE_VERTEX_COLOR 
+			|| GetVisualizeMode() == NANITE_VISUALIZE_MESH_PAINT_TEXTURE
+			|| GetVisualizeMode() == NANITE_VISUALIZE_SHADOW_CASTERS)
 		{
 			Opacity = 0.0f;
 		}

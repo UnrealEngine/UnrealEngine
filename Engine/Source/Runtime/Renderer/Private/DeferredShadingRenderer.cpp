@@ -1958,7 +1958,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		FNaniteVisualizationData& NaniteVisualization = GetNaniteVisualizationData();
 		if (Views.Num() > 0)
 		{
-			const FName& NaniteViewMode = Views[0].CurrentNaniteVisualizationMode;
+			FName NaniteViewMode = Views[0].CurrentNaniteVisualizationMode;
+			if (NaniteViewMode == NAME_None)
+			{
+				EDebugViewShaderMode DebugViewShaderMode = ViewFamily.GetDebugViewShaderMode();
+				if (DebugViewShaderMode == DVSM_ShadowCasters)
+				{
+					NaniteViewMode = FName("ShadowCasters");
+					ViewFamily.EngineShowFlags.SetVisualizeNanite(true);
+				}
+			}
 			if (NaniteVisualization.Update(NaniteViewMode))
 			{
 				// When activating the view modes from the command line, automatically enable the VisualizeNanite show flag for convenience.
@@ -3858,7 +3867,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 					RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 					PostProcessingInputs.TranslucencyViewResourcesMap = FTranslucencyViewResourcesMap(TranslucencyResourceMap, ViewIndex);
-					AddDebugViewPostProcessingPasses(GraphBuilder, View, GetSceneUniforms(), PostProcessingInputs, NaniteResults);
+					AddDebugViewPostProcessingPasses(GraphBuilder, View, ViewIndex, GetSceneUniforms(), PostProcessingInputs, NaniteResults, &VirtualShadowMapArray);
 				}
 			}
 			else

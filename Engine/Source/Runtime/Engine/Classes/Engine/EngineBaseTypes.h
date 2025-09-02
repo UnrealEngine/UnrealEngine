@@ -1044,6 +1044,9 @@ enum EViewModeIndex : int
 	/** Visualize Actor Coloration. */
 	VMI_VisualizeActorColoration = 38 UMETA(DisplayName = "Actor Coloration Visualization"),
 
+	/** Visualize Shadow Casters */
+	VMI_ShadowCasters = 39 UMETA(DisplayName = "Shadow Casters Visualization"),
+
 	VMI_Max UMETA(Hidden),
 
 	// VMI_Unknown - The value assigned to VMI_Unknown must be the highest possible of any member of EViewModeIndex, or GetViewModeName might seg-fault

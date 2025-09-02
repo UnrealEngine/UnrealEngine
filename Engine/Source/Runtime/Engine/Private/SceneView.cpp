@@ -3003,14 +3003,10 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 #endif
 
 #if WITH_DEBUG_VIEW_MODES
-	DebugViewShaderMode = ChooseDebugViewShaderMode();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ViewModeParam = CVS.ViewModeParam;
 	ViewModeParamName = CVS.ViewModeParamName;
-
-	if (!AllowDebugViewShaderMode(DebugViewShaderMode, GetShaderPlatform(), GetFeatureLevel()))
-	{
-		DebugViewShaderMode = DVSM_None;
-	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	bCurrentlyBeingEdited = false;
@@ -3196,7 +3192,28 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 	{
 		return DVSM_LWCComplexity;
 	}
+	else if (EngineShowFlags.VisualizeShadowCasters)
+	{
+		return DVSM_ShadowCasters;
+	}
 	return DVSM_None;
+}
+
+EDebugViewShaderMode FSceneViewFamily::GetDebugViewShaderMode() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (DebugViewShaderMode == DVSM_MAX)
+	{
+		DebugViewShaderMode = ChooseDebugViewShaderMode();
+		
+		if (!AllowDebugViewShaderMode(DebugViewShaderMode, GetShaderPlatform(), GetFeatureLevel()))
+		{
+			DebugViewShaderMode = DVSM_None;
+		}
+	}
+
+	return DebugViewShaderMode;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #endif // WITH_DEBUG_VIEW_MODES

@@ -417,6 +417,7 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetPathTracing(ViewModeIndex == VMI_PathTracing);
 	EngineShowFlags.SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
 	EngineShowFlags.SetVisualizeLWCComplexity(ViewModeIndex == VMI_LWCComplexity);
+	EngineShowFlags.SetVisualizeShadowCasters(ViewModeIndex == VMI_ShadowCasters);
 	EngineShowFlags.SetMeshEdges(ViewModeIndex == VMI_Lit_Wireframe);
 	EngineShowFlags.SetActorColoration(ViewModeIndex == VMI_VisualizeActorColoration);
 }
@@ -864,6 +865,10 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	{
 		return VMI_LWCComplexity;
 	}
+	else if (EngineShowFlags.VisualizeShadowCasters)
+	{
+		return VMI_ShadowCasters;
+	}
 
 	return EngineShowFlags.Lighting ? VMI_Lit : VMI_Unlit;
 }
@@ -907,6 +912,7 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_HLODColoration:			return TEXT("HLODColoration");
 		case VMI_VisualizeGPUSkinCache:		return TEXT("VisualizeGPUSkinCache");
 		case VMI_LWCComplexity:				return TEXT("LWCComplexity");
+		case VMI_ShadowCasters:				return TEXT("ShadowCasters");
 	}
 	return TEXT("");
 }
