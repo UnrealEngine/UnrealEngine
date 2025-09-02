@@ -1855,13 +1855,9 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
 
 		// Lower final arguments for VT feedback
-		const bool bGenerateFeedback = VTPageTableRead->VTFeedbackRequestIndex != INDEX_NONE;
-		if (bGenerateFeedback)
+		if (VTPageTableRead->bEnableFeedback && CurrentStage == MIR::EStage::Stage_Pixel)
 		{
-			Printer
-				<< ListSeparator << VTPageTableRead->VTFeedbackRequestIndex << TEXTVIEW("u + LIGHTMAP_VT_ENABLED")
-				<< ListSeparator << TEXTVIEW("Parameters.VirtualTextureFeedback")
-				;
+			Printer	<< ListSeparator << TEXTVIEW("Parameters.VirtualTextureFeedback");
 		}
 
 		Printer << EndArgs;
