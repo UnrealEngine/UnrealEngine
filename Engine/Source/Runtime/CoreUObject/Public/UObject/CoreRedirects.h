@@ -285,6 +285,7 @@ struct FCoreRedirect
 
 private:
 	friend struct FCoreRedirects;
+	friend class FRedirectionSummary;
 
 	/* Returns the updated name after redirection. If bIsKnownToMatch is true, OldObjectName must have 
 	been validated previously to be acceptable for redirection */

@@ -41,11 +41,11 @@ FRedirectionSummary& FRedirectionSummary::operator=(FRedirectionSummary&& Other)
 	return *this;
 }
 
-void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect, bool bIsWildcardMatch)
+void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect)
 {
 	FWriteScopeLock ScopeLock(Lock);
 
-	if (bIsWildcardMatch || CoreRedirect.OldName.PackageName.IsNone())
+	if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
 	{
 		GlobalRedirects.Add(FCoreRedirect(CoreRedirect));
 	}
@@ -58,11 +58,11 @@ void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect, bool bIsWildcar
 	}
 }
 
-void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect, bool bIsWildcardMatch)
+void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect)
 {
 	FWriteScopeLock ScopeLock(Lock);
 
-	if (bIsWildcardMatch || CoreRedirect.OldName.PackageName.IsNone())
+	if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
 	{
 		GlobalRedirects.Remove(CoreRedirect);
 	}
