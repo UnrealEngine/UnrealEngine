@@ -162,22 +162,22 @@ struct FMetaHumanCharacterSkinMaterials
 	/**
 	 * Apply the foundation makeup properties to the given face material
 	 */
-	static void ApplyFoundationMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterFoundationMakeupProperties& InFoundationMakeupProperties);
+	static void ApplyFoundationMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterFoundationMakeupProperties& InFoundationMakeupProperties, bool bInWithVTSupport);
 
 	/**
 	 * Apply the eye makeup properties to the given face material
 	 */
-	static void ApplyEyeMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeMakeupProperties& InEyeMakeupProperties);
+	static void ApplyEyeMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeMakeupProperties& InEyeMakeupProperties, bool bInWithVTSupport);
 
 	/**
 	 * Apply the blush makeup properties to given face material
 	 */
-	static void ApplyBlushMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterBlushMakeupProperties& InBlushMakeupProperties);
+	static void ApplyBlushMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterBlushMakeupProperties& InBlushMakeupProperties, bool bInWithVTSupport);
 
 	/**
 	 * Apply the lipstick makeup properties to the given face material
 	 */
-	static void ApplyLipsMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterLipsMakeupProperties& InLipsMakeupProperties);
+	static void ApplyLipsMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterLipsMakeupProperties& InLipsMakeupProperties, bool bInWithVTSupport);
 
 	/**
 	 * Helper to apply update the MH face material so that it references the (transient) synthesized textures
