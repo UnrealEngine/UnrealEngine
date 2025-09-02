@@ -72,7 +72,7 @@ struct FVertexInputStream
 		VertexBuffer(nullptr)
 	{}
 	
-	FVertexInputStream(uint32 InStreamIndex, uint32 InOffset, nullptr_t)
+	FVertexInputStream(uint32 InStreamIndex, uint32 InOffset, TYPE_OF_NULLPTR)
 		: StreamIndex(InStreamIndex), Offset(InOffset), bStreamSourceSlot(0), VertexBuffer(nullptr)
 	{
 		// Verify no overflow

@@ -348,7 +348,7 @@ public:
 		return *this;
 	}
 
-	inline FCbWriter& operator<<(nullptr_t)
+	inline FCbWriter& operator<<(TYPE_OF_NULLPTR)
 	{
 		AddNull();
 		return *this;

@@ -711,8 +711,8 @@ public:
 	PAKFILE_API FSharedPakReader& operator=(FSharedPakReader&& Other);
 
 	explicit operator bool() const { return Archive != nullptr; }
-	bool operator==(nullptr_t) { return Archive == nullptr; }
-	bool operator!=(nullptr_t) { return Archive != nullptr; }
+	bool operator==(TYPE_OF_NULLPTR) { return Archive == nullptr; }
+	bool operator!=(TYPE_OF_NULLPTR) { return Archive != nullptr; }
 	FArchive* operator->() { return Archive; }
 
 	

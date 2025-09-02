@@ -155,11 +155,11 @@ struct TViewModelPtr : TViewModelConversions<T>
 	}
 
 	/** Construction from a nullptr */
-	TViewModelPtr(nullptr_t)
+	TViewModelPtr(TYPE_OF_NULLPTR)
 	{}
 
 	/** Assignment from a nullptr */
-	TViewModelPtr& operator=(nullptr_t)
+	TViewModelPtr& operator=(TYPE_OF_NULLPTR)
 	{
 		Storage.Set(nullptr, nullptr);
 		return *this;
@@ -318,11 +318,11 @@ public:
 		return A.Storage.SharedModel != B;
 	}
 
-	friend bool operator==(const TViewModelPtr<T>& A, nullptr_t B)
+	friend bool operator==(const TViewModelPtr<T>& A, TYPE_OF_NULLPTR B)
 	{
 		return A.Storage.SharedModel == nullptr;
 	}
-	friend bool operator!=(const TViewModelPtr<T>& A, nullptr_t B)
+	friend bool operator!=(const TViewModelPtr<T>& A, TYPE_OF_NULLPTR B)
 	{
 		return A.Storage.SharedModel != nullptr;
 	}
@@ -423,7 +423,7 @@ struct TWeakViewModelPtr : TWeakViewModelConversions<T>
 	TWeakViewModelPtr(TWeakViewModelPtr&&) = default;
 	TWeakViewModelPtr& operator=(TWeakViewModelPtr&&) = default;
 
-	TWeakViewModelPtr(nullptr_t)
+	TWeakViewModelPtr(TYPE_OF_NULLPTR)
 	{}
 
 	template<typename OtherType>
