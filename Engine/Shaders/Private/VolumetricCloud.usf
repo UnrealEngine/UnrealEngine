@@ -18,11 +18,6 @@
 #include "VolumetricCloudCommon.ush"
 #include "/Engine/Shared/EnvironmentComponentsFlags.h"
 
-#if SUBSTRATE_ENABLED && !MATERIAL_IS_SUBSTRATE
-#undef SUBSTRATE_ENABLED
-#define SUBSTRATE_ENABLED 0
-#endif
-
 #ifndef SHADER_RENDERVIEW_CS
 #define SHADER_RENDERVIEW_CS 0
 #endif
@@ -111,7 +106,7 @@ void VolumetricCloudCalcPixelMaterialInputs(in out FMaterialPixelParameters Para
 float3 SampleExtinctionCoefficients(in FPixelMaterialInputs PixelMaterialInputs)
 {
 	float3 Extinction = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	Extinction = VOLUMETRICFOGCLOUD_EXTINCTION(BSDF).rgb;
 #else
@@ -125,7 +120,7 @@ float3 SampleExtinctionCoefficients(in FPixelMaterialInputs PixelMaterialInputs)
 float3 SampleEmissive(in FPixelMaterialInputs PixelMaterialInputs)
 {
 	float3 EmissiveColor = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	EmissiveColor = BSDF_GETEMISSIVE(BSDF).rgb;
 #else
@@ -137,7 +132,7 @@ float3 SampleEmissive(in FPixelMaterialInputs PixelMaterialInputs)
 float3 SampleAlbedo(in FPixelMaterialInputs PixelMaterialInputs)
 {
 	float3 Albedo = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	Albedo = VOLUMETRICFOGCLOUD_ALBEDO(BSDF).rgb;
 #else
@@ -151,7 +146,7 @@ float3 SampleAlbedo(in FPixelMaterialInputs PixelMaterialInputs)
 float SampleAmbientOcclusion(in FPixelMaterialInputs PixelMaterialInputs)
 {
 	float AO = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	AO = VOLUMETRICFOGCLOUD_AO(BSDF);
 #else
@@ -177,7 +172,7 @@ void ConvertCloudPixelMaterialInputsToWorkingColorSpace(inout FPixelMaterialInpu
 	float3 AlbedoWCS		= SRGBColorToWorkingColorSpace(AlbedoSRGB);
 	float3 EmissiveWCS		= SRGBColorToWorkingColorSpace(EmissiveSRGB);
 
-#if SUBSTRATE_ENABLED	
+#if TEMPLATE_USES_SUBSTRATE	
 	VOLUMETRICFOGCLOUD_EXTINCTION(PixelMaterialInputs.FrontMaterial.InlinedBSDF)	= ExtinctionWCS;
 	VOLUMETRICFOGCLOUD_ALBEDO(PixelMaterialInputs.FrontMaterial.InlinedBSDF)		= AlbedoWCS;
 	BSDF_GETEMISSIVE(PixelMaterialInputs.FrontMaterial.InlinedBSDF)					= EmissiveWCS;

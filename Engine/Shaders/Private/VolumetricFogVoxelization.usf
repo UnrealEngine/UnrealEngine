@@ -15,11 +15,6 @@
 
 #include "Common.ush"
 
-#if SUBSTRATE_ENABLED && !MATERIAL_IS_SUBSTRATE
-#undef SUBSTRATE_ENABLED
-#define SUBSTRATE_ENABLED 0
-#endif
-
 #define SceneTexturesStruct VoxelizeVolumePass.SceneTextures 
 
 #include "/Engine/Generated/Material.ush"
@@ -34,7 +29,7 @@ uint VoxelizationPassIndex;
 float SampleExtinctionCoefficients(in FPixelMaterialInputs PixelMaterialInputs)
 {
 	float Extinction = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	Extinction = VOLUMETRICFOGCLOUD_EXTINCTION(BSDF).r;
 #else
@@ -48,7 +43,7 @@ float SampleExtinctionCoefficients(in FPixelMaterialInputs PixelMaterialInputs)
 float3 SampleEmissive(in FPixelMaterialInputs PixelMaterialInputs)
 {
 	float3 EmissiveColor = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	EmissiveColor = BSDF_GETEMISSIVE(BSDF);
 #else
@@ -60,7 +55,7 @@ float3 SampleEmissive(in FPixelMaterialInputs PixelMaterialInputs)
 float3 SampleAlbedo(in FPixelMaterialInputs PixelMaterialInputs, in ViewState InputView)
 {
 	float3 Albedo = 0.0f;
-#if SUBSTRATE_ENABLED
+#if TEMPLATE_USES_SUBSTRATE
 	FSubstrateBSDF BSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
 	Albedo = VOLUMETRICFOGCLOUD_ALBEDO(BSDF);
 #else
