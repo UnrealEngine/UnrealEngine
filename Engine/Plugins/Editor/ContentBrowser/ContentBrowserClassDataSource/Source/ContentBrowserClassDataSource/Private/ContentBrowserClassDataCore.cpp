@@ -334,22 +334,18 @@ bool AppendObjectPathFileItemReference(const FContentBrowserClassFileItemDataPay
 	{
 		InOutStr += LINE_TERMINATOR;
 	}
-	InOutStr += InClassPayload.GetAssetData().GetObjectPathString();
+	InClassPayload.GetAssetData().AppendObjectPath(InOutStr);
 	return true;
 }
 
 bool AppendPackageNameItemReference(const FContentBrowserClassFileItemDataPayload& InClassPayload, FString& InOutStr)
 {
-	if (const UPackage* Package = InClassPayload.GetAssetData().GetPackage())
+	if (InOutStr.Len() > 0)
 	{
-		if (InOutStr.Len() > 0)
-		{
-			InOutStr += LINE_TERMINATOR;
-		}
-		InOutStr += Package->GetPathName();
-		return true;
+		InOutStr += LINE_TERMINATOR;
 	}
-	return false;
+	InClassPayload.GetAssetData().PackageName.AppendString(InOutStr);
+	return true;
 }
 
 bool GetItemPhysicalPath(const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, FString& OutDiskPath)
@@ -453,7 +449,7 @@ void GetGenericItemAttribute(const FName InTagKey, const FString& InTagValue, co
 		FText TmpText;
 		if (FTextStringHelper::ReadFromBuffer(*InTagValue, TmpText))
 		{
-			OutAttributeValue.SetValue(TmpText);
+			OutAttributeValue.SetValue(MoveTemp(TmpText));
 		}
 	}
 	if (!OutAttributeValue.IsValid())

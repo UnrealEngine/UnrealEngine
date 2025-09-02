@@ -1453,18 +1453,11 @@ void AppendAssetExportText(const FAssetData& AssetData, FString& InOutStr)
 
 void AppendAssetObjectPath(const FAssetData& AssetData, FString& InOutStr)
 {
-	if (InOutStr.IsEmpty())
+	if (!InOutStr.IsEmpty())
 	{
-		InOutStr = AssetData.GetObjectPathString();
+		InOutStr += LINE_TERMINATOR;
 	}
-	else
-	{
-		if (InOutStr.Len() > 0)
-		{
-			InOutStr += LINE_TERMINATOR;
-		}
-		InOutStr += AssetData.GetObjectPathString();
-	}
+	AssetData.AppendObjectPath(InOutStr);
 }
 
 void AppendAssetPackageName(const FAssetData& AssetData, FString& InOutStr)
@@ -1844,10 +1837,10 @@ bool GetAssetFileItemAttribute(const FContentBrowserAssetFileItemDataPayload& In
 		{
 			if (TSharedPtr<IAssetTypeActions> AssetTypeActions = InAssetPayload.GetAssetTypeActions())
 			{
-				const FText AssetDisplayName = AssetTypeActions->GetDisplayNameFromAssetData(InAssetPayload.GetAssetData());
+				FText AssetDisplayName = AssetTypeActions->GetDisplayNameFromAssetData(InAssetPayload.GetAssetData());
 				if (!AssetDisplayName.IsEmpty())
 				{
-					OutAttributeValue.SetValue(AssetDisplayName);
+					OutAttributeValue.SetValue(MoveTemp(AssetDisplayName));
 				}
 				else
 				{
@@ -1864,10 +1857,10 @@ bool GetAssetFileItemAttribute(const FContentBrowserAssetFileItemDataPayload& In
 			{
 				FWarnIfAssetsLoadedInScope WarnIfAssetLoadedInScope({ InAssetPayload.GetAssetData() });
 				
-				const FText AssetDescription = AssetDefinition->GetAssetDescription(InAssetPayload.GetAssetData());
+				FText AssetDescription = AssetDefinition->GetAssetDescription(InAssetPayload.GetAssetData());
 				if (!AssetDescription.IsEmpty())
 				{
-					OutAttributeValue.SetValue(AssetDescription);
+					OutAttributeValue.SetValue(MoveTemp(AssetDescription));
 					return true;
 				}
 			}

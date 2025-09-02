@@ -225,64 +225,72 @@ namespace FastToUpper
 	}
 } // namespace FastToUpper
 
-FTextFilterString::FTextFilterString()
-	: InternalString(),
-	InternalStringAnsi()
-{
-}
+FTextFilterString::FTextFilterString() = default;
 
-FTextFilterString::FTextFilterString(const FTextFilterString& Other)
-	: InternalString(Other.InternalString),
-	InternalStringAnsi(Other.InternalStringAnsi)
-{
-}
+FTextFilterString::FTextFilterString(const FTextFilterString& Other) = default;
 
-FTextFilterString::FTextFilterString(FTextFilterString&& Other)
-	: InternalString(MoveTemp(Other.InternalString)),
-	InternalStringAnsi(MoveTemp(Other.InternalStringAnsi))
-{
-}
+FTextFilterString::FTextFilterString(FTextFilterString&& Other) = default;
 
 FTextFilterString::FTextFilterString(const FString& InString)
-	: InternalString(InString),
-	InternalStringAnsi()
+	: InternalString(InString)
 {
 	UppercaseInternalString();
 }
 
 FTextFilterString::FTextFilterString(FString&& InString)
-	: InternalString(MoveTemp(InString)),
-	InternalStringAnsi()
+	: InternalString(MoveTemp(InString))
+{
+	UppercaseInternalString();
+}
+
+FTextFilterString::FTextFilterString(FStringView InString)
+	: InternalString(InString)
 {
 	UppercaseInternalString();
 }
 
 FTextFilterString::FTextFilterString(const TCHAR* InString)
-	: InternalString(InString),
-	InternalStringAnsi()
+	: InternalString(InString)
 {
 	UppercaseInternalString();
 }
 
-FTextFilterString::FTextFilterString(const FName& InName)
-	: InternalString(),
-	InternalStringAnsi()
+FTextFilterString::FTextFilterString(FName InName)
 {
 	InName.AppendString(InternalString);
 	UppercaseInternalString();
 }
 
-FTextFilterString& FTextFilterString::operator=(const FTextFilterString& Other)
+FTextFilterString& FTextFilterString::operator=(const FTextFilterString& Other) = default;
+
+FTextFilterString& FTextFilterString::operator=(FTextFilterString&& Other) = default;
+
+FTextFilterString& FTextFilterString::operator=(const FString& InString)
 {
-	InternalString = Other.InternalString;
-	InternalStringAnsi = Other.InternalStringAnsi;
+	InternalString = InString;
+	UppercaseInternalString();
 	return *this;
 }
 
-FTextFilterString& FTextFilterString::operator=(FTextFilterString&& Other)
+FTextFilterString& FTextFilterString::operator=(FStringView InString)
 {
-	InternalString = MoveTemp(Other.InternalString);
-	InternalStringAnsi = MoveTemp(Other.InternalStringAnsi);
+	InternalString = InString;
+	UppercaseInternalString();
+	return *this;
+}
+
+FTextFilterString& FTextFilterString::operator=(const TCHAR* InString)
+{
+	InternalString = InString;
+	UppercaseInternalString();
+	return *this;
+}
+
+FTextFilterString& FTextFilterString::operator=(FName InName)
+{
+	InternalString.Reset();
+	InName.AppendString(InternalString);
+	UppercaseInternalString();
 	return *this;
 }
 

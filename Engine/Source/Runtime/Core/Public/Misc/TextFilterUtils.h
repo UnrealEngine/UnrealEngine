@@ -47,14 +47,20 @@ public:
 	/** Construct from a string */
 	CORE_API FTextFilterString(const FString& InString);
 	CORE_API FTextFilterString(FString&& InString);
+	CORE_API FTextFilterString(FStringView InString);
 	CORE_API FTextFilterString(const TCHAR* InString);
 
 	/** Construct from a name */
-	CORE_API FTextFilterString(const FName& InName);
+	CORE_API FTextFilterString(FName InName);
 
 	/** Move and copy assignment */
 	CORE_API FTextFilterString& operator=(const FTextFilterString& Other);
 	CORE_API FTextFilterString& operator=(FTextFilterString&& Other);
+
+	CORE_API FTextFilterString& operator=(const FString& InString);
+	CORE_API FTextFilterString& operator=(FStringView InString);
+	CORE_API FTextFilterString& operator=(const TCHAR* InString);
+	CORE_API FTextFilterString& operator=(FName InName);
 
 	/** Compare this string against the other, using the text comparison mode provided */
 	CORE_API bool CompareText(const FTextFilterString& InOther, const ETextFilterTextComparisonMode InTextComparisonMode) const;

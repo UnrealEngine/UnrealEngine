@@ -55,6 +55,18 @@ public:
 
 	void RemoveItemData(const FContentBrowserMinimalItemData& InItemKey);
 
+	/** Configures the type of path GetAssetPathText should return. */
+	UE_INTERNAL void ConfigureAssetPathText(bool bInShowingContentVersePath);
+
+	/** Caches the Verse path to use when filtering items. */
+	UE_INTERNAL void CacheVersePathTextForTextFiltering();
+
+	/** Gets the asset path to use when viewing or sorting the path column. */
+	UE_INTERNAL const FText& GetAssetPathText() const;
+
+	/** Gets the Verse path to use when filtering items. Requires a call to CacheVersePathTextForTextFiltering first. */
+	UE_INTERNAL const FText& GetVersePathTextForTextFiltering() const;
+
 	/** Clear cached custom column data */
 	void ClearCachedCustomColumns();
 
@@ -123,6 +135,7 @@ public:
 
 	// Called when the view explicitly wants to notify widgets of changes
 	// Not called during bulk rebuilds when the view will be re-populated even if items are being recycled
+	// Updates cached paths then raises the OnItemDataChanged event.
 	void BroadcastItemDataChanged();
 
 	/** Get the event fired when the data for this item changes */
@@ -138,6 +151,9 @@ public:
 	static FString ItemToString_Debug(TSharedPtr<FAssetViewItem> AssetItem);
 
 private:
+	void CacheAssetPathText();
+	void CacheVersePathText() const;
+
 	/** Underlying Content Browser item data */
 	FContentBrowserItem Item;
 
@@ -146,6 +162,11 @@ private:
 	 * Can be used to detect an item being added to the collection twice by mistake.
 	 */
 	std::atomic<int32> Index;
+
+	bool bShowingContentVersePath;
+	mutable bool bHasCachedVersePathText;
+	FText CachedAssetPathText;
+	mutable FText CachedVersePathText;
 
 	/** An event to fire when the data for this item changes */
 	FSimpleMulticastDelegate ItemDataChangedEvent;
