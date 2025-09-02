@@ -1727,7 +1727,8 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 			break;
 		}
 	}
-	
+
+	PostGraphModifiedDelegate.Broadcast(InNotifType, InGraph, InSubject);
 #endif
 }
 
