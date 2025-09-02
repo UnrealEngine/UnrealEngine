@@ -932,7 +932,7 @@ private:
 	/**
 	 * Utility function to apply the skin settings in the character data and update the face material with the makeup settings
 	 */
-	static void ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings);
+	static void ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings, bool bInWithVTSupport);
 
 public:
 	//

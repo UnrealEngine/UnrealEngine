@@ -984,7 +984,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	}
 
 	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
-	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
+	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
 	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
@@ -1655,10 +1655,10 @@ void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<con
 
 	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(OutFaceMaterials, InCharacter->SynthesizedFaceTextures);
 	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(OutFaceMaterials, OutBodyMaterial, InCharacter->SkinSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Foundation);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Eyes);
-	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Blush);
-	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Lips);
+	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Foundation, bUseFaceMaterialsWithVTSupport);
+	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Eyes, bUseFaceMaterialsWithVTSupport);
+	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Blush, bUseFaceMaterialsWithVTSupport);
+	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Lips, bUseFaceMaterialsWithVTSupport);
 
 	// Update the Body Material Parameters to match
 	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
@@ -2934,7 +2934,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		const FMetaHumanCharacterSkinSettings& SkinSettings = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
 		UpdateSkinTextures(CharacterData, SkinSettings.Skin, FinalSkinTextureSet);
 
-		ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
+		ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
 		ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
 		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
 		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
@@ -3277,7 +3277,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated
 
 void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestCompleted(TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey)
 {
-	//NOTE: This delegate is *only* invoked if the TS download is complete and all the images have been recieved. Hence it can assert that the image data is present and valid
+	//NOTE: This delegate is *only* invoked if the TS download is complete and all the images have been received. Hence it can assert that the image data is present and valid
 	//		If any of the downloaded images are found to be incorrect (for whatever reason) this delegate is never invoked
 	
 	check(IsInGameThread());
@@ -3567,7 +3567,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 
 	const bool bForceUseExistingTextures = false;
 	bool bTexturesHaveBeenRegenerated = false;
-	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures,bTexturesHaveBeenRegenerated);
+	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures, bTexturesHaveBeenRegenerated);
 
 	if (bTexturesHaveBeenRegenerated)
 	{
@@ -3582,10 +3582,13 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		}
 	}	
 
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
+
 	// Update the Sclera tint based on the skin tone if needed and reapply the eye settings
 	FMetaHumanCharacterSkinMaterials::ApplyEyeScleraTintBasedOnSkinTone(InSkinSettings, InCharacter->EyesSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
-	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
+	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
@@ -3662,15 +3665,18 @@ void UMetaHumanCharacterEditorSubsystem::CommitEyesSettings(TNotNull<UMetaHumanC
 void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
 {
 	check(CharacterDataMap.Contains(InCharacter));
-	ApplyMakeupSettings(CharacterDataMap[InCharacter], InMakeupSettings);
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	const bool bUseFaceMaterialWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
+	ApplyMakeupSettings(CharacterDataMap[InCharacter], InMakeupSettings, bUseFaceMaterialWithVTSupport);
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings)
+void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings, bool bInWithVTSupport)
 {
-	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Foundation);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Eyes);
-	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Blush);
-	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips);
+	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Foundation, bInWithVTSupport);
+	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Eyes, bInWithVTSupport);
+	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Blush, bInWithVTSupport);
+	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips, bInWithVTSupport);
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
