@@ -3,10 +3,29 @@
 #pragma once
 
 #include "CineCameraComponent.h"
-#include "LensDistortionModelHandlerBase.h"
+#include "LensData.h"
 #include "Misc/Guid.h"
 
 #include "CameraCalibrationTypes.generated.h"
+
+/** Specifies how the distortion should be rendered in the post-processing pipeline */
+UENUM(BlueprintType)
+enum class EDistortionRenderingMode : uint8
+{
+	/** Use the plugin post process material */
+	PostProcessMaterial,
+
+	/**
+	  * Use the lens distortion scene view extension.
+	  * Use the console command r.TSR.LensDistortion for further control over when distortion occurs in the post-process pipeline.
+	  * r.TSR.LensDistortion = 1, distortion will be applied during TSR (default)
+	  * r.TSR.LensDistortion = 0, distortion will be applied during PrimaryUpscale
+	  */
+	SceneViewExtension,
+
+	/** Use the lens model's preferred rendering mode */
+	Preferred,
+};
 
 /** Results from a distortion calibration, including camera intrinsics and either the parameters to an analytical model or an ST Map */
 USTRUCT(BlueprintType)

@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 
 #include "CameraCalibrationTypes.h"
+#include "LensDistortionModelHandlerBase.h"
 #include "LensFile.h"
 #include "LiveLinkComponentController.h"
 
@@ -57,21 +58,6 @@ enum class EDistortionSource : uint8
 	LiveLinkLensSubject,
 	/** Distortion state is set manually by the user using the Distortion State setting below */
 	Manual,
-};
-
-/** Specifies how the distortion should be rendered in the post-processing pipeline */
-UENUM(BlueprintType)
-enum class EDistortionRenderingMode : uint8
-{
-	/** Use the plugin post process material */
-	PostProcessMaterial,
-	/**
-	  * Use the lens distortion scene view extension.
-	  * Use the console command r.TSR.LensDistortion for further control over when distortion occurs in the post-process pipeline.
-	  * r.TSR.LensDistortion = 1, distortion will be applied during TSR (default)
-	  * r.TSR.LensDistortion = 0, distortion will be applied during PrimaryUpscale
-	  */
-	SceneViewExtension,
 };
 
 /** Component for applying a post-process lens distortion effect to a CineCameraComponent on the same actor */
@@ -316,7 +302,7 @@ protected:
 
 	/** Specifies how the distortion should be rendered in the post-processing pipeline */
 	UPROPERTY(EditAnywhere, Category = "Distortion", meta = (EditCondition = "bApplyDistortion"))
-	EDistortionRenderingMode DistortionRenderingMode = EDistortionRenderingMode::SceneViewExtension;
+	EDistortionRenderingMode DistortionRenderingMode = EDistortionRenderingMode::Preferred;
 
 	/**
 	 * If checked, the camera's overscan value will be driven by the lens component to automatically compensate for distortion. 
@@ -386,6 +372,9 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> LastDistortionMID = nullptr;
 
+	/** Track the last applied rendering mode to detect changes when using Preferred mode */
+	EDistortionRenderingMode LastAppliedRenderingMode = EDistortionRenderingMode::Preferred;
+
 	/** Cached most recent target camera, used to clean up the old camera when the user changes the target */
 	UPROPERTY()
 	TObjectPtr<UCineCameraComponent> LastCameraComponent = nullptr;
@@ -441,6 +430,9 @@ private:
 
 	/** Delegate that is triggered when the LensModel changes */
 	FOnLensComponentModelChanged OnLensComponentModelChangedDelegate;
+
+	/** Resolves the distortion rendering mode to the actual mode that will be used (resolving Preferred if necessary) */
+	EDistortionRenderingMode GetDistortionRenderingMode() const;
 };
 
 #undef UE_API
