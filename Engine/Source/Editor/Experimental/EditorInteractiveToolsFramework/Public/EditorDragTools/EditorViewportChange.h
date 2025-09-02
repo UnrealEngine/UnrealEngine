@@ -14,7 +14,7 @@ class FEditorViewportChange : public FEditorDragToolBehaviorTarget
 {
 public:
 	explicit FEditorViewportChange(FEditorViewportClient* InEditorViewportClient);
-	virtual void Render(const FSceneView* View, FCanvas* Canvas) override;
+	virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState) override;
 
 	//~ Begin IClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

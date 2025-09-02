@@ -6,8 +6,13 @@
 #include "CanvasTypes.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
-void FEditorMarqueeSelect::Render(const FSceneView* View, FCanvas* Canvas)
+void FEditorMarqueeSelect::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState)
 {
+	if (InInteractionState != EViewInteractionState::Focused)
+	{
+		return;
+	}
+
 	if (!Canvas || !View)
 	{
 		return;

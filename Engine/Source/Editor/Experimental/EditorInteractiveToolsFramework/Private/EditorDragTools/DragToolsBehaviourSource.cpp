@@ -60,7 +60,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		return;
 	}
 
-	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClient* EditorViewportClient = GetFocusedEditorViewportClient();
 
 	BehaviorSet = NewObject<UInputBehaviorSet>();
 
@@ -199,7 +199,7 @@ FEditorDragToolBehaviorTarget* UDragToolsBehaviorSource::GetActiveTool() const
 	return nullptr;
 }
 
-FEditorViewportClient* UDragToolsBehaviorSource::GetEditorViewportClient() const
+FEditorViewportClient* UDragToolsBehaviorSource::GetFocusedEditorViewportClient() const
 {
 	FEditorViewportClient* EditorViewportClient = nullptr;
 
@@ -227,6 +227,36 @@ FEditorViewportClient* UDragToolsBehaviorSource::GetEditorViewportClient() const
 
 	return EditorViewportClient;
 }
+
+FEditorViewportClient* UDragToolsBehaviorSource::GetHoveredEditorViewportClient() const
+{
+	FEditorViewportClient* EditorViewportClient = nullptr;
+
+	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	{
+		if (const FEditorModeTools* const ModeManager = InteractiveToolsContext->GetParentEditorModeManager())
+		{
+			EditorViewportClient = ModeManager->GetHoveredViewportClient();
+		}
+
+		if (!EditorViewportClient)
+		{
+			if (UInteractiveToolManager* const ToolManager = InteractiveToolsContext->ToolManager)
+			{
+				if (const IToolsContextQueriesAPI* const ContextQueriesAPI = ToolManager->GetContextQueriesAPI())
+				{
+					if (const FViewport* const Viewport = ContextQueriesAPI->GetHoveredViewport())
+					{
+						EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+					}
+				}
+			}
+		}
+	}
+
+	return EditorViewportClient;
+}
+
 
 bool UDragToolsBehaviorSource::IsViewportChangeToolEnabled()
 {
@@ -283,11 +313,24 @@ void UDragToolsBehaviorSource::OnDeactivateTool(EDragTool::Type InDragToolType)
 	}
 }
 
-void UDragToolsBehaviorSource::RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const
+void UDragToolsBehaviorSource::RenderTools(FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas) const
 {
+	const FViewportClient* Focused = GetFocusedEditorViewportClient();
+	const FViewportClient* Hovered = GetHoveredEditorViewportClient();
+
+	EViewInteractionState InteractionState = EViewInteractionState::None;
+	if (InViewportClient == Focused)
+	{
+		InteractionState = EViewInteractionState::Focused;
+	}
+	else if (InViewportClient == Hovered)
+	{
+		InteractionState = EViewInteractionState::Hovered;
+	}
+
 	if (FEditorDragToolBehaviorTarget* ActiveDragTool = GetActiveTool())
 	{
-		ActiveDragTool->Render(InSceneView, InCanvas);
+		ActiveDragTool->Render(InSceneView, InCanvas, InteractionState);
 	}
 }
 
@@ -302,7 +345,7 @@ void UDragToolsBehaviorSource::ActivateViewportChangeTool()
 		return;
 	}
 
-	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClient* EditorViewportClient = GetFocusedEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;

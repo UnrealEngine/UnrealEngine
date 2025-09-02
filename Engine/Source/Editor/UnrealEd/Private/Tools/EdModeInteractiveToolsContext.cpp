@@ -929,7 +929,7 @@ void UModeManagerInteractiveToolsContext::DrawHUD(FViewportClient* ViewportClien
 
 	if (DragToolsBehaviorSource)
 	{
-		DragToolsBehaviorSource->RenderTools(View, Canvas);
+		DragToolsBehaviorSource->RenderTools(ViewportClient, View, Canvas);
 	}
 }
 

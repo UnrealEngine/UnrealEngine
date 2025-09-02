@@ -11,7 +11,7 @@ class FEditorMeasureTool : public FEditorDragToolBehaviorTarget
 public:
 	explicit FEditorMeasureTool(FEditorViewportClient* InViewportClient);
 
-	virtual void Render(const FSceneView* InView,FCanvas* InCanvas) override;
+	virtual void Render(const FSceneView* InView,FCanvas* InCanvas, EViewInteractionState InInteractionState) override;
 
 	//~ Begin IClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
