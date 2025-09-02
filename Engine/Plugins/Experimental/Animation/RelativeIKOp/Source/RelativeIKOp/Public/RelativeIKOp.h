@@ -122,6 +122,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "1"))
 	double ContributionSumWeight = 1.0;
 
+	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "60"))
+	int32 TemporalSmoothingRadius = 15;
+
 	// Ignore source scaling when computing relative distance relationships
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
 	bool bIgnoreSourceScale = true;
@@ -159,24 +163,20 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bDebugDrawBodyTransforms = false;
 
 	// Run op and display debug info but DON'T update IK Goals
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	UPROPERTY(BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
 
 	// Use distance to pair contact to blend towards direct contact
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
 	bool bTestDistContactAlpha = true;
 
 	// Dial back distance weighting based on feasibility length of target bone chain
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
 	bool bTestFeasibilityWeight = true;
 
 	// Use target (default) when computing pair alternate representations
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
 	bool bTestRetargetScale = true;
-
-	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "60"))
-	int32 TestTemporalSmoothingRadius = 15;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goals"))
@@ -232,7 +232,7 @@ private:
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
-	void ApplyTemporalSmoothing(TArray<FVector3f>& SmoothedPoints, float tim) const;
+	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time) const;
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
