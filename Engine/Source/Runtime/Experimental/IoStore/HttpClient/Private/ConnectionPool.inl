@@ -18,6 +18,7 @@ public:
 		uint32			Port = 0;
 		uint16			MaxConnections = 1;
 		bool			bPooled = false;
+		EHttpVersion	HttpVersion = EHttpVersion::One;
 		FCertRootsRef	VerifyCert = {};
 	};
 
@@ -29,6 +30,7 @@ public:
 	FOutcome		ResolveHostName();
 	FCertRootsRef	GetVerifyCert() const		{ return VerifyCert; }
 	uint32			GetMaxConnections() const	{ return MaxConnections; }
+	EHttpVersion	GetHttpVersion() const		{ return HttpVersion; }
 	bool			IsPooled() const			{ return bPooled; }
 	uint32			GetIpAddress() const		{ return IpAddresses[0]; }
 	FAnsiStringView	GetHostName() const			{ return HostName; }
@@ -42,6 +44,7 @@ private:
 	int16			RecvBufKb = -1;
 	uint16			Port;
 	uint8			MaxConnections;
+	EHttpVersion	HttpVersion;
 	bool			bPooled;
 };
 
@@ -51,6 +54,7 @@ FHost::FHost(const FParams& Params)
 , HostName(Params.HostName)
 , Port(uint16(Params.Port))
 , MaxConnections(uint8(Params.MaxConnections))
+, HttpVersion(Params.HttpVersion)
 , bPooled(Params.bPooled)
 {
 	check(MaxConnections && MaxConnections == Params.MaxConnections);
@@ -252,6 +256,7 @@ FConnectionPool::FConnectionPool(const FParams& Params)
 		.Port			= Params.Port,
 		.MaxConnections	= Params.ConnectionCount,
 		.bPooled		= true,
+		.HttpVersion	= Params.HttpVersion,
 		.VerifyCert		= Params.VerifyCert,
 	});
 	Internal->SetBufferSize(FHost::EDirection::Send, Params.SendBufSize);

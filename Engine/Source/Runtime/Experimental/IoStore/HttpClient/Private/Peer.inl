@@ -257,8 +257,8 @@ static void Ssl_SetupAlpn(SSL* Ssl, int32 HttpVersion)
 	FAnsiStringView AlpnProtos;
 	switch (HttpVersion)
 	{
-	case 1:		AlpnProtos = "\x08" "http/1.1";
-//	case 2:		AlpnProtos = "\x02" "h2";
+	case 1:		AlpnProtos = "\x08" "http/1.1";	break;
+//	case 2:		AlpnProtos = "\x02" "h2";		break;
 	default:	break;
 	}
 
@@ -532,7 +532,7 @@ public:
 		FSocket			Socket;
 		FCertRootsRef 	Certs = ECertRootsRefType::None;
 		const char* 	HostName = nullptr;
-		uint8			Version = 1;
+		EHttpVersion	HttpVersion = EHttpVersion::One;
 	};
 
 					FHttpPeer() = default;
@@ -552,7 +552,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 FHttpPeer::FHttpPeer(FParams&& Params)
 : FTlsPeer(MoveTemp(Params.Socket), Params.Certs, Params.HostName)
-, Proto(Params.Version)
+, Proto(uint8(Params.HttpVersion))
 {
 	if (Ssl != nullptr)
 	{
