@@ -390,6 +390,7 @@ void FillDeveloperMenu(UToolMenu* InMenu)
 	{
 		FToolMenuSection& Section = InMenu->AddSection("FileDeveloperCompilerSettings", LOCTEXT("CompileOptionsHeading", "Compiler Settings"));
 		Section.AddMenuEntry(Commands.LogCompilationResult);
+		Section.AddMenuEntry(Commands.LogDependencies);
 	}
 	{
 		FToolMenuSection& Section = InMenu->AddSection("FileDeveloperSettings", LOCTEXT("DeveloperOptionsHeading", "Settings"));
