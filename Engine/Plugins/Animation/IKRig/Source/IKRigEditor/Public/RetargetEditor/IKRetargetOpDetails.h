@@ -4,6 +4,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "Retargeter/RetargetOps/AlignPoleVectorOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
+#include "Retargeter/RetargetOps/FloorConstraintOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
 #include "Retargeter/RetargetOps/RetargetPoseOp.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
@@ -290,4 +291,33 @@ class UStretchChainSettingsWrapper : public UIKRigStructWrapperBase
 public:
 	UPROPERTY(EditAnywhere, Category = "Stretch Chain Settings")
 	FRetargetStretchChainSettings Settings;
+};
+
+//
+// Floor Constraint Op Customization
+//
+
+class FFloorConstraintOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShared<FFloorConstraintOpCustomization>();
+	}
+
+	// IPropertyTypeCustomization
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	// End IPropertyTypeCustomization
+};
+
+UCLASS(BlueprintType)
+class UFloorConstraintSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "Floor Constraint Chain Settings")
+	FFloorConstraintChainSettings Settings;
 };

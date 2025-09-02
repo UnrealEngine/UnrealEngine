@@ -743,4 +743,73 @@ void FStretchChainOpCustomization::CustomizeChildren(
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
+void FFloorConstraintOpCustomization::CustomizeChildren(
+	TSharedRef<IPropertyHandle> StructPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (!LoadAndValidateStructToCustomize(StructPropertyHandle, StructCustomizationUtils))
+	{
+		return;
+	}
+	
+	// show only IK chains
+	FChainMapFilterOptions ShowOnlyIKFilter;
+	ShowOnlyIKFilter.bNeverShowChainsWithoutIK = true;
+
+	// configure chain map list for the IK op
+	FChainMapListConfig ChainListConfig;
+	ChainListConfig.OpWithChainSettings = OpName;
+	ChainListConfig.OpWithChainMapping = AssetController->GetParentOpByName(OpName); // use chain mapping from parent
+	ChainListConfig.Controller = AssetController;
+	ChainListConfig.bEnableGoalColumn = true;
+	ChainListConfig.bEnableChainMapping = false;
+	ChainListConfig.Filter = ShowOnlyIKFilter;
+	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
+	{
+		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
+		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
+		{
+			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
+			{
+				FIKRetargetFloorConstraintOpSettings* OpSettings = reinterpret_cast<FIKRetargetFloorConstraintOpSettings*>(Op->GetSettings());
+				for (FFloorConstraintChainSettings& ChainSettings : OpSettings->ChainsToAffect)
+				{
+					if (ChainSettings.TargetChainName == InTargetChainName)
+					{
+						return reinterpret_cast<uint8*>(&ChainSettings);
+					}
+				}
+			}
+			return nullptr;
+		};
+			
+		FIKRigStructToView StructToView;
+		StructToView.Owner = AssetController->GetAsset();
+		StructToView.Type = FRetargetSpeedPlantingSettings::StaticStruct();
+		StructToView.MemoryProvider = MemoryProvider;
+		StructToView.UniqueName = OpName;
+		
+		UFloorConstraintSettingsWrapper* Wrapper = NewObject<UFloorConstraintSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
+		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UFloorConstraintSettingsWrapper, Settings);
+		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
+		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FFloorConstraintChainSettings, TargetChainName), true);
+		return Wrapper;
+	};
+
+	// add the chain mapping list
+	FText ChainMapRowName = FText::FromString("Chain Map");
+	ChildBuilder.AddCustomRow(ChainMapRowName)
+	.WholeRowContent()
+	[
+		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
+	];
+
+	// add op properties
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Floor Constraint Op Settings"));
+	
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
+}
+
 #undef LOCTEXT_NAMESPACE

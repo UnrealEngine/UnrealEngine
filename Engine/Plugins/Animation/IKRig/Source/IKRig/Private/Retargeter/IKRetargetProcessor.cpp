@@ -1138,9 +1138,6 @@ void FIKRetargetProcessor::Initialize(
 		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps),
 		GetPoseScale(ERetargetSourceOrTarget::Target));
 
-	// setup the goal container
-	ResetIKRigGoalContainer();
-
 	// copy ops from asset 
 	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), InRetargetProfile);
 	
@@ -1157,26 +1154,6 @@ void FIKRetargetProcessor::Initialize(
 #if WITH_EDITOR
 	RetargeterInitialized.Broadcast();
 #endif
-}
-
-void FIKRetargetProcessor::ResetIKRigGoalContainer()
-{
-	// fill the goal container with all the goals in the IK Rig
-	GoalContainer.Empty();
-	const UIKRigDefinition* TargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target);
-	if (TargetIKRig)
-	{
-		GoalContainer.FillWithGoalArray(TargetIKRig->GetGoalArray());
-	}
-	
-	// set all goals to be additive (ops may adjust them)
-	for (FIKRigGoal& Goal : GoalContainer.GetGoalArray())
-	{
-		Goal.PositionSpace = EIKRigGoalSpace::Additive;
-		Goal.RotationSpace = EIKRigGoalSpace::Additive;
-		Goal.Position = FVector::ZeroVector;
-		Goal.Rotation = FRotator::ZeroRotator;
-	}
 }
 
 void FIKRetargetProcessor::InitialOpStackSetup(
@@ -1243,7 +1220,7 @@ void FIKRetargetProcessor::InitializeRetargetOps()
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
+		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
 		Op.Initialize(*this, SourceSkeleton, TargetSkeleton, ParentOp, Log);
 	}
 	
@@ -1316,9 +1293,6 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	
 	// generate the pose to start retargeting from
 	GenerateBasePoses(InSourceGlobalPose);
-
-	// reset all goals (ops may pose / adjust them)
-	ResetIKRigGoalContainer();
 	
 	// run the stack of retargeting operations
 	RunRetargetOps(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose, InDeltaTime, InLOD);
@@ -1358,6 +1332,8 @@ void FIKRetargetProcessor::RunRetargetOps(
 
 		return true;
 	};
+
+	TArray<FIKRetargetOpBase*> OpsRunBeforeChildrenThisTick;
 	
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
@@ -1368,8 +1344,18 @@ void FIKRetargetProcessor::RunRetargetOps(
 
 		// execute the op
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+
+		// give parent ops a chance to run right before their children
+		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
+		if (ParentOp && !OpsRunBeforeChildrenThisTick.Contains(ParentOp))
+		{
+			ParentOp->RunBeforeChildren(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			OpsRunBeforeChildrenThisTick.Add(ParentOp);
+		}
+		
 		if (ShouldExecuteOp(Op))
 		{
+			// run the op
 			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);	
 		}
 
@@ -1396,11 +1382,11 @@ TArray<const FIKRetargetOpBase*> FIKRetargetProcessor::GetRetargetOpsByType(cons
 	return MoveTemp(Ops);
 }
 
-const FIKRetargetOpBase* FIKRetargetProcessor::GetRetargetOpByName(const FName InOpName) const
+FIKRetargetOpBase* FIKRetargetProcessor::GetRetargetOpByName(const FName InOpName)
 {
-	for (const FInstancedStruct& OpStruct : OpStack)
+	for (FInstancedStruct& OpStruct : OpStack)
 	{
-		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		FIKRetargetOpBase* Op = OpStruct.GetMutablePtr<FIKRetargetOpBase>();
 		if (Op->GetName() == InOpName)
 		{
 			return Op;
