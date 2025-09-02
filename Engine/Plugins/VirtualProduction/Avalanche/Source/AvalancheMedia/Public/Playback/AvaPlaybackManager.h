@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Playback/AvaPlaybackGraph.h"
+#include "UObject/GCObject.h"
 #include "UObject/StrongObjectPtr.h"
 #include "AvaPlaybackManager.generated.h"
 
