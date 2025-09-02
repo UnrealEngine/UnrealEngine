@@ -36,6 +36,14 @@ public:
 	UMediaTexture* GetSourceMediaTexture(UMediaSource* InMediaSource) const;
 
 	/**
+	 * Checks the specified media texture to see if it is being used by the media profile to play one of its media sources
+	 * @param InMediaTexture The media texture to test
+	 * @param OutMediaSourceIndex The media source index in the media profile that is using the texture, or INDEX_NONE if there is none
+	 * @return true if the media texture is being used by the active media profile; otherwise false
+	 */
+	bool IsValidSourceMediaTexture(UMediaTexture* InMediaTexture, int32& OutMediaSourceIndex) const;
+	
+	/**
 	 * Opens and begins playing the specified media source 
 	 * @param InMediaSourceIndex The index of the media source within the media profile
 	 * @param InConsumer If not null, this consumer will be added to the list of consumers using the open media source
@@ -83,6 +91,12 @@ public:
 	 */
 	void CloseSource(UMediaSource* InMediaSource, const FCloseSourceArgs& InArgs = FCloseSourceArgs());
 
+	/**
+	 * Closes all media sources that are being played by a specified consumer
+	 * @param InArgs Arguments that control what happens when the media source is closed
+	 */
+	void CloseSourcesForConsumer(const FCloseSourceArgs& InArgs);
+	
 private:
 	/**
 	 * Attempts to find an existing media player for the specified source, and creates one if an existing one is not found

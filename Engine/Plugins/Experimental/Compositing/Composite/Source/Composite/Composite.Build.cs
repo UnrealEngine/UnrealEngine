@@ -30,7 +30,8 @@ public class Composite : ModuleRules
 				"RenderCore",
 				"Renderer",
 				"RHI",
-				"CameraCalibrationCore"
+				"CameraCalibrationCore",
+				"MediaFrameworkUtilities"
 			}
 		);
 

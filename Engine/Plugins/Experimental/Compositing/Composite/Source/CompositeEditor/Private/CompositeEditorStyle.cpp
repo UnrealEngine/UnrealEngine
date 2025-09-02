@@ -2,6 +2,7 @@
 
 #include "CompositeEditorStyle.h"
 
+#include "Interfaces/IPluginManager.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
@@ -28,11 +29,15 @@ FCompositeEditorStyle::FCompositeEditorStyle()
 	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon64x64(64.0f, 64.0f);
 
-	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate/"));
+	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("Composite"))->GetContentDir();
+	FSlateStyleSet::SetContentRoot(ContentDir);
+	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate/"));
 	
-	Set("CompositeEditor.Composure", new IMAGE_BRUSH_SVG("Starship/Common/ComposureCompositing", Icon16x16));
+	Set("CompositeEditor.Composure", new CORE_IMAGE_BRUSH_SVG("Starship/Common/ComposureCompositing", Icon16x16));
 	
-    Set("CompositeEditor.Passes.Media", new IMAGE_BRUSH_SVG("Starship/AssetIcons/MediaPlayer_16", Icon16x16));
-	Set("CompositeEditor.Passes.Scene", new IMAGE_BRUSH_SVG("Starship/Common/Levels", Icon16x16));
-	Set("CompositeEditor.Passes.Layer", new IMAGE_BRUSH_SVG("Starship/Common/Layers", Icon16x16));
+    Set("CompositeEditor.Passes.Media", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/MediaPlayer_16", Icon16x16));
+	Set("CompositeEditor.Passes.Scene", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Levels", Icon16x16));
+	Set("CompositeEditor.Passes.Layer", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Layers", Icon16x16));
+
+	Set("CompositeEditor.MediaProfile", new IMAGE_BRUSH_SVG("Editor/Icons/MediaProfile", Icon16x16));
 }
