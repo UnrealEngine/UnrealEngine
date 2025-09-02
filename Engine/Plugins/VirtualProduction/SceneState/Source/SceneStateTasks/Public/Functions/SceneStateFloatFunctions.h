@@ -5,7 +5,7 @@
 #include "Functions/SceneStateFunction.h"
 #include "SceneStateFloatFunctions.generated.h"
 
-/** Function instance for all float operation functions involving two operands, left and right, and a float result */
+/** Function instance for all double-precision float operation functions involving two operands, left and right, and a result */
 USTRUCT()
 struct FSceneStateDoubleFunctionInstance
 {
@@ -21,7 +21,7 @@ struct FSceneStateDoubleFunctionInstance
 	double Output = 0.0;
 };
 
-/** Base class for float operations where there are two operands, left and right, and a float result */
+/** Base class for double-precision float operations where there are two operands, left and right, and a result */
 USTRUCT(meta=(Hidden))
 struct FSceneStateDoubleFunction : public FSceneStateFunction
 {
