@@ -113,6 +113,8 @@ struct FSentSegmentInfo
 	}
 };
 
+using FSentSegmentInfoArray = TArray<FSentSegmentInfo, TInlineAllocator<64>>;
+
 namespace UE::Private::MessageProcessor
 {
 /**
@@ -155,8 +157,11 @@ class FUdpMessageProcessor
 		/** Holds the collection of message segmenters. */
 		TMap<int32, TSharedPtr<FUdpMessageSegmenter>> Segmenters;
 
-		/** Holds of queue of MessageIds to send. They are processed in round-robin fashion. */
-		TUdpCircularQueue<int32> WorkQueue;
+		/** Holds of queue of MessageIds to send for reliable messages. They are processed in round-robin fashion. */
+		TUdpCircularQueue<int32> ReliableWorkQueue;
+
+		/** Holds of queue of MessageIds to send for unreliable messages. They are processed in round-robin fashion. */
+		TUdpCircularQueue<int32> UnreliableWorkQueue;
 
 		/* Holds the list of messages that are still pending acknowledgement or overflow if overcommitted on work queue. */
 		TArray<int32> OverflowForPendingAck;
@@ -176,8 +181,8 @@ class FUdpMessageProcessor
 		/** Average time from when the packet was sent to ack received. */
 		FTimespan AvgRoundTripTime = FTimespan::FromMilliseconds(20);
 
-		/** Maximum number of segments we can have in flight. Start with a small value and let it grow based on performance. */
-		uint64 WindowSize = 64;
+		/** Maximum number of segments we can have in flight. Start with a middle of the road value and adjust based on network performance. */
+		uint64 WindowSize = 1024;
 
 		/** Various transport statistics for this endpoint */
 		FMessageTransportStatistics Statistics;
@@ -190,7 +195,7 @@ class FUdpMessageProcessor
 		 */
 		bool CanCommitToWorkQueue(const FDateTime& InCurrentTime)
 		{
-			const bool bWorkQueueFull = WorkQueue.IsFull();
+			const bool bWorkQueueFull = ReliableWorkQueue.IsFull();
 			if (bWorkQueueFull)
 			{
 				const double ReportingIntervalInSeconds = 1;
@@ -427,6 +432,11 @@ class FUdpMessageProcessor
 			return InflightSegments.Num() < WindowSize;
 		}
 
+		int64 SendCapacity() const
+		{
+			return static_cast<int64>(WindowSize) - static_cast<int64>(InflightSegments.Num());
+		}
+		
 		/** Resets the endpoint info. */
 		void ResetIfRestarted(const FGuid& NewNodeId)
 		{
@@ -848,7 +858,24 @@ protected:
 	virtual void Tick() override;
 
 private:
+	/**
+	 * Drain a given send queue to the drain limit specified on the parameter listed. Also drain the overflow bucket if requested. Overflow
+	 * may occasionally fill from pending acks or work queue overflowing.  
+	 */
+	TOptional<FSentSegmentInfoArray> DrainQueue(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, int64 DrainCount, const bool bDrainOverflow);
 
+	/**
+	 * Refill the given queue with new work based on the processed messages. They will be put back in the queue to be processed later
+	 * in the next round to ensure fairness in the sending of data.
+	 */
+	int32 RequeueWork(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, const FSentSegmentInfoArray& ProcessedMessages);
+
+	/**
+	 * Process a given queue.  This calls into DrainQueue and RequeueWork repeatedly until we reach the drain limit which is the minimum
+	 * value of of send capacity.  For example, if DrainLimit is 0 then we work until the send capacity is 0. 
+	 */
+	bool ProcessQueue(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, int64 DrainLimit, int32& BytesSent, bool bShouldDrainOverflowQueue = false);
+		
 	/** Send our list of known nodes to the known nodes. */
 	void SendKnownNodesToKnownNodes();
 
