@@ -80,6 +80,8 @@ protected:
 	static EVisibility GetSidebarVisibility(const FName InToolId);
 
 private:
+	static bool bFirstTimeSequencerCreated;
+
 	FDelegateHandle SequencerCreatedHandle;
 
 	/** Registered Sequencer types to Ease Curve Tool instances */

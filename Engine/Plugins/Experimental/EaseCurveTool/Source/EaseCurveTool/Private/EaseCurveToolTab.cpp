@@ -4,6 +4,7 @@
 #include "EaseCurveStyle.h"
 #include "EaseCurveTool.h"
 #include "EaseCurveToolSettings.h"
+#include "Editor.h"
 #include "Framework/Docking/TabManager.h"
 #include "ISequencer.h"
 #include "Toolkits/IToolkitHost.h"
@@ -25,15 +26,6 @@ void FEaseCurveToolTab::Init()
 	bShuttingDown = false;
 
 	RegisterToolTab();
-
-	const UEaseCurveToolSettings* const ToolSettings = GetDefault<UEaseCurveToolSettings>();
-    if (ToolSettings && ToolSettings->IsToolVisible())
-    {
-    	if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
-    	{
-    		TabManager->TryInvokeTab(ToolTabId);
-    	}
-    }
 }
 
 void FEaseCurveToolTab::Shutdown()
@@ -195,8 +187,6 @@ TSharedRef<SDockTab> FEaseCurveToolTab::SpawnToolTab(const FSpawnTabArgs& InArgs
 	}
 
 	VisibilityChangedDelegate.Broadcast(true);
-
-	//OwnerTool.Refresh();
 
 	return ToolTab;
 }

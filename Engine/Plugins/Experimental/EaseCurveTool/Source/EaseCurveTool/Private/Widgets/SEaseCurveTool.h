@@ -49,11 +49,15 @@ public:
 	void ResetTangentsAndNotify() const;
 
 protected:
+	//~ Begin SWidget
+	virtual FVector2D ComputeDesiredSize(const float InScaleMultiplier) const override;
+	//~ End SWidget
+
 	TSharedRef<SWidget> ConstructCurveEditorPanel();
 
 	FFrameRate GetDisplayRate() const;
 	EEaseCurveToolOperation GetToolOperation() const;
-	FVector2D GetEditorSize() const;
+	TOptional<FVector2D> GetEditorSize() const;
 
 	bool CanEditCurve() const;
 	TOptional<FText> GetErrorMessage() const;
@@ -100,6 +104,9 @@ protected:
 	int32 CurrentGraphSize = DefaultGraphSize;
 
 	TSharedPtr<FEaseCurveToolContextMenu> ContextMenu;
+
+	SVerticalBox::FSlot* ToolWidgetSlot = nullptr;
+	SVerticalBox::FSlot* GraphEditorSlot = nullptr;
 };
 
 } // namespace UE::EaseCurveTool
