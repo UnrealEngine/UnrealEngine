@@ -55,11 +55,8 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UObject interface
 #endif // WITH_EDITOR
-
-	UMG_API void SynchronizeProperties();
-
-protected:
-	TSharedPtr<SScaleBox> MyScaleBox;
+	
+	virtual TSharedRef<SWidget> RebuildWidgetWithContent(const TSharedRef<SWidget> OwnerContent) override;
 
 // TODO vinz: Implement OnDesignerChanged to work for Components. This currently is just a virtual function for UWidgets.
 //#if WITH_EDITOR
@@ -67,6 +64,8 @@ protected:
 //#endif
 
 private:
+
+	void SynchronizeProperties(TSharedRef<SScaleBox> ScaleBox);
 
 	// Child slot properties
 
@@ -96,5 +95,5 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter="IsIgnoreInheritedScale", Setter, Category = "Stretching", meta = (AllowPrivateAccess = true))
 	bool IgnoreInheritedScale = false;
 
-	virtual TSharedRef<SWidget> RebuildWidgetWithContent(const TSharedRef<SWidget> OwnerContent) override;
+	TWeakPtr<SScaleBox> MyScaleBox;
 };

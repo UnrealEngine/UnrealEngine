@@ -132,13 +132,13 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UObject interface
 #endif // WITH_EDITOR
-
-	UMG_API void SynchronizeProperties();
-
-protected:
-	TSharedPtr<SBox> MySizeBox;
+	
+	virtual TSharedRef<SWidget> RebuildWidgetWithContent(const TSharedRef<SWidget> OwnerContent) override;
 
 private:
+		
+	void SynchronizeProperties(TSharedRef<SBox> SizeBox);
+	
 	// Child slot properties:
 
 	/** This property is for the Widget that owns this Component. The padding area between the slot and the content it contains. */
@@ -219,5 +219,5 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Child Layout", meta = (InlineEditConditionToggle, AllowPrivateAccess = true))
 	uint8 bOverride_MaxAspectRatio : 1;
 
-	virtual TSharedRef<SWidget> RebuildWidgetWithContent(const TSharedRef<SWidget> OwnerContent) override;
+	TWeakPtr<SBox> MySizeBox;
 };
