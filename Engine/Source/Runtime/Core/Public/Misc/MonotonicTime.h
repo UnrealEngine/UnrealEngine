@@ -38,7 +38,7 @@ public:
 	constexpr double ToMilliseconds() const { return Time * 1000.0; }
 
 	constexpr bool IsZero() const { return *this == Zero(); }
-	constexpr bool IsInfinity() const { return *this == Infinity() || *this == -Infinity(); }
+	constexpr bool IsInfinity() const { return *this == Infinity(); }
 	bool IsNaN() const { return FPlatformMath::IsNaN(Time); }
 
 	constexpr bool operator==(const FMonotonicTimeSpan Other) const { return Time == Other.Time; }
