@@ -19,7 +19,7 @@ public:
 	{
 	}
 
-	virtual void Render(const FSceneView* View, FCanvas* Canvas);
+	virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState) override;
 	
 protected:
 

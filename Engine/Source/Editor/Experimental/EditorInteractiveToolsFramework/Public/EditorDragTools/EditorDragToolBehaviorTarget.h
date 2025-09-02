@@ -4,6 +4,7 @@
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Editor.h"
+#include "ToolContextInterfaces.h"
 
 class IEditorViewportClientProxy;
 struct FWorldSelectionElementArgs;
@@ -48,7 +49,7 @@ class FEditorDragToolBehaviorTarget : public IClickDragBehaviorTarget
 public:
 	FEditorDragToolBehaviorTarget(FEditorViewportClient* InEditorViewportClient);
 
-	virtual void Render(const FSceneView* InView, FCanvas* InCanvas)
+	virtual void Render(const FSceneView* InView, FCanvas* InCanvas, EViewInteractionState InInteractionState)
 	{
 	}
 

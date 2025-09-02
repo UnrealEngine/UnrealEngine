@@ -17,8 +17,13 @@ FEditorViewportChange::FEditorViewportChange(FEditorViewportClient* InEditorView
 	bConvertDelta = false;
 }
 
-void FEditorViewportChange::Render(const FSceneView* View, FCanvas* Canvas)
+void FEditorViewportChange::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState)
 {
+	if (InInteractionState != EViewInteractionState::Focused)
+	{
+		return;
+	}
+
 	FCanvasLineItem LineItem(Start, End);
 	Canvas->DrawItem(LineItem);
 
