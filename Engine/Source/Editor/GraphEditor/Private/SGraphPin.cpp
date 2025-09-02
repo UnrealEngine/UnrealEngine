@@ -1202,10 +1202,10 @@ FSlateColor SGraphPin::GetPinColor() const
 		{
 			if (!GetPinObj()->GetOwningNode()->IsNodeEnabled() || GetPinObj()->GetOwningNode()->IsDisplayAsDisabledForced() || !IsEditingEnabled() || GetPinObj()->GetOwningNode()->IsNodeUnrelated())
 			{
-				return Schema->GetPinTypeColor(GraphPin->PinType) * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
+				return Schema->GetPinColor(GraphPin) * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
 			}
 
-			return Schema->GetPinTypeColor(GraphPin->PinType) * PinColorModifier;
+			return Schema->GetPinColor(GraphPin) * PinColorModifier;
 		}
 	}
 
