@@ -447,7 +447,7 @@ float4 ImportanceSampleVisibleGGX(float2 E, float2 Alpha, float3 V, bool bLimitV
 	// unstretch
 	H = normalize(float3(Alpha * H.xy, max(0.0, H.z)));
 
-	return float4(H, VisibleGGXPDF_aniso(V, H, Alpha));
+	return float4(H, VisibleGGXPDF_aniso(V, H, Alpha, bLimitVDNFToReflection));
 }
 
 // Multiple importance sampling balance heuristic
