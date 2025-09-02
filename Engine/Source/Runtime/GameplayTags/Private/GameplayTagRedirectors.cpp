@@ -76,7 +76,7 @@ void FGameplayTagRedirectors::AddRedirectsFromSource(const FGameplayTagSource* S
 void FGameplayTagRedirectors::RefreshTagRedirects()
 {
 	{
-		FScopeLock Lock(&Mutex);
+		UE::TScopeLock Lock(Mutex);
 		TagRedirects.Empty();
 	}
 
@@ -98,7 +98,7 @@ void FGameplayTagRedirectors::RefreshTagRedirects()
 
 bool FGameplayTagRedirectors::RedirectTag(const FName& InTagName, FGameplayTag& OutTag) const
 {
-	FScopeLock Lock(&Mutex);
+	UE::TScopeLock Lock(Mutex);
 	return RedirectTagThreadUnsafe(InTagName, OutTag);
 }
 
@@ -115,7 +115,7 @@ bool FGameplayTagRedirectors::RedirectTagThreadUnsafe(const FName& InTagName, FG
 
 void FGameplayTagRedirectors::AddRedirects(const TArray<FGameplayTagRedirect>& Redirects)
 {
-	FScopeLock Lock(&Mutex);
+	UE::TScopeLock Lock(Mutex);
 
 	for (const FGameplayTagRedirect& Redirect : Redirects)
 	{
@@ -169,7 +169,7 @@ void FGameplayTagRedirectors::AddRedirects(const TArray<FGameplayTagRedirect>& R
 #if WITH_EDITOR
 void FGameplayTagRedirectors::Hash(FBlake3& Hasher)
 {
-	FScopeLock Lock(&Mutex);
+	UE::TScopeLock Lock(Mutex);
 
 	TArray<FName> SortedKeys;
 	TagRedirects.GenerateKeyArray(SortedKeys);
