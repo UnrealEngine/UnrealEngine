@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "GameplayTagContainer.h"
 
 #include "GameplayTagRedirectors.generated.h"
@@ -85,5 +86,5 @@ private:
 	TMap<FName, FGameplayTag> TagRedirects;
 
 	/** TagRedirects can be accessed from multiple threads */
-	mutable FCriticalSection Mutex;
+	mutable FTransactionallySafeCriticalSection Mutex;
 };
