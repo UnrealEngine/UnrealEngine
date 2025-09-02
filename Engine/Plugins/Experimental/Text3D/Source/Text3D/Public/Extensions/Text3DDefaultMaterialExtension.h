@@ -252,8 +252,8 @@ protected:
 	//~ Begin UText3DMaterialExtensionBase
 	virtual void SetMaterial(const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial) override;
 	virtual UMaterialInterface* GetMaterial(const UE::Text3D::Material::FMaterialParameters& InParameters) const override;
-	virtual void ClearMaterialOverrides() override;
 	virtual void RegisterMaterialOverride(FName InTag) override;
+	virtual void UnregisterMaterialOverride(FName InTag) override;
 	virtual void ForEachMaterial(TFunctionRef<bool(const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface*)> InFunctor) const override;
 	virtual int32 GetMaterialCount() const override;
 	virtual void GetMaterialNames(TArray<FName>& OutNames) const override;

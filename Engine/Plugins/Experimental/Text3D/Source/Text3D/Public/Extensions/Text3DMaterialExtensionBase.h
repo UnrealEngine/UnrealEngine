@@ -49,13 +49,13 @@ public:
 		return nullptr;
 	}
 
-	/** Reset all custom materials override defined */
-	virtual void ClearMaterialOverrides()
+	/** Register a new material override */
+	virtual void RegisterMaterialOverride(FName InTag)
 	{
 	}
 
-	/** Register a new material override */
-	virtual void RegisterMaterialOverride(FName InTag)
+	/** Unregister a material override previously defined */
+	virtual void UnregisterMaterialOverride(FName InTag)
 	{
 	}
 

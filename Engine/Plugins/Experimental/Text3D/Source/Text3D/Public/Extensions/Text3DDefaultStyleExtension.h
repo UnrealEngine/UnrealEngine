@@ -36,11 +36,11 @@ protected:
 #endif
 	//~ End UObject
 
-	//~ Begin UText3DFormatStyleExtensionBase
+	//~ Begin UText3DStyleExtensionBase
 	virtual TSharedPtr<FTextBlockStyle> GetDefaultStyle() const override;
     virtual TSharedPtr<FSlateStyleSet> GetCustomStyles() const override;
 	virtual UText3DStyleBase* GetStyle(FName InStyle) const override;
-    //~ End UText3DFormatStyleExtensionBase
+    //~ End UText3DStyleExtensionBase
     
     //~ Begin UText3DExtensionBase
     virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
