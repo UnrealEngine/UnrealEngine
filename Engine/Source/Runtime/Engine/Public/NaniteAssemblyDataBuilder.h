@@ -116,6 +116,7 @@ private:
 inline FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder::FMaterialSlot& Slot)
 {
 	Ar << Slot.MaterialSlotGroup;
+	Ar << Slot.Name;
 	Ar << Slot.Material;
 
 	return Ar;
