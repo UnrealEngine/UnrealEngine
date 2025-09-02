@@ -148,7 +148,7 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 					return;
 				}
 
-				SCOPED_NAMED_EVENT(AnimNext_SkinnedMesh_CompleteAndDispatch_GameThread, FColor::Orange);
+				SCOPED_NAMED_EVENT(UAF_SkinnedMesh_CompleteAndDispatch_GameThread, FColor::Orange);
 				if (bNeedsChildTransformUpdate)
 				{
 					Component->UpdateChildTransforms(EUpdateTransformFlags::OnlyUpdateIfUsingSocket);

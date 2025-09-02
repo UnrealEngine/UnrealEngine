@@ -484,7 +484,7 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 		auto ApplyRootMotion = [RootTransform, WeakTarget = RootMotionData->Target]
 		{
-			SCOPED_NAMED_EVENT(AnimNextStoreRootTransformTask_ApplyRootMotion, FColor::Orange);
+			SCOPED_NAMED_EVENT(UAF_StoreRootTransformTask_ApplyRootMotion, FColor::Orange);
 			USceneComponent* TargetComponent = WeakTarget.Get();
 			if (TargetComponent && !GActorMovementTracker.IsActive())
 			{

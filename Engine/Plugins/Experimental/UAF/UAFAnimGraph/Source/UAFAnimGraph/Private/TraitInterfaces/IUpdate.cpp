@@ -474,7 +474,7 @@ namespace UE::UAF
 
 	void UpdateGraph(FUpdateGraphContext& UpdateGraphContext)
 	{
-		SCOPED_NAMED_EVENT(AnimNext_UpdateGraph, FColor::Orange);
+		SCOPED_NAMED_EVENT(UAF_UpdateGraph, FColor::Orange);
 		
 		FAnimNextGraphInstance& GraphInstance = UpdateGraphContext.GetGraphInstance(); 
 
