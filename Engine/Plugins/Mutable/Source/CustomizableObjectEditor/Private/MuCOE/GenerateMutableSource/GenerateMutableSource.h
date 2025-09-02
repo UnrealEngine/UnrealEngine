@@ -485,6 +485,13 @@ struct FMutableCompilationContext
 
 	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
 
+	/** Resource Data constants */
+	TMap<uint32, int32> StreamedResourceIndices;
+	TArray<FCustomizableObjectResourceData> StreamedResourceData;
+
+	/** Stores the sockets provided by the part skeletal meshes, to be merged in the generated meshes */
+	TArray<FMutableRefSocket> SocketArray;
+
 	/** Data used for SkinWeightProfiles reconstruction. */
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
 
@@ -535,6 +542,10 @@ public:
 
 	/** */
 	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);
+
+	/** Adds a streamed resource of type AssetUserData.
+	 * Returns resource index in the array of streamed resources. */
+	int32 AddStreamedResource(UAssetUserData& AssetUserData);
 
 };
 
@@ -665,7 +676,7 @@ struct FMutableGraphGenerationContext
 	TMap<FMutableSourceMeshData, FGeneratedReferencedMesh> RuntimeReferencedMeshMap;
 
 	// Cache of runtime pass-through meshes and their IDs used in the core to identify them
-	// These meshes will become mutable images in the compiled model.
+	// These meshes will become mutable meshes in the compiled model.
 	TMap<FMutableSourceMeshData, FGeneratedReferencedMesh> CompileTimeMeshMap;
 
 	// Cache of runtime pass-through images and their IDs used in the core to identify them.
@@ -753,10 +764,6 @@ struct FMutableGraphGenerationContext
 	/** Find a mesh if already generated for a given source and flags. */
 	TSharedPtr<UE::Mutable::Private::FMesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
 
-	/** Adds a streamed resource of type AssetUserData.
-	  * Returns resource index in the array of streamed resources. */
-	int32 AddStreamedResource(UAssetUserData& AssetUserData);
-
 	// Check if the Id of the node Node already exists, if it's new adds it to NodeIds array, otherwise, returns new Id
 	const FGuid GetNodeIdUnique(const UCustomizableObjectNode* Node);
 
@@ -840,9 +847,6 @@ struct FMutableGraphGenerationContext
 	/** Stores the anim BP assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftClassPtr<UAnimInstance>> AnimBPAssets;
 
-	/** Stores the sockets provided by the part skeletal meshes, to be merged in the generated meshes */
-	TArray<FMutableRefSocket> SocketArray;
-
 	/** Used to propagate the socket priority defined in group nodes to their child skeletal mesh nodes
 	* It's a stack because group nodes are recursive
 	*/
@@ -869,10 +873,6 @@ struct FMutableGraphGenerationContext
 
 	// Material to SharedSurfaceId
 	TMap<FSharedSurfaceKey, FGuid> SurfaceGuids;
-
-	/** Resource Data constants */
-	TMap<uint32, int32> StreamedResourceIndices;
-	TArray<FCustomizableObjectResourceData> StreamedResourceData;
 
 	/** Extension Data constants are collected here */
 	FExtensionDataCompilerInterface ExtensionDataCompilerInterface;
@@ -985,8 +985,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMes
 
 /** Adds Tag to MutableMesh uniquely, returns the index were the tag has been inserted or the index where an intance of the tag has been found */
 int32 AddTagToMutableMeshUnique(UE::Mutable::Private::FMesh& MutableMesh, const FString& Tag);
-
-void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext);
 
 // Generates the tag for an animation instance
 FString GenerateAnimationInstanceTag(const int32 AnimInstanceIndex, const FName& SlotIndex);

@@ -55,6 +55,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Hash/CityHash.h"
 
@@ -209,82 +210,66 @@ void SetSurfaceFormat(FMutableCompilationContext& Context,
 }
 
 
-void GetLODAndSectionForAutomaticLODs(const FMutableGraphGenerationContext& Context, const UCustomizableObjectNode& Node, const USkeletalMesh& SkeletalMesh,
-	const int32 LODIndexConnected, const int32 SectionIndexConnected, int32& OutLODIndex, int32& OutSectionIndex, const bool bOnlyConnectedLOD)
+void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex)
 {
-	OutLODIndex = LODIndexConnected;
-	OutSectionIndex = SectionIndexConnected;
+	OutLODIndex = Source.BaseLODIndex;
+	OutSectionIndex = Source.BaseSectionIndex;
 	
-	if (Context.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh ||
-		bOnlyConnectedLOD)
+	if (Source.bOnlyConnectedLOD || Source.LODOffset == 0)
 	{
 		return;
 	}
 	
-	// When processing pins of the current LOD, indices will remain the same.
-	if (Context.CurrentLOD == Context.FromLOD)
-	{
-		return;
-	}
-
 	const FSkeletalMeshModel* ImportedModel = SkeletalMesh.GetImportedModel();
 	if (!ImportedModel)
 	{
 		return;
 	}
 
-	if (!ImportedModel->LODModels.IsValidIndex(LODIndexConnected) ||
-		!ImportedModel->LODModels[LODIndexConnected].Sections.IsValidIndex(SectionIndexConnected))
+	if (!ImportedModel->LODModels.IsValidIndex(Source.BaseLODIndex) ||
+		!ImportedModel->LODModels[Source.BaseLODIndex].Sections.IsValidIndex(Source.BaseSectionIndex))
 	{
 		return;
 	}
 	
-	const FSkelMeshSection& FromSection = ImportedModel->LODModels[LODIndexConnected].Sections[SectionIndexConnected];
-	const TArray<int32>& FromMaterialMap = SkeletalMesh.GetLODInfo(LODIndexConnected)->LODMaterialMap;
+	const FSkelMeshSection& FromSection = ImportedModel->LODModels[Source.BaseLODIndex].Sections[Source.BaseSectionIndex];
+	const TArray<int32>& FromMaterialMap = SkeletalMesh.GetLODInfo(Source.BaseLODIndex)->LODMaterialMap;
 	
 	// Material Index of the connected pin
-	const int32 SearchLODMaterialIndex = FromMaterialMap.IsValidIndex(SectionIndexConnected) && SkeletalMesh.GetMaterials().IsValidIndex(FromMaterialMap[SectionIndexConnected]) ?
-		FromMaterialMap[SectionIndexConnected] : 
+	const int32 SearchLODMaterialIndex = FromMaterialMap.IsValidIndex(Source.BaseSectionIndex) && SkeletalMesh.GetMaterials().IsValidIndex(FromMaterialMap[Source.BaseSectionIndex]) ?
+		FromMaterialMap[Source.BaseSectionIndex] :
 		FromSection.MaterialIndex;
 
-	const int32 CompilingLODIndex = LODIndexConnected + (Context.CurrentLOD - Context.FromLOD);
-	if (!ImportedModel->LODModels.IsValidIndex(CompilingLODIndex))
-	{
-		OutLODIndex = -1;
-		OutSectionIndex = -1;
-		return;
-	}
 
-	const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[CompilingLODIndex];
-	const TArray<int32>& MaterialMap = SkeletalMesh.GetLODInfo(CompilingLODIndex)->LODMaterialMap;
+	const int32 CompilingLODIndex = Source.BaseLODIndex + Source.LODOffset;
+	OutLODIndex = INDEX_NONE;
+	OutSectionIndex = INDEX_NONE;
 
-	bool bFound = false;
-	for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+	if (ImportedModel->LODModels.IsValidIndex(CompilingLODIndex))
 	{
-		const int32 MaterialIndex =  MaterialMap.IsValidIndex(SectionIndex) && SkeletalMesh.GetMaterials().IsValidIndex(MaterialMap[SectionIndex]) ?
-			MaterialMap[SectionIndex] :
-			LODModel.Sections[SectionIndex].MaterialIndex; // MaterialMap overrides the MaterialIndex in the section
-			
-		if (MaterialIndex == SearchLODMaterialIndex &&
-			!LODModel.Sections[SectionIndex].bDisabled)
+		const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[CompilingLODIndex];
+		const TArray<int32>& MaterialMap = SkeletalMesh.GetLODInfo(CompilingLODIndex)->LODMaterialMap;
+
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
 		{
-			if (!bFound)
+			const int32 MaterialIndex = MaterialMap.IsValidIndex(SectionIndex) && SkeletalMesh.GetMaterials().IsValidIndex(MaterialMap[SectionIndex]) ?
+				MaterialMap[SectionIndex] :
+				LODModel.Sections[SectionIndex].MaterialIndex; // MaterialMap overrides the MaterialIndex in the section
+
+			if (MaterialIndex == SearchLODMaterialIndex &&
+				!LODModel.Sections[SectionIndex].bDisabled)
 			{
-				OutLODIndex = CompilingLODIndex;
-				OutSectionIndex = SectionIndex;
-				bFound = true;
-			}
-			else
-			{
-				Context.Log(FText::Format(LOCTEXT("MeshMultipleMaterialIndex", "Mesh {0} contains multiple sections with the same Material Index"), FText::FromString(SkeletalMesh.GetName())), &Node);
+				if (OutLODIndex == INDEX_NONE && OutSectionIndex == INDEX_NONE)
+				{
+					OutLODIndex = CompilingLODIndex;
+					OutSectionIndex = SectionIndex;
+				}
+				else 
+				{
+					Context.Log(FText::Format(LOCTEXT("MeshMultipleMaterialIndex", "Mesh {0} contains multiple sections with the same Material Index"), FText::FromString(SkeletalMesh.GetName())), Source.MessageContext);
+				}
 			}
 		}
-	}
-
-	if (!bFound)
-	{
-		OutLODIndex = -1;
-		OutSectionIndex = -1;
 	}
 }
 
@@ -873,6 +858,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 
 	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Source.Mesh.Get());
 	check(SkeletalMesh);
+
 	const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 	if (!ImportedModel)
 	{
@@ -884,9 +870,17 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 	// Data tables may allow missing data. Don't throw warnings of missing LODs or sections.
 	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh || Context.Object->GetPrivate()->bDisableTableMissingDataWarning;
 
-	if (!ImportedModel->LODModels.IsValidIndex(Source.LODIndex))
+	// If we are using automatic LODs and not generating the base LOD generate a mesh even if empty.
+	const bool bMeshMustExist = Source.LODOffset == 0;
+
+	// Find the correct LOD and Section indices when using automatic LODs 
+	int32 LODIndex = INDEX_NONE;
+	int32 SectionIndex = INDEX_NONE;
+	GetLODAndSectionForAutomaticLODs(Context, Source, *SkeletalMesh, LODIndex, SectionIndex);
+
+	if (!ImportedModel->LODModels.IsValidIndex(LODIndex))
 	{
-		if (!Source.bMeshMustExist)
+		if (!bMeshMustExist)
 		{
 			return MakeShared<UE::Mutable::Private::FMesh>(); // Return empty mesh to preserve the layouts
 		}
@@ -897,7 +891,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 				const FString Msg = FString::Printf(
 					TEXT("The SkeletalMesh [%s] doesn't have the expected number of LODs [need %d, has %d]. Changed after reimporting?"),
 					*MeshName,
-					Source.LODIndex + 1,
+					LODIndex + 1,
 					ImportedModel->LODModels.Num());
 				Context.Log(FText::FromString(Msg), Source.MessageContext);
 			}
@@ -905,10 +899,11 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 		}
 	}
 
-	const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[Source.LODIndex];
-	if (!LODModel.Sections.IsValidIndex(Source.SectionIndex))
+
+	const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
+	if (!LODModel.Sections.IsValidIndex(SectionIndex))
 	{
-		if (!Source.bMeshMustExist)
+		if (!bMeshMustExist)
 		{
 			return MakeShared<UE::Mutable::Private::FMesh>(); // Return empty mesh to preserve the layouts
 		}
@@ -919,9 +914,9 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 				const FString Msg = FString::Printf(
 					TEXT("The SkeletalMesh [%s] doesn't have the expected structure. Maybe the number of LODs [need %d, has %d] or Materials [need %d, has %d] has changed after reimporting?"),
 					*SkeletalMesh->GetName(),
-					Source.LODIndex + 1,
+					LODIndex + 1,
 					ImportedModel->LODModels.Num(),
-					Source.SectionIndex + 1,
+					SectionIndex + 1,
 					LODModel.Sections.Num());
 				Context.Log(FText::FromString(Msg), Source.MessageContext);
 			}
@@ -929,16 +924,47 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 		}
 	}
 
-	const FSkelMeshSection& MeshSection = LODModel.Sections[Source.SectionIndex];
+	const FSkelMeshSection& MeshSection = LODModel.Sections[SectionIndex];
 
 	// Get the mesh generation flags to use
 	const EMutableMeshConversionFlags CurrentFlags = Source.Flags;
 	const bool bIgnoreSkinning = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnoreSkinning);
 	const bool bIgnorePhysics = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnorePhysics);
 	const bool bIgnoreMorphs = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnoreMorphs);
+	const bool bIgnoreAUD = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnoreAUD);
 	const bool bDoNotCreateMeshMetadata = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::DoNotCreateMeshMetadata);
 
 	TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = MakeShared<UE::Mutable::Private::FMesh>();
+
+	if (UCustomizableObjectSystem::GetInstance()->IsMutableAnimInfoDebuggingEnabled())
+	{
+		FString MeshTag = FString("__MeshPath:") + Source.Mesh->GetPathName();;
+		AddTagToMutableMeshUnique(*MutableMesh, MeshTag);
+	}
+
+	if (!bIgnoreAUD && Context.Object->GetPrivate()->IsAssetUserDataMergeEnabled())
+	{
+		if (const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray())
+		{
+			for (UAssetUserData* AssetUserData : *AssetUserDataArray)
+			{
+				if (!AssetUserData)
+				{
+					continue;
+				}
+
+				const int32 ResourceIndex = Context.AddStreamedResource(*AssetUserData);
+				if (ResourceIndex >= 0)
+				{
+					FCustomizableObjectStreameableResourceId ResourceId;
+					ResourceId.Id = (uint32)ResourceIndex;
+					ResourceId.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::AssetUserData);
+
+					MutableMesh->AddStreamedResource(BitCast<uint64>(ResourceId));
+				}
+			}
+		}
+	}
 
 	bool bBoneMapModified = false;
 	TArray<FBoneIndexType> BoneMap;
@@ -1024,7 +1050,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 
 		// Remove bones and build an array to remap indices of the BoneMap
 		TArray<FBoneIndexType> RemappedBones;
-		BuildRemappedBonesArray(*MutComponentInfo, SkeletalMesh, Source.LODIndex, SourceRequiredBones, RemappedBones);
+		BuildRemappedBonesArray(*MutComponentInfo, SkeletalMesh, LODIndex, SourceRequiredBones, RemappedBones);
 
 		// Build RequiredBones array
 		TArray<FBoneIndexType> RequiredBones;
@@ -1111,6 +1137,28 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 		}
 
 		MutableMesh->SetBoneMap(MutableBoneMap);
+	}
+
+	if (!bIgnoreSkinning)
+	{
+		for (int32 SocketIndex = 0; SocketIndex < SkeletalMesh->NumSockets(); ++SocketIndex)
+		{
+			USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(SocketIndex);
+
+			FMutableRefSocket MutableSocket;
+			MutableSocket.SocketName = Socket->SocketName;
+			MutableSocket.BoneName = Socket->BoneName;
+			MutableSocket.RelativeLocation = Socket->RelativeLocation;
+			MutableSocket.RelativeRotation = Socket->RelativeRotation;
+			MutableSocket.RelativeScale = Socket->RelativeScale;
+			MutableSocket.bForceAlwaysAnimated = Socket->bForceAlwaysAnimated;
+			MutableSocket.Priority = Source.SocketPriority;
+
+			int32 SocketArrayIndex = Context.SocketArray.AddUnique(MutableSocket);
+			FString SocketTag = FString::Printf(TEXT("__Socket:%d"), SocketArrayIndex); // TODO PERE: Convert to StreamedResource and remove string
+
+			AddTagToMutableMeshUnique(*MutableMesh, SocketTag);
+		}
 	}
 
 	// Vertices
@@ -1341,16 +1389,16 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 	if (!bIgnoreMorphs && !MorphName.IsEmpty())
 	{
 		UMorphTarget* MorphTarget = SkeletalMesh->FindMorphTarget(*MorphName);
-		if (MorphTarget && MorphTarget->GetMorphLODModels().IsValidIndex(Source.LODIndex))
+		if (MorphTarget && MorphTarget->GetMorphLODModels().IsValidIndex(LODIndex))
 		{
 			// Make a copy of the original vertex data since we will modify it.
 			MorphedVertexData = MakeUnique<FSoftSkinVertex[]>(VertexCount);
 			FMemory::Memcpy(MorphedVertexData.Get(), SourceVertexData, VertexCount*sizeof(FSoftSkinVertex));
 
 			// Bake the morph in the copy of the source vertex data
-			int32 MaterialVertexStart = SkeletalMesh->GetImportedModel()->LODModels[Source.LODIndex].Sections[Source.SectionIndex].GetVertexBufferIndex();
+			int32 MaterialVertexStart = SkeletalMesh->GetImportedModel()->LODModels[LODIndex].Sections[SectionIndex].GetVertexBufferIndex();
 
-			const FMorphTargetLODModel& MorphLODModel = MorphTarget->GetMorphLODModels()[Source.LODIndex];
+			const FMorphTargetLODModel& MorphLODModel = MorphTarget->GetMorphLODModels()[LODIndex];
 			for (const FMorphTargetDelta& MorphDelta : MorphLODModel.Vertices)
 			{
 				const int32 VertexIndex = MorphDelta.SourceIdx - MaterialVertexStart;
@@ -1604,15 +1652,15 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 
 					const TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
 
-					if (Source.LODIndex >= MorphLODModels.Num() || !MorphLODModels[Source.LODIndex].SectionIndices.Contains(Source.SectionIndex))
+					if (LODIndex >= MorphLODModels.Num() || !MorphLODModels[LODIndex].SectionIndices.Contains(SectionIndex))
 					{
 						continue;
 					}
 
 					// The vertices should be sorted by SourceIdx
-					check(MorphLODModels[Source.LODIndex].Vertices.Num() < 2 || MorphLODModels[Source.LODIndex].Vertices[0].SourceIdx < MorphLODModels[Source.LODIndex].Vertices.Last().SourceIdx);
+					check(MorphLODModels[LODIndex].Vertices.Num() < 2 || MorphLODModels[LODIndex].Vertices[0].SourceIdx < MorphLODModels[LODIndex].Vertices.Last().SourceIdx);
 
-					const int32 VertexFoundIndex = Algo::BinarySearchBy(MorphLODModels[Source.LODIndex].Vertices, (uint32)VertexIdx,
+					const int32 VertexFoundIndex = Algo::BinarySearchBy(MorphLODModels[LODIndex].Vertices, (uint32)VertexIdx,
 						[](const FMorphTargetDelta& Element) { return Element.SourceIdx; });
 
 					if (VertexFoundIndex == INDEX_NONE)
@@ -1620,7 +1668,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 						continue;
 					}
 
-					const FMorphTargetDelta& VertexFound = MorphLODModels[Source.LODIndex].Vertices[VertexFoundIndex];
+					const FMorphTargetDelta& VertexFound = MorphLODModels[LODIndex].Vertices[VertexFoundIndex];
 					const FName MorphTargetName = MorphTarget->GetFName();
 
 					int32 MorphTargetNameIndex = NameResolutionMap.Find(MorphTargetName);
@@ -1757,7 +1805,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 
 		Invoke([&](int32& OutClothingAssetIndex, int32& OutPhysicsAssetIndex) -> void
 			{
-				const UClothingAssetBase* ClothingAssetBase = SkeletalMesh->GetSectionClothingAsset(Source.LODIndex, Source.SectionIndex);
+				const UClothingAssetBase* ClothingAssetBase = SkeletalMesh->GetSectionClothingAsset(LODIndex, SectionIndex);
 
 				if (!ClothingAssetBase)
 				{
@@ -1956,7 +2004,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 			const FCustomizableObjectClothingAssetData& ClothingAssetData = Context.ClothingAssetsData[ClothingAssetIndex];
 
 			ClothingMeshData.ClothingAssetIndex = ClothingAssetIndex;
-			ClothingMeshData.ClothingAssetLOD = ClothingAssetData.LodMap[Source.LODIndex];
+			ClothingMeshData.ClothingAssetLOD = ClothingAssetData.LodMap[LODIndex];
 			ClothingMeshData.PhysicsAssetIndex = PhysicsAssetIndex;
 			ClothingMeshData.Data.Reserve(NumClothMappingDataVerts * ClothDataStride);
 
@@ -2476,11 +2524,11 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 	{
 		FMutableGraphMeshGenerationData MeshData;
 
-		if (Context.Options.bSkinWeightProfilesEnabled && Source.LODIndex >= 0)
+		if (Context.Options.bSkinWeightProfilesEnabled && LODIndex >= 0)
 		{
-			if (ImportedModel && ImportedModel->LODModels.IsValidIndex(Source.LODIndex))
+			if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex))
 			{
-				for (const auto& SkinWeightProfile : ImportedModel->LODModels[Source.LODIndex].SkinWeightProfiles)
+				for (const auto& SkinWeightProfile : ImportedModel->LODModels[LODIndex].SkinWeightProfiles)
 				{
 					const int32 ProfileId = static_cast<int32>(Context.GetSkinWeightProfileIdUnique(SkinWeightProfile.Key));
 					MeshData.SkinWeightProfilesSemanticIndices.AddUnique(ProfileId);
@@ -2488,15 +2536,15 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 			}
 		}
 
-		if (ImportedModel->LODModels.IsValidIndex(Source.LODIndex) &&
-			ImportedModel->LODModels[Source.LODIndex].Sections.IsValidIndex(Source.SectionIndex))
+		if (ImportedModel->LODModels.IsValidIndex(LODIndex) &&
+			ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
 		{
 			MeshData.bHasVertexColors = SkeletalMesh->GetHasVertexColors();
-			MeshData.NumTexCoordChannels = ImportedModel->LODModels[Source.LODIndex].NumTexCoords;
+			MeshData.NumTexCoordChannels = ImportedModel->LODModels[LODIndex].NumTexCoords;
 			MeshData.MaxBoneIndexTypeSizeBytes = MutableMesh->BoneMap.Num() > 256 ? 2 : 1;
-			MeshData.MaxNumBonesPerVertex = ImportedModel->LODModels[Source.LODIndex].GetMaxBoneInfluences();
+			MeshData.MaxNumBonesPerVertex = ImportedModel->LODModels[LODIndex].GetMaxBoneInfluences();
 			MeshData.bHasRealTimeMorphs = Context.Options.bRealTimeMorphTargetsEnabled && SkeletalMesh->GetMorphTargets().Num();
-			MeshData.bHasClothing = Context.Options.bClothingEnabled && ImportedModel->LODModels[Source.LODIndex].HasClothData();
+			MeshData.bHasClothing = Context.Options.bClothingEnabled && ImportedModel->LODModels[LODIndex].HasClothData();
 		}
 
 		TSharedPtr<UE::Mutable::Private::FMesh> ForcedFormat = MakeShared<UE::Mutable::Private::FMesh>();
@@ -2528,9 +2576,9 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<
 
 TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(
 	FMutableSourceMeshData& Source,
-	bool bMeshMustExist, int32 LODIndex, int32 SectionIndex,
+	int32 LODIndex, int32 SectionIndex,
 	FMutableGraphGenerationContext& GenerationContext, 
-	const UCustomizableObjectNode* CurrentNode, 
+	const UCustomizableObjectNode* CurrentNode,
 	bool bForceImmediateConversion)
 {
 	MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshToMutable);
@@ -2541,9 +2589,9 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(
 	}
 
 	// Prepare the data that is needed for the core mesh conversion.
-	Source.bMeshMustExist = bMeshMustExist;
-	Source.LODIndex = LODIndex;
-	Source.SectionIndex = SectionIndex;
+	Source.BaseLODIndex= LODIndex;
+	Source.BaseSectionIndex = SectionIndex;
+	Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
 	Source.Flags = GenerationContext.MeshGenerationFlags.Last();
 	Source.MessageContext = CurrentNode;
 	Source.Component = GenerationContext.CurrentMeshComponent;
@@ -2772,26 +2820,19 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertStaticMeshToMutable(const UStatic
 // Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
 // with the exact same Mesh with other tags
 TSharedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSourceMeshData& Source, int32 LODIndexConnected, int32 SectionIndexConnected,
-									  int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, FMutableGraphGenerationContext & GenerationContext, 
-									  const UCustomizableObjectNode* CurrentNode)
+										const FString& UniqueTags, FMutableGraphGenerationContext & GenerationContext, 
+										const UCustomizableObjectNode* CurrentNode,
+										const bool bOnlyConnectedLOD)
 {
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
 
-	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndex, GenerationContext.CurrentLOD, SectionIndex, CurrentFlags, UniqueTags, CurrentNode };
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, SectionIndexConnected, CurrentFlags, UniqueTags, CurrentNode };
 	TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
 	if (MutableMesh)
 	{
 		return MutableMesh;
 	}
-
-	// If we are using automatic LODs and not generating the base LOD (the connected one) is not an error.
-	bool bMeshMustExist =
-		// Are we using automatic LODs?
-		GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
-		||
-		// Are we generating the base LOD?
-		((LODIndex == LODIndexConnected) && (SectionIndex == SectionIndexConnected));
 
 	// At some point we will want all meshes to be references at compile-time. For now, just create the actual pass-through meshes.
 	if (Source.bIsPassthrough)
@@ -2800,7 +2841,8 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSour
 	}
 	else
 	{
-		MutableMesh = ConvertSkeletalMeshToMutable(Source, bMeshMustExist, LODIndex, SectionIndex, GenerationContext, CurrentNode);
+		Source.bOnlyConnectedLOD = bOnlyConnectedLOD;
+		MutableMesh = ConvertSkeletalMeshToMutable(Source, LODIndexConnected, SectionIndexConnected, GenerationContext, CurrentNode);
 	}
 
 	if (MutableMesh)
@@ -2859,11 +2901,8 @@ TSharedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPi
 		return nullptr;
 	}
 
-	int32 LODIndexConnected = -1; // LOD which the pin is connected to
-	int32 SectionIndexConnected = -1;
-
-	int32 LODIndex = -1; // Initialization required to remove uninitialized warning.
-	int32 SectionIndex = -1;
+	int32 BaseLODIndex = -1; // LOD which the pin is connected to
+	int32 BaseSectionIndex = -1;
 
 	USkeletalMesh* SkeletalMesh = nullptr;
 	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(BaseSourcePin->GetOwningNode());
@@ -2875,7 +2914,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPi
 
 	else if (const ICustomizableObjectNodeMeshInterface* TypedNodeSkeletalMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
 	{
-		TypedNodeSkeletalMesh->GetPinSection(*BaseSourcePin, LODIndexConnected, SectionIndexConnected);
+		TypedNodeSkeletalMesh->GetPinSection(*BaseSourcePin, BaseLODIndex, BaseSectionIndex);
 		SkeletalMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(TypedNodeSkeletalMesh->GetMesh()));
 	}
 	
@@ -2885,7 +2924,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPi
 
 		if (DataTable)
 		{
-			TypedNodeTable->GetPinLODAndSection(BaseSourcePin, LODIndexConnected, SectionIndexConnected);
+			TypedNodeTable->GetPinLODAndSection(BaseSourcePin, BaseLODIndex, BaseSectionIndex);
 			SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(TypedNodeTable->GetSkeletalMeshAt(BaseSourcePin, DataTable, RowName)));
 		}
 	}
@@ -2899,12 +2938,10 @@ TSharedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPi
 
 	if (SkeletalMesh)
 	{
-		GetLODAndSectionForAutomaticLODs(GenerationContext, *Node, *SkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
 		// Get the base mesh
 		FMutableSourceMeshData Source;
 		Source.Mesh = SkeletalMesh;
-		TSharedPtr<UE::Mutable::Private::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(Source, LODIndexConnected, SectionIndexConnected,
-			LODIndex, SectionIndex, FString(), GenerationContext, Node);
+		TSharedPtr<UE::Mutable::Private::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, FString(), GenerationContext, Node, bOnlyConnectedLOD);
 
 		if (BaseSourceMesh)
 		{
@@ -3726,186 +3763,116 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 	
 	if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeSkel = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
 	{
+		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceMesh_SkeletalMesh);
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> MeshNode = new UE::Mutable::Private::NodeMeshConstant();
 		Result = MeshNode;
 
-		if (TypedNodeSkel->SkeletalMesh.IsNull())
+		if (!TypedNodeSkel->SkeletalMesh.IsNull())
 		{
-			GenerationContext.Log(LOCTEXT("MissingSkeletalMesh", "No Skeletal Mesh set in the SkeletalMesh node."), Node);
-		}
-		else
-		{
-			// TODO: Avoid loading the mesh here.
-			USkeletalMesh* SkeletalMesh = GenerationContext.LoadObject(TypedNodeSkel->SkeletalMesh);
+			int32 BaseLODIndex = -1; // LOD which the pin is connected to
+			int32 BaseSectionIndex = -1;
+			TypedNodeSkel->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
 
-			if (SkeletalMesh)
+			// First process the mesh tags that are going to make the mesh unique and affect whether it's repeated in 
+			// the mesh cache or not
+			FString MeshUniqueTags;
+			FString AnimBPAssetTag;
+
+			if (!TypedNodeSkel->AnimInstance.IsNull())
 			{
-				int32 LODIndexConnected = -1; // LOD which the pin is connected to
-				int32 SectionIndexConnected = -1;
+				FName SlotIndex = TypedNodeSkel->AnimBlueprintSlotName;
+				const int32 AnimInstanceIndex = GenerationContext.AnimBPAssets.AddUnique(TypedNodeSkel->AnimInstance);
 
-				int32 LODIndex = -1;
-				int32 SectionIndex = -1;
+				AnimBPAssetTag = GenerateAnimationInstanceTag(AnimInstanceIndex, SlotIndex);
+				MeshUniqueTags += AnimBPAssetTag;
+			}
 
-				{
-					TypedNodeSkel->GetPinSection(*Pin, LODIndexConnected, SectionIndexConnected);
-				}
+			TArray<FString> ArrayAnimBPTags;
 
+			for (const FGameplayTag& GamePlayTag : TypedNodeSkel->AnimationGameplayTags)
+			{
+				const FString AnimBPTag = GenerateGameplayTag(GamePlayTag.ToString());
+				ArrayAnimBPTags.Add(AnimBPTag);
+				MeshUniqueTags += AnimBPTag;
+			}
 
-				GetLODAndSectionForAutomaticLODs(GenerationContext, *Node, *SkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
+			FMutableSourceMeshData Source = BaseMeshData;
+			Source.Mesh = TypedNodeSkel->SkeletalMesh;
+			Source.AnimInstance = TypedNodeSkel->AnimInstance;
+			TSharedPtr<UE::Mutable::Private::FMesh > MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, MeshUniqueTags, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
 
-				// First process the mesh tags that are going to make the mesh unique and affect whether it's repeated in 
-				// the mesh cache or not
-				FString MeshUniqueTags;
-				FString AnimBPAssetTag;
+			if (MutableMesh)
+			{
+				MeshNode->Value = MutableMesh;
 
 				if (!TypedNodeSkel->AnimInstance.IsNull())
 				{
-					FName SlotIndex = TypedNodeSkel->AnimBlueprintSlotName;
-					const int32 AnimInstanceIndex = GenerationContext.AnimBPAssets.AddUnique(TypedNodeSkel->AnimInstance);
-
-					AnimBPAssetTag = GenerateAnimationInstanceTag(AnimInstanceIndex, SlotIndex);
-					MeshUniqueTags += AnimBPAssetTag;
+					AddTagToMutableMeshUnique(*MutableMesh, AnimBPAssetTag);
 				}
 
-				TArray<FString> ArrayAnimBPTags;
-
-				for (const FGameplayTag& GamePlayTag : TypedNodeSkel->AnimationGameplayTags)
+				for (const FString& GamePlayTag : ArrayAnimBPTags)
 				{
-					const FString AnimBPTag = GenerateGameplayTag(GamePlayTag.ToString());
-					ArrayAnimBPTags.Add(AnimBPTag);
-					MeshUniqueTags += AnimBPTag;
-				}
-
-				TArray<FCustomizableObjectStreameableResourceId> StreamedResources;
-
-				if (GenerationContext.CompilationContext->Object->GetPrivate()->IsAssetUserDataMergeEnabled())
-				{
-					const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray();
-
-					if (AssetUserDataArray)
-					{
-						for (UAssetUserData* AssetUserData : *AssetUserDataArray)
-						{
-							if (!AssetUserData)
-							{
-								continue;
-							}
-
-							const int32 ResourceIndex = GenerationContext.AddStreamedResource(*AssetUserData);
-							if (ResourceIndex >= 0)
-							{
-								FCustomizableObjectStreameableResourceId ResourceId;
-								ResourceId.Id = (uint32)ResourceIndex;
-								ResourceId.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::AssetUserData);
-
-								StreamedResources.Add(ResourceId);
-							}
-
-							MeshUniqueTags += AssetUserData->GetPathName();
-						}
-					}
-				}
-
-				FMutableSourceMeshData Source = BaseMeshData;
-				Source.Mesh = SkeletalMesh;
-				Source.AnimInstance = TypedNodeSkel->AnimInstance;
-
-				TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, LODIndexConnected, SectionIndexConnected,
-					LODIndex, SectionIndex, MeshUniqueTags, GenerationContext, TypedNodeSkel);
-				if (MutableMesh)
-				{
-					MeshNode->Value = MutableMesh;
-
-					if (!TypedNodeSkel->AnimInstance.IsNull())
-					{
-						AddTagToMutableMeshUnique(*MutableMesh, AnimBPAssetTag);
-					}
-
-					for (const FString& GamePlayTag : ArrayAnimBPTags)
-					{
-						AddTagToMutableMeshUnique(*MutableMesh, GamePlayTag);
-					}
-
-					for (FCustomizableObjectStreameableResourceId ResourceId : StreamedResources)
-					{
-						MutableMesh->AddStreamedResource(BitCast<uint64>(ResourceId));
-					}
-
-					AddSocketTagsToMesh(SkeletalMesh, MutableMesh, GenerationContext);
-
-					if (UCustomizableObjectSystem::GetInstance()->IsMutableAnimInfoDebuggingEnabled())
-					{
-						FString MeshPath;
-						SkeletalMesh->GetOuter()->GetPathName(nullptr, MeshPath);
-						FString MeshTag = FString("__MeshPath:") + MeshPath;
-						AddTagToMutableMeshUnique(*MutableMesh, MeshTag);
-					}
-				}
-
-				// Layouts
-				{
-					// When using Automatic From Mesh all LODs share the same base layout, hence we use LODIndexConnected (as the base layout) instead of the LODIndex.
-					const int32 LODIndexLayout = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh ?
-						LODIndexConnected :
-						LODIndex;
-					const int32 SectionIndexLayout = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh ?
-						SectionIndexConnected :
-						SectionIndex;
-
-
-					const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
-
-					const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeSkel->GetLayouts(*Pin);
-					const int32 NumLayouts = Layouts.Num();
-
-					MeshNode->Layouts.SetNum(NumLayouts);
-
-					for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
-					{
-						if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
-							LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
-						{
-							MeshNode->Layouts[LayoutIndex] = CreateDefaultLayout();
-
-							if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
-							{
-								// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
-								MeshNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
-								MeshNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
-							}
-
-							// Ignore layout
-							continue;
-						}
-
-						const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(LayoutIndex) ? Layouts[LayoutIndex] : nullptr;
-						if (ensure(Layout))
-						{
-							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial); // TODO PERE: Figure out
-							LayoutNode->SetMessageContext(Node);
-
-							MeshNode->Layouts[LayoutIndex] = LayoutNode;
-						}
-					}
-				}
-
-
-				const FString MeshName = TypedNodeSkel->SkeletalMesh.GetLongPackageName().ToLower();
-				MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
-				MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
-
-				// Applying Mesh Morph Nodes
-				if (GenerationContext.MeshMorphStack.Num())
-				{
-					MorphResult = GenerateMorphMesh(Pin, GenerationContext.MeshMorphStack, 0, Result, GenerationContext, bOnlyConnectedLOD);
+					AddTagToMutableMeshUnique(*MutableMesh, GamePlayTag);
 				}
 			}
-			else
+
+			// Layouts
+			// 
+			// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
+			const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
+				|| GenerationContext.CurrentLOD == GenerationContext.FromLOD;
+
+			if(bGenerateLayouts)
 			{
-				FText Path = TypedNodeSkel->SkeletalMesh.GetLongPackageFName().IsNone() ? FText::FromString("Unknown") : FText::FromName(TypedNodeSkel->SkeletalMesh.GetLongPackageFName());
-				FText Msg = FText::Format(LOCTEXT("SkeletalMeshNotLoaded", "Failed to load the skeletal mesh set in the node.[Asset path: {0}]"), Path);
-				GenerationContext.Log(Msg, Node);
+				const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
+
+				const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeSkel->GetLayouts(*Pin);
+				const int32 NumLayouts = Layouts.Num();
+
+				MeshNode->Layouts.SetNum(NumLayouts);
+
+				for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
+				{
+					if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
+						LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
+					{
+						MeshNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+
+						if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
+						{
+							// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
+							MeshNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+							MeshNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
+						}
+
+						// Ignore layout
+						continue;
+					}
+
+					const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(LayoutIndex) ? Layouts[LayoutIndex] : nullptr;
+					if (ensure(Layout))
+					{
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(Layout, bLinkedToExtendMaterial); // TODO PERE: Figure out
+						LayoutNode->SetMessageContext(Node);
+
+						MeshNode->Layouts[LayoutIndex] = LayoutNode;
+					}
+				}
 			}
+
+			const FString MeshName = TypedNodeSkel->SkeletalMesh.GetLongPackageName().ToLower();
+			MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
+			MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
+
+			// Applying Mesh Morph Nodes
+			if (GenerationContext.MeshMorphStack.Num())
+			{
+				MorphResult = GenerateMorphMesh(Pin, GenerationContext.MeshMorphStack, 0, Result, GenerationContext, bOnlyConnectedLOD);
+			}
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("NodeSkeletalMeshEmpty", "Node SkeletalMesh without a mesh assigned."), Node);
 		}
 	}
 
@@ -3971,7 +3938,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				
 				if (Layout)
 				{
-					LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, false);
+					LayoutNode = CreateMutableLayoutNode(Layout, false);
 				}
 				else
 				{
@@ -3995,6 +3962,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (UCustomizableObjectNodeMeshMorph* TypedNodeMorph = Cast<UCustomizableObjectNodeMeshMorph>(Node))
 	{
+		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceMesh_MeshMorph);
+
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMorph->MeshPin()))
 		{
 			FString MorphTargetName = TypedNodeMorph->MorphTargetName;
@@ -4035,6 +4004,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeMeshMorphStackApplication* TypedNodeMeshMorphStackApp = Cast< UCustomizableObjectNodeMeshMorphStackApplication >(Node))
 	{
+		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceMesh_MeshMorphStack);
+
 		Result = nullptr;
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetStackPin()))
@@ -4171,6 +4142,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeMeshReshape* TypedNodeReshape = Cast<const UCustomizableObjectNodeMeshReshape>(Node))
 	{
+		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceMesh_Reshape);
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshReshape> MeshNode = new UE::Mutable::Private::NodeMeshReshape();
 		Result = MeshNode;
 
@@ -4294,7 +4266,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		const EMutableMeshConversionFlags ShapeFlags = 
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
-			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreTexCoords |
+				EMutableMeshConversionFlags::IgnoreAUD |
+				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 
 		GenerationContext.MeshGenerationFlags.Push( ShapeFlags );
 			
@@ -4383,6 +4357,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(Node))
 	{
+		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceMesh_NodeTable);
+
 		TObjectPtr<UDataTable> Table = UE::Mutable::Private::LoadObject(TypedNodeTable->Table);
 		TObjectPtr<UScriptStruct> Structure = UE::Mutable::Private::LoadObject(TypedNodeTable->Structure);
 		const FString TableName = Table ? GetNameSafe(Table).ToLower() : GetNameSafe(Structure).ToLower();
@@ -4432,10 +4408,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				{
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshTable> MeshTableNode = new UE::Mutable::Private::NodeMeshTable();
 					
-					int32 LODIndexConnected = -1; // LOD which the pin is connected to
-					int32 SectionIndexConnected = -1;
-					int32 LODIndex = 0;
-					int32 SectionIndex = 0;
+					int32 BaseLODIndex = INDEX_NONE; // LOD which the pin is connected to
+					int32 BaseSectionIndex = INDEX_NONE;
 
 					// Getting the mutable table mesh column name
 					FString MutableColumnName = ColumnName;
@@ -4443,23 +4417,38 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 					if (Pin->PinType.PinCategory == Schema->PC_Mesh)
 					{
 						// LOD and sections are relevant for Skeletal and Static meshes but not for Pose Assets
-						TypedNodeTable->GetPinLODAndSection(Pin, LODIndexConnected, SectionIndexConnected);
+						TypedNodeTable->GetPinLODAndSection(Pin, BaseLODIndex, BaseSectionIndex);
 
 						if (DefaultSkeletalMesh)
 						{
-							GetLODAndSectionForAutomaticLODs(GenerationContext, *Node, *DefaultSkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
+							int32 LODIndex = 0;
+							int32 SectionIndex = 0;
+
+							FMutableSourceMeshData Source;
+							Source.BaseLODIndex = BaseLODIndex;
+							Source.BaseSectionIndex = BaseSectionIndex;
+							Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
+							Source.MessageContext = Node;
+							Source.bOnlyConnectedLOD = bOnlyConnectedLOD;
+							GetLODAndSectionForAutomaticLODs(*GenerationContext.CompilationContext, Source, *DefaultSkeletalMesh, LODIndex, SectionIndex);
+
 							MutableColumnName = TypedNodeTable->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
 						}
 						else
 						{
-							MutableColumnName = TypedNodeTable->GenerateStaticMeshMutableColumName(ColumnName, SectionIndexConnected);
+							MutableColumnName = TypedNodeTable->GenerateStaticMeshMutableColumName(ColumnName, BaseSectionIndex);
 						}
 					}
 					
 					// Generating a new FMesh column if not exists
 					if (GeneratedTable->FindColumn(MutableColumnName) == INDEX_NONE)
 					{
-						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, BaseMeshData, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD, GenerationContext);
+						FMutableSourceMeshData Source = BaseMeshData;
+						Source.BaseLODIndex = BaseLODIndex;
+						Source.BaseSectionIndex = BaseSectionIndex;
+						Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
+						Source.bOnlyConnectedLOD = bOnlyConnectedLOD; // True?
+						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, Source, GenerationContext);
 
 						if (!bSuccess)
 						{
@@ -4485,34 +4474,44 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 						{
 							const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
-							TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
-							const int32 NumLayouts = Layouts.Num();
+							// Layouts
+							// 
+							// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
+							const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
+								|| GenerationContext.CurrentLOD == GenerationContext.FromLOD;
 
-							// Generating node Layouts
-							MeshTableNode->Layouts.SetNum(NumLayouts);
-							for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
+							if (true || bGenerateLayouts)
 							{
-								if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
-									LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
+
+								TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
+								const int32 NumLayouts = Layouts.Num();
+
+								// Generating node Layouts
+								MeshTableNode->Layouts.SetNum(NumLayouts);
+								for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
 								{
-									MeshTableNode->Layouts[LayoutIndex] = CreateDefaultLayout();
-							
-									// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
-									if (Layouts[LayoutIndex])
+									if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
+										LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
 									{
-										MeshTableNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
-										MeshTableNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
+										MeshTableNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+
+										// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
+										if (Layouts[LayoutIndex])
+										{
+											MeshTableNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+											MeshTableNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
+										}
+
+										// Ignore layouts
+										continue;
 									}
-							
-									// Ignore layouts
-									continue;
+
+									// In tables, mimic the legacy behaviour and ignore all layout warnings beyond LOD 0.
+									bool bIgnoreLayoutWarnings = true;
+									UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(Layouts[LayoutIndex], bIgnoreLayoutWarnings);
+
+									MeshTableNode->Layouts[LayoutIndex] = LayoutNode;
 								}
-							
-								// In tables, mimic the legacy behaviour and ignore all layout warnings beyond LOD 0.
-								bool bIgnoreLayoutWarnings = true;
-								UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layouts[LayoutIndex], bIgnoreLayoutWarnings);
-							
-								MeshTableNode->Layouts[LayoutIndex] = LayoutNode;
 							}
 
 							// Applying Mesh Morph Nodes
@@ -4548,13 +4547,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			GenerationContext.SkeletalMeshParameterDefaultValues.Add(FName(TypedNodeParam->GetParameterName()), UE::Mutable::Private::LoadObject(TypedNodeParam->DefaultValue));
 		}
 
-		int32 LODIndex = 0;
-		int32 SectionIndex = 0;
-		
+		int32 BaseLODIndex = 0;
+		int32 BaseSectionIndex = 0;
+
 		{
-			TypedNodeParam->GetPinSection(*Pin, LODIndex, SectionIndex);
-			ParameterNode->LODIndex = LODIndex;
-			ParameterNode->SectionIndex = SectionIndex;
+			TypedNodeParam->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
+			ParameterNode->LODIndex = BaseLODIndex;
+			ParameterNode->SectionIndex = BaseSectionIndex;
 			ParameterNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 		}
 		
@@ -4564,10 +4563,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		// Layouts
 		{
-			const int32 LODIndexLayout = LODIndex;
-			const int32 SectionIndexLayout = SectionIndex;
-
-
 			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
 			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeParam->GetLayouts(*Pin);
@@ -4596,7 +4591,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				if (ensure(Layout))
 				{
 					
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(Layout, bLinkedToExtendMaterial);
 					LayoutNode->SetMessageContext(Node);
 
 					ParameterNode->Layouts[LayoutIndex] = LayoutNode;
@@ -4610,13 +4605,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 					EMutableMeshConversionFlags::IgnoreSkinning |
 					EMutableMeshConversionFlags::IgnorePhysics |
 					EMutableMeshConversionFlags::IgnoreMorphs |
+					EMutableMeshConversionFlags::IgnoreAUD |
 					EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 				GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 				// Get the base mesh
 				FMutableSourceMeshData Source;
 				Source.Mesh = LayoutMesh;
-				ParameterNode->ReferenceMesh = ConvertSkeletalMeshToMutable(Source, true, LODIndex, SectionIndex, GenerationContext, Node);
+				ParameterNode->ReferenceMesh = ConvertSkeletalMeshToMutable(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, Node);
 
 				GenerationContext.MeshGenerationFlags.Pop();
 			}

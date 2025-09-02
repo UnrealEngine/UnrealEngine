@@ -137,7 +137,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, this, false);
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(this, false);
 	check(LayoutNode);
 
 	if (PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Overlay)
@@ -164,15 +164,15 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
+				EMutableMeshConversionFlags::IgnoreAUD |
 				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 
-			bool bMeshMustExist = true;
 			bool bForceImmediateConversion = true;
 			FMutableSourceMeshData Source;
 			Source.Mesh = SkeletalMesh;
-			MutableMesh = ConvertSkeletalMeshToMutable(Source, bMeshMustExist, GetLOD(), GetMaterial(), GenerationContext, nullptr, bForceImmediateConversion);
+			MutableMesh = ConvertSkeletalMeshToMutable(Source, GetLOD(), GetMaterial(), GenerationContext, nullptr, bForceImmediateConversion);
 
 			GenerationContext.MeshGenerationFlags.Pop();
 		}

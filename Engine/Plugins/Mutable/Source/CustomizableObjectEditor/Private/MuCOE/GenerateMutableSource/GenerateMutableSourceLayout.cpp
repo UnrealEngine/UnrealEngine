@@ -34,7 +34,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> CreateDefaultLayout(
 }
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectLayout* UnrealLayout, bool bIgnoreLayoutWarnings)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> CreateMutableLayoutNode(const UCustomizableObjectLayout* UnrealLayout, bool bIgnoreLayoutWarnings)
 {
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = new UE::Mutable::Private::NodeLayout;
 
@@ -60,14 +60,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> CreateMutableLayoutN
 	LayoutNode->Blocks.SetNum(UnrealLayout->Blocks.Num());
 	for (int32 BlockIndex = 0; BlockIndex < UnrealLayout->Blocks.Num(); ++BlockIndex)
 	{
-		LayoutNode->Blocks[BlockIndex] = ToMutable(GenerationContext, UnrealLayout->Blocks[BlockIndex]);
+		LayoutNode->Blocks[BlockIndex] = ToMutable(UnrealLayout->Blocks[BlockIndex]);
 	}
 
 	return LayoutNode;
 }
 
 
-UE::Mutable::Private::FSourceLayoutBlock ToMutable(FMutableGraphGenerationContext& GenerationContext, const FCustomizableObjectLayoutBlock& UnrealBlock)
+UE::Mutable::Private::FSourceLayoutBlock ToMutable(const FCustomizableObjectLayoutBlock& UnrealBlock)
 {
 	UE::Mutable::Private::FSourceLayoutBlock MutableBlock;
 

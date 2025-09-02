@@ -78,6 +78,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreTexCoords |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -111,6 +113,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreTexCoords |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -163,6 +167,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreTexCoords |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -209,6 +215,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -382,6 +389,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreTexCoords |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -425,7 +434,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		ClipNode->RequiredTags = TypedNodeRemBlocks->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		check(TypedNodeRemBlocks->Layout->GetMesh().IsNull());
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> SourceLayout = CreateMutableLayoutNode(GenerationContext, TypedNodeRemBlocks->Layout, true);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> SourceLayout = CreateMutableLayoutNode(TypedNodeRemBlocks->Layout, true);
 		ClipNode->ClipLayout = SourceLayout;
 		ClipNode->LayoutIndex = TypedNodeRemBlocks->ParentLayoutIndex;
 	}
@@ -436,6 +445,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -515,6 +525,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreTexCoords |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
@@ -607,6 +619,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
+			EMutableMeshConversionFlags::IgnoreTexCoords |
+			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
