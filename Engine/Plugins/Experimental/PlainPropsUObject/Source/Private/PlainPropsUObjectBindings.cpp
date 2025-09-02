@@ -1919,14 +1919,20 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 				// Todo: Add specific diff entry for missing key.
 				return true;
 			}
+
+			const void* PairA = KeyA;
+			const void* PairB = B.GetData(IdxB, Binding.Layout);
 			FBindId ValueId = Binding.PairRange.SaveId;
 			// Diff the whole Pair to generate the full nested diff path for diffing values
-			if (DiffStructs(/* GetValue */(KeyA), /* GetValue */(B.GetData(IdxB, Binding.Layout)), ValueId, Ctx))
+			if (DiffStructs(PairA, PairB, ValueId, Ctx))
 			{
-				check(!Binding.HasItem(B, A.GetData(IdxA, Binding.Layout)));
+				check(!Binding.HasItem(B, PairA));
 				return true;
 			}
-			check(Binding.HasItem(B, A.GetData(IdxA, Binding.Layout)));
+
+			// Temp comment: Fails for Lyra -loadmaps since FInstancedStruct is unbound,
+			//				 so all instanceed structs are considered equal
+			check(Binding.HasItem(B, PairA));
 		}
 	}
 
@@ -3505,13 +3511,20 @@ static void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
-void DontBind(EPropertyFlags Skip)
+EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
-	GDontBind = Skip;
+	switch (Mode)
+	{
+	case EBindMode::Source:		return CPF_Transient | CPF_Deprecated | CPF_SkipSerialization;
+	case EBindMode::Runtime:	return CPF_Transient | CPF_Deprecated | CPF_SkipSerialization | CPF_EditorOnly;
+	default:					return CPF_None;
+	}
 }
 
-void BindAllTypes()
+void SchemaBindAllTypes(EBindMode Mode)
 {
+	GDontBind = GetPropertiesToSkip(Mode);
+	
 	// Declare all UEnums
 	for (TObjectIterator<UEnum> It; It; ++It)
 	{

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsCommandlets.h"
-#include "PlainPropsEngineModule.h"
+#include "PlainPropsEngineBindings.h"
 #include "PlainPropsRoundtripTest.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -66,20 +66,20 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	FlushAsyncLoading();
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting test...");
 
-	// Parse bind mode
-	EPropertyFlags Skip = CPF_None;
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
+	
+	EBindMode Mode = EBindMode::All;
 	if (Params.Find("-bind=source") != INDEX_NONE)
 	{
-		Skip = CPF_Transient | CPF_Deprecated | CPF_SkipSerialization;
+		Mode = EBindMode::Source;
 	}
 	else if (Params.Find("-bind=runtime") != INDEX_NONE)
 	{
-		Skip = CPF_Transient | CPF_Deprecated | CPF_SkipSerialization | CPF_EditorOnly;
-		// todo: add engine specific custom cook bindings here
+		Mode = EBindMode::Runtime;
 	}
 
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
-	BindAllTypes();
+	SchemaBindAllTypes(Mode);
+	CustomBindEngineTypes(Mode);
 
 	// Parse roundtrip options
 	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS;
