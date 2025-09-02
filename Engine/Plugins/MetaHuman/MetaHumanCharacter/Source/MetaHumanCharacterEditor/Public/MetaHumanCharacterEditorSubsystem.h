@@ -930,7 +930,11 @@ public:
 private:
 
 	/**
-	 * Utility function to apply the skin settings in the character data and update the face material with the makeup settings
+	 * @brief Utility function to apply the makeup settings in the character data and update the face material with the makeup settings
+	 * 
+	 * @param InCharacterData Character Editor Data containing the materials to be updated
+	 * @param InMakeupSettings The makeup settings to apply to the materials
+	 * @param bInWithVTSupport Whether or not load virtual textures for slots that support it
 	 */
 	static void ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings, bool bInWithVTSupport);
 
