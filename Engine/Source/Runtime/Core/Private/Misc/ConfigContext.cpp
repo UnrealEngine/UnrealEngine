@@ -432,7 +432,17 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 		// FPaths::GeneratedConfigDir() will permanently cache the value
 		if (GeneratedConfigDir.IsEmpty())
 		{
-			GeneratedConfigDir = FPaths::GeneratedConfigDir();
+			// Use the engine directory for editor settings
+			if (BaseIniName == TEXT("EditorSettings") ||
+				BaseIniName == TEXT("EditorKeyBindings") ||
+				BaseIniName == TEXT("EditorLayout"))
+			{
+				GeneratedConfigDir = FPaths::EngineEditorSettingsDir();
+			}
+			else
+			{
+				GeneratedConfigDir = FPaths::GeneratedConfigDir();
+			}
 		}
 
 		// calculate where this file will be saved/generated to (or at least the key to look up in the ConfigSystem)
