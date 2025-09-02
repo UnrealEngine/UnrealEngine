@@ -295,6 +295,13 @@ void FBaseAsyncSaveGameSystem::LoadGameAsync(bool bAttemptToUseUI, const TCHAR* 
 	InternalLoadGameAsync(bAttemptToUseUI, Name, PlatformUserId, Data, Callback);
 }
 
+void FBaseAsyncSaveGameSystem::LoadGameIfExistsAsync(bool bAttemptToUseUI, const TCHAR* Name, FPlatformUserId PlatformUserId, FSaveGameAsyncLoadCompleteCallback Callback)
+{
+	// If a platform has a custom async implementation it is not safe to use the generic task pipe. So, fall back to calling the normal async load
+	// Platforms can override this if InternalDoesSaveGameExistAsync always needs to be called before InternalLoadGameAsync
+	LoadGameAsync(bAttemptToUseUI, Name, PlatformUserId, Callback);
+}
+
 void FBaseAsyncSaveGameSystem::DeleteGameAsync(bool bAttemptToUseUI, const TCHAR* Name, FPlatformUserId PlatformUserId, FSaveGameAsyncOpCompleteCallback Callback)
 {
 	InternalDeleteGameAsync(bAttemptToUseUI, Name, PlatformUserId, Callback);
