@@ -963,6 +963,16 @@ class UEdGraphSchema : public UObject
 	 */
 	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const { return FLinearColor::Black; }
 
+	/**
+	 * Gets the draw color of a pin based on the UEdGraphPin.
+	 * Will return GetPinTypeColor by default
+	 *
+	 * @param	InPin The pin to convert into a color.
+	 *
+	 * @return	The color representing the passed in pin
+	 */
+	virtual FLinearColor GetPinColor(const UEdGraphPin* InPin) const { return InPin ? GetPinTypeColor(InPin->PinType) : FLinearColor::Black; }
+
 	virtual FLinearColor GetSecondaryPinTypeColor(const FEdGraphPinType& PinType) const { return FLinearColor::White; };
 
 #if WITH_EDITORONLY_DATA
