@@ -75,6 +75,13 @@ void FIKRigStretchLimbSolver::Initialize(const FIKRigSkeleton& InIKRigSkeleton)
 		PoleVectorParams.Add(T);
 	}
 
+	// cache bone settings bone indices
+	for (FIKRigStretchLimbBoneSettings& BoneSettings : AllBoneSettings)
+	{
+		const int32 BoneIndex = InIKRigSkeleton.GetBoneIndexFromName(BoneSettings.Bone);
+		BoneSettings.CachedChainIndex = BoneIndices.Find(BoneIndex);
+	}
+
 	bIsInitialized = true;
 }
 
@@ -210,6 +217,11 @@ void FIKRigStretchLimbSolver::SquashChainPerpendicular(FIKRigSkeleton& InIKRigSk
 	{
 		return;
 	}
+
+	if (Settings.SquashMode == EStretchLimbSquashMode::None || FMath::IsNearlyZero(Settings.SquashStrength))
+	{
+		return;
+	}
 	
 	// calc pole vector
 	const FVector& ChainStart = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[0]].GetLocation();
@@ -222,7 +234,7 @@ void FIKRigStretchLimbSolver::SquashChainPerpendicular(FIKRigSkeleton& InIKRigSk
 	}
 	const FVector PoleNorm = PoleVector.GetSafeNormal();
 
-	// calc bending directions for each bone (skipping start/end)
+	// calc squash direction for each bone (skipping start/end)
 	TArray<FVector> SquashDirections;
 	SquashDirections.Init(FVector::UpVector, BoneIndices.Num());
 	for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num() - 1 ; ++ChainIndex)
@@ -240,19 +252,43 @@ void FIKRigStretchLimbSolver::SquashChainPerpendicular(FIKRigSkeleton& InIKRigSk
 		SquashDirections[ChainIndex] = BendDirection;
 	}
 
+	// override squash directions from bone settings
+	for (FIKRigStretchLimbBoneSettings BoneSetting : AllBoneSettings)
+	{
+		if (BoneSetting.CachedChainIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FTransform& BoneTransform = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[BoneSetting.CachedChainIndex]];
+		const FVector SquashDirection = BoneTransform.GetRotation().RotateVector(BoneSetting.SquashDirection);
+		SquashDirections[BoneSetting.CachedChainIndex] = SquashDirection;
+	}
+
 	// push bones along squash directions
 	const double SquashRatio = 1.0 - NewPoleVectorLenSq / InitialPoleVectorLenSq;
 	for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num() - 1 ; ++ChainIndex)
 	{
-		auto SmoothTriangleFalloff = [](double InT) -> double
+		auto GetSquashFalloff = [](double InT, EStretchLimbSquashMode InSquashMode) -> double
 		{
-			InT = FMath::Clamp(InT, 0.0f, 1.0f);
-			return 2.0f * FMath::Sqrt(InT * (1.0f - InT)); // 0 at 0, 0 at 1, 1 at 0.5
+			if (InSquashMode == EStretchLimbSquashMode::Uniform)
+			{
+				return 1;
+			}
+				
+			if (InSquashMode == EStretchLimbSquashMode::Bulge)
+			{
+				InT = FMath::Clamp(InT, 0.0f, 1.0f);
+				return 2.0f * FMath::Sqrt(InT * (1.0f - InT)); // 0 at 0, 0 at 1, 1 at 0.5
+			}
+
+			checkNoEntry();
+			return 1.0;
 		};
 
 		const int32 BoneIndex = BoneIndices[ChainIndex];
 		const FVector& BendDirection = SquashDirections[ChainIndex];
-		const double Falloff = SmoothTriangleFalloff(PoleVectorParams[ChainIndex]);
+		const double Falloff = GetSquashFalloff(PoleVectorParams[ChainIndex], Settings.SquashMode);
 		InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].AddToTranslation(Settings.SquashStrength * BendDirection * Falloff * SquashRatio);
 	}
 }
@@ -269,10 +305,10 @@ void FIKRigStretchLimbSolver::StretchChainFinal(FIKRigSkeleton& InIKRigSkeleton,
 	const FVector& ChainEnd = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()].GetLocation();
 	const FVector CurrentPoleVector = ChainEnd - ChainStart;
 	FVector NewPoleVector = GoalLocation - ChainStart;
-	
-	// clamp to max stretch distance
-	if (Settings.MaximumStretchDistance > 0.0)
+
+	if (Settings.MaximumStretchDistance >= 0.f)
 	{
+		// hard clamp
 		NewPoleVector = NewPoleVector.GetClampedToMaxSize(TotalRestLength + Settings.MaximumStretchDistance);
 	}
 	
@@ -520,6 +556,71 @@ void FIKRigStretchLimbSolver::OnGoalMovedToDifferentBone(const FName& InGoalName
 void FIKRigStretchLimbSolver::SetStartBone(const FName& InBoneName)
 {
 	Settings.StartBone = InBoneName;
+}
+
+// BONE SETTINGS
+
+bool FIKRigStretchLimbSolver::UsesCustomBoneSettings() const
+{
+	return true;
+}
+
+void FIKRigStretchLimbSolver::AddSettingsToBone(const FName& InBoneName)
+{
+	if (AllBoneSettings.ContainsByPredicate([&](const FIKRigStretchLimbBoneSettings& Element){return Element.Bone == InBoneName;}))
+	{
+		// bone already has settings
+		return;
+	}
+	
+	AllBoneSettings.Emplace(InBoneName);
+}
+
+void FIKRigStretchLimbSolver::RemoveSettingsOnBone(const FName& InBoneName)
+{
+	AllBoneSettings.RemoveAll([&](const FIKRigStretchLimbBoneSettings& Element)
+	{
+		return Element.Bone == InBoneName;
+	});
+}
+
+FIKRigBoneSettingsBase* FIKRigStretchLimbSolver::GetBoneSettings(const FName& InBoneName)
+{
+	for (FIKRigStretchLimbBoneSettings& BoneSetting : AllBoneSettings)
+	{
+		if (BoneSetting.Bone == InBoneName)
+		{
+			return &BoneSetting;
+		}
+	}
+	
+	return nullptr;
+}
+
+const UScriptStruct* FIKRigStretchLimbSolver::GetBoneSettingsType() const
+{
+	return FIKRigStretchLimbBoneSettings::StaticStruct();
+}
+
+bool FIKRigStretchLimbSolver::HasSettingsOnBone(const FName& InBoneName) const
+{
+	for (const FIKRigStretchLimbBoneSettings& BoneSetting : AllBoneSettings)
+	{
+		if (BoneSetting.Bone == InBoneName)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FIKRigStretchLimbSolver::GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const
+{
+	for (const FIKRigStretchLimbBoneSettings& BoneSetting : AllBoneSettings)
+	{
+		OutBonesWithSettings.Add(BoneSetting.Bone);
+	}
 }
 
 #if WITH_EDITOR
