@@ -222,19 +222,18 @@ FBuildServiceInstance::~FBuildServiceInstance()
 }
 
 void
-FBuildServiceInstance::Connect(FOnConnectionComplete&& OnConnectionComplete)
+FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& OnConnectionComplete)
 {
-	EConnectionState ExpectedConnectionState = EConnectionState::NotStarted;
-	if (!ConnectionState.compare_exchange_weak(ExpectedConnectionState, EConnectionState::ConnectionInProgress))
+	if (ConnectionState.exchange(EConnectionState::ConnectionInProgress, std::memory_order_relaxed) == EConnectionState::ConnectionInProgress)
 	{
 		if (OnConnectionComplete)
 		{
-			OnConnectionComplete(ExpectedConnectionState);
+			OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::UnexpectedState);
 		}
 		return;
 	}
 
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, OnConnectionComplete = MoveTemp(OnConnectionComplete)]()
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, bAllowInteractive, OnConnectionComplete = MoveTemp(OnConnectionComplete)]()
 	{
 		TAnsiStringBuilder<256> ResolvedHost;
 		double ResolvedLatency;
@@ -245,12 +244,13 @@ FBuildServiceInstance::Connect(FOnConnectionComplete&& OnConnectionComplete)
 			EffectiveDomain.Reset();
 			EffectiveDomain.Append(ResolvedHost);
 
-			if (AcquireAccessToken())
+			EDesktopLoginInteractionLevel InteractionLevel = bAllowInteractive ? EDesktopLoginInteractionLevel::Interactive : EDesktopLoginInteractionLevel::None;
+			if (AcquireAccessToken(InteractionLevel))
 			{
 				ConnectionState.store(EConnectionState::ConnectionSucceeded, std::memory_order_relaxed);
 				if (OnConnectionComplete)
 				{
-					OnConnectionComplete(EConnectionState::ConnectionSucceeded);
+					OnConnectionComplete(EConnectionState::ConnectionSucceeded, EConnectionFailureReason::None);
 				}
 			}
 			else
@@ -259,7 +259,7 @@ FBuildServiceInstance::Connect(FOnConnectionComplete&& OnConnectionComplete)
 				ConnectionState.store(EConnectionState::ConnectionFailed, std::memory_order_relaxed);
 				if (OnConnectionComplete)
 				{
-					OnConnectionComplete(EConnectionState::ConnectionFailed);
+					OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::FailedToAcquireAccessToken);
 				}
 			}
 		}
@@ -274,7 +274,7 @@ FBuildServiceInstance::Connect(FOnConnectionComplete&& OnConnectionComplete)
 			ConnectionState.store(EConnectionState::ConnectionFailed, std::memory_order_relaxed);
 			if (OnConnectionComplete)
 			{
-				OnConnectionComplete(EConnectionState::ConnectionFailed);
+				OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::FailedToResolveHost);
 			}
 		}
 
@@ -670,7 +670,7 @@ FBuildServiceInstance::Initialize()
 }
 
 bool
-FBuildServiceInstance::AcquireAccessToken()
+FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel InteractionLevel)
 {
 	if (GetEffectiveDomain().StartsWith("http://localhost"))
 	{
@@ -705,7 +705,7 @@ FBuildServiceInstance::AcquireAccessToken()
 	bool bWasInteractiveLogin = false;
 
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::TryGet();
-	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *WriteToString<64>(EffectiveDomain), FApp::IsUnattended(), GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
+	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *WriteToString<64>(EffectiveDomain), InteractionLevel, GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
 	{
 		if (bWasInteractiveLogin)
 		{
@@ -756,7 +756,7 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 			RefreshAccessTokenHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 				[this](float DeltaTime)
 				{
-					AcquireAccessToken();
+					AcquireAccessToken(EDesktopLoginInteractionLevel::None);
 					return false;
 				}
 			), float(FMath::Min(RefreshDelay - RefreshGracePeriod, MAX_flt)));
