@@ -191,7 +191,7 @@ public:
 	}
 
 	// comparison with nullptr without resolving weak pointer or implicitly constructing a new FActorRepListType(nullptr).
-	friend bool operator==(const FActorRepListType& RepListActor, nullptr_t)
+	friend bool operator==(const FActorRepListType& RepListActor, TYPE_OF_NULLPTR)
 	{
 		if (const FWeakObjectPtr* WeakPtrPtr = RepListActor.ActorUnion.TryGet<FWeakObjectPtr>(); WeakPtrPtr)
 		{
@@ -201,15 +201,15 @@ public:
 		AActor* const* RawActorPtr = RepListActor.ActorUnion.TryGet<AActor*>();
 		return ensure(RawActorPtr) && *RawActorPtr == nullptr;
 	}
-	friend bool operator!=(const FActorRepListType& RepListActor, nullptr_t)
+	friend bool operator!=(const FActorRepListType& RepListActor, TYPE_OF_NULLPTR)
 	{
 		return !(RepListActor == nullptr);
 	}
-	friend bool operator==(nullptr_t, const FActorRepListType& RepListActor)
+	friend bool operator==(TYPE_OF_NULLPTR, const FActorRepListType& RepListActor)
 	{
 		return RepListActor == nullptr;
 	}
-	friend bool operator!=(nullptr_t, const FActorRepListType& RepListActor)
+	friend bool operator!=(TYPE_OF_NULLPTR, const FActorRepListType& RepListActor)
 	{
 		return !(RepListActor == nullptr);
 	}
