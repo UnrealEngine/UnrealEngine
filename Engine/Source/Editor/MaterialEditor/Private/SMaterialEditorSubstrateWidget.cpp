@@ -708,7 +708,16 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 				MaterialDescription += CompilationOutput.SubstrateMaterialDescription;
 
 				// Now generate a visual representation of the material from the topology tree of operators.
-				if (CompilationOutput.RootOperatorIndex >= 0)
+				
+				if (CompilationOutput.bMaterialUsesLegacyGBufferDataPassThrough)
+				{
+					auto TreeError = SNew(SErrorText)
+						.ErrorText(LOCTEXT("NoSubstrateTree", "No Substrate Tree - Pass Through Legacy GBuffer Data"))
+						.BackgroundColor(FSlateColor(EStyleColor::AccentGreen));
+					const TSharedRef<SWidget>& TreeErrorAsShared = TreeError->AsShared();
+					MaterialBox->SetContent(TreeErrorAsShared);
+				}
+				else if (CompilationOutput.RootOperatorIndex >= 0)
 				{
 					MaterialBox->SetContent(FSubstrateWidget::ProcessOperator(CompilationOutput));
 				}

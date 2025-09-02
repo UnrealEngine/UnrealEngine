@@ -1487,6 +1487,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		FMaterialShadingModelField MaterialShadingModels = GetCompiledShadingModels();
 		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateClosureCount = 1;
 		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateUintPerPixel = 0;
+		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.bMaterialUsesLegacyGBufferDataPassThrough = 1;
 		if (MaterialShadingModels.HasOnlyShadingModel(MSM_DefaultLit))
 		{
 			MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SIMPLE;
