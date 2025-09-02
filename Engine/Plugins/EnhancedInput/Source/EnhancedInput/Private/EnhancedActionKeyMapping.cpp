@@ -131,7 +131,9 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 		else
 		{
 			Result = EDataValidationResult::Invalid;
-			Context.AddError(LOCTEXT("NullInputTrigger", "There cannot be a null Input Trigger on a key mapping"));
+			FFormatNamedArguments Args;
+			Args.Add("InputActionName", FText::FromString(GetNameSafe(Action)));
+			Context.AddError(FText::Format(LOCTEXT("NullInputTriggerWithAction", "There cannot be a null Input Trigger on a key mapping for Input Action '{InputActionName}'"), Args));
 		}
 	}
 
@@ -200,7 +202,9 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 		else
 		{
 			Result = EDataValidationResult::Invalid;
-			Context.AddError(LOCTEXT("NullInputModifier", "There cannot be a null Input Modifier on a key mapping"));
+			FFormatNamedArguments Args;
+			Args.Add("InputActionName", FText::FromString(GetNameSafe(Action)));
+			Context.AddError(FText::Format(LOCTEXT("NullInputModifierWithAction", "There cannot be a null Input Modifier on a key mapping for Input Action '{InputActionName}'"), Args));
 		}
 	}
 	return Result;
