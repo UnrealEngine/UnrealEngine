@@ -88,7 +88,7 @@ private:
 
 	uint8 RemoveFlags(EFlags FlagsToRemove)
 	{
-		return Flags.fetch_and(~uint8(FlagsToRemove));
+		return Flags.fetch_and(static_cast<uint8>(~uint8(FlagsToRemove)));
 	}
 
 	uint8 AddOrRemoveFlags(EFlags FlagsToAddOrRemove, bool bValue)
