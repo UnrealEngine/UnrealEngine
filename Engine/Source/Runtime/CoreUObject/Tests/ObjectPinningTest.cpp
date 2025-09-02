@@ -6,6 +6,7 @@
 #include "TestMacros/Assertions.h"
 #include "Tests/Benchmark.h"
 #include "Tasks/Task.h"
+#include "UObject/GCObject.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
