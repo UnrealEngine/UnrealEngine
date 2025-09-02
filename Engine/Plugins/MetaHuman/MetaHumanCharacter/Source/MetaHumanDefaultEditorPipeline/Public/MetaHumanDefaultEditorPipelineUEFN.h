@@ -15,7 +15,7 @@ public:
 
 	UMetaHumanDefaultEditorPipelineUEFN();
 
-	//~Begin UMetaHumanDefaultPipelineLegacy interface
+	//~Begin UMetaHumanDefaultEditorPipelineLegacy interface
 	virtual bool PreBuildCollection(TNotNull<class UMetaHumanCollection*> InCollection, const FString& InCharacterName) override;
 	virtual void UnpackCollectionAssets(
 		TNotNull<UMetaHumanCollection*> InCharacterPalette, 
@@ -24,7 +24,7 @@ public:
 
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
-	//~End UMetaHumanDefaultPipelineLegacy interface
+	//~End UMetaHumanDefaultEditorPipelineLegacy interface
 
 public:
 

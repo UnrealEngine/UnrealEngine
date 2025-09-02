@@ -133,6 +133,7 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 	BuildParams.PipelineOverride = GetSelectedPipeline();
 	BuildParams.PipelineType = PipelineType;
 	BuildParams.PipelineQuality = PipelineQuality;
+	BuildParams.AnimationSystemName = AnimationSystemName;
 
 	if (BuildParams.PipelineType == EMetaHumanDefaultPipelineType::Cinematic)
 	{
@@ -182,6 +183,28 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 TSoftClassPtr<UMetaHumanCollectionPipeline> UMetaHumanCharacterEditorPipelineToolProperties::GetSelectedPipelineClass() const
 {
 	return FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(PipelineType, PipelineQuality);
+}
+
+TArray<FName> UMetaHumanCharacterEditorPipelineToolProperties::GetAnimationSystemOptions() const
+{
+	TArray<FName> Options = { AnimationSystemNameAnimBP };
+
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
+	{
+		TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+		for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
+		{
+			Options += Extender->GetAnimationSystemOptions();
+		}
+	}
+
+	return Options;
+}
+
+bool UMetaHumanCharacterEditorPipelineToolProperties::InitializeAnimationSystemNameVisibility() const
+{
+	return ((PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized) &&
+		(GetAnimationSystemOptions().Num() > 1));
 }
 
 void UMetaHumanCharacterEditorPipelineTool::Setup()

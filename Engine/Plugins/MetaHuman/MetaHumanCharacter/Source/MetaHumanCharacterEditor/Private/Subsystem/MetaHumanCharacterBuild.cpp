@@ -1119,6 +1119,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		UMetaHumanCollectionEditorPipeline::FWriteBlueprintSettings WriteBlueprintSettings;
 		WriteBlueprintSettings.BlueprintPath = Collection->GetUnpackFolder() / BlueprintShortName;
 		WriteBlueprintSettings.QualityLevel = InParams.PipelineQuality;
+		WriteBlueprintSettings.AnimationSystemName = InParams.AnimationSystemName;
 
 		UBlueprint* GeneratedBlueprint = Collection->GetEditorPipeline()->WriteActorBlueprint(WriteBlueprintSettings);
 
@@ -1174,7 +1175,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 									TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
 									for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
 									{
-										RootObjects.Append(Extender->GetRootObjects());
+										RootObjects.Append(Extender->GetRootObjects(InParams));
 									}
 								}
 

@@ -62,6 +62,24 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
+	static inline const FName AnimationSystemNameAnimBP = TEXT("AnimBP");
+
+	/** Target animation system to be used by the assembled MetaHuman. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (DisplayName = "Animation System", GetOptions = GetAnimationSystemOptions, EditCondition = InitializeAnimationSystemNameVisibility, EditConditionHides))
+	FName AnimationSystemName = AnimationSystemNameAnimBP;
+
+	/** Get the list of available animation systems, including ones registered by external plugins. */
+	UFUNCTION()
+	TArray<FName> GetAnimationSystemOptions() const;
+
+	/**
+	 * Controls visibility for the animation system combo box.
+	 * The combo box will be visible if another plugin registers an animation system.
+	 * Animation system selection currently is only possible for Cinematic and Optimized MetaHumans.
+	 */
+	UFUNCTION()
+	bool InitializeAnimationSystemNameVisibility() const;
+	
 	/** Quality setting for the pipeline */
 	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Quality", InvalidEnumValues = "Cinematic", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN"))
 	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::High;
