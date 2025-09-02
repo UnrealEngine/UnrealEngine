@@ -11,6 +11,11 @@
 
 struct FRandomizationState
 {
+	// A ring buffer of recently selected rows (size determined by the size of FRandomizeColumn::RepeatProbabilityMultipliers)
+	// Where each entry is a row index into the ChooserTable, which was recently selected.
+	TArray<int32, TInlineAllocator<4>> RecentlySelectedRows;
+
+	// Index into RecentlySelectedRows marking the one most recently selected entry (the next most recently selected entry is at (LastSelectedRowIndex - 1 + Num) % Num
 	int LastSelectedRow;
 };
 
@@ -26,6 +31,6 @@ USTRUCT()
 struct FChooserParameterRandomizeBase : public FChooserParameterBase
 {
 	GENERATED_BODY()
-	virtual bool GetValue(FChooserEvaluationContext& Context, const FChooserRandomizationContext*& OutResult) const { return false; }
+	virtual bool GetValue(FChooserEvaluationContext& Context, FChooserRandomizationContext*& OutResult) const { return false; }
 	virtual bool IsBound() const { return false; }
 };
