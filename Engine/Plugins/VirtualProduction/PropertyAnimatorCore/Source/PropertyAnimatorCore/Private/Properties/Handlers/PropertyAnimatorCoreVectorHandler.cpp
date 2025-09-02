@@ -63,20 +63,54 @@ bool UPropertyAnimatorCoreVectorHandler::AddValue(const FPropertyAnimatorCoreDat
 	return true;
 }
 
-bool UPropertyAnimatorCoreVectorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+bool UPropertyAnimatorCoreVectorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
 {
 	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
-	const TValueOrError<FVector*, EPropertyBagResult> OriginalValueResult = InOriginalValue.GetValueStruct<FVector>(PropertyHash);
-	const TValueOrError<FVector*, EPropertyBagResult> DeltaValueResult = InOriginalValue.GetValueStruct<FVector>(PropertyHash);
-	if (!OriginalValueResult.HasValue() || !DeltaValueResult.HasValue())
+	const TValueOrError<FVector*, EPropertyBagResult> ValueAResult = InValueA.GetValueStruct<FVector>(PropertyHash);
+	const TValueOrError<FVector*, EPropertyBagResult> ValueBResult = InValueB.GetValueStruct<FVector>(PropertyHash);
+	if (!ValueAResult.HasValue() || !ValueBResult.HasValue())
 	{
 		return false;
 	}
 
-	FVector NewValue = *OriginalValueResult.GetValue() + *DeltaValueResult.GetValue();
-	InPropertyData.SetPropertyValuePtr(&NewValue);
+	const FVector NewValue = *ValueAResult.GetValue() + *ValueBResult.GetValue();
+	const EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
 
-	return true;
+	return Result == EPropertyBagResult::Success;
+}
+
+bool UPropertyAnimatorCoreVectorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyHash);
+	if (!ValueResult.HasValue())
+	{
+		return false;
+	}
+
+	FVector Value;
+	InPropertyData.GetPropertyValuePtr(&Value);
+
+	const FVector NewValue = Value + *ValueResult.GetValue();
+	EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
+}
+
+bool UPropertyAnimatorCoreVectorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FVector*, EPropertyBagResult> ValueAResult = InValueA.GetValueStruct<FVector>(PropertyHash);
+	const TValueOrError<FVector*, EPropertyBagResult> ValueBResult = InValueB.GetValueStruct<FVector>(PropertyHash);
+	if (!ValueAResult.HasValue() || !ValueBResult.HasValue())
+	{
+		return false;
+	}
+
+	const FVector NewValue = *ValueAResult.GetValue() - *ValueBResult.GetValue();
+	EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
 }
 
 bool UPropertyAnimatorCoreVectorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
@@ -95,6 +129,24 @@ bool UPropertyAnimatorCoreVectorHandler::SubtractValue(const FPropertyAnimatorCo
 	InPropertyData.SetPropertyValuePtr(&NewValue);
 
 	return true;
+}
+
+bool UPropertyAnimatorCoreVectorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyHash);
+	if (!ValueResult.HasValue())
+	{
+		return false;
+	}
+
+	FVector Value;
+	InPropertyData.GetPropertyValuePtr(&Value);
+
+	const FVector NewValue = Value - *ValueResult.GetValue();
+	const EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
 }
 
 bool UPropertyAnimatorCoreVectorHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)

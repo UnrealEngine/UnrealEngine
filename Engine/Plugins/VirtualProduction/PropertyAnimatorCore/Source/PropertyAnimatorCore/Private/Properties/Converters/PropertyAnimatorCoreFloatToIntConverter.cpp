@@ -28,6 +28,7 @@ bool UPropertyAnimatorCoreFloatToIntConverter::Convert(const FPropertyBagPropert
 	int32 OutValue;
 	if (TValueConverterTraits<float, int32, FInt32ConverterRule>::Convert(FromValueResult.GetValue(), OutValue, InRule.GetPtr<FInt32ConverterRule>()))
 	{
+		InToBag.AddProperty(InToProperty.Name, EPropertyBagPropertyType::Int32);
 		InToBag.SetValueDouble(InToProperty.Name, OutValue);
 		return true;
 	}

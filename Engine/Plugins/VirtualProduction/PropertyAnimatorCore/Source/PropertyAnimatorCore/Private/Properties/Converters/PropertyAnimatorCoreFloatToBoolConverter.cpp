@@ -27,6 +27,7 @@ bool UPropertyAnimatorCoreFloatToBoolConverter::Convert(const FPropertyBagProper
 	bool bOutValue;
 	if (TValueConverterTraits<float, bool, FBoolConverterRule>::Convert(FromValueResult.GetValue(), bOutValue, InRule.GetPtr<FBoolConverterRule>()))
 	{
+		InToBag.AddProperty(InToProperty.Name, EPropertyBagPropertyType::Bool);
 		InToBag.SetValueBool(InToProperty.Name, bOutValue);
 		return true;
 	}

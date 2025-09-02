@@ -27,6 +27,7 @@ bool UPropertyAnimatorCoreStringToTextConverter::Convert(const FPropertyBagPrope
 	FText OutValue;
 	if (TValueConverterTraits<FString, FText, void>::Convert(FromValueResult.GetValue(), OutValue, nullptr))
 	{
+		InToBag.AddProperty(InToProperty.Name, EPropertyBagPropertyType::Text);
 		InToBag.SetValueText(InToProperty.Name, OutValue);
 		return true;
 	}
