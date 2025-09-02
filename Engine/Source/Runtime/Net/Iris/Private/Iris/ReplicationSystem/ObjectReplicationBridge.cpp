@@ -310,7 +310,7 @@ UE::Net::FNetObjectReference UObjectReplicationBridge::GetOrCreateObjectReferenc
 	return GetObjectReferenceCache()->GetOrCreateObjectReference(Path, Outer);
 }
 
-void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const FDestructionParameters& Parameters)
+void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const UE::Net::FDestructionParameters& Parameters)
 {
 	UE::Net::FNetObjectReference ObjectRef = GetOrCreateObjectReference(ObjectPath, Outer);
 	if (ObjectRef.IsValid())
