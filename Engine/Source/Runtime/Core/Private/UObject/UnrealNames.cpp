@@ -2972,19 +2972,6 @@ static FWideStringViewWithWidth MakeUnconvertedView(const WIDECHAR* Str)
 	return View;
 }
 
-// @pre Str contains only digits and the number is smaller than int64 max
-template<typename CharType>
-static constexpr int64 Atoi64(const CharType* Str, int32 Len)
-{
-    int64 N = 0;
-    for (int32 Idx = 0; Idx < Len; ++Idx)
-    {
-        N = 10 * N + Str[Idx] - '0';
-    }
-
-    return N;
-}
-
 /** Templated implementations of non-templated member functions, helps keep header clean */
 struct FNameHelper
 {
@@ -2996,7 +2983,7 @@ struct FNameHelper
 			return FName();
 		}
 		
-		uint32 InternalNumber = ParseNumber(View.Str, /* may be shortened */ View.Len);
+		uint32 InternalNumber = UE::Core::Private::ParseNumberFromName(View.Str, /* may be shortened */ View.Len);
 		return MakeWithNumber(View, FindType, InternalNumber);
 	}
 
@@ -3126,7 +3113,7 @@ struct FNameHelper
 		// "_[num]" is considered "None" to keep semantics of old FName implementation
 		if (Name.IsNone() & (Str[0] == '_'))
 		{
-			ParseNumber(Str, /* in-out */ Len);
+			UE::Core::Private::ParseNumberFromName(Str, /* in-out */ Len);
 			return Len == 0;
 		}
 
@@ -3142,7 +3129,7 @@ struct FNameHelper
 
 		// Check _[number] suffix first and shorten Len if it matches
 		if (Number != NAME_NO_NUMBER_INTERNAL && 
-			Number != ParseNumber(Str, /* in-out */ Len)) 
+			Number != UE::Core::Private::ParseNumberFromName(Str, /* in-out */ Len)) 
 		{
 			return false;
 		}
@@ -3156,37 +3143,6 @@ struct FNameHelper
 		return Entry->IsWide()
 			? !FPlatformString::Strnicmp(Str, Entry->GetUnterminatedName(Temp.WideName), Len)
 			: !FPlatformString::Strnicmp(Str, Entry->GetUnterminatedName(Temp.AnsiName), Len);
-	}
-
-	template<typename CharType>
-	static uint32 ParseNumber(const CharType* Name, int32& InOutLen)
-	{
-		const int32 Len = InOutLen;
-		int32 Digits = 0;
-		for (const CharType* It = Name + Len - 1; It >= Name && *It >= '0' && *It <= '9'; --It)
-		{
-			++Digits;
-		}
-
-		const CharType* FirstDigit = Name + Len - Digits;
-		static constexpr int32 MaxDigitsInt32 = 10;
-		if (Digits && Digits < Len && *(FirstDigit - 1) == '_' && Digits <= MaxDigitsInt32)
-		{
-			// check for the case where there are multiple digits after the _ and the first one
-			// is a 0 ("Rocket_04"). Can't split this case. (So, we check if the first char
-			// is not 0 or the length of the number is 1 (since ROcket_0 is valid)
-			if (Digits == 1 || *FirstDigit != '0')
-			{
-				int64 Number = Atoi64(Name + Len - Digits, Digits);
-				if (Number < MAX_int32)
-				{
-					InOutLen -= 1 + Digits;
-					return static_cast<uint32>(NAME_EXTERNAL_TO_INTERNAL(Number));
-				}
-			}
-		}
-
-		return NAME_NO_NUMBER_INTERNAL;
 	}
 
 	// Internal helpers for Make* functions
@@ -4305,7 +4261,8 @@ void FName::AutoTest()
 	CheckLazyName("Hej");
 	CheckLazyName("hej");
 	CheckLazyName("HEJ");
-	CheckLazyName(TEXT("Hej"));
+	CheckLazyName(UTF8TEXT("Hej"));
+	CheckLazyName(WIDETEXT("Hej"));
 	CheckLazyName("Hej_0");
 	CheckLazyName("Hej_00");
 	CheckLazyName("Hej_1");
@@ -4319,6 +4276,13 @@ void FName::AutoTest()
 	CheckLazyName("none");
 	CheckLazyName("None_0");
 	CheckLazyName("None_1");
+
+	check(FLazyName("Hej") == FLazyName(UTF8TEXT("Hej")));
+	check(FLazyName("Hej") == FLazyName(WIDETEXT("Hej")));
+	check(FLazyName(UTF8TEXT("Hej")) == FLazyName("Hej"));
+	check(FLazyName(UTF8TEXT("Hej")) == FLazyName(WIDETEXT("Hej")));
+	check(FLazyName(WIDETEXT("Hej")) == FLazyName("Hej"));
+	check(FLazyName(WIDETEXT("Hej")) == FLazyName(UTF8TEXT("Hej")));
 
 	TestNameBatch();
 
@@ -4514,7 +4478,7 @@ FName FLazyName::Resolve() const
 
 	if (Copy.IsName())
 	{
-		FNameEntryId ComparisonId = Copy.GetComparisionId();
+		FNameEntryId ComparisonId = Copy.GetComparisonId();
 		FNameEntryId DisplayId = Copy.GetDisplayId();
 #if UE_FNAME_OUTLINE_NUMBER
 		return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
@@ -4524,12 +4488,26 @@ FName FLazyName::Resolve() const
 	}
 
 	// Resolve to FName but throw away the number part
-	FName FullName = bLiteralIsWide ? FName(Copy.AsWideLiteral()) : FName(Copy.AsAnsiLiteral());
+	FName FullName;
+	switch (LiteralType)
+	{
+	case ELiteralType::AnsiLiteral:
+		FullName = FName(Copy.AnsiLiteral);
+		break;
+	case ELiteralType::Utf8Literal:
+		FullName = FName(Copy.Utf8Literal);
+		break;
+	case ELiteralType::WideLiteral:
+		FullName = FName(Copy.WideLiteral);
+		break;
+	default: checkNoEntry();
+		break;
+	}
 	FNameEntryId ComparisonId = FullName.GetComparisonIndex();
 	FNameEntryId DisplayId = FullName.GetDisplayIndex();
 
 	// Deliberately unsynchronized write of word-sized int, ok if multiple threads resolve same lazy name
-	Either = FLiteralOrName(ComparisonId, DisplayId);
+	Either.PackedName = FLiteralOrName::PackName(ComparisonId, DisplayId);
 
 #if UE_FNAME_OUTLINE_NUMBER
 	return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId}, FNAME_Add, Number);
@@ -4548,40 +4526,59 @@ CORE_API FUtf8String FLazyName::ToUtf8String() const
 	return Resolve().ToUtf8String();
 }
 
-uint32 FLazyName::ParseNumber(const ANSICHAR* Str, int32 Len)
+template <typename CharType>
+uint32 FLazyName::CallParseNumber(const CharType* Literal, int32 Len)
 {
-	return FNameHelper::ParseNumber(Str, Len);
+	return UE::Core::Private::ParseNumberFromName(Literal, Len);
 }
 
-uint32 FLazyName::ParseNumber(const WIDECHAR* Str, int32 Len)
-{
-	return FNameHelper::ParseNumber(Str, Len);
-}
+template CORE_API uint32 FLazyName::CallParseNumber(const ANSICHAR* Literal, int32 Len);
+template CORE_API uint32 FLazyName::CallParseNumber(const UTF8CHAR* Literal, int32 Len);
+template CORE_API uint32 FLazyName::CallParseNumber(const WIDECHAR* Literal, int32 Len);
 
 bool FLazyName::UEOpEquals(const FLazyName& Rhs) const
 {
+	// Copy these because a concurrent Resolve() can modify them during this function.
+	FLiteralOrName LhsEither = Either;
+	FLiteralOrName RhsEither = Rhs.Either;
+
 	// If we have started creating FNames we might as well resolve and cache both lazy names
-	if (Either.IsName() || Rhs.Either.IsName())
+	if (LhsEither.IsName() || RhsEither.IsName())
 	{
 		return Resolve() == Rhs.Resolve();
 	}
 
 	// Literal pointer comparison, can ignore width
-	if (Either.AsAnsiLiteral() == Rhs.Either.AsAnsiLiteral())
+	if (LhsEither.AnsiLiteral == RhsEither.AnsiLiteral)
 	{
 		return true;
 	}
 
-	if (bLiteralIsWide)
+	ELiteralType LhsType = LiteralType;
+	ELiteralType RhsType = Rhs.LiteralType;
+
+	// Always compare with LhsType <= RhsType to simplify the branches below.
+	if (RhsType < LhsType)
 	{
-		return Rhs.bLiteralIsWide ? FPlatformString::Stricmp(Either.AsWideLiteral(), Rhs.Either.AsWideLiteral()) == 0
-								: FPlatformString::Stricmp(Either.AsWideLiteral(), Rhs.Either.AsAnsiLiteral()) == 0;
+		Swap(LhsType, RhsType);
+		Swap(LhsEither, RhsEither);
 	}
-	else
+
+	if (RhsType == ELiteralType::WideLiteral)
 	{
-		return Rhs.bLiteralIsWide ? FPlatformString::Stricmp(Either.AsAnsiLiteral(), Rhs.Either.AsWideLiteral()) == 0
-								: FPlatformString::Stricmp(Either.AsAnsiLiteral(), Rhs.Either.AsAnsiLiteral()) == 0;	
+		switch (LhsType)
+		{
+		case ELiteralType::AnsiLiteral:
+			return FPlatformString::Stricmp(LhsEither.AnsiLiteral, RhsEither.WideLiteral) == 0;
+		case ELiteralType::WideLiteral:
+			return FPlatformString::Stricmp(LhsEither.WideLiteral, RhsEither.WideLiteral) == 0;
+		case ELiteralType::Utf8Literal:
+			return FPlatformString::Stricmp(*WriteToString<FName::StringBufferSize>(LhsEither.Utf8Literal), RhsEither.WideLiteral) == 0;
+		}
 	}
+	return (RhsType == ELiteralType::Utf8Literal) ?
+		FPlatformString::Stricmp(LhsEither.Utf8Literal, RhsEither.Utf8Literal) == 0 :
+		FPlatformString::Stricmp(LhsEither.AnsiLiteral, RhsEither.AnsiLiteral) == 0;
 }
 
 /*-----------------------------------------------------------------------------
