@@ -23,4 +23,10 @@ struct FSceneStateBindingDesc : public FPropertyBindingBindableStructDescriptor
 
 	UPROPERTY()
 	FSceneStateBindingDataHandle DataHandle;
+
+#if WITH_EDITORONLY_DATA
+	/** Section of the bindable struct. Can be used to group bindable structs within the same category menu. */
+	UPROPERTY()
+	FText Section;
+#endif
 };

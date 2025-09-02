@@ -23,9 +23,9 @@ namespace UE::SceneState::Graph
 	 * Gathers the Binding Descs for a State Node
 	 * @param InStateNode the state to find binding descs for
 	 * @param OutBindingDescs the returned binding descs
-	 * @param InBaseCategory the category to append to the binding descs
+	 * @param InCategory the category to append to the binding descs
 	 */
-	void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs, FString InBaseCategory);
+	void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs, FString InCategory);
 
 	/** Creates the Binding Struct Desc for the Variables in the given Blueprint */
 	FSceneStateBindingDesc CreateBindingDesc(const USceneStateBlueprint& InBlueprint);
@@ -46,6 +46,14 @@ namespace UE::SceneState::Graph
 	 * @param OutBindingDescs all the binding descs that can be bound for the target struct
 	 */
 	void GetGlobalBindingDescs(const USceneStateBlueprint& InBlueprint, const FGuid& InTargetStructId, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs);
+
+	/**
+	 * Gathers all the binding descs for functions bound to the given struct id.
+	 * @param InBlueprint the blueprint
+	 * @param InTargetStructId the struct to gather the binding descs for
+	 * @param OutBindingDescs all the binding descs that are bound to the target struct
+	 */
+	void GetFunctionBindingDescs(const USceneStateBlueprint& InBlueprint, const FGuid& InTargetStructId, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs);
 
 	/**
 	 * Finds the state machine graph with id that matches the given struct id.
