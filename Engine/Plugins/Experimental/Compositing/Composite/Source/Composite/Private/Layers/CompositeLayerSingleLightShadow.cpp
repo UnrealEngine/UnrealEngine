@@ -1,0 +1,345 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Layers/CompositeLayerSingleLightShadow.h"
+
+#include "Camera/CameraComponent.h"
+#include "CompositeActor.h"
+#include "CompositeRenderTargetPool.h"
+#include "Passes/CompositePassMaterial.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Passes/CompositeCorePassProxy.h"
+#include "RHI.h"
+
+DECLARE_GPU_STAT_NAMED(FCompositeSingleLightShadow, TEXT("Composite.SingleLayerShadow"));
+
+class FCompositeSingleLightShadowShader : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FCompositeSingleLightShadowShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositeSingleLightShadowShader, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTex)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SceneDepthSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowDepthTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowDepthTextureSampler)
+
+		SHADER_PARAMETER(FVector4f, SceneDepthPositionScaleBias)
+		SHADER_PARAMETER(FMatrix44f, SceneDepthScreenToWorld)
+		SHADER_PARAMETER(FMatrix44f, ShadowMatrix)
+		SHADER_PARAMETER(FVector4f, ShadowBufferSize)
+		SHADER_PARAMETER(FVector4f, ShadowInvDeviceZToWorldZ)
+		SHADER_PARAMETER(FVector4f, ShadowStrengthBias)
+		SHADER_PARAMETER(uint32, bIsPerspectiveProjection)
+
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FCompositeSingleLightShadowShader, "/Plugin/Composite/Private/CompositeSingleLightShadow.usf", "MainPS", SF_Pixel);
+
+
+namespace UE
+{
+	namespace CompositeCore
+	{
+		/**
+		* Utility function to create the inverse depth projection transform to be used by the shader system.
+		* Copied from SceneView.cpp.
+		*/
+		FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix)
+		{
+			float DepthMul = (float)ProjMatrix.M[2][2];
+			float DepthAdd = (float)ProjMatrix.M[3][2];
+
+			if (DepthAdd == 0.f)
+			{
+				// Avoid dividing by 0 in this case
+				DepthAdd = 0.00000001f;
+			}
+
+			bool bIsPerspectiveProjection = ProjMatrix.M[3][3] < 1.0f;
+			if (bIsPerspectiveProjection)
+			{
+				float SubtractValue = DepthMul / DepthAdd;
+
+				// Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer.
+				// This fixes fog not being applied to the black background in the editor.
+				SubtractValue -= 0.00000001f;
+
+				return FVector4f( 0.0f, 0.0f, 1.0f / DepthAdd, SubtractValue );
+			}
+			else
+			{
+				return FVector4f((float)(1.0f / ProjMatrix.M[2][2]), (float)(-ProjMatrix.M[3][2] / ProjMatrix.M[2][2] + 1.0f), 0.0f, 1.0f);
+			}
+		}
+
+		class FCompositeSingleLightShadowProxy : public FCompositeCorePassProxy
+		{
+		public:
+			using FCompositeCorePassProxy::FCompositeCorePassProxy;
+
+			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
+			{
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeSingleLightShadow, "Composite.SingleLayerShadow");
+				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeSingleLightShadow);
+
+				check(ValidateInputs(Inputs));
+
+				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
+				const FScreenPassTexture& SceneDepth = Inputs[0].Texture;
+				const FScreenPassTexture& ShadowMap = Inputs[1].Texture;
+				FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+
+				if (!Output.IsValid())
+				{
+					FRDGTextureDesc Desc = SceneDepth.Texture->Desc;
+					Desc.Format = FSceneTexturesConfig::Get().ColorFormat;
+					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, TEXT("CompositeSingleLayerShadow"));
+				}
+
+				// Calculate scene depth position scale bias
+				const FIntPoint Resolution = FIntPoint(SceneDepth.ViewRect.Size().X, SceneDepth.ViewRect.Size().Y);
+				FVector4f SceneDepthPositionScaleBias = FSceneView::GetScreenPositionScaleBias(Resolution, FIntRect(FIntPoint::ZeroValue, Resolution));
+
+				// Calculate scene depth screen to world matrix (without jitter).
+				FMatrix44f SceneDepthScreenToWorld = FMatrix44f(
+					InView.ViewMatrices.GetScreenToClipMatrix() *
+					InView.ViewMatrices.GetProjectionNoAAMatrix().Inverse() *
+					InView.ViewMatrices.GetInvViewMatrix()
+				);
+
+				// The shadow map texture size
+				const FIntVector ShadowMapSize = ShadowMap.Texture->Desc.GetSize();
+
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
+
+				FCompositeSingleLightShadowShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeSingleLightShadowShader::FParameters>();
+				Parameters->SceneDepthTex				= SceneDepth.Texture;
+				Parameters->SceneDepthSampler			= TStaticSamplerState<SF_Bilinear>::GetRHI();
+				Parameters->ShadowDepthTexture			= ShadowMap.Texture;
+				Parameters->ShadowDepthTextureSampler	= TStaticSamplerState<SF_Point>::GetRHI();
+				Parameters->SceneDepthPositionScaleBias	= SceneDepthPositionScaleBias;
+				Parameters->SceneDepthScreenToWorld		= SceneDepthScreenToWorld;
+				Parameters->ShadowInvDeviceZToWorldZ	= ShadowInvDeviceZToWorldZ;
+				Parameters->ShadowMatrix				= ShadowMatrix;
+				Parameters->ShadowBufferSize			= FVector4f((float)ShadowMapSize.X, (float)ShadowMapSize.Y, 1.0f / (float)ShadowMapSize.X, 1.0f / (float)ShadowMapSize.Y);
+				Parameters->ShadowStrengthBias			= ShadowStrengthBias;
+				// We can use the current view since we the depth render matches the main view
+				Parameters->bIsPerspectiveProjection	= InView.IsPerspectiveProjection();
+				Parameters->RenderTargets[0]			= Output.GetRenderTargetBinding();
+
+				TShaderMapRef<FCompositeSingleLightShadowShader> PixelShader(GlobalShaderMap);
+				AddDrawScreenPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("Composite.SingleLayerShadow (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
+					InView,
+					Viewport,
+					Viewport,
+					PixelShader,
+					Parameters
+				);
+
+				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
+			}
+
+			FMatrix44f ShadowMatrix;
+			FVector4f ShadowInvDeviceZToWorldZ;
+			FVector4f ShadowStrengthBias;
+		};
+	}
+}
+
+UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	Operation = ECompositeCoreMergeOp::Multiply;
+}
+
+void UCompositeLayerSingleLightShadow::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (USceneCaptureComponent2D* CaptureComponent = CachedShadowMapCapture.Get())
+	{
+		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
+	}
+
+	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneDepthCapture.Get())
+	{
+		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
+	}
+}
+
+#if WITH_EDITOR
+void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	{
+		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+		if (IsValid(CompositeActor))
+		{
+			CompositeActor->ActivateSceneCaptures(this, bIsEnabled);
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
+	{
+		SetShadowCastingActors(ShadowCastingActors);
+	}
+}
+#endif
+
+bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+{
+	using namespace UE::CompositeCore;
+
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (!IsValid(CompositeActor) || !IsValid(Light))
+	{
+		return false;
+	}
+
+	// Disable with zero strength
+	if (ShadowStrength <= 0.0f)
+	{
+		return false;
+	}
+
+	// Create new shadow map render scene capture (custom render pass) if needed
+	if (!CachedShadowMapCapture.IsValid())
+	{
+		CachedShadowMapCapture = CompositeActor->FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 0, FName("ShadowMapCapture"));
+		CachedShadowMapCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+		CachedShadowMapCapture->CaptureSource = SCS_SceneDepth;
+		CachedShadowMapCapture->bRenderInMainRenderer = true;
+		CachedShadowMapCapture->bMainViewFamily = false;
+		CachedShadowMapCapture->bMainViewResolution = false;
+		CachedShadowMapCapture->bMainViewCamera = false;
+		CachedShadowMapCapture->bInheritMainViewCameraPostProcessSettings = false;
+		CachedShadowMapCapture->bUseRayTracingIfEnabled = false;
+		CachedShadowMapCapture->ProjectionType = ECameraProjectionMode::Orthographic;
+	}
+
+	// Create new scene depth render without jitter
+	if (!CachedSceneDepthCapture.IsValid())
+	{
+		CachedSceneDepthCapture = CompositeActor->FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 1, FName("SceneDepthCapture"));
+		CachedSceneDepthCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+		CachedSceneDepthCapture->CaptureSource = SCS_SceneDepth;
+		CachedSceneDepthCapture->bRenderInMainRenderer = true;
+		CachedSceneDepthCapture->bIgnoreScreenPercentage = true;
+		CachedSceneDepthCapture->HiddenActors = ShadowCastingActors;
+	}
+
+	TStrongObjectPtr<USceneCaptureComponent2D> ShadowMapCapture = CachedShadowMapCapture.Pin();
+	TStrongObjectPtr<USceneCaptureComponent2D> SceneDepthCapture = CachedSceneDepthCapture.Pin();
+
+	// Update properties that may be dynamic
+	{
+		// Keep exposed properties & transform in sync
+		ShadowMapCapture->OrthoWidth = OrthographicWidth;
+		ShadowMapCapture->SetWorldTransform(Light->GetTransform());
+
+		// Acquire render target
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(ShadowMapCapture.Get(), ShadowMapCapture->TextureTarget, FIntPoint(ShadowMapResolution, ShadowMapResolution), RTF_R32f);
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(SceneDepthCapture.Get(), SceneDepthCapture->TextureTarget, GetRenderResolution(), RTF_R32f);
+	}
+	
+	// Setup child shadow pass proxy
+	FCompositeSingleLightShadowProxy* ShadowProxy;
+	{
+		// Display-resolution scene depth without jitter as an external texture.
+		InContext.ExternalTextures.Add(FExternalTexture{ SceneDepthCapture->TextureTarget, FResourceMetadata{} });
+		const int32 SceneDepthIndex = InContext.ExternalTextures.Num() - 1;
+
+		// Shadow map texture
+		InContext.ExternalTextures.Add(FExternalTexture{ ShadowMapCapture->TextureTarget, FResourceMetadata{} });
+		const int32 ShadowMapIndex = InContext.ExternalTextures.Num() - 1;
+
+		// Setup shadow pass inputs
+		FPassInputDeclArray PassInputs;
+		PassInputs.SetNum(2);
+		PassInputs[0].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + SceneDepthIndex });
+		PassInputs[1].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + ShadowMapIndex });
+
+		ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
+		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, ShadowBias, 0.0f, 0.0f);
+		GetShadowMatrices(*ShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
+	}
+
+	FPassInputDeclArray Inputs;
+	Inputs.SetNum(FixedNumLayerInputs);
+	Inputs[0].Set<const FCompositeCorePassProxy*>(ShadowProxy);
+	Inputs[1] = GetDefaultSecondInput(InContext);
+
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
+	return true;
+}
+
+const TArray<AActor*> UCompositeLayerSingleLightShadow::GetShadowCastingActors() const
+{
+	return ShadowCastingActors;
+}
+
+void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<AActor*> InShadowCaster)
+{
+	ShadowCastingActors = InShadowCaster;
+
+	TStrongObjectPtr<USceneCaptureComponent2D> SceneDepthCapture = CachedSceneDepthCapture.Pin();
+	if (SceneDepthCapture.IsValid())
+	{
+		SceneDepthCapture->HiddenActors = ShadowCastingActors;
+	}
+}
+
+void UCompositeLayerSingleLightShadow::GetShadowMatrices(USceneCaptureComponent2D& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const
+{
+	FMinimalViewInfo ViewInfo;
+	ShadowMapCapture.GetCameraView(GetWorld()->DeltaTimeSeconds, ViewInfo);
+
+	// Ortho clip plane values from SceneCaptureRendering.cpp
+	ViewInfo.OrthoNearClipPlane = 0;
+	ViewInfo.OrthoFarClipPlane = UE_FLOAT_HUGE_DISTANCE / 4.0f;
+
+	FMatrix ViewRotationMatrix = FInverseRotationMatrix(ViewInfo.Rotation) * FMatrix(
+		FPlane(0, 0, 1, 0),
+		FPlane(1, 0, 0, 0),
+		FPlane(0, 1, 0, 0),
+		FPlane(0, 0, 0, 1));
+
+	FVector LocalViewOrigin = ViewInfo.Location;
+	if (!ViewRotationMatrix.GetOrigin().IsNearlyZero(0.0f))
+	{
+		LocalViewOrigin += ViewRotationMatrix.InverseTransformPosition(FVector::ZeroVector);
+		ViewRotationMatrix = ViewRotationMatrix.RemoveTranslation();
+	}
+	const FMatrix ShadowViewMatrix = FTranslationMatrix(-LocalViewOrigin) * ViewRotationMatrix;
+	const FMatrix ShadowProjectionMatrix = AdjustProjectionMatrixForRHI(ViewInfo.CalculateProjectionMatrix());
+	
+	//TODO: Max subject depth logic will need to be updated once support perspective projection.
+	float MaxSubjectDepth = 1.0f;
+	float InvMaxSubjectDepth = 1.0f / MaxSubjectDepth;
+	const float ShadowResolutionFractionX = 0.5f;
+	const float ShadowResolutionFractionY = 0.5f;
+
+	// Note: See FProjectedShadowInfo::GetWorldToShadowMatrix as a reference.
+	const FMatrix WorldToShadowMatrix = ShadowViewMatrix * ShadowProjectionMatrix *
+		FMatrix(
+			FPlane(ShadowResolutionFractionX, 0, 0, 0),
+			FPlane(0, -ShadowResolutionFractionY, 0, 0),
+			FPlane(0, 0, InvMaxSubjectDepth, 0),
+			FPlane(ShadowResolutionFractionX, ShadowResolutionFractionY, 0, 1)
+		);
+
+	OutShadowMatrix = FMatrix44f(WorldToShadowMatrix);
+	OutShadowInvDeviceZToWorldZ = UE::CompositeCore::CreateInvDeviceZToWorldZTransform(ShadowProjectionMatrix);
+}
+
+
