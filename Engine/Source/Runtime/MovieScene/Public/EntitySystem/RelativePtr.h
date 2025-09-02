@@ -17,7 +17,7 @@ struct TRelativePtr
 		: Offset(NullValue)
 	{}
 
-	explicit TRelativePtr(nullptr_t)
+	explicit TRelativePtr(TYPE_OF_NULLPTR)
 		: Offset(NullValue)
 	{}
 
@@ -42,7 +42,7 @@ struct TRelativePtr
 		return static_cast<U*>(Resolve(BasePtr));
 	}
 
-	void Reset(nullptr_t)
+	void Reset(TYPE_OF_NULLPTR)
 	{
 		Offset = NullValue;
 	}

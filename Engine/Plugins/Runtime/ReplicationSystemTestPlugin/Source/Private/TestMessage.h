@@ -117,7 +117,7 @@ inline FTestMessage& operator<<(FTestMessage& Message, bool Value)
 	return Message << (Value ? TEXT("true") : TEXT("false"));
 }
 
-inline FTestMessage& operator<<(FTestMessage& Message, nullptr_t)
+inline FTestMessage& operator<<(FTestMessage& Message, TYPE_OF_NULLPTR)
 {
 	return Message << TEXT("nullptr");
 }
