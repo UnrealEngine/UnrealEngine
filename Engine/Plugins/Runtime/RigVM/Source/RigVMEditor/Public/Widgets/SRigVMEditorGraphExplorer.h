@@ -15,6 +15,8 @@
 
 class IRigVMEditor;
 class SRigVMEditorGraphExplorerTreeView;
+namespace UE::RigVMEditor { class FRigVMEdGraphNodeRegistry; }
+
 //
 class URigVMGraph;
 class URigVMEdGraph;
@@ -78,6 +80,7 @@ public:
 	TSharedPtr<FUICommandInfo> PasteFunction;
 	TSharedPtr<FUICommandInfo> PasteVariable;
 	TSharedPtr<FUICommandInfo> PasteLocalVariable;
+	TSharedPtr<FUICommandInfo> RemoveUnusedVariables;
 
 	void RegisterCommands() override;
 };
@@ -85,12 +88,13 @@ public:
 class SRigVMEditorGraphExplorer :
 	public SCompoundWidget
 {
+	using FRigVMEdGraphNodeRegistry = UE::RigVMEditor::FRigVMEdGraphNodeRegistry;
+
 public:
 	SLATE_BEGIN_ARGS(SRigVMEditorGraphExplorer) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TWeakPtr<IRigVMEditor> InRigVMEditor);
-	~SRigVMEditorGraphExplorer();
 
 	// Refresh the graph action menu.
 	void Refresh();
@@ -105,6 +109,10 @@ public:
 	ERigVMExplorerElementType::Type GetSelectedType() const;
 
 	void ClearSelection();
+
+	/** Returns a registry for Ed Graph Nodes that hold RigVMVariableNodes */
+	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeVariableRegistry() const { return EdGraphNodeVariableRegistry; }
+
 
 private:
 	bool bNeedsRefresh;
@@ -205,6 +213,8 @@ private:
 
 	void OnFindReference(bool bSearchAllBlueprints);
 	bool CanFindReference() const;
+	void OnRemoveUnusedVariables();
+	bool CanRemoveUnusedVariables() const;
 
 	void HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
@@ -213,6 +223,9 @@ private:
 	TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView;
 
 	TSharedPtr<SSearchBox> FilterBox;
+
+	/** A registry for Ed Graph Nodes that hold RigVMVariableNodes */
+	TSharedPtr<FRigVMEdGraphNodeRegistry> EdGraphNodeVariableRegistry;
 
 	bool bShowEmptySections = true;
 };

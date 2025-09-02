@@ -9,11 +9,13 @@
 
 class FRigVMEditorBase;
 class SSearchBox;
+class SRigVMEditorGraphExplorer;
 class SRigVMEditorGraphExplorerTreeView;
 class SRigVMEditorGraphExplorerItem;
 class FRigVMEditorGraphExplorerTreeElement;
 class URigVMGraph;
 class IPinTypeSelectorFilter;
+namespace UE::RigVMEditor { class FRigVMEdGraphNodeRegistry; }
 
 namespace ERigVMExplorerElementType
 {
@@ -524,7 +526,7 @@ public:
 		TSharedPtr<SRigVMEditorGraphExplorerTreeView> InTreeView);
 
 	TSharedRef<SWidget> CreateIconWidget(const FRigVMExplorerElementKey& Key);
-	TSharedRef<SWidget> CreateTextSlotWidget(const FRigVMExplorerElementKey& Key, const FText& InHighlightText);
+	TSharedRef<SWidget> CreateTextSlotWidget(const FRigVMExplorerElementKey& Key, const FText& InHighlightText, const FSlateColor& TextColor = FLinearColor::White);
 	FText GetDisplayText() const;
 	FText GetItemTooltip() const;
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
@@ -563,6 +565,8 @@ public:
 
 class SRigVMEditorGraphExplorerTreeView : public STreeView<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>
 {
+	using FRigVMEdGraphNodeRegistry = UE::RigVMEditor::FRigVMEdGraphNodeRegistry;
+
 public:
 
 	SLATE_BEGIN_ARGS(SRigVMEditorGraphExplorerTreeView)
@@ -570,7 +574,7 @@ public:
 		SLATE_ARGUMENT(FRigVMEditorGraphExplorerTreeDelegates, RigTreeDelegates)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, const TSharedRef<SRigVMEditorGraphExplorer>& InGraphExplorer);
 	virtual ~SRigVMEditorGraphExplorerTreeView() {}
 
 	/** Save a snapshot of the internal map that tracks item expansion before tree reconstruction */
@@ -603,6 +607,7 @@ public:
 	TSharedPtr< SWidget > CreateContextMenu();
 	void SetExpansionRecursive(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	void HandleGetChildrenForTree(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InItem, TArray<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>& OutChildren);
+	TArray<FRigVMExplorerElementKey> GetKeys() const;
 	TArray<FRigVMExplorerElementKey> GetSelectedKeys() const;
 	void SetSelection(TArray<FRigVMExplorerElementKey>& InSelectedKeys);
 	TSharedPtr<FRigVMEditorGraphExplorerTreeElement> FindElement(const FRigVMExplorerElementKey& Key);
@@ -614,6 +619,9 @@ public:
 	FReply OnAddButtonClickedOnSection(const FRigVMExplorerElementKey& InSectionKey);
 
 private:
+
+	/** Returns true if the eleemnt refers to a variable used in the graph. The element's key type has to correspond to a variable (ensured) */
+	bool IsVariableElementUsedInGraph(const TSharedRef<FRigVMEditorGraphExplorerTreeElement>& Element) const;
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
 	TSparseItemMap OldSparseItemInfos;
@@ -630,6 +638,9 @@ private:
 	FRigVMEditorGraphExplorerTreeDelegates Delegates;
 
 	FText FilterText;
+
+	/** The outer graph explorer widget */
+	TWeakPtr<SRigVMEditorGraphExplorer> WeakGraphExplorer;
 
 	friend class SRigVMEditorGraphExplorer;
 	friend class SRigVMEditorGraphExplorerItem;
