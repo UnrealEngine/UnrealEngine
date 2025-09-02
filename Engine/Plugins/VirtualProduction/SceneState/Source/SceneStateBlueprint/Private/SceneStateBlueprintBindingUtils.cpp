@@ -16,21 +16,29 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tasks/SceneStateBlueprintableTask.h"
 
+#define LOCTEXT_NAMESPACE "SceneStateBlueprintBindingUtils"
+
 namespace UE::SceneState::Graph
 {
 
-void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs, FString InBaseCategory)
+namespace Private
+{
+	
+FText GetParametersSectionLabel()
+{
+	return LOCTEXT("ParametersSectionLabel", "Parameters");
+}
+
+} // UE::SceneState::Graph::Private
+
+void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs, FString InCategory)
 {
 	if (!InStateNode)
 	{
 		return;
 	}
 
-	const FString CategoryName = InBaseCategory.IsEmpty()
-		? InStateNode->GetNodeName().ToString()
-		: InBaseCategory + TEXT("|") + InStateNode->GetNodeName().ToString();
-
-	const FString EventCategoryName = CategoryName + TEXT(" Events");
+	const FText Section = LOCTEXT("EventsSectionLabel", "Events");
 
 	// Add the State Event Handlers as Bindable Sources
 	for (const FSceneStateEventHandler& EventHandler : InStateNode->GetEventHandlers())
@@ -41,7 +49,8 @@ void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray
 			BindingDesc.ID = EventHandler.GetHandlerId();
 			BindingDesc.Name = EventSchema->Name;
 			BindingDesc.Struct = EventSchema->Struct;
-			BindingDesc.Category = EventCategoryName;
+			BindingDesc.Category = InCategory;
+			BindingDesc.Section = Section;
 
 			OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(MoveTemp(BindingDesc)));
 		}
@@ -57,7 +66,12 @@ void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray
 	OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*StateMachineGraph)));
 
 	// Recurse up to add the Event Handlers of the parent state node (if any)
-	GetStateBindingDescs(StateMachineGraph->GetParentStateNode(), OutBindingDescs, CategoryName);
+	if (InCategory.IsEmpty())
+	{
+		InCategory += TEXT("|");
+	}
+	InCategory += InStateNode->GetNodeName().ToString();
+	GetStateBindingDescs(StateMachineGraph->GetParentStateNode(), OutBindingDescs, InCategory);
 }
 
 FSceneStateBindingDesc CreateBindingDesc(const USceneStateBlueprint& InBlueprint)
@@ -66,6 +80,7 @@ FSceneStateBindingDesc CreateBindingDesc(const USceneStateBlueprint& InBlueprint
 	BindingDesc.Name = TEXT("Variables");
 	BindingDesc.ID = InBlueprint.GetRootId();
 	BindingDesc.Struct = InBlueprint.GeneratedClass;
+	BindingDesc.Section = LOCTEXT("BlueprintSectionLabel", "Blueprint");
 	return BindingDesc;
 }
 
@@ -75,6 +90,7 @@ FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineGraph& InGraph)
 	BindingDesc.Name = TEXT("State Machine Parameters");
 	BindingDesc.ID = InGraph.ParametersId;
 	BindingDesc.Struct = InGraph.Parameters.GetPropertyBagStruct();
+	BindingDesc.Section = Private::GetParametersSectionLabel();
 	return BindingDesc;
 }
 
@@ -84,6 +100,7 @@ FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineTransitionNode&
 	BindingDesc.Name = TEXT("Transition Parameters");
 	BindingDesc.ID = InTransitionNode.GetParametersId();
 	BindingDesc.Struct = InTransitionNode.GetParameters().GetPropertyBagStruct();
+	BindingDesc.Section = Private::GetParametersSectionLabel();
 	return BindingDesc;
 }
 
@@ -99,7 +116,10 @@ FSceneStateBindingDesc CreateBindingDesc(const FSceneStateBindingFunction& InBin
 void GetGlobalBindingDescs(const USceneStateBlueprint& InBlueprint, const FGuid& InTargetStructId, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs)
 {
 	OutBindingDescs.Add(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(InBlueprint)));
+}
 
+void GetFunctionBindingDescs(const USceneStateBlueprint& InBlueprint, const FGuid& InTargetStructId, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs)
+{
 	for (const FPropertyBindingBinding& Binding : InBlueprint.GetBindingCollection().GetBindings())
 	{
 		if (Binding.GetTargetPath().GetStructID() != InTargetStructId)
@@ -410,3 +430,5 @@ bool FindDataViewById(const USceneStateBlueprint& InBlueprint, const FGuid& InSt
 }
 
 } // namespace UE::SceneState::Graph
+
+#undef LOCTEXT_NAMESPACE

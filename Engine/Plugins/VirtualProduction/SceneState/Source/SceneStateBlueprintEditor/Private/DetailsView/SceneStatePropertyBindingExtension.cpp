@@ -73,6 +73,7 @@ bool FBindingExtension::GetPromotionToParameterOverrideInternal(const FProperty&
 void FBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const
 {
 	const FSceneStateBindingDesc& BindingDesc = InStructDesc.Get<FSceneStateBindingDesc>();
+	InOutContextStruct.Section = BindingDesc.Section;
 
 	// Function overrides it's struct's icon color.
 	if (BindingDesc.DataHandle.IsDataType(ESceneStateDataType::Function))

@@ -365,6 +365,55 @@ bool FSceneStateCachedBindingData::DeterminePropertiesCompatibilityInternal(cons
 	return false;
 }
 
+bool FSceneStateCachedBindingData::GetPropertyFunctionText(FConstStructView InPropertyFunctionStructView, FText& OutText) const
+{
+	// Todo: consider having each function set their own descriptions while also being able to determine binding names (via passing the binding owner)
+	const FSceneStateBindingFunction* BindingFunction = InPropertyFunctionStructView.GetPtr<const FSceneStateBindingFunction>();
+	if (BindingFunction && BindingFunction->Function.GetScriptStruct())
+	{
+		OutText = BindingFunction->Function.GetScriptStruct()->GetDisplayNameText();
+		return true;
+	}
+	return FCachedBindingData::GetPropertyFunctionText(InPropertyFunctionStructView, OutText);
+}
+
+bool FSceneStateCachedBindingData::GetPropertyFunctionTooltipText(FConstStructView InPropertyFunctionStructView, FText& OutText) const
+{
+	const FSceneStateBindingFunction* BindingFunction = InPropertyFunctionStructView.GetPtr<const FSceneStateBindingFunction>();
+	if (BindingFunction && BindingFunction->Function.GetScriptStruct())
+	{
+		OutText = BindingFunction->Function.GetScriptStruct()->GetToolTipText();
+		return true;
+	}
+	return Super::GetPropertyFunctionTooltipText(InPropertyFunctionStructView, OutText);
+}
+
+bool FSceneStateCachedBindingData::GetPropertyFunctionIconColor(FConstStructView InPropertyFunctionStructView, FLinearColor& OutColor) const
+{
+	if (const FSceneStateBindingFunction* BindingFunction = InPropertyFunctionStructView.GetPtr<const FSceneStateBindingFunction>())
+	{
+		if (const FProperty* OutputProperty = UE::SceneState::Editor::FindSingleOutputProperty(BindingFunction->FunctionInstance.GetScriptStruct()))
+		{
+			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			check(Schema);
+
+			FEdGraphPinType PinType;
+			if (Schema->ConvertPropertyToPinType(OutputProperty, PinType))
+			{
+				OutColor = Schema->GetPinTypeColor(PinType);
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool FSceneStateCachedBindingData::GetPropertyFunctionImage(FConstStructView InPropertyFunctionStructView, const FSlateBrush*& OutImage) const
+{
+	OutImage = FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
+	return true;
+}
+
 } // UE::SceneState::Editor
 
 #undef LOCTEXT_NAMESPACE

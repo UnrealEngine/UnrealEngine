@@ -21,6 +21,8 @@
 #include "SceneStateMachineGraph.h"
 #include "UObject/UObjectIterator.h"
 
+#define LOCTEXT_NAMESPACE "SceneStateBlueprint"
+
 USceneStateBlueprint::USceneStateBlueprint(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
@@ -59,6 +61,61 @@ FSceneStateBindingDesc USceneStateBlueprint::CreateRootBinding() const
 	return CreateBindingDesc(*this);
 }
 
+void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& InParams, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
+{
+	using namespace UE::SceneState::Graph;
+
+	TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
+
+	ON_SCOPE_EXIT
+	{
+		OutStructDescs.Append(MoveTemp(BindingDescs));
+	};
+
+	auto GatherDefaultBindingDescs =
+		[This=this, &InParams, &BindingDescs]()
+		{
+			GetGlobalBindingDescs(*This, InParams.TargetStructId, BindingDescs);
+			if (InParams.bIncludeFunctions)
+			{
+				GetFunctionBindingDescs(*This, InParams.TargetStructId, BindingDescs);
+			}
+		};
+
+	// Add State Machine Bindable Structs if the Target Struct Id matches the State Machine Id
+	if (USceneStateMachineGraph* SceneStateMachine = FindStateMachineMatchingId(*this, InParams.TargetStructId))
+	{
+		GatherDefaultBindingDescs();
+		GetStateMachineBindingDescs(*this, *SceneStateMachine, BindingDescs);
+		return;
+	}
+
+	// Add Transition Bindable Structs if the Target Struct Id matches the Transition Parameters Id
+	if (USceneStateMachineTransitionNode* TransitionNode = FindTransitionMatchingId(*this, InParams.TargetStructId))
+	{
+		GatherDefaultBindingDescs();
+		GetTransitionBindingDescs(*this, *TransitionNode, BindingDescs);
+		return;
+	}
+
+	// Add the Task Bindable Structs if the target struct is either:
+	//   - The task itself (so the task id must match the target id)
+	//   - A struct within a Task Instance that is not stable across sessions, and so require their own ID.
+	//     One example of this Instanced Property Bags, as the underlying UPropertyBag (UScriptStruct) is not serialized.
+	if (const USceneStateMachineTaskNode* TargetTaskNode = FindTaskNodeContainingId(*this, InParams.TargetStructId))
+	{
+		GatherDefaultBindingDescs();
+		GetTaskBindingDescs(*this, *TargetTaskNode, BindingDescs);
+		return;
+	}
+
+	// Add only default binding descs if the target struct is a binding function
+	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(*this, InParams.TargetStructId))
+	{
+		GatherDefaultBindingDescs();
+	}
+}
+
 FSceneStateBindingCollection& USceneStateBlueprint::GetBindingCollection()
 {
 	return BindingCollection;
@@ -74,7 +131,7 @@ bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FScen
 	const FName MD_Hidden = TEXT("Hidden");
 	const FName MD_Category = TEXT("Category");
 
-	const FString BaseCategory = TEXT("Functions|");
+	const FText Section = LOCTEXT("BindingFunctionsSectionLabel", "Functions");
 
 	// Todo: cache functions for faster iteration
 	for (const UScriptStruct* Struct : TObjectRange<UScriptStruct>())
@@ -90,7 +147,8 @@ bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FScen
 		BindingDesc.Struct = InstanceType;
 		BindingDesc.Name = *Struct->GetDisplayNameText().ToString();
 		BindingDesc.ID = FGuid::NewDeterministicGuid(Struct->GetStructPathName().ToString());
-		BindingDesc.Category = BaseCategory + Struct->GetMetaData(MD_Category);
+		BindingDesc.Section = Section;
+		BindingDesc.Category = Struct->GetMetaData(MD_Category);
 		BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Function);
 
 		UE::SceneState::FBindingFunctionInfo FunctionInfo;
@@ -124,48 +182,12 @@ bool USceneStateBlueprint::ForEachBindingFunction(TFunctionRef<bool(const FScene
 
 void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
 {
-	using namespace UE::SceneState::Graph;
-
-	// Add State Machine Bindable Structs if the Target Struct Id matches the State Machine Id
-	if (USceneStateMachineGraph* SceneStateMachine = FindStateMachineMatchingId(*this, InTargetStructId))
-	{
-		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
-		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
-		GetStateMachineBindingDescs(*this, *SceneStateMachine, BindingDescs);
-		OutStructDescs.Append(MoveTemp(BindingDescs));
-		return;
-	}
-
-	// Add Transition Bindable Structs if the Target Struct Id matches the Transition Parameters Id
-	if (USceneStateMachineTransitionNode* TransitionNode = FindTransitionMatchingId(*this, InTargetStructId))
-	{
-		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
-		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
-		GetTransitionBindingDescs(*this, *TransitionNode, BindingDescs);
-		OutStructDescs.Append(MoveTemp(BindingDescs));
-		return;
-	}
-
-	// Add the Task Bindable Structs if the target struct is either:
-	//   - The task itself (so the task id must match the target id)
-	//   - A struct within a Task Instance that is not stable across sessions, and so require their own ID.
-	//     One example of this Instanced Property Bags, as the underlying UPropertyBag (UScriptStruct) is not serialized.
-	if (const USceneStateMachineTaskNode* TargetTaskNode = FindTaskNodeContainingId(*this, InTargetStructId))
-	{
-		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
-		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
-		GetTaskBindingDescs(*this, *TargetTaskNode, BindingDescs);
-		OutStructDescs.Append(MoveTemp(BindingDescs));
-		return;
-	}
-
-	// Add global bindable structs if the target struct is a binding function
-	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(*this, InTargetStructId))
-	{
-		TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
-		GetGlobalBindingDescs(*this, InTargetStructId, BindingDescs);
-		OutStructDescs.Append(MoveTemp(BindingDescs));
-	}
+	const FGetBindableStructsParams Params
+		{
+			.TargetStructId = InTargetStructId,
+			.bIncludeFunctions = false,
+		};
+	GetBindingStructs(Params, OutStructDescs);
 }
 
 bool USceneStateBlueprint::GetBindableStructByID(const FGuid InStructId, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const
@@ -379,3 +401,5 @@ void USceneStateBlueprint::UpdateGraphParametersBindings(FPropertyBindingPath& I
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
