@@ -21,16 +21,17 @@ struct FJavaClassMethod
 
 class FJavaClassObject
 {
-	FJavaClassObject(jclass ClassIN, jobject ObjectIN);
-
 public:
 	static FJavaClassObject GetGameActivity();
 
 	// !!  All Java objects returned by JNI functions are local references.
 	FJavaClassObject(FName ClassName, const char* CtorSig, ...);
-
+	FJavaClassObject(jclass LocalClass, jobject LocalObject);
+	FJavaClassObject(const FJavaClassObject&) = delete;
 	~FJavaClassObject();
 
+	FJavaClassObject& operator=(const FJavaClassObject&) = delete;
+	
 	FJavaClassMethod GetClassMethod(const char* MethodName, const char* FuncSig);
 
 	// TODO: Define this for extra cases
@@ -50,10 +51,6 @@ protected:
 
 	jobject			Object;
 	jclass			Class;
-
-private:
-	FJavaClassObject(const FJavaClassObject& rhs);
-	FJavaClassObject& operator = (const FJavaClassObject& rhs);
 };
 
 template<>
@@ -80,4 +77,21 @@ FString FJavaClassObject::CallMethod<FString>(FJavaClassMethod Method, ...);
 template<>
 float FJavaClassObject::CallMethod<float>(FJavaClassMethod Method, ...);
 
+namespace UE::Jni
+{
+	template <typename T>
+	struct TClassObject: FJavaClassObject
+	{
+		template <typename... TArgs>
+		TClassObject(const TArgs&... args)
+			: FJavaClassObject{Jni::Class<T>, *[this, &args...]
+			{
+				auto LocalObject = T::New(Jni::Class<T>, args...);
+				VerifyException();
+				return LocalObject;
+			}()}
+		{
+		}
+	};
+}
 #endif

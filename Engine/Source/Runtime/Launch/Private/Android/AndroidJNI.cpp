@@ -5,6 +5,8 @@
 #if USE_ANDROID_JNI
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidInputInterface.h"
+#include "Android/AndroidJniGameActivity.h"
+#include "Android/AndroidJniNativeCalls.h"
 #include "Android/AndroidPlatformCrashContext.h"
 #include "Android/AndroidStats.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -26,9 +28,7 @@ THIRD_PARTY_INCLUDES_END
 
 #define JNI_CURRENT_VERSION JNI_VERSION_1_6
 
-JavaVM* GJavaVM = nullptr;
-jclass GGameActivityClassID;
-jobject GGameActivityThis;
+extern JavaVM* GJavaVM;
 
 // Pointer to target widget for virtual keyboard contents
 static TWeakPtr<IVirtualKeyboardEntry> VirtualKeyboardWidget;
@@ -71,19 +71,15 @@ if (Id == 0) \
 
 #define CHECK_JNI_METHOD(Id) checkf(Id != nullptr, TEXT("Failed to find " #Id));
 
+jobject AndroidJavaEnv::GetGameActivityThis()
+{
+	return FJavaWrapper::GameActivityThis;
+}
+
 void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 {
 	auto bIsOptional = false;
-	FString classPath = ANDROID_GAMEACTIVITY_CLASSPATH;
-	FString classPathBase = ANDROID_GAMEACTIVITY_BASE_CLASSPATH;
-	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("[JNI] - FindClassesAndMethods called for: %s"), *classPath);
-	jclass foundGameActivityClassID = FindClassGlobalRef(Env, TCHAR_TO_ANSI(*classPath), bIsOptional);
-	if (!foundGameActivityClassID)
-	{
-		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("[JNI] - FindClassesAndMethods FAILED to find GameActivity ClassID for: %s"), *classPath);
-		return;
-	}
-	GGameActivityClassID = GameActivityClassID = foundGameActivityClassID;
+	GameActivityClassID = UE::Jni::Class<UE::Jni::FGameActivity>;
 	AndroidThunkJava_ShowConsoleWindow = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_ShowConsoleWindow", "(Ljava/lang/String;)V", bIsOptional);
     AndroidThunkJava_ShowVirtualKeyboardInputDialog = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_ShowVirtualKeyboardInputDialog", "(ILjava/lang/String;Ljava/lang/String;)V", bIsOptional);
     AndroidThunkJava_HideVirtualKeyboardInputDialog = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_HideVirtualKeyboardInputDialog", "()V", bIsOptional);
@@ -238,7 +234,7 @@ void FJavaWrapper::FindGooglePlayBillingMethods(JNIEnv* Env)
 	}
 	bool bIsStoreOptional = !bSupportsInAppPurchasing;
 	
-	JavaStringClass = FindClassGlobalRef(Env, "java/lang/String", false);
+	JavaStringClass = UE::Jni::Class<UE::Jni::Java::Lang::FString>;
 	AndroidThunkJava_IapSetupService = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapSetupService", "(Ljava/lang/String;)V", bIsStoreOptional);
 	AndroidThunkJava_IapQueryInAppPurchases = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapQueryInAppPurchases", "([Ljava/lang/String;)Z", bIsStoreOptional);
 	AndroidThunkJava_IapBeginPurchase = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapBeginPurchase", "([Ljava/lang/String;Ljava/lang/String;)Z", bIsStoreOptional);
@@ -791,12 +787,17 @@ void AndroidThunkCpp_RestartApplication(const FString& IntentString)
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeHandleNewIntentData(JNIEnv* jenv, jobject thiz, jstring JavaIntent)
+UE::Jni::FGameActivity* UE::Jni::FGameActivity::Get()
+{
+	return reinterpret_cast<FGameActivity*>(FJavaWrapper::GameActivityThis);
+}
+
+void JNICALL UE::Jni::FGameActivity::nativeHandleNewIntentData(JNIEnv* jenv, jobject thiz, jstring JavaIntent)
 {
 	FAndroidMisc::HandleNewIntentUri(FJavaHelper::FStringFromParam(jenv, JavaIntent));
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_WebViewVisible(JNIEnv* jenv, jobject thiz, jboolean bShown)
+void JNICALL UE::Jni::FNativeCalls::WebViewVisible(JNIEnv* jenv, jclass clazz, jboolean bShown)
 {
 	GWebViewShown = bShown;
 }
@@ -807,7 +808,7 @@ bool AndroidThunkCpp_IsWebViewShown()
 }
 
 //Set GVirtualKeyboardShown.This function is declared in the Java-defined class, GameActivity.java: "public native void nativeVirtualKeyboardVisible(boolean bShown)"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardVisible(JNIEnv* jenv, jobject thiz, jboolean bShown)
+void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardVisible(JNIEnv* jenv, jobject thiz, jboolean bShown)
 {
 	GVirtualKeyboardShown = bShown;
 
@@ -1123,7 +1124,7 @@ void AndroidThunkCpp_HideVirtualKeyboardInputDialog()
 }
 
 // This is called from the ViewTreeObserver.OnGlobalLayoutListener in GameActivity
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardShown(JNIEnv* jenv, jobject thiz, jint left, jint top, jint right, jint bottom)
+void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardShown(JNIEnv* jenv, jobject thiz, jint left, jint top, jint right, jint bottom)
 {
 	FPlatformRect ScreenRect(left, top, right, bottom);
 
@@ -1172,7 +1173,7 @@ void AndroidThunkCpp_ShowVirtualKeyboardInput(TSharedPtr<IVirtualKeyboardEntry> 
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeVirtualKeyboardResult(bool update, String contents);"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean update, jstring contents)
+void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean update, jstring contents)
 {
 	// update text widget with new contents if OK pressed
 	if (update == JNI_TRUE)
@@ -1211,7 +1212,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardResu
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeVirtualKeyboardChanged(String contents);"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardChanged(JNIEnv* jenv, jobject thiz, jstring contents)
+void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardChanged(JNIEnv* jenv, jobject thiz, jstring contents)
 {
 	if (VirtualKeyboardWidget.IsValid())
 	{
@@ -1232,11 +1233,11 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardChan
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardSendKey(JNIEnv* jenv, jobject thiz, jint keyCode)
+void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendKey(JNIEnv* jenv, jobject thiz, jint keyCode)
 {
 	if (FTaskGraphInterface::IsRunning())
 	{
-		// Dispatch when ready to delay the submit when the text is being changed by another task (e.g Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardChanged)
+		// Dispatch when ready to delay the submit when the text is being changed by another task (e.g UE::Jni::FGameActivity::nativeVirtualKeyboardChanged)
 		FFunctionGraphTask::CreateAndDispatchWhenReady([keyCode = keyCode, CurrentVirtualKeyboardWidget = VirtualKeyboardWidget]()
 		{
 			if (CurrentVirtualKeyboardWidget.IsValid() && CurrentVirtualKeyboardWidget == VirtualKeyboardWidget)
@@ -1251,7 +1252,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardSend
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardSendSelection(JNIEnv* jenv, jobject thiz, jint selStart, jint selEnd)
+void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendSelection(JNIEnv* jenv, jobject thiz, jint selStart, jint selEnd)
 {
 	// call to set the widget selection on game thread
 	if (VirtualKeyboardWidget.IsValid())
@@ -1940,7 +1941,6 @@ void AndroidThunkCpp_ReleaseWifiManagerMulticastLock()
 // Use the JNI_OnLoad function to map all the class IDs and method IDs to their respective
 // variables. That way, later when the Java functions need to be called, the IDs will be ready.
 // It is much slower to keep looking up the class and method IDs.
-
 JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 {
 	FTaskTagScope::SetTagNone();
@@ -1953,7 +1953,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 	// if you have problems with stuff being missing especially in distribution builds then it could be because proguard is stripping things from java
 	// check proguard-project.txt and see if your stuff is included in the exceptions
 	GJavaVM = InJavaVM;
-	FAndroidApplication::InitializeJavaEnv(GJavaVM, JNI_CURRENT_VERSION, FJavaWrapper::GameActivityThis);
+	FAndroidApplication::InitializeJavaEnv();
 
 	FJavaWrapper::FindClassesAndMethods(Env);
 
@@ -1997,7 +1997,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 //Native-defined functions
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void naativeSetObbFilePaths();"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetObbFilePaths(JNIEnv* jenv, jobject thiz, jstring OBBMainFilePath, jstring OBBPatchFilePath, jstring OBBOverflow1FilePath, jstring OBBOverflow2FilePath)
+void JNICALL UE::Jni::FGameActivity::nativeSetObbFilePaths(JNIEnv* jenv, jobject thiz, jstring OBBMainFilePath, jstring OBBPatchFilePath, jstring OBBOverflow1FilePath, jstring OBBOverflow2FilePath)
 {
 	GOBBMainFilePath = FJavaHelper::FStringFromParam(jenv, OBBMainFilePath);
 	GOBBPatchFilePath = FJavaHelper::FStringFromParam(jenv, OBBPatchFilePath);
@@ -2006,27 +2006,24 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetObbFilePaths(JNI
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeSetGlobalActivity();"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetGlobalActivity(JNIEnv* jenv, jobject thiz, jboolean bUseExternalFilesDir, jboolean bPublicLogFiles, jstring internalFilePath, jstring externalFilePath, jboolean bOBBinAPK, jstring APKFilename /*, jobject googleServices*/)
+void JNICALL UE::Jni::FGameActivity::nativeSetGlobalActivity(JNIEnv* jenv, jobject thiz, jboolean bUseExternalFilesDir, jboolean bPublicLogFiles, jstring internalFilePath, jstring externalFilePath, jboolean bOBBinAPK, jstring APKFilename)
 {
 	STANDALONE_DEBUG_LOG(TEXT("nativeSetGlobalActivity(unreal): Entering unreal nativeSetGlobalActivity, GameActivityThis=%p\n"), FJavaWrapper::GameActivityThis);
 	if (FJavaWrapper::GameActivityThis != nullptr)
 	{
 		STANDALONE_DEBUG_LOG(TEXT("nativeSetGlobalActivity(unreal): Error GameActivityThis is already set GameActivityThis=%p\n"), FJavaWrapper::GameActivityThis);
 		//jenv->DeleteGlobalRef(FJavaWrapper::GameActivityThis);
-		GGameActivityThis = FJavaWrapper::GameActivityThis = nullptr;
+		FJavaWrapper::GameActivityThis = nullptr;
 	}
 	if (!FJavaWrapper::GameActivityThis)
 	{
-		GGameActivityThis = FJavaWrapper::GameActivityThis = jenv->NewGlobalRef(thiz);
+		FJavaWrapper::GameActivityThis = jenv->NewGlobalRef(thiz);
 		if (!FJavaWrapper::GameActivityThis)
 		{
 			FPlatformMisc::LowLevelOutputDebugString(TEXT("Error setting the global GameActivity activity"));
 			check(false);
 		}
 		STANDALONE_DEBUG_LOG(TEXT("nativeSetGlobalActivity(unreal): jenv=%p, set GameActivityThis=%p, bUseExternalFilesDir=%d, bOBBinAPK=%d\n"), jenv, FJavaWrapper::GameActivityThis, bUseExternalFilesDir, bOBBinAPK);
-
-		// This call is only to set the correct GameActivityThis
-		FAndroidApplication::InitializeJavaEnv(GJavaVM, JNI_CURRENT_VERSION, FJavaWrapper::GameActivityThis);
 
 		// @todo split GooglePlay, this needs to be passed in to this function
 		FJavaWrapper::GoogleServicesThis = FJavaWrapper::GameActivityThis;
@@ -2058,7 +2055,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetGlobalActivity(J
 }
 
 
-JNI_METHOD bool Java_com_epicgames_unreal_GameActivity_nativeIsShippingBuild(JNIEnv* LocalJNIEnv, jobject LocalThiz)
+jboolean JNICALL UE::Jni::FGameActivity::nativeIsShippingBuild(JNIEnv* LocalJNIEnv, jobject LocalThiz)
 {
 #if UE_BUILD_SHIPPING
 	return JNI_TRUE;
@@ -2067,12 +2064,12 @@ JNI_METHOD bool Java_com_epicgames_unreal_GameActivity_nativeIsShippingBuild(JNI
 #endif
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnActivityResult(JNIEnv* jenv, jobject thiz, jobject activity, jint requestCode, jint resultCode, jobject data)
+void JNICALL UE::Jni::FGameActivity::nativeOnActivityResult(JNIEnv* jenv, jobject thiz, FGameActivity* activity, jint requestCode, jint resultCode, Android::Content::FIntent* data)
 {
 	FJavaWrapper::OnActivityResultDelegate.Broadcast(jenv, thiz, activity, requestCode, resultCode, data);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeHandleSensorEvents(JNIEnv* jenv, jobject thiz, jfloatArray tilt, jfloatArray rotation_rate, jfloatArray gravity, jfloatArray acceleration)
+void JNICALL UE::Jni::FGameActivity::nativeHandleSensorEvents(JNIEnv* jenv, jobject thiz, Java::Lang::TArray<jfloat>* tilt, Java::Lang::TArray<jfloat>* rotation_rate, Java::Lang::TArray<jfloat>* gravity, Java::Lang::TArray<jfloat>* acceleration)
 {
 	jfloat* tiltFloatValues = jenv->GetFloatArrayElements(tilt, 0);
 	FVector current_tilt(tiltFloatValues[0], tiltFloatValues[1], tiltFloatValues[2]);
@@ -2251,7 +2248,7 @@ void AndroidThunkCpp_OnNativeToEmbeddedReply(FString ID, const FEmbeddedCommunic
 
 
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_CallNativeToEmbedded(JNIEnv* jenv, jobject thiz, jstring InID, jint Priority, jstring InSubsystem, jstring InCommand, jobjectArray InParams, jstring InRoutingFunction)
+void JNICALL UE::Jni::FNativeCalls::CallNativeToEmbedded(JNIEnv* jenv, jclass clazz, jstring InID, jint Priority, jstring InSubsystem, jstring InCommand, Java::Lang::TArray<jstring>* InParams, jstring InRoutingFunction)
 {
 #if BUILD_EMBEDDED_APP
 	auto Subsystem = FJavaHelper::FStringFromParam(jenv, InSubsystem);
@@ -2310,19 +2307,19 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_CallNativeToEmbedded(JNIEn
 #endif // BUILD_EMBEDDED_APP
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_SetNamedObject(JNIEnv* jenv, jobject thiz, jstring InName, jobject InObj)
+void JNICALL UE::Jni::FNativeCalls::SetNamedObject(JNIEnv* jenv, jclass clazz, jstring InName, jobject InObj)
 {
 	auto Name = FJavaHelper::FStringFromParam(jenv, InName);
 	FEmbeddedDelegates::SetNamedObject(Name, (void*)InObj);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_KeepAwake(JNIEnv* jenv, jobject thiz, jstring InRequester, jboolean bIsForRendering)
+void JNICALL UE::Jni::FNativeCalls::KeepAwake(JNIEnv* jenv, jclass clazz, jstring InRequester, jboolean bIsForRendering)
 {
 	auto Requester = FJavaHelper::FStringFromParam(jenv, InRequester);
 	FEmbeddedCommunication::KeepAwake(*Requester, bIsForRendering);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_AllowSleep(JNIEnv* jenv, jobject thiz, jstring InRequester)
+void JNICALL UE::Jni::FNativeCalls::AllowSleep(JNIEnv* jenv, jclass clazz, jstring InRequester)
 {
 	auto Requester = FJavaHelper::FStringFromParam(jenv, InRequester);
 	FEmbeddedCommunication::AllowSleep(*Requester);
@@ -2332,7 +2329,7 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_AllowSleep(JNIEnv* jenv, j
 DEFINE_LOG_CATEGORY_STATIC(LogJava, Log, All);
 #endif
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogError(JNIEnv* jenv, jobject thiz, jstring InString)
+void JNICALL UE::Jni::FNativeCalls::UELogError(JNIEnv* jenv, jclass clazz, jstring InString)
 {
 	const auto chars = jenv->GetStringUTFChars(InString, 0);
 #if BUILD_EMBEDDED_APP
@@ -2346,7 +2343,7 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogError(JNIEnv* jenv, j
 	jenv->ReleaseStringUTFChars(InString, chars);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogWarning(JNIEnv* jenv, jobject thiz, jstring InString)
+void JNICALL UE::Jni::FNativeCalls::UELogWarning(JNIEnv* jenv, jclass clazz, jstring InString)
 {
 	const auto chars = jenv->GetStringUTFChars(InString, 0);
 #if BUILD_EMBEDDED_APP
@@ -2360,7 +2357,7 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogWarning(JNIEnv* jenv,
 	jenv->ReleaseStringUTFChars(InString, chars);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogLog(JNIEnv* jenv, jobject thiz, jstring InString)
+void JNICALL UE::Jni::FNativeCalls::UELogLog(JNIEnv* jenv, jclass clazz, jstring InString)
 {
 	const auto chars = jenv->GetStringUTFChars(InString, 0);
 #if BUILD_EMBEDDED_APP
@@ -2374,7 +2371,7 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogLog(JNIEnv* jenv, job
 	jenv->ReleaseStringUTFChars(InString, chars);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogVerbose(JNIEnv* jenv, jobject thiz, jstring InString)
+void JNICALL UE::Jni::FNativeCalls::UELogVerbose(JNIEnv* jenv, jclass clazz, jstring InString)
 {
 	const auto chars = jenv->GetStringUTFChars(InString, 0);
 #if BUILD_EMBEDDED_APP
@@ -2387,61 +2384,11 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_UELogVerbose(JNIEnv* jenv,
 #endif
 	jenv->ReleaseStringUTFChars(InString, chars);
 }
-#if USE_ANDROID_STANDALONE
-JNI_METHOD void Java_com_epicgames_asis_AsisGameActivity_nativeSetGlobalActivity(JNIEnv* jenv, jobject thiz, jboolean bUseExternalFilesDir, jboolean bPublicLogFiles, jstring internalFilePath, jstring externalFilePath, jboolean bOBBinAPK, jstring APKFilename /*, jobject googleServices*/)
-{
-	STANDALONE_DEBUG_LOG(TEXT("nativeSetGlobalActivity: Entering asis nativeSetGlobalActivity, GameActivityThis=%p\n"), FJavaWrapper::GameActivityThis);
-	if (FJavaWrapper::GameActivityThis != nullptr)
-	{
-		STANDALONE_DEBUG_LOG(TEXT("nativeSetGlobalActivity(asis): Error GameActivityThis is already set GameActivityThis=%p\n"), FJavaWrapper::GameActivityThis);
-		//jenv->DeleteGlobalRef(FJavaWrapper::GameActivityThis);
-		GGameActivityThis = FJavaWrapper::GameActivityThis = nullptr;
-	}
-	if (!FJavaWrapper::GameActivityThis)
-	{
-		GGameActivityThis = FJavaWrapper::GameActivityThis = jenv->NewGlobalRef(thiz);
-		if (!FJavaWrapper::GameActivityThis)
-		{
-			FPlatformMisc::LowLevelOutputDebugString(TEXT("Error setting the global GameActivity activity"));
-			check(false);
-		}
-		STANDALONE_DEBUG_LOG(TEXT("nativeSetGlobalActivity(asis): jenv=%p, set GameActivityThis=%p, bUseExternalFilesDir=%d, bOBBinAPK=%d\n"), jenv, FJavaWrapper::GameActivityThis, bUseExternalFilesDir, bOBBinAPK);
-		// This call is only to set the correct GameActivityThis
-		FAndroidApplication::InitializeJavaEnv(GJavaVM, JNI_CURRENT_VERSION, FJavaWrapper::GameActivityThis);
-		// Rescan methods since we are switching to the asis version of GameActivity
-		FJavaWrapper::FindClassesAndMethods(jenv);
-		// @todo split GooglePlay, this needs to be passed in to this function
-		FJavaWrapper::GoogleServicesThis = FJavaWrapper::GameActivityThis;
-		// FJavaWrapper::GoogleServicesThis = jenv->NewGlobalRef(googleServices);
-		// Next we check to see if the OBB file is in the APK
-		//jmethodID isOBBInAPKMethod = jenv->GetStaticMethodID(FJavaWrapper::GameActivityClassID, "isOBBInAPK", "()Z");
-		//GOBBinAPK = (bool)jenv->CallStaticBooleanMethod(FJavaWrapper::GameActivityClassID, isOBBInAPKMethod, nullptr);
-		GOBBinAPK = bOBBinAPK;
-		GAPKFilename = FJavaHelper::FStringFromParam(jenv, APKFilename);
-		GInternalFilePath = FJavaHelper::FStringFromParam(jenv, internalFilePath);
-		GExternalFilePath = FJavaHelper::FStringFromParam(jenv, externalFilePath);
-		if (bUseExternalFilesDir)
-		{
-#if UE_BUILD_SHIPPING
-			GFilePathBase = GInternalFilePath;
-			GOverrideAndroidLogDir = bPublicLogFiles;
-#else
-			GFilePathBase = GExternalFilePath;
-#endif
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeSetGlobalActivity(asis): GFilePathBase Path override to'%s'\n"), *GFilePathBase);
-		}
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeSetGlobalActivity(asis): InternalFilePath found as '%s'\n"), *GInternalFilePath);
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeSetGlobalActivity(asis): ExternalFilePath found as '%s'\n"), *GExternalFilePath);
-	}
-	// DO NOT CALL, we have already handled logic above...
-	// Java_com_epicgames_unreal_GameActivity_nativeSetGlobalActivity(jenv, thiz, bUseExternalFilesDir, bPublicLogFiles, internalFilePath, externalFilePath, bOBBinAPK, APKFilename);
-}
-#endif // USE_ANDROID_STANDALONE
 
 void FJavaWrapper::SetupEmbeddedCommunication(JNIEnv* Env)
 {
 #if BUILD_EMBEDDED_APP
-	ReplyMethod = FJavaWrapper::FindMethod(Env, GGameActivityClassID, "AndroidThunkJava_OnNativeToEmbeddedReply", "(Ljava/lang/Object;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", false);
+	ReplyMethod = FJavaWrapper::FindMethod(Env, GameActivityClassID, "AndroidThunkJava_OnNativeToEmbeddedReply", "(Ljava/lang/Object;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", false);
 
 	FEmbeddedDelegates::GetEmbeddedToNativeParamsDelegateForSubsystem(TEXT("webview")).AddLambda([](const FEmbeddedCallParamsHelper& InMessage)
 	{
@@ -2473,12 +2420,12 @@ void FJavaWrapper::SetupEmbeddedCommunication(JNIEnv* Env)
 #endif
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_ForwardNotification(JNIEnv* jenv, jobject thiz, jstring payload)
+void JNICALL UE::Jni::FNativeCalls::ForwardNotification(JNIEnv* jenv, jclass clazz, jstring payload)
 {
 	//
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_RouteServiceIntent(JNIEnv* jenv, jobject thiz, jstring InAction, jstring InPayload)
+void JNICALL UE::Jni::FNativeCalls::RouteServiceIntent(JNIEnv* jenv, jclass clazz, jstring InAction, jstring InPayload)
 {
 	// call to OnSafetyNetAttestationResultDelegate on game thread
 	if (FTaskGraphInterface::IsRunning())
@@ -2498,7 +2445,7 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_RouteServiceIntent(JNIEnv*
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnThermalStatusChangedListener(JNIEnv* jenv, jobject thiz, jint Status)
+void JNICALL UE::Jni::FGameActivity::nativeOnThermalStatusChangedListener(JNIEnv* jenv, jobject thiz, jint Status)
 {
 	FAndroidStats::OnThermalStatusChanged(Status);
 
@@ -2559,7 +2506,7 @@ FAutoConsoleCommand TestTrimMessage(
 		}));
 #endif
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnTrimMemory(JNIEnv* jenv, jobject thiz, jint MemoryTrimValue)
+void JNICALL UE::Jni::FGameActivity::nativeOnTrimMemory(JNIEnv* jenv, jobject thiz, jint MemoryTrimValue)
 {
 	OnTrimMessage(MemoryTrimValue);
 }

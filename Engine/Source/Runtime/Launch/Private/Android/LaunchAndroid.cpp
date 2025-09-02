@@ -10,6 +10,8 @@
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidEventManager.h"
 #include "Android/AndroidInputInterface.h"
+#include "Android/AndroidJniGameActivity.h"
+#include "Android/AndroidJniNativeCalls.h"
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
@@ -39,7 +41,6 @@
 #include "PreLoadScreenManager.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Async/Async.h"
-#include <jni.h>
 #include <android/sensor.h>
 
 #include "HAL/ExceptionHandling.h"
@@ -317,7 +318,7 @@ void FPlatformMisc::UnlockAndroidWindow()
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeResumeMainInit(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::FGameActivity::nativeResumeMainInit(JNIEnv* jenv, jobject thiz)
 {
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("nativeResumeMainInit() called, prev GResumeMainInit=%d, GEventHandlerInitialized=%d"), GResumeMainInit, GEventHandlerInitialized);
 
@@ -1957,12 +1958,12 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 
 //Native-defined functions
 
-JNI_METHOD jint Java_com_epicgames_unreal_GameActivity_nativeGetCPUFamily(JNIEnv* jenv, jobject thiz)
+jint JNICALL UE::Jni::FGameActivity::nativeGetCPUFamily(JNIEnv* jenv, jobject thiz)
 {
 	return (jint)android_getCpuFamily();
 }
 
-JNI_METHOD jboolean Java_com_epicgames_unreal_GameActivity_nativeSupportsNEON(JNIEnv* jenv, jobject thiz)
+jboolean JNICALL UE::Jni::FGameActivity::nativeSupportsNEON(JNIEnv* jenv, jobject thiz)
 {
 	AndroidCpuFamily Family = android_getCpuFamily();
 
@@ -1978,7 +1979,7 @@ JNI_METHOD jboolean Java_com_epicgames_unreal_GameActivity_nativeSupportsNEON(JN
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeOnOrientationChanged(int orientation);
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnOrientationChanged(JNIEnv* jenv, jobject thiz, jint orientation)
+void JNICALL UE::Jni::FGameActivity::nativeOnOrientationChanged(JNIEnv* jenv, jobject thiz, jint orientation)
 {
 	// enqueue a window changed event if orientation changed, 
 	// note that the HW window handle does not necessarily change.
@@ -1996,7 +1997,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnOrientationChange
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeConsoleCommand(String commandString);"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeConsoleCommand(JNIEnv* jenv, jobject thiz, jstring commandString)
+void JNICALL UE::Jni::FGameActivity::nativeConsoleCommand(JNIEnv* jenv, jobject thiz, jstring commandString)
 {
 	FString Command = FJavaHelper::FStringFromParam(jenv, commandString);
 #if !USE_ANDROID_STANDALONE
@@ -2019,7 +2020,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeConsoleCommand(JNIE
 }
 
 // This is called from the Java UI thread for initializing VR HMDs
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeInitHMDs(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::FGameActivity::nativeInitHMDs(JNIEnv* jenv, jobject thiz)
 {
 	for (auto HMDModuleIt = GHMDImplementations.CreateIterator(); HMDModuleIt; ++HMDModuleIt)
 	{
@@ -2029,7 +2030,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeInitHMDs(JNIEnv* je
 	GHMDsInitialized = true;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetAndroidVersionInformation(JNIEnv* jenv, jobject thiz, jstring androidVersion, jint targetSDKversion, jstring phoneMake, jstring phoneModel, jstring phoneBuildNumber, jstring osLanguage, jstring productName)
+void JNICALL UE::Jni::FGameActivity::nativeSetAndroidVersionInformation(JNIEnv* jenv, jobject thiz, jstring androidVersion, jint targetSDKversion, jstring phoneMake, jstring phoneModel, jstring phoneBuildNumber, jstring osLanguage, jstring productName)
 {
 	auto UEAndroidVersion = FJavaHelper::FStringFromParam(jenv, androidVersion);
 	auto UEPhoneMake = FJavaHelper::FStringFromParam(jenv, phoneMake);
@@ -2042,20 +2043,20 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetAndroidVersionIn
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeOnInitialDownloadStarted();
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnInitialDownloadStarted(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::FGameActivity::nativeOnInitialDownloadStarted(JNIEnv* jenv, jobject thiz)
 {
 	bIgnorePauseOnDownloaderStart = true;
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeOnInitialDownloadCompleted();
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnInitialDownloadCompleted(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::FGameActivity::nativeOnInitialDownloadCompleted(JNIEnv* jenv, jobject thiz)
 {
 	bIgnorePauseOnDownloaderStart = false;
 }
 
 // MERGE-TODO: Anticheat concerns with custom input
 bool GAllowCustomInput = true;
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_HandleCustomTouchEvent(JNIEnv* jenv, jobject thiz, jint deviceId, jint pointerId, jint action, jint soucre, jfloat x, jfloat y)
+void JNICALL UE::Jni::FNativeCalls::HandleCustomTouchEvent(JNIEnv* jenv, jclass clazz, jint deviceId, jint pointerId, jint action, jint soucre, jfloat x, jfloat y)
 {
 #if ANDROID_ALLOWCUSTOMTOUCHEVENT
 	// make sure fake input is allowed, so hacky Java can't run bots
@@ -2090,7 +2091,7 @@ JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_HandleCustomTouchEvent(JNI
 #endif
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_NativeCalls_AllowJavaBackButtonEvent(JNIEnv* jenv, jobject thiz, jboolean allow)
+void JNICALL UE::Jni::FNativeCalls::AllowJavaBackButtonEvent(JNIEnv* jenv, jclass clazz, jboolean allow)
 {
 	GAllowJavaBackButtonEvent = (allow == JNI_TRUE);
 }
@@ -2221,20 +2222,20 @@ static void PostLoadMapEvent(UWorld* World)
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_asis_AsisGameActivity_nativeSetCommandline(JNIEnv* jenv, jobject thiz, jstring commandline)
+void JNICALL UE::Jni::Asis::FAsisGameActivity::nativeSetCommandline(JNIEnv* jenv, jclass clazz, jstring commandline)
 {
 	auto UECommandLine = FJavaHelper::FStringFromParam(jenv, commandline);
 	GAndroidCommandLine = UECommandLine;
 }
 
-JNI_METHOD void Java_com_epicgames_asis_AsisGameActivity_nativeMain(JNIEnv* jenv, jobject thiz, jstring projectModule)
+void JNICALL UE::Jni::Asis::FAsisGameActivity::nativeMain(JNIEnv* jenv, jclass clazz, jstring projectModule)
 {
 	BootTimingPoint("native_main");
 	GIsGameAgnosticExe = true;
 
 	FString projectModuleName = FJavaHelper::FStringFromParam(jenv, projectModule);
 
-	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("Java_com_epicgames_asis_AsisGameActivity_nativeMain : use current!, requesting ProjectModule: %s"), *projectModuleName);
+	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("UE::Jni::Asis::FAsisGameActivity::nativeMain : use current!, requesting ProjectModule: %s"), *projectModuleName);
 
 	if (EventThreadID == 0)
 	{
@@ -2306,7 +2307,7 @@ JNI_METHOD bool Java_com_epicgames_asis_Engine_nativeMountPak(JNIEnv* jenv, jobj
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_asis_AsisGameActivity_nativeAppCommand(JNIEnv* jenv, jobject thiz, jint cmd)
+void JNICALL UE::Jni::Asis::FAsisGameActivity::nativeAppCommand(JNIEnv* jenv, jclass clazz, jint cmd)
 {
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AsisGameActivity -> nativeAppCommand[%u, %s] -> EventThreadID=%d, GGameThreadId=%d, GResumeMainInit=%d, GEventHandlerInitialized=%d, FTaskGraphInterface::IsRunning()=%d, FPlatformTLS::GetCurrentThreadId()=%d"), 
 		cmd,

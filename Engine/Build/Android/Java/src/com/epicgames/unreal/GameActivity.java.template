@@ -8692,6 +8692,8 @@ Trace.endSection();
 
 	public native void nativeResumeMainInit();
 
+	public native void nativeAppOpenedWithLocalNotification(String activationEvent, int FireDate);
+	
 	public native void nativeOnActivityResult(GameActivity activity, int requestCode, int resultCode, Intent data);
 
 	public native void nativeVirtualKeyboardShown(int left, int top, int right, int bottom);

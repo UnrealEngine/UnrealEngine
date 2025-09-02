@@ -12,6 +12,7 @@
 #include "OnlineAsyncTaskGooglePlayReadLeaderboard.h"
 #include "OnlineAsyncTaskGooglePlayQueryAchievements.h"
 #include "OnlineAsyncTaskGooglePlayWriteAchievements.h"
+#include "OnlineJniGooglePlayGamesWrapper.h"
 
 FGooglePlayGamesWrapper::~FGooglePlayGamesWrapper()
 {
@@ -22,7 +23,7 @@ void FGooglePlayGamesWrapper::Init()
 {
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
-		PlayGamesWrapperClass = FAndroidApplication::FindJavaClassGlobalRef("com/epicgames/unreal/GooglePlayGamesWrapper");
+		PlayGamesWrapperClass = UE::Jni::Class<UE::Jni::FGooglePlayGamesWrapper>;
 		UE_CLOG_ONLINE(PlayGamesWrapperClass == nullptr, Error, TEXT("Could not find com.epicgames.unreal.GooglePlayGamesWrapper class to interface with Java side"));
 
 		if (PlayGamesWrapperClass)
@@ -57,17 +58,6 @@ void FGooglePlayGamesWrapper::Init()
 
 void FGooglePlayGamesWrapper::Reset()
 {
-	if (PlayGamesWrapperClass)
-	{
-		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
-		{
-			Env->DeleteGlobalRef(PlayGamesWrapperClass);
-		}
-		else
-		{
-			UE_LOG_ONLINE(Error, TEXT("Missing Java environment"));
-		}
-	}
 	PlayGamesWrapperClass = nullptr;
 	LoginMethodId = nullptr;
 	RequestLeaderboardScoreId = nullptr;
@@ -226,7 +216,7 @@ bool FGooglePlayGamesWrapper::ShowAchievementsUI()
 	return false;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLoginSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jstring InPlayerId, jstring InPlayerDisplayName, jstring InAuthCode)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeLoginSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jstring InPlayerId, jstring InPlayerDisplayName, jstring InAuthCode)
 {
 	FOnlineAsyncTaskGooglePlayLogin* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayLogin*>(TaskPtr);
 
@@ -243,7 +233,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLoginSucc
 	Task->bIsComplete = true;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLoginFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeLoginFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
 {
 	FOnlineAsyncTaskGooglePlayLogin* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayLogin*>(TaskPtr);
 
@@ -253,7 +243,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLoginFail
 	Task->bIsComplete = true;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLeaderboardRequestSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jstring InDisplayName, jstring InPlayerId, jlong InRank, jlong InRawScore)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeLeaderboardRequestSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jstring InDisplayName, jstring InPlayerId, jlong InRank, jlong InRawScore)
 {
 	FOnlineAsyncTaskGooglePlayReadLeaderboard* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayReadLeaderboard*>(TaskPtr);
 
@@ -269,7 +259,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLeaderboa
 	Task->bIsComplete = true;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLeaderboardRequestFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeLeaderboardRequestFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
 {
 	FOnlineAsyncTaskGooglePlayReadLeaderboard* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayReadLeaderboard*>(TaskPtr);
 
@@ -279,7 +269,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeLeaderboa
 	Task->bIsComplete = true;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeFlushLeaderboardsCompleted(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jboolean InSuccess)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeFlushLeaderboardsCompleted(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jboolean InSuccess)
 {
 	bool Success = (InSuccess != JNI_FALSE);
 	FOnlineAsyncTaskGooglePlayFlushLeaderboards* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayFlushLeaderboards*>(TaskPtr);
@@ -291,7 +281,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeFlushLead
 }
 
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeQueryAchievementsSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jobjectArray InAchievementIds, jintArray InTypes, jintArray InSteps, jintArray InTotalSteps, jobjectArray InTitles, jobjectArray InDescriptions, jbooleanArray InIsHidden, jlongArray InLastUpdatedTimestamps)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeQueryAchievementsSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, Java::Lang::TArray<jstring>* InAchievementIds, Java::Lang::TArray<jint>* InTypes, Java::Lang::TArray<jint>* InSteps, Java::Lang::TArray<jint>* InTotalSteps, Java::Lang::TArray<jstring>* InTitles, Java::Lang::TArray<jstring>* InDescriptions, Java::Lang::TArray<jboolean>* InIsHidden, Java::Lang::TArray<jlong>* InLastUpdatedTimestamps)
 {
 	FOnlineAsyncTaskGooglePlayQueryAchievements* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayQueryAchievements*>(TaskPtr);
 
@@ -368,7 +358,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeQueryAchi
 }
 
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeQueryAchievementsFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeQueryAchievementsFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
 {
 	FOnlineAsyncTaskGooglePlayQueryAchievements* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayQueryAchievements*>(TaskPtr);
 
@@ -378,7 +368,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeQueryAchi
 	Task->bIsComplete = true;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GooglePlayGamesWrapper_nativeWriteAchievementsCompleted(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, jobjectArray InSucceeded)
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeWriteAchievementsCompleted(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, Java::Lang::TArray<jstring>* InSucceeded)
 {
 	FOnlineAsyncTaskGooglePlayWriteAchievements* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayWriteAchievements*>(TaskPtr);
 
