@@ -207,7 +207,7 @@ class FRequest
 public:
 	using FBase::FBase;
 
-	void			Begin(FAnsiStringView Method, FAnsiStringView Path);
+	void			Begin(FAnsiStringView Host, FAnsiStringView Method, FAnsiStringView Path);
 	void			AddHeader(FAnsiStringView Key, FAnsiStringView Value);
 	FTransactId		End();
 	FOutcome		TrySendRequest(FTlsPeer& Peer);
@@ -222,13 +222,15 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-void FRequest::Begin(FAnsiStringView Method, FAnsiStringView Path)
+void FRequest::Begin(FAnsiStringView Host, FAnsiStringView Method, FAnsiStringView Path)
 {
 	check(MethodLength < 0);
 	AlreadySent = uint16(GetSize());
 	*this << Method << " " << Path << " HTTP/1.1" "\r\n";
 	MethodLength = int8(Method.Len());
 	HeaderLeft = uint16(GetSize());
+
+	AddHeader("Host", Host);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
