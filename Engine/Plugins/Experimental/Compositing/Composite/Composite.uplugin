@@ -39,6 +39,10 @@
 		{
 			"Name": "CameraCalibrationCore",
 			"Enabled": true
+		},
+		{
+			"Name": "MediaFrameworkUtilities",
+			"Enabled": true
 		}
 	]
 }

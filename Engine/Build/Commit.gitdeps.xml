@@ -104938,6 +104938,7 @@
     <File Name="Engine/Plugins/Experimental/ColorCorrectRegions/Resources/Template_CCR_64.svg" Hash="bae510b6c83254453174ca86c969b7d8b130d0cb" />
     <File Name="Engine/Plugins/Experimental/ColorCorrectRegions/Resources/Template_CCW_64.svg" Hash="408842a61cd442e091f5864cd54bd3da5a8138e0" />
     <File Name="Engine/Plugins/Experimental/CommonConversation/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Editor/Icons/MediaProfile.svg" Hash="15dae71c6040d82d93a7e6aacf070455b00523b4" />
     <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/MaterialFunctions/MF_Composite_ProjectedUVs.uasset" Hash="b7eb4b3485277d36b44d3a5798d8495695f4f7b2" />
     <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/MPC_Composite.uasset" Hash="83222198aae5298910c715bcf0fcbd34f5b483f7" />
     <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/M_CompositeMesh_Lit_Masked.uasset" Hash="83e764e4563b3ae4c04205f54be67e11565ff780" />

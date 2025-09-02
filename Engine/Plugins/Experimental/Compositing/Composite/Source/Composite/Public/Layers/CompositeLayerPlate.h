@@ -163,6 +163,12 @@ private:
 	/** Get number of valid passes. */
 	int32 GetValidPassesNum(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
+	/** If Texture is a media profile media texture, attempt to open the associated media source */
+	void TryOpenMediaProfileSource();
+	
+	/** Attempt to close any media profile sources being played for this plate */
+	void TryCloseMediaProfileSource();
+	
 private:
 	/** Convenience function to find the last valid pass. */
 	int32 FindLastValidPassIndex(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
