@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Experimental/BuildListRetriever.h"
+#include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "Misc/EngineVersion.h"
 
@@ -19,7 +20,9 @@ void FBuildListRetriever::ConnectToBuildService()
 
 	bConnected = true;
 	ServiceInstance->OnRefreshNamespacesAndBucketsComplete().AddSP(this, &FBuildListRetriever::OnNamespacesAndBucketsRefreshed);
-	ServiceInstance->Connect([this](UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState)
+	ServiceInstance->Connect(!FApp::IsUnattended(), [this]
+		(UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState,
+			UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason FailureReason)
 		{
 			if (ConnectionState == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
 			{

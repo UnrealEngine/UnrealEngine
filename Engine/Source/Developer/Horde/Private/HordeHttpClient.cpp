@@ -27,7 +27,8 @@ bool FHordeHttpClient::Login(bool bUnattended, FFeedbackContext* Warn)
 		FDateTime ExpiresAt;
 		bool bWasInteractive = false;
 
-		if (DesktopPlatform->GetHordeAccessToken(ServerUrl, bUnattended, Warn, NewToken, ExpiresAt, bWasInteractive))
+		EDesktopLoginInteractionLevel InteractionLevel = bUnattended ? EDesktopLoginInteractionLevel::TimeLimited : EDesktopLoginInteractionLevel::Interactive;
+		if (DesktopPlatform->GetHordeAccessToken(ServerUrl, InteractionLevel, Warn, NewToken, ExpiresAt, bWasInteractive))
 		{
 			Token = NewToken;
 			return true;
@@ -45,7 +46,8 @@ bool FHordeHttpClient::LoginWithOidc(const TCHAR* Profile, bool bUnattended, FFe
 		FDateTime ExpiresAt;
 		bool bWasInteractive = false;
 
-		if (DesktopPlatform->GetOidcAccessToken(FPaths::RootDir(), FString(), Profile, bUnattended, Warn, NewToken, ExpiresAt, bWasInteractive))
+		EDesktopLoginInteractionLevel InteractionLevel = bUnattended ? EDesktopLoginInteractionLevel::TimeLimited : EDesktopLoginInteractionLevel::Interactive;
+		if (DesktopPlatform->GetOidcAccessToken(FPaths::RootDir(), FString(), Profile, InteractionLevel, Warn, NewToken, ExpiresAt, bWasInteractive))
 		{
 			Token = NewToken;
 			return true;
