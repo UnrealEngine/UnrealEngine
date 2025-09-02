@@ -787,7 +787,7 @@ const void* IAnalyzer::FArrayReader::GetImpl(uint32 Index, int8& SizeAndType) co
 		return nullptr;
 	}
 
-	SizeAndType = (SizeAndType < 0) ? -SizeAndType : SizeAndType;
+	SizeAndType = (SizeAndType < 0) ? static_cast<int8>(-SizeAndType) : SizeAndType;
 	return Inner->Data + (Index * SizeAndType);
 }
 
@@ -1274,7 +1274,7 @@ const FTypeRegistry::FTypeInfo* FTypeRegistry::AddVersion4(const void* TraceData
 		int8 TypeSize = (int8)(1 << (Field.TypeInfo & Protocol0::Field_Pow2SizeMask));
 		if (Field.TypeInfo & Protocol0::Field_Float)
 		{
-			TypeSize = -TypeSize;
+			TypeSize = static_cast<int8>(-TypeSize);
 		}
 
 		auto& OutField = Builder.AddField(NameCursor, Field.NameSize, Field.Size);
@@ -1334,7 +1334,7 @@ const FTypeRegistry::FTypeInfo* FTypeRegistry::AddVersion6(const void* TraceData
 			int8 TypeSize = (int8)(1 << (Field.Regular.TypeInfo & Protocol0::Field_Pow2SizeMask));
 			if (Field.Regular.TypeInfo & Protocol0::Field_Float)
 			{
-				TypeSize = -TypeSize;
+				TypeSize = static_cast<int8>(-TypeSize);
 			}
 
 			auto& OutField = Builder.AddField(NameCursor, Field.Regular.NameSize, Field.Regular.Size);

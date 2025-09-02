@@ -160,7 +160,6 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 
 			uint64 SizeUpper = EventData.GetValue<uint32>("Size");
 			const uint8 SizeLowerMask = static_cast<uint8>((1u << SizeShift) - 1u);
-			const uint8 AlignmentMask = ~SizeLowerMask;
 			const uint8 AlignmentPow2_SizeLower = EventData.GetValue<uint8>("AlignmentPow2_SizeLower");
 			const uint64 Size = (SizeUpper << SizeShift) | static_cast<uint64>(AlignmentPow2_SizeLower & SizeLowerMask);
 			const uint32 Alignment = 1u << (AlignmentPow2_SizeLower >> SizeShift);
