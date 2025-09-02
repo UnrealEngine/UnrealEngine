@@ -204,6 +204,13 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 
 	FRWBufferStructured InstanceBuffer;
 	InstanceBuffer.Initialize(RHICmdList, TEXT("RayTracingTestBedInstanceBuffer"), GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances);
+	
+	FRWBufferStructured HitGroupContributionsBuffer;
+	
+	if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+	{
+		HitGroupContributionsBuffer.Initialize(RHICmdList, TEXT("RayTracingTestBedInstanceBuffer"), 4, SceneInitializer.MaxNumInstances);
+	}
 
 	RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(RHICmdList);
 	RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(RHICmdList);
@@ -213,6 +220,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		nullptr,
 		nullptr,
 		InstanceBuffer.UAV,
+		GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? HitGroupContributionsBuffer.UAV : nullptr,
 		SceneInitializer.MaxNumInstances,
 		/*bCompactOutput*/ false,
 		nullptr,
@@ -232,6 +240,13 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	BuildParams.ScratchBufferOffset = 0;
 	BuildParams.InstanceBuffer = InstanceBuffer.Buffer;
 	BuildParams.InstanceBufferOffset = 0;
+	
+	if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+	{
+		BuildParams.HitGroupContributionsBuffer = HitGroupContributionsBuffer.Buffer;
+		BuildParams.HitGroupContributionsBufferOffset = 0;
+	}
+	
 	BuildParams.ReferencedGeometries = RayTracingInstanceBufferBuilder.GetReferencedGeometries();
 	BuildParams.NumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
 

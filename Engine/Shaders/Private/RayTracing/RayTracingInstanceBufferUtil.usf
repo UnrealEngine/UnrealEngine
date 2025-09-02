@@ -36,6 +36,10 @@ float3 PreViewTranslationLow;
 
 RWStructuredBuffer<FPlatformRayTracingInstanceDescriptor> OutPlatformInstanceDescriptors;
 
+#if USE_SEPARATE_HIT_CONTRIBUTION_BUFFER
+RWStructuredBuffer<uint> OutHitGroupContributions;
+#endif
+
 StructuredBuffer<uint> InstanceGroupDescriptors;
 StructuredBuffer<FRayTracingInstanceDescriptor> InstanceDescriptors;
 ByteAddressBuffer AccelerationStructureAddresses;
@@ -213,6 +217,10 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 		InputDesc.InstanceContributionToHitGroupIndex,
 		LocalToTranslatedWorld,
 		BlasAddress);
+		
+#if USE_SEPARATE_HIT_CONTRIBUTION_BUFFER
+	OutHitGroupContributions[InputDesc.OutputDescriptorIndex] = InputDesc.InstanceContributionToHitGroupIndex;
+#endif
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]

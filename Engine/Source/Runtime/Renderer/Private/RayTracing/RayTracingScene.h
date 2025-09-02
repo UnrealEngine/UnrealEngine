@@ -236,6 +236,7 @@ private:
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 
 		FRDGBufferRef InstanceBuffer = nullptr;
+		FRDGBufferRef HitGroupContributionsBuffer = nullptr;
 		FRDGBufferRef BuildScratchBuffer = nullptr;
 
 		// Feedback		
