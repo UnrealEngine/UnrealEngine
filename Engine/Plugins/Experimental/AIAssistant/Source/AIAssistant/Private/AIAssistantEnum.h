@@ -64,7 +64,7 @@ namespace UE::AIAssistant
 	//     X(Goodbye, "See-ya")
 	//
 	// The following declares an EnumValueDescription array.
-	// extern const UE_ENUM_VALUE_DESCRIPTION_TYPE(EMyEnum, MY_ENUM MyEnumDescription;
+	// extern const UE_ENUM_VALUE_DESCRIPTION_TYPE(EMyEnum, MY_ENUM MyEnumDescription);
 	#define UE_ENUM_VALUE_DESCRIPTION_TYPE(EnumType, EnumTypeMacro) \
 		TStaticArray< \
 			UE::AIAssistant::EnumValueDescription<EnumType>, \

@@ -20,7 +20,7 @@ struct FAIAssistantConfig : public FJsonSerializable
 	TArray<FString> AllowedUrlRegexes;
 
 	// Allowed URL patterns (regular expressions) as strings including defaults.
-	// This contains MainUrl escaped as a regex, DefaultAllowedRegexes and AllowedUrlRegexes.
+	// This contains MainUrl escaped as a regex, DefaultAllowedUrlRegexes and AllowedUrlRegexes.
 	TArray<FString> GetAllAllowedUrlRegexes() const;
 
 	// Allowed URL patterns as regular expressions.
