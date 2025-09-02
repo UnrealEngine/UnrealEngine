@@ -5,7 +5,9 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "MoverLog.h"
 #include "MoverModule.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "UObject/ObjectKey.h"
+#include "UserDefinedStructSupport.h"
 #include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverTypes)
@@ -70,6 +72,11 @@ void FMoverDataStructBase::Merge(const FMoverDataStructBase& From)
 		__FUNCTION__, *GetScriptStruct()->GetName());
 }
 
+const UScriptStruct* FMoverDataStructBase::GetDataScriptStruct() const
+{ 
+	return GetScriptStruct(); 
+}
+
 
 FMoverDataCollection::FMoverDataCollection()
 {
@@ -77,7 +84,7 @@ FMoverDataCollection::FMoverDataCollection()
 
 bool FMoverDataCollection::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
-	NetSerializeDataArray(Ar, DataArray);
+	NetSerializeDataArray(Ar, Map, DataArray);
 
 	if (Ar.IsError())
 	{
@@ -257,10 +264,11 @@ bool FMoverDataCollection::ShouldReconcile(const FMoverDataCollection& Other) co
 	for (int32 i = 0; i < DataArray.Num(); ++i)
 	{
 		const FMoverDataStructBase* DataElement = DataArray[i].Get();
-		const FMoverDataStructBase* OtherDataElement = Other.FindDataByType(DataElement->GetScriptStruct());
-		
-		if (OtherDataElement == nullptr || 
-		    DataElement->ShouldReconcile(*OtherDataElement))
+		const FMoverDataStructBase* OtherDataElement = Other.FindDataByType(DataElement->GetDataScriptStruct());
+
+		// Reconciliation is needed if there's no matching types, or if the element pair needs reconciliation
+		if (OtherDataElement == nullptr ||
+			DataElement->ShouldReconcile(*OtherDataElement))
 		{
 			return true;
 		}
@@ -271,15 +279,17 @@ bool FMoverDataCollection::ShouldReconcile(const FMoverDataCollection& Other) co
 
 void FMoverDataCollection::Interpolate(const FMoverDataCollection& From, const FMoverDataCollection& To, float Pct)
 {
-	TSet<TObjectKey<UScriptStruct>> InterpolatedTypes;
-	
+	// TODO: Consider an inline allocator to avoid dynamic memory allocations
+	TSet<TObjectKey<UScriptStruct>> AddedDataTypes;
+
 	// Piece-wise interpolation of matching data blocks
 	for (const TSharedPtr<FMoverDataStructBase>& FromElement : From.DataArray)
 	{
-		InterpolatedTypes.Add(FromElement->GetScriptStruct());
-		if (const FMoverDataStructBase* ToElement = To.FindDataByType(FromElement->GetScriptStruct()))
+		AddedDataTypes.Add(FromElement->GetDataScriptStruct());
+
+		if (const FMoverDataStructBase* ToElement = To.FindDataByType(FromElement->GetDataScriptStruct()))
 		{
-			FMoverDataStructBase* InterpElement = FindOrAddDataByType(FromElement->GetScriptStruct());
+			FMoverDataStructBase* InterpElement = FindOrAddDataByType(FromElement->GetDataScriptStruct());
 			InterpElement->Interpolate(*FromElement, *ToElement, Pct);
 		}
 		else
@@ -292,7 +302,7 @@ void FMoverDataCollection::Interpolate(const FMoverDataCollection& From, const F
 	// Add any types present only in To as well
 	for (const TSharedPtr<FMoverDataStructBase>& ToElement : To.DataArray)
 	{
-		if (!InterpolatedTypes.Contains(ToElement->GetScriptStruct()))
+		if (!AddedDataTypes.Contains(ToElement->GetDataScriptStruct()))
 		{
 			AddDataByCopy(ToElement.Get());
 		}
@@ -303,7 +313,7 @@ void FMoverDataCollection::Merge(const FMoverDataCollection& From)
 {
 	for (const TSharedPtr<FMoverDataStructBase>& FromElement : From.DataArray)
 	{
-		if (FMoverDataStructBase* ExistingElement = FindDataByType(FromElement->GetScriptStruct()))
+		if (FMoverDataStructBase* ExistingElement = FindDataByType(FromElement->GetDataScriptStruct()))
 		{
 			ExistingElement->Merge(*FromElement);
 		}
@@ -333,7 +343,7 @@ bool FMoverDataCollection::HasSameContents(const FMoverDataCollection& Other) co
 
 	for (int32 i = 0; i < DataArray.Num(); ++i)
 	{
-		if (DataArray[i]->GetScriptStruct() != Other.DataArray[i]->GetScriptStruct())
+		if (DataArray[i]->GetDataScriptStruct() != Other.DataArray[i]->GetDataScriptStruct())
 		{
 			return false;
 		}
@@ -374,6 +384,8 @@ TArray<TSharedPtr<FMoverDataStructBase>>::TConstIterator FMoverDataCollection::G
 //static 
 TSharedPtr<FMoverDataStructBase> FMoverDataCollection::CreateDataByType(const UScriptStruct* DataStructType)
 {
+	check(DataStructType->IsChildOf(FMoverDataStructBase::StaticStruct()));
+
 	FMoverDataStructBase* NewDataBlock = (FMoverDataStructBase*)FMemory::Malloc(DataStructType->GetCppStructOps()->GetSize());
 	DataStructType->InitializeStruct(NewDataBlock);
 
@@ -385,7 +397,18 @@ FMoverDataStructBase* FMoverDataCollection::AddDataByType(const UScriptStruct* D
 {
 	if (ensure(!FindDataByType(DataStructType)))
 	{
-		TSharedPtr<FMoverDataStructBase> NewDataInstance = CreateDataByType(DataStructType);
+		TSharedPtr<FMoverDataStructBase> NewDataInstance;
+
+		if (DataStructType->IsA<UUserDefinedStruct>())
+		{
+			NewDataInstance = CreateDataByType(FMoverUserDefinedDataStruct::StaticStruct());
+			static_cast<FMoverUserDefinedDataStruct*>(NewDataInstance.Get())->StructInstance.InitializeAs(DataStructType);
+		}
+		else
+		{
+			NewDataInstance = CreateDataByType(DataStructType);
+		}
+
 		DataArray.Add(NewDataInstance);
 		return NewDataInstance.Get();
 	}
@@ -396,7 +419,7 @@ FMoverDataStructBase* FMoverDataCollection::AddDataByType(const UScriptStruct* D
 
 void FMoverDataCollection::AddOrOverwriteData(const TSharedPtr<FMoverDataStructBase> DataInstance)
 {
-	RemoveDataByType(DataInstance->GetScriptStruct());
+	RemoveDataByType(DataInstance->GetDataScriptStruct());
 	DataArray.Add(DataInstance);
 }
 
@@ -405,12 +428,13 @@ void FMoverDataCollection::AddDataByCopy(const FMoverDataStructBase* DataInstanc
 {
 	check(DataInstanceToCopy);
 
-	const UScriptStruct* DataScriptStruct = DataInstanceToCopy->GetScriptStruct();
+	const UScriptStruct* TypeToMatch = DataInstanceToCopy->GetDataScriptStruct();
 
-	if (FMoverDataStructBase* ExistingMatchingData = FindDataByType(DataScriptStruct))
+	if (FMoverDataStructBase* ExistingMatchingData = FindDataByType(TypeToMatch))
 	{
-		DataScriptStruct->CopyScriptStruct(ExistingMatchingData, DataInstanceToCopy, 1);
-
+		// Note that we've matched based on the "data" type but we're copying the top-level type (a FMoverDataStructBase subtype)
+		const UScriptStruct* MoverDataTypeToCopy = DataInstanceToCopy->GetScriptStruct();
+		MoverDataTypeToCopy->CopyScriptStruct(ExistingMatchingData, DataInstanceToCopy, 1);
 	}
 	else
 	{
@@ -423,7 +447,7 @@ FMoverDataStructBase* FMoverDataCollection::FindDataByType(const UScriptStruct* 
 {
 	for (const TSharedPtr<FMoverDataStructBase>& Data : DataArray)
 	{
-		UStruct* CandidateStruct = Data->GetScriptStruct();
+		const UStruct* CandidateStruct = Data->GetDataScriptStruct();
 		while (CandidateStruct)
 		{
 			if (DataStructType == CandidateStruct)
@@ -456,7 +480,7 @@ bool FMoverDataCollection::RemoveDataByType(const UScriptStruct* DataStructType)
 
 	for (int32 i=0; i < DataArray.Num() && IndexToRemove < 0; ++i)
 	{
-		UStruct* CandidateStruct = DataArray[i]->GetScriptStruct();
+		const UStruct* CandidateStruct = DataArray[i]->GetDataScriptStruct();
 		while (CandidateStruct)
 		{
 			if (DataStructType == CandidateStruct)
@@ -479,7 +503,7 @@ bool FMoverDataCollection::RemoveDataByType(const UScriptStruct* DataStructType)
 }
 
 /*static*/
-void FMoverDataCollection::NetSerializeDataArray(FArchive& Ar, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray)
+void FMoverDataCollection::NetSerializeDataArray(FArchive& Ar, UPackageMap* Map, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray)
 {
 	uint8 NumDataStructsToSerialize;
 	if (Ar.IsSaving())
@@ -541,8 +565,15 @@ void FMoverDataCollection::NetSerializeDataArray(FArchive& Ar, TArray<TSharedPtr
 					}
 				}
 
-				bool bIgnoredSuccess = false;
-				DataArray[i]->NetSerialize(Ar, nullptr, bIgnoredSuccess);
+				bool bArrayElementSuccess = false;
+				DataArray[i]->NetSerialize(Ar, Map, bArrayElementSuccess);
+
+				if (!bArrayElementSuccess)
+				{
+					UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: Failed to serialize ScriptStruct %s"), *ScriptStruct->GetName());
+					Ar.SetError();
+					break;
+				}
 			}
 			else
 			{
@@ -596,10 +627,25 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_AddDataToCollection)
 	{
 		P_NATIVE_BEGIN;
 
-		if (ensure(SourceStructProp && SourceStructProp->Struct && SourceStructProp->Struct->IsChildOf(FMoverDataStructBase::StaticStruct()) && SourceDataAsRawPtr))
+		if (ensure(SourceStructProp->Struct))
 		{
-			FMoverDataStructBase* SourceDataAsBasePtr = reinterpret_cast<FMoverDataStructBase*>(SourceDataAsRawPtr);
-			TargetCollection.AddDataByCopy(SourceDataAsBasePtr);
+			// User-defined struct type support: we wrap an instance inside a FMoverUserDefinedDataStruct
+			if (SourceStructProp->Struct->IsA<UUserDefinedStruct>())
+			{
+				FMoverUserDefinedDataStruct UserDefinedDataWrapper;
+				UserDefinedDataWrapper.StructInstance.InitializeAs(SourceStructProp->Struct, (uint8*)SourceDataAsRawPtr);
+
+				TargetCollection.AddDataByCopy(&UserDefinedDataWrapper);
+			}
+			else if (SourceStructProp->Struct->IsChildOf(FMoverDataStructBase::StaticStruct()))
+			{
+				FMoverDataStructBase* SourceDataAsBasePtr = reinterpret_cast<FMoverDataStructBase*>(SourceDataAsRawPtr);
+				TargetCollection.AddDataByCopy(SourceDataAsBasePtr);
+			}
+			else
+			{
+				UE_LOG(LogMover, Warning, TEXT("AddDataToCollection: invalid struct type submitted: %s"), *SourceStructProp->Struct->GetName());
+			}
 		}
 
 		P_NATIVE_END;
@@ -639,11 +685,12 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_GetDataFromCollection)
 
 		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
 	}
-	else if (!TargetStructProp->Struct || !TargetStructProp->Struct->IsChildOf(FMoverDataStructBase::StaticStruct()))
+	else if (!TargetStructProp->Struct || 
+				(!TargetStructProp->Struct->IsChildOf(FMoverDataStructBase::StaticStruct()) && !TargetStructProp->Struct->IsA<UUserDefinedStruct>()))
 	{
 		FBlueprintExceptionInfo ExceptionInfo(
 			EBlueprintExceptionType::AbortExecution,
-			LOCTEXT("MoverDataCollection_GetDataFromCollection_BadType", "TargetAsRawBytes is not a valid type. Must be a child of FMoverDataStructBase.")
+			LOCTEXT("MoverDataCollection_GetDataFromCollection_BadType", "TargetAsRawBytes is not a valid type. Must be a child of FMoverDataStructBase or a User-Defined Struct type.")
 		);
 
 		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
@@ -652,10 +699,23 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_GetDataFromCollection)
 	{
 		P_NATIVE_BEGIN;
 
-		if (FMoverDataStructBase* FoundDataInstance = TargetCollection.FindDataByType(TargetStructProp->Struct))
+		if (TargetStructProp->Struct->IsA<UUserDefinedStruct>())
 		{
-			TargetStructProp->Struct->CopyScriptStruct(TargetDataAsRawPtr, FoundDataInstance);
-			DidSucceed = true;
+			if (FMoverDataStructBase* FoundDataInstance = TargetCollection.FindDataByType(TargetStructProp->Struct))
+			{
+				// User-defined struct instances are wrapped in a FMoverUserDefinedDataStruct, so we need to extract the instance memory from inside it
+				FMoverUserDefinedDataStruct* FoundBPDataInstance = static_cast<FMoverUserDefinedDataStruct*>(FoundDataInstance);
+				TargetStructProp->Struct->CopyScriptStruct(TargetDataAsRawPtr, FoundBPDataInstance->StructInstance.GetMemory());
+				DidSucceed = true;
+			}
+		}
+		else
+		{
+			if (FMoverDataStructBase* FoundDataInstance = TargetCollection.FindDataByType(TargetStructProp->Struct))
+			{
+				TargetStructProp->Struct->CopyScriptStruct(TargetDataAsRawPtr, FoundDataInstance);
+				DidSucceed = true;
+			}
 		}
 
 		P_NATIVE_END;
