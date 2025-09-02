@@ -139,20 +139,6 @@ FVector FIKChainRetargeter::CalculateGoalPosition(
 	const FVector CurrentTargetStartLocation = InTargetGlobalPose[TargetStartBoneIndex].GetTranslation() - InvRootModification;
 	FVector GoalPosition = CurrentTargetStartLocation + (CurrentSourceEndDirectionNormalized * InitialTargetChainLength);
 
-	// apply floor constraint
-	if (!FMath::IsNearlyZero(Settings->FloorConstraintWeight))
-	{
-		const float SourceHeight = FMath::Abs(CurrentSourceEndGlobal.GetLocation().Z);
-		if (SourceHeight <= Settings->FloorHeightFalloffEnd)
-		{
-			const float Start = Settings->FloorHeightFalloffStart;
-			float End = Settings->FloorHeightFalloffEnd;
-			End = End <= Start ? Start + 1.0f : End;
-			double Falloff = SourceHeight < Start ? 1.0f : 1.0f - (SourceHeight - Start) / (End - Start);
-			GoalPosition.Z = FMath::Lerp(GoalPosition.Z, SourceHeight, Falloff * Settings->FloorConstraintWeight);
-		}
-	}
-
 	// blend to source location
 	const double BlendToSourceTranslation = Settings->BlendToSource * Settings->BlendToSourceTranslation;
 	if (BlendToSourceTranslation > UE_KINDA_SMALL_NUMBER)
@@ -189,9 +175,6 @@ FVector FIKChainRetargeter::CalculateGoalPosition(
 bool FRetargetIKChainSettings::operator==(const FRetargetIKChainSettings& Other) const
 {
 	return EnableIK == Other.EnableIK
-		&& FMath::IsNearlyEqualByULP(FloorConstraintWeight, Other.FloorConstraintWeight)
-		&& FMath::IsNearlyEqualByULP(FloorHeightFalloffStart, Other.FloorHeightFalloffStart)
-		&& FMath::IsNearlyEqualByULP(FloorHeightFalloffEnd, Other.FloorHeightFalloffEnd)
 		&& FMath::IsNearlyEqualByULP(BlendToSource, Other.BlendToSource)
 		&& BlendToSourceWeights.Equals(Other.BlendToSourceWeights)
 		&& ApplyPelvisOffsetToSourceGoals == Other.ApplyPelvisOffsetToSourceGoals
