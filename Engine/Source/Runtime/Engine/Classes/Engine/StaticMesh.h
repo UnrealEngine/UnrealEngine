@@ -849,7 +849,7 @@ public:
 
 	static FName GetNaniteSettingsMemberName()
 	{
-		return GET_MEMBER_NAME_CHECKED(UStaticMesh, ThumbnailInfo);
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, NaniteSettings);
 	}
 
 	void NotifyNaniteSettingsChanged()
