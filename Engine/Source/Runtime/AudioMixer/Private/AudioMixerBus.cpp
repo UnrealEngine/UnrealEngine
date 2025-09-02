@@ -3,20 +3,36 @@
 #include "AudioMixerBus.h"
 
 #include "Algo/ForEach.h"
+#include "AudioMixerCVars.h"
 #include "AudioMixerSourceManager.h"
+#include "AudioRenderScheduler.h"
 #include "DSP/AlignedBuffer.h"
 #include "DSP/FloatArrayMath.h"
 
 namespace Audio
 {
-	FMixerAudioBus::FMixerAudioBus(FMixerSourceManager* InSourceManager, bool bInIsAutomatic, int32 InNumChannels)
+	FMixerAudioBus::FMixerAudioBus(FMixerSourceManager* InSourceManager, bool bInIsAutomatic, int32 InNumChannels, const FAudioBusKey InBusKey)
 		: CurrentBufferIndex(1)
 		, NumChannels(InNumChannels)
 		, NumFrames(InSourceManager->GetNumOutputFrames())
 		, SourceManager(InSourceManager)
+		, BusKey(InBusKey)
 		, bIsAutomatic(bInIsAutomatic)
 	{
 		SetNumOutputChannels(NumChannels);
+
+		if (AudioMixerCVars::UseRenderScheduler)
+		{
+			SourceManager->GetRenderScheduler().AddStep(FAudioRenderStepId::FromAudioBusKey(BusKey), this);
+		}
+	}
+
+	FMixerAudioBus::~FMixerAudioBus()
+	{
+		if (AudioMixerCVars::UseRenderScheduler)
+		{
+			SourceManager->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromAudioBusKey(BusKey));
+		}
 	}
 
 	void FMixerAudioBus::SetNumOutputChannels(int32 InNumOutputChannels)
@@ -32,17 +48,31 @@ namespace Audio
 
 	void FMixerAudioBus::Update()
 	{
-		CurrentBufferIndex = !CurrentBufferIndex;
+		// When using the scheduler we flip buffers at the beginning of MixBuffer() instead.
+		check(!AudioMixerCVars::UseRenderScheduler);
+		CurrentBufferIndex = 1 - CurrentBufferIndex;
 	}
 
-	void FMixerAudioBus::AddInstanceId(const int32 InSourceId, int32 InNumOutputChannels)
+	void FMixerAudioBus::AddInstanceId(const int32 InSourceId, const uint64 InTransmitterID, int32 InNumOutputChannels)
 	{
 		InstanceIds.Add(InSourceId);
+		if (AudioMixerCVars::UseRenderScheduler)
+		{
+			// Make sure this bus gets mixed before the source from it gets rendered
+			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(InTransmitterID);
+			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
+			SourceManager->GetRenderScheduler().AddDependency(BusStepId, SourceStepId);
+		}
 	}
 
-	bool FMixerAudioBus::RemoveInstanceId(const int32 InSourceId)
+	bool FMixerAudioBus::RemoveInstanceId(const int32 InSourceId, const uint64 InTransmitterID)
 	{
-		InstanceIds.Remove(InSourceId);
+		if (InstanceIds.Remove(InSourceId) > 0 && AudioMixerCVars::UseRenderScheduler)
+		{
+			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(InTransmitterID);
+			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
+			SourceManager->GetRenderScheduler().RemoveDependency(BusStepId, SourceStepId);
+		}
 
 		// Return true if there is no more instances or sends
 		return bIsAutomatic && !InstanceIds.Num() && !AudioBusSends[(int32)EBusSendType::PreEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostEffect].Num();
@@ -63,6 +93,14 @@ namespace Audio
 
 		// It's a new source id so just add it
 		AudioBusSends[(int32)BusSendType].Add(InAudioBusSend);
+
+		if (AudioMixerCVars::UseRenderScheduler)
+		{
+			// Make sure the source sending to the bus gets rendered before the bus is mixed
+			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(InAudioBusSend.TransmitterID);
+			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
+			SourceManager->GetRenderScheduler().AddDependency(SourceStepId, BusStepId);
+		}
 	}
 
 	bool FMixerAudioBus::RemoveSend(EBusSendType BusSendType, const int32 InSourceId)
@@ -74,6 +112,13 @@ namespace Audio
 			// Remove this source id's send
 			if (Sends[i].SourceId == InSourceId)
 			{
+				if (AudioMixerCVars::UseRenderScheduler)
+				{
+					const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(Sends[i].TransmitterID);
+					const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
+					SourceManager->GetRenderScheduler().RemoveDependency(SourceStepId, BusStepId);
+				}
+
 				Sends.RemoveAtSwap(i, EAllowShrinking::No);
 
 				// There will only be one entry
@@ -91,6 +136,11 @@ namespace Audio
 		const int32 NumSamples = NumFrames * NumChannels;
 		const int32 NumOutputFrames = SourceManager->GetNumOutputFrames();
 
+		if (AudioMixerCVars::UseRenderScheduler)
+		{
+			CurrentBufferIndex = 1 - CurrentBufferIndex;
+		}
+
 		FAlignedFloatBuffer& MixBuffer = MixedSourceData[CurrentBufferIndex];
 		float* BusDataBufferPtr = MixBuffer.GetData();
 
@@ -103,8 +153,10 @@ namespace Audio
 			{
 				const float* SourceBufferPtr = nullptr;
 
-				// If the audio source mixing to this audio bus is itself a source bus, we need to use the previous renderer buffer to avoid infinite recursion
-				if (SourceManager->IsSourceBus(AudioBusSend.SourceId))
+				// If the audio source mixing to this audio bus is itself a source bus, we need to use the previous renderer buffer to avoid infinite recursion.
+				// With the render scheduler we don't need to treat source buses any differently from other sources -- the source bus should already have been
+				//  rendered.
+				if (!AudioMixerCVars::UseRenderScheduler && SourceManager->IsSourceBus(AudioBusSend.SourceId))
 				{
 					SourceBufferPtr = SourceManager->GetPreviousSourceBusBuffer(AudioBusSend.SourceId);
 				}
@@ -176,7 +228,7 @@ namespace Audio
 
 	const float* FMixerAudioBus::GetPreviousBusBuffer() const
 	{
-		return MixedSourceData[!CurrentBufferIndex].GetData();
+		return MixedSourceData[1 - CurrentBufferIndex].GetData();
 	}
 
 	void FMixerAudioBus::AddNewPatchOutput(const FPatchOutputStrongPtr& InPatchOutputStrongPtr)
@@ -192,6 +244,17 @@ namespace Audio
 	void FMixerAudioBus::RemovePatchInput(const FPatchInput& PatchInput)
 	{
 		return PatchMixer.RemovePatch(PatchInput);
+	}
+
+
+	void FMixerAudioBus::DoRenderStep()
+	{
+		MixBuffer();
+	}
+
+	const TCHAR* FMixerAudioBus::GetRenderStepName()
+	{
+		return TEXT("FMixerAudioBus mixing");
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED

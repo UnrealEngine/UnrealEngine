@@ -8,6 +8,7 @@
 #include "AudioMixerSourceOutputBuffer.h"
 #include "AudioMixerSubmix.h"
 #include "AudioMixerTrace.h"
+#include "AudioRenderScheduler.h"
 #include "Containers/MpscQueue.h"
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/EnvelopeFollower.h"
@@ -317,14 +318,19 @@ namespace Audio
 		// Pushes a TFUnction command into an MPSC queue from an arbitrary thread to the audio render thread
 		void AudioMixerThreadMPSCCommand(TFunction<void()>&& InCommand, const char* InDebugString=nullptr);
 		
-		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchInput PatchInput)
+		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchInput PatchInput, uint64 InstanceID = INDEX_NONE)
 		{
-			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchInput>(), MoveTemp(PatchInput)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic });
+			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchInput>(), MoveTemp(PatchInput)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic, InstanceID });
 		}
 
-		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchOutputStrongPtr PatchOutputStrongPtr)
+		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchOutputStrongPtr PatchOutputStrongPtr, uint64 InstanceID = INDEX_NONE)
 		{
-			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchOutputStrongPtr>(), MoveTemp(PatchOutputStrongPtr)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic });
+			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchOutputStrongPtr>(), MoveTemp(PatchOutputStrongPtr)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic, InstanceID });
+		}
+
+		FAudioRenderScheduler& GetRenderScheduler() const
+		{
+			return MixerDevice->GetRenderScheduler();
 		}
 
 	private:
@@ -345,6 +351,8 @@ namespace Audio
 		void ConnectBusPatches();
 		void ComputeBuses();
 		void UpdateBuses();
+		void AddBusPatchDependency(const uint64 InstanceID, const FAudioRenderStepId FirstStep, const FAudioRenderStepId SecondStep);
+		void RemoveBusPatchDependencies(const uint64 InstanceID);
 
 		float GetFloatCompareTolerance() const;
 		float GetCommandQueueFillPercentage() const;
@@ -626,6 +634,8 @@ namespace Audio
 		void LogCallstacks();
 		void LogCallstack(uint32 InThreadId);
 
+		TSharedRef<FMixerAudioBus> FindOrAddAudioBus(const FAudioBusKey BusKey, const int32 InNumChannels, const bool bIsAutomatic, bool* bOutAlreadyExisted = nullptr);
+
 		// Array of listener transforms
 		TArray<FTransform> ListenerTransforms;
 
@@ -683,9 +693,12 @@ namespace Audio
 			FAudioBusKey AudioBusKey;
 			int32 NumChannels = 0;
 			bool bIsAutomatic = false;
+			uint64 InstanceID = INDEX_NONE;
 		};
 
 		TMpscQueue<FPendingAudioBusConnection> PendingAudioBusConnections;
+
+		TMultiMap<uint64, TPair<FAudioRenderStepId, FAudioRenderStepId>> BusPatchDependencies;
 
 		friend class FMixerSourceVoice;
 	};

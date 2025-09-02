@@ -483,7 +483,10 @@ namespace Audio
 
 		TMap<uint32, TArray<FSourceEffectChainEntry>> SourceEffectChainOverrides;
 
-		/** The mixer source manager. */
+		/** Scheduler responsible for launching rendering tasks */
+		TUniquePtr<FAudioRenderScheduler> RenderScheduler;
+
+		/** The mixer source manager. Should be cleaned up before the scheduler so dependencies can be removed correctly. */
 		TUniquePtr<FMixerSourceManager> SourceManager;
 
 		/** ThreadId for the game thread (or if audio is running a separate thread, that ID) */
@@ -513,9 +516,6 @@ namespace Audio
 
 		/** Whether or not initialization of the submix system is underway and submixes can be registered */
 		bool bSubmixRegistrationDisabled;
-
-		/** Scheduler responsible for launching rendering tasks */
-		TUniquePtr<FAudioRenderScheduler> RenderScheduler;
 
 	public:
 

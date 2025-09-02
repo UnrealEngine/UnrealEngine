@@ -718,6 +718,11 @@ namespace Audio
 		return true;
 	}
 
+	uint64 FMixerSourceBuffer::GetInstanceID() const
+	{
+		return InstanceID;
+	}
+
 	float FMixerSourceBuffer::GetRelativeRenderCost() const
 	{
 		return RelativeRenderCost.load(std::memory_order_relaxed);
