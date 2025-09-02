@@ -82,7 +82,7 @@ bool FMoverDictionaryData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bO
 		NameValues.Empty();
 	}
 
-	bOutSuccess = Ar.IsError();
+	bOutSuccess = !Ar.IsError();
 	return true;
 }
 
