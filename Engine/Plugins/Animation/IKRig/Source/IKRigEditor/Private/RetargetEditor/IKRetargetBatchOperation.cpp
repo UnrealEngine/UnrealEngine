@@ -601,16 +601,8 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 
 			// set the output values and metadata into the anim sequence
 			// note that outputs are contained in the Input data variables since they are moved there after each operation
-			const IAnimationDataModel* SourceDataModel = SourceSequence->GetDataModel();
-			if (SourceDataModel)
-			{
-				const FFrameRate InputFrameRate = URigMapperEditorSubsystem::GetAnimSequenceRate(SourceSequence);
-				AddCurveValuesToAnimSequence(SourceDataModel, SourceSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
-			}
-			else
-			{
-				bLoadedData = false;
-			}
+			const FFrameRate InputFrameRate = URigMapperEditorSubsystem::GetAnimSequenceRate(SourceSequence);
+			AddCurveValuesToAnimSequence(SourceSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
 		}
 			
 		if(!bLoadedData)
@@ -623,15 +615,18 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 }
 
 
-void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(const IAnimationDataModel* InSourceDataModel, USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData, const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, 
+void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData, const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, 
 	const FFrameRate& InFrameRate, const TArray<FFrameTime> & InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const
 {
-
 	// remove existing float curves, as we will replace them all
 	OutTargetSeqController.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, bInShouldTransact);
 
 	// AnimSequence should start on frame 0
-	const double TimeOffset = InFrameRate.AsSeconds(InFrameTimes[0]);
+	double TimeOffset = 0;
+	if (InFrameTimes.Num() != 0)
+	{
+		TimeOffset = InFrameRate.AsSeconds(InFrameTimes[0]);
+	}
 
 	for (int32 CurveIndex = 0; CurveIndex < InCurveMetaData.Names.Num(); CurveIndex++)
 	{
