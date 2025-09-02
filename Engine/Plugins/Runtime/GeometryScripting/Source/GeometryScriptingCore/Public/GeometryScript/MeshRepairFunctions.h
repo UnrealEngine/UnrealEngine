@@ -283,9 +283,10 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/*
-	* Removes connected components of the mesh that have a volume, area, or triangle count below a threshold as specified by the Options.
+	* Removes connected islands (components) of the mesh that have a volume, area, or triangle count below a threshold as specified by the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug",
+		DisplayName = "Remove Small Connected Islands", KeyWords = "Delete Components Parts"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemoveSmallComponents(  
 		UDynamicMesh* TargetMesh, 
