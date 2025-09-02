@@ -143,7 +143,10 @@ namespace UE::RivermaxCore::Private
 			return false;
 		}
 
-		InitializationFuture = Async(EAsyncExecution::TaskGraph, [this]()
+		// The following scope used to be initialized asynchronously; however, 
+		// it caused synchronization issues between nodes. When either barrier or 
+		// synchronization correction is added to nDisplay, this can be switched back 
+		// to asynchronous initialization.
 		{
 			// Create Rivermax stream using memory configuration
 			{
@@ -239,23 +242,16 @@ namespace UE::RivermaxCore::Private
 			}
 
 			Listener->OnInitializationCompleted(bIsActive);
-		});
+		}
 
 		return true;
 	}
 
 	void FRivermaxOutStream::Uninitialize()
 	{
-		if (!InitializationFuture.IsReady())
-		{
-			InitializationFuture.Wait();
-		}
-
 		if (RivermaxThread != nullptr)
 		{
 			Stop();
-			
-			CurrentFrame.Reset();
 
 			FrameAvailableSignal->Trigger();
 			FrameReadyToSendSignal->Trigger();
