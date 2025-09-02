@@ -31,6 +31,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			{
 				bRebuild = true;
 				ParentInfo.Revision = ParentRevision;
+				break;
 			}
 		}
 
