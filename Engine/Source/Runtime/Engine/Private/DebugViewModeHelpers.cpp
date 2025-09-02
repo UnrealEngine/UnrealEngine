@@ -19,6 +19,7 @@
 #include "Misc/FeedbackContext.h"
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "LogDebugViewMode"
 
@@ -52,6 +53,8 @@ const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 		return TEXT("DVSM_VisualizeGPUSkinCache");
 	case DVSM_LWCComplexity:
 		return TEXT("DVSM_LWCComplexity");
+	case DVSM_ShadowCasters:
+		return TEXT("DVSM_ShadowCasters");
 	default:
 		return TEXT("DVSM_None");
 	}
@@ -93,6 +96,9 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	case DVSM_LODColoration:
 	case DVSM_VisualizeGPUSkinCache:
 		return true;
+
+	case DVSM_ShadowCasters:
+		return DoesPlatformSupportVirtualShadowMaps(Platform);
 
 	case DVSM_QuadComplexity:
 		return bSupportQuadComplexityModes;

@@ -4119,7 +4119,7 @@ static void SetupDebugViewModes(TConstArrayView<FSceneRenderer*> Renderers)
 			{
 				// When activating visualization from the command line, enable VisualizeGPUSkinCache.
 				Renderer->ViewFamily.EngineShowFlags.SetVisualizeGPUSkinCache(true);
-				Renderer->ViewFamily.DebugViewShaderMode = DVSM_VisualizeGPUSkinCache;
+				Renderer->ViewFamily.SetDebugViewShaderMode(DVSM_VisualizeGPUSkinCache);
 				UpdatedGPUSkinCacheVisualization = true;
 			}
 		}

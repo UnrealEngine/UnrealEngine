@@ -23,6 +23,7 @@ class FPrimitiveSceneProxy;
 struct FMeshBatchElement;
 struct FMeshDrawingRenderState;
 class FDebugViewModeInterface;
+class FVirtualShadowMapArray;
 
 static const int32 NumStreamingAccuracyColors = 5;
 static const int32 NumLODColorationColors = 8;
@@ -216,4 +217,6 @@ void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef QuadOverdrawTexture,
-	const FRenderTargetBindingSlots& RenderTargets);
+	const FRenderTargetBindingSlots& RenderTargets,
+	FSceneUniformBuffer& SceneUniformBuffer,
+	FVirtualShadowMapArray& VirtualShadowMapArray);
