@@ -1978,11 +1978,11 @@ static bool HasComponentForceActorNoDataLayers(const AActor* InActor)
 bool AActor::SupportsDataLayerType(TSubclassOf<UDataLayerInstance> InDataLayerType) const
 {
 	ULevel* Level = GetLevel();
-	const bool bIsLevelNotPartitioned = Level ? !Level->bIsPartitioned : false;
+	const bool bIsLevelIsPartitioned = Level ? Level->bIsPartitioned || Level->IsWorldPartitionRuntimeCell() : true;
 	const bool bHasComponentForceActorNoDataLayers = HasComponentForceActorNoDataLayers(this);
 	const bool bActorTypeSupportsDataLayerType = InDataLayerType->IsChildOf<UExternalDataLayerInstance>() ? ActorTypeSupportsExternalDataLayer() : ActorTypeSupportsDataLayer();
 	
-	return (!bIsLevelNotPartitioned &&
+	return (bIsLevelIsPartitioned &&
 		!bHasComponentForceActorNoDataLayers &&
 		bActorTypeSupportsDataLayerType &&
 		IsPackageExternal() &&
