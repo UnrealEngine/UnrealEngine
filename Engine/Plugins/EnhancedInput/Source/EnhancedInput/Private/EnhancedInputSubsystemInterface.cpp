@@ -33,6 +33,14 @@ static FAutoConsoleVariableRef GCVarGlobalAxisConfigMode(
 	TEXT("Whether or not to apply Global Axis Config settings. 0 = Default (Mouse Only), 1 = All, 2 = None")
 );
 
+static bool bRespectIMCPriorityForTriggers = true;
+static FAutoConsoleVariableRef CVarRespectIMCPriorityForTriggers(
+	TEXT("input.bRespectIMCPriortyForTriggers"),
+	bRespectIMCPriorityForTriggers,
+	TEXT("If true, then when an IMC with the same triggers but a higher priority is added, the triggers on the higher priority IMC will be used.\n")
+		 TEXT("This CVar will be removed in a future release.")
+);
+
 template<typename T>
 void DeepCopyPtrArray(const TArray<T*>& From, TArray<T*>& To)
 {
@@ -1110,6 +1118,14 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 				});
 			if (Idx != INDEX_NONE)
 			{
+				// Fix for UE-270589, behind a CVar for now just in case projects may have been relying on the old behavior
+				// and need a switch off to retain functionality. 
+				if (bRespectIMCPriorityForTriggers)
+				{
+					OldMappings[Idx].Triggers = MoveTemp(Mapping.Triggers);
+					OldMappings[Idx].Modifiers = MoveTemp(Mapping.Modifiers);
+				}
+
 				Mapping = MoveTemp(OldMappings[Idx]);
 				OldMappings.RemoveAtSwap(Idx);
 			}
