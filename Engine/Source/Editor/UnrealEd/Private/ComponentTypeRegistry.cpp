@@ -298,7 +298,7 @@ public:
 	TMap<FTopLevelAssetPath, int32> ClassPathToClassListIndexMap;
 	FOnComponentTypeListChanged ComponentListChanged;
 	FAssetRegistryModule& AssetRegistryModule;
-	bool bNeedsRefreshNextTick;
+	TSAN_ATOMIC(bool) bNeedsRefreshNextTick;
 };
 
 static const FString CommonClassGroup(TEXT("Common"));
