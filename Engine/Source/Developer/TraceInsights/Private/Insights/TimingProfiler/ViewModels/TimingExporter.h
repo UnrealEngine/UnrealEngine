@@ -9,6 +9,7 @@
 #include "Containers/Set.h"
 #include "HAL/Platform.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 #include <limits>
@@ -326,8 +327,8 @@ public:
 	static FTimingEventFilterFunc MakeTimingEventFilterByTimersExclusive(const TSet<uint32>& ExcludedTimers);
 
 private:
-	IFileHandle* OpenExportFile(const TCHAR* InFilename) const;
-	void Error(const FText& InMessage) const;
+	TUniquePtr<IFileHandle> OpenExportFile(const TCHAR* InFilename) const;
+	void Error(const TCHAR* InTitle, const TCHAR* InMessage) const;
 	void ExportTimingEvents_InitColumns() const;
 	void ExportTimingEvents_WriteHeader(FExportTimingEventsInternalParams& Params) const;
 	int32 ExportTimingEvents_WriteEvents(FExportTimingEventsInternalParams& Params) const;
