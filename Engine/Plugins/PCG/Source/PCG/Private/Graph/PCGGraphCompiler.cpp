@@ -1110,6 +1110,13 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 		return;
 	}
 
+	auto LogTooManyOutputPinsWarning = [](const UPCGNode* InUpstreamNode)
+	{
+		UE_LOG(LogPCG, Warning, TEXT("Number of output pins (%d) on node %s exceeded maximum limit (%d) for dynamic node culling. "
+			"Dynamic culling will not function for this node's output pins."),
+			InUpstreamNode->GetOutputPins().Num(), *InUpstreamNode->GetName(), PCGPinIdHelpers::MaxOutputPins);
+	};
+
 	const UPCGNode* Node = InOutCompiledTasks[InTaskId].Node;
 
 	// First if there are any required pins, build the pin dependencies from these. We have an array of inputs, each one can
@@ -1134,6 +1141,12 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 		const UPCGNode* UpstreamNode = InOutCompiledTasks[Input.TaskId].Node;
 		if (!UpstreamNode)
 		{
+			continue;
+		}
+
+		if (UpstreamNode->GetOutputPins().Num() > PCGPinIdHelpers::MaxOutputPins)
+		{
+			LogTooManyOutputPinsWarning(UpstreamNode);
 			continue;
 		}
 
@@ -1186,6 +1199,12 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 				const UPCGNode* UpstreamNode = InOutCompiledTasks[Input.TaskId].Node;
 				if (!UpstreamNode)
 				{
+					continue;
+				}
+
+				if (UpstreamNode->GetOutputPins().Num() > PCGPinIdHelpers::MaxOutputPins)
+				{
+					LogTooManyOutputPinsWarning(UpstreamNode);
 					continue;
 				}
 
