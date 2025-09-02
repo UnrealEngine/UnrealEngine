@@ -3,21 +3,26 @@ setlocal
 
 rem Copyright Epic Games, Inc. All Rights Reserved.
 
-if [%1]==[] goto usage
-if [%2]==[] goto usage
+set LIBRARY_NAME=OpenSubdiv
+set REPOSITORY_NAME=OpenSubdiv
 
-set OPENSUBDIV_VERSION=%1
+set BUILD_SCRIPT_NAME=%~n0%~x0
+set BUILD_SCRIPT_LOCATION=%~dp0
+
+rem Get version and architecture from arguments.
+set LIBRARY_VERSION=%1
+if [%LIBRARY_VERSION%]==[] goto usage
+
+set ARCH_NAME=%2
+if [%ARCH_NAME%]==[] goto usage
 
 rem Set as VS2015 for backwards compatibility even though VS2022 is used
 rem when building.
 set COMPILER_VERSION_NAME=VS2015
-set ARCH_NAME=%2
 
-set BUILD_SCRIPT_LOCATION=%~dp0
+set UE_MODULE_LOCATION=%BUILD_SCRIPT_LOCATION%
 
-set UE_MODULE_LOCATION=%BUILD_SCRIPT_LOCATION%..\..
-
-set SOURCE_LOCATION=%UE_MODULE_LOCATION%\OpenSubdiv-%OPENSUBDIV_VERSION%
+set SOURCE_LOCATION=%UE_MODULE_LOCATION%\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 
 set UE_ENGINE_LOCATION=%UE_MODULE_LOCATION%\..\..\..
 
@@ -35,21 +40,23 @@ set INSTALL_INCLUDEDIR=include
 set INSTALL_BIN_DIR=%COMPILER_VERSION_NAME%\%ARCH_NAME%\bin
 set INSTALL_LIB_DIR=%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 
-set INSTALL_LOCATION=%UE_MODULE_LOCATION%\Deploy\OpenSubdiv-%OPENSUBDIV_VERSION%
+set INSTALL_LOCATION=%UE_MODULE_LOCATION%\Deploy\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 set INSTALL_INCLUDE_LOCATION=%INSTALL_LOCATION%\%INSTALL_INCLUDEDIR%
-set INSTALL_WIN_LOCATION=%INSTALL_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%
+set INSTALL_WIN_ARCH_LOCATION=%INSTALL_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%
 
 if exist %BUILD_LOCATION% (
     rmdir %BUILD_LOCATION% /S /Q)
 if exist %INSTALL_INCLUDE_LOCATION% (
     rmdir %INSTALL_INCLUDE_LOCATION% /S /Q)
-if exist %INSTALL_WIN_LOCATION% (
-    rmdir %INSTALL_WIN_LOCATION% /S /Q)
+if exist %INSTALL_WIN_ARCH_LOCATION% (
+    rmdir %INSTALL_WIN_ARCH_LOCATION% /S /Q)
 
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-echo Configuring build for OpenSubdiv version %OPENSUBDIV_VERSION%...
+set NUM_CPU=8
+
+echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
@@ -74,19 +81,19 @@ cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -DBUILD_SHARED_LIBS=OFF
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Building OpenSubdiv for Debug...
-cmake --build . --config Debug -j8
+echo Building %LIBRARY_NAME% for Debug...
+cmake --build . --config Debug -j%NUM_CPU%
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Installing OpenSubdiv for Debug...
+echo Installing %LIBRARY_NAME% for Debug...
 cmake --install . --config Debug
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Building OpenSubdiv for Release...
-cmake --build . --config Release -j8
+echo Building %LIBRARY_NAME% for Release...
+cmake --build . --config Release -j%NUM_CPU%
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Installing OpenSubdiv for Release...
+echo Installing %LIBRARY_NAME% for Release...
 cmake --install . --config Release
 if %errorlevel% neq 0 exit /B %errorlevel%
 
@@ -103,7 +110,7 @@ echo Done.
 goto :eof
 
 :usage
-echo Usage: BuildForWindows ^<version^> ^<architecture: x64 or ARM64^>
+echo Usage: %BUILD_SCRIPT_NAME% ^<version^> ^<architecture: x64 or ARM64^>
 exit /B 1
 
 endlocal
