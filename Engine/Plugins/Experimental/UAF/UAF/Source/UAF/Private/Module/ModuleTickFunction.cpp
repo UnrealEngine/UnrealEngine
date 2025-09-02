@@ -44,7 +44,7 @@ void FModuleEventTickFunction::ExecuteBindings_WT(float InDeltaTime)
 
 void FModuleEventTickFunction::EndTick(float DeltaTime)
 {
-	SCOPED_NAMED_EVENT(AnimNext_Module_EndTick, FColor::Orange);
+	SCOPED_NAMED_EVENT(UAF_Module_EndTick, FColor::Orange);
 
 	// Give module a chance to finish up processing
 	ModuleInstance->EndExecution(DeltaTime);
@@ -109,7 +109,7 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 	{
 		RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()
 			{
-				SCOPED_NAMED_EVENT(AnimNext_Module_EndTick_GameThread, FColor::Orange);
+				SCOPED_NAMED_EVENT(UAF_Module_EndTick_GameThread, FColor::Orange);
 				check(IsInGameThread());
 				for (const FAnimNextTraitEventPtr& Event : MainThreadActionEventList)
 				{
@@ -156,7 +156,7 @@ void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType,
 	{
 		auto PostExecuteGameThreadTask = [PostExecuteGameThreadTaskList = MoveTemp(PostExecuteGameThreadTaskList)]()
 			{
-				SCOPED_NAMED_EVENT(AnimNext_Module_PostEventTick, FColor::Orange);
+				SCOPED_NAMED_EVENT(UAF_Module_PostEventTick, FColor::Orange);
 				check(IsInGameThread());
 
 				for (auto& Function : PostExecuteGameThreadTaskList)
@@ -186,7 +186,7 @@ void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType,
 
 void FModuleEventTickFunction::Run(float InDeltaTime)
 {
-	SCOPED_NAMED_EVENT(AnimNext_Module_EventTick, FColor::Orange);
+	SCOPED_NAMED_EVENT(UAF_Module_EventTick, FColor::Orange);
 
 	while (!PreExecuteTasks.IsEmpty())
 	{

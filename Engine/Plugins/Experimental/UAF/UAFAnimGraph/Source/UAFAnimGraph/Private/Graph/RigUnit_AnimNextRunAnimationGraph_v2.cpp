@@ -22,7 +22,7 @@
 
 FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 {
-	SCOPED_NAMED_EVENT(AnimNext_Run_Graph_V2, FColor::Orange);
+	SCOPED_NAMED_EVENT(UAF_Run_Graph_V2, FColor::Orange);
 
 	using namespace UE::UAF;
 
