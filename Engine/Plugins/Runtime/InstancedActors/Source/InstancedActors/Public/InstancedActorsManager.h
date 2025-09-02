@@ -263,7 +263,7 @@ protected:
 
 	//~ Begin AActor Overrides
 #if UE_WITH_IRIS
-	UE_API virtual void BeginReplication() override;
+	UE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&) override;
 #endif
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

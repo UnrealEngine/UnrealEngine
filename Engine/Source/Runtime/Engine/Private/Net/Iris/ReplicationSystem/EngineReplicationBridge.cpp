@@ -54,6 +54,8 @@
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/NetSubObjectRegistryGetter.h"
 
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #include "Templates/Casts.h"
@@ -114,6 +116,90 @@ bool ShouldIncludeRootObjectInLevelGroups(const UObject* RootObject)
 }
 
 } // end namespace UE::Net::Private
+
+namespace UE::Net
+{
+
+const TCHAR* LexToString(UE::Net::EStopReplicatingReason Reason)
+{
+	using namespace UE::Net;
+	switch (Reason)
+	{
+		case EStopReplicatingReason::Destroyed:
+		{
+			return TEXT("Destroyed");
+			break;
+		}
+		case EStopReplicatingReason::LevelTransition:
+		{
+			return TEXT("LevelTransition");
+			break;
+		}
+		case EStopReplicatingReason::EndPlayInEditor:
+		{
+			return TEXT("EndPlayInEditor");
+			break;
+		}
+		case EStopReplicatingReason::RemovedFromWorld:
+		{
+			return TEXT("RemovedFromWorld");
+			break;
+		}
+		case EStopReplicatingReason::Quit:
+		{
+			return TEXT("Quit");
+			break;
+		}
+		default:
+		{
+			return TEXT("Invalid");
+			break;
+		}
+	}
+}
+
+}
+
+FStopReplicatingActorParameters::FStopReplicatingActorParameters(EEndPlayReason::Type InEndPlayReason)
+{
+	using namespace UE::Net;
+
+	EndPlayReason = InEndPlayReason;
+
+	switch (EndPlayReason)
+	{
+		case EEndPlayReason::Type::Destroyed:
+		{
+			StopReplicatingReason = EStopReplicatingReason::Destroyed;
+			break;
+		}
+		case EEndPlayReason::Type::LevelTransition:
+		{
+			StopReplicatingReason = EStopReplicatingReason::LevelTransition;
+			break;
+		}
+		case EEndPlayReason::Type::EndPlayInEditor:
+		{
+			StopReplicatingReason = EStopReplicatingReason::EndPlayInEditor;
+			break;
+		}
+		case EEndPlayReason::Type::RemovedFromWorld:
+		{
+			StopReplicatingReason = EStopReplicatingReason::RemovedFromWorld;
+			break;
+		}
+		case EEndPlayReason::Type::Quit:
+		{
+			StopReplicatingReason = EStopReplicatingReason::Quit;
+			break;
+		}
+		default:
+		{
+			check(false);
+			break;
+		}
+	}
+}
 
 UEngineReplicationBridge::UEngineReplicationBridge()
 : UObjectReplicationBridge()
@@ -205,7 +291,7 @@ void UEngineReplicationBridge::OnPreSeamlessTravelGarbageCollect()
 	ensureMsgf(UE::Net::Private::bAlwaysCreateLevelFilteringGroupsForPersistentLevels, TEXT("Seamless travel requires setting cvar net.Iris.AlwaysCreateLevelFilteringGroupsForPersistentLevels to true"));
 }
 
-UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* Actor, const FActorReplicationParams& ActorParams )
+UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* Actor)
 {
 	using namespace UE::Net;
 
@@ -290,6 +376,10 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("Actor %s does not replicate subobjects using the registered SubObjectsLists, SubObjects will not replicate properly"), ToCStr(GetFullNameSafe(Actor)));
 	}
 
+	FStartReplicatingActorParameters ActorParams;
+	AActor::FFillStartReplicatingActorParametersContext Context;
+	Actor->FillStartReplicatingActorParameters(Context, ActorParams);
+
 	// Create handles for the registered fragments
 	Super::FRootObjectReplicationParams RootObjectParams = 
 	{
@@ -301,22 +391,22 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	};
 
 	// Assign a specific filter if requested
-	if (ActorParams.FilterType != FActorReplicationParams::ConfigFilter)
+	if (ActorParams.FilterType != FStartReplicatingActorParameters::ConfigFilter)
 	{
 		RootObjectParams.bUseExplicitDynamicFilter = true;
 
 		switch(ActorParams.FilterType)
 		{
-			case FActorReplicationParams::AlwaysRelevant:				
+			case FStartReplicatingActorParameters::AlwaysRelevant:				
 				RootObjectParams.ExplicitDynamicFilterName = NAME_None;
 				break;
 
-			case FActorReplicationParams::DefaultSpatial:
+			case FStartReplicatingActorParameters::DefaultSpatial:
 				RootObjectParams.ExplicitDynamicFilterName = GetDefaultSpatialFilterName();
 				break;
 
-			case FActorReplicationParams::ExplicitFilter:
-				ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FActorReplicationParams::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
+			case FStartReplicatingActorParameters::ExplicitFilter:
+				ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FStartReplicatingActorParameters::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
 				RootObjectParams.ExplicitDynamicFilterName = ActorParams.ExplicitDynamicFilterName;
 				break;
 		}
@@ -399,9 +489,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		{
 			if (IsValid(RepComponentInfo.Component) && RepComponentInfo.NetCondition != ELifetimeCondition::COND_Never)
 			{
-				UActorComponent* ReplicatedComponent = RepComponentInfo.Component;
-				ReplicatedComponent->BeginReplication();
-				// NetCondition is set by replicated component
+				FReplicationSystemUtil::StartReplicatingActorComponent(Actor, RepComponentInfo.Component);
 			}
 		}
 	}
@@ -488,7 +576,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingSubObject(UObje
 	return Super::StartReplicatingSubObject(SubObject, Params, SubObjectFactoryId);
 }
 
-void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReason::Type EndPlayReason)
+void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParameters& Parameters)
 {
 	using namespace UE::Net;
 
@@ -499,26 +587,26 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReaso
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("StopReplicatingActor %s. Reason %s "), *PrintObjectFromNetRefHandle(RefHandle), *UEnum::GetValueAsString(TEXT("Engine.EEndPlayReason"), EndPlayReason));
+	UE_LOG(LogIris, Verbose, TEXT("StopReplicatingActor %s. Reason %s "), *PrintObjectFromNetRefHandle(RefHandle), LexToString(Parameters.StopReplicatingReason));
 	ensureMsgf(IsValid(Actor), TEXT("StopReplicatingActor called on invalid actor tied to handle: %s."), *PrintObjectFromNetRefHandle(RefHandle));
 
 	const bool bIsServer = GetReplicationSystem()->IsServer();
-	const bool bIsObjectDestroyed = EndPlayReason == EEndPlayReason::Destroyed;
+	const bool bIsObjectDestroyed = Parameters.StopReplicatingReason == EStopReplicatingReason::Destroyed;
 
 	// Store destruction info of static actors so their destruction can be replicated when a client loads their level in the future.
 	if (bIsServer && bIsObjectDestroyed && RefHandle.IsStatic())
 	{
-		const UE::Net::FDestructionParameters EndReplicationParameters
+		const UE::Net::FDestructionParameters DestructionParameters
 		{
 			.Location = Actor->GetActorLocation(),
 			.Level = Actor->GetLevel(),
 			.bUseDistanceBasedPrioritization = (Actor->bAlwaysRelevant == false),
 			.NetFactoryId = ActorFactoryId,
 		};
-		StoreDestructionInfo(RefHandle, EndReplicationParameters);
+		StoreDestructionInfo(RefHandle, DestructionParameters);
 	}
 		
-	EEndReplicationFlags Flags = ConvertEndPlayIntoEndReplication(EndPlayReason);
+	EEndReplicationFlags Flags = ConvertToEndReplicationFlags(Parameters.StopReplicatingReason);
 	if (Actor->bNetTemporary)
 	{
 		Flags |= EEndReplicationFlags::SkipPendingEndReplicationValidation;
@@ -526,19 +614,21 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReaso
 	StopReplicatingNetRefHandle(RefHandle, Flags);
 }
 
-EEndReplicationFlags UEngineReplicationBridge::ConvertEndPlayIntoEndReplication(EEndPlayReason::Type EndPlayReason) const
+EEndReplicationFlags UEngineReplicationBridge::ConvertToEndReplicationFlags(UE::Net::EStopReplicatingReason StopReplicatingReason) const
 {
+	using namespace UE::Net;
+
 	EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::None;
-	if (EndPlayReason == EEndPlayReason::Destroyed)
+	if (StopReplicatingReason == EStopReplicatingReason::Destroyed)
 	{
 		EndReplicationFlags |= EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
 	}
 
 	// If we are shutting down we do not need to validate that we are not detaching remote instances by accident.
-	const bool bIsShuttingDown = (EndPlayReason == EEndPlayReason::EndPlayInEditor) || (EndPlayReason == EEndPlayReason::Quit) || NetDriver->GetPendingDestruction();
+	const bool bIsShuttingDown = (StopReplicatingReason == EStopReplicatingReason::EndPlayInEditor) || (StopReplicatingReason == EStopReplicatingReason::Quit) || NetDriver->GetPendingDestruction();
 
 	// Streaming out a level can happen prior to all actors in it being destroyed/ending replication through replication so we don't want to validate they're detached by accident.
-	const bool bIsStreamingOutLevel = (EndPlayReason == EEndPlayReason::RemovedFromWorld);
+	const bool bIsStreamingOutLevel = (StopReplicatingReason == EStopReplicatingReason::RemovedFromWorld);
 
 	if (bIsShuttingDown || bIsStreamingOutLevel)
 	{

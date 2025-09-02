@@ -6473,11 +6473,11 @@ void APlayerController::RemoveFromNetConditionGroup(FName NetGroup)
 
 
 #if UE_WITH_IRIS
-void APlayerController::BeginReplication()
+void APlayerController::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
 {
 	using namespace UE::Net;
 
-	Super::BeginReplication();
+	Super::OnReplicationStartedForIris(Params);
 
 	// Bump prio of playercontroller in order to make sure it replicates really early
 	static constexpr float PlayerControllerStaticPriority = 100.f;

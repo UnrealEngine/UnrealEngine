@@ -1633,7 +1633,7 @@ void UActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 #if UE_WITH_IRIS
 	if (EndPlayReason != EEndPlayReason::EndPlayInEditor && EndPlayReason != EEndPlayReason::Quit)
 	{
-		EndReplication();
+		UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(this);
 	}
 #endif
 
@@ -3068,15 +3068,22 @@ void UActorComponent::RegisterReplicationFragments(UE::Net::FFragmentRegistratio
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
 
+void UActorComponent::OnReplicationStartedForIris(const FOnReplicationStartedParameters&)
+{
+}
+
+void UActorComponent::OnStopReplicationForIris(const FOnStopReplicationParameters&)
+{
+}
+
 void UActorComponent::BeginReplication()
 {
-	UE::Net::FReplicationSystemUtil::BeginReplicationForActorComponent(GetOwner(), this);
 }
 
 void UActorComponent::EndReplication()
 {
-	UE::Net::FReplicationSystemUtil::EndReplicationForActorComponent(this);
 }
+
 #endif // UE_WITH_IRIS
 
 bool UActorComponent::IsEditableWhenInherited() const

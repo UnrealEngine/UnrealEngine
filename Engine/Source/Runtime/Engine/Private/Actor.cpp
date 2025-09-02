@@ -47,7 +47,7 @@
 #include "WorldPartition/WorldPartitionRuntimeCellInterface.h"
 #include "AutoRTFM.h"
 #if UE_WITH_IRIS
-#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
@@ -1394,7 +1394,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			ensureMsgf(!bActorIsBeingDestroyed, TEXT("We do not want to be assigned ownership of Actors that have already been destroyed. We do not yet know what to do with it."));
 
 			#if UE_WITH_IRIS
-			BeginReplication();
+			UE::Net::FReplicationSystemUtil::StartReplicatingActor(this);
 			#endif // UE_WITH_IRIS
 
 			// Each component will be in charge of registering itself in its own PostMigrate, but we must register
@@ -3220,7 +3220,7 @@ void AActor::RouteEndPlay(const EEndPlayReason::Type EndPlayReason)
 			{
 				World->RemoveNetworkActor(this);
 #if UE_WITH_IRIS
-				EndReplication(EndPlayReason);
+				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParameters(EndPlayReason));
 #endif
 			}
 		}
@@ -3248,7 +3248,7 @@ void AActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 #if UE_WITH_IRIS
 		// This must be called otherwise the ReplicationSystem will keep a reference to the actor forever.
-		EndReplication(EndPlayReason);
+		UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParameters(EndPlayReason));
 #endif
 
 		// Dispatch the blueprint events
@@ -3876,14 +3876,14 @@ void AActor::UpdateReplicatedComponent(UActorComponent* Component)
 	{
 		if (NetCondition != COND_Never && HasActorBegunPlay())
 		{
-			// Begin replication and set NetCondition, if component already is replicated the NetCondition will be updated
-			Component->BeginReplication();
+			// Start replication and set NetCondition, if component already is replicated the NetCondition will be updated
+			UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
 		}
 		else if (bWasRemovedFromReplicatedComponents || NetCondition == COND_Never)
 		{
 			if (GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent)
 			{
-				Component->EndReplication();
+				UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(Component);
 			}
 			else
 			{
@@ -3907,12 +3907,12 @@ void AActor::UpdateAllReplicatedComponents()
 #if UE_WITH_IRIS
 		if (HasAuthority())
 		{
-			// Need to end replication for all components that should no longer replicate
+			// Need to stop replication for all components that should no longer replicate
 			if (RepComponentInfo.Component && !RepComponentInfo.Component->GetIsReplicated())
 			{
 				if (GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent)
 				{
-					RepComponentInfo.Component->EndReplication();
+					UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(RepComponentInfo.Component);
 				}
 				else
 				{
@@ -3946,14 +3946,14 @@ void AActor::UpdateAllReplicatedComponents()
 				{
 					if (NetCondition != COND_Never)
 					{
-						// Begin replication and set NetCondition, if component already is replicated the NetCondition will be updated
-						Component->BeginReplication();
+						// Start replication and set NetCondition, if component already is replicated the NetCondition will be updated
+						UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
 					}
 					else
 					{
 						if (GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent)
 						{
-							Component->EndReplication();
+							UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(Component);
 						}
 						else
 						{
@@ -4568,7 +4568,7 @@ void AActor::SetReplicates(bool bInReplicates)
 					{
 						if (bNewlyReplicates)
 						{
-							BeginReplication();
+							UE::Net::FReplicationSystemUtil::StartReplicatingActor(this);
 						}
 						else
 						{
@@ -4583,7 +4583,7 @@ void AActor::SetReplicates(bool bInReplicates)
 #if UE_WITH_IRIS
 			else if (HasActorBegunPlay())
 			{
-				EndReplication(EEndPlayReason::RemovedFromWorld);
+				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParameters(EEndPlayReason::RemovedFromWorld));
 			}
 #endif
 
@@ -4743,7 +4743,7 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 		ActorHasBegunPlay = EActorBeginPlayState::BeginningPlay;
 
 #if UE_WITH_IRIS
-		BeginReplication();
+		UE::Net::FReplicationSystemUtil::StartReplicatingActor(this);
 #endif // UE_WITH_IRIS
 
 #if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
