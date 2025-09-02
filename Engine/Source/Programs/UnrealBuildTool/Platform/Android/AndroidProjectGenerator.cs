@@ -180,8 +180,7 @@ namespace UnrealBuildTool
 		{
 			if (AGDEInstalled)
 			{
-				// do not need to check InPlatform since it will always be UnrealTargetPlatform.Android
-				return $" -ForceAPKGeneration" + base.GetExtraBuildArguments(InVSSettings);
+				return $" -ForceAPKGeneration -FastIterate" + base.GetExtraBuildArguments(InVSSettings);
 			}
 			else
 			{
@@ -207,11 +206,8 @@ namespace UnrealBuildTool
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
 					Out.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
 
-					// At this stage we don't know if bDontBundleLibrariesInAPK is enabled or not, so make a fail-safe check.
-					string shortAbi = GetShortAbi(InVSSettings);
-					string PushSOScript = Path.Combine(
-						Path.GetDirectoryName(NMakeOutputPath.FullName)!,
-						"Push_" + Path.GetFileNameWithoutExtension(NMakeOutputPath.FullName) + $"-{shortAbi}_so.bat");
+					string UatPath = Path.Combine(Unreal.RootDirectory.FullName, "RunUAT.bat");
+					string ShortAbi = GetShortAbi(InVSSettings);
 
 					// AGDE specifies current debug target in AndroidDebugTarget property in a form of "model:serial:arch".
 					// AndroidDebugTarget is a special property and needs to be evaluated in-line. And the push script needs the device serial as first argument to push to the correct device. 
@@ -220,7 +216,7 @@ namespace UnrealBuildTool
 					// so regardless of what value it has, Split(':')[1] will never throw an exception.
 					string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 					Out.AppendLine(
-						$"    <AndroidPostApkInstallCommands>IF EXIST {PushSOScript} {PushSOScript} {GetTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+						$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"$(SolutionDir){ProjectName}.uproject\" -FastIterate -FromMsBuild -client -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 
 					// Ensure the following properties are up to date even if .vcxproj.user already exists and are in correct order between each other.
 					VCUserFileSettings.PatchProperty("AndroidDebugTarget", true);
