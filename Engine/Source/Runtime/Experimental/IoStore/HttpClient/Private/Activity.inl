@@ -404,21 +404,16 @@ FOutcome FActivity::Transact(FHttpPeer& Peer)
 	check(Transaction.IsValid());
 
 	const FHost* TheHost = GetHost();
+	bool bKeepAlive = !TheHost->IsPooled();
+
 	Transaction->Begin(TheHost->GetHostName(), GetMethod(), GetPath());
-
-	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
-	if (!GetHost()->IsPooled())
-	{
-		Transaction->AddHeader("Connection", "close");
-	}
-
 	EnumerateHeaders([this] (FAnsiStringView Key, FAnsiStringView Value)
 	{
 		Transaction->AddHeader(Key, Value);
 		return true;
 	});
+	TransactId = Transaction->End(bKeepAlive);
 
-	TransactId = Transaction->End();
 	ChangeState(EState::Send);
 	return FOutcome::Ok();
 }

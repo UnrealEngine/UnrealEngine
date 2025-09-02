@@ -209,7 +209,7 @@ public:
 
 	void			Begin(FAnsiStringView Host, FAnsiStringView Method, FAnsiStringView Path);
 	void			AddHeader(FAnsiStringView Key, FAnsiStringView Value);
-	FTransactId		End();
+	FTransactId		End(bool bKeepAlive);
 	FOutcome		TrySendRequest(FTlsPeer& Peer);
 
 private:
@@ -241,8 +241,15 @@ void FRequest::AddHeader(FAnsiStringView Key, FAnsiStringView Value)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransactId FRequest::End()
+FTransactId FRequest::End(bool bKeepAlive)
 {
+	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
+	// unless we want to opt in to a single transaction.
+	if (!bKeepAlive)
+	{
+		AddHeader("Connection", "close");
+	}
+
 	*this << "\r\n";
 	HeaderRight = int16(GetSize());
 	return 1;
