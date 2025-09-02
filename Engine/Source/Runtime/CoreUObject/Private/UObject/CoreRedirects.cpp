@@ -2047,7 +2047,7 @@ void FCoreRedirects::RecordAddedObjectRedirector(const FSoftObjectPath& Source, 
 	{
 		FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
 			FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-		Context.GetRedirectionSummary().Add(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
+		Context.GetRedirectionSummary().Add(ConvertedToCoreRedirect);
 	}
 }
 
@@ -2058,7 +2058,7 @@ void FCoreRedirects::RecordRemovedObjectRedirector(const FSoftObjectPath& Source
 	{
 		FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
 			FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-		Context.GetRedirectionSummary().Remove(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
+		Context.GetRedirectionSummary().Remove(ConvertedToCoreRedirect);
 	}
 }
 
@@ -2846,7 +2846,7 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 #if WITH_EDITOR
 	if (!!(LockedContext.Get().GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
 	{
-		LockedContext.Get().GetRedirectionSummary().Add(NewRedirect, bIsWildcardMatch);
+		LockedContext.Get().GetRedirectionSummary().Add(NewRedirect);
 	}
 #endif
 
@@ -2975,7 +2975,7 @@ bool FCoreRedirects::RemoveSingleRedirectUnderWriteLock(const FCoreRedirect& Red
 #if WITH_EDITOR
 		if (!!(LockedContext.Get().GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
 		{
-			LockedContext.Get().GetRedirectionSummary().Remove(RedirectToRemove, bIsWildcardMatch);
+			LockedContext.Get().GetRedirectionSummary().Remove(RedirectToRemove);
 		}
 #endif
 	}
