@@ -516,11 +516,11 @@ void UCineAssembly::SetAuthor(const FString& InAuthor)
 	MetaData->SetAuthor(InAuthor);
 }
 
-FString UCineAssembly::GetCreatedIso8601String() const
+FString UCineAssembly::GetCreatedString() const
 {
 	if (TOptional<FDateTime> CreatedLocalTime = TryGetCreatedAsLocalTime(); CreatedLocalTime.IsSet())
 	{
-		return CreatedLocalTime->ToIso8601();
+		return CreatedLocalTime->ToString();
 	}
 	
 	return FString();
