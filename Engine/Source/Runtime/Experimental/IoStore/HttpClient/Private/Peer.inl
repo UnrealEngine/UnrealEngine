@@ -470,11 +470,11 @@ bool FTlsPeer::IsUsingTls() const
 ////////////////////////////////////////////////////////////////////////////////
 FTlsPeer& FTlsPeer::Move(FTlsPeer&& Rhs)
 {
-	FPeer::operator = (MoveTemp(Rhs));
-
 	Swap(Ssl, Rhs.Ssl);
 	if (Ssl != nullptr)		Ssl_AssociatePeer(Ssl, this);
 	if (Rhs.Ssl != nullptr) Ssl_AssociatePeer(Rhs.Ssl, &Rhs);
+
+	FPeer::operator = (MoveTemp(Rhs));
 
 	return *this;
 }
@@ -563,8 +563,10 @@ FHttpPeer::FHttpPeer(FParams&& Params)
 ////////////////////////////////////////////////////////////////////////////////
 FHttpPeer& FHttpPeer::operator = (FHttpPeer&& Rhs)
 {
-	FTlsPeer::operator = (MoveTemp(Rhs));
 	Swap(Proto, Rhs.Proto);
+
+	FTlsPeer::operator = (MoveTemp(Rhs));
+
 	return *this;
 }
 
