@@ -87,6 +87,8 @@ struct FSortedLightSceneInfo
 			// Currently bHandledByMegaLights is the MSB and LightType is LSB
 			/** The type of light. */
 			uint32 LightType : LightType_NumBits;
+			/** Whether the light uses IES Profile */
+			uint32 bIESProfile : 1;
 			/** Whether the light uses a light function. */
 			uint32 bLightFunction : 1;
 			/** Whether the light uses lighting channels. */
