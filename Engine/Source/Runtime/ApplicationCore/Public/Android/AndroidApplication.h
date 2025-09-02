@@ -33,10 +33,14 @@ public:
 	static FAndroidApplication* CreateAndroidApplication();
 
 #if USE_ANDROID_JNI
-	// Returns the java environment
+	UE_DEPRECATED(5.7, "Use InitializeJavaEnv() instead.")
 	static inline void InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalThis)
 	{
-		AndroidJavaEnv::InitializeJavaEnv(VM, Version, GlobalThis);
+		AndroidJavaEnv::InitializeJavaEnv();
+	}
+	static FORCEINLINE void InitializeJavaEnv()
+	{
+		AndroidJavaEnv::InitializeJavaEnv();
     }
 	static inline jobject GetGameActivityThis()
 	{
@@ -58,6 +62,7 @@ public:
 	{
 		return AndroidJavaEnv::FindJavaClassGlobalRef(name);
 	}
+	UE_DEPRECATED(5.7, "Don't call this.")
 	static inline void DetachJavaEnv()
 	{
 		AndroidJavaEnv::DetachJavaEnv();

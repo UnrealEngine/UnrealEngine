@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Android/AndroidJavaEnv.h"
+#include "Android/AndroidJniGameActivity.h"
 #include "CoreMinimal.h"
 #include "HAL/ThreadSingleton.h"
 #include "HAL/PlatformMisc.h"
@@ -8,79 +9,17 @@
 #include "Containers/UnrealString.h"
 
 //////////////////////////////////////////////////////////////////////////
-// FJNIHelper
-static JavaVM* CurrentJavaVM = nullptr;
-static jint CurrentJavaVersion;
-static jobject GlobalObjectRef;
-static jobject ClassLoader;
-static jmethodID FindClassMethod;
+JavaVM* GJavaVM;
+static UE::Jni::Java::Lang::FClassLoader* ClassLoader;
 
-
-// Caches access to the environment, attached to the current thread
-class FJNIHelper : public TThreadSingleton<FJNIHelper>
+void AndroidJavaEnv::InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalThis)
 {
-public:
-	static JNIEnv* GetEnvironment()
-	{
-		return Get().CachedEnv;
-	}
-
-private:
-	JNIEnv* CachedEnv = NULL;
-
-private:
-	friend class TThreadSingleton<FJNIHelper>;
-
-	FJNIHelper()
-		: CachedEnv(nullptr)
-	{
-		check(CurrentJavaVM);
-		CurrentJavaVM->GetEnv((void **)&CachedEnv, CurrentJavaVersion);
-
-		const jint AttachResult = CurrentJavaVM->AttachCurrentThread(&CachedEnv, nullptr);
-		if (AttachResult == JNI_ERR)
-		{
-			FPlatformMisc::LowLevelOutputDebugString(TEXT("FJNIHelper failed to attach thread to Java VM!"));
-			check(false);
-		}
-	}
-
-	~FJNIHelper()
-	{
-		check(CurrentJavaVM);
-		const jint DetachResult = CurrentJavaVM->DetachCurrentThread();
-		if (DetachResult == JNI_ERR)
-		{
-			FPlatformMisc::LowLevelOutputDebugString(TEXT("FJNIHelper failed to detach thread from Java VM!"));
-			check(false);
-		}
-
-		CachedEnv = nullptr;
-	}
-};
-
-void AndroidJavaEnv::InitializeJavaEnv( JavaVM* VM, jint Version, jobject GlobalThis)
-{
-	if (CurrentJavaVM == nullptr)
-	{
-		CurrentJavaVM = VM;
-		CurrentJavaVersion = Version;
-
-		JNIEnv* Env = GetJavaEnv(false);
-		jclass MainClass = Env->FindClass(ANDROID_GAMEACTIVITY_CLASSPATH);
-		jclass classClass = Env->FindClass("java/lang/Class");
-		jclass classLoaderClass = Env->FindClass("java/lang/ClassLoader");
-		jmethodID getClassLoaderMethod = Env->GetMethodID(classClass, "getClassLoader", "()Ljava/lang/ClassLoader;");
-		auto classLoader = NewScopedJavaObject(Env, Env->CallObjectMethod(MainClass, getClassLoaderMethod));
-		ClassLoader = Env->NewGlobalRef(*classLoader);
-		FindClassMethod = Env->GetMethodID(classLoaderClass, "findClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-	}
-	GlobalObjectRef = GlobalThis;
+	InitializeJavaEnv();
 }
 
-jobject AndroidJavaEnv::GetGameActivityThis()
+void AndroidJavaEnv::InitializeJavaEnv()
 {
-	return GlobalObjectRef;
+	UE::Jni::Env.InitializeChain();
 }
 
 jobject AndroidJavaEnv::GetClassLoader()
@@ -88,100 +27,9 @@ jobject AndroidJavaEnv::GetClassLoader()
 	return ClassLoader;
 }
 
-static void JavaEnvDestructor(void*)
-{
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("*** JavaEnvDestructor: %d"), FPlatformTLS::GetCurrentThreadId());
-	AndroidJavaEnv::DetachJavaEnv();
-}
-
 JNIEnv* AndroidJavaEnv::GetJavaEnv( bool bRequireGlobalThis /*= true*/ )
 {
-	//@TODO: ANDROID: Remove the other version if the helper works well
-#if 0
-	if (!bRequireGlobalThis || (GlobalObjectRef != nullptr))
-	{
-		return FJNIHelper::GetEnvironment();
-	}
-	else
-	{
-		return nullptr;
-	}
-#endif
-#if 0
-	// not reliable at the moment.. revisit later
-
-	// Magic static - *should* be thread safe
-	//Android & pthread specific, bind a destructor for thread exit
-	static uint32 TlsSlot = FPlatformTLS::InvalidTlsSlot;
-	if (!FPlatformTLS::IsValidTlsSlot(TlsSlot))
-	{
-		pthread_key_create((pthread_key_t*)&TlsSlot, &JavaEnvDestructor);
-	}
-	JNIEnv* Env = (JNIEnv*)FPlatformTLS::GetTlsValue(TlsSlot);
-	if (Env == nullptr)
-	{
-		CurrentJavaVM->GetEnv((void **)&Env, CurrentJavaVersion);
-		JavaVMAttachArgs Args;
-		Args.version = CurrentJavaVersion;
-		Args.group = nullptr;
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		auto Name = StringCast<ANSICHAR>(*ThreadName);
-		Args.name = Name.Get();
-
-		jint AttachResult = CurrentJavaVM->AttachCurrentThread(&Env, &Args);
-		if (AttachResult == JNI_ERR)
-		{
-			FPlatformMisc::LowLevelOutputDebugString(L"UNIT TEST -- Failed to get the JNI environment!");
-			check(false);
-			return nullptr;
-		}
-		FPlatformTLS::SetTlsValue(TlsSlot, (void*)Env);
-	}
-
-	return (!bRequireGlobalThis || (GlobalObjectRef != nullptr)) ? Env : nullptr;
-#else
-	// register a destructor to detach this thread
-	static uint32 TlsSlot = FPlatformTLS::InvalidTlsSlot;
-	if (!FPlatformTLS::IsValidTlsSlot(TlsSlot))
-	{
-		pthread_key_create((pthread_key_t*)&TlsSlot, &JavaEnvDestructor);
-	}
-
-	JNIEnv* Env = nullptr;
-	jint GetEnvResult = CurrentJavaVM->GetEnv((void **)&Env, CurrentJavaVersion);
-	if (GetEnvResult == JNI_EDETACHED)
-	{
-		// attach to this thread
-		JavaVMAttachArgs Args;
-		Args.version = CurrentJavaVersion;
-		Args.group = nullptr;
-		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
-		const FString& ThreadName = FThreadManager::GetThreadName(ThreadId);
-		auto Name = StringCast<ANSICHAR>(*ThreadName);
-		Args.name = Name.Get();
-		if (!Args.name)
-		{
-			Args.name = FAndroidMisc::GetThreadName(ThreadId);
-		}
-
-		jint AttachResult = CurrentJavaVM->AttachCurrentThread(&Env, &Args);
-		if (AttachResult == JNI_ERR)
-		{
-			FPlatformMisc::LowLevelOutputDebugString(TEXT("UNIT TEST -- Failed to attach thread to get the JNI environment!"));
-			check(false);
-			return nullptr;
-		}
-		FPlatformTLS::SetTlsValue(TlsSlot, (void*)Env);
-	}
-	else if (GetEnvResult != JNI_OK)
-	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("UNIT TEST -- Failed to get the JNI environment! Result = %d"), GetEnvResult);
-		check(false);
-		return nullptr;
-
-	}
-	return Env;
-#endif
+	return UE::Jni::Env;
 }
 
 jclass AndroidJavaEnv::FindJavaClass(const char* name)
@@ -193,15 +41,12 @@ jclass AndroidJavaEnv::FindJavaClass(const char* name)
 	}
 
 	jstring ClassNameObj = Env->NewStringUTF(name);
-	jclass FoundClass = static_cast<jclass>(Env->CallObjectMethod(ClassLoader, FindClassMethod, ClassNameObj));
+	jclass FoundClass = UE::Jni::Java::Lang::FClassLoader::findClass(ClassLoader, ClassNameObj).Leak();
 
-	if (!FoundClass)
+	if (Env->ExceptionCheck())
 	{
 		// Clear exception because we failed to find the class and try again using JNIEnv
-		if (Env->ExceptionCheck())
-		{
-			Env->ExceptionClear();
-		}
+		Env->ExceptionClear();
 
 		FoundClass = static_cast<jclass>(Env->FindClass(name));
 		CheckJavaException();
@@ -220,15 +65,12 @@ jclass AndroidJavaEnv::FindJavaClassGlobalRef(const char* name)
 	}
 
 	jstring ClassNameObj = Env->NewStringUTF(name);
-	auto FoundClass = NewScopedJavaObject(Env, static_cast<jclass>(Env->CallObjectMethod(ClassLoader, FindClassMethod, ClassNameObj)));
+	auto FoundClass = UE::Jni::Java::Lang::FClassLoader::findClass(ClassLoader, ClassNameObj);
 	
-	if (!FoundClass)
+	if (Env->ExceptionCheck())
 	{
 		// Clear exception because we failed to find the class and try again using JNIEnv
-		if (Env->ExceptionCheck())
-		{
-			Env->ExceptionClear();
-		}
+		Env->ExceptionClear();
 
 		FoundClass = NewScopedJavaObject(Env, static_cast<jclass>(Env->FindClass(name)));
 		CheckJavaException();
@@ -241,7 +83,7 @@ jclass AndroidJavaEnv::FindJavaClassGlobalRef(const char* name)
 
 void AndroidJavaEnv::DetachJavaEnv()
 {
-	CurrentJavaVM->DetachCurrentThread();
+	GJavaVM->DetachCurrentThread();
 }
 
 bool AndroidJavaEnv::CheckJavaException()
@@ -306,8 +148,7 @@ FScopedJavaObject<jstring> FJavaHelper::ToJavaString(JNIEnv* Env, const FString&
 
 FScopedJavaObject<jobjectArray> FJavaHelper::ToJavaStringArray(JNIEnv* Env, const TArray<FStringView>& UnrealStrings)
 {
-	jclass JavaStringClass = AndroidJavaEnv::FindJavaClass("java/lang/String");
-	jobjectArray ObjectArray = Env->NewObjectArray((jsize)UnrealStrings.Num(), JavaStringClass, NULL);
+	jobjectArray ObjectArray = Env->NewObjectArray((jsize)UnrealStrings.Num(), UE::Jni::Class<UE::Jni::Java::Lang::FString>, NULL);
 	for (int32 Idx = 0; Idx < UnrealStrings.Num(); ++Idx)
 	{
 		// FStringView of an empty FString contains a null pointer as data
@@ -341,3 +182,158 @@ TArray<FString> FJavaHelper::ObjectArrayToFStringTArray(JNIEnv* Env, jobjectArra
 	return ArrayOfStrings;
 }
 
+namespace UE::Jni
+{
+	FEnv::FEnv()
+	{
+		check(GJavaVM);
+        
+		if (jint Result = GJavaVM->GetEnv((void**)&Value, JNI_VERSION_1_6); Result == JNI_EDETACHED)
+		{
+			bAttached = true;
+            
+			uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+			auto ThreadName = StringCast<char>(*FThreadManager::GetThreadName(ThreadId));
+			JavaVMAttachArgs Args{JNI_VERSION_1_6, ThreadName.Length() ? ThreadName.Get() : FAndroidMisc::GetThreadName(ThreadId)};
+    
+			if (Result = GJavaVM->AttachCurrentThread(&Value, &Args); Result)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEnv failed to attach thread! Result = %d"), Result);
+				check(false);
+			}
+		}
+		else
+		{
+			bAttached = false;
+            
+			if (Result)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEnv failed to get JNI environment! Result = %d"), Result);
+				check(false);
+			}
+		}
+	}
+	
+	FEnv::~FEnv()
+	{
+		if (bAttached)
+		{
+			check(GJavaVM);
+            
+			if (jint Result = GJavaVM->DetachCurrentThread())
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEnv failed to detach thread! Result = %d"), Result);
+				check(false);
+			}
+		}    
+	}
+
+	FScopedJavaObject<jclass> FEnv::FindClass(const char* ClassName) const
+	{
+		FScopedJavaObject<jclass> Class = Java::Lang::FClassLoader::findClass(ClassLoader, *FScopedJavaObject{Value->NewStringUTF(ClassName)});
+
+		if (!Class)
+		{
+			Value->ExceptionClear();
+		}
+	
+		return Class;
+	}
+	
+	bool FEnv::Register(jclass Class, TArrayView<const FMember> Members) const
+	{
+		for (const FMember& Member : Members)
+		{
+			switch (Member.Type)
+			{
+			case FMember::StaticField:
+				{
+					checkf(!*Member.FieldId, TEXT("FEnv::Register called more than once"));
+				
+					jfieldID FieldId = Value->GetStaticFieldID(Class, Member.Name, Member.Signature);
+				
+					if (!FieldId)
+					{
+						Value->ExceptionClear();
+						return false;
+					}
+
+					*Member.FieldId = FieldId;
+				}
+				break;
+			case FMember::Field:
+				{
+					checkf(!*Member.FieldId, TEXT("FEnv::Register called more than once"));
+				
+					jfieldID FieldId = Value->GetFieldID(Class, Member.Name, Member.Signature);
+				
+					if (!FieldId)
+					{
+						Value->ExceptionClear();
+						return false;
+					}
+
+					*Member.FieldId = FieldId;
+				}
+				break;
+			case FMember::StaticMethod:
+				{
+					checkf(!*Member.MethodId, TEXT("FEnv::Register called more than once"));
+				
+					jmethodID MethodId = Value->GetStaticMethodID(Class, Member.Name, Member.Signature);
+				
+					if (!MethodId)
+					{
+						Value->ExceptionClear();
+						return false;
+					}
+
+					*Member.MethodId = MethodId;
+				}
+				break;
+			case FMember::Method:
+				{
+					checkf(!*Member.MethodId, TEXT("FEnv::Register called more than once"));
+				
+					jmethodID MethodId = Value->GetMethodID(Class, Member.Name, Member.Signature);
+				
+					if (!MethodId)
+					{
+						Value->ExceptionClear();
+						return false;
+					}
+
+					*Member.MethodId = MethodId;
+				}
+				break;
+			}
+		}
+
+		return true;
+	}
+	
+	bool FEnv::Register(jclass Class, TArrayView<const FNativeMethod> NativeMethods) const
+	{
+		if (Value->RegisterNatives(Class, NativeMethods.GetData(), jint(NativeMethods.Num())) < 0)
+		{
+			Value->ExceptionClear();
+			return false;
+		}
+
+		return true;
+	}
+	
+	void FEnv::Initialize() const
+	{
+		using namespace Java::Lang;
+
+		Class<FString> = NewGlobalRef(*FScopedJavaObject<TClass<FString>*>{Value->FindClass(ClassName<FString>.GetData())});
+	
+		Initialize<FClassLoader, false>(*FScopedJavaObject<TClass<FClassLoader>*>{Value->FindClass(ClassName<FClassLoader>.GetData())});
+	
+		Class<FGameActivity> = NewGlobalRef(*FScopedJavaObject<TClass<FGameActivity>*>{Value->FindClass(ClassName<FGameActivity>.GetData())});
+		Initialize<FGameActivity, false>(Class<FGameActivity>);
+
+		ClassLoader = NewGlobalRef(*Get<FClassLoader* ()>(*FScopedJavaObject<TClass<FClass>*>{Value->FindClass(ClassName<FClass>.GetData())}, "getClassLoader")(Class<FGameActivity>));
+	}
+}

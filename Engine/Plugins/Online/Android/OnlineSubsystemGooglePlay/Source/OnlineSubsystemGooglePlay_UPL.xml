@@ -10,27 +10,35 @@
 	</init>
 	
 	<prebuildCopies>
-		<log text="Copying Google Play wrapper java file"/>
-		<copyFile src="$S(PluginDir)/Java/com/epicgames/unreal/GooglePlayGamesWrapper.java"
-					dst = "$S(BuildDir)/src/com/epicgames/unreal/GooglePlayGamesWrapper.java" />
-		<if condition="bSupportsInAppPurchasing">
+		<if condition="bEnableGooglePlaySupport">
 			<true>
-				<log text="Copying Google Play store helper java file"/>
-				<copyFile src="$S(PluginDir)/Java/com/epicgames/unreal/GooglePlayStoreHelper.java"
-						dst = "$S(BuildDir)/src/com/epicgames/unreal/GooglePlayStoreHelper.java" />
+				<log text="Copying Google Play wrapper java file"/>
+				<copyFile src="$S(PluginDir)/Java/com/epicgames/unreal/GooglePlayGamesWrapper.java"
+						dst = "$S(BuildDir)/src/com/epicgames/unreal/GooglePlayGamesWrapper.java" />
+				<if condition="bSupportsInAppPurchasing">
+					<true>
+						<log text="Copying Google Play store helper java file"/>
+						<copyFile src="$S(PluginDir)/Java/com/epicgames/unreal/GooglePlayStoreHelper.java"
+								dst = "$S(BuildDir)/src/com/epicgames/unreal/GooglePlayStoreHelper.java" />
+					</true>
+				</if>
 			</true>
 		</if>
 	</prebuildCopies>
 	
 	<!-- gradle dependencies additions -->
 	<buildGradleAdditions>
-		<if condition="bSupportsInAppPurchasing">
+		<if condition="bEnableGooglePlaySupport">
 			<true>
-				<insert>
+				<if condition="bSupportsInAppPurchasing">
+					<true>
+						<insert>
 			dependencies {
 			implementation 'com.android.billingclient:billing:7.1.1'
 			}
-				</insert>
+						</insert>
+					</true>
+				</if>
 			</true>
 		</if>
 	</buildGradleAdditions>
@@ -44,29 +52,35 @@
 	public *;
 }                   
 				</insert>
-			</true>
-		</if>
-		<if condition="bSupportsInAppPurchasing">
-			<true>
-				<insert>
+				<if condition="bSupportsInAppPurchasing">
+					<true>
+						<insert>
  -keep class com.epicgames.unreal.GooglePlayStoreHelper {
 	public *;
-}                   
-				</insert>
+}
+						</insert>
+					</true>
+				</if>
 			</true>
 		</if>
 	</proguardAdditions>
 
 	<gameApplicationOnCreateAdditions>
-		<insert>
+		<if condition="bEnableGooglePlaySupport">
+			<true>
+				<insert>
 		GooglePlayGamesWrapper.Initialize(getApplicationContext());
-		</insert>
+				</insert>
+			</true>
+		</if>
 	</gameApplicationOnCreateAdditions>
 
 	<gameActivityAndroidThunkJavaIapBeginPurchase>
-		<if condition="bSupportsInAppPurchasing">
+		<if condition="bEnableGooglePlaySupport">
 			<true>
-				<insert>
+				<if condition="bSupportsInAppPurchasing">
+					<true>
+						<insert>
 public boolean AndroidThunkJava_IapBeginPurchase(String[] ProductIds, String AccountId)
 {
 	Log.debug("[JAVA] - AndroidThunkJava_IapBeginPurchase");
@@ -103,33 +117,45 @@ public boolean AndroidThunkJava_IapBeginPurchase(String[] ProductIds, String Acc
 	}
 	return bTriggeredPurchase;
 }
-				</insert>
+						</insert>
+					</true>
+				</if>
 			</true>
 		</if>
 	</gameActivityAndroidThunkJavaIapBeginPurchase>
 	
 	<!-- optional additions to GameActivity imports in GameActivity.java -->
 	<gameActivityImportAdditions>
-		<if condition="bSupportsInAppPurchasing">
+		<if condition="bEnableGooglePlaySupport">
 			<true>
-				<insert>
+				<if condition="bSupportsInAppPurchasing">
+					<true>
+						<insert>
 import java.io.UnsupportedEncodingException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-				</insert>
+						</insert>
+					</true>
+				</if>
 			</true>
 		</if>
 	</gameActivityImportAdditions>
 
 	<gameActivityClassAdditions>
-		<insertValue value="public static int REQUEST_CODE_SHOW_GOOGLEPLAY_UI = $I(RequestCodeForPlayGamesActivities);"/>
-		<insertNewline/>
+		<if condition="bEnableGooglePlaySupport">
+			<true>
+				<insertValue value="public static int REQUEST_CODE_SHOW_GOOGLEPLAY_UI = $I(RequestCodeForPlayGamesActivities);"/>
+				<insertNewline/>
+			</true>
+		</if>
 	</gameActivityClassAdditions>
 
 	<gameActivityIapSetupServiceAdditions>
-		<if condition="bSupportsInAppPurchasing">
+		<if condition="bEnableGooglePlaySupport">
 			<true>
-				<insert>
+				<if condition="bSupportsInAppPurchasing">
+					<true>
+						<insert>
 		if (getPackageManager().checkPermission("com.android.vending.BILLING", getPackageName()) == getPackageManager().PERMISSION_GRANTED)
 		{
 			IapStoreHelper = new GooglePlayStoreHelper(this, Log);
@@ -147,17 +173,23 @@ import java.security.NoSuchAlgorithmException;
 			Log.debug("[JAVA] - AndroidThunkJava_IapSetupService - You do not have the appropriate permission setup.");
 			Log.debug("[JAVA] - AndroidThunkJava_IapSetupService - Please ensure com.android.vending.BILLING is added to the manifest.");
 		}
-				</insert>
+						</insert>
+					</true>
+				</if>
 			</true>
 		</if>
 	</gameActivityIapSetupServiceAdditions>
 	
 	<gameActivityOnActivityResultAdditions>
-		<insert>
+		<if condition="bEnableGooglePlaySupport">
+			<true>
+				<insert>
 	if (requestCode == REQUEST_CODE_SHOW_GOOGLEPLAY_UI)
 	{
 		Log.debug("[JAVA] - GooglePlay external activity UI closed (achievements or leaderboards)");
 	}
-		</insert>
+				</insert>
+			</true>
+		</if>
 	</gameActivityOnActivityResultAdditions>
 </root>

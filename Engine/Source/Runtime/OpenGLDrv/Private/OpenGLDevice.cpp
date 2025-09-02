@@ -28,7 +28,7 @@
 #include "OpenGLProgramBinaryFileCache.h"
 
 #if PLATFORM_ANDROID
-#include <jni.h>
+#include "Android/AndroidJniBitmapRendererLegacy.h"
 extern bool AndroidThunkCpp_IsOculusMobileApplication();
 #endif
 
@@ -114,7 +114,7 @@ void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 #if PLATFORM_ANDROID
 
-JNI_METHOD void Java_com_epicgames_unreal_BitmapRendererLegacy_nativeClearCachedAttributeState(JNIEnv* jenv, jobject thiz, jint PositionAttrib, jint TexCoordsAttrib)
+void JNICALL UE::Jni::FBitmapRendererLegacy::nativeClearCachedAttributeState(JNIEnv* jenv, jobject thiz, jint PositionAttrib, jint TexCoordsAttrib)
 {
 	FOpenGLDynamicRHI::Get().ClearCachedAttributeState(PositionAttrib, TexCoordsAttrib);
 }

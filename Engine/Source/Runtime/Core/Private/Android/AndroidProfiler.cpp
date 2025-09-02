@@ -6,7 +6,7 @@
 #include "CoreGlobals.h"
 #include "CoreMinimal.h"
 #include "Android/AndroidJava.h"
-#include "Android/AndroidJavaEnv.h"
+#include "Android/AndroidJniAndroidProfilingProfilerAccessor.h"
 #include "Android/AndroidProfiler.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
@@ -77,7 +77,7 @@ namespace AndroidProfiler
 
 		if (JNIEnv* Env = AndroidJavaEnv::GetJavaEnv())
 		{
-			ProfilerAccessorClassId = AndroidJavaEnv::FindJavaClassGlobalRef("com/epicgames/unreal/androidprofiling/ProfilerAccessor");
+			ProfilerAccessorClassId = UE::Jni::Class<UE::Jni::AndroidProfiling::FProfilerAccessor>;
 			if(ProfilerAccessorClassId)
 			{
 				IssueProfilerCommandMethod = Env->GetStaticMethodID(ProfilerAccessorClassId, "AndroidThunkJava_IssueProfilerCommand", "(Ljava/lang/String;)[Ljava/lang/String;");
@@ -143,7 +143,7 @@ struct FAndroidProfilerInternal
 };
 
 // called from jvm after profile completes.
-JNI_METHOD void Java_com_epicgames_unreal_androidprofiling_ProfilerAccessor_nativeOnProfileFinish(JNIEnv* jenv, jobject /*this*/, jstring ProfileNameJava, jstring ProfileErrorJava, jstring ProfileFilepathJava)
+void JNICALL UE::Jni::AndroidProfiling::FProfilerAccessor::nativeOnProfileFinish(JNIEnv* jenv, jclass clazz, jstring ProfileNameJava, jstring ProfileErrorJava, jstring ProfileFilepathJava)
 {
 	FAndroidProfiler::FProfileResults Results;
 	Results.ProfileName = FJavaHelper::FStringFromParam(jenv, ProfileNameJava);

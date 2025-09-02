@@ -9,6 +9,7 @@
  ------------------------------------------------------------------------------------*/
 
 #include "AndroidLocalNotification.h"
+#include "AndroidJniLocalNotification.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Stats/Stats.h"
 
@@ -33,7 +34,7 @@ public:
 
 
 #if USE_ANDROID_JNI
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeAppOpenedWithLocalNotification(JNIEnv* jenv, jobject thiz, jstring jactivationEvent, int32 jFireDate)
+void JNICALL UE::Jni::FLocalNotification::nativeAppOpenedWithLocalNotification(JNIEnv* jenv, jobject thiz, jstring jactivationEvent, int32 jFireDate)
 {
 	auto ActivationEvent = FJavaHelper::FStringFromParam(jenv, jactivationEvent);
 	

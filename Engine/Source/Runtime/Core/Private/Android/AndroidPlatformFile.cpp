@@ -9,10 +9,9 @@
 #if USE_ANDROID_FILE
 #include "Misc/App.h"
 #include "Misc/Paths.h"
-#include "Android/AndroidJavaEnv.h"
+#include "Android/AndroidJniGameActivity.h"
 
 #include <dirent.h>
-#include <jni.h>
 #include <unistd.h>
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
@@ -129,7 +128,7 @@ extern jobject AndroidJNI_GetJavaAssetManager();
 extern AAssetManager * AndroidThunkCpp_GetAssetManager();
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeSetObbInfo(String PackageName, int Version, int PatchVersion);"
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetObbInfo(JNIEnv* jenv, jobject thiz, jstring ProjectName, jstring PackageName, jint Version, jint PatchVersion, jstring AppType)
+void JNICALL UE::Jni::FGameActivity::nativeSetObbInfo(JNIEnv* jenv, jobject thiz, jstring ProjectName, jstring PackageName, jint Version, jint PatchVersion, jstring AppType)
 {
 	GAndroidProjectName = FJavaHelper::FStringFromParam(jenv, ProjectName);
 	GPackageName = FJavaHelper::FStringFromParam(jenv, PackageName);
@@ -138,12 +137,14 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetObbInfo(JNIEnv* 
 	GAndroidPackageVersion = Version;
 	GAndroidPackagePatchVersion = PatchVersion;
 }
+#if USE_ANDROID_STANDALONE
 
-//This function is declared in the Java-defined class, GameActivity.java: "public native String nativeGetObbComment();"
-JNI_METHOD jstring Java_com_epicgames_asis_AsisGameActivity_nativeGetObbComment(JNIEnv* jenv, jobject thiz)
+//This function is declared in the Java-defined class, AsisGameActivity.java: "public native String nativeGetObbComment();"
+jstring JNICALL UE::Jni::Asis::FAsisGameActivity::nativeGetObbComment(JNIEnv* jenv, jclass clazz)
 {
 	return jenv->NewStringUTF(TCHAR_TO_UTF8(*GLastOBBComment));
 }
+#endif
 
 // Constructs the base path for any files which are not in OBB/pak data
 const FString &GetFileBasePath()

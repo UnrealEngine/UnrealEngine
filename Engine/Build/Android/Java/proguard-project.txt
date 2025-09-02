@@ -22,6 +22,9 @@
 -keep class com.epicgames.unreal.MediaPlayer14 {
 	public *;
 }
+-keep class com.epicgames.unreal.NativeCalls {
+	public *;
+}
 -keep class com.epicgames.unreal.VideoDecoder {
 	public *;
 }

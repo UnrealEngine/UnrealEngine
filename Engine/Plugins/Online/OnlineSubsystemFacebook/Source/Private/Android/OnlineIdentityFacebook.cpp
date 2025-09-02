@@ -10,6 +10,7 @@
 #include "Android/AndroidApplication.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "OnlineJniFacebookLogin.h"
 
 FOnlineIdentityFacebook::FOnlineIdentityFacebook(FOnlineSubsystemFacebook* InSubsystem)
 	: FOnlineIdentityFacebookCommon(InSubsystem)
@@ -264,7 +265,7 @@ bool AndroidThunkCpp_Facebook_Login(const TArray<FString>& InScopeFields)
 	return bSuccess;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_FacebookLogin_nativeLoginComplete(JNIEnv* jenv, jobject thiz, jsize responseCode, jstring accessToken, jobjectArray grantedPermissions, jobjectArray declinedPermissions)
+void JNICALL UE::Jni::FFacebookLogin::nativeLoginComplete(JNIEnv* jenv, jobject thiz, jsize responseCode, jstring accessToken, Java::Lang::TArray<jstring>* grantedPermissions, Java::Lang::TArray<jstring>* declinedPermissions)
 {
 	EFacebookLoginResponse LoginResponse = (EFacebookLoginResponse)responseCode;
 
@@ -309,7 +310,7 @@ bool AndroidThunkCpp_Facebook_Logout()
 	return bSuccess;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_FacebookLogin_nativeLogoutComplete(JNIEnv* jenv, jobject thiz, jsize responseCode)
+void JNICALL UE::Jni::FFacebookLogin::nativeLogoutComplete(JNIEnv* jenv, jobject thiz, jsize responseCode)
 {
 	EFacebookLoginResponse LogoutResponse = (EFacebookLoginResponse)responseCode;
 	UE_LOG_ONLINE_IDENTITY(VeryVerbose, TEXT("nativeLogoutComplete %s"), ToString(LogoutResponse));

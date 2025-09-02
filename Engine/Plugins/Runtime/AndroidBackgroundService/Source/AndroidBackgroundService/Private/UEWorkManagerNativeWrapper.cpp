@@ -2,6 +2,8 @@
 
 #include "UEWorkManagerNativeWrapper.h"
 
+#include "AndroidJniWorkManagerUEWorker.h"
+
 #include "Async/TaskGraphInterfaces.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
@@ -62,7 +64,7 @@ void FUEWorkManagerNativeWrapper::FJavaClassInfo::Initialize()
 
 			//Find jclass information
 			{
-				DefaultUEWorkerJavaClass = FAndroidApplication::FindJavaClassGlobalRef("com/epicgames/unreal/workmanager/UEWorker");
+				DefaultUEWorkerJavaClass = UE::Jni::Class<UE::Jni::WorkManager::FUEWorker>;
 				UEWorkManagerJavaInterfaceClass = FAndroidApplication::FindJavaClassGlobalRef("com/epicgames/unreal/workmanager/UEWorkManagerJavaInterface");
 				WorkRequestParametersJavaInterfaceClass = FAndroidApplication::FindJavaClassGlobalRef("com/epicgames/unreal/workmanager/UEWorkManagerJavaInterface$FWorkRequestParametersJavaInterface");
 			}
@@ -439,8 +441,7 @@ FUEWorkManagerNativeWrapper::EAndroidBackgroundWorkResult FUEWorkManagerNativeWr
 
 
 
-
-JNI_METHOD void Java_com_epicgames_unreal_workmanager_UEWorker_nativeAndroidBackgroundServicesOnWorkerStart(JNIEnv* jenv, jobject thiz, jstring WorkID)
+void JNICALL UE::Jni::WorkManager::FUEWorker::nativeAndroidBackgroundServicesOnWorkerStart(JNIEnv* jenv, jobject thiz, jstring WorkID)
 {
 	FString UEWorkID = FJavaHelper::FStringFromParam(jenv, WorkID);
 	
@@ -449,7 +450,7 @@ JNI_METHOD void Java_com_epicgames_unreal_workmanager_UEWorker_nativeAndroidBack
 
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_workmanager_UEWorker_nativeAndroidBackgroundServicesOnWorkerStop(JNIEnv* jenv, jobject thiz, jstring WorkID)
+void JNICALL UE::Jni::WorkManager::FUEWorker::nativeAndroidBackgroundServicesOnWorkerStop(JNIEnv* jenv, jobject thiz, jstring WorkID)
 {
 	FString UEWorkID = FJavaHelper::FStringFromParam(jenv, WorkID);
 
