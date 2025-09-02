@@ -83,6 +83,7 @@ bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 
 BEGIN_SHADER_PARAMETER_STRUCT(FBuildInstanceBufferPassParams, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -314,6 +315,16 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LayerView.InstanceBuffer), 0, ComputePassFlags);
 				}
 			}
+			
+			if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+			{
+				FRDGBufferDesc HitGroupContributionsDesc;
+				HitGroupContributionsDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
+				HitGroupContributionsDesc.BytesPerElement = 4;
+				HitGroupContributionsDesc.NumElements = NumNativeInstancesAligned;
+				
+				LayerView.HitGroupContributionsBuffer = GraphBuilder.CreateBuffer(HitGroupContributionsDesc, TEXT("FRayTracingScene::HitGroupContributionsBuffer"));
+			}
 
 			// Feedback
 			if (bTracingFeedbackEnabled)
@@ -382,6 +393,12 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				{
 					FBuildInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildInstanceBufferPassParams>();
 					PassParams->InstanceBuffer = GraphBuilder.CreateUAV(LayerView.InstanceBuffer);
+					
+					if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+					{
+						PassParams->HitGroupContributionsBuffer = GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer);
+					}
+					
 					PassParams->InstanceExtraDataBuffer = InstanceExtraDataBufferUAV;
 					PassParams->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
 					PassParams->OutputStats = bCompactInstanceBuffer || bStatsEnabled ? InstanceStatsBufferUAV : nullptr;
@@ -406,6 +423,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 								GPUScene,
 								CullingParameters,
 								PassParams->InstanceBuffer->GetRHI(),
+								GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr,
 								NumNativeInstances,
 								bCompactInstanceBuffer,
 								PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
@@ -463,6 +481,12 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 
 			PassParams->TLASBuildBuffers.Emplace(LayerView.BuildScratchBuffer, ERHIAccess::UAVCompute);
 			PassParams->TLASBuildBuffers.Emplace(LayerView.InstanceBuffer, ERHIAccess::SRVCompute);
+			
+			if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+			{
+				PassParams->TLASBuildBuffers.Emplace(LayerView.HitGroupContributionsBuffer, ERHIAccess::SRVCompute);
+			}
+			
 			PassParams->TLASBuildBuffers.Emplace(LayerView.RayTracingSceneBufferRDG, ERHIAccess::BVHWrite);
 		}
 	}
@@ -489,6 +513,14 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 					BuildParams.ScratchBufferOffset = 0;
 					BuildParams.InstanceBuffer = LayerView.InstanceBuffer->GetRHI();
 					BuildParams.InstanceBufferOffset = 0;
+					
+					if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+					{
+						check(LayerView.HitGroupContributionsBuffer);
+						BuildParams.HitGroupContributionsBuffer = LayerView.HitGroupContributionsBuffer->GetRHI();
+						BuildParams.HitGroupContributionsBufferOffset = 0;
+					}
+					
 					BuildParams.NumInstances = LayerView.MaxNumInstances;
 					BuildParams.ReferencedGeometries = LayerView.InstanceBufferBuilder.GetReferencedGeometries();
 
@@ -1106,6 +1138,7 @@ void FRayTracingScene::Reset()
 			LayerView.RayTracingSceneBufferSRV = nullptr;
 
 			LayerView.InstanceBuffer = nullptr;
+			LayerView.HitGroupContributionsBuffer = nullptr;
 			LayerView.BuildScratchBuffer = nullptr;
 			LayerView.InstanceExtraDataBuffer = nullptr;
 
