@@ -32,7 +32,7 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	GENERATED_BODY()
 
 	/**
-	 * Which type of build of build to perform
+	 * Which type of build to perform.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Build")
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
@@ -43,6 +43,10 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Build")
 	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::Cinematic;
+
+	/** Target animation system name to be used by the assembled MetaHuman. */
+	UPROPERTY(BlueprintReadWrite, Category = "Build")
+	FName AnimationSystemName;
 
 	/**
 	 * Absolute location where the built assets will end up in. If empty, build will unpack
@@ -75,7 +79,7 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 
 	/**
 	 * When PipelineType is DCC, export a zip file instead of a folder.
-	 * Use NameOverride to change the name of the zip file. By default it will use the character name
+	 * Use NameOverride to change the name of the zip file. By default, it will use the character name.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Build|DCC")
 	bool bExportZipFile = false;
@@ -91,7 +95,7 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	/**
 	 * Specifies the pipeline override to use to build the character.
 	 *
-	 * If none, build will fallback on using the pipeline defined on the MetaHumanCharacter,
+	 * If none, build will fall back on using the pipeline defined on the MetaHumanCharacter,
 	 * otherwise it will try to use the given pipeline class.
 	 */
 	UPROPERTY()
@@ -110,8 +114,11 @@ public:
 	// Additional package root path like a plugin path to copy assets into Common. Assets within that package will be copied over to the project common folder.
 	virtual TSet<FName> GetPackageRootsToCopyFrom() const { return {}; }
 
-	// Manually copied, additional assets for cases where dependencies are created after duplication in the assembly process or there is no depenceny from the actor blueprint at all.
-	virtual TArray<UObject*> GetRootObjects() const { return {}; }
+	/** Get the additional animation system names the extender will add. */
+	virtual TArray<FName> GetAnimationSystemOptions() const { return {}; }
+
+	// Manually copied, additional assets for cases where dependencies are created after duplication in the assembly process or there is no dependency from the actor blueprint at all.
+	virtual TArray<UObject*> GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }
 };
 
 struct FMetaHumanCharacterEditorBuild
@@ -141,7 +148,7 @@ struct FMetaHumanCharacterEditorBuild
 
 	/**
 	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
-	 * body and skin weights from the face will be transfered to the body joints.
+	 * body and skin weights from the face will be transferred to the body joints.
 	 * 
 	 * Resulting mesh will be standalone asset.
 	 */
@@ -152,7 +159,7 @@ struct FMetaHumanCharacterEditorBuild
 
 	/**
 	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
-	 * body and skin weights from the face will be transfered to the body joints.
+	 * body and skin weights from the face will be transferred to the body joints.
 	 * 
 	 * Resulting mesh will be transient object on the given outer.
 	 */
@@ -213,7 +220,7 @@ struct FMetaHumanCharacterEditorBuild
 	 * 
 	 * @param StructType UStruct instance type
 	 * @param StructPtr pointer to UStruct data 
-	 * @param OutObjects array of UObjects that are referenecd by the struct
+	 * @param OutObjects array of UObjects that are referenced by the struct
 	*/
 	METAHUMANCHARACTEREDITOR_API static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects);
 

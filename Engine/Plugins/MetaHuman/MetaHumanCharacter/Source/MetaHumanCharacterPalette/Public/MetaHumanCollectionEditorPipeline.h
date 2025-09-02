@@ -139,7 +139,7 @@ public:
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::ShouldGenerateCollectionAndInstanceAssets, return true;);
 
 	/**
-	 * Generates a blueprint actor asset on the given path.
+	 * Generates a blueprint actor asset on the given path and quality level.
 	 * 
 	 * Resulting blueprint should be an asset based on or a duplicate of the GetActorClass(), but this is
 	 * implementation dependent.
@@ -151,12 +151,13 @@ public:
 	{
 		FString BlueprintPath;
 		EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
+		FName AnimationSystemName;
 	};
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::WriteActorBlueprint, return nullptr;);
 	
 	/**
-	 * Updates the the given blueprint asset with the given character instance.
+	 * Updates the given blueprint asset with the given character instance.
 	 * 
 	 * In the implementation, user can add components to the blueprint or reconfigure
 	 * it depending on the parameters (e.g. legacy, export quality etc.).

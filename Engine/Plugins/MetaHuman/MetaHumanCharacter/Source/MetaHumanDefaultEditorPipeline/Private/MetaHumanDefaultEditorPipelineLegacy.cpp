@@ -212,7 +212,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FWr
 		TArray<IMetaHumanCharacterPipelineExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterPipelineExtender>(IMetaHumanCharacterPipelineExtender::FeatureName);
 		for (IMetaHumanCharacterPipelineExtender* Extender : Extenders)
 		{
-			if (TSubclassOf<AActor> OverwriteTemplateClass = Extender->GetOverwriteBlueprint(InWriteBlueprintSettings.QualityLevel))
+			if (TSubclassOf<AActor> OverwriteTemplateClass = Extender->GetOverwriteBlueprint(InWriteBlueprintSettings.QualityLevel, InWriteBlueprintSettings.AnimationSystemName))
 			{
 				UsedTemplateClass = OverwriteTemplateClass;
 				break;
