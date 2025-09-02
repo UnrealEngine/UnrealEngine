@@ -271,9 +271,8 @@ int32 UKismetMathLibrary::Clamp(int32 V, int32 A, int32 B)
 KISMET_MATH_INLINE
 int32 UKismetMathLibrary::Wrap(int32 Value, int32 Min, int32 Max)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FMath::Wrap(Value, Min, Max);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	// FMath::Wrap only takes floating point types, so operate in doubles, which can hold int32 losslessly.
+	return (int32)FMath::Wrap((double)Value, (double)Min, (double)Max);
 }
 
 KISMET_MATH_INLINE
