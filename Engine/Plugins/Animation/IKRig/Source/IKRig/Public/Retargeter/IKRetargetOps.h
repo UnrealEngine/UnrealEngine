@@ -226,6 +226,15 @@ public:
 	/** (optional) ops can optionally behave as a 'child' where they can be parented to ops of the type returned by this function. */
 	virtual const UScriptStruct* GetParentOpType() const { return nullptr; };
 
+	/** (optional) override to give this op a chance to do work before it's children are run
+	 * This is executed right after the previous op in the stack and right before the first child op Run() is called
+	 * NOTE: unless this is a parent op, this will have no effect */
+	virtual void RunBeforeChildren(
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose){};
+
 	/** (optional) return true to disallow multiple copies of this op in the stack */
 	virtual bool IsSingleton() const { return false; };
 
@@ -233,8 +242,12 @@ public:
 	 * NOTE: The retarget processor will resolve the bone chains in the rig so that they can be queried by the op. */
 	virtual const UIKRigDefinition* GetCustomTargetIKRig() const { return nullptr; };
 	
-	/** (optional) ops can optionally store their own chain mapping, this allows outside systems to query/edit it. */
+	/** (optional) ops can optionally store their own chain mapping, this allows outside systems to query/edit it.
+	 * NOTE: this is conceptually const and should not alter the op state, but only return the chain mapping! */
 	virtual FRetargetChainMapping* GetChainMapping() { return nullptr; };
+
+	/** wraps the non-const GetChainMapping() to provide const access */
+	const FRetargetChainMapping* GetChainMapping() const { return const_cast<FIKRetargetOpBase*>(this)->GetChainMapping(); };
 
 	/** (optional) implement this if the op stores chain settings by name to allow the settings to be maintained after a chain is renamed
 	 * NOTE: this is only called when the target IK Rig this op references has a chain that is renamed.
