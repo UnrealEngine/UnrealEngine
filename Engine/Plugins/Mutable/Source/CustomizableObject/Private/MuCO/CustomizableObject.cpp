@@ -2087,6 +2087,7 @@ FArchive& operator<<(FArchive& Ar, FMutableStateData& Struct)
 {
 	Ar << Struct.StateUIMetadata;
 	Ar << Struct.bLiveUpdateMode;
+	Ar << Struct.bDisableMeshStreaming;
 	Ar << Struct.bDisableTextureStreaming;
 	Ar << Struct.bReuseInstanceTextures;
 	Ar << Struct.ForcedParameterValues;

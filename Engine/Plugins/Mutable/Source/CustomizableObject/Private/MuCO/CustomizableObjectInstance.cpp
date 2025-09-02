@@ -6771,7 +6771,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		return;
 	}
 
-	if (IsStreamingEnabled(*CustomizableObject))
+	if (IsStreamingEnabled(*CustomizableObject, Descriptor.State))
 	{
 		return;
 	}

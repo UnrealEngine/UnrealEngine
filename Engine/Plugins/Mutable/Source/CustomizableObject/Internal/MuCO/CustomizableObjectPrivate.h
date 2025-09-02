@@ -888,6 +888,10 @@ struct FMutableStateData
 	UPROPERTY()
 	bool bLiveUpdateMode = false;
 
+	/** If this is enabled, Mesh streaming won't be used for this state, and all LODs will be generated when an instance is first updated. */
+	UPROPERTY()
+	bool bDisableMeshStreaming = false;
+
 	/** If this is enabled, texture streaming won't be used for this state, and full images will be generated when an instance is first updated. */
 	UPROPERTY()
 	bool bDisableTextureStreaming = false;
@@ -1698,6 +1702,8 @@ enum class ECustomizableObjectVersions : int32
 	MaterialBreakCheckFix,
 
 	LazyAddressOutsideFImage,
+
+	EnableMeshLODStreaming,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
