@@ -107,7 +107,7 @@ def loadImportDataFromUsdFile(stage, primPath):
 	# mark trunk groups
 	for i in trunkSimulationGroups:
 		if i >= 0 and i < len(groups):
-			groups[i]['isTrunkGroup'] = True
+			groups[i]['bIsTrunkGroup'] = True
 
 	return createSkeletalImportData(joints, groups, isGroundCover, gustAttenuation)
 
