@@ -23,7 +23,6 @@ namespace UnrealBuildTool.Rules
 				"LiveLinkInterface",
 				"Messaging",
 				"SlateCore",
-				"Settings",
 			});
 
 			if (Target.bCompileAgainstEditor)
