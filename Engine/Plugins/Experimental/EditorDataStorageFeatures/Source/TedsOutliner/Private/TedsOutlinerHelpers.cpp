@@ -4,7 +4,6 @@
 
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
-#include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Modules/ModuleManager.h"
 #include "ISceneOutliner.h"
@@ -84,18 +83,4 @@ namespace UE::Editor::Outliner::Helpers
 
 		return NAME_None;
 	}
-	
-    bool CheckValidFilterQueryHandle(const DataStorage::QueryHandle& InQueryHandle)
-    {
-		using namespace UE::Editor::DataStorage;
-    	// Check if the given Query Handle is valid for a filter (Not an Observer Query Handle)
-    	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-    	if (ensureMsgf(Storage, TEXT("TEDS must be initialized before TEDS Filters")))
-    	{
-    		const EQueryCallbackType QueryHandleCallbackType = Storage->GetQueryDescription(InQueryHandle).Callback.Type;
-    		return ensureMsgf(QueryHandleCallbackType == EQueryCallbackType::None || QueryHandleCallbackType == EQueryCallbackType::Processor,
-    			TEXT("TEDS Filters cannot accept Observer Query Handles."));
-    	}
-    	return false;
-    }
 }

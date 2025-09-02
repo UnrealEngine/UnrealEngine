@@ -22,50 +22,26 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FRowFilterNode final : public IRowNode
 	{
 	public:
+		template<typename FilterFunction>
 		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, ICoreProvider::EFilterOptions Options, 
-			const Queries::TQueryFunction<bool>& Filter)
+			FilterFunction&& Filter)
 			: Storage(Storage)
-			, Filter(Filter)
+			, Filter(Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
 			, ParentRowNode(ParentRowNode)
 			, CachedParentRevisionID(ParentRowNode->GetRevision())
 			, Options(Options)
 		{
 		}
-    
-		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, const Queries::TQueryFunction<bool>& Filter)
-			: FRowFilterNode(
-				Storage, 
-				ParentRowNode, 
-				ICoreProvider::EFilterOptions::Inclusive, 
-				Filter)
-		{}
-            
-		/*
-		 * Require that the template type cannot already be a TQueryFunction so it will pass to the defined constructor instead of this one.
-		 */
-		template< typename FilterFunction UE_REQUIRES(
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
-		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, ICoreProvider::EFilterOptions Options, 
-			FilterFunction&& Filter)
-			: FRowFilterNode(
-				Storage, 
-				ParentRowNode, 
-				Options, 
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
-		{}
 
-		/*
-		 * Require that the template type cannot already be a TQueryFunction so it will pass to the defined constructor instead of this one.
-		 */
-		template< typename FilterFunction UE_REQUIRES(
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+		template<typename FilterFunction>
 		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, FilterFunction&& Filter)
-			: FRowFilterNode(
-				Storage, 
-				ParentRowNode, 
-				ICoreProvider::EFilterOptions::Inclusive, 
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
-		{}
+			: Storage(Storage)
+			, Filter(Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
+			, ParentRowNode(ParentRowNode)
+			, CachedParentRevisionID(ParentRowNode->GetRevision())
+			, Options(ICoreProvider::EFilterOptions::Inclusive)
+		{
+		}
 
 		virtual ~FRowFilterNode() override = default;
 
