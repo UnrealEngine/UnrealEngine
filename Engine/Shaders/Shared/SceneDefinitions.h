@@ -16,7 +16,7 @@
 #define INSTANCE_SCENE_DATA_FLAGS_NUM_BITS	(12u) // Max of 12 flags
 #define INSTANCE_RELATIVE_ID_NUM_BITS		(24u) // Max of 16,777,216 instances per primitive
 #define INSTANCE_CUSTOM_DATA_COUNT_NUM_BITS	 (8u) // Max of 255 custom data floats per instance
-#define LIGHT_ID_NUM_BITS					(24u) // Max of 16,777,216 lights in the buffer
+#define LIGHT_ID_NUM_BITS					(23u) // Max of 8,388,608 lights in the buffer
 
 #define MAX_PRIMITIVE_ID					(1U << PRIMITIVE_ID_NUM_BITS)
 #define MAX_INSTANCE_ID						(1U << INSTANCE_ID_NUM_BITS)
