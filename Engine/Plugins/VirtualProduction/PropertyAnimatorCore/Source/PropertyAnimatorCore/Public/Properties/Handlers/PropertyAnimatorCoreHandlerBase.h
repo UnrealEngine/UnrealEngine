@@ -54,8 +54,24 @@ public:
 		return false;
 	}
 
-	/** Adds the value to this property within the owner, delta value and original value are in property bags */
-	virtual bool AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+	/** Adds ValueA to ValueB and stores the result in OutValue */
+	virtual bool AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
+	{
+		return false;
+	}
+
+	/** Subtracts ValueB from ValueA and stores the result in OutValue */
+	virtual bool SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
+	{
+		return false;
+	}
+
+	virtual bool AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+	{
+		return false;
+	}
+
+	virtual bool SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
 	{
 		return false;
 	}

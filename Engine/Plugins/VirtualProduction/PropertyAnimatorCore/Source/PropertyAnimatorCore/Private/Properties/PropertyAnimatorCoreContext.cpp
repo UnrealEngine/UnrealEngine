@@ -480,7 +480,7 @@ void UPropertyAnimatorCoreContext::OnAnimatedChanged()
 	}
 }
 
-void UPropertyAnimatorCoreContext::CommitEvaluationResult(const FPropertyAnimatorCoreData& InResolvedProperty, const FInstancedPropertyBag& InEvaluatedValues)
+void UPropertyAnimatorCoreContext::CommitEvaluationResult(const FPropertyAnimatorCoreData& InResolvedProperty, FInstancedPropertyBag& InEvaluatedValues)
 {
 	if (!IsAnimated())
 	{
@@ -503,26 +503,26 @@ void UPropertyAnimatorCoreContext::CommitEvaluationResult(const FPropertyAnimato
 
 	if (UPropertyAnimatorCoreConverterBase* Converter = ConverterClass.GetDefaultObject())
 	{
-		if (!Converter->Convert(*FromProperty, InEvaluatedValues, *ToProperty, DeltaPropertyValues, ConverterRule))
+		if (!Converter->Convert(*FromProperty, InEvaluatedValues, *ToProperty, InEvaluatedValues, ConverterRule))
 		{
 			return;
 		}
 	}
-	else
-	{
-		// Ids need to match for copy to be successful
-		const_cast<FPropertyBagPropertyDesc*>(FromProperty)->ID = ToProperty->ID;
 
-		DeltaPropertyValues.CopyMatchingValuesByID(InEvaluatedValues);
+	if (Mode == EPropertyAnimatorCoreMode::Additive)
+	{
+		// Original = Current - Previous
+		Handler->SubtractValue(InResolvedProperty, DeltaPropertyValues, DeltaPropertyValues);
+
+		// NewValue = Original + Evaluated
+		Handler->AddValue(InResolvedProperty, DeltaPropertyValues, InEvaluatedValues, InEvaluatedValues);
+
+		// Delta = NewValue - Original
+		Handler->SubtractValue(InResolvedProperty, InEvaluatedValues, DeltaPropertyValues, DeltaPropertyValues);
 	}
 
-	if (Mode == EPropertyAnimatorCoreMode::Absolute)
-	{
-		Handler->SetValue(InResolvedProperty, DeltaPropertyValues);
-		DeltaPropertyValues.RemovePropertyByName(PropertyName);
-	}
-	else
-	{
-		Handler->AddValue(InResolvedProperty, OriginalPropertyValues, DeltaPropertyValues);
-	}
+	Handler->SetValue(InResolvedProperty, InEvaluatedValues);
+
+	// Done with the value
+	InEvaluatedValues.RemovePropertyByName(PropertyName);
 }
