@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -188,12 +189,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of requested config sections
 		/// </summary>
-		readonly Dictionary<string, ConfigHierarchySection> NameToSection = new(StringComparer.InvariantCultureIgnoreCase);
-
-		/// <summary>
-		/// Lock for NameToSection
-		/// </summary>
-		readonly System.Threading.ReaderWriterLockSlim NameToSectionLock = new();
+		readonly ConcurrentDictionary<string, Lazy<ConfigHierarchySection>> NameToSection = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Construct a config hierarchy from the given files
@@ -210,7 +206,6 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void Dispose()
 		{
-			NameToSectionLock.Dispose();
 		}
 		#endregion
 
@@ -227,46 +222,22 @@ namespace UnrealBuildTool
 		/// <returns>The merged config section</returns>
 		public ConfigHierarchySection FindSection(string SectionName)
 		{
-			ConfigHierarchySection? Section;
-			try
+			return NameToSection.GetOrAdd(SectionName, new Lazy<ConfigHierarchySection>(() =>
 			{
-				// Acquire a read lock and do a quick check for the config section
-				NameToSectionLock.EnterUpgradeableReadLock();
-				if (!NameToSection.TryGetValue(SectionName, out Section))
+				// Find all the raw sections from the file hierarchy
+				List<ConfigFileSection> RawSections = new List<ConfigFileSection>();
+				foreach (ConfigFile File in Files)
 				{
-					try
+					ConfigFileSection? RawSection;
+					if (File.TryGetSection(SectionName, out RawSection))
 					{
-						// Acquire a write lock and add the config section if another thread didn't just complete it
-						NameToSectionLock.EnterWriteLock();
-						if (!NameToSection.TryGetValue(SectionName, out Section))
-						{
-							// Find all the raw sections from the file hierarchy
-							List<ConfigFileSection> RawSections = new List<ConfigFileSection>();
-							foreach (ConfigFile File in Files)
-							{
-								ConfigFileSection? RawSection;
-								if (File.TryGetSection(SectionName, out RawSection))
-								{
-									RawSections.Add(RawSection);
-								}
-							}
-
-							// Merge them together and add it to the cache
-							Section = new ConfigHierarchySection(RawSections);
-							NameToSection.Add(SectionName, Section);
-						}
-					}
-					finally
-					{
-						NameToSectionLock.ExitWriteLock();
+						RawSections.Add(RawSection);
 					}
 				}
-			}
-			finally
-			{
-				NameToSectionLock.ExitUpgradeableReadLock();
-			}
-			return Section;
+
+				// Merge them together and add it to the cache
+				return new ConfigHierarchySection(RawSections);
+			})).Value;
 		}
 
 		/// <summary>
