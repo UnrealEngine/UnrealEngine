@@ -60,6 +60,7 @@ namespace UE::RemoteObject::Serialization
 
 	public:
 
+		FRemoteObjectConstructionOverrides() = default;
 		explicit FRemoteObjectConstructionOverrides(const TArray<FRemoteObjectHeader>& InObjectHeaders);
 
 		/**
@@ -106,16 +107,24 @@ namespace UE::RemoteObject::Serialization
 	class FRemoteObjectConstructionOverridesScope final
 	{
 		FRemoteObjectConstructionOverridesStack& Stack;
+		FRemoteObjectConstructionOverrides* Overrides = nullptr;
 
 	public:
-		explicit FRemoteObjectConstructionOverridesScope(FRemoteObjectConstructionOverrides& InOverrides)
+		explicit FRemoteObjectConstructionOverridesScope(FRemoteObjectConstructionOverrides* InOverrides)
 			: Stack(FRemoteObjectConstructionOverridesStack::Get())
+			, Overrides(InOverrides)
 		{
-			Stack.Push(InOverrides);
+			if (Overrides)
+			{
+				Stack.Push(*Overrides);
+			}
 		}
 		~FRemoteObjectConstructionOverridesScope()
 		{
-			Stack.Pop();
+			if (Overrides)
+			{
+				Stack.Pop();
+			}
 		}
 	};
 
