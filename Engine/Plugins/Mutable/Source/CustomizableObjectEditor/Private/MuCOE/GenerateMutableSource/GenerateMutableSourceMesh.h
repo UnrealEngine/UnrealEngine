@@ -35,7 +35,7 @@ namespace UE::Mutable::Private
  * @param SkeletalMesh 
  * @param OutLODIndex Corrected Skeletal Mesh LOD Index.
  * @param OutSectionIndex Corrected Skeletal Mesh Section Index.
- * @return When using Automatic LOD From Mesh, InOutLODIndex and InOutSectionIndex and will return -1 if the section is not found in the currently compiling LOD. */
+ * @return When using Automatic LOD From Mesh, OutLODIndex and OutSectionIndex will return -1 if the section is not found in the currently compiling LOD. */
 void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex);
 
 
@@ -65,6 +65,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertStaticMeshToMutable(const UStatic
  * @param MeshUniqueTags
  * @param GenerationContext
  * @param CurrentNode The node being compiled, can be a skeletal mesh or a table node.
+ * @param bOnlyConnectedLOD
  * @return Mutable Mesh. Nullptr if there has been an error. Empty mesh if the Skeletal Mesh does not contain the requested LOD + Section. */
 TSharedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSourceMeshData& Source,
                                 int32 LODIndexConnected, int32 SectionIndexConnected,

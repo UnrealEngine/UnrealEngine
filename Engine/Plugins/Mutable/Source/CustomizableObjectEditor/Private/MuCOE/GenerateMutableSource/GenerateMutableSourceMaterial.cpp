@@ -430,7 +430,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					// Materials use the parameter id as column names
 					ColumnName = GenerationContext.CurrentMaterialParameterId;
 
-					// Generating a new Float column if not exists
+					// Generating a new material column if it does not exist
 					if (Table->FindColumn(ColumnName) == INDEX_NONE)
 					{
 						GenerationContext.CurrentTableColumnType = UE::Mutable::Private::ETableColumnType::Material;
