@@ -22,7 +22,7 @@ namespace UnrealBuildTool.Rules
 				"LiveLink",
 				"LiveLinkInterface",
 				"Messaging",
-				"SlateCore",
+				"SlateCore"
 			});
 
 			if (Target.bCompileAgainstEditor)
@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Settings",
 					"Slate",
 					"UnrealEd"
 				});
