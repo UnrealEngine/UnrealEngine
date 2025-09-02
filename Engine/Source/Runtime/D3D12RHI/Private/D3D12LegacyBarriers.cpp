@@ -737,11 +737,11 @@ const TCHAR* FD3D12LegacyBarriersForAdapter::GetImplementationName() const
 //	FD3D12 Legacy Barrier Batcher
 /////////////////////////////////////////////////////////////////////
 
+// Use the top bit of the flags enum to mark transitions as "idle" time (used to remove the swapchain wait time for back buffers).
+static const D3D12_RESOURCE_BARRIER_FLAGS BarrierFlag_CountAsIdleTime = D3D12_RESOURCE_BARRIER_FLAGS(1ull << ((sizeof(D3D12_RESOURCE_BARRIER_FLAGS) * 8) - 1));
+
 class FD3D12LegacyBarriersBatcher
 {
-	// Use the top bit of the flags enum to mark transitions as "idle" time (used to remove the swapchain wait time for back buffers).
-	static const D3D12_RESOURCE_BARRIER_FLAGS BarrierFlag_CountAsIdleTime = D3D12_RESOURCE_BARRIER_FLAGS(1ull << ((sizeof(D3D12_RESOURCE_BARRIER_FLAGS) * 8) - 1));
-
 	struct FD3D12ResourceBarrier : public D3D12_RESOURCE_BARRIER
 	{
 		FD3D12ResourceBarrier() = default;
