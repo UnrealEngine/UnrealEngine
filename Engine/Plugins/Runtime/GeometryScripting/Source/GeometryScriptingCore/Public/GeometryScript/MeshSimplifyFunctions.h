@@ -78,6 +78,62 @@ public:
 	bool bAutoCompact = true;
 };
 
+UENUM(BlueprintType)
+enum class EGeometryScriptClusterSimplifyConstraintLevel : uint8
+{
+	// Edge will be kept as-is in final output
+	Fixed,
+	// Attempt to preserve 'paths' of constrained edges, but may simplify along the path
+	// Vertices where paths converge will be kept in final output
+	Constrained,
+	// Edge can be simplified without constraint
+	Free
+};
+
+USTRUCT(BlueprintType)
+struct FGeometryScriptClusterSimplifyEdgeConstraintOptions
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ConstraintOptions)
+	EGeometryScriptClusterSimplifyConstraintLevel MeshBoundary = EGeometryScriptClusterSimplifyConstraintLevel::Constrained;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ConstraintOptions)
+	EGeometryScriptClusterSimplifyConstraintLevel GroupBoundary = EGeometryScriptClusterSimplifyConstraintLevel::Constrained;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ConstraintOptions)
+	EGeometryScriptClusterSimplifyConstraintLevel MaterialBoundary = EGeometryScriptClusterSimplifyConstraintLevel::Constrained;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ConstraintOptions)
+	EGeometryScriptClusterSimplifyConstraintLevel UVSeam = EGeometryScriptClusterSimplifyConstraintLevel::Constrained;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ConstraintOptions)
+	EGeometryScriptClusterSimplifyConstraintLevel ColorSeam = EGeometryScriptClusterSimplifyConstraintLevel::Constrained;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ConstraintOptions)
+	EGeometryScriptClusterSimplifyConstraintLevel NormalSeam = EGeometryScriptClusterSimplifyConstraintLevel::Constrained;
+};
+
+USTRUCT(BlueprintType)
+struct FGeometryScriptClusterSimplifyMeshOptions
+{
+	GENERATED_BODY()
+public:
+
+	// Whether to discard attributes (materials, UV/normal/tangent/color attributes)
+	// Note that attribute seam edges will not be constrained if attributes are discarded
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bDiscardAttributes = false;
+
+	// If > 0, boundary vertices w/ incident boundary edge angle greater than this (in degrees) will be kept in the output
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	double FixBoundaryAngleTolerance = 45;
+
+	// Options to constrain simplification of different mesh edge types, to optionally help preserve mesh boundaries and seams
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptClusterSimplifyEdgeConstraintOptions EdgeConstraints;
+};
 
 
 
@@ -162,6 +218,30 @@ public:
 		UDynamicMesh* TargetMesh, 
 		float Tolerance,
 		FGeometryScriptSimplifyMeshOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Simplifies the mesh to a target edge length, using error-based edge collapse.
+	 * Note: Not intended to create uniform edge lengths. Result may have edge lengths much larger than the target value.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	ApplySimplifyToEdgeLength(  
+		UDynamicMesh* TargetMesh, 
+		double EdgeLength,
+		FGeometryScriptSimplifyMeshOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Simplifies the mesh to a target edge length, using a fast cluster-based method (not error-based).
+	 * Note: Lengths are approximated via 'graph distance' on the original mesh; will not exactly match the target.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta = (ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyClusterSimplifyToEdgeLength(
+		UDynamicMesh* TargetMesh,
+		double EdgeLength,
+		FGeometryScriptClusterSimplifyMeshOptions Options,
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
