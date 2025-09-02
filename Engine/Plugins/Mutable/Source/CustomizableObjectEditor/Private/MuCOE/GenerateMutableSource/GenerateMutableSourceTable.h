@@ -20,18 +20,11 @@ struct FMutableSourceMeshData;
  * @param MutableTable 
  * @param DataTableColumnName 
  * @param TableProperty 
- * @param LODIndexConnected LOD which the pin is connected to.
- * @param SectionIndexConnected Section which the pin is connected to.
- * @param LODIndex LOD we are generating. Will be different from LODIndexConnected only when using Automatic LOD From Mesh. 
- * @param SectionIndex Section we are generating. Will be different from SectionIndexConnected only when using Automatic LOD From Mesh.
- * @param bOnlyConnectedLOD Corrected LOD and Section will unconditionally always be the connected ones.
+ * @param BaseMeshData
  * @param GenerationContext 
  * @return  */
 bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UEdGraphPin* Pin, UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> MutableTable, const FString& DataTableColumnName, const FProperty* ColumnProperty,
 	const FMutableSourceMeshData& BaseMeshData,
-	int32 LODIndexConnected, int32 SectionIndexConnected,
-	int32 LODIndex, int32 SectionIndex,
-	bool bOnlyConnectedLOD,
 	FMutableGraphGenerationContext& GenerationContext);
 
 
@@ -45,19 +38,12 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
  * @param RowIdx 
  * @param CellData 
  * @param Property 
- * @param LODIndexConnected LOD which the pin is connected to.
- * @param SectionIndexConnected Section which the pin is connected to.
- * @param LODIndex LOD we are generating. Will be different from LODIndexConnected only when using Automatic LOD From Mesh. 
- * @param SectionIndex Section we are generating. Will be different from SectionIndexConnected only when using Automatic LOD From Mesh.
- * @param bOnlyConnectedLOD Corrected LOD and Section will unconditionally always be the connected ones.
+ * @param BaseMeshData 
  * @param GenerationContext 
  * @return  */
 bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> MutableTable, const FString& ColumnName,
 	const FString& RowName, uint32 RowId, uint8* CellData, const FProperty* ColumnProperty,
-	const FMutableSourceMeshData& BaseMeshData,
-	int32 LODIndexConnected, int32 SectionIndexConnected, int32 LODIndex, int32 SectionIndex,
-	bool bOnlyConnectedLOD,
-	FMutableGraphGenerationContext& GenerationContext);
+	const FMutableSourceMeshData& BaseMeshData,	FMutableGraphGenerationContext& GenerationContext);
 
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, const UCustomizableObjectNodeTable* TableNode, FMutableGraphGenerationContext& GenerationContext);

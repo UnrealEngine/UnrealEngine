@@ -1103,11 +1103,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 						// Generating a new Texture column if not exists
 						if (GeneratedTable->FindColumn(ColumnName) == INDEX_NONE)
 						{
-							int32 Dummy = -1; // TODO MTBL-1512
-							bool Dummy2 = false;
 							GenerationContext.CurrentTableColumnType = UE::Mutable::Private::ETableColumnType::Image;
-							bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, 
-								FMutableSourceMeshData(), Dummy, Dummy, GenerationContext.CurrentLOD, Dummy, Dummy2, GenerationContext);
+							bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, FMutableSourceMeshData(), GenerationContext);
 
 							if (!bSuccess)
 							{
