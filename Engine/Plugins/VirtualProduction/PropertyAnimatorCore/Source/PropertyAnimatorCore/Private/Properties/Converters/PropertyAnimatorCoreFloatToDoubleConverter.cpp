@@ -27,6 +27,7 @@ bool UPropertyAnimatorCoreFloatToDoubleConverter::Convert(const FPropertyBagProp
 	double OutValue;
 	if (TValueConverterTraits<float, double>::Convert(FromValueResult.GetValue(), OutValue, nullptr))
 	{
+		InToBag.AddProperty(InToProperty.Name, EPropertyBagPropertyType::Double);
 		InToBag.SetValueDouble(InToProperty.Name, OutValue);
 		return true;
 	}

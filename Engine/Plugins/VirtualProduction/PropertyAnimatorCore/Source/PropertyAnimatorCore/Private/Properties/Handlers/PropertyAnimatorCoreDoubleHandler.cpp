@@ -68,20 +68,54 @@ bool UPropertyAnimatorCoreDoubleHandler::AddValue(const FPropertyAnimatorCoreDat
 	return true;
 }
 
-bool UPropertyAnimatorCoreDoubleHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+bool UPropertyAnimatorCoreDoubleHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
 {
 	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
-	const TValueOrError<double, EPropertyBagResult> OriginalValueResult = InOriginalValue.GetValueDouble(PropertyHash);
-	const TValueOrError<double, EPropertyBagResult> DeltaValueResult = InDeltaValue.GetValueDouble(PropertyHash);
-	if (!OriginalValueResult.HasValue() || !DeltaValueResult.HasValue())
+	const TValueOrError<double, EPropertyBagResult> ValueAResult = InValueA.GetValueDouble(PropertyHash);
+	const TValueOrError<double, EPropertyBagResult> ValueBResult = InValueB.GetValueDouble(PropertyHash);
+	if (!ValueAResult.HasValue() || !ValueBResult.HasValue())
 	{
 		return false;
 	}
 
-	double NewValue = OriginalValueResult.GetValue() + DeltaValueResult.GetValue();
-	InPropertyData.SetPropertyValuePtr(&NewValue);
+	const double NewValue = ValueAResult.GetValue() + ValueBResult.GetValue();
+	const EPropertyBagResult Result = OutValue.SetValueDouble(PropertyHash, NewValue);
 
-	return true;
+	return Result == EPropertyBagResult::Success;
+}
+
+bool UPropertyAnimatorCoreDoubleHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<double, EPropertyBagResult> ValueResult = InValue.GetValueDouble(PropertyHash);
+	if (!ValueResult.HasValue())
+	{
+		return false;
+	}
+
+	double Value;
+	InPropertyData.GetPropertyValuePtr(&Value);
+
+	double NewValue = Value + ValueResult.GetValue();
+	const EPropertyBagResult Result = OutValue.SetValueDouble(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
+}
+
+bool UPropertyAnimatorCoreDoubleHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<double, EPropertyBagResult> ValueAResult = InValueA.GetValueDouble(PropertyHash);
+	const TValueOrError<double, EPropertyBagResult> ValueBResult = InValueB.GetValueDouble(PropertyHash);
+	if (!ValueAResult.HasValue() || !ValueBResult.HasValue())
+	{
+		return false;
+	}
+
+	const double NewValue = ValueAResult.GetValue() - ValueBResult.GetValue();
+	const EPropertyBagResult Result = OutValue.SetValueDouble(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
 }
 
 bool UPropertyAnimatorCoreDoubleHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
@@ -100,6 +134,24 @@ bool UPropertyAnimatorCoreDoubleHandler::SubtractValue(const FPropertyAnimatorCo
 	InPropertyData.SetPropertyValuePtr(&NewValue);
 
 	return true;
+}
+
+bool UPropertyAnimatorCoreDoubleHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<double, EPropertyBagResult> ValueResult = InValue.GetValueDouble(PropertyHash);
+	if (!ValueResult.HasValue())
+	{
+		return false;
+	}
+
+	double Value;
+	InPropertyData.GetPropertyValuePtr(&Value);
+
+	const double NewValue = Value - ValueResult.GetValue();
+	const EPropertyBagResult Result = OutValue.SetValueDouble(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
 }
 
 bool UPropertyAnimatorCoreDoubleHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)

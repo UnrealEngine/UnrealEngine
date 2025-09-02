@@ -63,20 +63,54 @@ bool UPropertyAnimatorCoreRotatorHandler::AddValue(const FPropertyAnimatorCoreDa
 	return true;
 }
 
-bool UPropertyAnimatorCoreRotatorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+bool UPropertyAnimatorCoreRotatorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag&InValueB, FInstancedPropertyBag& OutValue)
 {
 	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
-	const TValueOrError<FRotator*, EPropertyBagResult> OriginalValueResult = InOriginalValue.GetValueStruct<FRotator>(PropertyHash);
-	const TValueOrError<FRotator*, EPropertyBagResult> DeltaValueResult = InDeltaValue.GetValueStruct<FRotator>(PropertyHash);
-	if (!OriginalValueResult.HasValue() || !DeltaValueResult.HasValue())
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueAResult = InValueA.GetValueStruct<FRotator>(PropertyHash);
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueBResult = InValueB.GetValueStruct<FRotator>(PropertyHash);
+	if (!ValueAResult.HasValue() || !ValueBResult.HasValue())
 	{
 		return false;
 	}
 
-	FRotator NewValue = FRotator(OriginalValueResult.GetValue()->Quaternion() * DeltaValueResult.GetValue()->Quaternion());
-	InPropertyData.SetPropertyValuePtr(&NewValue);
+	const FRotator NewValue = FRotator(ValueAResult.GetValue()->Quaternion() * ValueBResult.GetValue()->Quaternion());
+	EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
 
-	return true;
+	return Result == EPropertyBagResult::Success;
+}
+
+bool UPropertyAnimatorCoreRotatorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyHash);
+	if (!ValueResult.HasValue())
+	{
+		return false;
+	}
+
+	FRotator Value;
+	InPropertyData.GetPropertyValuePtr(&Value);
+
+	const FRotator NewValue = FRotator(Value.Quaternion() * ValueResult.GetValue()->Quaternion());
+	EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
+}
+
+bool UPropertyAnimatorCoreRotatorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValueA, const FInstancedPropertyBag& InValueB, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueAResult = InValueA.GetValueStruct<FRotator>(PropertyHash);
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueBResult = InValueB.GetValueStruct<FRotator>(PropertyHash);
+	if (!ValueAResult.HasValue() || !ValueBResult.HasValue())
+	{
+		return false;
+	}
+
+	const FRotator NewValue = FRotator(ValueAResult.GetValue()->Quaternion() * ValueBResult.GetValue()->Quaternion().Inverse());
+	EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
 }
 
 bool UPropertyAnimatorCoreRotatorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
@@ -95,6 +129,24 @@ bool UPropertyAnimatorCoreRotatorHandler::SubtractValue(const FPropertyAnimatorC
 	InPropertyData.SetPropertyValuePtr(&NewValue);
 
 	return true;
+}
+
+bool UPropertyAnimatorCoreRotatorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyHash);
+	if (!ValueResult.HasValue())
+	{
+		return false;
+	}
+
+	FRotator Value;
+	InPropertyData.GetPropertyValuePtr(&Value);
+
+	const FRotator NewValue = FRotator(Value.Quaternion() * ValueResult.GetValue()->Quaternion().Inverse());
+	const EPropertyBagResult Result = OutValue.SetValueStruct(PropertyHash, NewValue);
+
+	return Result == EPropertyBagResult::Success;
 }
 
 bool UPropertyAnimatorCoreRotatorHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
