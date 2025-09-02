@@ -209,12 +209,20 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(,FDebugViewModeVS,TEXT("/Engine/Private/DebugView
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDebugViewModePassUniformParameters, Pass)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef QuadOverdrawTexture, const FRenderTargetBindingSlots& RenderTargets)
+void RenderDebugViewMode(
+	FRDGBuilder& GraphBuilder, 
+	TArrayView<FViewInfo> Views, 
+	FRDGTextureRef QuadOverdrawTexture, 
+	const FRenderTargetBindingSlots& RenderTargets, 
+	FSceneUniformBuffer& SceneUniformBuffer,
+	FVirtualShadowMapArray& VirtualShadowMapArray)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "DebugViewMode");
 
@@ -229,8 +237,10 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
+			PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
 			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture);
 			PassParameters->RenderTargets = RenderTargets;
+			PassParameters->VirtualShadowMap = VirtualShadowMapArray.GetUniformBuffer(ViewIndex);
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();
 			check(Scene != nullptr);
@@ -534,9 +544,9 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 {
 	FVector4f OneOverCPUTexCoordScales[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL / 4];
 	FIntVector4 TexCoordIndices[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL / 4];
-	FVector4 WorldUVDensities;
-	FVector4f NormalizedComplexityValue;
-	FIntPoint AnalysisParameter;
+	FVector4 WorldUVDensities {};
+	FVector4f NormalizedComplexityValue {};
+	FIntPoint AnalysisParameter {};
 	const float PrimitiveAlpha = (!PrimitiveSceneProxy || PrimitiveSceneProxy->IsSelected()) ? 1.f : .2f;
 	const int32 TexCoordAnalysisIndex = ViewModeParam >= 0 ? FMath::Clamp<int32>(ViewModeParam, 0, MAX_TEXCOORDS - 1) : -1;
 	float CPULogDistance = -1.0f;
@@ -546,7 +556,6 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 
 	FMemory::Memzero(OneOverCPUTexCoordScales); // 0 remap to irrelevant data.
 	FMemory::Memzero(TexCoordIndices);
-	FMemory::Memzero(WorldUVDensities);
 
 	// Gather Data
 #if WITH_EDITORONLY_DATA
@@ -647,6 +656,10 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 		NormalizedComplexityValue = FVector4f(LWCComplexityPS, LWCComplexityVS, 0.f, 0.f) / GMaxLWCComplexity;
 		bShowQuadOverdraw = false;
 	}
+	else if (DebugViewMode == DVSM_ShadowCasters)
+	{
+		bShowQuadOverdraw = false;
+	}
 	else
 	{
 		// normalize the complexity so we can fit it in a low precision scene color which is necessary on some platforms
@@ -694,7 +707,9 @@ void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef QuadOverdrawTexture,
-	const FRenderTargetBindingSlots& RenderTargets)
+	const FRenderTargetBindingSlots& RenderTargets,
+	const FSceneUniformBuffer& SceneUniformBuffer,
+	FVirtualShadowMapArray& VirtualShadowMapArray)
 {}
 
 #endif // WITH_DEBUG_VIEW_MODES

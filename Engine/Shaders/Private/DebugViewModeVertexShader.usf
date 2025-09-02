@@ -89,6 +89,10 @@ void Main(
 #if NUM_MATERIAL_TEXCOORDS_VERTEX > 3
 		Output.TexCoord23.zw = VertexParameters.TexCoords[3];
 #endif
+
+	FSceneDataIntermediates SceneData = VertexParameters.SceneData;
+	Output.PrimitiveId = SceneData.PrimitiveId;
+	Output.InstanceId = SceneData.InstanceId;
 }
 
 #endif // VERTEXSHADER

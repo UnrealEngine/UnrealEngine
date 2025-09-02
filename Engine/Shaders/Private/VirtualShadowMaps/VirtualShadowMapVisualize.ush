@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "VirtualShadowMapPageCacheCommon.ush"
+#include "../ViewData.ush"
+#include "../Nanite/NaniteSceneCommon.ush"
+
+float3 GetShadowCasterColor(
+	in FNaniteView NaniteView,
+	in FInstanceSceneData InstanceData,
+	in FInstanceViewData InstanceViewData,
+	in FInstanceDynamicData InstanceDynamicData,
+	in FPrimitiveSceneData PrimitiveData)
+{
+	float3 Result;
+
+	const uint PrimitiveId = InstanceData.PrimitiveId;
+	const uint InstanceId  = InstanceData.InstanceId;
+
+	const bool bCastShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0;
+	if (bCastShadow)
+	{
+		// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
+		const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
+		const bool bCastShadowAsStatic = ShouldCacheInstanceAsStatic(InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
+		const bool bIsDeforming = GetInstanceViewData(InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
+		if (bCastShadowAsStatic)
+		{
+			if (InstanceDynamicData.bHasMoved || bIsDeforming)
+			{
+				Result = float3(1, 0, 0);
+			}
+			else
+			{
+				Result = float3(0, 1, 0);
+			}
+		}
+		else
+		{
+			// Might not actually invalidate if outside WPO range.
+			bool bMayInvalidate = bAllowWPO;
+			bool bDefinitelyInvalidating = InstanceDynamicData.bHasMoved || bIsDeforming;
+			if (bDefinitelyInvalidating)
+			{
+				Result = float3(0.5f, 0, 0.5f);
+			}
+			else if (bMayInvalidate)
+			{
+				Result = float3(0, 0, 1);
+			}
+			else
+			{
+				Result = float3(0, 1, 1);
+			}
+		}
+	}
+	else
+	{
+		const bool bCastContactShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW) != 0;
+		if (bCastContactShadow)
+		{
+			Result = float3(1, 1, 0);
+		}
+		else
+		{
+			Result = float3(0.5f, 0.5f, 0.5f);
+		}
+	}
+
+	return Result;
+}

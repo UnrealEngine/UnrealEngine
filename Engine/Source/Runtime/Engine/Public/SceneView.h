@@ -2460,17 +2460,28 @@ public:
 	EShaderPlatform GetShaderPlatform() const { return GetFeatureLevelShaderPlatform(GetFeatureLevel()); }
 
 #if WITH_DEBUG_VIEW_MODES
-	EDebugViewShaderMode DebugViewShaderMode;
+	UE_DEPRECATED(5.7, "Use GetDebugViewShaderMode()")
+	mutable EDebugViewShaderMode DebugViewShaderMode = DVSM_MAX; // should be private
+	UE_DEPRECATED(5.7, "Use GetViewModeParam()")
 	int32 ViewModeParam;
+	UE_DEPRECATED(5.7, "Use GetViewModeParamName()")
 	FName ViewModeParamName;
 
-	inline EDebugViewShaderMode GetDebugViewShaderMode() const { return DebugViewShaderMode; }
-	inline int32 GetViewModeParam() const { return ViewModeParam; }
-	inline const FName& GetViewModeParamName() const { return ViewModeParamName; }
+	UE_DEPRECATED(5.7, "Use GetDebugViewShaderMode()")
 	ENGINE_API EDebugViewShaderMode ChooseDebugViewShaderMode() const;
-	inline bool UseDebugViewPS() const { return DebugViewShaderMode != DVSM_None; }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Return the debug viewmode last set by SetDebugViewShaderMode.
+	// If no debug viewmode was set, this function will set one based on showflags.
+	ENGINE_API EDebugViewShaderMode GetDebugViewShaderMode() const;
+	void SetDebugViewShaderMode(EDebugViewShaderMode InMode) { DebugViewShaderMode = InMode; }
+	inline int32 GetViewModeParam() const { return ViewModeParam; }
+	inline const FName& GetViewModeParamName() const { return ViewModeParamName; }	
+	inline bool UseDebugViewPS() const { return GetDebugViewShaderMode() != DVSM_None; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #else
 	inline EDebugViewShaderMode GetDebugViewShaderMode() const { return DVSM_None; }
+	void SetDebugViewShaderMode(EDebugViewShaderMode InMode) { }
 	inline int32 GetViewModeParam() const { return -1; }
 	inline FName GetViewModeParamName() const { return NAME_None; }
 	inline bool UseDebugViewPS() const { return false; }
