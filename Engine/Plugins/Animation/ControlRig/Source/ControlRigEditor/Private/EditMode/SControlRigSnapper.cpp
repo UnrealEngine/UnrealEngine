@@ -31,6 +31,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Tools/ControlRigSnapSettings.h"
 #include "MovieScene.h"
+#include "SActionButton.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigSnapper"
 
@@ -265,14 +266,10 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					[
-						SNew(SButton)
-						.HAlign(HAlign_Fill)
-						.ContentPadding(FMargin(10.0f, 2.0f, 10.0f, 2.0f))
+						SNew(SActionButton)
+						.Text(LOCTEXT("SnapAnimation", "Snap Animation"))
+						.ButtonContentPadding(FMargin(10.0f, 2.0f, 10.0f, 2.0f))
 						.OnClicked(this, &SControlRigSnapper::OnSnapAnimationClicked)
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("SnapAnimation", "Snap Animation"))
-						]
 					]
 				]
 			]

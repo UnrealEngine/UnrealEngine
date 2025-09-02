@@ -21,6 +21,7 @@
 #include "ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "SActionButton.h"
 
 #define LOCTEXT_NAMESPACE "SRigSpacePickerWidget"
 
@@ -180,49 +181,36 @@ void SRigSpacePickerWidget::Construct(const FArguments& InArgs)
 			BottomButtonsListBox->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(0.f)
+			.Padding(4.f, 0.f)
 			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+				SNew(SActionButton)
 				.Text(LOCTEXT("CompensateKeyButton", "Comp Key"))
 				.OnClicked(InArgs._OnCompensateKeyButtonClicked)
-				.IsEnabled_Lambda([this]()
-				{
-					return (ControlKeys.Num() > 0);
-				})
+				.IsEnabled_Lambda([this]() { return ControlKeys.Num() > 0; })
 				.ToolTipText(LOCTEXT("CompensateKeyTooltip", "Compensate key at the current time."))
 			];
+			
 			BottomButtonsListBox->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(0.f)
+			.Padding(4.f, 0.f)
 			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+				SNew(SActionButton)
 				.Text(LOCTEXT("CompensateAllButton", "Comp All"))
 				.OnClicked(InArgs._OnCompensateAllButtonClicked)
-				.IsEnabled_Lambda([this]()
-				{
-					return (ControlKeys.Num() > 0);
-				})
+				.IsEnabled_Lambda([this](){ return ControlKeys.Num() > 0; })
 				.ToolTipText(LOCTEXT("CompensateAllTooltip", "Compensate all space switch keys."))
 			];
+			
 			BottomButtonsListBox->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			.Padding(0.f)
+			.Padding(4.f, 0.f)
 			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+				SNew(SActionButton)
 				.Text(LOCTEXT("BakeButton", "Bake..."))
 				.OnClicked(InArgs._OnBakeButtonClicked)
-				.IsEnabled_Lambda([this]()
-				{
-					return (ControlKeys.Num() > 0);
-				})
+				.IsEnabled_Lambda([this]() { return ControlKeys.Num() > 0; })
 				.ToolTipText(LOCTEXT("BakeButtonToolTip", "Allows to bake the animation of one or more controls to a single space."))
 			];
 		}
