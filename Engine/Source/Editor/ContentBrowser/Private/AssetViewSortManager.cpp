@@ -54,12 +54,9 @@ public:
 
 	int32 Compare(const FAssetViewItem& A, const FAssetViewItem& B) const override
 	{
-		const FContentBrowserItemData* AItemData = A.GetItem().GetPrimaryInternalItem();
-		const FContentBrowserItemData* BItemData = B.GetItem().GetPrimaryInternalItem();
 		// TODO: Have an option to sort by display name? It's slower, but more correct for non-English languages
-		//return (AItemData && BItemData) ? AItemData->GetDisplayName().CompareTo(BItemData->GetDisplayName()) : 0;
-		//return (AItemData && BItemData) ? FAssetViewSortManager::CompareWithNumericSuffix(FNameBuilder(AItemData->GetItemName()).ToView(), FNameBuilder(BItemData->GetItemName()).ToView()) : 0;
-		return (AItemData && BItemData) ? UE::ComparisonUtility::CompareWithNumericSuffix(AItemData->GetDisplayName().ToString(), BItemData->GetDisplayName().ToString()) : 0;
+		//return UE::ComparisonUtility::CompareWithNumericSuffix(FNameBuilder(A.GetItem().GetItemName()).ToView(), FNameBuilder(B.GetItem().GetItemName()).ToView());
+		return UE::ComparisonUtility::CompareWithNumericSuffix(A.GetItem().GetDisplayName().ToString(), B.GetItem().GetDisplayName().ToString());
 	}
 };
 
@@ -244,9 +241,7 @@ public:
 
 	int32 Compare(const FAssetViewItem& A, const FAssetViewItem& B) const override
 	{
-		const FContentBrowserItemData* AItemData = A.GetItem().GetPrimaryInternalItem();
-		const FContentBrowserItemData* BItemData = B.GetItem().GetPrimaryInternalItem();
-		return (AItemData && BItemData) ? UE::ComparisonUtility::CompareWithNumericSuffix(AItemData->GetVirtualPath(), BItemData->GetVirtualPath()) : 0;
+		return UE::ComparisonUtility::CompareWithNumericSuffix(A.GetAssetPathText().ToString(), B.GetAssetPathText().ToString());
 	}
 };
 
@@ -833,7 +828,7 @@ void FAssetViewSortManager::ExportColumnsToCSV(TArray<TSharedPtr<FAssetViewItem>
 			}
 			else if (Column == PathColumnId)
 			{
-				ValueString = AssetItemData->GetVirtualPath().ToString();
+				ValueString = AssetItem->GetAssetPathText().ToString();
 			}
 			else if (Column == DiskSizeColumnId)
 			{

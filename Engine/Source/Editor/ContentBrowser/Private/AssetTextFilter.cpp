@@ -356,6 +356,11 @@ FCompiledAssetTextFilter FCompiledAssetTextFilter::CloneForThreading()
 
 bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem)
 {
+	return PassesFilter(InItem, {});
+}
+
+bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem, FStringView InItemVersePath)
+{
 	using namespace AssetTextFilter;
 	FReadScopeLock Guard(CustomHandlerLock);
 
@@ -363,9 +368,13 @@ bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem)
     TextBuffer.Reset();
 	AssetCollectionNames.Reset();
 
+	bIsFile = AssetPtr->IsFile();
+
 	int32 DisplayNameLen = 0;
 	int32 AssetPathLen = 0;
+	int32 AssetVirtualPathLen = 0;
 	int32 ExportTextPathLen = 0;
+	int32 VersePathLen = 0;
 
     TextBuffer.Append(AssetPtr->GetDisplayName().ToString());
 	DisplayNameLen = TextBuffer.Len();
@@ -373,23 +382,38 @@ bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem)
 	if (bIncludeAssetPath)
 	{
 		int32 TextBufferLenBefore = TextBuffer.Len();
-		// Get the full asset path, and also split it so we can compare each part in the filter
-		AssetPtr->GetVirtualPath().AppendString(TextBuffer);
-        
-        // chop off item name if necessary
-		{
-			int32 LastSlashIndex = INDEX_NONE;
-			int32 LastDotIndex = INDEX_NONE;
-			if (TextBuffer.FindLastChar(TEXT('/'), LastSlashIndex) && TextBuffer.FindLastChar(TEXT('.'), LastDotIndex)
-				&& LastDotIndex > LastSlashIndex && LastSlashIndex >= DisplayNameLen)
-			{
-				TextBuffer.LeftInline(LastDotIndex, EAllowShrinking::No);
-				checkf(TextBuffer.Len() >= TextBufferLenBefore, TEXT("If TextBuffer is smaller than it used to be, then DisplayNameLen is now invalid. That should never happen."));
-			}
-		}
-		AssetPathLen = TextBuffer.Len() - TextBufferLenBefore;
 
-		if (bIncludeClassName && !AssetPtr->IsFolder())
+		if (bIsFile)
+		{
+			if (AssetPtr->AppendItemObjectPath(TextBuffer))
+			{
+				AssetPathLen = TextBuffer.Len() - TextBufferLenBefore;
+
+				TextBufferLenBefore = TextBuffer.Len();
+			}
+
+			AssetPtr->GetVirtualPath().AppendString(TextBuffer);
+
+			AssetVirtualPathLen = TextBuffer.Len() - TextBufferLenBefore;
+		}
+		else
+		{
+			FName PackagePath;
+			if (AssetPtr->Legacy_TryGetPackagePath(PackagePath))
+			{
+				PackagePath.AppendString(TextBuffer);
+
+				AssetPathLen = TextBuffer.Len() - TextBufferLenBefore;
+
+				TextBufferLenBefore = TextBuffer.Len();
+			}
+
+			AssetPtr->GetVirtualPath().AppendString(TextBuffer);
+
+			AssetVirtualPathLen = TextBuffer.Len() - TextBufferLenBefore;
+		}
+
+		if (bIncludeClassName && bIsFile)
 		{
 			TextBufferLenBefore = TextBuffer.Len();
 			// Get the full export text path as people sometimes search by copying this (requires class and asset path
@@ -400,6 +424,12 @@ bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem)
 		}
 	}
 
+	if (!InItemVersePath.IsEmpty())
+	{
+		int32 TextBufferLenBefore = TextBuffer.Len();
+		TextBuffer += InItemVersePath;
+		VersePathLen = TextBuffer.Len() - TextBufferLenBefore;
+	}
 
     // Convert entire text buffer to uppercase
     // Assumes that for a TCHAR buffer this won't change number of code points 
@@ -408,11 +438,15 @@ bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem)
 	const TCHAR* Cursor = *TextBuffer;
 	AssetDisplayName = FStringView(Cursor, DisplayNameLen);
 	Cursor += DisplayNameLen;
-	AssetFullPath = FStringView(Cursor, AssetPathLen);
+	AssetFullPath = FStringView(Cursor, AssetPathLen).TrimStartAndEnd();
 	Cursor += AssetPathLen;
+	AssetVirtualPath = FStringView(Cursor, AssetVirtualPathLen);
+	Cursor += AssetVirtualPathLen;
 	AssetExportTextPath  = FStringView(Cursor, ExportTextPathLen);
 	AssetExportTextPath.TrimStartAndEndInline(); // Backends try to separate export text paths with newlines 
 	Cursor += ExportTextPathLen;
+	AssetVersePath = FStringView(Cursor, VersePathLen);
+	Cursor += VersePathLen;
 
 	// Executed last because we pass *this to DynamicQuery and it would try to access StringView before initialization.
 	if ((CollectionContainers.IsValid() || ReferencedDynamicCollections.IsValid()) && bIncludeCollectionNames)
@@ -480,13 +514,16 @@ bool FCompiledAssetTextFilter::TestBasicStringExpression(
 
 	if (bIncludeAssetPath)
 	{
-		if (InValue.CompareFStringView(AssetFullPath, InTextComparisonMode))
+		// Mimic how we select the value to display for the path column.
+		const FStringView AssetPath = !AssetVersePath.IsEmpty() ? AssetVersePath : (!AssetFullPath.IsEmpty() ? AssetFullPath : AssetVirtualPath);
+
+		if (InValue.CompareFStringView(AssetPath, InTextComparisonMode))
 		{
 			return true;
 		}
 
 		bool bSuccess = false;
-		UE::String::ParseTokens(AssetFullPath, TEXTVIEW("/"), [&bSuccess, &InValue, InTextComparisonMode](FStringView Element){
+		UE::String::ParseTokens(AssetPath, TEXTVIEW("/"), [&bSuccess, &InValue, InTextComparisonMode](FStringView Element){
 			bSuccess = bSuccess || InValue.CompareFStringView(Element, InTextComparisonMode);
 		});
 		if (bSuccess)
@@ -541,6 +578,12 @@ bool FCompiledAssetTextFilter::TestComplexExpression(
 		}
 	}
 
+	auto ResetTextFilterStringTo = [this](const auto& Value) -> const FTextFilterString&
+	{
+		TextFilterString = Value;
+		return TextFilterString;
+	};
+
 	// Special case for the asset name, as this isn't contained within the asset registry meta-data
 	if (InKey == NameKeyName)
 	{
@@ -551,7 +594,7 @@ bool FCompiledAssetTextFilter::TestComplexExpression(
 			return false;
 		}
 
-		const bool bIsMatch = TextFilterUtils::TestBasicStringExpression(AssetPtr->GetItemName(), InValue, InTextComparisonMode);
+		const bool bIsMatch = TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(AssetPtr->GetItemName()), InValue, InTextComparisonMode);
 		return (InComparisonOperation == ETextFilterComparisonOperation::Equal) ? bIsMatch : !bIsMatch;
 	}
 
@@ -565,21 +608,91 @@ bool FCompiledAssetTextFilter::TestComplexExpression(
 			return false;
 		}
 
-		// If the comparison mode is partial, then we only need to test the ObjectPath as that contains the other two as
-		// sub-strings
+		FString ObjectPathBuffer;
+		FStringView ObjectPath;
+
+		// For the path key we check against all possible path types, not just the value displayed in the path column.
 		bool bIsMatch = false;
-		if (InTextComparisonMode == ETextFilterTextComparisonMode::Partial)
+
+		// AssetVersePath is always set if available.
+		if (!AssetVersePath.IsEmpty() && TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(AssetVersePath), InValue, InTextComparisonMode))
 		{
-			bIsMatch =
-				TextFilterUtils::TestBasicStringExpression(AssetPtr->GetVirtualPath(), InValue, InTextComparisonMode);
+			bIsMatch = true;
+		}
+		else if (bIncludeAssetPath)
+		{
+			// Other cached paths are available.
+
+			if (TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(AssetVirtualPath), InValue, InTextComparisonMode))
+			{
+				bIsMatch = true;
+			}
+			else if (!AssetFullPath.IsEmpty())
+			{
+				if (TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(AssetFullPath), InValue, InTextComparisonMode))
+				{
+					bIsMatch = true;
+				}
+				else if (bIsFile)
+				{
+					ObjectPath = AssetFullPath;
+				}
+			}
 		}
 		else
 		{
-			bIsMatch =
-				TextFilterUtils::TestBasicStringExpression(AssetPtr->GetVirtualPath(), InValue, InTextComparisonMode)
-				|| (!AssetFullPath.IsEmpty()
-					&& TextFilterUtils::TestBasicStringExpression(FString(AssetFullPath), InValue, InTextComparisonMode));
+			// Other cached paths are NOT available.
+
+			if (TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(AssetPtr->GetVirtualPath()), InValue, InTextComparisonMode))
+			{
+				bIsMatch = true;
+			}
+			else
+			{
+				if (bIsFile)
+				{
+					if (AssetPtr->AppendItemObjectPath(ObjectPathBuffer))
+					{
+						if (TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(ObjectPathBuffer), InValue, InTextComparisonMode))
+						{
+							bIsMatch = true;
+						}
+						else
+						{
+							ObjectPath = ObjectPathBuffer;
+						}
+					}
+				}
+				else
+				{
+					FName PackagePath;
+					if (AssetPtr->Legacy_TryGetPackagePath(PackagePath))
+					{
+						if (TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(PackagePath), InValue, InTextComparisonMode))
+						{
+							bIsMatch = true;
+						}
+					}
+				}
+			}
 		}
+
+		// If there is no match and the path has an object name, trim that off and try again with the package name, but only for comparison modes where it makes a difference.
+		if (!bIsMatch &&
+			!ObjectPath.IsEmpty() &&
+			(InTextComparisonMode == ETextFilterTextComparisonMode::Exact || InTextComparisonMode == ETextFilterTextComparisonMode::EndsWith))
+		{
+			int32 LastSlashIndex = INDEX_NONE;
+			int32 LastDotIndex = INDEX_NONE;
+			if (ObjectPath.FindLastChar(TEXT('/'), LastSlashIndex) &&
+				ObjectPath.FindLastChar(TEXT('.'), LastDotIndex) &&
+				LastDotIndex > LastSlashIndex &&
+				TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(ObjectPath.Left(LastDotIndex)), InValue, InTextComparisonMode))
+			{
+				bIsMatch = true;
+			}
+		}
+
 		return (InComparisonOperation == ETextFilterComparisonOperation::Equal) ? bIsMatch : !bIsMatch;
 	}
 
@@ -596,7 +709,7 @@ bool FCompiledAssetTextFilter::TestComplexExpression(
 		const FContentBrowserItemDataAttributeValue ClassValue = AssetPtr->GetItemAttribute(NAME_Class);
 		const bool bIsMatch =
 			ClassValue.IsValid()
-			&& TextFilterUtils::TestBasicStringExpression(ClassValue.GetValue<FName>(), InValue, InTextComparisonMode);
+			&& TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(ClassValue.GetValue<FName>()), InValue, InTextComparisonMode);
 		return (InComparisonOperation == ETextFilterComparisonOperation::Equal) ? bIsMatch : !bIsMatch;
 	}
 
@@ -613,7 +726,7 @@ bool FCompiledAssetTextFilter::TestComplexExpression(
 		bool bFoundMatch = false;
 		for (const FName& AssetCollectionName : AssetCollectionNames)
 		{
-			if (TextFilterUtils::TestBasicStringExpression(AssetCollectionName, InValue, InTextComparisonMode))
+			if (TextFilterUtils::TestBasicStringExpression(ResetTextFilterStringTo(AssetCollectionName), InValue, InTextComparisonMode))
 			{
 				bFoundMatch = true;
 				break;

@@ -4,47 +4,67 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Containers/UnrealString.h"
+#include "Containers/VersePath.h"
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserItemData.h"
 #include "HAL/Platform.h"
 #include "IAssetTools.h"
 #include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/PackageName.h"
 #include "Templates/UnrealTemplate.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
 FAssetViewItem::FAssetViewItem(int32 InIndex)
 	: Index(InIndex)
+	, bShowingContentVersePath(false)
+	, bHasCachedVersePathText(false)
 {
 }
 
 FAssetViewItem::FAssetViewItem(int32 InIndex, FContentBrowserItem&& InItem)
 	: Item(MoveTemp(InItem))
 	, Index(InIndex)
+	, bShowingContentVersePath(false)
+	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
+
+	CacheAssetPathText();
 }
 
 FAssetViewItem::FAssetViewItem(int32 InIndex, const FContentBrowserItem& InItem)
 	: Item(InItem)
 	, Index(InIndex)
+	, bShowingContentVersePath(false)
+	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
+
+	CacheAssetPathText();
 }
 
 FAssetViewItem::FAssetViewItem(int32 InIndex, FContentBrowserItemData&& InItemData)
 	: Item(MoveTemp(InItemData))
 	, Index(InIndex)
+	, bShowingContentVersePath(false)
+	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
+
+	CacheAssetPathText();
 }
 
 FAssetViewItem::FAssetViewItem(int32 InIndex, const FContentBrowserItemData& InItemData)
 	: Item(InItemData)
 	, Index(InIndex)
+	, bShowingContentVersePath(false)
+	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
+
+	CacheAssetPathText();
 }
 
 void FAssetViewItem::ResetItemData(int32 OldIndex, int32 NewIndex, FContentBrowserItemData InItemData)
@@ -65,6 +85,15 @@ void FAssetViewItem::ResetItemData(int32 OldIndex, int32 NewIndex, FContentBrows
 
 void FAssetViewItem::BroadcastItemDataChanged()
 {
+	// Item has changed, update the asset path.
+	CacheAssetPathText();
+
+	// If CacheVersePathTextForTextFiltering has been called, update the Verse path too.
+	if (bHasCachedVersePathText)
+	{
+		CacheVersePathText();
+	}
+
 	ItemDataChangedEvent.Broadcast();
 }
 
@@ -85,7 +114,7 @@ void FAssetViewItem::RemoveItemData(const FContentBrowserItem& InItem)
 	Item.Remove(InItem);
 	if (Item.IsValid())
 	{
-		ItemDataChangedEvent.Broadcast();
+		BroadcastItemDataChanged();
 	}
 }
 
@@ -94,7 +123,7 @@ void FAssetViewItem::RemoveItemData(const FContentBrowserItemData& InItemData)
 	Item.Remove(InItemData);
 	if (Item.IsValid())
 	{
-		ItemDataChangedEvent.Broadcast();
+		BroadcastItemDataChanged();
 	}
 }
 
@@ -103,8 +132,54 @@ void FAssetViewItem::RemoveItemData(const FContentBrowserMinimalItemData& InItem
 	Item.TryRemove(InItemKey);
 	if (Item.IsValid())
 	{
-		ItemDataChangedEvent.Broadcast();
+		BroadcastItemDataChanged();
 	}	
+}
+
+void FAssetViewItem::ConfigureAssetPathText(bool bInShowingContentVersePath)
+{
+	bShowingContentVersePath = bInShowingContentVersePath;
+}
+
+void FAssetViewItem::CacheVersePathTextForTextFiltering()
+{
+	checkf(IsInGameThread(), TEXT("Verse paths can only be computed on the main thread."));
+
+	if (!bHasCachedVersePathText)
+	{
+		CacheVersePathText();
+		bHasCachedVersePathText = true;
+	}
+}
+
+const FText& FAssetViewItem::GetAssetPathText() const
+{
+	checkf(IsInGameThread(), TEXT("Verse paths can only be computed on the main thread."));
+
+	// Compute the Verse path on demand since it is somewhat expensive and not parallelizable.
+	// This function is called when viewing the path column if it is avalible, or sorting on the path column.
+	if (bShowingContentVersePath)
+	{
+		if (!bHasCachedVersePathText)
+		{
+			CacheVersePathText();
+			bHasCachedVersePathText = true;
+		}
+
+		if (!CachedVersePathText.IsEmpty())
+		{
+			return CachedVersePathText;
+		}
+	}
+
+	return CachedAssetPathText;
+}
+
+const FText& FAssetViewItem::GetVersePathTextForTextFiltering() const
+{
+	checkf(bHasCachedVersePathText, TEXT("Need to call CacheVersePathTextForTextFiltering first."));
+
+	return CachedVersePathText;
 }
 
 void FAssetViewItem::ClearCachedCustomColumns()
@@ -344,6 +419,64 @@ FString FAssetViewItem::ItemToString_Debug(TSharedPtr<FAssetViewItem> AssetItem)
 		return AssetItem->GetItem().GetVirtualPath().ToString();
 	}
 	return TEXT("nullptr");
+}
+
+void FAssetViewItem::CacheAssetPathText()
+{
+	if (IsFile())
+	{
+		FString ObjectPath;
+		if (Item.AppendItemObjectPath(ObjectPath))
+		{
+			CachedAssetPathText = FText::AsCultureInvariant(MoveTemp(ObjectPath));
+			return;
+		}
+	}
+	else
+	{
+		FName PackagePath;
+		if (Item.Legacy_TryGetPackagePath(PackagePath))
+		{
+			CachedAssetPathText = FText::FromName(PackagePath);
+			return;
+		}
+	}
+
+	CachedAssetPathText = FText::FromName(Item.GetVirtualPath());
+}
+
+void FAssetViewItem::CacheVersePathText() const
+{
+	checkf(IsInGameThread(), TEXT("Verse paths can only be computed on the main thread."));
+
+	if (IsFile())
+	{
+		FAssetData AssetData;
+		if (Item.Legacy_TryGetAssetData(AssetData))
+		{
+			UE::Core::FVersePath VersePath = AssetData.GetVersePath();
+			if (VersePath.IsValid())
+			{
+				CachedVersePathText = MoveTemp(VersePath).AsText();
+				return;
+			}
+		}
+	}
+	else
+	{
+		FName PackagePath;
+		if (Item.Legacy_TryGetPackagePath(PackagePath))
+		{
+			UE::Core::FVersePath VersePath = FPackageName::LongPackagePathToVersePath(FNameBuilder(PackagePath));
+			if (VersePath.IsValid())
+			{
+				CachedVersePathText = MoveTemp(VersePath).AsText();
+				return;
+			}
+		}
+	}
+
+	CachedVersePathText = {};
 }
 
 #undef LOCTEXT_NAMESPACE

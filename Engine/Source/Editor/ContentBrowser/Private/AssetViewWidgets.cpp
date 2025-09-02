@@ -2091,9 +2091,7 @@ FSlateColor SAssetListItem::GetColumnTextColor(FIsSelected InIsSelected) const
 
 FText SAssetListItem::GetAssetPathText() const
 {
-	return AssetItem
-		? FText::AsCultureInvariant(AssetItem->GetItem().GetVirtualPath().ToString())
-		: FText();
+	return AssetItem ? AssetItem->GetAssetPathText() : FText::GetEmpty();
 }
 
 FText SAssetListItem::GetAssetTagText(FName InTag) const
@@ -3559,9 +3557,7 @@ void SAssetColumnItem::OnAssetDataChanged()
 
 FText SAssetColumnItem::GetAssetPathText() const
 {
-	return AssetItem
-		? FText::AsCultureInvariant(AssetItem->GetItem().GetVirtualPath().ToString())
-		: FText();
+	return AssetItem ? AssetItem->GetAssetPathText() : FText::GetEmpty();
 }
 
 FText SAssetColumnItem::GetAssetTagText(FName AssetTag) const
