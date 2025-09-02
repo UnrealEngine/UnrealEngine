@@ -29,6 +29,7 @@ namespace ModulesViewColumns
 	static const FName CachedColumnName(TEXT("Cached"));
 	static const FName ResolvedColumnName(TEXT("Resolved"));
 	static const FName FailedColumnName(TEXT("Failed"));
+	static const FName AvailableColumnName(TEXT("Available"));
 	static const FName StatusColumnName(TEXT("Status"));
 	static const FName SymbolsFileColumnName(TEXT("SymbolsFile"));
 	static const FName SizeColumnName(TEXT("Size"));

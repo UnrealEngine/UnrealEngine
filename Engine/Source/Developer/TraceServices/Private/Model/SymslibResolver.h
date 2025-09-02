@@ -17,15 +17,18 @@
 #include "Common/PagedArray.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
+#include "symslib.h"
+
+// TraceServices
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Modules.h"
-#include <atomic>
 
-#include "symslib.h"
+#include <atomic>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSymslib, Log, All);
 
-namespace TraceServices {
+namespace TraceServices
+{
 
 class FSymslibResolver
 {
@@ -34,6 +37,7 @@ public:
 
 	FSymslibResolver(IAnalysisSession& InSession, IResolvedSymbolFilter& InSymbolFilter);
 	~FSymslibResolver();
+
 	void QueueModuleLoad(const uint8* ImageId, uint32 ImageIdSize, FModule* Module);
 	void QueueModuleReload(FModule* Module, const TCHAR* Path, TFunction<void(SymbolArray&)> ResolveOnSuccess);
 	void QueueSymbolResolve(uint64 Address, FResolvedSymbol* Symbol);
