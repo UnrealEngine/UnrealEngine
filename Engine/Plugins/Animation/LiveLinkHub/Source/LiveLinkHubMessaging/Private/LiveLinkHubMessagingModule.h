@@ -47,6 +47,12 @@ private:
 	/** Handle a discovery request from LLH to populate its address book with the ControlEndpoint's address. */
 	void OnDiscoveryRequest(const struct FMessageAddress& RemoteAddress) const;
 
+	/** Register settings related to LiveLinkHub messaging. */
+	void RegisterSettings();
+
+	/** Unregister settings related to LiveLinkHub messaging. */
+	void UnregisterSettings();
+
 private:
 	bool bUseConnectionManager;
 
