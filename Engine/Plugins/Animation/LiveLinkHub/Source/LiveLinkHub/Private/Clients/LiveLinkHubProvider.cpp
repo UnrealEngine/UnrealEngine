@@ -16,7 +16,6 @@
 #include "INetworkMessagingExtension.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubMessages.h"
-#include "LiveLinkHubMessagingSettings.h"
 #include "LiveLinkSettings.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/ScopeLock.h"
@@ -378,7 +377,7 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received connect message from %s"), *Context->GetSender().ToString());
 
 	const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
-	if (!GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(Mode, Message.ClientInfo.TopologyMode))
+	if (!UE::LiveLink::Messaging::CanTransmitTo(Mode, Message.ClientInfo.TopologyMode))
 	{
 		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Denying connection from %s since its mode is incompatible with this provider's."), *Context->GetSender().ToString());
 		FLiveLinkHubDisconnectMessage DisconnectMessage{ GetProviderName(), GetMachineName() };
@@ -649,7 +648,7 @@ void FLiveLinkHubProvider::ConnectToAllDiscoveredClients()
 	{
 		UE::TReadScopeLock Lock(AddressBookLock);
 		Algo::TransformIf(AddressBook, CompatibleClients,
-			[](const FLiveLinkHubAddressBookEntry& Entry) { return GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), Entry.TopologyMode); },
+			[](const FLiveLinkHubAddressBookEntry& Entry) { return UE::LiveLink::Messaging::CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), Entry.TopologyMode); },
 			[](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.ControlEndpoint; });
 	}
 
@@ -746,7 +745,7 @@ void FLiveLinkHubProvider::ValidateHubConnections()
 						It->LastDiscoveryRequestTimestamp = FPlatformTime::Seconds();
 
 						if (ShouldAutoConnectTo(It->Hostname) 
-							&& (GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), It->TopologyMode))) // Previous versions of UE/LLH relied on the client side to check for Hub/Spoke compatibility.
+							&& (UE::LiveLink::Messaging::CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), It->TopologyMode))) // Previous versions of UE/LLH relied on the client side to check for Hub/Spoke compatibility.
 						{
 							It->bSentDiscoveryRequest = true;
 
@@ -826,7 +825,7 @@ TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetDiscoveredClients() const
 
 			if (Entry.DiscoveryProtocolVersion > 1)
 			{
-				return GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), Entry.TopologyMode);
+				return UE::LiveLink::Messaging::CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), Entry.TopologyMode);
 			}
 			else
 			{
