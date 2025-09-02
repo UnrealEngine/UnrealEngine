@@ -2,55 +2,11 @@
 
 #pragma once
 
-#include "IMessageContext.h"
+#include "ILiveLinkHubClientsModel.h"
 #include "LiveLinkHubMessages.h"
 
 #include "LiveLinkHubUEClientInfo.generated.h"
 
-/**
- * Identifier for a UE client receiving data from the hub.
- */
-USTRUCT()
-struct FLiveLinkHubClientId
-{
-	GENERATED_BODY()
-
-	/** Default constructor, should only be used by the reflection code. */
-	FLiveLinkHubClientId() = default;
-
-	static FLiveLinkHubClientId NewId()
-	{
-		FLiveLinkHubClientId Id{};
-		Id.Guid = FGuid::NewGuid();
-		return Id;
-	}
-
-	bool IsValid() const
-	{
-		return Guid.IsValid();
-	}
-
-	/** Get the hash of this ID. */
-	friend uint32 GetTypeHash(FLiveLinkHubClientId Id)
-	{
-		return GetTypeHash(Id.Guid);
-	}
-
-	bool operator==(const FLiveLinkHubClientId& Other) const
-	{
-		return Guid == Other.Guid;
-	}
-
-	FString ToString() const
-	{
-		return Guid.ToString();
-	}
-
-private:
-	/** Unique identifier for this client. */
-	UPROPERTY()
-	FGuid Guid;
-};
 
 /** Wrapper around FLiveLinkClientInfoMessage that adds additional info. Used mainly to display information about a client in the UI. */
 USTRUCT()

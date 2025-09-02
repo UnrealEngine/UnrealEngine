@@ -286,6 +286,57 @@ struct FLiveLinkHubDiscoveryMessage
 	int32 DiscoveryProtocolVersion = 1;
 };
 
+/** Base for control messages for negotiating auxiliary channel endpoints. */
+USTRUCT()
+struct FLiveLinkHubAuxChannelBaseMessage
+{
+	GENERATED_BODY()
+
+	/** Aux channel version. */
+	UPROPERTY()
+	int32 AuxProtocolVersion = 1;
+
+	/** Identifier for the channel. */
+	UPROPERTY()
+	FGuid ChannelId;
+};
+
+/**
+ * Sent to LLH control endpoint to negotiate additional auxiliary endpoints.
+ * Subclass this struct to specialize it for your channel type, then:
+ * 1) Register a handler for your derived channel request type via
+ *    ILiveLinkHubMessagingModule::RegisterAuxChannelRequestHandler.
+ * 2) Send a channel request via ILiveLinkHubClientsModel::RequestAuxiliaryChannel.
+ */
+USTRUCT()
+struct FLiveLinkHubAuxChannelRequestMessage : public FLiveLinkHubAuxChannelBaseMessage
+{
+	GENERATED_BODY()
+};
+
+/** Send this from your aux channel handler in response to an accepted request. */
+USTRUCT()
+struct FLiveLinkHubAuxChannelAcceptMessage : public FLiveLinkHubAuxChannelBaseMessage
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Send this from your aux channel handler in response to a rejected request.
+ * Also sent by the framework if no handler was registered for the request type.
+ */
+USTRUCT()
+struct FLiveLinkHubAuxChannelRejectMessage : public FLiveLinkHubAuxChannelBaseMessage
+{
+	GENERATED_BODY()
+};
+
+/** Send this to close an existing aux channel. */
+USTRUCT()
+struct FLiveLinkHubAuxChannelCloseMessage : public FLiveLinkHubAuxChannelBaseMessage
+{
+	GENERATED_BODY()
+};
 
 
 #undef UE_API

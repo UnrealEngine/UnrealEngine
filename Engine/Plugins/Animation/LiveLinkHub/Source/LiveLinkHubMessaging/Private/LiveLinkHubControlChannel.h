@@ -119,7 +119,20 @@ public:
 		Builder.Handling<FLiveLinkHubDiscoveryMessage>(GameThreadDispatch)
 			.Handling<FLiveLinkHubCustomTimeStepSettings>(GameThreadDispatch)
 			.Handling<FLiveLinkHubTimecodeSettings>(GameThreadDispatch)
-			.Handling<FLiveLinkHubDisconnectMessage>(GameThreadDispatch);
+			.Handling<FLiveLinkHubDisconnectMessage>(GameThreadDispatch)
+			.WithCatchall(
+				[this, GameThreadDispatch]
+				(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext) mutable
+				{
+					const UScriptStruct* MessageTypeInfo = InContext->GetMessageTypeInfo().Get();
+
+					// Handle subclasses of aux request.
+			        if (MessageTypeInfo->IsChildOf(FLiveLinkHubAuxChannelRequestMessage::StaticStruct()))
+					{
+				        GameThreadDispatch(*(const FLiveLinkHubAuxChannelRequestMessage*)InContext->GetMessage(), InContext);
+					}
+				})
+			;
 	}
 
 	/** Informs a LLH instance that this endpoint exists in order to create an entry in their MessageBus AddressBook. */
@@ -188,6 +201,10 @@ public:
 
 		return ClientInfo;
 	}
+
+	/** Returning false from this delegate will respond to the sender with FLiveLinkHubAuxChannelRejectMessage. */
+	using FAuxRequestDelegate = TTSDelegate<bool(const FLiveLinkHubAuxChannelRequestMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)>;
+	FAuxRequestDelegate OnAuxRequest;
 
 private:
 	/** Unregister callbacks. */
@@ -286,6 +303,25 @@ private:
 			Module.OnConnectionEstablished().Broadcast(SourceId);
 			TrackedProviders.Add(Context->GetSender());
 		}
+	}
+
+	/** Handle aux channel requests by delegating to the provided callback. */
+	template<>
+	void Handle(const FLiveLinkHubAuxChannelRequestMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+	{
+		if (OnAuxRequest.IsBound())
+		{
+			const bool bHandled = OnAuxRequest.Execute(InMessage, InContext);
+			if (bHandled)
+			{
+				return;
+			}
+		}
+
+		// Request not handled; respond with reject.
+		FLiveLinkHubAuxChannelRejectMessage* RejectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubAuxChannelRejectMessage>();
+		RejectMessage->ChannelId = InMessage.ChannelId;
+		Endpoint->Send(RejectMessage, EMessageFlags::Reliable, nullptr, { InContext->GetSender() }, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
 #if WITH_EDITOR

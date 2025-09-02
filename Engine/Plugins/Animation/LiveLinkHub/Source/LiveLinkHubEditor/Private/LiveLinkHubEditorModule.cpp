@@ -6,11 +6,13 @@
 #include "HAL/FileManager.h"
 #include "ILauncherPlatform.h"
 #include "LauncherPlatformModule.h"
+#include "LiveLinkHubClientIdCustomization.h"
 #include "LiveLinkHubLauncherUtils.h"
 #include "LiveLinkHubEditorSettings.h"
 #include "Misc/App.h"
 #include "Misc/AsyncTaskNotification.h"
 #include "Misc/MessageDialog.h"
+#include "PropertyEditorModule.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "SLiveLinkHubEditorStatusBar.h"
 #include "ToolMenus.h"
@@ -41,6 +43,11 @@ void FLiveLinkHubEditorModule::ShutdownModule()
 	{
 		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 		UnregisterLiveLinkHubStatusBar();
+
+		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			PropertyModule->UnregisterCustomPropertyTypeLayout("LiveLinkHubClientId");
+		}
 	}
 }
 
@@ -59,6 +66,10 @@ void FLiveLinkHubEditorModule::OnPostEngineInit()
 			LOCTEXT("LiveLinkHubTooltip", "Launch the Live Link Hub app."),
 			FSlateIcon("LiveLinkStyle", "LiveLinkClient.Common.Icon.Small"),
 			FUIAction(FExecuteAction::CreateStatic(&UE::LiveLinkHubLauncherUtils::OpenLiveLinkHub)));
+
+		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.RegisterCustomPropertyTypeLayout("LiveLinkHubClientId", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLiveLinkHubClientIdCustomization::MakeInstance));
+		PropertyModule.NotifyCustomizationModuleChanged();
 	}
 }
 
