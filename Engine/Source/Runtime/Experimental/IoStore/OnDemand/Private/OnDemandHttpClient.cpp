@@ -308,7 +308,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 	UE::IoStore::HTTP::FRequest HttpRequest = EventLoop.Get(Url, ConnectionPool, &RequestParams);
 
 #if !UE_BUILD_TEST
-	HttpRequest.Header("Pragma", "akamai-x-cache-on");
+	HttpRequest.Header("pragma", "akamai-x-cache-on");
 #endif
 
 	check(Request.Headers.IsEmpty() || ((Request.Headers.Num() % 2) == 0));
@@ -322,7 +322,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 
 	if (GAllowPartialContentRequests && Request.Range.IsValid())
 	{
-		HttpRequest.Header(ANSITEXTVIEW("Range"),
+		HttpRequest.Header(ANSITEXTVIEW("range"),
 			WriteToAnsiString<64>(ANSITEXTVIEW("bytes="), Request.Range.GetOffset(), ANSITEXTVIEW("-"), Request.Range.GetOffset() + Request.Range.GetLength() - 1));
 	}
 
