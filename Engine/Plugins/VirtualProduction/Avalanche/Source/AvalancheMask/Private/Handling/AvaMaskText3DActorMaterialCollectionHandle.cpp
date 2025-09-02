@@ -6,7 +6,6 @@
 #include "AvaMaskMaterialReference.h"
 #include "AvaMaskUtilities.h"
 #include "AvaObjectHandleSubsystem.h"
-#include "AvaText3DComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Extensions/Text3DDefaultMaterialExtension.h"
 #include "GameFramework/Actor.h"
@@ -57,14 +56,17 @@ FAvaMaskText3DActorMaterialCollectionHandle::~FAvaMaskText3DActorMaterialCollect
 TArray<TObjectPtr<UMaterialInterface>> FAvaMaskText3DActorMaterialCollectionHandle::GetMaterials()
 {
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
-	Materials.Reserve(GetNumMaterials());
-	
+
 	if (const UText3DComponent* TextComponent = GetComponent())
 	{
-		Materials.Emplace(TextComponent->GetFrontMaterial());
-		Materials.Emplace(TextComponent->GetBevelMaterial());
-		Materials.Emplace(TextComponent->GetExtrudeMaterial());
-		Materials.Emplace(TextComponent->GetBackMaterial());
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+		Materials.Reserve(MaterialExtension->GetMaterialCount());
+
+		MaterialExtension->ForEachMaterial([&Materials](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)->bool
+		{
+			Materials.Add(InMaterial);
+			return true; // continue
+		});
 	}
 
 	return Materials;
@@ -72,13 +74,17 @@ TArray<TObjectPtr<UMaterialInterface>> FAvaMaskText3DActorMaterialCollectionHand
 
 TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollectionHandle::GetMaterialHandles()
 {
-	if (MaterialHandles.Num() != static_cast<int32>(EText3DGroupType::TypeCount)
-		|| MaterialHandles.ContainsByPredicate([](const TSharedPtr<IAvaMaskMaterialHandle>& InHandle)
-		{
-			return !UE::Ava::Internal::IsHandleValid(InHandle);
-		}))
+	if (const UText3DComponent* TextComponent = GetComponent())
 	{
-		if (const UText3DComponent* TextComponent = GetComponent())
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+
+		const int32 MaterialCount = MaterialExtension->GetMaterialCount();
+
+		if (MaterialHandles.Num() != MaterialCount
+			|| MaterialHandles.ContainsByPredicate([](const TSharedPtr<IAvaMaskMaterialHandle>& InHandle)
+			{
+				return !UE::Ava::Internal::IsHandleValid(InHandle);
+			}))
 		{
 			UAvaObjectHandleSubsystem* HandleSubsystem = UE::Ava::Internal::GetObjectHandleSubsystem();
 			if (!HandleSubsystem)
@@ -86,26 +92,19 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollection
 				return MaterialHandles;
 			}
 
-			const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+			MaterialHandles.SetNum(MaterialCount);
+			int32 Index = 0;
+			MaterialExtension->ForEachMaterial([this, HandleSubsystem, &Index](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)->bool
+			{
+				if (!MaterialHandles[Index] || MaterialHandles[Index]->GetMaterial() != InMaterial)
+				{
+					MaterialHandles[Index] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(InMaterial, UE::AvaMask::Internal::HandleTag);
+				}
 
-			UE::Text3D::Material::FMaterialParameters Parameters;
-			Parameters.Group = EText3DGroupType::Front;
-			UMaterialInterface* FrontMaterial = MaterialExtension->GetMaterial(Parameters);
+				Index++;
 
-			Parameters.Group = EText3DGroupType::Back;
-			UMaterialInterface* BackMaterial = MaterialExtension->GetMaterial(Parameters);
-
-			Parameters.Group = EText3DGroupType::Extrude;
-			UMaterialInterface* ExtrudeMaterial = MaterialExtension->GetMaterial(Parameters);
-
-			Parameters.Group = EText3DGroupType::Bevel;
-			UMaterialInterface* BevelMaterial = MaterialExtension->GetMaterial(Parameters);
-
-			MaterialHandles.Init(nullptr, static_cast<int32>(EText3DGroupType::TypeCount));
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Front)] = FrontMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(FrontMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Bevel)] = BevelMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(BevelMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Extrude)] = ExtrudeMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(ExtrudeMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Back)] = BackMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(BackMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
+				return true; // continue
+			});
 		}
 	}
 
@@ -117,48 +116,38 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterial(
 	, const int32 InSlotIdx
 	, UMaterialInterface* InMaterial)
 {
-	if (!ensure(InSlotIdx < 4))
-	{
-		UE_LOG(LogAvaMask, Error, TEXT("SlotIdx out of range, should be from 0-3, was %u"), InSlotIdx);
-		return;
-	}
-
 	if (UText3DComponent* TextComponent = GetComponent())
 	{
-		bool bRefresh = false;
-
-		switch (InSlotIdx)
+		UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+		const int32 MaterialCount = MaterialExtension->GetMaterialCount();
+		
+		if (!ensure(InSlotIdx < MaterialCount))
 		{
-		case 0:
-			{
-				TextComponent->SetFrontMaterial(InMaterial);
-				bRefresh = true;
-			}
-		break;
-		case 1:
-			{
-				TextComponent->SetBevelMaterial(InMaterial);
-				bRefresh = true;
-			}
-		break;
-		case 2:
-			{
-				TextComponent->SetExtrudeMaterial(InMaterial);
-				bRefresh = true;
-			}
-		break;
-		case 3:
-			{
-				TextComponent->SetBackMaterial(InMaterial);
-				bRefresh = true;
-			}
-		break;
-		default:
-		break;
+			UE_LOG(LogAvaMask, Error, TEXT("SlotIdx out of range, should be from 0-%i, was %u"), MaterialCount-1, InSlotIdx);
+			return;
 		}
 
-		if (bRefresh)
+		const int32 MaterialIndex = InSlotIdx / 4;
+		const EText3DGroupType GroupType = static_cast<EText3DGroupType>(InSlotIdx % 4);
+
+		TArray<FName> OutNames;
+		MaterialExtension->GetMaterialNames(OutNames);
+
+		if (!ensure(OutNames.IsValidIndex(MaterialIndex)))
 		{
+			UE_LOG(LogAvaMask, Error, TEXT("Material index out of range, should be from 0-%i, was %u"), OutNames.Num()-1, MaterialIndex);
+			return;
+		}
+
+		UE::Text3D::Material::FMaterialParameters Parameters;
+		Parameters.Group = GroupType;
+		Parameters.Tag = OutNames[MaterialIndex];
+		const UMaterialInterface* CurrentMaterial = MaterialExtension->GetMaterial(Parameters);
+
+		if (CurrentMaterial != InMaterial)
+		{
+			MaterialExtension->SetMaterial(Parameters, InMaterial);
+
 			constexpr bool bImmediate = true;
 			TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediate);
 		}
@@ -169,45 +158,47 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterials(
 	const TArray<TObjectPtr<UMaterialInterface>>& InMaterials
 	, const TBitArray<>& InSetToggle)
 {
-	if (!ensure(InMaterials.Num() == GetNumMaterials()))
-	{
-		UE_LOG(LogAvaMask, Warning, TEXT("Expected 4 materials, got %u"), InMaterials.Num());
-		return;
-	}
-
-	if (!ensure(InSetToggle.Num() == GetNumMaterials()))
-	{
-		UE_LOG(LogAvaMask, Warning, TEXT("Expected 4 materials, got %u"), InSetToggle.Num());
-		return;
-	}
-
 	if (UText3DComponent* TextComponent = GetComponent())
 	{
+		const int32 MaterialCount = GetNumMaterials();
+
+		if (!ensure(InMaterials.Num() == MaterialCount))
+		{
+			UE_LOG(LogAvaMask, Warning, TEXT("Expected %i materials, got %u"), MaterialCount, InMaterials.Num());
+			return;
+		}
+
+		if (!ensure(InSetToggle.Num() == MaterialCount))
+		{
+			UE_LOG(LogAvaMask, Warning, TEXT("Expected %i materials, got %u"), MaterialCount, InSetToggle.Num());
+			return;
+		}
+
+		UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+
+		TArray<FName> OutNames;
+		MaterialExtension->GetMaterialNames(OutNames);
+
 		bool bRefresh = false;
+		for (int32 Index = 0; Index < MaterialCount; ++Index)
+        {
+			if (InSetToggle[Index])
+			{
+				const int32 MaterialIndex = Index / 4;
+				const EText3DGroupType GroupType = static_cast<EText3DGroupType>(Index % 4);
 
-		if (InSetToggle[0])
-		{
-			TextComponent->SetFrontMaterial(InMaterials[0]);
-			bRefresh = true;
-		}
+				UE::Text3D::Material::FMaterialParameters Parameters;
+				Parameters.Group = GroupType;
+				Parameters.Tag = OutNames[MaterialIndex];
+				const UMaterialInterface* CurrentMaterial = MaterialExtension->GetMaterial(Parameters);
 
-		if (InSetToggle[1])
-		{
-			TextComponent->SetBevelMaterial(InMaterials[1]);
-			bRefresh = true;
-		}
-
-		if (InSetToggle[2])
-		{
-			TextComponent->SetExtrudeMaterial(InMaterials[2]);
-			bRefresh = true;
-		}
-
-		if (InSetToggle[3])
-		{
-			TextComponent->SetBackMaterial(InMaterials[3]);
-			bRefresh = true;
-		}
+				if (CurrentMaterial != InMaterials[Index])
+				{
+					MaterialExtension->SetMaterial(Parameters, InMaterials[Index]);
+					bRefresh = true;
+				}
+			}
+        }
 
 		if (bRefresh)
 		{
@@ -219,10 +210,13 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterials(
 
 int32 FAvaMaskText3DActorMaterialCollectionHandle::GetNumMaterials() const
 {
-	constexpr int32 TextMaterialCount = static_cast<int32>(EText3DGroupType::TypeCount);
-	static_assert(TextMaterialCount == 4);
-	
-	return TextMaterialCount;
+	if (const UText3DComponent* TextComponent = GetComponent())
+	{
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+		return MaterialExtension->GetMaterialCount();
+	}
+
+	return 0;
 }
 
 void FAvaMaskText3DActorMaterialCollectionHandle::ForEachMaterial(
@@ -234,22 +228,13 @@ void FAvaMaskText3DActorMaterialCollectionHandle::ForEachMaterial(
 	if (const UText3DComponent* TextComponent = GetComponent())
 	{
 		const FSoftComponentReference ComponentReference = UE::AvaMask::Internal::MakeComponentReference(TextComponent->GetOwner(), TextComponent);
-		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Front), TextComponent->GetFrontMaterial()))
-		{
-			return;
-		}
 
-		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Bevel), TextComponent->GetBevelMaterial()))
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+		int32 Index = 0;
+		MaterialExtension->ForEachMaterial([&InFunction, &ComponentReference, &Index](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)
 		{
-			return;
-		}
-
-		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Extrude), TextComponent->GetExtrudeMaterial()))
-		{
-			return;
-		}
-
-		InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Back), TextComponent->GetBackMaterial());
+			return InFunction(ComponentReference, Index++, InMaterial);
+		});
 	}
 }
 
@@ -260,32 +245,24 @@ void FAvaMaskText3DActorMaterialCollectionHandle::ForEachMaterialHandle(TFunctio
 		// Effectively refreshes material handles if necessary
 		GetMaterialHandles();
 
-		if (MaterialHandles.Num() != static_cast<int32>(EText3DGroupType::TypeCount))
+		const int32 MaterialCount = GetNumMaterials();
+
+		if (MaterialHandles.Num() != MaterialCount)
 		{
 			return;
 		}
 
 		const FSoftComponentReference ComponentReference = UE::AvaMask::Internal::MakeComponentReference(TextComponent->GetOwner(), TextComponent);
-		TSharedPtr<IAvaMaskMaterialHandle> MaterialHandle = MaterialHandles[static_cast<int32>(EText3DGroupType::Front)];
-		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Front), MaterialHandle.IsValid(), MaterialHandle))
-		{
-			return;
-		}
 
-		MaterialHandle = MaterialHandles[static_cast<int32>(EText3DGroupType::Bevel)];
-		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Bevel), MaterialHandle.IsValid(), MaterialHandle))
+		int32 Index = 0;
+		const TArray<TSharedPtr<IAvaMaskMaterialHandle>> MaterialHandlesCopy(MaterialHandles);
+		for (const TSharedPtr<IAvaMaskMaterialHandle>& MaterialHandle : MaterialHandlesCopy)
 		{
-			return;
+			if (!InFunction(ComponentReference, Index++, MaterialHandle.IsValid(), MaterialHandle))
+			{
+				return;
+			}
 		}
-
-		MaterialHandle = MaterialHandles[static_cast<int32>(EText3DGroupType::Extrude)];
-		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Extrude), MaterialHandle.IsValid(), MaterialHandle))
-		{
-			return;
-		}
-
-		MaterialHandle = MaterialHandles[static_cast<int32>(EText3DGroupType::Back)];
-		InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Back), MaterialHandle.IsValid(), MaterialHandle);
 	}
 }
 
@@ -297,25 +274,34 @@ void FAvaMaskText3DActorMaterialCollectionHandle::MapEachMaterial(
 {	
 	if (const UText3DComponent* TextComponent = GetComponent())
 	{
+		const int32 MaterialCount = GetNumMaterials();
+
 		TArray<TObjectPtr<UMaterialInterface>> MappedMaterials;
-		MappedMaterials.Init(nullptr, static_cast<TArray<TObjectPtr<UMaterialInterface>>::SizeType>(EText3DGroupType::TypeCount));
+		MappedMaterials.Init(nullptr, MaterialCount);
 
 		TBitArray<> SetFlags;
-        SetFlags.Init(false, MappedMaterials.Num());
+        SetFlags.Init(false, MaterialCount);
 
 		const FSoftComponentReference ComponentReference = UE::AvaMask::Internal::MakeComponentReference(TextComponent->GetOwner(), TextComponent);
-		
-		MappedMaterials[0] = InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Front), TextComponent->GetFrontMaterial());
-		SetFlags[0] = MappedMaterials[0] != nullptr;
 
-		MappedMaterials[1] = InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Bevel), TextComponent->GetBevelMaterial());
-		SetFlags[1] = MappedMaterials[1] != nullptr;
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
 
-		MappedMaterials[2] = InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Extrude), TextComponent->GetExtrudeMaterial());
-		SetFlags[2] = MappedMaterials[2] != nullptr;
+		TArray<FName> OutNames;
+		MaterialExtension->GetMaterialNames(OutNames);
 
-		MappedMaterials[3] = InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Back), TextComponent->GetBackMaterial());
-		SetFlags[3] = MappedMaterials[3] != nullptr;
+		for (int32 Index = 0; Index < MaterialCount; ++Index)
+		{
+			const int32 MaterialIndex = Index / 4;
+			const EText3DGroupType GroupType = static_cast<EText3DGroupType>(Index % 4);
+
+			UE::Text3D::Material::FMaterialParameters Parameters;
+			Parameters.Group = GroupType;
+			Parameters.Tag = OutNames[MaterialIndex];
+			UMaterialInterface* Material = MaterialExtension->GetMaterial(Parameters);
+
+			MappedMaterials[Index] = InFunction(ComponentReference, Index, Material);
+			SetFlags[Index] = MappedMaterials[Index] != nullptr;
+		}
 
 		SetMaterials(MappedMaterials, SetFlags);
 	}
@@ -328,41 +314,39 @@ void FAvaMaskText3DActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctio
 		// Effectively refreshes material handles if necessary
 		GetMaterialHandles();
 
+		const int32 MaterialCount = GetNumMaterials();
+
 		TArray<TObjectPtr<UMaterialInterface>> MappedMaterials;
-		MappedMaterials.SetNum(GetNumMaterials());
+		MappedMaterials.SetNum(MaterialCount);
 
 		TBitArray<> SetFlags;
-		SetFlags.Init(false, GetNumMaterials());
+		SetFlags.Init(false, MaterialCount);
 
 		const FSoftComponentReference ComponentReference = UE::AvaMask::Internal::MakeComponentReference(TextComponent->GetOwner(), TextComponent);
 
-		auto TryMap = [this, InFunction, &ComponentReference, &MappedMaterials, &SetFlags](const EText3DGroupType InMaterialGroup)
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
+
+		TArray<FName> OutNames;
+		MaterialExtension->GetMaterialNames(OutNames);
+
+		for (int32 Index = 0; Index < MaterialCount; ++Index)
 		{
-			int32 InMaterialGroupIdx = static_cast<int32>(InMaterialGroup);			
-			
-			TSharedPtr<IAvaMaskMaterialHandle>& MaterialHandle = MaterialHandles[InMaterialGroupIdx];
+			TSharedPtr<IAvaMaskMaterialHandle>& MaterialHandle = MaterialHandles[Index];
+			const TSharedPtr<IAvaMaskMaterialHandle> MappedMaterialHandle = InFunction(ComponentReference, Index, true, MaterialHandle);
 
+			UMaterialInterface* RemappedMaterial = nullptr;
+			if (MappedMaterialHandle.IsValid())
 			{
-				const TSharedPtr<IAvaMaskMaterialHandle> MappedMaterialHandle = InFunction(ComponentReference, InMaterialGroupIdx, true, MaterialHandle);
-				UMaterialInterface* RemappedMaterial = nullptr;
-				if (MappedMaterialHandle.IsValid())
-				{
-					RemappedMaterial = MappedMaterialHandle->GetMaterial();	
-				}
-				else if (MaterialHandle.IsValid())
-				{
-					RemappedMaterial = MaterialHandle->GetMaterial();
-				}
-
-				MappedMaterials[InMaterialGroupIdx] = RemappedMaterial;
-				SetFlags[InMaterialGroupIdx] = RemappedMaterial != nullptr;
+				RemappedMaterial = MappedMaterialHandle->GetMaterial();	
 			}
-		};
+			else if (MaterialHandle.IsValid())
+			{
+				RemappedMaterial = MaterialHandle->GetMaterial();
+			}
 
-		TryMap(EText3DGroupType::Front);
-		TryMap(EText3DGroupType::Bevel);
-		TryMap(EText3DGroupType::Extrude);
-		TryMap(EText3DGroupType::Back);
+			MappedMaterials[Index] = RemappedMaterial;
+			SetFlags[Index] = RemappedMaterial != nullptr;
+		}
 
 		SetMaterials(MappedMaterials, SetFlags);
 	}
@@ -417,15 +401,24 @@ bool FAvaMaskText3DActorMaterialCollectionHandle::ApplyOriginalState(const FStru
 			// Only restore if the original was NOT translucent AND the current alpha is 1.0
 			if (UText3DDefaultMaterialExtension* MaterialExtension = TextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 			{
-				MaterialExtension->SetBlendMode(HandleData->BlendMode);
-			}
-			
-			Super::ApplyOriginalState(InHandleData);
-			
-			return true;
-		}
+				if (HandleData->BlendMode != MaterialExtension->GetBlendMode())
+				{
+					MaterialExtension->SetBlendMode(HandleData->BlendMode);
 
-		return false;
+					// Refresh materials immediately
+					constexpr bool bImmediateUpdate = true;
+					TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediateUpdate);
+
+					// Need to refresh handles since blend mode didn't match
+					MaterialHandles.Reset();
+				}
+			}
+
+			if (Super::ApplyOriginalState(InHandleData))
+			{
+				return true;
+			}
+		}
 	}
 
 	return false;
@@ -441,11 +434,18 @@ bool FAvaMaskText3DActorMaterialCollectionHandle::ApplyModifiedState(const FAvaM
 			if (UText3DDefaultMaterialExtension* MaterialExtension = TextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 			{
 				const EText3DMaterialBlendMode TargetTranslucencyStyle = UE::AvaMask::Private::GetTargetTranslucencyType(MaterialExtension->GetBlendMode(), InModifiedParameters.MaterialParameters.BlendMode);
-				MaterialExtension->SetBlendMode(TargetTranslucencyStyle);
 
-				// Refresh materials if needed immediately
-				constexpr bool bImmediateUpdate = true;
-				TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediateUpdate);
+				if (MaterialExtension->GetBlendMode() != TargetTranslucencyStyle)
+				{
+					MaterialExtension->SetBlendMode(TargetTranslucencyStyle);
+
+					// Refresh materials immediately
+					constexpr bool bImmediateUpdate = true;
+					TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediateUpdate);
+
+					// Need to refresh handles since blend mode didn't match
+					MaterialHandles.Reset();
+				}
 			}
 		}
 
@@ -503,7 +503,7 @@ FStructView FAvaMaskText3DActorMaterialCollectionHandle::GetOrAddMaterialHandleD
 	return nullptr;
 }
 
-UText3DComponent* FAvaMaskText3DActorMaterialCollectionHandle::GetComponent()
+UText3DComponent* FAvaMaskText3DActorMaterialCollectionHandle::GetComponent() const
 {
 	if (UText3DComponent* Component = WeakComponent.Get())
 	{
@@ -512,11 +512,10 @@ UText3DComponent* FAvaMaskText3DActorMaterialCollectionHandle::GetComponent()
 
 	if (const AActor* Actor = WeakActor.Get())
 	{
-		WeakComponent = Actor->GetComponentByClass<UText3DComponent>();
-		if (UText3DComponent* Component = WeakComponent.Get())
-		{
-			return Component;
-		}
+		UText3DComponent* Component = Actor->GetComponentByClass<UText3DComponent>();
+		FAvaMaskText3DActorMaterialCollectionHandle* MutableThis = const_cast<FAvaMaskText3DActorMaterialCollectionHandle*>(this);
+		MutableThis->WeakComponent = Component;
+		return Component;
 	}
 
 	return nullptr;
@@ -526,11 +525,6 @@ void FAvaMaskText3DActorMaterialCollectionHandle::OnTextPostUpdate(UText3DCompon
 {
 	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Material))
 	{
-		constexpr int32 FrontIndex = static_cast<int32>(EText3DGroupType::Front);
-		constexpr int32 BackIndex = static_cast<int32>(EText3DGroupType::Back);
-		constexpr int32 ExtrudeIndex = static_cast<int32>(EText3DGroupType::Extrude);
-		constexpr int32 BevelIndex = static_cast<int32>(EText3DGroupType::Bevel);
-
 		auto HasInvalidHandles = [this]()
 		{
 			return MaterialHandles.ContainsByPredicate([](const TSharedPtr<IAvaMaskMaterialHandle>& InHandle)
@@ -539,18 +533,42 @@ void FAvaMaskText3DActorMaterialCollectionHandle::OnTextPostUpdate(UText3DCompon
 			});
 		};
 
-		const bool bHasInvalidHandles = HasInvalidHandles();
-	
-		if (MaterialHandles.IsEmpty()
-			|| bHasInvalidHandles
-			|| MaterialHandles[FrontIndex]->GetMaterial() != InComponent->GetFrontMaterial()
-			|| MaterialHandles[BevelIndex]->GetMaterial() != InComponent->GetBevelMaterial()
-			|| MaterialHandles[ExtrudeIndex]->GetMaterial() != InComponent->GetExtrudeMaterial()
-			|| MaterialHandles[BackIndex]->GetMaterial() != InComponent->GetBackMaterial())
+		UText3DMaterialExtensionBase* MaterialExtension = InComponent->GetMaterialExtension();
+		auto CheckMaterialsMatch = [this, MaterialExtension]()
 		{
-			MaterialHandles.Empty();
+			if (MaterialHandles.Num() != GetNumMaterials())
+			{
+				return false;
+			}
 
+			int32 Index = 0;
+			bool bMatch = true;
+			MaterialExtension->ForEachMaterial([this, &bMatch, &Index](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)
+			{
+				UMaterialInterface* Material = MaterialHandles[Index]->GetMaterial();
+				if (Material != InMaterial)
+				{
+					if (!Material || Material->GetBaseMaterial() != InMaterial->GetBaseMaterial())
+					{
+						bMatch = false;
+					}
+				}
+
+				Index++;
+
+				return bMatch;
+			});
+	
+			return bMatch;
+		};
+
+		const bool bHasInvalidHandles = HasInvalidHandles();
+		const bool bAllMaterialsMatch = !bHasInvalidHandles && CheckMaterialsMatch();
+	
+		if (!bAllMaterialsMatch)
+		{
 			// refresh handles
+			MaterialHandles.Empty();
 			GetMaterialHandles();
 
 			if (!HasInvalidHandles())

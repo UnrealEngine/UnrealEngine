@@ -103,7 +103,7 @@ protected:
 		, const int32 InSlotIdx) override;
 	// ~End TAvaMaskMaterialCollectionHandle
 	
-	UText3DComponent* GetComponent();
+	UText3DComponent* GetComponent() const;
 
 	void OnTextPostUpdate(UText3DComponent* InComponent, EText3DRendererFlags InFlags);
 
