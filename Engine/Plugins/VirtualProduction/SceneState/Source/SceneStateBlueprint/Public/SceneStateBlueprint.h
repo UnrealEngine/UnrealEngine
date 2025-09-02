@@ -37,6 +37,16 @@ public:
 
 	UE_API FSceneStateBindingDesc CreateRootBinding() const;
 
+	struct FGetBindableStructsParams
+	{
+		/** Struct id to look bindable structs for */
+		FGuid TargetStructId;
+		/** Whether to include the binding functions bound to the struct. Useful for compiling, but not */
+		bool bIncludeFunctions = false;
+	};
+	/** Gathers the binding structs for a given struct id. */
+	UE_API void GetBindingStructs(const FGetBindableStructsParams& InParams, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const;
+
 	//~ Begin ISceneStateBindingCollectionOwner
 	UE_API virtual FSceneStateBindingCollection& GetBindingCollection() override;
 	UE_API virtual const FSceneStateBindingCollection& GetBindingCollection() const override;

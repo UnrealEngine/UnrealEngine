@@ -257,10 +257,16 @@ void FBindingCompiler::AddFunctionBindingDescs()
 
 bool FBindingCompiler::ValidateBinding(const FSceneStateBinding& InBinding) const
 {
+	const USceneStateBlueprint::FGetBindableStructsParams Params
+		{
+			.TargetStructId = InBinding.GetTargetPath().GetStructID(),
+			.bIncludeFunctions = true,
+		};
+
 	// Source must be accessible by the target struct.
 	// This mismatch could happen if copying an object bound to a scoped parameter and pasting it outside such scope
 	TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
-	Blueprint->GetBindableStructs(InBinding.GetTargetPath().GetStructID(), AccessibleStructs);
+	Blueprint->GetBindingStructs(Params, AccessibleStructs);
 
 	const FGuid& SourceStructId = InBinding.GetSourcePath().GetStructID();
 	const bool bSourceAccessible = AccessibleStructs.ContainsByPredicate(
