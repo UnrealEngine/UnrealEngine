@@ -91,9 +91,18 @@ bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
 	}
 	
 	// Scalability quality change : Do not care if it is a subset, always update
-	if (QualitySettingMinLODs != Other.QualitySettingMinLODs)
+	for (const TTuple<FName, uint8>& Pair : QualitySettingMinLODs)
 	{
-		return false;
+		const uint8* Result = Other.QualitySettingMinLODs.Find(Pair.Key);
+		if (!Result)
+		{
+			return false;
+		}
+
+		if (Pair.Value != *Result)
+		{
+			return false;
+		}
 	}
 
 	if (FirstRequestedLOD.Num() != Other.FirstRequestedLOD.Num())
