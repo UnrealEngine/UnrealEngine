@@ -9,6 +9,8 @@
 class UMetaSoundInputViewModel;
 class UMetaSoundViewModel;
 
+#define UE_API TECHAUDIOTOOLSMETASOUND_API
+
 /**
  * Used for retrieving specific viewmodels from a MetaSoundViewModel, such as inputs or outputs. Simplifies the process of initializing MetaSound
  * Literal Widgets by allowing the owning widget to call functions on entire containers of widgets that implement this interface, rather than
@@ -37,11 +39,13 @@ class IMetaSoundLiteralWidgetInterface
 public:
 	// Returns an array containing the names of the MetaSound Input Viewmodels required for this widget.
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, DisplayName = "Get Input Viewmodel Names", Category = "MetaSound Literal")
-	TArray<FName> GetInputViewModelNames() const;
+	UE_API TArray<FName> GetInputViewModelNames() const;
 	virtual TArray<FName> GetInputViewModelNames_Implementation() const { return TArray<FName>(); }
 
 	// Sets the MetaSound input viewmodels this widget binds to.
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, DisplayName = "Set Input Viewmodels", Category = "MetaSound Literal")
-	void SetInputViewModels(UPARAM(DisplayName = "Input Viewmodels") const TMap<FName, UMetaSoundInputViewModel*>& InputViewModels);
+	UE_API void SetInputViewModels(UPARAM(DisplayName = "Input Viewmodels") const TMap<FName, UMetaSoundInputViewModel*>& InputViewModels);
 	virtual void SetInputViewModels_Implementation(const TMap<FName, UMetaSoundInputViewModel*>& InputViewModels) {}
 };
+
+#undef UE_API
