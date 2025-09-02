@@ -170,6 +170,7 @@ public:
 	 * many such checks 
      */
 	bool PassesFilter(FAssetFilterType InItem);
+	bool PassesFilter(FAssetFilterType InItem, FStringView InItemVersePath);
 
 	/** Test the given value against the strings extracted from the current item */
 	virtual bool TestBasicStringExpression(
@@ -202,18 +203,27 @@ private:
     
 	// State for PassesFilter
 
+	bool bIsFile = false;
+
 	/** Pointer to the asset we're currently filtering */
 	FAssetFilterTypePtr AssetPtr;
     
     /** Shared buffer for text keys to search */
     FString TextBuffer;
 
+	/** Recyclable text filter string so reduce allocations  */
+	mutable FTextFilterString TextFilterString;
+
 	/** Display name of the current asset */
 	FStringView AssetDisplayName;
 	/** Full path of the current asset */
 	FStringView AssetFullPath;
+	/** Virtual path of the current asset */
+	FStringView AssetVirtualPath;
 	/** The export text name of the current asset */
 	FStringView AssetExportTextPath;
+	/** Verse path of the current asset */
+	FStringView AssetVersePath;
 
 	/** Names of the collections that the current asset is in */
 	TArray<FName> AssetCollectionNames;

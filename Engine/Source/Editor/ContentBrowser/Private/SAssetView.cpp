@@ -370,6 +370,14 @@ class FAssetViewItemCollection
 public: 
 	FAssetViewItemCollection()
 	{
+		bShowingContentVersePath = IAssetTools::Get().ShowingContentVersePath();
+
+		IPluginManager::Get().OnPluginEdited().AddRaw(this, &FAssetViewItemCollection::OnPluginEdited);
+	}
+
+	~FAssetViewItemCollection()
+	{
+		IPluginManager::Get().OnPluginEdited().RemoveAll(this);
 	}
 
 	/** Returns the number of items which were fetched and have not been removed. */
@@ -463,6 +471,17 @@ public:
 	bool PerformPriorityFiltering(FAssetViewFrontendFilterHelper& Helper,
 		TArray<TSharedPtr<FAssetViewItem>>& FilteredAssetItems);
 
+	bool GetShowingContentVersePath() const
+	{
+		return bShowingContentVersePath;
+	}
+
+	/**
+	 * Check if we need to update the path text of any items.
+	 * Returns true if the path text may have changed to indicate items need to be sorted and filtered again.
+	 */
+	bool UpdateShowingContentVersePath();
+
 private:
 	int32 CreateItem_Locked(FContentBrowserItemData&& InItem)
 	{
@@ -473,6 +492,11 @@ private:
 	{
 		uint32 Hash = HashItem(InItem);
 		TSharedPtr<FAssetViewItem> NewItem = MakeShared<FAssetViewItem>(Items.Num(), MoveTemp(InItem));
+		NewItem->ConfigureAssetPathText(bShowingContentVersePath);
+		if (TextFilterTask.IsValid() && bCompiledTextFilterRequiresVersePaths)
+		{
+			NewItem->CacheVersePathTextForTextFiltering();
+		}
 		Items.Add(MoveTemp(NewItem));
 		FilterState.AddZeroed(1);
 		++NumValidItems;
@@ -538,6 +562,12 @@ private:
 	 */
 	bool RefreshLookup();
 
+	void OnPluginEdited(IPlugin& InPlugin)
+	{
+		// The plugin's Verse path may have changed.  Recompute all Verse paths.
+		bShouldInvalidateVersePaths = true;
+	}
+
 private:
 	// Lock for access to the size and contents of Items - e.g. when text filtering is operating on a batch of items
 	// The size of Items may need to change or the ItemData object within items may need modification as data scanning progresses
@@ -566,6 +596,8 @@ private:
 
 	// Cached compiled text filter for the current filtering pass
 	TSharedPtr<FCompiledAssetTextFilter> CompiledTextFilter;
+	// True if the compiled text filter might need Verse path info.
+	bool bCompiledTextFilterRequiresVersePaths = false;
 
 	// Handle to ongoing task filtering Items by a text query. 
 	// Modifications during filtering are protected by the Lock in this class and otherwise yet-to-be-filtered items should not be
@@ -584,6 +616,11 @@ private:
 
 	// Some items have been marked for removal but their pointers have not been cleared yet because we need to compare against them
 	std::atomic<bool> bItemsPendingRemove = false;
+
+	// True if we should show Verse paths in the path column or include them when text filtering.
+	bool bShowingContentVersePath;
+	// True if a plugin descriptor might have changed in a way that affects Verse paths.
+	bool bShouldInvalidateVersePaths = false;
 };
 
 bool FAssetViewItemCollection::RefreshLookup()
@@ -794,15 +831,29 @@ void FAssetViewItemCollection::StartTextFiltering(TSharedPtr<FAssetTextFilter> T
 	if (!TextFilter.IsValid() || TextFilter->IsEmpty())
 	{
 		CompiledTextFilter.Reset();
+		bCompiledTextFilterRequiresVersePaths = false;
 		bAllItemsPassedTextFilter = true;
 		return;
 	}
 
 	CompiledTextFilter = TextFilter->Compile();
+	bCompiledTextFilterRequiresVersePaths = bShowingContentVersePath;
 	bAllItemsPassedTextFilter = false;
 
 	if (UE::AssetView::AllowAsync)
 	{
+		// Verse paths need to be computed on the game thread at the moment.
+		if (bCompiledTextFilterRequiresVersePaths)
+		{
+			for (const TSharedPtr<FAssetViewItem>& Item : Items)
+			{
+				if (Item.IsValid())
+				{
+					Item->CacheVersePathTextForTextFiltering();
+				}
+			}
+		}
+
 		const int32 MaxItemsPerTask = UE::AssetView::GetMaxTextFilterItemBatch();
 		TextFilterTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, MaxItemsPerTask]() {
 			return AsyncFilterText(0, MaxItemsPerTask);
@@ -832,7 +883,10 @@ FAssetViewItemCollection::FTextFilterResult FAssetViewItemCollection::AsyncFilte
 	};
 	auto DoWork = [&MergedResult, StartIndex, this](FCompiledAssetTextFilter& Filter, int32 TaskIndex) {
 		const TSharedPtr<FAssetViewItem>& Item = Items[StartIndex + TaskIndex];
-		bool bPasses = Item.IsValid() && Filter.PassesFilter(Item->GetItem());
+		bool bPasses = Item.IsValid() &&
+			(bCompiledTextFilterRequiresVersePaths ?
+			Filter.PassesFilter(Item->GetItem(), Item->GetVersePathTextForTextFiltering().ToString()) :
+			Filter.PassesFilter(Item->GetItem()));
 		if (bPasses)
 		{
 			MergedResult[TaskIndex].AtomicSet(true);
@@ -849,7 +903,7 @@ FAssetViewItemCollection::FTextFilterResult FAssetViewItemCollection::AsyncFilte
 	{
 		return FTextFilterResult{ StartIndex, MoveTemp(MergedResult),
 			UE::Tasks::Launch(
-				UE_SOURCE_LOCATION, [this, NextStartIndex, InMaxItems]() mutable { return AsyncFilterText(NextStartIndex, InMaxItems); }) };
+				UE_SOURCE_LOCATION, [this, NextStartIndex, InMaxItems]() { return AsyncFilterText(NextStartIndex, InMaxItems); }) };
 	}
 	else
 	{
@@ -923,8 +977,25 @@ void FAssetViewItemCollection::UpdateItemFiltering(
 				MergeTextFilterResult(MoveTemp(TextFilterTask.GetResult()));
 			}
 
+			auto CacheVersePathTextForTextFiltering = [this]()
+			{
+				// Verse paths need to be computed on the game thread at the moment.
+				if (bCompiledTextFilterRequiresVersePaths)
+				{
+					for (int32 Index = TextFilterProgress; Index < Items.Num(); ++Index)
+					{
+						if (Items[Index].IsValid())
+						{
+							Items[Index]->CacheVersePathTextForTextFiltering();
+						}
+					}
+				}
+			};
+
 			if (!TextFilterTask.IsValid() && TextFilterProgress < Items.Num() && UE::AssetView::AllowAsync)
 			{
+				CacheVersePathTextForTextFiltering();
+
 				// New elements were added after the text filter attempted to launch a continuation task
 				TextFilterTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 					[this, StartIndex = TextFilterProgress]() {
@@ -935,6 +1006,8 @@ void FAssetViewItemCollection::UpdateItemFiltering(
 			// In case flag was flipped while filtering was running, wait til task ends before performing text filtering on the game thread.
 			if (!UE::AssetView::AllowAsync && !TextFilterTask.IsValid() && TextFilterProgress < Items.Num())
 			{
+				CacheVersePathTextForTextFiltering();
+
 				FTextFilterResult Result = AsyncFilterText(TextFilterProgress, UE::AssetView::GetMaxTextFilterItemBatch());
 				MergeTextFilterResult(Result);
 			}
@@ -1021,7 +1094,9 @@ bool FAssetViewItemCollection::PerformPriorityFiltering(FAssetViewFrontendFilter
 					continue;
 				}
 
-				bool bPassed = CompiledTextFilter->PassesFilter(Items[Index]->GetItem());
+				bool bPassed = bCompiledTextFilterRequiresVersePaths ?
+					CompiledTextFilter->PassesFilter(Items[Index]->GetItem(), Items[Index]->GetVersePathTextForTextFiltering().ToString()) :
+					CompiledTextFilter->PassesFilter(Items[Index]->GetItem());
 				FilterState[Index].PassedTextFilter = bPassed;
 			}
 		}
@@ -1072,6 +1147,46 @@ bool FAssetViewItemCollection::PerformPriorityFiltering(FAssetViewFrontendFilter
 		bItemsPendingRemove = false;
 	}
 	return PrevNum != FilteredAssetItems.Num();
+}
+
+bool FAssetViewItemCollection::UpdateShowingContentVersePath()
+{
+	bool bInvalidateAssetPathText = false;
+
+	const bool bNewShowingContentVersePath = IAssetTools::Get().ShowingContentVersePath();
+	if (bShowingContentVersePath != bNewShowingContentVersePath)
+	{
+		bShowingContentVersePath = bNewShowingContentVersePath;
+
+		bInvalidateAssetPathText = true;
+	}
+
+	if (bShouldInvalidateVersePaths)
+	{
+		bShouldInvalidateVersePaths = false;
+
+		if (bShowingContentVersePath)
+		{
+			bInvalidateAssetPathText = true;
+		}
+	}
+
+	if (bInvalidateAssetPathText)
+	{
+		// Lock since we may update a Verse path that the background text search is reading.
+		FWriteScopeLock Guard(Lock);
+		for (const TSharedPtr<FAssetViewItem>& Item : Items)
+		{
+			if (Item.IsValid())
+			{
+				Item->ConfigureAssetPathText(bShowingContentVersePath);
+				Item->BroadcastItemDataChanged();
+			}
+		}
+		return true;
+	}
+
+	return false;
 }
 
 /** 
@@ -1771,6 +1886,7 @@ void SAssetView::BeginCreateDeferredItem()
 	if (DeferredItemToCreate.IsValid() && !DeferredItemToCreate->bWasAddedToView)
 	{
 		TSharedPtr<FAssetViewItem> NewItem = MakeShared<FAssetViewItem>(INDEX_NONE, DeferredItemToCreate->ItemContext.GetItem());
+		NewItem->ConfigureAssetPathText(Items->GetShowingContentVersePath());
 		AwaitingScrollIntoViewForRename = NewItem;
 		DeferredItemToCreate->bWasAddedToView = true;
 
@@ -2191,6 +2307,26 @@ void SAssetView::AdjustActiveSelection(int32 SelectionDelta)
 void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	using namespace UE::AssetView;
+
+	if (Items->UpdateShowingContentVersePath())
+	{
+		// A path may have changed, if sorting on the path column we need to resort.
+		if (bShowPathInColumnView)
+		{
+			for (int32 PriorityIdx = 0; PriorityIdx < EColumnSortPriority::Max; PriorityIdx++)
+			{
+				if (SortManager->GetSortColumnId(static_cast<EColumnSortPriority::Type>(PriorityIdx)) == FAssetViewSortManager::PathColumnId)
+				{
+					// Don't sync to selection if we are just going to do it below
+					SortList(!PendingSyncItems.Num());
+					break;
+				}
+			}
+		}
+
+		// A path may have changed, if filtering on a path we need to refilter.
+		bQuickFrontendListRefreshRequested = true;
+	}
 
 	// Adjust min and max thumbnail scale based on dpi
 	MinThumbnailScale = (0.2f * ThumbnailScaleRangeScalar)/AllottedGeometry.Scale;
@@ -3401,7 +3537,9 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FAssetViewContentSo
 				}
 
 				// Was not able to recycle an old item
-				Items[Index] = MakeShared<FAssetViewItem>(Index, MoveTemp(ItemData));
+				TSharedPtr<FAssetViewItem> NewItem = MakeShared<FAssetViewItem>(Index, MoveTemp(ItemData));
+				NewItem->ConfigureAssetPathText(bShowingContentVersePath);
+				Items[Index] = MoveTemp(NewItem);
 				Lookup.Add_Concurrent(Hash, Index);
 			}, UE::AssetView::AllowParallelism ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 	}
@@ -3501,6 +3639,7 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FAssetViewContentSo
 	// Until we start filtering and get a compiled filter, initialize to no filtering
 	bAllItemsPassedTextFilter = true;
 	CompiledTextFilter.Reset();
+	bCompiledTextFilterRequiresVersePaths = false;
 }
 
 bool SAssetView::IsFilteringRecursively() const
