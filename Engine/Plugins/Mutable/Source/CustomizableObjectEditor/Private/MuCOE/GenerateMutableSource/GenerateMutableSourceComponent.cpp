@@ -261,7 +261,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			FMutableSourceMeshData Source;
 			Source.Mesh = SkeletalMesh;
 			Source.bIsPassthrough = true;
-			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, 0, 0, 0, 0, {}, GenerationContext, Node);
+			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, 0, 0, {}, GenerationContext, Node, false);
 
 			MeshNode->Value = MutableMesh;
 		}

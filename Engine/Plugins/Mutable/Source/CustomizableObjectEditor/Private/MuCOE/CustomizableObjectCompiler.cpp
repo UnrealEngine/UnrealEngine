@@ -990,7 +990,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->AnimBPs = MoveTemp(GenerationContext.AnimBPAssets);
 
 		ModelResources->MaterialSlotNames = MoveTemp(GenerationContext.ReferencedMaterialSlotNames);
-		ModelResources->SocketArray = MoveTemp(GenerationContext.SocketArray);
 
 		TArray<FGeneratedImageProperties> ImageProperties;
 		GenerationContext.ImageProperties.GenerateValueArray(ImageProperties);
@@ -1086,8 +1085,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			CurrentObject->Modify();
 		}
 
-		ModelResources->StreamedResourceDataEditor = MoveTemp(GenerationContext.StreamedResourceData);
-		
 		CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(MutableRoot, SharedThis(this)));
 		CompileTask->Options = CurrentOptions;
 		CompileTask->ReferencedTextures = NewCompileTimeReferencedTextures;
@@ -1715,6 +1712,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
+		
+		ModelResources->SocketArray = MoveTemp(CompilationContext->SocketArray);
 
 		const int32 NumBones = CompilationContext->UniqueBoneNames.Num() + CompilationContext->RemappedBoneNames.Num();
 		ModelResources->BoneNamesMap.Reserve(NumBones);
@@ -1730,6 +1729,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		}
 
 		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
+
+		ModelResources->StreamedResourceDataEditor = MoveTemp(CompilationContext->StreamedResourceData);
 
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
 		ModelStreamableBulkData->RealTimeMorphStreamables.Empty(32);

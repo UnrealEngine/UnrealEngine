@@ -302,7 +302,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGene
 }
 
 
-int32 FMutableGraphGenerationContext::AddStreamedResource(UAssetUserData& AssetUserData)
+int32 FMutableCompilationContext::AddStreamedResource(UAssetUserData& AssetUserData)
 {
 	const uint32 AssetIdentifier = AssetUserData.GetUniqueID();
 
@@ -926,7 +926,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			// UI Data
 			FMutableStateData StateUIData;
 			StateUIData.StateUIMetadata = State.UIMetadata;
-			StateUIData.bDisableMeshStreaming = State.bDisableTextureStreaming;
+			StateUIData.bDisableMeshStreaming = State.bDisableMeshStreaming;
 			StateUIData.bDisableTextureStreaming = State.bDisableTextureStreaming;
 			StateUIData.bLiveUpdateMode = State.bLiveUpdateMode;
 			StateUIData.bReuseInstanceTextures = State.bReuseInstanceTextures;
@@ -1510,7 +1510,7 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 			{
 				if (AssetUserData)
 				{
-					Data.AssetUserDataIndices.AddUnique(GenerationContext.AddStreamedResource(*AssetUserData));
+					Data.AssetUserDataIndices.AddUnique(GenerationContext.CompilationContext->AddStreamedResource(*AssetUserData));
 				}
 			}
 		}
@@ -1786,30 +1786,6 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 
 	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(Entry->ID, bForceLoad);
 	return Result;
-}
-
-
-void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext)
-{
-	for (int32 SocketIndex = 0; SocketIndex < SourceMesh->NumSockets(); ++SocketIndex)
-	{
-		USkeletalMeshSocket* Socket = SourceMesh->GetSocketByIndex(SocketIndex);
-
-		FMutableRefSocket MutableSocket;
-		MutableSocket.SocketName = Socket->SocketName;
-		MutableSocket.BoneName = Socket->BoneName;
-		MutableSocket.RelativeLocation = Socket->RelativeLocation;
-		MutableSocket.RelativeRotation = Socket->RelativeRotation;
-		MutableSocket.RelativeScale = Socket->RelativeScale;
-		MutableSocket.bForceAlwaysAnimated = Socket->bForceAlwaysAnimated;
-
-		MutableSocket.Priority = GenerationContext.SocketPriorityStack.IsEmpty() ? 0 : GenerationContext.SocketPriorityStack.Top();
-			
-		int32 SocketArrayIndex = GenerationContext.SocketArray.AddUnique(MutableSocket);
-		FString SocketTag = FString::Printf(TEXT("__Socket:%d"), SocketArrayIndex);
-
-		AddTagToMutableMeshUnique(*MutableMesh, SocketTag);
-	}
 }
 
 

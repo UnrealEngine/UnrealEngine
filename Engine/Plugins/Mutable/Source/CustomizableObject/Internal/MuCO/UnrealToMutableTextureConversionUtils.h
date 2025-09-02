@@ -90,6 +90,7 @@ struct FMutableSourceMeshData
 	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 	TSoftObjectPtr<UStreamableRenderAsset> TableReferenceSkeletalMesh;
+
 	FName Component = NAME_None;
 
 	/** */
@@ -100,9 +101,9 @@ struct FMutableSourceMeshData
 	FMutableSourceSurfaceMetadata Metadata;
 
 	/** Selection of the mesh section*/
-	uint8 LODIndex=0;
-	uint8 SectionIndex=0;
-	bool bMeshMustExist=false;
+	int8 BaseLODIndex = INDEX_NONE;
+	int8 BaseSectionIndex = INDEX_NONE;
+	int8 LODOffset = INDEX_NONE;
 
 	/** Required mesh properties. */
 	EMutableMeshConversionFlags Flags = EMutableMeshConversionFlags::None;
@@ -111,8 +112,16 @@ struct FMutableSourceMeshData
 	bool bUseAllRealTimeMorphs = false;
 	TArray<FString> UsedRealTimeMorphTargetNames;
 
+	/** */
+	int32 SocketPriority = 0;
+
+	/** */
+	bool bOnlyConnectedLOD = false;
+
 	/** Context for log messages. */
 	const UObject* MessageContext = nullptr;
+
+	FString OptionalMessageInfo;
 
 	bool operator==(const FMutableSourceMeshData&) const = default;
 };
@@ -121,8 +130,11 @@ struct FMutableSourceMeshData
 inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 {
 	uint32 GuidHash = GetTypeHash(Key.Mesh);
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.LODIndex));
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SectionIndex));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseLODIndex));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseSectionIndex));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.LODOffset));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SocketPriority));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.bOnlyConnectedLOD));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Component));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));
 	return GuidHash;

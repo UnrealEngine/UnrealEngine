@@ -327,9 +327,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 					// Generating a new Color column if not exists
 					if (Table->FindColumn(ColumnName) == INDEX_NONE)
 					{
-						int32 Dummy = -1; // TODO MTBL-1512
-						bool Dummy2 = false;
-						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, ColumnName, Property, FMutableSourceMeshData(), Dummy, Dummy, GenerationContext.CurrentLOD, Dummy, Dummy2, GenerationContext);
+						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, ColumnName, Property, FMutableSourceMeshData(), GenerationContext);
 
 						if (!bSuccess)
 						{

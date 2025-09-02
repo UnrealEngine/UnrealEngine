@@ -30,7 +30,7 @@
 
 
 bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> MutableTable, const FString& ColumnName, const FString& RowName, const uint32 RowId, uint8* CellData, const FProperty* ColumnProperty,
-	const FMutableSourceMeshData& BaseMeshData, const int LODIndexConnected, const int32 SectionIndexConnected, int32 LODIndex, int32 SectionIndex, const bool bOnlyConnectedLOD, FMutableGraphGenerationContext& GenerationContext)
+	const FMutableSourceMeshData& BaseMeshData, FMutableGraphGenerationContext& GenerationContext)
 {
 	int32 CurrentColumn;
 	UDataTable* DataTablePtr = GetDataTable(TableNode, GenerationContext);
@@ -45,22 +45,38 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 		
 		if (SoftObjectProperty->PropertyClass->IsChildOf(USkeletalMesh::StaticClass()))
 		{
-			// TODO: This is still forcing the load of the skeletal mesh asset. 
-			UObject* Object = GenerationContext.LoadObject(SoftObject);
-			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object);
+			// Generating an Empty cell
+			
+			// Getting reference Mesh
+			USkeletalMesh* ReferenceSkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(ColumnPropertyName);
 
-			if(!SkeletalMesh)
+			if (!ReferenceSkeletalMesh)
 			{
-				// Generating an Empty cell
-				FString MutableColumnName = TableNode->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
+				FString msg = FString::Printf(TEXT("Reference Skeletal Mesh not found for column [%s]."), *ColumnName);
+				GenerationContext.Log(FText::FromString(msg), TableNode);
 
-				CurrentColumn = MutableTable.get()->FindColumn(MutableColumnName);
+				return false;
+			}
 
-				if (CurrentColumn == -1)
-				{
-					CurrentColumn = MutableTable->AddColumn(MutableColumnName, UE::Mutable::Private::ETableColumnType::Mesh);
-				}
+			FString MutableColumnName;
 
+			{
+				// Current LOD and Section 
+				int32 LODIndex = INDEX_NONE;
+				int32 SectionIndex = INDEX_NONE;
+				GetLODAndSectionForAutomaticLODs(*GenerationContext.CompilationContext, BaseMeshData, *ReferenceSkeletalMesh, LODIndex, SectionIndex);
+
+				MutableColumnName = TableNode->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
+			}
+
+			CurrentColumn = MutableTable.get()->FindColumn(MutableColumnName);
+			if (CurrentColumn == INDEX_NONE)
+			{
+				CurrentColumn = MutableTable->AddColumn(MutableColumnName, UE::Mutable::Private::ETableColumnType::Mesh);
+			}
+
+			if(SoftObject.IsNull())
+			{
 				TSharedPtr<UE::Mutable::Private::FMesh> EmptySkeletalMesh = nullptr;
 				MutableTable->SetCell(CurrentColumn, RowId, EmptySkeletalMesh);
 
@@ -175,57 +191,6 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				}
 			}
 
-			// Getting reference Mesh
-			USkeletalMesh* ReferenceSkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(ColumnPropertyName);
-
-			if (!ReferenceSkeletalMesh)
-			{
-				FString msg = FString::Printf(TEXT("Reference Skeletal Mesh not found for column [%s]."), *ColumnName);
-				GenerationContext.Log(FText::FromString(msg), TableNode);
-
-				return false;
-			}
-
-			GetLODAndSectionForAutomaticLODs(GenerationContext, *TableNode, *SkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
-			
-			// Parameter used for LOD differences
-	
-			if (GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh || 
-				SectionIndex == SectionIndexConnected)
-			{
-				const int32 NumLODs = SkeletalMesh->GetImportedModel()->LODModels.Num();
-
-				if (NumLODs <= LODIndex)
-				{
-					LODIndex = NumLODs - 1;
-
-					FString msg = FString::Printf(TEXT("Mesh from column [%s] row [%s] needs LOD %d but has less LODs than the reference mesh. LOD %d will be used instead. This can cause some performance penalties."),
-						*ColumnName, *RowName, LODIndex, LODIndex);
-
-					LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
-				}
-			}
-
-			FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
-			
-			if (ImportedModel->LODModels.IsValidIndex(LODIndex)) // Ignore error since this Section is empty due to Automatic LODs From Mesh
-			{
-				if (!ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex) && !bIgnoreMissingData)
-				{
-					FString msg = FString::Printf(TEXT("Mesh from column [%s] row [%s] does not have section %d at LOD %d"), *ColumnName, *RowName, SectionIndexConnected, LODIndex);
-					LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
-				}
-			}
-
-			FString MutableColumnName = TableNode->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
-
-			CurrentColumn = MutableTable.get()->FindColumn(MutableColumnName);
-
-			if (CurrentColumn == -1)
-			{
-				CurrentColumn = MutableTable->AddColumn(MutableColumnName, UE::Mutable::Private::ETableColumnType::Mesh);
-			}
-
 			// First process the mesh tags that are going to make the mesh unique and affect whether it's repeated in 
 			// the mesh cache or not
 			FString MeshUniqueTags;
@@ -241,44 +206,14 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 			{
 				MeshUniqueTags += GenerateGameplayTag(Tag.ToString());
 			}
-			
-			TArray<FCustomizableObjectStreameableResourceId> StreamedResources;
-
-			if (GenerationContext.CompilationContext->Object->GetPrivate()->IsAssetUserDataMergeEnabled())
-			{
-				const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray();
-
-				if (AssetUserDataArray)
-				{
-					for (UAssetUserData* AssetUserData : *AssetUserDataArray)
-					{
-						if (!AssetUserData)
-						{
-							continue;
-						}
-
-						const int32 ResourceIndex = GenerationContext.AddStreamedResource(*AssetUserData);
-						
-						if (ResourceIndex >= 0)
-						{
-							FCustomizableObjectStreameableResourceId ResourceId;
-							ResourceId.Id = (uint32)ResourceIndex;
-							ResourceId.Type = (uint8)FCustomizableObjectStreameableResourceId::EType::AssetUserData;
-
-							StreamedResources.Add(ResourceId);
-						}
-
-						MeshUniqueTags += AssetUserData->GetPathName();
-					}
-				}
-			}
 
 			//TODO: Add AnimBp physics to Tables.
+
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = SoftObject.ToSoftObjectPath();
 			Source.TableReferenceSkeletalMesh = ReferenceSkeletalMesh;
-			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, LODIndexConnected, SectionIndexConnected,
-																LODIndex, SectionIndex, MeshUniqueTags, GenerationContext, TableNode);
+			Source.OptionalMessageInfo = FString::Printf(TEXT(" SkeletalMesh from column [%s] row [%s]"), *ColumnName, *RowName);
+			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, Source.BaseLODIndex, Source.BaseSectionIndex, MeshUniqueTags, GenerationContext, TableNode, Source.bOnlyConnectedLOD);
 
 			if (MutableMesh)
 			{
@@ -292,28 +227,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 					AddTagToMutableMeshUnique(*MutableMesh, GenerateGameplayTag(Tag.ToString()));
 				}
 
-				for (FCustomizableObjectStreameableResourceId ResourceId : StreamedResources)
-				{
-					MutableMesh->AddStreamedResource(BitCast<uint64>(ResourceId));
-				}
-
-				AddSocketTagsToMesh(SkeletalMesh, MutableMesh, GenerationContext);
-
-				if (UCustomizableObjectSystem::GetInstance()->IsMutableAnimInfoDebuggingEnabled())
-				{
-					FString MeshPath;
-					SkeletalMesh->GetOuter()->GetPathName(nullptr, MeshPath);
-					FString MeshTag = FString("__MeshPath:") + MeshPath;
-					AddTagToMutableMeshUnique(*MutableMesh, MeshTag);
-				}
-
-				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh, SkeletalMesh);
-			}
-			else
-			{
-				FString msg = FString::Printf(TEXT("Error converting skeletal mesh LOD %d, Section %d from column [%s] row [%s] to mutable."),
-					LODIndex, SectionIndex, *ColumnName, *RowName);
-				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
+				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh, TableNode);
 			}
 		}
 
@@ -339,7 +253,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 			}
 
 			// Parameter used for LOD differences
-			int32 CurrentLOD = LODIndex;
+			int32 CurrentLOD = BaseMeshData.BaseLODIndex;
 
 			int NumLODs = StaticMesh->GetRenderData()->LODResources.Num();
 
@@ -348,7 +262,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				CurrentLOD = NumLODs - 1;
 
 				FString msg = FString::Printf(TEXT("Mesh from column [%s] row [%s] needs LOD %d but has less LODs than the reference mesh. LOD %d will be used instead. This can cause some performance penalties."),
-					*ColumnName, *RowName, LODIndex, CurrentLOD);
+					*ColumnName, *RowName, BaseMeshData.BaseLODIndex, CurrentLOD);
 				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
 			}
 
@@ -364,7 +278,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
 			}
 
-			FString MutableColumnName = TableNode->GenerateStaticMeshMutableColumName(ColumnName, SectionIndex);
+			FString MutableColumnName = TableNode->GenerateStaticMeshMutableColumName(ColumnName, BaseMeshData.BaseSectionIndex);
 
 			CurrentColumn = MutableTable.get()->FindColumn(MutableColumnName);
 
@@ -374,7 +288,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 			}
 
 			constexpr bool bIsPassthrough = false;
-			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableStaticMesh(StaticMesh, TSoftClassPtr<UAnimInstance>(), CurrentLOD, SectionIndex,
+			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableStaticMesh(StaticMesh, TSoftClassPtr<UAnimInstance>(), CurrentLOD, BaseMeshData.BaseSectionIndex,
 														  FString(), GenerationContext, TableNode, nullptr, bIsPassthrough);
 
 			if (MutableMesh)
@@ -384,7 +298,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 			else
 			{
 				FString msg = FString::Printf(TEXT("Error converting skeletal mesh LOD %d, Section %d from column [%s] row [%s] to mutable."),
-					LODIndex, SectionIndex, *ColumnName, *RowName);
+					BaseMeshData.BaseLODIndex, BaseMeshData.BaseSectionIndex, *ColumnName, *RowName);
 				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
 			}
 		}
@@ -832,7 +746,7 @@ TArray<FName> GetRowsToCompile(const UDataTable& DataTable, const UCustomizableO
 
 
 bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UEdGraphPin* Pin, UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> MutableTable, const FString& DataTableColumnName, const FProperty* ColumnProperty, 
-	const FMutableSourceMeshData& BaseMeshData,	const int32 LODIndexConnected, const int32 SectionIndexConnected, const int32 LODIndex, const int32 SectionIndex, const bool bOnlyConnectedLOD, FMutableGraphGenerationContext& GenerationContext)
+	const FMutableSourceMeshData& BaseMeshData, FMutableGraphGenerationContext& GenerationContext)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateTableColumn);
 
@@ -851,52 +765,6 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 	// Getting names of the rows to access the information
 	TArray<uint32> RowIds;
 	TArray<FName> RowNames = GetRowsToCompile(*DataTable, *TableNode, GenerationContext, RowIds);
-
-	// Pre-pass to request async loading of all data. This seems to be slightly faster because it avoids the sync after every separate load.
-	// Avoid pre-loading meshes, which should be loaded on-demand during the core compilation
-	//bool bPreload = true;
-	//if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
-	//{
-	//	if (SoftObjectProperty->PropertyClass->IsChildOf(USkeletalMesh::StaticClass()))
-	//	{
-	//		bPreload = false;
-	//	}
-	//	else if (SoftObjectProperty->PropertyClass->IsChildOf(UStaticMesh::StaticClass()))
-	//	{
-	//		bPreload = false;
-	//	}
-	//}
-
-	//if (bPreload)
-	//{
-	//	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
-	//	TArray<int32> LoadRequests;
-	//	LoadRequests.Reserve(RowNames.Num());
-
-	//	MUTABLE_CPUPROFILER_SCOPE(Preload);
-	//	for (int32 RowIndex = 0; RowIndex < RowNames.Num(); ++RowIndex)
-	//	{
-	//		if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(RowNames[RowIndex], *DataTable, *ColumnProperty))
-	//		{
-	//			// Getting property type
-	//			if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
-	//			{
-	//				const FSoftObjectPtr& Path = SoftObjectProperty->GetPropertyValue(CellData);
-	//				const FString PackageName = Path.GetLongPackageName();
-	//				if (!PackageName.IsEmpty())
-	//				{
-	//					LoadRequests.Add( LoadPackageAsync(PackageName) );
-	//				}
-	//			}
-	//		}
-	//	}
-
-	//	{
-	//		MUTABLE_CPUPROFILER_SCOPE(Flush);
-	//		FlushAsyncLoading(LoadRequests);
-	//	}
-	//}
 
 	// Variable to check if something failed during a Cell generation
 	bool bCellGenerated = true;
@@ -918,7 +786,7 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 		if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(RowNames[RowIndex], *DataTable, *ColumnProperty))
 		{
 			bCellGenerated = FillTableColumn(TableNode, MutableTable, DataTableColumnName, RowNames[RowIndex].ToString(), RowIds[RowIndex], CellData, ColumnProperty,
-				BaseMeshData, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD, GenerationContext);
+				BaseMeshData, GenerationContext);
 
 			// Stop the compilation if something fails
 			if (!bCellGenerated)
