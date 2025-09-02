@@ -104,7 +104,7 @@ void UStateTreeEditorMode::OnSchemaChanged(const UStateTree& InStateTree)
 
 		if(UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
 		{
-			TSharedRef<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(GetStateTree());		
+			TSharedRef<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(GetStateTree());
 			ViewModel->NotifyAssetChangedExternally();
 		}
 		
@@ -331,7 +331,28 @@ static bool IsLogCompilationResult()
 	IConsoleVariable* LogResultCVar = GetLogCompilationResultCVar();
 	return LogResultCVar ? LogResultCVar->GetBool() : false;
 }
+
+static IConsoleVariable* GetLogDependenciesCVar()
+{
+	static IConsoleVariable* FoundVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("StateTree.Compiler.LogDependenciesOnCompilation"));
+	return FoundVariable;
 }
+
+static void ToggleLogDependencies()
+{
+	IConsoleVariable* LogResultCVar = GetLogDependenciesCVar();
+	if (ensure(LogResultCVar))
+	{
+		LogResultCVar->Set(!LogResultCVar->GetBool(), ECVF_SetByConsole);
+	}
+}
+
+static bool IsLogDependencies()
+{
+	IConsoleVariable* LogResultCVar = GetLogDependenciesCVar();
+	return LogResultCVar ? LogResultCVar->GetBool() : false;
+}
+} // namespace UE::StateTree::Editor::Internal
 
 void UStateTreeEditorMode::BindToolkitCommands(const TSharedRef<FUICommandList>& ToolkitCommands)
 {
@@ -371,6 +392,12 @@ void UStateTreeEditorMode::BindToolkitCommands(const TSharedRef<FUICommandList>&
 		FExecuteAction::CreateStatic(&UE::StateTree::Editor::Internal::ToggleLogCompilationResult),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateStatic(&UE::StateTree::Editor::Internal::IsLogCompilationResult)
+	);
+	ToolkitCommands->MapAction(
+		FStateTreeEditorCommands::Get().LogDependencies,
+		FExecuteAction::CreateStatic(&UE::StateTree::Editor::Internal::ToggleLogDependencies),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&UE::StateTree::Editor::Internal::IsLogDependencies)
 	);
 }
 
