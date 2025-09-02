@@ -5,6 +5,7 @@
 #include "AvaMaskUtilities.h"
 #include "Engine/Texture.h"
 #include "Materials/AvaMaskMaterialInstanceSubsystem.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -109,8 +110,9 @@ bool FAvaMaskMaterialInstanceHandle::ApplyModifiedState(
 				InModifiedParameters.MaterialParameters.Texture
 				, InModifiedParameters.MaterialParameters.BaseOpacity
 				, InModifiedParameters.MaterialParameters.Channel
-				, InModifiedParameters.MaterialParameters.bInvert);
-			
+				, InModifiedParameters.MaterialParameters.bInvert
+			);
+
 			InMaterialSetter(MaterialInstance);
 		}
 
@@ -139,11 +141,20 @@ UMaterialInstanceDynamic* FAvaMaskMaterialInstanceHandle::GetOrCreateMaterialIns
 	const FName InMaskName
 	, const EBlendMode InBlendMode)
 {
+	const EBlendMode TargetBlendMode = UE::AvaMask::Internal::GetTargetBlendMode(InBlendMode, GetBlendMode());
+
+	if (UMaterialInstanceDynamic* MaterialInstance = WeakMaterialInstance.Get())
+	{
+		if ((MaterialInstance == GetParentMaterial() || MaterialInstance->GetBaseMaterial() == GetParentMaterial())
+			&& MaterialInstance->BlendMode == TargetBlendMode)
+		{
+			return MaterialInstance;
+		}
+	}
+
 	if (UMaterialInterface* ParentMaterial = GetParentMaterial())
 	{
-		const EBlendMode TargetBlendMode = UE::AvaMask::Internal::GetTargetBlendMode(InBlendMode, GetBlendMode());
 		const uint32 MaterialInstanceKey = UE::AvaMask::Internal::MakeMaterialInstanceKey(ParentMaterial, InMaskName, TargetBlendMode);
-
 		UMaterialInstanceDynamic* MaterialInstance = UE::AvaMask::Internal::GetMaterialInstanceSubsystem()->GetMaterialInstanceProvider()->FindOrAddMID(ParentMaterial, MaterialInstanceKey, TargetBlendMode);
 		WeakMaterialInstance = MaterialInstance;
 		return MaterialInstance;

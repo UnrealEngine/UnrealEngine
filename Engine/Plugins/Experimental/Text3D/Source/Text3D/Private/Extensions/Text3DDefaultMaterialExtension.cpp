@@ -386,30 +386,21 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 		{
 			if (const UText3DStyleBase* StyleRule = StyleExtension->GetStyle(MaterialOverride.Tag))
 			{
+				UMaterialInterface* Material = FrontMaterial;
+
 				if (StyleRule->GetOverrideFrontColor())
 				{
-					UMaterialInterface* Material = MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)];
-
-					if (!Material)
-					{
-						Material = FindOrAdd(EText3DGroupType::Front, MaterialOverride.Tag);
-					}
-
-					if (UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(Material))
+					if (UMaterialInstanceDynamic* DynamicMaterial = FindOrAdd(EText3DGroupType::Front, MaterialOverride.Tag))
 					{
 						const FLinearColor SolidColor = StyleRule->GetFrontColor();
 						DynamicMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, SolidColor);
 						DynamicMaterial->SetScalarParameterValue(UText3DProjectSettings::FMaterialParameters::Mode, 0);
 						DynamicMaterial->SetScalarParameterValue(UText3DProjectSettings::FMaterialParameters::Opacity, Opacity);
+						Material = DynamicMaterial;
 					}
-
-					MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)] = Material;
-				}
-				else
-				{
-					MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)] = FrontMaterial;
 				}
 
+				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Front)] = Material;
 				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Bevel)] = BevelMaterial;
 				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Extrude)] = ExtrudeMaterial;
 				MaterialOverride.Materials[static_cast<int32>(EText3DGroupType::Back)] = BackMaterial;
@@ -479,10 +470,7 @@ UMaterialInterface* UText3DDefaultMaterialExtension::GetMaterial(const UE::Text3
 		const int32 MaterialIndex = static_cast<int32>(InParameters.Group);
 		if (MaterialOverride && MaterialOverride->Materials.IsValidIndex(MaterialIndex))
 		{
-			if (const TObjectPtr<UMaterialInterface> Material = MaterialOverride->Materials[MaterialIndex])
-			{
-				return Material;
-			}
+			return MaterialOverride->Materials[MaterialIndex];
 		}
 	}
 
@@ -532,22 +520,20 @@ UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGrou
 	const FText3DMaterialKey MaterialKey(BlendMode, bIsUnlit);
 	UMaterial* ParentMaterial = Text3DSettings->GetBaseMaterial(MaterialKey);
 
-	if (InTag.IsNone())
+	FMaterialParameters Parameters;
+	Parameters.Group = InGroup;
+	Parameters.Tag = InTag;
+	if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
 	{
-		FMaterialParameters Parameters;
-		Parameters.Group = InGroup;
-		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
+		if (DynMat->GetBaseMaterial() == ParentMaterial)
 		{
-			if (DynMat->GetBaseMaterial() == ParentMaterial)
-			{
-				return DynMat;
-			}
+			return DynMat;
 		}
+	}
 
-		if (Style == EText3DMaterialStyle::Custom || Style == EText3DMaterialStyle::Invalid)
-		{
-			return nullptr;
-		}
+	if (Style == EText3DMaterialStyle::Custom || Style == EText3DMaterialStyle::Invalid)
+	{
+		return nullptr;
 	}
 
 	FText3DMaterialGroupKey GroupKey(MaterialKey, InGroup, InTag);
@@ -620,11 +606,6 @@ void UText3DDefaultMaterialExtension::OnCustomMaterialChanged()
 	OnMaterialOptionsChanged();
 }
 
-void UText3DDefaultMaterialExtension::ClearMaterialOverrides()
-{
-	MaterialOverrides.Empty();
-}
-
 void UText3DDefaultMaterialExtension::RegisterMaterialOverride(FName InTag)
 {
 	if (!InTag.IsNone())
@@ -637,6 +618,17 @@ void UText3DDefaultMaterialExtension::RegisterMaterialOverride(FName InTag)
 		MaterialOverride.Materials.SetNum(static_cast<int32>(EText3DGroupType::TypeCount));
 
 		MaterialOverrides.AddUnique(MaterialOverride);
+	}
+}
+
+void UText3DDefaultMaterialExtension::UnregisterMaterialOverride(FName InTag)
+{
+	if (!InTag.IsNone())
+	{
+		MaterialOverrides.RemoveAll([InTag](const FText3DMaterialOverride& InMaterialOverride)
+		{
+			return InMaterialOverride.Tag.IsEqual(InTag);
+		});
 	}
 }
 

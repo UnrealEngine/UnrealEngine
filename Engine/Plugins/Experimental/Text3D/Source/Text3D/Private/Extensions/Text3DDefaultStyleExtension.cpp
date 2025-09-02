@@ -121,7 +121,8 @@ EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE:
 		TextStyleSet = MakeShared<FSlateStyleSet>(TEXT("Text3DRichTextStyle"));
 		TextStyleSet->Set(FName(TEXT("default")), *DefaultFontStyle);
 
-		MaterialExtension->ClearMaterialOverrides();
+		TArray<FName> OutdatedMaterialNames;
+		MaterialExtension->GetMaterialNames(OutdatedMaterialNames);
 
 		// Process style set first
 		if (StyleSet)
@@ -137,6 +138,7 @@ EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE:
 						FormatStyle->ConfigureStyle(TextStyle);
 						TextStyleSet->Set(StyleName, TextStyle);
 						MaterialExtension->RegisterMaterialOverride(StyleName);
+						OutdatedMaterialNames.Remove(StyleName);
 					}
 				}
 			}
@@ -154,8 +156,15 @@ EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE:
 					FormatStyle->ConfigureStyle(TextStyle);
 					TextStyleSet->Set(StyleName, TextStyle);
 					MaterialExtension->RegisterMaterialOverride(StyleName);
+					OutdatedMaterialNames.Remove(StyleName);
 				}
 			}
+		}
+
+		// Unregister outdated material slot
+		for (const FName MaterialName : OutdatedMaterialNames)
+		{
+			MaterialExtension->UnregisterMaterialOverride(MaterialName);
 		}
 	}
 
