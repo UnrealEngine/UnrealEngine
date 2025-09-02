@@ -189,10 +189,10 @@ void FSubstrateTree::UpdateSingleOperatorCoverageTransmittance(int OpIndex)
 		Op.ThroughputAlongV		= OpA.ThroughputAlongV;
 		Op.TransmittanceAlongN	= OpA.TransmittanceAlongN;
 
-		Op.TopDownRefractionLobeStat = SubstrateWeightLobe(OpA.TopDownRefractionLobeStat, Weight);
+		Op.TopDownRefractionLobeStat = SubstrateWeightLobe(OpA.TopDownRefractionLobeStat, Weight);		// This is used for rough refraction and we weight energy and roughness to make sure coverage from weight node can make rough refraction vanish.
 		Op.TopDownRefractionWorldNormal = OpA.TopDownRefractionWorldNormal * Weight;
 
-		Op.BottomUpRefractionLobeStat = SubstrateWeightLobe(OpA.BottomUpRefractionLobeStat, Weight);
+		Op.BottomUpRefractionLobeStat = SubstrateWeightLobe(OpA.BottomUpRefractionLobeStat, Weight);	// This is used for opaue rough refraction, we scale the lobe to make it vanish in order to have a smooth continuous blur behavior.
 
 		// Coverage does not affect rough refraction data
 		Op.OpaqueRoughRefractThicknessCm  = OpA.OpaqueRoughRefractThicknessCm;
