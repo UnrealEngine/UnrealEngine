@@ -53,6 +53,15 @@ struct FDebugDrawBodyInfo
 {
 	FName BodyName;
 	FTransform BoneTfm;
+	FTransform RetargetTfm = FTransform::Identity;
+};
+
+struct FDebugBodyTfmInfo
+{
+	FVector Center;
+	FVector TfmX;
+	FVector TfmY;
+	FVector TfmZ;
 };
 
 // Used to hold all debug draw info for convenience
@@ -65,6 +74,10 @@ struct FDebugRelativeIKDrawInfo
 	// Body info
 	TArray<FDebugDrawBodyInfo> SourceBodyInfo;
 	TArray<FDebugDrawBodyInfo> TargetBodyInfo;
+
+	// Body transform vecs
+	TArray<FDebugBodyTfmInfo> SourceTfmInfo;
+	TArray<FDebugBodyTfmInfo> TargetTfmInfo;
 
 	// Debug info for retarget pairs
 	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
@@ -141,6 +154,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawPhysicsBodies = false;
 
+	// Show body-local transform setup (like baked verts)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawBodyTransforms = false;
+
 	// Run op and display debug info but DON'T update IK Goals
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
@@ -153,9 +170,9 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestFeasibilityWeight = true;
 
-	// Use rotation-invariant space for physics body components on source/target
+	// Use target (default) when computing pair alternate representations
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
-	bool bTestBodyRotInvariance = true;
+	bool bTestRetargetScale = true;
 
 	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "60"))
@@ -201,6 +218,7 @@ private:
 	void UpdateCacheBoneChains(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
 	void UpdateSourceBoneMap(FName SourceBoneName);
 	void UpdateTargetBoneMap(FName TargetBoneName);
+	void UpdateBoneMapTfm(FName SourceBoneName, FName TargetBoneName);
 	void UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
 	void PreUpdateMontagePlayhead();
 	void SetupRelativeIKNotifyInfoMontage();
@@ -209,6 +227,8 @@ private:
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
 
 	FName ApplyBodyMap(FName BodyName);
+	bool HasBoneDelta(FName TargetBoneName) const;
+	const FTransform& GetTargetBoneDelta(FName TargetBoneName) const;
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
@@ -216,11 +236,15 @@ private:
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
-	static double CalcLineSphereIntersect(const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
+	static bool CalcLineSphereIntersect(FDoubleInterval& OutRange, const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
 
 	static FTransform CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
+	// Get local body rotation relative to parent bone
 	static FTransform GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
-	static FTransform GetBodyTransformInvariant(const UPhysicsAsset* PhysAsset, FName BoneName);
+	// Get body origin relative to parent bone
+	static FTransform GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName);
+	// Get body oriented (non-axis aligned scaling) relative to parent bone
+	static FMatrix GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName);
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 	
 	static double GetDistanceWeight(double Distance, double DistThreshold, double ScalarFade = 200.0);
@@ -242,6 +266,7 @@ private:
 	void DebugDrawPairVertRetarget(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugRelativeTargetPairSpace>& RetargetPairList) const;
 	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies) const;
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
+	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 	
 	void ResetDebugInfo();
 
@@ -275,6 +300,9 @@ private:
 	TArray<FVector> FrameBoneTargets;
 
 	// Cache skel and IK goal info
+	TArray<FTransform> CacheSourceBoneInitTfm;
+	TArray<FTransform> CacheTargetBoneInitTfm;
+	TMap<FName,FTransform> CacheMapBoneSourceTargetTfm;
 	// TMap<FName,FName> CacheIKBoneGoalMap;
 	TMap<FName, const FResolvedBoneChain*> CacheBoneChains;
 	TMap<FName,int32> CacheSourceSkelIndices;
