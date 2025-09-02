@@ -81,12 +81,6 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 	return nullptr;
 }
 
-const TArray<USubsystem*>& FSubsystemCollectionBase::GetSubsystemArrayInternal(UClass* SubsystemClass) const
-{
-	FSubsystemArray& List = FindAndPopulateSubsystemArrayInternal(SubsystemClass);
-	return List.Subsystems;
-}
-
 TArray<USubsystem*> FSubsystemCollectionBase::GetSubsystemArrayCopy(UClass* SubsystemClass) const
 {
 	FSubsystemArray& List = FindAndPopulateSubsystemArrayInternal(SubsystemClass);
