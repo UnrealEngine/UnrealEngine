@@ -42,7 +42,6 @@ namespace UE::Net
 		typedef uint32 FInternalNetRefIndex;
 		class FObjectPollFrequencyLimiter;
 		class FObjectPoller;
-		class FReplicationSystemImpl;
 	}
 }
 
@@ -130,7 +129,7 @@ public:
 	IRISCORE_API FNetRefHandle GetRootObjectOfSubObject(FNetRefHandle SubObjectHandle) const;
 
 	/** Add static destruction info, this is used when stably named objects are destroyed prior to starting replication */
-	IRISCORE_API void AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const UE::Net::FDestructionParameters& Parameters);
+	IRISCORE_API void AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const FDestructionParameters& Parameters);
 	
 	/** PIE package name remapping support. */
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const { return false; }
@@ -256,7 +255,7 @@ public:
 		FNetRefHandle InsertRelativeToSubObjectHandle; 
 
 		/** Optional enum to select where in the list this subobject will be inserted */
-		UE::Net::ESubObjectInsertionOrder InsertionOrder = UE::Net::ESubObjectInsertionOrder::None;
+		ESubObjectInsertionOrder InsertionOrder = ESubObjectInsertionOrder::None;
 	};
 
 public:
@@ -474,8 +473,6 @@ private:
 private:
 
 	friend UE::Net::Private::FObjectPoller;
-	friend UReplicationSystem;
-	friend UE::Net::Private::FReplicationSystemImpl;
 
 	TMap<const UClass*, FName> ConfigClassPathNameCache;
 
@@ -567,6 +564,9 @@ private:
 
 	/** Tells if we already logged a warning about a given object or a class type that had a location that is out of bounds. */
 	TSet<FObjectKey> WorldLocationOOBWarnings;
+
+	/** List of class names that will not prevent replication to happen when a protocol mismatch is detected.*/
+	TArray<FString> ClassNamesToIgnoreProtocolMismatch;
 };
 
 ENUM_CLASS_FLAGS(UObjectReplicationBridge::EPrintDebugInfoTraits);
