@@ -403,9 +403,8 @@ FOutcome FActivity::Transact(FHttpPeer& Peer)
 	Transaction = Peer.Transact(Buffer);
 	check(Transaction.IsValid());
 
-	Transaction->Begin(GetMethod(), GetPath());
-
-	Transaction->AddHeader("host", GetHost()->GetHostName());
+	const FHost* TheHost = GetHost();
+	Transaction->Begin(TheHost->GetHostName(), GetMethod(), GetPath());
 
 	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
 	if (!GetHost()->IsPooled())
