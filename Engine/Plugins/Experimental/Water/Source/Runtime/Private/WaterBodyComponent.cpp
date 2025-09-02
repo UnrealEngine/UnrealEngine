@@ -1733,6 +1733,7 @@ void UWaterBodyComponent::Serialize(FArchive& Ar)
 			// If a user _had_ overriden the material, it would have been set in UObject::Serialize.
 			if (WaterInfoMaterial == nullptr)
 			{
+				FCookLoadScope UsedInGameScope(ECookLoadType::UsedInGame);
 				WaterInfoMaterial = GetDefault<UWaterRuntimeSettings>()->GetDefaultWaterInfoMaterial();
 			}
 		}
