@@ -1118,7 +1118,7 @@ public:
 	UPROPERTY(EditAnywhere, Category=Refraction)
 	TEnumAsByte<ERefractionMode> RefractionMethod;
 
-	/** Controls whether refraction takes into account the material surface coverage, or not. */
+	/** Controls whether refraction takes into account the material surface coverage, or not. This is only for when substrate FrontMaterial is plugged in, not legacy root node material for the sake of compatibility. */
 	UPROPERTY(EditAnywhere, Category=Refraction)
 	TEnumAsByte<ERefractionCoverageMode> RefractionCoverageMode;
 
