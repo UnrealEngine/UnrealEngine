@@ -61,9 +61,9 @@ struct FNameEntryId
 	// Default initialize to be equal to NAME_None
 	constexpr FNameEntryId() : Value(0) {}
 	constexpr FNameEntryId(ENoInit) {}
-	explicit FNameEntryId(FIntrusiveUnsetOptionalState) : Value(~0u) {}
+	constexpr explicit FNameEntryId(FIntrusiveUnsetOptionalState) : Value(~0u) {}
 
-	bool IsNone() const
+	constexpr bool IsNone() const
 	{
 		return Value == 0;
 	}
@@ -93,10 +93,10 @@ struct FNameEntryId
 	}
 
 	// Returns true if this FNameEntryId is not equivalent to NAME_None
-	explicit operator bool() const { return Value != 0; }
+	constexpr explicit operator bool() const { return Value != 0; }
 
 	/** Get process specific integer */
-	uint32 ToUnstableInt() const { return Value; }
+	constexpr uint32 ToUnstableInt() const { return Value; }
 
 	/** Create from unstable int produced by this process */
 	static FNameEntryId FromUnstableInt(uint32 UnstableInt)
@@ -199,6 +199,49 @@ enum EFindName
 	/** Find a name or add it if it doesn't exist. */
 	FNAME_Add
 };
+
+namespace UE::Core::Private
+{
+
+/**
+ * Parse the number from the end of a string like Prefix_1.
+ *
+ * Number must be non-negative, less than MAX_int32, and not have a leading 0 unless the number is 0.
+ * Returns the internal representation of the external number in the string. Example: Prefix_0 returns 1.
+ *
+ * @param Name   Name to parse the trailing number from.
+ * @param InOutLen   Length of the input name, updated to exclude the _<N> suffix if a number is parsed.
+ * @return Internal value of the number that was parsed, or NAME_NO_NUMBER_INTERNAL if no number was parsed.
+ */
+template <typename CharType>
+static constexpr uint32 ParseNumberFromName(const CharType* Name, int32& InOutLen)
+{
+	int32 Digits = 0;
+	for (const CharType* It = Name + InOutLen - 1; It >= Name && *It >= '0' && *It <= '9'; --It)
+	{
+		++Digits;
+	}
+
+	const CharType* FirstDigit = Name + InOutLen - Digits;
+	constexpr int32 MaxDigitsInt32 = 10;
+	if (Digits && Digits < InOutLen && FirstDigit[-1] == '_' && Digits <= MaxDigitsInt32 && (Digits == 1 || *FirstDigit != '0'))
+	{
+		int64 Number = 0;
+		for (int32 Index = 0; Index < Digits; ++Index)
+		{
+			Number = 10 * Number + (FirstDigit[Index] - '0');
+		}
+		if (Number < MAX_int32)
+		{
+			InOutLen -= 1 + Digits;
+			return static_cast<uint32>(NAME_EXTERNAL_TO_INTERNAL(Number));
+		}
+	}
+
+	return NAME_NO_NUMBER_INTERNAL;
+}
+
+} // UE::Core::Private
 
 /*----------------------------------------------------------------------------
 	FNameEntry.
@@ -1623,33 +1666,53 @@ private:
 /** Lazily constructed FName that helps avoid allocating FNames during static initialization */
 class FLazyName
 {
+	// NOTE: Numeric values are used for comparison in UEOpEquals.
+	enum class ELiteralType : uint8
+	{
+		None = 0,
+		AnsiLiteral = 1,
+		Utf8Literal = 2,
+		WideLiteral = 3,
+	};
+
 public:
-	FLazyName()
-		: Either(FNameEntryId(), FNameEntryId())
-	{}
+	constexpr FLazyName() = default;
 
 	/** @param Literal must be a string literal */
-	template<int N>
-	FLazyName(const WIDECHAR(&Literal)[N])
-		: Either(Literal)
+	template <int N>
+	constexpr FLazyName(const ANSICHAR (&Literal)[N])
+		: Either{.AnsiLiteral = Literal}
 		, Number(ParseNumber(Literal, N - 1))
-		, bLiteralIsWide(true)
-	{}
+		, LiteralType(ELiteralType::AnsiLiteral)
+	{
+	}
 
 	/** @param Literal must be a string literal */
-	template<int N>
-	FLazyName(const ANSICHAR(&Literal)[N])
-		: Either(Literal)
+	template <int N>
+	constexpr FLazyName(const UTF8CHAR (&Literal)[N])
+		: Either{.Utf8Literal = Literal}
 		, Number(ParseNumber(Literal, N - 1))
-		, bLiteralIsWide(false)
-	{}
+		, LiteralType(ELiteralType::Utf8Literal)
+	{
+	}
+
+	/** @param Literal must be a string literal */
+	template <int N>
+	constexpr FLazyName(const WIDECHAR (&Literal)[N])
+		: Either{.WideLiteral = Literal}
+		, Number(ParseNumber(Literal, N - 1))
+		, LiteralType(ELiteralType::WideLiteral)
+	{
+	}
 
 	explicit FLazyName(FName Name)
-		: Either(Name.GetComparisonIndex(), Name.GetDisplayIndex())
+		: Either{.PackedName = FLiteralOrName::PackName(Name.GetComparisonIndex(), Name.GetDisplayIndex())}
 		, Number(Name.GetNumber())
-	{}
+		, LiteralType(ELiteralType::None)
+	{
+	}
 	
-	operator FName() const
+	UE_REWRITE operator FName() const
 	{
 		return Resolve();
 	}
@@ -1660,76 +1723,70 @@ public:
 	CORE_API FUtf8String ToUtf8String() const;
 
 private:
-	struct FLiteralOrName
+	union FLiteralOrName
 	{
-		// NOTE: uses high bit of pointer for flag; this may be an issue in future when high byte of address may be used for features like hardware ASAN
-		static constexpr uint64 LiteralFlag = uint64(1) << (sizeof(uint64) * 8 - 1);
-		static constexpr uint32 DisplayNameShift = 32;
+		// NOTE: This uses the high bit for the flag. This may be an issue in the future if the high byte
+		// of an address starts being used for features like hardware ASan.
+		static constexpr uint64 IsNameFlag = uint64(1) << (sizeof(uint64) * 8 - 1);
+		static constexpr uint32 DisplayIdShift = 32;
 
-		explicit FLiteralOrName(const ANSICHAR* Literal)
-			: Int(reinterpret_cast<uint64>(Literal) | LiteralFlag)
-		{}
-		
-		explicit FLiteralOrName(const WIDECHAR* Literal)
-			: Int(reinterpret_cast<uint64>(Literal) | LiteralFlag)
-		{}
+		const ANSICHAR* AnsiLiteral;
+		const UTF8CHAR* Utf8Literal;
+		const WIDECHAR* WideLiteral;
+		mutable uint64 PackedName = 0;
 
-		explicit FLiteralOrName(FNameEntryId ComparisionId, FNameEntryId DisplayId)
-			: Int(ComparisionId.ToUnstableInt() |
-				(WITH_CASE_PRESERVING_NAME ? ((static_cast<uint64>(DisplayId.ToUnstableInt()) << DisplayNameShift)) : 0))
+		static constexpr uint64 PackName(FNameEntryId ComparisonId, FNameEntryId DisplayId)
 		{
-			// FName indices fit within 31 bits -> (DisplayId & LiteralFlag) == 0 -> IsName() == true.
-			checkName(IsName());
+			// FNameEntryId fits in 31 bits -> (DisplayId & IsNameFlag) != 0 -> IsName() == true.
+			return IsNameFlag | ComparisonId.ToUnstableInt() |
+				(WITH_CASE_PRESERVING_NAME ? (uint64(DisplayId.ToUnstableInt()) << DisplayIdShift) : 0);
 		}
 
-		bool IsName() const
+		constexpr bool IsName() const
 		{
-			return (LiteralFlag & Int) == 0;
+			return !!(PackedName & IsNameFlag);
 		}
 
-		bool IsLiteral() const
+		inline FNameEntryId GetComparisonId() const
 		{
-			return (LiteralFlag & Int) != 0;
+			return FNameEntryId::FromUnstableInt(static_cast<uint32>(PackedName));
 		}
 
-		FNameEntryId GetComparisionId() const
-		{
-			return FNameEntryId::FromUnstableInt(static_cast<uint32>(Int));
-		}
-
-		FNameEntryId GetDisplayId() const
+		inline FNameEntryId GetDisplayId() const
 		{
 #if WITH_CASE_PRESERVING_NAME
-			return FNameEntryId::FromUnstableInt(static_cast<uint32>(Int >> DisplayNameShift)); // Can assume LiteralFlag == 0 
+			return FNameEntryId::FromUnstableInt(static_cast<uint32>((PackedName & ~IsNameFlag) >> DisplayIdShift));
 #else
-			return GetComparisionId();
+			return GetComparisonId();
 #endif
 		}
-		
-		const ANSICHAR* AsAnsiLiteral() const
-		{
-			return reinterpret_cast<const ANSICHAR*>(Int & ~LiteralFlag);
-		}
-
-		const WIDECHAR* AsWideLiteral() const
-		{
-			return reinterpret_cast<const WIDECHAR*>(Int & ~LiteralFlag);
-		}
-
-		uint64 Int;
 	};
 
-	mutable FLiteralOrName Either;
-	mutable uint32 Number = 0;
+	FLiteralOrName Either;
+	uint32 Number = NAME_NO_NUMBER_INTERNAL;
+	ELiteralType LiteralType = ELiteralType::None;
 
-	// Distinguishes WIDECHAR* and ANSICHAR* literals, doesn't indicate if literal contains any wide characters 
-	bool bLiteralIsWide = false;
-	
-	CORE_API static uint32 ParseNumber(const WIDECHAR* Literal, int32 Len);
-	CORE_API static uint32 ParseNumber(const ANSICHAR* Literal, int32 Len);
+	// Parse the number at compile time when possible to avoid runtime initialization overhead.
+	// Number must be stored upon construction to allow Resolve() to convert a literal
+	// to a name without synchronization. If Number had to be written at the same time
+	// it would require synchronization.
+	template <typename CharType>
+	UE_REWRITE static constexpr uint32 ParseNumber(const CharType* Literal, int32 Len)
+	{
+		UE_IF_CONSTEVAL
+		{
+			return UE::Core::Private::ParseNumberFromName(Literal, Len);
+		}
+		else
+		{
+			return CallParseNumber(Literal, Len);
+		}
+	}
+
+	template <typename CharType>
+	CORE_API static uint32 CallParseNumber(const CharType* Literal, int32 Len);
 
 public:
-
 	bool UEOpEquals(FName Rhs) const
 	{
 		// If !Rhs.IsNone(), we have started creating FNames
@@ -1738,13 +1795,17 @@ public:
 		{
 			return Rhs == Resolve();
 		}
-		else if (!bLiteralIsWide)
+		else if (LiteralType == ELiteralType::AnsiLiteral)
 		{
-			return Rhs == Either.AsAnsiLiteral();
+			return Rhs == Either.AnsiLiteral;
+		}
+		else if (LiteralType == ELiteralType::Utf8Literal)
+		{
+			return Rhs == Either.Utf8Literal;
 		}
 		else
 		{
-			return Rhs == Either.AsWideLiteral();
+			return Rhs == Either.WideLiteral;
 		}
 	}
 
