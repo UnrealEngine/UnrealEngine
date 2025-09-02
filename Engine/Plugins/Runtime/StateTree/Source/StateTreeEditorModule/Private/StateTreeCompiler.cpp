@@ -2745,28 +2745,28 @@ bool FStateTreeCompiler::NotifyInternalPost()
 		FStateTreeCompilerLog& Log;
 	};
 
-	if (EditorData->EditorSchema || EditorData->Extensions.Num() > 0)
+	FPostInternalContextImpl Context = FPostInternalContextImpl(StateTree, EditorData, Log);
+
+	// Notify the module, schema, and extension. Use that order to go from the less specific to the more specific.
+	FStateTreeEditorModule::GetModule().OnPostInternalCompile().Broadcast(Context);
+
+	if (EditorData->EditorSchema)
 	{
-		FPostInternalContextImpl Context = FPostInternalContextImpl(StateTree, EditorData, Log);
-
-		if (EditorData->EditorSchema)
+		if (!EditorData->EditorSchema->HandlePostInternalCompile(Context))
 		{
-			if (!EditorData->EditorSchema->HandlePostInternalCompile(Context))
-			{
-				Log.Reportf(EMessageSeverity::Error, TEXT("The schema failed compilation. See log for more info."));
-				return false;
-			}
+			Log.Reportf(EMessageSeverity::Error, TEXT("The schema failed compilation. See log for more info."));
+			return false;
 		}
+	}
 
-		for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+	for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+	{
+		if (Extension)
 		{
-			if (Extension)
+			if (!Extension->HandlePostInternalCompile(Context))
 			{
-				if (!Extension->HandlePostInternalCompile(Context))
-				{
-					Log.Reportf(EMessageSeverity::Error, TEXT("An extension failed compilation. See log for more info."));
-					return false;
-				}
+				Log.Reportf(EMessageSeverity::Error, TEXT("An extension failed compilation. See log for more info."));
+				return false;
 			}
 		}
 	}
