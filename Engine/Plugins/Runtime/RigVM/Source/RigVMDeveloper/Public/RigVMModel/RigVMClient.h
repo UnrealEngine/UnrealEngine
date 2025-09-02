@@ -400,7 +400,7 @@ private:
 	TWeakInterfacePtr<IRigVMClientExternalModelHost> ExternalModelHost;
 
 #if WITH_EDITOR
-	/** Returns a delegate raised after any graph in this client was modified and after the client adopted these changes */
+	/** Delegate raised after any graph in this client was modified and after the client adopted these changes */
 	FRigVMClientPostGraphModified PostGraphModifiedDelegate;
 #endif // WITH_EDITOR
 
