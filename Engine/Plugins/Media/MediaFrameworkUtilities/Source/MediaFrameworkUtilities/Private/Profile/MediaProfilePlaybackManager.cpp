@@ -51,7 +51,7 @@ UMediaTexture* UMediaProfilePlaybackManager::GetSourceMediaTextureFromIndex(int3
 		return nullptr;	
 	}
 
-	return MediaSourceTextures[InMediaSourceIndex].LoadSynchronous();
+	return GIsRunning ? MediaSourceTextures[InMediaSourceIndex].LoadSynchronous() : nullptr;
 }
 
 UMediaTexture* UMediaProfilePlaybackManager::GetSourceMediaTexture(UMediaSource* InMediaSource) const
@@ -64,6 +64,29 @@ UMediaTexture* UMediaProfilePlaybackManager::GetSourceMediaTexture(UMediaSource*
 	
 	int32 MediaSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaSource);
 	return GetSourceMediaTextureFromIndex(MediaSourceIndex);
+}
+
+bool UMediaProfilePlaybackManager::IsValidSourceMediaTexture(UMediaTexture* InMediaTexture, int32& OutMediaSourceIndex) const
+{
+	OutMediaSourceIndex = INDEX_NONE;
+	
+	UMediaProfile* MediaProfile = GetOwningMediaProfile();
+	if (!MediaProfile)
+	{
+		return false;
+	}
+	
+	int32 MediaSourceIndex;
+	if (MediaSourceTextures.Find(InMediaTexture, MediaSourceIndex))
+	{
+		if (MediaProfile->NumMediaSources() > MediaSourceIndex)
+		{
+			OutMediaSourceIndex = MediaSourceIndex;
+			return true;
+		}
+	}
+
+	return false;
 }
 
 UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSourceIndex, void* InConsumer)
@@ -168,6 +191,26 @@ void UMediaProfilePlaybackManager::CloseSource(UMediaSource* InMediaSource, cons
 	
 	int32 MediaSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaSource);
 	CloseSourceFromIndex(MediaSourceIndex, InArgs);
+}
+
+void UMediaProfilePlaybackManager::CloseSourcesForConsumer(const FCloseSourceArgs& InArgs)
+{
+	TArray<TObjectPtr<UMediaPlayer>> MediaPlayersUsedByConsumer;
+	for (const TPair<TObjectPtr<UMediaPlayer>, TSet<void*>>& Pair : SourceConsumers)
+	{
+		if (Pair.Value.Contains(InArgs.Consumer))
+		{
+			MediaPlayersUsedByConsumer.Add(Pair.Key);
+		}
+	}
+
+	for (const TObjectPtr<UMediaPlayer>& MediaPlayer : MediaPlayersUsedByConsumer)
+	{
+		if (const int32* MediaSourceIndex = MediaSourcePlayers.FindKey(MediaPlayer))
+		{
+			CloseSourceFromIndex(*MediaSourceIndex, InArgs);
+		}
+	}
 }
 
 UMediaPlayer* UMediaProfilePlaybackManager::FindOrCreateMediaPlayerForIndex(int32 InMediaSourceIndex)

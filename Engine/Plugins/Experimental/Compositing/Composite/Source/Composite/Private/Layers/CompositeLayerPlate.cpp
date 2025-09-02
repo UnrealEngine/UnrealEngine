@@ -14,6 +14,9 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassDistortion.h"
+#include "Profile/IMediaProfileManager.h"
+#include "Profile/MediaProfile.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
@@ -203,6 +206,7 @@ void UCompositeLayerPlate::PostLoad()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		UpdateCompositeMeshes();
+		TryOpenMediaProfileSource();
 	}
 }
 
@@ -213,15 +217,17 @@ void UCompositeLayerPlate::BeginDestroy()
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
-#if WITH_EDITOR
 	// If we are not the class default object...
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
+		TryCloseMediaProfileSource();
+		
+#if WITH_EDITOR
 		// Hook into pre/post save.
 		FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
 		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
-	}
 #endif // WITH_EDITOR
+	}
 }
 
 const TArray<AActor*> UCompositeLayerPlate::GetCompositeMeshes() const
@@ -292,6 +298,10 @@ void UCompositeLayerPlate::PreEditChange(FProperty* PropertyThatWillChange)
 			Subsystem->UnregisterPrimitives(GetPrimitives());
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Texture))
+	{
+		TryCloseMediaProfileSource();
+	}
 }
 
 void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -345,6 +355,10 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		PreEditCompositeMeshes.Reset();
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Texture))
+	{
+		TryOpenMediaProfileSource();
+	}
 
 	// For simplicity, we make sure to update composite meshes on any property change.
 	UpdateCompositeMeshes();
@@ -360,6 +374,15 @@ void UCompositeLayerPlate::PostTransacted(const FTransactionObjectEvent& InTrans
 
 		if( ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, Texture)))
 		{
+			if (InTransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+			{
+				// Special processing for undo/redo as PreEdit and PostEdit are not called during undo/redo
+				// Attempt to close any outstanding media profile sources this plate may have opened for Texture,
+				// and then attempt to open the corresponding media source if Texture is a media profile media texture
+				TryCloseMediaProfileSource();
+				TryOpenMediaProfileSource();
+			}
+			
 			UpdateCompositeMeshes();
 		}
 		else if (ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes)))
@@ -574,6 +597,41 @@ int32 UCompositeLayerPlate::GetValidPassesNum(TArrayView<const TObjectPtr<UCompo
 	}
 
 	return Count;
+}
+
+void UCompositeLayerPlate::TryOpenMediaProfileSource()
+{
+	UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture);
+	if (!MediaTexture)
+	{
+		return;
+	}
+	
+	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveMediaProfile)
+	{
+		return;
+	}
+	
+	int32 MediaSourceIndex = INDEX_NONE;
+	if (ActiveMediaProfile->GetPlaybackManager()->IsValidSourceMediaTexture(MediaTexture, MediaSourceIndex))
+	{
+		ActiveMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaSourceIndex, this);
+	}
+}
+
+void UCompositeLayerPlate::TryCloseMediaProfileSource()
+{
+	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveMediaProfile)
+	{
+		return;
+	}
+
+	UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+	Args.Consumer = this;
+				
+	ActiveMediaProfile->GetPlaybackManager()->CloseSourcesForConsumer(Args);
 }
 
 #if WITH_EDITOR

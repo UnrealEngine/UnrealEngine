@@ -9,19 +9,35 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "Engine/Texture2D.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
+#include "MediaSource.h"
+#include "MediaTexture.h"
+#include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "UnrealEdGlobals.h"
 #include "Camera/CameraComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Profile/IMediaProfileManager.h"
+#include "Profile/MediaProfile.h"
+#include "Profile/MediaProfilePlaybackManager.h"
+#include "Styling/SlateIconFinder.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "UI/SCompositePlatePassPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerPlateCustomization"
+
+namespace CompositeLayerPlateCustomization
+{
+	DECLARE_DELEGATE_TwoParams(FOnCustomizePropertyRow, const TSharedPtr<IPropertyHandle>&, IDetailPropertyRow&);
+}
 
 TSharedRef<IDetailCustomization> FCompositeLayerPlateCustomization::MakeInstance()
 {
@@ -44,6 +60,14 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	
 	IDetailCategoryBuilder& PlateCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
 
+	TMap<FName, CompositeLayerPlateCustomization::FOnCustomizePropertyRow> PropertyCustomizations =
+	{
+		{
+			GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, Texture),
+			CompositeLayerPlateCustomization::FOnCustomizePropertyRow::CreateSP(this, &FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow)
+		}
+	};
+	
 	// Add all default simple properties ahead of the custom group
 	TArray<TSharedRef<IPropertyHandle>> PlateProperties;
 	PlateCategory.GetDefaultProperties(PlateProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
@@ -51,7 +75,12 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	{
 		if (!Property->IsCustomized())
 		{
-			PlateCategory.AddProperty(Property);
+			const FName PropertyName = Property->GetProperty()->GetFName();
+			IDetailPropertyRow& PropertyRow = PlateCategory.AddProperty(Property);
+			if (PropertyCustomizations.Contains(PropertyName))
+			{
+				PropertyCustomizations[PropertyName].ExecuteIfBound(Property, PropertyRow);
+			}
 		}
 	}
 	
@@ -96,6 +125,144 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 	}
+}
+
+void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TSharedPtr<IPropertyHandle>& InPropertyHandle, IDetailPropertyRow& InPropertyRow)
+{
+	TexturePropertyHandle = InPropertyHandle;
+
+	InPropertyRow.CustomWidget()
+	.NameContent()
+	[
+		InPropertyHandle->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	[
+		SNew(SObjectPropertyEntryBox)
+		.PropertyHandle(InPropertyHandle)
+		.AllowCreate(true)
+		.ThumbnailPool(CachedDetailBuilder.IsValid() ? CachedDetailBuilder.Pin()->GetThumbnailPool() : nullptr)
+		.OnShouldFilterAsset_Lambda([](FAssetData const& AssetData)
+		{
+			if (UClass* AssetClass = AssetData.GetClass())
+			{
+				return !(AssetClass->IsChildOf(UTexture2D::StaticClass()) || AssetClass->IsChildOf(UMediaTexture::StaticClass()));
+			}
+
+			return true;
+		})
+		.CustomContentSlot()
+		[
+			SNew(SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SComboButton)
+				.HasDownArrow(true)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ToolTipText(LOCTEXT("MediaProfileSourceSelectorToolTip", "Select media texture from a media source in the active Media Profile"))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.OnGetMenuContent(this, &FCompositeLayerPlateCustomization::GetMediaProfileSourceSelectorMenu)
+				.IsEnabled(this, &FCompositeLayerPlateCustomization::HasActiveMediaProfile)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FCompositeEditorStyle::Get().GetBrush("CompositeEditor.MediaProfile"))
+				]
+			]
+		]
+	];
+}
+
+bool FCompositeLayerPlateCustomization::HasActiveMediaProfile() const
+{
+	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	return IsValid(ActiveMediaProfile);
+}
+
+TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetMediaProfileSourceSelectorMenu()
+{
+	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveMediaProfile)
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+	const bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("MediaProfileSourcesSectionLabel", "Texture from Media Profile"));
+	{
+		bool bNoMediaSources = true;
+		for (int32 Index = 0; Index < ActiveMediaProfile->NumMediaSources(); ++Index)
+		{
+			if (UMediaSource* MediaSource = ActiveMediaProfile->GetMediaSource(Index))
+			{
+				bNoMediaSources = false;
+
+				MenuBuilder.AddMenuEntry(
+					FText::FromString(ActiveMediaProfile->GetLabelForMediaSource(Index)),
+					FText::GetEmpty(),
+					FSlateIconFinder::FindIconForClass(MediaSource->GetClass()),
+					FUIAction(FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetTextureToMediaProfileSource, Index))
+				);
+			}
+		}
+
+		if (bNoMediaSources)
+		{
+			TSharedRef<SWidget> TextBlock = SNew(STextBlock)
+				.Text(LOCTEXT("NoMediaSources", "No Media Sources"))
+				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10));
+			
+			MenuBuilder.AddWidget(TextBlock,FText::GetEmpty());
+		}
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.AddSeparator();
+	MenuBuilder.BeginSection(NAME_None);
+	{
+		MenuBuilder.AddMenuEntry(
+			FText::Format(LOCTEXT("OpenActiveMediaProfileLabelFormat", "Open {0}"), FText::FromString(ActiveMediaProfile->GetName())),
+			FText::GetEmpty(),
+			FSlateIconFinder::FindIconForClass(ActiveMediaProfile->StaticClass()),
+			FUIAction(FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::OpenMediaProfile))
+		);
+	}
+	MenuBuilder.EndSection();
+	
+	return MenuBuilder.MakeWidget();
+}
+
+void FCompositeLayerPlateCustomization::SetTextureToMediaProfileSource(int32 InMediaSourceIndex)
+{
+	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveMediaProfile)
+	{
+		return;
+	}
+
+	if (!IsValid(ActiveMediaProfile->GetMediaSource(InMediaSourceIndex)))
+	{
+		return;
+	}
+
+	UMediaTexture* MediaTexture = ActiveMediaProfile->GetPlaybackManager()->GetSourceMediaTextureFromIndex(InMediaSourceIndex);
+	TexturePropertyHandle->SetValue(MediaTexture);
+}
+
+void FCompositeLayerPlateCustomization::OpenMediaProfile()
+{
+	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveMediaProfile)
+	{
+		return;
+	}
+	
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ActiveMediaProfile);
 }
 
 void FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu(FMenuBuilder& MenuBuilder)
