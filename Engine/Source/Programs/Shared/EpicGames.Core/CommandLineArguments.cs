@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -858,59 +859,48 @@ namespace EpicGames.Core
 			return obj;
 		}
 
-		private static readonly Dictionary<Type, List<ArgumentTarget>> s_cachedArgumentTargetsForType = new Dictionary<Type, List<ArgumentTarget>>();
+		private static readonly ConcurrentDictionary<Type, Lazy<List<ArgumentTarget>>> s_cachedArgumentTargetsForType = [];
 		static List<ArgumentTarget> GetArgumentTargetsForType(Type? targetType)
 		{
-			List<ArgumentTarget> targets = [];
 			if (targetType == null || targetType == typeof(object))
 			{
+				return [];
+			}
+
+			return s_cachedArgumentTargetsForType.GetOrAdd(targetType, static targetType => new Lazy<List<ArgumentTarget>>(() =>
+			{
+				List<ArgumentTarget> targets = [];
+				foreach (FieldInfo fieldInfo in targetType.GetFields(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+				{
+					IEnumerable<CommandLineAttribute> attributes = fieldInfo.GetCustomAttributes<CommandLineAttribute>();
+					if (attributes.Any())
+					{
+						targets.Add(new ArgumentTarget(fieldInfo, fieldInfo.FieldType, fieldInfo.SetValue, fieldInfo.GetValue, attributes.ToArray()));
+					}
+				}
+				foreach (PropertyInfo propertyInfo in targetType.GetProperties(BindingFlags.Instance | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+				{
+					IEnumerable<CommandLineAttribute> attributes = propertyInfo.GetCustomAttributes<CommandLineAttribute>();
+					if (attributes.Any())
+					{
+						targets.Add(new ArgumentTarget(propertyInfo, propertyInfo.PropertyType, propertyInfo.SetValue, propertyInfo.GetValue, attributes.ToArray()));
+					}
+				}
+
+				List<ArgumentTarget> baseTargets = GetArgumentTargetsForType(targetType.BaseType);
+				if (baseTargets.Count > 0)
+				{
+					if (targets.Count > 0)
+					{
+						targets.AddRange(baseTargets);
+					}
+					else
+					{
+						targets = baseTargets;
+					}
+				}
 				return targets;
-			}
-
-			lock (s_cachedArgumentTargetsForType)
-			{
-				List<ArgumentTarget>? cachedTargets;
-				if (s_cachedArgumentTargetsForType.TryGetValue(targetType, out cachedTargets)) 
-				{
-					return cachedTargets;
-				}
-			}
-
-			foreach (FieldInfo fieldInfo in targetType.GetFields(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-			{
-				IEnumerable<CommandLineAttribute> attributes = fieldInfo.GetCustomAttributes<CommandLineAttribute>();
-				if (attributes.Any())
-				{
-					targets.Add(new ArgumentTarget(fieldInfo, fieldInfo.FieldType, fieldInfo.SetValue, fieldInfo.GetValue, attributes.ToArray()));
-				}
-			}
-			foreach (PropertyInfo propertyInfo in targetType.GetProperties(BindingFlags.Instance | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-			{
-				IEnumerable<CommandLineAttribute> attributes = propertyInfo.GetCustomAttributes<CommandLineAttribute>();
-				if (attributes.Any())
-				{
-					targets.Add(new ArgumentTarget(propertyInfo, propertyInfo.PropertyType, propertyInfo.SetValue, propertyInfo.GetValue, attributes.ToArray()));
-				}
-			}
-
-			List<ArgumentTarget> baseTargets = GetArgumentTargetsForType(targetType.BaseType);
-			if (baseTargets.Count > 0)
-			{
-				if (targets.Count > 0)
-				{
-					targets.AddRange(baseTargets);
-				}
-				else
-				{
-					targets = baseTargets;
-				}
-			}
-
-			lock (s_cachedArgumentTargetsForType)
-			{
-				s_cachedArgumentTargetsForType[targetType] = targets;
-			}
-			return targets;
+			})).Value;
 		}
 
 		/// <summary>
