@@ -1161,14 +1161,14 @@ namespace UnrealBuildTool
 			{
 				// Find out how many source files there are in each directory
 				ConcurrentDictionary<DirectoryReference, int> SourceDirToCount = new();
-				Parallel.ForEach(SourceFiles.Where(sf => sf.Reference.HasExtension(".cpp")), SourceFile =>
+				Parallel2.ForEach(SourceFiles.Where(sf => sf.Reference.HasExtension(".cpp")), SourceFile =>
 				{
 					SourceDirToCount.AddOrUpdate(SourceFile.Reference.Directory, _ => 1, (k, v) => v + 1);
 				});
 
 				// Figure out the most common include paths
 				ConcurrentDictionary<DirectoryReference, int> IncludePathToCount = new();
-				Parallel.ForEach(SourceDirToCount, Pair =>
+				Parallel2.ForEach(SourceDirToCount, Pair =>
 				{
 					if (TryGetBuildEnvironment(Pair.Key, out BuildEnvironment? OutBuildEnvironment))
 					{
@@ -1207,7 +1207,7 @@ namespace UnrealBuildTool
 			}
 
 			// Gather source folder and file info
-			List<AliasedFile> LocalAliasedFiles = new List<AliasedFile>(AliasedFiles);
+			List<AliasedFile> LocalAliasedFiles = new(AliasedFiles);
 			ConcurrentDictionary<DirectoryReference, string?> DirectoryToPchFile = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToForceIncludePaths = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToIncludeSearchPaths = new();
@@ -1244,7 +1244,13 @@ namespace UnrealBuildTool
 
 					LocalAliasedFiles.Add(new AliasedFile(CurFile.Reference, ProjectRelativeSourceFile, FilterRelativeSourceDirectory));
 				}
-				Parallel.ForEach(LocalAliasedFiles, LocalAliasedFile =>
+
+				LocalAliasedFiles.Sort((a, b) =>
+				{
+					return a.Location.CompareTo(b.Location);
+				});
+
+				Parallel2.ForEach(LocalAliasedFiles, LocalAliasedFile =>
 				{
 					// get the filetype as represented to Visual Studio
 					VCFileType FileType = GetVCFileType(LocalAliasedFile.FileSystemPath);
@@ -2057,10 +2063,8 @@ namespace UnrealBuildTool
 
 				foreach (string LeadingDirectory in AllDirectoriesInPath)
 				{
-					if (!FilterDirectories.Contains(LeadingDirectory))
+					if (FilterDirectories.Add(LeadingDirectory))
 					{
-						FilterDirectories.Add(LeadingDirectory);
-
 						// Generate a unique stable GUID for this folder by hashing the LeadingDirectory string
 						// NOTE: When saving generated project files, we ignore differences in GUIDs if every other part of the file
 						//       matches identically with the pre-existing file

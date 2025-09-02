@@ -181,10 +181,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of all files that have been added
 		/// </summary>
-		HashSet<FileReference> AliasedFilesSet = new HashSet<FileReference>();
+		Dictionary<FileReference, AliasedFile> AliasedFilesLookup = [];
 
-		/// Aliased (i.e. files is custom filter tree) in this project
-		public readonly List<AliasedFile> AliasedFiles = new List<AliasedFile>();
+		public Dictionary<FileReference, AliasedFile>.ValueCollection AliasedFiles => AliasedFilesLookup.Values;
 
 		/// <summary>
 		/// Adds aliased file to the project.
@@ -192,10 +191,7 @@ namespace UnrealBuildTool
 		/// <param name="File">Aliased file.</param>
 		public void AddAliasedFileToProject(AliasedFile File)
 		{
-			if (AliasedFilesSet.Add(File.Location))
-			{
-				AliasedFiles.Add(File);
-			}
+			AliasedFilesLookup.TryAdd(File.Location, File);
 		}
 
 		/// <summary>
@@ -206,7 +202,7 @@ namespace UnrealBuildTool
 		public void AddFileToProject(FileReference FilePath, DirectoryReference BaseFolder)
 		{
 			// Check if hasn't already been added as an aliased file
-			if (AliasedFilesSet.Contains(FilePath))
+			if (AliasedFilesLookup.ContainsKey(FilePath))
 			{
 				return;
 			}
