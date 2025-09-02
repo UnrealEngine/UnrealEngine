@@ -128,7 +128,7 @@ public:
 	virtual bool AllowTasksCompletion() const
 	{
 		return true;
-	}	
+	}
 #endif // WITH_EDITOR
 };
 
