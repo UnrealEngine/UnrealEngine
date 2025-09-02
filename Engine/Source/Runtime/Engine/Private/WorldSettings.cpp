@@ -1141,7 +1141,10 @@ void AWorldSettings::UpdateNumberOfBookmarks()
 		AdjustNumberOfBookmarks();
 
 #if WITH_EDITOR
-		OnNumberOfBoomarksChanged.Broadcast(this);
+		if (!HasAnyFlags(RF_NeedInitialization))
+		{
+			OnNumberOfBoomarksChanged.Broadcast(this);
+		}
 #endif
 	}
 }
@@ -1184,7 +1187,10 @@ void AWorldSettings::UpdateBookmarkClass()
 	{
 
 #if WITH_EDITOR
-		OnBookmarkClassChanged.Broadcast(this);
+		if (!HasAnyFlags(RF_NeedInitialization))
+		{
+			OnBookmarkClassChanged.Broadcast(this);
+		}
 #endif
 
 		// Explicitly done after OnBookmarkClassChanged, in case there's any upgrade work
