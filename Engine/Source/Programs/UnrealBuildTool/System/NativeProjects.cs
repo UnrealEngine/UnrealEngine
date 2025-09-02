@@ -45,6 +45,7 @@ namespace UnrealBuildTool
 				{
 					if (CachedTargetNameToProjectFile == null)
 					{
+						using var _ = Timeline.ScopeEvent("Find target files");
 						Dictionary<string, FileReference> TargetNameToProjectFile = new Dictionary<string, FileReference>();
 						foreach (FileReference ProjectFile in EnumerateProjectFiles(Logger))
 						{
