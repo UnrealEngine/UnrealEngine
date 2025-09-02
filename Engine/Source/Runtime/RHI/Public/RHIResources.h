@@ -1125,13 +1125,6 @@ public:
 // Buffers
 //
 
-// Whether to assert in cases where the layout is released before uniform buffers created with that layout
-#define VALIDATE_UNIFORM_BUFFER_LAYOUT_LIFETIME 0
-
-// Whether to assert when a uniform buffer is being deleted while still referenced by a mesh draw command
-// Enabling this requires -norhithread to work correctly since FRHIResource lifetime is managed by both the RT and RHIThread
-#define VALIDATE_UNIFORM_BUFFER_LIFETIME 0
-
 struct FRHIUniformBufferResource
 {
 	/** Byte offset to each resource in the uniform buffer memory. */
@@ -1247,26 +1240,6 @@ public:
 	, LayoutConstantBufferSize(InLayout->ConstantBufferSize)
 	{}
 
-	inline uint32 Release() const
-	{
-		const FRHIUniformBufferLayout* LocalLayout = Layout;
-
-#if VALIDATE_UNIFORM_BUFFER_LIFETIME
-		int32 LocalNumMeshCommandReferencesForDebugging = NumMeshCommandReferencesForDebugging;
-#endif
-
-		uint32 NewRefCount = FRHIResource::Release();
-
-		if (NewRefCount == 0)
-		{
-#if VALIDATE_UNIFORM_BUFFER_LIFETIME
-			check(LocalNumMeshCommandReferencesForDebugging == 0 || IsEngineExitRequested());
-#endif
-		}
-
-		return NewRefCount;
-	}
-
 	/** @return The number of bytes in the uniform buffer. */
 	uint32 GetSize() const
 	{
@@ -1275,10 +1248,6 @@ public:
 	}
 	const FRHIUniformBufferLayout& GetLayout() const { return *Layout; }
 	const FRHIUniformBufferLayout* GetLayoutPtr() const { return Layout; }
-
-#if VALIDATE_UNIFORM_BUFFER_LIFETIME
-	mutable std::atomic<int32> NumMeshCommandReferencesForDebugging = 0;
-#endif
 
 	const TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() const { return ResourceTable; }
 
