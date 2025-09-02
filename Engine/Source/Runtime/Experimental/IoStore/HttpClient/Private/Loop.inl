@@ -542,7 +542,7 @@ void FPeerGroup::RecvInternal(FTickState& State)
 
 	IsKeepAlive &= uint8(Activity->GetTransaction()->IsKeepAlive() == true);
 	LastUseMs = State.NowMs;
-	bWaiting |= Outcome.IsWaiting();
+	bWaiting |= (Outcome.IsWaiting() && Outcome.IsWaitData());
 
 	// If we've only a small amount left to receive we can start more work
 	if (IsKeepAlive & (Activity->Next == nullptr) & Send.IsEmpty())
