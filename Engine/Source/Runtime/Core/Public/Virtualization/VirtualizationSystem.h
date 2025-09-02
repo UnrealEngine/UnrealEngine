@@ -425,6 +425,11 @@ struct FVirtualizationResult
 	/** The length of time that the process took in seconds */
 	double TimeTaken = 0.0;
 
+	/** The total size of the packages that actually were virtualized before they were modified */
+	uint64 PreOperationSize = 0;
+	/** The total size of the packages that actually were virtualized after they have been modified */
+	uint64 PostOperationSize = 0;
+
 	/* Returns if the virtualization process succeeded or not */
 	bool WasSuccessful() const
 	{
