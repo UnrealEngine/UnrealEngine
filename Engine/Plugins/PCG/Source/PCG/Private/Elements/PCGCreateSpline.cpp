@@ -105,7 +105,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		const FPCGMetadataAttribute<FVector>* ArriveTangentAttribute = nullptr;
 		const FPCGMetadataAttribute<FVector>* LeaveTangentAttribute = nullptr;
 
-		if (Settings->bApplyCustomTangents)
+		if (Settings->bApplyCustomTangents && !Settings->bLinear)
 		{
 			const UPCGMetadata* PointMetadata = PointData->ConstMetadata();
 			check(PointMetadata);
