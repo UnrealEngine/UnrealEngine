@@ -1008,7 +1008,7 @@ CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSha
 
 
 /** Return true if Streaming is enabled for the given Object. */
-bool IsStreamingEnabled(const UCustomizableObject& Object);
+bool IsStreamingEnabled(const UCustomizableObject& Object, int32 State);
 
 
 template<typename Type>

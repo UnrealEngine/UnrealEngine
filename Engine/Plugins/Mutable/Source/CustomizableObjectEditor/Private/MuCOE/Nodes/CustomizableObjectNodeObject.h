@@ -39,6 +39,10 @@ struct FCustomizableObjectState
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	ETextureCompressionStrategy TextureCompressionStrategy = ETextureCompressionStrategy::None;
 
+	/** If this is enabled, Mesh streaming won't be used for this state, and all LODs will be generated when an instance is first updated. */
+	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	bool bDisableMeshStreaming = false;
+
 	/** If this is enabled, texture streaming won't be used for this state, and full images will be generated when an instance is first updated. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bDisableTextureStreaming = false;
