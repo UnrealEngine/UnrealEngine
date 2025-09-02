@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Common.ush"
+#include "Hash.ush"
 #include "Random.ush"
 #include "GammaCorrectionCommon.ush"
 #ifndef VT_DISABLE_VIEW_UNIFORM_BUFFER
@@ -21,6 +22,10 @@
 #define LIGHTMAP_VT_ENABLED 0
 #endif
 
+#ifndef VT_FEEDBACK_RESERVOIR_SAMPLE
+#define VT_FEEDBACK_RESERVOIR_SAMPLE 0
+#endif
+
 #ifndef VISUALIZE
 #define VISUALIZE 0
 #endif
@@ -28,30 +33,45 @@
 /** Struct used to store feedback information in. */
 struct FVirtualTextureFeedbackParams
 {
-	uint RequestId;		// The id of the VT texture sample this pixel will store a request for. Only used when we have more than one sample.
-	uint Request;		// The tile to request for this pixel.
+	uint Request;		// The stored feedback request for this pixel.
+	uint Count;			// Counts the number of calls to StoreVirtualTextureFeedback().
+	uint RequestIndex;	// The sample index for the feedback request that we will actually write.
+	uint Random;		// A random value in a sequence that we use when reservoir sampling the feedback request to write.
 	uint DebugCounts;	// The accumulated debug counts for this pixel from all samples. Stack count in top bits, pending mips in lower bits.
 };
 
 /** Initializes the FVirtualTextureFeedbackParams for the pixel shader. */
 void InitializeVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params)
 {
-#if (NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED) > 1
-	const uint NumVTSamplesInShader = NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED;
-	Params.RequestId = View.VirtualTextureFeedbackSampleOffset % NumVTSamplesInShader;
-#endif	
 	// Init request with "empty" value.
 	Params.Request = 0xFFFFFFFF;
+	Params.Count = 0;
+#if VT_DISABLE_VIEW_UNIFORM_BUFFER
+	Params.RequestIndex = 0;
+	Params.Random = 0;
+#else
+	// Init the request index based on the number of feedback requests that we expect to see.
+	Params.RequestIndex = View.VirtualTextureFeedbackSampleOffset % max(NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED, 1);
+	Params.Random = View.Random;
+#endif
 	// Init debug count with number of feedback samples in top 16 bits.
 	Params.DebugCounts = (NUM_VIRTUALTEXTURE_SAMPLES + LIGHTMAP_VT_ENABLED) << 16;
 }
 
 /** Store feedback info for a VT request in the passed in FVirtualTextureFeedbackParams. */
-void StoreVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params, uint RequestId, uint Request, uint PendingMips)
+void StoreVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params, uint Request, uint PendingMips)
 {
-#if (NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED) > 1
-	Params.Request = (RequestId == Params.RequestId) ? Request : Params.Request;
-#else
+#if VT_FEEDBACK_RESERVOIR_SAMPLE
+	// Store the feedback request from a single sample selected by reservoir sampling.
+	Params.Count++;
+	Params.Request = (float)Params.Random / (float)(~0u) <= 1.0f / (float)Params.Count ? Request : Params.Request;
+	Params.Random = PCGHash(Params.Random);
+#elif (NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED) > 1
+	// Only store the feedback request at the requested sample index.
+	Params.Request = Params.Count == Params.RequestIndex ? Request : Params.Request;
+	Params.Count++;
+#else 
+	// No more than one feedback request, so always store.
 	Params.Request = Request;	
 #endif
 	Params.DebugCounts += PendingMips;
@@ -433,7 +453,6 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV, 
 	MaterialFloat MipBias, float2 SvPositionXY,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -446,7 +465,7 @@ VTPageTableResult TextureLoadVirtualPageTable(
 #endif // PIXELSHADER
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
-		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	}
 	return Result;
 }
@@ -478,7 +497,6 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat MipBias, float2 SvPositionXY,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -491,7 +509,7 @@ VTPageTableResult TextureLoadVirtualPageTable(
 #endif // PIXELSHADER
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
-		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	}
 	return Result;
 }
@@ -523,7 +541,6 @@ VTPageTableResult TextureLoadVirtualPageTableGrad(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat2 dUVdx, MaterialFloat2 dUVdy, float2 SvPositionXY,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -533,7 +550,7 @@ VTPageTableResult TextureLoadVirtualPageTableGrad(
 		UV = UV * PageTableUniform.UVScale;
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
-		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	}
 	return Result;
 }
@@ -562,7 +579,6 @@ VTPageTableResult TextureLoadVirtualPageTableGrad(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat2 dUVdx, MaterialFloat2 dUVdy, float2 SvPositionXY,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -572,7 +588,7 @@ VTPageTableResult TextureLoadVirtualPageTableGrad(
 		UV = UV * PageTableUniform.UVScale;
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
-		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	}
 	return Result;
 }
@@ -601,7 +617,6 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat Level, 
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -611,7 +626,7 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup));
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
-		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	}
 	return Result;
 }
@@ -640,7 +655,6 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat Level,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -650,7 +664,7 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup));
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
-		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	}
 	return Result;
 }
@@ -677,7 +691,6 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptive(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat MipBias, float2 SvPositionXY,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -689,7 +702,7 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptive(
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	ApplyAdaptivePageTableUniform(PageTableIndirection, Result, PageTableUniform, UV, vLevel);
 	TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
-	StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+	StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	return Result;
 }
 
@@ -700,7 +713,6 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptiveGrad(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat2 dUVdx, MaterialFloat2 dUVdy, float2 SvPositionXY,
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -709,7 +721,7 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptiveGrad(
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	ApplyAdaptivePageTableUniform(PageTableIndirection, Result, PageTableUniform, UV, vLevel);
 	TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
-	StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+	StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	return Result;
 }
 
@@ -720,7 +732,6 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptiveLevel(
 	VTPageTableUniform PageTableUniform,
 	float2 UV, uint AddressU, uint AddressV,
 	MaterialFloat Level, 
-	uint SampleIndex,
 	in out FVirtualTextureFeedbackParams Feedback)
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
@@ -730,7 +741,7 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptiveLevel(
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	ApplyAdaptivePageTableUniform(PageTableIndirection, Result, PageTableUniform, UV, vLevel);
 	TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
-	StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
+	StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
 	return Result;
 }
 
