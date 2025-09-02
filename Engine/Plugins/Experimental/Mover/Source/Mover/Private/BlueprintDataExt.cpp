@@ -1,6 +1,4 @@
-
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 
 #include "BlueprintDataExt.h"
 #include "MoverLog.h"
