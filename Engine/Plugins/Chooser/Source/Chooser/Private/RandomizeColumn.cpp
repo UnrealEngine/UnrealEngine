@@ -8,7 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RandomizeColumn)
 
-bool FRandomizeContextProperty::GetValue(FChooserEvaluationContext& Context, const FChooserRandomizationContext*& OutResult) const
+bool FRandomizeContextProperty::GetValue(FChooserEvaluationContext& Context, FChooserRandomizationContext*& OutResult) const
 {
 	return Binding.GetValuePtr(Context,OutResult);
 }
@@ -18,12 +18,27 @@ FRandomizeColumn::FRandomizeColumn()
 	InputValue.InitializeAs(FRandomizeContextProperty::StaticStruct());
 }
 
+float GetRepeatProbabilityMultiplier(const TArray<float>& RepeatProbabilityMultipliers, const FRandomizationState* State, uint32 Index)
+{
+	if (State)
+	{
+		int32 RecentlySelectedIndex =  State->RecentlySelectedRows.Find(Index);
+		if (RecentlySelectedIndex != INDEX_NONE)
+		{
+			// RecentlySelectedRows array is a ring buffer.  Remap to where 0 means it was selected	most recently
+			RecentlySelectedIndex = (State->LastSelectedRow  - RecentlySelectedIndex + State->RecentlySelectedRows.Num())  % State->RecentlySelectedRows.Num();
+			return RepeatProbabilityMultipliers[RecentlySelectedIndex];
+		}
+	}
+	return 1.0;
+}
+
 void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
 {
 	int Count = IndexListIn.Num();
 	int Selection = 0;
 
-	const FChooserRandomizationContext* RandomizationContext = nullptr;
+	FChooserRandomizationContext* RandomizationContext = nullptr;
 	if (InputValue.IsValid())
 	{
 		InputValue.Get<FChooserParameterRandomizeBase>().GetValue(Context,RandomizationContext);
@@ -31,12 +46,15 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 	
 	if (Count > 1)
 	{
-		int LastSelectedIndex = -1;
+		FRandomizationState* State  = nullptr;
 		if (RandomizationContext)
 		{
-			if (const FRandomizationState* State = RandomizationContext->StateMap.Find(this))
+			State = &RandomizationContext->StateMap.FindOrAdd(this, FRandomizationState());
+
+			if (State->RecentlySelectedRows.Num() != RepeatProbabilityMultipliers.Num())
 			{
-				LastSelectedIndex = State->LastSelectedRow;
+				State->RecentlySelectedRows.Init(-1, RepeatProbabilityMultipliers.Num());
+				State->LastSelectedRow = 0;
 			}
 		}
 
@@ -66,11 +84,8 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 					{
 						RowWeight = RowValues[IndexData.Index];
 					}
-			
-					if (IndexData.Index == LastSelectedIndex)
-					{
-						RowWeight *= RepeatProbabilityMultiplier;
-					}
+
+					RowWeight = RowWeight * GetRepeatProbabilityMultiplier(RepeatProbabilityMultipliers, State, IndexData.Index);
 			
 					TotalWeight += RowWeight;
 					MinCount++;
@@ -83,7 +98,14 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 				IndexListOut.Push({LowestCostIndex, LowestCost});
 				return;
 			}
-				
+
+			float AddWeight = 0.0f;
+			if (TotalWeight < UE_SMALL_NUMBER)
+			{
+				// when total weight is 0, and there is more than one entry, fake uniform weights;
+				TotalWeight = 1.0f;
+				AddWeight = 1.0f / static_cast<float>(MinCount);
+			}
 
 			// pick a random float from 0-total weight
 			float RandomNumber = FMath::FRandRange(0.0f, TotalWeight);
@@ -101,11 +123,8 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 					{
 						RowWeight = RowValues[IndexData.Index];
 					}
-				
-					if (IndexData.Index == LastSelectedIndex)
-					{
-						RowWeight *= RepeatProbabilityMultiplier;
-					}
+
+					RowWeight = AddWeight + RowWeight * GetRepeatProbabilityMultiplier(RepeatProbabilityMultipliers, State, IndexData.Index);
 				
 					Weight += RowWeight;
 					if (Weight > RandomNumber)
@@ -126,13 +145,18 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 				{
 					RowWeight = RowValues[IndexData.Index];
 				}
-			
-				if (IndexData.Index == LastSelectedIndex)
-				{
-					RowWeight *= RepeatProbabilityMultiplier;
-				}
+
+				RowWeight = RowWeight * GetRepeatProbabilityMultiplier(RepeatProbabilityMultipliers, State, IndexData.Index);
 			
 				TotalWeight += RowWeight;
+			}
+
+			float AddWeight = 0.0f;
+			if (TotalWeight < UE_SMALL_NUMBER)
+			{
+				// when total weight is 0, and there is more than one entry, fake uniform weights;
+				TotalWeight = 1.0f;
+				AddWeight = 1.0f / static_cast<float>(IndexListIn.Num());
 			}
 
 			// pick a random float from 0-total weight
@@ -150,10 +174,7 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 					RowWeight = RowValues[IndexData.Index];
 				}
 			
-				if (IndexData.Index == LastSelectedIndex)
-				{
-					RowWeight *= RepeatProbabilityMultiplier;
-				}
+				RowWeight = AddWeight + RowWeight * GetRepeatProbabilityMultiplier(RepeatProbabilityMultipliers, State, IndexData.Index);
 			
 				Weight += RowWeight;
 				if (Weight > RandomNumber)
@@ -174,13 +195,18 @@ void FRandomizeColumn::SetOutputs(FChooserEvaluationContext& Context, int RowInd
 {
 	if (InputValue.IsValid() && RowValues.IsValidIndex((RowIndex)))
 	{
-		const FChooserRandomizationContext* ConstRandomizationContext = nullptr;
-		InputValue.Get<FChooserParameterRandomizeBase>().GetValue(Context,ConstRandomizationContext);
-		if(ConstRandomizationContext)
+		FChooserRandomizationContext* RandomizationContext = nullptr;
+		InputValue.Get<FChooserParameterRandomizeBase>().GetValue(Context,RandomizationContext);
+		if(RandomizationContext)
 		{
-			FChooserRandomizationContext* RandomizationContext = const_cast<FChooserRandomizationContext*>(ConstRandomizationContext);
-			FRandomizationState& State = RandomizationContext->StateMap.FindOrAdd(this, FRandomizationState());
-			State.LastSelectedRow = RowIndex;
+			if (FRandomizationState* State = RandomizationContext->StateMap.Find(this))
+			{
+				if (State->RecentlySelectedRows.Num() > 0)
+				{
+					State->LastSelectedRow = (State->LastSelectedRow + 1) % State->RecentlySelectedRows.Num();
+					State->RecentlySelectedRows[State->LastSelectedRow] = RowIndex;
+				}
+			}
 		}
 	}
 }
