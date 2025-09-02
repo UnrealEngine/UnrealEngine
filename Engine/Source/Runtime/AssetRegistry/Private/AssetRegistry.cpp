@@ -7463,7 +7463,7 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 		if (ExistingAssetData)
 		{
 #if WITH_EDITOR
-			if (AssetDataObjectPathsUpdatedOnLoad.Contains(BackgroundResult->GetSoftObjectPath()))
+			if (IsLoadedAndTrackedAsset(BackgroundResult->GetSoftObjectPath()))
 			{
 				// If the current AssetData came from a loaded asset, don't overwrite it with the new one from disk
 				// The loaded asset is more authoritative because it has run the postload steps.
@@ -8889,6 +8889,23 @@ void FAssetRegistryImpl::PushProcessLoadedAssetsBatch(Impl::FEventContext& Event
 	{
 		LoadedAssetsToProcess.EmplaceFront(Obj);
 	}
+}
+
+bool FAssetRegistryImpl::IsLoadedAndTrackedAsset(const FSoftObjectPath& InObjectPath) const
+{
+	// Must be in our "updated on load" set
+	if (!AssetDataObjectPathsUpdatedOnLoad.Contains(InObjectPath))
+	{
+		return false;
+	}
+
+	// Must also be loaded in memory
+	if (InObjectPath.ResolveObject() == nullptr)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 }
