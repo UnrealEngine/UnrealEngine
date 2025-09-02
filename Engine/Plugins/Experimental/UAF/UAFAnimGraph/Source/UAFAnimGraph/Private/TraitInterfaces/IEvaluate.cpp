@@ -98,7 +98,7 @@ namespace UE::UAF
 
 	FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr)
 	{
-		SCOPED_NAMED_EVENT(AnimNext_EvaluateGraph, FColor::Orange);
+		SCOPED_NAMED_EVENT(UAF_EvaluateGraph, FColor::Orange);
 		
 		FEvaluationProgram EvaluationProgram;
 
@@ -232,30 +232,34 @@ namespace UE::UAF
 
 		TRACE_ANIMNEXT_EVALUATIONPROGRAM(EvaluationProgram, GraphInstance);
 
-		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, GraphLODLevel);
-		bool bHasValidOutput = false;
-
-		if (!EvaluationProgram.IsEmpty())
 		{
-			EvaluationProgram.Execute(EvaluationVM);
+			SCOPED_NAMED_EVENT(UAF_EvaluatePose, FColor::Orange);
 
-			TUniquePtr<FKeyframeState> EvaluatedKeyframe;
-			if (EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
+			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, GraphLODLevel);
+			bool bHasValidOutput = false;
+
+			if (!EvaluationProgram.IsEmpty())
 			{
-				OutputPose.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
-				OutputPose.Curves.CopyFrom(EvaluatedKeyframe->Curves);
-				OutputPose.Attributes.CopyFrom(EvaluatedKeyframe->Attributes);
-				bHasValidOutput = true;
-			}
-		}
+				EvaluationProgram.Execute(EvaluationVM);
 
-		if (!bHasValidOutput)
-		{
-			// We need to output a valid pose, generate one
-			FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
-			OutputPose.LODPose.CopyFrom(ReferenceKeyframe.Pose);
-			OutputPose.Curves.CopyFrom(ReferenceKeyframe.Curves);
-			OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
+				TUniquePtr<FKeyframeState> EvaluatedKeyframe;
+				if (EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
+				{
+					OutputPose.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
+					OutputPose.Curves.CopyFrom(EvaluatedKeyframe->Curves);
+					OutputPose.Attributes.CopyFrom(EvaluatedKeyframe->Attributes);
+					bHasValidOutput = true;
+				}
+			}
+
+			if (!bHasValidOutput)
+			{
+				// We need to output a valid pose, generate one
+				FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
+				OutputPose.LODPose.CopyFrom(ReferenceKeyframe.Pose);
+				OutputPose.Curves.CopyFrom(ReferenceKeyframe.Curves);
+				OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
+			}
 		}
 	}
 }

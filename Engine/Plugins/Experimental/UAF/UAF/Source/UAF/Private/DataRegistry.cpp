@@ -75,7 +75,7 @@ FDataRegistry* FDataRegistry::Get()
 
 /*static*/ void FDataRegistry::HandlePostGarbageCollect()
 {
-	SCOPED_NAMED_EVENT(AnimNext_DataRegistry_PostGC, FColor::Blue);
+	SCOPED_NAMED_EVENT(UAF_DataRegistry_PostGC, FColor::Blue);
 
 	// Compact the registry on GC
 	if (GAnimationDataRegistry)
@@ -123,7 +123,7 @@ bool FDataRegistry::GCCleanupTicker(float DeltaTime)
 
 bool FDataRegistry::RunGCCleanup(double TimeBudget)
 {
-	SCOPED_NAMED_EVENT(AnimNext_DataRegistry_GCCleanup, FColor::Blue);
+	SCOPED_NAMED_EVENT(UAF_DataRegistry_GCCleanup, FColor::Blue);
 
 	if (TimeBudget <= 0.0)
 	{
