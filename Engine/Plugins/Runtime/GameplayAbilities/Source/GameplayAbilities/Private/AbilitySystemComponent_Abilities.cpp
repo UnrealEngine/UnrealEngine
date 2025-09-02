@@ -3559,7 +3559,7 @@ void UAbilitySystemComponent::CurrentMontageSetPlayRate(float InPlayRate)
 		else
 		{
 			UAnimSequenceBase* Animation = LocalAnimMontageInfo.AnimMontage->IsDynamicMontage() ? LocalAnimMontageInfo.AnimMontage->GetFirstAnimReference() : LocalAnimMontageInfo.AnimMontage.Get();
-			ServerCurrentMontageSetPlayRate(LocalAnimMontageInfo.AnimMontage, InPlayRate);
+			ServerCurrentMontageSetPlayRate(Animation, InPlayRate);
 		}
 	}
 }
