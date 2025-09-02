@@ -24,6 +24,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "FrameNumberDetailsCustomization.h"
+#include "SActionButton.h"
 #include "SAssetDropTarget.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Sequencer/EditModeAnimationUtil.h"
@@ -1435,14 +1436,10 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 		.HAlign(HAlign_Right)
 		.Padding(1.f)
 		[
-			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+			SNew(SActionButton)
 			.Text(LOCTEXT("BakeButton", "Bake..."))
 			.OnClicked(this, &SConstraintsEditionWidget::OnBakeClicked)
-			.IsEnabled_Lambda([this]()
-			{
-				return (ListItems.Num() > 0);
-			})
+			.IsEnabled_Lambda([this]() { return ListItems.Num() > 0; })
 			.ToolTipText(LOCTEXT("BakeConstraintButtonToolTip", "Bake selected constraints"))
 		];
 	};
