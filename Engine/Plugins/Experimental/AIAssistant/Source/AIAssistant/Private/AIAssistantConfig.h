@@ -34,7 +34,15 @@ struct FAIAssistantConfig : public FJsonSerializable
 	// Get the main URL as an escaped regex string.
 	FString GetMainUrlAsRegexString() const;
 
-	// Get the default configuration search directories:
+	// Get the default configuration search directories with the most specific overrides first.
+	//
+	// For example, when searching the engine configuration directory:
+	// * Engine/Restricted/NotForLicensees/Config/
+	// * Engine/Restricted/NoRedist/Config/
+	// * Engine/Restricted/LimitedAccess/Config/
+	// * Engine/Config/
+	//
+	// The base directories that are searched with overrides are:
 	// * Engine configuration directory: Engine/Config/
 	// * Engine directory: Engine/
 	// * Engine user directory (if installed): On Windows %LOCALAPPDATA%/UnrealEngine/Common/
