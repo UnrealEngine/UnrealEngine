@@ -1062,6 +1062,8 @@ public:
 	/** Returns the components's LandscapeHoleMaterial, or the Component's OverrideLandscapeHoleMaterial if set */
 	LANDSCAPE_API UMaterialInterface* GetLandscapeHoleMaterial() const;
 
+	FBox ComputeApproximateBounds();
+
 #if WITH_EDITOR
 	/**
 	 * Recalculate cached bounds using height values.  Returns true when the bounds were changed.
