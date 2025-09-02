@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Amazon.S3;
 using Cassandra;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
@@ -144,8 +145,11 @@ namespace Jupiter.FunctionalTests.Replication
 
 			await Parallel.ForEachAsync(blobs, async (it, token) =>
 			{
-				// Clean up persistent objects
-				await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+				// Cleanup persistent objects, if they exist
+				if (await BlobService.ExistsAsync(TestNamespace, it.Key, cancellationToken: token))
+				{
+					await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+				}
 			});
 			
 			// Verify empty state before starting replication
@@ -299,8 +303,11 @@ namespace Jupiter.FunctionalTests.Replication
 
 			await Parallel.ForEachAsync(blobs, async (it, token) =>
 			{
-				// Cleanup persistent objects
-				await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+				// Cleanup persistent objects, if they exist
+				if (await BlobService.ExistsAsync(TestNamespace, it.Key, cancellationToken: token))
+				{
+					await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+				}
 
 				// Seed regional bucket if necessary
 				if (BlobService.IsRegional())

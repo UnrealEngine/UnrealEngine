@@ -811,12 +811,6 @@ namespace Jupiter.Implementation
 
 		public async Task DeleteAsync(string path, CancellationToken cancellationToken)
 		{
-			// If the bucket does not exist, then there is nothing to delete
-			if (!await AmazonS3Util.DoesS3BucketExistV2Async(_amazonS3, _bucketName))
-			{
-				return;
-			}
-			
 			await _amazonS3.DeleteObjectAsync(_bucketName, path, cancellationToken);
 		}
 
