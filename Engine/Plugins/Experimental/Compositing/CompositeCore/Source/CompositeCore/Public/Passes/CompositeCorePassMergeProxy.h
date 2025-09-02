@@ -9,27 +9,33 @@
 
 #define UE_API COMPOSITECORE_API
 
+/**
+* Merge/blend operations, assuming inputs are alpha pre-multiplied.
+*/
 UENUM()
 enum class ECompositeCoreMergeOp : uint8
 {
-	None,
-	Over,
-	Add,
-	Subtract,
-	Multiply,
-	Divide,
-	Min,
-	Max,
-	Screen,
-	Overlay,
-	Darken,
-	Lighten,
-	ColorDodge,
-	ColorBurn,
-	HardLight,
-	SoftLight,
-	Difference,
-	Exclusion,
+	None UMETA(ToolTip = "Current layer A previous replaces previous layer B."),
+	Over UMETA(ToolTip = "Current layer A over previous layer B: A + B * (1-a)."),
+	Under UMETA(ToolTip = "Current layer A under previous layer B: A * (1-b) + B."),
+	Add UMETA(ToolTip = "Current layer A added to previous layer B: A + B."),
+	Subtract UMETA(ToolTip = "Previous layer B subtracted from current layer A: A - B."),
+	Multiply UMETA(ToolTip = "Current layer A multiplied by previous layer B: A * B."),
+	Divide UMETA(ToolTip = "Current layer A (safely) divided by previous layer B: A / B."),
+	Min UMETA(ToolTip = "Per-component minimum between current layer A and previous layer B."),
+	Max UMETA(ToolTip = "Per-component maximum between current layer A and previous layer B."),
+	In UMETA(ToolTip = "Current layer A masked by the previous layer B's alpha: A * b."),
+	Mask UMETA(ToolTip = "Current layer A's alpha masking the previous layer B: B * a."),
+	Screen UMETA(ToolTip = "Screen advanced blend mode."),
+	Overlay UMETA(ToolTip = "Overlay advanced blend mode."),
+	Darken UMETA(ToolTip = "Darken advanced blend mode."),
+	Lighten UMETA(ToolTip = "Lighten advanced blend mode."),
+	ColorDodge UMETA(ToolTip = "Color dodge advanced blend mode."),
+	ColorBurn UMETA(ToolTip = "Color burn advanced blend mode."),
+	HardLight UMETA(ToolTip = "Hard light advanced blend mode."),
+	SoftLight UMETA(ToolTip = "Soft light advanced blend mode."),
+	Difference UMETA(ToolTip = "Difference advanced blend mode."),
+	Exclusion UMETA(ToolTip = "Exclusion advanced blend mode."),
 };
 
 namespace UE
