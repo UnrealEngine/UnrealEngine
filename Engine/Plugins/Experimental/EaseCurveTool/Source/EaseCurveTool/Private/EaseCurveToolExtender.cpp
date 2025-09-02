@@ -24,6 +24,8 @@
 namespace UE::EaseCurveTool
 {
 
+bool FEaseCurveToolExtender::bFirstTimeSequencerCreated = false;
+
 FEaseCurveToolExtender& FEaseCurveToolExtender::Get()
 {
 	static FEaseCurveToolExtender Instance;
@@ -66,7 +68,6 @@ FEaseCurveToolExtender::FEaseCurveToolInstance* FEaseCurveToolExtender::FindOrAd
 	}
 
 	FEaseCurveToolInstance& NewToolInstance = ToolInstances.FindOrAdd(NewToolId);
-
 	NewToolInstance.ToolId = NewToolId;
 	NewToolInstance.Instance = MakeShared<FEaseCurveTool>(InSequencer);
 	NewToolInstance.WeakSequencer = InSequencer;
@@ -84,6 +85,20 @@ void FEaseCurveToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> InS
 	{
 		return;
 	}
+
+	// Since the ease curve tool instance doesn't get created until the sequence is created,
+	// we check and show the tool tab here after we know the instance exists. Otherwise we will
+	// crash on editor startup attempting to bind commands through the constructor.
+	if (!bFirstTimeSequencerCreated)
+	{
+		const UEaseCurveToolSettings* const ToolSettings = GetDefault<UEaseCurveToolSettings>();
+		if (ToolSettings && ToolSettings->IsToolVisible())
+		{
+			NewToolInstance->Instance->ShowHideToolTab(true);
+		}
+	}
+
+	bFirstTimeSequencerCreated = true;
 }
 
 void FEaseCurveToolExtender::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer, const FName InToolId)

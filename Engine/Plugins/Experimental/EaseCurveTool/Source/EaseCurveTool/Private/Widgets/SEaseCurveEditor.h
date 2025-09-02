@@ -31,8 +31,7 @@ class SEaseCurveEditor :
 {
 public:
 	SLATE_BEGIN_ARGS(SEaseCurveEditor)
-		: _DesiredSize(FVector2D(200.f))
-		, _DisplayRate(FFrameRate(30, 1))
+		: _DisplayRate(FFrameRate(30, 1))
 		, _ShowInputGridNumbers(true)
 		, _ShowOutputGridNumbers(true)
 		, _NormalAreaColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.05f))
@@ -48,7 +47,7 @@ public:
 		SLATE_ATTRIBUTE(TOptional<float>, DataMinInput)
 		SLATE_ATTRIBUTE(TOptional<float>, DataMaxInput)
 
-		SLATE_ATTRIBUTE(FVector2D, DesiredSize)
+		SLATE_ATTRIBUTE(TOptional<FVector2D>, DesiredSize)
 		SLATE_ATTRIBUTE(FFrameRate, DisplayRate)
 
 		SLATE_ARGUMENT(bool, ShowInputGridNumbers)
@@ -270,7 +269,7 @@ protected:
 	TAttribute<TOptional<float>> DataMinInput;
 	TAttribute<TOptional<float>> DataMaxInput;
 
-	TAttribute<FVector2D> DesiredSize;
+	TAttribute<TOptional<FVector2D>> DesiredSize;
 	TAttribute<FFrameRate> DisplayRate;
 
 	bool bShowInputGridNumbers = false;

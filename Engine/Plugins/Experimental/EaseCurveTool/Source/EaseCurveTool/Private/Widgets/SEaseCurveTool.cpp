@@ -37,12 +37,14 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
-			.Padding(0.f, 1.f, 0.f, 0.f)
+			.Padding(0.f, 2.f, 0.f, 0.f)
 			[
 				SNew(SEaseCurveLibraryComboBox, InTool)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
+			.Padding(0.f, 0.f, 0.f, 2.f)
+			.Expose(ToolWidgetSlot)
 			[
 				SNew(SVerticalBox)
 				.Visibility_Lambda([this]()
@@ -66,7 +68,8 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.HAlign(HAlign_Fill)
-				.Padding(0.f, 4.f, 0.f, 0.f)
+				.Padding(0.f, 3.f, 0.f, 0.f)
+				.Expose(GraphEditorSlot)
 				[
 					ConstructCurveEditorPanel()
 				]
@@ -95,6 +98,25 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 	CurvePresetWidget->SetSelectedItem(InArgs._InitialTangents);
 }
 
+FVector2D SEaseCurveTool::ComputeDesiredSize(const float InScaleMultiplier) const
+{
+	if (ToolWidgetSlot && GraphEditorSlot)
+	{
+		if (GetDefault<UEaseCurveToolSettings>()->IsToolVisible())
+		{
+			ToolWidgetSlot->SetFillHeight(1.f);
+			GraphEditorSlot->SetFillHeight(1.f);
+		}
+		else
+		{
+			ToolWidgetSlot->SetAutoHeight();
+			GraphEditorSlot->SetAutoHeight();
+		}
+	}
+
+	return SCompoundWidget::ComputeDesiredSize(InScaleMultiplier);
+}
+
 TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
 {
 	const TSharedPtr<FEaseCurveTool> EaseCurveTool = WeakTool.Pin();
@@ -109,6 +131,13 @@ TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
 			}));
 
 	return SNew(SBorder)
+		.BorderImage_Lambda([this]
+			{
+				const bool bIsFocusedOrHovered = CurveEaseEditorWidget.IsValid()
+					&& (CurveEaseEditorWidget->HasKeyboardFocus() || CurveEaseEditorWidget->IsHovered());
+				const FName BrushName = bIsFocusedOrHovered ? TEXT("Editor.Border.Hover") : TEXT("Editor.Border");
+				return FEaseCurveStyle::Get().GetBrush(BrushName);
+			})
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot()
@@ -180,9 +209,10 @@ EEaseCurveToolOperation SEaseCurveTool::GetToolOperation() const
 	return WeakTool.IsValid() ? WeakTool.Pin()->GetToolOperation() : EEaseCurveToolOperation::InOut;
 }
 
-FVector2D SEaseCurveTool::GetEditorSize() const
+TOptional<FVector2D> SEaseCurveTool::GetEditorSize() const
 {
-	return FVector2D(CurrentGraphSize);
+	return GetDefault<UEaseCurveToolSettings>()->IsToolVisible()
+		? TOptional<FVector2D>() : FVector2D(CurrentGraphSize);
 }
 
 bool SEaseCurveTool::CanEditCurve() const
