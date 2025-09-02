@@ -5,16 +5,24 @@
 #include "AudioMixerDevice.h"
 #include "AudioMixerTrace.h"
 #include "IAudioMixerRenderStep.h"
+#include "Logging/StructuredLog.h"
 #include "Tasks/Task.h"
+
+DEFINE_LOG_CATEGORY(LogAudioRenderScheduler);
 
 // If MixerDevice is null, don't check the thread. This is used in unit tests.
 #define AUDIO_RENDER_SCHEDULER_CHECK_THREAD() check(MixerDevice == nullptr || MixerDevice->IsAudioRenderingThread())
 
 namespace Audio
 {
-	FAudioRenderStepId FAudioRenderStepId::FromWaveInstancePlayOrder(uint32 PlayOrder)
+	FAudioRenderStepId FAudioRenderStepId::FromTransmitterID(const uint64 TransmitterID)
 	{
-		return uint64(PlayOrder);
+		return TransmitterID;
+	}
+
+	FAudioRenderStepId FAudioRenderStepId::FromAudioBusKey(const FAudioBusKey BusKey)
+	{
+		return (uint64(BusKey.InstanceId + 1) << 32) | BusKey.ObjectId;
 	}
 
 	FAudioRenderScheduler::FAudioRenderScheduler(FMixerDevice* InMixerDevice) :
@@ -79,6 +87,7 @@ namespace Audio
 		FStepEntry& Entry = Steps[Index];
 		if (ensureMsgf(Entry.StepInterface == nullptr, TEXT("Duplicate render step added to audio render scheduler")))
 		{
+			UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Adding render step '{Name}' with id {Id}", Step->GetRenderStepName(), Id.GetRawValue());
 			Entry.StepInterface = Step;
 			Entry.ReferenceCount++;
 			bDirty = true;
@@ -94,6 +103,7 @@ namespace Audio
 		FStepEntry& Entry = Steps[Index];
 		if (ensureMsgf(Entry.StepInterface != nullptr, TEXT("Unknown render step removed from audio render scheduler")))
 		{
+			UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Removing render step '{Name}' with id {Id}", Entry.StepInterface->GetRenderStepName(), Id.GetRawValue());
 			Entry.StepInterface = nullptr;
 			RemoveReference(Index);
 			bDirty = true;
@@ -226,6 +236,23 @@ namespace Audio
 							PrerequisiteHandles.Add(Steps[PrerequisiteIndex].TaskHandle);
 						}
 
+						if (Entry.bCheckBrokenLinks)
+						{
+							// If this step was one end of a broken link, we prevent it from running concurrently with the other
+							//  end of the link.
+							for (const TPair<FInternalIndex, FInternalIndex>& BrokenLink : BrokenLinks)
+							{
+								if (BrokenLink.Get<0>() == ActiveSteps[ActiveStepIndex] && Steps[BrokenLink.Get<1>()].bLaunched)
+								{
+									PrerequisiteHandles.Add(Steps[BrokenLink.Get<1>()].TaskHandle);
+								}
+								if (BrokenLink.Get<1>() == ActiveSteps[ActiveStepIndex] && Steps[BrokenLink.Get<0>()].bLaunched)
+								{
+									PrerequisiteHandles.Add(Steps[BrokenLink.Get<0>()].TaskHandle);
+								}
+							}
+						}
+
 						auto TaskLambda = [&Entry]()
 							{
 								if (Entry.StepInterface != nullptr)
@@ -266,11 +293,13 @@ namespace Audio
 			Steps[Link.Get<1>()].Prerequisites.Add(Link.Get<0>());
 		}
 
-		// Reset the launched state for all steps
+		// Reset the transient state for all steps
 		for (int i = 0; i < Steps.Num(); ++i)
 		{
-			Steps[i].TaskHandle = {};
-			Steps[i].bLaunched = false;
+			FStepEntry& Entry = Steps[i];
+			Entry.TaskHandle = {};
+			Entry.bLaunched = false;
+			Entry.bCheckBrokenLinks = false;
 		}
 
 		// Remember the ordering of steps for next block
@@ -308,7 +337,8 @@ namespace Audio
 			if (VisitedIndices.Contains(PrerequisiteStep))
 			{
 				// The link between CurrentStep and PrerequisiteStep is part of a cycle, so we'll break it.
-				Entry.Prerequisites.RemoveSingleSwap(PrerequisiteStep);
+				UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Breaking cycle between step {Id1} and step {Id2}", Steps[CurrentStep].StepId.GetRawValue(), Steps[PrerequisiteStep].StepId.GetRawValue());
+				BreakLink(PrerequisiteStep, CurrentStep);
 				BrokenLinks.Add(TPair<FInternalIndex, FInternalIndex>{PrerequisiteStep, CurrentStep});
 				return;
 			}
@@ -329,15 +359,22 @@ namespace Audio
 			if (!bDirty || (Steps[Link.Get<1>()].Prerequisites.Contains(Link.Get<0>()) && FindIndirectLink(Link.Get<1>(), Link.Get<0>())))
 			{
 				// This link is still part of a cycle; break it again and leave it in BrokenLinks
-				Steps[Link.Get<1>()].Prerequisites.RemoveSingleSwap(Link.Get<0>());
+				BreakLink(Link.Get<0>(), Link.Get<1>());
 				++LinkIndex;
 			}
 			else
 			{
-				// This link is no longer part of a cycle; remove it and move on.
+				// This link is no longer part of a cycle; remove it and continue.
 				BrokenLinks.RemoveAt(LinkIndex);
 			}
 		}
+	}
+
+	void FAudioRenderScheduler::BreakLink(FInternalIndex FirstStep, FInternalIndex SecondStep)
+	{
+		Steps[SecondStep].Prerequisites.RemoveSingleSwap(FirstStep);
+		Steps[FirstStep].bCheckBrokenLinks = true;
+		Steps[SecondStep].bCheckBrokenLinks = true;
 	}
 
 	bool FAudioRenderScheduler::FindIndirectLink(FInternalIndex FirstStep, FInternalIndex SecondStep)

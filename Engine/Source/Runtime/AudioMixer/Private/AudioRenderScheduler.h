@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "AudioBusSubsystem.h"
 #include "Containers/Map.h"
 #include "Tasks/Task.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogAudioRenderScheduler, Display, All);
 
 namespace Audio
 {
@@ -21,7 +24,8 @@ namespace Audio
 		{
 		}
 
-		static FAudioRenderStepId FromWaveInstancePlayOrder(uint32 PlayOrder);
+		static FAudioRenderStepId FromTransmitterID(const uint64 TransmitterID);
+		static FAudioRenderStepId FromAudioBusKey(const FAudioBusKey BusKey);
 
 		uint64 GetRawValue() const
 		{
@@ -101,6 +105,7 @@ namespace Audio
 
 		void BreakCycle(const int FirstPendingStepIndex);
 		void CheckBrokenLinks();
+		void BreakLink(FInternalIndex FirstStep, FInternalIndex SecondStep);
 
 		// Helpers to verify that a link is still part of a cycle
 		bool FindIndirectLink(const FInternalIndex FirstStep, const FInternalIndex SecondStep);
@@ -113,6 +118,7 @@ namespace Audio
 			TArray<FInternalIndex, TInlineAllocator<4>> Prerequisites;
 			int32 ReferenceCount = 0;
 			bool bLaunched = false;
+			bool bCheckBrokenLinks = false;
 			UE::Tasks::FTask TaskHandle;
 
 			// Unused step entries are added to a free list.

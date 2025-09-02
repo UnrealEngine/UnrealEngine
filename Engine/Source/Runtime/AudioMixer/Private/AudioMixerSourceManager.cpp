@@ -4,8 +4,10 @@
 
 #include "Audio/AudioTimingLog.h"
 #include "AudioDefines.h"
-#include "AudioMixerSourceBuffer.h"
+#include "AudioMixer.h"
+#include "AudioMixerCVars.h"
 #include "AudioMixerDevice.h"
+#include "AudioMixerSourceBuffer.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioMixerSubmix.h"
 #include "AudioMixerTrace.h"
@@ -13,7 +15,6 @@
 #include "AudioThread.h"
 #include "DSP/FloatArrayMath.h"
 #include "IAudioExtensionPlugin.h"
-#include "AudioMixer.h"
 #include "Sound/SoundModulationDestination.h"
 #include "SoundFieldRendering.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -192,13 +193,7 @@ FAutoConsoleVariableRef CVarAudioMixerPerSourceResampling(
 	TEXT("0: Disabled, 1: Enabled"),
 	ECVF_Default);
 
-static int32 UseRenderSchedulerCVar = 0;
-FAutoConsoleVariableRef CVarUseAudioRenderScheduler(
-	TEXT("au.UseRenderScheduler"),
-	UseRenderSchedulerCVar,
-	TEXT("Use audio rendering scheduler to handle render dependencies.\n")
-	TEXT("0: Disabled, 1: Enabled"),
-	ECVF_Default);
+
 
 #define ENVELOPE_TAIL_THRESHOLD (1.58489e-5f) // -96 dB
 
@@ -850,7 +845,7 @@ namespace Audio
 			if (AudioBusPtr.IsValid())
 			{
 				// If this audio bus was automatically created via source bus playback, this this audio bus can be removed
-				if (AudioBusPtr->RemoveInstanceId(SourceId))
+				if (AudioBusPtr->RemoveInstanceId(SourceId, SourceInfo.MixerSourceBuffer->GetInstanceID()))
 				{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 					TraceAudioBusStopMessage(MixerDevice->DeviceID, SourceInfo.AudioBusId);
@@ -893,6 +888,10 @@ namespace Audio
 		// Free the mixer source buffer data
 		if (SourceInfo.MixerSourceBuffer.IsValid())
 		{
+			if (AudioMixerCVars::UseRenderScheduler)
+			{
+				RemoveBusPatchDependencies(SourceInfo.MixerSourceBuffer->GetInstanceID());
+			}
 			PendingSourceBuffers.Add(SourceInfo.MixerSourceBuffer);
 			SourceInfo.MixerSourceBuffer = nullptr;
 		}
@@ -1310,26 +1309,18 @@ namespace Audio
 						SourceInfo.SourceBusDurationFrames = InitParams.SourceBusDuration * MixerDevice->GetSampleRate();
 					}
 
-					// Register this bus as an instance
-					TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(SourceInfo.AudioBusId);
-					if (AudioBusPtr.IsValid())
-					{
-						// If this bus is already registered, add this as a source id
-						AudioBusPtr->AddInstanceId(SourceId, InitParams.NumInputChannels);
-					}
-					else
-					{
-						// If the bus is not registered, make a new entry. This will default to an automatic audio bus until explicitly made manual later.
-						TSharedPtr<FMixerAudioBus> NewAudioBus = TSharedPtr<FMixerAudioBus>(new FMixerAudioBus(this, true, InitParams.AudioBusChannels));
-						NewAudioBus->AddInstanceId(SourceId, InitParams.NumInputChannels);
+					// If the bus is not registered, make a new entry. This will default to an automatic audio bus until explicitly made manual later.
+					bool bAlreadyExisted = false;
+					TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(SourceInfo.AudioBusId, InitParams.NumInputChannels, true, &bAlreadyExisted);
+					AudioBusPtr->AddInstanceId(SourceId, SourceInfo.MixerSourceBuffer->GetInstanceID(), InitParams.NumInputChannels);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-						NewAudioBus->BusName = InitParams.AudioBusName;
+					if (!bAlreadyExisted)
+					{
+						AudioBusPtr->BusName = InitParams.AudioBusName;
 						TraceAudioBusStartMessage(MixerDevice->DeviceID, InitParams.AudioBusId, InitParams.AudioBusName, InitParams.AudioBusChannels);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
-						AudioBuses.Add(InitParams.AudioBusId, NewAudioBus);
 					}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 				}
 
 			}
@@ -1343,32 +1334,23 @@ namespace Audio
 					// New struct to map which source (SourceId) is sending to the bus
 					FAudioBusSend NewAudioBusSend;
 					NewAudioBusSend.SourceId = SourceId;
+					NewAudioBusSend.TransmitterID = SourceInfo.MixerSourceBuffer->GetInstanceID();
 					NewAudioBusSend.SendLevel = AudioBusSend.SendLevel;
 
-					// Get existing BusId and add the send, or create new bus registration
-					TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(AudioBusSend.AudioBusId);
-					if (AudioBusPtr.IsValid())
-					{
-						AudioBusPtr->AddSend((EBusSendType)BusSendType, NewAudioBusSend);
-					}
-					else
-					{
-						// If the bus is not registered, make a new entry. This will default to an automatic audio bus until explicitly made manual later.
-						TSharedPtr<FMixerAudioBus> NewAudioBus(new FMixerAudioBus(this, true, AudioBusSend.BusChannels));
-
-						// Add a send to it. This will not have a bus instance id (i.e. won't output audio), but 
-						// we register the send anyway in the event that this bus does play, we'll know to send this
-						// source's audio to it.
-						NewAudioBus->AddSend((EBusSendType)BusSendType, NewAudioBusSend);
-
+					// Get existing BusId and add the send, or create new bus registration. A newly created bus won't output audio, but 
+					// we register the send anyway in the event that this bus does play, we'll know to send this
+					// source's audio to it.
+					bool bAlreadyExisted = false;
+					TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(AudioBusSend.AudioBusId, AudioBusSend.BusChannels, true, &bAlreadyExisted);
+					AudioBusPtr->AddSend((EBusSendType)BusSendType, NewAudioBusSend);
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-						NewAudioBus->BusName = AudioBusSend.AudioBusName;
+					if (!bAlreadyExisted)
+					{
+						AudioBusPtr->BusName = AudioBusSend.AudioBusName;
 						TraceAudioBusStartMessage(MixerDevice->DeviceID, AudioBusSend.AudioBusId, AudioBusSend.AudioBusName, AudioBusSend.BusChannels);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
-						AudioBuses.Add(AudioBusSend.AudioBusId, NewAudioBus);
 					}
-
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+					
 					// Store on this source, which buses its sending its audio to
 					SourceInfo.AudioBusSends[BusSendType].Add(AudioBusSend.AudioBusId);
 				}
@@ -1426,10 +1408,9 @@ namespace Audio
 
 			SourceSubmixOutputBuffer.Reset(SourceSubmixOutputResetSettings);
 
-			const bool bIsBus = InitParams.AudioBusId != INDEX_NONE;
-			if (UseRenderSchedulerCVar && !bIsBus)
+			if (AudioMixerCVars::UseRenderScheduler)
 			{
-				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(InitParams.PlayOrder), &SourceInfo);
+				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromTransmitterID(SourceInfo.MixerSourceBuffer->GetInstanceID()), &SourceInfo);
 			}
 
 #if AUDIO_MIXER_ENABLE_DEBUG_MODE
@@ -1469,10 +1450,11 @@ namespace Audio
 		{
 			AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
-			const bool bIsBus = SourceInfos[SourceId].AudioBusId != INDEX_NONE;
-			if (UseRenderSchedulerCVar && !bIsBus)
+			if (AudioMixerCVars::UseRenderScheduler)
 			{
-				MixerDevice->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfos[SourceId].PlayOrder));
+				FSourceInfo& SourceInfo = SourceInfos[SourceId];
+				check(SourceInfo.MixerSourceBuffer.IsValid());
+				MixerDevice->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromTransmitterID(SourceInfo.MixerSourceBuffer->GetInstanceID()));
 			}
 
 			ReleaseSource(SourceId);
@@ -1500,8 +1482,9 @@ namespace Audio
 		AudioMixerThreadCommand([this, InAudioBusKey, InNumChannels, bInIsAutomatic, InAudioBusName]()
 		{
 			// If this audio bus id already exists, set it to not be automatic and return it
-			TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(InAudioBusKey);
-			if (AudioBusPtr.IsValid())
+			bool bAlreadyExisted = false;
+			TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(InAudioBusKey, InNumChannels, bInIsAutomatic, &bAlreadyExisted);
+			if (bAlreadyExisted)
 			{
 				// If this audio bus already existed, make sure the num channels lines up
 				ensure(AudioBusPtr->GetNumChannels() == InNumChannels);
@@ -1509,12 +1492,9 @@ namespace Audio
 			}
 			else
 			{
-				// If the bus is not registered, make a new entry.
-				TSharedPtr<FMixerAudioBus> NewBusData(new FMixerAudioBus(this, bInIsAutomatic, InNumChannels));
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-				NewBusData->BusName = InAudioBusName;
+				AudioBusPtr->BusName = InAudioBusName;
 #endif
-				AudioBuses.Add(InAudioBusKey, NewBusData);
 			}
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("StartAudioBus()"));
 	}
@@ -2175,38 +2155,28 @@ namespace Audio
 
 		AudioMixerThreadCommand([this, SourceId, InAudioBusSendType, AudioBusId, BusSendLevel, InBusName]()
 		{
+			FSourceInfo& SourceInfo = SourceInfos[SourceId];
+
 			// Create mapping of source id to bus send level
 			FAudioBusSend BusSend;
 			BusSend.SourceId = SourceId;
+			BusSend.TransmitterID = SourceInfo.MixerSourceBuffer->GetInstanceID();
 			BusSend.SendLevel = BusSendLevel;
 
-			FSourceInfo& SourceInfo = SourceInfos[SourceId];
-
-			// Retrieve the bus we want to send audio to
-			TSharedPtr<FMixerAudioBus>* AudioBusPtr = AudioBuses.Find(AudioBusId);
-
-			// If we already have a bus, we update the amount of audio we want to send to it
-			if (AudioBusPtr)
-			{
-				(*AudioBusPtr)->AddSend(InAudioBusSendType, BusSend);
-			}
-			else
-			{
-				// If the bus is not registered, make a new entry on the send
-				TSharedPtr<FMixerAudioBus> NewBusData(new FMixerAudioBus(this, true, SourceInfo.NumInputChannels));
-
-				// Add a send to it. This will not have a bus instance id (i.e. won't output audio), but 
-				// we register the send anyway in the event that this bus does play, we'll know to send this
-				// source's audio to it.
-				NewBusData->AddSend(InAudioBusSendType, BusSend);
+			// Retrieve the bus we want to send audio to. A newly created bus won't output audio, but 
+			// we register the send anyway in the event that this bus does play, we'll know to send this
+			// source's audio to it.
+			bool bAlreadyExisted = false;
+			TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(AudioBusId, SourceInfo.NumInputChannels, true, &bAlreadyExisted);
+			AudioBusPtr->AddSend(InAudioBusSendType, BusSend);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-				NewBusData->BusName = InBusName;
+			if (!bAlreadyExisted)
+			{
+				AudioBusPtr->BusName = InBusName;
 				TraceAudioBusStartMessage(MixerDevice->DeviceID, AudioBusId, InBusName, SourceInfo.NumInputChannels);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
-				AudioBuses.Add(AudioBusId, NewBusData);
 			}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// Check to see if we need to create new bus data. If we are not playing a bus with this id, then we
 			// need to create a slot for it such that when a bus does play, it'll start rendering audio from this source
@@ -2732,27 +2702,41 @@ namespace Audio
 			int32 NumChannels = PendingAudioBusConnection->NumChannels;
 			bool bIsAutomatic = PendingAudioBusConnection->bIsAutomatic;
 
-			// If this audio bus id already exists, set it to not be automatic and return it
-			TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(AudioBusKey);
-			if (AudioBusPtr.IsValid())
+			bool bAlreadyExisted = false;
+			TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(AudioBusKey, NumChannels, bIsAutomatic, &bAlreadyExisted);
+			if (bAlreadyExisted)
 			{
 				// If this audio bus already existed, make sure the num channels lines up
 				ensure(AudioBusPtr->GetNumChannels() == NumChannels);
 				AudioBusPtr->SetAutomatic(bIsAutomatic);
 			}
-			else
-			{
-				// If the bus is not registered, make a new entry.
-				AudioBusPtr = TSharedPtr<FMixerAudioBus>(new FMixerAudioBus(this, bIsAutomatic, NumChannels));
-				AudioBuses.Add(AudioBusKey, AudioBusPtr);
-			}
 
 			switch (PendingAudioBusConnection->PatchVariant.GetIndex())
 			{
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchInput>():
+				if (AudioMixerCVars::UseRenderScheduler)
+				{
+					const uint64 InstanceID = PendingAudioBusConnection->InstanceID;
+					if (InstanceID != INDEX_NONE)
+					{
+						FAudioRenderStepId FirstStep = FAudioRenderStepId::FromTransmitterID(InstanceID);
+						FAudioRenderStepId SecondStep = FAudioRenderStepId::FromAudioBusKey(AudioBusKey);
+						AddBusPatchDependency(InstanceID, FirstStep, SecondStep);
+					}
+				}
 				AudioBusPtr->AddNewPatchInput(PendingAudioBusConnection->PatchVariant.Get<FPatchInput>());
 				break;
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchOutputStrongPtr>():
+				if (AudioMixerCVars::UseRenderScheduler)
+				{
+					const uint64 InstanceID = PendingAudioBusConnection->InstanceID;
+					if (InstanceID != INDEX_NONE)
+					{
+						FAudioRenderStepId FirstStep = FAudioRenderStepId::FromAudioBusKey(AudioBusKey);
+						FAudioRenderStepId SecondStep = FAudioRenderStepId::FromTransmitterID(InstanceID);
+						AddBusPatchDependency(InstanceID, FirstStep, SecondStep);
+					}
+				}
 				AudioBusPtr->AddNewPatchOutput(PendingAudioBusConnection->PatchVariant.Get<FPatchOutputStrongPtr>());
 				break;
 			}
@@ -2819,6 +2803,31 @@ namespace Audio
 				}
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
+		}
+	}
+
+	void FMixerSourceManager::AddBusPatchDependency(const uint64 InstanceID, const FAudioRenderStepId FirstStep, const FAudioRenderStepId SecondStep)
+	{
+		check(AudioMixerCVars::UseRenderScheduler);
+		if (FirstStep.IsValid() && SecondStep.IsValid())
+		{
+			GetRenderScheduler().AddDependency(FirstStep, SecondStep);
+			BusPatchDependencies.Add(InstanceID, { FirstStep, SecondStep });
+		}
+	}
+
+	void FMixerSourceManager::RemoveBusPatchDependencies(const uint64 InstanceID)
+	{
+		check(AudioMixerCVars::UseRenderScheduler);
+		TArray<TPair<FAudioRenderStepId, FAudioRenderStepId>> Dependencies;
+		BusPatchDependencies.MultiFind(InstanceID, Dependencies, false);
+		if (!Dependencies.IsEmpty())
+		{
+			for (TPair<FAudioRenderStepId, FAudioRenderStepId>& Dependency : Dependencies)
+			{
+				GetRenderScheduler().RemoveDependency(Dependency.Get<0>(), Dependency.Get<1>());
+			}
+			BusPatchDependencies.Remove(InstanceID);
 		}
 	}
 
@@ -3509,7 +3518,8 @@ namespace Audio
 
 	void FMixerSourceManager::Get2DChannelMap(const int32 SourceId, int32 InNumOutputChannels, Audio::FAlignedFloatBuffer& OutChannelMap)
 	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
+		// This check had to be disabled for now. It is safe to call this both directly from the render thread and also from render tasks.
+		// AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		const FSourceInfo& SourceInfo = SourceInfos[SourceId];
 		MixerDevice->Get2DChannelMap(SourceInfo.bIsVorbis, SourceInfo.NumInputChannels, InNumOutputChannels, SourceInfo.bIsCenterChannelOnly, OutChannelMap);
@@ -3763,8 +3773,10 @@ namespace Audio
 		// Update pending tasks and release them if they're finished
 		UpdatePendingReleaseData();
 
-		if (UseRenderSchedulerCVar)
+		if (AudioMixerCVars::UseRenderScheduler)
 		{
+			ConnectBusPatches();
+
 			RenderThreadPhase = ESourceManagerRenderThreadPhase::RunScheduledRenderSteps;
 			MixerDevice->GetRenderScheduler().RenderBlock(DisableParallelSourceProcessingCvar != 0);
 		}
@@ -3772,16 +3784,16 @@ namespace Audio
 		{
 			// First generate non-bus audio (bGenerateBuses = false)
 			GenerateSourceAudio(false);
+
+			// Now mix in the non-bus audio into the buses
+			ComputeBuses();
+
+			// Now generate bus audio (bGenerateBuses = true)
+			GenerateSourceAudio(true);
+
+			// Update the buses now
+			UpdateBuses();
 		}
-
-		// Now mix in the non-bus audio into the buses
-		ComputeBuses();
-
-		// Now generate bus audio (bGenerateBuses = true)
-		GenerateSourceAudio(true);
-
-		// Update the buses now
-		UpdateBuses();
 
 		// Let the plugin know we finished processing all sources
 		if (bUsingSpatializationPlugin)
@@ -4164,6 +4176,22 @@ namespace Audio
 	void FMixerSourceManager::LogCallstacks()
 	{
 		LogCallstack(AudioRenderThreadId);
+	}
+
+	TSharedRef<FMixerAudioBus> FMixerSourceManager::FindOrAddAudioBus(const FAudioBusKey BusKey, const int32 InNumChannels, const bool bIsAutomatic, bool* bOutAlreadyExisted)
+	{
+		TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(BusKey);
+		if (bOutAlreadyExisted != nullptr)
+		{
+			*bOutAlreadyExisted = AudioBusPtr.IsValid();
+		}
+		if (!AudioBusPtr.IsValid())
+		{
+			AudioBusPtr = MakeShared<FMixerAudioBus>(this, bIsAutomatic, InNumChannels, BusKey);
+			AudioBuses.Add(BusKey, AudioBusPtr);
+		}
+
+		return AudioBusPtr.ToSharedRef();
 	}
 
 	void FMixerSourceManager::LogCallstack(uint32 InThreadId)

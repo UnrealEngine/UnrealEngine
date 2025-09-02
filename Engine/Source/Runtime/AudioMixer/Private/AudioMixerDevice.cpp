@@ -378,6 +378,10 @@ namespace Audio
 		{
 			delete AudioMixerPlatform;
 		}
+
+		// The rendering thread has been stopped now, so it is safe to run any cleanup code that
+		//  would normally be run only on the rendering thread.
+		ResetAudioRenderingThreadId();
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
