@@ -21,12 +21,7 @@
 // Ensure that SSS albedo comes through in the material
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 
-// This define happens when we compile material with BlendableGBuffer (legacy) and no substrate nodes are used in a materials.
-// As oftoday, we are then going to compile the material with Substrate disabled. But the payload is still a Substrate payload!
-// So to quickly and simply convert from LEgacy material into a Substrate payload, We create a slab from SubstrateConvertLegacyMaterialStatic
-// that is then exported to a path tracer material using the recular code path. Only sampling from a Single BSDF instead of the substrate tree of BSDFs.
-#define SUBSTRATE_CONVERT_FROM_LEGACY (SUBSTRATE_ENABLED && !TEMPLATE_USES_SUBSTRATE)
-#if SUBSTRATE_CONVERT_FROM_LEGACY
+#if (SUBSTRATE_ENABLED && !TEMPLATE_USES_SUBSTRATE) // == TEMPLATE_USES_LEGACYGBUFFERDATA from MaterialTemplate, needs to happen here before other #include in this file.
 #define SUBSTRATE_INLINE_SHADING 1
 #endif
 
@@ -49,11 +44,15 @@
 #include "/Engine/Private/PathTracing/PathTracingCommon.ush"
 #include "/Engine/Private/PathTracing/Material/PathTracingFresnel.ush"
 
-#if SUBSTRATE_CONVERT_FROM_LEGACY
+// This define happens when we compile material with BlendableGBuffer (legacy) data and no substrate nodes are used or hidden conversion happening.
+// As of today, we are then going to compile the material with Substrate disabled. But the payload is still a Substrate payload!
+// So to quickly and simply convert from LEgacy material into a Substrate payload, We create a slab from SubstrateConvertLegacyMaterialStatic
+// that is then exported to a path tracer material using the recular code path. Only sampling from a Single BSDF instead of the substrate tree of BSDFs.
+#if TEMPLATE_USES_LEGACYGBUFFERDATA
 #include "/Engine/Private/Substrate/SubstrateLegacyConversion.ush"
 #endif
 
-#if (SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE) || SUBSTRATE_CONVERT_FROM_LEGACY
+#if (SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE) || TEMPLATE_USES_LEGACYGBUFFERDATA
 #define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
 #include "/Engine/Private/Substrate/SubstrateExport.ush"
 #include "/Engine/Private/PathTracing/Material/PathTracingSubstrateCommon.ush"
@@ -272,7 +271,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	const float3 Transparency = 0;
 #endif
 
-#elif SUBSTRATE_CONVERT_FROM_LEGACY
+#elif TEMPLATE_USES_LEGACYGBUFFERDATA
 
 #if SUBSTRATE_BLENDING_COLOREDTRANSMITTANCEONLY
 	const uint BSDFCount = 0;
@@ -307,7 +306,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 	FPathTracingPayload Payload = (FPathTracingPayload)0;
 
-#if !(SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE) || SUBSTRATE_CONVERT_FROM_LEGACY
+#if !(SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE) || TEMPLATE_USES_LEGACYGBUFFERDATA
 	/**
 	 * Set common material attributes for both full and simplified materials
 	 **/
@@ -358,7 +357,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #error Unknown material blending mode
 #endif
 
-#endif //  !(SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE) || SUBSTRATE_CONVERT_FROM_LEGACY
+#endif //  !(SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE) || TEMPLATE_USES_LEGACYGBUFFERDATA
 
 	// fetch primitive flags only once
 	// TODO: would be nice to keep this inside MaterialParameters as it is also needed there as well
@@ -397,7 +396,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.WorldSmoothNormal = AdjustShadingNormal(Payload.WorldSmoothNormal, Payload.WorldGeoNormal, WorldRayDirection());
 #endif
 
-#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE  || SUBSTRATE_CONVERT_FROM_LEGACY
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE  || TEMPLATE_USES_LEGACYGBUFFERDATA
 	// unless proven otherwise, we are a basic unlit material
 	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
 
@@ -414,7 +413,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 #else // SUBSTRATE_OPTIMIZED_UNLIT
 
-#if !SUBSTRATE_CONVERT_FROM_LEGACY // In this case we must keep BSDFOpacity and TransparencyColor evaluated above.
+#if !TEMPLATE_USES_LEGACYGBUFFERDATA // In this case we must keep BSDFOpacity and TransparencyColor evaluated above.
 	Payload.BSDFOpacity = 1;
 #if !SUBSTRATE_OPAQUE_MATERIAL
 	Payload.TransparencyColor = Transparency;
@@ -422,7 +421,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif
 
 
-#if SUBSTRATE_CONVERT_FROM_LEGACY
+#if TEMPLATE_USES_LEGACYGBUFFERDATA
 
 	Payload.ShadingModelID = GetMaterialShadingModel(PixelMaterialInputs);
 
@@ -597,16 +596,16 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		1,//dummy uint ClearCoatBottomNormal_SharedLocalBasisIndex,
 		SharedLocalBasisTypes);
 
-#endif // SUBSTRATE_CONVERT_FROM_LEGACY
+#endif // TEMPLATE_USES_LEGACYGBUFFERDATA
 
 
 
 
 
 
-	if (BSDFCount > 0 || SUBSTRATE_CONVERT_FROM_LEGACY)
+	if (BSDFCount > 0 || TEMPLATE_USES_LEGACYGBUFFERDATA)
 	{
-#if SUBSTRATE_CONVERT_FROM_LEGACY
+#if TEMPLATE_USES_LEGACYGBUFFERDATA
 		{
 	#if HAIR_STRAND_MESH_FACTORY
 			Payload.WorldSmoothNormal = Payload.WorldGeoNormal;
@@ -620,7 +619,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	#endif
 
 		}
-#else // SUBSTRATE_CONVERT_FROM_LEGACY
+#else // TEMPLATE_USES_LEGACYGBUFFERDATA
 		{
 	#if HAIR_STRAND_MESH_FACTORY
 			Payload.WorldSmoothNormal = Payload.WorldGeoNormal;
@@ -639,10 +638,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 			}
 	#endif
 		}
-#endif // SUBSTRATE_CONVERT_FROM_LEGACY
+#endif // TEMPLATE_USES_LEGACYGBUFFERDATA
 
 		int BSDFIdx = 0;
-#if SUBSTRATE_CONVERT_FROM_LEGACY
+#if TEMPLATE_USES_LEGACYGBUFFERDATA
 #define BSDF SubstrateData.InlinedBSDF
 		BSDF.SubstrateSanitizeBSDF();
 		BSDF.LuminanceWeightV = 1;
@@ -650,12 +649,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		BSDF.TransmittanceAboveAlongN = 1;
 		BSDF.bIsBottom = 1;
 		BSDF.bIsTop = 1;
-		
+	#if SUBSTRATE_INLINE_SHADING
 		Payload.Radiance = BSDF.Emissive * Payload.BSDFOpacity;
+	#endif
 #else
 #define BSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 
-	#if !SUBSTRATE_CONVERT_FROM_LEGACY
+	#if !TEMPLATE_USES_LEGACYGBUFFERDATA
 		// Accumulate radiance across all BSDFs
 		Payload.Radiance = 0.0;
 		for (BSDFIdx = 0; BSDFIdx < BSDFCount; ++BSDFIdx)
@@ -665,7 +665,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	#endif
 #endif
 
-#if SUBSTRATE_CLAMPED_CLOSURE_COUNT > 1 && !SUBSTRATE_CONVERT_FROM_LEGACY
+#if SUBSTRATE_CLAMPED_CLOSURE_COUNT > 1 && !TEMPLATE_USES_LEGACYGBUFFERDATA
 		// The material might be using more than one slab -- insert code to stochastically pick one 
 		FRISContext SlabSampler = InitRISContext(PackedPayload.GetStochasticSlabRand());
 		for (BSDFIdx = 0; BSDFIdx < BSDFCount; ++BSDFIdx)
@@ -686,7 +686,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					// Is the slab even visible at all?
 					if (any(MaxLobeWeight > 0.0))
 					{
-					#if SUBSTRATE_CONVERT_FROM_LEGACY
+					#if TEMPLATE_USES_LEGACYGBUFFERDATA
 						const float3 N = WorldNormal;
 					#else
 						const float3 N = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
@@ -795,7 +795,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.BSDFOpacity = 1.0 / Contrib;
 							#endif
 							Payload.WorldNormal = N;
-						#if SUBSTRATE_CONVERT_FROM_LEGACY
+						#if TEMPLATE_USES_LEGACYGBUFFERDATA
 							if (SharedLocalBasisTypes == SUBSTRATE_BASIS_TYPE_TANGENT)
 							{
 								Payload.WorldTangent = WorldTangent;
@@ -945,7 +945,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 				// NOTE: The cases below are for back-compatibility and cannot be layered
 				case SUBSTRATE_BSDF_TYPE_EYE:
 				{
-				#if SUBSTRATE_CONVERT_FROM_LEGACY
+				#if TEMPLATE_USES_LEGACYGBUFFERDATA
 					Payload.WorldNormal = WorldNormal;
 				#else
 					Payload.WorldNormal = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
@@ -995,7 +995,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 				}
 				case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 				{
-				#if SUBSTRATE_CONVERT_FROM_LEGACY
+				#if TEMPLATE_USES_LEGACYGBUFFERDATA
 					Payload.WorldNormal = WorldNormal;
 				#else
 					Payload.WorldNormal = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
@@ -1054,7 +1054,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	}
 #endif
 
-#else // SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE  || SUBSTRATE_CONVERT_FROM_LEGACY 
+#else // SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE  || TEMPLATE_USES_LEGACYGBUFFERDATA 
 	Payload.Radiance = GetMaterialEmissive(PixelMaterialInputs);
 
 	Payload.WorldNormal = MaterialParameters.WorldNormal;
@@ -1448,7 +1448,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 #endif // SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE 
 
-	// Only opaque surfaces can recieve decals. This is both for compatibility with raster and improving performance when we have stacks of transparent surfaces
+	// Only opaque surfaces can receive decals. This is both for compatibility with raster and improving performance when we have stacks of transparent surfaces
 #if MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED
 	if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER) != 0)
 	{
