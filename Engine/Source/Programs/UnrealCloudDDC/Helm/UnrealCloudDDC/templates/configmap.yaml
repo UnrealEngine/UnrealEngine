@@ -101,10 +101,16 @@ Replication:
 {{ range . }}
   - ReplicatorName: {{ required "ReplicatorName must be specified for a replicator" .ReplicatorName }}
     NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace }}
-    ConnectionString: {{ required "replication remote connection string has to be specified" .ConnectionString }}
     MaxParallelReplications: {{ default 64  .MaxParallelReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
+    {{- if .SourceSite }}
+    SourceSite: {{ .SourceSite }}
+    {{- else if .ConnectionString }}
+    ConnectionString: {{ .ConnectionString }}
+    {{- else }}
+    {{- fail "Replicator must specify a SourceSite or ConnectionString" }}
+    {{- end }}
 {{- end -}}
 {{- end }}
 
@@ -213,6 +219,10 @@ S3:
 
   {{- if hasKey $s3 "UseArnRegion" }}
   UseArnRegion: {{ $s3.UseArnRegion }}
+  {{- end }}
+
+  {{- if hasKey $s3 "SiteBucketsPerStoragePool" }}
+  SiteBucketsPerStoragePool: {{ $s3.SiteBucketsPerStoragePool }}
   {{- end }}
 
   {{- if $s3.StoragePoolBucketOverride }}

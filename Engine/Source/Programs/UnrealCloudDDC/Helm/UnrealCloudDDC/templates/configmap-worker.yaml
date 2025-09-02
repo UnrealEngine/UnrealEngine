@@ -65,11 +65,17 @@ Replication:
 {{ range . }}
   - ReplicatorName: {{ required "ReplicatorName must be specified for a replicator" .ReplicatorName }}
     NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace }}
-    ConnectionString: {{ required "replication remote connection string has to be specified" .ConnectionString }}
     MaxParallelReplications: {{ default 128  .MaxParallelReplications }} 
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
     Version: {{ default "Refs"  .Version }}
+    {{- if .SourceSite }}
+    SourceSite: {{ .SourceSite }}
+    {{- else if .ConnectionString }}
+    ConnectionString: {{ .ConnectionString }}
+    {{- else }}
+    {{- fail "Replicator must specify a SourceSite or ConnectionString" }}
+    {{- end }}
 {{- end -}}
 {{- end }}
 
