@@ -65,6 +65,16 @@
 #include "Misc/Paths.h"
 #endif
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <Windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+#if PLATFORM_LINUX || PLATFORM_MAC
+#include <sys/wait.h>
+#include <semaphore.h>
+#endif
+
 #if UE_TRACE_MINIMAL_ENABLED
 
 #include "Containers/Array.h"
@@ -96,15 +106,6 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.inl"
 
-#if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
-#include <Windows.h>
-#include "Windows/HideWindowsPlatformTypes.h"
-#endif
-#if PLATFORM_LINUX || PLATFORM_MAC
-#include <sys/wait.h>
-#include <semaphore.h>
-#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 /// Stats and logging 
