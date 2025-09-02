@@ -861,8 +861,8 @@ protected:
 
 struct FSkinnedSceneProxyDelegates
 {
-	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
-	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
+	ENGINE_API static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
+	ENGINE_API static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
 };
 
 } // namespace Nanite
