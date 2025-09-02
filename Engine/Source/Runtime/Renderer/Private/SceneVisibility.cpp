@@ -2839,8 +2839,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 				if (GVisualizeOccludedPrimitives == 1 && bIsOccluded)
 				{
 					const FBoxSphereBounds& Bounds = bSubQueries ? (*SubBounds)[SubQuery] : Scene.PrimitiveOcclusionBounds[Index];
-					FViewElementPDI PDI(&View, nullptr, &View.DynamicPrimitiveCollector);
-					DrawWireBox(&PDI, Bounds.GetBox(), FColor(50, 255, 50), SDPG_Foreground);
+					Visitor.AddVisualizeQuery(Bounds.GetBox(), FColor(50, 255, 50));
 				}
 			}
 		}
@@ -2869,8 +2868,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			// Print unexpanded bounding boxes in green if not already visualized by GVisualizeOccludedPrimitives
 			if (GVisualizePrimitiveBBoxes == 2 && !(GVisualizeOccludedPrimitives == 1 && bIsOccluded))
 			{
-				FViewElementPDI PDI(&View, nullptr, &View.DynamicPrimitiveCollector);
-				DrawWireBox(&PDI, PrimitiveOcclusionBounds.GetBox(), FColor(0, 155, 0), SDPG_Foreground);
+				Visitor.AddVisualizeQuery(PrimitiveOcclusionBounds.GetBox(), FColor(0, 155, 0));
 			}
 
 			// scale occlusion bounds by GExpand*TestedBBoxesAmount in world space
@@ -2899,13 +2897,11 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 
 			if (GVisualizeOccludedPrimitives == 2 && bIsOccluded)
 			{
-				FViewElementPDI PDI(&View, nullptr, &View.DynamicPrimitiveCollector);
-				DrawWireBox(&PDI, OcclusionBounds.GetBox(), FColor(50, 255, 50), SDPG_Foreground);
+				Visitor.AddVisualizeQuery(OcclusionBounds.GetBox(), FColor(50, 255, 50));
 			}
 			else if (GVisualizePrimitiveBBoxes > 0)
 			{
-				FViewElementPDI PDI(&View, nullptr, &View.DynamicPrimitiveCollector);
-				DrawWireBox(&PDI, OcclusionBounds.GetBox(), FColor(155, 0, 0), SDPG_Foreground);
+				Visitor.AddVisualizeQuery(OcclusionBounds.GetBox(), FColor(155, 0, 0));
 			}
 
 			bool bAllowBoundsTest;

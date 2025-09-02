@@ -978,7 +978,12 @@ public:
 
 		void AddVisualizeQuery(const FBox& Box)
 		{
-			VisualizeQueries.Emplace(Box);
+			VisualizeQueries.Emplace(TPair<FBox, FColor>(Box, FColor(50, 255, 50)));
+		}
+
+		void AddVisualizeQuery(const FBox& Box, const FColor& Color)
+		{
+			VisualizeQueries.Emplace(TPair<FBox, FColor>(Box, Color));
 		}
 
 		void AddOcclusionQuery(const FOcclusionQuery& Query)
@@ -992,7 +997,7 @@ public:
 		TArray<FOcclusionQuery, SceneRenderingAllocator> OcclusionQueries;
 		TArray<FOcclusionFeedbackEntry, SceneRenderingAllocator> OcclusionFeedbacks;
 		TArray<FHZBBound, SceneRenderingAllocator> HZBBounds;
-		TArray<FBox, SceneRenderingAllocator> VisualizeQueries;
+		TArray<TPair<FBox, FColor>, SceneRenderingAllocator> VisualizeQueries;
 	};
 
 	// Visitor variant that will process the requests immediately or replay recorded commands.
@@ -1025,6 +1030,11 @@ public:
 			DrawWireBox(&Packet.ViewElementPDI, Box, FColor(50, 255, 50), SDPG_Foreground);
 		}
 
+		void AddVisualizeQuery(const FBox& Box, const FColor& Color)
+		{
+			DrawWireBox(&Packet.ViewElementPDI, Box, Color, SDPG_Foreground);
+		}
+
 		void AddHZBBounds(const FHZBBound& HZBBounds)
 		{
 			HZBBounds.TargetHistory->HZBTestIndex = Packet.HZBOcclusionTests.AddBounds(HZBBounds.BoundsOrigin, HZBBounds.BoundsExtent);
@@ -1044,9 +1054,9 @@ public:
 				AddOcclusionQuery(Query);
 			}
 
-			for (const FBox& Box : RecordVisitor.VisualizeQueries)
+			for (const TPair<FBox, FColor>& Query : RecordVisitor.VisualizeQueries)
 			{
-				AddVisualizeQuery(Box);
+				AddVisualizeQuery(Query.Key, Query.Value);
 			}
 
 			for (const FHZBBound& HZBBounds : RecordVisitor.HZBBounds)
