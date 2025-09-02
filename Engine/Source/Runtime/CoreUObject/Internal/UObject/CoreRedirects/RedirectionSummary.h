@@ -24,8 +24,8 @@ public:
 	FRedirectionSummary(FRedirectionSummary&& Other);
 	FRedirectionSummary& operator=(FRedirectionSummary&& Other);
 
-	void Add(const FCoreRedirect& CoreRedirect, bool bIsWildcardMatch);
-	void Remove(const FCoreRedirect& CoreRedirect, bool bIsWildcardMatch);
+	void Add(const FCoreRedirect& CoreRedirect);
+	void Remove(const FCoreRedirect& CoreRedirect);
 
 	UE_DEPRECATED(5.6, "Use GetHashAffectingPackages instead.")
 	void AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames);
