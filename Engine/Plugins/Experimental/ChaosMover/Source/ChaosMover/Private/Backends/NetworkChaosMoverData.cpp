@@ -28,13 +28,13 @@ void FNetworkChaosMoverInputData::DecayData(float DecayAmount)
 	InputCmdContext.InputCollection.Decay(DecayAmount);
 }
 
-bool FNetworkChaosMoverInputData::NetSerialize(FArchive& Ar, class UPackageMap* PackageMap, bool& bOutSuccess)
+bool FNetworkChaosMoverInputData::NetSerialize(FArchive& Ar, UPackageMap* PackageMap, bool& bOutSuccess)
 {
 	SerializeFrames(Ar);
 	if (PackageMap)
 	{
-		InputCmdContext.NetSerialize(FNetSerializeParams(Ar));
-		bOutSuccess = true;
+		InputCmdContext.NetSerialize(FNetSerializeParams(Ar, PackageMap));
+		bOutSuccess = !Ar.IsError();
 	}
 	else
 	{
@@ -102,14 +102,14 @@ void FNetworkChaosMoverStateData::BuildData(const UActorComponent* NetworkCompon
 	}
 }
 
-bool FNetworkChaosMoverStateData::NetSerialize(FArchive& Ar, class UPackageMap* PackageMap, bool& bOutSuccess)
+bool FNetworkChaosMoverStateData::NetSerialize(FArchive& Ar, UPackageMap* PackageMap, bool& bOutSuccess)
 {
 	SerializeFrames(Ar);
 	if (PackageMap)
 	{
-		FNetSerializeParams Params(Ar);
+		FNetSerializeParams Params(Ar, PackageMap);
 		SyncState.NetSerialize(Params);
-		bOutSuccess = true;
+		bOutSuccess = !Ar.IsError();
 	}
 	else
 	{

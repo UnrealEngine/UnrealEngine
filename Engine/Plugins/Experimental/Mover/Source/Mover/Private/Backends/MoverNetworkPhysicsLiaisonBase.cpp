@@ -51,13 +51,13 @@ void FNetworkPhysicsMoverInputs::DecayData(float DecayAmount)
 	InputCmdContext.InputCollection.Decay(DecayAmount);
 }
 
-bool FNetworkPhysicsMoverInputs::NetSerialize(FArchive& Ar, class UPackageMap* PackageMap, bool& bOutSuccess)
+bool FNetworkPhysicsMoverInputs::NetSerialize(FArchive& Ar, UPackageMap* PackageMap, bool& bOutSuccess)
 {
 	SerializeFrames(Ar);
 	if (PackageMap)
 	{
-		InputCmdContext.NetSerialize(FNetSerializeParams(Ar));
-		bOutSuccess = true;
+		InputCmdContext.NetSerialize(FNetSerializeParams(Ar, PackageMap));
+		bOutSuccess = !Ar.IsError();
 	}
 	else
 	{
@@ -131,14 +131,14 @@ void FNetworkPhysicsMoverState::BuildData(const UActorComponent* NetworkComponen
 	}
 }
 
-bool FNetworkPhysicsMoverState::NetSerialize(FArchive& Ar, class UPackageMap* PackageMap, bool& bOutSuccess)
+bool FNetworkPhysicsMoverState::NetSerialize(FArchive& Ar, UPackageMap* PackageMap, bool& bOutSuccess)
 {
 	SerializeFrames(Ar);
 	if (PackageMap)
 	{
-		FNetSerializeParams Params(Ar);
+		FNetSerializeParams Params(Ar, PackageMap);
 		SyncStateContext.NetSerialize(Params);
-		bOutSuccess = true;
+		bOutSuccess = !Ar.IsError();
 	}
 	else
 	{

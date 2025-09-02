@@ -20,9 +20,12 @@ bool FReplicationProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool&
 {
 	if (npEnsureMsgf(NetSerializeFunc, TEXT("NetSerializeFunc not set for FReplicationProxy %d"), ReplicationTarget))
 	{
-		NetSerializeFunc(Ar);
+		FNetSerializeParams P(Ar, Map);
+		NetSerializeFunc(P);
+		bOutSuccess = !Ar.IsError();
 		return true;
 	}
+	bOutSuccess = false;
 	return true;
 }
 

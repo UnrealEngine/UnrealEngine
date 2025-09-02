@@ -164,7 +164,7 @@ struct FMoverInputCmdContext
 	void NetSerialize(const FNetSerializeParams& P)
 	{
 		bool bIgnoredResult(false);
-		InputCollection.NetSerialize(P.Ar, nullptr, bIgnoredResult);
+		InputCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
 	}
 
 	void ToString(FAnsiStringBuilderBase& Out) const
@@ -238,7 +238,7 @@ public:
 		MovementModifiers.NetSerialize(P.Ar);
 
 		bool bIgnoredResult(false);
-		SyncStateCollection.NetSerialize(P.Ar, nullptr, bIgnoredResult);
+		SyncStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
 	}
 
 	void ToString(FAnsiStringBuilderBase& Out) const
@@ -332,7 +332,7 @@ public:
 	void NetSerialize(const FNetSerializeParams& P)
 	{
 		bool bIgnoredResult(false);
-		AuxStateCollection.NetSerialize(P.Ar, nullptr, bIgnoredResult);
+		AuxStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
 	}
 
 	void ToString(FAnsiStringBuilderBase& Out) const
