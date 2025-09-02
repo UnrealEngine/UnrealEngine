@@ -271,10 +271,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bEnableMeshCache = false;
 
-	/** Experimental - If true, Mesh LODs will be streamed on demand. It requires streaming of SkeletalMeshes and Mutable.StreamMeshLODsEnabled to be enabled.
-	 *  Does not support Clothing and Morphs, yet. */
+	/** If true, Mesh LODs will be streamed on demand. It requires streaming of SkeletalMeshes and Mutable.StreamMeshLODsEnabled to be enabled. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bEnableMeshStreaming = false;
+	bool bEnableMeshStreaming = true;
 	
 #if WITH_EDITORONLY_DATA
 private:

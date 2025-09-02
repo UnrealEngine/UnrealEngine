@@ -926,6 +926,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			// UI Data
 			FMutableStateData StateUIData;
 			StateUIData.StateUIMetadata = State.UIMetadata;
+			StateUIData.bDisableMeshStreaming = State.bDisableTextureStreaming;
 			StateUIData.bDisableTextureStreaming = State.bDisableTextureStreaming;
 			StateUIData.bLiveUpdateMode = State.bLiveUpdateMode;
 			StateUIData.bReuseInstanceTextures = State.bReuseInstanceTextures;

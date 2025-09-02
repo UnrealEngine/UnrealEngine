@@ -251,18 +251,19 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	Object = InObject;
 
 	CapturedDescriptor = Descriptor;
-	CapturedDescriptor.bStreamingEnabled = IsStreamingEnabled(*InObject);
 	InObject->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
 
-	CapturedDescriptorHash = FDescriptorHash(Descriptor);
-	NumObjectComponents = InObject->GetComponentCount();
-	
 	if (const UModelResources* ModelResources = InObject->GetPrivate()->GetModelResources())
 	{
+		CapturedDescriptor.bStreamingEnabled = IsStreamingEnabled(*InObject, Descriptor.State);
+
 		FirstLODAvailable = ModelResources->FirstLODAvailable;
 		FirstResidentLOD = ModelResources->NumLODsToStream;
 		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
 	}
+
+	CapturedDescriptorHash = FDescriptorHash(Descriptor);
+	NumObjectComponents = InObject->GetComponentCount();
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
 	UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
@@ -3518,7 +3519,8 @@ namespace impl
 
 		const UModelResources& ModelResources = Instance->GetCustomizableObject()->GetPrivate()->GetModelResourcesChecked();
 
-		const FString& StateName = ObjectPrivate->GetStateName(InstancePrivate->GetState());
+		const int32 State = InstancePrivate->GetState();
+		const FString& StateName = ObjectPrivate->GetStateName(State);
 		const FMutableStateData* StateData = ModelResources.StateUIDataMap.Find(StateName);
 
 		Operation->bLiveUpdateMode = false;
@@ -3611,7 +3613,7 @@ namespace impl
 		Operation->InstanceID = Operation->bLiveUpdateMode ? InstancePrivate->LiveUpdateModeInstanceID : 0;
 		Operation->bUseMeshCache = Object->bEnableMeshCache && !Operation->bBake && !Operation->bLiveUpdateMode && UCustomizableObjectSystem::IsMeshCacheEnabled(true);
 		
-		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object);
+		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object, State);
 
 #if WITH_EDITOR
 		Operation->PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
@@ -4044,7 +4046,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 							LODUpdateDescriptorHash.FirstRequestedLOD = LODUpdateCandidate.FirstRequestedLOD;
 
 							if (CustomizableInstancePrivate->MinSquareDistFromComponentToPlayer < MaxSquareDistanceFound &&
-								(IsStreamingEnabled(*Object) || !LODUpdateDescriptorHash.IsSubset(CustomizableInstancePrivate->CommittedDescriptorHash) || CustomizableInstancePrivate->bAutomaticUpdateRequired))
+								(IsStreamingEnabled(*Object, CustomizableInstancePrivate->GetState()) || !LODUpdateDescriptorHash.IsSubset(CustomizableInstancePrivate->CommittedDescriptorHash) || CustomizableInstancePrivate->bAutomaticUpdateRequired))
 							{
 								MaxPriorityFound = LODUpdateCandidate.Priority;
 								MaxSquareDistanceFound = CustomizableInstancePrivate->MinSquareDistFromComponentToPlayer;
@@ -4952,9 +4954,15 @@ void ReconstructMorphTargets(const UE::Mutable::Private::FMesh& Mesh, const TArr
 }
 
 
-bool IsStreamingEnabled(const UCustomizableObject& Object)
+bool IsStreamingEnabled(const UCustomizableObject& Object, const int32 State)
 {
-	return (Object.bEnableMeshStreaming || bForceStreamMeshLODs) &&
+	const UModelResources& ModelResources = Object.GetPrivate()->GetModelResourcesChecked();
+	const FString& StateName = Object.GetPrivate()->GetStateName(State);
+	const FMutableStateData* StateData = ModelResources.StateUIDataMap.Find(StateName);
+
+	const bool bStateAllowsStreaming = StateData ? !StateData->bDisableMeshStreaming : true;
+
+	return ((Object.bEnableMeshStreaming && bStateAllowsStreaming) || bForceStreamMeshLODs) &&
 		bStreamMeshLODs &&
 		IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh);
 }
