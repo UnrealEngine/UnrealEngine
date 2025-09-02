@@ -117,7 +117,7 @@ namespace MegaPlants::Export::Internal
 	
 	void AssignBoneIDsToFoliage(const TArray<Facades::FBoneNode>& Bones, FManagedArrayCollection& Collection);
 
-	void RemoveUnwantedSkinWeights(TObjectPtr<UDynamicMesh> DynamicMesh, const FName ProfileName, const TArray<int32>& VertexBoneIDs, const TArray<float>& NjordIDs,
+	void RemoveUnwantedSkinWeights(TObjectPtr<UDynamicMesh> DynamicMesh, const FName ProfileName, const TArray<int32>& VertexBoneIDs,
 		int32 FoliageVertexStart, const TArray<Facades::FBoneNode>& BoneNodes);
 
 	void ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh,

@@ -5,6 +5,7 @@
 #include "AdvancedPreviewScene.h"
 #include "EditorViewportClient.h"
 #include "GeometryCollectionToDynamicMesh.h"
+#include "MegaPlantBoneComponent.h"
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGDataVisualization.h"
@@ -18,9 +19,12 @@
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Helpers/MegaPlantUtilities.h"
 #include "PCGMegaPlantData.h"
+#include "Components/TextRenderComponent.h"
 #include "Visualizations/MegaPlantSkeletonVisualizerComponent.h"
 
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
+
+class UMegaPlantBoneComponent;
 
 DEFINE_LOG_CATEGORY(LogMegaPlantDataVisualization);
 
@@ -37,6 +41,7 @@ void FPCGMegaPlantDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EMegaPlantRenderType::Skeleton, FMegaPlantRenderCallback::CreateRaw(this, &FPCGMegaPlantDataVisualization::SkeletonRenderer));
 	RenderMap.Add(EMegaPlantRenderType::Mesh, FMegaPlantRenderCallback::CreateRaw(this, &FPCGMegaPlantDataVisualization::MeshRenderer));
 	RenderMap.Add(EMegaPlantRenderType::Foliage, FMegaPlantRenderCallback::CreateRaw(this, &FPCGMegaPlantDataVisualization::FoliageRenderer));
+	RenderMap.Add(EMegaPlantRenderType::Bones, FMegaPlantRenderCallback::CreateRaw(this, &FPCGMegaPlantDataVisualization::BonesRenderer));
 }
 
 void FPCGMegaPlantDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -117,6 +122,7 @@ void FPCGMegaPlantDataVisualization::MeshRenderer(const FManagedArrayCollection&
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMegaPlantDataVisualization::MeshRenderer);
 
 	TArray<UMaterialInterface*> Materials;
+	
 	if (InCollection.HasAttribute("MaterialPath", FGeometryCollection::MaterialGroup))
 	{
 		const TManagedArray<FString>& MaterialPaths = InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
@@ -182,6 +188,39 @@ void FPCGMegaPlantDataVisualization::FoliageRenderer(const FManagedArrayCollecti
 	MegaPlants::Utilities::AddFoliageInstances(FoliageFacade, nullptr,
 	                                           MegaPlants::Utilities::FFoliageComponentCreatedCallback::CreateLambda(OnComponentCreated),
 	                                           OutInstancedComponentMap);
+}
+
+void FPCGMegaPlantDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMegaPlantDataVisualization::BonesRenderer);
+
+	const TObjectPtr<UMegaPlantBoneComponent> BoneComponent = NewObject<UMegaPlantBoneComponent>(
+		GetTransientPackage(), NAME_None, RF_Transient);
+	BoneComponent->SetCollection(&InCollection);
+	BoneComponent->UpdateBounds();
+
+	InOutParams.ManagedResources.Add(BoneComponent);
+	InOutParams.Scene->AddComponent(BoneComponent, FTransform::Identity);
+
+	FString InTextToDraw = FString::Format(TEXT("{0} Bones"),{BoneComponent->GetBoneCount()});
+	const FVector3f& Pos = (FVector3f::ForwardVector * 100);
+
+	DrawDebugString(BoneComponent->GetWorld(), FVector::Zero(), InTextToDraw);
+	
+	TObjectPtr<UTextRenderComponent> Component = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	Component->SetText(FText::FromString(InTextToDraw));
+	Component->SetTextRenderColor(FColor::Blue);
+	Component->SetWorldSize(40);
+	Component->SetGenerateOverlapEvents(false);
+						
+	InOutParams.ManagedResources.Add(Component);
+	FTransform TextTransform = FTransform(FVector(Pos.X, Pos.Y, Pos.Z));
+	FRotator TextRotator = FRotator(0,90,0);
+	TextTransform.SetRotation(TextRotator.Quaternion());
+	InOutParams.Scene->AddComponent(Component, TextTransform);
+
+	OutBounds = OutBounds + BoneComponent->CalcLocalBounds();
 }
 
 #undef LOCTEXT_NAMESPACE

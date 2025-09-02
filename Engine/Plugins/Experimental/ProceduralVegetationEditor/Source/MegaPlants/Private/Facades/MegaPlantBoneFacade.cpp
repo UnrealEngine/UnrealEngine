@@ -5,52 +5,63 @@
 #include "Facades/MegaPlantAttributesNames.h"
 #include "Facades/MegaPlantBranchFacade.h"
 #include "Facades/MegaPlantPointFacade.h"
+#include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
+#include "PCGMegaPlantData.h"
+
 
 class FGeometryCollection;
 
 namespace MegaPlants::Facades
 {
+	struct FConnectingSegment
+	{
+		TArray<FBoneNode> Nodes;
+	};
+	
 	FBoneFacade::FBoneFacade(FManagedArrayCollection& InCollection)
 		: BoneName(InCollection, AttributeNames::BoneName, GroupNames::BonesGroup),
 		BoneParentIndex(InCollection, AttributeNames::BoneParentIndex, GroupNames::BonesGroup),
+		BoneId(InCollection, AttributeNames::BoneId, GroupNames::BonesGroup),
 		BonePose(InCollection, AttributeNames::BonePose, GroupNames::BonesGroup),
 		BonePointIndex(InCollection, AttributeNames::BonePointIndex, GroupNames::BonesGroup),
-		BoneParentPointIndex(InCollection, AttributeNames::BoneParentPointIndex, GroupNames::BonesGroup),
+		BoneAbsolutePosition(InCollection, AttributeNames::BoneAbsolutePosition, GroupNames::BonesGroup),
 		BoneBranchIndex(InCollection, AttributeNames::BoneBranchIndex, GroupNames::BonesGroup),
-		NjordPixelIds(InCollection, AttributeNames::NjordPixelId, GroupNames::VerticesGroup)
+		VertexPointIds(InCollection, AttributeNames::VertexPointIds, GroupNames::VerticesGroup)
 	{}
 
 	FBoneFacade::FBoneFacade(const FManagedArrayCollection& InCollection)
 		: BoneName(InCollection, AttributeNames::BoneName, GroupNames::BonesGroup),
 		BoneParentIndex(InCollection, AttributeNames::BoneParentIndex, GroupNames::BonesGroup),
+		BoneId(InCollection, AttributeNames::BoneId, GroupNames::BonesGroup),
 		BonePose(InCollection, AttributeNames::BonePose, GroupNames::BonesGroup),
 		BonePointIndex(InCollection, AttributeNames::BonePointIndex, GroupNames::BonesGroup),
-		BoneParentPointIndex(InCollection, AttributeNames::BoneParentPointIndex, GroupNames::BonesGroup),
+		BoneAbsolutePosition(InCollection, AttributeNames::BoneAbsolutePosition, GroupNames::BonesGroup),
 		BoneBranchIndex(InCollection, AttributeNames::BoneBranchIndex, GroupNames::BonesGroup),
-		NjordPixelIds(InCollection, AttributeNames::NjordPixelId, GroupNames::VerticesGroup)
+		VertexPointIds(InCollection, AttributeNames::VertexPointIds, GroupNames::VerticesGroup)
 	{}
 
 	void FBoneFacade::DefineSchema(FManagedArrayCollection& InCollection)
 	{
+		InCollection.AddAttribute<int32>(AttributeNames::BoneId, GroupNames::BonesGroup);
 		InCollection.AddAttribute<FString>(AttributeNames::BoneName, GroupNames::BonesGroup);
 		InCollection.AddAttribute<int32>(AttributeNames::BoneParentIndex, GroupNames::BonesGroup);
 		InCollection.AddAttribute<FTransform>(AttributeNames::BonePose, GroupNames::BonesGroup);
 		InCollection.AddAttribute<int32>(AttributeNames::BonePointIndex, GroupNames::BonesGroup);
-		InCollection.AddAttribute<int32>(AttributeNames::BoneParentPointIndex, GroupNames::BonesGroup);
 		InCollection.AddAttribute<int32>(AttributeNames::BoneBranchIndex, GroupNames::BonesGroup);
-		InCollection.AddAttribute<float>(AttributeNames::NjordPixelId, GroupNames::VerticesGroup);
+		InCollection.AddAttribute<int32>(AttributeNames::VertexPointIds, GroupNames::VerticesGroup);
+		InCollection.AddAttribute<FVector3f>(AttributeNames::BoneAbsolutePosition, GroupNames::BonesGroup);
 	}
 
 	bool FBoneFacade::IsValid() const
 	{
-		return NjordPixelIds.IsValid();
+		return VertexPointIds.IsValid();
 	}
 
-	void FBoneFacade::GetNjordPixelIds(TArray<float>& VertexNjordIds) const
+	void FBoneFacade::GetPointIds(TArray<int32>& OutVertexPointIds) const
 	{
-		for (auto VertexBoneID : NjordPixelIds.Get())
+		for (auto VertexBoneID : VertexPointIds.Get())
 		{
-			VertexNjordIds.Add(VertexBoneID);
+			OutVertexPointIds.Add(VertexBoneID);
 		}
 	}
 
@@ -69,14 +80,14 @@ namespace MegaPlants::Facades
 		return BonePose.Get();
 	}
 
-	const TManagedArray<float>& FBoneFacade::GetNjordPixelIds() const
+	const TManagedArray<int32>& FBoneFacade::GetVertexPointIds() const
 	{
-		return NjordPixelIds.Get();
+		return VertexPointIds.Get();
 	}
 
-	TManagedArray<float>& FBoneFacade::ModifyNjordPixelIds()
+	TManagedArray<int32>& FBoneFacade::ModifyVertexPointIds()
 	{
-		return NjordPixelIds.Modify();
+		return VertexPointIds.Modify();
 	}
 
 	TArray<FBoneNode> GetParentBranchBones(const  TArray<FBoneNode>& InBoneNodes, int32 InParentIndex)
@@ -118,12 +129,60 @@ namespace MegaPlants::Facades
 
 		return FoundBone;
 	}
-	
-	void FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones) const
-	{
-		FPointFacade PointFacade(NjordPixelIds.GetConstCollection());
-		FBranchFacade BranchFacade(NjordPixelIds.GetConstCollection());
 
+	void ApplyBoneReduction(TArray<FConnectingSegment>& ConnectingSegments , TArray<FBoneNode>& OutReducedBones, float ReductionStrength)
+	{
+		for (auto& Segment : ConnectingSegments)
+		{
+			check(Segment.Nodes.Num() > 0);
+			float NumBones = FMath::Lerp(Segment.Nodes.Num(), 1.0f, FMath::Clamp(ReductionStrength,0,1));
+
+			for (int32 j = 0; j < NumBones; j++)
+			{
+				OutReducedBones.Emplace(Segment.Nodes[j]);
+			}
+
+			if (NumBones != Segment.Nodes.Num())
+			{
+				int32 LastIndex = Segment.Nodes.Num() - 1;
+				FBoneNode LastBone = Segment.Nodes[LastIndex];
+				
+				int LastOutBoneIndex = OutReducedBones.Num() - 1;
+				FBoneNode& LastOutBone = OutReducedBones[LastOutBoneIndex];
+				FVector RelativePosition = LastOutBone.BoneTransform.GetLocation() + (LastBone.AbsolutePosition - LastOutBone.AbsolutePosition);
+				int32 ParentIndex = LastOutBone.ParentBoneIndex;
+				LastOutBone = LastBone;
+				LastOutBone.BoneTransform = FTransform(RelativePosition);
+				LastOutBone.ParentBoneIndex = ParentIndex;
+			}
+		}
+	}
+
+	void ReindexBones(TArray<FBoneNode>& OutReducedBones)
+	{
+		TMap<int32, int32> OldToNewIndexMap;
+		for (int i=0; i < OutReducedBones.Num(); i++)
+		{
+			FBoneNode& Bone = OutReducedBones[i];
+			OldToNewIndexMap.Add(Bone.BoneIndex, i);
+			Bone.BoneIndex = i;
+		}
+
+		for (auto& Bone : OutReducedBones)
+		{
+			if (int32* NewParentID = OldToNewIndexMap.Find(Bone.ParentBoneIndex))
+			{
+				Bone.ParentBoneIndex = *NewParentID;
+				Bone.BoneName = FName(FString::Printf(TEXT("Bone_%i"), Bone.BoneIndex));
+			}
+		}
+	}
+	
+	void FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength)
+	{
+		FPointFacade PointFacade(VertexPointIds.GetConstCollection());
+		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
+		
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
 		TArray<int32> SortedBranchIndices;
 		BranchFacade.GetSortedBranchIndicesByHierarchy(SortedBranchIndices);
@@ -135,6 +194,7 @@ namespace MegaPlants::Facades
 		}
 
 		int32 RootBranch = SortedBranchIndices[0];
+		
 		check(BranchFacade.GetPoints(RootBranch).Num() > 0);
 		const int32 RootPointIndex = BranchFacade.GetPoints(RootBranch)[0];
 		
@@ -171,6 +231,9 @@ namespace MegaPlants::Facades
 			PreviousPosition = FoundBoneNode ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
 
 			TArray<int32> ConnectingPoints;
+
+			TArray<FConnectingSegment> ConnectingSegments;
+			FConnectingSegment ConnectingSegment;
 			
 			for (int Idx = 0; Idx < BranchPoints.Num(); Idx++)
 			{
@@ -228,15 +291,117 @@ namespace MegaPlants::Facades
 					FVector Position = FVector(PointPosition) - PreviousPosition;
 					BoneNode.AbsolutePosition = PointPosition;
 					BoneNode.BoneTransform = FTransform{Position};
-					Bones.Emplace(MoveTemp(BoneNode));
+					//Bones.Emplace(MoveTemp(BoneNode));
 					ParentBoneIndex = BoneIndex;
 					PreviousPosition = FVector(PointPosition);
 					BoneIndex++;
 
+					int AddedNodeIndex = ConnectingSegment.Nodes.Emplace(MoveTemp(BoneNode));
+					if (IsConnectingPoint || IsLastPoint)
+					{
+						int AddedIndex = ConnectingSegments.Add(MoveTemp(ConnectingSegment));
+						ConnectingSegment = FConnectingSegment();
+					}
 					//UE_LOG(LogMegaPlants, Warning, TEXT("Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}"),
 					//	BoneNode.NjordPixelID, BoneNode.BoneIndex, BoneNode.PointIndex,BoneNode.ParentBoneIndex,BoneNode.BranchIndex);
 				}
 			}
+			ApplyBoneReduction(ConnectingSegments, Bones, ReductionStrength);
+		}
+
+		ReindexBones(Bones);
+	}
+
+	FBoneNode* FBoneFacade::FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID)
+	{
+		FPointFacade PointFacade(Collection);
+		FBranchFacade BranchFacade(Collection);
+
+		const float NjordValue = PointFacade.GetNjordPixelIndex(PointID);
+		
+		FBoneNode* BoneNode = Bones.FindByPredicate([&NjordValue](const FBoneNode& Node)
+		{
+			return FMath::FloorToInt(Node.NjordPixelID) == FMath::FloorToInt(NjordValue);
+		});
+
+		if (BoneNode)
+		{
+			return BoneNode;
+		}
+
+		int32 BranchIndex = BranchFacade.GetBranchIndexFromPointIndex(PointID);
+
+		if (BranchIndex == -1)
+		{
+			UE_LOG(LogMegaPlants, Warning, TEXT("Unable to find the branch for point index %i"), PointID);
+			return nullptr;
+		}
+		
+		for (FBoneNode& Bone : Bones)
+		{
+			if (Bone.BranchIndex == BranchIndex && Bones.IsValidIndex(Bone.ParentBoneIndex))
+			{
+				FBoneNode ParentBone = Bones[Bone.ParentBoneIndex];
+				if (NjordValue > ParentBone.NjordPixelID && NjordValue <= Bone.NjordPixelID)
+				{
+					return &Bone;
+				}
+			}
+		}
+		
+		return BoneNode;
+	}
+
+	TArray<FBoneNode> FBoneFacade::GetBoneDataFromCollection() const
+	{
+		TArray<FBoneNode> Bones;
+		
+		if (!IsValid())
+		{
+			UE_LOG(LogMegaPlants, Warning, TEXT("Trying to get bones with invalid BoneFacade."));
+			return Bones;
+		}
+
+		const FPointFacade PointFacade = FPointFacade(BoneName.GetConstCollection());
+
+		for (int32 i = 0; i < BoneName.Num(); i++)
+		{
+			FBoneNode BoneNode;
+			BoneNode.BoneName = FName(BoneName[i]);
+			BoneNode.ParentBoneIndex = BoneParentIndex[i];
+			BoneNode.PointIndex = BonePointIndex[i];
+			BoneNode.BranchIndex = BoneBranchIndex[i];
+			BoneNode.NjordPixelID = PointFacade.GetNjordPixelIndex(BoneNode.PointIndex);
+			BoneNode.BoneTransform = BonePose[i];
+			BoneNode.AbsolutePosition = FVector(BoneAbsolutePosition[i]);
+			BoneNode.BoneIndex = BoneId[i];
+			Bones.Add(BoneNode);
+		}
+		
+		return Bones;
+	}
+
+	void FBoneFacade::SetBoneDataToCollection(TArray<FBoneNode>& Bones)
+	{
+		if (!IsValid())
+		{
+			UE_LOG(LogMegaPlants, Warning, TEXT("Cannot Set Bones, FBoneFacade is not valid, Schema not defined."));
+			return;
+		}
+		
+		int32 NumElements = BoneName.AddElements(Bones.Num());
+		
+		int BoneIndex = 0;
+		for (const auto& Bone : Bones)
+		{
+			BoneName.ModifyAt(BoneIndex,Bone.BoneName.ToString());
+			BoneParentIndex.ModifyAt(BoneIndex,Bone.ParentBoneIndex);
+			BonePointIndex.ModifyAt(BoneIndex,Bone.PointIndex);
+			BoneBranchIndex.ModifyAt(BoneIndex,Bone.BranchIndex);
+			BoneId.ModifyAt(BoneIndex,Bone.BoneIndex);
+			BonePose.ModifyAt(BoneIndex,Bone.BoneTransform);
+			BoneAbsolutePosition.ModifyAt(BoneIndex,FVector3f(Bone.AbsolutePosition));
+			BoneIndex++;
 		}
 	}
 }

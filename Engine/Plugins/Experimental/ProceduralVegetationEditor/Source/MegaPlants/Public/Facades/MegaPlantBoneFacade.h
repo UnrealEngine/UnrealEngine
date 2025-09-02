@@ -38,7 +38,7 @@ namespace MegaPlants::Facades
 		
 		bool IsValid() const;
 
-		void GetNjordPixelIds(TArray<float>& VertexNjordIds) const;
+		void GetPointIds(TArray<int32>& OutVertexPointIds) const;
 		
 		const TManagedArray<FString>& GetBoneNames() const;
 		
@@ -46,19 +46,26 @@ namespace MegaPlants::Facades
 		
 		const TManagedArray<FTransform>& GetBonePoses() const;
 
-		const TManagedArray<float>& GetNjordPixelIds() const;
+		const TManagedArray<int32>& GetVertexPointIds() const;
 		
-		TManagedArray<float>& ModifyNjordPixelIds();
+		TManagedArray<int32>& ModifyVertexPointIds();
+		
+		void CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength);
 
-		void CreateBoneData(TArray<FBoneNode>& Bones) const;
+		static FBoneNode* FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID);
+
+		TArray<FBoneNode> GetBoneDataFromCollection() const;
+
+		void SetBoneDataToCollection(TArray<FBoneNode>& Bones);
 		
 	private:
 		TManagedArrayAccessor<FString> BoneName;
 		TManagedArrayAccessor<int32> BoneParentIndex;
+		TManagedArrayAccessor<int32> BoneId;
 		TManagedArrayAccessor<FTransform> BonePose;
 		TManagedArrayAccessor<int32> BonePointIndex;
-		TManagedArrayAccessor<int32> BoneParentPointIndex;
+		TManagedArrayAccessor<FVector3f> BoneAbsolutePosition;
 		TManagedArrayAccessor<int32> BoneBranchIndex;
-		TManagedArrayAccessor<float> NjordPixelIds;
+		TManagedArrayAccessor<int32> VertexPointIds;
 	};
 }

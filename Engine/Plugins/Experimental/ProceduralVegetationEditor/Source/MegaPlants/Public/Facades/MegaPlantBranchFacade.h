@@ -64,6 +64,8 @@ namespace MegaPlants::Facades
 		virtual void RemoveEntries(const int32 NumEntries, const int32 StartIndex) override;
 
 		void GetSortedBranchIndicesByHierarchy(TArray<int32>& OutSortedIndices) const;
+		
+		int32 GetBranchIndexFromPointIndex(int32 PointIndex) const;
 
 	private:
 		FManagedArrayCollection* Collection = nullptr;
