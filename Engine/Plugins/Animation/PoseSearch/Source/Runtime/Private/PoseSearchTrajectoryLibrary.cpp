@@ -95,7 +95,7 @@ bool FPoseSearchTrajectoryData::UpdateData(
 		
 	if (TrajectoryDataDerived.bOrientRotationToMovement)
 	{
-		TrajectoryDataDerived.Facing = MeshComp->GetComponentRotation().Quaternion();
+		TrajectoryDataDerived.Facing = MeshComp->GetComponentTransform().GetRotation();
 	}
 	else
 	{
