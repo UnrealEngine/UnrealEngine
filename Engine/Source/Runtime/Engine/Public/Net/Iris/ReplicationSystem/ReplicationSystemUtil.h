@@ -21,7 +21,8 @@ class UNetConnection;
 class UNetDriver;
 class FRepChangedPropertyTracker;
 
-struct FActorReplicationParams;
+struct FStartReplicatingActorParameters;
+struct FStopReplicatingActorParameters;
 
 namespace UE::Net
 {
@@ -61,35 +62,29 @@ struct FReplicationSystemUtil
 		/** Returns the NetHandle for any replicated object. The returned handle may be invalid. */
 	ENGINE_API static FNetHandle GetNetHandle(const UObject* ReplicatedObject);
 
-	/** Begins replication of an actor and all of its registered subobjects. If any ReplicationSystem wants to replicate the actor a NetHandle will be created. */
-	ENGINE_API static void BeginReplication(AActor* Actor, const FActorReplicationParams& Params);
-
-	/** Begins replication of an actor and all of its registered subobjects. If any ReplicationSystem wants to replicate the actor a NetHandle will be created. */
-	ENGINE_API static void BeginReplication(AActor* Actor);
+	/** Start replicating actor and all of its registered components and subobjects. If any ReplicationSystem wants to replicate the actor a NetHandle will be created. */
+	ENGINE_API static void StartReplicatingActor(AActor* Actor);
 	
 	/** Stop replicating an actor. Will destroy handle for actor and registered subobjects. */
-	ENGINE_API static void EndReplication(AActor* Actor, EEndPlayReason::Type EndPlayReason);
-
-	/** Create NetHandle for actor component and add it as a subobject to the actor handle. */
-	ENGINE_API static void BeginReplicationForActorComponent(FNetHandle ActorHandle, UActorComponent* ActorComponent);
+	ENGINE_API static void StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParameters& StopReplicatingActorParameters);
 
 	/** Create NetHandle for actor component and add it as a subobject to the actor. */
-	ENGINE_API static void BeginReplicationForActorComponent(const AActor* Actor, UActorComponent* ActorComponent);
+	ENGINE_API static void StartReplicatingActorComponent(const AActor* Actor, UActorComponent* ActorComponent);
 
 	/** Stop replicating an ActorComponent and its associated SubObjects. */
-	ENGINE_API static void EndReplicationForActorComponent(UActorComponent* SubObject);
+	ENGINE_API static void StopReplicatingActorComponent(UActorComponent* SubObject);
 
 	/** Create NetHandle for SubObject and add it as a subobject to the actor. */
-	ENGINE_API static void BeginReplicationForActorSubObject(const AActor* Actor, UObject* SubObject, ELifetimeCondition NetCondition);
+	ENGINE_API static void StartReplicatingActorSubObject(const AActor* Actor, UObject* SubObject, ELifetimeCondition NetCondition);
 
-	/** Stop replicating a SubObject ActorComponent and its associated SubObjects. */
-	ENGINE_API static void EndReplicationForActorSubObject(const AActor* Actor, UObject* SubObject);
+	/** Stop replicating a SubObject and its associated SubObjects. */
+	ENGINE_API static void StopReplicatingActorSubObject(const AActor* Actor, UObject* SubObject);
 
 	/** Create NetHandle for SubObject and add it as a subobject to the actor component, but only replicated if the ActorComponent replicates. */
-	ENGINE_API static void BeginReplicationForActorComponentSubObject(UActorComponent* ActorComponent, UObject* SubObject, ELifetimeCondition Condition);
+	ENGINE_API static void StartReplicatingActorComponentSubObject(UActorComponent* ActorComponent, UObject* SubObject, ELifetimeCondition Condition);
 
-	/** Stop replicating an ActorComponent and its associated SubObjects. */
-	ENGINE_API static void EndReplicationForActorComponentSubObject(UActorComponent* ActorComponent, UObject* SubObject);
+	/** Stop replicating an SubObject and its associated SubObjects of an ActorComponent. */
+	ENGINE_API static void StopReplicatingActorComponentSubObject(UActorComponent* ActorComponent, UObject* SubObject);
 
 	/** 
 	 * Set subobject NetCondition for a subobject, the conditions is used to determine if the SubObject should be replicated or not.
@@ -126,8 +121,8 @@ struct FReplicationSystemUtil
 	/** Remove dependent actor from parent. The dependent actor will function as a standard standalone replicated actor. */
 	ENGINE_API static void RemoveDependentActor(const AActor* Parent, AActor* Child);
 
-	/** Begin replication for all networked actors that belong to a specific driver in the world. */
-	ENGINE_API static void BeginReplicationForActorsInWorldForNetDriver(UWorld* World, UNetDriver* NetDriver);
+	/** Start replication for all networked actors that belong to a specific driver in the world. */
+	ENGINE_API static void StartReplicatingActorsInWorldForNetDriver(UWorld* World, UNetDriver* NetDriver);
 
 	/** Notify the ReplicationSystem of a dormancy change. */
 	ENGINE_API static void NotifyActorDormancyChange(UReplicationSystem* ReplicationSystem, AActor* Actor, ENetDormancy OldDormancyState);

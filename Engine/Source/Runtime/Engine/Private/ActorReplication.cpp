@@ -672,7 +672,7 @@ void AActor::AddComponentForReplication(UActorComponent* Component)
 #if UE_WITH_IRIS
     if (NetCondition != COND_Never)
     {
-		Component->BeginReplication();
+		UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
     }
 #endif
 }
@@ -686,7 +686,7 @@ void AActor::RemoveReplicatedComponent(UActorComponent* Component)
 #if UE_WITH_IRIS
 		if (HasAuthority())
 		{
-			Component->EndReplication();
+			UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(Component);
 		}
 #endif
 	}
@@ -720,7 +720,7 @@ void AActor::AddReplicatedSubObject(UObject* SubObject, ELifetimeCondition NetCo
 #if UE_WITH_IRIS
 	if (GetIsReplicated() && (ActorHasBegunPlay != EActorBeginPlayState::HasNotBegunPlay))
 	{
-		UE::Net::FReplicationSystemUtil::BeginReplicationForActorSubObject(this, SubObject, NetCondition);
+		UE::Net::FReplicationSystemUtil::StartReplicatingActorSubObject(this, SubObject, NetCondition);
 	}
 #endif
 }
@@ -740,7 +740,7 @@ void AActor::RemoveReplicatedSubObject(UObject* SubObject)
 #if UE_WITH_IRIS
 	if (bWasRemoved && HasAuthority())
 	{
-		UE::Net::FReplicationSystemUtil::EndReplicationForActorSubObject(this, SubObject);
+		UE::Net::FReplicationSystemUtil::StopReplicatingActorSubObject(this, SubObject);
 	}
 #endif // UE_WITH_IRIS
 }
@@ -897,7 +897,7 @@ void AActor::AddActorComponentReplicatedSubObject(UActorComponent* OwnerComponen
 #if UE_WITH_IRIS
 		if (OwnerComponent->GetIsReplicated() && OwnerComponent->HasBegunPlay())
 		{
-			UE::Net::FReplicationSystemUtil::BeginReplicationForActorComponentSubObject(OwnerComponent, SubObject, NetCondition);
+			UE::Net::FReplicationSystemUtil::StartReplicatingActorComponentSubObject(OwnerComponent, SubObject, NetCondition);
 		}
 #endif
 	}
@@ -939,7 +939,7 @@ void AActor::RemoveActorComponentReplicatedSubObject(UActorComponent* OwnerCompo
 #if UE_WITH_IRIS
 	if (bWasRemoved && HasAuthority())
 	{
-		UE::Net::FReplicationSystemUtil::EndReplicationForActorComponentSubObject(OwnerComponent, SubObject);
+		UE::Net::FReplicationSystemUtil::StopReplicatingActorComponentSubObject(OwnerComponent, SubObject);
 	}
 #endif
 }
@@ -1060,22 +1060,30 @@ void AActor::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext&
 	}
 }
 
+void AActor::FillStartReplicatingActorParameters(const FFillStartReplicatingActorParametersContext& Context, FStartReplicatingActorParameters& OutParams)
+{
+	OutParams = FStartReplicatingActorParameters();
+}
+
+void AActor::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
+{
+	UpdateOwningNetConnection();
+}
+
+void AActor::OnStopReplicationForIris(const FOnStopReplicationParameters&)
+{
+}
+
 void AActor::BeginReplication(const FActorReplicationParams& Params)
 {
-	UE::Net::FReplicationSystemUtil::BeginReplication(this, Params);
-	UpdateOwningNetConnection();
 }
 
 void AActor::BeginReplication()
 {
-	const FActorReplicationParams BeginReplicationParams;
-
-	BeginReplication(BeginReplicationParams);
 }
 
 void AActor::EndReplication(EEndPlayReason::Type EndPlayReason)
 {
-	UE::Net::FReplicationSystemUtil::EndReplication(this, EndPlayReason);
 }
 
 void AActor::UpdateOwningNetConnection()

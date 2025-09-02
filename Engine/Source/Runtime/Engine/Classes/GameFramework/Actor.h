@@ -48,7 +48,9 @@ class UDataLayerInstance;
 class AWorldDataLayers;
 class IWorldPartitionCell;
 #if UE_WITH_IRIS
+struct FStartReplicatingActorParameters;
 struct FActorReplicationParams;
+struct FStopReplicatingActorParameters;
 #endif // UE_WITH_IRIS
 class UActorFolder;
 struct FActorDataLayer;
@@ -57,6 +59,7 @@ struct FHitResult;
 namespace UE::Net
 {
 	class FTearOffSetter;
+	struct FReplicationSystemUtil;
 }
 
 // By default, debug and development builds (even cooked) will keep actor labels. Manually define this if you want to make a local build
@@ -3460,27 +3463,60 @@ public:
 #if UE_WITH_IRIS
 	ENGINE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 
+	struct FFillStartReplicatingActorParametersContext
+	{
+	};
 	/**
-	 * Called for all Actors set to replicate during BeginPlay, It will also be called if SetReplicates(true) is called and the object is not already replicating
+	 * Called if using iris replication right before an actor start replicating, override to provide custom actor replication parameters 
 	 */
+	ENGINE_API virtual void FillStartReplicatingActorParameters(const FFillStartReplicatingActorParametersContext& Context, FStartReplicatingActorParameters& OutParameters);
+
+protected:
+
+	struct FOnReplicationStartedParameters
+	{
+	};
+	/**
+	 * Called if using iris replication after an actor has started to replicate with iris replication, Normally this will occur right before BeginPlay, but might will also be called later if SetReplicates(true) is called and the object is not already replicating
+	 */
+	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&);
+
+	struct FOnStopReplicationParameters
+	{
+		const FStopReplicatingActorParameters& StopReplicatingActorParameters;
+	};
+	/**
+	 * Called if using iris replication when we are about to stop replicating an actor, typically called from EndPlay() for actors that should be replicated during their lifespan
+	 */
+	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParameters&);
+
+	/**
+	* Called for all Actors set to replicate during BeginPlay, It will also be called if SetReplicates(true) is called and the object is not already replicating
+	*/
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Use OnReplicationStartedForIris or FillStartReplicatingActorParameters overrides instead.")
 	ENGINE_API virtual void BeginReplication();
 
 	/**
-	 * Called when we want to end replication for this actor, typically called from EndPlay() for actors that should be replicated during their lifespan
-	 */
+	* Called when we want to end replication for this actor, typically called from EndPlay() for actors that should be replicated during their lifespan
+	*/
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
 	ENGINE_API virtual void EndReplication(EEndPlayReason::Type EndPlayReason);
-protected:
+
+	/**
+	* Helper to BeginReplication passing on additional parameters to the ReplicationSystem, typically called from code overriding normal BeginReplication()
+	* @param Params Additional parameters we want to pass on
+	*/
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Do Not call this directly Override FillStartReplicatingActorParameters instead for custom parameters.")
+	ENGINE_API void BeginReplication(const FActorReplicationParams& Params);
+
 	/**
 	 * Pushes the owning NetConnection for the actor and all of its children to the replication system.
 	 * This information decides whether properties with owner conditionals are replicated or not.
 	 */
 	ENGINE_API void UpdateOwningNetConnection();
 
-	/**
-	 * Helper to BeginReplication passing on additional parameters to the ReplicationSystem, typically called from code overriding normal BeginReplication()
-	 * @param Params Additional parameters we want to pass on
-	 */
-	ENGINE_API void BeginReplication(const FActorReplicationParams& Params);
+	friend struct UE::Net::FReplicationSystemUtil;
+
 #endif // UE_WITH_IRIS
 
 	/**

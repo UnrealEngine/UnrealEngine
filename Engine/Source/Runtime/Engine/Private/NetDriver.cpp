@@ -7065,15 +7065,15 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 #if UE_WITH_IRIS
 		if (IsUsingIrisReplication())
 		{
-			if (bSkipBeginReplicationForWorld)
+			if (bSkipStartReplicatingWorldForIris)
 			{
 				// We skipped, reset the flag in case there is another call.
-				bSkipBeginReplicationForWorld = false;
+				bSkipStartReplicatingWorldForIris = false;
 			}
 			else
 			{
 				UpdateGroupFilterStatusForAllLevelsForAllConnections();				
-				UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorldForNetDriver(InWorld, this);
+				UE::Net::FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(InWorld, this);
 			}
 		}
 		else
@@ -7447,7 +7447,7 @@ void UNetDriver::SetReplicationSystem(UReplicationSystem* InReplicationSystem)
 		// When we run using Iris, we use ReplicationSystemId as our unique identifier
 		NetTraceId = ReplicationSystem->GetId();
 
-		UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorldForNetDriver(GetWorld(), this);
+		UE::Net::FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(GetWorld(), this);
 	}
 }
 

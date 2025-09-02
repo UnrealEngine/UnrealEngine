@@ -222,9 +222,9 @@ AInstancedActorsManager::AInstancedActorsManager()
 }
 
 #if UE_WITH_IRIS
-void AInstancedActorsManager::BeginReplication()
+void AInstancedActorsManager::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
 {
-	Super::BeginReplication();
+	Super::OnReplicationStartedForIris(Params);
 
 	// This actor is configured to use spatial prioritization in Iris. If it's too far from
 	// a player's position it will replicate to their client less frequently. This becomes a 

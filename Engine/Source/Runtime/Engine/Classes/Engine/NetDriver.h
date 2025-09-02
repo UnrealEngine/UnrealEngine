@@ -2506,7 +2506,7 @@ private:
 	UReplicationSystem* ReplicationSystem = nullptr;
 
 	/** When set this will skip registering all the network relevant actors when setting the World */
-	bool bSkipBeginReplicationForWorld = false;
+	bool bSkipStartReplicatingWorldForIris = false;
 
 	/** True when the NetDriver has been configured to run with the Iris replication system.*/
 	bool bIsUsingIris = false;
