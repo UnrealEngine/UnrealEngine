@@ -116,11 +116,14 @@ void FPCGMegaPlantDataVisualization::MeshRenderer(const FManagedArrayCollection&
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMegaPlantDataVisualization::MeshRenderer);
 
-	const TManagedArray<FString>& MaterialPaths = InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
 	TArray<UMaterialInterface*> Materials;
-	for (const FString& MaterialPath : MaterialPaths.GetConstArray())
+	if (InCollection.HasAttribute("MaterialPath", FGeometryCollection::MaterialGroup))
 	{
-		Materials.Add(LoadObject<UMaterialInterface>(nullptr, MaterialPath));
+		const TManagedArray<FString>& MaterialPaths = InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
+		for (const FString& MaterialPath : MaterialPaths.GetConstArray())
+		{
+			Materials.Add(LoadObject<UMaterialInterface>(nullptr, MaterialPath));
+		}
 	}
 
 	UE::Geometry::FGeometryCollectionToDynamicMeshes Converter;
