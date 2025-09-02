@@ -727,6 +727,9 @@ void FSlateElementBatcher::AddBoxElements(const FSlateDrawElementArray<ElementTy
 		{
 			// The actual texture for rendering.  If the texture is atlased this is the atlas
 			Resource = ResourceProxy->Resource;
+		}
+		if(Resource != nullptr && !Resource->Debug_IsDestroyed())
+		{
 			// The width and height of the texture (non-atlased size)
 			TextureWidth = ResourceProxy->ActualSize.X != 0 ? ResourceProxy->ActualSize.X : 1;
 			TextureHeight = ResourceProxy->ActualSize.Y != 0 ? ResourceProxy->ActualSize.Y : 1;
@@ -2717,6 +2720,12 @@ void FSlateElementBatcher::AddViewportElement( const FSlateViewportElement& Draw
 
 	FSlateShaderResource* ViewportResource = DrawElement.RenderTargetResource;
 	ESlateShader ShaderType = ESlateShader::Default;
+
+	if (ViewportResource != nullptr && ViewportResource->Debug_IsDestroyed())
+	{
+		UE_LOG(LogSlate, Error, TEXT("Adding a viewport element with an already destroyed viewport resource."));
+		return;
+	}
 
 	if(DrawElement.bViewportTextureAlphaOnly )
 	{
