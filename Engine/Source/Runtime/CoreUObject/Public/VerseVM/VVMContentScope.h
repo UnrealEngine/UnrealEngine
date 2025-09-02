@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
+
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/GCObject.h"
-#include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "VerseVM/VVMInstantiationContext.h"
 
@@ -22,6 +23,7 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogContentScope, Warning, All);
 
 namespace verse
 {
+
 class task_group;
 
 class FContentScope
@@ -40,7 +42,10 @@ public:
 	const UObject* GetInstantiationOuter() const { return InstantiationOuter.Get(); }
 	const UObject* GetWorldContext() const { return InstantiationOuter.Get(); }
 
+#if WITH_VERSE_BPVM
 	virtual verse::task_group* GetTaskGroup() = 0;
+#endif
+
 	virtual bool HasActiveTasks() const = 0;
 	virtual void Terminate() = 0;
 	virtual void ResetTerminationState() = 0;
@@ -72,7 +77,6 @@ protected:
 
 	FString CreatorDebugName;
 
-	TObjectPtr<verse::task_group> TaskGroup;
 	TWeakObjectPtr<const UObject> InstantiationOuter;
 	bool bTerminated = false;
 };
@@ -112,6 +116,7 @@ private:
 
 UE_API UObject* GetInstantiationOuter();
 UE_API EObjectFlags GetInstantiationFlags();
+
 } // namespace verse
 
 #undef UE_API
