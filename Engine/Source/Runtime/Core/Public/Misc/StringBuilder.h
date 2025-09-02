@@ -105,6 +105,7 @@ public:
 		return *this = ViewType(Str);
 	}
 
+	UE_DEPRECATED(5.7, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
 	inline TStringBuilderBase(CharType* BufferPointer, int32 BufferCapacity)
 		: TStringBuilderBase(BufferPointer, BufferCapacity, UE::Core::Private::FDynamicStringBuilderToken{})
 	{
@@ -452,6 +453,7 @@ protected:
 	{
 	}
 
+	UE_DEPRECATED(5.7, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
 	inline void Initialize(CharType* InBase, int32 InCapacity)
 	{
 		Base	= InBase;
