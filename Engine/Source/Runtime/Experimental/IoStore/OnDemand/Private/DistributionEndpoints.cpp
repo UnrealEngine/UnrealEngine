@@ -106,7 +106,7 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 
 	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = true };
 	FRequest Request = Loop.Get(AnsiUrl, &RequestParams);
-	Request.Header("Accept", "application/json");
+	Request.Header("accept", "application/json");
 	Loop.Send(MoveTemp(Request), OnRequestStatus);
 
 	while (Loop.Tick(-1))
