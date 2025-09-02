@@ -60,5 +60,6 @@ private:
 private:
 	FName TedsOutlinerTabName;
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
+	DataStorage::ICoreProvider* Storage = nullptr;
 };
 } // namespace UE::Editor::Outliner
