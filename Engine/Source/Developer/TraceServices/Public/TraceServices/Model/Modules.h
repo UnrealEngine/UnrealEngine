@@ -142,10 +142,11 @@ struct FModule
 	// Statistics about the module
 	struct SymbolStats
 	{
-		std::atomic<uint32>		Discovered;
-		std::atomic<uint32>		Cached;
-		std::atomic<uint32>		Resolved;
-		std::atomic<uint32>		Failed;
+		std::atomic<uint32>		Discovered = 0; // number of symbols discovered in the trace (used symbols)
+		std::atomic<uint32>		Cached = 0;     // number of symbols loaded from cache
+		std::atomic<uint32>		Resolved = 0;   // number of symbols successfully resolved from the loaded module
+		std::atomic<uint32>		Failed = 0;     // number of symbols failed to resolve
+		std::atomic<uint32>		Available = 0;  // number of symbols available in the loaded module's debug information
 	} Stats;
 
 	FModule(const TCHAR* InName, const TCHAR* InFullName, uint64 InBase, uint32 InSize, EModuleStatus InStatus)
@@ -155,7 +156,8 @@ struct FModule
 		, Size(InSize)
 		, Status(InStatus)
 		, StatusMessage(nullptr)
-	{}
+	{
+	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -206,8 +208,7 @@ public:
 	virtual FGraphEventRef LoadSymbolsForModuleUsingPath(uint64 Base, const TCHAR* Path) = 0;
 
 	/**
-	 * Gets the search paths used to find debug symbols. Paths are traversed in the reverse order
-	 * order of importance.
+	 * Gets the search paths used to find debug symbols.
 	 * @param Callback Called for each search path.
 	 */
 	virtual void EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const = 0;

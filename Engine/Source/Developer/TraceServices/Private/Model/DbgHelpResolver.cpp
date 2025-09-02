@@ -2,9 +2,6 @@
 
 #include "DbgHelpResolver.h"
 
-// TraceServices
-#include "Common/SymbolHelper.h"
-
 #if PLATFORM_WINDOWS
 
 #include "Algo/ForEach.h"
@@ -20,7 +17,11 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+
+// TraceServices
+#include "Common/SymbolHelper.h"
 #include "TraceServices/Model/AnalysisSession.h"
+
 #include <atomic>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -48,36 +49,12 @@ FDbgHelpResolver::FDbgHelpResolver(IAnalysisSession& InSession, IResolvedSymbolF
 	// Setup search paths. Paths are searched in the following order:
 	// 1. Any new path entered by the user this session
 	// 2. Path of the executable (if available)
-	// 3. Paths from UE_INSIGHTS_SYMBOL_PATH
-	// 4. Paths from _NT_SYMBOL_PATH
+	// 3. Paths from UE_INSIGHTS_SYMBOL_PATH environment variable
+	// 4. Paths from _NT_SYMBOL_PATH environment variable
 	// 5. Paths from the user configuration file
 
-	auto SplitEnvPaths = [](FStringView EnvVariable, TArray<FString>& OutList)
-	{
-		FString SymbolPathPart, SymbolPathRemainder(EnvVariable);
-		while (SymbolPathRemainder.Split(TEXT(";"), &SymbolPathPart, &SymbolPathRemainder))
-		{
-			OutList.Emplace(SymbolPathPart);
-		}
-		if (!SymbolPathRemainder.IsEmpty())
-		{
-			OutList.Emplace(SymbolPathRemainder);
-		}
-	};
-
-	// Paths from environment
-	const FString InsightsSymbolPath =  FPlatformMisc::GetEnvironmentVariable(TEXT("UE_INSIGHTS_SYMBOL_PATH"));
-	UE_LOG(LogDbgHelp, Log, TEXT("UE_INSIGHTS_SYMBOL_PATH: %s"), InsightsSymbolPath.IsEmpty() ? TEXT("Not set") : *InsightsSymbolPath);
-	SplitEnvPaths(InsightsSymbolPath, ConfigSymbolSearchPaths);
-
-#if PLATFORM_WINDOWS
-	const FString NTSymbolPath = FPlatformMisc::GetEnvironmentVariable(TEXT("_NT_SYMBOL_PATH"));
-	UE_LOG(LogDbgHelp, Log, TEXT("_NT_SYMBOL_PATH: %s"), NTSymbolPath.IsEmpty() ? TEXT("Not set") : *NTSymbolPath);
-	SplitEnvPaths(NTSymbolPath, ConfigSymbolSearchPaths);
-#endif
-
-	// Paths from configuration file
-	FSymbolHelper::GetPathsFromConfiguration(LogDbgHelp, ConfigSymbolSearchPaths);
+	// Get the pre-configured symbol search paths (environment variables + user configuration file).
+	FSymbolHelper::GetSymbolSearchPaths(LogDbgHelp, ConfigSymbolSearchPaths);
 
 	Start();
 }
