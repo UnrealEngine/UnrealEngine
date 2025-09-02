@@ -239,42 +239,42 @@ void FIKRetargetRigMapperOp::ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurve
 			OutCurveMetaData.Colors[Curve] = MakeCurveColor(OutCurveMetaData.Names[Curve]);
 			OutputNames.Add(OutCurveMetaData.Names[Curve]);
 		}
-	}
 
-	// 'pass-through' any input curves which have not been modified, if bCopyAllSourceCurves is true
-	if (Settings.bCopyAllSourceCurves)
-	{
-		TArray<int32> InputCurveIndicesToAdd;
-		InputCurveIndicesToAdd.Reserve(InCurveMetaData.Names.Num());
-		for (int32 InputCurve = 0; InputCurve < InCurveMetaData.Names.Num(); ++InputCurve)
+		// 'pass-through' any input curves which have not been modified, if bCopyAllSourceCurves is true
+		if (Settings.bCopyAllSourceCurves)
 		{
-			if (!OutputNames.Contains(InCurveMetaData.Names[InputCurve]))
+			TArray<int32> InputCurveIndicesToAdd;
+			InputCurveIndicesToAdd.Reserve(InCurveMetaData.Names.Num());
+			for (int32 InputCurve = 0; InputCurve < InCurveMetaData.Names.Num(); ++InputCurve)
 			{
-				InputCurveIndicesToAdd.Add(InputCurve);
+				if (!OutputNames.Contains(InCurveMetaData.Names[InputCurve]))
+				{
+					InputCurveIndicesToAdd.Add(InputCurve);
+				}
 			}
-		}
 
-		// now add these curves
-		OutCurveMetaData.Names.Reserve(OutCurveMetaData.Names.Num() + InputCurveIndicesToAdd.Num());
-		OutCurveMetaData.Flags.Reserve(OutCurveMetaData.Flags.Num() + InputCurveIndicesToAdd.Num());
-		OutCurveMetaData.Colors.Reserve(OutCurveMetaData.Colors.Num() + InputCurveIndicesToAdd.Num());
-		int32 Frame = 0;
-		for (TArray<TOptional<float>>& OutputFrame : OutCurveFrameValues)
-		{
-			OutputFrame.Reserve(OutputFrame.Num() + InputCurveIndicesToAdd.Num());
+			// now add these curves
+			OutCurveMetaData.Names.Reserve(OutCurveMetaData.Names.Num() + InputCurveIndicesToAdd.Num());
+			OutCurveMetaData.Flags.Reserve(OutCurveMetaData.Flags.Num() + InputCurveIndicesToAdd.Num());
+			OutCurveMetaData.Colors.Reserve(OutCurveMetaData.Colors.Num() + InputCurveIndicesToAdd.Num());
+			int32 Frame = 0;
+			for (TArray<TOptional<float>>& OutputFrame : OutCurveFrameValues)
+			{
+				OutputFrame.Reserve(OutputFrame.Num() + InputCurveIndicesToAdd.Num());
+				for (int32 CurveIndex : InputCurveIndicesToAdd)
+				{
+					OutputFrame.Add(InCurveFrameValues[Frame][CurveIndex]);
+				}
+
+				Frame++;
+			}
+
 			for (int32 CurveIndex : InputCurveIndicesToAdd)
 			{
-				OutputFrame.Add(InCurveFrameValues[Frame][CurveIndex]);
+				OutCurveMetaData.Names.Add(InCurveMetaData.Names[CurveIndex]);
+				OutCurveMetaData.Flags.Add(InCurveMetaData.Flags[CurveIndex]);
+				OutCurveMetaData.Colors.Add(InCurveMetaData.Colors[CurveIndex]);
 			}
-
-			Frame++;
-		}
-
-		for (int32 CurveIndex : InputCurveIndicesToAdd)
-		{
-			OutCurveMetaData.Names.Add(InCurveMetaData.Names[CurveIndex]);
-			OutCurveMetaData.Flags.Add(InCurveMetaData.Flags[CurveIndex]);
-			OutCurveMetaData.Colors.Add(InCurveMetaData.Colors[CurveIndex]);
 		}
 	}
 }

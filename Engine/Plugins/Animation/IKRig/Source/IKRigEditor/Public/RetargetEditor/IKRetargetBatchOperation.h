@@ -178,7 +178,7 @@ private:
 	UE_API void CleanupIfCancelled(const FScopedSlowTask& Progress) const;
 
 	// Set the processed curve data into the target animation sequence
-	UE_API void AddCurveValuesToAnimSequence(const IAnimationDataModel* InSourceDataModel, USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData,
+	UE_API void AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData,
 		const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, const FFrameRate& InFrameRate, const TArray<FFrameTime>& InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const;
 
 	

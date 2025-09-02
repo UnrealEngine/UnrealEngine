@@ -44,7 +44,6 @@ struct FIKRetargetRigMapperOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	// NOTE: this op does not do anything in Initialize() or Run().
 	
 	virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
@@ -53,6 +52,7 @@ struct FIKRetargetRigMapperOp : public FIKRetargetOpBase
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
+	// NOTE: this op does not do anything in Run().
 	virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,

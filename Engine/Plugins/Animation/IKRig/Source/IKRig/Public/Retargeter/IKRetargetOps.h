@@ -338,7 +338,7 @@ private:
 	FName ParentOpName;
 
 	/** (optional) determines whether input curves are taken from the source anim instance or from the current pose context (for example when we have multiple nodes which process curves). Can be set on the fly */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	bool bTakeInputCurvesFromSourceAnimInstance = true;
 
 protected:
