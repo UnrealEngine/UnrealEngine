@@ -909,7 +909,6 @@ const typename TCString<T>::CharType* TCString<T>::Strnstr(const CharType* Str, 
 		constexpr uint64 SignBit64  = sizeof(CharType) == 1 ? 0x8080808080808080ull : 0x8000800080008000ull;
 		constexpr uint64 CharPer64  = sizeof(uint64) / sizeof(CharType);
 		constexpr uint64 BitPerChar = sizeof(CharType) == 1 ? 8 : 16;
-		constexpr uint64 BitShift   = sizeof(CharType) == 1 ? 3 : 4;
 
 		InStrLen -= FindSuffixLength;
 		if (InStrLen >= CharPer64)
