@@ -885,7 +885,9 @@ extern "C"
 				outConnectionCount = nc->GetConnectionCount();
 			});
 
-		cacheClient->GetStorage().LoadCasTable();
+		auto& storage = cacheClient->GetStorage();
+		if (!storage.IsCasTableLoaded())
+			storage.LoadCasTable();
 		return true;
 	}
 	
