@@ -336,6 +336,10 @@ void VoxelizePS(
 	// Would be faster to branch around the whole material evaluation, but that would cause divergent flow control for gradient operations
 	Scale *= ComputeVolumeShapeMasking(MaterialParameters.WorldPosition_CamRelative, MaterialParameters.PrimitiveId, Interpolants.FactoryInterpolants);
 
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback, SvPosition, View.VTFeedbackBuffer);
+#endif
+
 	OutVBufferA = float4(Scattering * Scale, Extinction * Scale);
 	OutVBufferB = float4(EmissiveColor * Scale, 0);
 }

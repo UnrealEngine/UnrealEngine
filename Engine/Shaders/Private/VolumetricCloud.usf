@@ -8,6 +8,9 @@
  // Change this to force recompilation of all volumetric cloud material shaders
 #pragma message("UESHADERMETADATA_VERSION 26C4467C-50E5-414D-86B5-3F3C27A85891")
 
+// Use reservoir sampling for any virtual texture feedback because the number of samples in the tracing loop is not known upfront.
+#define VT_FEEDBACK_RESERVOIR_SAMPLE 1
+
 #include "Common.ush"
 #include "ColorMap.ush"
 #include "ColorSpace.ush"
@@ -1695,6 +1698,9 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 	}
 #endif // CLOUD_MIN_AND_MAX_DEPTH
 
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback, SvPosition, View.VTFeedbackBuffer);
+#endif
 
 	//
 	// Output result
