@@ -316,14 +316,9 @@ FORCEINLINE int32 VerificationLevel()
 
 static uint32 GetMaxPagePoolSizeInMB()
 {
-	if (IsRHIDeviceAMD())
-	{
-		return 4095;
-	}
-	else
-	{
-		return 2048;
-	}
+	const uint32 DesiredSizeInMB = IsRHIDeviceAMD() ? 4095 : 2048;
+	const uint32 MaxSizeInMB = (uint32)(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer >> 20);
+	return FMath::Min(DesiredSizeInMB, MaxSizeInMB);
 }
 
 class FMemcpy_CS : public FGlobalShader
