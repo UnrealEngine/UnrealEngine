@@ -8562,7 +8562,9 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	bool bMapsOnly = (!!(FilesToCookFlags & ECookByTheBookOptions::MapsOnly)) || PackagingSettings->bCookMapsOnly;
 	bool bNoDev = !!(FilesToCookFlags & ECookByTheBookOptions::NoDevContent);
 
-	int32 InitialNum = FilesInPath.Num();
+	int32 PreviousFilesInPathNum = FilesInPath.Num();
+	int32 NumFilesAddedByCommandLineOrGameCallback = 0;
+
 	struct FNameWithInstigator
 	{
 		FInstigator Instigator;
@@ -8658,7 +8660,8 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 
 	TSet<FName> ScratchNewFiles;
 	TArray<FName> ScratchRemoveFiles;
-	auto UpdateInstigators = [&FilesInPath, &Instigators, &ScratchNewFiles, &ScratchRemoveFiles](const FInstigator& InInstigator)
+	auto UpdateInstigators = [&FilesInPath, &Instigators, &ScratchNewFiles, &ScratchRemoveFiles]
+	(const FInstigator& InInstigator, int32* NumFilesCounter)
 	{
 		ScratchNewFiles.Reset();
 		ScratchNewFiles.Reserve(FilesInPath.Num());
@@ -8669,6 +8672,10 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 			if (Existing.Category == EInstigator::InvalidCategory)
 			{
 				Existing = InInstigator;
+				if (NumFilesCounter)
+				{
+					++(*NumFilesCounter);
+				}
 			}
 		}
 		ScratchRemoveFiles.Reset();
@@ -8685,91 +8692,9 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		}
 	};
 
-	if (!(FilesToCookFlags & ECookByTheBookOptions::NoGameAlwaysCookPackages))
-	{
-		UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(CookModificationDelegate, DetailedCookStats::GameCookModificationDelegateTimeSec);
-
-		FModifyCookDelegate& ModifyCookDelegate = FGameDelegates::Get().GetModifyCookDelegate();
-		TArray<FName> PackagesToNeverCook;
-
-		// allow the AssetManager to fill out the asset registry, as well as get a list of objects to always cook
-		UAssetManager::Get().ModifyCook(TargetPlatforms, FilesInPath, PackagesToNeverCook);
-		UpdateInstigators(EInstigator::AssetManagerModifyCook);
-
-		if (ModifyCookDelegate.IsBound())
-		{
-			// allow game or plugins to fill out the asset registry, as well as get a list of objects to always cook
-			ModifyCookDelegate.Broadcast(TargetPlatforms, FilesInPath, PackagesToNeverCook);
-			UpdateInstigators(EInstigator::ModifyCookDelegate);
-		}
-
-		FCookInfoModifyCookDelegate& CookInfoModifyCook = UE::Cook::FDelegates::ModifyCook;
-		TArray<FPackageCookRule> CookRules;
-		if (CookInfoModifyCook.IsBound())
-		{
-			CookInfoModifyCook.Broadcast(*this, CookRules);
-			for (FPackageCookRule& CookRule : CookRules)
-			{
-				if (CookRule.PackageName.IsNone())
-				{
-					continue;
-				}
-				switch (CookRule.CookRule)
-				{
-				case EPackageCookRule::None:
-					break;
-				case EPackageCookRule::AddToCook:
-				{
-					FInstigator& Existing = Instigators.FindOrAdd(CookRule.PackageName);
-					if (Existing.Category == EInstigator::InvalidCategory)
-					{
-						Existing = FInstigator(EInstigator::ModifyCookDelegate, CookRule.InstigatorName);
-					}
-					FilesInPath.Add(CookRule.PackageName);
-					break;
-				}
-				case EPackageCookRule::NeverCook:
-					PackagesToNeverCook.Add(CookRule.PackageName);
-					break;
-				// case EPackageCookRule::IgnoreStartupPackage:
-				// To implement IgnoreStartupPackage, we will need to pass in StartupPackages, and
-				// delay the calculation of ProcessSoftObjectPathPackageList.
-				default:
-					checkNoEntry();
-					break;
-				}
-			}
-			UpdateInstigators(EInstigator::ModifyCookDelegate);
-		}
-
-		for (FName NeverCookPackage : PackagesToNeverCook)
-		{
-			FName PackageName;
-			if (PackageDatas->TryGetNamesByFlexName(NeverCookPackage, &PackageName, nullptr, true /* bRequireExists */))
-			{
-				PackageTracker->NeverCookPackageList.Add(PackageName);
-			}
-		}
-	}
-
 	for (const FString& CurrEntry : CookMaps)
 	{
 		AddFlexPathToCook(FilesInPath, Instigators, CurrEntry, EInstigator::CommandLinePackage);
-	}
-	if (IsCookingDLC())
-	{
-		TArray<FName> PackagesToNeverCook;
-		UAssetManager::Get().ModifyDLCCook(CookByTheBookOptions->DlcName, TargetPlatforms, FilesInPath, PackagesToNeverCook);
-		UpdateInstigators(EInstigator::AssetManagerModifyDLCCook);
-
-		for (FName NeverCookPackage : PackagesToNeverCook)
-		{
-			FName PackageName;
-			if (PackageDatas->TryGetNamesByFlexName(NeverCookPackage, &PackageName, nullptr, true /* bRequireExists */))
-			{
-				PackageTracker->NeverCookPackageList.Add(PackageName);
-			}
-		}
 	}
 
 	if (!(FilesToCookFlags & ECookByTheBookOptions::SkipSoftReferences)
@@ -8779,7 +8704,7 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		{
 			TargetPlatform->GetExtraPackagesToCook(FilesInPath);
 		}
-		UpdateInstigators(EInstigator::TargetPlatformExtraPackagesToCook);
+		UpdateInstigators(EInstigator::TargetPlatformExtraPackagesToCook, nullptr);
 	}
 
 	if (!(FilesToCookFlags & ECookByTheBookOptions::SkipSoftReferences))
@@ -8806,52 +8731,8 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		}
 	}
 
-	// If no packages were explicitly added by command line or game callback, add all maps
-	if (!(FilesToCookFlags & ECookByTheBookOptions::SkipSoftReferences)
-		&& !(FilesToCookFlags & ECookByTheBookOptions::NoGameAlwaysCookPackages))
-	{
-		if (bCookAll || (UE::Cook::bCookAllByDefault && FilesInPath.Num() == InitialNum))
-		{
-			TArray<FString> Tokens;
-			Tokens.Empty(2);
-			Tokens.Add(FString("*") + FPackageName::GetAssetPackageExtension());
-			Tokens.Add(FString("*") + FPackageName::GetMapPackageExtension());
-
-			uint8 PackageFilter = NORMALIZE_DefaultFlags | NORMALIZE_ExcludeEnginePackages | NORMALIZE_ExcludeLocalizedPackages;
-			if (bMapsOnly)
-			{
-				PackageFilter |= NORMALIZE_ExcludeContentPackages;
-			}
-
-			if (bNoDev)
-			{
-				PackageFilter |= NORMALIZE_ExcludeDeveloperPackages;
-			}
-
-			// assume the first token is the map wildcard/pathname
-			TArray<FString> Unused;
-			for (int32 TokenIndex = 0; TokenIndex < Tokens.Num(); TokenIndex++)
-			{
-				TArray<FString> TokenFiles;
-				if (!NormalizePackageNames(Unused, TokenFiles, Tokens[TokenIndex], PackageFilter))
-				{
-					UE_LOG(LogCook, Display, TEXT("No packages found for parameter %i: '%s'"), TokenIndex, *Tokens[TokenIndex]);
-					continue;
-				}
-
-				for (int32 TokenFileIndex = 0; TokenFileIndex < TokenFiles.Num(); ++TokenFileIndex)
-				{
-					AddFileToCook(FilesInPath, Instigators, TokenFiles[TokenFileIndex], EInstigator::FullDepotSearch);
-				}
-			}
-		}
-		else if (FilesInPath.Num() == InitialNum)
-		{
-			LogCookerMessage(TEXT("No package requests specified on -run=Cook commandline or ini. ")
-				TEXT("Set the flag 'Edit->Project Settings->Project/Packaging->Packaging/Advanced->Cook Everything in the Project Content Directory'. ")
-				TEXT("Or launch 'UnrealEditor -run=cook -helpcookusage' to see all package request options."), EMessageSeverity::Warning);
-		}
-	}
+	NumFilesAddedByCommandLineOrGameCallback += FilesInPath.Num() - PreviousFilesInPathNum;
+	PreviousFilesInPathNum = FilesInPath.Num();
 
 	if (!(FilesToCookFlags & ECookByTheBookOptions::NoDefaultMaps))
 	{
@@ -8913,6 +8794,150 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 			{
 				AddFileToCook(FilesInPath, Instigators, InterfaceFile, EInstigator::InputSettingsIni);
 			}
+		}
+	}
+
+	// Preserve legacy behavior: the legacy definition of "packages added by commandline or game callback" - to decide
+	// whether we need to apply bCookAll below - does not include GameDefaultObjects or InputPackages.
+	// So update PreviousFilesInPathNum without adding the delta to NumFilesAddedByCommandLineOrGameCallback.
+	PreviousFilesInPathNum = FilesInPath.Num();
+
+	// Call the ModifyCook delegates (almost) last, after adding all other sources of packages, so that they can see
+	// and modify the complete list of what the ProjectPackagingSettings and CommandLine specified should be cooked.
+	// The one exception is the legacy bCookAll behaivor, which needs to take into account whether the delegates
+	// added anything to be cooked.
+	if (!(FilesToCookFlags & ECookByTheBookOptions::NoGameAlwaysCookPackages))
+	{
+		UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(CookModificationDelegate, DetailedCookStats::GameCookModificationDelegateTimeSec);
+
+		FModifyCookDelegate& ModifyCookDelegate = FGameDelegates::Get().GetModifyCookDelegate();
+		TArray<FName> PackagesToNeverCook;
+
+		// allow the AssetManager to fill out the asset registry, as well as get a list of objects to always cook
+		UAssetManager::Get().ModifyCook(TargetPlatforms, FilesInPath, PackagesToNeverCook);
+		UpdateInstigators(EInstigator::AssetManagerModifyCook, &NumFilesAddedByCommandLineOrGameCallback);
+
+		if (ModifyCookDelegate.IsBound())
+		{
+			// allow game or plugins to fill out the asset registry, as well as get a list of objects to always cook
+			ModifyCookDelegate.Broadcast(TargetPlatforms, FilesInPath, PackagesToNeverCook);
+			UpdateInstigators(EInstigator::ModifyCookDelegate, &NumFilesAddedByCommandLineOrGameCallback);
+		}
+
+		FCookInfoModifyCookDelegate& CookInfoModifyCook = UE::Cook::FDelegates::ModifyCook;
+		TArray<FPackageCookRule> CookRules;
+		if (CookInfoModifyCook.IsBound())
+		{
+			CookInfoModifyCook.Broadcast(*this, CookRules);
+			for (FPackageCookRule& CookRule : CookRules)
+			{
+				if (CookRule.PackageName.IsNone())
+				{
+					continue;
+				}
+				switch (CookRule.CookRule)
+				{
+				case EPackageCookRule::None:
+					break;
+				case EPackageCookRule::AddToCook:
+				{
+					FInstigator& Existing = Instigators.FindOrAdd(CookRule.PackageName);
+					if (Existing.Category == EInstigator::InvalidCategory)
+					{
+						Existing = FInstigator(EInstigator::ModifyCookDelegate, CookRule.InstigatorName);
+					}
+					FilesInPath.Add(CookRule.PackageName);
+					++NumFilesAddedByCommandLineOrGameCallback;
+					break;
+				}
+				case EPackageCookRule::NeverCook:
+					PackagesToNeverCook.Add(CookRule.PackageName);
+					break;
+				// case EPackageCookRule::IgnoreStartupPackage:
+				// To implement IgnoreStartupPackage, we will need to pass in StartupPackages, and
+				// delay the calculation of ProcessSoftObjectPathPackageList.
+				default:
+					checkNoEntry();
+					break;
+				}
+			}
+			UpdateInstigators(EInstigator::ModifyCookDelegate, nullptr);
+		}
+
+		for (FName NeverCookPackage : PackagesToNeverCook)
+		{
+			FName PackageName;
+			if (PackageDatas->TryGetNamesByFlexName(NeverCookPackage, &PackageName, nullptr, true /* bRequireExists */))
+			{
+				PackageTracker->NeverCookPackageList.Add(PackageName);
+			}
+		}
+	}
+
+	if (IsCookingDLC())
+	{
+		TArray<FName> PackagesToNeverCook;
+		UAssetManager::Get().ModifyDLCCook(CookByTheBookOptions->DlcName, TargetPlatforms, FilesInPath, PackagesToNeverCook);
+		UpdateInstigators(EInstigator::AssetManagerModifyDLCCook, &NumFilesAddedByCommandLineOrGameCallback);
+
+		for (FName NeverCookPackage : PackagesToNeverCook)
+		{
+			FName PackageName;
+			if (PackageDatas->TryGetNamesByFlexName(NeverCookPackage, &PackageName, nullptr, true /* bRequireExists */))
+			{
+				PackageTracker->NeverCookPackageList.Add(PackageName);
+			}
+		}
+	}
+
+	// NumFilesAddedByCommandLineOrGameCallback for the ModifyCook delegates was incremented by UpdateInstigators,
+	// so don't update it here, but do update the other accumulator PreviousFilesInPathNum.
+	PreviousFilesInPathNum = FilesInPath.Num();
+
+	// If no packages were explicitly added by command line or game callback, add all maps
+	if (!(FilesToCookFlags & ECookByTheBookOptions::SkipSoftReferences)
+		&& !(FilesToCookFlags & ECookByTheBookOptions::NoGameAlwaysCookPackages))
+	{
+		if (bCookAll || (UE::Cook::bCookAllByDefault && NumFilesAddedByCommandLineOrGameCallback == 0))
+		{
+			TArray<FString> Tokens;
+			Tokens.Empty(2);
+			Tokens.Add(FString("*") + FPackageName::GetAssetPackageExtension());
+			Tokens.Add(FString("*") + FPackageName::GetMapPackageExtension());
+
+			uint8 PackageFilter = NORMALIZE_DefaultFlags | NORMALIZE_ExcludeEnginePackages | NORMALIZE_ExcludeLocalizedPackages;
+			if (bMapsOnly)
+			{
+				PackageFilter |= NORMALIZE_ExcludeContentPackages;
+			}
+
+			if (bNoDev)
+			{
+				PackageFilter |= NORMALIZE_ExcludeDeveloperPackages;
+			}
+
+			// assume the first token is the map wildcard/pathname
+			TArray<FString> Unused;
+			for (int32 TokenIndex = 0; TokenIndex < Tokens.Num(); TokenIndex++)
+			{
+				TArray<FString> TokenFiles;
+				if (!NormalizePackageNames(Unused, TokenFiles, Tokens[TokenIndex], PackageFilter))
+				{
+					UE_LOG(LogCook, Display, TEXT("No packages found for parameter %i: '%s'"), TokenIndex, *Tokens[TokenIndex]);
+					continue;
+				}
+
+				for (int32 TokenFileIndex = 0; TokenFileIndex < TokenFiles.Num(); ++TokenFileIndex)
+				{
+					AddFileToCook(FilesInPath, Instigators, TokenFiles[TokenFileIndex], EInstigator::FullDepotSearch);
+				}
+			}
+		}
+		else if (NumFilesAddedByCommandLineOrGameCallback == 0)
+		{
+			LogCookerMessage(TEXT("No package requests specified on -run=Cook commandline or ini. ")
+				TEXT("Set the flag 'Edit->Project Settings->Project/Packaging->Packaging/Advanced->Cook Everything in the Project Content Directory'. ")
+				TEXT("Or launch 'UnrealEditor -run=cook -helpcookusage' to see all package request options."), EMessageSeverity::Warning);
 		}
 	}
 }
