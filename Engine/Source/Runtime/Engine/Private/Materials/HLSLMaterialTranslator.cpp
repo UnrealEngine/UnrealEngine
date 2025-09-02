@@ -7343,21 +7343,6 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	const bool bMeshPaint = TextureType == MCT_TextureMeshPaint;
 	const bool bMaterialCache = TextureType == MCT_TextureMaterialCache;
 	const bool bVirtualTexture = bMeshPaint || bMaterialCache || TextureType == MCT_TextureVirtual;
-	if (bVirtualTexture)
-	{
-		const EMaterialDomain Domain = Material->GetMaterialDomain();
-		switch (Domain)
-		{
-			case MD_Surface:
-			case MD_DeferredDecal:
-			case MD_PostProcess:
-			case MD_UI:
-			case MD_LightFunction:
-				break;
-			default:
-				return Errorf(TEXT("Sampling a virtual texture is not supported for the %s material domain."), *MaterialDomainString(Domain));
-		}
-	}
 
 	if (MipValueMode == TMVM_Derivative)
 	{
