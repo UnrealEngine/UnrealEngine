@@ -218,16 +218,28 @@ public:
 		ExtensionFlags.HasKHRMaintenance4 = bRequirementsPassed;
 	}
 
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			ZeroVulkanStruct(Maintenance4Properties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES_KHR);
+			AddToPNext(PhysicalDeviceProperties2, Maintenance4Properties);
+		}
+	}
+
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
 	{
 		if (bRequirementsPassed)
 		{
 			AddToPNext(DeviceCreateInfo, Maintenance4Features);
+
+			GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = FMath::Min<uint64>(Maintenance4Properties.maxBufferSize, GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer);
 		}
 	}
 
 private:
-	VkPhysicalDeviceMaintenance4FeaturesKHR Maintenance4Features;
+	VkPhysicalDeviceMaintenance4Features Maintenance4Features;
+	VkPhysicalDeviceMaintenance4Properties Maintenance4Properties;
 };
 
 
