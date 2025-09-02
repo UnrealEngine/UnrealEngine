@@ -156,6 +156,16 @@ void ULandscapeComponent::Init(int32 InBaseX, int32 InBaseY, int32 InComponentSi
 	WeightmapSubsectionOffset = (float)(SubsectionSizeQuads + 1) / (float)ComponentVerts;
 		
 	UpdatedSharedPropertiesFromActor();
+
+	// Update CachedLocalBox with approximate bounds to avoid group misalignment warnings during registration
+	CachedLocalBox = ComputeApproximateBounds();
+}
+
+FBox ULandscapeComponent::ComputeApproximateBounds()
+{
+	FVector MinBox(0, 0, LandscapeDataAccess::GetLocalHeight(0));
+	FVector MaxBox(ComponentSizeQuads + 1, ComponentSizeQuads + 1, LandscapeDataAccess::GetLocalHeight(UINT16_MAX));
+	return FBox(MinBox, MaxBox);
 }
 
 #if WITH_EDITOR
@@ -334,9 +344,7 @@ bool ULandscapeComponent::UpdateCachedBounds(bool bInApproximateBounds)
 	NewLocalBox.Init();
 	if (bInApproximateBounds)
 	{
-		FVector MinBox(0, 0, LandscapeDataAccess::GetLocalHeight(0));
-		FVector MaxBox(ComponentSizeQuads + 1, ComponentSizeQuads + 1, LandscapeDataAccess::GetLocalHeight(UINT16_MAX));
-		NewLocalBox = FBox(MinBox, MaxBox);
+		NewLocalBox = ComputeApproximateBounds();
 		check(NewLocalBox.GetExtent().Z > 0.0);
 	}
 	else
