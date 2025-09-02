@@ -113,6 +113,29 @@ TEST_CLASS(AudioRenderSchedulerTests, "Audio.RenderScheduler")
 			});
 	}
 
+	TEST_METHOD(SinglePrereqDoubled)
+	{
+		TestCommandBuilder.Do([this]()
+			{
+				// Make sure that multiple redundant dependencies work just as well as single dependencies
+				AddStepRange(10);
+				for (int i = 1; i < 10; ++i)
+				{
+					Tester->AddDependency(0, i);
+					Tester->AddDependency(0, i);
+				}
+
+				Results = Tester->Run();
+
+				ASSERT_THAT(AreEqual(Results.Num(), 10));
+				for (int i = 0; i < 10; ++i)
+				{
+					ASSERT_THAT(IsTrue(Results.Contains(i)));
+				}
+				ASSERT_THAT(AreEqual(Results[0], 0));
+			});
+	}
+
 	TEST_METHOD(SinglePostreq)
 	{
 		TestCommandBuilder.Do([this]()
@@ -260,6 +283,31 @@ TEST_CLASS(AudioRenderSchedulerTests, "Audio.RenderScheduler")
 				for (int i = 0; i < 10; ++i)
 				{
 					ASSERT_THAT(AreEqual(Results[i], i));
+				}
+			});
+	}
+
+	TEST_METHOD(DenseGraphWithCycles)
+	{
+		TestCommandBuilder.Do([this]()
+			{
+				AddStepRange(10);
+				for (int i = 0; i < 10; ++i)
+				{
+					for (int j = 0; j < 10; ++j)
+					{
+						Tester->AddDependency(i, j);
+					}
+				}
+
+				Results = Tester->Run();
+
+				// The order is completely arbitrary here, but we check that the scheduler managed to chew through all the cycles
+				//  and schedule every step.
+				ASSERT_THAT(AreEqual(Results.Num(), 10));
+				for (int i = 0; i < 10; ++i)
+				{
+					ASSERT_THAT(IsTrue(Results.Contains(i)));
 				}
 			});
 	}

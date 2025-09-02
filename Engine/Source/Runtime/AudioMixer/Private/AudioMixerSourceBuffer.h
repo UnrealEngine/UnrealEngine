@@ -110,6 +110,9 @@ namespace Audio
 		// Returns true if the async task is done
 		bool IsAsyncTaskDone() const;
 
+		// Get the unique instance ID (transmitter ID) for the source
+		uint64 GetInstanceID() const;
+
 		// Returns some diagnostic state
 		struct FDiagnosticState
 		{
