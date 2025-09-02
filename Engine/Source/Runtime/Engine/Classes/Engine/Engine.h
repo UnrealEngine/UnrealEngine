@@ -3753,16 +3753,6 @@ public:
 	}
 
 	/**
-	 * Get all Engine Subsystem of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
-	 */
-	template <typename TSubsystemClass>
-	UE_DEPRECATED(5.4, "This function is unsafe for re-entrancy and has been deprecated. Use ForEachEngineSubsystem or GetEngineSubsystemArrayCopy instead")
-	const TArray<TSubsystemClass*>& GetEngineSubsystemArray() const
-	{
-		return EngineSubsystemCollection.GetSubsystemArray<TSubsystemClass>(TSubsystemClass::StaticClass());
-	}
-
-	/**
 	 * Get all Subsystem of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
 	 *
 	 * Do not hold onto this Array reference unless you are sure the lifetime is less than that of UGameInstance
@@ -3774,7 +3764,7 @@ public:
 	}
 
 	/**
-	 * Performs an operation on all all Subsystem of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
+	 * Performs an operation on all Subsystem of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
 	 */
 	template <typename TSubsystemClass>
 	void ForEachEngineSubsystem(TFunctionRef<void(TSubsystemClass*)> Operation) const

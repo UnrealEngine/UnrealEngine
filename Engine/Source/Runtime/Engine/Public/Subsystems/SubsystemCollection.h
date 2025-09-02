@@ -73,10 +73,6 @@ protected:
 	/** Get a Subsystem by type */
 	ENGINE_API USubsystem* GetSubsystemInternal(UClass* SubsystemClass) const;
 
-	UE_DEPRECATED(5.4, "This function is unsafe for re-entrancy and has been deprecated. Use ForEachSubsystemOfClass or GetSubsystemArrayCopy instead")
-	/** Get a list of Subsystems by type */
-	ENGINE_API const TArray<USubsystem*>& GetSubsystemArrayInternal(UClass* SubsystemClass) const;
-
 	// Fetch a list of subsystems that derive from the given class, populating the cache if necessary
 	ENGINE_API FSubsystemArray& FindAndPopulateSubsystemArrayInternal(UClass* SubsystemClass) const;
 
@@ -135,19 +131,6 @@ public:
 
 	/** Get a list of Subsystems by type */
 	template <typename TSubsystemClass>
-	UE_DEPRECATED(5.4, "This function is unsafe for re-entrancy and has been deprecated. Use ForEachSubsystem or GetSubsystemArrayCopy instead")
-	const TArray<TSubsystemClass*>& GetSubsystemArray(const TSubclassOf<TSubsystemClass>& SubsystemClass) const
-	{
-		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
-		TSubclassOf<TBaseType> SubsystemBaseClass = SubsystemClass;
-
-		FSubsystemArray& Array = FindAndPopulateSubsystemArrayInternal(SubsystemBaseClass);
-		const TArray<TSubsystemClass*>* SpecificArray = reinterpret_cast<const TArray<TSubsystemClass*>*>(&Array.Subsystems);
-		return *SpecificArray;
-	}
-
-	/** Get a list of Subsystems by type */
-	template <typename TSubsystemClass>
 	TArray<TSubsystemClass*> GetSubsystemArrayCopy(const TSubclassOf<TSubsystemClass>& SubsystemClass) const
 	{
 		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
@@ -199,18 +182,6 @@ public:
 
 		// A static cast is safe here because we know SubsystemClass derives from TSubsystemClass if it is not null
 		return static_cast<TSubsystemClass*>(GetSubsystemInternal(SubsystemClass));
-	}
-
-	/** Get a list of Subsystems by type */
-	template <typename TSubsystemClass>
-	UE_DEPRECATED(5.4, "This function is unsafe for re-entrancy and has been deprecated. Use ForEachSubsystem or GetSubsystemArrayCopy instead")
-	const TArray<TSubsystemClass*>& GetSubsystemArray(const TSubclassOf<TSubsystemClass>& SubsystemClass) const
-	{
-		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
-		TSubclassOf<TBaseType> SubsystemBaseClass = SubsystemClass;
-
-		FSubsystemArray& Array = FindAndPopulateSubsystemArrayInternal(SubsystemBaseClass);
-		return TArray<TSubsystemClass*>(reinterpret_cast<TSubsystemClass**>(Array.Subsystems.GetData()), Array.Subsystems.Num());
 	}
 
 	/** Get a list of Subsystems by type */
