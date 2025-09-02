@@ -19,7 +19,7 @@ public:
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "FChooserRandomizationContext", BindingAllowFunctions = "false", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 	
-	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const FChooserRandomizationContext*& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FChooserRandomizationContext*& OutResult) const override;
 	virtual bool IsBound() const override
 	{
 		return Binding.IsBoundToRoot || !Binding.PropertyBindingChain.IsEmpty();
@@ -38,9 +38,8 @@ struct FRandomizeColumn : public FChooserColumnBase
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.RandomizeContextProperty", ToolTip="Optional reference to a ChooserRandomizationContext struct. If bound, this is used to store the most recent selection (for each Choosers referencing it - you only need to create one variable per Character or context), for use with RepateProbabilityMultiplier to reduce the chance of selecting the same entry twice."), Category = "Data")
 	FInstancedStruct InputValue;
 	
-	
-	UPROPERTY(EditAnywhere, Category= "Data", meta=(ClampMin="0.0",Tooltip="Multiplies the weight of the previous chosen result (set to 0 to never pick the same result twice in a row)"));
-	float RepeatProbabilityMultiplier = 1.0f;
+	UPROPERTY(EditAnywhere, Category= "Data", meta=(ClampMin="0.0",Tooltip="Multiplies the weight of recently chosen results, where the number of entries in this array indicates how many recently selected choices to remember (A value of zero means to avoid repeating an entry unless it's the only choice). You must bind a RandomizationContext struct for this feature to work."));
+	TArray<float> RepeatProbabilityMultipliers;
 
 	UPROPERTY(EditAnywhere, Category= "Data", meta=(ClampMin="0.0",Tooltip="When columns with scoring are used, randomize will pick from among all rows that have a cost nearly equal to the minumum cost, using this threshold"));
 	float EqualCostThreshold = 0.001f;
@@ -48,6 +47,9 @@ struct FRandomizeColumn : public FChooserColumnBase
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category=Data, meta=(ToolTip="DefaultRowValue will be assigned to cells when new rows are created"));
 	float DefaultRowValue = 1.0f;
+
+	UPROPERTY()
+	float RepeatProbabilityMultiplier = 1.0f;
 #endif
 	
 	UPROPERTY()
@@ -71,6 +73,14 @@ struct FRandomizeColumn : public FChooserColumnBase
 
 	virtual void PostLoad() override
 	{
+#if WITH_EDITORONLY_DATA
+		if (RepeatProbabilityMultiplier < 1.0f && RepeatProbabilityMultipliers.Num() == 0)
+		{
+			RepeatProbabilityMultipliers.Add(RepeatProbabilityMultiplier);
+			RepeatProbabilityMultiplier = 1.0f;
+		}
+#endif
+		
 		if (InputValue.IsValid())
 		{
 			InputValue.GetMutable<FChooserParameterBase>().PostLoad();
