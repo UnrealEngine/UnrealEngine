@@ -7,17 +7,17 @@
 
 /** Function instance for all integer operation functions involving two operands, left and right, and an integer result */
 USTRUCT()
-struct FSceneStateIntegerFunctionInstance
+struct FSceneStateIntegerOpFunctionInstance
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="Math")
 	int32 Left = 0;
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="Math")
 	int32 Right = 0;
 
-	UPROPERTY(EditAnywhere, Category="Core", meta=(Output))
+	UPROPERTY(EditAnywhere, Category="Math", meta=(Output))
 	int32 Output = 0;
 };
 
@@ -27,7 +27,7 @@ struct FSceneStateIntegerFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
 
-	using FInstanceDataType = FSceneStateIntegerFunctionInstance;
+	using FInstanceDataType = FSceneStateIntegerOpFunctionInstance;
 
 protected:
 	//~ Begin FSceneStateFunction

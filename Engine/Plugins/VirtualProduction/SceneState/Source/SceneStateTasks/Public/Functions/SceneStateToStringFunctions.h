@@ -11,7 +11,7 @@ struct FSceneStateToStringFunctionInstance
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core", meta=(Output))
+	UPROPERTY(EditAnywhere, Category="String", meta=(Output))
 	FString Output;
 };
 
@@ -23,11 +23,11 @@ struct FSceneStateTextToStringFunctionInstance : public FSceneStateToStringFunct
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="String")
 	FText Value;
 };
 
-USTRUCT(DisplayName="Text to String", Category="Core")
+USTRUCT(DisplayName="Text to String", Category="String")
 struct FSceneStateTextToStringFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
@@ -54,11 +54,11 @@ struct FSceneStateNameToStringFunctionInstance : public FSceneStateToStringFunct
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="String")
 	FName Value;
 };
 
-USTRUCT(DisplayName="Name to String", Category="Core")
+USTRUCT(DisplayName="Name to String", Category="String")
 struct FSceneStateNameToStringFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
@@ -85,11 +85,11 @@ struct FSceneStateIntegerToStringFunctionInstance : public FSceneStateToStringFu
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="String")
 	int32 Value = 0;
 };
 
-USTRUCT(DisplayName="Integer to String", Category="Core")
+USTRUCT(DisplayName="Integer to String", Category="String")
 struct FSceneStateIntegerToStringFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
@@ -116,11 +116,11 @@ struct FSceneStateDoubleToStringFunctionInstance : public FSceneStateToStringFun
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Core")
+	UPROPERTY(EditAnywhere, Category="String")
 	double Value = 0.0;
 };
 
-USTRUCT(DisplayName="Float to String", Category="Core")
+USTRUCT(DisplayName="Float to String", Category="String")
 struct FSceneStateDoubleToStringFunction : public FSceneStateFunction
 {
 	GENERATED_BODY()
