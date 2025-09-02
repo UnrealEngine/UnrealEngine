@@ -612,6 +612,11 @@ struct FRayTracingSceneBuildParams
 	// Buffer of native ray tracing instance descriptors. Must be in SRV state.
 	FRHIBuffer* InstanceBuffer = nullptr;
 	uint32 InstanceBufferOffset = 0;
+	
+	// Buffer of native ray tracing hit contribution buffer. Must be in SRV state.
+	// Only used when RequiresSeparateHitGroupContributionsBuffer is set
+	FRHIBuffer* HitGroupContributionsBuffer = nullptr;
+	uint32 HitGroupContributionsBufferOffset = 0;
 
 	uint32 NumInstances = 0;
 

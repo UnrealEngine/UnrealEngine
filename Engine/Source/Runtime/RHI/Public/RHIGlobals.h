@@ -466,6 +466,9 @@ struct FRHIGlobals
 
 		/** Whether or not the RHI supports serializing acceleration structures to a file */
 		bool SupportsSerializeAccelerationStructure = false;
+		
+		/** Whether or not the RHI supports a seperate hit group buffer when building the acceleration structure */
+		bool RequiresSeparateHitGroupContributionsBuffer = false;
 
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
