@@ -6,7 +6,6 @@
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "Async/Async.h"
-#include "Clients/LiveLinkHubClientsModel.h"
 #include "Clients/LiveLinkHubUEClientInfo.h"
 #include "Containers/ObservableArray.h"
 #include "CoreMinimal.h"
@@ -18,6 +17,7 @@
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkHubMessagingSettings.h"
 #include "LiveLinkSettings.h"
+#include "Logging/StructuredLog.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/ScopeLock.h"
 #include "Session/LiveLinkHubSession.h"
@@ -96,6 +96,8 @@ FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionM
 		const double ValidateConnectionsRate = GetDefault<ULiveLinkSettings>()->MessageBusPingRequestFrequency;
         GEditor->GetTimerManager()->SetTimer(ValidateConnectionsTimer, FTimerDelegate::CreateRaw(this, &FLiveLinkHubProvider::ValidateHubConnections), ValidateConnectionsRate, true);
 	});
+
+	IModularFeatures::Get().RegisterModularFeature(ILiveLinkHubClientsModel::GetModularFeatureName(), this);
 }
 
 FLiveLinkHubProvider::~FLiveLinkHubProvider()
@@ -104,6 +106,8 @@ FLiveLinkHubProvider::~FLiveLinkHubProvider()
 	{
 		GEditor->GetTimerManager()->ClearTimer(ValidateConnectionsTimer);
 	}
+
+	IModularFeatures::Get().UnregisterModularFeature(ILiveLinkHubClientsModel::GetModularFeatureName(), this);
 }
 
 bool FLiveLinkHubProvider::ShouldTransmitToSubject_AnyThread(FName SubjectName, FMessageAddress Address) const
@@ -1008,6 +1012,43 @@ void FLiveLinkHubProvider::SetSubjectEnabled(FLiveLinkHubClientId Client, FName 
 		{
 			ClientInfoPtr->DisabledSubjects.Add(SubjectName);
 		}
+	}
+}
+
+void FLiveLinkHubProvider::RequestAuxiliaryChannel(
+	FLiveLinkHubClientId InClientId,
+	FMessageEndpoint& InAuxEndpoint,
+	UScriptStruct* InRequestTypeInfo,
+	FLiveLinkHubAuxChannelRequestMessage& InRequest
+)
+{
+	if (!InClientId.IsValid())
+	{
+		UE_LOGFMT(LogLiveLinkHub, Warning, "RequestAuxiliaryChannel: Invalid client ID.");
+		return;
+	}
+
+	FMessageAddress RelevantControlEndpoint;
+
+	{
+		UE::TReadScopeLock Lock(AddressBookLock);
+		for (const FLiveLinkHubAddressBookEntry& Entry : AddressBook)
+		{
+			if (Entry.bConnected && Entry.ClientId == InClientId)
+			{
+				RelevantControlEndpoint = Entry.ControlEndpoint;
+				break;
+			}
+		}
+	}
+
+	if (RelevantControlEndpoint.IsValid())
+	{
+		InAuxEndpoint.Send(&InRequest, InRequestTypeInfo, EMessageFlags::Reliable, {}, nullptr, { RelevantControlEndpoint }, FTimespan::Zero(), FDateTime::MaxValue());
+	}
+	else
+	{
+		UE_LOGFMT(LogLiveLinkHub, Warning, "Could not find address for client {ClientId}.", InClientId.ToString());
 	}
 }
 

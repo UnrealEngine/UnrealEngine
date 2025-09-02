@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Clients/GameThreadMessageHandler.h"
-#include "Clients/LiveLinkHubClientsModel.h"
 #include "Clients/LiveLinkHubUEClientInfo.h"
 #include "Engine/TimerHandle.h"
+#include "ILiveLinkHubClientsModel.h"
 #include "IMessageContext.h"
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkProviderImpl.h"
@@ -79,6 +79,7 @@ public:
 	//~ Begin LiveLinkProvider interface
 	virtual bool ShouldTransmitToSubject_AnyThread(FName SubjectName, FMessageAddress Address) const override;
 	virtual TOptional<FLiveLinkHubUEClientInfo> GetClientInfo(FLiveLinkHubClientId InClient) const override;
+	virtual void OnMessageBusNotification(const FMessageBusNotification& Notification) override;
 	//~ End LiveLinkProvider interface
 
 	/**
@@ -208,7 +209,7 @@ protected:
 	virtual void SetClientEnabled(FLiveLinkHubClientId Client, bool bInEnable) override;
 	virtual bool IsSubjectEnabled(FLiveLinkHubClientId Client, FName SubjectName) const override;
 	virtual void SetSubjectEnabled(FLiveLinkHubClientId Client, FName SubjectName, bool bInEnable) override;
-	virtual void OnMessageBusNotification(const FMessageBusNotification& Notification) override;
+	virtual void RequestAuxiliaryChannel(FLiveLinkHubClientId InClientId, FMessageEndpoint& InAuxEndpoint, UScriptStruct* InRequestTypeInfo, FLiveLinkHubAuxChannelRequestMessage& InRequest) override;
 	//~ End ILiveLinkHubClientsModel interface
 
 

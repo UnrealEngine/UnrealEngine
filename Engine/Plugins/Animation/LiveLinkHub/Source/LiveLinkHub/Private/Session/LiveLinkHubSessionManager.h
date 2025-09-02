@@ -400,7 +400,7 @@ public:
 	}	
 	//~ End LiveLinkHubSessionManager
 
-	//~ Begin ILiveLinkRecordingSessionInfo interface
+	//~ Begin ILiveLinkRecordingSession interface
 	virtual FString GetSessionName() const override
 	{
 		FScopeLock Lock(&CurrentSessionCS);
@@ -510,7 +510,48 @@ public:
 	{
 		return OnRecordingStoppedDelegate;
 	}
-	//~ End ILiveLinkRecordingSessionInfo interface
+
+	virtual bool CanRecord() const override
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+
+		if (TSharedPtr<FLiveLinkHubRecordingController> RecordingController = HubModule.GetRecordingController())
+		{
+			return RecordingController->CanRecord();
+		}
+
+		return false;
+	}
+
+	virtual bool StartRecording() override
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+
+		if (TSharedPtr<FLiveLinkHubRecordingController> RecordingController = HubModule.GetRecordingController())
+		{
+			RecordingController->StartRecording();
+			return RecordingController->IsRecording();
+		}
+
+		return false;
+	}
+
+	virtual bool StopRecording() override
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+
+		if (TSharedPtr<FLiveLinkHubRecordingController> RecordingController = HubModule.GetRecordingController())
+		{
+			if (RecordingController->IsRecording())
+			{
+				RecordingController->StopRecording();
+				return !RecordingController->IsRecording();
+			}
+		}
+
+		return false;
+	}
+	//~ End ILiveLinkRecordingSession interface
 
 private:
 	/** Clear the hub data contained in the current session, resetting the hub to its default state. */

@@ -9,6 +9,7 @@
 #include "LiveLinkHubMessageBusSourceFactory.h"
 #include "LiveLinkMessageBusFinder.h"
 #include "LiveLinkMessageBusSourceFactory.h"
+#include "Logging/StructuredLog.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/CoreDelegates.h"
@@ -53,6 +54,7 @@ void FLiveLinkHubMessagingModule::StartupModule()
 	);
 
 	ControlChannel = MakeShared<FLiveLinkHubControlChannel>(FLiveLinkHubControlChannel::EChannelMode::Global);
+	ControlChannel->OnAuxRequest.BindRaw(this, &FLiveLinkHubMessagingModule::OnAuxRequest);
 	FCoreDelegates::OnPostEngineInit.AddLambda([this]() { ControlChannel->Initialize(); });
 
 #endif
@@ -72,6 +74,7 @@ void FLiveLinkHubMessagingModule::ShutdownModule()
 	UnregisterSettings();
 
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
+	ControlChannel->OnAuxRequest.Unbind();
 	ControlChannel.Reset();
 	ConnectionManager.Reset();
 #endif
@@ -111,6 +114,45 @@ ELiveLinkTopologyMode FLiveLinkHubMessagingModule::GetHostTopologyMode() const
 	return InstanceInfo.TopologyMode;
 }
 
+
+bool FLiveLinkHubMessagingModule::RegisterAuxChannelRequestHandler(UScriptStruct* InRequestTypeStruct, FAuxChannelRequestHandlerFunc&& InHandlerFunc)
+{
+	if (!ensure(InRequestTypeStruct))
+	{
+		UE_LOGFMT(LogLiveLinkHubMessaging, Error, "Attempted to register handler for null request type");
+		return false;
+	}
+
+	if (!ensure(InRequestTypeStruct != FLiveLinkHubAuxChannelRequestMessage::StaticStruct()))
+	{
+		UE_LOGFMT(LogLiveLinkHubMessaging, Error, "Attempted to register handler for base request type");
+		return false;
+	}
+
+	if (!ensure(!AuxChannelRequestHandlers.Find(InRequestTypeStruct)))
+	{
+		UE_LOGFMT(LogLiveLinkHubMessaging, Error, "Handler already exists for request type {RequestTypeName}", InRequestTypeStruct->GetName());
+		return false;
+	}
+
+	AuxChannelRequestHandlers.Add(InRequestTypeStruct, MoveTemp(InHandlerFunc));
+
+	return true;
+}
+
+
+bool FLiveLinkHubMessagingModule::UnregisterAuxChannelRequestHandler(UScriptStruct* InRequestTypeStruct)
+{
+	if (!ensure(InRequestTypeStruct))
+	{
+		UE_LOGFMT(LogLiveLinkHubMessaging, Error, "Attempted to unregister null request type");
+		return false;
+	}
+
+	return AuxChannelRequestHandlers.Remove(InRequestTypeStruct) != 0;
+}
+
+
 bool FLiveLinkHubMessagingModule::OnFilterMessageBusSource(UClass* FactoryClass, TSharedPtr<struct FProviderPollResult, ESPMode::ThreadSafe> PollResult)
 {
 	// Only display Hub/Spoke sources in "LiveLinkHub" section of the add source dropdown.
@@ -131,6 +173,25 @@ TSharedPtr<FLiveLinkHubControlChannel> FLiveLinkHubMessagingModule::GetControlCh
 {
 	return ControlChannel;
 }
+
+bool FLiveLinkHubMessagingModule::OnAuxRequest(
+    const FLiveLinkHubAuxChannelRequestMessage& InMessage,
+	const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext
+)
+{
+	const UScriptStruct* MessageTypeInfo = InContext->GetMessageTypeInfo().Get();
+	if (FAuxChannelRequestHandlerFunc* Handler = AuxChannelRequestHandlers.Find(MessageTypeInfo))
+	{
+		(*Handler)(InMessage, InContext);
+		return true;
+	}
+	else
+	{
+		// Returning false generates a FLiveLinkHubAuxChannelRejectMessage response.
+		return false;
+	}
+}
+
 
 void FLiveLinkHubMessagingModule::RegisterSettings()
 {
