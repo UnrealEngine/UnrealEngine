@@ -537,8 +537,11 @@ namespace GameFeatureVersePathMapper
 		{
 			for (const FString& Plugin : DLC.Plugins)
 			{
-				ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.Add(Plugin);
-				NewChunkOrBundle.BundleName = DLC.InstallBundleName;
+				ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.FindOrAdd(Plugin);
+				if (NewChunkOrBundle.Chunk == 0 || NewChunkOrBundle.Chunk == INDEX_NONE)
+				{
+					NewChunkOrBundle.BundleName = DLC.InstallBundleName;
+				}
 			}
 		}
 
