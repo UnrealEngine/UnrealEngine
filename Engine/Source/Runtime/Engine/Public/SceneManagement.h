@@ -1708,6 +1708,9 @@ extern ENGINE_API void BuildConeVerts(float Angle1, float Angle2, float Scale, f
 
 extern ENGINE_API void BuildCylinderVerts(const FVector& Base, const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis, double Radius, double HalfHeight, uint32 Sides, TArray<FDynamicMeshVertex>& OutVerts, TArray<uint32>& OutIndices);
 
+/** Build tapered cylinder vertices with a separate base and top radius. */
+extern ENGINE_API void BuildTaperedCylinderVerts(const FVector& Base, const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis, double BaseRadius, double TopRadius, double HalfHeight, uint32 Sides, TArray<FDynamicMeshVertex>& OutVerts, TArray<uint32>& OutIndices);
+
 
 /**
  * Given a base color and a selection state, returns a color which accounts for the selection state.
