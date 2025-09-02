@@ -26,18 +26,18 @@ void USizeBoxComponent::SetWidthOverride(float InWidthOverride)
 {
 	bOverride_WidthOverride = true;
 	WidthOverride = InWidthOverride;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetWidthOverride(InWidthOverride);
+		SizeBox->SetWidthOverride(InWidthOverride);
 	}
 }
 
 void USizeBoxComponent::ClearWidthOverride()
 {
 	bOverride_WidthOverride = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetWidthOverride(FOptionalSize());
+		SizeBox->SetWidthOverride(FOptionalSize());
 	}
 }
 
@@ -55,18 +55,18 @@ void USizeBoxComponent::SetHeightOverride(float InHeightOverride)
 {
 	bOverride_HeightOverride = true;
 	HeightOverride = InHeightOverride;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetHeightOverride(InHeightOverride);
+		SizeBox->SetHeightOverride(InHeightOverride);
 	}
 }
 
 void USizeBoxComponent::ClearHeightOverride()
 {
 	bOverride_HeightOverride = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetHeightOverride(FOptionalSize());
+		SizeBox->SetHeightOverride(FOptionalSize());
 	}
 }
 
@@ -84,18 +84,18 @@ void USizeBoxComponent::SetMinDesiredWidth(float InMinDesiredWidth)
 {
 	bOverride_MinDesiredWidth = true;
 	MinDesiredWidth = InMinDesiredWidth;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMinDesiredWidth(InMinDesiredWidth);
+		SizeBox->SetMinDesiredWidth(InMinDesiredWidth);
 	}
 }
 
 void USizeBoxComponent::ClearMinDesiredWidth()
 {
 	bOverride_MinDesiredWidth = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMinDesiredWidth(FOptionalSize());
+		SizeBox->SetMinDesiredWidth(FOptionalSize());
 	}
 }
 
@@ -113,18 +113,18 @@ void USizeBoxComponent::SetMinDesiredHeight(float InMinDesiredHeight)
 {
 	bOverride_MinDesiredHeight = true;
 	MinDesiredHeight = InMinDesiredHeight;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMinDesiredHeight(InMinDesiredHeight);
+		SizeBox->SetMinDesiredHeight(InMinDesiredHeight);
 	}
 }
 
 void USizeBoxComponent::ClearMinDesiredHeight()
 {
 	bOverride_MinDesiredHeight = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMinDesiredHeight(FOptionalSize());
+		SizeBox->SetMinDesiredHeight(FOptionalSize());
 	}
 }
 
@@ -142,18 +142,18 @@ void USizeBoxComponent::SetMaxDesiredWidth(float InMaxDesiredWidth)
 {
 	bOverride_MaxDesiredWidth = true;
 	MaxDesiredWidth = InMaxDesiredWidth;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMaxDesiredWidth(InMaxDesiredWidth);
+		SizeBox->SetMaxDesiredWidth(InMaxDesiredWidth);
 	}
 }
 
 void USizeBoxComponent::ClearMaxDesiredWidth()
 {
 	bOverride_MaxDesiredWidth = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMaxDesiredWidth(FOptionalSize());
+		SizeBox->SetMaxDesiredWidth(FOptionalSize());
 	}
 }
 
@@ -171,18 +171,18 @@ void USizeBoxComponent::SetMaxDesiredHeight(float InMaxDesiredHeight)
 {
 	bOverride_MaxDesiredHeight = true;
 	MaxDesiredHeight = InMaxDesiredHeight;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMaxDesiredHeight(InMaxDesiredHeight);
+		SizeBox->SetMaxDesiredHeight(InMaxDesiredHeight);
 	}
 }
 
 void USizeBoxComponent::ClearMaxDesiredHeight()
 {
 	bOverride_MaxDesiredHeight = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMaxDesiredHeight(FOptionalSize());
+		SizeBox->SetMaxDesiredHeight(FOptionalSize());
 	}
 }
 
@@ -200,18 +200,18 @@ void USizeBoxComponent::SetMinAspectRatio(float InMinAspectRatio)
 {
 	bOverride_MinAspectRatio = true;
 	MinAspectRatio = InMinAspectRatio;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMinAspectRatio(InMinAspectRatio);
+		SizeBox->SetMinAspectRatio(InMinAspectRatio);
 	}
 }
 
 void USizeBoxComponent::ClearMinAspectRatio()
 {
 	bOverride_MinAspectRatio = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMinAspectRatio(FOptionalSize());
+		SizeBox->SetMinAspectRatio(FOptionalSize());
 	}
 }
 
@@ -229,18 +229,18 @@ void USizeBoxComponent::SetMaxAspectRatio(float InMaxAspectRatio)
 {
 	bOverride_MaxAspectRatio = true;
 	MaxAspectRatio = InMaxAspectRatio;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMaxAspectRatio(InMaxAspectRatio);
+		SizeBox->SetMaxAspectRatio(InMaxAspectRatio);
 	}
 }
 
 void USizeBoxComponent::ClearMaxAspectRatio()
 {
 	bOverride_MaxAspectRatio = false;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetMaxAspectRatio(FOptionalSize());
+		SizeBox->SetMaxAspectRatio(FOptionalSize());
 	}
 }
 
@@ -252,9 +252,9 @@ FMargin USizeBoxComponent::GetPadding() const
 void USizeBoxComponent::SetPadding(FMargin InPadding)
 {
 	Padding = InPadding;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetPadding(InPadding);
+		SizeBox->SetPadding(InPadding);
 	}
 }
 
@@ -266,9 +266,9 @@ EHorizontalAlignment USizeBoxComponent::GetHorizontalAlignment() const
 void USizeBoxComponent::SetHorizontalAlignment(EHorizontalAlignment InHorizontalAlignment)
 {
 	HorizontalAlignment = InHorizontalAlignment;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetHAlign(InHorizontalAlignment);
+		SizeBox->SetHAlign(InHorizontalAlignment);
 	}
 }
 
@@ -280,9 +280,9 @@ EVerticalAlignment USizeBoxComponent::GetVerticalAlignment() const
 void USizeBoxComponent::SetVerticalAlignment(EVerticalAlignment InVerticalAlignment)
 {
 	VerticalAlignment = InVerticalAlignment;
-	if (MySizeBox.IsValid())
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
 	{
-		MySizeBox->SetVAlign(InVerticalAlignment);
+		SizeBox->SetVAlign(InVerticalAlignment);
 	}
 }
 
@@ -291,97 +291,38 @@ void USizeBoxComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	SynchronizeProperties();
+	
+	if (const TSharedPtr<SBox> SizeBox = MySizeBox.Pin())
+	{
+		SynchronizeProperties(SizeBox.ToSharedRef());
+	}
 }
 #endif //WITH_EDITOR
 
-void USizeBoxComponent::SynchronizeProperties()
+void USizeBoxComponent::SynchronizeProperties(TSharedRef<SBox> SizeBox)
 {
-	if (bOverride_WidthOverride)
-	{
-		SetWidthOverride(WidthOverride);
-	}
-	else
-	{
-		ClearWidthOverride();
-	}
-
-	if (bOverride_HeightOverride)
-	{
-		SetHeightOverride(HeightOverride);
-	}
-	else
-	{
-		ClearHeightOverride();
-	}
-
-	if (bOverride_MinDesiredWidth)
-	{
-		SetMinDesiredWidth(MinDesiredWidth);
-	}
-	else
-	{
-		ClearMinDesiredWidth();
-	}
-
-	if (bOverride_MinDesiredHeight)
-	{
-		SetMinDesiredHeight(MinDesiredHeight);
-	}
-	else
-	{
-		ClearMinDesiredHeight();
-	}
-
-	if (bOverride_MaxDesiredWidth)
-	{
-		SetMaxDesiredWidth(MaxDesiredWidth);
-	}
-	else
-	{
-		ClearMaxDesiredWidth();
-	}
-
-	if (bOverride_MaxDesiredHeight)
-	{
-		SetMaxDesiredHeight(MaxDesiredHeight);
-	}
-	else
-	{
-		ClearMaxDesiredHeight();
-	}
-
-	if (bOverride_MinAspectRatio)
-	{
-		SetMinAspectRatio(MinAspectRatio);
-	}
-	else
-	{
-		ClearMinAspectRatio();
-	}
-
-	if (bOverride_MaxAspectRatio)
-	{
-		SetMaxAspectRatio(MaxAspectRatio);
-	}
-	else
-	{
-		ClearMaxAspectRatio();
-	}
-
+	SizeBox->SetWidthOverride(bOverride_WidthOverride? WidthOverride : FOptionalSize());
+	SizeBox->SetHeightOverride(bOverride_HeightOverride ? HeightOverride : FOptionalSize());
+	SizeBox->SetMinDesiredWidth(bOverride_MinDesiredWidth? MinDesiredWidth : FOptionalSize());
+	SizeBox->SetMinDesiredHeight(bOverride_MinDesiredHeight ? MinDesiredHeight : FOptionalSize());
+	SizeBox->SetMaxDesiredWidth(bOverride_MaxDesiredWidth ? MaxDesiredWidth : FOptionalSize());
+	SizeBox->SetMaxDesiredHeight(bOverride_MaxDesiredHeight ? MaxDesiredHeight : FOptionalSize());
+	SizeBox->SetMinAspectRatio(bOverride_MinAspectRatio ? MinAspectRatio : FOptionalSize());
+	SizeBox->SetMaxAspectRatio(bOverride_MaxAspectRatio ? MaxAspectRatio : FOptionalSize());
+	
 	// Set child slot properties
-	SetPadding(Padding);
-	SetHorizontalAlignment(HorizontalAlignment);
-	SetVerticalAlignment(VerticalAlignment);
+	SizeBox->SetPadding(Padding);
+	SizeBox->SetHAlign(HorizontalAlignment);
+	SizeBox->SetVAlign(VerticalAlignment);
 }
 
 TSharedRef<SWidget> USizeBoxComponent::RebuildWidgetWithContent(TSharedRef<SWidget> OwnerContent)
 {
-	MySizeBox = SNew(SBox)
+	TSharedRef<SBox> SizeBox = SNew(SBox)
 		[OwnerContent];
 
-	SynchronizeProperties();
-
-	return MySizeBox.ToSharedRef();
+	MySizeBox = SizeBox.ToWeakPtr();
+	SynchronizeProperties(SizeBox);
+	return SizeBox;
 }
 

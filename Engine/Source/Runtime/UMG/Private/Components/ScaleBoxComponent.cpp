@@ -15,9 +15,9 @@
 void UScaleBoxComponent::SetStretch(EStretch::Type InStretch)
 {
 	Stretch = InStretch;
-	if (MyScaleBox.IsValid())
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 	{
-		MyScaleBox->SetStretch(InStretch);
+		ScaleBox->SetStretch(InStretch);
 	}
 }
 
@@ -29,9 +29,9 @@ EStretch::Type UScaleBoxComponent::GetStretch() const
 void UScaleBoxComponent::SetStretchDirection(EStretchDirection::Type InStretchDirection)
 {
 	StretchDirection = InStretchDirection;
-	if (MyScaleBox.IsValid())
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 	{
-		MyScaleBox->SetStretchDirection(InStretchDirection);
+		ScaleBox->SetStretchDirection(InStretchDirection);
 	}
 }
 
@@ -43,9 +43,9 @@ EStretchDirection::Type UScaleBoxComponent::GetStretchDirection() const
 void UScaleBoxComponent::SetUserSpecifiedScale(float InUserSpecifiedScale)
 {
 	UserSpecifiedScale = InUserSpecifiedScale;
-	if (MyScaleBox.IsValid())
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 	{
-		MyScaleBox->SetUserSpecifiedScale(InUserSpecifiedScale);
+		ScaleBox->SetUserSpecifiedScale(InUserSpecifiedScale);
 	}
 }
 
@@ -57,9 +57,9 @@ float UScaleBoxComponent::GetUserSpecifiedScale() const
 void UScaleBoxComponent::SetIgnoreInheritedScale(bool bInIgnoreInheritedScale)
 {
 	IgnoreInheritedScale = bInIgnoreInheritedScale;
-	if (MyScaleBox.IsValid())
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 	{
-		MyScaleBox->SetIgnoreInheritedScale(bInIgnoreInheritedScale);
+		ScaleBox->SetIgnoreInheritedScale(bInIgnoreInheritedScale);
 	}
 }
 
@@ -76,9 +76,9 @@ EHorizontalAlignment UScaleBoxComponent::GetHorizontalAlignment() const
 void UScaleBoxComponent::SetHorizontalAlignment(EHorizontalAlignment InHorizontalAlignment)
 {
 	HorizontalAlignment = InHorizontalAlignment;
-	if (MyScaleBox.IsValid())
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 	{
-		MyScaleBox->SetHAlign(InHorizontalAlignment);
+		ScaleBox->SetHAlign(InHorizontalAlignment);
 	}
 }
 
@@ -90,9 +90,9 @@ EVerticalAlignment UScaleBoxComponent::GetVerticalAlignment() const
 void UScaleBoxComponent::SetVerticalAlignment(EVerticalAlignment InVerticalAlignment)
 {
 	VerticalAlignment = InVerticalAlignment;
-	if (MyScaleBox.IsValid())
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 	{
-		MyScaleBox->SetVAlign(InVerticalAlignment);
+		ScaleBox->SetVAlign(InVerticalAlignment);
 	}
 }
 
@@ -131,9 +131,9 @@ bool UScaleBoxComponent::CanEditChange(const FProperty* InProperty) const
 //		DesignerSize = FVector2D(0, 0);
 //	}
 //
-//	if (MyScaleBox.IsValid())
+//	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
 //	{
-//		MyScaleBox->SetOverrideScreenInformation(DesignerSize);
+//		ScaleBox->SetOverrideScreenInformation(DesignerSize);
 //	}
 //}
 
@@ -141,32 +141,35 @@ void UScaleBoxComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	SynchronizeProperties();
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
+	{
+		SynchronizeProperties(ScaleBox.ToSharedRef());
+	}
 }
 #endif //WITH_EDITOR
 
-void UScaleBoxComponent::SynchronizeProperties()
-{
-	SetStretchDirection(StretchDirection);
-	SetStretch(Stretch);
-	SetUserSpecifiedScale(UserSpecifiedScale);
-	SetIgnoreInheritedScale(IgnoreInheritedScale);
+void UScaleBoxComponent::SynchronizeProperties(TSharedRef<SScaleBox> ScaleBox)
+{	
+	ScaleBox->SetStretchDirection(StretchDirection);
+	ScaleBox->SetStretch(Stretch);
+	ScaleBox->SetUserSpecifiedScale(UserSpecifiedScale);
+	ScaleBox->SetIgnoreInheritedScale(IgnoreInheritedScale);
 
 	// Set child slot properties
-	SetHorizontalAlignment(HorizontalAlignment);
-	SetVerticalAlignment(VerticalAlignment);
+	ScaleBox->SetHAlign(HorizontalAlignment);
+	ScaleBox->SetVAlign(VerticalAlignment);
 }
 
 TSharedRef<SWidget> UScaleBoxComponent::RebuildWidgetWithContent(TSharedRef<SWidget> OwnerContent)
 {
-	MyScaleBox = SNew(SScaleBox)
+	TSharedRef<SScaleBox> ScaleBox = SNew(SScaleBox)
 // TODO vinz: Implement OnDesignerChanged to work for Components. This currently is just a virtual function for UWidgets. Also, this probably should be a part of SynchronizeProperties.
 //#if WITH_EDITOR
 //		.OverrideScreenSize(DesignerSize)
 //#endif
 		[OwnerContent];
 
-	SynchronizeProperties();
-
-	return MyScaleBox.ToSharedRef();
+	MyScaleBox = ScaleBox.ToWeakPtr();
+	SynchronizeProperties(ScaleBox);
+	return ScaleBox;
 }
