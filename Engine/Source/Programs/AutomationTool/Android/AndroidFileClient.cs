@@ -2246,6 +2246,74 @@ namespace AutomationTool
 			return Result;
 		}
 
+		public string FileReadString(string SourcePath)
+		{
+			if (ClientSocket == null)
+			{
+				return null;
+			}
+
+			try
+			{
+				// deal with LastBaseDir substitution
+				SourcePath = OptimizePath(SourcePath);
+
+				{
+					byte[] paramMessage = Encoding.UTF8.GetBytes(SourcePath + "\0");
+					long paramSize = paramMessage.Length;
+					byte[] commandMessage = CommandPacket(Command_FileRead, paramSize);
+
+					SocketSend(false, commandMessage);
+					SocketSend(false, paramMessage);
+				}
+
+				long resultSize = ResultSize();
+				if (resultSize >= 0)
+				{
+					byte[] buffer = new byte[FILE_BUFFERSIZE];
+
+					Stats_FilesRead++;
+
+					try
+					{
+						MemoryStream stringStream = new MemoryStream();
+						
+						for (long remaining = resultSize; remaining > 0;)
+						{
+							int readSize = remaining > FILE_BUFFERSIZE ? FILE_BUFFERSIZE : (int)remaining;
+							int bytesRead = SocketReceive(true, buffer, readSize);
+							remaining -= bytesRead;
+							stringStream.Write(buffer, 0, bytesRead);
+							Stats_CompressedBytesReceived += bytesRead;
+						}
+
+						stringStream.Position = 0;
+						return new StreamReader(stringStream).ReadToEnd();
+					}
+					catch (Exception e)
+					{
+						Logger.LogError("Unexpected Exception: {Arg0}", e.ToString());
+						
+						// ignore received data
+						for (long remainingSkip = resultSize; remainingSkip > 0;)
+						{
+							int readSize = remainingSkip > FILE_BUFFERSIZE ? FILE_BUFFERSIZE : (int)remainingSkip;
+							int bytesRead = SocketReceive(true, buffer, readSize);
+							remainingSkip -= bytesRead;
+						}
+					}
+				}
+			}
+			catch (Exception e)
+			{
+				Logger.LogError("Unexpected Exception: {Arg0}", e.ToString());
+				
+				CloseConnection();
+			}
+			
+			return null;
+		}
+		
 		private const int RetriesMax = 5;
 		private const int RetryMillisecondsDelay = 5000;
 

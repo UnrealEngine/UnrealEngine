@@ -881,6 +881,14 @@ public:
 	virtual bool ShouldBuild() = 0;
 
 	/**
+	 * Checks if fast iterate is enabled.
+	 *
+	 * @return true if fast iterate is enabled, false otherwise.
+	 * @see SetFastIterate
+	 */
+	virtual bool IsFastIterate() const = 0;
+	
+	/**
 	 * Checks whether UAT should be built.
 	 *
 	 * @return true if building UAT, false otherwise.
@@ -1133,6 +1141,14 @@ public:
 	 * @see GetBuildMode
 	 */
 	virtual void SetBuildMode(ELauncherProfileBuildModes::Type Mode) = 0;
+
+	/**
+	 * Sets fast iterate.
+	 *
+	 * @param Enable fast iterate.
+	 * @see IsFastIterate
+	 */
+	virtual void SetFastIterate(bool Enable) = 0;
 
 	/**
 	 * Sets whether to build UAT.
