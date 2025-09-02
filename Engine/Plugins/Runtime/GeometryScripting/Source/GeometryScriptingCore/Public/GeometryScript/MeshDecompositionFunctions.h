@@ -21,12 +21,13 @@ class UGeometryScriptLibrary_MeshDecompositionFunctions : public UBlueprintFunct
 public:
 
 	/**
-	 * Create a new Mesh for each Connected Component of TargetMesh.
+	 * Create a new Mesh for each Connected Island (Component) of TargetMesh.
 	 * New meshes are drawn from MeshPool if it is provided, otherwise new UDynamicMesh instances are allocated
 	 * @param ComponentMeshes New List of meshes is returned here
 	 * @param MeshPool New meshes in ComponentMeshes output list are allocated from this pool if it is provided (highly recommended!!)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, HidePin = "Debug", Keywords = "Connected Islands"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, HidePin = "Debug", 
+		DisplayName = "Split Mesh by Connected Islands", Keywords = "Connected Components Parts"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SplitMeshByComponents(  
 		UDynamicMesh* TargetMesh, 
@@ -41,7 +42,7 @@ public:
 	 * @param MeshPool New meshes in ComponentMeshes output list are allocated from this pool if it is provided (highly recommended!!)
 	 * @param ConnectVerticesThreshold Vertices closer than this distance will be classified as part of the same component, even if they aren't connected by the mesh triangulation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, HidePin = "Debug", Keywords = "Islands Connected Components"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, HidePin = "Debug", Keywords = "Islands Connected Components Parts"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SplitMeshByVertexOverlap(
 		UDynamicMesh* TargetMesh,
