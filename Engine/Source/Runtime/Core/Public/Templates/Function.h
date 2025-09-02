@@ -145,10 +145,9 @@ namespace UE::Core::Private::Function
 		FFunctionStorage& operator=(FFunctionStorage&& Other) = delete;
 		FFunctionStorage& operator=(const FFunctionStorage& Other) = delete;
 
-		void* BindCopy(const FFunctionStorage& Other)
+		void BindCopy(const FFunctionStorage& Other)
 		{
-			void* NewObj = Other.GetBoundObject()->CloneToEmptyStorage(this);
-			return NewObj;
+			Other.GetBoundObject()->CloneToEmptyStorage(this);
 		}
 
 		IFunction_OwnedObject* GetBoundObject() const
@@ -359,7 +358,7 @@ namespace UE::Core::Private::Function
 				}
 			}
 
-			void* NewPtr = Storage.BindCopy(Other.Storage);
+			Storage.BindCopy(Other.Storage);
 		}
 
 		TFunctionRefBase(const TFunctionRefBase& Other)
@@ -373,7 +372,7 @@ namespace UE::Core::Private::Function
 				}
 			}
 
-			void* NewPtr = Storage.BindCopy(Other.Storage);
+			Storage.BindCopy(Other.Storage);
 		}
 
 		template <UE::CNotCVRefTo<TFunctionRefBase> FunctorType>
@@ -467,11 +466,9 @@ namespace UE::Core::Private::Function
 			return &InFunc;
 		}
 
-		void* BindCopy(const FFunctionRefStoragePolicy& Other)
+		void BindCopy(const FFunctionRefStoragePolicy& Other)
 		{
-			void* OtherPtr = Other.Ptr;
-			Ptr = OtherPtr;
-			return OtherPtr;
+			Ptr = Other.Ptr;
 		}
 
 		/**
