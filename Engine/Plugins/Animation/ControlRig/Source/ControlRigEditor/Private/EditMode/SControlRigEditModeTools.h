@@ -51,9 +51,9 @@ public:
 	/** Set the sequencer we are bound to */
 	void SetSequencer(TWeakPtr<ISequencer> InSequencer);
 
-	/** Set The Control Rig we are using*/
+	/** Set The Control Rig we are using */
 	void SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs);
-
+	
 	/** Returns the hierarchy currently being used */
 	const URigHierarchy* GetHierarchy() const;
 	// IDetailKeyframeHandler interface
@@ -85,43 +85,15 @@ private:
 	TSharedPtr<IDetailsView> ControlVectorDetailsView;
 	TSharedPtr<SRigHierarchyTreeView> HierarchyTreeView;
 #endif
-
-	/** Space Picker controls*/
-	TSharedPtr<SExpandableArea> PickerExpander;
-	TSharedPtr<SRigSpacePickerWidget> SpacePickerWidget;
-
+	
 	/** Storage for control rigs */
 	TArray<TWeakObjectPtr<UControlRig>> ControlRigs;
-
-	/** Constraint edition widget. */
-	TSharedPtr<SExpandableArea> ConstraintPickerExpander = nullptr;
-	TSharedPtr<SConstraintsEditionWidget> ConstraintsEditionWidget = nullptr; 
 
 	TSharedPtr<IDetailsView> OverridesDetailsView;
 
 	/** Display or edit set up for property */
 	static bool ShouldShowPropertyOnDetailCustomization(const struct FPropertyAndParent& InPropertyAndParent);
 	static bool IsReadOnlyPropertyOnDetailCustomization(const struct FPropertyAndParent& InPropertyAndParent);
-
-	void OnRigElementSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected);
-
-	const FRigControlElementCustomization* HandleGetControlElementCustomization(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey);
-	void HandleActiveSpaceChanged(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const FRigElementKey& InSpaceKey);
-	void HandleSpaceListChanged(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const TArray<FRigElementKeyWithLabel>& InSpaceList);
-	FReply HandleAddSpaceClicked();
-	EVisibility GetAddSpaceButtonVisibility() const;
-	bool IsSpaceSwitchingRestricted() const;
-	FReply OnBakeControlsToNewSpaceButtonClicked();
-	FReply OnCompensateKeyClicked();
-	FReply OnCompensateAllClicked();
-	void Compensate(TOptional<FFrameNumber> OptionalKeyTime, bool bSetPreviousTick);
-	bool ReadyForBakeOrCompensation() const;
-	FReply HandleAddConstraintClicked();
-	
-	/** constraint type to show selection*/
-	void OnSelectShowConstraints(int32 Index);
-	FText GetShowConstraintsName() const;
-	FText GetShowConstraintsTooltip() const;
 
 	EVisibility GetOverridesExpanderVisibility() const;
 	void OnOverrideOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -142,9 +114,6 @@ private:
 
 	// The toolkit that created this UI
 	TWeakPtr<FControlRigEditModeToolkit> OwningToolkit;
-
-	//array of handles to clear when getting new control rigs
-	TArray<TPair<FDelegateHandle, TWeakObjectPtr<UControlRig>>> HandlesToClear;
 
 public:
 	/** Modes Panel Header Information **/

@@ -85,6 +85,7 @@
 #include "Editor/Sequencer/Private/SSequencer.h"
 #include "Slate/SceneViewport.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "Misc/RigEditModeUtils.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/MotionTrailOptions.h"
 
@@ -430,7 +431,7 @@ void FControlRigEditMode::SetObjects_Internal()
 
 	if (UsesToolkits() && Toolkit.IsValid())
 	{
-		StaticCastSharedPtr<SControlRigEditModeTools>(Toolkit->GetInlineContent())->SetControlRigs(RuntimeControlRigs);
+		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->OnControlsChanged(RuntimeControlRigs);
 	}
 
 	if (!bHasValidRuntimeControlRig)
@@ -3394,30 +3395,19 @@ void FControlRigEditMode::SetAnimLayerPassthroughKey()
 
 void FControlRigEditMode::OpenSpacePickerWidget()
 {
-	TMap<UControlRig*, TArray<FRigElementKey>> SelectedControlRigsAndControls;
-	GetAllSelectedControls(SelectedControlRigsAndControls);
-
-	if (SelectedControlRigsAndControls.Num() < 1)
+	using namespace UE::ControlRigEditor;
+	const FInitialSpacePickerSelection InitialSelection = DetermineInitialSpacePickerSelection(*this);
+	if (!InitialSelection.IsValid())
 	{
 		return;
 	}
-
-	TArray<UControlRig*> ControlRigs;
-	TArray<TArray<FRigElementKey>> AllSelectedControls;
-	SelectedControlRigsAndControls.GenerateKeyArray(ControlRigs);
-	SelectedControlRigsAndControls.GenerateValueArray(AllSelectedControls);
-
-
-	//mz todo handle multiple control rigs with space picker
-	UControlRig* RuntimeRig = ControlRigs[0];
-	TArray<FRigElementKey>& SelectedControls = AllSelectedControls[0];
-
-	URigHierarchy* Hierarchy = RuntimeRig->GetHierarchy();
-
+	const TArray<FRigElementKey>& SelectedControls = InitialSelection.SelectedControls;
+	UControlRig* RuntimeRig = InitialSelection.RuntimeRig;
+	
 	TSharedRef<SRigSpacePickerWidget> PickerWidget =
 	SNew(SRigSpacePickerWidget)
-	.Hierarchy(Hierarchy)
-	.Controls(SelectedControls)
+	.Hierarchy(InitialSelection.Hierarchy)
+	.Controls(InitialSelection.SelectedControls)
 	.Title(LOCTEXT("PickSpace", "Pick Space"))
 	.AllowDelete(AreEditingControlRigDirectly())
 	.AllowReorder(AreEditingControlRigDirectly())

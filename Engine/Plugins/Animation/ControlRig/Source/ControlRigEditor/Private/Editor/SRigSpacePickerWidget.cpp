@@ -255,10 +255,12 @@ void SRigSpacePickerWidget::SetControls(URigHierarchy* InHierarchy, const TArray
 	PendingSelectionHandle = RegisterActiveTimer(0.f,
 		FWidgetActiveTimerDelegate::CreateLambda([this, WeakHierarchy = TWeakObjectPtr<URigHierarchy>(InHierarchy), InControls](double, float)
 		{
-			if(URigHierarchy* HierarchyToUpdate = WeakHierarchy.Get())
-			{
-				UpdateSelection(HierarchyToUpdate, InControls);
-			}
+			// No null check here:
+			// InHiearchy is nullptr when you deselect, e.g. when you click the floor. Passing nullptr to UpdateSelection deselects.
+			// In the unlikely case that InHiearchy was valid but TWeakObjectPtr becomes stale, there's nothing to display... so also deselect.
+			URigHierarchy* HierarchyToUpdate = WeakHierarchy.Get();
+				
+			UpdateSelection(HierarchyToUpdate, InControls);
 			return EActiveTimerReturnType::Stop;
 		})
 	);
@@ -1235,7 +1237,6 @@ void SRigSpacePickerBakeWidget::Construct(const FArguments& InArgs)
 	*Settings = InArgs._Settings;
 	//always setting space to be parent as default, since stored space may not be available.
 	Settings->Get()->TargetSpace = URigHierarchy::GetDefaultParentKey();
-	Sequencer = InArgs._Sequencer;
 
 	FStructureDetailsViewArgs StructureViewArgs;
 	StructureViewArgs.bShowObjects = true;
@@ -1253,7 +1254,7 @@ void SRigSpacePickerBakeWidget::Construct(const FArguments& InArgs)
 	DetailsView = PropertyEditor.CreateStructureDetailView(ViewArgs, StructureViewArgs, TSharedPtr<FStructOnScope>());
 
 	DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("FrameNumber",
-		FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer, &ISequencer::MakeFrameNumberDetailsCustomization));
+		FOnGetPropertyTypeCustomizationInstance::CreateSP(InArgs._Sequencer, &ISequencer::MakeFrameNumberDetailsCustomization));
 	DetailsView->SetStructureData(Settings);
 
 	ChildSlot

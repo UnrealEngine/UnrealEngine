@@ -26,6 +26,7 @@
 #include "LevelEditor.h"
 #include "PropertyEditorModule.h"
 #include "SLevelViewport.h"
+#include "Models/RigSelectionViewModel.h"
 #include "Sequencer/AnimLayers/SAnimLayers.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/MotionTrailOptions.h"
@@ -50,12 +51,14 @@ bool FControlRigEditModeToolkit::bAnimLayerTabOpen = false;
 bool FControlRigEditModeToolkit::bPoseTabOpen = false;
 bool FControlRigEditModeToolkit::bSnapperTabOpen = false;
 bool FControlRigEditModeToolkit::bTweenOpen = false;
+bool FControlRigEditModeToolkit::bConstraintsOpen = false;
 
 const FName FControlRigEditModeToolkit::PoseTabName = FName(TEXT("PoseTab"));
 const FName FControlRigEditModeToolkit::MotionTrailTabName = FName(TEXT("MotionTrailTab"));
 const FName FControlRigEditModeToolkit::SnapperTabName = FName(TEXT("SnapperTab"));
 const FName FControlRigEditModeToolkit::AnimLayerTabName = FName(TEXT("AnimLayerTab"));
 const FName FControlRigEditModeToolkit::TweenOverlayName = FName(TEXT("TweenOverlay"));
+const FName FControlRigEditModeToolkit::ConstrainingTabName = FName(TEXT("ConstrainingTab"));
 const FName FControlRigEditModeToolkit::OutlinerTabName = FName(TEXT("ControlRigOutlinerTab"));
 const FName FControlRigEditModeToolkit::DetailsTabName = FName(TEXT("ControlRigDetailsTab"));
 const FName FControlRigEditModeToolkit::SpacePickerTabName = FName(TEXT("ControlRigSpacePicker"));
@@ -160,6 +163,10 @@ void FControlRigEditModeToolkit::TryInvokeToolkitUI(const FName InName)
 	{
 		TweenOverlayManager->ToggleVisibility();
 	}
+	else if (InName == ConstrainingTabName)
+	{
+		ConstrainToolsManager->ToggleVisibility();
+	}
 }
 
 bool FControlRigEditModeToolkit::IsToolkitUIActive(const FName InName) const
@@ -169,8 +176,21 @@ bool FControlRigEditModeToolkit::IsToolkitUIActive(const FName InName) const
 		return TweenOverlayManager->IsShowingWidget();
 	}
 
+	if (InName == ConstrainingTabName)
+	{
+		return ConstrainToolsManager->IsShowingWidget();
+	}
+
 	TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 	return ModeUILayerPtr->GetTabManager()->FindExistingLiveTab(FTabId(InName)).IsValid();
+}
+
+void FControlRigEditModeToolkit::OnControlsChanged(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs) const
+{
+	if (SelectionViewModel)
+	{
+		SelectionViewModel->RefreshSubscriptions(InControlRigs);
+	}
 }
 
 FText FControlRigEditModeToolkit::GetActiveToolDisplayName() const
@@ -222,14 +242,6 @@ TSharedRef<SDockTab> SpawnOutlinerTab(const FSpawnTabArgs& Args, FControlRigEdit
 	return SNew(SDockTab)
 		[
 			SAssignNew(FControlRigEditModeToolkit::Outliner, SControlRigOutliner, *InEditorMode)
-		];
-}
-
-TSharedRef<SDockTab> SpawnSpacePickerTab(const FSpawnTabArgs& Args, FControlRigEditMode* InEditorMode)
-{
-	return SNew(SDockTab)
-		[
-			SNew(SControlRigSpacePicker, *InEditorMode)
 		];
 }
 
@@ -341,10 +353,20 @@ void FControlRigEditModeToolkit::InvokeUI()
 		// doesn't work as expected todo ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::TopLeftTabID);
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::BottomRightTabID);
 
+		SelectionViewModel = MakeShared<UE::ControlRigEditor::FRigSelectionViewModel>();
+		
 		TweenOverlayManager = MakeUnique<UE::ControlRigEditor::FTweenOverlayManager>(GetToolkitHost(), GetToolkitCommands(), SharedThis(&EditMode));
 		if (bTweenOpen)
 		{
 			TweenOverlayManager->ShowWidget();
+		}
+
+		ConstrainToolsManager = MakeUnique<UE::ControlRigEditor::FConstrainToolsManager>(
+			ModeUILayerPtr->GetTabManager().ToSharedRef(), EditMode, SelectionViewModel.ToSharedRef()
+			);
+		if (bConstraintsOpen)
+		{
+			ConstrainToolsManager->ShowWidget();
 		}
 		
 		if (bAnimLayerTabOpen)
@@ -398,6 +420,14 @@ void FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs()
 			bTweenOpen = TweenOverlayManager->IsShowingWidget();
 			TweenOverlayManager.Reset();
 		}
+
+		if (ConstrainToolsManager)
+		{
+			bConstraintsOpen = ConstrainToolsManager->IsShowingWidget();
+			ConstrainToolsManager.Reset();
+		}
+		
+		SelectionViewModel.Reset();
 		
 		if (ModeUILayer.IsValid())
 		{
