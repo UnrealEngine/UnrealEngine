@@ -9,6 +9,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectMigrationContext.h"
+#include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/MemoryWriter.h"
@@ -1299,7 +1300,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			TRACE_CPUPROFILER_EVENT_SCOPE(ConstructRemoteObjects);
 
 			FRemoteObjectConstructionOverrides ConstructionOverrides(ObjectHeaders);
-			FRemoteObjectConstructionOverridesScope OverridesScope(ConstructionOverrides);
+			FRemoteObjectConstructionOverridesScope OverridesScope(&ConstructionOverrides);
 
 			OutObjectRemoteIds.Reserve(ObjectHeaders.Num());
 			OutObjects.Reserve(ObjectHeaders.Num());
