@@ -6,13 +6,14 @@
 
 #if USE_ANDROID_JNI
 
+#include "AndroidJniWebViewControl.h"
 #include "Android/AndroidPlatform.h"
 #include "Android/AndroidJava.h"
 #include "RHI.h"
 #include "RHIResources.h"
 
-// Wrapper for com/epicgames/unreal/CameraPlayer*.java.
-class FJavaAndroidWebBrowser : public FJavaClassObject
+// Wrapper for com/epicgames/unreal/WebViewControl.java.
+class FJavaAndroidWebBrowser : public UE::Jni::TClassObject<UE::Jni::FWebViewControl>
 {
 public:
 	FJavaAndroidWebBrowser(bool swizzlePixels, bool vulkanRenderer, int32 width, int32 height, jlong widgetPtr, bool bEnableRemoteDebugging, bool bUseTransparency, bool bEnableDomStorage, bool bShouldUseBitmapRender, const FString& UserAgentApplication, bool bEnableFloatingCloseButton);

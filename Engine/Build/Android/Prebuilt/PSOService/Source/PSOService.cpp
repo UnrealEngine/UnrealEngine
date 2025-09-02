@@ -40,7 +40,59 @@
 #define LOG_VERBOSE(...) __android_log_print(ANDROID_LOG_VERBOSE, APPNAME, ## __VA_ARGS__)
 #endif
 
-#define JNI_METHOD __attribute__ ((visibility ("default"))) extern "C"
+namespace UE::Jni::PsoServices
+{
+	struct FPsoProgramService
+	{
+		static constexpr const char* ClassName = "com/epicgames/unreal/psoservices/PSOProgramService";
+
+		static void JNICALL NativeSetThreadPriority(JNIEnv* env, jobject thiz, jlong PriInfoIn);
+		static void JNICALL InitVKDevice(JNIEnv* env, jobject thiz);
+		static void JNICALL ShutdownVKDevice(JNIEnv* env, jobject thiz);
+		static jbyteArray JNICALL CompileVKGFXPSO(JNIEnv* env, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration);
+		static jint JNICALL CompileVKGFXPSOSHM(JNIEnv* env, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration);
+
+		static constexpr JNINativeMethod NativeMethods[]
+		{
+			{"NativeSetThreadPriority", "(J)V"          , (void*)NativeSetThreadPriority},
+			{"InitVKDevice"           , "()V"           , (void*)InitVKDevice},
+			{"ShutdownVKDevice"       , "()V"           , (void*)ShutdownVKDevice},
+			{"CompileVKGFXPSO"        , "([B[B[B[B[F)[B", (void*)CompileVKGFXPSO},
+			{"CompileVKGFXPSOSHM"     , "(IJJJJ[F)I"    , (void*)CompileVKGFXPSOSHM}
+		};
+	};
+}
+
+JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved)
+{
+	using namespace UE::Jni;
+
+	JNIEnv* env;
+	vm->GetEnv((void**)&env, JNI_VERSION_1_6);
+
+	if (!env)
+	{
+		LOG_ERROR("Failed to get Java environment");
+		exit(-1);
+	}
+
+	jclass clazz = env->FindClass(PsoServices::FPsoProgramService::ClassName);
+
+	if (!clazz)
+	{
+		LOG_ERROR("Failed to find Java class");
+		exit(-1);
+	}
+
+	if (env->RegisterNatives(clazz, PsoServices::FPsoProgramService::NativeMethods, sizeof(PsoServices::FPsoProgramService::NativeMethods) / sizeof(JNINativeMethod)) < 0)
+	{
+		LOG_ERROR("Failed to register native methods");
+		exit(-1);
+	}
+
+	env->DeleteLocalRef(clazz);
+	return JNI_VERSION_1_6;
+}
 
 VKAPI_ATTR VkBool32 VKAPI_CALL VKValidationCallback(
 	VkDebugReportFlagsEXT       flags,
@@ -893,7 +945,7 @@ static void SetAffinityAllThreads(const cpu_set_t& DesiredAffinity)
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_psoservices_PSOProgramService_NativeSetThreadPriority(JNIEnv* jenv, jobject thiz, jlong PriInfoIn)
+void JNICALL UE::Jni::PsoServices::FPsoProgramService::NativeSetThreadPriority(JNIEnv* jenv, jobject thiz, jlong PriInfoIn)
 {
 	struct PrecompilePriInfo
 	{
@@ -972,12 +1024,12 @@ JNI_METHOD void Java_com_epicgames_unreal_psoservices_PSOProgramService_NativeSe
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_psoservices_PSOProgramService_InitVKDevice(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::PsoServices::FPsoProgramService::InitVKDevice(JNIEnv* jenv, jobject thiz)
 {
 
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_psoservices_PSOProgramService_ShutdownVKDevice(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::PsoServices::FPsoProgramService::ShutdownVKDevice(JNIEnv* jenv, jobject thiz)
 {
 	FVulkanPSOCompiler::Get().ShutDownDevice();
 }
@@ -997,7 +1049,7 @@ void ExitTest()
 	}
 }
 
-JNI_METHOD jobject Java_com_epicgames_unreal_psoservices_PSOProgramService_CompileVKGFXPSO(JNIEnv* jenv, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration)
+jbyteArray JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSO(JNIEnv* jenv, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration)
 {
 	ExitTest();
 
@@ -1042,7 +1094,7 @@ JNI_METHOD jobject Java_com_epicgames_unreal_psoservices_PSOProgramService_Compi
 
 // the shared mem version takes an FD and a bunch of offsets.
 // another shared FD containing the result is returned.
-JNI_METHOD jint Java_com_epicgames_unreal_psoservices_PSOProgramService_CompileVKGFXPSOSHM(JNIEnv* jenv, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration)
+jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv* jenv, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration)
 {
 	ExitTest();
 

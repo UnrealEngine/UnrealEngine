@@ -1,23 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Android/AndroidJava.h"
-#include "Android/AndroidJavaEnv.h"
+#include "Android/AndroidJniGameActivity.h"
 
 #if USE_ANDROID_JNI
 
 FJavaClassObject FJavaClassObject::GetGameActivity()
 {
-	JNIEnv* JEnv = AndroidJavaEnv::GetJavaEnv();
-	jclass MainClass = AndroidJavaEnv::FindJavaClassGlobalRef("com/epicgames/unreal/GameActivity");
-	jobject Object = JEnv->NewGlobalRef(AndroidJavaEnv::GetGameActivityThis());
-
-	return FJavaClassObject(MainClass, Object);
-}
-
-FJavaClassObject::FJavaClassObject(jclass ClassIN, jobject ObjectIN)
-{
-	Object = ObjectIN;
-	Class = ClassIN;
+	return {UE::Jni::Class<UE::Jni::FGameActivity>, AndroidJavaEnv::GetGameActivityThis()};
 }
 
 FJavaClassObject::FJavaClassObject(FName ClassName, const char* CtorSig, ...)
@@ -40,6 +30,15 @@ FJavaClassObject::FJavaClassObject(FName ClassName, const char* CtorSig, ...)
 
 	// Promote local references to global
 	Object = JEnv->NewGlobalRef(*LocalObject);
+}
+
+FJavaClassObject::FJavaClassObject(jclass LocalClass, jobject LocalObject)
+{
+	check(LocalClass);
+	check(LocalObject);
+
+	Class = UE::Jni::Env.NewGlobalRef(LocalClass);
+	Object = UE::Jni::Env.NewGlobalRef(LocalObject);
 }
 
 FJavaClassObject::~FJavaClassObject()

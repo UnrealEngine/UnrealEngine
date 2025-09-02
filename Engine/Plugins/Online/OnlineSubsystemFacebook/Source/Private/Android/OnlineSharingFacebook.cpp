@@ -2,6 +2,7 @@
 
 // Module includes
 #include "OnlineSharingFacebook.h"
+#include "OnlineJniFacebookLogin.h"
 #include "OnlineSubsystemFacebookPrivate.h"
 #include "OnlineIdentityFacebook.h"
 
@@ -174,7 +175,7 @@ bool AndroidThunkCpp_Facebook_RequestReadPermissions(const TArray<FSharingPermis
 	return bSuccess;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_FacebookLogin_nativeRequestReadPermissionsComplete(JNIEnv* jenv, jobject thiz, jsize responseCode, jstring accessToken, jobjectArray grantedPermissions, jobjectArray declinedPermissions)
+void JNICALL UE::Jni::FFacebookLogin::nativeRequestReadPermissionsComplete(JNIEnv* jenv, jobject thiz, jsize responseCode, jstring accessToken, Java::Lang::TArray<jstring>* grantedPermissions, Java::Lang::TArray<jstring>* declinedPermissions)
 {
 	EFacebookLoginResponse LoginResponse = (EFacebookLoginResponse)responseCode;
 
@@ -228,7 +229,7 @@ bool AndroidThunkCpp_Facebook_RequestPublishPermissions(const TArray<FSharingPer
 	return bSuccess;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_FacebookLogin_nativeRequestPublishPermissionsComplete(JNIEnv* jenv, jobject thiz, jsize responseCode, jstring accessToken, jobjectArray grantedPermissions, jobjectArray declinedPermissions)
+void JNICALL UE::Jni::FFacebookLogin::nativeRequestPublishPermissionsComplete(JNIEnv* jenv, jobject thiz, jsize responseCode, jstring accessToken, Java::Lang::TArray<jstring>* grantedPermissions, Java::Lang::TArray<jstring>* declinedPermissions)
 {
 	EFacebookLoginResponse LoginResponse = (EFacebookLoginResponse)responseCode;
 

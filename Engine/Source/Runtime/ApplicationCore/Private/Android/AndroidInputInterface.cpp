@@ -5,6 +5,8 @@
 #include "Android/AndroidApplication.h"
 #if USE_ANDROID_INPUT
 #include "Android/AndroidEventManager.h"
+#include "Android/AndroidJniGameActivity.h"
+#include "Android/AndroidJniGameControllerManager.h"
 //#include "AndroidInputDeviceMappings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "IInputDevice.h"
@@ -95,31 +97,23 @@ static FAutoConsoleVariableRef CVarAndroidEnableInputDeviceListener(
 
 bool AndroidThunkCpp_InitGameControllerManager()
 {
-	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
-	{
-		constexpr const ANSICHAR ClassName[] = "com/epicgames/unreal/GameControllerManager";
-		constexpr const ANSICHAR ClassSig[] = "Lcom/epicgames/unreal/GameControllerManager;";
+	using namespace UE::Jni;
 
-		jmethodID CreateGameControllerManagerMethodID = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "createGameControllerManager", "()Z", false);
-		bool bGCMCreated = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, CreateGameControllerManagerMethodID);
-		if (bGCMCreated)
+	bool bGCMCreated = FGameActivity::createGameControllerManager(FGameActivity::Get());
+	if (bGCMCreated)
+	{
+		FScopedJavaObject<FGameControllerManager*> GameControllerManagerObj = FGameActivity::gameControllerManager.Get(FGameActivity::Get());
+		if (GameControllerManagerObj)
 		{
-			jclass GameControllerManagerClassID = AndroidJavaEnv::FindJavaClass(ClassName);
-			jmethodID ScanDeviceMethodID = FJavaWrapper::FindMethod(Env, GameControllerManagerClassID, "scanDevices", "()V", false);
-			jfieldID GameControllerManagerFieldId = FJavaWrapper::FindField(Env, FJavaWrapper::GameActivityClassID, "gameControllerManager", ClassSig, false);
-			jobject GameControllerManagerObj = Env->GetObjectField(FJavaWrapper::GameActivityThis, GameControllerManagerFieldId);
-			if (GameControllerManagerObj != nullptr)
-			{
-				FJavaWrapper::CallVoidMethod(Env, GameControllerManagerObj, ScanDeviceMethodID);
-				return true;
-			}
+			FGameControllerManager::scanDevices(*GameControllerManagerObj);
+			return true;
 		}
 	}
 
 	return false;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameControllerManager_nativeOnInputDeviceStateEvent(JNIEnv* env, jobject thiz, jint device_id, jint state, jint type)
+void JNICALL UE::Jni::FGameControllerManager::nativeOnInputDeviceStateEvent(JNIEnv* env, jobject thiz, jint device_id, jint state, jint type)
 {
 	InputDeviceStateEvent StateEvent = static_cast<InputDeviceStateEvent>(state);
 	InputDeviceType DeviceType = static_cast<InputDeviceType>(type);

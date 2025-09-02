@@ -12,7 +12,6 @@
 #include "Android/AndroidJNI.h"
 
 extern JavaVM* GJavaVM;
-extern jobject GGameActivityThis;
 #endif
 
 DEFINE_LOG_CATEGORY(LogGooglePAD);
@@ -53,7 +52,7 @@ void UGooglePADFunctionLibrary::Initialize()
 
 	if (UseGooglePAD)
 	{
-		AssetPackErrorCode result = AssetPackManager_init(GJavaVM, GGameActivityThis);
+		AssetPackErrorCode result = AssetPackManager_init(GJavaVM, FJavaWrapper::GameActivityThis);
 		if (result == ASSET_PACK_NO_ERROR)
 		{
 			ResumeHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddStatic(&UGooglePADFunctionLibrary::HandleApplicationHasEnteredForeground);
@@ -422,7 +421,7 @@ EGooglePADErrorCode UGooglePADFunctionLibrary::ShowConfirmationDialog()
 {
 	EGooglePADErrorCode result = EGooglePADErrorCode::AssetPack_UNAVAILABLE;
 #if SUPPORTED_PLATFORM
-	AssetPackErrorCode ErrorCode = AssetPackManager_showConfirmationDialog(GGameActivityThis);
+	AssetPackErrorCode ErrorCode = AssetPackManager_showConfirmationDialog(FJavaWrapper::GameActivityThis);
 	result = ConvertErrorCode(ErrorCode);
 #endif
 	return result;

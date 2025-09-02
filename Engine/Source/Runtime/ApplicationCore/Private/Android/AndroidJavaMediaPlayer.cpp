@@ -49,7 +49,7 @@ void FJavaAndroidMediaPlayer::AddMediaDataSourcePtr(int64 Identifier, TSharedPtr
 	AllMediaDataSources.Add(Identifier, MediaDataSource);
 }
 
-JNI_METHOD int32 Java_com_epicgames_unreal_MediaPlayer14_nativeReadAt(JNIEnv* jenv, jobject thiz, jlong Identifier, jlong Position, jobject Buffer, jint Offset, jint Count)
+jint JNICALL UE::Jni::FMediaPlayer14::nativeReadAt(JNIEnv* jenv, jobject thiz, jlong Identifier, jlong Position, Nio::FByteBuffer* Buffer, jint Offset, jint Count)
 {
 	//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("MediaPlayer14_ReadAt(%llu, %llu, , %d, %d)"), Identifier, Position, Offset, Count);
 
@@ -127,7 +127,7 @@ static FAutoConsoleVariableRef CVarAndroidEnableMediaPlayerBRIR(
 	ECVF_Default);
 
 FJavaAndroidMediaPlayer::FJavaAndroidMediaPlayer(bool swizzlePixels, bool vulkanRenderer, bool needTrackInfo, bool forceBitmapRenderLegacy)
-	: FJavaClassObject(GetClassName(), "(ZZZ)V", swizzlePixels, vulkanRenderer, needTrackInfo)
+	: TClassObject{swizzlePixels, vulkanRenderer, needTrackInfo}
 	, GetDurationMethod(GetClassMethod("getDuration", "()I"))
 	, ResetMethod(GetClassMethod("reset", "()V"))
 	, GetCurrentPositionMethod(GetClassMethod("getCurrentPosition", "()I"))

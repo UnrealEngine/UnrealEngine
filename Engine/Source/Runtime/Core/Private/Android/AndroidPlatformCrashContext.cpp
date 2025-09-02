@@ -21,8 +21,8 @@
 #include "HAL/ThreadManager.h"
 #include "HAL/RunnableThread.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "Android/AndroidJniGameActivity.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "Android/AndroidJavaEnv.h"
 
 static int64 GetAndroidLibraryBaseAddress();
 
@@ -52,7 +52,7 @@ static void SetCrashContextOnGameThread(const FString KeyIn, const FString Value
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeCrashContextSetStringKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jstring JavaValue)
+void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetStringKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jstring JavaValue)
 {
 	FString Key, Value;
 	Key = FJavaHelper::FStringFromParam(jenv, JavaKey);
@@ -61,28 +61,28 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeCrashContextSetStri
 	SetCrashContextOnGameThread(Key, Value);
 }
 
-JNI_METHOD void  Java_com_epicgames_unreal_GameActivity_nativeCrashContextSetBooleanKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jboolean JavaValue)
+void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetBooleanKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jboolean JavaValue)
 {
 	FString Key;
 	Key = FJavaHelper::FStringFromParam(jenv, JavaKey);
 	SetCrashContextOnGameThread(Key, JavaValue ? TEXT("true") : TEXT("false"));
 }
 
-JNI_METHOD void  Java_com_epicgames_unreal_GameActivity_nativeCrashContextSetIntegerKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jint JavaValue)
+void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetIntegerKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jint JavaValue)
 {
 	FString Key;
 	Key = FJavaHelper::FStringFromParam(jenv, JavaKey);
 	SetCrashContextOnGameThread(Key, *TTypeToString<int32>::ToString(JavaValue));
 }
 
-JNI_METHOD void  Java_com_epicgames_unreal_GameActivity_nativeCrashContextSetFloatKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jfloat JavaValue)
+void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetFloatKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jfloat JavaValue)
 {
 	FString Key;
 	Key = FJavaHelper::FStringFromParam(jenv, JavaKey);
 	SetCrashContextOnGameThread(Key, *TTypeToString<float>::ToString(JavaValue));
 }
 
-JNI_METHOD void  Java_com_epicgames_unreal_GameActivity_nativeCrashContextSetDoubleKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jdouble JavaValue)
+void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetDoubleKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jdouble JavaValue)
 {
 	FString Key;
 	Key = FJavaHelper::FStringFromParam(jenv, JavaKey);

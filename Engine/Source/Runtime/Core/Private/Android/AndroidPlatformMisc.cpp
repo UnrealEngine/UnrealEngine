@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Android/AndroidPlatformMisc.h"
-#include "Android/AndroidJavaEnv.h"
+#include "Android/AndroidJniGameActivity.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Misc/FileHelper.h"
 #include "Misc/App.h"
@@ -19,7 +19,6 @@
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sched.h>
-#include <jni.h>
 
 #include "Android/AndroidPlatformCrashContext.h"
 #include "HAL/PlatformMallocCrash.h"
@@ -383,50 +382,64 @@ static struct
 } CurrentVolume;
 
 #if USE_ANDROID_JNI && !USE_ANDROID_STANDALONE
-extern "C"
+namespace UE::Jni
 {
-
-	JNIEXPORT void Java_com_epicgames_unreal_HeadsetReceiver_stateChanged(JNIEnv * jni, jclass clazz, jint state)
+	struct FHeadsetReceiver: Java::Lang::FObject
 	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeHeadsetEvent(%i)"), state);
-		HeadPhonesArePluggedIn = (state == 1);
-	}
-
-	JNIEXPORT void Java_com_epicgames_unreal_VolumeReceiver_volumeChanged(JNIEnv * jni, jclass clazz, jint volume)
-	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeVolumeEvent(%i)"), volume);
-		ReceiversLock.Lock();
-		CurrentVolume.Volume = volume;
-		CurrentVolume.TimeOfChange = FApp::GetCurrentTime();
-		ReceiversLock.Unlock();
-	}
-
-	JNIEXPORT void Java_com_epicgames_unreal_BatteryReceiver_dispatchEvent(JNIEnv * jni, jclass clazz, jint status, jint level, jint temperature)
-	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeBatteryEvent(stat = %i, lvl = %i %, temp = %3.2f \u00B0C)"), status, level, float(temperature)/10.f);
-
-		ReceiversLock.Lock();
-		const bool bWasInLowPowerMode = CurrentBatteryState.Level <= GAndroidLowPowerBatteryThreshold;
-
-		FAndroidMisc::FBatteryState state;
-		state.State = (FAndroidMisc::EBatteryState)status;
-		state.Level = level;
-		state.Temperature = float(temperature)/10.f;
-		CurrentBatteryState = state;
-
-		const bool bIsInLowPowerMode = CurrentBatteryState.Level <= GAndroidLowPowerBatteryThreshold;
-		ReceiversLock.Unlock();
-
-		// When we cross the low power battery level threshold, inform the active application
-		if (bIsInLowPowerMode != bWasInLowPowerMode)
+		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/HeadsetReceiver";
+		
+		static void JNICALL stateChanged(JNIEnv * jni, jclass clazz, jint state)
 		{
-			FGraphEventRef LowPowerTask = FFunctionGraphTask::CreateAndDispatchWhenReady([=]()
-			{
-				UE_LOG(LogAndroid, Display, TEXT("Low Power Mode Changed: %d"), bIsInLowPowerMode);
-				FCoreDelegates::OnLowPowerMode.Broadcast(bIsInLowPowerMode);
-			}, TStatId(), NULL, ENamedThreads::GameThread);	
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeHeadsetEvent(%i)"), state);
+			HeadPhonesArePluggedIn = (state == 1);
 		}
-	}
+	};
+
+	struct FVolumeReceiver: Java::Lang::FObject
+	{
+		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/VolumeReceiver";
+		
+		static void JNICALL volumeChanged(JNIEnv * jni, jclass clazz, jint volume)
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeVolumeEvent(%i)"), volume);
+			ReceiversLock.Lock();
+			CurrentVolume.Volume = volume;
+			CurrentVolume.TimeOfChange = FApp::GetCurrentTime();
+			ReceiversLock.Unlock();
+		}
+	};
+
+	struct FBatteryReceiver: Java::Lang::FObject
+	{
+		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/BatteryReceiver";
+		
+		static void JNICALL dispatchEvent(JNIEnv * jni, jclass clazz, jint status, jint level, jint temperature)
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("nativeBatteryEvent(stat = %i, lvl = %i %, temp = %3.2f \u00B0C)"), status, level, float(temperature)/10.f);
+
+			ReceiversLock.Lock();
+			const bool bWasInLowPowerMode = CurrentBatteryState.Level <= GAndroidLowPowerBatteryThreshold;
+
+			FAndroidMisc::FBatteryState state;
+			state.State = (FAndroidMisc::EBatteryState)status;
+			state.Level = level;
+			state.Temperature = float(temperature)/10.f;
+			CurrentBatteryState = state;
+
+			const bool bIsInLowPowerMode = CurrentBatteryState.Level <= GAndroidLowPowerBatteryThreshold;
+			ReceiversLock.Unlock();
+
+			// When we cross the low power battery level threshold, inform the active application
+			if (bIsInLowPowerMode != bWasInLowPowerMode)
+			{
+				FGraphEventRef LowPowerTask = FFunctionGraphTask::CreateAndDispatchWhenReady([=]()
+				{
+					UE_LOG(LogAndroid, Display, TEXT("Low Power Mode Changed: %d"), bIsInLowPowerMode);
+					FCoreDelegates::OnLowPowerMode.Broadcast(bIsInLowPowerMode);
+				}, TStatId(), NULL, ENamedThreads::GameThread);	
+			}
+		}
+	};
 }
 #endif
 
@@ -442,9 +455,9 @@ static struct
 	jmethodID		StopReceiver;
 } JavaEventReceivers[] =
 {
-	{ "com/epicgames/unreal/VolumeReceiver",{ "volumeChanged", "(I)V",  (void *)Java_com_epicgames_unreal_VolumeReceiver_volumeChanged } },
-	{ "com/epicgames/unreal/BatteryReceiver",{ "dispatchEvent", "(III)V",(void *)Java_com_epicgames_unreal_BatteryReceiver_dispatchEvent } },
-	{ "com/epicgames/unreal/HeadsetReceiver",{ "stateChanged",  "(I)V",  (void *)Java_com_epicgames_unreal_HeadsetReceiver_stateChanged } },
+	{ UE::Jni::FVolumeReceiver::ClassName.GetData(),{ "volumeChanged", "(I)V",  (void*)UE::Jni::FVolumeReceiver::volumeChanged } },
+	{ UE::Jni::FBatteryReceiver::ClassName.GetData(),{ "dispatchEvent", "(III)V",(void*)UE::Jni::FBatteryReceiver::dispatchEvent } },
+	{ UE::Jni::FHeadsetReceiver::ClassName.GetData(),{ "stateChanged",  "(I)V",  (void*)UE::Jni::FHeadsetReceiver::stateChanged } },
 };
 
 void InitializeJavaEventReceivers()
@@ -2469,7 +2482,7 @@ bool FAndroidMisc::AllowThreadHeartBeat()
 	return AllowThreadHeartBeatOnce == 1;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetConfigRulesVariables(JNIEnv* jenv, jobject thiz, jobjectArray KeyValuePairs)
+void JNICALL UE::Jni::FGameActivity::nativeSetConfigRulesVariables(JNIEnv* jenv, jobject thiz, Java::Lang::TArray<jstring>* KeyValuePairs)
 {
 	int32 Count = jenv->GetArrayLength(KeyValuePairs);
 	int32 Index = 0;
@@ -2489,7 +2502,7 @@ extern bool AndroidThunkCpp_HasMetaDataKey(const FString& Key);
 
 static bool bDetectedDebugger = false;
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetAndroidStartupState(JNIEnv* jenv, jobject thiz, jboolean bDebuggerAttached)
+void JNICALL UE::Jni::FGameActivity::nativeSetAndroidStartupState(JNIEnv* jenv, jobject thiz, jboolean bDebuggerAttached)
 {
 	// if Java debugger attached, mark detected (but don't lose previous trigger state)
 	if (bDebuggerAttached)
@@ -2803,7 +2816,7 @@ bool FAndroidMisc::HasActiveWiFiConnection()
 }
 #endif
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeNetworkChanged(JNIEnv* jenv, jobject thiz)
+void JNICALL UE::Jni::FGameActivity::nativeNetworkChanged(JNIEnv* jenv, jobject thiz)
 {
 	LastNetworkConnectionType = PrivateGetNetworkConnectionType();
 	bLastConnectionTypeValid = true;

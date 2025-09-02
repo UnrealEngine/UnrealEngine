@@ -6,6 +6,7 @@
 #include "Android/AndroidApplication.h"
 #include "OnlineSubsystemGoogle.h"
 #include "OnlineIdentityGoogle.h"
+#include "OnlineJniGoogleLogin.h"
 
 bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestServerAuthCode)
 {
@@ -31,12 +32,11 @@ bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestServe
 
 			GoogleLoginInstance = Env->NewGlobalRef(*Instance);
 
-			auto GoogleLoginClass = NewScopedJavaObject(Env, Env->GetObjectClass(GoogleLoginInstance));
-			InitMethod = FJavaWrapper::FindMethod(Env, *GoogleLoginClass, "Init", "(Ljava/lang/String;Z)Z", false);
+			InitMethod = FJavaWrapper::FindMethod(Env, UE::Jni::Class<UE::Jni::FGoogleLogin>, "Init", "(Ljava/lang/String;Z)Z", false);
 			UE_CLOG_ONLINE_IDENTITY(InitMethod == nullptr, Error, TEXT("Failed to find Init in GoogleLogin class"));
-			LoginMethod = FJavaWrapper::FindMethod(Env, *GoogleLoginClass, "Login", "([Ljava/lang/String;)V", false);
+			LoginMethod = FJavaWrapper::FindMethod(Env, UE::Jni::Class<UE::Jni::FGoogleLogin>, "Login", "([Ljava/lang/String;)V", false);
 			UE_CLOG_ONLINE_IDENTITY(LoginMethod == nullptr, Error, TEXT("Failed to find Login in GoogleLogin class"));
-			LogoutMethod = FJavaWrapper::FindMethod(Env, *GoogleLoginClass, "Logout", "()V", false);
+			LogoutMethod = FJavaWrapper::FindMethod(Env, UE::Jni::Class<UE::Jni::FGoogleLogin>, "Logout", "()V", false);
 			UE_CLOG_ONLINE_IDENTITY(LogoutMethod == nullptr, Error, TEXT("Failed to find Logout in GoogleLogin class"));
 		}
 
@@ -117,7 +117,7 @@ bool FGoogleLoginWrapper::Logout()
 	return false;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GoogleLogin_nativeLoginSuccess(JNIEnv* jenv, jobject thiz, jstring InUserId, jstring InGivenName, jstring InFamilyName, jstring InDisplayName, jstring InPhotoUrl, jstring InIdToken, jstring InServerAuthCode)
+void JNICALL UE::Jni::FGoogleLogin::nativeLoginSuccess(JNIEnv* jenv, jobject thiz, jstring InUserId, jstring InGivenName, jstring InFamilyName, jstring InDisplayName, jstring InPhotoUrl, jstring InIdToken, jstring InServerAuthCode)
 {
 	auto UserId = FJavaHelper::FStringFromParam(jenv, InUserId);
 	auto GivenName = FJavaHelper::FStringFromParam(jenv, InGivenName);
@@ -153,7 +153,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GoogleLogin_nativeLoginSuccess(JNIEnv*
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GoogleLogin_nativeLoginFailed(JNIEnv* jenv, jobject thiz, jint ResponseCode)
+void JNICALL UE::Jni::FGoogleLogin::nativeLoginFailed(JNIEnv* jenv, jobject thiz, jint ResponseCode)
 {
 	EGoogleLoginResponse LoginResponse = (EGoogleLoginResponse)ResponseCode;
 	UE_LOG_ONLINE_IDENTITY(Verbose, TEXT("nativeLoginSuccess Response: %s"), ToString(LoginResponse));
@@ -170,7 +170,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GoogleLogin_nativeLoginFailed(JNIEnv* 
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GoogleLogin_nativeLogoutComplete(JNIEnv* jenv, jobject thiz, jsize responseCode)
+void JNICALL UE::Jni::FGoogleLogin::nativeLogoutComplete(JNIEnv* jenv, jobject thiz, jsize responseCode)
 {
 	EGoogleLoginResponse LogoutResponse = (EGoogleLoginResponse)responseCode;
 	UE_LOG_ONLINE_IDENTITY(Verbose, TEXT("nativeLogoutComplete Response: %s"), ToString(LogoutResponse));

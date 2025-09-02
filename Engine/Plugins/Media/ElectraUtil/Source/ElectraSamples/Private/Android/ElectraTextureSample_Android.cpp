@@ -82,9 +82,33 @@ static void CleanupImageResourcesJNI(jobject Resources, jmethodID ReleaseFN)
 
 } // namespace
 
+namespace UE::Jni
+{
+	struct FElectraTextureSample: Java::Lang::FObject
+	{
+		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/ElectraTextureSample";
+ 
+		inline static TConstructor<FElectraTextureSample> New;
+		
+		static void JNICALL nativeSignalSurfaceReadEvent(JNIEnv* env, jobject thiz, jlong InParentHandle);
+ 
+		static constexpr FMember Members[]
+		{
+			UE_JNI_MEMBER(New)
+		};
+		
+		static constexpr FNativeMethod NativeMethods[]
+		{
+			UE_JNI_NATIVE_METHOD(nativeSignalSurfaceReadEvent)
+		};
+	};
+ 
+	template struct TInitialize<FElectraTextureSample>;
+}
+ 
 // ---------------------------------------------------------------------------------------------------------------------
 
-class FElectraTextureSampleSupport : public FJavaClassObject
+class FElectraTextureSampleSupport : public UE::Jni::TClassObject<UE::Jni::FElectraTextureSample>
 {
 public:
 	FElectraTextureSampleSupport();
@@ -185,8 +209,7 @@ private:
 // ---------------------------------------------------------------------------------------------------------------------
 
 FElectraTextureSampleSupport::FElectraTextureSampleSupport()
-	: FJavaClassObject(GetClassName(), "()V")
-	, bUseGpuOutputPath(false)
+	: bUseGpuOutputPath(false)
 	, InitializeFN(GetClassMethod("Initialize", "(ZZJ)V"))
 	, ReleaseFN(GetClassMethod("Release", "()V"))
 	, GetCodecSurfaceFN(GetClassMethod("GetCodecSurface", "()Landroid/view/Surface;"))
@@ -485,7 +508,7 @@ void FElectraTextureSampleSupport::ImageResources_GetScaleOffset(jobject ImageRe
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
-JNI_METHOD void Java_com_epicgames_unreal_ElectraTextureSample_nativeSignalSurfaceReadEvent(JNIEnv* jenv, jobject thiz, jlong InParentHandle)
+void JNICALL UE::Jni::FElectraTextureSample::nativeSignalSurfaceReadEvent(JNIEnv* jenv, jobject thiz, jlong InParentHandle)
 {
 	auto Instance = reinterpret_cast<FElectraTextureSampleSupport*>(InParentHandle);
 	if (Instance)

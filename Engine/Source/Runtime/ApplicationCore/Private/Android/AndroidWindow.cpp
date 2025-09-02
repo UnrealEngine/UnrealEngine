@@ -4,11 +4,11 @@
 #include "Android/AndroidWindowUtils.h"
 #include "Android/AndroidEventManager.h"
 #include "Android/AndroidDynamicRHI.h"
+#include "Android/AndroidJniGameActivity.h"
 
 #if USE_ANDROID_JNI
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
-#include <jni.h>
 #endif
 #include "HAL/OutputDevices.h"
 #include "HAL/IConsoleManager.h"
@@ -164,7 +164,7 @@ static EDeviceScreenOrientation GDeviceScreenOrientation = EDeviceScreenOrientat
 static int GAndroidDepthBufferPreference = 0;
 static FVector4 GAndroidPortraitSafezone(-1.0f, -1.0f, -1.0f, -1.0f), GAndroidLandscapeSafezone(-1.0f, -1.0f, -1.0f, -1.0f), *GAndroidLastSafezone = nullptr;
 #if USE_ANDROID_JNI
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetWindowInfo(JNIEnv* jenv, jobject thiz, jboolean bIsPortrait, jint DepthBufferPreference, jint PropagateAlpha)
+void JNICALL UE::Jni::FGameActivity::nativeSetWindowInfo(JNIEnv* jenv, jobject thiz, jboolean bIsPortrait, jint DepthBufferPreference, jint PropagateAlpha)
 {
 	ClearCachedWindowRects();
 	GAndroidIsPortrait = bIsPortrait == JNI_TRUE;
@@ -174,7 +174,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetWindowInfo(JNIEn
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidPropagateAlpha =  %d\n"), GAndroidPropagateAlpha);
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetSurfaceViewInfo(JNIEnv* jenv, jobject thiz, jint width, jint height)
+void JNICALL UE::Jni::FGameActivity::nativeSetSurfaceViewInfo(JNIEnv* jenv, jobject thiz, jint width, jint height)
 {
 	STANDALONE_DEBUG_LOG( TEXT("nativeSetSurfaceViewInfo prev[width=%d, height=%d] new[width=%d, height=%d]"), GSurfaceViewWidth, GSurfaceViewHeight, width, height);
 
@@ -187,7 +187,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetSurfaceViewInfo(
 	}
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetSafezoneInfo(JNIEnv* jenv, jobject thiz, jboolean bIsPortrait, jfloat left, jfloat top, jfloat right, jfloat bottom)
+void JNICALL UE::Jni::FGameActivity::nativeSetSafezoneInfo(JNIEnv* jenv, jobject thiz, jboolean bIsPortrait, jfloat left, jfloat top, jfloat right, jfloat bottom)
 {
 	FVector4 NewSafezone(left, top, right, bottom);
 	FVector4& TargetSafezone = bIsPortrait ? GAndroidPortraitSafezone : GAndroidLandscapeSafezone;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocationServicesAndroidImpl.h"
+#include "AndroidJniLocationServices.h"
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
 #include "AndroidPermissionFunctionLibrary.h"
@@ -101,7 +102,7 @@ bool ULocationServicesAndroidImpl::IsLocationServiceEnabled()
 }
 
 
-JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeHandleLocationChanged(JNIEnv* jenv, jobject thiz, jlong time, jdouble longitude, jdouble latitude, jfloat accuracy, jdouble altitude)
+void JNICALL UE::Jni::FLocationServices::nativeHandleLocationChanged(JNIEnv* jenv, jobject thiz, jlong time, jdouble longitude, jdouble latitude, jfloat accuracy, jdouble altitude)
 {
 	//we're passing this value up to Blueprints, which only takes floats.
 	FLocationServicesData LocationData;
