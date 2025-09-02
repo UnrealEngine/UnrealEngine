@@ -490,7 +490,7 @@ struct FMutableCompilationContext
 	TArray<FCustomizableObjectResourceData> StreamedResourceData;
 
 	/** Stores the sockets provided by the part skeletal meshes, to be merged in the generated meshes */
-	TArray<FMutableRefSocket> SocketArray;
+	TMap<uint32, FMutableRefSocket> Sockets;
 
 	/** Data used for SkinWeightProfiles reconstruction. */
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;

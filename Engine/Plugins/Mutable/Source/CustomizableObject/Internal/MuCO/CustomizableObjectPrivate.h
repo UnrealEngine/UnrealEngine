@@ -192,6 +192,7 @@ struct FCustomizableObjectStreameableResourceId
 		AssetUserData         = 1,
 		RealTimeMorphTarget   = 2,
 		Clothing              = 3,
+		Socket	              = 4,
 	};
 
 	uint64 Id   : 64 - 8;
@@ -435,7 +436,7 @@ struct FMutableRefSocket
 	CUSTOMIZABLEOBJECT_API bool operator ==(const FMutableRefSocket& Other) const;
 
 #if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data);
+	CUSTOMIZABLEOBJECT_API friend FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data);
 #endif
 };
 
@@ -1265,7 +1266,7 @@ public:
 
 	/** Mesh sockets provided by the part skeletal meshes, to be merged in the generated meshes */
 	UPROPERTY()
-	TArray<FMutableRefSocket> SocketArray;
+	TMap<uint32, FMutableRefSocket> Sockets;
 
 	UPROPERTY()
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
@@ -1704,6 +1705,8 @@ enum class ECustomizableObjectVersions : int32
 	LazyAddressOutsideFImage,
 
 	EnableMeshLODStreaming,
+
+	DeterministicSocketsIds,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

@@ -3256,7 +3256,7 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
 				Arch << ModelResources->MaterialSlotNames;
 				Arch << ModelResources->BoneNamesMap;
-				Arch << ModelResources->SocketArray;
+				Arch << ModelResources->Sockets;
 				Arch << ModelResources->SkinWeightProfilesInfo;
 				Arch << ModelResources->MeshMetadata;
 				Arch << ModelResources->SurfaceMetadata;
@@ -3414,19 +3414,13 @@ bool FMutableModelImageProperties::operator!=(const FMutableModelImageProperties
 
 bool FMutableRefSocket::operator==(const FMutableRefSocket& Other) const
 {
-	if (
-		SocketName == Other.SocketName &&
+	return SocketName == Other.SocketName &&
 		BoneName == Other.BoneName &&
 		RelativeLocation == Other.RelativeLocation &&
 		RelativeRotation == Other.RelativeRotation &&
 		RelativeScale == Other.RelativeScale &&
 		bForceAlwaysAnimated == Other.bForceAlwaysAnimated &&
-		Priority == Other.Priority)
-	{
-		return true;
-	}
-
-	return false;
+		Priority == Other.Priority;
 }
 
 
