@@ -12,6 +12,7 @@
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkHubMessageBusSource.h"
 #include "LiveLinkHubMessagingModule.h"
+#include "LiveLinkHubMessagingSettings.h"
 #include "LiveLinkMessageBusDiscoveryManager.h"
 #include "LiveLinkMessageBusFinder.h"
 #include "LiveLinkSettings.h"
@@ -113,7 +114,7 @@ namespace LiveLinkHubConnectionManager
 		// Topology Mode
 		ELiveLinkTopologyMode IncomingMode = LiveLinkHubConnectionManager::GetPollResultTopologyMode(InPollResult);
 
-		const bool bCompatibleModeResult = UE::LiveLink::Messaging::CanReceiveFrom(InHostMode, IncomingMode);
+		const bool bCompatibleModeResult = GetDefault<ULiveLinkHubMessagingSettings>()->CanReceiveFrom(InHostMode, IncomingMode);
 
 		const FText ModeName = UEnum::GetDisplayValueAsText(InHostMode);
 		const FText IncomingModeName = UEnum::GetDisplayValueAsText(IncomingMode);

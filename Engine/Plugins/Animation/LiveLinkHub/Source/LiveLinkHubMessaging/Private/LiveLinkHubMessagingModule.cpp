@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IMessageInterceptor.h"
+#include "ISettingsModule.h"
 #include "LiveLinkHubConnectionManager.h"
 #include "LiveLinkHubControlChannel.h"
 #include "LiveLinkHubMessageBusSourceFactory.h"
@@ -18,6 +19,8 @@
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogLiveLinkHubMessaging);
+
+#define LOCTEXT_NAMESPACE "LiveLinkHubMessaging"
 
 namespace Internal
 {
@@ -51,6 +54,8 @@ void FLiveLinkHubMessagingModule::StartupModule()
 
 #endif
 
+	RegisterSettings();
+
 	SourceFilterDelegate = ILiveLinkModule::Get().RegisterMessageBusSourceFilter(FOnLiveLinkShouldDisplaySource::CreateRaw(this, &FLiveLinkHubMessagingModule::OnFilterMessageBusSource));
 }
 
@@ -60,6 +65,8 @@ void FLiveLinkHubMessagingModule::ShutdownModule()
 	{
 		LiveLinkModule->UnregisterMessageBusSourceFilter(SourceFilterDelegate);
 	}
+
+	UnregisterSettings();
 
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
 	ControlChannel.Reset();
@@ -122,6 +129,33 @@ TSharedPtr<FLiveLinkHubControlChannel> FLiveLinkHubMessagingModule::GetControlCh
 	return ControlChannel;
 }
 
+void FLiveLinkHubMessagingModule::RegisterSettings()
+{
+	// Only create this section if in the hub.
+	if (GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni))
+	{
+		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+		{
+			SettingsModule->RegisterSettings("Project", "Application", "Messaging",
+				LOCTEXT("LiveLinkSettingsName", "Messaging"),
+				LOCTEXT("LiveLinkDescription", "Configure Live Link Hub Messaging"),
+				GetMutableDefault<ULiveLinkHubMessagingSettings>()
+			);
+		}
+	}
+}
+
+void FLiveLinkHubMessagingModule::UnregisterSettings()
+{
+	if (GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni))
+	{
+		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+		{
+			SettingsModule->UnregisterSettings("Project", "Application", "Timing & Sync");
+		}
+	}
+}
+
 FLiveLinkHubInstanceId::FLiveLinkHubInstanceId(FGuid Guid)
 {
 	Id.Set<FGuid>(Guid);
@@ -151,3 +185,5 @@ FString FLiveLinkHubInstanceId::ToString() const
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubMessagingModule, LiveLinkHubMessaging);
+
+#undef LOCTEXT_NAMESPACE
