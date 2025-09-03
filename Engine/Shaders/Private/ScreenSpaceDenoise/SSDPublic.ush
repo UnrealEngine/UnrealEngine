@@ -29,7 +29,7 @@ float2 Rand1SPPDenoiserInput(uint2 PixelPos) // TODO(Denoiser): kill
 	#if 1
 	{
 		uint2 Random = Rand3DPCG16( int3( PixelPos, View.StateFrameIndexMod8 ) ).xy;
-		E = float2(Random) * rcp(65536.0); // equivalent to Hammersley16(0, 1, Random).
+		E = Rand16ToFloat(Random);
 	}
 	#elif 0
 	{
