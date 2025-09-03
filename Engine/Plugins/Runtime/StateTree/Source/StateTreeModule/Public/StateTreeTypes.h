@@ -461,6 +461,16 @@ private:
 	FStateTreeStateHandle StateHandle = FStateTreeStateHandle::Invalid; 
 };
 
+namespace UE::StateTree::InstanceData
+{
+	/** The memory requirement for the container allocation. */
+	struct FEvaluationScopeMemoryRequirement
+	{
+		int32 Size = 0;
+		int32 Alignment = 0;
+		int32 NumberOfElements = 0;
+	};
+};
 
 /**
  * Time duration with random variance. Stored compactly as two uint16s, which gives time range of about 650 seconds.
@@ -608,6 +618,9 @@ struct FCompactStateTransition
 	UPROPERTY()
 	FStateTreeDelegateDispatcher RequiredDelegateDispatcher;
 
+	/** The amount of memory used by the condition when it uses the evaluation scope data type. */
+	UE::StateTree::InstanceData::FEvaluationScopeMemoryRequirement ConditionEvaluationScopeMemoryRequirement;
+
 	/** Index to first condition to test */
 	UPROPERTY()
 	uint16 ConditionsBegin = 0;
@@ -733,6 +746,12 @@ struct FCompactStateTreeState
 	/** GameplayTag describing the State */
 	UPROPERTY()
 	FGameplayTag Tag;
+
+	/** The amount of memory used by the condition when it uses the evaluation scope data type. */
+	UE::StateTree::InstanceData::FEvaluationScopeMemoryRequirement EnterConditionEvaluationScopeMemoryRequirement;
+
+	/** The amount of memory used by the consideration when it uses the evaluation scope data type. */
+	UE::StateTree::InstanceData::FEvaluationScopeMemoryRequirement ConsiderationEvaluationScopeMemoryRequirement;
 
 	UPROPERTY()
 	TObjectPtr<UStateTree> LinkedAsset = nullptr;

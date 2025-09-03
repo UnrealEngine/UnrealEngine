@@ -758,6 +758,39 @@ void UStateTree::UpdateRuntimeFlags()
 				}
 			}
 		}
+
+		// Cache the amount of memory needed to execute the conditions.
+		{
+			UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirementBuilder Requirement;
+			for (int32 Index = 0; Index < State.EnterConditionsNum; ++Index)
+			{
+				const int32 NodeIndex = State.EnterConditionsBegin + Index;
+				const FStateTreeConditionBase& Cond = Nodes[NodeIndex].Get<const FStateTreeConditionBase>();
+				if (Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+					|| Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+				{
+					const FConstStructView DefaultInstanceView = DefaultEvaluationScopeInstanceData.GetStruct(Cond.InstanceTemplateIndex.Get());
+					Requirement.Add(DefaultInstanceView.GetScriptStruct());
+				}
+			}
+			State.EnterConditionEvaluationScopeMemoryRequirement = Requirement.Build();
+		}
+		// Cache the amount of memory needed to execute the considerations.
+		{
+			UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirementBuilder Requirement;
+			for (int32 Index = 0; Index < State.UtilityConsiderationsNum; ++Index)
+			{
+				const int32 NodeIndex = State.UtilityConsiderationsBegin + Index;
+				const FStateTreeConsiderationBase& Consideration = Nodes[NodeIndex].Get<const FStateTreeConsiderationBase>();
+				if (Consideration.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+					|| Consideration.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+				{
+					const FConstStructView DefaultInstanceView = DefaultEvaluationScopeInstanceData.GetStruct(Consideration.InstanceTemplateIndex.Get());
+					Requirement.Add(DefaultInstanceView.GetScriptStruct());
+				}
+			}
+			State.ConsiderationEvaluationScopeMemoryRequirement = Requirement.Build();
+		}
 	}
 
 	// Update the global task flags.
@@ -782,6 +815,24 @@ void UStateTree::UpdateRuntimeFlags()
 				}
 			}
 		}
+	}
+
+	// Cache the amount of memory needed to execute the transition's condition.
+	for (FCompactStateTransition& Transition : Transitions)
+	{
+		UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirementBuilder Requirement;
+		for (int32 Index = 0; Index < Transition.ConditionsNum; ++Index)
+		{
+			const int32 NodeIndex = Transition.ConditionsBegin + Index;
+			const FStateTreeConditionBase& Cond = Nodes[NodeIndex].Get<const FStateTreeConditionBase>();
+			if (Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+				|| Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+			{
+				const FConstStructView DefaultInstanceView = DefaultEvaluationScopeInstanceData.GetStruct(Cond.InstanceTemplateIndex.Get());
+				Requirement.Add(DefaultInstanceView.GetScriptStruct());
+			}
+		}
+		Transition.ConditionEvaluationScopeMemoryRequirement = Requirement.Build();
 	}
 
 	bScheduledTickAllowed = Schema ? Schema->IsScheduledTickAllowed() : false;
