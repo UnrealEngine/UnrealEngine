@@ -279,9 +279,9 @@ namespace UnrealBuildTool
 					string? GeneratedProjectName = TargetRulesObject.GeneratedProjectName;
 					if (GeneratedProjectName == null)
 					{
-						ProjectFile? ExistingProjectFile;
+						Lazy<ProjectFile>? ExistingProjectFile;
 						if (ProjectFileMap.TryGetValue(GetRiderProjectLocation(ProjectFileNameBase), out ExistingProjectFile) &&
-							ExistingProjectFile.ProjectTargets.Any(x => x.TargetRules!.Type == TargetRulesObject.Type))
+							ExistingProjectFile.Value.ProjectTargets.Any(x => x.TargetRules!.Type == TargetRulesObject.Type))
 						{
 							GeneratedProjectName = TargetRulesObject.Name;
 						}
@@ -319,9 +319,7 @@ namespace UnrealBuildTool
 						BaseFolder = GameFolder!;
 					}
 
-					bool bProjectAlreadyExisted;
-					ProjectFile ProjectFile = FindOrAddProject(ProjectFilePath, BaseFolder,
-						true, out bProjectAlreadyExisted);
+					ProjectFile ProjectFile = FindOrAddProject(ProjectFilePath, BaseFolder);
 					ProjectFile.IsForeignProject =
 						CheckProjectFile != null && !NativeProjects.IsNativeProject(CheckProjectFile, Logger);
 					ProjectFile.IsGeneratedProject = true;
@@ -350,7 +348,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						if (!bProjectAlreadyExisted)
+						if (!GameProjects.Contains(ProjectFile))
 						{
 							GameProjects.Add(ProjectFile);
 
@@ -509,8 +507,7 @@ namespace UnrealBuildTool
 				FileReference ProjectFilePath = FileReference.Combine(IntermediateProjectFilesPath,
 					EngineProjectFileNameBase + ProjectFileExtension);
 
-				bool bAlreadyExisted;
-				EngineProject = FindOrAddProject(ProjectFilePath, Unreal.EngineDirectory, true, out bAlreadyExisted);
+				EngineProject = FindOrAddProject(ProjectFilePath, Unreal.EngineDirectory);
 
 				EngineProject.IsForeignProject = false;
 				EngineProject.IsGeneratedProject = true;
