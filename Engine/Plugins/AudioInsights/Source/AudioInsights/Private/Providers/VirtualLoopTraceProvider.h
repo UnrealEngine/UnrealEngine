@@ -29,6 +29,7 @@ namespace UE::Audio::Insights
 
 	private:
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
+		void CollectParamsForTimestamp(const double InTimeMarker);
 
 #if !WITH_EDITOR
 		TUniquePtr<FVirtualLoopSessionCachedMessages> SessionCachedMessages;
