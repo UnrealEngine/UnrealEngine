@@ -46,7 +46,7 @@ public:
 	/** Client implementation */
 	
 	/** Returns a reference to the client role (if any) */
-	virtual TSharedPtr<IRemoteSessionRole> CreateClient(const TCHAR* RemoteAddress, bool bUsingPixelStreaming = false) = 0;
+	virtual TSharedPtr<IRemoteSessionRole> CreateClient(const TCHAR* RemoteAddress) = 0;
 
 	/** Stops the client. After this CreateClient() must be called if a new connection is desired */
 	virtual void StopClient(TSharedPtr<IRemoteSessionRole> Client, const FString& InReason) = 0;

@@ -51,15 +51,6 @@ public class RemoteSession : ModuleRules
 			//reference the module "MyModule"
 			PrivateDependencyModuleNames.Add("EditorFramework");
 			PrivateDependencyModuleNames.Add("UnrealEd");
-
-			//PrivateDependencyModuleNames.Add("PixelStreaming");
-			//PrivateDependencyModuleNames.Add("PixelStreamingServers");
-			//PrivateDependencyModuleNames.Add("PixelStreamingEditor");
-
-			PrivateDependencyModuleNames.Add("PixelStreaming2");
-			PrivateDependencyModuleNames.Add("PixelStreaming2Settings");
-			PrivateDependencyModuleNames.Add("PixelStreaming2Servers");
-			PrivateDependencyModuleNames.Add("PixelStreaming2Editor");
 		}
 	}
 }
