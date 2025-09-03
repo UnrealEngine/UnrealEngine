@@ -4,9 +4,7 @@
 
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 
-#if UE_WITH_IRIS
 #include "Iris/Core/NetObjectReference.h"
-#endif
 
 #include "NetActorFactory.generated.h"
 
@@ -27,8 +25,6 @@ class UNetActorFactory;
 
 namespace UE::Net
 {
-
-#if UE_WITH_IRIS
 
 /**
  * Header information to be able to tell if its a dynamic or static header
@@ -166,8 +162,6 @@ public:
 	ENGINE_API virtual FString ToString() const override;
 };
 
-#endif // UE_WITH_IRIS
-
 } // end namespace UE::Net
 
 /**
@@ -177,8 +171,6 @@ UCLASS(MinimalAPI)
 class UNetActorFactory : public UNetObjectFactory
 {
 	GENERATED_BODY()
-
-#if UE_WITH_IRIS
 
 public:
 
@@ -226,7 +218,6 @@ protected:
 	/** Cache of the spawn info flags created from the net.QuantizeActor cvars */
 	UE::Net::EActorNetSpawnInfoFlags SpawnInfoFlags;
 
-#endif // UE_WITH_IRIS
 };
 
 
