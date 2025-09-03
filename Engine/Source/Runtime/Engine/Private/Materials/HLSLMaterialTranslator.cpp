@@ -212,12 +212,11 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 {
 	enum EVirtualPageType
 	{
-		TABLE_MESH_PAINT           = (1 << 0),
-		TABLE_MATERIAL_CACHE       = (1 << 1),
-		TABLE_COLLECTION           = (1 << 2),
-		LOCAL_TABLE0               = (1 << 3),
-		LOCAL_TABLE1               = (1 << 4),
-		LOCAL_ADAPTIVE_INDIRECTION = (1 << 5)
+		TABLE_MESH_PAINT = 1,
+		TABLE_MATERIAL_CACHE = 2,
+		LOCAL_TABLE0 = 4,
+		LOCAL_TABLE1 = 8,
+		LOCAL_ADAPTIVE_INDIRECTION = 16
 	};
 
 	bool bNeedsParticlePosition;
@@ -2881,10 +2880,6 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		{
 			// Driven manually
 		}
-		else if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_COLLECTION)
-		{
-			/** Page table fetched during sampling */
-		}
 		else
 		{
 			// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
@@ -3093,15 +3088,6 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	}
 
 	OutEnvironment.SetDefine(TEXT("TEXTURE_SAMPLE_DEBUG"), EnvironmentDefines->bTextureSampleDebug);
-
-	for (const TRefCountPtr<FMaterialUniformExpressionTextureCollection>& TextureCollection : UniformTextureCollectionExpressions)
-	{
-		if (TextureCollection->IsVirtualCollection())
-		{
-			OutEnvironment.SetDefine(TEXT("TEXTURE_COLLECTION_PACKED_UNIFORMS"), 1u);
-			break;
-		}
-	}
 }
 
 // Assign custom interpolators to slots, packing them as much as possible in unused slots.
@@ -3347,7 +3333,7 @@ FString FHLSLMaterialTranslator::GetParameterCodeDeriv(int32 Index, ECompiledPar
 	}
 	else
 	{
-		if (CodeChunk.UniformExpression && !CodeChunk.bIntermediate)
+		if (CodeChunk.UniformExpression)
 		{
 			// If the code chunk has a uniform expression, create a new code chunk to access it
 			const int32 AccessedIndex = AccessUniformExpression(Index);
@@ -3405,7 +3391,8 @@ FString FHLSLMaterialTranslator::GetParameterCodeRaw(int32 Index, const TCHAR* D
 	}
 	else
 	{
-		if (CodeChunk.UniformExpression && !CodeChunk.bIntermediate)
+		// TODO - don't access uniform expressions for intermediate values
+		if (CodeChunk.UniformExpression)
 		{
 			// If the code chunk has a uniform expression, create a new code chunk to access it
 			const int32 AccessedIndex = AccessUniformExpression(Index);
@@ -3481,7 +3468,7 @@ FString FHLSLMaterialTranslator::GetDefinitions(const TArray<FShaderCodeChunk>& 
 	{
 		const FShaderCodeChunk& CodeChunk = CodeChunks[ChunkIndex];
 		// Uniform expressions (both constant and variable) and inline expressions don't have definitions.
-		if ((!CodeChunk.UniformExpression || CodeChunk.bIntermediate) &&
+		if (!CodeChunk.UniformExpression &&
 			(!CodeChunk.bInline || CodeChunk.Type == MCT_VoidStatement))
 		{
 			Definitions += CodeChunk.AtDefinition(Variation);
@@ -3863,7 +3850,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* Forma
 		new(*CurrentScopeChunks) FShaderCodeChunk(Hash, FormattedCode, FormattedCode, TEXT(""), Type, DerivativeStatus, true);
 	}
 	// Can only create temporaries for certain types
-	else if ((Type & (MCT_Float | MCT_LWCType | MCT_VTPageTableResult | MCT_Unexposed | MCT_UInt)) || Type == MCT_ShadingModel || Type == MCT_MaterialAttributes || Type == MCT_Substrate || Type == MCT_UInt || bFromTextureCollection || Type == MCT_MaterialCacheABuffer)
+	else if ((Type & (MCT_Float | MCT_LWCType | MCT_VTPageTableResult | MCT_UInt)) || Type == MCT_ShadingModel || Type == MCT_MaterialAttributes || Type == MCT_Substrate || Type == MCT_UInt || bFromTextureCollection || Type == MCT_MaterialCacheABuffer)
 	{
 		// Check for existing
 		for (int32 i = 0; i < CurrentScopeChunks->Num(); ++i)
@@ -3922,40 +3909,6 @@ static inline uint32 GetTCharStringBytes(const TCHAR* String)
 		++Length;
 	}
 	return Length * sizeof(TCHAR);
-}
-
-int32 FHLSLMaterialTranslator::AddInternalCodeChunk(EMaterialValueType Type, const TCHAR* InternalType, const TCHAR* FormattedCode, const TRefCountPtr<FMaterialUniformExpression>& UniformExpression)
-{
-	const uint64 Hash = CityHash64(reinterpret_cast<const char*>(FormattedCode), GetTCharStringBytes(FormattedCode));
-	
-	int32 CodeIndex = INDEX_NONE;
-	for (int32 i = 0; i < CurrentScopeChunks->Num(); ++i)
-	{
-		if ((*CurrentScopeChunks)[i].Hash == Hash)
-		{
-			CodeIndex = i;
-			break;
-		}
-	}
-	
-	if (CodeIndex == INDEX_NONE)
-	{
-		CodeIndex = CurrentScopeChunks->Num();
-		const FString SymbolName = CreateSymbolName(TEXT("Local"));
-		const FString LocalVariableDefinitionFinite = FString("	") + InternalType + TEXT(" ") + SymbolName + TEXT(" = ") + FormattedCode + TEXT(";") + HLSL_LINE_TERMINATOR;
-		const FString LocalVariableDefinitionAnalytic = FString("	") + InternalType + TEXT(" ") + SymbolName + TEXT(" = ") + FormattedCode + TEXT(";") + HLSL_LINE_TERMINATOR;
-
-		FShaderCodeChunk* Chunk = new(*CurrentScopeChunks) FShaderCodeChunk(
-			Hash, *LocalVariableDefinitionFinite, *LocalVariableDefinitionAnalytic,
-			SymbolName, Type, EDerivativeStatus::NotAware, false
-		);
-
-		Chunk->bIntermediate     = true;
-		Chunk->UniformExpression = UniformExpression;
-	}
-	
-	AddCodeChunkToCurrentScope(CodeIndex);
-	return CodeIndex;
 }
 
 /** Adds an already formatted inline or referenced code chunk, and notes the derivative status. */
@@ -4447,18 +4400,6 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 	}
 	else if (CodeChunk.Type == MCT_TextureCollection)
 	{
-		// If unallocated, assign a type prefix
-		if (TextureCollectionUniformExpression->GetTextureCollectionTypePrefixIndex() == UINT32_MAX)
-		{
-			uint32 TypePrefix = 0;
-			for (int32 i = 0; i < UniformTextureCollectionExpressions.Num(); i++)
-			{
-				TypePrefix += UniformTextureCollectionExpressions[i]->IsVirtualCollection() == TextureCollectionUniformExpression->IsVirtualCollection();
-			}
-
-			TextureCollectionUniformExpression->SetTextureCollectionTypePrefixIndex(TypePrefix);
-		}
-		
 		int32 TextureCollectionInputIndex = UniformTextureCollectionExpressions.AddUnique(TextureCollectionUniformExpression);
 		FormattedCode.Appendf(TEXT("Material.TextureCollection_%u"), TextureCollectionInputIndex);
 	}
@@ -7076,35 +7017,45 @@ void FHLSLMaterialTranslator::SetPotentiallyManipulateTexCoords()
 }
 
 uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
-	const FMaterialVTSampleInfo& SampleInfo,
+	int32 VirtualTexureIndex,
+	ETextureMipValueMode MipValueMode, 
+	TextureAddress AddressU, TextureAddress AddressV, 
+	float AspectRatio, 
+	int32 CoordinateIndex, 
+	int32 MipValue0Index, int32 MipValue1Index, 
+	int32 PreallocatedStackTextureIndex, 
 	const FString& UV_Value,
 	const FString& UV_Ddx,
-	const FString& UV_Ddy)
+	const FString& UV_Ddy,
+	const FString& PageTableOverride,
+	const FString& PageTableUniformOverride,
+	bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint, bool bMaterialCache)
 {
 	using namespace UE::MaterialTranslatorUtils;
 
-	const uint64 CoordinateHash = GetParameterHash(SampleInfo.CoordinateIndex);
-	const uint64 MipValue0Hash = GetParameterHash(SampleInfo.MipValue0Index);
-	const uint64 MipValue1Hash = GetParameterHash(SampleInfo.MipValue1Index);
-	const uint64 PageTableHash = GetParameterHash(SampleInfo.PageTableIndex);
-	const uint64 PageTableUniformHash = GetParameterHash(SampleInfo.PageTableUniformIndex);
+	const uint64 CoordinateHash = GetParameterHash(CoordinateIndex);
+	const uint64 MipValue0Hash = GetParameterHash(MipValue0Index);
+	const uint64 MipValue1Hash = GetParameterHash(MipValue1Index);
+
+	const uint64 PageTableHash        = CityHash64(reinterpret_cast<const char*>(*PageTableOverride),        PageTableOverride.Len()        * sizeof(TCHAR));
+	const uint64 PageTableUniformHash = CityHash64(reinterpret_cast<const char*>(*PageTableUniformOverride), PageTableUniformOverride.Len() * sizeof(TCHAR));
 	
 	uint32 Flags = 0;
-	Flags |= SampleInfo.bAdaptive ? (1 << 0) : 0;
-	Flags |= SampleInfo.bGenerateFeedback ? (1 << 1) : 0;
-	Flags |= SampleInfo.bMeshPaint ? (1 << 2) : 0;
-	Flags |= SampleInfo.bMaterialCache ? (1 << 3) : 0;
+	Flags |= bAdaptive ? (1 << 0) : 0;
+	Flags |= bGenerateFeedback ? (1 << 1) : 0;
+	Flags |= bMeshPaint ? (1 << 2) : 0;
+	Flags |= bMaterialCache ? (1 << 3) : 0;
 
 	uint64 Hash = CityHash128to64({ CurrentScopeID, CoordinateHash });
 	Hash = CityHash128to64({ Hash, MipValue0Hash });
 	Hash = CityHash128to64({ Hash, MipValue1Hash });
 	Hash = CityHash128to64({ Hash, PageTableHash });
 	Hash = CityHash128to64({ Hash, PageTableUniformHash });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.MipValueMode });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.AddressU });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.AddressV });
-	Hash = CityHash128to64({ Hash, (uint64)(SampleInfo.AspectRatio * 1000.0f) });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.PreallocatedStackTextureIndex });
+	Hash = CityHash128to64({ Hash, (uint64)MipValueMode });
+	Hash = CityHash128to64({ Hash, (uint64)AddressU });
+	Hash = CityHash128to64({ Hash, (uint64)AddressV });
+	Hash = CityHash128to64({ Hash, (uint64)(AspectRatio * 1000.0f) });
+	Hash = CityHash128to64({ Hash, (uint64)PreallocatedStackTextureIndex });
 	Hash = CityHash128to64({ Hash, (uint64)Flags });
 
 	// First check to see if we have an existing VTStack that matches this key, that can still fit another layer
@@ -7113,7 +7064,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 		const FMaterialVirtualTextureStack& Stack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[Index];
 		const FMaterialVTStackEntry& Entry = VTStacks[Index];
 		
-		const bool bStackIsFull = Stack.AreLayersFull() && Stack.FindLayer(SampleInfo.VirtualTextureIndex) == INDEX_NONE;
+		const bool bStackIsFull = Stack.AreLayersFull() && Stack.FindLayer(VirtualTexureIndex) == INDEX_NONE;
 		
 		if (!bStackIsFull &&
 			Entry.ScopeID == CurrentScopeID &&
@@ -7122,7 +7073,15 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			Entry.MipValue1Hash == MipValue1Hash &&
 			Entry.PageTableHash == PageTableHash &&
 			Entry.PageTableUniformHash == PageTableUniformHash &&
-			Entry.SampleInfo == SampleInfo)
+			Entry.MipValueMode == MipValueMode &&
+			Entry.AddressU == AddressU &&
+			Entry.AddressV == AddressV &&
+			Entry.AspectRatio == AspectRatio &&
+			Entry.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex &&
+			Entry.bAdaptive == bAdaptive &&
+			Entry.bGenerateFeedback == bGenerateFeedback &&
+			Entry.bMeshPaint == bMeshPaint &&
+			Entry.bMaterialCache == bMaterialCache)
 		{
 			return Index;
 		}
@@ -7132,59 +7091,72 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	const int32 StackIndex = VTStacks.AddDefaulted();
 	VTStackHash.Add(Hash, StackIndex);
 	FMaterialVTStackEntry& Entry = VTStacks[StackIndex];
-	Entry.SampleInfo = SampleInfo;
 	Entry.ScopeID = CurrentScopeID;
 	Entry.CoordinateHash = CoordinateHash;
 	Entry.MipValue0Hash = MipValue0Hash;
 	Entry.MipValue1Hash = MipValue1Hash;
 	Entry.PageTableHash = PageTableHash;
 	Entry.PageTableUniformHash = PageTableUniformHash;
+	Entry.MipValueMode = MipValueMode;
+	Entry.AddressU = AddressU;
+	Entry.AddressV = AddressV;
+	Entry.AspectRatio = AspectRatio;
+	Entry.DebugCoordinateIndex = CoordinateIndex;
+	Entry.DebugMipValue0Index = MipValue0Index;
+	Entry.DebugMipValue1Index = MipValue1Index;
+	Entry.PreallocatedStackTextureIndex = PreallocatedStackTextureIndex;
+	Entry.bAdaptive = bAdaptive;
+	Entry.bGenerateFeedback = bGenerateFeedback;
+	Entry.bMeshPaint = bMeshPaint;
+	Entry.bMaterialCache = bMaterialCache;
 
-	MaterialCompilationOutput.UniformExpressionSet.VTStacks.Add(FMaterialVirtualTextureStack(SampleInfo.PreallocatedStackTextureIndex));
+	MaterialCompilationOutput.UniformExpressionSet.VTStacks.Add(FMaterialVirtualTextureStack(PreallocatedStackTextureIndex));
 
 	// These two arrays need to stay in sync
 	check(VTStacks.Num() == MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num());
 
 	// Select LoadVirtualPageTable function name for this context
-	FString BaseFunctionName = SampleInfo.bAdaptive ? TEXT("TextureLoadVirtualPageTableAdaptive") : TEXT("TextureLoadVirtualPageTable");
+	FString BaseFunctionName = bAdaptive ? TEXT("TextureLoadVirtualPageTableAdaptive") : TEXT("TextureLoadVirtualPageTable");
 
 	// Optionally sample without virtual texture feedback but only for miplevel mode
-	check(SampleInfo.bGenerateFeedback || SampleInfo.MipValueMode == TMVM_MipLevel)
-	FString FeedbackParameter = SampleInfo.bGenerateFeedback ? FString::Printf(TEXT(", Parameters.VirtualTextureFeedback")) : TEXT("");
+	check(bGenerateFeedback || MipValueMode == TMVM_MipLevel)
+	FString FeedbackParameter = bGenerateFeedback ? FString::Printf(TEXT(", Parameters.VirtualTextureFeedback")) : TEXT("");
 
-	EDerivativeStatus UVDerivativeStatus = GetDerivativeStatus(SampleInfo.CoordinateIndex);
+	EDerivativeStatus UVDerivativeStatus = GetDerivativeStatus(CoordinateIndex);
 	const bool bHasValidDerivative = IsAnalyticDerivEnabled() && IsDerivativeValid(UVDerivativeStatus);
 
-	FString PageTable        = SampleInfo.PageTableIndex        != INDEX_NONE ? GetParameterCode(SampleInfo.PageTableIndex)        : FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), StackIndex);
-	FString PageTableUniform = SampleInfo.PageTableUniformIndex != INDEX_NONE ? GetParameterCode(SampleInfo.PageTableUniformIndex) : FString::Printf(TEXT("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d)"), StackIndex);
+	FString PageTable        = PageTableOverride.IsEmpty()        ? FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"),         StackIndex) : PageTableOverride;
+	FString PageTableUniform = PageTableUniformOverride.IsEmpty() ? FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), StackIndex) : PageTableUniformOverride;
 
 	// Code to load the VT page table...this will execute the first time a given VT stack is accessed
 	// Additional stack layers will simply reuse these results
-	switch (SampleInfo.MipValueMode)
+	switch (MipValueMode)
 	{
 	case TMVM_None:
 	{
 		FString SampleCodeFinite = FString::Printf(TEXT(
 			"%s("
-			"%s, %s, "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"0, Parameters.SvPosition.xy, "
 			"Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
-			*CoerceParameter(SampleInfo.CoordinateIndex, MCT_Float2), GetVTAddressMode(SampleInfo.AddressU), GetVTAddressMode(SampleInfo.AddressV));
+			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV));
 
 		if (bHasValidDerivative)
 		{
 			FString SampleCodeAnalytic = FString::Printf(TEXT(
 				"%sGrad("
-				"%s, %s, "
+				"%s, "
+				"VTPageTableUniform_Unpack(%s), "
 				"%s, %s, %s, "
 				"%s, %s, Parameters.SvPosition.xy, "
 				"Parameters.VirtualTextureFeedback)"),
 				*BaseFunctionName,
 				*PageTable, *PageTableUniform,
-				*UV_Value, GetVTAddressMode(SampleInfo.AddressU), GetVTAddressMode(SampleInfo.AddressV), 
+				*UV_Value, GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
 				*UV_Ddx, *UV_Ddy);
 			Entry.CodeIndex = AddCodeChunkInnerDeriv(*SampleCodeFinite, *SampleCodeAnalytic, MCT_VTPageTableResult, false, EDerivativeStatus::NotValid);
 		}
@@ -7199,25 +7171,27 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	{
 		FString SampleCodeFinite = FString::Printf(TEXT(
 			"%s("
-			"%s, %s, "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s, Parameters.SvPosition.xy, "
 			"Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
-			*CoerceParameter(SampleInfo.CoordinateIndex, MCT_Float2), GetVTAddressMode(SampleInfo.AddressU), GetVTAddressMode(SampleInfo.AddressV), 
-			*CoerceParameter(SampleInfo.MipValue0Index, MCT_Float1));
+			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
+			*CoerceParameter(MipValue0Index, MCT_Float1));
 		if (bHasValidDerivative)
 		{
 			FString SampleCodeAnalytic = FString::Printf(TEXT(
 				"%sGrad("
-				"%s, %s, "
+				"%s, "
+				"VTPageTableUniform_Unpack(%s), "
 				"%s, %s, %s, "
 				"%s, %s, Parameters.SvPosition.xy, "
 				"Parameters.VirtualTextureFeedback)"),
 				*BaseFunctionName,
 				*PageTable, *PageTableUniform,
-				*UV_Value, GetVTAddressMode(SampleInfo.AddressU), GetVTAddressMode(SampleInfo.AddressV),
+				*UV_Value, GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
 				*UV_Ddx, *UV_Ddy);
 			Entry.CodeIndex = AddCodeChunkInnerDeriv(*SampleCodeFinite, *SampleCodeAnalytic, MCT_VTPageTableResult, false, EDerivativeStatus::NotValid);
 		}
@@ -7230,27 +7204,29 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	case TMVM_MipLevel:
 		Entry.CodeIndex = AddCodeChunk(MCT_VTPageTableResult, TEXT(
 			"%sLevel("
-			"%s, %s, "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s"
 			"%s)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
-			*CoerceParameter(SampleInfo.CoordinateIndex, MCT_Float2), GetVTAddressMode(SampleInfo.AddressU), GetVTAddressMode(SampleInfo.AddressV), 
-			*CoerceParameter(SampleInfo.MipValue0Index, MCT_Float1),
+			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
+			*CoerceParameter(MipValue0Index, MCT_Float1),
 			*FeedbackParameter);
 		break;
 	case TMVM_Derivative:
 		Entry.CodeIndex = AddCodeChunk(MCT_VTPageTableResult, TEXT(
 			"%sGrad("
-			"%s, %s, "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s, %s, Parameters.SvPosition.xy, "
 			"Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
 			*PageTable, *PageTableUniform,
-			*CoerceParameter(SampleInfo.CoordinateIndex, MCT_Float2), GetVTAddressMode(SampleInfo.AddressU), GetVTAddressMode(SampleInfo.AddressV),
-			*CoerceParameter(SampleInfo.MipValue0Index, MCT_Float2), *CoerceParameter(SampleInfo.MipValue1Index, MCT_Float2));
+			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
+			*CoerceParameter(MipValue0Index, MCT_Float2), *CoerceParameter(MipValue1Index, MCT_Float2));
 		break;
 	default:
 		checkNoEntry();
@@ -7367,11 +7343,9 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		return INDEX_NONE;
 	}
 
-	FMaterialVTSampleInfo SampleInfo;
-	
 	const bool bMeshPaint = TextureType == MCT_TextureMeshPaint;
 	const bool bMaterialCache = TextureType == MCT_TextureMaterialCache;
-	const bool bVirtualTexture = bMeshPaint || bMaterialCache || (TextureType & MCT_TextureVirtual) != 0;
+	const bool bVirtualTexture = bMeshPaint || bMaterialCache || TextureType == MCT_TextureVirtual;
 
 	if (MipValueMode == TMVM_Derivative)
 	{
@@ -7447,6 +7421,9 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		AutomaticViewMipBias = false;
 	}
 
+	FString PageTableOverride;
+	FString PageTableUniformOverride;
+
 	FString TextureName;
 	int32 VirtualTextureIndex = INDEX_NONE;
 	if (TextureType == MCT_TextureCube)
@@ -7492,16 +7469,8 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		// Binding index is tied to discovery order
 		uint32 MaterialCacheTagIndex = TextureUniform->GetMaterialCacheTagIndex();
 
-		SampleInfo.PageTableIndex = AddInternalCodeChunk(
-			MCT_Unexposed, TEXT("Texture2D<uint4>"),
-			*FString::Printf(TEXT("Material.MaterialCacheTagPageTable0_%d"), MaterialCacheTagIndex)
-		);
-		
-		SampleInfo.PageTableUniformIndex = AddCodeChunkInner(
-			MCT_Unexposed, TEXT("VTPageTableUniform"),
-			EDerivativeStatus::NotAware, false,
-			TEXT("VTPageTableUniform_Unpack(%s.PackedUniform)"), *GetParameterCode(TextureUniform->GetTextureIndex())
-		);
+		PageTableOverride        = FString::Printf(TEXT("Material.MaterialCacheTagPageTable0_%d"), MaterialCacheTagIndex);
+		PageTableUniformOverride = FString::Printf(TEXT("%s.PackedUniform"), *GetParameterCode(TextureUniform->GetTextureIndex()));
 
 		// Physical texture indexing assumes TagIndex * Stride + LayerIndex
 		TextureName = FString::Printf(
@@ -7509,32 +7478,6 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			MaterialCacheTagIndex * MaterialCacheMaxRuntimeLayers + TextureUniform->GetTextureLayerIndex()
 		);
 
-		NumVtSamples++;
-	}
-	else if (bFromCollection && bVirtualTexture)
-	{
-		CoerceParameter(TextureIndex, TextureType);
-		
-		FMaterialUniformExpression* UniformExpression = GetParameterUniformExpression(TextureIndex); 
-		if (!UniformExpression || !UniformExpression->GetTextureCollectionUniformExpression())
-		{
-			return Errorf(TEXT("The provided uniform expression is not from a texture collection"));
-		}
-		
-		FMaterialUniformExpressionTextureCollection* CollectionExpression = UniformExpression->GetTextureCollectionUniformExpression();
-		VirtualTextureIndex = CollectionExpression->GetTextureCollectionTypePrefixIndex();
-
-		if (SamplerSource != SSM_FromTextureAsset)
-		{
-			const bool   bUseAnisoSampler  = VirtualTextureScalability::IsAnisotropicFilteringEnabled() && MipValueMode != TMVM_MipLevel;
-			const TCHAR* SharedSamplerName = bUseAnisoSampler ? TEXT("View.SharedBilinearAnisoClampedSampler") : TEXT("View.SharedBilinearClampedSampler");
-			TextureName += FString::Printf(TEXT("Material.TextureCollectionPhysical_%d, GetMaterialSharedSampler(Material.TextureCollectionSampler_%d, %s)"), VirtualTextureIndex, VirtualTextureIndex, SharedSamplerName);
-		}
-		else
-		{
-			TextureName += FString::Printf(TEXT("Material.TextureCollectionPhysical_%d, Material.TextureCollectionSampler_%d"), VirtualTextureIndex, VirtualTextureIndex);
-		}
-		
 		NumVtSamples++;
 	}
 	else if (bVirtualTexture)
@@ -7850,7 +7793,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		AddCodeChunk(MCT_Float, TEXT("MaterialStoreTexCoordScale(Parameters, %s, %d)"), *CoerceParameter(NonLWCCoordinateIndex, UVsType), (int)TextureReferenceIndex);
 	}
 
-	FString UV_Value = CoerceParameter(NonLWCCoordinateIndex, UVsType);
+	const FString UV_Value = CoerceParameter(NonLWCCoordinateIndex, UVsType);
 	FString UV_Ddx = TEXT("0.0f");
 	FString UV_Ddy = TEXT("0.0f");
 	FString UV_Scale = TEXT("1.0f");
@@ -7882,29 +7825,15 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		//todo[vt]: Support feedback from other shader types
 		const bool bGenerateFeedback = EnableFeedback && ShaderFrequency == SF_Pixel;
 
-		SampleInfo.MipValueMode = MipValueMode;
-		SampleInfo.AddressU = StaticAddressX;
-		SampleInfo.AddressV = StaticAddressY;
-		SampleInfo.AspectRatio = 1.0f;
-		SampleInfo.CoordinateIndex = CoordinateIndex;
-		SampleInfo.MipValue0Index = MipValue0Index;
-		SampleInfo.MipValue1Index = MipValue1Index;
-		SampleInfo.bAdaptive = AdaptiveVirtualTexture;
-		SampleInfo.bGenerateFeedback = bGenerateFeedback;
-		SampleInfo.bMeshPaint = bMeshPaint;
-		SampleInfo.bMaterialCache = bMaterialCache;
-		SampleInfo.bCollection = bFromCollection;
-        SampleInfo.VirtualTextureIndex = VirtualTextureIndex;
-
 		if (bMeshPaint)
 		{
-			VTStackIndex = AcquireVTStackIndex(SampleInfo, UV_Value, UV_Ddx, UV_Ddy);
+			VTStackIndex = AcquireVTStackIndex(VirtualTextureIndex, MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 			VTPageTableLayerIndex = 0;
-			VTPackedUniformName = TEXT("VTUniform_Unpack(Scene.MeshPaint.PackedUniform)");
+			VTPackedUniformName = TEXT("Scene.MeshPaint.PackedUniform");
 		}
 		else if (bMaterialCache)
 		{
-			VTStackIndex = AcquireVTStackIndex(SampleInfo, UV_Value, UV_Ddx, UV_Ddy);
+			VTStackIndex = AcquireVTStackIndex(VirtualTextureIndex, MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 			VTPageTableLayerIndex = 0;
 
 			FMaterialUniformExpression* UniformExpression = GetParameterUniformExpression(TextureIndex); 
@@ -7914,53 +7843,21 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			}
 
 			FMaterialUniformExpressionTexture* TextureUniform = UniformExpression->GetTextureUniformExpression();
-			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(Material.MaterialCacheTagPageTableUniform[%d])"), TextureUniform->GetMaterialCacheTagIndex());
-		}
-		else if (bFromCollection)
-		{
-			FString TextureCode = GetParameterCode(TextureIndex);
-			
-			SampleInfo.PageTableIndex = AddInternalCodeChunk(
-				MCT_Unexposed, TEXT("Texture2D<uint4>"),
-				*FString::Printf(TEXT("Material.TextureCollectionPageTable_%i"), VirtualTextureIndex)
-			);
-
-			FString Uniforms = GetParameterCode(AddInternalCodeChunk(
-				MCT_Unexposed, TEXT("FIndirectVirtualTextureUniform"),
-				*FString::Printf(TEXT("GetIndirectVirtualTextureUniform(%i)"), VirtualTextureIndex)
-			));
-
-			// Manually unpack the page table to redirect the page boundaries
-			SampleInfo.PageTableUniformIndex = AddInternalCodeChunk(
-				MCT_Unexposed, TEXT("VTPageTableUniform"),
-				*FString::Printf(
-					TEXT("UnpackIndirectVirtualTexturePageTableUniform(%s, %s.PackedPageTableUniform[0], %s.PackedPageTableUniform[1])"),
-					*TextureCode, *Uniforms, *Uniforms
-				)
-			);
-
-			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(%s.PackedUniform)"), *Uniforms);
-			
-			VTStackIndex = AcquireVTStackIndex(SampleInfo, UV_Value, UV_Ddx, UV_Ddy);
-			VTPageTableLayerIndex = 0;
+			VTPackedUniformName = FString::Printf(TEXT("Material.MaterialCacheTagPageTableUniform[%d]"), TextureUniform->GetMaterialCacheTagIndex());
 		}
 		else 
 		{
 			check(VirtualTextureIndex >= 0);
-			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(Material.VTPackedUniform[%d])"), VirtualTextureIndex);
-
-			SampleInfo.CoordinateIndex = NonLWCCoordinateIndex;
+			VTPackedUniformName = FString::Printf(TEXT("Material.VTPackedUniform[%d]"), VirtualTextureIndex);
 
 			const int32 VTTextureLayerIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual][VirtualTextureIndex]->GetTextureLayerIndex();
 			if (VTTextureLayerIndex != INDEX_NONE)
 			{
-				SampleInfo.PreallocatedStackTextureIndex = TextureReferenceIndex;
-				
 				// The layer index in the virtual texture stack is already known
 				// Create a page table sample for each new combination of virtual texture and sample parameters
-				VTStackIndex = AcquireVTStackIndex(SampleInfo, UV_Value, UV_Ddx, UV_Ddy);
+				VTStackIndex = AcquireVTStackIndex(VirtualTextureIndex, MipValueMode, StaticAddressX, StaticAddressY, 1.0f, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, TextureReferenceIndex, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 				VTPageTableLayerIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual][VirtualTextureIndex]->GetPageTableLayerIndex();
-
+		
 				MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex].SetLayer(VTTextureLayerIndex, VirtualTextureIndex);
 			}
 			else
@@ -7975,10 +7872,8 @@ int32 FHLSLMaterialTranslator::TextureSample(
 				// This is because we only need to overlay VT pages from within a given block
 				const float TextureAspectRatio = (float)Texture->Source.GetSizeX() / (float)Texture->Source.GetSizeY();
 
-				SampleInfo.AspectRatio = TextureAspectRatio;
-				
 				// Create a page table sample for each new set of sample parameters
-				VTStackIndex = AcquireVTStackIndex(SampleInfo, UV_Value, UV_Ddx, UV_Ddy);
+				VTStackIndex = AcquireVTStackIndex(VirtualTextureIndex, MipValueMode, StaticAddressX, StaticAddressY, TextureAspectRatio, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 
 				// Find or allocate the layer in the virtual texture stack for this physical sample
 				VTPageTableLayerIndex = MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex].FindLayer(VirtualTextureIndex);
@@ -8000,7 +7895,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		const FString VTPageTableResult_Finite = GetParameterCode(VTStackEntry.CodeIndex);
 
 		// 'Texture name/sampler', 'PageTableResult', 'LayerIndex', 'PackedUniform'
-		FString SampleCodeFinite = FString::Printf(TEXT("%s(%s, %s, %d, %s)"), *TextureTypeName, *TextureName, *VTPageTableResult_Finite, VTPageTableLayerIndex, *VTPackedUniformName);
+		FString SampleCodeFinite = FString::Printf(TEXT("%s(%s, %s, %d, VTUniform_Unpack(%s))"), *TextureTypeName, *TextureName, *VTPageTableResult_Finite, VTPageTableLayerIndex, *VTPackedUniformName);
 		SampleCodeFinite = ApplySamplerType(SampleCodeFinite, SamplerType);
 
 		if (IsAnalyticDerivEnabled() && IsDerivativeValid(UvDerivativeStatus))
@@ -8011,11 +7906,11 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 			if (SamplerDebugSupported(TextureType, bVirtualTexture, bDecal))
 			{
-				SampleCodeAnalytic = FString::Printf(TEXT("Debug%s(%s, %s, %d, %s, %s)"), *TextureTypeName, *TextureName, *VTPageTableResult_Analytic, VTPageTableLayerIndex, *VTPackedUniformName, *UV_Scale);
+				SampleCodeAnalytic = FString::Printf(TEXT("Debug%s(%s, %s, %d, VTUniform_Unpack(%s), %s)"), *TextureTypeName, *TextureName, *VTPageTableResult_Analytic, VTPageTableLayerIndex, *VTPackedUniformName, *UV_Scale);
 			}
 			else
 			{
-				SampleCodeAnalytic = FString::Printf(TEXT("%s(%s, %s, %d, %s)"), *TextureTypeName, *TextureName, *VTPageTableResult_Analytic, VTPageTableLayerIndex, *VTPackedUniformName);
+				SampleCodeAnalytic = FString::Printf(TEXT("%s(%s, %s, %d, VTUniform_Unpack(%s))"), *TextureTypeName, *TextureName, *VTPageTableResult_Analytic, VTPageTableLayerIndex, *VTPackedUniformName);
 			}
 
 			SampleCodeAnalytic = ApplySamplerType(SampleCodeAnalytic, SamplerType);
@@ -8168,30 +8063,6 @@ int32 FHLSLMaterialTranslator::TextureFromCollection(int32 TextureCollectionCode
 		return Errorf(TEXT("Expected a texture return type"));
 	}
 
-	if (TextureCollectionExpression->IsVirtualCollection())
-	{
-		if (ResultTextureType != MCT_Texture2D)
-		{
-			return Errorf(TEXT("Texture collection virtual sampling only supports 2d textures"));
-		}
-		
-		FString Uniforms = GetParameterCode(AddInternalCodeChunk(
-			MCT_Unexposed, TEXT("FIndirectVirtualTextureUniform"),
-			*FString::Printf(TEXT("GetIndirectVirtualTextureUniform(%i)"), TextureCollectionExpression->GetTextureCollectionTypePrefixIndex())
-		));
-		
-		return AddInternalCodeChunk(
-			static_cast<EMaterialValueType>(ResultTextureType | MCT_TextureVirtual | MCT_TextureCollection | MCT_Unexposed), TEXT("FIndirectVirtualTextureEntry"),
-			*FString::Printf(
-				TEXT("LoadIndirectVirtualTexture(%s, %s, %s)"),
-				*GetParameterCode(TextureCollectionCodeIndex),
-				*Uniforms,
-				*GetParameterCode(IndexIntoCollectionCodeIndex)
-			),
-			TextureCollectionExpression
-		);
-	}
-	
 	return AddCodeChunk(
 		EMaterialValueType(ResultTextureType | MCT_TextureCollection),
 		TEXT("TextureFromCollection_%s(%s, %s)"),
@@ -8944,10 +8815,8 @@ int32 FHLSLMaterialTranslator::TextureCollection(UTextureCollection* InTextureCo
 		return INDEX_NONE;
 	}
 
-	const bool bIsVirtualCollection = InTextureCollection->IsVirtualCollection();
-
 	FAddUniformExpressionScope Scope(this);
-	return AddUniformExpression(Scope, new FMaterialUniformExpressionTextureCollection(TextureCollectionReferenceIndex, UINT32_MAX, bIsVirtualCollection), MCT_TextureCollection, TEXT(""));
+	return AddUniformExpression(Scope, new FMaterialUniformExpressionTextureCollection(TextureCollectionReferenceIndex), MCT_TextureCollection, TEXT(""));
 }
 
 int32 FHLSLMaterialTranslator::TextureCollectionParameter(FName ParameterName, UTextureCollection* InDefaultValue, int32& TextureCollectionReferenceIndex)
@@ -8970,13 +8839,11 @@ int32 FHLSLMaterialTranslator::TextureCollectionParameter(FName ParameterName, U
 		return INDEX_NONE;
 	}
 
-	const bool bIsVirtualCollection = InDefaultValue->IsVirtualCollection();
-
 	FMaterialParameterInfo ParameterInfo = GetParameterAssociationInfo();
 	ParameterInfo.Name = ParameterName;
 
 	FAddUniformExpressionScope Scope(this);
-	return AddUniformExpression(Scope, new FMaterialUniformExpressionTextureCollectionParameter(ParameterInfo, TextureCollectionReferenceIndex, UINT32_MAX, bIsVirtualCollection), MCT_TextureCollection, TEXT(""));
+	return AddUniformExpression(Scope, new FMaterialUniformExpressionTextureCollectionParameter(ParameterInfo, TextureCollectionReferenceIndex), MCT_TextureCollection, TEXT(""));
 }
 
 int32 FHLSLMaterialTranslator::TextureCollectionCount(int32 InTextureCollectionCodeIndex)
@@ -8997,19 +8864,7 @@ int32 FHLSLMaterialTranslator::TextureCollectionCount(int32 InTextureCollectionC
 	{
 		return Errorf(TEXT("Expected a texture collection expression"));
 	}
-	
-	if (TextureCollectionExpression->IsVirtualCollection())
-	{
-		// Make sure the uniform is present
-		AccessUniformExpression(InTextureCollectionCodeIndex);
 
-		return AddCodeChunk(
-			EMaterialValueType(MCT_UInt1),
-			TEXT("GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(%u))"),
-			TextureCollectionExpression->GetTextureCollectionTypePrefixIndex()
-		);
-	}
-	
 	return AddCodeChunk(
 		EMaterialValueType(MCT_UInt1),
 		TEXT("GetCountFromResourceCollection(%s)"),
@@ -16198,7 +16053,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	uint32 NumVirtualTextureFeedbackRequests = 0;
 	for (int i = 0; i < VTStacks.Num(); ++i)
 	{
-		if (VTStacks[i].SampleInfo.bGenerateFeedback)
+		if (VTStacks[i].bGenerateFeedback)
 		{
 			++NumVirtualTextureFeedbackRequests;
 		}
@@ -16216,21 +16071,17 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		{
 			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::LOCAL_TABLE1;
 		}
-		if (VTStacks[i].SampleInfo.bAdaptive)
+		if (VTStacks[i].bAdaptive)
 		{
 			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::LOCAL_ADAPTIVE_INDIRECTION;
 		}
-		if (VTStacks[i].SampleInfo.bMeshPaint)
+		if (VTStacks[i].bMeshPaint)
 		{
 			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_MESH_PAINT;
 		}
-		if (VTStacks[i].SampleInfo.bMaterialCache)
+		if (VTStacks[i].bMaterialCache)
 		{
 			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_MATERIAL_CACHE;
-		}
-		if (VTStacks[i].SampleInfo.bCollection)
-		{
-			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_COLLECTION;
 		}
 	}
 

@@ -569,7 +569,7 @@ class FMaterialTextureCollectionParameterInfo
 public:
 	friend inline bool operator==(const FMaterialTextureCollectionParameterInfo& Lhs, const FMaterialTextureCollectionParameterInfo& Rhs)
 	{
-		return Lhs.ParameterInfo == Rhs.ParameterInfo && Lhs.TextureCollectionIndex == Rhs.TextureCollectionIndex && Lhs.bIsVirtualCollection == Rhs.bIsVirtualCollection;
+		return Lhs.ParameterInfo == Rhs.ParameterInfo && Lhs.TextureCollectionIndex == Rhs.TextureCollectionIndex;
 	}
 	friend inline bool operator!=(const FMaterialTextureCollectionParameterInfo& Lhs, const FMaterialTextureCollectionParameterInfo& Rhs)
 	{
@@ -581,7 +581,6 @@ public:
 
 	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
 	LAYOUT_FIELD(int32, TextureCollectionIndex);
-	LAYOUT_FIELD(bool, bIsVirtualCollection);
 };
 
 class FMaterialExternalTextureParameterInfo
@@ -714,7 +713,6 @@ public:
 
 	int32 GetNumTextureCollections() const { return UniformTextureCollectionParameters.Num(); }
 	ENGINE_API void GetGameThreadTextureCollectionValue(int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTextureCollection*& OutValue) const;
-	ENGINE_API void GetTextureCollectionValue(int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const UTextureCollection*& OutValue) const;
 
 	int32 FindOrAddTextureParameter(EMaterialTextureParameterType Type, const FMaterialTextureParameterInfo& Info);
 	int32 FindOrAddTextureCollectionParameter(const FMaterialTextureCollectionParameterInfo& Info);
@@ -747,8 +745,6 @@ public:
 	/// @param EntryType Specifies the value type of the preshader instruction output. See FMaterialUniformPreshaderField::Type.
 	/// @param EntryGenerator Callback that writes the preshader opcodes.
 	void WriteUniformPreshaderEntry(uint32 BufferOffset, UE::Shader::EValueType EntryType, const TFunction<void(UE::Shader::FPreshaderData&)>& EntryGenerator);
-
-	void CountTextureCollections(uint32& BindlessCollections, uint32& VirtualCollections) const;
 
 protected:
 	union FVTPackedStackAndLayerIndex

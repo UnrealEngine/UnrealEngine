@@ -140,7 +140,7 @@ class FMaterialUniformExpressionTextureCollection : public FMaterialUniformExpre
 	DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTextureCollection);
 
 public:
-	FMaterialUniformExpressionTextureCollection(int32 InTextureCollectionIndex, int32 InTextureCollectionTypePrefixIndex, bool bIsVirtualCollection);
+	FMaterialUniformExpressionTextureCollection(int32 InTextureCollectionIndex);
 
 	//~ Begin FMaterialUniformExpression Interface.
 	virtual class FMaterialUniformExpressionTextureCollection* GetTextureCollectionUniformExpression() final { return this; }
@@ -155,25 +155,8 @@ public:
 		return TextureCollectionIndex;
 	}
 
-	void SetTextureCollectionTypePrefixIndex(uint32 InPrefix)
-	{
-		TextureCollectionTypePrefixIndex = InPrefix;
-	}
-
-	int32 GetTextureCollectionTypePrefixIndex() const
-	{
-		return TextureCollectionTypePrefixIndex;
-	}
-
-	bool IsVirtualCollection() const
-	{
-		return bIsVirtualCollection;
-	}
-
 protected:
 	int32 TextureCollectionIndex;
-	int32 TextureCollectionTypePrefixIndex;
-	bool bIsVirtualCollection;
 };
 
 class FMaterialUniformExpressionTextureCollectionParameter : public FMaterialUniformExpressionTextureCollection
@@ -182,7 +165,7 @@ class FMaterialUniformExpressionTextureCollectionParameter : public FMaterialUni
 	DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTextureCollectionParameter);
 
 public:
-	FMaterialUniformExpressionTextureCollectionParameter(const FMaterialParameterInfo& InParameterInfo, int32 InTextureCollectionIndex, int32 InTextureCollectionTypePrefixIndex, bool bIsVirtualCollection);
+	FMaterialUniformExpressionTextureCollectionParameter(const FMaterialParameterInfo& InParameterInfo, int32 InTextureCollectionIndex);
 
 	//~ Begin FMaterialUniformExpression Interface.
 	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override;
@@ -206,6 +189,7 @@ public:
 
 private:
 	FHashedMaterialParameterInfo ParameterInfo;
+	int32 ParameterIndex;
 };
 
 class FMaterialUniformExpressionExternalTextureBase : public FMaterialUniformExpression

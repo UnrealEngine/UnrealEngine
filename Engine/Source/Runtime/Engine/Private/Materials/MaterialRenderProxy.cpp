@@ -14,8 +14,6 @@
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
-#include "Engine/TextureCollection.h"
-#include "Engine/VirtualTextureCollection.h"
 #include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
@@ -487,35 +485,6 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
 		TagProvider->AddTagSceneInvalidationCallback(Stack.TagGuid, &OnTagChangedCB, const_cast<FMaterialRenderProxy*>(this));
 		bHasMaterialCacheCallbacks = true;
-	}
-
-	for (int32 VTCIndex = 0; VTCIndex < UniformExpressionSet.UniformTextureCollectionParameters.Num(); ++VTCIndex)
-	{
-		const FMaterialTextureCollectionParameterInfo& Parameter = UniformExpressionSet.UniformTextureCollectionParameters[VTCIndex];
-		if (!Parameter.bIsVirtualCollection)
-		{
-			continue;
-		}
-
-		const UTextureCollection* Texture = nullptr;
-		UniformExpressionSet.GetTextureCollectionValue(VTCIndex, Context, Context.Material, Texture);
-
-		// May not be bound, but must be a VTC
-		if (!Texture || !ensure(Texture->IsVirtualCollection()))
-		{
-			continue;
-		}
-
-		// May not have a valid resource
-		FVirtualTextureCollectionResource* Resource = static_cast<FVirtualTextureCollectionResource*>(Texture->GetResource());
-		if (!Resource || !ensure(!Resource->bIsBindless))
-		{
-			continue;
-		}
-
-		// Subscribe to VT destruction
-		GetRendererModule().AddVirtualTextureProducerDestroyedCallback(Resource->GetProducerHandle(), &OnVirtualTextureDestroyedCB, const_cast<FMaterialRenderProxy*>(this));
-		bHasVirtualTextureCallbacks = true;
 	}
 
 	const FRHIUniformBufferLayout* UniformBufferLayout = ShaderMap->GetUniformBufferLayout();
