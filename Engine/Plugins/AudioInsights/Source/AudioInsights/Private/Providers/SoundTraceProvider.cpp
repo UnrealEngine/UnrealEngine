@@ -219,16 +219,9 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_RelativeRenderCost,		"Audio", "SoundRelativeRenderCost");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FSoundTraceAnalyzer"));
-
-#if WITH_EDITOR
-				if (ShouldIgnoreNewEvents())
-				{
-					return true;
-				}
-#endif // WITH_EDITOR
 
 				FSoundMessages& Messages = GetProvider<FSoundTraceProvider>().TraceMessages;
 
@@ -421,11 +414,6 @@ namespace UE::Audio::Insights
 
 	bool FSoundTraceProvider::ProcessMessages()
 	{
-		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
-		{
-			return true;
-		}
-
 		// Helper lambdas
 		TSharedPtr<FSoundDashboardEntry> ActiveSoundEntryReturn = nullptr;
 		auto GetActiveSoundEntryFromActiveStartMessage = [this, &ActiveSoundEntryReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*

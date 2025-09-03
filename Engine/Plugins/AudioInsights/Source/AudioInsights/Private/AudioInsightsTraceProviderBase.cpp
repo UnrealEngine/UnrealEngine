@@ -43,6 +43,18 @@ namespace UE::Audio::Insights
 		Provider->Reset();
 	}
 
+	bool FTraceProviderBase::FTraceAnalyzerBase::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
+	{
+#if WITH_EDITOR
+		if (ShouldIgnoreNewEvents())
+		{
+			return true;
+		}
+#endif // WITH_EDITOR
+
+		return OnHandleEvent(RouteId, Style, Context);
+	}
+
 	bool FTraceProviderBase::FTraceAnalyzerBase::OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 	{
 		++(Provider->LastMessageId);
@@ -61,7 +73,16 @@ namespace UE::Audio::Insights
 
 	bool FTraceProviderBase::FTraceAnalyzerBase::ShouldIgnoreNewEvents() const
 	{
-		return Provider->GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime;
+		return Provider->ProcessMessagesIsPaused();
+	}
+
+	bool FTraceProviderBase::ProcessMessagesIsPaused() const
+	{
+#if WITH_EDITOR
+		return GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime;
+#else
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	ETimeControlMethod FTraceProviderBase::GetTimeControlMethod() const

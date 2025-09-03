@@ -95,6 +95,9 @@ namespace UE::Audio::Insights
 			AUDIOINSIGHTS_API virtual bool OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 			AUDIOINSIGHTS_API virtual bool OnEventFailure(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 
+			// Override in derived to handle incoming trace messages
+			AUDIOINSIGHTS_API virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) = 0;
+
 			AUDIOINSIGHTS_API bool ShouldIgnoreNewEvents() const;
 
 			template <typename TProviderType>
@@ -118,6 +121,8 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		private:
+			AUDIOINSIGHTS_API virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
+
 			TSharedRef<FTraceProviderBase> Provider;
 		};
 
@@ -125,6 +130,8 @@ namespace UE::Audio::Insights
 		{
 			return LastMessageId;
 		}
+
+		AUDIOINSIGHTS_API bool ProcessMessagesIsPaused() const;
 
 		uint64 LastUpdateId = 0;
 		bool bForceUpdate = false;
@@ -151,7 +158,7 @@ namespace UE::Audio::Insights
 		{
 			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(*InName.ToString(), 0.0f, [this](float DeltaTime)
 			{
-				if (LastUpdateId != GetLastMessageId())
+				if (LastUpdateId != GetLastMessageId() && !ProcessMessagesIsPaused())
 				{
 					ProcessMessages();
 				}

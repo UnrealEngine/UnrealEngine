@@ -86,16 +86,9 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Unloaded,       "Audio", "SubmixUnloaded");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FSubmixTraceAnalyzer"));
-
-#if WITH_EDITOR
-				if (ShouldIgnoreNewEvents())
-				{
-					return true;
-				}
-#endif // WITH_EDITOR
 
 				FSubmixMessages& Messages = GetProvider<FSubmixTraceProvider>().TraceMessages;
 
@@ -174,11 +167,6 @@ namespace UE::Audio::Insights
 
 	bool FSubmixTraceProvider::ProcessMessages()
 	{
-		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
-		{
-			return true;
-		}
-
 		// Helper lambdas
 		auto CreateEntry = [this](const FSubmixMessageBase& Msg)
 		{

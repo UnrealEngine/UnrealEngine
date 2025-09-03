@@ -90,7 +90,7 @@ namespace AudioModulationEditor
 				Builder.RouteEvent(RouteId_Update, "Audio", "ControlBusUpdate");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FControlBusTraceAnalyzer"));
 
