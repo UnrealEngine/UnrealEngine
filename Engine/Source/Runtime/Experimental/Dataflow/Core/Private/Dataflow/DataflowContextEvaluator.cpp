@@ -167,10 +167,11 @@ namespace UE::Dataflow
 		for (auto Iter = RunningTasks.CreateIterator(); Iter; ++Iter)
 		{
 			const FGraphEventRef& Task = (*Iter).Value;
+			const FNodeId TaskId = (*Iter).Key;
 			if (Task->IsCompleted())
 			{
+				CompletedTasks.Add(TaskId);
 				Iter.RemoveCurrent();
-				CompletedTasks.Add((*Iter).Key);
 			}
 		}
 	}
