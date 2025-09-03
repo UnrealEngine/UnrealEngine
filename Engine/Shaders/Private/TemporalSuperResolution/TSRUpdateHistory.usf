@@ -1333,8 +1333,8 @@ void MainCS(
 		// loss due to pixel format encoding.
 		#if CONFIG_ENABLE_STOCASTIC_QUANTIZATION
 		{
-			uint2 Random = Rand3DPCG16(int3(dpv_lo(LocalHistoryPixelPos), View.StateFrameIndexMod8)).xy;
-			tsr_half E = tsr_half(Hammersley16(0, 1, Random).x);
+			uint Random = Rand3DPCG16(int3(dpv_lo(LocalHistoryPixelPos), View.StateFrameIndexMod8)).x;
+			tsr_half E = tsr_half(Rand16ToFloat(Random));
 			
 			FinalHighFrequencyColor = QuantizeForFloatRenderTarget(FinalHighFrequencyColor, E, HistoryQuantizationError);
 		}

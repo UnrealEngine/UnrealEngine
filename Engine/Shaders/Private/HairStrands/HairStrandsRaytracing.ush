@@ -102,7 +102,7 @@ float TraverseHair(uint2 PixelCoord, inout FRandomSequence RandSequence, float3 
 	{
 		const uint2  Seed0 = Rand3DPCG16(int3(PixelCoord, 0)).xy;
 		const uint2  Seed1 = Rand3DPCG16(int3(PixelCoord + 17, 0)).xy;
-		const float4 Rnd  = float4(Hammersley16(0, 8, Seed0), Hammersley16(0, 8, Seed1));
+		const float4 Rnd = Rand16ToFloat(uint4(Seed0, Seed1));
 		VoxelRandom = Rnd.xyz;
 		RayRandom = Rnd.w;
 	}

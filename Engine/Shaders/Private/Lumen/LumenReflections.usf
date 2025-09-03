@@ -287,7 +287,7 @@ float2 GenerateRandom(uint2 InReflectionTracingCoord)
 	float2 E = BlueNoiseVec2(InReflectionTracingCoord, ReflectionsRayDirectionFrameIndex);
 #else
 	uint2 RandomSeed = Rand3DPCG16(int3(InReflectionTracingCoord, ReflectionsStateFrameIndexMod8)).xy;
-	float2 E = Hammersley16(0, 1, RandomSeed);
+	float2 E = Rand16ToFloat(RandomSeed);
 #endif
 	E.y *= 1 - GGXSamplingBias;
 	return E;

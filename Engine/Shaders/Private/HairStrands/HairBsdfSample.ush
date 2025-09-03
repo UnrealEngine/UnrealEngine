@@ -186,7 +186,7 @@ void SampleHair(
 float2 Rand1SPPDenoiserInput(uint2 PixelPos, uint FrameIndexMod8)
 {
 	uint2 Random = Rand3DPCG16(int3(PixelPos, FrameIndexMod8)).xy;
-	float2 E = float2(Random) * rcp(65536.0); // equivalent to Hammersley16(0, 1, Random).
+	float2 E = Rand16ToFloat(Random);
 
 	return E;
 }

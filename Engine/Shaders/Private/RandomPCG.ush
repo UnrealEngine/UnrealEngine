@@ -102,3 +102,39 @@ uint4 Rand4DPCG32(int4 p)
 
 	return v;
 }
+
+// Take uint value in [0,2^16) to float in [0,1)
+float Rand16ToFloat(uint Rand16Bits)
+{
+	return float(Rand16Bits) * (1.0 / 65536.0);
+}
+float2 Rand16ToFloat(uint2 Rand16Bits)
+{
+	return float2(Rand16Bits) * (1.0 / 65536.0);
+}
+float3 Rand16ToFloat(uint3 Rand16Bits)
+{
+	return float3(Rand16Bits) * (1.0 / 65536.0);
+}
+float4 Rand16ToFloat(uint4 Rand16Bits)
+{
+	return float4(Rand16Bits) * (1.0 / 65536.0);
+}
+
+// Take 32-bit value to a float in [0,1) (uses the top most bits for compatibility with low-discrepancy constructions)
+float Rand32ToFloat(uint Rand32Bits)
+{
+	return float(Rand32Bits >> 8) * 5.96046447754e-08;
+}
+float2 Rand32ToFloat(uint2 Rand32Bits)
+{
+	return float2(Rand32Bits >> 8) * 5.96046447754e-08;
+}
+float3 Rand32ToFloat(uint3 Rand32Bits)
+{
+	return float3(Rand32Bits >> 8) * 5.96046447754e-08;
+}
+float4 Rand32ToFloat(uint4 Rand32Bits)
+{
+	return float4(Rand32Bits >> 8) * 5.96046447754e-08;
+}

@@ -755,7 +755,7 @@ void TraceFromProbesCS(
 #define JITTER_TRACE_DIRECTION 0
 #if JITTER_TRACE_DIRECTION
 			uint2 RandomSeed = Rand3DPCG16(int3(floor(TraceData.ProbeWorldCenter / GetRadianceProbeClipmapCellSize(0)))).xy;
-			ProbeTexelCenter = Hammersley16(0, 1, RandomSeed);
+			ProbeTexelCenter = Rand16ToFloat(RandomSeed);
 #endif
 
 			float2 ProbeUV = (ProbeTexelCoord + ProbeTexelCenter) / float(TraceResolution);
