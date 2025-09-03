@@ -14,6 +14,7 @@
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "GameFramework/WorldSettings.h"
 #include "GroomVisualizationData.h"
+#include "ISettingsModule.h"
 #include "Layers/LayersSubsystem.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
@@ -657,6 +658,27 @@ FToolMenuEntry CreateCameraMovementSubmenu(const TWeakPtr<::SLevelViewport>& Lev
 	);
 
 	return Entry;
+}
+
+void ExtendCameraSpeedSubmenu(FName InCameraSpeedSubmenuName)
+{
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(InCameraSpeedSubmenuName);
+	
+	FToolMenuSection& SettingsSection = Menu->AddSection("Settings");
+	SettingsSection.AddMenuEntry(
+		"OpenPreferences",
+		LOCTEXT("OpenCameraSpeedPreferencesLabel", "Show Camera Speed Preferences..."),
+		LOCTEXT("OpenCameraSpeedPreferencesTooltip", "Opens the Editor Preferences page for camera speed."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPreferences.TabIcon"),
+		FExecuteAction::CreateLambda([]
+		{
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (SettingsModule)
+			{
+				SettingsModule->ShowViewer("Editor", "LevelEditor", "Viewport");
+			}
+		})
+	);
 }
 
 FToolMenuEntry CreatePreviewSelectedCamerasCheckBoxSubmenu()
@@ -3050,6 +3072,8 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 			}
 		)
 	);
+	
+	Private::ExtendCameraSpeedSubmenu(UToolMenus::JoinMenuPaths(InCameraOptionsSubmenuName, "CameraMovement.CameraSpeed"));
 }
 
 void ExtendTransformSubmenu(FName InTransformSubmenuName)

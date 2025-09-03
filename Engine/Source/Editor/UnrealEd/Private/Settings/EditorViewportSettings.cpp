@@ -16,13 +16,13 @@ FEditorViewportCameraSpeedSettings::FEditorViewportCameraSpeedSettings(float Spe
 		return;
 	}
 	
-	if (Speed < MinSpeed)
+	if (Speed < AbsoluteMinSpeed)
 	{
-		MinSpeed = Speed;
+		AbsoluteMinSpeed = Speed;
 	}
-	if (Speed > MaxSpeed)
+	if (Speed > AbsoluteMaxSpeed)
 	{
-		MaxSpeed = Speed;
+		AbsoluteMaxSpeed = Speed;
 	}
 	
 	CurrentSpeed = Speed;
@@ -30,9 +30,22 @@ FEditorViewportCameraSpeedSettings::FEditorViewportCameraSpeedSettings(float Spe
 
 FEditorViewportCameraSpeedSettings::FEditorViewportCameraSpeedSettings(float Speed, float Min, float Max)
 {
-	SetMinSpeed(Min);
-	SetMaxSpeed(Max);
+	SetAbsoluteSpeedRange(Min, Max);
 	SetCurrentSpeed(Speed);
+}
+
+FEditorViewportCameraSpeedSettings FEditorViewportCameraSpeedSettings::FromUIRange(float Speed, float UIMin, float UIMax)
+{
+	FEditorViewportCameraSpeedSettings NewSettings(Speed);
+	
+	NewSettings.SetAbsoluteSpeedRange(
+		FMath::Min(NewSettings.AbsoluteMinSpeed, UIMin),
+		FMath::Max(NewSettings.AbsoluteMaxSpeed, UIMax)
+	);
+	
+	NewSettings.SetUISpeedRange(UIMin, UIMax);
+	
+	return NewSettings;
 }
 
 float FEditorViewportCameraSpeedSettings::GetCurrentSpeed() const
@@ -42,62 +55,84 @@ float FEditorViewportCameraSpeedSettings::GetCurrentSpeed() const
 
 void FEditorViewportCameraSpeedSettings::SetCurrentSpeed(float NewSpeed)
 {
-	CurrentSpeed = FMath::Clamp(NewSpeed, MinSpeed, MaxSpeed);
+	CurrentSpeed = FMath::Clamp(NewSpeed, AbsoluteMinSpeed, AbsoluteMaxSpeed);
 }
 
-float FEditorViewportCameraSpeedSettings::GetMinSpeed() const
+float FEditorViewportCameraSpeedSettings::GetAbsoluteMinSpeed() const
 {
-	return MinSpeed;
+	return AbsoluteMinSpeed;
 }
 
-void FEditorViewportCameraSpeedSettings::SetMinSpeed(float NewMinSpeed)
+float FEditorViewportCameraSpeedSettings::GetMinUISpeed() const
 {
-	if (NewMinSpeed < UE::Editor::Private::SMALLEST_SPEED)
-	{
-		return;
-	}
+	return MinUISpeed;
+}
 
-	MinSpeed = NewMinSpeed;
+float FEditorViewportCameraSpeedSettings::GetAbsoluteMaxSpeed() const
+{
+	return AbsoluteMaxSpeed;
+}
+
+float FEditorViewportCameraSpeedSettings::GetMaxUISpeed() const
+{
+	return MaxUISpeed;
+}
+
+void FEditorViewportCameraSpeedSettings::SetAbsoluteSpeedRange(float NewMinSpeed, float NewMaxSpeed)
+{
+	AbsoluteMinSpeed = FMath::Max(NewMinSpeed, UE::Editor::Private::SMALLEST_SPEED);
+	AbsoluteMaxSpeed = FMath::Max(NewMaxSpeed, AbsoluteMinSpeed);
 	
-	if (NewMinSpeed > MaxSpeed)
+	if (NewMinSpeed == NewMaxSpeed)
 	{
-		MaxSpeed = NewMinSpeed + 1.0f;
-	}
-	
-	CurrentSpeed = FMath::Clamp(CurrentSpeed, MinSpeed, MaxSpeed);
-}
-
-float FEditorViewportCameraSpeedSettings::GetMaxSpeed() const
-{
-	return MaxSpeed;
-}
-
-void FEditorViewportCameraSpeedSettings::SetMaxSpeed(float NewMaxSpeed)
-{
-	if (NewMaxSpeed < UE::Editor::Private::SMALLEST_SPEED)
-	{
-		return;
-	}
-
-	if (NewMaxSpeed < MinSpeed)
-	{
-		MinSpeed = FMath::Max(NewMaxSpeed - 1.0f, UE::Editor::Private::SMALLEST_SPEED);
-		MaxSpeed = FMath::Max(NewMaxSpeed, 0.002f);
-	}
-	else
-	{
-		MaxSpeed = NewMaxSpeed;
+		AbsoluteMaxSpeed = NewMinSpeed + 1.0f;
 	}
 	
-	CurrentSpeed = FMath::Clamp(CurrentSpeed, MinSpeed, MaxSpeed);
+	SetUISpeedRange(MinUISpeed, MaxUISpeed);
+	SetCurrentSpeed(CurrentSpeed);
+}
+
+void FEditorViewportCameraSpeedSettings::SetUISpeedRange(float NewMinSpeed, float NewMaxSpeed)
+{
+	if (NewMinSpeed > NewMaxSpeed)
+	{
+		const float Swap = NewMaxSpeed;
+		NewMaxSpeed = NewMinSpeed;
+		NewMinSpeed = Swap; 
+	}
+
+	MinUISpeed = FMath::Max(AbsoluteMinSpeed, FMath::Min(NewMinSpeed, AbsoluteMaxSpeed));
+	MaxUISpeed = FMath::Min(AbsoluteMaxSpeed, FMath::Max(NewMaxSpeed, AbsoluteMinSpeed));
+	
+	if (MinUISpeed == MaxUISpeed)
+	{
+		if (MinUISpeed >= AbsoluteMaxSpeed - 1.0f)
+		{
+			MinUISpeed = FMath::Max(AbsoluteMinSpeed, AbsoluteMaxSpeed - 1.0f);
+		}
+		else
+		{
+			MaxUISpeed = FMath::Min(AbsoluteMaxSpeed, MinUISpeed + 1.0f);
+		}
+	}
 }
 
 float FEditorViewportCameraSpeedSettings::GetRelativeSpeed() const
 {
-	return (CurrentSpeed - MinSpeed) / (MaxSpeed - MinSpeed);
+	return (CurrentSpeed - AbsoluteMinSpeed) / (AbsoluteMaxSpeed - AbsoluteMinSpeed);
 }
 
 void FEditorViewportCameraSpeedSettings::SetRelativeSpeed(float RelativeSpeed)
 {
-	CurrentSpeed = FMath::Lerp(MinSpeed, MaxSpeed, RelativeSpeed);
+	CurrentSpeed = FMath::Lerp(AbsoluteMinSpeed, AbsoluteMaxSpeed, RelativeSpeed);
+}
+
+float FEditorViewportCameraSpeedSettings::GetRelativeUISpeed() const
+{
+	return (CurrentSpeed - MinUISpeed) / (MaxUISpeed - MinUISpeed);
+}
+
+void FEditorViewportCameraSpeedSettings::SetRelativeUISpeed(float RelativeUISpeed)
+{
+	CurrentSpeed = FMath::Lerp(MinUISpeed, MaxUISpeed, RelativeUISpeed);
 }
