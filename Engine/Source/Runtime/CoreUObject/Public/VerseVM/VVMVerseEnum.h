@@ -48,15 +48,10 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
-	bool IsUHTNative() const
-	{
-		return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::UHTNative);
-	}
+	bool IsNativeBound() const { return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::NativeBound); }
+	bool IsUHTNative() const { return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::UHTNative); }
 
-	void SetNativeBound()
-	{
-		VerseEnumFlags |= EVerseEnumFlags::NativeBound;
-	}
+	void SetNativeBound() { VerseEnumFlags |= EVerseEnumFlags::NativeBound; }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::TWriteBarrier<Verse::VEnumeration> Enumeration;
