@@ -177,7 +177,7 @@ namespace UE::Editor::DataStorage
 
 	void STedsTileViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
-		// The Tile Viewer doesn't have traditional columns, so adding a custom column is ambiguous (where should the column be placed?)
+		// The Tile Viewer doesn't have traditional columns, so adding a custom row widget is not implemented yet (where should the widget be placed on the tile?)
 		ensureMsgf(false, TEXT("Adding custom columns is currently not supported in the Tile Viewer!"));
 	}
 

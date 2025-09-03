@@ -18,35 +18,17 @@ SActorComponentTreeWidget::~SActorComponentTreeWidget() = default;
 void SActorComponentTreeWidget::Construct(
 	const FArguments& InArgs,
 	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
-	TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode>& InTopLevelRowProvider)
+	TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode>& InRowProvider)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	TopLevelRowProvider = InTopLevelRowProvider;
-	HierarchyHandle = InHierarchyHandle;
-
-	ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	
-	TFunction<RowHandle(const void*, const UScriptStruct*)> GetParentRowFromColumnPredicate = DataStorageInterface->CreateParentExtractionFunction(HierarchyHandle);
-	
-	const UScriptStruct* HierarchyStruct = DataStorageInterface->GetHierarchyDataColumnType(HierarchyHandle);
-
-	TSharedRef<QueryStack::IRowNode> HierarchyRowNode = MakeShared<FHierarchyRowNode>(
-		*DataStorageInterface,
-		HierarchyHandle,
-		TopLevelRowProvider,
-		FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
-	
-	TSharedPtr<QueryStack::IRowNode> HierarchyRowNodePtr = HierarchyRowNode.ToSharedPtr();
-
-	TSharedPtr<FHierarchyViewerLegacyData> HierarchyData = MakeShared<FHierarchyViewerLegacyData>(HierarchyStruct, MoveTemp(GetParentRowFromColumnPredicate));
+	TSharedPtr<FHierarchyViewerData> HierarchyData = MakeShared<FHierarchyViewerData>(InHierarchyHandle);
 	
 	TSharedRef<SHierarchyViewer> HierarchyViewer =
 		SNew(SHierarchyViewer,
 			MoveTemp(HierarchyData))
-			.AllNodeProvider(HierarchyRowNode)
-			.TopLevelNodeProvider(TopLevelRowProvider)
+			.AllNodeProvider(InRowProvider)
 			.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 			.CellWidgetPurpose(IUiProvider::FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID())
 			.Columns({FTypedElementLabelColumn::StaticStruct()});
@@ -55,12 +37,6 @@ void SActorComponentTreeWidget::Construct(
 	[
 		HierarchyViewer
 	];
-}
-
-bool SActorComponentTreeWidget::TickProvider(float)
-{
-	TopLevelRowProvider->Update();
-	return true; // Keep ticking
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -69,6 +69,11 @@ namespace UE::Editor::DataStorage
 		return !Storage->HasColumns<FHideRowFromUITag>(InRowHandle);
 	}
 
+	TSharedPtr<QueryStack::IRowNode> FTedsTableViewerModel::GetRowNode() const
+	{
+		return RowQueryStack;
+	}
+
 	void FTedsTableViewerModel::ValidateRequestedColumns()
 	{
 		RequestedTedsColumns.RemoveAll([](const TWeakObjectPtr<const UScriptStruct>& Column)

@@ -9,6 +9,7 @@
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "QueryStack/TopLevelRowsNode.h"
 #include "Widgets/STedsTableViewerRow.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Text/STextBlock.h"
@@ -27,12 +28,13 @@ namespace UE::Editor::DataStorage
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		DefaultExpansionState = InArgs._DefaultExpansionState;
 		
-		IUiProvider::FPurposeID CellWigetPurpose = InArgs._CellWidgetPurpose;
+		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
-		if (!CellWigetPurpose.IsSet())
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+
+		if (!CellWidgetPurpose.IsSet())
 		{
-			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-			CellWigetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			CellWidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
 		}
 
 		IUiProvider::FPurposeID HeaderWidgetPurpose = InArgs._HeaderWidgetPurpose;
@@ -42,16 +44,14 @@ namespace UE::Editor::DataStorage
 			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
 		}
 
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._AllNodeProvider, InArgs._Columns, CellWigetPurpose, HeaderWidgetPurpose,
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._AllNodeProvider, InArgs._Columns, CellWidgetPurpose, HeaderWidgetPurpose,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible));
 		
-		HierarchyNode = InArgs._TopLevelNodeProvider;
+		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(true);
 		
-		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
-
 		if (ensure(StorageUi))
 		{
 			TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
@@ -88,9 +88,12 @@ namespace UE::Editor::DataStorage
 	{
 		TopLevelRows.Empty();
 
-		HierarchyNode->Update();
+		// The current logic relies on the query stack to invalidate and cause a model refresh when the hierarchy changes since we don't have a
+		// generic way of detecting hierarchy changes. If the model isn't refreshed on hierarchy change the top level rows will still use the old
+		// hierarchy
+		TopLevelRowsNode->Update();
 		
-		FRowHandleArrayView Rows = HierarchyNode->GetRows();
+		FRowHandleArrayView Rows(TopLevelRowsNode->GetRows());
 
 		for(const RowHandle RowHandle : Rows)
 		{

@@ -67,8 +67,6 @@ namespace UE::Editor::DataStorage
 
 			// Hierarchy Data used by SHierarchyView to resolve parenting
 			TSharedPtr<FHierarchyViewerData> HierarchyData;
-			// Node to only collect top level rows in RowQueryStack for the hierarchy view
-			TSharedPtr<QueryStack::FTopLevelRowsNode> TopLevelRowsNode;
 			// The current hierarchy the widget is viewing
 			FHierarchyHandle HierarchyHandle;
 			
