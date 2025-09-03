@@ -132,8 +132,8 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunctio
 		VTask* Task = Context.NativeFrame()->Task;
 
 		Task->Park(Context, Self->LastAwait);
-		Task->Defer(Context, [Self](FAllocationContext Context, VTask* Task) {
-			AutoRTFM::Open([&] { Task->Unpark(Context, Self->LastAwait); });
+		Task->DeferOpen(Context, [Self](FAllocationContext Context, VTask* Task) {
+			Task->Unpark(Context, Self->LastAwait);
 		});
 
 		V_YIELD();
@@ -174,8 +174,8 @@ FOpResult VTask::Cancel(FRunningContext Context)
 		{
 			VTask* CurrentTask = Context.NativeFrame()->Task;
 			CurrentTask->Park(Context, LastCancel);
-			CurrentTask->Defer(Context, [this](FAllocationContext Context, VTask* CurrentTask) {
-				AutoRTFM::Open([&] { CurrentTask->Unpark(Context, LastCancel); });
+			CurrentTask->DeferOpen(Context, [this](FAllocationContext Context, VTask* CurrentTask) {
+				CurrentTask->Unpark(Context, LastCancel);
 			});
 			V_YIELD();
 		}
@@ -233,7 +233,7 @@ bool VTask::CancelChildren(FRunningContext Context)
 void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
 	// This function expects to be run in the open
-	V_DIE_IF(AutoRTFM::IsClosed());
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	if (NativeAwaitsTail)
 	{
@@ -249,30 +249,26 @@ void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 void VTask::ExecNativeDefer(FAllocationContext Context)
 {
 	// This function expects to be run in the open
-	V_DIE_IF(AutoRTFM::IsClosed());
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	if (NativeDefer)
 	{
 		VTaskNativeHook& Hook = *NativeDefer;
 		NativeDefer.ResetTransactionally(Context);
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
-			Hook.Invoke(Context, this);
-		});
-		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
+		Hook.InvokeTransactionally(Context, this);
 	}
 }
 
 void VTask::ExecNativeAwaits(FAllocationContext Context)
 {
 	// This function expects to be run in the open
-	V_DIE_IF(AutoRTFM::IsClosed());
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	while (NativeAwaitsHead)
 	{
 		VTaskNativeHook& Hook = *NativeAwaitsHead;
 		NativeAwaitsHead.SetTransactionally(Context, Hook.Next.Get());
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Hook.Invoke(Context, this); });
-		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
+		Hook.InvokeTransactionally(Context, this);
 	}
 	NativeAwaitsTail.ResetTransactionally(Context);
 }
