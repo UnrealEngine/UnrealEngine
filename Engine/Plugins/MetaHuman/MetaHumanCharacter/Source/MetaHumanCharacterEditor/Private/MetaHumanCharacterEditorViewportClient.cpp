@@ -571,10 +571,7 @@ void FMetaHumanCharacterViewportClient::Draw(const FSceneView* View, FPrimitiveD
 	{
 		if (WeakCharacterActor.Get())
 		{
-			if (WeakCharacterActor.Get())
-			{
-				DrawDebugBones(WeakCharacterActor.Get()->GetFaceComponent(), /*bIsFace*/ true, PDI);
-			}
+			DrawDebugBones(WeakCharacterActor.Get()->GetFaceComponent(), /*bIsFace*/ true, PDI);	
 		}
 	}
 
@@ -696,6 +693,18 @@ void FMetaHumanCharacterViewportClient::ShowFaceTangentsOnCharacter(const bool I
 void FMetaHumanCharacterViewportClient::ShowBodyTangentsOnCharacter(const bool InShowBodyTangents)
 {
 	WeakCharacterActor.Get()->SetShowTangentsOnBody(InShowBodyTangents);
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::ShowFaceBinormalsOnCharacter(const bool InShowFaceBinormals)
+{
+	WeakCharacterActor.Get()->SetShowBinormalsOnFace(InShowFaceBinormals);
+	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::ShowBodyBinormalsOnCharacter(const bool InShowBodyBinormals)
+{
+	WeakCharacterActor.Get()->SetShowBinormalsOnBody(InShowBodyBinormals);
 	Invalidate();
 }
 

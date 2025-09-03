@@ -59,6 +59,8 @@ public:
 	void ShowFaceTangentsOnCharacter(const bool InShowFaceTangents);
 	void ShowBodyTangentsOnCharacter(const bool InShowBodyTangents);
 
+	void ShowFaceBinormalsOnCharacter(const bool InShowFaceBinormals);
+	void ShowBodyBinormalsOnCharacter(const bool InShowBodyBinormals);
 private:
 
 	void FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant);

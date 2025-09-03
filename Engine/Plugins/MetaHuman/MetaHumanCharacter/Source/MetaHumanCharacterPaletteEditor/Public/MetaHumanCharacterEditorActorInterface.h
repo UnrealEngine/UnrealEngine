@@ -195,4 +195,7 @@ public:
 
 	virtual void SetShowTangentsOnFace(const bool InShowNormals) = 0;
 	virtual void SetShowTangentsOnBody(const bool InShowNormals) = 0;
+
+	virtual void SetShowBinormalsOnFace(const bool InShowBinormals) = 0;
+	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) = 0;
 };
