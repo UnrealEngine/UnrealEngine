@@ -27,6 +27,7 @@ class USkeletonTransformProxy;
 class USkeletalMeshGizmoContextObjectBase;
 class USkeletalMeshGizmoWrapperBase;
 class UPolygonSelectionMechanic;
+class ISkeletonCommitter;
 
 namespace SkeletonEditingTool
 {
@@ -258,11 +259,11 @@ private:
 	UE_API void NormalizeSelection();
 
 	// setup
-	UE_API void SetupModifier(USkeletalMesh* InSkeletalMesh);
+	UE_API void SetupModifier(ISkeletonCommitter* InCommitter);
 	UE_API void SetupPreviewMesh();
 	UE_API void SetupProperties();
 	UE_API void SetupBehaviors();
-	UE_API void SetupGizmo(USkeletalMeshComponent* InComponent);
+	UE_API void SetupGizmo(USceneComponent* InComponent);
 	UE_API void SetupWatchers();
 	UE_API void SetupComponentsSelection();
 	

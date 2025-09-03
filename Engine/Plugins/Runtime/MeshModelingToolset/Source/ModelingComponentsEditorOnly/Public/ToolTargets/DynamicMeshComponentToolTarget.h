@@ -11,6 +11,8 @@
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/DynamicMeshSource.h"
 #include "TargetInterfaces/PhysicsDataSource.h"
+#include "TargetInterfaces/SkeletonCommitter.h"
+#include "TargetInterfaces/SkeletonProvider.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 
 #include "DynamicMeshComponentToolTarget.generated.h"
@@ -31,7 +33,9 @@ class UDynamicMeshComponentToolTarget :
 	public IDynamicMeshCommitter,
 	public IMaterialProvider,
 	public IPersistentDynamicMeshSource,
-	public IPhysicsDataSource
+	public IPhysicsDataSource,
+	public ISkeletonProvider,
+	public ISkeletonCommitter
 {
 	GENERATED_BODY()
 
@@ -70,6 +74,14 @@ public:
 	// IPhysicsDataSource implementation
 	UE_API virtual UBodySetup* GetBodySetup() const override;
 	UE_API virtual IInterface_CollisionDataProvider* GetComplexCollisionProvider() const override;
+
+	// ISkeletonProvider implementation
+	UE_API virtual FReferenceSkeleton GetSkeleton() const override;
+	
+	// ISkeletonComitter implementation
+	UE_API virtual void SetupSkeletonModifier(USkeletonModifier* InModifier) override;
+	UE_API virtual void CommitSkeletonModifier(USkeletonModifier* InModifier) override;
+	
 
 	// Rest provided by parent class
 

@@ -10,6 +10,8 @@
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/SkeletalMeshBackedTarget.h"
+#include "TargetInterfaces/SkeletonCommitter.h"
+#include "TargetInterfaces/SkeletonProvider.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 
 #include "SkeletalMeshComponentToolTarget.generated.h"
@@ -30,7 +32,8 @@ class USkeletalMeshComponentReadOnlyToolTarget :
 	public IMeshDescriptionProvider,
 	public IDynamicMeshProvider, 
 	public IMaterialProvider,
-	public ISkeletalMeshBackedTarget
+	public ISkeletalMeshBackedTarget,
+	public ISkeletonProvider
 {
 	GENERATED_BODY()
 
@@ -60,6 +63,9 @@ public:
 	// ISkeletalMeshBackedTarget implementation
 	UE_API virtual USkeletalMesh* GetSkeletalMesh() const override;
 
+	// ISkeletonProvider implementation
+	UE_API virtual FReferenceSkeleton GetSkeleton() const override;
+	
 protected:
 	// The LOD to edit if requested to get/commit at EMeshLODIdentifier::Default or if no specific LOD is requested.
 	int32 DefaultEditingLOD = 0;	
@@ -78,7 +84,8 @@ UCLASS(MinimalAPI, Transient)
 class USkeletalMeshComponentToolTarget :
 	public USkeletalMeshComponentReadOnlyToolTarget,
 	public IMeshDescriptionCommitter,
-	public IDynamicMeshCommitter
+	public IDynamicMeshCommitter,
+	public ISkeletonCommitter
 {
 	GENERATED_BODY()
 
@@ -91,6 +98,10 @@ public:
 	UE_API virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo) override;
 	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
+	// ISkeletonCommitter
+	UE_API virtual void SetupSkeletonModifier(USkeletonModifier* InModifier) override;
+	UE_API virtual void CommitSkeletonModifier(USkeletonModifier* InModifier) override;
+	
 protected:
 	// So that the tool target factory can poke into Component.
 	friend class USkeletalMeshComponentToolTargetFactory;
