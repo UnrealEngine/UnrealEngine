@@ -632,6 +632,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	UNiagaraEmitterConversionContext* AddEmptyEmitter(FString NewEmitterNameString);
 
+	/** Add an emitter based on the specified template to the system and return an emitter conversion context. */
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	UNiagaraEmitterConversionContext* AddTemplateEmitter(FString NewEmitterNameString, FString Template);
+
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	void SetWarmupTime(float InWarmupTime);
 
