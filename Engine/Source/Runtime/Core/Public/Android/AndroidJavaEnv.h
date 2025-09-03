@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
 #include <algorithm>
 #include <type_traits>
