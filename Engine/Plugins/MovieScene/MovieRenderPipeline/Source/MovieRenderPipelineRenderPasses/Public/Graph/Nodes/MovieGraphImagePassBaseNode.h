@@ -46,6 +46,12 @@ public:
 	/** Get an array of user-added post-process materials for the render */
 	virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const { return {}; }
 
+	/**
+	 * Get the post-process material file name format string, if any. If empty, no file name format override will be used for PPMs, and the
+	 * value on the output node will be used.
+	 */
+	virtual FString GetPPMFileNameFormatString() const { return FString(); }
+
 	/** How many spatial samples should be rendered each frame? */
 	virtual int32 GetNumSpatialSamples() const { return 1; }
 

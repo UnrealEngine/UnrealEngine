@@ -50,6 +50,7 @@ public:
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual bool GetWriteAllSamples() const override;
 	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
+	UE_API virtual FString GetPPMFileNameFormatString() const override;
 	UE_API virtual int32 GetNumSpatialSamples() const override;
 	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp() const override;
 	UE_API virtual int32 GetSeedOffset() const override;
@@ -134,6 +135,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bIncludeBeautyRenderInOutput : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_PPMFileNameFormat : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_AdditionalPostProcessMaterials : 1;
@@ -255,6 +259,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", meta=(EditCondition="bOverride_bIncludeBeautyRenderInOutput"))
 	bool bIncludeBeautyRenderInOutput;
+
+	/**
+	 * If specified, overrides the output node's file name format, and uses this file name format for Post Process Material passes instead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", DisplayName = "PPM File Name Format", meta=(EditCondition="bOverride_PPMFileNameFormat"))
+	FString PPMFileNameFormat;
 
 	/**
 	* An array of additional post-processing materials to run after the frame is rendered. Using this feature may add a notable amount of render time.

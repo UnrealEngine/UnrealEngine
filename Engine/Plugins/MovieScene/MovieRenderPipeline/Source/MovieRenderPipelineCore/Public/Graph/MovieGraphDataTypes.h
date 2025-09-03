@@ -18,8 +18,9 @@
 #define UE_API MOVIERENDERPIPELINECORE_API
 
 // Forward Declares
-class UMovieGraphPipeline;
 class UMovieGraphEvaluatedConfig;
+class UMovieGraphFileOutputNode;
+class UMovieGraphPipeline;
 class UMovieGraphTimeStepBase;
 class UMovieGraphRendererBase;
 class UMovieGraphTimeRangeBuilderBase;
@@ -565,6 +566,12 @@ namespace UE::MovieGraph
 
 		/** Additional metadata to be added to the output (if supported by the output container). */
 		TMap<FString, FString> FileMetadata;
+
+		/**
+		 * Specifies which payloads will be written from a specific output node instance.
+		 * NOTE: This is only updated immediately prior to filename disambiguation and should not be used outside of that.
+		 */
+		TMap<const UMovieGraphFileOutputNode*, TArray<UE::MovieGraph::FMovieGraphSampleState*>> NodeInstanceToPayloads;
 
 		/** Get filename token validation info from the (expected) render passes. */
 		MOVIERENDERPIPELINECORE_API FMovieGraphRenderDataValidationInfo GetValidationInfo(const FMovieGraphRenderDataIdentifier& InRenderID, bool bInDiscardCompositedRenders = true) const;

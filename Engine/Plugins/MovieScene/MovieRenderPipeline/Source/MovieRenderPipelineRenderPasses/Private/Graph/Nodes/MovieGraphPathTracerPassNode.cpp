@@ -28,6 +28,7 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 	, bDisableToneCurve(false)
 	, bAllowOCIO(true)
 	, bIncludeBeautyRenderInOutput(true)
+	, PPMFileNameFormat(TEXT("{sequence_name}.{layer_name}.{renderer_sub_name}.{frame_number}"))
 	, TileCount(1)
 {
 	RendererName = TEXT("PathTraced");
@@ -208,6 +209,11 @@ bool UMovieGraphPathTracerRenderPassNode::GetWriteAllSamples() const
 TArray<FMoviePipelinePostProcessPass> UMovieGraphPathTracerRenderPassNode::GetAdditionalPostProcessMaterials() const
 {
 	return AdditionalPostProcessMaterials;
+}
+
+FString UMovieGraphPathTracerRenderPassNode::GetPPMFileNameFormatString() const
+{
+	return PPMFileNameFormat;
 }
 
 int32 UMovieGraphPathTracerRenderPassNode::GetNumSpatialSamples() const
