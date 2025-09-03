@@ -12,6 +12,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "UObject/Package.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "SkeletalMeshModifiers/Public/SkeletonModifier.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshComponentToolTarget)
 
@@ -162,6 +163,11 @@ USkeletalMesh* USkeletalMeshComponentReadOnlyToolTarget::GetSkeletalMesh() const
 	return IsValid() ? Cast<USkeletalMeshComponent>(Component)->GetSkeletalMeshAsset() : nullptr;
 }
 
+FReferenceSkeleton USkeletalMeshComponentReadOnlyToolTarget::GetSkeleton() const
+{
+	return IsValid() ? GetSkeletalMesh()->GetRefSkeleton() : FReferenceSkeleton();
+}
+
 
 //
 // USkeletalMeshComponentToolTarget
@@ -195,6 +201,16 @@ void USkeletalMeshComponentToolTarget::CommitDynamicMesh(const FDynamicMesh3& Me
 	{
 		CommitDynamicMeshViaMeshDescription(FMeshDescription(*CurrentMeshDescription), *this, Mesh, CommitInfo);
 	}
+}
+
+void USkeletalMeshComponentToolTarget::SetupSkeletonModifier(USkeletonModifier* InModifier)
+{
+	InModifier->SetSkeletalMesh(GetSkeletalMesh());
+}
+
+void USkeletalMeshComponentToolTarget::CommitSkeletonModifier(USkeletonModifier* InModifier)
+{
+	InModifier->CommitSkeletonToSkeletalMesh();
 }
 
 

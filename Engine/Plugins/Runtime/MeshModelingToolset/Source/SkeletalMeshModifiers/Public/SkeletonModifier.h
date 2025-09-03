@@ -18,6 +18,7 @@ class FName;
 struct FMeshDescription;
 struct FReferenceSkeleton;
 struct FTransformComposer;
+class UDynamicMesh;
 
 enum class ESkeletalMeshModificationType : uint32
 {
@@ -131,7 +132,24 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Mesh")
 	UE_API bool SetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	
+	/**
+	 * Applies the skeleton modifications to the skeletal mesh.
+	 * @return true if commit succeeded.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mesh")
+	UE_API bool CommitSkeletonToSkeletalMesh();
 
+
+	UE_API bool SetDynamicMesh(UDynamicMesh* InDynamicMesh);
+	
+	/**
+	 * Applies the skeleton modifications to the dynamic mesh.
+	 * @return true if commit succeeded.
+	 */
+	UE_API bool CommitSkeletonToDynamicMesh();
+
+	
 	/** Creates a new bone in the skeleton hierarchy at desired transform
 	 *  @param InBoneName The new bone's name.
 	 *  @param InParentName The new bone parent's name. 
@@ -233,14 +251,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
 	UE_API TArray<FName> GetAllBoneNames() const;
 	
-	/**
-	 * Actually applies the skeleton modifications to the skeletal mesh.
-	 * @return true if commit succeeded.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Mesh")
-	UE_API bool CommitSkeletonToSkeletalMesh();
+
 
 	UE_API void ExternalUpdate(const FReferenceSkeleton& InRefSkeleton, const TArray<int32>& InIndexTracker);
+	UE_API void ExternalUpdate(const FReferenceSkeleton& InRefSkeleton);
 	
 	UE_API FName GetUniqueName(const FName InBoneName, const TArray<FName>& InBoneNames = {}) const;
 	
@@ -283,6 +297,10 @@ private:
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 	
 	TUniquePtr<FMeshDescription> MeshDescription;
+
+	UPROPERTY(transient)
+	TWeakObjectPtr<UDynamicMesh> WeakDynamicMesh = nullptr;
+
 	TUniquePtr<FReferenceSkeleton> ReferenceSkeleton;
 	TUniquePtr<FTransformComposer> TransformComposer;
 	TArray<int32> BoneIndexTracker;

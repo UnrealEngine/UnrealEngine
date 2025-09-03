@@ -30,7 +30,9 @@ public class SkeletalMeshModifiers : ModuleRules
 				"SlateCore",
 				"Slate",
 				"UnrealEd",
-				"ToolWidgets"
+				"ToolWidgets",
+				"GeometryFramework",
+				"GeometryCore"
 			}
 			);
 
