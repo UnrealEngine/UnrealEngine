@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "Audio/AudioPanelWidgetInterface.h"
@@ -25,10 +26,14 @@ public:
 	// The MetaSounds whose presets are supported by this widget. If Support All Presets is true, this widget is supported by all presets except those in the Excluded array.
 	// MetaSounds in the include/exclude arrays can be MetaSound presets or non presets. 
 	// If a MetaSound is not a preset, then presets of that MetaSound will be supported/excluded by this widget.
-	UFUNCTION(BlueprintImplementableEvent)
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaSound Preset Widget")
 	void GetSupportedMetaSounds(bool& bSupportAllPresets, TArray<TScriptInterface<IMetaSoundDocumentInterface>>& ExcludedMetaSounds, TArray<TScriptInterface<IMetaSoundDocumentInterface>>& IncludedMetaSounds) const;
 
 	// Called when the preset widget is constructed, giving the builder of the associated MetaSound preset
-	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On MetaSoundPreset Widget Constructed"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaSound Preset Widget", meta = (DisplayName = "On MetaSoundPreset Widget Constructed"))
 	void OnConstructed(UMetaSoundBuilderBase* Builder);
+
+	// Called when the MetaSound starts and stops auditioning. Provides a reference to the audio component when auditioning starts, and returns nullptr when auditioning stops.
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "MetaSound Preset Widget", meta = (DisplayName = "On MetaSound Audition State Changed"))
+	void OnAuditionStateChanged(UAudioComponent* AudioComponent, bool bIsAuditioning);
 };
