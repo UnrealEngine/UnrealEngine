@@ -201,6 +201,22 @@ void VerifyGroomToMeshAlignment(TNotNull<const UGroomAsset*> GroomAsset, TNotNul
 	}
 }
 
+UStaticMesh* GetTemplateHeadMesh()
+{
+	// Synchronous load as we are already in a slow operation
+	if (UStaticMesh* Template = Cast<UStaticMesh>(FSoftObjectPath(TEXT("/MetaHumanSDK/TemplateAssets/SM_MH_Head.SM_MH_Head")).TryLoad()))
+	{
+		constexpr uint32 LodIndexZero = 0;
+		// Check the template has the data we expect
+		FMeshDescription* MeshDescription = Template->GetMeshDescription(LodIndexZero);
+		if (MeshDescription && MeshDescription->GetNumUVElementChannels())
+		{
+			return Template;
+		}
+	}
+	return nullptr;
+}
+
 USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	USkeletalMesh* SourceGroomingMesh = GroomBindingAsset->GetSourceSkeletalMesh();
@@ -249,18 +265,110 @@ USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, F
 		});
 	}
 
-	const FTriangleArray& Triangles = SourceGroomingMesh->GetMeshDescription(0)->Triangles();
-	// TODO - this is a simple placeholder test to be replaced with some more in-depth topological comparison of some kind.
-	// The tri counts below correspond to the valid head skel meshes provided with the MH grooms in /MetaHumanCharacter/Optional/Grooms/GroomMesh
-	if (Triangles.Num() != 64094 && Triangles.Num() != 53018)
+	constexpr uint32 LodIndexZero = 0;
+	constexpr uint32 UVIndexZero = 0;
+
+	// Load template mesh
+	const TStrongObjectPtr<UStaticMesh> TemplateMesh(GetTemplateHeadMesh());
+	if (!TemplateMesh)
 	{
-		// 3005 Geometry mismatch, groom can not be bound to target geometry - check that source mesh can bind to MH mesh (do we need to include archetype MH mesh for that?)
+		// Can't continue without the template mesh.
+		Report->AddError({LOCTEXT("InternalErrorLoadingTemplate", "Internal error. Failed to load a valid template mesh for topology checks.")});
+		return nullptr;
+	}
+	const FMeshDescription* TemplateMeshDescription = TemplateMesh->GetMeshDescription(LodIndexZero);
+	check(TemplateMeshDescription);
+
+	// Minimum allowable deviation from the template (in UV-space) for vertices in the mesh we are checking
+	constexpr double DistanceThreshold = 0.001;
+	constexpr int32 QuantizationConstant = 1.0 / DistanceThreshold;
+
+	// Create a map from a quantized UV to a list of potential UV matches
+	TMap<FInt32Vector2, TArray<FVector2f>> QuantizedUVLookup;
+	const TVertexInstanceAttributesConstRef<FVector2f> TemplateUVs = TemplateMeshDescription->VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
+
+	// "Splatting" the value into all bins +-1 avoids aliasing issues along quantisation boundaries
+	for (const FVertexInstanceID VertexInstanceIndex : TemplateMeshDescription->VertexInstances().GetElementIDs())
+	{
+		FVector2f TemplateUV = TemplateUVs.Get(VertexInstanceIndex, UVIndexZero);
+		FInt32Vector2 QuantizedUV = {static_cast<int32>(TemplateUV.X * QuantizationConstant), static_cast<int32>(TemplateUV.Y * QuantizationConstant)};
+		for (FInt32Vector2 Offset(-1, -1); Offset.X < 2; Offset.X++)
+		{
+			for (Offset.Y = -1; Offset.Y < 2; Offset.Y++)
+			{
+				QuantizedUVLookup.FindOrAdd(QuantizedUV + Offset).Add(TemplateUV);
+			}
+		}
+	}
+
+	// Validate the Groom binding Mesh
+	const FMeshDescription* MeshDescription = SourceGroomingMesh->GetMeshDescription(LodIndexZero);
+	if (!MeshDescription)
+	{
+		// 3005 Geometry mismatch, groom can not be bound to target geometry - no LOD0 vertices present
 		Report->AddError({
-			FText::Format(LOCTEXT("SourceMeshNotConformal", "{SourceSkelMesh} does not match the standard MetaHuman topology."), Args),
+			FText::Format(LOCTEXT("SourceMeshMissingLod0", "{SourceSkelMesh} does not have LOD0 which is used for groom binding."), Args),
+			SourceGroomingMesh
+		});
+		return nullptr;
+	}
+
+	const TVertexInstanceAttributesConstRef<FVector2f> TargetUVs = MeshDescription->VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
+	if (!TargetUVs.GetNumChannels())
+	{
+		// 3005 Geometry mismatch, groom can not be bound to target geometry - no UVs present on the binding mesh
+		Report->AddError({
+			FText::Format(LOCTEXT("SourceMeshMissingUVs", "{SourceSkelMesh} does not have any UVs which are required to use as a binding mesh."), Args),
+			SourceGroomingMesh
+		});
+		return nullptr;
+	}
+
+	TSet<FVertexInstanceID> VerticesToCheck;
+	// We are only interested in vertices that are from triangles in Group 0 which is the "skin" group in MetaHuman
+	// head meshes. Ignore things like teeth, eyes, etc.
+	constexpr uint32 SkinPolygonGroup = 0;
+	for (const FTriangleID TriangleIndex : MeshDescription->GetPolygonGroupTriangles(SkinPolygonGroup))
+	{
+		for (FVertexInstanceID VertexIndex : MeshDescription->GetTriangleVertexInstances(TriangleIndex))
+		{
+			VerticesToCheck.Add(VertexIndex);
+		}
+	}
+
+	// Now check each vertex UV co-ordinate matches within the threshold to a UV value from the template
+	uint32 MismatchCount = 0;
+	for (FVertexInstanceID VertexIndex : VerticesToCheck)
+	{
+		FVector2f TargetUV = TargetUVs.Get(VertexIndex, UVIndexZero);
+		if (TArray<FVector2f>* PotentialMatches = QuantizedUVLookup.Find({static_cast<int>(TargetUV.X * QuantizationConstant), static_cast<int>(TargetUV.Y * QuantizationConstant)}))
+		{
+			const auto CloseEnoughToTemplate = [TargetUV](const FVector2f& TemplateUV)
+			{
+				return FVector2f::Distance(TargetUV, TemplateUV) < DistanceThreshold;
+			};
+
+			if (!Algo::AnyOf(*PotentialMatches, CloseEnoughToTemplate))
+			{
+				MismatchCount++;
+			}
+		}
+		else
+		{
+			// No Matches to check.
+			MismatchCount++;
+		}
+	}
+
+	if (MismatchCount != 0)
+	{
+		Args.Add(TEXT("MismatchedVertexCount"), MismatchCount);
+		// 3005 Geometry mismatch, groom can not be bound to target geometry - vertices present with invalid UVs
+		Report->AddError({
+			FText::Format(LOCTEXT("SourceMeshIncorrectUVs", "{SourceSkelMesh} does not match the standard MetaHuman topology. {MismatchedVertexCount} vertices detected with incorrect UVs"), Args),
 			SourceGroomingMesh
 		});
 	}
-
 	return SourceGroomingMesh;
 }
 
