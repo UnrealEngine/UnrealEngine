@@ -175,6 +175,8 @@
 			__attribute__((always_inline)) T operator--() { return Value.fetch_sub(1, std::memory_order_relaxed) - 1; }
 			__attribute__((always_inline)) T operator--(int) { return Value.fetch_sub(1, std::memory_order_relaxed); }
 
+			__attribute__((always_inline)) T operator->() { return Value.load(std::memory_order_relaxed); }
+
 			__attribute__((always_inline)) TTSANSafeValue(const TTSANSafeValue& Other)
 			{
 				Value.store((T)Other, std::memory_order_relaxed);

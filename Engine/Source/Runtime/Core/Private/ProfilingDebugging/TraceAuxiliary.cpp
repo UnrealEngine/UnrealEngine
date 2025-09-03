@@ -2161,7 +2161,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 		// If for any reason, memory tracing has been initialized without callstack tracing,
 		// we need to use the same allocator; otherwise we use the regular malloc.
 		FMalloc* TraceAllocator = MemoryTrace_GetAllocator();
-		CallstackTrace_Create(TraceAllocator ? TraceAllocator : UE::Private::GMalloc);
+		CallstackTrace_Create(TraceAllocator ? TraceAllocator : (FMalloc*)UE::Private::GMalloc);
 	}
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_CallstackTrace_Init);

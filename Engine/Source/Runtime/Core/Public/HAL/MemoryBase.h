@@ -35,7 +35,7 @@ enum
  */
 namespace UE::Private
 {
-	CORE_API extern class FMalloc* GMalloc;
+	CORE_API extern TSAN_ATOMIC(class FMalloc*) GMalloc;
 }
 
 /** 

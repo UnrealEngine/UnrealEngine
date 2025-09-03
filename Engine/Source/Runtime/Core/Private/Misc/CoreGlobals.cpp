@@ -55,7 +55,11 @@ FConfigCacheIni*			GConfig					= nullptr;				/* Configuration database cache */
 ITransaction*				GUndo					= nullptr;				/* Transaction tracker, non-NULL when a transaction is in progress */
 FOutputDeviceConsole*		GLogConsole				= nullptr;				/* Console log hook */
 CORE_API FMalloc**			GFixedMallocLocationPtr = nullptr;				/* Memory allocator pointer location when PLATFORM_USES_FIXED_GMalloc_CLASS is true */
-CORE_API FMalloc*			UE::Private::GMalloc	= nullptr;				/* Memory allocator */
+#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
+CORE_API TSAN_ATOMIC(FMalloc*) UE::Private::GMalloc;						/* Memory allocator */
+#else
+CORE_API FMalloc*			UE::Private::GMalloc = nullptr;				/* Memory allocator */
+#endif
 CORE_API FMalloc* const&	GMalloc	                = UE::Private::GMalloc;	/* Provides backwards compatibility for external users of un-namespaced GMalloc. */
 
 class FPropertyWindowManager*	GPropertyWindowManager	= nullptr;		/* Manages and tracks property editing windows */
