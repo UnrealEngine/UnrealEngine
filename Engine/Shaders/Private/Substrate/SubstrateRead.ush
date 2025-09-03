@@ -165,7 +165,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				GBuffer.WorldNormal,
 				DiffuseAlbedo, F0, F90,
 				GBuffer.Roughness, GBuffer.Anisotropy,
-				SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
+				SSSProfileID, true /*bSupportDefaultSSSProfile*/, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 				Emissive,
 				SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
 				ClearCoatUseSecondNormal, ClearCoatBottomNormal,
@@ -181,7 +181,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 			SLAB_SSSMFP(BSDF) = SanitizeSSSMFP(SLAB_SSSMFP(BSDF));
 		}
 
-		#if SUBSTRATE_INLINE_SHADING
+		#if SUBSTRATE_INLINE_SHADING && !RAYTRACINGSHADER
 		BSDF.Coverage = 1;
 		BSDF.Emissive = 0;
 		BSDF.ThicknessCm = (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP) ? SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM : SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM; // Identity rescaling in InternalGetSubstrateSlabBSDF 

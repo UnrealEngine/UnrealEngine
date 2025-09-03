@@ -1529,7 +1529,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	uint SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
+	uint SSSProfileID, bool bSupportDefaultSSSProfile, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive, 
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
@@ -1550,8 +1550,8 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
 	SSSMFPScale = saturate(SSSMFPScale);
-	const bool bSSSProfilePlugged = SSSProfileID > 0;
-	const bool bMFPPlugged = any(SSSMFP > 0);
+	const bool bSSSProfilePlugged = SSSProfileID > (bSupportDefaultSSSProfile ? 0u : 1u);
+	const bool bMFPPlugged = any(SSSMFP >= 0);
 	const bool bIsThin = bIsAtTheBottomOfTopology && (bMFPPlugged && bIsThinSurface); // Enable thin only if MFP is plugged, as otherwise there will be no back-tramission
 
 	// In forward mode (blend mode != Opaque/Masked), diffusion is not supported. 
@@ -1735,7 +1735,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	uint SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
+	uint SSSProfileID, bool bSupportDefaultSSSProfile, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
@@ -1753,7 +1753,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 		RawNormal,
 		DiffuseAlbedo, F0, F90,
 		Roughness, Anisotropy,
-		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
+		SSSProfileID, bSupportDefaultSSSProfile, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 		Emissive,
 		SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
 		ClearCoatUseSecondNormal, ClearCoatBottomNormal,
@@ -1776,7 +1776,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	uint SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
+	uint SSSProfileID, bool bSupportDefaultSSSProfile, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
@@ -1794,7 +1794,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 		RawNormal,
 		DiffuseAlbedo, F0, F90,
 		Roughness, Anisotropy,
-		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
+		SSSProfileID, bSupportDefaultSSSProfile, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 		Emissive,
 		SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
 		ClearCoatUseSecondNormal, ClearCoatBottomNormal,
@@ -2529,6 +2529,7 @@ void FSubstratePixelHeader::SubstrateConvertFromDBuffer(
 		In.Roughness,		// Roughness
 		0.f,				// Anisotropy
 		0,					// SSSProfileID
+		false, 				// bSupportDefaultSSSProfile
 		0.f,				// SSSMFP
 		0.f,				// SSSMFPScale
 		0.f,				// SSSPhaseAniso

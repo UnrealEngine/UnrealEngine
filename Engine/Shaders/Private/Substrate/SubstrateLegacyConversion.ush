@@ -121,6 +121,7 @@ FSubstrateData CreateLegacySlab(
 		In.Roughness,										// Roughness
 		In.Anisotropy,										// Anisotropy
 		In.SSSProfileID,									// SSSProfileID
+		true,												// bSupportDefaultSSSProfile
 		In.SSSMFP,											// SSSMFP
 		In.SSSMFPScale,										// SSSMFPScale
 		In.SSSPhaseAniso,									// SSSPhaseAniso

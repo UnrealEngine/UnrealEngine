@@ -127,6 +127,7 @@ void WriteOutMaterial(
 		/*float Roughness						*/Roughness,
 		/*float Anisotropy						*/0.0f,
 		/*uint SSSProfileID						*/0,
+		/*bool bSupportDefaultSSSProfile		*/false,
 		/*float3 SSSMFP							*/0.0f,
 		/*float SSSMFPScale						*/0.0f,
 		/*float SSSPhaseAniso					*/0.0f,
