@@ -181,7 +181,7 @@ struct VTask : VValueObject
 	void Defer(FAllocationContext Context, FunctorType&& Func)
 	{
 		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8145");
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		V_DIE_IF(NativeDefer);
 
 		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Func));
@@ -194,7 +194,7 @@ struct VTask : VValueObject
 	void DeferOpen(FAllocationContext Context, FunctorType&& Func)
 	{
 		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8145");
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		V_DIE_IF(NativeDefer);
 
 		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Func));
