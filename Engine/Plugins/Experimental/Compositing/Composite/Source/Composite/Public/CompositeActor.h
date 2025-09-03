@@ -18,6 +18,7 @@ class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
 class USceneCaptureComponent2D;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCompositeActorJoinMultiUserSession);
 DECLARE_DELEGATE_TwoParams(FOnCompositeActorEnabledStateChange, bool /* */, UCompositeCoreSubsystem* /* */);
 
 USTRUCT()
@@ -71,6 +72,14 @@ public:
 	UE_API virtual bool ShouldTickIfViewportsOnly() const override;
 #endif // WITH_EDITOR
 
+	/** Get the (locally) active state. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool IsActive() const;
+
+	/** Set the (locally) active state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetActive(bool bInActive);
+
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
 	UE_API bool IsEnabled() const;
@@ -95,8 +104,12 @@ private:
 	UPROPERTY(Instanced)
 	TObjectPtr<class UCompositeViewProjectionComponent> ViewProjectionComponent;
 
-	/** Whether or not the composite behavior is active. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (AllowPrivateAccess = true, DisplayPriority="0"))
+	/** Whether or not the composite behavior is active locally - used primarily for multi-user. */
+	UPROPERTY(NonTransactional, EditInstanceOnly, BlueprintGetter = IsActive, BlueprintSetter = SetActive, Category = "Composite", meta = (AllowPrivateAccess = true))
+	bool bIsActive;
+
+	/** Whether or not the composite behavior is enabled. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (DisplayName = "Enabled", AllowPrivateAccess = true, DisplayPriority = "0"))
 	bool bIsEnabled;
 
 public:
@@ -130,6 +143,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeMainRenderOutputMode MainRenderOutput;
 
+	/** Delegate called when joining multi-user. Can be used to automatically re-active the actor locally. */
+	UPROPERTY(BlueprintAssignable, BlueprintCallable, BlueprintReadWrite, Category = "Composite")
+	FOnCompositeActorJoinMultiUserSession OnJoinMultiUserSession;
+
 public:
 	/** Convenience function used by layers to request a scene capture component. */
 	template<class RetType>
@@ -141,8 +158,11 @@ public:
 	/** Convenience function used by layers to remove and scene capture components. */
 	UE_API void DestroySceneCaptures(const UCompositeLayerBase* InLayer);
 
-	/** Returns true if the composite is active. */
-	UE_API bool IsActive() const;
+	/** Returns true if the composite is actively rendering. */
+	UE_API bool IsRendering() const;
+
+	/** Called when we join a multi-user session. */
+	UE_API void JoinConcertSession();
 
 private:
 	/** Apply all actor state to the composite subsystem. */
@@ -162,6 +182,10 @@ private:
 
 	/** Flag used to determine in which cases we should ignore PostRegister / Unregister calls. */
 	bool bIsModifyingAProperty;
+
+	/** Befriend the actor's editor customizations. */
+	friend class FCompositeActorCustomization;
+	friend class FCompositeActorPanelDetailCustomization;
 };
 
 #undef UE_API

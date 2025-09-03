@@ -96,6 +96,12 @@ private:
 	/** Sets the piloted actor to the currently selected composite actor camera, or clears it if it is already being piloted */
 	void OnPilotCameraToggled(bool bPilotCamera);
 
+	/** Gets the global active checkbox state. */
+	ECheckBoxState GetGlobalActiveCheckState() const;
+
+	/** Sets the Enabled flag for all currently filtered items in the tree view */
+	void OnGlobalEnabledCheckActiveChanged(ECheckBoxState CheckBoxState);
+
 	/** Gets the check state for the global enabled checkbox */
 	ECheckBoxState GetGlobalEnabledCheckState() const;
 
@@ -171,6 +177,9 @@ private:
 
 	/** Raised when the selected tree items have changed */
 	FOnSelectionChanged OnSelectionChanged;
+
+	/** Last active actor. */
+	TWeakObjectPtr<ACompositeActor> LastActiveActor;
 	
 	friend class SCompositePanelLayerTreeItemRow;
 	friend class SCompositePanelLayerTreeToolbar;

@@ -28,6 +28,7 @@
 
 namespace CompositePanelLayerTree
 {
+	static const FName LayerTreeColumn_Active = "Active";
 	static const FName LayerTreeColumn_Enabled = "Enabled";
 	static const FName LayerTreeColumn_Solo = "Solo";
 	static const FName LayerTreeColumn_Name = "Name";
@@ -346,19 +347,41 @@ public:
 private:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
-		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Enabled)
+		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Active)
 		{
-			return SNew(SCheckBox)
-				.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemEnabled)
-				.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemEnabledChanged);
+			return SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SCheckBox)
+						.Style(FAppStyle::Get(), "RadioButton")
+						.Visibility(this, &SCompositePanelLayerTreeItemRow::IsItemActiveVisible)
+						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemActive)
+						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemActiveChanged)
+				];
 		}
-		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Solo)
+		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Enabled)
+		{
+			return SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SCheckBox)
+						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemEnabled)
+						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemEnabledChanged)
+				];
+		}
+		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Solo)
 		{
 			return SNew(SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
 				.ColorAndOpacity_Raw(this, &SCompositePanelLayerTreeItemRow::GetItemSoloIconColor)
 				.OnMouseButtonDown(this, &SCompositePanelLayerTreeItemRow::OnItemSoloIconMouseButtonDown);
 		}
-		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Name)
+		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Name)
 		{
 			return SNew(SHorizontalBox)
 
@@ -392,11 +415,11 @@ private:
 					.IsSelected(FIsSelected::CreateSP(this, &SCompositePanelLayerTreeItemRow::IsSelectedExclusively))
 				];
 		}
-		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Type)
+		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Type)
 		{
 			return SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemType);
 		}
-		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Operation)
+		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Operation)
 		{
 			return SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation);	
 		}
@@ -407,6 +430,36 @@ private:
 	TStrongObjectPtr<ACompositeActor> GetCompositeActor() const
 	{
 		return TreeItem->HasValidCompositeActor() ? TreeItem->CompositeActor.Pin() : nullptr;
+	}
+
+	/** Gets the visibility state for the row item's Active flag */
+	EVisibility IsItemActiveVisible() const
+	{
+		// Only display active toggles on composite actor rows
+		const bool bIsVisible = TreeItem->HasValidCompositeActor() && !TreeItem->HasValidCompositeLayer();
+
+		return bIsVisible ? EVisibility::Visible : EVisibility::Hidden;
+	}
+
+	/** Gets the checkbox state for the row item's Active flag */
+	ECheckBoxState IsItemActive() const
+	{
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
+		{
+			return CompositeActor->IsActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+
+		return ECheckBoxState::Unchecked;
+	}
+
+	/** Raised when the row item's Active radiobox has changed state */
+	void OnIsItemActiveChanged(ECheckBoxState InCheckBoxState)
+	{
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
+		{
+			// No transactions, the property is non-transactional
+			CompositeActor->SetActive(InCheckBoxState == ECheckBoxState::Checked);
+		}
 	}
 
 	/** Gets the checkbox state for the row item's Enabled flag */
@@ -766,7 +819,19 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 			.HeaderRow(
 				SNew(SHeaderRow)
 
-				// TODO: When multiple composite actors are supported, add a column here to allow a specific composite actor to be set to the active one
+				+SHeaderRow::Column(CompositePanelLayerTree::LayerTreeColumn_Active)
+				.DefaultLabel(FText::GetEmpty())
+				.FixedWidth(24.0f)
+				.HAlignHeader(HAlign_Center)
+				.VAlignHeader(VAlign_Center)
+				.HAlignCell(HAlign_Center)
+				.VAlignCell(VAlign_Center)
+				[
+					SNew(SCheckBox)
+						.Style(FAppStyle::Get(), "RadioButton")
+						.IsChecked(this, &SCompositePanelLayerTree::GetGlobalActiveCheckState)
+						.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalEnabledCheckActiveChanged)
+				]
 				
 				+SHeaderRow::Column(CompositePanelLayerTree::LayerTreeColumn_Enabled)
 				.DefaultLabel(FText::GetEmpty())
@@ -1186,6 +1251,79 @@ void SCompositePanelLayerTree::OnPilotCameraToggled(bool bPilotCamera)
 		else
 		{
 			LevelEditorSubsystem->EjectPilotLevelActor();
+		}
+	}
+}
+
+ECheckBoxState SCompositePanelLayerTree::GetGlobalActiveCheckState() const
+{
+	bool bAnyEnabled = false;
+	
+	for (const FCompositeActorTreeItemPtr& TreeItem : FilteredCompositeActorTreeItems)
+	{
+		if (!TreeItem.IsValid() || !TreeItem->HasValidCompositeActor() || TreeItem->HasValidCompositeLayer())
+		{
+			continue;
+		}
+
+		if (TreeItem->CompositeActor->IsActive())
+		{
+			bAnyEnabled = true;
+		}
+	}
+
+	return bAnyEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SCompositePanelLayerTree::OnGlobalEnabledCheckActiveChanged(ECheckBoxState CheckBoxState)
+{
+	if (CheckBoxState == ECheckBoxState::Checked)
+	{
+		bool bActivated = false;
+		for (const FCompositeActorTreeItemPtr& TreeItem : FilteredCompositeActorTreeItems)
+		{
+			if (!TreeItem.IsValid() || !TreeItem->HasValidCompositeActor() || TreeItem->HasValidCompositeLayer())
+			{
+				continue;
+			}
+
+			if (TreeItem->CompositeActor.Get() == LastActiveActor.Get())
+			{
+				TreeItem->CompositeActor->SetActive(true);
+				bActivated = true;
+			}
+		}
+
+		// If no match was found, we simply activate the first actor
+		if (!bActivated)
+		{
+			for (const FCompositeActorTreeItemPtr& TreeItem : FilteredCompositeActorTreeItems)
+			{
+				if (!TreeItem.IsValid() || !TreeItem->HasValidCompositeActor() || TreeItem->HasValidCompositeLayer())
+				{
+					continue;
+				}
+				
+				TreeItem->CompositeActor->SetActive(true);
+				break;
+			}
+		}
+	}
+	else
+	{
+		for (const FCompositeActorTreeItemPtr& TreeItem : FilteredCompositeActorTreeItems)
+		{
+			if (!TreeItem.IsValid() || !TreeItem->HasValidCompositeActor() || TreeItem->HasValidCompositeLayer())
+			{
+				continue;
+			}
+
+			if (TreeItem->CompositeActor->IsActive())
+			{
+				LastActiveActor = TreeItem->CompositeActor;
+			}
+
+			TreeItem->CompositeActor->SetActive(false);
 		}
 	}
 }
