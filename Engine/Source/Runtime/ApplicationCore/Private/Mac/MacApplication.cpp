@@ -129,6 +129,7 @@ FMacApplication::FMacApplication()
 ,	AccessibilityCacheTimer(Nil)
 ,	AccessibilityAnnouncementDelayTimer(Nil)
 #endif
+,	LastNativeEvent(nil)
 ,	bDisplayReconfiguring(false)
 {
 	TextInputMethodSystem = MakeShareable(new FMacTextInputMethodSystem);
@@ -745,6 +746,12 @@ void FMacApplication::ProcessEvent(const FDeferredMacEvent& Event)
 	TSharedPtr<FMacWindow> EventWindow = FindWindowByNSWindow(Event.Window);
 	if (Event.Type)
 	{
+		if(LastNativeEvent != nil)
+		{
+			[LastNativeEvent release];
+			LastNativeEvent = nil;
+		}
+		
 		switch (Event.Type)
 		{
 			case NSEventTypeMouseMoved:
@@ -785,11 +792,23 @@ void FMacApplication::ProcessEvent(const FDeferredMacEvent& Event)
 				break;
 
 			case NSEventTypeKeyDown:
+				// retain LastNativeEvent in the event of a ResendLastEvent
+				if(Event.Event != nil)
+				{
+					[Event.Event retain];
+				}
+				LastNativeEvent = Event.Event;
 				ConditionallyUpdateModifierKeys(Event);
 				ProcessKeyDownEvent(Event, EventWindow);
 				break;
 
 			case NSEventTypeKeyUp:
+				// retain LastNativeEvent in the event of a ResendLastEvent
+				if(Event.Event != nil)
+				{
+					[Event.Event retain];
+				}
+				LastNativeEvent = Event.Event;
 				ConditionallyUpdateModifierKeys(Event);
 				ProcessKeyUpEvent(Event);
 				break;
@@ -900,6 +919,14 @@ void FMacApplication::ProcessEvent(const FDeferredMacEvent& Event)
 		{
 			MessageHandler->OnDragDrop(EventWindow.ToSharedRef());
 		}
+	}
+}
+
+void FMacApplication::ResendLastEvent() 
+{
+	if(LastNativeEvent != nil) 
+	{
+		ResendEvent(LastNativeEvent);
 	}
 }
 
