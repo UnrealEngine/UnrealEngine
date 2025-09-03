@@ -41,6 +41,11 @@ public:
 
 	virtual int32 GetRowSortOrder() const;
 
+	virtual FColor GetMixerSectionTint() const override
+	{
+		return MixerTintOverride;
+	}
+
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 
 	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
@@ -50,4 +55,6 @@ private:
 
 	UPROPERTY()
 	FMovieSceneByteChannel RootDestinationChannel;
+
+	FColor MixerTintOverride = FColor(20, 70, 70, 200);
 };

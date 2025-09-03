@@ -14,7 +14,6 @@
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "MovieSceneAnimationMixerTrack.generated.h"
 
-
 // Enum describing what space that root motion should be applied in.
 UENUM()
 enum class EMovieSceneRootMotionSpace : uint8
@@ -74,6 +73,9 @@ public:
 	GENERATED_BODY()
 
 	virtual int32 GetRowSortOrder() const = 0;
+
+	// Allows different section types to have different colors when used in the mixer, without needing to override their colors everywhere.
+	virtual FColor GetMixerSectionTint() const = 0;
 };
 
 UCLASS(MinimalAPI)
@@ -92,8 +94,16 @@ class UMovieSceneAnimationSectionDecoration
 		return RowSortOrder;
 	}
 
+	virtual FColor GetMixerSectionTint() const override
+	{
+		return MixerTintOverride;
+	}
+
 	UPROPERTY()
 	int32 RowSortOrder = 0;
+
+private:
+	FColor MixerTintOverride = FColor();
 };
 
 UCLASS(MinimalAPI)

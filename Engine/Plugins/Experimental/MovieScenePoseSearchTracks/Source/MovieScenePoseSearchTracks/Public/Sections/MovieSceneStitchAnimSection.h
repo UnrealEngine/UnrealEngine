@@ -153,11 +153,18 @@ public:
 		return 0;
 	}
 
+	virtual FColor GetMixerSectionTint() const override
+	{
+		return MixerTintOverride;
+	}
+
 protected:
 
 	virtual float GetTotalWeightValue(FFrameTime InTime) const override;
 
 	/** ~IMovieSceneEntityProvider interface */
 	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& InParams, FImportedEntity* OutImportedEntity) override;
+
+	FColor MixerTintOverride = FColor(20, 70, 120, 200);
 
 };

@@ -170,9 +170,8 @@ USkeleton* AcquireSkeletonFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequence
 	return nullptr;
 }
 
-FStitchAnimSection::FStitchAnimSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer)
+FStitchAnimSection::FStitchAnimSection(UMovieSceneSection& InSection)
 	: Section(*CastChecked<UMovieSceneStitchAnimSection>(&InSection))
-	, Sequencer(InSequencer)
 {
 }
 
@@ -245,7 +244,7 @@ TSharedRef<ISequencerSection> FStitchAnimTrackEditor::MakeSectionInterface(UMovi
 {
 	check(SupportsType(SectionObject.GetOuter()->GetClass()));
 
-	return MakeShareable(new FStitchAnimSection(SectionObject, GetSequencer()));
+	return MakeShareable(new FStitchAnimSection(SectionObject));
 }
 
 bool FStitchAnimTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)

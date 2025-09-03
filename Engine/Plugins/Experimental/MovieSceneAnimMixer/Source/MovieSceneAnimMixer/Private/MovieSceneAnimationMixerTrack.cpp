@@ -269,6 +269,11 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 		UMovieSceneAnimationBaseTransformDecoration* BaseTransform = NewObject<UMovieSceneAnimationBaseTransformDecoration>(AnimSection, UMovieSceneAnimationBaseTransformDecoration::StaticClass(), NAME_None, RF_Transactional);
 		AnimSection->AddDecoration(BaseTransform);
 	}
+
+	if (IMovieSceneAnimationSectionInterface* AnimationSectionInterface = Cast<IMovieSceneAnimationSectionInterface>(Section))
+	{
+		Section->SetColorTint(AnimationSectionInterface->GetMixerSectionTint());
+	}
 }
 
 
