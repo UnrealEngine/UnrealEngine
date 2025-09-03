@@ -169,6 +169,9 @@ namespace UE::MovieGraph
 				// Don't allow OCIO, otherwise Cryptomatte colors will not be correct.
 				NewPayload->bAllowOCIO = false;
 
+				// Object ID passes are never beauty passes; each one is effectively a subresource without any parent pass.
+				NewPayload->bIsBeautyPass = false;
+
 				TUniquePtr<TImagePixelData<FLinearColor>> FinalPixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(FullSizeX, FullSizeY), MoveTemp(OutputLayers[Index]), NewPayload);
 
 				// Send each layer to the Output Builder

@@ -543,6 +543,9 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 						// PPM passes are never the beauty pass.
 						PassSampleState.bIsBeautyPass = false;
 
+						// PPM passes may override the file name format that they use.
+						PassSampleState.FilenameFormatOverride = ParentNode->GetPPMFileNameFormatString();
+
 						// Give a lower priority to materials so they show up after the main pass in multi-layer exrs.
 						PassSampleState.CompositingSortOrder = SampleState.CompositingSortOrder + 1;
 						BufferPipe->AddEndpoint(MakeForwardingEndpoint(PassSampleState, InTimeData));
