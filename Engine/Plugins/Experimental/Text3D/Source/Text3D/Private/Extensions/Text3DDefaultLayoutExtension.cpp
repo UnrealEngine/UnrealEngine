@@ -320,13 +320,8 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 					}
 				}
 
-				constexpr bool bReset = true;
-				FTransform& CharacterTransform = Character->GetTransform(bReset);
-
-				FBox GlyphBounds;
-				FVector GlyphOffset;
-				Character->GetGlyphMeshBoundsAndOffset(GlyphBounds, GlyphOffset);
-
+				const FText3DCachedMesh* CachedMesh = Character->GetGlyphMesh();
+				const FBox GlyphBounds = CachedMesh->MeshBounds;
 				const FVector GlyphSize = GlyphBounds.GetSize();
 
 				FVector Shift = FVector::ZeroVector;
@@ -348,7 +343,22 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 					Shift.Y += Tracking + GlyphText->Kernings[CharacterIndex];
 				}
 
-				CharacterTransform.Accumulate(FTransform(Location + Shift));
+				FTransform Transform(Location + Shift);
+				const FVector2D FaceSize = CachedMesh->FontFaceGlyphSize;
+
+				if (FaceSize.IsNearlyZero())
+				{
+					UE_LOG(LogText3D, Warning, TEXT("Font face glyph size is nearly zero, cannot scale mesh properly to match font size"))
+				}
+				else
+				{
+					const FVector Ratio(1.f, GlyphEntry->Size / FaceSize.X, GlyphEntry->Size / FaceSize.Y);
+					Transform.SetScale3D(Ratio);
+				}
+
+				constexpr bool bReset = true;
+				FTransform& CharacterTransform = Character->GetTransform(bReset);
+				CharacterTransform.Accumulate(Transform);
 				CharacterIndex++;
 			}
 

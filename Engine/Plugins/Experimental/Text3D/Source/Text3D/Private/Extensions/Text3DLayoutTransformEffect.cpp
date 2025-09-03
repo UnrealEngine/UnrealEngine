@@ -183,6 +183,12 @@ UText3DLayoutTransformEffect::UText3DLayoutTransformEffect()
 }
 
 #if WITH_EDITOR
+void UText3DLayoutTransformEffect::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OnTransformOptionsChanged();
+}
+
 void UText3DLayoutTransformEffect::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 {
 	Super::PostEditChangeProperty(InEvent);

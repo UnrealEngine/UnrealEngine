@@ -58,6 +58,12 @@ void UText3DDefaultRenderingExtension::SetHoldout(bool bInHoldout)
 }
 
 #if WITH_EDITOR
+void UText3DDefaultRenderingExtension::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OnRenderingOptionsChanged();
+}
+
 void UText3DDefaultRenderingExtension::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 {
 	Super::PostEditChangeProperty(InEvent);

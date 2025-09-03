@@ -98,6 +98,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
 	TEXT3D_API void SetFont(UFont* InFont);
 
+	/** Set the text font size */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
+	TEXT3D_API void SetFontSize(float InSize);
+
+	UFUNCTION(BlueprintPure, Category = "Rendering|Components|Text3D")
+	TEXT3D_API float GetFontSize() const;
+
 	/** Set whether an outline is applied. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
 	TEXT3D_API void SetHasOutline(const bool bValue);
@@ -415,7 +422,6 @@ protected:
 	TEXT3D_API virtual void Serialize(FArchive& InArchive) override;
 	TEXT3D_API virtual void PostLoad() override;
 	TEXT3D_API virtual void PostEditImport() override;
-	TEXT3D_API virtual void PostDuplicate(EDuplicateMode::Type InDuplicateMode) override;
 #if WITH_EDITOR
 	TEXT3D_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	TEXT3D_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
@@ -460,6 +466,9 @@ protected:
 	/** Called when font options are changed */
 	void OnFontPropertiesChanged();
 
+	/** Clear renderer after duplication to avoid duplicated characters */
+	void CleanupRenderer();
+
 	/** The renderer class to use to create the text geometry */
 	UPROPERTY(EditAnywhere, Setter, Getter, Category="Text", NoClear, meta=(ShowDisplayNames, AllowPrivateAccess="true"))
 	TSubclassOf<UText3DRendererBase> TextRendererClass;
@@ -475,6 +484,10 @@ protected:
 	/** Text font face, subset within font like bold, italic, regular */
 	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default Typeface", Category = "Text", meta = (AllowPrivateAccess = "true", GetOptions="GetTypefaceNames"))
 	FName Typeface;
+
+	/** Text font size defines the size of each rendered character */
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Text", meta=(ClampMin = "0.1", AllowPrivateAccess = "true"))
+	float FontSize = 48.f;
 
 	/** Whether to force upper case for text */
 	UPROPERTY(EditAnywhere, Getter = "GetEnforceUpperCase", Setter = "SetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))

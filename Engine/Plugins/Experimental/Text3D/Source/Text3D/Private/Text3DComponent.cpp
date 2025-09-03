@@ -97,7 +97,7 @@ void UText3DComponent::PostLoad()
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
 {
-	if (InFlags != EText3DRendererFlags::None)
+	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
 	{
 		if (bInImmediate)
 		{
@@ -342,31 +342,7 @@ void UText3DComponent::Serialize(FArchive& InArchive)
 void UText3DComponent::PostEditImport()
 {
 	Super::PostEditImport();
-
-	// Clear renderer after duplication to avoid duplicated characters
-	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(this, OwnedObjects, false);
-
-	for (UObject* OwnedObject : OwnedObjects)
-	{
-		if (UText3DRendererBase* Renderer = Cast<UText3DRendererBase>(OwnedObject))
-		{
-			if (Renderer != TextRenderer)
-			{
-				Renderer->Clear();
-				Renderer->Destroy();
-				Renderer->MarkAsGarbage();
-			}
-		}
-	}
-
-	RequestUpdate(EText3DRendererFlags::All);
-}
-
-void UText3DComponent::PostDuplicate(EDuplicateMode::Type InDuplicateMode)
-{
-	Super::PostDuplicate(InDuplicateMode);
-
+	CleanupRenderer();
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
@@ -386,14 +362,15 @@ void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	static const TSet<FName> TextPropertyNames
 	{
 		GET_MEMBER_NAME_CHECKED(UText3DComponent, Text),
-		GET_MEMBER_NAME_CHECKED(UText3DComponent, bEnforceUpperCase)
+		GET_MEMBER_NAME_CHECKED(UText3DComponent, bEnforceUpperCase),
+		GET_MEMBER_NAME_CHECKED(UText3DComponent, FontSize)
 	};
 
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UText3DComponent, TextRendererClass))
 	{
 		OnTextRendererClassChanged();
 	}
-	if (TextPropertyNames.Contains(MemberPropertyName))
+	else if (TextPropertyNames.Contains(MemberPropertyName))
 	{
 		OnTextChanged();
 	}
@@ -487,6 +464,23 @@ void UText3DComponent::SetFont(UFont* InFont)
 	
 	Font = InFont;
 	OnFontPropertiesChanged();
+}
+
+void UText3DComponent::SetFontSize(float InSize)
+{
+	InSize = FMath::Max(0.1, InSize);
+	if (FMath::IsNearlyEqual(InSize, FontSize))
+	{
+		return;
+	}
+
+	FontSize = InSize;
+	OnFontPropertiesChanged();
+}
+
+float UText3DComponent::GetFontSize() const
+{
+	return FontSize;
 }
 
 void UText3DComponent::SetHasOutline(const bool bValue)
@@ -1011,10 +1005,15 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 		return;
 	}
 
-	if (!TextRenderer)
+	if (!TextRenderer || TextRenderer->GetClass() != TextRendererClass)
 	{
-		UE_LOG(LogText3D, Error, TEXT("Text3D renderer is not valid or initialized, cannot proceed"));
-		return;
+		OnTextRendererClassChanged();
+
+		if (!TextRenderer)
+		{
+			UE_LOG(LogText3D, Error, TEXT("Text3D renderer is not valid, cannot proceed"));
+			return;
+		}
 	}
 
 	if (!IsRegistered())
@@ -1098,6 +1097,11 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 
 void UText3DComponent::OnTextRendererClassChanged()
 {
+	if (IsTemplate(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
 	const UText3DRendererBase* RendererCDO = TextRendererClass.Get() ? TextRendererClass->GetDefaultObject<UText3DRendererBase>() : nullptr;
 
 	if (!RendererCDO)
@@ -1127,7 +1131,12 @@ void UText3DComponent::OnTextRendererClassChanged()
 		TextRenderer = nullptr;
 	}
 
-	TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererCDO->GetFriendlyName(), RF_Public);
+	TextRenderer = FindObject<UText3DRendererBase>(this, RendererCDO->GetFriendlyName().ToString());
+
+	if (!TextRenderer)
+	{
+		TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererCDO->GetFriendlyName(), RF_Public);
+	}
 
 	const AActor* ContextActor = GetOwner();
 	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
@@ -1150,6 +1159,33 @@ void UText3DComponent::OnFontPropertiesChanged()
 	RefreshTypeface();
 
 	RequestUpdate(EText3DRendererFlags::All);
+}
+
+void UText3DComponent::CleanupRenderer()
+{
+	TArray<UObject*> OwnedObjects;
+	GetObjectsWithOuter(this, OwnedObjects, /** Include nested */false);
+
+	for (UObject* OwnedObject : OwnedObjects)
+	{
+		if (UText3DRendererBase* Renderer = Cast<UText3DRendererBase>(OwnedObject))
+		{
+			if (!TextRenderer && Renderer->GetClass() == TextRendererClass)
+			{
+				TextRenderer = Renderer;
+			}
+			else if (Renderer != TextRenderer)
+			{
+				Renderer->Destroy();
+				Renderer->MarkAsGarbage();
+			}
+		}
+	}
+
+	if (TextRenderer)
+	{
+		TextRenderer->Clear();
+	}
 }
 
 TArray<FName> UText3DComponent::GetTypefaceNames() const

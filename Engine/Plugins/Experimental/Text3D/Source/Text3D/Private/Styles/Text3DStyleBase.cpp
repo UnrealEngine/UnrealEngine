@@ -4,6 +4,7 @@
 
 #include "Engine/Font.h"
 #include "Settings/Text3DProjectSettings.h"
+#include "Styles/Text3DStyleSet.h"
 #include "Styling/StyleDefaults.h"
 #include "Text3DComponent.h"
 
@@ -21,6 +22,8 @@ void UText3DStyleBase::PostEditChangeProperty(FPropertyChangedEvent& InPropertyC
 	else if (MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, StyleName)
 		|| MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, bOverrideFont)
 		|| MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, FontTypeface)
+		|| MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, bOverrideFontSize)
+		|| MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, FontSize)
 		|| MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, bOverrideFrontColor)
 		|| MemberProperty == GET_MEMBER_NAME_CHECKED(UText3DStyleBase, FrontColor))
 	{
@@ -87,6 +90,29 @@ void UText3DStyleBase::SetFontTypeface(FName InTypeface)
 	OnStylePropertiesChanged();
 }
 
+void UText3DStyleBase::SetOverrideFontSize(bool bInOverride)
+{
+	if (bOverrideFontSize == bInOverride)
+	{
+		return;
+	}
+
+	bOverrideFontSize = bInOverride;
+	OnStylePropertiesChanged();
+}
+
+void UText3DStyleBase::SetFontSize(float InSize)
+{
+	InSize = FMath::Max(InSize, 0.1f);
+	if (FMath::IsNearlyEqual(FontSize, InSize))
+	{
+		return;
+	}
+
+	FontSize = InSize;
+	OnStylePropertiesChanged();
+}
+
 void UText3DStyleBase::SetOverrideFrontColor(bool bInOverride)
 {
 	if (bOverrideFrontColor == bInOverride)
@@ -113,11 +139,16 @@ void UText3DStyleBase::ConfigureStyle(FTextBlockStyle& OutStyle) const
 {
 	if (bOverrideFont)
 	{
-		FSlateFontInfo FontInfo(Font, UE::Text3D::Metrics::SlateFontSize);
+		FSlateFontInfo FontInfo(Font, OutStyle.Font.Size);
 		FontInfo.CompositeFont = Font && Font->GetCompositeFont() ? MakeShared<FCompositeFont>(*Font->GetCompositeFont()) : FStyleDefaults::GetFontInfo().CompositeFont;
 		FontInfo.TypefaceFontName = FontTypeface;
 		FontInfo.FontFallback = EFontFallback::FF_NoFallback;
 		OutStyle.SetFont(FontInfo);
+	}
+
+	if (bOverrideFontSize)
+	{
+		OutStyle.SetFontSize(FontSize);
 	}
 
 	if (bOverrideFrontColor)
@@ -133,6 +164,10 @@ void UText3DStyleBase::OnStylePropertiesChanged()
 		if (UText3DComponent* Text3DComponent = GetTypedOuter<UText3DComponent>())
 		{
 			Text3DComponent->RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+		}
+		else if (UText3DStyleSet* StyleSet = GetTypedOuter<UText3DStyleSet>())
+		{
+			StyleSet->OnStyleSetPropertiesChanged();
 		}
 	}
 }

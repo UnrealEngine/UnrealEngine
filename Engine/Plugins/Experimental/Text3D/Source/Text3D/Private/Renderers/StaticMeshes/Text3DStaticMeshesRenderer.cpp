@@ -162,17 +162,7 @@ void UText3DStaticMeshesRenderer::OnClear()
 
 void UText3DStaticMeshesRenderer::OnDestroy()
 {
-	FDetachmentTransformRules DetachmentRules = FDetachmentTransformRules::KeepRelativeTransform;
-	DetachmentRules.bCallModify = false;
-
-	for (UStaticMeshComponent* MeshComponent : CharacterMeshes)
-	{
-		if (MeshComponent)
-		{
-			MeshComponent->DetachFromComponent(DetachmentRules);
-			MeshComponent->DestroyComponent();
-		}
-	}
+	AllocateComponents(0);
 	CharacterMeshes.Reset();
 
 	for (UStaticMeshComponent* MeshComponent : CharacterMeshesPool)
@@ -266,6 +256,24 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	CharacterMeshes.SetNum(InCount);
 }
 
+void UText3DStaticMeshesRenderer::CollectComponents()
+{
+	TArray<UObject*> OwnedObjects;
+	GetObjectsWithOuter(this, OwnedObjects, /** Include nested */false);
+
+	for (UObject* OwnedObject : OwnedObjects)
+	{
+		if (UStaticMeshComponent* MeshComponent = Cast<UStaticMeshComponent>(OwnedObject))
+		{
+			if (!CharacterMeshes.Contains(MeshComponent)
+				&& !CharacterMeshesPool.Contains(MeshComponent))
+			{
+				CharacterMeshes.Add(MeshComponent);
+			}
+		}
+	}
+}
+
 int32 UText3DStaticMeshesRenderer::GetGlyphCount()
 {
 	if (!TextRoot)
@@ -289,6 +297,12 @@ UStaticMeshComponent* UText3DStaticMeshesRenderer::GetGlyphMeshComponent(int32 I
 const TArray<UStaticMeshComponent*>& UText3DStaticMeshesRenderer::GetGlyphMeshComponents()
 {
 	return CharacterMeshes;
+}
+
+void UText3DStaticMeshesRenderer::PostEditImport()
+{
+	Super::PostEditImport();
+	CollectComponents();
 }
 
 #if WITH_EDITOR
