@@ -38,11 +38,15 @@ namespace UnrealGameSync
 		public string Description { get; }
 		public bool ContainsCode { get; }
 		public bool ContainsContent { get; }
+
+		public bool ContainsUEFN { get; }
+
 		public bool ContainsUgsConfig { get; }
 
-		public PerforceChangeDetails(DescribeRecord describeRecord, Func<string, bool>? isCodeFile = null)
+		public PerforceChangeDetails(DescribeRecord describeRecord, Func<string, bool>? isCodeFile = null, Func<string, bool>? isUEFNFile = null)
 		{
 			isCodeFile ??= IsCodeFile;
+			isUEFNFile ??= IsUEFNFile;
 
 			Number = describeRecord.Number;
 			Description = describeRecord.Description;
@@ -59,6 +63,11 @@ namespace UnrealGameSync
 					ContainsContent = true;
 				}
 
+				if(isUEFNFile(file.DepotFile))
+				{
+					ContainsUEFN = true;
+				}
+
 				if (file.DepotFile.EndsWith("/UnrealGameSync.ini", StringComparison.OrdinalIgnoreCase))
 				{
 					ContainsUgsConfig = true;
@@ -69,6 +78,11 @@ namespace UnrealGameSync
 		public static bool IsCodeFile(string depotFile)
 		{
 			return PerforceUtils.CodeExtensions.Any(extension => depotFile.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
+		}
+
+		public static bool IsUEFNFile(string depotFile)
+		{
+			return depotFile.Contains("/UEFNPROJECTS/", StringComparison.OrdinalIgnoreCase);
 		}
 	}
 
@@ -112,6 +126,15 @@ namespace UnrealGameSync
 		{
 			ConfigSection? projectConfigSection = projectConfigFile.FindSection("Perforce");
 			return projectConfigSection?.GetValues("CodeFilter", (string[]?)null) ?? Array.Empty<string>();
+		}
+
+		/// <summary>
+		/// Gets the code filter from the project config file
+		/// </summary>
+		public static string[] GetUEFNFilter(ConfigFile projectConfigFile)
+		{
+			ConfigSection? projectConfigSection = projectConfigFile.FindSection("Perforce");
+			return projectConfigSection?.GetValues("UEFNFilter", (string[]?)null) ?? Array.Empty<string>();
 		}
 
 		/// <summary>
@@ -239,16 +262,16 @@ namespace UnrealGameSync
 		/// <summary>
 		/// Creates or returns cached <see cref="PerforceChangeDetails"/> objects describing the requested chagnes
 		/// </summary>
-		public static IAsyncEnumerable<PerforceChangeDetails> EnumerateChangeDetails(IPerforceConnection perforce, int? minChangeNumber, int? maxChangeNumber, IEnumerable<string> syncPaths, IEnumerable<string> codeRules, CancellationToken cancellationToken)
+		public static IAsyncEnumerable<PerforceChangeDetails> EnumerateChangeDetails(IPerforceConnection perforce, int? minChangeNumber, int? maxChangeNumber, IEnumerable<string> syncPaths, IEnumerable<string> codeRules, IEnumerable<string> uefnRules, CancellationToken cancellationToken)
 		{
 			IAsyncEnumerable<int> changeNumbers = EnumerateChanges(perforce, syncPaths, minChangeNumber, maxChangeNumber, null, cancellationToken).Select(x => x.Number);
-			return EnumerateChangeDetails(perforce, changeNumbers, codeRules, cancellationToken);
+			return EnumerateChangeDetails(perforce, changeNumbers, codeRules, uefnRules, cancellationToken);
 		}
 
 		/// <summary>
 		/// Creates or returns cached <see cref="PerforceChangeDetails"/> objects describing the requested chagnes
 		/// </summary>
-		public static async IAsyncEnumerable<PerforceChangeDetails> EnumerateChangeDetails(IPerforceConnection perforce, IAsyncEnumerable<int> changeNumbers, IEnumerable<string> codeRules, [EnumeratorCancellation] CancellationToken cancellationToken)
+		public static async IAsyncEnumerable<PerforceChangeDetails> EnumerateChangeDetails(IPerforceConnection perforce, IAsyncEnumerable<int> changeNumbers, IEnumerable<string> codeRules, IEnumerable<string> uefnRules, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			// Get a delegate that determines if a file is a code change or not
 			Func<string, bool>? isCodeFile = null;
@@ -260,6 +283,17 @@ namespace UnrealGameSync
 					filter.AddRule(codeRule);
 				}
 				isCodeFile = filter.Matches;
+			}
+
+			Func<string, bool>? isUefnFile = null;
+			if (uefnRules.Any())
+			{
+				FileFilter filter = new FileFilter();
+				foreach (string uefnRule in uefnRules)
+				{
+					filter.AddRule(uefnRule);
+				}
+				isUefnFile = filter.Matches;
 			}
 
 			// Get the hash of the configuration
@@ -295,7 +329,7 @@ namespace UnrealGameSync
 						DescribeRecord describeRecord = describeRecordLoop;
 						int queryChangeNumber = describeRecord.Number;
 
-						PerforceChangeDetails details = new PerforceChangeDetails(describeRecord, isCodeFile);
+						PerforceChangeDetails details = new PerforceChangeDetails(describeRecord, isCodeFile, isUefnFile);
 
 						// Content only changes must be flagged accurately, because code changes invalidate precompiled binaries. Increase the number of files fetched until we can classify it correctly.
 						int currentMaxFiles = InitialMaxFiles;

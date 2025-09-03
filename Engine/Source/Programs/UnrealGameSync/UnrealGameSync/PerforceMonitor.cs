@@ -86,6 +86,7 @@ namespace UnrealGameSync
 #pragma warning restore CA2213
 		private readonly ICloudStorage? _cloudStorage;
 		string[] prevCodeRules = Array.Empty<string>();
+		string[] prevUefnRules = Array.Empty<string>();
 
 		readonly FileReference CacheFile;
 
@@ -518,6 +519,13 @@ namespace UnrealGameSync
 				prevCodeRules = codeRules;
 			}
 
+			string[] uefnRules = Utility.GetUEFNFilter(LatestProjectConfigFile);
+			if (!Enumerable.SequenceEqual(uefnRules, prevUefnRules))
+			{
+				_changeDetails.Clear();
+				prevUefnRules = uefnRules;
+			}
+
 			// Find the changes we need to query
 			List<int> queryChangeNumbers = new List<int>();
 			lock (_lockObject)
@@ -536,7 +544,7 @@ namespace UnrealGameSync
 			using (CancellationTokenSource cancellationSource = new CancellationTokenSource())
 			{
 				Task notifyTask = Task.CompletedTask;
-				await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, queryChangeNumbers.ToAsyncEnumerable(), codeRules, cancellationToken))
+				await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, queryChangeNumbers.ToAsyncEnumerable(), codeRules, uefnRules, cancellationToken))
 				{
 					cancellationToken.ThrowIfCancellationRequested();
 

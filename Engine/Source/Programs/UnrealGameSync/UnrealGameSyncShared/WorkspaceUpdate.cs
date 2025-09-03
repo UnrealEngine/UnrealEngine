@@ -1112,10 +1112,10 @@ namespace UnrealGameSync
 								}
 
 								string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
-
+								string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
 								try
 								{
-									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, cancellationToken))
+									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
 									{
 										if (details.ContainsCode)
 										{
@@ -1128,7 +1128,7 @@ namespace UnrealGameSync
 								{
 									logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
 
-									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, cancellationToken))
+									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
 									{
 										if (details.ContainsCode)
 										{
