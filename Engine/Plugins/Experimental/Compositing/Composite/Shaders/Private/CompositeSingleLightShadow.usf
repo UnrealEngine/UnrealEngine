@@ -16,6 +16,7 @@ float4x4        ShadowMatrix;
 float4          ShadowBufferSize;
 float4          ShadowInvDeviceZToWorldZ;
 float4          ShadowStrengthBias;
+float3          LightWorldDirection;
 
 uint            bIsPerspectiveProjection;
 
@@ -42,10 +43,9 @@ float ShadowDeviceZToSceneDepth(float DeviceZ)
 }
 
 // Percentage-close filtering shadow mapping
-float ManualPCF(in float4 ShadowPosition)
+float ManualPCF(in float4 ShadowPosition, in float NoL)
 {
-    // TODO: Improve shadow bias logic with normal & resolution info
-    float SceneDepth = ShadowDeviceZToSceneDepth(ShadowPosition.z) - ShadowStrengthBias.y;
+	float SceneDepth = ShadowDeviceZToSceneDepth(ShadowPosition.z) - saturate(1 - NoL) * ShadowStrengthBias.y;
 
     FPCFSamplerSettings Settings;
     Settings.ShadowDepthTexture = ShadowDepthTexture;
@@ -79,9 +79,15 @@ void MainPS(
     }
     else
     {
-        float ShadowVisibility = ManualPCF(ShadowPosition);
-        OutColor.rgb = lerp(1.0, ShadowVisibility, ShadowStrengthBias.x);
-    }
+        float3 Ddx = ddx(WorldPosition);
+        float3 Ddy = ddy(WorldPosition);
+        float3 WorldNormal = normalize(cross(Ddx, Ddy));
+        const float NoL = saturate(abs(dot(WorldNormal, LightWorldDirection)));
+
+        float ShadowVisibility = ManualPCF(ShadowPosition, NoL);
+
+		OutColor.rgb = lerp(1.0, ShadowVisibility, ShadowStrengthBias.x);
+	}
 
     OutColor.a = 1.0;
 }

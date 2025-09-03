@@ -32,6 +32,7 @@ class FCompositeSingleLightShadowShader : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, ShadowBufferSize)
 		SHADER_PARAMETER(FVector4f, ShadowInvDeviceZToWorldZ)
 		SHADER_PARAMETER(FVector4f, ShadowStrengthBias)
+		SHADER_PARAMETER(FVector3f, LightWorldDirection)
 		SHADER_PARAMETER(uint32, bIsPerspectiveProjection)
 
 		RENDER_TARGET_BINDING_SLOTS()
@@ -127,7 +128,8 @@ namespace UE
 				Parameters->ShadowInvDeviceZToWorldZ	= ShadowInvDeviceZToWorldZ;
 				Parameters->ShadowMatrix				= ShadowMatrix;
 				Parameters->ShadowBufferSize			= FVector4f((float)ShadowMapSize.X, (float)ShadowMapSize.Y, 1.0f / (float)ShadowMapSize.X, 1.0f / (float)ShadowMapSize.Y);
-				Parameters->ShadowStrengthBias			= ShadowStrengthBias;
+				Parameters->ShadowStrengthBias		= ShadowStrengthBias;
+				Parameters->LightWorldDirection			= LightWorldDirection;
 				// We can use the current view since we the depth render matches the main view
 				Parameters->bIsPerspectiveProjection	= InView.IsPerspectiveProjection();
 				Parameters->RenderTargets[0]			= Output.GetRenderTargetBinding();
@@ -149,6 +151,7 @@ namespace UE
 			FMatrix44f ShadowMatrix;
 			FVector4f ShadowInvDeviceZToWorldZ;
 			FVector4f ShadowStrengthBias;
+			FVector3f LightWorldDirection;
 		};
 	}
 }
@@ -157,6 +160,17 @@ UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObject
 	: Super(ObjectInitializer)
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
+}
+
+void UCompositeLayerSingleLightShadow::SetEnabled(bool bInEnabled)
+{
+	Super::SetEnabled(bInEnabled);
+
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (IsValid(CompositeActor))
+	{
+		CompositeActor->ActivateSceneCaptures(this, IsEnabled());
+	}
 }
 
 void UCompositeLayerSingleLightShadow::BeginDestroy()
@@ -269,10 +283,15 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 		PassInputs[0].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + SceneDepthIndex });
 		PassInputs[1].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + ShadowMapIndex });
 
+		static const TConsoleVariableData<float>* CVarDepthBias = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.CSMDepthBias"));
+		float ShadowDepthBias = CVarDepthBias ? CVarDepthBias->GetValueOnGameThread() : 10.0f;
+		ShadowDepthBias *= ShadowBias;
+
 		ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
-		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, ShadowBias, 0.0f, 0.0f);
+		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, ShadowDepthBias, 0.0f, 0.0f);
 		GetShadowMatrices(*ShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
 	}
+	ShadowProxy->LightWorldDirection = FVector3f(Light->GetTransform().TransformVector(FVector(1, 0, 0)));
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
