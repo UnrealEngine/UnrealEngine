@@ -139,7 +139,8 @@ FName FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(EBodyTexture
 
 	const bool bSupportsVT = InTextureType == EBodyTextureType::Body_Basecolor ||
 							 InTextureType == EBodyTextureType::Body_Normal ||
-							 InTextureType == EBodyTextureType::Body_Cavity;
+							 InTextureType == EBodyTextureType::Body_Cavity ||
+							 InTextureType == EBodyTextureType::Chest_Cavity;
 
 	if (bSupportsVT && bInWithVTSupport)
 	{
