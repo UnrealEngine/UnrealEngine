@@ -91,6 +91,10 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 -(bool)UpdateVideoFrame:(void*)ptr;
 -(void)updateWebViewMetalTexture : (id<MTLTexture>)texture;
 -(void)leaveDeadWindow;
+-(bool)inKeyWindow;
+#if !PLATFORM_MAC
+-(CGFloat)getScreenScale;
+#endif
 #if !PLATFORM_TVOS
 -(void)webView:(WKWebView*)InWebView decidePolicyForNavigationAction : (WKNavigationAction*)InNavigationAction decisionHandler : (void(^)(WKNavigationActionPolicy))InDecisionHandler;
 -(void)webView:(WKWebView*)InWebView didCommitNavigation : (WKNavigation*)InNavigation;
@@ -122,7 +126,7 @@ private:
 	/**
 	 * Create the SWidget for this WebBrowserWindow
 	 */
-	TSharedRef<SWidget> CreateWidget();
+	TSharedRef<SViewport> CreateWidget();
 
 public:
 	/** Virtual Destructor. */
@@ -342,6 +346,9 @@ public:
 
 private:
 
+	TOptional<FSlateRenderTransform> GetWebBrowserRenderTransform() const;
+	void RedirectNSEvent();
+	
 	TSharedPtr<SAppleWebBrowserWidget> BrowserWidget;
 
 	/** Current title of this window. */

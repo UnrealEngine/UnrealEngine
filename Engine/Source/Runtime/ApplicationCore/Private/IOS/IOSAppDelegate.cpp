@@ -1604,7 +1604,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		self.CommandLineParseTimer = nil;
 	}
 	
-	//    Save openurl infomation before engine initialize.
+	//    Save openurl information before engine initialize.
 	//    When engine is done ready, running like previous. ( if OnOpenUrl is bound on game source. )
 	if (self.bEngineInit)
 	{
@@ -1832,10 +1832,13 @@ extern double GCStartTime;
 	 Save data if appropriate.
 	 See also applicationDidEnterBackground:.
 	 */
-	if (!UE::IsGCLocked())
-	{
-		FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
-	}
+	AsyncTask(ENamedThreads::Type::GameThread, []
+    {
+		if (!UE::IsGCLocked())
+		{
+			FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+		}
+	});
     
     // note that we are shutting down
     // TODO: fix the reason why we are hanging when asked to shutdown

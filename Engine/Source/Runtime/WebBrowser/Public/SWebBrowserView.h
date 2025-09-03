@@ -28,7 +28,7 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<IToolTip>, FOnCreateToolTip, const F
 DECLARE_DELEGATE_FourParams(FOnConsoleMessageDelegate, const FString& /*Message*/, const FString& /*Source*/, int32 /*Line*/, EWebBrowserConsoleLogSeverity /*Severity*/);
 DECLARE_DELEGATE(FOnFloatingCloseButtonPressedDelegate);
 
-#if WITH_CEF3
+#if WITH_CEF3 || PLATFORM_APPLE
 typedef SViewport SWebBrowserWidget;
 #else
 typedef SWidget SWebBrowserWidget;
