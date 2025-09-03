@@ -91,6 +91,15 @@ static bool IsTwoPassShaderType(EMobileAmbientOcclusionShaderType ShaderType)
 	return ShaderType != EMobileAmbientOcclusionShaderType::ComputeShader;
 }
 
+static FRHIBlendState* GetShadowMaskBlendState(FRDGTextureRef ScreenSpaceShadowMaskTexture)
+{
+	if (ScreenSpaceShadowMaskTexture->Desc.Format == PF_R8G8)
+	{
+		return TStaticBlendState<CW_GREEN>::GetRHI();
+	}
+	return TStaticBlendState<CW_ALPHA>::GetRHI();
+}
+
 static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionDepthBoundsTest(
 	TEXT("r.Mobile.AmbientOcclusionDepthBoundsTest"),
 	1,
@@ -974,7 +983,7 @@ static void AddMobileAmbientOcclusionPass(
 		MoveTemp(EventName),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, OutputViewport, InputViewport, VertexShader, PixelShader, PassParameters, bHalfResolution, bDepthBoundsTestEnabled, DepthFar](FRHICommandListImmediate& RHICmdList)
+		[&View, Output, OutputViewport, InputViewport, VertexShader, PixelShader, PassParameters, bHalfResolution, bDepthBoundsTestEnabled, DepthFar](FRHICommandListImmediate& RHICmdList)
 		{
 			const FIntRect InputRect = InputViewport.Rect;
 			const FIntPoint InputSize = InputViewport.Extent;
@@ -992,8 +1001,8 @@ static void AddMobileAmbientOcclusionPass(
 			}
 			else
 			{
-				// Writing to a ScreenSpaceShadowMask alpha channel
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_ALPHA>::GetRHI();
+				// Writing to a ScreenSpaceShadowMask
+				GraphicsPSOInit.BlendState = GetShadowMaskBlendState(Output.Texture);
 			}
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
@@ -1066,17 +1075,17 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 			RDG_EVENT_NAME("DepthBounds ClearQuad(%s)", Output.Texture->Name),
 			ClearParameters,
 			ERDGPassFlags::Raster,
-			[OutputViewport, DepthFar](FRHICommandListImmediate& RHICmdList)
+			[Output, OutputViewport, DepthFar](FRHICommandListImmediate& RHICmdList)
 			{
 				RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
 				// We must clear all pixels that won't be touched by AO shader.
 				FClearQuadCallbacks Callbacks;
-				Callbacks.PSOModifier = [](FGraphicsPipelineStateInitializer& PSOInitializer)
+				Callbacks.PSOModifier = [Output](FGraphicsPipelineStateInitializer& PSOInitializer)
 				{
 					PSOInitializer.bDepthBounds = true;
-					// Writing to a ScreenSpaceShadowMask alpha channel
-					PSOInitializer.BlendState = TStaticBlendState<CW_ALPHA>::GetRHI();
+					// Writing to a ScreenSpaceShadowMask
+					PSOInitializer.BlendState = GetShadowMaskBlendState(Output.Texture);
 				};
 				Callbacks.PreClear = [DepthFar](FRHICommandList& InRHICmdList)
 				{
@@ -1120,7 +1129,7 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 		RDG_EVENT_NAME("UpsamplePS Quality %d", UpsampleQuality),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, &View, OutputViewport, VertexShader, PixelShader, bDepthBoundsTestEnabled, DepthFar](FRHICommandList& RHICmdList)
+		[PassParameters, &View, Output, OutputViewport, VertexShader, PixelShader, bDepthBoundsTestEnabled, DepthFar](FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
@@ -1128,8 +1137,8 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 			FPixelShaderUtils::InitFullscreenPipelineState(RHICmdList, View.ShaderMap, PixelShader, GraphicsPSOInit);
 			GraphicsPSOInit.bDepthBounds = bDepthBoundsTestEnabled;
 
-			// Writing to a ScreenSpaceShadowMask alpha channel
-			GraphicsPSOInit.BlendState = TStaticBlendState<CW_ALPHA>::GetRHI();
+			// Writing to a ScreenSpaceShadowMask
+			GraphicsPSOInit.BlendState = GetShadowMaskBlendState(Output.Texture);
 
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
