@@ -27,6 +27,7 @@ RWTexture3D<float3> RWVolumeResolvedLighting;
 
 float VolumeMaxShadingWeight;
 uint DebugLightId;
+uint ShadingPassIndex;
 
 void LoadPackedLightSamples(inout uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], int3 DownsampledVolumeCoord)
 {
@@ -281,6 +282,24 @@ void VolumeShadeLightSamplesCS(
 			Print(DebugContext, LightScattering, FontValue);
 			AddTextBackground(DebugContext, FontBackground);
 		}
+
+		#if REFERENCE_MODE
+		//This is not the first shading pass, hence we try to accumulate from previous one
+		if (ShadingPassIndex > 0)
+		{
+			float BlendFactor = 1.0f / float(ShadingPassIndex + 1.0f); //True as all pass have the same number of samples
+
+			#if TRANSLUCENCY_LIGHTING_VOLUME
+				const float4 PrevLightingAmbient = RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord];
+				const float4 PrevLightingDirectional = RWTranslucencyVolumeResolvedLightingDirectional[OutputVolumeCoord];
+				LightAmbient = PrevLightingAmbient * (1.0f - BlendFactor) + LightAmbient * BlendFactor;
+				LightDirectional = PrevLightingDirectional * (1.0f - BlendFactor) + LightDirectional * BlendFactor;
+			#else
+				const float3 PrevLightScattering = RWVolumeResolvedLighting[OutputVolumeCoord] / View.PreExposure;
+				LightScattering = PrevLightScattering * (1.0f - BlendFactor) + LightScattering * BlendFactor;
+			#endif
+		}
+		#endif
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
 		RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord] = LightAmbient;

@@ -441,10 +441,16 @@ void GenerateLightSamplesCS(
 					#endif
 				}
 
-				const float RandomScalar0 = BlueNoiseScalar(DownsampledScreenCoord, MegaLightsStateFrameIndex);
-				const float RandomScalar1 = BlueNoiseScalar(DownsampledScreenCoord + BlueNoise.Dimensions.xy / 2, MegaLightsStateFrameIndex);
-				FLightSampler LightSampler = InitLightSampler(RandomScalar0);
-				FLightSampler HiddenLightSampler = InitLightSampler(RandomScalar1);
+				#if REFERENCE_MODE
+					FLightSampler LightSampler;
+					FLightSampler HiddenLightSampler;
+					InitLightSamplerFromSequence(LightSampler, HiddenLightSampler, DownsampledScreenCoord, MegaLightsStateFrameIndex);
+				#else
+					const float RandomScalar0 = BlueNoiseScalar(DownsampledScreenCoord, MegaLightsStateFrameIndex);
+					const float RandomScalar1 = BlueNoiseScalar(DownsampledScreenCoord + BlueNoise.Dimensions.xy / 2, MegaLightsStateFrameIndex);
+					FLightSampler LightSampler = InitLightSamplerStratified(RandomScalar0);
+					FLightSampler HiddenLightSampler = InitLightSamplerStratified(RandomScalar1);
+				#endif
 
 				const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 				const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);
@@ -536,7 +542,15 @@ void GenerateLightSamplesCS(
 					const bool bAreaLight = LightData.SourceRadius > 0.001f || LightData.SourceLength > 0.01f;
 					if (bAreaLight)
 					{
-						LightSampleRay.UV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
+						#if REFERENCE_MODE
+							FRandomSequence RandSequence = RandomSequenceCreate(uint3(SampleCoord, MegaLightsStateFrameIndex), LightSampleIndex, NUM_SAMPLES_1D);
+							// The Get1D() are to skip the first two samples used in the lights selection above, ensuring area light uv sampling is uncorrelated to it.
+							RandSequence.Get1D();
+							RandSequence.Get1D();
+							LightSampleRay.UV = RandSequence.Get2D();
+						#else
+							LightSampleRay.UV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
+						#endif
 					}
 
 					// Disable screen tracing on hair material as it is very noisy and can cause light leak when light and view are opposed.

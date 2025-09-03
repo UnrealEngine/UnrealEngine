@@ -83,6 +83,7 @@ uint ShadingSampleIndex;
 float MaxShadingWeight;
 uint MaxUniqueLightsForScalarization;
 uint UseShadingConfidence;
+uint ShadingPassIndex;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
 uint DebugLightId;
@@ -475,27 +476,66 @@ void ShadeLightSamplesCS(
 			// Normalize weight by a number of samples taken
 			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D);
 
-			if (DebugContext.bIsActive)
-			{
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("Diffuse             : ")); 
-				Print(DebugContext, DiffuseLighting, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("Specular            : ")); 
-				Print(DebugContext, SpecularLighting, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("WeightRatioSum      : ")); 
-				Print(DebugContext, WeightRatioSum, FontValue);
-				AddTextBackground(DebugContext, FontBackground);
-			}
-
 			#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 			if (ShadingSampleIndex == 0)
 			#endif
 			{
+				#if REFERENCE_MODE
+				//This is not the first shading pass, hence we try to accumulate from previous one
+				if (ShadingPassIndex > 0)
+				{
+					float3 PrevDiffuseLighting = RWResolvedDiffuseLighting[ScreenCoord];
+					float3 PrevSpecularLighting = RWResolvedSpecularLighting[ScreenCoord];
+					float PrevWeightRatioSum = RWShadingConfidence[ScreenCoord];
+					const bool PrevLightingValid = all(PrevDiffuseLighting != INVALID_LIGHTING) && all(PrevSpecularLighting != INVALID_LIGHTING);
+					const bool LightingValid = all(DiffuseLighting != INVALID_LIGHTING) && all(SpecularLighting != INVALID_LIGHTING);
+
+					float BlendFactor = 1.0f / float(ShadingPassIndex + 1.0f); //True as all passes have the same number of samples
+					BlendFactor = PrevLightingValid ? BlendFactor : 1.0f;
+					BlendFactor = LightingValid ? BlendFactor : 0.0f;
+
+					DiffuseLighting = PrevDiffuseLighting * (1.0f - BlendFactor) + DiffuseLighting * BlendFactor;
+					SpecularLighting = PrevSpecularLighting * (1.0f - BlendFactor) + SpecularLighting * BlendFactor;
+					WeightRatioSum = PrevWeightRatioSum * (1.0f - BlendFactor) + WeightRatioSum * BlendFactor;
+
+					if (DebugContext.bIsActive)
+					{
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("DiffusePrev         : "));
+						Print(DebugContext, PrevDiffuseLighting, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("DiffuseAcc          : "));
+						Print(DebugContext, DiffuseLighting, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("SpecularPrev        : "));
+						Print(DebugContext, PrevSpecularLighting, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("SpecularAcc         : "));
+						Print(DebugContext, SpecularLighting, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("Blend: "));
+						Print(DebugContext, BlendFactor, FontValue);
+					}
+				}
+				#endif
+
 				RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
 				RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
 				RWShadingConfidence[ScreenCoord] = UseShadingConfidence != 0 ? WeightRatioSum : 0.0f;
+			}
+
+			if (DebugContext.bIsActive)
+			{
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Diffuse             : "));
+				Print(DebugContext, DiffuseLighting, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Specular            : "));
+				Print(DebugContext, SpecularLighting, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("WeightRatioSum      : "));
+				Print(DebugContext, WeightRatioSum, FontValue);
+				AddTextBackground(DebugContext, FontBackground);
 			}
 
 			#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
