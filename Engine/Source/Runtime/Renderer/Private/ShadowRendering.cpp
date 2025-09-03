@@ -2461,7 +2461,10 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 		}
 		RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ScreenShadowMaskTexture, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
 
-		if (LightSceneProxy->GetLightType() == LightType_Directional && LightSceneInfo->GetDynamicShadowMapChannel() != -1)
+		if (LightSceneProxy->GetLightType() == LightType_Directional && 
+			LightSceneInfo->GetDynamicShadowMapChannel() != -1 &&
+			// For deferred multi-pass contact shadows are done inline
+			!(bRequiresMultiPass && bDeferredShading))
 		{
 			// Dynamic shadows are projected into channels of the light attenuation texture based on their assigned DynamicShadowMapChannel
 			// Only render screen space shadows if light is assigned to a valid DynamicShadowMapChannel

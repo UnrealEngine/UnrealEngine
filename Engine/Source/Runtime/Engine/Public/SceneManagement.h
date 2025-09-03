@@ -1180,6 +1180,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileMovableLocalLightShadowParameters,ENGINE_AP
 	SHADER_PARAMETER(FVector4f, LocalLightShadowBufferSize)
 	SHADER_PARAMETER_TEXTURE(Texture2D, LocalLightShadowTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, LocalLightShadowSampler)
+	SHADER_PARAMETER(uint32, ShadowedBits)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /**

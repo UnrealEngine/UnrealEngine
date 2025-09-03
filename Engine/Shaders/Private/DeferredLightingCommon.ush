@@ -73,6 +73,11 @@ float ShadowRayCast(
 	bOutHitCastContactShadow = false;
 	if (HitDistance > 0.0)
 	{
+#if SHADING_PATH_MOBILE
+		const uint2 HitPixelCoord = uint2(HitUV * View.BufferSizeAndInvSize.xy);
+		FGBufferData SampleGBuffer = MobileFetchAndDecodeGBuffer(HitUV, HitPixelCoord);
+		bOutHitCastContactShadow = CastContactShadow(SampleGBuffer);
+#else
 #if SUBSTRATE_GBUFFER_FORMAT==1
 #if SUBSTRATE_RAYCAST_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 		uint2 PixelPos = View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy * HitUV;
@@ -85,6 +90,7 @@ float ShadowRayCast(
 #else
 		FGBufferData SampleGBuffer = GetGBufferData(HitUV);
 		bOutHitCastContactShadow = CastContactShadow(SampleGBuffer);
+#endif
 #endif
 	}
 

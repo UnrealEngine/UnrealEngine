@@ -465,6 +465,8 @@ void SetupMobileDirectionalLightUniformParameters(
 				}
 			}
 		}
+
+		Params.ShadowedBits = GetShadowedBits(SceneView, *Light);
 	}
 }
 

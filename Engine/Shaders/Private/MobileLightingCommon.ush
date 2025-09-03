@@ -2,7 +2,9 @@
 
 #pragma once
 
+#ifndef SUPPORT_CONTACT_SHADOWS
 #define SUPPORT_CONTACT_SHADOWS 0
+#endif
 
 #include "ShadingModels.ush"
 #include "ReflectionEnvironmentShared.ush"
@@ -53,6 +55,10 @@
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #define REFLECTION_COMPOSITE_HAS_BOX_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
+// In-line Contact Shadows only in mobile deferred multi-pass
+#if SUPPORT_CONTACT_SHADOWS
+float3 ContactShadows;
+#endif
 
 half GetSurfaceShadow(FGBufferData GBuffer, FShadowTerms ShadowTerms)
 {
@@ -301,14 +307,23 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 	LightData.bRadialLight = false;
 	LightData.SpecularScale = MobileDirectionalLight.DirectionalLightDistanceFadeMADAndSpecularScale.z;
 	LightData.DiffuseScale = MobileDirectionalLight.DirectionalLightDistanceFadeMADAndSpecularScale.w;
-	LightData.ShadowedBits = 1;
+
+// In-line Contact Shadows only in mobile deferred multi-pass
+#if SUPPORT_CONTACT_SHADOWS
+	LightData.ContactShadowLength = abs(ContactShadows.x);
+	LightData.ContactShadowLengthInWS = ContactShadows.x < 0.0f;
+	LightData.ContactShadowCastingIntensity = ContactShadows.y;
+	LightData.ContactShadowNonCastingIntensity = ContactShadows.z;
+#endif
+
+	LightData.ShadowedBits = MobileDirectionalLight.ShadowedBits;
 	LightData.HairTransmittance = InitHairTransmittanceData();
 	LightData.ShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask);
 
 	return LightData;
 }
 
-void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, float4 ScreenPosition, in half4 DynamicShadowFactors, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting)
+void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, float4 ScreenPosition, in half4 DynamicShadowFactors, in float Dither, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting)
 {
 	half DynamicShadowing = 1.0f;
 	FDeferredLightData LightData = GetDirectionalLightData(ScreenPosition, DynamicShadowing);
@@ -329,7 +344,7 @@ void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldP
 #if TRANSLUCENCY_SH_LIGHTING
 	FLightAccumulator NewLighting = GetTranslucencySHLighting(GBuffer, LightData, TranslatedWorldPosition);
 #else
-	FLightAccumulator NewLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, 0, uint2(0, 0), OutDirectionalLightShadow);
+	FLightAccumulator NewLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, Dither, uint2(0, 0), OutDirectionalLightShadow);
 #endif
 	DirectLighting = LightAccumulator_Add(DirectLighting, NewLighting);
 }

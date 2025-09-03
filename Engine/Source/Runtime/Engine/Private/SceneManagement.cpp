@@ -1149,6 +1149,7 @@ FMobileDirectionalLightShaderParameters::FMobileDirectionalLightShaderParameters
 		DirectionalLightScreenToShadow[i].SetIdentity();
 		DirectionalLightShadowDistances[i] = FLT_MAX; // Unused cascades should compare > all scene depths
 	}
+	ShadowedBits = 0;
 }
 
 FViewUniformShaderParameters::FViewUniformShaderParameters()
