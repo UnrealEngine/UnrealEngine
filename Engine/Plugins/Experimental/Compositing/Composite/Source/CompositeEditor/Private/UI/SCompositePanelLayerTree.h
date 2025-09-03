@@ -99,8 +99,8 @@ private:
 	/** Gets the global active checkbox state. */
 	ECheckBoxState GetGlobalActiveCheckState() const;
 
-	/** Sets the Enabled flag for all currently filtered items in the tree view */
-	void OnGlobalEnabledCheckActiveChanged(ECheckBoxState CheckBoxState);
+	/** Sets the Active flag for all currently filtered items in the tree view */
+	void OnGlobalActiveCheckStateChanged(ECheckBoxState CheckBoxState);
 
 	/** Gets the check state for the global enabled checkbox */
 	ECheckBoxState GetGlobalEnabledCheckState() const;
