@@ -192,6 +192,7 @@ struct FValueOperand
 	{
 		uint32 Index;
 		FRegisterIndex Register;
+		FConstantIndex Constant;
 	};
 
 	static_assert(sizeof(Index) == sizeof(Register));
