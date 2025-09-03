@@ -53,6 +53,10 @@
 		{
 			"Name": "Fab",
 			"Enabled": true
+		},
+		{
+			"Name": "DynamicWind",
+			"Enabled": true
 		}
 	]
 }

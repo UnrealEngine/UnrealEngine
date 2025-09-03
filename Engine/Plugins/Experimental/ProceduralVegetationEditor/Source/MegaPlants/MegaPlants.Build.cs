@@ -32,9 +32,19 @@ namespace UnrealBuildTool.Rules
 					"SkeletalMeshDescription",
 					"StaticMeshDescription",
 					"ModelingComponents",
-					"PCG" // ... add private dependencies that you statically link with here ...	
+					"PCG",
+					"DynamicWind"// ... add private dependencies that you statically link with here ...	
 				}
 			);
+			
+			if (Target.Type == TargetRules.TargetType.Editor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"DynamicWindEditor"
+					});
+			}
 		}
 	}
 }
