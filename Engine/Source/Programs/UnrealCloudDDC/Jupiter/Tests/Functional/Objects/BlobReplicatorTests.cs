@@ -8,7 +8,6 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
-using Amazon.S3;
 using Cassandra;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
