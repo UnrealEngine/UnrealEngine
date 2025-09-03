@@ -262,6 +262,14 @@ FText FNavigationToolBinding::GetId() const
 
 EItemContainsPlayhead FNavigationToolBinding::ContainsPlayhead() const
 {
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : GetChildren())
+	{
+		if (const TViewModelPtr<IPlayheadExtension> PlayheadExtension = WeakItem.ImplicitPin())
+		{
+			return PlayheadExtension->ContainsPlayhead();
+		}
+	}
+
 	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
 	if (!Sequencer.IsValid())
 	{
@@ -269,13 +277,15 @@ EItemContainsPlayhead FNavigationToolBinding::ContainsPlayhead() const
 	}
 
 	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+	const FFrameNumber PlayheadFrame = PlayheadTime.ConvertTo(Sequencer->GetFocusedTickResolution()).FloorToFrame();
 
 	for (const UMovieSceneTrack* const Track : Binding.GetTracks())
 	{
 		const TArray<UMovieSceneSection*> Sections = Track->GetAllSections();
 		for (const UMovieSceneSection* const Section : Sections)
 		{
-			if (Section->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber))
+			const TRange<FFrameNumber> Range = Section->ComputeEffectiveRange();
+			if (Range.Contains(PlayheadFrame))
 			{
 				return EItemContainsPlayhead::ContainsPlayhead;
 			}
