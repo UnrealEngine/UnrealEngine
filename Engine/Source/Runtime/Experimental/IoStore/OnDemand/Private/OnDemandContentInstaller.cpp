@@ -951,12 +951,6 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
-		//TODO: Don't flush after every install request
-		FResult FlushResult = IoStore.InstallCache->Flush();
-		if (FlushResult.HasError() && !Request.Result.HasError())
-		{
-			Request.Result = MoveTemp(FlushResult);
-		}
 		CompleteInstallRequest(Request);
 	}
 	else 
@@ -1183,7 +1177,7 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 	FOnDemandPurgeResult PurgeResult;
 	PurgeResult.DurationInSeconds	= DurationInSeconds;
 	PurgeResult.Error				= Request.ConsumeError();
-
+	
 	const bool bCallbackOnGameThread	= EnumHasAnyFlags(Request.AsPurge().Args.Options, EOnDemandPurgeOptions::CallbackOnGameThread);
 	FOnDemandPurgeCompleted OnCompleted = MoveTemp(Request.AsPurge().OnCompleted);
 	{
