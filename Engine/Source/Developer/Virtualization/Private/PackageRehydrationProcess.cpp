@@ -293,9 +293,6 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 		}
 	}
 
-	int64 OriginalSizeTotal = 0;
-	int64 HydratedSizeTotal = 0;
-
 	for (const TPair<FString, FString>& Pair : PackagesToReplace)
 	{
 		const FString& OriginalFilePath = Pair.Key;
@@ -310,8 +307,8 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 			{
 				OutResult.RehydratedPackages.Add(OriginalFilePath);
 
-				OriginalSizeTotal += OriginalSize;
-				HydratedSizeTotal += HydratedSize;
+				OutResult.PreOperationSize += OriginalSize;
+				OutResult.PostOperationSize += HydratedSize;
 
 				// Could consider path name here to match the virtualization process.
 				UE_LOG(LogVirtualization, Verbose, TEXT("Hydrating %s: %s -> %s"),
@@ -339,12 +336,12 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 		}
 	}
 
-	if (OriginalSizeTotal != HydratedSizeTotal)
+	if (OutResult.PreOperationSize != OutResult.PostOperationSize)
 	{
 		UE_LOG(LogVirtualization, Display, TEXT("Total hydration increase %s (%s -> %s)"),
-			*FText::AsMemory(HydratedSizeTotal - OriginalSizeTotal).ToString(),
-			*FText::AsMemory(OriginalSizeTotal).ToString(),
-			*FText::AsMemory(HydratedSizeTotal).ToString());
+			*FText::AsMemory(OutResult.PostOperationSize - OutResult.PreOperationSize).ToString(),
+			*FText::AsMemory(OutResult.PreOperationSize).ToString(),
+			*FText::AsMemory(OutResult.PostOperationSize).ToString());
 	}
 
 	UE_LOG(LogVirtualization, Display, TEXT("Hydrated %d package(s)"), OutResult.RehydratedPackages.Num());
