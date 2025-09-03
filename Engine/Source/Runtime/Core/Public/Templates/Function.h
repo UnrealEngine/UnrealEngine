@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM.h"
 #include "Concepts/NotCVRefTo.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -69,7 +70,7 @@ namespace UE::Core::Private::Function
 	};
 
 	template <typename T, bool bUnique, bool bOnHeap>
-	struct TFunction_OwnedObject : public IFunction_OwnedObject
+	struct AUTORTFM_INFER TFunction_OwnedObject : public IFunction_OwnedObject
 	{
 		template <typename ArgType>
 		explicit TFunction_OwnedObject(ArgType&& Arg)
@@ -123,7 +124,7 @@ namespace UE::Core::Private::Function
 		}
 	}
 
-	struct FFunctionStorage
+	struct AUTORTFM_INFER FFunctionStorage
 	{
 		constexpr static bool bCanBeNull = true;
 
@@ -199,7 +200,7 @@ namespace UE::Core::Private::Function
 	};
 
 	template <bool bUnique>
-	struct TFunctionStorage : FFunctionStorage
+	struct AUTORTFM_INFER TFunctionStorage : FFunctionStorage
 	{
 		TFunctionStorage() = default;
 
@@ -282,7 +283,7 @@ namespace UE::Core::Private::Function
 	 * A class which is used to instantiate the code needed to call a bound function.
 	 */
 	template <typename Functor, typename Ret, typename... ParamTypes>
-	struct TFunctionRefCaller
+	struct AUTORTFM_INFER TFunctionRefCaller
 	{
 		static Ret Call(void* Obj, ParamTypes&... Params)
 		{
@@ -311,7 +312,7 @@ namespace UE::Core::Private::Function
 	struct TFunctionRefBase;
 
 	template <typename StorageType, typename Ret, typename... ParamTypes>
-	struct TFunctionRefBase<StorageType, Ret (ParamTypes...)>
+	struct AUTORTFM_INFER TFunctionRefBase<StorageType, Ret (ParamTypes...)>
 	{
 		template <typename OtherStorageType, typename OtherFuncType>
 		friend struct TFunctionRefBase;
@@ -552,7 +553,7 @@ namespace UE::Core::Private::Function
  * }
  */
 template <typename Ret, typename... ParamTypes>
-class TFunctionRef<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::FFunctionRefStoragePolicy, Ret(ParamTypes...)>
+class AUTORTFM_INFER TFunctionRef<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::FFunctionRefStoragePolicy, Ret(ParamTypes...)>
 {
 	using Super = UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::FFunctionRefStoragePolicy, Ret(ParamTypes...)>;
 
@@ -635,7 +636,7 @@ public:
  * }
  */
 template <typename Ret, typename... ParamTypes>
-class TFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<false>, Ret(ParamTypes...)>
+class AUTORTFM_INFER TFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<false>, Ret(ParamTypes...)>
 {
 	using Super = UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<false>, Ret(ParamTypes...)>;
 
@@ -750,7 +751,7 @@ public:
  * Foo(MoveTemp(MovableFunc)); // ok
  */
 template <typename Ret, typename... ParamTypes>
-class TUniqueFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<true>, Ret(ParamTypes...)>
+class AUTORTFM_INFER TUniqueFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<true>, Ret(ParamTypes...)>
 {
 	using Super = UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<true>, Ret(ParamTypes...)>;
 
