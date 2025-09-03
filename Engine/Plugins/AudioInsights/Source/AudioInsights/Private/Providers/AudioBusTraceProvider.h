@@ -41,6 +41,8 @@ namespace UE::Audio::Insights
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
 #if WITH_EDITOR
+		virtual void OnTimeControlMethodReset() override;
+
 		void HandleOnAudioBusAssetAdded(const TSharedPtr<FAudioBusDashboardEntry>& InAudioBusDashboardEntry);
 		void HandleOnAudioBusAssetRemoved(const uint32 InAudioBusId);
 		void HandleOnAudioBusAssetListUpdated(const TArray<TSharedPtr<FAudioBusDashboardEntry>>& InAudioBusAssetEntries);

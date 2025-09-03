@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Cache/IAudioCachedMessage.h"
 #include "Providers/AudioMeterProvider.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
@@ -13,6 +14,14 @@
 
 namespace UE::Audio::Insights
 {
+	namespace AudioBusMessageNames
+	{
+		extern const FName Start;
+		extern const FName HasActivity;
+		extern const FName EnvelopeValues;
+		extern const FName Stop;
+	};
+
 	enum class EAudioBusType : uint8
 	{
 		AssetBased,
@@ -20,38 +29,24 @@ namespace UE::Audio::Insights
 		None
 	};
 
-	struct FAudioBusMessageBase
+	struct FAudioBusMessageBase : public IAudioCachedMessage
 	{
 		FAudioBusMessageBase() = default;
+		FAudioBusMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		FAudioBusMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-			DeviceId  = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
-			AudioBusId  = EventData.GetValue<uint32>("AudioBusId");
-			Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-		}
+		virtual uint32 GetID() const override { return AudioBusId; }
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 AudioBusId = INDEX_NONE;
-		double Timestamp = 0.0;
 	};
 
 	struct FAudioBusStartMessage : public FAudioBusMessageBase
 	{
 		FAudioBusStartMessage() = default;
+		FAudioBusStartMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		FAudioBusStartMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FAudioBusMessageBase(InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-			EventData.GetString("Name", Name);
-			NumChannels = EventData.GetValue<int32>("NumChannels");
-
-			AudioBusType = FSoftObjectPath(Name).IsAsset() ? EAudioBusType::AssetBased : EAudioBusType::CodeGenerated;
-		}
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Start; }
 
 		FString Name;
 		int32 NumChannels = 0;
@@ -61,14 +56,10 @@ namespace UE::Audio::Insights
 	struct FAudioBusHasActivityMessage : public FAudioBusMessageBase
 	{
 		FAudioBusHasActivityMessage() = default;
+		FAudioBusHasActivityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		FAudioBusHasActivityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FAudioBusMessageBase(InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-			bHasActivity = EventData.GetValue<bool>("HasActivity");
-		}
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return AudioBusMessageNames::HasActivity; }
 
 		bool bHasActivity = false;
 	};
@@ -76,24 +67,22 @@ namespace UE::Audio::Insights
 	struct FAudioBusEnvelopeValuesMessage : public FAudioBusMessageBase
 	{
 		FAudioBusEnvelopeValuesMessage() = default;
+		FAudioBusEnvelopeValuesMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		FAudioBusEnvelopeValuesMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FAudioBusMessageBase(InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-			const TArrayView<const float> EnvelopeValuesView = EventData.GetArrayView<float>("EnvelopeValues");
-
-			for (const auto& EnvelopeValue : EnvelopeValuesView)
-			{
-				EnvelopeValues.Emplace(EnvelopeValue);
-			}
-		}
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return AudioBusMessageNames::EnvelopeValues; }
 
 		TArray<float> EnvelopeValues;
 	};
 
-	using FAudioBusStopMessage = FAudioBusMessageBase;
+	struct FAudioBusStopMessage : public FAudioBusMessageBase
+	{
+		FAudioBusStopMessage() = default;
+		FAudioBusStopMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Stop; }
+	};
 
 	class FAudioBusMessages
 	{
@@ -111,6 +100,7 @@ namespace UE::Audio::Insights
 		FAudioBusSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 			: StartCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
+			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
 		{
 
@@ -118,6 +108,7 @@ namespace UE::Audio::Insights
 
 		TraceServices::TPagedArray<FAudioBusStartMessage> StartCachedMessages;
 		TraceServices::TPagedArray<FAudioBusHasActivityMessage> HasActivityCachedMessages;
+		TraceServices::TPagedArray<FAudioBusEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
 		TraceServices::TPagedArray<FAudioBusStopMessage> StopCachedMessages;
 	};
 #endif // !WITH_EDITOR
