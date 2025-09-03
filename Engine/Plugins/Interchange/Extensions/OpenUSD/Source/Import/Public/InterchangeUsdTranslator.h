@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Animation/InterchangeAnimationPayloadInterface.h"
+#include "Audio/InterchangeAudioPayloadInterface.h"
 #include "Groom/InterchangeGroomPayloadInterface.h"
 #include "InterchangeTranslatorBase.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
@@ -95,6 +96,7 @@ class UInterchangeUSDTranslator
 	, public IInterchangeAnimationPayloadInterface
 	, public IInterchangeVolumePayloadInterface
 	, public IInterchangeGroomPayloadInterface
+	, public IInterchangeAudioPayloadInterface
 {
 	GENERATED_BODY()
 
