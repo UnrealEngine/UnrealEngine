@@ -65,9 +65,11 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	
 	UE_API FPoseSearchColumn();
 
+private:
 	UPROPERTY(VisibleAnywhere, Category = "Data")
 	TObjectPtr<UPoseSearchDatabase> InternalDatabase;
-	
+
+public:
 	// @todo: expose it as pinnable parameter
 	// Prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past. This is across all animation segments that have been selected within this time range.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault, ClampMin = "0"))
@@ -109,6 +111,10 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	// Float output for the cost of the selected pose
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputCost;
+
+	UE_API const UObject* GetDatabaseAsset(int32 RowIndex) const;
+	UE_API const UPoseSearchSchema* GetDatabaseSchema() const;
+	UE_API void SetDatabaseSchema(const UPoseSearchSchema* Schema);
 
 private:
 	virtual bool HasFilters() const override;
@@ -152,6 +158,7 @@ private:
 #if WITH_EDITOR
 	UObject* GetReferencedObject(int32 RowIndex) const;
 #endif // WITH_EDITOR
+	
 	void CheckConsistency() const;
 };
 
