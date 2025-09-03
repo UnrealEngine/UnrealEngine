@@ -147,14 +147,14 @@ protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Registration")
 	EMappingContextRegistrationTrackingMode RegistrationTrackingMode = EMappingContextRegistrationTrackingMode::Untracked;
 
+public:
+	
 	/**
 	 * Executes the given lambda on every default and override key mapping specified on this mapping context.
 	 * 
 	 * @param Func Lambda function to execute on a given key mapping
 	 */
 	UE_API void ForEachKeyMapping(TFunctionRef<void(const FEnhancedActionKeyMapping&)>&& Func) const;
-
-public:
 
 	/**
 	* @return True if this mapping context should be filtered based on the current input mode.
