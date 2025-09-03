@@ -67,6 +67,9 @@ struct FActorReplicationParams
 
 	/** Only used when ExplicitFilter is the type used. The dynamic filter to assign to this actor. */
 	FName ExplicitDynamicFilterName;
+
+	/** Optional  factory name if the actor is not using the default NetActorFactory */
+	FName NetFactoryName;
 };
 
 struct FStopReplicatingActorParams
