@@ -3,6 +3,7 @@
 package com.epicgames.unreal;
 
 import android.app.Activity;
+import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.NotificationChannel;
@@ -15,6 +16,7 @@ import android.util.Log;
 import java.util.Set;
 
 import com.epicgames.unreal.RemoteFileManagerService;
+import com.epicgames.unreal.IAndroidFileServerSetup;
 
 
 public class RemoteFileManagerActivity extends Activity {
@@ -37,16 +39,18 @@ public class RemoteFileManagerActivity extends Activity {
 
 			Log.d(TAG, "RemoteFileManagerActivity cmd: " + cmd + ", package = " + getPackageName());
 
-			if ("init".equals(cmd))
+			IAndroidFileServerSetup AppAFSInterface = (IAndroidFileServerSetup)getApplication();
+
+			if ("init".equals(cmd) && AppAFSInterface != null)
 			{
-				GameApplication.AndroidFileServer_Init(getFilesDir().getAbsolutePath() + "/afs.cache");
+				AppAFSInterface.AndroidFileServer_Init(getFilesDir().getAbsolutePath() + "/afs.cache");
 			}
 			else if ("stop".equals(cmd))
 			{
 				stopAllThreads();
 				stopService(new Intent(this, RemoteFileManagerService.class));
 			}
-			else if ("start".equals(cmd) && GameApplication.AndroidFileServer_Verify(token)) {
+			else if ("start".equals(cmd) && AppAFSInterface != null && AppAFSInterface.AndroidFileServer_Verify(token)) {
 
 				// make a service intent with same extras
 				Intent serviceIntent = new Intent(this, RemoteFileManagerService.class);
