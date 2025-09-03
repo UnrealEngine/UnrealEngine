@@ -364,9 +364,9 @@ tasks.whenTaskAdded { task ->
 		</if>
 	</settingsGradleAdditions>
 
-	<gameApplicationInterfaceAdditions>
+	<gameApplicationImplementsAdditions>
 		<insert>, IAndroidFileServerSetup </insert>
-	</gameApplicationInterfaceAdditions>
+	</gameApplicationImplementsAdditions>
 
 	<gameApplicationImportAdditions>
 		<if condition="bEmbedAFS">
