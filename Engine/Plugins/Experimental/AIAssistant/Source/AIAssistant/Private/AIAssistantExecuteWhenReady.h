@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#pragma once
+
+
+#include "Templates/Function.h"
+#include "Containers/Array.h"
+
+
+//
+// UE::AIAssistant::FExecuteWhenReady
+//
+// This class provides general inheritable functionality to defer the execution of callables until a class declares that it's ready to do so. This
+// avoids someone having to check state in something like a Tick() function, before executing certain functionality that depends on a particular
+// condition. 
+//
+// A class that inherits from this class -
+//		- can have callables added to it via ExecuteWhenReady() , which will be executed, in order, once the class says its ready
+//		- should itself override GetReadyState() to notify its ready state
+//		- should itself call Update() when necessary to trigger possible execution of the callables provided according to its ready state
+//
+// Example -
+// A class that uses a web browser may need to wait until a web page is loaded before executing certain functions, such as sending da ""
+// ta to that web
+// page. If that class inherits from this class, those functions can be added as callables to it. That class can monitor whether the web page is
+// loaded, and change the state returned by GetReadyState() when it is. A call to Update() will then execute the callables that were added to it. 
+//
+
+
+namespace UE::AIAssistant
+{
+	class FExecuteWhenReady
+	{
+	public:
+
+		
+		FExecuteWhenReady() = default;
+		virtual ~FExecuteWhenReady() = default;
+
+		// Disallow copies. (Unique functions in here are move-only.)
+		FExecuteWhenReady(const FExecuteWhenReady&) = delete;
+		FExecuteWhenReady& operator=(const FExecuteWhenReady&) = delete;
+
+		// Allow moves.
+		FExecuteWhenReady(FExecuteWhenReady&&) noexcept = default;
+		FExecuteWhenReady& operator=(FExecuteWhenReady&&) noexcept = default;
+
+
+		/**
+		 * Internal type of deferred execution function.
+		 */
+		using FDeferredExecutionFunction = TUniqueFunction<void()>;
+		
+
+		/**
+		 * To provide any callable that should be executed if/when this class is ready to do so.
+		 * @param Callable Any callable, i.e. a lambda: []()->void{..do something..}
+		 */
+		template<class CallableType>
+		void ExecuteWhenReady(CallableType&&/*forward ref!*/ Callable)
+		{
+			Enqueue(FDeferredExecutionFunction(Forward<CallableType>(Callable)));
+		}
+
+
+		enum class EReadyState : uint8
+		{
+			Wait = 0,
+			Execute,
+			Reject
+		};
+
+		/**
+		 * Determine ready state. Overridden by derived class.
+		 * @return Ready state.
+		 */
+		virtual EReadyState GetReadyState() = 0;
+
+
+		/**
+		 * Calls and clears deferred execution functions if ready state is set to execute.
+		 * Clears deferred execution functions if ready state is set to reject.
+		 * Otherwise ignores deferred execution functions for now.
+		 */
+		void Update();
+
+		/**
+		 * Clear deferred execution functions.
+		 */
+		void Reset();
+
+
+		/**
+		 * Accessor for internal deferred execution functions. Will be empty after execution or rejection.
+		 * @return Current array of deferred execution functions. 
+		 */
+		TArray<FDeferredExecutionFunction>& GetDeferredExecutionFunctions();
+		
+
+	private:
+		
+
+		// Either executes incoming deferred execution function if ready now, or saves it to execute when ready later.
+		void Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction);
+
+		// Asynchronous functions to execute in order, when we become ready to execute them.
+		TArray<FDeferredExecutionFunction> DeferredExecutionFunctions;
+	};
+}

@@ -3,18 +3,15 @@
 
 #include "AIAssistant.h"
 
-#include "Editor.h"
-#include "Framework/Application/MenuStack.h"
-#include "Framework/Application/SlateApplication.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Framework/Application/SlateApplication.h"
 
 #include "AIAssistantCommands.h"
 #include "AIAssistantInputProcessor.h"
-#include "AIAssistantLog.h"
+#include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStyle.h"
-#include "AIAssistantSubsystem.h"
 #include "AIAssistantWebBrowser.h"
 
 #define LOCTEXT_NAMESPACE "FAIAssistantModule"
@@ -28,32 +25,34 @@
 static const FName AIAssistantTabName("AIAssistant");
 
 
-static UAIAssistantSubsystem* GetAIAssistantSubsystem()
-{
-	return GEditor->GetEditorSubsystem<UAIAssistantSubsystem>();
-}
-
-
 //
 // FAIAssistantModule
 //
 
 
-void FAIAssistantModule::StartupModule()
+/*virtual*/ void FAIAssistantModule::StartupModule()
 {
 	FAIAssistantStyle::Initialize();
 	FAIAssistantStyle::ReloadTextures();
-
-	FAIAssistantCommands::Register();
 	
+	
+	FAIAssistantCommands::Register();
+
 	PluginCommands = MakeShareable(new FUICommandList);
 
 	PluginCommands->MapAction(
-		FAIAssistantCommands::Get().OpenPluginWindow,
-		FExecuteAction::CreateRaw(this, &FAIAssistantModule::PluginButtonClicked),
+		FAIAssistantCommands::Get().OpenPluginTabCommand,
+		FExecuteAction::CreateRaw(this, &FAIAssistantModule::OnOpenPluginTab),
 		FCanExecuteAction());
 
+	PluginCommands->MapAction(
+		FAIAssistantCommands::Get().SlateQueryCommand,
+		FExecuteAction::CreateRaw(this, &FAIAssistantModule::OnSlateQuery),
+		FCanExecuteAction());
+	
+	
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAIAssistantModule::RegisterMenus));
+
 	
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
 		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
@@ -61,7 +60,7 @@ void FAIAssistantModule::StartupModule()
 		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"));
 
 	
-	InputProcessor = MakeShared<FAIAssistantInputProcessor>();
+	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
 
 	// Some scenarios, like commandlets, don't have slate initialized
 	if (FSlateApplication::IsInitialized())
@@ -71,7 +70,7 @@ void FAIAssistantModule::StartupModule()
 }
 
 
-void FAIAssistantModule::ShutdownModule()
+/*virtual*/ void FAIAssistantModule::ShutdownModule()
 {
 	if (FSlateApplication::IsInitialized())
 	{
@@ -92,35 +91,21 @@ void FAIAssistantModule::ShutdownModule()
 }
 
 
-void FAIAssistantModule::PluginButtonClicked()
+void FAIAssistantModule::OnOpenPluginTab()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(AIAssistantTabName);
 }
 
 
-bool FAIAssistantModule::OpenWindow() const
+void FAIAssistantModule::OnSlateQuery()
 {
-	if (PluginCommands.IsValid())
-	{
-		if (PluginCommands->TryExecuteAction(FAIAssistantCommands::Get().OpenPluginWindow.ToSharedRef()))
-		{
-			return true;
-		}
-		else
-		{
-			UE_LOG(LogAIAssistant, Error, TEXT("Could not execute action to open chat window."));
-			return false;
-		}
-	}
-	else
-	{
-		UE_LOG(LogAIAssistant, Error, TEXT("Could not get plugin commands to open chat window."));
-		return false;
-	}
+	OnOpenPluginTab(); // ..idempotent, call before query to ensure tab is open and guarantee a valid AIAssistantWebBrowserWidget
+
+	UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor();
 }
 
 
-TSharedPtr<SAIAssistantWebBrowser> FAIAssistantModule::GetAIAssistantWebBrowserWidget() const
+TSharedPtr<SAIAssistantWebBrowser> FAIAssistantModule::GetAIAssistantWebBrowserWidget() 
 {
 	return AIAssistantWebBrowserWidget;
 }
@@ -177,7 +162,7 @@ void FAIAssistantModule::RegisterMenus()
 
 		FToolMenuSection& Section = Menu->FindOrAddSection("WindowLayout");
 
-		Section.AddMenuEntryWithCommandList(FAIAssistantCommands::Get().OpenPluginWindow, PluginCommands);
+		Section.AddMenuEntryWithCommandList(FAIAssistantCommands::Get().OpenPluginTabCommand, PluginCommands);
 	}
 
 	{
@@ -185,7 +170,7 @@ void FAIAssistantModule::RegisterMenus()
 
 		FToolMenuSection& Section = ToolbarMenu->FindOrAddSection("Settings");
 
-		FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(FAIAssistantCommands::Get().OpenPluginWindow));
+		FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(FAIAssistantCommands::Get().OpenPluginTabCommand));
 
 		Entry.SetCommandList(PluginCommands);
 	}
@@ -199,6 +184,10 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 	
 	TSharedRef<SDockTab> DockTabWidget = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
+		.OnTabClosed_Lambda([this](TSharedRef<SDockTab>) -> void
+		{
+			AIAssistantWebBrowserWidget->OnClosed();			
+		})
 		[
 			AIAssistantWebBrowserWidget.ToSharedRef()
 		];
@@ -209,5 +198,6 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 
 
 #undef LOCTEXT_NAMESPACE
-	
+
+
 IMPLEMENT_MODULE(FAIAssistantModule, AIAssistant)
