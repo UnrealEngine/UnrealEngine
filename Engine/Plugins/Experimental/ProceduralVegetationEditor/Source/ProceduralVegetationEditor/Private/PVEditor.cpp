@@ -1,0 +1,423 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PVEditor.h"
+#include "EngineAnalytics.h"
+#include "PVEditorCommands.h"
+#include "Editor/PCGEditorDefaultExecutionSource.h"
+#include "Subsystems/PCGEditorSubsystem.h"
+#include "PVEditorSchema.h"
+#include "ProceduralVegetation.h"
+#include "PVPCGData.h"
+#include "Nodes/PVPCGOutput.h"
+#include "ToolMenus.h"
+#include "ToolMenuSection.h"
+#include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
+#include "PCGEditor/Private/Nodes/PCGEditorGraphNodeBase.h"
+#include "Widgets/SPVCreateDialog.h"
+#include "Widgets/SPVExportSelectionDialog.h"
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+#include "Widgets/Docking/SDockTab.h"
+#endif
+
+#define LOCTEXT_NAMESPACE "PVEditor"
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+const FName FPVEditor::CollectionSpreadSheetTabId (TEXT("PVEditor_CollectionSpreadSheet"));
+#endif
+
+FPVEditor::FPVEditor()
+{
+}
+
+void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UProceduralVegetation* InProceduralVegetation)
+{
+	check(InProceduralVegetation);
+
+	ProceduralVegetationBeingEdited = InProceduralVegetation;
+	
+	UProceduralVegetationGraph* ProceduralVegetationGraph = InProceduralVegetation->GetGraph();
+
+	check(ProceduralVegetationGraph);
+
+	// Initialize widgets before calling base
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+	CollectionSpreadSheetWidget = CreateCollectionSpreadSheetWidget();
+#endif
+	
+	FPCGEditor::Initialize(InMode, InToolkitHost, ProceduralVegetationGraph);
+
+	AddEditingObject(InProceduralVegetation);
+
+	check(GEditor);
+	
+	UPCGEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>();
+
+	check(Subsystem);
+	
+	const FPCGEditorDefaultExecutionSourceParams Params
+	{
+		.Graph = ProceduralVegetationGraph
+	};
+	
+	ExecutionSource = Subsystem->CreateEditorExecutionSource(Params);
+
+	// Set the stack
+	FPCGStack Stack;
+	Stack.PushFrame(ExecutionSource.Get());
+	Stack.PushFrame(ProceduralVegetationGraph);
+	SetStackBeingInspected(Stack);
+
+	// Ask for generation
+	ExecutionSource->Generate();
+
+	SessionStartTime = FDateTime::Now();
+
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.ProceduralVegetation.SessionStarted"));
+	}
+}
+
+TSubclassOf<UPCGEditorGraphSchema> FPVEditor::GetSchemaClass() const
+{
+	return UPVEditorSchema::StaticClass();
+}
+
+void FPVEditor::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	FPCGEditor::AddReferencedObjects(Collector);
+
+	Collector.AddReferencedObject(ExecutionSource);
+}
+
+FText FPVEditor::GetToolkitName() const
+{
+	return GetLabelForObject(ProceduralVegetationBeingEdited);
+}
+
+FName FPVEditor::GetToolkitFName() const
+{
+	return TEXT("ProceduralVegetationEditor");
+}
+
+FText FPVEditor::GetBaseToolkitName() const
+{
+	return INVTEXT("Procedural Vegetation Editor");
+}
+
+FText FPVEditor::GetToolkitToolTipText() const
+{
+	return GetToolTipTextForObject(ProceduralVegetationBeingEdited);
+}
+
+FLinearColor FPVEditor::GetWorldCentricTabColorScale() const
+{
+	return FLinearColor::Blue;
+}
+
+FString FPVEditor::GetWorldCentricTabPrefix() const
+{
+	return TEXT("Procedural Vegetation Editor ");
+}
+
+void FPVEditor::OnClose()
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("TimeActive.Seconds"),  (FDateTime::Now() - SessionStartTime).GetTotalSeconds()));
+				
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.ProceduralVegetation.SessionEnded"), Attributes);
+	}
+	
+	FPCGEditor::OnClose();
+
+	if (ExecutionSource)
+	{
+		ExecutionSource->Sunset();
+		ExecutionSource = nullptr;
+	}
+}
+
+void FPVEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+{
+	FPCGEditor::RegisterTabSpawners(InTabManager);
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+	InTabManager->RegisterTabSpawner(CollectionSpreadSheetTabId, FOnSpawnTab::CreateSP(this, &FPVEditor::SpawnTab_CollectionSpreadSheet))
+		.SetDisplayName(LOCTEXT("CollectionSpreadsheetTab", "Collection Spreadsheet"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+#endif
+}
+
+void FPVEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+{
+	FPCGEditor::UnregisterTabSpawners(InTabManager);
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+	InTabManager->UnregisterTabSpawner(CollectionSpreadSheetTabId);
+#endif
+}
+
+IPCGBaseSubsystem* FPVEditor::GetSubsystem() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr;
+}
+
+TAttribute<FGraphAppearanceInfo> FPVEditor::GetAppearanceInfo() const
+{
+	FGraphAppearanceInfo AppearanceInfo;
+	AppearanceInfo.CornerText = INVTEXT("Megaseed");
+
+	return AppearanceInfo;
+}
+
+TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
+{
+	return FTabManager::NewLayout("Standalone_PVPCGGraphEditor_DefaultLayout_v1.0.4")
+	->AddArea // Main PCG Graph Editor Area
+	(
+		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
+		->Split // Top Section - Graph, Data Viewport, HLSL Source Editor, and Details View
+		(
+			FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.9f)
+			->SetSizeCoefficient(0.40f)
+			->Split
+			(
+				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
+				->SetSizeCoefficient(0.1f)
+				->Split // Viewport and AVL
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.95f)
+					->AddTab(GetPanelID(EPCGEditorPanel::Viewport1), ETabState::OpenedTab)
+					->SetForegroundTab(GetPanelID(EPCGEditorPanel::Viewport1))
+					->SetHideTabWell(true)
+				)
+				->Split // Bottom Section - ALV
+				(FTabManager::NewStack()
+					->SetSizeCoefficient(0.05f)
+					->SetHideTabWell(false)
+					->AddTab(GetPanelID(EPCGEditorPanel::Attributes1), ETabState::ClosedTab)
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+					->AddTab(CollectionSpreadSheetTabId, ETabState::ClosedTab)
+#endif
+				)	
+			)
+			->Split // Graph and details panel
+			(
+				FTabManager::NewSplitter()
+				->SetOrientation(Orient_Vertical)
+				->SetSizeCoefficient(0.25f)
+				->Split
+				(
+				FTabManager::NewStack()
+					->SetSizeCoefficient(0.6f)
+					->AddTab(GetPanelID(EPCGEditorPanel::GraphEditor), ETabState::OpenedTab)
+					->SetHideTabWell(true)
+				)
+				->Split
+				(
+				FTabManager::NewStack()
+				->SetSizeCoefficient(0.4f)
+				->AddTab(GetPanelID(EPCGEditorPanel::PropertyDetails1), ETabState::OpenedTab)
+				)
+			)
+		)
+	);
+}
+
+void FPVEditor::RegisterToolbar() const
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	FName ParentName;
+	const FName ToolbarName = GetToolMenuToolbarName(ParentName);
+
+	UToolMenu* const AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolbarName);
+	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("ProceduralVegetationTools");
+
+	const FPVEditorCommands& Commands = FPVEditorCommands::Get();
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.Export,
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Export")));
+}
+
+void FPVEditor::BindCommands()
+{
+	FPCGEditor::BindCommands();
+
+	const FPVEditorCommands& EditorCommands = FPVEditorCommands::Get();
+
+	ToolkitCommands->MapAction(
+		EditorCommands.Export,
+		FExecuteAction::CreateSP(this, &FPVEditor::OnExport_Clicked));
+}
+
+void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
+{
+	FPCGEditor::OnSelectedNodesChanged(InNewSelection);
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+	const UPCGNode* PCGNode = nullptr;
+	
+	if (!InNewSelection.IsEmpty())
+	{
+		const UPCGEditorGraphNodeBase* Node = Cast<UPCGEditorGraphNodeBase>(*InNewSelection.CreateConstIterator());
+		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(UPCGEditorGraphNodeBase::StaticClass()->FindPropertyByName(TEXT("PCGNode")));
+		if (Node && ObjectProperty)
+		{
+			PCGNode = Cast<UPCGNode>(ObjectProperty->GetObjectPropertyValue_InContainer(Node));
+		}
+	}
+
+	UpdateCollectionSpreadSheet(PCGNode);
+#endif
+}
+
+void FPVEditor::OnExport_Clicked()
+{
+	ExportInternal();
+}
+
+FReply FPVEditor::ExportInternal()
+{
+	const UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(GetPCGGraph());
+	
+	TSharedPtr<SPVExportSelectionDialog> ExportSelectionWidget =
+		SNew(SPVExportSelectionDialog)
+		.Title(LOCTEXT("Export Selection", "Choose outputs to export"))
+		.Graph(ProceduralVegetationGraph);
+
+	if (ExportSelectionWidget->ShowModal() == EAppReturnType::Ok)
+	{
+		const TArray<UPCGNode*>& Nodes = ProceduralVegetationGraph->GetNodes();
+
+		TArray<const UPCGNode*> NodesToExport;
+		
+		for (const UPCGNode* Node : Nodes)
+		{
+			if(const UPVPCGOutputSettings* OutputSettings = Cast<UPVPCGOutputSettings>(Node->GetSettings()))
+			{
+				if(OutputSettings->ExportSettings.bShouldExport)
+				{
+					NodesToExport.Add(Node);
+				}
+			}
+		}
+
+		FScopedSlowTask Progress(NodesToExport.Num(), NSLOCTEXT("ExportAsset", "ExportAsset_SlowTask", "Exporting Asset(s) ..."));
+		Progress.MakeDialog();
+		
+		for(auto Node : NodesToExport)
+		{
+			if(const UPVPCGOutputSettings* OutputSettings = Cast<UPVPCGOutputSettings>(Node->GetSettings()))
+			{
+				FManagedArrayCollection OutCollection;
+				FName PinName = NAME_None;
+				if (GetCollectionFromNode(Node, PinName, OutCollection))
+				{
+					PV::Export::ExportCollectionAsMesh(ProceduralVegetationBeingEdited, OutCollection, OutCollection, OutputSettings->ExportSettings);
+					Progress.EnterProgressFrame();
+				}
+			}
+		}
+	}
+	
+	return FReply::Handled();
+}
+
+bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const
+{
+	const UPCGPin* Pin = nullptr;
+		
+	const TArray<TObjectPtr<UPCGPin>>& Pins = InNode->GetOutputPins();
+
+	if (Pins.IsValidIndex(0))
+	{
+		Pin = Pins[0];
+	}
+		
+	check(Pin)
+		
+	const FPCGStack* PCGStack = GetStackBeingInspected();
+	check(PCGStack)
+		
+	// Create a temporary stack with Node+Pin to query the exact DataCollection
+	FPCGStack Stack = *PCGStack;
+	TArray<FPCGStackFrame>& StackFrames = Stack.GetStackFramesMutable();
+	StackFrames.Reserve(StackFrames.Num() + 2);
+	StackFrames.Emplace(InNode);
+	StackFrames.Emplace(Pin);
+		
+	const FPCGDataCollection* Data = ExecutionSource->GetExecutionState().GetInspection().GetInspectionData(Stack);
+		
+	if(Data != nullptr)
+	{
+		const FPCGTaggedData* TaggedData = Data->TaggedData.GetData();
+		
+		if(TaggedData != nullptr)
+		{
+			const UPVPCGData* ProceduralVegetationData = Cast<UPVPCGData>(TaggedData->Data);
+		
+			if(ProceduralVegetationData != nullptr)
+			{
+				OutPinName = Pin->Properties.Label;
+				OutCollection = ProceduralVegetationData->GetCollection();
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+TSharedRef<SCollectionSpreadSheetWidget> FPVEditor::CreateCollectionSpreadSheetWidget()
+{
+	return SNew(SCollectionSpreadSheetWidget);
+}
+
+TSharedRef<SDockTab> FPVEditor::SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& SpawnTabArgs)
+{
+	check(SpawnTabArgs.GetTabId() == FPVEditor::CollectionSpreadSheetTabId);
+
+	TSharedRef<SDockTab> DockableTab = SNew(SDockTab)
+		[
+			CollectionSpreadSheetWidget.ToSharedRef()
+		];
+
+	CollectionSpreadSheetTab = DockableTab;
+
+	return DockableTab;
+}
+
+void FPVEditor::UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode) const
+{
+	if (CollectionSpreadSheetTab.IsValid() && CollectionSpreadSheetTab.Pin()->GetVisibility().IsVisible() && CollectionSpreadSheetWidget)
+	{
+		if (InSelectedNode)
+		{
+			FManagedArrayCollection OutCollection;
+			FName OutputName;
+			GetCollectionFromNode(InSelectedNode, OutputName, OutCollection);
+			
+			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Empty();
+			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Add(OutputName.ToString(), { OutCollection });
+			CollectionSpreadSheetWidget->SetData(InSelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
+		}
+		else
+		{
+			CollectionSpreadSheetWidget->SetData(FString());
+		}
+
+		CollectionSpreadSheetWidget->RefreshWidget();	
+	}
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE
