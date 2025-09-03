@@ -1708,6 +1708,8 @@ enum class ECustomizableObjectVersions : int32
 
 	DeterministicSocketsIds,
 
+	CompilationEarlyOutOnRepeatedParameters,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

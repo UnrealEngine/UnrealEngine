@@ -509,6 +509,8 @@ namespace UE::Mutable::Private
         		// Check for repeated parameter names and report them to the user
 				if (Parameters.Num() > 1)
 				{
+					// todo: UE-316151 : Allow the repeated parameter names log to display a list of n nodes (instead of just 2)
+					bool bRepeatedParameterFound = false;
 					TArray<FString> RepeatedParameterNames;
 				
 					for (int32 Index = 1; Index < Parameters.Num(); ++Index)
@@ -516,14 +518,17 @@ namespace UE::Mutable::Private
 						const FString CurrentParameterName = Parameters[Index].Name;
 						const FString PreviousParameterName = Parameters[Index-1].Name;
 					
+						// Found a repeated parameter that has not been reported yet
 						if (CurrentParameterName.Compare(PreviousParameterName) == 0 && !RepeatedParameterNames.Contains(CurrentParameterName))
 						{
-							// Find the nodes defining these parameters
+							bRepeatedParameterFound = true;
+							
+							// Find the nodes defining these repeated parameters
 							TArray<const void*, TInlineAllocator<4>> MessageContexts;
 							{
 								for (const TPair<Ptr<const Node>, Ptr<ASTOpParameter>>& Entry : Generator.FirstPass.ParameterNodes.GenericParametersCache)
 								{
-									if (Entry.Value->Parameter.Name.Compare(CurrentParameterName))
+									if (Entry.Value->Parameter.Name.Compare(CurrentParameterName) == 0)
 									{
 										MessageContexts.AddUnique(Entry.Key->GetMessageContext());
 									}
@@ -532,7 +537,7 @@ namespace UE::Mutable::Private
 								{
 									for (const TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>& ArrayEntry : Entry.Value)
 									{
-										if (ArrayEntry.Key && ArrayEntry.Key->Parameter.Name.Compare(CurrentParameterName))
+										if (ArrayEntry.Key && ArrayEntry.Key->Parameter.Name.Compare(CurrentParameterName) == 0)
 										{
 											MessageContexts.AddUnique(Entry.Key->GetMessageContext());
 										}
@@ -540,19 +545,28 @@ namespace UE::Mutable::Private
 								}
 							}
 
-							// Report repeated parameter name
-							if (MessageContexts.Num() >= 2)
+							// The "ensure" will fail if:
+							//		+ A single MessageContexts is found :	A single UE parameter node does get compiled to multiple core compilation parameter nodes. Ensure you are using the params cache.
+							//		+ No MessageContexts are found :		There are parameter core compilation nodes are being generated, and they are not getting a context set in them. Ensure all nodes generated get a context set.
+							if (ensureMsgf(MessageContexts.Num() >= 2, TEXT("An unexpected amount of parameter contexts (%u) have been found while reporting a repeated parameter."), MessageContexts.Num()))
 							{
+								// Report repeated parameter name alongside with the nodes that use it
 								const FString WarningText = FString::Printf(TEXT("Repeated parameter found : \"%s\". Please use a different name."), *CurrentParameterName);
-								GenErrorLog->Add(WarningText, ELMT_WARNING, MessageContexts[0], MessageContexts[1]);
+								GenErrorLog->Add(WarningText, ELMT_ERROR, MessageContexts[0], MessageContexts[1]);
 								RepeatedParameterNames.Add(CurrentParameterName);
-							}
-							else
-							{
-								ensure(false);
 							}
 						}
 					}
+
+					// Early out if a repeated parameter name has been found
+					if (bRepeatedParameterFound)
+					{
+						// Merge the log in the right order
+						GenErrorLog->Merge( m_pD->ErrorLog.Get() );
+						m_pD->ErrorLog = GenErrorLog;
+						return nullptr;
+					}
+
 				}
 			}
 		}
