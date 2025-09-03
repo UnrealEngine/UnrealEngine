@@ -374,12 +374,12 @@ namespace UnrealBuildTool
 				}
 				S.Append("    {}\n\n");
 
-				// Reflection methods 
+				// Reflection methods
 				EmitReflectionMethods(S, Inst, false);
 				S.Append('\n');
 
 				S.Append("    template <typename FunctionType>\n");
-				S.Append("    void ForEachJump(FunctionType&& Function)\n");
+				S.Append("    AUTORTFM_INFER void ForEachJump(FunctionType&& Function)\n");
 				S.Append("    {\n");
 				foreach (Constant Const in Inst.Consts.Where(C => C.IsJump()))
 				{
@@ -591,7 +591,7 @@ namespace UnrealBuildTool
 		void EmitReflectionMethods(StringBuilder S, Instruction Inst, bool bIsSuspensionCapture)
 		{
 			S.Append("    template <typename FunctionType>\n");
-			S.Append("    void ForEachOperand(FunctionType&& Function)\n");
+			S.Append("    AUTORTFM_INFER void ForEachOperand(FunctionType&& Function)\n");
 			S.Append("    {\n");
 			foreach (Argument Arg in Inst.Args)
 			{
@@ -847,7 +847,7 @@ namespace UnrealBuildTool
 					.Jump("OnFailure")
 					.Suspends();
 			}
-			
+
 			Inst("ArrayIndexFastFail")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("LeniencyIndicator", Role.UnifyDef)
@@ -939,7 +939,7 @@ namespace UnrealBuildTool
 
 			Inst("NewRef")
 				.Arg("Dest", Role.UnifyDef);
-			
+
 			Inst("RefGet")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Ref", Role.Use)

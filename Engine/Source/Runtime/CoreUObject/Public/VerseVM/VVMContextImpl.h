@@ -178,6 +178,8 @@ struct FContextImpl
 	template <typename IfDebuggerOrProfilerCallback>
 	void CheckForHandshake(IfDebuggerOrProfilerCallback Callback)
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 		uint8 CurrentState = State.load(std::memory_order_relaxed);
 		if (CurrentState != HasAccessBit)

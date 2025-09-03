@@ -105,8 +105,8 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 #else
 static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
-	// This method is only to be called in the open, so lets make sure that is the case!
-	check(!AutoRTFM::IsClosed());
+	// This method is only to be called in the open, so let's make sure that is the case!
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	FVerseRuntimeErrorDelegates::OnUnwindRuntimeError.Broadcast(Diagnostic, MessageText);
 

@@ -26,6 +26,8 @@ inline void VRestValue::SetTrailed(FAllocationContext Context, VValue NewValue)
 template <typename UnaryFunction>
 inline bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	for (auto I = AwaitTasks.CreateConstIterator(); I; ++I)
 	{
 		if (!ContainsAwaitTask(*I->Key, *I->Value))

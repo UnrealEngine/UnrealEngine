@@ -865,7 +865,7 @@ auto FContextImpl::PushNativeFrame(
 	VFrame* CallerFrame,
 	const TFunctor& F)
 {
-	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415"); // This is meant to be run in the open
 	FNativeFrame NativeContext{
 		.FailureContext = FailureContext,
 		.Task = Task,
