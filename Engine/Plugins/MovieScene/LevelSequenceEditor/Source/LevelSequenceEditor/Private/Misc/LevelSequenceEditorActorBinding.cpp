@@ -42,7 +42,7 @@ void FLevelSequenceEditorActorBinding::BuildSequencerAddMenu(FMenuBuilder& MenuB
 
 bool FLevelSequenceEditorActorBinding::SupportsSequence(UMovieSceneSequence* InSequence) const
 {
-	return InSequence->GetClass() == ULevelSequence::StaticClass();
+	return InSequence->GetClass()->IsChildOf(ULevelSequence::StaticClass());
 }
 
 void FLevelSequenceEditorActorBinding::AddPossessActorMenuExtensions(FMenuBuilder& MenuBuilder)
