@@ -1445,10 +1445,13 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	// todo : move the tool logic somewhere else: we should not be activelly looking for a collection here, we should have some sort of interface to talk to the tools
 	UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId));
 
+	bool bSingleSelectionChanged = false;
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent(); EditorContent->GetDataflowAsset())
 	{
 		if (NewSelectedNode != PrevSelectedNode)
 		{
+			bSingleSelectionChanged = true;
+
 			EditorContent->SetSelectedNode(nullptr);
 			EditorContent->SetSelectedCollection(nullptr, /*bCollectionIsInput=*/ false);
 
@@ -1457,7 +1460,7 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 				if (DataflowMode)
 				{
 					// Close any running tool by accepting the changes.
-					// OnNodeSingleClicked() will start a new tool if a new node was clicked.
+					// new tool will start at the end of this method if a single node was selected
 					DataflowMode->ShutdownActiveToolIfNeeded(EToolShutdownType::Accept);
 
 					EditorContent->SetSelectedNode(NewSelectedNode);
@@ -1504,6 +1507,13 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	{
 		DataflowMode->SetConstructionViewModeForNode(NewSelectedNode);
 		DataflowMode->SetPendingNodeSelectionChanged(false);
+
+		// if we have one single element selected, start the associated tool 
+		if (bSingleSelectionChanged && SelectedDataflowNodes.Num() == 1)
+		{
+			// Start the corresponding tool
+			DataflowMode->StartToolForSelectedNode(NewSelectedNode);
+		}
 	}
 }
 
@@ -1604,20 +1614,6 @@ void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDatafl
 		}
 	}
 }
-
-void FDataflowEditorToolkit::OnNodeSingleClicked(UObject* ClickedNode) const
-{
-	UDataflowEditorMode* DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId));
-	if (DataflowMode)
-	{
-		if (GraphEditor && GraphEditor->GetSingleSelectedNode() == ClickedNode)
-		{
-			// Start the corresponding tool
-			DataflowMode->StartToolForSelectedNode(ClickedNode);
-		}
-	}
-}
-
 
 void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
 {
@@ -2025,7 +2021,6 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FDataflowEditorToolkit::OnNodeVerifyTitleCommit);
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FDataflowEditorToolkit::OnNodeTitleCommitted);
-	InEvents.OnNodeSingleClicked = SGraphEditor::FOnNodeSingleClicked::CreateSP(this, &FDataflowEditorToolkit::OnNodeSingleClicked);
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FDataflowEditorToolkit::OnNodeDoubleClicked);
 
 

@@ -128,10 +128,8 @@ protected:
 	UE_API void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode);
 	UE_API void OnNodeDoubleClicked(UEdGraphNode* ClickedNode);
 	UE_API void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
-	UE_API void OnEvaluateSelectedNodes(const TSet<UObject*>& SelectedNodes);
 	UE_API void OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node);
 	UE_API void OnNodeDeleted(const TSet<UObject*>& NewSelection);
-	UE_API void OnNodeSingleClicked(UObject* ClickedNode) const;
 	UE_API void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
 	UE_API void OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
