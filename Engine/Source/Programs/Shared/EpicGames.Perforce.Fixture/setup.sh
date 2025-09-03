@@ -69,7 +69,7 @@ Paths:
         share ...
 EOF
 
-export P4CLIENT=generate-fixture-data
+export P4CLIENT=generate-fixture-data-main
 export CLIENT_ROOT=/tmp/${P4CLIENT}
 p4 client -i << EOF
 Client: ${P4CLIENT}
@@ -126,6 +126,46 @@ echo "This is change shelved.cpp #1" > $CLIENT_ROOT/shelved.cpp && p4 add -c 8 $
 p4 edit -c 8 main.h && echo "This is change main.h #3" > $CLIENT_ROOT/main.h
 p4 delete -c 8 main.cpp
 p4 shelve -c 8
+
+
+# Create alternative release stream
+p4 stream -i << EOF
+Stream: //Foo/Release
+Owner:  test.user
+Name:   Release
+Parent: //Foo/Main
+Type:   release
+Description:
+        Release stream for Foo depot
+
+Options:        allsubmit unlocked notoparent nofromparent mergedown
+ParentView:     inherit
+Paths:
+        share ...
+        exclude Data/...
+EOF
+
+export P4CLIENT=generate-fixture-data-release
+export CLIENT_ROOT=/tmp/${P4CLIENT}
+p4 client -i << EOF
+Client: ${P4CLIENT}
+Root: ${CLIENT_ROOT}
+Stream: //Foo/Release
+EOF
+
+# Create the workspace root dir and sync the empty stream
+mkdir -p $CLIENT_ROOT
+cd $CLIENT_ROOT
+
+# Changelist #10
+p4 populate -d "Populate from CL 5" //Foo/Main/...@5 //Foo/Release/...
+p4 sync
+
+# Changelist #11
+p4 edit main.cpp
+echo "This is change main.cpp #2 in //Foo/Release" > $CLIENT_ROOT/main.cpp
+echo "This is change release.cpp #1 in //Foo/Release" > $CLIENT_ROOT/release.cpp && p4 add $CLIENT_ROOT/release.cpp
+p4 submit -d "Improvements to //Foo/Release"
 
 # Stop server running in background
 pkill p4d
