@@ -163,7 +163,21 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
 		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
+		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(); }));
 #endif // WITH_EDITOR
+	}
+
+	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp()
+	{
+		bAutoScroll = true;
+		if (FilteredEntriesListView.IsValid())
+		{
+			FilteredEntriesListView->ClearSelection();
+			FilteredEntriesListView->ClearHighlightedItems();
+		}
+
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
 	}
 
 	FName FAudioEventLogDashboardViewFactory::GetName() const
@@ -184,6 +198,11 @@ namespace UE::Audio::Insights
 	FSlateIcon FAudioEventLogDashboardViewFactory::GetIcon() const
 	{
 		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Log");
+	}
+
+	FReply FAudioEventLogDashboardViewFactory::OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const
+	{
+		return (CommandList && CommandList->ProcessCommandBindings(KeyEvent)) ? FReply::Handled() : FReply::Unhandled();
 	}
 
 	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
@@ -225,18 +244,15 @@ namespace UE::Audio::Insights
 	{
 		FTraceObjectTableDashboardViewFactory::RefreshFilteredEntriesListView();
 
-		if (FilteredEntriesListView.IsValid())
+		if (FilteredEntriesListView.IsValid() && bAutoScroll)
 		{
-			if (FilteredEntriesListView->GetNumItemsSelected() == 0)
+			if (SortMode == EColumnSortMode::Ascending)
 			{
-				if (SortMode == EColumnSortMode::Ascending)
-				{
-					FilteredEntriesListView->ScrollToBottom();
-				}
-				else if (SortMode == EColumnSortMode::Descending)
-				{
-					FilteredEntriesListView->ScrollToTop();
-				}
+				FilteredEntriesListView->ScrollToBottom();
+			}
+			else if (SortMode == EColumnSortMode::Descending)
+			{
+				FilteredEntriesListView->ScrollToTop();
 			}
 		}
 	}
@@ -617,6 +633,8 @@ namespace UE::Audio::Insights
 
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 			AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
+
+			bAutoScroll = true;
 			return;
 		}
 
@@ -642,6 +660,16 @@ namespace UE::Audio::Insights
 		{
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 			AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(SelectedEventLogEntry.Timestamp);
+
+			bAutoScroll = false;
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::OnListViewScrolled(double InScrollOffset)
+	{
+		if (FilteredEntriesListView.IsValid() && FilteredEntriesListView->IsUserScrolling())
+		{
+			bAutoScroll = false;
 		}
 	}
 

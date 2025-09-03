@@ -59,6 +59,7 @@ namespace UE::Audio::Insights
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		UE_API virtual FSlateIcon GetIcon() const override;
 		
+		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const override;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 		UE_API virtual void RefreshFilteredEntriesListView() override;
 
@@ -84,6 +85,7 @@ namespace UE::Audio::Insights
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 		virtual bool ClearSelectionOnClick() const override { return true; }
 		virtual bool EnableHorizontalScrollBox() const override { return false; }
+		UE_API virtual void OnListViewScrolled(double InScrollOffset) override;
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
 
 #if WITH_EDITOR
@@ -111,6 +113,9 @@ namespace UE::Audio::Insights
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 
+		void BindCommands();
+		void ResetInspectTimestamp();
+
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SAudioFilterBar<FEventLogFilterID>> FilterBar;
 
@@ -122,9 +127,11 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
 
-		void BindCommands();
+		
 		const TMap<FString, TSet<FString>> InitEventTypeFilters;
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
+
+		bool bAutoScroll = true;
 	};
 } // namespace UE::Audio::Insights
 
