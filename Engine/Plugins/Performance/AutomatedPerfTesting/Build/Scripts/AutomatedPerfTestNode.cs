@@ -846,6 +846,7 @@ namespace AutomatedPerfTest
 
 			if (Config.DoInsightsTrace)
 			{
+				ClientRole.CommandLineParams.Add("statnamedevents");
 				ClientRole.CommandLineParams.Add("AutomatedPerfTest.DoInsightsTrace");
 				if (Config.TraceChannels != String.Empty)
 				{
