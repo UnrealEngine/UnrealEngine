@@ -281,6 +281,8 @@ bool FPCGInstanceDataProviderProxy::IsValid(FValidationData const& InValidationD
 
 void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	const uint32 StrideUint4s = 3;
 	InstanceData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), FMath::Max(1u, NumInstancesAllPrimitives) * StrideUint4s), TEXT("PCGInstanceDataBuffer"));
 	InstanceDataSRV = GraphBuilder.CreateSRV(InstanceData);

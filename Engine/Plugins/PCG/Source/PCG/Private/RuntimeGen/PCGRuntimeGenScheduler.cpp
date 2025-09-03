@@ -837,6 +837,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	ParallelFor(NumGeneratedComponents, [&GeneratedComponentsArray, &ComponentsToClean, &InvalidKeys, &ComponentsToCleanCounter, &InvalidKeysCounter, ActorAndComponentMapping=ActorAndComponentMapping, &CheckIfAllGenSourcesWantToCleanup](int32 Index)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SelectComponentForCleanup);
+		LLM_SCOPE_BYTAG(PCG);
 
 		const FGridGenerationKey& GenerationKey = GeneratedComponentsArray[Index];
 

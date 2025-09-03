@@ -2,6 +2,8 @@
 
 #include "PCGTextureReadback.h"
 
+#include "PCGComputeModule.h"
+
 #include "GlobalShader.h"
 #include "RHIGPUReadback.h"
 #include "RenderGraphUtils.h"
@@ -40,6 +42,7 @@ IMPLEMENT_GLOBAL_SHADER(FPCGTextureReadbackCS, "/PCGComputeShaders/PCGTextureRea
 
 void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediate& RHICmdList, const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback)
 {
+	LLM_SCOPE_BYTAG(PCGCompute);
 	check(Params.SourceTexture && Params.SourceSampler);
 
 	const bool bIsTextureArray = Params.SourceTexture->GetDesc().Dimension == ETextureDimension::Texture2DArray;
@@ -138,6 +141,8 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 
 	auto RunnerFunc = [GPUTextureReadBackPtr = GPUTextureReadback.Release(), AsyncCallback, ExecuteAsync](auto&& RunnerFunc) -> void
 	{
+		LLM_SCOPE_BYTAG(PCGCompute);
+
 		if (GPUTextureReadBackPtr->IsReady())
 		{
 			int32 ReadbackWidth = 0, ReadbackHeight = 0;

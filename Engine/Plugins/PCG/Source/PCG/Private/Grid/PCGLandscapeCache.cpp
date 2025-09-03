@@ -709,6 +709,7 @@ void UPCGLandscapeCache::PrimeCache()
 
 	ParallelFor(CacheEntriesToBuild.Num(), [this, &CacheEntriesToBuild, &NewEntries](int32 EntryIndex)
 	{
+		LLM_SCOPE_BYTAG(PCG);
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 		const TTuple<ULandscapeInfo*, ULandscapeComponent*, CacheMapKey>& CacheEntryInfo = CacheEntriesToBuild[EntryIndex];
 		NewEntries[EntryIndex] = FPCGLandscapeCacheEntry::CreateCacheEntry(CacheEntryInfo.Get<0>(), CacheEntryInfo.Get<1>());

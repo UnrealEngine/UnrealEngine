@@ -297,6 +297,7 @@ void FPCGCopyPointsDataProviderProxy::GatherPermutations(FPermutationData& InOut
 void FPCGCopyPointsDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCopyPointsDataProviderProxy::AllocateResources);
+	LLM_SCOPE_BYTAG(PCG);
 
 	if (!Data.SourceAndTargetDataIndices.IsEmpty())
 	{

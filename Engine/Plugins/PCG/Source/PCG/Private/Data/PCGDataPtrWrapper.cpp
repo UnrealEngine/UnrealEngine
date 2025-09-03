@@ -2,6 +2,7 @@
 
 #include "Data/PCGDataPtrWrapper.h"
 #include "PCGData.h"
+#include "PCGModule.h"
 
 #include "Containers/Ticker.h"
 
@@ -97,6 +98,8 @@ void FPCGDataPtrWrapper::DecRefCount(const TWeakObjectPtr<const UPCGData>& InWea
 	{
 		ExecuteOnGameThread(UE_SOURCE_LOCATION, [InWeakData]()
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			if (const UPCGData* InData = InWeakData.Get())
 			{
 				InData->DecCollectionRefCount();

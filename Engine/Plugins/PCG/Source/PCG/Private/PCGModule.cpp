@@ -29,6 +29,8 @@
 #include "Misc/Paths.h"
 #endif
 
+LLM_DEFINE_TAG(PCG);
+
 #define LOCTEXT_NAMESPACE "FPCGModule"
 
 #if WITH_EDITOR
@@ -68,6 +70,8 @@ bool FPCGModule::IsPCGModuleLoaded()
 
 void FPCGModule::StartupModule()
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	// Cache for fast access
 	check(!PCGModule::PCGModulePtr);
 	PCGModule::PCGModulePtr = this;
@@ -134,6 +138,7 @@ void FPCGModule::PreExit()
 
 void FPCGModule::OnPostInitEngine()
 {
+	LLM_SCOPE_BYTAG(PCG);
 	DataTypeRegistry.RegisterKnownTypes();
 }
 
@@ -145,6 +150,8 @@ void FPCGModule::ExecuteNextTick(TFunction<void()> TickFunction)
 
 bool FPCGModule::Tick(float DeltaTime)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	TArray<TFunction<void()>> LocalExecuteNextTicks;
 
 	{

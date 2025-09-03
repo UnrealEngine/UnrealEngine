@@ -815,6 +815,8 @@ namespace PCGHelpers
 
 		PCGHelpers::ExecuteOnGameThread(TEXT("Execution debug"), [ExecutionSource = InContext->ExecutionSource, Color]()
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			UWorld* World = ExecutionSource.IsValid() ? ExecutionSource->GetExecutionState().GetWorld() : nullptr;
 			if (!World)
 			{

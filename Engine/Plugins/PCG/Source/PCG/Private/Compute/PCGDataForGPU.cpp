@@ -1949,6 +1949,7 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 
 				ParallelFor(NumElements, [&](int32 ElementIndex)
 				{
+					//LLM_SCOPE_BYTAG(PCG); // AddEntryPlaceholder() does not seem to allocate but consider chunking this loop and enabling this LLM tag if this changes.
 					AllMetadataEntries[ElementIndex] = MakeTuple(Metadata->AddEntryPlaceholder(), PCGInvalidEntryKey);
 				});
 
@@ -2142,6 +2143,8 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 		ENQUEUE_RENDER_COMMAND(ReadbackDataCollection)([WeakThis=AsWeak(), ReadbackRequest=ReadbackRequest, Buffer=Buffer, BufferSizeBytes=BufferSizeBytes](FRHICommandListImmediate& RHICmdList)
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			FRDGPooledBuffer* RDGBuffer = Buffer.GetReference();
 
 			ReadbackRequest->EnqueueCopy(RHICmdList, Buffer->GetRHI());
@@ -2171,6 +2174,8 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 			auto RunnerFunc = [WeakThis, ReadbackRequest, BufferSizeBytes, ExecuteAsync](auto&& RunnerFunc) -> void
 			{
+				LLM_SCOPE_BYTAG(PCG);
+
 				if (TSharedPtr<FPCGProxyForGPUDataCollection> This = WeakThis.Pin())
 				{
 					if (ReadbackRequest->IsReady())
