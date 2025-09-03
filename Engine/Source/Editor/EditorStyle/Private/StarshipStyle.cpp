@@ -1354,6 +1354,7 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set( "MainFrame.RefreshVisualStudio",        new IMAGE_BRUSH_SVG( "Starship/Common/RefreshVisualStudio", Icon16x16 ) );
 		Set( "MainFrame.OpenSourceCodeEditor",       new IMAGE_BRUSH_SVG( "Starship/Common/SourceCodeEditor", Icon16x16));
 		Set( "MainFrame.RefreshSourceCodeEditor",    new IMAGE_BRUSH_SVG( "Starship/Common/RefreshSourceCodeEditor", Icon16x16));
+		Set( "MainFrame.Project",                    new IMAGE_BRUSH_SVG( "Starship/Common/Project", Icon16x16 ) );
 		Set( "MainFrame.PackageProject",             new IMAGE_BRUSH_SVG( "Starship/Common/ProjectPackage", Icon16x16 ) );
 		Set( "MainFrame.RecentProjects",             new IMAGE_BRUSH_SVG( "Starship/Common/ProjectsRecent", Icon16x16 ) );
 		Set( "MainFrame.RecentLevels",               new IMAGE_BRUSH_SVG( "Starship/Common/LevelRecent", Icon16x16 ) );

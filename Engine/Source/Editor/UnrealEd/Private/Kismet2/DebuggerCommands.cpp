@@ -80,7 +80,6 @@
 #include "ISettingsEditorModule.h"
 #include "Async/Async.h"
 #include "Misc/FileHelper.h"
-#include "Interfaces/ITurnkeySupportModule.h"
 #include "Settings/ProjectPackagingSettings.h"
 
 
@@ -926,11 +925,6 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 				);
 			}
 		}
-
-#if UE_WITH_TURNKEY_SUPPORT
-		// quick launch on devices
-		ITurnkeySupportModule::Get().MakeQuickLaunchItems(Menu, FOnQuickLaunchSelected::CreateStatic(&RememberQuickLaunch));
-#endif
 
 		// tip section
 		{
