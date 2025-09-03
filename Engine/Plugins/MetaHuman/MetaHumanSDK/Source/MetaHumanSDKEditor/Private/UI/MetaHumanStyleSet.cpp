@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "UI/MetaHumanStyleSet.h"
 
-#include "Interfaces/IPluginManager.h"
 #include "SAssetGroupItemView.h"
+#include "Interfaces/IPluginManager.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/StyleColors.h"
@@ -60,7 +60,6 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 
 	// Set up the style
 	Set("MenuIcon", new IMAGE_BRUSH_SVG(TEXT("MetaHuman"), CoreStyleConstants::Icon16x16));
-	Set("UserIcon", new IMAGE_BRUSH_SVG(TEXT("User"), CoreStyleConstants::Icon128x128));
 
 	// MetaHuman Manager
 	Set("MetaHumanManager.TreeViewStyle", TreeViewStyle);
@@ -138,14 +137,5 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	Set("Instructions.Background", new FSlateColorBrush(FStyleColors::Panel));
 	Set("Instructions.Intro_1", new IMAGE_BRUSH("Intro_1", FVector2f(258, 220)));
 	Set("Instructions.Intro_2", new IMAGE_BRUSH("Intro_2", FVector2f(532, 98)));
-	
-	// Authentication Menu
-	Set("MetaHumanSDKEditor.AuthenticationMenuFont", FCoreStyle::GetDefaultFontStyle("Bold", 8));
-
-	FButtonStyle AuthenticationMenuButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>(TEXT("MetaHumanAuthenticationMenu"));
-	AuthenticationMenuButtonStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor::Transparent, 8.f));
-	AuthenticationMenuButtonStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(.02f, .02f, .02f, 1.f), 8.f));
-	AuthenticationMenuButtonStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(.02f, .02f, .02f, 1.f), 8.f));
-	Set("MetaHumanSDKEditor.AuthenticationMenuButton", AuthenticationMenuButtonStyle);
 }
 } // namespace UE::MetaHuman

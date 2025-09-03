@@ -114624,7 +114624,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/TemplateAssets/SM_MH_Head.uasset" Hash="8dfdb40e638ffc8dd5c042ffefd28a6f3de2b17a" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/ThumbnailMaximize.svg" Hash="3ac5a0b9620cd25c6719a8c794cdfb03443f3eed" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/ThumbnailMinimize.svg" Hash="d59c9fb819e516f455347f708522aae6fcbb7e1a" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/User.svg" Hash="131a949bb0058c6b8f94d1bd59ee79cde7579f92" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Source/MetaHumanSDKEditor/Private/Cloud/Proto/metahuman_service_api.proto" Hash="630fc9df4653b232b34f15669a97544c12eca6ad" />
     <File Name="Engine/Plugins/MovieScene/ActorSequence/Content/ActorSequence_16x.png" Hash="2c27be3f3fd1913458a95ce4e419820c51ccc18d" />
