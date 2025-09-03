@@ -108,6 +108,12 @@ namespace UnrealBuildTool
 		[CommandLine("-FastIterate", Value = "true")]
 		public bool bFastIterate = false;
 		bool IAndroidDeploy.bFastIterate => bFastIterate;
+		
+		/// <summary>
+		/// Only generates gradle 
+		/// </summary>
+		[CommandLine("-OnlyGradleGeneration", Value = "true")]
+		public bool bOnlyGradleGeneration = false;
 
 		public UEDeployAndroid(FileReference? InProjectFile, bool InForcePackageData, ILogger InLogger)
 			: base(InLogger)
@@ -532,7 +538,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private static void CopyFileDirectory(string SourceDir, string DestDir, Dictionary<string, string>? Replacements = null, string[]? Excludes = null)
+		public static void CopyFileDirectory(string SourceDir, string DestDir, Dictionary<string, string>? Replacements = null, string[]? Excludes = null)
 		{
 			if (!Directory.Exists(SourceDir))
 			{
@@ -615,7 +621,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void DeleteDirectory(string InPath, ILogger Logger, string SubDirectoryToKeep = "")
+		public static void DeleteDirectory(string InPath, ILogger Logger, string SubDirectoryToKeep = "")
 		{
 			// skip the dir we want to
 			if (String.Equals(Path.GetFileName(InPath), SubDirectoryToKeep, StringComparison.CurrentCultureIgnoreCase))
@@ -4852,7 +4858,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			Tuple<UnrealArch, string>[] BuildList;
 
 			bool bRequiresOBB = RequiresOBB(bDisallowPackagingDataInApk, ObbFileLocation);
-			if (!bBuildSettingsMatch)
+			if (!bBuildSettingsMatch || bOnlyGradleGeneration)
 			{
 				// LINQ query is subsequently used multiple times, so must copy results
 				BuildList = (from Arch in Architectures.Architectures
@@ -4923,13 +4929,13 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			// Now we have to spin over all the arch/gpu combinations to make sure they all match
 			int BuildListComboTotal = BuildList.Length;
-			if (BuildListComboTotal == 0)
+			if (BuildListComboTotal == 0 && !bOnlyGradleGeneration)
 			{
 				Logger.LogInformation("Output .apk file(s) are up to date (dependencies and build settings are up to date)");
 				return;
 			}
 
-			if (BypassGradlePackaging && !bEnableBundle && !bSkipGradleBuild && !bCreateFromScratch)
+			if (BypassGradlePackaging && !bEnableBundle && !bSkipGradleBuild && !bOnlyGradleGeneration && !bCreateFromScratch)
 			{
 				Logger.LogInformation("Attemping BypassGradlePackaging");
 				int BuildListComboRemaining = BuildListComboTotal;
@@ -5316,7 +5322,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				{
 					SourceSOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
 					string SourceSONameStripped = Path.Combine(Path.GetDirectoryName(SourceSOName)!, Path.GetFileNameWithoutExtension(SourceSOName) + "-stripped" + Path.GetExtension(SourceSOName));
-					if (!File.Exists(SourceSONameStripped))
+					if (!bOnlyGradleGeneration && !File.Exists(SourceSONameStripped))
 					{
 						Logger.LogWarning("Did not find compiled .so [{FinalSONameStripped}]", SourceSONameStripped);
 					}
@@ -5381,10 +5387,13 @@ popd
 					string SOPushScriptName = Path.Combine(Path.GetDirectoryName(SourceSOName)!, "Push_" + Path.GetFileNameWithoutExtension(SourceSOName) + "_so.bat");
 					File.WriteAllText(SOPushScriptName, SOPushScript);
 
-					// Remove libUnreal.so from gradle project if any
-					string JniDir = UnrealBuildPath + "/jni/" + NDKArch;
-					string TempFinalSOName = JniDir + "/libUnreal.so";
-					SafeDeleteFile(TempFinalSOName);
+					if (!bOnlyGradleGeneration)
+					{
+						// Remove libUnreal.so from gradle project if any
+						string JniDir = UnrealBuildPath + "/jni/" + NDKArch;
+						string TempFinalSOName = JniDir + "/libUnreal.so";
+						SafeDeleteFile(TempFinalSOName);
+					}
 				}
 				else
 				{
@@ -5396,11 +5405,11 @@ popd
 					// As we are always making seperate APKs we need to put the architecture into the name
 					DestApkName = AndroidToolChain.InlineArchName(DestApkName, Arch);
 
-					if (!File.Exists(SourceSOName))
+					if (!bOnlyGradleGeneration && !File.Exists(SourceSOName))
 					{
 						throw new BuildException("Can't make an APK without the compiled .so [{0}]", SourceSOName);
 					}
-					if (!Directory.Exists(UnrealBuildPath + "/jni"))
+					if (!bOnlyGradleGeneration && !Directory.Exists(UnrealBuildPath + "/jni"))
 					{
 						throw new BuildException("Can't make an APK without the jni directory [{0}/jni]", UnrealBuildFilesPath);
 					}
@@ -5413,14 +5422,17 @@ popd
 					string LibsDir = Path.Combine(UnrealBuildPath, "libs");
 					DeleteDirectory(LibsDir, Logger);
 					Directory.CreateDirectory(LibsDir);
-
-					string JniDir = Path.Combine(UnrealBuildPath, "jni", NDKArch);
+					
+					if (!bOnlyGradleGeneration)
+					{
+						string JniDir = Path.Combine(UnrealBuildPath, "jni", NDKArch);
 						Directory.CreateDirectory(JniDir);
-					Utils.LinkOrCopyIfDifferent(Path.Combine(JniDir, "libUnreal.so"), SourceSOName);
-
-					string JniLibsDir = Path.Combine(UnrealBuildGradleMainPath, "jniLibs", NDKArch);
-					Directory.CreateDirectory(JniLibsDir);
-					Utils.LinkOrCopyIfDifferent(Path.Combine(JniLibsDir, "libUnreal.so"), SourceSOName);
+						Utils.LinkOrCopyIfDifferent(Path.Combine(JniDir, "libUnreal.so"), SourceSOName);
+	
+						string JniLibsDir = Path.Combine(UnrealBuildGradleMainPath, "jniLibs", NDKArch);
+						Directory.CreateDirectory(JniLibsDir);
+						Utils.LinkOrCopyIfDifferent(Path.Combine(JniLibsDir, "libUnreal.so"), SourceSOName);
+					}
 				}
 
 				// update GameActivity.java and GameApplication.java if out of date
@@ -5515,7 +5527,7 @@ popd
 
 				CheckSOInGradleFolderAre16KbCompatible(UnrealBuildGradleMainPath, Arch);
 
-				if (!bSkipGradleBuild)
+				if (!bSkipGradleBuild && !bOnlyGradleGeneration)
 				{
 					string GradleScriptPath = Path.Combine(UnrealBuildGradlePath, "gradlew");
 					if (!OperatingSystem.IsWindows())
@@ -5635,7 +5647,7 @@ popd
 				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSaveSymbols", out bool bSaveSymbols);
 				// Deprecated check of bBuildWithHiddenSymbolVisibility and forced bSaveSymbols = true. Remove in 5.8+
 				bSaveSymbols = true;
-				if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
+				if ((bBuildWithHiddenSymbolVisibility || bSaveSymbols) && !bOnlyGradleGeneration)
 				{
 					// Copy .so with symbols to 
 					int StoreVersion = GetStoreVersion(bEnableBundle ? null : Arch);
@@ -5649,7 +5661,7 @@ popd
 			}
 
 			// Deal with generating an App Bundle
-			if (bEnableBundle && !bSkipGradleBuild)
+			if (bEnableBundle && !bSkipGradleBuild && !bOnlyGradleGeneration)
 			{
 				bool bCombinedBundleOK = true;
 
