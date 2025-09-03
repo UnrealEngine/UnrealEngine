@@ -102,7 +102,7 @@ namespace UnrealGameSync
 
 		static string GetChangeDetailsCacheKey(int number, Sha1Hash config) => $"details: {number} ({config})";
 
-		static Sha1Hash GetConfigHash(IPerforceConnection perforce, IEnumerable<string> syncPaths, IEnumerable<string> codeRules)
+		static Sha1Hash GetConfigHash(IPerforceConnection perforce, IEnumerable<string> syncPaths, IEnumerable<string> codeRules, IEnumerable<string> uefnRules)
 		{
 			StringBuilder digest = new StringBuilder();
 			digest.AppendLine($"Server: {perforce.Settings.ServerAndPort}");
@@ -116,6 +116,11 @@ namespace UnrealGameSync
 			{
 				digest.AppendLine($"Rule: {codeRule}");
 			}
+			foreach (string uefnRule in uefnRules)
+			{
+				digest.AppendLine($"UEFN Rule: {uefnRule}");
+			}
+			
 			return Sha1Hash.Compute(Encoding.UTF8.GetBytes(digest.ToString()));
 		}
 
@@ -144,7 +149,7 @@ namespace UnrealGameSync
 		{
 			CachedChangeRecord? prevCachedChangeRecord = null;
 
-			Sha1Hash configHash = GetConfigHash(perforce, syncPaths, Array.Empty<string>());
+			Sha1Hash configHash = GetConfigHash(perforce, syncPaths, Array.Empty<string>(), Array.Empty<string>());
 			while (maxChanges == null || maxChanges.Value > 0)
 			{
 				// If we have a maximum changelist number, see if the previous change is in the cache
@@ -297,7 +302,7 @@ namespace UnrealGameSync
 			}
 
 			// Get the hash of the configuration
-			Sha1Hash hash = GetConfigHash(perforce, Enumerable.Empty<string>(), codeRules);
+			Sha1Hash hash = GetConfigHash(perforce, Enumerable.Empty<string>(), codeRules, uefnRules);
 
 			// Update them in batches
 			await using IAsyncEnumerator<int> changeNumberEnumerator = changeNumbers.GetAsyncEnumerator(cancellationToken);
@@ -345,7 +350,7 @@ namespace UnrealGameSync
 							}
 
 							describeRecord = newDescribeRecords[0];
-							details = new PerforceChangeDetails(describeRecord, isCodeFile);
+							details = new PerforceChangeDetails(describeRecord, isCodeFile, isUefnFile);
 						}
 
 						// Add it to the cache
