@@ -10,6 +10,7 @@
 
 class UCanvasRenderTarget2D;
 class UDynamicMeshComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
 /** Mesh data for a single mesh, in local space. */
@@ -95,9 +96,15 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient)
 	int32 LastPrimitiveComponentCount;
 
+	UE_DEPRECATED(5.7, "Replaced by CachedComponents")
+	UPROPERTY(Transient, meta=(DeprecatedProperty, DeprecatedMessage="Replaced by CachedComponents"))
+	TMap<FName, TWeakObjectPtr<UPrimitiveComponent>> CachedComponentsWeak;
+
+	/** Cached primitive component to mesh name, multiple components can use same mesh data */
 	UPROPERTY(DuplicateTransient)
-	TMap<FName, TWeakObjectPtr<USceneComponent>> CachedComponentsWeak;
-	
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FName> CachedComponents;
+
+	/** Cached mesh name to data (one entry per unique mesh) */
 	UPROPERTY(DuplicateTransient)
 	TMap<FName, FGeometryMaskBatchElementData> CachedMeshData;
 };
