@@ -68,6 +68,12 @@ bool FPCGEditorDefaultExecutionState::IsGenerating() const
 	return Source->CurrentGenerationTask != InvalidPCGTaskId;
 }
 
+IPCGGraphExecutionSource* FPCGEditorDefaultExecutionState::GetOriginalSource() const
+{
+	// Partitioned generation not supported.
+	return Source;
+}
+
 #if WITH_EDITOR
 const PCGUtils::FExtraCapture& FPCGEditorDefaultExecutionState::GetExtraCapture() const
 {

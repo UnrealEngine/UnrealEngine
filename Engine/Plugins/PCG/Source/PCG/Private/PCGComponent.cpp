@@ -4284,6 +4284,12 @@ FBox FPCGComponentExecutionState::GetBounds() const
 	return Component->GetGridBounds();
 }
 
+bool FPCGComponentExecutionState::Use2DGrid() const
+{
+	check(Component);
+	return Component->Use2DGrid();
+}
+
 UPCGGraph* FPCGComponentExecutionState::GetGraph() const
 {
 	check(Component);
@@ -4312,6 +4318,68 @@ bool FPCGComponentExecutionState::IsGenerating() const
 {
 	check(Component);
 	return Component->IsGenerating();
+}
+
+bool FPCGComponentExecutionState::IsManagedByRuntimeGenSystem() const
+{
+	check(Component);
+	return Component->IsManagedByRuntimeGenSystem();
+}
+
+IPCGGraphExecutionSource* FPCGComponentExecutionState::GetOriginalSource() const
+{
+	check(Component);
+	return Component->GetOriginalComponent();
+}
+
+IPCGGraphExecutionSource* FPCGComponentExecutionState::GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const
+{
+	check(Component);
+
+	if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(GetSubsystem()))
+	{
+		return Subsystem->GetLocalComponent(GridDescriptor, CellCoords, CastChecked<UPCGComponent>(GetOriginalSource()));
+	}
+
+	return nullptr;
+}
+
+FPCGGridDescriptor FPCGComponentExecutionState::GetGridDescriptor(uint32 InGridSize) const
+{
+	check(Component);
+	return Component->GetGridDescriptor(InGridSize);
+}
+
+int32 FPCGComponentExecutionState::GetGenerationGridSize() const
+{
+	check(Component);
+	return Component->GetGenerationGridSize();
+}
+
+FPCGTaskId FPCGComponentExecutionState::GetGenerationTaskId() const
+{
+	check(Component);
+	return Component->GetGenerationTaskId();
+}
+
+void FPCGComponentExecutionState::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const
+{
+	check(Component);
+	Component->StoreOutputDataForPin(InResourceKey, InData);
+}
+
+const FPCGDataCollection* FPCGComponentExecutionState::RetrieveOutputDataForPin(const FString& InResourceKey) const
+{
+	check(Component);
+	return Component->RetrieveOutputDataForPin(InResourceKey);
+}
+
+FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Grid)
+{
+	check(Component)
+
+	const EPCGComponentGenerationTrigger GenTrigger = IsManagedByRuntimeGenSystem() ? EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
+	return Component->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true, Grid);
 }
 
 #if WITH_EDITOR

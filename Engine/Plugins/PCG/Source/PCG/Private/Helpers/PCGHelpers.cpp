@@ -567,26 +567,12 @@ namespace PCGHelpers
 
 	int32 GetGenerationGridSize(const IPCGGraphExecutionSource* InExecutionSource)
 	{
-		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
-		{
-			return PCGComponent->GetGenerationGridSize();
-		}
-		else
-		{
-			return PCGHiGenGrid::UninitializedGridSize();
-		}
+		return InExecutionSource ? InExecutionSource->GetExecutionState().GetGenerationGridSize() : PCGHiGenGrid::UninitializedGridSize();
 	}
 
 	bool IsRuntimeGeneration(const IPCGGraphExecutionSource* InExecutionSource)
 	{
-		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
-		{
-			return PCGComponent->IsManagedByRuntimeGenSystem();
-		}
-		else
-		{
-			return false;
-		}
+		return InExecutionSource && InExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem();
 	}
 
 #if WITH_EDITOR
