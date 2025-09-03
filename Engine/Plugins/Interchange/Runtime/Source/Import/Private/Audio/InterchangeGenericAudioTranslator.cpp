@@ -6,7 +6,7 @@
 #define LOCTEXT_NAMESPACE "InterchangeGenericAudioTranslator"
 
 static bool GInterchangeEnableAudio = false;
-static FAutoConsoleVariableRef CCvarInterchangeEnableSubstrateSupport(
+static FAutoConsoleVariableRef CCvarInterchangeEnableAudioSupport(
 	TEXT("Interchange.FeatureFlags.Import.Audio"),
 	GInterchangeEnableAudio,
 	TEXT("Enable or disable support of Audio with Interchange. Disabled by default."),
