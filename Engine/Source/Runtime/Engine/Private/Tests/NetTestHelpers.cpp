@@ -22,10 +22,8 @@
 #include "Settings/LevelEditorPlaySettings.h"
 #endif
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
-#endif
 
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
@@ -258,19 +256,15 @@ int32 FTestWorldInstance::FindUnusedPIEInstance()
 
 FTestWorldInstance::FContext FTestWorldInstance::GetTestContext() const
 {
-#if UE_WITH_IRIS
 	UReplicationSystem* RepSystem = GetNetDriver() ? GetNetDriver()->GetReplicationSystem() : nullptr;
 	UObjectReplicationBridge* RepBridge  = RepSystem ? RepSystem->GetReplicationBridge() : nullptr;
-#endif
 
 	return FContext
 	{ 
 		.World = GetWorld(),
 		.NetDriver = GetNetDriver(),
-#if UE_WITH_IRIS
 		.IrisRepSystem = RepSystem,
 		.IrisRepBridge = RepBridge,
-#endif
 	};
 }
 
@@ -563,7 +557,6 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 
 	if (ServerContext.NetDriver->IsUsingIrisReplication())
 	{
-#if UE_WITH_IRIS
 		const FNetRefHandle NetHandle = ServerContext.IrisRepBridge->GetReplicatedRefHandle(ServerObject);
 
 		if (!NetHandle.IsValid())
@@ -573,10 +566,6 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 		}
 
 		return ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle);
-
-#else
-		return nullptr;
-#endif
 	}
 	else
 	{
@@ -611,12 +600,8 @@ bool FTestWorlds::IsServerObjectReplicated(const UObject* ServerObject) const
 	
 	if (ServerContext.NetDriver->IsUsingIrisReplication())
 	{
-#if UE_WITH_IRIS
 		const FNetRefHandle NetHandle = ServerContext.IrisRepBridge->GetReplicatedRefHandle(ServerObject);
 		return NetHandle.IsValid();
-#else
-		return false;
-#endif
 	}
 	else
 	{
