@@ -148,7 +148,7 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	UeEnum->Enumeration.Set(Context, this);
 	if (IsNativeBound())
 	{
-		UeEnum->VerseEnumFlags |= EVerseEnumFlags::NativeBound;
+		UeEnum->SetNativeBound();
 	}
 
 	Private::FVerseVMInitOrValidate<UVerseEnum> InitOrValidate(UeEnum);
