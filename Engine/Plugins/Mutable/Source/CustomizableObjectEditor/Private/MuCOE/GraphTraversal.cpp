@@ -62,7 +62,7 @@ TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan, 
 	{
 		const UEdGraphPin& CurrentPin = *PinsToVisit.Pop();
 
-		if (!bIgnoreOrphan && IsPinOrphan(CurrentPin))
+		if (bIgnoreOrphan && IsPinOrphan(CurrentPin))
 		{
 			continue;
 		}
@@ -75,7 +75,7 @@ TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan, 
 
 		for (UEdGraphPin* LinkedPin : CurrentPin.LinkedTo)
 		{
-			if (!bIgnoreOrphan && IsPinOrphan(*LinkedPin))
+			if (bIgnoreOrphan && IsPinOrphan(*LinkedPin))
 			{
 				continue;
 			}
