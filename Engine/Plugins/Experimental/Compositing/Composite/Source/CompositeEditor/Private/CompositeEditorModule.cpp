@@ -6,6 +6,8 @@
 #include "EngineUtils.h"
 #include "EngineAnalytics.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "IConcertSyncClient.h"
+#include "IConcertSyncClientModule.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -13,6 +15,7 @@
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
+#include "Customizations/CompositeActorCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -36,6 +39,11 @@ void FCompositeEditorModule::StartupModule()
 
 void FCompositeEditorModule::ShutdownModule()
 {
+	if (ConcertSyncClient.IsValid())
+	{
+		ConcertSyncClient->GetConcertClient()->OnSessionStartup().RemoveAll(this);
+	}
+
 	UnregisterCustomizations();
 	UnregisterTabSpawners();
 
@@ -46,6 +54,8 @@ void FCompositeEditorModule::ShutdownModule()
 	{
 		GEditor->OnLevelActorAdded().RemoveAll(this);
 	}
+	
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FCompositeEditorModule::OnPostEngineInit()
@@ -53,6 +63,12 @@ void FCompositeEditorModule::OnPostEngineInit()
 	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().AddRaw(this, &FCompositeEditorModule::OnLevelActorAdded);
+	}
+
+	ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
+	if (ConcertSyncClient.IsValid())
+	{
+		ConcertSyncClient->GetConcertClient()->OnSessionStartup().AddRaw(this, &FCompositeEditorModule::OnConcertSessionStartup);
 	}
 }
 
@@ -79,9 +95,9 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 			ACompositeActor* CompositeActor = Cast<ACompositeActor>(InActor);
 			if (IsValid(CompositeActor))
 			{
-				CompositeActor->SetEnabled(false);
+				CompositeActor->SetActive(false);
 
-				UE_LOG(LogCompositeEditor, Warning, TEXT("No more than one composite actor should be enabled at the same time, disabling."));
+				UE_LOG(LogCompositeEditor, Display, TEXT("No more than one composite actor should be active at the same time."));
 			}
 			break;
 		}
@@ -90,6 +106,23 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 	if (FEngineAnalytics::IsAvailable())
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Composite.AddCompositeActorToLevel"));
+	}
+}
+
+void FCompositeEditorModule::OnConcertSessionStartup(TSharedRef<IConcertClientSession> InSession)
+{
+	const UWorld* World = GEditor->GetEditorWorldContext().World();
+
+	if (IsValid(World))
+	{
+		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		{
+			ACompositeActor* CompositeActor = *It;
+			if (IsValid(CompositeActor))
+			{
+				CompositeActor->JoinConcertSession();
+			}
+		}
 	}
 }
 
@@ -123,6 +156,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 		UCompositeLayerShadowReflection::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerShadowReflectionCustomization::MakeInstance)
 	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		ACompositeActor::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeActorCustomization::MakeInstance)
+	);
 }
 
 void FCompositeEditorModule::UnregisterCustomizations()
@@ -131,6 +169,7 @@ void FCompositeEditorModule::UnregisterCustomizations()
 	{
 		if (FPropertyEditorModule* PropertyModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
+			PropertyModule->UnregisterCustomClassLayout(ACompositeActor::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
 		}
