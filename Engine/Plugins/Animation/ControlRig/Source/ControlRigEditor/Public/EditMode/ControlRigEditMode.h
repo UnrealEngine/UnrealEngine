@@ -59,6 +59,7 @@ class UMovieSceneSection;
 class UControlRigEditModeSettings;
 class UEditorTransformGizmoContextObject;
 struct FRotationContext;
+namespace UE::ControlRigEditor { class FFloatingSpacePickerManager; }
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnGetRigElementTransform, const FRigElementKey& /*RigElementKey*/, bool /*bLocal*/, bool /*bOnDebugInstance*/);
 DECLARE_DELEGATE_ThreeParams(FOnSetRigElementTransform, const FRigElementKey& /*RigElementKey*/, const FTransform& /*Transform*/, bool /*bLocal*/);
@@ -436,6 +437,13 @@ protected:
 	TWeakPtr<ISequencer> WeakSequencer;
 	FGuid LastMovieSceneSig;
 
+	/**
+	 * Handles spawning the floating space picker. Ensures only one can be created at the time. Removes the widget when destroyed.
+	 * 
+	 * We create this lazily because it's only used in OpenSpacePickerWidget.
+	 * If in the future this is needed in more locations, we should consider creating it when this mode is created.
+	 */
+	TPimplPtr<UE::ControlRigEditor::FFloatingSpacePickerManager> FloatingSpacePickerManager;
 
 	/** The scope for the interaction, one per manipulated Control rig */
 	TMap<UControlRig*, TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
