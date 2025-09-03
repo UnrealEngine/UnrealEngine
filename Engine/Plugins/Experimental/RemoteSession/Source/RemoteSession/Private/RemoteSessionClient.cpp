@@ -10,7 +10,7 @@
 
 DECLARE_CYCLE_STAT(TEXT("RSClientTick"), STAT_RDClientTick, STATGROUP_Game);
 
-FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress)
+FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsingPixelStreaming)
 {
 	HostAddress = InHostAddress;
 	ConnectionAttemptTimer = FLT_MAX;		// attempt a connection asap
@@ -23,6 +23,8 @@ FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress)
 	{
 		HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
 	}
+
+	bIsUsingPixelStreaming = bUsingPixelStreaming;
 
 	UE_LOG(LogRemoteSession, Display, TEXT("Will attempt to connect to %s.."), *HostAddress);
 }
@@ -142,6 +144,9 @@ void FRemoteSessionClient::BindEndpoints(TBackChannelSharedPtr<IBackChannelConne
 	auto Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionClient::OnReceiveChannelList);
 	InConnection->AddRouteDelegate(kLegacyChannelSelectionEndPoint, Delegate);
 	InConnection->AddRouteDelegate(kChannelListEndPoint, Delegate);
+
+	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionClient::OnReceiveHello);
+	InConnection->AddRouteDelegate(kHelloEndPoint, Delegate);
 }
 
 bool FRemoteSessionClient::ProcessStateChange(const ConnectionState NewState, const ConnectionState OldState)
@@ -161,6 +166,38 @@ bool FRemoteSessionClient::ProcessStateChange(const ConnectionState NewState, co
 	return true;
 }
 
+void FRemoteSessionClient::AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet)
+{
+	if (Packet->GetPath() == kHelloEndPoint)
+	{
+		if (bIsUsingPixelStreaming)
+		{
+			if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
+			{
+				Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
+			}
+			else if (FModuleManager::Get().IsModuleLoaded("PixelStreaming"))
+			{
+				Packet->Write(TEXT("PSVersion"), TEXT("PS1"));
+			}
+		}
+	}
+}
+
+void FRemoteSessionClient::OnReceiveHello(IBackChannelPacket& Message)
+{
+	// Need to read the message values one by one to get the correct data we need
+	Message.ResetReading();
+
+	FString VerString;
+	Message.Read(TEXT("Version"), VerString);
+
+	if (bIsUsingPixelStreaming)
+	{
+		RemotePixelStreamingVersion.Empty();
+		Message.Read(TEXT("PSVersion"), RemotePixelStreamingVersion);
+	}
+}
 
 void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 {

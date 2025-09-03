@@ -77,6 +77,9 @@ public:
 	/* Register for notifications whenever a change in the state of a channel occurs */
 	virtual FDelegateHandle RegisterChannelChangeDelegate(FOnRemoteSessionChannelChange::FDelegate InDelegate) override;
 
+	/* Register for notifications whenever a hello route message arrives */
+	virtual void RegisterHelloRouteMessageDelegate(FBackChannelRouteDelegate::FDelegate InDelegate) override;
+
 	/* Unregister all delegates for the specified object */
 	virtual void RemoveAllDelegates(FDelegateUserObject UserObject) override;
 
@@ -125,7 +128,9 @@ protected:
 	void			OnReceiveChannelChanged(IBackChannelPacket& Message);
 	
 	void	        ClearChannels();
-	
+
+	/* Children of RemoteSessionRole can use this function to extend the information that a package will carry */
+	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) {};
 
 	/* Queues the next state to be processed on the next tick. It's an error to call this when there is another state pending */
 	void			SetPendingState(const ConnectionState InState);
@@ -159,6 +164,10 @@ protected:
 
 	TArray<FRemoteSessionChannelInfo> SupportedChannels;
 
+	bool					bIsUsingPixelStreaming;
+
+	FString					RemotePixelStreamingVersion;
+
 private:
 	void			RemoveRouteDelegates();
 
@@ -183,6 +192,9 @@ private:
 		FDelegateHandle ChangeChannel;
 	};
 	FRouteDelegates			RouteDelegates;
+
+	TArray<FBackChannelRouteDelegate::FDelegate> ExternalHelloRoutePendingDelegates;
+	TArray<FDelegateHandle> ExternalHelloRouteDelegateHandles;
 
 	ConnectionState			CurrentState = ConnectionState::Disconnected;
 

@@ -8,9 +8,26 @@
 #include "BackChannel/Transport/IBackChannelSocketConnection.h"
 #include "RemoteSessionModule.h"
 #include "Trace/Trace.inl"
+#include "Engine/Engine.h"
+
+#define ENABLE_PIXEL_STREAMING_2 1
+
+#if ENABLE_PIXEL_STREAMING_2
+#if WITH_EDITOR
+#include "IPixelStreaming2Module.h"
+#include "IPixelStreaming2EditorModule.h"
+#endif //WITH_EDITOR
+
+#else //ENABLE_PIXEL_STREAMING_2
 
 #if WITH_EDITOR
-#endif
+#include "IPixelStreamingModule.h"
+#include "IPixelStreamingEditorModule.h"
+#endif //WITH_EDITOR
+
+#endif //ENABLE_PIXEL_STREAMING_2
+
+
 
 namespace RemoteSessionEd
 {
@@ -94,6 +111,36 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 		IsListenerConnected = true;
 
 		SendChannelListToConnection();
+
+		if (bIsUsingPixelStreaming && !RemotePixelStreamingVersion.IsEmpty())
+		{
+#if ENABLE_PIXEL_STREAMING_2
+			if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
+			{
+				GEngine->Exec(GEngine->GetWorld(), TEXT("PixelStreaming2.WebRTC.DisableReceiveVideo 1"));
+				GEngine->Exec(GEngine->GetWorld(), TEXT("PixelStreaming2.DecoupleFrameRate 1"));
+				GEngine->Exec(GEngine->GetWorld(), TEXT("PixelStreaming2.WebRTC.MinBitrate 5000000"));
+#if WITH_EDITOR
+				if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2Editor"))
+				{
+					bool IsStreaming = false;
+					IPixelStreaming2Module::Get().ForEachStreamer([&](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
+						TSharedPtr<IPixelStreaming2VideoProducer> VideoProducer = Streamer->GetVideoProducer().Pin();
+						if (VideoProducer.IsValid() && (VideoProducer->ToString() == TEXT("the PIE Viewport")))
+						{
+							if (!Streamer->IsStreaming())
+							{
+								Streamer->StartStreaming();
+							}
+						}
+					});
+
+					IPixelStreaming2EditorModule::Get().StartSignalling();
+				}
+#endif //WITH_EDITOR
+			}
+#endif //ENABLE_PIXEL_STREAMING_2
+		}
 	}
 
 	return true;
@@ -102,7 +149,10 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 
 void FRemoteSessionHost::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnection> InConnection)
 {
-	FRemoteSessionRole::BindEndpoints(InConnection);	
+	FRemoteSessionRole::BindEndpoints(InConnection);
+
+	auto Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionHost::OnReceiveHello);
+	InConnection->AddRouteDelegate(kHelloEndPoint, Delegate);
 }
 
 
@@ -154,6 +204,66 @@ void FRemoteSessionHost::SendChannelListToConnection()
 	}
 }
 
+void FRemoteSessionHost::AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet)
+{
+	if (Packet->GetPath() == kHelloEndPoint)
+	{
+#if ENABLE_PIXEL_STREAMING_2
+		if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
+		{
+			Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
+#if WITH_EDITOR
+			if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2Editor"))
+			{
+				FString ViewerPort = FString::FromInt(IPixelStreaming2EditorModule::Get().GetViewerPort());
+				if (ViewerPort.IsEmpty() || !ViewerPort.IsNumeric())
+				{
+					ViewerPort = TEXT("80");
+				}
+				Packet->Write(TEXT("PSHostPort"), ViewerPort);
+			}
+#endif //WITH_EDITOR
+		}
+#else //ENABLE_PIXEL_STREAMING_2
+		if (FModuleManager::Get().IsModuleLoaded("PixelStreaming"))
+		{
+			Packet->Write(TEXT("PSVersion"), TEXT("PS1"));
+#if WITH_EDITOR
+			if (FModuleManager::Get().IsModuleLoaded("PixelStreamingEditor"))
+			{
+				FString ViewerPort;
+				ViewerPort = FString::FromInt(IPixelStreamingEditorModule::Get().GetViewerPort());
+				if (ViewerPort.IsEmpty() || !ViewerPort.IsNumeric())
+				{
+					ViewerPort = TEXT("80");
+				}
+				Packet->Write(TEXT("PSHostPort"), ViewerPort);
+			}
+#endif //WITH_EDITOR
+		}
+#endif //ENABLE_PIXEL_STREAMING_2
+	}
+}
+
+void FRemoteSessionHost::OnReceiveHello(IBackChannelPacket& Message)
+{
+	// Need to read the message values one by one to get the correct data we need
+	Message.ResetReading();
+
+	FString VerString;
+	Message.Read(TEXT("Version"), VerString);
+
+	RemotePixelStreamingVersion.Empty();
+	Message.Read(TEXT("PSVersion"), RemotePixelStreamingVersion);
+	if (RemotePixelStreamingVersion.IsEmpty())
+	{
+		bIsUsingPixelStreaming = false;
+	}
+	else
+	{
+		bIsUsingPixelStreaming = true;
+	}
+}
 
 void FRemoteSessionHost::Tick(float DeltaTime)
 {
