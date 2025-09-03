@@ -89,6 +89,9 @@ struct FPCGCustomVersion
 		// Changed Attribute rename to support selectors
 		AttributeRenameSupportToSelectors = 26,
 
+		// Removed spaces from some polygon 2d node pin labels
+		RemovedSpacesInPolygonPinLabels = 27,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
