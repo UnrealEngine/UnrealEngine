@@ -36,9 +36,11 @@ namespace Gauntlet
 
 		public bool UsesExternalFilesDir { get; protected set; }
 
+		public bool UseAFSWithoutToken { get; protected set; }
+
 		public bool UsesPublicLogs { get; protected set; }
 
-		public AndroidBuild(UnrealTargetConfiguration InConfig, string InAndroidPackageName, string InApkPath, Dictionary<string, string> InFilesToInstall, BuildFlags InFlags, bool InIs32Bit, bool bInUsesExternalFilesDir, bool bInUsesPublicLogs)
+		public AndroidBuild(UnrealTargetConfiguration InConfig, string InAndroidPackageName, string InApkPath, Dictionary<string, string> InFilesToInstall, BuildFlags InFlags, bool InIs32Bit, bool bInUsesExternalFilesDir, bool bInUsesPublicLogs, bool bInUseAFSWithoutToken = false)
 		{
 			Configuration = InConfig;
 			AndroidPackageName = InAndroidPackageName;
@@ -48,6 +50,7 @@ namespace Gauntlet
 			Is32Bit = InIs32Bit;
 			UsesExternalFilesDir = bInUsesExternalFilesDir;
 			UsesPublicLogs = bInUsesPublicLogs;
+			UseAFSWithoutToken = bInUseAFSWithoutToken;
 		}
 
 		public bool CanSupportRole(UnrealTargetRole RoleType)

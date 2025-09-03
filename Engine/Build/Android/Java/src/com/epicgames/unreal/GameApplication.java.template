@@ -16,7 +16,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import com.epicgames.unreal.network.NetworkChangedManager;
 //$${gameApplicationImportAdditions}$$
 
-public class GameApplication extends Application implements LifecycleObserver
+public class GameApplication extends Application implements LifecycleObserver //$${gameApplicationInterfaceAdditions}$$
 {
 	public static final boolean IS_SHIPPING_CONFIG = $${gameApplicationIsShippingConfig}$$;
 	

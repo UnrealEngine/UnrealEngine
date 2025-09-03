@@ -7,14 +7,6 @@
 		<log text="Low level tests UPL script"/>
 	</init>
 	<androidManifestUpdates>
-		<setElement result="PermissionRead" value="uses-permission" />
-		<addAttribute tag="$PermissionRead" name="android:name" value="android.permission.READ_EXTERNAL_STORAGE" />
-		<addElement tag="manifest" name="PermissionRead" />
-
-		<setElement result="PermissionWrite" value="uses-permission" />
-		<addAttribute tag="$PermissionWrite" name="android:name" value="android.permission.Write_EXTERNAL_STORAGE" />
-		<addElement tag="manifest" name="PermissionWrite" />
-
 		<removeElement tag="application"/>
 		<setElement result="TestApplication" value="application" />
 		<addAttribute tag="$TestApplication" name="android:name" value="com.epicgames.unreal.tests.TestApplication" />
@@ -51,6 +43,23 @@
 
 		<addElement tag="intent-filter" name="TestActivityAction" />
 		<addElement tag="intent-filter" name="TestActivityCategory" />
+
+		<addPermission android:name="android.permission.INTERNET"/>
+		<addPermission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+		<addPermission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+
+		<addPermission android:name="android.permission.FOREGROUND_SERVICE"/>
+		<addPermission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+		<addPermission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+		<addElements tag="application">
+			<service android:name="com.epicgames.unreal.RemoteFileManagerService" android:foregroundServiceType="dataSync" android:exported="true" />
+			<activity android:name="com.epicgames.unreal.RemoteFileManagerActivity" android:exported="true" android:screenOrientation="sensor" android:theme="@android:style/Theme.NoDisplay">
+				<intent-filter>
+					<action android:name="com.epicgames.unreal.RemoteFileManager.intent.COMMAND2" />
+				</intent-filter>
+			</activity>
+		</addElements>
 	</androidManifestUpdates>
 	<resourceCopies>
 		<isArch arch="arm64-v8a">
@@ -60,5 +69,6 @@
 			<deleteFiles filespec="x64/src/*.*" recursive="true" />
 		</isArch>
 		<copyDir src="$S(PluginDir)/Android/Java/src" dst="$S(BuildDir)/src"/>
+		<copyDir src="$S(EngineDir)/Plugins/Runtime/AndroidFileServer/Source/AndroidFileServer/Android/java" dst="$S(BuildDir)/src" />
 	</resourceCopies>
 </root>

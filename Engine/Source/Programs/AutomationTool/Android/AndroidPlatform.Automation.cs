@@ -920,6 +920,16 @@ public class AndroidPlatform : Platform
 		UnrealTargetConfiguration TargetConfiguration = SC != null ? SC.StageTargetConfigurations[0] : Params.ClientConfigsToBuild[0];
 		bIsShipping = TargetConfiguration == UnrealTargetConfiguration.Shipping;
 
+		if (Params.ProjectTargets.Any(Target => Target.Rules.IsTestTarget))
+		{
+			bEnablePlugin = true;
+			AFSToken = "";
+			bIncludeInShipping = false;
+			bAllowExternalStartInShipping = false;
+
+			return true;
+		}
+
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(RawProjectPath), TargetPlatform);
 		if (!Ini.GetBool("/Script/AndroidFileServerEditor.AndroidFileServerRuntimeSettings", "bEnablePlugin", out bEnablePlugin))
 		{

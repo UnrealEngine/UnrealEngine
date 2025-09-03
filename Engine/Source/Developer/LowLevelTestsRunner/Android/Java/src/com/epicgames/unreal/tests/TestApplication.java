@@ -10,7 +10,9 @@ import androidx.lifecycle.LifecycleObserver;
 import androidx.lifecycle.OnLifecycleEvent;
 import androidx.lifecycle.ProcessLifecycleOwner;
 
-public class TestApplication extends Application implements LifecycleObserver {
+import com.epicgames.unreal.IAndroidFileServerSetup;
+
+public class TestApplication extends Application implements LifecycleObserver, IAndroidFileServerSetup {
 	private static boolean isForeground = false;
 
 	private static Context context;
@@ -63,5 +65,15 @@ public class TestApplication extends Application implements LifecycleObserver {
 
 	public static boolean isAppInBackground() {
 		return !isForeground;
+	}
+	
+	public boolean AndroidFileServer_Verify(String Token)
+	{
+		return true;
+	}
+	
+	public boolean AndroidFileServer_Init(String filename)
+	{
+		return true;
 	}
 }
