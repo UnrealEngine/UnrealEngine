@@ -782,7 +782,21 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 			})
 			.Content()
 			[
-				SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnFace", "Show Bones"))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(1.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Persona.AssetClass.Skeleton"))
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(1.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnFace", "Bones"))
+				]
+				
 			]
 		]
 		,
@@ -820,7 +834,20 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 			})
 			.Content()
 			[
-				SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnBody", "Show Bones"))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(1.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Persona.AssetClass.Skeleton"))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(1.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnBody", "Bones"))
+				]
 			]
 		]
 		,
@@ -858,7 +885,20 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 					})
 				.Content()
 				[
-					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowNormalsOnFace", "Show Normals"))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("AnimViewportMenu.SetShowNormals.Small"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowNormalsOnFace", "Normals"))
+					]
 				]
 		]
 	,
@@ -896,7 +936,20 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 					})
 				.Content()
 				[
-					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowNormalsOnBody", "Show Normals"))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("AnimViewportMenu.SetShowNormals.Small"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowNormalsOnBody", "Normals"))
+					]
 				]
 		]
 	,
@@ -934,7 +987,20 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 					})
 				.Content()
 				[
-					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowTangentsOnFace", "Show Tangents"))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("AnimViewportMenu.SetShowTangents.Small"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowTangentsOnFace", "Tangents"))
+					]
 				]
 		]
 	,
@@ -972,7 +1038,122 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 					})
 				.Content()
 				[
-					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowTangentsOnBody", "Show Tangents"))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("AnimViewportMenu.SetShowTangents.Small"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.f)
+					[
+						SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowTangentsOnBody", "Tangents"))
+					]
+				]
+		]
+	,
+		FText(),
+		true
+	));
+
+	FaceDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+				.Padding(5.0f)
+				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+					{
+						bool Value = false;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowFaceBinormals ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.bShowFaceBinormals = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowFaceBinormalsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+						}
+					})
+				.Content()
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(1.f)
+						[
+							SNew(SImage)
+								.Image(FAppStyle::GetBrush("AnimViewportMenu.SetShowBinormals.Small"))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(1.f)
+						[
+							SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBinormalsOnFace", "Binormals"))
+						]
+				]
+		]
+	,
+		FText(),
+		true
+	));
+
+	BodyDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SCheckBox)
+				.Padding(5.0f)
+				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+					{
+						bool Value = false;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowBodyBinormals ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.bShowBodyNormals = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyBinormalsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
+						}
+					})
+				.Content()
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(1.f)
+						[
+							SNew(SImage)
+								.Image(FAppStyle::GetBrush("AnimViewportMenu.SetShowBinormals.Small"))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(1.f)
+						[
+							SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBinormalsOnBody", "Binormals"))
+						]
 				]
 		]
 	,
@@ -989,7 +1170,7 @@ FToolMenuEntry CreateDebugSubmenu()
 		FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InDynamicSection) -> void
 			{
-				const TAttribute<FText> Label = TAttribute<FText>(LOCTEXT("DebugSkeletalMeshSelectionLabel", ""));
+				const TAttribute<FText> Label = TAttribute<FText>(FText::GetEmpty());
 				
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"DebugSkeletalMesh",

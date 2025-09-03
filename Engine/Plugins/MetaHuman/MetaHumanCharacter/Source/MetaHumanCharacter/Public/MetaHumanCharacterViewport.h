@@ -120,4 +120,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowBodyTangents = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowFaceBinormals = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bShowBodyBinormals = false;
 };

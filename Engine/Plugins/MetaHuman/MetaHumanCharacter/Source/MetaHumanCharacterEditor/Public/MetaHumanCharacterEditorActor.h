@@ -57,10 +57,12 @@ public:
 	virtual void ResetAnimation() override;
 	virtual void SetHairVisibilityState(EMetaHumanHairVisibilityState State) override;
 	virtual void SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial = nullptr) override;
-	virtual void SetShowNormalsOnFace(const bool InShowNormals);
-	virtual void SetShowNormalsOnBody(const bool InShowNormals);
-	virtual void SetShowTangentsOnFace(const bool InShowTangents);
-	virtual void SetShowTangentsOnBody(const bool InShowTangents);
+	virtual void SetShowNormalsOnFace(const bool InShowNormals) override;
+	virtual void SetShowNormalsOnBody(const bool InShowNormals) override;
+	virtual void SetShowTangentsOnFace(const bool InShowTangents) override;
+	virtual void SetShowTangentsOnBody(const bool InShowTangents) override;
+	virtual void SetShowBinormalsOnFace(const bool InShowBinormals) override;
+	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:

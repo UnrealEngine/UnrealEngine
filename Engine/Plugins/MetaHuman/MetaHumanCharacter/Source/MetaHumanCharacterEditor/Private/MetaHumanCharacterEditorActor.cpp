@@ -271,3 +271,15 @@ void AMetaHumanCharacterEditorActor::SetShowTangentsOnBody(const bool InShowTang
 	BodyComponent->bDrawTangents = InShowTangents;
 	BodyComponent->MarkRenderStateDirty();
 }
+
+void AMetaHumanCharacterEditorActor::SetShowBinormalsOnFace(const bool InShowBinormals)
+{
+	FaceComponent->bDrawBinormals = InShowBinormals;
+	FaceComponent->MarkRenderStateDirty();
+}
+
+void AMetaHumanCharacterEditorActor::SetShowBinormalsOnBody(const bool InShowBinormals)
+{
+	BodyComponent->bDrawBinormals = InShowBinormals;
+	BodyComponent->MarkRenderStateDirty();
+}
