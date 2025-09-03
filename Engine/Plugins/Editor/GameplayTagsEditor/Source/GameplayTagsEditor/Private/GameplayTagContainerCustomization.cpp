@@ -96,7 +96,7 @@ void FGameplayTagContainerCustomization::CustomizeChildren(TSharedRef<IPropertyH
 	if (const UBlueprintGeneratedClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(StructPropertyHandle->GetOuterBaseClass()))
 	{
 		CreatorBP = Cast<UBlueprint>(GeneratedClass->ClassGeneratedBy);
-		if (!FBlueprintEditorUtils::IsVariableCreatedByBlueprint(CreatorBP.Get(), StructPropertyHandle->GetProperty()))
+		if (!CreatorBP.IsValid() || !FBlueprintEditorUtils::IsVariableCreatedByBlueprint(CreatorBP.Get(), StructPropertyHandle->GetProperty()))
 		{
 			return;
 		}
