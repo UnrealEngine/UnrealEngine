@@ -123,6 +123,8 @@ VValue UnwrapTransparentRef(
 	FOp* AwaitPC,
 	SetType Set)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	if (VRef* TransparentRef = Value.ExtractTransparentRef())
 	{
 		if (AwaitPC)
