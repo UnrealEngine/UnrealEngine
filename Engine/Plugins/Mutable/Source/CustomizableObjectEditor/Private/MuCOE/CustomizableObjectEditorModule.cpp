@@ -523,6 +523,7 @@ void GetReferencingCustomizableObjects(FName CustomizableObjectName, TArray<FNam
 
 	FARFilter Filter;
 	Filter.PackageNames = MoveTemp(ReferencedObjectNames);
+	Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only search on-disk packages (ensures deterministic results)
 
 	AssetRegistryModule.Get().GetAssets(Filter, AssetDataArray);
 
@@ -566,9 +567,6 @@ void GetReferencingPackages(const UCustomizableObject& Object, TArray<FAssetData
 
 		TArray<UCustomizableObjectNodeTable*> TableNodes;
 		ChildCustomizableObject->GetPrivate()->GetSource()->GetNodesOfClass(TableNodes);
-
-		FARFilter Filter;
-		Filter.ClassPaths.Add(FTopLevelAssetPath(UDataTable::StaticClass()));
 
 		for (const UCustomizableObjectNodeTable* TableNode : TableNodes)
 		{
