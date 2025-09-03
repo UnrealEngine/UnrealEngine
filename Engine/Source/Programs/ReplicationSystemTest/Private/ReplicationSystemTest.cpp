@@ -8,6 +8,7 @@
 #include "NullTestRunner.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
 #include "Materials/Material.h"
+#include "AutoRTFM/AutoRTFMUE.h"
 
 #if WITH_AUTOMATION_WORKER
 namespace UE::Net
@@ -128,6 +129,8 @@ static void PreInit()
 	FPlatformApplicationMisc::Init();
 #endif
 	FPlatformMemory::Init();
+	
+	AutoRTFM::InitializeForUE();
 
 	// Initialize trace
 	FString Parameter;
