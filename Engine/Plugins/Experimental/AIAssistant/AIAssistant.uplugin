@@ -19,7 +19,7 @@
 	"Modules": [
 		{
 			"Name": "AIAssistant",
-			"Type": "Editor",
+			"Type": "EditorNoCommandlet",
 			"LoadingPhase": "Default"
 		}
 	],
