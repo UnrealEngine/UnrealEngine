@@ -2089,9 +2089,6 @@ namespace RayTracing
 					}
 					TaskData.VisibleShaderBindings = MoveTemp(DeduplicatedVisibleShaderBindingData);
 				}
-
-				// reset static allocation lock again now that the final array of dirty shader bindings is build
-				RayTracingSBT.ResetStaticAllocationLock();
 			}, AddInstancesTaskEvent);
 
 		// wait for this task here, although it could be done later in the frame
