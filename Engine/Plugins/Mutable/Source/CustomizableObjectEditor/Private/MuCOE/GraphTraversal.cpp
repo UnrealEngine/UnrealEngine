@@ -766,7 +766,7 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 	AssetRegistry.GetReferencers(*Object->GetOuter()->GetPathName(), ArrayReferenceNames, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
 
 	FARFilter Filter;
-	Filter.bIncludeOnlyOnDiskAssets = false;
+	Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// when cooking, only search on-disk packages, to ensure deterministic results
 	
 	for (const FName& ReferenceName : ArrayReferenceNames)
 	{

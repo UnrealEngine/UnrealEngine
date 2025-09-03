@@ -1459,6 +1459,7 @@ TArray<FAssetData> UCustomizableObjectNodeTable::GetParentTables() const
 		FARFilter Filter;
 		Filter.ClassPaths.Add(FTopLevelAssetPath(UDataTable::StaticClass()));
 		Filter.bRecursivePaths = true;
+		Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// Only query on-disk assets while cooking - ensures results are deterministic
 
 		if (TObjectPtr<UScriptStruct> LoadedStructure = UE::Mutable::Private::LoadObject(Structure))
 		{
