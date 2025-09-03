@@ -23,8 +23,9 @@ void ASlateIMInGameWindow::DrawWidget(const float DeltaTime)
 	}
 	SlateIM::EndRoot();
 
-	if (!bIsDrawingWindow)
+	if (!bIsDrawingWindow && !bDestroyRequested)
 	{
+		bDestroyRequested = true;
 		Server_Destroy();
 	}
 }
