@@ -171,6 +171,12 @@ struct FSkinWeightsAttribCopyInfo
 	FDynamicMeshVertexSkinWeightsAttribute* DynaMeshAttribRef = nullptr;
 };
 
+struct FMorphTargetAttribCopyInfo
+{
+	TVertexAttributesConstRef<FVector3f> MeshDescAttribRef;
+	FDynamicMeshMorphTargetAttribute* DynaMeshAttribRef = nullptr;
+};
+
 
 void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDynamicMesh3& MeshOut, bool bCopyTangents )
 {
@@ -425,6 +431,7 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 	FDynamicMeshBoneColorAttribute* BoneColorAttrib = nullptr;
 
 	TArray<FSkinWeightsAttribCopyInfo> SkinWeightAttribs;
+	TArray<FMorphTargetAttribCopyInfo> MorphTargetAttribs;
 	if (!bDisableAttributes)
 	{
 		MeshOut.EnableAttributes(); // by default 1-UV layer and 1-normal layer
@@ -485,6 +492,23 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 			}
 		});
 
+		// Copy all morph targets
+		MeshIn->VertexAttributes().ForEach([&](const FName InAttributeName, auto InAttributesRef)
+		{
+			if (FSkeletalMeshAttributes::IsMorphTargetAttribute(InAttributeName))
+			{
+				const FName MorphTargetName = FSkeletalMeshAttributes::GetMorphTargetNameFromAttribute(InAttributeName);
+				
+				FDynamicMeshMorphTargetAttribute *MorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(&MeshOut);
+				MorphTargetAttribs.Add({
+					Attributes.GetVertexMorphPositionDelta(MorphTargetName),
+					MorphTargetAttribute                    
+				});
+				
+				MeshOut.Attributes()->AttachMorphTargetAttribute(MorphTargetName, MorphTargetAttribute);
+			}
+		});
+		
 		if (Attributes.HasBones())
 		{	
 			MeshOut.Attributes()->EnableBones(Attributes.GetNumBones());
@@ -861,6 +885,19 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				
             });
 			Pending.Add(MoveTemp(SkinWeightsTask));
+		}
+
+		for (const FMorphTargetAttribCopyInfo& MorphTargetAttribInfo : MorphTargetAttribs)
+		{
+			auto MorphTargetTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&, MorphTargetAttribInfo]() -> void
+			{
+				for (int32 VertexID: MeshOut.VertexIndicesItr())
+				{
+					const FVector3f& V = MorphTargetAttribInfo.MeshDescAttribRef.Get(VertIDMap[VertexID]);
+					MorphTargetAttribInfo.DynaMeshAttribRef->SetValue(VertexID, V);
+				}
+			});
+			Pending.Add(MoveTemp(MorphTargetTask));
 		}
 
 		if (BoneNameAttrib != nullptr)

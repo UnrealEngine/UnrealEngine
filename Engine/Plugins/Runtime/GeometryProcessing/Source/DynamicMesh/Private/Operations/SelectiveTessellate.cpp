@@ -1867,6 +1867,14 @@ namespace SelectiveTessellateLocals
 				OutAttributes->AttachSkinWeightsAttribute(AttributeInfo.Key, SkinAttribute);
 			}
 
+			for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo : InAttributes->GetMorphTargetAttributes())
+			{
+				FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(OutMesh);
+				ConstructDynamicMeshVertexAttribute<float, 3>(InMesh, AttributeInfo.Value.Get(), TessData, bUseParallel, CompactInfo, MorphTargetAttribute);
+				MorphTargetAttribute->SetName(AttributeInfo.Value.Get()->GetName());
+				OutAttributes->AttachMorphTargetAttribute(AttributeInfo.Key, MorphTargetAttribute);
+			}
+
 			if (Progress && Progress->Cancelled()) 
 			{
 				return false;

@@ -783,6 +783,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	const FDynamicMeshBoneColorAttribute* BoneColors = bHasBones ? MeshIn->Attributes()->GetBoneColors() : nullptr;
 
 	const bool bHasSkinWeightsAttributes = bHasAttributes && !MeshIn->Attributes()->GetSkinWeightsAttributes().IsEmpty();
+	const bool bHasMorphTargetAttributes = bHasAttributes && !MeshIn->Attributes()->GetMorphTargetAttributes().IsEmpty();
 
 	// cache the UV layers
 	TArray<const FDynamicMeshUVOverlay*> UVLayers;
@@ -851,6 +852,19 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		}
 	}
 
+	TMap<FName, TVertexAttributesRef<FVector3f>> MorphTargetsMap;
+	if (bHasMorphTargetAttributes)
+	{
+		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
+		for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
+		{
+			FName MorphTargetName = AttributeInfo.Key;
+
+			MeshOutAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
+			MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+		}
+		
+	}
 
 	// always copy when we are baking new mesh? should this be a config option?
 	bool bCopyInstanceColors = (ColorOverlay != nullptr); 
@@ -1102,6 +1116,28 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 					UE::AnimationCore::FBoneWeights BW;
 					MeshSkinWeights->GetValue(VertexIndex, BW);
 					VertexBoneWeights.Set(VertexID, BW);
+				}
+			}
+		}
+	}
+
+	if (bHasMorphTargetAttributes)
+	{
+		for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
+		{
+			FName ProfileName = AttributeInfo.Key;
+		
+			TVertexAttributesRef<FVector3f>& MeshDescMorphTarget = MorphTargetsMap[ProfileName];
+
+			const FDynamicMeshMorphTargetAttribute* DynaMeshMorphTarget = AttributeInfo.Value.Get();
+			
+			for (int32 VertexIndex = 0; VertexIndex < MapV.Num(); VertexIndex++)
+			{
+				if (const FVertexID VertexID = MapV[VertexIndex]; VertexID != INDEX_NONE)
+				{
+					FVector3f Offset;
+					DynaMeshMorphTarget->GetValue(VertexIndex, Offset);
+					MeshDescMorphTarget.Set(VertexID, Offset);	
 				}
 			}
 		}
