@@ -21,6 +21,7 @@ UMovieGraphDeferredRenderPassNode::UMovieGraphDeferredRenderPassNode()
 	, bAllowOCIO(true)
 	, ViewModeIndex(VMI_Lit)
 	, bIncludeBeautyRenderInOutput(true)
+	, PPMFileNameFormat(TEXT("{sequence_name}.{layer_name}.{renderer_sub_name}.{frame_number}"))
 	, bEnableHighResolutionTiling(false)
 	, TileCount(1)
 	, OverlapPercentage(0.f)
@@ -119,6 +120,11 @@ bool UMovieGraphDeferredRenderPassNode::GetWriteAllSamples() const
 TArray<FMoviePipelinePostProcessPass> UMovieGraphDeferredRenderPassNode::GetAdditionalPostProcessMaterials() const
 {
 	return AdditionalPostProcessMaterials;
+}
+
+FString UMovieGraphDeferredRenderPassNode::GetPPMFileNameFormatString() const
+{
+	return PPMFileNameFormat;
 }
 
 int32 UMovieGraphDeferredRenderPassNode::GetNumSpatialSamples() const
