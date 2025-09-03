@@ -401,7 +401,10 @@ const FStopwatch& FActivity::GetStopwatch() const
 FOutcome FActivity::Transact(FHttpPeer& Peer)
 {
 	Transaction = Peer.Transact(Buffer);
-	check(Transaction.IsValid());
+	if (!Transaction.IsValid())
+	{
+		return FOutcome::Error("Unable to create a suitable transaction");
+	}
 
 	const FHost* TheHost = GetHost();
 	bool bKeepAlive = !TheHost->IsPooled();
