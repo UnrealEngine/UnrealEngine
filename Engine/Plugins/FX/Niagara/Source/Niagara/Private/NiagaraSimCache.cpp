@@ -314,6 +314,8 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 
 bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext)
 {
+	UE::TWriteScopeLock RWGuard(RWLock);
+
 	check(PendingCommandsInFlight == 0);
 
 	OnCacheBeginWrite.Broadcast(this);
@@ -523,6 +525,8 @@ bool UNiagaraSimCache::BeginAppend(FNiagaraSimCacheCreateParameters InCreatePara
 
 bool UNiagaraSimCache::BeginAppend(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext)
 {
+	UE::TWriteScopeLock RWGuard(RWLock);
+
 	check(PendingCommandsInFlight == 0);
 
 	OnCacheBeginWrite.Broadcast(this);
@@ -597,6 +601,8 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent)
 
 bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext)
 {
+	UE::TWriteScopeLock RWGuard(RWLock);
+
 	FNiagaraSimCacheHelper Helper(NiagaraComponent);
 	if (Helper.HasValidSimulationData() == false)
 	{
@@ -770,6 +776,8 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraS
 
 bool UNiagaraSimCache::EndWrite(bool bAllowAnalytics)
 {
+	UE::TWriteScopeLock RWGuard(RWLock);
+
 	check(PendingCommandsInFlight == 0);
 	if ( CacheFrames.Num() == 0 )
 	{
@@ -916,6 +924,7 @@ bool UNiagaraSimCache::CanRead(UNiagaraSystem* NiagaraSystem)
 				{
 					bNeedsReadComponentMappingRecache = true;
 				}
+				++CacheVMIndex;
 			}
 		);
 	}
@@ -923,6 +932,10 @@ bool UNiagaraSimCache::CanRead(UNiagaraSystem* NiagaraSystem)
 
 	if (bNeedsReadComponentMappingRecache)
 	{
+		// This modifies the component mappings that concurrent reading could be using
+		// We should never really hit any concurrent readers while entering here, this is for safety
+		UE::TWriteScopeLock RWGuard(RWLock);
+
 		const int32 NumEmitters = NiagaraSystem->GetEmitterHandles().Num();
 		if (NumEmitters != CacheLayout.EmitterLayouts.Num())
 		{
@@ -968,11 +981,13 @@ bool UNiagaraSimCache::CanRead(UNiagaraSystem* NiagaraSystem)
 
 bool UNiagaraSimCache::Read(float TimeSeconds, FNiagaraSystemInstance* SystemInstance) const
 {
+	UE::TReadScopeLock RWGuard(RWLock);
+
 	// Adjust time to match our allow resolution
 	TimeSeconds = FMath::RoundToFloat(TimeSeconds * CacheAgeResolution) / CacheAgeResolution;
 
 	const float RelativeTime = FMath::Max(TimeSeconds - StartSeconds, 0.0f);
-	if ( RelativeTime > DurationSeconds )
+	if ( RelativeTime > DurationSeconds || CacheFrames.Num() == 0 )
 	{
 		// Complete
 		return false;
@@ -1026,6 +1041,8 @@ bool UNiagaraSimCache::Read(float TimeSeconds, FNiagaraSystemInstance* SystemIns
 
 bool UNiagaraSimCache::ReadFrame(int32 FrameIndex, float FrameFraction, FNiagaraSystemInstance* SystemInstance) const
 {
+	UE::TReadScopeLock RWGuard(RWLock);
+
 	FNiagaraSimCacheHelper Helper(SystemInstance);
 	if ( !Helper.HasValidSimulation() )
 	{
