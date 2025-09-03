@@ -748,18 +748,18 @@ public:
 	/** Register all replication fragments */
 	ENGINE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 	
-	struct FOnReplicationStartedParameters
+	struct FOnReplicationStartedParams
 	{
 	};
 
 	/** Called when we start replicating this component with iris, Do not be call explicitly. */
-	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&);
+	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&);
 
-	struct FOnStopReplicationParameters
+	struct FOnStopReplicationParams
 	{
 	};
 	/** Called before we end replicating this component with ris, Do not be call explicitly. */
-	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParameters&);
+	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParams&);
 
 	/** Called when we want to start replicating this component, should not be called explicitly.*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnReplicationStartedForIris instead.")

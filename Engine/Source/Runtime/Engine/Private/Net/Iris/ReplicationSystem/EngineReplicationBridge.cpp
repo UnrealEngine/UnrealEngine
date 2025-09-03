@@ -160,7 +160,7 @@ const TCHAR* LexToString(UE::Net::EStopReplicatingReason Reason)
 
 }
 
-FStopReplicatingActorParameters::FStopReplicatingActorParameters(EEndPlayReason::Type InEndPlayReason)
+FStopReplicatingActorParams::FStopReplicatingActorParams(EEndPlayReason::Type InEndPlayReason)
 {
 	using namespace UE::Net;
 
@@ -376,9 +376,9 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("Actor %s does not replicate subobjects using the registered SubObjectsLists, SubObjects will not replicate properly"), ToCStr(GetFullNameSafe(Actor)));
 	}
 
-	FStartReplicatingActorParameters ActorParams;
-	AActor::FFillStartReplicatingActorParametersContext Context;
-	Actor->FillStartReplicatingActorParameters(Context, ActorParams);
+	FActorReplicationParams ActorParams;
+	AActor::FFillReplicationParamsContext Context;
+	Actor->FillReplicationParams(Context, ActorParams);
 
 	// Create handles for the registered fragments
 	Super::FRootObjectReplicationParams RootObjectParams = 
@@ -391,22 +391,22 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	};
 
 	// Assign a specific filter if requested
-	if (ActorParams.FilterType != FStartReplicatingActorParameters::ConfigFilter)
+	if (ActorParams.FilterType != FActorReplicationParams::ConfigFilter)
 	{
 		RootObjectParams.bUseExplicitDynamicFilter = true;
 
 		switch(ActorParams.FilterType)
 		{
-			case FStartReplicatingActorParameters::AlwaysRelevant:				
+			case FActorReplicationParams::AlwaysRelevant:				
 				RootObjectParams.ExplicitDynamicFilterName = NAME_None;
 				break;
 
-			case FStartReplicatingActorParameters::DefaultSpatial:
+			case FActorReplicationParams::DefaultSpatial:
 				RootObjectParams.ExplicitDynamicFilterName = GetDefaultSpatialFilterName();
 				break;
 
-			case FStartReplicatingActorParameters::ExplicitFilter:
-				ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FStartReplicatingActorParameters::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
+			case FActorReplicationParams::ExplicitFilter:
+				ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FActorReplicationParams::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
 				RootObjectParams.ExplicitDynamicFilterName = ActorParams.ExplicitDynamicFilterName;
 				break;
 		}
@@ -576,7 +576,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingSubObject(UObje
 	return Super::StartReplicatingSubObject(SubObject, Params, SubObjectFactoryId);
 }
 
-void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParameters& Parameters)
+void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParams& Params)
 {
 	using namespace UE::Net;
 
@@ -587,11 +587,11 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopRe
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("StopReplicatingActor %s. Reason %s "), *PrintObjectFromNetRefHandle(RefHandle), LexToString(Parameters.StopReplicatingReason));
+	UE_LOG(LogIris, Verbose, TEXT("StopReplicatingActor %s. Reason %s "), *PrintObjectFromNetRefHandle(RefHandle), LexToString(Params.StopReplicatingReason));
 	ensureMsgf(IsValid(Actor), TEXT("StopReplicatingActor called on invalid actor tied to handle: %s."), *PrintObjectFromNetRefHandle(RefHandle));
 
 	const bool bIsServer = GetReplicationSystem()->IsServer();
-	const bool bIsObjectDestroyed = Parameters.StopReplicatingReason == EStopReplicatingReason::Destroyed;
+	const bool bIsObjectDestroyed = Params.StopReplicatingReason == EStopReplicatingReason::Destroyed;
 
 	// Store destruction info of static actors so their destruction can be replicated when a client loads their level in the future.
 	if (bIsServer && bIsObjectDestroyed && RefHandle.IsStatic())
@@ -606,7 +606,7 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopRe
 		StoreDestructionInfo(RefHandle, DestructionParameters);
 	}
 		
-	EEndReplicationFlags Flags = ConvertToEndReplicationFlags(Parameters.StopReplicatingReason);
+	EEndReplicationFlags Flags = ConvertToEndReplicationFlags(Params.StopReplicatingReason);
 	if (Actor->bNetTemporary)
 	{
 		Flags |= EEndReplicationFlags::SkipPendingEndReplicationValidation;

@@ -222,7 +222,7 @@ AInstancedActorsManager::AInstancedActorsManager()
 }
 
 #if UE_WITH_IRIS
-void AInstancedActorsManager::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
+void AInstancedActorsManager::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	Super::OnReplicationStartedForIris(Params);
 
