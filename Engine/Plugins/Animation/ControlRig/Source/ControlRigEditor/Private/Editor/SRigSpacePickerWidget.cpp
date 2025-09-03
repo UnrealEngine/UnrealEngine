@@ -321,7 +321,7 @@ class SRigSpaceDialogWindow : public SWindow
 {
 }; 
 
-FReply SRigSpacePickerWidget::OpenDialog(bool bModal)
+TSharedPtr<SWindow> SRigSpacePickerWidget::OpenDialog(bool bModal)
 {
 	check(!DialogWindow.IsValid());
 		
@@ -366,7 +366,7 @@ FReply SRigSpacePickerWidget::OpenDialog(bool bModal)
 		FSlateApplication::Get().AddWindow( Window );
 	}
 
-	return FReply::Handled();
+	return Window;
 }
 
 void SRigSpacePickerWidget::CloseDialog()
