@@ -45,7 +45,7 @@ public:
 
 	static FScopedJavaObject<jstring> GetJString(const FString& String);
 
-	void VerifyException();
+	static void VerifyException();
 
 protected:
 

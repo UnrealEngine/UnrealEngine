@@ -73,7 +73,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved)
 	if (!env)
 	{
 		LOG_ERROR("Failed to get Java environment");
-		exit(-1);
+		return JNI_ERR;
 	}
 
 	jclass clazz = env->FindClass(PsoServices::FPsoProgramService::ClassName);
@@ -81,16 +81,19 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved)
 	if (!clazz)
 	{
 		LOG_ERROR("Failed to find Java class");
-		exit(-1);
+		return JNI_ERR;
 	}
 
-	if (env->RegisterNatives(clazz, PsoServices::FPsoProgramService::NativeMethods, sizeof(PsoServices::FPsoProgramService::NativeMethods) / sizeof(JNINativeMethod)) < 0)
-	{
-		LOG_ERROR("Failed to register native methods");
-		exit(-1);
-	}
+	jint result = env->RegisterNatives(clazz, PsoServices::FPsoProgramService::NativeMethods, sizeof(PsoServices::FPsoProgramService::NativeMethods) / sizeof(JNINativeMethod));
 
 	env->DeleteLocalRef(clazz);
+
+	if (result < 0)
+	{
+		LOG_ERROR("Failed to register native methods");
+		return JNI_ERR;
+	}
+
 	return JNI_VERSION_1_6;
 }
 
@@ -1066,6 +1069,23 @@ jbyteArray JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSO(JNI
 
 	FVulkanPSOCompiler::Get().CompileGFXPSO(VS, VSSize, PS, PSSize, PSO, PSOSize, PSOCacheDataSource, PSOCacheDataSourceSize);
 
+	if (PSOCacheDataSource)
+	{
+		jenv->ReleaseByteArrayElements(jPSOCacheDataSource, PSOCacheDataSource, JNI_ABORT);
+	}
+	if (PSO)
+	{
+		jenv->ReleaseByteArrayElements(jPSO, PSO, JNI_ABORT);
+	}
+	if (PS)
+	{
+		jenv->ReleaseByteArrayElements(jPS, PS, JNI_ABORT);
+	}
+	if (VS)
+	{
+		jenv->ReleaseByteArrayElements(jVS, VS, JNI_ABORT);
+	}
+
 	uint32_t Size = 0;
 
 	FVulkanPSOCompiler::Get().GetPSOBinary(nullptr, Size);
@@ -1115,7 +1135,7 @@ jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv
 
 		LOG_VERBOSE("ParamsSharedBuffer %zu, %p ", memSize, ParamsSharedBuffer);
 
-		uint32_t CurrOffset = 0;
+		uint64_t CurrOffset = 0;
 		const uint8_t* VS = (const uint8_t*)ParamsSharedBuffer;
 		uint64_t VSSize = jVSSize;
 		CurrOffset += VSSize;
