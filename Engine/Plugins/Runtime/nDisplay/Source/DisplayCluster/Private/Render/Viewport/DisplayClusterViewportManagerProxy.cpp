@@ -625,7 +625,7 @@ bool FDisplayClusterViewportManagerProxy::ImplResolveFrameTargetToBackBuffer_Ren
 			CopyInfo.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
 			CopyInfo.DestPosition = FIntVector(DestRect.Min.X, DestRect.Min.Y, 0);
 
-			CopyInfo.Size = FIntVector(DestRect.Width(), DestRect.Height(), 0);
+			CopyInfo.Size = FIntVector(DestRect.Width(), DestRect.Height(), 1);
 
 			FRDGTextureRef SrcTexture = RegisterExternalTexture(GraphBuilder, FrameTexture->GetTexture2D(), TEXT("DisplayClusterStereoTexture"));
 
@@ -685,7 +685,7 @@ bool FDisplayClusterViewportManagerProxy::ResolveFrameTargetToBackBuffer_RenderT
 			CopyInfo.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
 			CopyInfo.DestPosition = FIntVector(DestRect.Min.X, DestRect.Min.Y, 0);
 
-			CopyInfo.Size = FIntVector(DestRect.Width(), DestRect.Height(), 0);
+			CopyInfo.Size = FIntVector(DestRect.Width(), DestRect.Height(), 1);
 
 			TransitionAndCopyTexture(RHICmdList, FrameTexture, DestTexture, CopyInfo);
 
