@@ -224,7 +224,7 @@ namespace JobDriver.Utility
 		public async Task SetupWorkspaceAsync(IPerforceConnection perforceClient, CancellationToken cancellationToken)
 		{
 			// Create the workspace info
-			perforceClient.Logger.LogInformation("Syncing {ClientName} to {BaseDir} from {Server}, using stream {Stream} and view:{View}", PerforceSettings.ClientName, WorkspaceDir, PerforceSettings.ServerAndPort, StreamName, String.Join("", View.Select(x => $"\n  {x}")));
+			perforceClient.Logger.LogInformation("Syncing {ClientName} to {BaseDir} from {Server}, using stream {Stream} and view: {View}", PerforceSettings.ClientName, WorkspaceDir, PerforceSettings.ServerAndPort, StreamName, String.Join("", View.Select(x => $"\n  {x}")));
 
 			// Create the repository
 			if (RemoveUntrackedFiles)
@@ -462,7 +462,7 @@ namespace JobDriver.Utility
 		/// </summary>
 		/// <param name="hostName">Hostname with optional domain</param>
 		/// <returns>Normalized host name</returns>
-		static string GetNormalizedHostName(string hostName)
+		public static string GetNormalizedHostName(string hostName)
 		{
 			return Regex.Replace(hostName, @"\..*$", "").ToUpperInvariant();
 		}

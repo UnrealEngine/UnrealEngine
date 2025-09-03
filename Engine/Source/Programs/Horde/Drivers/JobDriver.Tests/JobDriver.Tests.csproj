@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\JobDriver\JobDriver.csproj" />
+    <ProjectReference Include="..\..\..\Shared\EpicGames.Perforce.Managed.Tests\EpicGames.Perforce.Managed.Tests.csproj" />
   </ItemGroup>
 
   <ItemGroup>
