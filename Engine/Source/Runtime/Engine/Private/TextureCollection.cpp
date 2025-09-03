@@ -19,11 +19,6 @@
 
 FTextureCollectionResource::FTextureCollectionResource(UTextureCollection* InParent)
 {
-	CollectionName = InParent->GetFName();
-}
-
-FBindlessTextureCollectionResource::FBindlessTextureCollectionResource(UTextureCollection* InParent) : FTextureCollectionResource(InParent)
-{
 	TConstArrayView<TObjectPtr<UTexture>> ParentTextures = InParent->Textures;
 	InputTextureResources.Reserve(ParentTextures.Num());
 
@@ -35,23 +30,25 @@ FBindlessTextureCollectionResource::FBindlessTextureCollectionResource(UTextureC
 	}
 }
 
-void FBindlessTextureCollectionResource::InitRHI(FRHICommandListBase& RHICmdList)
+void FTextureCollectionResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
+	InputTextures.Empty(InputTextureResources.Num());
+
 	TArray<FRHIResourceCollectionMember> CollectionMembers;
 	CollectionMembers.Reserve(InputTextureResources.Num());
 
 	for (FTextureResource* TextureResource : InputTextureResources)
 	{
 		FRHITextureReference* TextureReference = TextureResource ? TextureResource->GetTextureReference() : nullptr;
+		InputTextures.Emplace(TextureReference);
 		CollectionMembers.Emplace(TextureReference);
 	}
 
 	ResourceCollectionRHI = RHICmdList.CreateResourceCollection(CollectionMembers);
 }
 
-void FBindlessTextureCollectionResource::ReleaseRHI()
+void FTextureCollectionResource::ReleaseRHI()
 {
-	
 }
 
 #if WITH_EDITOR
@@ -83,6 +80,8 @@ void UTextureCollection::NotifyMaterials()
 void UTextureCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UpdateResource();
+
+	NotifyMaterials();
 }
 #endif // WITH_EDITOR
 
@@ -150,14 +149,7 @@ FTextureCollectionResource* UTextureCollection::GetResource()
 
 FTextureCollectionResource* UTextureCollection::CreateResource()
 {
-	// TODO: christopher.waters - We should add a way to query the RHI to see if bindless is enabled.
-	ERHIBindlessConfiguration BindlessResourcesConfig = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
-	if (BindlessResourcesConfig == ERHIBindlessConfiguration::Disabled || !GRHIGlobals.bSupportsBindless)
-	{
-		return nullptr;
-	}
-
-	return new FBindlessTextureCollectionResource(this);
+	return new FTextureCollectionResource(this);
 }
 
 void UTextureCollection::ReleaseResource()
@@ -188,6 +180,13 @@ void UTextureCollection::UpdateResource()
 		return;
 	}
 
+	// TODO: christopher.waters - We should add a way to query the RHI to see if bindless is enabled.
+	ERHIBindlessConfiguration BindlessConfig = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	if (BindlessConfig == ERHIBindlessConfiguration::Disabled || !GRHIGlobals.bSupportsBindless)
+	{
+		return;
+	}
+
 	if (FTextureCollectionResource* NewResource = CreateResource())
 	{
 		LLM_SCOPE(ELLMTag::Textures);
@@ -207,10 +206,6 @@ void UTextureCollection::UpdateResource()
 	{
 		SetResource(nullptr);
 	}
-
-#if WITH_EDITOR
-	NotifyMaterials();
-#endif // WITH_EDITOR
 }
 
 #undef LOCTEXT_NAMESPACE

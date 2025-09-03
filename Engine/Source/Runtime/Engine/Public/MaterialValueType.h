@@ -76,9 +76,6 @@ enum EMaterialValueType : uint64
 	/** Material cache */
 	MCT_MaterialCacheABuffer  = 1ull << 35,
 
-	/** An internal type */
-	MCT_Unexposed             = 1ull << 36,
-
 	/** Reserved range for licensee modifications, any bits in the (inclusive) range is free for modifications */
 	MCT_LicenseeReservedBegin     = 1ull << 48,
 	MCT_LicenseeReservedEnd       = 1ull << 63,

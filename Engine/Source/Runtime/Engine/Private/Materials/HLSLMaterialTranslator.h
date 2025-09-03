@@ -123,7 +123,6 @@ struct FShaderCodeChunk
 
 	/** Whether the code chunk should be inlined or not.  If true, SymbolName is empty and Definition contains the code to inline. */
 	bool bInline;
-	bool bIntermediate;
 	/** The status of partial derivatives at this expression. **/
 	EDerivativeStatus DerivativeStatus;
 
@@ -152,7 +151,6 @@ struct FShaderCodeChunk
 		UsedScopeIndex(INDEX_NONE),
 		ScopeLevel(0),
 		bInline(bInInline),
-		bIntermediate(false),
 		DerivativeStatus(InDerivativeStatus)
 	{}
 
@@ -168,7 +166,6 @@ struct FShaderCodeChunk
 		UsedScopeIndex(INDEX_NONE),
 		ScopeLevel(0),
 		bInline(false),
-		bIntermediate(false),
 		DerivativeStatus(InDerivativeStatus)
 	{}
 };
@@ -238,39 +235,28 @@ class FHLSLMaterialTranslator : public FMaterialCompiler
 {
 	friend class FMaterialDerivativeAutogen;
 protected:
-	struct FMaterialVTSampleInfo
-	{
-		bool operator==(const FMaterialVTSampleInfo&) const = default;
-		
-		int32 VirtualTextureIndex = INDEX_NONE;
-		ETextureMipValueMode MipValueMode = TMVM_None;
-		TextureAddress AddressU = TA_Clamp;
-		TextureAddress AddressV = TA_Clamp;
-		int32 CoordinateIndex = INDEX_NONE;
-		int32 MipValue0Index = INDEX_NONE;
-		int32 MipValue1Index = INDEX_NONE;
-		int32 PreallocatedStackTextureIndex = INDEX_NONE;
-		int32 PageTableIndex = INDEX_NONE;
-		int32 PageTableUniformIndex = INDEX_NONE;
-		bool bAdaptive = false;
-		bool bGenerateFeedback = false;
-		bool bMeshPaint = false;
-		bool bMaterialCache = false;
-		bool bCollection = false;
-		float AspectRatio = 0.0f;
-		int32 CodeIndex = INDEX_NONE;
-	};
-
 	/** Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet. */
 	struct FMaterialVTStackEntry
 	{
-		FMaterialVTSampleInfo SampleInfo;
 		uint64 ScopeID;
 		uint64 CoordinateHash;
 		uint64 MipValue0Hash;
 		uint64 MipValue1Hash;
 		uint64 PageTableHash;
 		uint64 PageTableUniformHash;
+		ETextureMipValueMode MipValueMode;
+		TextureAddress AddressU;
+		TextureAddress AddressV;
+		int32 DebugCoordinateIndex;
+		int32 DebugMipValue0Index;
+		int32 DebugMipValue1Index;
+		int32 PreallocatedStackTextureIndex;
+		bool bAdaptive;
+		bool bGenerateFeedback;
+		bool bMeshPaint;
+		bool bMaterialCache;
+		float AspectRatio;
+
 		int32 CodeIndex;
 	};
 
@@ -765,9 +751,6 @@ protected:
 	int32 AddCodeChunkInner(uint64 Hash, const TCHAR* FormattedType, const TCHAR* FormattedCode, EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined);
 	int32 AddCodeChunkInner(uint64 Hash, const TCHAR* FormattedCode, EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined);
 
-	/** Adds an already formatted inline or referenced code chunk */
-	int32 AddInternalCodeChunk(EMaterialValueType Type, const TCHAR* InternalType, const TCHAR* FormattedCode, const TRefCountPtr<FMaterialUniformExpression>& UniformExpression = nullptr);
-
 public:
 	/** Adds an already formatted inline or referenced code chunk, and notes the derivative status. */
 	int32 AddCodeChunkInnerDeriv(const TCHAR* FormattedCodeFinite, const TCHAR* FormattedCodeAnalytic, EMaterialValueType Type, bool bInlined, EDerivativeStatus DerivativeStatus);
@@ -1073,11 +1056,19 @@ protected:
 	virtual void SetPotentiallyManipulateTexCoords() override;
 
 	uint32 AcquireVTStackIndex(
-		const FMaterialVTSampleInfo& SampleInfo,
+		int32 VirtualTexureIndex,
+		ETextureMipValueMode MipValueMode,
+		TextureAddress AddressU, TextureAddress AddressV, 
+		float AspectRatio, 
+		int32 CoordinateIndex, 
+		int32 MipValue0Index, int32 MipValue1Index, 
+		int32 PreallocatedStackTextureIndex, 
 		const FString& UV_Value,
 		const FString& UV_Ddx,
-		const FString& UV_Ddy
-	);
+		const FString& UV_Ddy,
+		const FString& PageTableOverride,
+		const FString& PageTableUniformOverride,
+		bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint, bool bMaterialCache);
 
 	virtual int32 TextureSample(
 		int32 TextureIndex,
