@@ -1060,17 +1060,17 @@ void AActor::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext&
 	}
 }
 
-void AActor::FillStartReplicatingActorParameters(const FFillStartReplicatingActorParametersContext& Context, FStartReplicatingActorParameters& OutParams)
+void AActor::FillReplicationParams(const FFillReplicationParamsContext& Context, FActorReplicationParams& OutParams)
 {
-	OutParams = FStartReplicatingActorParameters();
+	OutParams = FActorReplicationParams();
 }
 
-void AActor::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
+void AActor::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	UpdateOwningNetConnection();
 }
 
-void AActor::OnStopReplicationForIris(const FOnStopReplicationParameters&)
+void AActor::OnStopReplicationForIris(const FOnStopReplicationParams&)
 {
 }
 

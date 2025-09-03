@@ -48,9 +48,8 @@ class UDataLayerInstance;
 class AWorldDataLayers;
 class IWorldPartitionCell;
 #if UE_WITH_IRIS
-struct FStartReplicatingActorParameters;
 struct FActorReplicationParams;
-struct FStopReplicatingActorParameters;
+struct FStopReplicatingActorParams;
 #endif // UE_WITH_IRIS
 class UActorFolder;
 struct FActorDataLayer;
@@ -3463,37 +3462,37 @@ public:
 #if UE_WITH_IRIS
 	ENGINE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 
-	struct FFillStartReplicatingActorParametersContext
+	struct FFillReplicationParamsContext
 	{
 	};
 	/**
 	 * Called if using iris replication right before an actor start replicating, override to provide custom actor replication parameters 
 	 */
-	ENGINE_API virtual void FillStartReplicatingActorParameters(const FFillStartReplicatingActorParametersContext& Context, FStartReplicatingActorParameters& OutParameters);
+	ENGINE_API virtual void FillReplicationParams(const FFillReplicationParamsContext& Context, FActorReplicationParams& OutParams);
 
 protected:
 
-	struct FOnReplicationStartedParameters
+	struct FOnReplicationStartedParams
 	{
 	};
 	/**
 	 * Called if using iris replication after an actor has started to replicate with iris replication, Normally this will occur right before BeginPlay, but might will also be called later if SetReplicates(true) is called and the object is not already replicating
 	 */
-	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParameters&);
+	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&);
 
-	struct FOnStopReplicationParameters
+	struct FOnStopReplicationParams
 	{
-		const FStopReplicatingActorParameters& StopReplicatingActorParameters;
+		const FStopReplicatingActorParams& StopReplicatingParams;
 	};
 	/**
 	 * Called if using iris replication when we are about to stop replicating an actor, typically called from EndPlay() for actors that should be replicated during their lifespan
 	 */
-	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParameters&);
+	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParams&);
 
 	/**
 	* Called for all Actors set to replicate during BeginPlay, It will also be called if SetReplicates(true) is called and the object is not already replicating
 	*/
-	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Use OnReplicationStartedForIris or FillStartReplicatingActorParameters overrides instead.")
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Use OnReplicationStartedForIris or FillReplicationParams overrides instead.")
 	ENGINE_API virtual void BeginReplication();
 
 	/**
@@ -3506,7 +3505,7 @@ protected:
 	* Helper to BeginReplication passing on additional parameters to the ReplicationSystem, typically called from code overriding normal BeginReplication()
 	* @param Params Additional parameters we want to pass on
 	*/
-	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Do Not call this directly Override FillStartReplicatingActorParameters instead for custom parameters.")
+	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Do not call directly override FillReplicationParams instead to provide custom parameters.")
 	ENGINE_API void BeginReplication(const FActorReplicationParams& Params);
 
 	/**

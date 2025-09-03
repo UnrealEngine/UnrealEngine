@@ -575,7 +575,7 @@ void AGameplayDebuggerCategoryReplicator::BeginPlay()
 }
 
 #if UE_WITH_IRIS
-void AGameplayDebuggerCategoryReplicator::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
+void AGameplayDebuggerCategoryReplicator::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	if (UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
 	{

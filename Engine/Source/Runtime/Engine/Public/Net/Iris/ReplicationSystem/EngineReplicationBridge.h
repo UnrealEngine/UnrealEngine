@@ -46,7 +46,7 @@ ENGINE_API const TCHAR* LexToString(EStopReplicatingReason Reason);
 
 }
 
-struct FStartReplicatingActorParameters
+struct FActorReplicationParams
 {
 	enum EFilterType
 	{
@@ -71,14 +71,9 @@ struct FStartReplicatingActorParameters
 	FName ExplicitDynamicFilterName;
 };
 
-// TODO: Remove when we can remove BeginRepliction
-struct FActorReplicationParams : public FStartReplicatingActorParameters
+struct FStopReplicatingActorParams
 {
-};
-
-struct FStopReplicatingActorParameters
-{
-	explicit ENGINE_API FStopReplicatingActorParameters(EEndPlayReason::Type);
+	explicit ENGINE_API FStopReplicatingActorParams(EEndPlayReason::Type);
 
 	UE::Net::EStopReplicatingReason StopReplicatingReason = UE::Net::EStopReplicatingReason::Destroyed;
 
@@ -111,7 +106,7 @@ public:
 	ENGINE_API FNetRefHandle StartReplicatingActor(AActor* Instance);
 
 	/** Stop replicating an actor. This will destroy the handle of the actor and those of it's compponents and subobjects. */
-	ENGINE_API void StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParameters& Parameters);
+	ENGINE_API void StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParams& Params);
 
 	/** Convert StopReplication reason to EndReplicationFlags */
 	ENGINE_API EEndReplicationFlags ConvertToEndReplicationFlags(UE::Net::EStopReplicatingReason StopReplicatingReason) const;
@@ -182,7 +177,6 @@ private:
 	
 	void OnMaxTickRateChanged(UNetDriver* InNetDriver, int32 NewMaxTickRate, int32 OldMaxTickRate);
 
-
 private:
 
 	UE::Net::FNetObjectFactoryId ActorFactoryId;
@@ -202,6 +196,4 @@ private:
 	UPROPERTY(Config)
 	/** Name of the NetObjectFactory to use for default replicated subobjects */
 	FName SubObjectFactoryName;
-
-
 };
