@@ -234,3 +234,31 @@ struct FRigVMFunction_IsNameValid : public FRigVMFunction_NameBase
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
+
+/**
+ * Tests whether this name ends with a numeric suffix
+ */
+USTRUCT(meta = (DisplayName = "Get Numeric Suffix", Keywords = "Suffix,Number,Integer"))
+struct FRigVMFunction_GetNameNumericSuffix : public FRigVMFunction_NameBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_GetNameNumericSuffix()
+	{
+		Name = NAME_None;
+		Suffix = INDEX_NONE;
+		Success = false;
+	}
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	UPROPERTY(meta = (Output))
+	int32 Suffix;
+
+	UPROPERTY(meta = (Output))
+	bool Success;
+};

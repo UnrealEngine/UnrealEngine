@@ -162,6 +162,86 @@ FRigVMFunction_StringPadInteger_Execute()
 	}
 }
 
+FRigVMFunction_StringToInteger_Execute()
+{
+	Success = false;
+	Result = INDEX_NONE;
+
+	FStringView View(Value);
+
+	auto IsValidChar = [](int32 InIndex, const TCHAR& InChar)
+	{
+		return FChar::IsDigit(InChar) || (InIndex == 0 && InChar == '-');
+	};
+	
+	if (ChopLeft)
+	{
+		for (int32 Index = View.Len() - 1; Index >= 0; --Index)
+		{
+			const TCHAR& C = View[Index];
+			if (!IsValidChar(Index, C))
+			{
+				View.MidInline(Index+1);
+				break;
+			}
+		}
+	}
+	
+	if (ChopRight)
+	{
+		for (int32 Index = 0; Index < View.Len(); ++Index)
+		{
+			const TCHAR& C = View[Index];
+			if (!IsValidChar(Index, C))
+			{
+				View.LeftInline(Index);
+				break;
+			}
+		}
+
+		while (!View.IsEmpty())
+		{
+			const int32 Index = View.Len()-1;
+			const TCHAR& C = View[Index];
+			if (IsValidChar(Index, C))
+			{
+				break;
+			}				
+			View.LeftChopInline(1);
+		}
+	}
+
+	if (View.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 i = 0; i < View.Len(); ++i)
+	{
+		const TCHAR& C = View[i];
+		if (!IsValidChar(i, C))
+		{
+#if WITH_EDITOR
+			if(ExecuteContext.GetLog() != nullptr)
+			{
+				ExecuteContext.Report(EMessageSeverity::Error, ExecuteContext.GetFunctionName(), ExecuteContext.GetInstructionIndex(), TEXT("String contains non-digit characters."));
+			}
+#endif
+			return;
+		}
+	}
+
+	if (View.Len() == Value.Len())
+	{
+		Result = FCString::Atoi(*Value);
+	}
+	else
+	{
+		Result = FCString::Atoi(*FString(View));
+	}
+	Success = true;
+}
+
 const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_ToString::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
 	if(CachedArgumentInfos.IsEmpty())
