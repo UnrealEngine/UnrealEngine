@@ -8,6 +8,8 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Amazon.S3;
+using Amazon.S3.Util;
 using Cassandra;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
@@ -34,6 +36,7 @@ namespace Jupiter.FunctionalTests.Replication
 		protected NamespaceId TestNamespace { get; } = new NamespaceId("test-namespace");
 		protected const string TestStoragePool = "test";
 		protected const string TestRegion = "test-peer";
+		protected const string TestBucketName = "remote-bucket";
 
 		protected TestServer? Server { get; set; } = null;
 		private IBlobService BlobService { get; set; } = null!;
@@ -64,8 +67,14 @@ namespace Jupiter.FunctionalTests.Replication
 			Server = server;
 
 			BlobService = Server.Services.GetService<IBlobService>()!;
+			
+			await OnSetupAsync();
 
 			await Task.CompletedTask;
+		}
+		
+		protected virtual Task OnSetupAsync() {
+			return Task.CompletedTask;
 		}
 
 		protected virtual IRegionalBlobStore? GetRegionalBlobStore()
@@ -351,6 +360,18 @@ namespace Jupiter.FunctionalTests.Replication
 	[TestClass]
 	public class RegionalBlobsReplicatorTests : BlobsReplicatorTests
 	{
+		protected override async Task OnSetupAsync()
+		{
+			await base.OnSetupAsync();
+			
+			IAmazonS3 s3 = Server!.Services.GetService<AmazonS3Factory>()!.Create(TestRegion);
+
+			if (!await AmazonS3Util.DoesS3BucketExistV2Async(s3, TestBucketName))
+			{
+				await s3.EnsureBucketExistsAsync(TestBucketName);
+			}
+		}
+
 		protected override IRegionalBlobStore GetRegionalBlobStore()
 		{
 			return Server!.Services.GetService<AmazonS3Store>()!;
@@ -367,7 +388,7 @@ namespace Jupiter.FunctionalTests.Replication
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BuildStoreImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
 				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString()),
-				new KeyValuePair<string, string?>($"S3:SiteBucketsPerStoragePool:{TestStoragePool}:{TestRegion}", "remote-bucket")
+				new KeyValuePair<string, string?>($"S3:SiteBucketsPerStoragePool:{TestStoragePool}:{TestRegion}", TestBucketName)
 			};
 		}
 	}
