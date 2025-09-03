@@ -121,7 +121,7 @@ struct TTaskNativeHookOpen : VTaskNativeHook
 template <typename HookType>
 VTaskNativeHook& VTaskNativeHook::NewInternal(FAllocationContext Context, typename HookType::FunctorTypeDecayed&& Func)
 {
-	std::byte* Allocation = std::is_trivially_destructible_v<HookType::FunctorTypeDecayed>
+	std::byte* Allocation = std::is_trivially_destructible_v<typename HookType::FunctorTypeDecayed>
 							  ? Context.AllocateFastCell(sizeof(HookType))
 							  : Context.Allocate(FHeap::DestructorSpace, sizeof(HookType));
 
