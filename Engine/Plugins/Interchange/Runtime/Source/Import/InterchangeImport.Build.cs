@@ -32,6 +32,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetRegistry",
+					"AudioMixer",
 					"CinematicCamera",
 					"ClothingSystemRuntimeCommon",
 					"GeometryCache",
