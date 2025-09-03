@@ -1832,11 +1832,8 @@ namespace HordeServer.Tests.Issues
 					"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Error\",\"message\":\"Assertion failed: 1 == 2\",\"properties\":{ \"file\":\"a/d.uasset\"} }"
 				};
 
-				// need to edit lines to evoid localization issue handler handling the error
 				await ParseEventsAsync(job2, 0, 0, lines);
 				await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
-
-				// TODO: test multiple events in the same step with lines
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(1, issues.Count);
