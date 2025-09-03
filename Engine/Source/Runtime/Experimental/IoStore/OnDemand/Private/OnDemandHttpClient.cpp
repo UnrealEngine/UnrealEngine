@@ -23,6 +23,13 @@ static FAutoConsoleVariableRef CVar_IaxWarnOnFailure(
 	TEXT("When enabled FMultiEndpointHttpClient will log failed requests as warnings instead of the config verbosity")
 );
 
+int32 GIaxHttpVersion = 1;
+static FAutoConsoleVariableRef CVar_IaxHttpVersion(
+	TEXT("iax.HttpVersion"),
+	GIaxHttpVersion,
+	TEXT("Protocol version to use, either '1' or '2'")
+);
+
 /**
  * When enabled, http requests will make a partial content request by adding Range: bytes=<offset>-<offset+length> to the request if a valid
  * FIoOffsetAndLength is provided with the request. When disabled we will always request the full chunk and then use the FIoOffsetAndLength to
@@ -151,8 +158,13 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 
 	FEventLoop::FRequestParams Params = FEventLoop::FRequestParams
 	{
-		.bAutoRedirect = Config.Redirects == EHttpRedirects::Follow
+		.bAutoRedirect = Config.Redirects == EHttpRedirects::Follow,
+		.HttpVersion = (GIaxHttpVersion == 2) ? EHttpVersion::Two : EHttpVersion::One,
 	};
+	if (Params.HttpVersion == EHttpVersion::Two)
+	{
+		Params.VerifyCert = FCertRoots::Default();
+	}
 
 	FEventLoop Loop;
 	FIoBuffer Body;
@@ -463,7 +475,9 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 
 TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAnsiStringView HostUrl) const
 {
-	HTTP::FConnectionPool::FParams Params;
+	using namespace HTTP;
+
+	FConnectionPool::FParams Params;
 	ensure(Params.SetHostFromUrl(HostUrl) >= 0);
 	
 	if (Config.ReceiveBufferSize >= 0)
@@ -477,6 +491,12 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 	}
 
 	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
+	Params.HttpVersion = (GIaxHttpVersion == 2) ? EHttpVersion::Two : EHttpVersion::One;
+	if (Params.HttpVersion == EHttpVersion::Two)
+	{
+		Params.ConnectionCount = 1; // rfc9113 conformance
+		Params.VerifyCert = HTTP::FCertRoots::Default();
+	}
 
 	return MakeUnique<HTTP::FConnectionPool>(Params);
 }
