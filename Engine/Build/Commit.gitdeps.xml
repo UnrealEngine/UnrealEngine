@@ -107131,23 +107131,6 @@
     <File Name="Engine/Plugins/Experimental/SurfaceEffects/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/TargetDeviceServicesScripting/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Tensorboard/Content/Python/Lib/Tensorboard_v2.14.1.tps" Hash="545da39daaed37574d717523baf963a5963adc5c" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/MaterialFunctions/MF_Text3DGradient.uasset" Hash="41c3a338cee9016886edb5896d50bcfe6f4c5fe8" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/MaterialFunctions/MF_Text3DLinearGradient.uasset" Hash="c6d209fbad272d9ffa5eabb2bbd4587185be8145" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/MaterialFunctions/MF_Text3DMask.uasset" Hash="c18372deb9ac6cd52edec01511456963c571d110" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/MaterialFunctions/MF_Text3DTexture.uasset" Hash="9c9ff3a404c58c68a24965bdce65f278048a8ff6" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/Materials/M_Text3DOpaqueLit.uasset" Hash="3183e5c6c6e5facd73477171e01fe2c6ba6610d1" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/Materials/M_Text3DOpaqueUnlit.uasset" Hash="9e6ff1a4160977f5aa583e3df78d38000d64a223" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/Materials/M_Text3DTranslucentLit.uasset" Hash="f9206b3cc5b2c527fb722d6dbccd016a336f416f" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Content/Materials/M_Text3DTranslucentUnlit.uasset" Hash="6dbffc83aa05e62eead435f4f2754dc2eeb7ca13" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/AlignBottom.svg" Hash="61b0161af2f7eb409becf3b46e227214af7f3da7" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/AlignCenterHoriz.svg" Hash="6b947fcd9399f63e5283b03e772234c8a164f393" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/AlignCenterVert.svg" Hash="0d2d4bba6fca0513b29dc09f2d0e5b9a698ec00d" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/AlignLeft.svg" Hash="6783b7d69496e50a3ec9c7a6d89a820cb43af2cf" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/AlignRight.svg" Hash="7be3360de2a953c58de6ee1d1a4b971d678b553d" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/AlignTop.svg" Hash="7361194118c79713d64ef621424cb74e3250fd8b" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/Icon128.png" Hash="f71ab486388b1b96623094d519f7d3bc9536cad8" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/Text3DActor_16x.png" Hash="a9150ce08d1faa221c83c3e3d99cf7ac75d15128" />
-    <File Name="Engine/Plugins/Experimental/Text3D/Resources/Text3DActor_64x.png" Hash="f32e4d0b39eeb5f70063a3893782ed5adc63f09f" />
     <File Name="Engine/Plugins/Experimental/TextToSpeech/Source/ThirdParty/Flite/Flite-e0a3d25/ACKNOWLEDGEMENTS" Hash="b8d938f9b967f2d673fb9646dcf64c599cbfa45b" />
     <File Name="Engine/Plugins/Experimental/TextToSpeech/Source/ThirdParty/Flite/Flite-e0a3d25/COPYING" Hash="2c573208cfc6acad92da93acfafc75329a759d95" />
     <File Name="Engine/Plugins/Experimental/TextToSpeech/Source/ThirdParty/Flite/Flite-e0a3d25/config.guess" Hash="d764d09fee2e6470de16d1fb7a91ea72eec2f364" />
@@ -121949,6 +121932,23 @@
     <File Name="Engine/Plugins/VirtualProduction/Takes/Content/UMG/DefaultOverlayCrossHair.png" Hash="0ab6ff5d3f1aaf9d9b70473c64554225096affa8" />
     <File Name="Engine/Plugins/VirtualProduction/Takes/Content/UMG/DefaultRecordingOverlay.uasset" Hash="52155d4044e6e42987097702a7e9731b3848cba5" />
     <File Name="Engine/Plugins/VirtualProduction/Takes/Resources/Icon128.png" Hash="8b31dc98eeba265e571c391241d45d4dec344e8e" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/MaterialFunctions/MF_Text3DGradient.uasset" Hash="41c3a338cee9016886edb5896d50bcfe6f4c5fe8" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/MaterialFunctions/MF_Text3DLinearGradient.uasset" Hash="c6d209fbad272d9ffa5eabb2bbd4587185be8145" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/MaterialFunctions/MF_Text3DMask.uasset" Hash="c18372deb9ac6cd52edec01511456963c571d110" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/MaterialFunctions/MF_Text3DTexture.uasset" Hash="9c9ff3a404c58c68a24965bdce65f278048a8ff6" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/Materials/M_Text3DOpaqueLit.uasset" Hash="3183e5c6c6e5facd73477171e01fe2c6ba6610d1" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/Materials/M_Text3DOpaqueUnlit.uasset" Hash="9e6ff1a4160977f5aa583e3df78d38000d64a223" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/Materials/M_Text3DTranslucentLit.uasset" Hash="f9206b3cc5b2c527fb722d6dbccd016a336f416f" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Content/Materials/M_Text3DTranslucentUnlit.uasset" Hash="6dbffc83aa05e62eead435f4f2754dc2eeb7ca13" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/AlignBottom.svg" Hash="61b0161af2f7eb409becf3b46e227214af7f3da7" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/AlignCenterHoriz.svg" Hash="6b947fcd9399f63e5283b03e772234c8a164f393" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/AlignCenterVert.svg" Hash="0d2d4bba6fca0513b29dc09f2d0e5b9a698ec00d" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/AlignLeft.svg" Hash="6783b7d69496e50a3ec9c7a6d89a820cb43af2cf" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/AlignRight.svg" Hash="7be3360de2a953c58de6ee1d1a4b971d678b553d" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/AlignTop.svg" Hash="7361194118c79713d64ef621424cb74e3250fd8b" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/Icon128.png" Hash="f71ab486388b1b96623094d519f7d3bc9536cad8" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/Text3DActor_16x.png" Hash="a9150ce08d1faa221c83c3e3d99cf7ac75d15128" />
+    <File Name="Engine/Plugins/VirtualProduction/Text3D/Resources/Text3DActor_64x.png" Hash="f32e4d0b39eeb5f70063a3893782ed5adc63f09f" />
     <File Name="Engine/Plugins/VirtualProduction/TextureShare/Content/Blueprints/BP_TextureShare.uasset" Hash="0a9bfe38fed459dcb9a1c8d3e11fa93c8e63591a" />
     <File Name="Engine/Plugins/VirtualProduction/TextureShare/Content/Blueprints/BP_TextureShare_CustomData.uasset" Hash="c223983a86455ddb44b4ff485db1aca3b2fe9848" />
     <File Name="Engine/Plugins/VirtualProduction/TextureShare/Content/Materials/M_TextureShare.uasset" Hash="6059fde62f945ba183ba10c501dc4d1728c48604" />
