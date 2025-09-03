@@ -274,8 +274,10 @@ public:
 	/** Spawn any pending instances */
 	void Spawn_Concurrent(FNiagaraSystemSimulationTickContext& Context);
 
-	/** Called after the sim cache has been read. */
-	void SimCachePostTick_Concurrent(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
+	/** Game thread portion of sim cache tick.  Must run on GameThread. */
+	void SimCacheTick_GameThread(UNiagaraSimCache* SimCache, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
+	/** Concurrent portion of sim cache tick, can run on any thread. */
+	void SimCacheTick_Concurrent(UNiagaraSimCache* SimCache, float DeltaSeconds);
 
 	/** Wait for system simulation concurrent tick to complete.  If bEnsureComplete is true we will trigger an ensure if it is not complete. */
 	void WaitForConcurrentTickComplete(bool bEnsureComplete = false);
