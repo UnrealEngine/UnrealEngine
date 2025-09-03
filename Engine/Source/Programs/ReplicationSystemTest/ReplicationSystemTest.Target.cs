@@ -40,7 +40,7 @@ public class ReplicationSystemTestTarget : TargetRules
 
 		bEnableTrace = true;
 
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux) || Target.Platform == UnrealTargetPlatform.Win64)
+		if (!bGenerateProjectFiles && (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux) || Target.Platform == UnrealTargetPlatform.Win64))
 		{
 			bUseAutoRTFMCompiler = true;
 		}
