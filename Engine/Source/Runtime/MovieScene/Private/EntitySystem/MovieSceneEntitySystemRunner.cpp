@@ -819,6 +819,12 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 				};
 				DissectedUpdates.Add(Dissection);
 
+				// Only mark the first dissection for update this round
+				if (Dissections.Num() == 1)
+				{
+					MarkForUpdate(Request.Params.InstanceHandle, Request.Params.UpdateFlags);
+				}
+
 				Dissections.Reset();
 			}
 			else
