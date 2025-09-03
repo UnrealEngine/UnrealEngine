@@ -191,10 +191,15 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
 		{
 			FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem.GetMutableInstancedStaticMeshInfos();
-			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
 
-			ISMInfo.RemoveInstance(EntityView.GetEntity(), Representation.PrevLODSignificance);
-			ISMInfo.RemoveInstance(EntityView.GetEntity(), RepresentationLOD.LODSignificance);
+			const int32 ISMInfoIndex = Representation.StaticMeshDescHandle.ToIndex();
+			if (ensureMsgf(ISMInfosView.IsValidIndex(ISMInfoIndex), TEXT("Invalid handle index %u for ISMInfosView"), ISMInfoIndex))
+			{
+				FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[ISMInfoIndex];
+
+				ISMInfo.RemoveInstance(EntityView.GetEntity(), Representation.PrevLODSignificance);
+				ISMInfo.RemoveInstance(EntityView.GetEntity(), RepresentationLOD.LODSignificance);
+			}
 		}
 
 		Representation.PrevRepresentation = Representation.CurrentRepresentation;
