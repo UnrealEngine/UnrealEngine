@@ -580,9 +580,9 @@ namespace UE::Net::Private
 		auto Transaction = AutoRTFM::Transact([&]()
 			{
 				// Call an RPC server->client
-				ServerObject->ClientRPCWithParam(0);
+				ServerObject->ClientRPCWithParam(1);
 
-				//AutoRTFM::AbortTransaction();
+				AutoRTFM::AbortTransaction();
 			});
 
 		// Send and deliver packet
