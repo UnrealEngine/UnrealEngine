@@ -522,6 +522,7 @@ class PhaseFiltersContext {
                     break;
                 case TestOutcome.Failure:
                     outcome.add(TestPhaseOutcome.Failed);
+                    outcome.add(TestPhaseOutcome.Interrupted);
                     break;
                 case TestOutcome.Success:
                     outcome.add(TestPhaseOutcome.Success);
