@@ -3,6 +3,7 @@
 #include "PCGGraphTask.h"
 
 #include "PCGComponent.h"
+#include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Editor/IPCGEditorModule.h"
@@ -116,6 +117,8 @@ FPCGGraphActiveTask::~FPCGGraphActiveTask()
 	{
 		PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextPtr = Context.Release()]()
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			PCGGraphExecutor::ClearAsyncFlags(ContextPtr->AsyncObjects);
 
 			FPCGContext::Release(ContextPtr);

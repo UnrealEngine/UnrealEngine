@@ -489,6 +489,8 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 
 void FPCGTextureDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	CreateDefaultTextures(GraphBuilder);
 	CreateTextures(GraphBuilder);
 	PackTextureInfos(GraphBuilder);
@@ -597,9 +599,13 @@ void FPCGTextureDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuilder)
 
 void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<IPooledRenderTarget>>& ExportedTextures)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	// Export textures and pass a reference back to the main thread where it will be picked up by the compute graph element.
 	ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedTextures=ExportedTextures, DataProviderWeakPtr=DataProviderWeakPtr_GT, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias, GenerationCount=OriginatingGenerationCount]()
 	{
+		LLM_SCOPE_BYTAG(PCG);
+
 		// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
 		UPCGTextureDataProvider* DataProvider = DataProviderWeakPtr.Get();
 		if (!DataProvider)

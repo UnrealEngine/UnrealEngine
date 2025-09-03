@@ -55,6 +55,8 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 	// Will execute immediately if on game thread, otherwise on next game thread frame.
 	PCGHelpers::ExecuteOnGameThread(TEXT("~FPCGComputeGraphContext"), [DataBinding=DataBinding, GraphInstance=ComputeGraphInstance, bInstanceInitialized=bComputeGraphInstanceInitialized, GraphWeak, GridSize=GenerationGridSize, GraphIndex=ComputeGraphIndex]
 	{
+		LLM_SCOPE_BYTAG(PCG);
+
 		if (DataBinding)
 		{
 			DataBinding->ReleaseTransientResources();
@@ -210,6 +212,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		// Start data binding full initialization task which can run concurrently with initializing data providers.
 		UE::Tasks::TTask<void> InitializeBindingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
 		{
+			LLM_SCOPE_BYTAG(PCG);
 			FPCGContext::FSharedContext<FPCGComputeGraphContext> SharedContext(ContextHandle);
 			FPCGComputeGraphContext* Context = SharedContext.Get();
 			if (!Context)
@@ -367,6 +370,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->DataDescrPrimeAndValidateTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(DataDescrPrimeAndValidateTask);
+				LLM_SCOPE_BYTAG(PCG);
 
 				FPCGContext::FSharedContext<FPCGComputeGraphContext> SharedContext(ContextHandle);
 				FPCGComputeGraphContext* Context = SharedContext.Get();
