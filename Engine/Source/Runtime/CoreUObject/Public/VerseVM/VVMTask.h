@@ -181,10 +181,23 @@ struct VTask : VValueObject
 	void Defer(FAllocationContext Context, FunctorType&& Func)
 	{
 		// This function expects to be run in the open
-		V_DIE_IF(AutoRTFM::IsClosed());
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8145");
 		V_DIE_IF(NativeDefer);
 
 		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Func));
+	}
+
+	template <
+		typename FunctorType
+			UE_REQUIRES(
+				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
+	void DeferOpen(FAllocationContext Context, FunctorType&& Func)
+	{
+		// This function expects to be run in the open
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8145");
+		V_DIE_IF(NativeDefer);
+
+		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Func));
 	}
 
 	void ClearDefer(FAllocationContext Context)

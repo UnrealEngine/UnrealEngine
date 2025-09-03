@@ -4574,8 +4574,8 @@ class FInterpreter
 			{
 				VTask* Child = Task->LastChild.Get();
 				Task->Park(Context, Child->LastCancel);
-				Task->Defer(Context, [Child](FAllocationContext Context, VTask* Task) {
-					AutoRTFM::Open([&] { Task->Unpark(Context, Child->LastCancel); });
+				Task->DeferOpen(Context, [Child](FAllocationContext Context, VTask* Task) {
+					Task->Unpark(Context, Child->LastCancel);
 				});
 
 				NextPC = &Op;
@@ -5260,7 +5260,7 @@ public:
 	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals, bool bRequireConcreteEffectToken = true)
 	{
 		// This function expects to be run in the open
-		check(!AutoRTFM::IsClosed());
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 		VRestValue ReturnSlot(0);
 
@@ -5321,7 +5321,7 @@ public:
 	static FOpResult Spawn(FRunningContext Context, TFunction F)
 	{
 		// This function expects to be run in the open
-		check(!AutoRTFM::IsClosed());
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
@@ -5348,7 +5348,7 @@ public:
 	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
 	{
 		// This function expects to be run in the open
-		check(!AutoRTFM::IsClosed());
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
@@ -5417,7 +5417,7 @@ public:
 
 	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task, FOp* AwaitPC = nullptr)
 	{
-		check(!AutoRTFM::IsClosed());
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
@@ -5467,7 +5467,7 @@ public:
 	static FOpResult::EKind Unwind(FRunningContext Context, VTask& Task)
 	{
 		// This function expects to be run in the open
-		check(!AutoRTFM::IsClosed());
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
