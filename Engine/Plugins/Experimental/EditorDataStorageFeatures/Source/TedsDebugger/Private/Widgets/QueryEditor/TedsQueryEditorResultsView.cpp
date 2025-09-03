@@ -18,7 +18,6 @@
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "TedsQueryNode.h"
 #include "TedsRowSortNode.h"
-#include "QueryStack/TopLevelRowsNode.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/STedsTableViewer.h"
@@ -230,12 +229,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		case ETableViewMode::Tree:
 
 			HierarchyData = MakeShared<FHierarchyViewerData>(HierarchyHandle);
-			TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(&Model->GetTedsInterface(), HierarchyData, RowQueryStack);
 
 			TableViewer =
 				SNew(SHierarchyViewer, HierarchyData)
 					.AllNodeProvider(RowQueryStack)
-					.TopLevelNodeProvider(TopLevelRowsNode)
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow)

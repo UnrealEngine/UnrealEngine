@@ -18,6 +18,7 @@ namespace UE::Editor::DataStorage
 	{
 		class FRowOrderInversionNode;
 		class FRowSortNode;
+		class IRowNode;
 	}
 	class FTedsTableViewerColumn;
 	class ICompatibilityProvider;
@@ -69,7 +70,7 @@ namespace UE::Editor::DataStorage
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns);
 
-		// Add a custom column to display in the table viewer, that doesn't necessarily map to a Teds column
+		// Add a custom row widget to display in the table viewer, that doesn't necessarily map to a Teds column
 		TEDSTABLEVIEWER_API void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn);
 
 		TEDSTABLEVIEWER_API ICoreProvider* GetDataStorageInterface() const;
@@ -79,6 +80,9 @@ namespace UE::Editor::DataStorage
 		// Check whether a row is allowed to be displayed in the table viewer
 		TEDSTABLEVIEWER_API bool IsRowDisplayable(RowHandle InRowHandle) const;
 
+		// Get the bottom-most row node used in the query stack for this model
+		TEDSTABLEVIEWER_API TSharedPtr<QueryStack::IRowNode> GetRowNode() const;
+		
 	protected:
 
 		// Generate the actual columns to display in the UI using TEDS UI

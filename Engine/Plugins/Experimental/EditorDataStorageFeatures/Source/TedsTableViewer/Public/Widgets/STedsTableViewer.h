@@ -85,7 +85,8 @@ namespace UE::Editor::DataStorage
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) override;
 
-		// Add a custom column to display in the table viewer, that doesn't necessarily map to a Teds column
+		// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
+		// This means a new column for the table viewer
 		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn) override;
 
 		// Execute the given callback for each row that is selected in the table viewer

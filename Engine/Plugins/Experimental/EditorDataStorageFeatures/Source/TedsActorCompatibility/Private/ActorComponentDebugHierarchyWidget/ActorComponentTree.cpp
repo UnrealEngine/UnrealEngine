@@ -3,6 +3,7 @@
 #include "ActorComponentTree.h"
 
 #include "SActorComponentTreeWidget.h"
+#include "TedsHierarchyNode.h"
 #include "TedsQueryNode.h"
 #include "TedsQueryNode.h"
 #include "TedsRowQueryResultsNode.h"
@@ -68,7 +69,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 							}
 						}
 					};
-				
+
 					TSharedPtr<QueryStack::IRowNode> TopLevelRowNode = MakeShared<QueryStack::FRowQueryCallbackResultsNode>(
 						*DataStorageInterface,
 						QueryNode,
@@ -76,8 +77,15 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 						FilterRowsBySelectionSet
 						);
 
+					// Use the actor-component hierarchy to enumerate the components of all the selected actors
+					TSharedPtr<QueryStack::IRowNode> AllRowNode = MakeShared<FHierarchyRowNode>(
+						*DataStorageInterface,
+						HierarchyHandle,
+						TopLevelRowNode,
+						FHierarchyRowNode::ESyncFlags::Always);
+
 					// Create a widget to display the view model, widget internally binds the results of the query and displays appropriately
-					TSharedRef<SActorComponentTreeWidget> TreeWidget = SNew(SActorComponentTreeWidget, HierarchyHandle, TopLevelRowNode);
+					TSharedRef<SActorComponentTreeWidget> TreeWidget = SNew(SActorComponentTreeWidget, HierarchyHandle, AllRowNode);
 			
 					MajorTab->SetContent(TreeWidget);
 				}
