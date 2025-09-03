@@ -1056,7 +1056,8 @@ protected:
 	virtual void SetPotentiallyManipulateTexCoords() override;
 
 	uint32 AcquireVTStackIndex(
-		ETextureMipValueMode MipValueMode, 
+		int32 VirtualTexureIndex,
+		ETextureMipValueMode MipValueMode,
 		TextureAddress AddressU, TextureAddress AddressV, 
 		float AspectRatio, 
 		int32 CoordinateIndex, 
