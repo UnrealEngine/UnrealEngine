@@ -708,7 +708,7 @@ void RenderDebugViewMode(
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef QuadOverdrawTexture,
 	const FRenderTargetBindingSlots& RenderTargets,
-	const FSceneUniformBuffer& SceneUniformBuffer,
+	FSceneUniformBuffer& SceneUniformBuffer,
 	FVirtualShadowMapArray& VirtualShadowMapArray)
 {}
 
