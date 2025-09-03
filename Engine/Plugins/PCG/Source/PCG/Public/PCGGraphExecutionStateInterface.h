@@ -17,6 +17,7 @@ class IPCGGraphExecutionSource;
 class UPCGData;
 class UPCGGraph;
 class UPCGGraphInstance;
+struct FPCGGridDescriptor;
 
 namespace PCGUtils
 {
@@ -63,11 +64,23 @@ public:
 	/** Cancel execution of this ExecutionState. */
 	virtual void Cancel() = 0;
 
-	/** Notify ExecutionState that its execution is being aborted */
+	/** Notify ExecutionState that its execution is being aborted. */
 	virtual void OnGraphExecutionAborted(bool bQuiet = false, bool bCleanupUnusedResources = true) = 0;
 
-	/** Indicates if the current source is generating */
+	/** Indicates if the current source is generating. */
 	virtual bool IsGenerating() const = 0;
+
+	/** Gets the task ID for the current generation task if it exists. */
+	virtual FPCGTaskId GetGenerationTaskId() const { return InvalidPCGTaskId; }
+
+	/** Requests the execution source to generate only on the specified grid level (all grid levels if EPCGHiGenGrid::Uninitialized). */
+	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) { return InvalidPCGTaskId; }
+
+	/** Store data with a resource key that identifies the pin. */
+	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const {}
+
+	/** Lookup data using a resource key that identifies the pin. */
+	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const { return nullptr; }
 
 	/** Returns the subsystem associated with this source. By default, it will return the UPCGSubsystem if the source has a world, otherwise, the EditorSubsystem (in editor only, obviously). */
 	PCG_API virtual IPCGBaseSubsystem* GetSubsystem() const;
@@ -97,6 +110,25 @@ public:
 	virtual bool IsRefreshInProgress() const = 0;
 
 #endif
+
+	/** If this is a local execution source returns the original execution source, otherwise returns self. */
+	virtual IPCGGraphExecutionSource* GetOriginalSource() const = 0;
+
+	/** Retrieves a local execution source using grid descriptor and grid coordinates, returns nullptr if no such execution source is found. */
+	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const { return nullptr; }
+
+	// @todo_pcg: The execution source should probably just have an execution domain instead of directly querying runtime gen vs etc.
+	/** Returns true if the execution source is managed by the runtime generation system. Nothing else should generate or cleanup this execution source. */
+	virtual bool IsManagedByRuntimeGenSystem() const { return false; }
+
+	/** Returns true if execution source should output on a 2D grid. */
+	virtual bool Use2DGrid() const { return false; }
+
+	/** Returns a GridDescriptor based on this execution source for the specified grid size. */
+	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const;
+
+	/** Get the size for the HiGen grid this execution source executes on. */
+	virtual int32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }
 };
 
 UINTERFACE(BlueprintType, MinimalAPI)

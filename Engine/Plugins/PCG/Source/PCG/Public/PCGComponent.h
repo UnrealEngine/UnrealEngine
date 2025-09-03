@@ -103,11 +103,21 @@ public:
 	virtual UWorld* GetWorld() const override;
 	virtual bool HasAuthority() const override;
 	virtual FBox GetBounds() const override;
+	virtual bool Use2DGrid() const override;
 	virtual UPCGGraph* GetGraph() const override;
 	virtual UPCGGraphInstance* GetGraphInstance() const override;
 	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
 	virtual void Cancel() override;
 	virtual bool IsGenerating() const override;
+	virtual bool IsManagedByRuntimeGenSystem() const override;
+	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
+	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
+	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
+	virtual int32 GetGenerationGridSize() const override;
+	virtual FPCGTaskId GetGenerationTaskId() const override;
+	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
+	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
+	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
 
 #if WITH_EDITOR
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
@@ -186,7 +196,7 @@ public:
 	UE_API UPCGData* GetLandscapeHeightPCGData() const;
 	UE_API UPCGData* GetOriginalActorPCGData() const;
 
-	/** If this is a local component returns self, otherwise returns the original component. */
+	/** If this is a local component returns the original component, otherwise returns self. */
 	UE_API UPCGComponent* GetOriginalComponent() const;
 	UE_API const UPCGComponent* GetConstOriginalComponent() const;
 
