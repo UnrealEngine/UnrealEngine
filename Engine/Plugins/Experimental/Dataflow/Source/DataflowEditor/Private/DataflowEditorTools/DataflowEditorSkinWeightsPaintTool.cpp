@@ -214,6 +214,12 @@ void UDataflowEditorSkinWeightsPaintTool::Setup()
 		}
 	}
 	USkinWeightsPaintTool::Setup();
+
+	// enable back face option 
+	if (WeightToolProperties)
+	{
+		WeightToolProperties->bShowHitBackFaces = true;
+	}
 }
 
 void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)

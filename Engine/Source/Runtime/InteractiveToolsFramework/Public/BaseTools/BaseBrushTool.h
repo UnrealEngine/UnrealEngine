@@ -60,6 +60,11 @@ public:
 		ModelingQuickEdit, ModelingQuickSettings = 300))
 	float BrushFalloffAmount;
 
+
+	/** Allow the Brush to hit the back-side of the mesh */
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayPriority = 6, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowHitBackFaces"))
+	bool bHitBackFaces = false;
+
 	/** If false, then BrushStrength will not be shown in DetailsView panels (otherwise no effect) */
 	UPROPERTY( meta = (TransientToolProperty))
 	bool bShowStrength = true;
@@ -67,6 +72,10 @@ public:
 	/** If false, then BrushFalloffAmount will not be shown in DetailsView panels (otherwise no effect) */
 	UPROPERTY(meta = (TransientToolProperty))
 	bool bShowFalloff = true;
+
+	/** If false, then bHitBackFaces will not be shown in DetailsView panels (otherwise no effect) */
+	UPROPERTY(meta = (TransientToolProperty))
+	bool bShowHitBackFaces = false;
 };
 
 

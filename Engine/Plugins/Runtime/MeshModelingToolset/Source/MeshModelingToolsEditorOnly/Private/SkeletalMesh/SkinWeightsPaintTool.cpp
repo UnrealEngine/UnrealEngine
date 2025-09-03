@@ -2334,16 +2334,26 @@ bool USkinWeightsPaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
 	FViewCameraState StateOut;
 	GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
 	FVector3d LocalEyePosition(CurTargetTransform.InverseTransformPosition((FVector3d)StateOut.Position));
-	const int32 TriID = TrianglesOctree->FindNearestHitObject(
-		LocalRay,
-		[this, Mesh, &LocalEyePosition](int TriangleID)
+
+	int32 TriID = IndexConstants::InvalidID;
+
+	if (BrushProperties && BrushProperties->bHitBackFaces)
 	{
-		FVector3d Normal, Centroid;
-		double Area;
-		Mesh->GetTriInfo(TriangleID, Normal, Area, Centroid);
-		return Normal.Dot((Centroid - LocalEyePosition)) < 0;
-	});
-	
+		TriID = TrianglesOctree->FindNearestHitObject(LocalRay);
+	}
+	else
+	{
+		TriID = TrianglesOctree->FindNearestHitObject(
+			LocalRay,
+			[this, Mesh, &LocalEyePosition](int TriangleID)
+			{
+				FVector3d Normal, Centroid;
+				double Area;
+				Mesh->GetTriInfo(TriangleID, Normal, Area, Centroid);
+				return Normal.Dot((Centroid - LocalEyePosition)) < 0;
+			});
+	}
+
 	if (TriID != IndexConstants::InvalidID)
 	{	
 		FastTriWinding::FTriangle3d Triangle;
