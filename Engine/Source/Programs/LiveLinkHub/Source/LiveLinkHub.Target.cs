@@ -53,11 +53,12 @@ public class LiveLinkHubTarget : TargetRules
 			"XInputDevice",
 
 			"LiveLinkDevice",
+			"LiveLinkStandardDevices",
 
 			"LiveLinkOpenVR",
 
 			"LiveLinkOpenTrackIO",
-			
+
 			"CaptureManagerApp",
 			"CaptureManagerDevices",
 			"MediaIOFramework",

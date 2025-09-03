@@ -9,6 +9,7 @@
 #include "LiveLinkDeviceStyle.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ConfigCacheIni.h"
 #include "PropertyEditorModule.h"
 #include "SPositiveActionButton.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -35,22 +36,34 @@ void FLiveLinkDeviceModule::StartupModule()
 {
 	FLiveLinkDeviceStyle::Initialize();
 
-	FGlobalTabmanager::Get()
-		->RegisterNomadTabSpawner(DevicesTabName,
-			FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDevicesTab))
-		.SetIcon(FSlateIcon("LiveLinkDeviceStyle", "LiveLinkHub.Devices.Icon"))
-		.SetDisplayName(LOCTEXT("DevicesTabDisplayName", "Devices"));
+	bIsLiveLinkHubApp = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
 
-	FGlobalTabmanager::Get()
-		->RegisterNomadTabSpawner(DeviceDetailsTabName,
-			FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDeviceDetailsTab))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
-		.SetDisplayName(LOCTEXT("DeviceDetailsTabDisplayName", "Device Details"));
+	if (bIsLiveLinkHubApp)
+	{
+		TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+	
+		GlobalTabManager->RegisterNomadTabSpawner(DevicesTabName,
+				FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDevicesTab))
+			.SetIcon(FSlateIcon("LiveLinkDeviceStyle", "LiveLinkHub.Devices.Icon"))
+			.SetDisplayName(LOCTEXT("DevicesTabDisplayName", "Devices"));
+
+		GlobalTabManager->RegisterNomadTabSpawner(DeviceDetailsTabName,
+				FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDeviceDetailsTab))
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
+			.SetDisplayName(LOCTEXT("DeviceDetailsTabDisplayName", "Device Details"));
+	}
 }
 
 
 void FLiveLinkDeviceModule::ShutdownModule()
 {
+	if (bIsLiveLinkHubApp)		
+	{
+		TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+		GlobalTabManager->UnregisterNomadTabSpawner(DevicesTabName);
+		GlobalTabManager->UnregisterNomadTabSpawner(DeviceDetailsTabName);
+	}
+
 	FLiveLinkDeviceStyle::Shutdown();
 }
 

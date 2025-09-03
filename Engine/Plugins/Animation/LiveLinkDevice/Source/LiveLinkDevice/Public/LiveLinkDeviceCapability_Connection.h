@@ -120,7 +120,7 @@ public:
 	UConnectionDelegate* GetConnectionDelegate_Implementation();
 
 protected:
-	void SetConnectionStatus(ELiveLinkDeviceConnectionStatus InStatus);
+	virtual void SetConnectionStatus(ELiveLinkDeviceConnectionStatus InStatus);
 
 private:
 	TStrongObjectPtr<UConnectionDelegate> ConnectionDelegate;
