@@ -1967,7 +1967,7 @@ FReply SAnimLayers::OnAddClicked()
 {
 	if (ISequencer* SequencerPtr = GetSequencer())
 	{
-		if (UAnimLayers* AnimLayersPtr = UAnimLayers::GetAnimLayers(SequencerPtr))
+		if (UAnimLayers* AnimLayersPtr = UAnimLayers::GetAnimLayers(SequencerPtr, true/*bAddIfDoesNotExist */ ))
 		{
 			const FAnimLayersScopedSelection ScopedSelection(*AnimLayersPtr);
 

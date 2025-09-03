@@ -348,8 +348,8 @@ public:
 	TArray<UMovieSceneSection*> GetSelectedLayerSections() const;
 
 	//Get
-	static UAnimLayers* GetAnimLayers(ISequencer* InSequencer);
-	static UAnimLayers* GetAnimLayers(ULevelSequence* InLevelSequence);
+	static UAnimLayers* GetAnimLayers(ISequencer* InSequencer, bool bAddIfDoesNotExist = false);
+	static UAnimLayers* GetAnimLayers(ULevelSequence* InLevelSequence, bool bAddIfDoesNotExist = false);
 	static bool HasAnimLayers(ISequencer* InSequencer);
 
 	static 	TSharedPtr<ISequencer> GetSequencerFromAsset();
