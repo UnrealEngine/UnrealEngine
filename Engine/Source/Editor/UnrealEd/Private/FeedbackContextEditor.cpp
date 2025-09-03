@@ -450,6 +450,14 @@ void FFeedbackContextEditor::StartSlowTask( const FText& Task, bool bShowCancelB
 
 	if (GEditor)
 	{
+		// Don't show a dialog in the middle of a drag/drop operation, as it will cause reentrancy into user
+		// drag operations:
+		if(FSlateApplication::Get().IsDragDropping())
+		{
+			UE_LOG(LogSlate, Log, TEXT("Slow task dialog suppressed because a drag operation is in progress"));
+			return;
+		}
+
 		// reset the cancellation flag
 		HasTaskBeenCancelled = false;
 
