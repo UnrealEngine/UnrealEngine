@@ -400,14 +400,11 @@ void SEaseCurveTool::OnPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPrese
 	if (InPreset.IsValid())
 	{
 		SetTangents(InPreset->Tangents, ToolOperation.Get(), true, true, true);
+
+		EaseCurveTool->RecordPresetAnalytics(InPreset, TEXT("WithGraphEditor"));
 	}
 
 	FSlateApplication::Get().SetAllUserFocus(CurveEaseEditorWidget);
-
-	if (FEngineAnalytics::IsAvailable())
-	{
-		EaseCurveTool->RecordPresetAnalytics(InPreset, TEXT("WithGraphEditor"));
-	}
 }
 
 void SEaseCurveTool::OnQuickPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset) const
