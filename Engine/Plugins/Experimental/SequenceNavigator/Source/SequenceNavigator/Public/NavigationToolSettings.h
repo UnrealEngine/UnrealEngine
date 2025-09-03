@@ -148,7 +148,7 @@ private:
 	TSet<FName> EnabledBuiltInFilters;
 
 	/** Saved settings for each unique filter bar instance mapped by instance identifier */
-	UPROPERTY(config, EditAnywhere, Category = "Filtering")
+	UPROPERTY(Config)
 	TMap<FName, FSequencerFilterBarConfig> FilterBars;
 
 	/** Automatically expand tracks that pass filters */
