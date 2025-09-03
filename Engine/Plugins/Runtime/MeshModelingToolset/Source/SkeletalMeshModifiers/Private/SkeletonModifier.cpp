@@ -544,7 +544,7 @@ bool USkeletonModifier::CommitSkeletonToDynamicMesh()
 		{
 			FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = Mesh.Attributes()->GetSkinWeightsAttribute(SkinWeightProfile);
 
-			for (int32 VertexID = 0 ; VertexID < Mesh.VertexCount(); VertexID++ )
+			for (int32 VertexID : Mesh.VertexIndicesItr())
 			{
 				FBoneWeights BoneWeights;
 				SkinWeights->GetValue(VertexID, BoneWeights);
