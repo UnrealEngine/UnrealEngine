@@ -163,6 +163,7 @@ ASlateIMInGameWidgetBase* ASlateIMInGameWidgetBase::GetOrOpenInGameWidget(APlaye
 			if (ASlateIMInGameWidgetBase* NewWidget = Owner->GetWorld()->SpawnActor<ASlateIMInGameWidgetBase>(InGameWidgetClass, Params))
 			{
 				NewWidget->AttachToActor(Owner, FAttachmentTransformRules::KeepRelativeTransform);
+				return NewWidget;
 			}
 		}
 	}

@@ -24,6 +24,7 @@ protected:
 	FName WindowName;
 	FString WindowTitle;
 	FVector2f WindowSize = FVector2f(500,500);
+	bool bDestroyRequested = false;
 };
 
 #undef UE_API
