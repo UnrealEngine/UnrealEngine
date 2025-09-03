@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SWebBrowserView.h"
+#include "Async/Async.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Containers/Ticker.h"
@@ -227,7 +228,7 @@ void SWebBrowserView::Construct(const FArguments& InArgs, const TSharedPtr<IWebB
 		}
 
 		BrowserViewport = MakeShareable(new FWebBrowserViewport(BrowserWindow));
-#if WITH_CEF3
+#if WITH_CEF3 || PLATFORM_APPLE
 		BrowserWidget->SetViewportInterface(BrowserViewport.ToSharedRef());
 #endif
 		// If we could not obtain the parent window during widget construction, we'll defer and keep trying.
@@ -496,7 +497,11 @@ void SWebBrowserView::HandleTitleChanged( FString NewTitle )
 void SWebBrowserView::HandleUrlChanged( FString NewUrl )
 {
 	AddressBarUrl = FText::FromString(NewUrl);
-	OnUrlChanged.ExecuteIfBound(AddressBarUrl);
+	
+	AsyncTask(ENamedThreads::Type::GameThread, [this] 
+    {
+		OnUrlChanged.ExecuteIfBound(AddressBarUrl);
+	});
 }
 
 void SWebBrowserView::CloseBrowser()

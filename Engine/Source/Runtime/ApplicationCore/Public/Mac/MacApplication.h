@@ -200,6 +200,7 @@ public:
 #endif
 
 public:
+	void ResendLastEvent();
 
 	void CloseWindow(TSharedRef<FMacWindow> Window);
 
@@ -420,6 +421,8 @@ private:
 	
 	NSTimer* AccessibilityAnnouncementDelayTimer;
 #endif
+	
+	NSEvent* LastNativeEvent;
 	
 	bool bDisplayReconfiguring;
 
