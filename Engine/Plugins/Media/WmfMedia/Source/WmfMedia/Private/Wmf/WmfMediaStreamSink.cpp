@@ -692,10 +692,8 @@ STDMETHODIMP FWmfMediaStreamSink::ProcessSample(__RPC__in_opt IMFSample* pSample
 		return MF_E_SHUTDOWN;
 	}
 
-	--NumRequestsInFlight;
-	check(NumRequestsInFlight >= 0);
-	--NumRequestsInFlightWithSystem;
-	check(NumRequestsInFlightWithSystem >= 0);
+	NumRequestsInFlight = FMath::Max(NumRequestsInFlight-1, 0);
+	NumRequestsInFlightWithSystem = FMath::Max(NumRequestsInFlightWithSystem-1, 0);
 
 	bool bIdleWaitInProgress = !!OnIdleAction;
 
