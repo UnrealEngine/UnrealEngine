@@ -300,19 +300,41 @@ namespace UE::ChooserEditor
 			}
 			else if (ColumnName == Result) 
 			{
+				FChooserWidgetValueChanged ChooserWidgetValueChanged = FChooserWidgetValueChanged::CreateLambda([this]()
+					{
+						check(Editor);
+						Editor->AutoPopulateRow(RowIndex->RowIndex);
+					});
+
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
-				TSharedPtr<SWidget> ResultWidget = FObjectChooserWidgetFactories::CreateWidget(false, Chooser, FObjectChooserBase::StaticStruct(), Chooser->FallbackResult.GetMutableMemory(), Chooser->FallbackResult.GetScriptStruct(), ContextOwner->OutputObjectType,
-				FOnStructPicked::CreateLambda([this](const UScriptStruct* ChosenStruct)
-				{
-					UChooserTable* ContextOwner = Chooser->GetRootChooser();
-					const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
-					Chooser->Modify(true);
-					Chooser->FallbackResult.InitializeAs(ChosenStruct);
-					FObjectChooserWidgetFactories::CreateWidget(false, Chooser, FObjectChooserBase::StaticStruct(), Chooser->FallbackResult.GetMutableMemory(), ChosenStruct, ContextOwner->OutputObjectType, FOnStructPicked(), &CacheBorder
-						,FChooserWidgetValueChanged(), LOCTEXT("Fallback Result", "Fallback Result: (None)"));
-				}),
-				&CacheBorder
-				,FChooserWidgetValueChanged(), LOCTEXT("Fallback Result", "Fallback Result: (None)")
+				TSharedPtr<SWidget> ResultWidget = FObjectChooserWidgetFactories::CreateWidget(
+					false,
+					Chooser,
+					FObjectChooserBase::StaticStruct(),
+					Chooser->FallbackResult.GetMutableMemory(),
+					Chooser->FallbackResult.GetScriptStruct(), ContextOwner->OutputObjectType,
+					FOnStructPicked::CreateLambda([this, InRowIndex = RowIndex->RowIndex, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
+						{
+							UChooserTable* ContextOwner = Chooser->GetRootChooser();
+							const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
+							Chooser->Modify(true);
+							Chooser->FallbackResult.InitializeAs(ChosenStruct);
+							FObjectChooserWidgetFactories::CreateWidget(
+								false,
+								Chooser,
+								FObjectChooserBase::StaticStruct(),
+								Chooser->FallbackResult.GetMutableMemory(),
+								ChosenStruct,
+								ContextOwner->OutputObjectType,
+								FOnStructPicked(),
+								&CacheBorder,
+								ChooserWidgetValueChanged,
+								LOCTEXT("Fallback Result", "Fallback Result: (None)")
+							);
+						}),
+					&CacheBorder,
+					ChooserWidgetValueChanged,
+					LOCTEXT("Fallback Result", "Fallback Result: (None)")
 				);
 				
 				return ResultWidget.ToSharedRef();

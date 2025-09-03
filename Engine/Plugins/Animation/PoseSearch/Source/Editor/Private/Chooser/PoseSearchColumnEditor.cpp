@@ -20,18 +20,18 @@
 namespace UE::PoseSearchEditor
 {
 
-TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)
+TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int RowIndex)
 {
 	FPoseSearchColumn* PoseSearchColumn = static_cast<FPoseSearchColumn*>(Column);
 	
-	if (Row == UE::ChooserEditor::ColumnWidget_SpecialIndex_Fallback)
+	if (RowIndex == UE::ChooserEditor::ColumnWidget_SpecialIndex_Fallback)
 	{
 		return SNullWidget::NullWidget;
 	}
-	else if (Row == UE::ChooserEditor::ColumnWidget_SpecialIndex_Header)
+	else if (RowIndex == UE::ChooserEditor::ColumnWidget_SpecialIndex_Header)
 	{
 		// @todo: avoid reopening the asset picker after tyhe first user choice, or prevent the FPoseSearchColumn creation if no schemas has been selected!
-		if (!PoseSearchColumn->InternalDatabase->Schema)
+		if (!PoseSearchColumn->GetDatabaseSchema())
 		{
 			TSharedPtr<SWindow> PickerWindow;
 
@@ -45,8 +45,7 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 					if (UPoseSearchSchema* Schema = Cast<UPoseSearchSchema>(SelectedAsset.GetAsset()))
 					{
 						FScopedTransaction ScopedTransaction(LOCTEXT("AssignPoseSearchColumnDatabaseSchema", "Assign Pose Search Column Database Schema"));
-						PoseSearchColumn->InternalDatabase->Modify();
-						PoseSearchColumn->InternalDatabase->Schema = Schema;
+						PoseSearchColumn->SetDatabaseSchema(Schema);
 					}
 					PickerWindow->RequestDestroyWindow();
 				});
@@ -83,19 +82,16 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 	// create cell widget
 	return
 		SNew(STextBlock)
-			.Text_Lambda([Row, PoseSearchColumn]()
+			.Text_Lambda([RowIndex, PoseSearchColumn]()
 			{
-				if (FPoseSearchDatabaseAnimationAsset* Asset = PoseSearchColumn->InternalDatabase->GetMutableDatabaseAnimationAsset(Row))
+				if (const UObject* Asset = PoseSearchColumn->GetDatabaseAsset(RowIndex))
 				{
-					if (UObject* ResultAsset = Asset->GetAnimationAsset())
-					{
-						return FText::FromString(ResultAsset->GetName());
-					}
+					return FText::FromString(Asset->GetName());
 				}
 				return FText();
 			});
 }
-	
+
 void RegisterPoseSearchChooserWidgets()
 {
 	UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FPoseSearchColumn::StaticStruct(), CreatePoseSearchColumnWidget);

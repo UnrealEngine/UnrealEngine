@@ -468,13 +468,13 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	}
 
 	// calculating the necessary scratch area size and allocating it on the stack
+	static constexpr int32 ScratchAreaAlignment = 16;
 	int32 TotalScratchAreaSize = 0;
 	for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
 	{
 		const FChooserColumnBase& Column = ColumnData.Get<FChooserColumnBase>();
-		TotalScratchAreaSize += Column.GetScratchAreaSize();
+		TotalScratchAreaSize += Align(Column.GetScratchAreaSize(), ScratchAreaAlignment);
 	}
-	static constexpr int32 ScratchAreaAlignment = 16;
 	TArrayView<uint8> ScratchArea((uint8*)FMemory_Alloca_Aligned(TotalScratchAreaSize * sizeof(uint8), ScratchAreaAlignment), TotalScratchAreaSize);
 	auto DeinitializeScratchAreas = [Chooser, ScratchArea, TotalScratchAreaSize]()
 		{
