@@ -5,6 +5,7 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "MovieGraphObjectIdPass.h"
 #include "MoviePipelineTelemetry.h"
+#include "MoviePipelineUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphObjectIdNode)
 
@@ -31,6 +32,20 @@ FEngineShowFlags UMovieGraphObjectIdNode::GetShowFlags() const
 
 	return Flags;
 }
+
+void UMovieGraphObjectIdNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
+{
+	FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(InRenderDataIdentifier);
+
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("ss_count"), FString::FromInt(SpatialSampleCount));
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/spatialSampleCount"), *MetadataPrefix), FString::FromInt(SpatialSampleCount));
+
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("id_type"), UEnum::GetValueAsString(IdType));
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/id_type"), *MetadataPrefix), UEnum::GetValueAsString(IdType));
+
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/includeTranslucent"), *MetadataPrefix), FString::FromInt(bIncludeTranslucentObjects));
+}
+
 
 EViewModeIndex UMovieGraphObjectIdNode::GetViewModeIndex() const
 {

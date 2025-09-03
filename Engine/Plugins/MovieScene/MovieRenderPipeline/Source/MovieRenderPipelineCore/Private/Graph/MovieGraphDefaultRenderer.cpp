@@ -234,6 +234,7 @@ void UMovieGraphDefaultRenderer::AddReferencedObjects(UObject* InThis, FReferenc
 
 void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeStepData)
 {
+	// Flush built-in systems before we render anything. This maximizes the likelihood that the data is prepared for when
 	// the render thread uses it.
 	FlushAsyncEngineSystems(InTimeStepData.EvaluatedConfig);
 

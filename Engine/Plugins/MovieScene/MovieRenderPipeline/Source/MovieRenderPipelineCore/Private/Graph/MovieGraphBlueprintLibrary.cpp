@@ -150,12 +150,12 @@ namespace
 			GeneratedResolveArgs.FilenameArguments.Add(TEXT("layer_name"), InParams.RenderDataIdentifier.LayerName);
 			GeneratedResolveArgs.FilenameArguments.Add(TEXT("branch_name"), InParams.RenderDataIdentifier.RootBranchName.ToString());
 
-			// TODO: Some of these are per render layer and need to be stored that way. EXRs will have the metadata for all the layers/cameras/etc. in one file.
-			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/cameraName"), InParams.RenderDataIdentifier.CameraName);
-			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/rendererName"), InParams.RenderDataIdentifier.RendererName);
-			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/subResourceName"), InParams.RenderDataIdentifier.SubResourceName);
-			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/layerName"), InParams.RenderDataIdentifier.LayerName);
-			GeneratedResolveArgs.FileMetadata.Add(TEXT("unreal/branchName"), InParams.RenderDataIdentifier.RootBranchName.ToString());
+			FString MetadataPath = UE::MoviePipeline::GetMetadataPrefixPath(InParams.RenderDataIdentifier);
+			GeneratedResolveArgs.FileMetadata.Add(FString::Printf(TEXT("%s/cameraName"), *MetadataPath), InParams.RenderDataIdentifier.CameraName);
+			GeneratedResolveArgs.FileMetadata.Add(FString::Printf(TEXT("%s/rendererName"), *MetadataPath), InParams.RenderDataIdentifier.RendererName);
+			GeneratedResolveArgs.FileMetadata.Add(FString::Printf(TEXT("%s/subResourceName"), *MetadataPath), InParams.RenderDataIdentifier.SubResourceName);
+			GeneratedResolveArgs.FileMetadata.Add(FString::Printf(TEXT("%s/layerName"), *MetadataPath), InParams.RenderDataIdentifier.LayerName);
+			GeneratedResolveArgs.FileMetadata.Add(FString::Printf(TEXT("%s/branchName"), *MetadataPath), InParams.RenderDataIdentifier.RootBranchName.ToString());
 		}
 
 

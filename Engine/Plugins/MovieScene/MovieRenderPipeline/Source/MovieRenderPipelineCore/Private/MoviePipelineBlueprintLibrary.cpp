@@ -563,10 +563,14 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 						SidecarCamera.SequenceId = Entity.SequenceID; 
 						bool bAddCamera = true;
 						
+						TArray<FGuid> CheckedBindings;
+						
 						// We break out of the while loop below when the parent guid is invalid, so we track
 						// the last known valid GUID too, so we can compare the root binding against the camera.
 						FGuid LastValidGuid = Possessable.GetGuid();
 						FGuid ParentGuid = Possessable.GetParent();
+						CheckedBindings.Add(LastValidGuid);
+
 						while (ParentGuid.IsValid())
 						{
 							if (FMovieScenePossessable* ParentAsPossessable = LeafNode->MovieScene->FindPossessable(ParentGuid))
@@ -574,6 +578,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 								LastValidGuid = ParentGuid;
 								ParentGuid = ParentAsPossessable->GetParent();
 								SidecarCamera.Name = ParentAsPossessable->GetName();
+								CheckedBindings.Add(LastValidGuid);
 
 								if (MovieSceneHelpers::IsBoundToAnySpawnable(LeafNode->MovieScene->GetTypedOuter<UMovieSceneSequence>(), ParentAsPossessable->GetGuid(), TransientPlaybackState))
 								{
@@ -610,7 +615,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 							// This comparison doesn't support cross-sequence references, technically we should create a 
 							// FMovieSceneObjectBindingID etc, but because we only support finding sidecar cameras in the
 							// same sequence as the main camera cut track, this is fine for now.
-							if (LastValidGuid == MainBinding.GetGuid())
+							if (CheckedBindings.Contains(MainBinding.GetGuid()))
 							{
 								// We want to know which sidecar camera this is, not the possessable index.
 								MainCameraIndex = Entity.SidecarCameras.Num();

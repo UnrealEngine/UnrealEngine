@@ -27,6 +27,7 @@ public:
 	virtual bool GetOverrideAntiAliasing() const override { return bOverride_AntiAliasingMethod; }
 	UE_API virtual EAntiAliasingMethod GetAntiAliasingMethod() const override;
 	virtual bool GetEnableHistoryPerTile() const { return bAllocateHistoryPerPane; }
+	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const;
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphNode Interface

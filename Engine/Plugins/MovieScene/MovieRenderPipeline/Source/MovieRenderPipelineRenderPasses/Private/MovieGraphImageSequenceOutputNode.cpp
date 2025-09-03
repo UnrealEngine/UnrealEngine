@@ -63,6 +63,44 @@
 		OutInjectedNodes.Add(BurnInNode);																		\
 	}																											\
 
+namespace UE::MovieGraph
+{
+	void UpdateMetadataLayerNamesToMatchExrLayerNames(const FMovieGraphRenderDataIdentifier& InIdentifier, const FString& LayerName, TMap<FString, FStringFormatArg>& InOutMetadata)
+	{
+		// We rename the metadata in the file when we write it to disk, because there's no other way to know what metadata goes with the actual layer name in the exr,
+		// and we don't want to require complex string manipulation in pipeline tools, so we rename `unreal/<layerName>/<rendererName>/<cameraName>/foo` to just
+		// `unreal/layerData/<exrLayerName>/foo`, where exrLayerName comes from this function that decided if the current layer is either "rgba" or something more complex.
+		TMap<FString, FStringFormatArg> NewMetadataNames;
+		TArray<FString> OldMetadataKeys;
+
+		const FString MetadataPrefixForLayer = UE::MoviePipeline::GetMetadataPrefixPath(InIdentifier);
+
+		for (const TPair<FString, FStringFormatArg>& KVP : InOutMetadata)
+		{
+			if (KVP.Key.StartsWith(MetadataPrefixForLayer))
+			{
+				const FString NewMetadataPrefix = FString::Printf(TEXT("unreal/layerData/%s"), LayerName.IsEmpty() ? TEXT("rgba") : *LayerName);
+				const FString OldMetadataPostfix = KVP.Key.RightChop(MetadataPrefixForLayer.Len());
+				const FString NewKey = NewMetadataPrefix + OldMetadataPostfix;
+
+				NewMetadataNames.Add(NewKey, KVP.Value);
+
+				// We want to remove the old keys to prevent confusion
+				OldMetadataKeys.Add(KVP.Key);
+			}
+		}
+
+		// Remove the old keys from the map
+		for (const FString& OldKey : OldMetadataKeys)
+		{
+			InOutMetadata.Remove(OldKey);
+		}
+
+		// Add the renamed ones
+		InOutMetadata.Append(NewMetadataNames);
+	}
+}
+
 UMovieGraphImageSequenceOutputNode::UMovieGraphImageSequenceOutputNode()
 {
 	ImageWriteQueue = &FModuleManager::Get().LoadModuleChecked<IImageWriteQueueModule>("ImageWriteQueue").GetWriteQueue();
@@ -561,6 +599,10 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 			}
 		}
 
+
+		// Rename the per-layer metadata to match the EXR layer names to make fetching metadata simple string lookups.
+		UE::MovieGraph::UpdateMetadataLayerNamesToMatchExrLayerNames(RenderData.Key, TEXT(""), ImageWriteTask->FileMetadata);
+
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputFutureData;
 		OutputFutureData.Shot = InPipeline->GetActiveShotList()[Payload->TraversalContext.ShotIndex];
 		OutputFutureData.FilePath = FileName;
@@ -760,7 +802,10 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			// Ensure the write task uses the maximum resolution of all the layers being written
 			MultiLayerImageTask->Width = RenderConfig.MaximumResolution.X;
 			MultiLayerImageTask->Height = RenderConfig.MaximumResolution.Y;
-			
+
+			// Rename the per-layer metadata to match the EXR layer names to make fetching metadata simple string lookups.
+			UE::MovieGraph::UpdateMetadataLayerNamesToMatchExrLayerNames(RenderID, LayerName, MultiLayerImageTask->FileMetadata);
+
 			LayerIndex++;
 		}
 
