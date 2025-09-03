@@ -293,8 +293,13 @@ struct FText3DCachedMesh
 	UPROPERTY()
 	FBox MeshBounds = FBox(ForceInitToZero);
 
+	/** Pivot offset */
 	UPROPERTY()
 	FVector MeshOffset = FVector::ZeroVector;
+
+	/** Used to scale mesh to achieve different font size */
+	UPROPERTY()
+	FVector2D FontFaceGlyphSize = FVector2D::ZeroVector;
 
 	/** Amount of active usage of this glyph, used for cleanup */
 	uint32 RefCount = 0;
@@ -343,14 +348,12 @@ namespace UE::Text3D
 
 	namespace Metrics
 	{
-		/** Original value to match size across different Text3D version */
-		static constexpr float FontSize = 64;
-		/** Value used to match size across Text3D implementation */
-		static constexpr float SlateFontSize = 48;
-		/** Scale used to transform freetype face result to get normalized values */
-		static constexpr float FontSizeInverse = 1.0f / FontSize;
-		/** DPI used to match slate */
-		static constexpr float FontDPI = 96.f;
+		/** Default value to match size across different Text3D version */
+		static constexpr float FontSize = 48.f;
+		/** Scale used to transform freetype face result to get normalized values based on our font size */
+		static constexpr float FontSizeInverse = 1.f / FontSize;
+		/** Freetype conversion ratio to pixel */
+		static constexpr float Convert26Dot6ToPixel = 1.f / 64.f;
 	}
 
 	namespace Renderer

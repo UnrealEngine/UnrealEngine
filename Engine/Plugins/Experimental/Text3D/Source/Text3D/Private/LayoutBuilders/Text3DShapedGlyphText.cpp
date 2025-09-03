@@ -92,8 +92,8 @@ namespace UE::Text3D::Layout
 	#if WITH_FREETYPE
 					const FT_Face Face = FontFaces[Index]->GetFace();
 
-					const float Ascender = FMath::Max(0.0f, Face->size->metrics.ascender * UE::Text3D::Metrics::FontSizeInverse);
-					const float Descender = FMath::Max(0.0f, -Face->size->metrics.descender * UE::Text3D::Metrics::FontSizeInverse);
+					const float Ascender = FMath::Max(0.0f, Face->size->metrics.ascender * UE::Text3D::Metrics::Convert26Dot6ToPixel);
+					const float Descender = FMath::Max(0.0f, -Face->size->metrics.descender * UE::Text3D::Metrics::Convert26Dot6ToPixel);
 
 					MaxFontAscender  = FMath::Max(MaxFontAscender,  Ascender);
 					MaxFontDescender = FMath::Max(MaxFontDescender, Descender);

@@ -79,6 +79,7 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 			{
 				FGlyphEntry& GlyphEntry = ShapedLine.Glyphs.Add_GetRef(ShapedGlyphEntry);
 				GlyphEntry.StyleTag = StyleTag;
+				GlyphEntry.Size = FontInfo.Size;
 			}
 		}
 

@@ -112,7 +112,7 @@ EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE:
 			DefaultFontStyle = MakeShared<FTextBlockStyle>();
 		}
 
-		FSlateFontInfo FontInfo(Font, UE::Text3D::Metrics::SlateFontSize);
+		FSlateFontInfo FontInfo(Font, Text3DComponent->GetFontSize());
 		FontInfo.CompositeFont = Font && Font->GetCompositeFont() ? MakeShared<FCompositeFont>(*Font->GetCompositeFont()) : FStyleDefaults::GetFontInfo().CompositeFont;
 		FontInfo.TypefaceFontName = Text3DComponent->GetTypeface();
 		FontInfo.FontFallback = EFontFallback::FF_NoFallback;

@@ -21,9 +21,9 @@ protected:
 #endif
 	//~ End UObject
 
-	//~ Begin UText3DTemplateExtensionBase
+	//~ Begin UText3DTokenExtensionBase
 	virtual const FText& GetFormattedText() const override;
-	//~ End UText3DTemplateExtensionBase
+	//~ End UText3DTokenExtensionBase
 
 	//~ Begin UText3DExtensionBase
 	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;

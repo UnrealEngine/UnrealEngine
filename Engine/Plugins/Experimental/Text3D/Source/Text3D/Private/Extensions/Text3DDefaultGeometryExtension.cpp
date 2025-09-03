@@ -125,6 +125,12 @@ void UText3DDefaultGeometryExtension::SetBevelSegments(const int32 Value)
 }
 
 #if WITH_EDITOR
+void UText3DDefaultGeometryExtension::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OnGeometryOptionsChanged();
+}
+
 void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 {
 	Super::PostEditChangeProperty(InEvent);
@@ -178,10 +184,10 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 
 	const UText3DComponent* TextComponent = GetText3DComponent();
 	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
-	const UFont* Font = TextComponent->GetFont();
 
 	if (TypefaceIndex == INDEX_NONE)
 	{
+		const UFont* Font = TextComponent->GetFont();
 		UE_LOG(LogText3D, Error, TEXT("Invalid typeface index returned for font %s : %i"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
 		return EText3DExtensionResult::Failed;
 	}

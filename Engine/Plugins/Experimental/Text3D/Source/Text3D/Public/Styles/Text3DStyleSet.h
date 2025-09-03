@@ -13,6 +13,8 @@ class UText3DStyleSet : public UObject
 {
 	GENERATED_BODY()
 
+	friend class UText3DStyleBase;
+
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStyleSetUpdated, UText3DStyleSet* /** InStyleSet */)
 
