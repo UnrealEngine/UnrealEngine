@@ -62,7 +62,13 @@ public:
 	virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
 	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const override;
 	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const override;
-	
+
+	// So far, we don’t need any region bounds
+	virtual FVector2D GetTextSafeRegionBounds() const override
+	{
+		return FVector2D(1.f, 1.f);
+	}
+
 	virtual int32 GetDesiredNumberOfViews(bool bStereoRequested) const override
 	{
 		return FMath::Max(1, DesiredNumberOfViews);

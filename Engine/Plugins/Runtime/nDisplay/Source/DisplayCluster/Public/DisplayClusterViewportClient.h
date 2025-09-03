@@ -21,6 +21,12 @@ public:
 
 	virtual FSceneViewport* CreateGameViewport(TSharedPtr<SViewport> InViewportWidget) override;
 
+	/** Always use non-scaled viewports with nDisplay */
+	virtual float GetDPIScale() const override
+	{
+		return 1.f;
+	}
+
 protected:
 #if WITH_EDITOR
 	bool Draw_PIE(FViewport* InViewport, FCanvas* SceneCanvas);
