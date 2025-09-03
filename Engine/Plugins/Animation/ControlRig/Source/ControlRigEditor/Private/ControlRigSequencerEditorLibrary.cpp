@@ -3574,7 +3574,8 @@ int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 		return INDEX_NONE;
 	}
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	constexpr bool bAddIfDoesNotExist = true;
+	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get(), bAddIfDoesNotExist))
 	{
 		return AnimLayers->AddAnimLayerFromSelection(SequencerPtr.Get());
 	}
@@ -3627,7 +3628,7 @@ bool UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettings(const TArray
 	return false;
 }
 
-TArray<UAnimLayer*> UControlRigSequencerEditorLibrary::GetAnimLayers()
+TArray<UAnimLayer*> UControlRigSequencerEditorLibrary::GetAnimLayers(bool bAddIfDoesNotExist)
 {
 	TArray<UAnimLayer*> AnimLayersArray;
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
@@ -3637,7 +3638,7 @@ TArray<UAnimLayer*> UControlRigSequencerEditorLibrary::GetAnimLayers()
 		return AnimLayersArray;
 	}
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get(), bAddIfDoesNotExist))
 	{
 		return AnimLayers->AnimLayers;
 	}

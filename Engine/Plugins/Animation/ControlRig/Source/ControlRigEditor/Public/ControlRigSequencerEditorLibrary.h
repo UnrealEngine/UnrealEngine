@@ -1212,11 +1212,12 @@ public:
 	static UE_API bool MergeAnimLayersWithSettings(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings);
 
 	/**
-	* Get the animation layer objects
+	* Get the animation layer objects, will create it by default if it doesn't exist
+	* @param bAddIfDoesNotExist If it doesn't exist create it
 	* @return Returns array of anim layer objects if they exist on active Sequencer
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
-	static UE_API TArray<UAnimLayer*> GetAnimLayers();
+	static UE_API TArray<UAnimLayer*> GetAnimLayers(bool bAddIfDoesNotExist = true);
 	
 	/**
 	* Helper function to get the index in the anim layer array from the anim layer
