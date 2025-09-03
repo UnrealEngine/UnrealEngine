@@ -67044,6 +67044,8 @@
     <File Name="Engine/Build/Android/Prebuilt/bsdsignal/lib/x86/libbsdsignal.a" Hash="e07599c45bfc1ae69999060ccab09f1453a3dfbf" />
     <File Name="Engine/Build/Android/Prebuilt/bundletool/bundletool-all-1.18.1.jar" Hash="e105bfd112a86986bb869d94b831c0e1e571a314" />
     <File Name="Engine/Build/Android/UnrealGame/UECommandLine.txt.template" Hash="e821121ea159d62102360b0ad3c49c8ab0219de3" />
+    <File Name="Engine/Build/AndroidStudio/build.gradle" Hash="ba22262d827ef4dde21cb75b5d4a891bb3102550" />
+    <File Name="Engine/Build/AndroidStudio/settings.gradle" Hash="6d33d600a07d1eb06e550e2d80574e27fe9ead1e" />
     <File Name="Engine/Build/BatchFiles/Linux/Toolchain/InstallerScript.nsi" Hash="4a57f9efb80183a65c8373534610f04c32c854d0" />
     <File Name="Engine/Build/BatchFiles/Linux/Toolchain/patches/binutils/2.25.1/0001-Fix-for-bdf-malloc-on-mingw32.patch" Hash="a2354c48fcc5e0ca081566aec90c8bc7c7f96fa2" />
     <File Name="Engine/Build/BatchFiles/Linux/Toolchain/patches/clang/default-dwarf-4.patch" Hash="2de9621a4c8a19a21fcfe3bd79cba8c838590c81" />
@@ -181583,6 +181585,7 @@
     <Blob Hash="6d2f188d103f459dd83f2b341110e873fc616b79" Size="559544" PackHash="6100a118b820e88bc43a14cc6ba23718f9ec6dbb" PackOffset="8" />
     <Blob Hash="6d3154654ad6d4b66fadd1e13429eabeba6ff6a4" Size="476" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="460635" />
     <Blob Hash="6d31e0cd7031b08497f5159aa76d9edc13f7047e" Size="1153128" PackHash="f20ced96e914eec5f6c962fa01e20e524e36249f" PackOffset="542152" />
+    <Blob Hash="6d33d600a07d1eb06e550e2d80574e27fe9ead1e" Size="1357" PackHash="2ab02bda4b5628a6299d31a4e59384c6cdd68cb1" PackOffset="2361" />
     <Blob Hash="6d33ecc12dbdd4cbd94194a0370a3ff86af3cf67" Size="3882" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="318889" />
     <Blob Hash="6d34ed2aa6b5e84529eb1200d7365e5caa967f7e" Size="27508" PackHash="d9fb102b39b8d1a63db3bd29303aaa6667a66c75" PackOffset="1515121" />
     <Blob Hash="6d35180cf602d65634ebea534d18bc4bb1e79026" Size="3867" PackHash="400a3d1a0f5b037706e0bbdc3eae13da23e08678" PackOffset="117892" />
@@ -205866,6 +205869,7 @@
     <Blob Hash="ba2011dd860b6eaedefcabcaf310518ba33a76a1" Size="635695" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="1245131" />
     <Blob Hash="ba20c2531c387bc6312aef6b354ecee1053eb790" Size="358502" PackHash="95fdd52b8a45b4758ed46f79c623939e8d8126b9" PackOffset="816894" />
     <Blob Hash="ba20e8ba1d96cc6c6a2a4e680d85bd7bba2b768d" Size="148472" PackHash="376f1c8f0d8fc301116614acf37fe6537d8de7b8" PackOffset="539888" />
+    <Blob Hash="ba22262d827ef4dde21cb75b5d4a891bb3102550" Size="2353" PackHash="2ab02bda4b5628a6299d31a4e59384c6cdd68cb1" PackOffset="8" />
     <Blob Hash="ba23a047d927d5af857ac0f3fe9eb00f4b9161c5" Size="420844" PackHash="7854232d72fef10807cca19d4d83f6788d9eebbc" PackOffset="1425538" />
     <Blob Hash="ba24235825784bf6f750c4920c5f307db3e9f108" Size="159264" PackHash="e42e251c435dda3a0bd506a1db3ee3d4a6664c02" PackOffset="497768" />
     <Blob Hash="ba2601912da09bd5a649606e9b11d438f425e80f" Size="2435" PackHash="75a0908e1c6d1d53f3a9c1536bb1c1e83d740c8a" PackOffset="290122" />
@@ -230087,6 +230091,7 @@
     <Pack Hash="2aa00db0b7c132fd8d4f3318b47324540e94be38" Size="3395" CompressedSize="1087" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="2aa3a017b4032249af2c7f73585c680a4542db73" Size="438018" CompressedSize="95269" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="2aa6a68b948d5af857f0f2d9e5ae5cf08fc2bc53" Size="518278" CompressedSize="94781" RemotePath="UnrealEngine-37905134" />
+    <Pack Hash="2ab02bda4b5628a6299d31a4e59384c6cdd68cb1" Size="3718" CompressedSize="1308" RemotePath="UnrealEngine-45420517" />
     <Pack Hash="2ab2e21bcbab8e5c1720a6015224e8ac5e3fcd77" Size="5060776" CompressedSize="2115705" RemotePath="UnrealEngine-38305390" />
     <Pack Hash="2ab55fcac5edfd2e90aa8629833b9ab50c36ad86" Size="2096136" CompressedSize="921049" RemotePath="UnrealEngine-44397734" />
     <Pack Hash="2abc6b184e0032c29491a534eb9c1e72530e4b77" Size="2642" CompressedSize="559" RemotePath="UnrealEngine-31019192" />

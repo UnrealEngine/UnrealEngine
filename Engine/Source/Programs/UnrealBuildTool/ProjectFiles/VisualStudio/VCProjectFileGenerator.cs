@@ -262,7 +262,7 @@ namespace UnrealBuildTool
 		}
 
 		// parses project ini for Android to get architecture(s) enabled
-		private static UnrealArchitectures GetAndroidProjectArchitectures(FileReference? ProjectFile, bool bGetAllSupported)
+		public static UnrealArchitectures GetAndroidProjectArchitectures(FileReference? ProjectFile, bool bGetAllSupported)
 		{
 			List<string> ActiveArches = new();
 
