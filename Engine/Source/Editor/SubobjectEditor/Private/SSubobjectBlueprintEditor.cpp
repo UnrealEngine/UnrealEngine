@@ -621,15 +621,18 @@ void SSubobjectBlueprintEditor::PopulateContextMenuImpl(UToolMenu* InMenu, TArra
 			// Find the common base class of all selected classes
 			UClass* SelectedClass = UClass::FindCommonBase(SelectionClasses);
 			// Build an event submenu if we can generate events
-			if (FBlueprintEditorUtils::CanClassGenerateEvents(SelectedClass))
+			UBlueprint* Blueprint = GetBlueprint();
+			if (FBlueprintEditorUtils::CanClassGenerateEvents(SelectedClass) && Blueprint != nullptr)
 			{
 				BlueprintSCSSection.AddSubMenu(
-                    "AddEventSubMenu",
-                    LOCTEXT("AddEventSubMenu", "Add Event"),
-                    LOCTEXT("ActtionsSubMenu_ToolTip", "Add Event"),
-                    FNewMenuDelegate::CreateStatic(&SSubobjectBlueprintEditor::BuildMenuEventsSection,
-                        GetBlueprint(), SelectedClass, FCanExecuteAction::CreateSP(this, &SSubobjectEditor::IsEditingAllowed),
-                        FGetSelectedObjectsDelegate::CreateSP(this, &SSubobjectEditor::GetSelectedItemsForContextMenu)));
+					"AddEventSubMenu",
+					LOCTEXT("AddEventSubMenu", "Add Event"),
+					LOCTEXT("ActtionsSubMenu_ToolTip", "Add Event"),
+					FNewMenuDelegate::CreateStatic(&SSubobjectBlueprintEditor::BuildMenuEventsSection,
+						Blueprint,
+						SelectedClass,
+						FCanExecuteAction::CreateSP(this, &SSubobjectEditor::IsEditingAllowed),
+						FGetSelectedObjectsDelegate::CreateSP(this, &SSubobjectEditor::GetSelectedItemsForContextMenu)));
 			}
 		}
 	}
