@@ -2072,14 +2072,7 @@ void AddPostProcessingPasses(
 	}
 }
 
-void AddDebugViewPostProcessingPasses(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	int32 ViewIndex,
-	FSceneUniformBuffer& SceneUniformBuffer,
-	const FPostProcessingInputs& Inputs,
-	const Nanite::FRasterResults* NaniteRasterResults,
-	FVirtualShadowMapArray* VirtualShadowMapArray)
+void AddDebugViewPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSceneUniformBuffer &SceneUniformBuffer, const FPostProcessingInputs& Inputs, const Nanite::FRasterResults* NaniteRasterResults)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderPostProcessing);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
@@ -2108,9 +2101,7 @@ void AddDebugViewPostProcessingPasses(
 	{
 		Visualize,
 		TonemapAfter,
-		VisualizeVirtualShadowMaps_PreEditorPrimitives,
 		SelectionOutline,
-		VisualizeVirtualShadowMaps_PostEditorPrimitives,
 		PrimaryUpscale,
 		SecondaryUpscale,
 		MAX
@@ -2120,9 +2111,7 @@ void AddDebugViewPostProcessingPasses(
 	{
 		TEXT("Visualize"),
 		TEXT("TonemapAfter"),
-		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
 		TEXT("SelectionOutline"),
-		TEXT("VisualizeVirtualShadowMaps_PostEditorPrimitives"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale")
 	};
@@ -2134,15 +2123,6 @@ void AddDebugViewPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::Visualize, true);
 	PassSequence.SetEnabled(EPass::TonemapAfter, bTonemapAfter);
 	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor);
-
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
-	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, VirtualShadowMapArray != nullptr && VirtualShadowMapArray->IsVisualizePassEnabled(View, ViewIndex, EVSMVisualizationPostPass::PreEditorPrimitives));
-	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, VirtualShadowMapArray != nullptr && VirtualShadowMapArray->IsVisualizePassEnabled(View, ViewIndex, EVSMVisualizationPostPass::PostEditorPrimitives));
-#else
-	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, false);
-	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);
-#endif
-
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, View.ViewRect.Size() != View.GetSecondaryViewRectSize() && View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale);
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 	PassSequence.Finalize();
@@ -2263,13 +2243,6 @@ void AddDebugViewPostProcessingPasses(
 		SceneColor = AddTonemapPass(GraphBuilder, View, PassInputs);
 	}
 
-	if (PassSequence.IsEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, OverrideOutput);
-		SceneColor = VirtualShadowMapArray->AddVisualizePass(GraphBuilder, View, ViewIndex, EVSMVisualizationPostPass::PreEditorPrimitives, SceneColor, OverrideOutput);
-	}
-
 #if WITH_EDITOR
 	if (PassSequence.IsEnabled(EPass::SelectionOutline))
 	{
@@ -2283,13 +2256,6 @@ void AddDebugViewPostProcessingPasses(
 		SceneColor = AddSelectionOutlinePass(GraphBuilder, View, SceneUniformBuffer, PassInputs, NaniteRasterResults, DummyStencilTexture);
 	}
 #endif
-
-	if (PassSequence.IsEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, OverrideOutput);
-		SceneColor = VirtualShadowMapArray->AddVisualizePass(GraphBuilder, View, ViewIndex, EVSMVisualizationPostPass::PostEditorPrimitives, SceneColor, OverrideOutput);
-	}
 
 	if (PassSequence.IsEnabled(EPass::PrimaryUpscale))
 	{
@@ -2354,13 +2320,6 @@ void AddDebugViewPostProcessingPasses(
 			SceneColor = ISpatialUpscaler::AddDefaultUpscalePass(GraphBuilder, View, PassInputs, Method);
 		}
 	}
-
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
-	if (ShaderPrint::IsEnabled(View.ShaderPrintData))
-	{
-		ShaderPrint::DrawView(GraphBuilder, View, SceneColor, SceneDepth);
-	}
-#endif
 }
 
 void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface)
