@@ -3765,30 +3765,30 @@ static TAutoConsoleVariable<int32> CVarMobileHDR(
 
 static TAutoConsoleVariable<int32> CVarMobileShadingPath(
 	TEXT("r.Mobile.ShadingPath"),
-	0,
-	TEXT("0: Forward shading (default)\n"
-		 "1: Deferred shading (Mobile HDR is required for Deferred)"),
+	1,
+	TEXT("0: Forward shading\n"
+		 "1: Deferred shading (Mobile HDR is required for Deferred) (default)"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileAllowDeferredShadingOpenGL(
 	TEXT("r.Mobile.AllowDeferredShadingOpenGL"),
-	0,
-	TEXT("0: Do not Allow Deferred Shading on OpenGL (default)\n"
-		 "1: Allow Deferred Shading on OpenGL"),
+	1,
+	TEXT("0: Do not Allow Deferred Shading on OpenGL\n"
+		 "1: Allow Deferred Shading on OpenGL (default)"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileAllowFramebufferFetchOpenGL(
 	TEXT("r.Mobile.AllowFramebufferFetchOpenGL"),
-	1,
-	TEXT("0: Use multi-pass rendering without FBF and PLS extensions\n"
-		"1: Allow use of framebuffer fetch and PLS extensions (default)"),
+	0,
+	TEXT("0: Use multi-pass rendering without FBF and PLS extensions (only for a deferred shading) (default)\n"
+		"1: Allow use of framebuffer fetch and PLS extensions"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileAllowFramebufferFetch(
 	TEXT("r.Mobile.AllowFramebufferFetch"),
-	1,
-	TEXT("0: Multi-pass rendering without using sub-passes in Vulkan or programmable blending on iOS. For OpenGL use r.Mobile.AllowFramebufferFetchOpenGL\n"
-		 "1: Allow use of sub-passes and programmable blending (default)"),
+	0,
+	TEXT("0: Multi-pass rendering without using sub-passes in Vulkan or programmable blending on iOS. For OpenGL use r.Mobile.AllowFramebufferFetchOpenGL (only for a deferred shading) (default)\n"
+		 "1: Allow use of sub-passes and programmable blending"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileEnableStaticAndCSMShadowReceivers(

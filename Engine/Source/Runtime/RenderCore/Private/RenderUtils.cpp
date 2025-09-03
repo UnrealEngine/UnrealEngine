@@ -468,14 +468,16 @@ RENDERCORE_API bool MobileAllowFramebufferFetch(const FStaticShaderPlatform Plat
 	if (Platform == SP_OPENGL_ES3_1_ANDROID)
 	{
 		const static IConsoleVariable* CVarAllowFramebufferFetchOpenGL = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AllowFramebufferFetchOpenGL"));
-		return CVarAllowFramebufferFetchOpenGL->GetBool();
+		return !IsMobileDeferredShadingEnabled(Platform) || CVarAllowFramebufferFetchOpenGL->GetBool();
 	}
 	else if (IsVulkanMobilePlatform(Platform) || IsMetalMobilePlatform(Platform))
 	{
 		static FShaderPlatformCachedIniValue<bool> MobileAllowFramebufferFetchIniValue(TEXT("r.Mobile.AllowFramebufferFetch"));
-		return MobileAllowFramebufferFetchIniValue.Get(Platform);
+		return !IsMobileDeferredShadingEnabled(Platform) || MobileAllowFramebufferFetchIniValue.Get(Platform);
 	}
-	return false;
+	
+	// Only GLES, Vulkan and Metal have FBF
+	return false; 
 }
 
 RENDERCORE_API bool MobileRequiresSceneDepthAux(const FStaticShaderPlatform Platform)
