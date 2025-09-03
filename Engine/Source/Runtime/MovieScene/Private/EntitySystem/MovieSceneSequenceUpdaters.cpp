@@ -963,6 +963,15 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 						}
 					}
 
+					// Time-warp can result in inside-out ranges
+					if (SubCachedRange.GetLowerBound().IsClosed() && SubCachedRange.GetUpperBound().IsClosed() && SubCachedRange.GetLowerBoundValue() > SubCachedRange.GetUpperBoundValue())
+					{
+						TRangeBound<FFrameNumber> OldLower = SubCachedRange.GetLowerBound();
+						TRangeBound<FFrameNumber> OldUpper = SubCachedRange.GetUpperBound();
+						SubCachedRange.SetLowerBound(OldUpper);
+						SubCachedRange.SetUpperBound(OldLower);
+					}
+
 					CachedEntityRange = TRange<FFrameNumber>::Intersection(CachedEntityRange, SubCachedRange);
 				}
 				else if (FMovieSceneEvaluationFieldEntitySet* SubSequenceCachedConditionalEntries = CachedPerTickConditionalEntities.Find(SequenceIDFromRoot))

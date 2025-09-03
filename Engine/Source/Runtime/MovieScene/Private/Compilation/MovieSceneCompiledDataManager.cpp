@@ -213,6 +213,16 @@ struct FGatherParameters
 				Range.SetUpperBoundValue(Range.GetUpperBoundValue() * LinearTransform);
 			}
 
+			// Normalize inside-out ranges due to negative TimeScale
+			if (Range.GetLowerBound().IsClosed() && Range.GetUpperBound().IsClosed()
+				&& Range.GetLowerBoundValue() > Range.GetUpperBoundValue())
+			{
+				const auto OldLower = Range.GetLowerBound();
+				const auto OldUpper = Range.GetUpperBound();
+				Range.SetLowerBound(OldUpper);
+				Range.SetUpperBound(OldLower);
+			}
+
 			InVisitor(Range);
 			return;
 		}
@@ -252,6 +262,16 @@ struct FGatherParameters
 			{
 				Range.SetUpperBound(TRangeBound<FFrameTime>::Exclusive(NewTime));
 			}
+		}
+
+		// Normalize inside-out ranges due to negative TimeScale
+		if (Range.GetLowerBound().IsClosed() && Range.GetUpperBound().IsClosed()
+			&& Range.GetLowerBoundValue() > Range.GetUpperBoundValue())
+		{
+			const auto OldLower = Range.GetLowerBound();
+			const auto OldUpper = Range.GetUpperBound();
+			Range.SetLowerBound(OldUpper);
+			Range.SetUpperBound(OldLower);
 		}
 
 		if (Range.GetLowerBound().IsOpen() && Range.GetUpperBound().IsOpen())
