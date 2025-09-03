@@ -735,43 +735,6 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	}
 }
 
-FText GetCameraSpeedLabel(const TSharedRef<SEditorViewport>& InEditorViewport)
-{
-	if (TSharedPtr<FEditorViewportClient> Client = InEditorViewport->GetViewportClient())
-	{
-		float CameraSpeed = Client->GetCameraSpeed();
-		FNumberFormattingOptions FormattingOptions = FNumberFormattingOptions::DefaultNoGrouping();
-		FormattingOptions.MaximumFractionalDigits = CameraSpeed > 1 ? 1 : 3;
-		return FText::AsNumber(CameraSpeed, &FormattingOptions);
-	}
-
-	return FText();
-}
-
-float GetCamSpeedSliderPosition(const TSharedRef<SEditorViewport>& InEditorViewport)
-{
-	float SliderPos = 0.0f;
-
-	if (TSharedPtr<FEditorViewportClient> Client = InEditorViewport->GetViewportClient())
-	{
-		SliderPos = Client->GetCameraSpeedSettings().GetRelativeSpeed();
-	}
-
-	return SliderPos;
-}
-
-void SetCameraSpeed(const TSharedRef<SEditorViewport>& InEditorViewport, float NewValue)
-{
-	if (TSharedPtr<FEditorViewportClient> Client = InEditorViewport->GetViewportClient())
-	{
-		FEditorViewportCameraSpeedSettings Settings = Client->GetCameraSpeedSettings();
-		Settings.SetRelativeSpeed(NewValue);
-		Client->SetCameraSpeedSettings(Settings);
-		
-		UE::UnrealEd::OnViewportClientCamSpeedChanged().ExecuteIfBound(InEditorViewport, Settings.GetCurrentSpeed());
-	}
-}
-
 class SOrthographicViewPlaneSlider : public SCompoundWidget
 {
 public:
@@ -3012,90 +2975,64 @@ TSharedRef<SWidget> CreateCameraSpeedWidget(const TWeakPtr<SEditorViewport>& Wea
 
 TSharedRef<SWidget> CreateCameraSpeedWidget(const TSharedPtr<FEditorViewportClient>& ViewportClient)
 {
-	const FMargin TextPadding(6.0f, 0.0f, 6.0f, 0.0f);
-	constexpr float MinValueWidth = 24.0f;
-
 	TWeakPtr<FEditorViewportClient> WeakClient = ViewportClient.ToWeakPtr();
 
-	TAttribute<TOptional<float>> MinValue = TAttribute<TOptional<float>>::CreateLambda([WeakClient]
-	{
-		if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
-		{
-			return Client->GetCameraSpeedSettings().GetMinSpeed();
-		}
-		return 0.0f;
-	});
-	
-	TAttribute<TOptional<float>> MaxValue = TAttribute<TOptional<float>>::CreateLambda([WeakClient]
-	{
-		if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
-		{
-			return Client->GetCameraSpeedSettings().GetMaxSpeed();
-		}
-		return 32.0f;
-	});
-	
 	// clang-format off
 	return
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(24.0f, 0.0f, 4.0f, 0.0f)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(TextPadding)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("CameraSpeedMinLabel", "MIN"))
-				.TextStyle(FAppStyle::Get(), "Menu.Heading")
+				.ColorAndOpacity(FLinearColor::White)
+				.Text(LOCTEXT("CameraSpeedLabel", "Speed"))
+				.TextStyle(FAppStyle::Get(), "Menu.Label")
 			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
+			+ SHorizontalBox::Slot()
+			.Padding(4.0f, 0.0f)
+			.FillWidth(1.0f)
 			[
 				SNew(SNumericEntryBox<float>)
-				.MinValue(0.001f)
-				.MinSliderValue(0.01f)
-				.MaxSliderValue(10.0f)
-				.MaxFractionalDigits(3)
 				.AllowSpin(true)
-				.Value(MinValue)
-				.MinDesiredValueWidth(MinValueWidth)
-				.OnValueChanged_Lambda([WeakClient](float NewValue)
+				.MinValue_Lambda([WeakClient]
 				{
 					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
 					{
-						FEditorViewportCameraSpeedSettings Settings = Client->GetCameraSpeedSettings();
-						Settings.SetMinSpeed(NewValue);
-						Client->SetCameraSpeedSettings(Settings);
+						return Client->GetCameraSpeedSettings().GetAbsoluteMinSpeed();
 					}
+					return 0.0f;
 				})
-			]	
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(4.0f, 0.0f)
-		.FillWidth(1.0f)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.Padding(TextPadding)
-			.AutoHeight()
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("CameraSpeedSpinnerLabel", "SPEED"))
-				.TextStyle(&FAppStyle::Get(), "Menu.Heading")
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SNumericEntryBox<float>)
-				.AllowSpin(true)
-				.MinValue(MinValue)
-				.MaxValue(MaxValue)
-				.MinSliderValue(MinValue)
-				.MaxSliderValue(MaxValue)
+				.MaxValue_Lambda([WeakClient]
+				{
+					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+					{
+						return Client->GetCameraSpeedSettings().GetAbsoluteMaxSpeed();
+					}
+					return 1000.0f;
+				})
+				.MinSliderValue_Lambda([WeakClient]
+				{
+					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+					{
+						return Client->GetCameraSpeedSettings().GetMinUISpeed();
+					}
+					return 0.0f;
+				})
+				.MaxSliderValue_Lambda([WeakClient]
+				{
+					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+					{
+						return Client->GetCameraSpeedSettings().GetMaxUISpeed();
+					}
+					return 32.0f;
+				})
 				.SliderExponent(3.0f)
 				.MaxFractionalDigits_Lambda([WeakClient]
 				{
@@ -3136,41 +3073,14 @@ TSharedRef<SWidget> CreateCameraSpeedWidget(const TSharedPtr<FEditorViewportClie
 				})
 			]
 		]
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(24.0f, 4.0f, 8.0f, 4.0f)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(TextPadding)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("CameraSpeedMaxLabel", "MAX"))
-				.TextStyle(&FAppStyle::Get(), "Menu.Heading")
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SNumericEntryBox<float>)
-				.MinValue(0.001f)
-				.MinSliderValue(1.0f)
-				.MaxSliderValue(100.0f)
-				.MaxFractionalDigits(3)
-				.AllowSpin(true)
-				.Value(MaxValue)
-				.MinDesiredValueWidth(MinValueWidth)
-				.OnValueChanged_Lambda([WeakClient](float NewValue)
-				{
-					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
-					{
-						FEditorViewportCameraSpeedSettings Settings = Client->GetCameraSpeedSettings();
-						Settings.SetMaxSpeed(NewValue);
-						Client->SetCameraSpeedSettings(Settings);
-					}
-				})
-			]	
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text(LOCTEXT("CameraSpeedSliderDescription", "Hold either mouse button use the scroll wheel to adjust camera speed on the fly."))
+			.WrapTextAt(260.f)
 		]
 		;
 	// clang-format on
@@ -4699,8 +4609,10 @@ FToolMenuEntry CreateCameraSpeedMenu()
 									InMenu->FindContext<UUnrealEdViewportToolbarContext>())
 							{
 								CameraSpeedSection.AddEntry(CreateCameraSpeedEntry(Context->Viewport));
-								CameraSpeedSection.AddMenuEntry(FEditorViewportCommands::Get().ToggleDistanceBasedCameraSpeed);
 							}
+							
+							FToolMenuSection& SettingsSection = InMenu->AddSection("Settings", LOCTEXT("CameraSpeedSettingsSectionLabel", "Settings"));
+							SettingsSection.AddMenuEntry(FEditorViewportCommands::Get().ToggleDistanceBasedCameraSpeed);
 						}
 					),
 					false,
