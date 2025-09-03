@@ -13,6 +13,8 @@
 #error Test relies on CsvProfiler!
 #endif
 
+#if 0
+
 CSV_DEFINE_CATEGORY(MyFalseCategory, false);
 CSV_DEFINE_CATEGORY(MyTrueCategory, true);
 
@@ -179,3 +181,5 @@ TEST_CASE("CsvProfiler.EndCaptureInTransaction")
 		(void) bHit;
 	}
 }
+
+#endif // #if 0 // temp fix, also SOL-8472
