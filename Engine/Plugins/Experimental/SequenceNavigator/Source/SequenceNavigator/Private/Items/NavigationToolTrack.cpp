@@ -13,6 +13,7 @@
 #include "MVVM/ViewModels/TrackModel.h"
 #include "NavigationToolScopedSelection.h"
 #include "ScopedTransaction.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "Styling/SlateIconFinder.h"
 #include "Utils/NavigationToolMiscUtils.h"
 #include "Widgets/Views/STableRow.h"
@@ -223,10 +224,11 @@ EItemContainsPlayhead FNavigationToolTrack::ContainsPlayhead() const
 	}
 
 	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+	const FFrameNumber PlayheadFrame = PlayheadTime.ConvertTo(Sequencer->GetFocusedTickResolution()).FloorToFrame();
 
 	if (WeakSection.IsValid())
 	{
-		return WeakSection.Pin()->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
+		return WeakSection.Pin()->ComputeEffectiveRange().Contains(PlayheadFrame)
 			? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
 	}
 
@@ -239,7 +241,7 @@ EItemContainsPlayhead FNavigationToolTrack::ContainsPlayhead() const
 	const TArray<UMovieSceneSection*> Sections = Track->GetAllSections();
 	for (const UMovieSceneSection* const Section : Sections)
 	{
-		if (Section->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber))
+		if (Section->ComputeEffectiveRange().Contains(PlayheadTime.Time.FrameNumber))
 		{
 			return EItemContainsPlayhead::ContainsPlayhead;
 		}
