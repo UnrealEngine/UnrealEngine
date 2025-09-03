@@ -153,18 +153,12 @@ public:
 	{
 		UWorld* World = nullptr;
 		UNetDriver* NetDriver = nullptr;
-#if UE_WITH_IRIS
 		UReplicationSystem* IrisRepSystem = nullptr;
 		UObjectReplicationBridge* IrisRepBridge = nullptr;
-#endif
 
 		bool IsValid() const
 		{
-			return World && NetDriver
-#if UE_WITH_IRIS
-				&& IrisRepSystem && IrisRepBridge
-#endif
-				;
+			return World && NetDriver && IrisRepSystem && IrisRepBridge;
 		}
 	};
 
