@@ -1,50 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Viewport/DisplayClusterViewportProxy.h"
-#include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
-#include "Render/Viewport/DisplayClusterViewport.h"
-#include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
 
-#include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
-#include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
+#include "CommonRenderResources.h"
+#include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
+#include "SceneTextures.h"
 
-#include "Render/Viewport/RenderTarget/DisplayClusterRenderTargetResource.h"
-#include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
-
-#include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManagerProxy.h"
-
-#include "Render/Projection/IDisplayClusterProjectionPolicy.h"
-
-#include "Render/Containers/IDisplayClusterRender_MeshComponent.h"
-#include "Render/Containers/IDisplayClusterRender_MeshComponentProxy.h"
+#include "Engine/TextureRenderTarget.h"
 
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
 #include "IDisplayClusterShaders.h"
 #include "IDisplayClusterShadersTextureUtils.h"
-#include "TextureResource.h"
 
-#include "Engine/TextureRenderTarget.h"
-
-#include "RHIStaticStates.h"
-
-#include "RenderResource.h"
-#include "RenderingThread.h"
-#include "CommonRenderResources.h"
-#include "PixelShaderUtils.h"
-
-#include "GlobalShader.h"
-#include "ShaderParameters.h"
-#include "ShaderParameterUtils.h"
-
-#include "ScreenRendering.h"
-#include "RenderGraphUtils.h"
-#include "RenderGraphResources.h"
-
-#include "ScreenPass.h"
-#include "SceneTextures.h"
-#include "PostProcess/PostProcessMaterialInputs.h"
+#include "Render/Containers/IDisplayClusterRender_MeshComponentProxy.h"
+#include "Render/GUILayer/DisplayClusterGuiLayerController.h"
+#include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+#include "Render/Viewport/DisplayClusterViewport.h"
+#include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
+#include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
+#include "Render/Viewport/Resource/DisplayClusterViewportResource.h"
 
 
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -417,6 +393,10 @@ void FDisplayClusterViewportProxy::OnPostRenderViewFamily_RenderThread(FRDGBuild
 		Contexts[InContextNum].RenderThreadData.EngineDisplayGamma = InSceneView.Family->RenderTarget->GetDisplayGamma();
 		Contexts[InContextNum].RenderThreadData.EngineShowFlags = InSceneView.Family->EngineShowFlags;
 	}
+
+	// Allow the GUI controller to process output textures before PostRenderViewFamily is broadcasted. A dedicated
+	// call is required to avoid any potential issues caused by the event call order.
+	FDisplayClusterGuiLayerController::Get().ProcessPostRenderViewFamily_RenderThread(GraphBuilder, InViewFamily, this);
 
 	if (!InProxyContext.ViewFamilyProfileDescription.IsEmpty())
 	{

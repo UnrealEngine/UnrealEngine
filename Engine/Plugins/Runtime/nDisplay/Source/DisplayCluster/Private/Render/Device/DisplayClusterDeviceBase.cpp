@@ -26,6 +26,7 @@
 #include "RHIStaticStates.h"
 #include "Slate/SceneViewport.h"
 
+#include "Render/GUILayer/DisplayClusterGuiLayerController.h"
 #include "Render/PostProcess/IDisplayClusterPostProcess.h"
 #include "Render/Presentation/DisplayClusterPresentationBase.h"
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
@@ -403,6 +404,9 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 	FRHICopyTextureInfo CopyInfo;
 	CopyInfo.Size.X = FMath::Min(SrcSize.X, DstSize.X);
 	CopyInfo.Size.Y = FMath::Min(SrcSize.Y, DstSize.Y);
+
+	// Allow custom GUI related jobs to be done first. After that, we'll use the texture it returns (can be the same).
+	SrcTexture = FDisplayClusterGuiLayerController::Get().ProcessFinalTexture_RenderThread(GraphBuilder, SrcTexture);
 
 	AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
 

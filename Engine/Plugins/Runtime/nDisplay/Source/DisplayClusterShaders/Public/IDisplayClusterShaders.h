@@ -20,6 +20,7 @@ class FRenderTarget;
 
 struct FDisplayClusterShaderParameters_GenerateMips;
 struct FDisplayClusterShaderParameters_MediaPQ;
+struct FDisplayClusterShaderParameters_Overlay;
 struct FDisplayClusterShaderParameters_PostprocessBlur;
 struct FDisplayClusterShaderParameters_WarpBlend;
 struct FDisplayClusterShaderParameters_UVLightCards;
@@ -152,6 +153,14 @@ public:
 	* @param Parameters   - Conversion parameters
 	*/
 	virtual void AddPQToLinearPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_MediaPQ& Parameters) const = 0;
+
+	/**
+	* Adds overlay drawing pass
+	*
+	* @param GraphBuilder - RDG builder
+	* @param Parameters   - Render parameters
+	*/
+	virtual void AddDrawOverlayPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_Overlay& Parameters) const = 0;
 
 	/**
 	* Return new instance of the resource utils.
