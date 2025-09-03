@@ -41,7 +41,7 @@ namespace PCGStaticMeshSpawnerDataInterface
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
 
 	static TAutoConsoleVariable<bool> CVarCreatePrimitivesComponentless(
-		TEXT("pcg.RuntimeGeneration.ComponentlessPrimitives"),
+		TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"),
 		false,
 		TEXT("Uses a component-less path for creating primitives in game worlds (PIE and standalone)."));
 
