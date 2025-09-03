@@ -67,6 +67,8 @@ protected:
 	bool IsBuildStreamedMipsEnabled() const;
 	/** Returns the visibility of the BuildAllStreamedMips button */
 	EVisibility GetBuildAllStreamedMipsVisible() const;
+	/** Returns true if the streaming texture is setup */
+	bool IsStreamingTextureSet() const;
 	/** Returns true if the streaming texture is up to date */
 	bool IsStreamingTextureValid(FText& OutReason) const;
 	/** Callback for Build button */

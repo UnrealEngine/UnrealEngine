@@ -345,7 +345,7 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 		.IsEnabled(this, &FRuntimeVirtualTextureComponentDetailsCustomization::IsSetBoundsEnabled)
 	];
 
-	static const FText BuildButtonSuffixText = LOCTEXT("Button_Build_Suffix_Tooltip", "Use the Build / Build Streaming Virtual Textures menu to build all versions of all Runtime Virtual Texture Volumes, after ensuring all actors rendering to RVT are loaded.");
+	static const FText BuildButtonSuffixText = LOCTEXT("Button_Build_Suffix_Tooltip", "Use the Build / Build Streaming Runtime Virtual Textures menu to build all versions of all Runtime Virtual Texture Volumes, after ensuring all actors rendering to RVT are loaded.");
 
 	// Apply custom widget for BuildStreamingMips.
 	TSharedRef<IPropertyHandle> BuildStreamingMipsPropertyHandle = DetailBuilder.GetProperty(TEXT("bBuildStreamingMipsButton"));
@@ -355,7 +355,7 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 		SNew(STextBlock)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.Text(LOCTEXT("Button_BuildStreamingTexture", "Build Streaming Texture"))
-		.ToolTipText(FText::Format(LOCTEXT("Button_Build_Prefix_Tooltip", "Build the low mips as streaming virtual texture data.\n{0}"), BuildButtonSuffixText))
+		.ToolTipText(FText::Format(LOCTEXT("Button_Build_Prefix_Tooltip", "Build runtime virtual texture low mips streaming data.\n{0}"), BuildButtonSuffixText))
 	]
 	.ValueContent()
 	.MinDesiredWidth(150.f)
@@ -369,7 +369,10 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.ContentPadding(2.f)
-			.Text(LOCTEXT("Button_Build", "Build"))
+			.Text_Lambda([this]()
+				{
+					return IsStreamingTextureSet() ? LOCTEXT("Button_Build", "Build") : LOCTEXT("Button_CreateAndBuild", "Create & Build");
+				})
 			.ToolTipText(FText::Format(LOCTEXT("Button_Build_Tooltip", "Build the low mips as streaming virtual texture data for the current shading path, using the currently loaded actors. \n"
 				"If \"Separate Texture For Mobile\" is enabled in the Streaming Texture, only the mobile version of the texture will be updated when using this button "
 				"while the mobile preview mode is active (and only the desktop version otherwise).\n{0}"), BuildButtonSuffixText))
@@ -409,7 +412,7 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 					const FText BuildAllShadingPathsText = LOCTEXT("BuildAllShadingPaths", " or Build All to rebuild it for all shading paths");
 					return FText::Format(LOCTEXT("Warning_Build_Tooltip", "The settings have changed since the Streaming Texture was last rebuilt.\n{0}\n"
 						"Use the Build button to rebuild the streaming virtual texture for the current shading path{1}.\n"
-						"Build Streaming Virtual Textures in the Build menu can also be used to rebuild all loaded streaming virtual textures for all shading paths, after ensuring all actors rendering to RVT are loaded.\n"
+						"Build Streaming Runtime Virtual Textures in the Build menu can also be used to rebuild all loaded streaming runtime virtual textures for all shading paths, after ensuring all actors rendering to RVT are loaded.\n"
 						"Meanwhile, streaming mips will be disabled."), 
 						Reason, (GetBuildAllStreamedMipsVisible() == EVisibility::Visible) ? BuildAllShadingPathsText : FText());
 				}
@@ -465,6 +468,12 @@ EVisibility FRuntimeVirtualTextureComponentDetailsCustomization::GetBuildAllStre
 		}
 	}
 	return EVisibility::Collapsed;
+}
+
+bool FRuntimeVirtualTextureComponentDetailsCustomization::IsStreamingTextureSet() const
+{
+	URuntimeVirtualTextureComponent* Component = RuntimeVirtualTextureComponent.Get();
+	return Component && (Component->GetStreamingTexture() != nullptr);
 }
 
 bool FRuntimeVirtualTextureComponentDetailsCustomization::IsStreamingTextureValid(FText& OutReason) const

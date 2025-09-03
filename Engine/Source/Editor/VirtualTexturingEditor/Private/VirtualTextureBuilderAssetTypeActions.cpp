@@ -13,7 +13,7 @@ UClass* FAssetTypeActions_VirtualTextureBuilder::GetSupportedClass() const
 
 FText FAssetTypeActions_VirtualTextureBuilder::GetName() const
 {
-	return LOCTEXT("AssetTypeActions_VirtualTextureBuilder", "Virtual Texture Builder"); 
+	return LOCTEXT("AssetTypeActions_VirtualTextureBuilder", "Streaming Runtime Virtual Texture"); 
 }
 
 FColor FAssetTypeActions_VirtualTextureBuilder::GetTypeColor() const 
