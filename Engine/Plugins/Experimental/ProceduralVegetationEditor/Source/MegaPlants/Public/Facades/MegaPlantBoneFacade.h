@@ -49,6 +49,8 @@ namespace MegaPlants::Facades
 		const TManagedArray<int32>& GetVertexPointIds() const;
 		
 		TManagedArray<int32>& ModifyVertexPointIds();
+
+		void SetWindSimulationData(FManagedArrayCollection& Collection);
 		
 		void CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength);
 
