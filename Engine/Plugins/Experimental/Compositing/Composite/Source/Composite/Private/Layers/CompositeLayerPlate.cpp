@@ -113,7 +113,7 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	
-	if (!IsValid(CompositeActor) || !CompositeActor->IsActive())
+	if (!IsValid(CompositeActor) || !CompositeActor->IsRendering())
 	{
 		return;
 	}

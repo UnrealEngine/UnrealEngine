@@ -18,6 +18,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/Texture.h"
@@ -200,6 +201,7 @@ namespace UE
 ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ViewProjectionComponent{}
+	, bIsActive{true}
 	, bIsEnabled{true}
 // TODO: Can we find the current viewport render resolution instead?
 // View rects are only accessible from the render thread, but maybe there is an alternative.
@@ -275,7 +277,7 @@ void ACompositeActor::PostRegisterAllComponents()
 	}
 #endif
 
-	if (IsActive())
+	if (IsRendering())
 	{
 		ApplyAllState();
 	}
@@ -306,7 +308,7 @@ void ACompositeActor::Tick(float DeltaTime)
 
 	SCOPE_CYCLE_COUNTER(STAT_Composite_Actor_Tick);
 
-	if (!IsActive())
+	if (!IsRendering())
 	{
 		return;
 	}
@@ -381,7 +383,11 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 	const FName PropertyName = PropertyChangedChainEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsActive))
+	{
+		SetActive(bIsActive);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
 	{
 		SetEnabled(bIsEnabled);
 	}
@@ -477,7 +483,7 @@ void ACompositeActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 {
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
-	if (IsActive())
+	if (IsRendering())
 	{
 		ApplyAllState();
 	}
@@ -493,6 +499,39 @@ bool ACompositeActor::ShouldTickIfViewportsOnly() const
 }
 #endif
 
+bool ACompositeActor::IsActive() const
+{
+	return bIsActive;
+}
+
+void ACompositeActor::SetActive(bool bInActive)
+{
+	bIsActive = bInActive;
+
+	if (IsRendering())
+	{
+		ApplyAllState();
+	}
+	else
+	{
+		RemoveAllState();
+	}
+
+	const UWorld* World = GetWorld();
+
+	if (bIsActive && IsValid(World))
+	{
+		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		{
+			if (*It != this)
+			{
+				It->bIsActive = false;
+				It->RemoveAllState();
+			}
+		}
+	}
+}
+
 bool ACompositeActor::IsEnabled() const
 {
 	return bIsEnabled;
@@ -502,7 +541,7 @@ void ACompositeActor::SetEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	if (IsActive())
+	if (IsRendering())
 	{
 		ApplyAllState();
 	}
@@ -667,18 +706,25 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 #endif
 }
 
-bool ACompositeActor::IsActive() const
+bool ACompositeActor::IsRendering() const
 {
-	bool bIsActive = bIsEnabled;
+	bool bIsRendering = IsEnabled() && IsActive();
 
 #if WITH_EDITOR
 	if (IsTemporarilyHiddenInEditor())
 	{
-		bIsActive = false;
+		bIsRendering = false;
 	}
 #endif
 
-	return bIsActive;
+	return bIsRendering;
+}
+
+void ACompositeActor::JoinConcertSession()
+{
+	SetActive(false);
+
+	OnJoinMultiUserSession.Broadcast();
 }
 
 void ACompositeActor::ApplyAllState()

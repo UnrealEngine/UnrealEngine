@@ -21,6 +21,7 @@ public class CompositeEditor : ModuleRules
 			{
 				"ApplicationCore",
 				"CompositeCore",
+				"ConcertSyncClient",
 				"CoreUObject",
 				"EditorWidgets",
 				"Engine",
