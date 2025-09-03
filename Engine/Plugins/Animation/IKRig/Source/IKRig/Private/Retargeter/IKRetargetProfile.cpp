@@ -160,8 +160,8 @@ void FRetargetProfile::MergeWithOtherProfile(const FRetargetProfile& OtherProfil
 				SettingsInProfile->BlendToSourceTranslationWeights = OtherProfile.RootSettings.BlendToSourceWeights;
 				SettingsInProfile->ScaleHorizontal = OtherProfile.RootSettings.ScaleHorizontal;
 				SettingsInProfile->ScaleVertical = OtherProfile.RootSettings.ScaleVertical;
-				SettingsInProfile->TranslationOffset = OtherProfile.RootSettings.TranslationOffset;
-				SettingsInProfile->RotationOffset = OtherProfile.RootSettings.RotationOffset;
+				SettingsInProfile->TranslationOffsetGlobal = OtherProfile.RootSettings.TranslationOffset;
+				SettingsInProfile->RotationOffsetLocal = OtherProfile.RootSettings.RotationOffset;
 				SettingsInProfile->AffectIKHorizontal = OtherProfile.RootSettings.AffectIKHorizontal;
 				SettingsInProfile->AffectIKVertical = OtherProfile.RootSettings.AffectIKVertical;
 			}

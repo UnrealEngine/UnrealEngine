@@ -47,6 +47,9 @@ struct FIKRigObjectVersion
 		// added "bEnableDebugDraw" to base op settings
 		AddedDebugDrawTogglePerOp,
 
+		// added local/global offsets to pelvis motion op
+		AddedLocalGlobalOffsetsToPelvisOp,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
