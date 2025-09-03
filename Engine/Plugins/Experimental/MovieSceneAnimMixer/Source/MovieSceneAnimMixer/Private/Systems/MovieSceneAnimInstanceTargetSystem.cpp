@@ -447,7 +447,12 @@ namespace UE::MovieScene
 			TWeakObjectPtr CurrentAnimInstanceWeakPtr (SkeletalMeshComponent->GetAnimInstance());
 			TWeakObjectPtr SkeletalMeshComponentWeakPtr (SkeletalMeshComponent);
 #endif
-			
+			// By using the anim instance target, we are implicitly using AnimationCustomMode. We set it here explicitly to ensure the first frame initializes properly.
+			if (SkeletalMeshComponent->GetAnimationMode() != EAnimationMode::AnimationCustomMode)
+			{
+				SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationCustomMode);
+			}
+
 			USequencerMixedAnimInstance* SequencerInstance = FAnimCustomInstanceHelper::BindToSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponent, bWasCreated);
 
 			if (SequencerInstance)

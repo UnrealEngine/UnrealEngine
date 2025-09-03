@@ -619,6 +619,25 @@ private:
 			PreAnimatedStorage->CachePreAnimatedValue(CacheParams, SkeletalMeshComponent);
 		}
 
+		// Check to see if we need to switch modes on the anim instance
+		if (Algo::AnyOf(InSkeletalAnimations.Animations, [&SkeletalMeshComponent](const FActiveSkeletalAnimation& ActiveAnim)
+			{
+				UAnimSequenceBase* Animation = ActiveAnim.AnimSection->GetPlaybackAnimation();
+				if (CanPlayAnimation(SkeletalMeshComponent, Animation))
+				{
+					const FMovieSceneSkeletalAnimationParams& AnimParams = ActiveAnim.AnimSection->Params;
+					TScriptInterface<ISequencerAnimationOverride> SequencerAnimOverride = ISequencerAnimationOverride::GetSequencerAnimOverride(SkeletalMeshComponent);
+					if (AnimParams.bForceCustomMode || (SequencerAnimOverride.GetObject() && ISequencerAnimationOverride::Execute_AllowsCinematicOverride(SequencerAnimOverride.GetObject())))
+					{
+						return true;
+					}
+				}
+				return false;
+			}))
+		{
+			SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationCustomMode);
+		}
+
 		// Setup any needed animation nodes for sequencer playback.
 		UAnimInstance* ExistingAnimInstance = GetSourceAnimInstance(SkeletalMeshComponent);
 		bool bWasCreated = false;
@@ -877,11 +896,6 @@ private:
 		{
 			return;
 		}
-		TScriptInterface<ISequencerAnimationOverride> SequencerAnimOverride = ISequencerAnimationOverride::GetSequencerAnimOverride(Params.SkeletalMeshComponent);
-		if (AnimParams.bForceCustomMode || (SequencerAnimOverride.GetObject() && ISequencerAnimationOverride::Execute_AllowsCinematicOverride(SequencerAnimOverride.GetObject())))
-		{
-			Params.SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationCustomMode);
-		}
 
 		UAnimSequencerInstance* SequencerInst = GetAnimSequencerInstance(Params.SkeletalMeshComponent);
 		if (SequencerInst)
@@ -974,11 +988,7 @@ private:
 		{
 			return;
 		}
-		TScriptInterface<ISequencerAnimationOverride> SequencerAnimOverride = ISequencerAnimationOverride::GetSequencerAnimOverride(Params.SkeletalMeshComponent);
-		if (AnimParams.bForceCustomMode || (SequencerAnimOverride.GetObject() && ISequencerAnimationOverride::Execute_AllowsCinematicOverride(SequencerAnimOverride.GetObject())))
-		{
-			Params.SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationCustomMode);
-		}
+
 		UAnimSequencerInstance* SequencerInst = GetAnimSequencerInstance(Params.SkeletalMeshComponent);
 		if (SequencerInst)
 		{
