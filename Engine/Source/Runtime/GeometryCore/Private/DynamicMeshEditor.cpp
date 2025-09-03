@@ -2105,6 +2105,15 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 				}
 			}
 		}
+
+		for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : AppendMesh->Attributes()->GetMorphTargetAttributes())
+		{
+			FDynamicMeshMorphTargetAttribute* ToAttrib = Mesh->Attributes()->GetMorphTargetAttribute(AttribPair.Key);
+			if (ToAttrib)
+			{
+				ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMapsOut);	
+			}
+		}
 		
 		for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : AppendMesh->Attributes()->GetAttachedAttributes())
 		{
@@ -2457,6 +2466,15 @@ static void AppendVertexAttributes(const FDynamicMesh3* FromMesh, FDynamicMesh3*
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : FromMesh->Attributes()->GetSkinWeightsAttributes())
 	{
 		FDynamicMeshVertexSkinWeightsAttribute* ToAttrib = ToMesh->Attributes()->GetSkinWeightsAttribute(AttribPair.Key);
+		if (ToAttrib)
+		{
+			ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMaps);
+		}
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : FromMesh->Attributes()->GetMorphTargetAttributes())
+	{
+		FDynamicMeshMorphTargetAttribute* ToAttrib = ToMesh->Attributes()->GetMorphTargetAttribute(AttribPair.Key);
 		if (ToAttrib)
 		{
 			ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMaps);

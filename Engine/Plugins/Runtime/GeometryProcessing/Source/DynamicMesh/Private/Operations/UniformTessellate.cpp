@@ -1877,6 +1877,22 @@ namespace UniformTessellateLocals
 				OutAttributes->AttachSkinWeightsAttribute(AttributeInfo.Key, SkinAttribute);
 			}
 
+			for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo : InAttributes->GetMorphTargetAttributes())
+			{
+				TUniquePtr<FVertexAttributeGenerator<float, 3>> Generator;
+				Generator = FVertexAttributeGenerator<float, 3>::CreateFromVertexAttribute(InMesh, TessellationNum, Progress, bUseParallel, AttributeInfo.Value.Get());
+				if (Generator->Generate() == false)
+				{
+					return false;
+				}
+
+				FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(OutMesh);			
+				Generator->CopyToAttribute(MorphTargetAttribute);
+				MorphTargetAttribute->SetName(AttributeInfo.Value.Get()->GetName());
+				
+				OutAttributes->AttachMorphTargetAttribute(AttributeInfo.Key, MorphTargetAttribute);
+			}
+
 			if (InAttributes->NumWeightLayers() > 0)
 			{
 				OutAttributes->SetNumWeightLayers(InAttributes->NumWeightLayers());

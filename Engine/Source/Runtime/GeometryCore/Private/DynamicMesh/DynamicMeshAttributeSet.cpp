@@ -84,6 +84,13 @@ void FDynamicMeshAttributeSet::Copy(const FDynamicMeshAttributeSet& Copy)
 			static_cast<FDynamicMeshVertexSkinWeightsAttribute *>(AttribPair.Value->MakeCopy(ParentMesh)));
 	}
 
+	MorphTargetAttributes.Reset();
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : Copy.MorphTargetAttributes)
+	{
+		AttachMorphTargetAttribute(AttribPair.Key,
+			static_cast<FDynamicMeshMorphTargetAttribute*>(AttribPair.Value->MakeCopy(ParentMesh)));
+	}
+
 	CopyBoneAttributes(Copy);
 	
 	GenericAttributes.Reset();
@@ -181,6 +188,13 @@ void FDynamicMeshAttributeSet::CompactCopy(const FCompactMaps& CompactMaps, cons
 			static_cast<FDynamicMeshVertexSkinWeightsAttribute *>(AttribPair.Value->MakeCompactCopy(CompactMaps, ParentMesh)));
 	}
 
+	MorphTargetAttributes.Reset();
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : Copy.MorphTargetAttributes)
+	{
+		AttachMorphTargetAttribute(AttribPair.Key,
+			static_cast<FDynamicMeshMorphTargetAttribute*>(AttribPair.Value->MakeCompactCopy(CompactMaps, ParentMesh)));
+	}
+	
 	CopyBoneAttributes(Copy);
 	
 	GenericAttributes.Reset();
@@ -271,6 +285,11 @@ void FDynamicMeshAttributeSet::Append(const FDynamicMeshAttributeSet& ToAppend, 
 		}
 	}
 
+	for (TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : MorphTargetAttributes)
+	{
+		AppendHelper(*AttribPair.Value, ToAppend.GetMorphTargetAttribute(AttribPair.Key));
+	}
+
 	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
 	{
 		const TUniquePtr<FDynamicMeshAttributeBase>* AppendAttr = ToAppend.GenericAttributes.Find(AttribPair.Key);
@@ -318,6 +337,11 @@ void FDynamicMeshAttributeSet::AppendDefaulted(const FDynamicMesh3::FAppendInfo&
 	}
 
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
+	{
+		AppendHelper(*AttribPair.Value);
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : MorphTargetAttributes)
 	{
 		AppendHelper(*AttribPair.Value);
 	}
@@ -487,6 +511,7 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 	{
 		// discard existing
 		SkinWeightAttributes.Reset();
+		MorphTargetAttributes.Reset();
 		GenericAttributes.Reset();
 		ResetRegisteredAttributes();
 
@@ -495,6 +520,11 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 		{
 			AttachSkinWeightsAttribute(AttribPair.Key,
 				static_cast<FDynamicMeshVertexSkinWeightsAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));	
+		}
+		for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : ToMatch.MorphTargetAttributes)
+		{
+			AttachMorphTargetAttribute(AttribPair.Key,
+				static_cast<FDynamicMeshMorphTargetAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));	
 		}
 		for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ToMatch.GenericAttributes)
 		{
@@ -589,6 +619,11 @@ void FDynamicMeshAttributeSet::Reparent(FDynamicMesh3* NewParent)
 	}
 
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
+	{
+		AttribPair.Value.Get()->Reparent(NewParent);
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : MorphTargetAttributes)
 	{
 		AttribPair.Value.Get()->Reparent(NewParent);
 	}
@@ -858,6 +893,46 @@ void FDynamicMeshAttributeSet::RemoveSkinWeightsAttribute(FName InProfileName)
 		UnregisterExternalAttribute(SkinWeightAttributes[InProfileName].Get());
 		SkinWeightAttributes.Remove(InProfileName);
 	}
+}
+
+void FDynamicMeshAttributeSet::RemoveAllSkinWeightsAttributes()
+{
+	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& SkinWeightAttribute : SkinWeightAttributes)
+	{
+		UnregisterExternalAttribute(SkinWeightAttribute.Value.Get());
+	}
+
+	SkinWeightAttributes.Reset();	
+}
+
+void FDynamicMeshAttributeSet::AttachMorphTargetAttribute(FName InMorphTargetName, FDynamicMeshMorphTargetAttribute* InAttribute)
+{
+	RemoveMorphTargetAttribute(InMorphTargetName);
+
+	// Ensure proper ownership.
+	static_cast<FDynamicMeshAttributeBase *>(InAttribute)->Reparent(ParentMesh);
+	MorphTargetAttributes.Add(InMorphTargetName, TUniquePtr<FDynamicMeshMorphTargetAttribute>(InAttribute));
+
+	RegisterExternalAttribute(InAttribute);
+}
+
+void FDynamicMeshAttributeSet::RemoveMorphTargetAttribute(FName InMorphTargetName)
+{
+	if (MorphTargetAttributes.Contains(InMorphTargetName))
+	{
+		UnregisterExternalAttribute(MorphTargetAttributes[InMorphTargetName].Get());
+		MorphTargetAttributes.Remove(InMorphTargetName);
+	}
+}
+
+void FDynamicMeshAttributeSet::RemoveAllMorphTargetAttributes()
+{
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& MorphTargetAttribute : MorphTargetAttributes)
+	{
+		UnregisterExternalAttribute(MorphTargetAttribute.Value.Get());
+	}
+
+	MorphTargetAttributes.Reset();
 }
 
 
@@ -1501,6 +1576,35 @@ bool FDynamicMeshAttributeSet::IsSameAs(const FDynamicMeshAttributeSet& Other, b
 		}
 	}
 
+	if (MorphTargetAttributes.Num() != Other.MorphTargetAttributes.Num())
+	{
+		return false;
+	}
+	
+	if (!MorphTargetAttributes.IsEmpty())
+	{
+		MorphTargetAttributesMap::TConstIterator It(MorphTargetAttributes);
+		MorphTargetAttributesMap::TConstIterator ItOther(Other.MorphTargetAttributes);
+		while (It && ItOther)
+		{
+			if (It.Key() != ItOther.Key())
+			{
+				return false;
+			}
+			const FDynamicMeshMorphTargetAttribute* MorphTarget = It->Value.Get();
+			const FDynamicMeshMorphTargetAttribute* MorphTargetOther = ItOther->Value.Get();
+
+			if (!MorphTarget->IsSameAs(*MorphTargetOther, bIgnoreDataLayout))
+			{
+				return false;
+			}
+			
+			++It;
+			++ItOther;
+		}	
+	}
+	
+	
 	if (!IsSameBoneAttributesAs(Other))
 	{
 		return false;
@@ -1539,6 +1643,7 @@ void FDynamicMeshAttributeSet::Serialize(FArchive& Ar, const FCompactMaps* Compa
 	
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	const bool bUseLegacySerialization = Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::DynamicMeshCompactedSerialization;
 
@@ -1654,6 +1759,52 @@ void FDynamicMeshAttributeSet::Serialize(FArchive& Ar, const FCompactMaps* Compa
 		}
 	}
 
+	const bool bSerializeMorphTargets = !Ar.IsLoading() || Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::DynamicMeshAttributesMorphTargets;
+	if (bSerializeMorphTargets)
+	{
+		int32 NumMorphTargetAttributes = MorphTargetAttributes.Num();
+		Ar << NumMorphTargetAttributes;
+
+		if (Ar.IsLoading())
+		{
+			MorphTargetAttributes.Reset();
+
+			for (int32 i = 0; i < NumMorphTargetAttributes; ++i)
+			{
+				FName Key;
+				FNameAsStringProxyArchive ProxyArchive(Ar);
+				ProxyArchive << Key;
+
+				TUniquePtr<FDynamicMeshMorphTargetAttribute>& Value = MorphTargetAttributes.Emplace(Key, nullptr);
+				bool IsValid;
+				Ar << IsValid;
+				if (IsValid)
+				{
+					Value.Reset(new FDynamicMeshMorphTargetAttribute(ParentMesh, false));
+					Value.Get()->Serialize(Ar, CompactMaps, bUseCompression);
+					RegisterExternalAttribute(Value.Get());
+				}
+			}
+		}
+		else
+		{
+			for (MorphTargetAttributesMap::TIterator It(MorphTargetAttributes); It; ++It)
+			{
+				FNameAsStringProxyArchive ProxyArchive(Ar);
+				ProxyArchive << It.Key();
+
+				const TUniquePtr<FDynamicMeshMorphTargetAttribute>& Value = It.Value();
+				bool bIsValid = Value.IsValid();
+				Ar << bIsValid;
+				if (bIsValid)
+				{
+					Value.Get()->Serialize(Ar, CompactMaps, bUseCompression);
+				}
+			}
+		}	
+	}
+	
+	
 	const bool bSerializeBones = !Ar.IsLoading() || Ar.CustomVer(FFortniteReleaseBranchCustomObjectVersion::GUID) >= FFortniteReleaseBranchCustomObjectVersion::DynamicMeshAttributesSerializeBones;
 	if (bSerializeBones)
 	{
@@ -1735,6 +1886,16 @@ SIZE_T FDynamicMeshAttributeSet::GetByteCount() const
 		ByteCount += WeightLayer.GetByteCount();
 	}
 
+	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& SkinWeightAttribute : SkinWeightAttributes)
+	{
+		ByteCount += SkinWeightAttribute.Value->GetByteCount();
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& MorphTargetAttribute : MorphTargetAttributes)
+	{
+		ByteCount += MorphTargetAttribute.Value->GetByteCount();
+	}
+
 	if (BoneNameAttrib)
 	{
 		ByteCount += BoneNameAttrib->GetByteCount();
@@ -1813,6 +1974,7 @@ bool FDynamicMeshAttributeSet::CheckValidity(bool bAllowNonmanifold, EValidityCh
 	{
 		bValid = GetWeightLayer(WeightLayerIndex)->CheckValidity(bAllowNonmanifold, FailMode) && bValid;
 	}
+
 	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& Pair : SkinWeightAttributes)
 	{
 		if (Pair.Value)
@@ -1820,6 +1982,19 @@ bool FDynamicMeshAttributeSet::CheckValidity(bool bAllowNonmanifold, EValidityCh
 			bValid = Pair.Value->CheckValidity(bAllowNonmanifold, FailMode) && bValid;
 
 			// If non-null, Skin Weight Attributes are in the RegisteredAttributes array
+			int32 FoundIndex;
+			const bool bFound = RegisteredAttributes.Find(Pair.Value.Get(), FoundIndex);
+			bValid = bFound && bValid;
+		}
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& Pair : MorphTargetAttributes)
+	{
+		if (Pair.Value)
+		{
+			bValid = Pair.Value->CheckValidity(bAllowNonmanifold, FailMode) && bValid;
+
+			// If non-null, Morph Target Attributes are in the RegisteredAttributes array
 			int32 FoundIndex;
 			const bool bFound = RegisteredAttributes.Find(Pair.Value.Get(), FoundIndex);
 			bValid = bFound && bValid;
