@@ -74,6 +74,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 	FTraitRegistry::Init();
 	FTraitInterfaceRegistry::Init();
 	FNodeTemplateRegistry::Init();
+	FAnimGraphFactory::Init();
 
 	// Register asset class -> graph factory mappings
 	{
@@ -167,6 +168,7 @@ void FAnimNextAnimGraphModule::ShutdownModule()
 	ConsoleCommands.Empty();
 #endif
 
+	FAnimGraphFactory::Destroy();
 	FNodeTemplateRegistry::Destroy();
 	FTraitInterfaceRegistry::Destroy();
 	FTraitRegistry::Destroy();

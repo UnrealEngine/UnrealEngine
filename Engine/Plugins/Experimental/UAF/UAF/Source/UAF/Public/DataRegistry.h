@@ -246,6 +246,9 @@ private:
 	// Shutdown the global registry
 	static UE_API void Destroy();
 
+	// Called before engine shutdown to clear internal state while UObjects are still valid
+	static void OnPreExit();
+
 	volatile int32 HandleCounter = 0;
 
 
