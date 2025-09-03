@@ -1403,6 +1403,17 @@ namespace HordeServer.Issues
 					}
 				}
 
+				if (fingerprint.Metadata != null)
+				{
+					foreach (IssueMetadata metadata in fingerprint.Metadata)
+					{
+						if (metadata.Key == "File")
+						{
+							suspectFiles.Add(metadata.Value);
+						}
+					}
+				}
+
 				// Build a set of 'notes' to include as suspects
 				HashSet<string> suspectNotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 				foreach (IssueKey key in fingerprint.Keys)
