@@ -5521,16 +5521,6 @@ void FRendererModule::RequestVirtualTextureTiles(IAllocatedVirtualTexture* Alloc
 	FVirtualTextureSystem::Get().RequestTiles(AllocatedVT, InScreenSpaceSize, InViewportPosition, InViewportSize, InUV0, InUV1, InMipLevel);
 }
 
-IVirtualTexture* FRendererModule::FindProducer(const FVirtualTextureProducerHandle& Handle)
-{
-	if (FVirtualTextureProducer* Producer = FVirtualTextureSystem::Get().FindProducer(Handle))
-	{
-		return Producer->GetVirtualTexture();
-	}
-
-	return nullptr;
-}
-
 void FRendererModule::RequestVirtualTextureTilesForRegion(IAllocatedVirtualTexture* AllocatedVT, const FVector2D& InScreenSpaceSize, const FVector2D& InViewportPosition, const FVector2D& InViewportSize, const FVector2D& InUV0, const FVector2D& InUV1, int32 InMipLevel)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

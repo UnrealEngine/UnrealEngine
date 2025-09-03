@@ -104,33 +104,6 @@ public:
 	}
 };
 
-class FEmptyUInt4VertexBuffer : public FVertexBufferWithSRV
-{
-public:
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateVertex(TEXT("EmptyUInt4VertexBuffer"), sizeof(FUintVector4))
-			.AddUsage(BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess)
-			.DetermineInitialState();
-		
-		const FUintVector4 InitialData(ForceInitToZero);
-		VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithValue(RHICmdList, CreateDesc, InitialData);
-
-		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
-			VertexBufferRHI,
-			FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(PF_R32G32B32A32_UINT));
-
-		UnorderedAccessViewRHI = RHICmdList.CreateUnorderedAccessView(
-			VertexBufferRHI,
-			FRHIViewDesc::CreateBufferUAV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(PF_R32G32B32A32_UINT));
-	}
-};
-
 class FEmptyStructuredBuffer : public FVertexBufferWithSRV
 {
 public:
@@ -254,7 +227,6 @@ FTexture* GBlackTexture = GBlackTextureWithSRV;
 FTexture* GTransparentBlackTexture = GTransparentBlackTextureWithSRV;
 
 FVertexBufferWithSRV* GEmptyVertexBufferWithUAV = new TGlobalResource<FEmptyVertexBuffer, FRenderResource::EInitPhase::Pre>;
-FVertexBufferWithSRV* GEmptyVertexBufferUInt4WithUAV = new TGlobalResource<FEmptyUInt4VertexBuffer, FRenderResource::EInitPhase::Pre>;
 FVertexBufferWithSRV* GEmptyStructuredBufferWithUAV = new TGlobalResource<FEmptyStructuredBuffer, FRenderResource::EInitPhase::Pre>;
 FVertexBufferWithSRV* GBlackFloat4StructuredBufferWithSRV = new TGlobalResource<FBlackFloat4StructuredBufferWithSRV, FRenderResource::EInitPhase::Pre>;
 FVertexBufferWithSRV* GBlackFloat4VertexBufferWithSRV = new TGlobalResource<FBlackFloat4VertexBuffer, FRenderResource::EInitPhase::Pre>;
@@ -766,18 +738,6 @@ void FTwoTrianglesIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 }
 
 TGlobalResource<FTwoTrianglesIndexBuffer, FRenderResource::EInitPhase::Pre> GTwoTrianglesIndexBuffer;
-
-void FEmptyResourceCollection::InitRHI(FRHICommandListBase& RHICmdList)
-{
-	ResourceCollection = RHICmdList.CreateResourceCollection({});
-}
-
-void FEmptyResourceCollection::ReleaseRHI()
-{
-	ResourceCollection.SafeRelease();
-}
-
-TGlobalResource<FEmptyResourceCollection, FRenderResource::EInitPhase::Pre> GEmptyResourceCollection;
 
 /*------------------------------------------------------------------------------
 	FGlobalDynamicVertexBuffer implementation.
