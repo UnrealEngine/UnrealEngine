@@ -1422,7 +1422,6 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				}
 			}
 
-			CompactTransition.bReactivateTargetState = Transition.bReactivateTargetState;
 			CompactTransition.bTransitionEnabled = Transition.bTransitionEnabled;
 
 			if (Transition.bDelayTransition)
