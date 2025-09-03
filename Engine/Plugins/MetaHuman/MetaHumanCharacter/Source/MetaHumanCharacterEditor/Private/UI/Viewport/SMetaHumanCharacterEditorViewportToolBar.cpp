@@ -1134,7 +1134,7 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
 							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-							MetaHumanCharacter->ViewportSettings.bShowBodyNormals = NewState == ECheckBoxState::Checked ? true : false;
+							MetaHumanCharacter->ViewportSettings.bShowBodyBinormals = NewState == ECheckBoxState::Checked ? true : false;
 							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyBinormalsOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
 						}
 					})
