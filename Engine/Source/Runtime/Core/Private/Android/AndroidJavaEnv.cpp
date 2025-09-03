@@ -337,5 +337,5 @@ namespace UE::Jni
 
 		ClassLoader = NewGlobalRef(*Get<FClassLoader* ()>(*FScopedJavaObject<TClass<FClass>*>{Value->FindClass(ClassName<FClass>.GetData())}, "getClassLoader")(Class<FGameActivity>));
 #endif
-		}
+	}
 }
