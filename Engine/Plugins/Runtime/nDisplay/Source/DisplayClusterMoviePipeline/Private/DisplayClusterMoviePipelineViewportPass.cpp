@@ -47,7 +47,7 @@ namespace UE::DisplayCluster::MoviePipelineViewportPass
 							CopyInfo.Size = FIntVector(
 								RTTRect.Width() - OffsetMin.X - OffsetMax.X,
 								RTTRect.Height() - OffsetMin.Y - OffsetMax.Y,
-								0);
+								1);
 							{
 								// Copy RTTRect->WarpInputRect
 								CopyInfo.SourcePosition.X = RTTRect.Min.X + OffsetMin.X;

@@ -213,7 +213,7 @@ void FDisplayClusterMediaInputBase::ImportMediaDataDirect_RenderThread(FRHIComma
 		FRHICopyTextureInfo CopyInfo;
 		CopyInfo.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
 		CopyInfo.DestPosition = FIntVector(DstRect.Min.X, DstRect.Min.Y, 0);
-		CopyInfo.Size = FIntVector(DstRect.Size().X, DstRect.Size().Y, 0);
+		CopyInfo.Size = FIntVector(DstRect.Size().X, DstRect.Size().Y, 1);
 
 		TransitionAndCopyTexture(RHICmdList, SrcTexture, DstTexture, CopyInfo);
 	}
