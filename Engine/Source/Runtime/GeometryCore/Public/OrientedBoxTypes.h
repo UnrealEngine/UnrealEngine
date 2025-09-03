@@ -290,6 +290,19 @@ struct TOrientedBox3
 	  */
 	 [[nodiscard]] GEOMETRYCORE_API TOrientedBox3<RealType> ReparameterizedCloserToWorldFrame() const;
 
+	 /**
+	  * @param OtherBox An oriented box to test for intersection against this box
+	  * @param ParallelAxesTolerance Tolerance for handling the special case where the box axes are nearly parallel
+	  * @return Whether the boxes overlap
+	  */
+	 [[nodiscard]] GEOMETRYCORE_API bool Intersects(const TOrientedBox3& OtherBox, RealType ParallelAxesTolerance = TMathUtil<RealType>::ZeroTolerance) const;
+	 
+	 /**
+	  * @param OtherBox An axis-aligned box to test for intersection against this box
+	  * @param ParallelAxesTolerance Tolerance for handling the special case where the box axes are nearly parallel
+	  * @return Whether the boxes overlap
+	  */
+	 [[nodiscard]] GEOMETRYCORE_API bool Intersects(const TAxisAlignedBox3<RealType>& OtherBox, RealType ParallelAxesTolerance = TMathUtil<RealType>::ZeroTolerance) const;
 };
 
 template<typename RealType>
