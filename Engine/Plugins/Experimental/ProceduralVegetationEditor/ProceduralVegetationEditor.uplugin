@@ -17,7 +17,7 @@
 	"EnabledByDefault": false,
 	"Modules": [
 		{
-			"Name": "MegaPlants",
+			"Name": "ProceduralVegetation",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
@@ -27,7 +27,7 @@
 			]
 		},
 		{
-			"Name": "MegaPlantsEditor",
+			"Name": "ProceduralVegetationEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [

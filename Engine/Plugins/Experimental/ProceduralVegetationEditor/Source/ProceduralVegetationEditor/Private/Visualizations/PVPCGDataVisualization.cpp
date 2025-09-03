@@ -1,0 +1,226 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PVPCGDataVisualization.h"
+
+#include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
+#include "GeometryCollectionToDynamicMesh.h"
+#include "PVBoneComponent.h"
+#include "PCGComponent.h"
+#include "PCGContext.h"
+#include "PCGDataVisualization.h"
+#include "PCGEditorSettings.h"
+#include "PlanarCut.h"
+#include "Components/DynamicMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/LineBatchComponent.h"
+#include "Facades/PVFoliageFacade.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
+#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
+#include "Helpers/PVUtilities.h"
+#include "PVPCGData.h"
+#include "Components/TextRenderComponent.h"
+#include "Visualizations/PVSkeletonVisualizerComponent.h"
+
+#define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
+
+class UPVBoneComponent;
+
+DEFINE_LOG_CATEGORY(LogProceduralVegetationDataVisualization);
+
+FPVPCGDataVisualization::FPVPCGDataVisualization()
+{
+	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
+	PCGEditorSettings->bAutoFocusViewport = false;
+
+	RegisterVisualizations();
+}
+
+void FPVPCGDataVisualization::RegisterVisualizations()
+{
+	RenderMap.Add(EPVRenderType::Skeleton, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::SkeletonRenderer));
+	RenderMap.Add(EPVRenderType::Mesh, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::MeshRenderer));
+	RenderMap.Add(EPVRenderType::Foliage, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::FoliageRenderer));
+	RenderMap.Add(EPVRenderType::Bones, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::BonesRenderer));
+}
+
+void FPVPCGDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
+                                                         AActor* TargetActor) const
+{
+	const UPVPCGData* ManagedArrayCollectionData = CastChecked<UPVPCGData>(Data);
+	UPCGComponent* SourcePCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (!ManagedArrayCollectionData || !SourcePCGComponent)
+	{
+		return;
+	}
+}
+
+FPCGSetupSceneFunc FPVPCGDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
+{
+	return [this, WeakData=TWeakObjectPtr<const UPVPCGData>(Cast<UPVPCGData>(Data))](
+		FPCGSceneSetupParams& InOutParams)
+	{
+		check(InOutParams.Scene);
+
+		if (!WeakData.IsValid())
+		{
+			UE_LOG(LogProceduralVegetationDataVisualization, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			return;
+		}
+
+		const FManagedArrayCollection& Collection = WeakData->GetCollection();
+
+		FBoxSphereBounds Bounds(ForceInit);
+
+		for (const EPVRenderType& RenderType : WeakData->GetRenderType())
+		{
+			if (RenderMap.Contains(RenderType))
+			{
+				InOutParams.Scene->GetLineBatcher()->Flush();
+				RenderMap[RenderType].Execute(Collection, InOutParams, Bounds);
+			}
+		}
+
+		if (!InOutParams.Scene->IsGridEnabled())
+		{
+			InOutParams.Scene->HandleToggleGrid();
+		}
+		if (!InOutParams.Scene->IsEnvironmentEnabled())
+		{
+			InOutParams.Scene->HandleToggleEnvironment();
+		}
+		if (!InOutParams.Scene->IsPostProcessingEnabled())
+		{
+			InOutParams.Scene->HandleTogglePostProcessing();
+		}
+
+		UStaticMesh* MannequinMesh = LoadObject<UStaticMesh>(
+			nullptr,
+			TEXT("/ProceduralVegetationEditor/Mannequin/Viewport_Mannequin_T_Pose.Viewport_Mannequin_T_Pose")
+		);
+
+		constexpr bool bShowMannequin = true;
+		if (bShowMannequin)
+		{
+			UStaticMeshComponent* MannequinComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			MannequinComponent->SetStaticMesh(MannequinMesh);
+
+			InOutParams.ManagedResources.Add(MannequinComponent);
+			InOutParams.Scene->AddComponent(MannequinComponent, FTransform(FVector(-Bounds.BoxExtent.X * 2.0, 0, 0)));
+		}
+
+		InOutParams.Scene->SetFloorVisibility(true);
+		InOutParams.Scene->SetFloorOffset(1.0f);
+
+		InOutParams.FocusBounds = FBoxSphereBounds(Bounds.Origin, Bounds.BoxExtent, Bounds.SphereRadius);
+	};
+}
+
+void FPVPCGDataVisualization::MeshRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                  FBoxSphereBounds& OutBounds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::MeshRenderer);
+
+	TArray<UMaterialInterface*> Materials;
+	
+	if (InCollection.HasAttribute("MaterialPath", FGeometryCollection::MaterialGroup))
+	{
+		const TManagedArray<FString>& MaterialPaths = InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
+		for (const FString& MaterialPath : MaterialPaths.GetConstArray())
+		{
+			Materials.Add(LoadObject<UMaterialInterface>(nullptr, MaterialPath));
+		}
+	}
+
+	UE::Geometry::FGeometryCollectionToDynamicMeshes Converter;
+	Converter.Init(InCollection, {});
+	for (const auto& MeshInfo : Converter.Meshes)
+	{
+		FDynamicMesh3* DynamicMesh = MeshInfo.Mesh.Get();
+		if (DynamicMesh->VertexCount())
+		{
+			TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = NewObject<UDynamicMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			DynamicMeshComponent->SetMesh(MoveTemp(*DynamicMesh));
+			DynamicMeshComponent->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
+			DynamicMeshComponent->ConfigureMaterialSet(Materials);
+			DynamicMeshComponent->UpdateBounds();
+
+			InOutParams.ManagedResources.Add(DynamicMeshComponent);
+			InOutParams.Scene->AddComponent(DynamicMeshComponent, FTransform::Identity);
+
+			OutBounds = OutBounds + DynamicMeshComponent->CalcLocalBounds();
+		}
+	}
+}
+
+void FPVPCGDataVisualization::SkeletonRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                      FBoxSphereBounds& OutBounds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::SkeletonRenderer);
+
+	const TObjectPtr<UPVSkeletonVisualizerComponent> VisualizerComponent = NewObject<UPVSkeletonVisualizerComponent>(
+		GetTransientPackage(), NAME_None, RF_Transient);
+	VisualizerComponent->SetCollection(&InCollection);
+	VisualizerComponent->UpdateBounds();
+
+	InOutParams.ManagedResources.Add(VisualizerComponent);
+	InOutParams.Scene->AddComponent(VisualizerComponent, FTransform::Identity);
+
+	OutBounds = OutBounds + VisualizerComponent->CalcLocalBounds();
+}
+
+void FPVPCGDataVisualization::FoliageRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                     FBoxSphereBounds& OutBounds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::FoliageRenderer);
+
+	PV::Facades::FFoliageFacade FoliageFacade(InCollection);
+
+	auto OnComponentCreated = [&InOutParams](UMeshComponent* InInstancedComponent)
+	{
+		InOutParams.ManagedResources.Add(InInstancedComponent);
+		InInstancedComponent->RegisterComponentWithWorld(InOutParams.Scene->GetWorld());
+		InOutParams.Scene->AddComponent(InInstancedComponent, FTransform::Identity);
+	};
+
+	TMap<FString, TObjectPtr<UMeshComponent>> OutInstancedComponentMap;
+
+	PV::Utilities::AddFoliageInstances(FoliageFacade, nullptr,
+	                                           PV::Utilities::FFoliageComponentCreatedCallback::CreateLambda(OnComponentCreated),
+	                                           OutInstancedComponentMap);
+}
+
+void FPVPCGDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::BonesRenderer);
+
+	const TObjectPtr<UPVBoneComponent> BoneComponent = NewObject<UPVBoneComponent>(
+		GetTransientPackage(), NAME_None, RF_Transient);
+	BoneComponent->SetCollection(&InCollection);
+	BoneComponent->UpdateBounds();
+
+	InOutParams.ManagedResources.Add(BoneComponent);
+	InOutParams.Scene->AddComponent(BoneComponent, FTransform::Identity);
+
+	FString InTextToDraw = FString::Format(TEXT("{0} Bones"),{BoneComponent->GetBoneCount()});
+	const FVector3f& Pos = (FVector3f::ForwardVector * 100);
+
+	DrawDebugString(BoneComponent->GetWorld(), FVector::Zero(), InTextToDraw);
+	
+	TObjectPtr<UTextRenderComponent> Component = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	Component->SetText(FText::FromString(InTextToDraw));
+	Component->SetTextRenderColor(FColor::Blue);
+	Component->SetWorldSize(40);
+	Component->SetGenerateOverlapEvents(false);
+						
+	InOutParams.ManagedResources.Add(Component);
+	FTransform TextTransform = FTransform(FVector(Pos.X, Pos.Y, Pos.Z));
+	FRotator TextRotator = FRotator(0,90,0);
+	TextTransform.SetRotation(TextRotator.Quaternion());
+	InOutParams.Scene->AddComponent(Component, TextTransform);
+
+	OutBounds = OutBounds + BoneComponent->CalcLocalBounds();
+}
+
+#undef LOCTEXT_NAMESPACE
