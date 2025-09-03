@@ -33,6 +33,7 @@
 
 #include "Version/AppVersion.h"
 
+#include "Async/Async.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -45,7 +46,7 @@
 
 void SubmitToolWidget::OnCLDescriptionUpdated()
 {
-	DescriptionBox->Refresh();
+	AsyncTask(ENamedThreads::GameThread, [this] { DescriptionBox->Refresh(); });	
 }
 
 void SubmitToolWidget::HandleApplicationActivationStateChanged(bool bActive)
