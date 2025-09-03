@@ -887,7 +887,7 @@ void Main(
 
 		FLightAccumulator DirectLighting = (FLightAccumulator)0;
 		LightAccumulator_AddSplit(DirectLighting, DiffuseColor, 0.0f, DiffuseColor, 1.0f, false);
-
+		GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData(MaterialParameters.PrimitiveId);
 		GBuffer.IndirectIrradiance = IndirectIrradiance * Export.IndirectIrradianceScale;
 		MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
 
@@ -1074,6 +1074,7 @@ void Main(
 
 #if MOBILE_USE_GBUFFER
 	GBuffer.IndirectIrradiance = IndirectIrradiance;
+	GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData(MaterialParameters.PrimitiveId);
 	MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
 #else
 
@@ -1083,7 +1084,7 @@ void Main(
 	float DirectionalLightShadow = 1.0f;
 	// Directional light
 #if !MATERIAL_SHADINGMODEL_UNLIT
-	AccumulateDirectionalLighting(GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, MaterialParameters.ScreenPosition, DynamicShadowFactors, DirectionalLightShadow, DirectLighting);
+	AccumulateDirectionalLighting(GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, MaterialParameters.ScreenPosition, DynamicShadowFactors, 0, DirectionalLightShadow, DirectLighting);
 #endif
 
 	float2 LocalPosition = SvPosition.xy - ResolvedView.ViewRectMin.xy;

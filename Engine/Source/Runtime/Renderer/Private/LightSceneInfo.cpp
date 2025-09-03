@@ -352,6 +352,8 @@ bool FLightSceneInfo::SetupMobileMovableLocalLightShadowParameters(const FViewIn
 		MobileMovableLocalLightShadowParameters.LocalLightShadowSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
 
+	MobileMovableLocalLightShadowParameters.ShadowedBits = GetShadowedBits(View, *this);
+
 	return bShouldCastShadow;
 }
 

@@ -22,6 +22,8 @@
 #include "/Engine/Generated/Material.ush"
 #endif
 
+// In-line Contact Shadows only in mobile deferred multi-pass
+#define SUPPORT_CONTACT_SHADOWS !ALLOW_FRAMEBUFFER_FETCH
 #include "MobileLightingCommon.ush"
 #if MATERIAL_SHADER
 #include "LightFunctionCommon.ush"
@@ -208,7 +210,8 @@ void MobileDirectionalLightPS(
 	// Directional light
 	half4 DynamicShadowFactors = half4(ScreenSpaceShadowMaskSample.rgb, 1.0);
 	float DirectionalLightShadow = 1.0f;
-	AccumulateDirectionalLighting(GBuffer, TranslatedWorldPosition, CameraVector, ScreenPosition, DynamicShadowFactors, DirectionalLightShadow, DirectLighting);
+	const float Dither = InterleavedGradientNoise(SvPosition.xy, View.StateFrameIndexMod8);
+	AccumulateDirectionalLighting(GBuffer, TranslatedWorldPosition, CameraVector, ScreenPosition, DynamicShadowFactors, Dither, DirectionalLightShadow, DirectLighting);
 	// LightFunction should only affect direct lighting result
 	DirectLighting.TotalLight *= ComputeLightFunctionMultiplier(TranslatedWorldPosition);
 
@@ -250,6 +253,7 @@ Texture2D		LocalLightShadowTexture;
 SamplerState	LocalLightShadowSampler;
 float4			LocalLightShadowBufferSize;
 #endif
+uint ShadowedBits;
 
 FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters In, uint InLightType)
 {
@@ -283,8 +287,16 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 	Out.bRectLight				= InLightType == LIGHT_TYPE_RECT;
 	Out.HairTransmittance		= InitHairTransmittanceData();
 
+// In-line Contact Shadows only in mobile deferred multi-pass
+#if SUPPORT_CONTACT_SHADOWS
+	Out.ContactShadowLength					= abs(ContactShadows.x);
+	Out.ContactShadowLengthInWS				= ContactShadows.x < 0.0f;
+	Out.ContactShadowCastingIntensity		= ContactShadows.y;
+	Out.ContactShadowNonCastingIntensity	= ContactShadows.z;
+#endif
+	Out.ShadowedBits						= ShadowedBits;
+
 #if SUPPORT_SPOTLIGHTS_SHADOW
-	Out.ShadowedBits			= 1;
 	Out.ShadowMapChannelMask	= 1.f;
 #endif
 	return Out;
@@ -377,7 +389,8 @@ void MobileRadialLightPS(
 #else
 	half4 LightAttenuation = half4(1, 1, Shadow, Shadow);
 	float SurfaceShadow = 0;
-	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, 0, uint2(0, 0), SurfaceShadow);
+	const float Dither = InterleavedGradientNoise(SVPos.xy, View.StateFrameIndexMod8);
+	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, Dither, uint2(0, 0), SurfaceShadow);
 	half3 Color = DirectLighting.TotalLight * ComputeLightFunctionMultiplier(TranslatedWorldPosition);
 #endif
 
