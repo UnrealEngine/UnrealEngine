@@ -369,7 +369,7 @@ public:
 	 * Find the bounding Box enclosing the input Oriented Box.
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|OrientedBox", meta=(ScriptMethod, KeyWords = "Bounding"))
-	static UE_API UPARAM(DisplayName="Transformed Box") FBox 
+	static UE_API UPARAM(DisplayName="Bounding Box") FBox 
 	ConvertOrientedBoxToAxisAlignedBox(FOrientedBox Box);
 
 	/**

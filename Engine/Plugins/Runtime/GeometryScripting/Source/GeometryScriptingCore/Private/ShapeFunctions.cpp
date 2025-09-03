@@ -409,9 +409,9 @@ FOrientedBox UGeometryScriptLibrary_OrientedBoxFunctions::GetTransformedOriented
 	Result.ExtentX = ScaledExtents.X;
 	Result.ExtentY = ScaledExtents.Y;
 	Result.ExtentZ = ScaledExtents.Z;
-	Result.AxisX = Transform.TransformVector(OrientedBox.AxisX);
-	Result.AxisY = Transform.TransformVector(OrientedBox.AxisY);
-	Result.AxisZ = Transform.TransformVector(OrientedBox.AxisZ);
+	Result.AxisX = Transform.TransformVectorNoScale(OrientedBox.AxisX);
+	Result.AxisY = Transform.TransformVectorNoScale(OrientedBox.AxisY);
+	Result.AxisZ = Transform.TransformVectorNoScale(OrientedBox.AxisZ);
 	return Result;
 }
 
