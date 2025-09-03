@@ -127,6 +127,7 @@ static FString AndroidLogDir;
 extern jobject AndroidJNI_GetJavaAssetManager();
 extern AAssetManager * AndroidThunkCpp_GetAssetManager();
 
+#if USE_ANDROID_JNI
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeSetObbInfo(String PackageName, int Version, int PatchVersion);"
 void JNICALL UE::Jni::FGameActivity::nativeSetObbInfo(JNIEnv* jenv, jobject thiz, jstring ProjectName, jstring PackageName, jint Version, jint PatchVersion, jstring AppType)
 {
@@ -144,8 +145,9 @@ jstring JNICALL UE::Jni::Asis::FAsisGameActivity::nativeGetObbComment(JNIEnv* je
 {
 	return jenv->NewStringUTF(TCHAR_TO_UTF8(*GLastOBBComment));
 }
-#endif
 
+#endif
+#endif
 // Constructs the base path for any files which are not in OBB/pak data
 const FString &GetFileBasePath()
 {
