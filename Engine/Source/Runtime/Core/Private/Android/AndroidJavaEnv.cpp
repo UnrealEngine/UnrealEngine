@@ -156,11 +156,11 @@ FScopedJavaObject<jobjectArray> FJavaHelper::ToJavaStringArray(JNIEnv* Env, cons
 		// FStringView of an empty FString contains a null pointer as data
 		if (UnrealStrings[Idx].GetData())
 		{
-			Env->SetObjectArrayElement(ObjectArray, Idx, Env->NewStringUTF(TCHAR_TO_UTF8(UnrealStrings[Idx].GetData())));
+			Env->SetObjectArrayElement(ObjectArray, Idx, *FScopedJavaObject{Env->NewStringUTF(TCHAR_TO_UTF8(UnrealStrings[Idx].GetData()))});
 		}
 		else
 		{		
-			Env->SetObjectArrayElement(ObjectArray, Idx, Env->NewStringUTF(""));
+			Env->SetObjectArrayElement(ObjectArray, Idx, *FScopedJavaObject{Env->NewStringUTF("")});
 		}
 	}
 	return NewScopedJavaObject(Env, ObjectArray);
