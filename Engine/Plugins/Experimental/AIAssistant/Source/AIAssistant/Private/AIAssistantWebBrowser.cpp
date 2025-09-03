@@ -63,8 +63,10 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
+			bOpenedUrlChanged = Url != LastOpenedUrl;
+			LastOpenedUrl = Url;
+			
 			// 'Navigation' means an attempt to redirect the current browser window.
-				
 			bool bOpenInThisBrowser = CanLoadUrl(Url);
 				
 			// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
@@ -118,23 +120,27 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		})
 		.OnLoadCompleted_Lambda([this]() -> void
 		{
-			// Configure the agent's environment.
-			FAgentEnvironment AgentEnvironment;
-			AgentEnvironment.Descriptor.EnvironmentName = TEXT("UE");  // TODO: support switching to the UEFN profile.
-			AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
-			WebApi->AddAgentEnvironment(AgentEnvironment).Then(
-				[this](const auto& ResultFuture) mutable -> void
-				{
-					const auto& Result = ResultFuture.Get();
-					if (Result.HasError())
+			if (bOpenedUrlChanged && LastOpenedUrl == Config.MainUrl && !bConfiguredAgentEnvironment)
+			{
+				// Configure the agent's environment.
+				FAgentEnvironment AgentEnvironment;
+				AgentEnvironment.Descriptor.EnvironmentName = TEXT("UE");  // TODO: support switching to the UEFN profile.
+				AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
+				WebApi->AddAgentEnvironment(AgentEnvironment).Then(
+					[this](const auto& ResultFuture) mutable -> void
 					{
-						UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
-					}
-					else
-					{
-						WebApi->SetAgentEnvironment(Result.GetValue().Id);
-					}
-				});
+						const auto& Result = ResultFuture.Get();
+						if (Result.HasError())
+						{
+							UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
+						}
+						else
+						{
+							WebApi->SetAgentEnvironment(Result.GetValue().Id);
+							bConfiguredAgentEnvironment = true;
+						}
+					});
+			}
 		});
 	
 	

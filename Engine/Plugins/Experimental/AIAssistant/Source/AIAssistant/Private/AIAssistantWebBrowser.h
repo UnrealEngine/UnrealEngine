@@ -85,8 +85,14 @@ private:
 	FAIAssistantConfig Config;
 	TArray<FRegexPattern> AllowedUrlRegexPatterns;
 	
+	// Previously opened URL.
+	FString LastOpenedUrl;
+	// Whether navigation changed.
+	bool bOpenedUrlChanged;
 	// Previously loaded URL that was not a redirect.
 	FString LastOpenedNonRedirectUrl;
 
 	TOptional<UE::AIAssistant::FWebApi> WebApi;
+	// Whether the agent environment has been configured since loading the page.
+	bool bConfiguredAgentEnvironment = false;
 };
