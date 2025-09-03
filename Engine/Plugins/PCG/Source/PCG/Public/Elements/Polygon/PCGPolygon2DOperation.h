@@ -29,7 +29,7 @@ enum class EPCGPolygonOperationMetadataMode : uint8
 
 class FPCGPolygon2DOperationElement : public IPCGElement
 {
-public:
+protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override;
 };
@@ -51,6 +51,7 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	// @todo_pcg : presets per operation
 	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
+	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
 

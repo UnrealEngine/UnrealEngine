@@ -3,6 +3,7 @@
 #include "Elements/Polygon/PCGPolygon2DOperation.h"
 
 #include "PCGContext.h"
+#include "PCGCustomVersion.h"
 #include "Data/PCGPolygon2DData.h"
 #include "Helpers/PCGPolygon2DProcessingHelpers.h"
 
@@ -33,6 +34,17 @@ EPCGChangeType UPCGPolygon2DOperationSettings::GetChangeTypeForProperty(FPropert
 	}
 
 	return ChangeType;
+}
+
+void UPCGPolygon2DOperationSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
+{
+	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InputPins, OutputPins);
+
+	if (DataVersion < FPCGCustomVersion::RemovedSpacesInPolygonPinLabels)
+	{
+		InOutNode->RenameInputPin(PCGPolygon2DUtils::Constants::Deprecated::OldClipPolysLabel, PCGPolygon2DUtils::Constants::ClipPolysLabel);
+		InOutNode->RenameInputPin(PCGPolygon2DUtils::Constants::Deprecated::OldClipPathsLabel, PCGPolygon2DUtils::Constants::ClipPathsLabel);
+	}
 }
 #endif // WITH_EDITOR
 

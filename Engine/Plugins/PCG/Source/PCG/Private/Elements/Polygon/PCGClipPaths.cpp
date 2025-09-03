@@ -3,6 +3,7 @@
 #include "Elements/Polygon/PCGClipPaths.h"
 
 #include "PCGContext.h"
+#include "PCGCustomVersion.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGPolygon2DData.h"
@@ -26,6 +27,16 @@ FText UPCGClipPathsSettings::GetDefaultNodeTitle() const
 FText UPCGClipPathsSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Clips paths against the polygons, to have the paths either inscribed in the polygons (intersection) or outside the polygons (difference).");
+}
+
+void UPCGClipPathsSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
+{
+	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InputPins, OutputPins);
+
+	if (DataVersion < FPCGCustomVersion::RemovedSpacesInPolygonPinLabels)
+	{
+		InOutNode->RenameInputPin(PCGPolygon2DUtils::Constants::Deprecated::OldClipPolysLabel, PCGPolygon2DUtils::Constants::ClipPolysLabel);
+	}
 }
 #endif // WITH_EDITOR
 
