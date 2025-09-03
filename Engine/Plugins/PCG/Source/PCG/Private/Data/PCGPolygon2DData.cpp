@@ -600,8 +600,15 @@ FTransform UPCGPolygon2DData::GetTransformAtAlpha(float InAlpha) const
 	const double Ratio = FMath::Frac(SegmentKey);
 	const TPair<int, int> SegmentMapping = SegmentIndexToSegmentAndHoleIndices[SegmentIndex];
 
-	const FVector2D PointOnSegment = Polygon.Segment(SegmentMapping.Key, SegmentMapping.Value).PointBetween(Ratio);
-	return Transform * FTransform(FVector(PointOnSegment, 0.0));
+	const UE::Geometry::FSegment2d Segment = Polygon.Segment(SegmentMapping.Key, SegmentMapping.Value);
+	const FVector2D PointOnSegment = Segment.PointBetween(Ratio);
+
+	FTransform OutTransform;
+	OutTransform.SetLocation(FVector(PointOnSegment, 0.0));
+	OutTransform.SetRotation(FRotationMatrix::MakeFromXZ(FVector(Segment.Direction, 0.0), FVector::UpVector).ToQuat()); // unclear z sign here, should depend on winding(?)
+	OutTransform.SetScale3D(FVector::OneVector);
+
+	return OutTransform * Transform;
 }
 
 FTransform UPCGPolygon2DData::GetTransformAtDistance(int SegmentIndex, double Distance, bool bWorldSpace, FBox* OutBounds) const
