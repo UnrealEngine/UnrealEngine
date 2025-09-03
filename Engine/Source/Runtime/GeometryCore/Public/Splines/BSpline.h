@@ -116,9 +116,6 @@ public:
 	static constexpr int32 Degree = DEGREE;
 	using ValueType = typename TSplineInterface<VALUETYPE>::ValueType;
 
-	static constexpr int32 WindowSize = Degree + 1;
-	using FWindow = TStaticArray<const ValueType*, WindowSize>;
-	
 	DECLARE_SPLINE_TYPE_ID(
 		BSplineNameSelector<DEGREE>::Name,
 		*TSplineValueTypeTraits<VALUETYPE>::Name
@@ -251,7 +248,7 @@ public:
 		if (NumValues == 1) return GetValue(0);
 
 		// Get window using override or evaluator
-		FWindow Window = FindWindow(Parameter);
+		TArray<const ValueType*> Window = FindWindow(Parameter);
     	
 		if (Window.Num() == 0) return ValueType();
         
@@ -577,7 +574,6 @@ protected:
 		{
 			if (PairKnots[i].Value == InKnot.Value)  // exact match
 			{
-				ensureAlwaysMsgf(false, TEXT("Knot insertion failed, knot already exists!"));
 				return;
 			}
 			else if (PairKnots[i].Value > InKnot.Value)
@@ -592,44 +588,27 @@ protected:
 		MarkFlatKnotsCacheDirty();
 	}
 
-	struct FValidKnotSearchParams
-	{
-		FValidKnotSearchParams() = default;
-		
-		FValidKnotSearchParams(float InDesiredParameter)
-			: DesiredParameter(InDesiredParameter)
-		{}
-		
-		float DesiredParameter = 0.f;
-		bool bSearchRight = true;
-		bool bSearchLeft = true;
-	};
-	
 	/**
 	 * Finds the nearest available knot value that does not conflict with existing knots.
-	 * @param InSearchParams - Describes value to search for and how to search.
+	 * @param DesiredParameter - The desired parameter value to find a valid knot for.
 	 * @return The nearest valid knot parameter that does not conflict with existing knots.
 	 */
-	float GetNearestAvailableKnotValue(const FValidKnotSearchParams& InSearchParams) const
+	float GetNearestAvailableKnotValue(float DesiredParameter) const
     {
-		const float& DesiredParameter = InSearchParams.DesiredParameter;
-		
-        if (!ensureAlwaysMsgf(!std::isnan(DesiredParameter), TEXT("DesiredParameter is NaN!")) ||
-        	!ensureAlwaysMsgf(InSearchParams.bSearchLeft || InSearchParams.bSearchRight, TEXT("Invalid search params!")) ||
-        	PairKnots.Num() == 0)
+        if (PairKnots.Num() == 0)
         {
             return DesiredParameter;
         }
 
+        // Get valid parameter space
+        FInterval1f ParamSpace = GetParameterSpace();
+
 		// Convert existing knots into a set for O(1) lookups
 		TSet<float> KnotValuesSet;
+		for (const FKnot& Knot : PairKnots)
 		{
-			for (const FKnot& Knot : PairKnots)
-			{
-				KnotValuesSet.Add(Knot.Value);
-			}
+			KnotValuesSet.Add(Knot.Value);
 		}
-
 		
 		// If no conflict, return immediately
 		if (!KnotValuesSet.Contains(DesiredParameter))
@@ -647,29 +626,22 @@ protected:
 		while (IterationCount < MaxIterations)
 		{
 			IterationCount++;
-
-			if (InSearchParams.bSearchLeft)
-			{
-				Left = std::nextafter(Left, -std::numeric_limits<float>::infinity());
-				if (!KnotValuesSet.Contains(Left))
-				{
-					return Left;
-				}
-			}
-
-			if (InSearchParams.bSearchRight)
-			{
-				Right = std::nextafter(Right, std::numeric_limits<float>::infinity());
-				if (!KnotValuesSet.Contains(Right))
-				{
-					return Right;
-				}
-			}
+			
+        	Left = std::nextafter(Left, -std::numeric_limits<float>::infinity());
+        	if (!KnotValuesSet.Contains(Left))
+        	{
+        		return Left;
+        	}
+        	Right = std::nextafter(Right, std::numeric_limits<float>::infinity());
+        	if (!KnotValuesSet.Contains(Right))
+        	{
+        		return Right;
+        	}
         }
 		
 		// If no valid parameter was found within limits, return the original (or handle error)
         // This should rarely be hit unless space is densely packed
-        ensureAlwaysMsgf(false, TEXT("Max iterations reached in GetNearestAvailableKnotValue"));
+        ensureMsgf(false, TEXT("Max iterations reached in GetNearestAvailableKnotValue"));
         return DesiredParameter;
     }
 
@@ -1062,9 +1034,9 @@ private:
 		return Degree;
 	}
 
-    virtual FWindow FindWindow(float Parameter) const
+    virtual TArray<const ValueType*> FindWindow(float Parameter) const
     {
-    	FWindow Window;
+    	TArray<const ValueType*> Window;
     	if (NumKeys() < Degree + 1)
     	{
     		return Window;
@@ -1082,7 +1054,7 @@ private:
     		{
     			int32 Index = (Span - Degree + i) % NumPoints;
     			if (Index < 0) Index += NumPoints;
-    			Window[i] = &GetValue(Index);
+    			Window.Add(&GetValue(Index));
     		}
     	}
     	else
@@ -1093,7 +1065,7 @@ private:
     			const int32 Index = Span - Degree + i;
     			if (Index >= 0 && Index < NumKeys())
     			{
-    				Window[i] = &GetValue(Index);
+    				Window.Add(&GetValue(Index));
     			}
     		}
     	}
