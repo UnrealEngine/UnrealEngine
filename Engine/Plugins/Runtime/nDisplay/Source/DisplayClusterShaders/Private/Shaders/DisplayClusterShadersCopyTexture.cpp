@@ -470,7 +470,7 @@ namespace UE::DisplayClusterShaders::Private
 		OutCopyInfo.SourcePosition = FIntVector(Input.Rect.Min.X, Input.Rect.Min.Y, 0);
 		OutCopyInfo.DestPosition = FIntVector(Output.Rect.Min.X, Output.Rect.Min.Y, 0);
 
-		OutCopyInfo.Size = FIntVector(Output.Rect.Width(), Output.Rect.Height(), 0);
+		OutCopyInfo.Size = FIntVector(Output.Rect.Width(), Output.Rect.Height(), 1);
 
 		return OutCopyInfo;
 	}

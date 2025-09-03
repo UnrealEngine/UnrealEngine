@@ -109,7 +109,7 @@ void FDisplayClusterGuiLayerController::ProcessPostRenderViewFamily_RenderThread
 
 			// Make a copy to the input texture
 			FRHICopyTextureInfo CopyInfo;
-			CopyInfo.Size = FIntVector{ DCViewportSize.X, DCViewportSize.Y, 0 };
+			CopyInfo.Size = FIntVector{ DCViewportSize.X, DCViewportSize.Y, 1 };
 			CopyInfo.SourcePosition = FIntVector{ Regions[0].Min.X, Regions[0].Min.Y, 0 };
 			AddCopyTexturePass(GraphBuilder, TexDCViewportRDG, TexTempDCViewportRDG, CopyInfo);
 
