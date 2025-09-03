@@ -664,6 +664,11 @@ void FEaseCurveTool::ShowNotificationMessage(const FText& InMessageText)
 
 void FEaseCurveTool::RecordPresetAnalytics(const TSharedPtr<FEaseCurvePreset>& InPreset, const FString& InLocation)
 {
+	if (!FEngineAnalytics::IsAvailable() || !InPreset.IsValid())
+	{
+		return;
+	}
+
 	// Only send analytics for default presets
 	const TArray<FEaseCurvePreset> DefaultPresets = UEaseCurveLibrary::GetDefaultPresets();
 

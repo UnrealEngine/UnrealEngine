@@ -136,10 +136,7 @@ void FCurveEditorToolBarMenu::HandlePresetChanged(const TSharedPtr<FEaseCurvePre
 		, /*bInBroadcastUpdate=*/true
 		, /*bInSetSequencerTangents=*/true);
 
-	if (FEngineAnalytics::IsAvailable())
-	{
-		ToolInstance->RecordPresetAnalytics(InPreset, TEXT("CurveEditorExtension"));
-	}
+	ToolInstance->RecordPresetAnalytics(InPreset, TEXT("CurveEditorExtension"));
 }
 
 void FCurveEditorToolBarMenu::HandleQuickPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset)
