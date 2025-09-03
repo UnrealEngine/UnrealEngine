@@ -2425,7 +2425,6 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 	{
 		WorldTransform = OwnerTransform.GetValue();
 	}
-	//TickInstanceParameters_GameThread(DeltaSeconds);
 
 	// We still need to tick the override parameters as these might pass through to material bindings
 	if (OverrideParameters)
@@ -2434,53 +2433,32 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 		OverrideParameters->Tick();
 	}
 
-	//TickDataInterfaces(DeltaSeconds, false);
-
 	Age = DesiredAge;
 	TickCount += 1;
 
-#if WITH_EDITOR
-	//// We need to tick the rapid iteration parameters when in the editor
-	//for (auto& EmitterInstance : Emitters)
-	//{
-	//	if (EmitterInstance->ShouldTick())
-	//	{
-	//		EmitterInstance->TickRapidIterationParameters();
-	//	}
-	//}
-#endif
-
-	//-OPT: On cooked builds we do not need to do this every frame
-	if ( SimCache->CanRead(GetSystem()) == false )
-	{
-		Complete(false);
-		return;
-	}
-
-	//-TODO: This can run async
-	const bool bCacheValid = SimCache->Read(Age, this);
-	if (bCacheValid == false)
-	{
-		Complete(false);
-		return;
-	}
-
-	if ( SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawn )
-	{
-		SystemSimulation->SetInstanceState(this, ENiagaraSystemInstanceState::Running);
-	}
-
-	SystemSimulation->SimCachePostTick_Concurrent(DeltaSeconds, MyCompletionGraphEvent);
-
-	if (OnPostTickDelegate.IsBound())
-	{
-		OnPostTickDelegate.Execute();
-	}
+	SystemSimulation->SimCacheTick_GameThread(SimCache, DeltaSeconds, MyCompletionGraphEvent);
 }
 
-void FNiagaraSystemInstance::SimCacheTick_Concurrent(UNiagaraSimCache* SimCache)
+void FNiagaraSystemInstance::SimCacheTickFinalize_GameThread()
 {
-	//-OPT: Move SimCache read from GT to concurrent work
+	// Ensure concurrent work is complete and clear the finalize ref
+	check(ConcurrentTickGraphEvent == nullptr || ConcurrentTickGraphEvent->IsComplete());
+	ConcurrentTickGraphEvent = nullptr;
+	check(ConcurrentTickBatchGraphEvent == nullptr || ConcurrentTickBatchGraphEvent->IsComplete());
+	ConcurrentTickBatchGraphEvent = nullptr;
+	FinalizeRef.ConditionalClear();
+
+	if (GetActualExecutionState() == ENiagaraExecutionState::Complete)
+	{
+		Complete(false);
+	}
+	else
+	{
+		if (OnPostTickDelegate.IsBound())
+		{
+			OnPostTickDelegate.Execute();
+		}
+	}
 }
 
 void FNiagaraSystemInstance::DumpStalledInfo()

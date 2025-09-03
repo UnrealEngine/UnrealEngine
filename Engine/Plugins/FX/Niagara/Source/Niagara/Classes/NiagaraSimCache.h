@@ -480,6 +480,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = NiagaraSimCache)
 	NIAGARA_API TArray<FName> GetEmitterNames() const;
 
+	/** Returns true if we have stored data interfaces, otherwise false. */
+	bool HasStoredDataInterfaces() const { return !DataInterfaceStorage.IsEmpty(); }
+
 	/** Returns a list of data interfaces we have captured in the SimCache. */
 	NIAGARA_API TArray<FNiagaraVariableBase> GetStoredDataInterfaces() const;
 	
@@ -649,6 +652,8 @@ private:
 	double CaptureStartTime = 0;
 
 	mutable std::atomic<int32> PendingCommandsInFlight;
+
+	mutable FRWLock RWLock;
 
 public:
 	static NIAGARA_API FOnCacheBeginWrite	OnCacheBeginWrite;

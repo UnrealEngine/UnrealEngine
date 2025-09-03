@@ -206,22 +206,22 @@ public:
 	NIAGARA_API void MultiTick(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent);
 
 	/** Ticks the system using the a SimCache. */
-	NIAGARA_API void SimCacheTick_GameThread(UNiagaraSimCache* SimCache, float DesiredAge, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
-	/** Concurrent work for SimCache tick */
-	NIAGARA_API void SimCacheTick_Concurrent(UNiagaraSimCache* SimCache);
+	void SimCacheTick_GameThread(UNiagaraSimCache* SimCache, float DesiredAge, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
+	/** Final step after concurrent tick has run. */
+	void SimCacheTickFinalize_GameThread();
 
 	/** Initial phase of system instance tick. Must be executed on the game thread. */
-	NIAGARA_API void Tick_GameThread(float DeltaSeconds);
+	void Tick_GameThread(float DeltaSeconds);
 	/** Secondary phase of the system instance tick that can be executed on any thread. */
-	NIAGARA_API void Tick_Concurrent(bool bEnqueueGPUTickIfNeeded = true);
+	void Tick_Concurrent(bool bEnqueueGPUTickIfNeeded = true);
 	/** 
 		Final phase of system instance tick. Must be executed on the game thread. 
 		Returns whether the Finalize was actually done. It's possible for the finalize in a task to have already been done earlier on the GT by a WaitForAsyncAndFinalize call.
 	*/
-	NIAGARA_API void FinalizeTick_GameThread(bool bEnqueueGPUTickIfNeeded = true);
+	void FinalizeTick_GameThread(bool bEnqueueGPUTickIfNeeded = true);
 
-	NIAGARA_API void GenerateAndSubmitGPUTick();
-	NIAGARA_API void InitGPUTick(FNiagaraGPUSystemTick& OutTick);
+	void GenerateAndSubmitGPUTick();
+	void InitGPUTick(FNiagaraGPUSystemTick& OutTick);
 
 	void SetPendingFinalize(FNiagaraSystemInstanceFinalizeRef InFinalizeRef) { FinalizeRef = InFinalizeRef; }
 	bool HasPendingFinalize() const { return FinalizeRef.IsPending(); }

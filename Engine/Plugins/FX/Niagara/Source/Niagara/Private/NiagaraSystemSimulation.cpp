@@ -6,6 +6,7 @@
 #include "NiagaraModule.h"
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
+#include "NiagaraSimCache.h"
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraSystemEmitterState.h"
 #include "NiagaraSystemInstance.h"
@@ -78,7 +79,15 @@ static int32 GNiagaraSystemSimulationAllowASync = 1;
 static FAutoConsoleVariableRef CVarNiagaraSystemSimulationAllowASync(
 	TEXT("fx.Niagara.SystemSimulation.AllowASync"),
 	GNiagaraSystemSimulationAllowASync,
-	TEXT("If > 0, system post tick is parallelized. \n"),
+	TEXT("If > 0, system simulation tick is parallelized. \n"),
+	ECVF_Default
+);
+
+static int32 GNiagaraSystemSimulationAllowASyncSimCache = 1;
+static FAutoConsoleVariableRef CVarNiagaraSystemSimulationAllowASyncSimCache(
+	TEXT("fx.Niagara.SystemSimulation.AllowASyncSimCache"),
+	GNiagaraSystemSimulationAllowASyncSimCache,
+	TEXT("If > 0, sim cache tick is parallelized. \n"),
 	ECVF_Default
 );
 
@@ -434,7 +443,6 @@ struct FNiagaraSystemInstanceTickConcurrentTask
 	FNiagaraSystemTickBatch Batch;
 	UWorld* WorldContext = nullptr;
 };
-
 
 //////////////////////////////////////////////////////////////////////////
 // Task to run FNiagaraSystemInstance::Finalize_GameThread
@@ -1114,7 +1122,7 @@ void FNiagaraSystemSimulation::Tick_GameThread(float DeltaSeconds, const FGraphE
 			TickInfo.TimeStepFraction = 1.0f * (i + 1) / Ticks;
 
 			//Cannot do multiple tick off the game thread here without additional work. So we pass in null for the completion event which will force GT execution.
-			Tick_GameThread_Internal(FixedDelta, nullptr);
+			Tick_GameThread_Internal(FixedDelta, Ticks == 1 ? MyCompletionGraphEvent : nullptr);
 			Budget -= FixedDelta;
 		}
 		FixedDeltaTickAge += DeltaSeconds;
@@ -1595,18 +1603,129 @@ void FNiagaraSystemSimulation::Spawn_Concurrent(FNiagaraSystemSimulationTickCont
 	bInSpawnPhase = false;
 }
 
-void FNiagaraSystemSimulation::SimCachePostTick_Concurrent(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent)
+void FNiagaraSystemSimulation::SimCacheTick_GameThread(UNiagaraSimCache* SimCache, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	check(GetIsSolo());
 	check(System != nullptr);
 
-	TArray<FNiagaraSystemInstance*>& SystemInstances = GetSystemInstances(ENiagaraSystemInstanceState::Running);
-	if (SystemInstances.Num() == 0)
+	// Work may not be complete if we back to back tick the GameThread without sending EOF updates
+	WaitForInstancesTickComplete();
+
+	// Move any pending spawn instance into the running state as they will be either complete or running by the end
 	{
+		TArray<FNiagaraSystemInstance*>& PendingInstances = GetSystemInstances(ENiagaraSystemInstanceState::PendingSpawn);
+		while (PendingInstances.Num() > 0)
+		{
+			SetInstanceState(PendingInstances.Last(), ENiagaraSystemInstanceState::Running);
+		}
+	}
+
+	// Get pointer to instances
+	TArray<FNiagaraSystemInstance*>& SystemInstances = GetSystemInstances(ENiagaraSystemInstanceState::Running);
+
+	//-OPT: On cooked builds we do not need to do this every frame
+	if (SimCache->CanRead(System) == false)
+	{
+		for (FNiagaraSystemInstance* SystemInstance : SystemInstances)
+		{
+			SystemInstance->Complete(false);
+		}
 		return;
 	}
 
-	if (!bBindingsInitialized)
+	// Should we run concurrently or not?
+	// Data interfaces are not thread safe for reading, we will need to implement a way to do this....
+	if (GNiagaraSystemSimulationAllowASyncSimCache && !SimCache->HasStoredDataInterfaces())
+	{
+		// Create finalize tick batch information to fit into how things work
+		struct FFinalizeTickBatch
+		{
+			TArray<FNiagaraSystemInstance*, TInlineAllocator<4>> Instances;
+		#if DO_CHECK
+			std::atomic<int> DebugCounter = 0;
+		#endif
+		};
+		TUniquePtr<FFinalizeTickBatch> FinalizeTickBatch(new FFinalizeTickBatch());
+
+		FinalizeTickBatch->Instances.Reserve(SystemInstances.Num());
+		for (FNiagaraSystemInstance* SystemInstance : SystemInstances)
+		{
+			SystemInstance->ConcurrentTickGraphEvent = ConcurrentTickGraphEvent;
+			FinalizeTickBatch->Instances.Add(SystemInstance);
+
+			FNiagaraSystemInstanceFinalizeRef FinalizeRef(&FinalizeTickBatch->Instances.Last());
+		#if DO_CHECK
+			FinalizeRef.SetDebugCounter(&FinalizeTickBatch->DebugCounter);
+		#endif
+			SystemInstance->SetPendingFinalize(FinalizeRef);
+		}
+
+		// Create events to signal old task system
+		ConcurrentTickGraphEvent = FGraphEvent::CreateGraphEvent();
+		AllWorkCompleteGraphEvent = FGraphEvent::CreateGraphEvent();
+
+		// Execute concurrent work
+		UE::Tasks::FTask ConcurrentTask = UE::Tasks::Launch(
+			TEXT("Niagara::SimCacheTick_Concurrent"),
+			[this, SimCache, DeltaSeconds]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(Niagara::SimCacheTick_Concurrent);
+
+				SimCacheTick_Concurrent(SimCache, DeltaSeconds);
+				ConcurrentTickGraphEvent->DispatchSubsequents();
+			}
+		);
+
+		// Execute finalize work
+		UE::Tasks::Launch(
+			TEXT("Niagara::SimCacheTick_Finalize"),
+			[this, TickBatch=MoveTemp(FinalizeTickBatch)]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(Niagara::SimCacheTick_Finalize);
+
+				for (FNiagaraSystemInstance* Instance : TickBatch->Instances)
+				{
+					if (Instance)
+					{
+						Instance->SimCacheTickFinalize_GameThread();
+					}
+				}
+			#if DO_CHECK
+				ensureMsgf(TickBatch->DebugCounter.load() == 0, TEXT("Finalize batch is complete but counter is %d when it should be zero"), TickBatch->DebugCounter.load());
+			#endif
+				AllWorkCompleteGraphEvent->DispatchSubsequents();
+			},
+			ConcurrentTask,
+			UE::Tasks::ETaskPriority::Normal,
+			UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
+		);
+	}
+	else
+	{
+		SimCacheTick_Concurrent(SimCache, DeltaSeconds);
+
+		for (FNiagaraSystemInstance* SystemInstance : SystemInstances)
+		{
+			SystemInstance->SimCacheTickFinalize_GameThread();
+		}
+	}
+}
+
+void FNiagaraSystemSimulation::SimCacheTick_Concurrent(UNiagaraSimCache* SimCache, float DeltaSeconds)
+{
+	TArray<FNiagaraSystemInstance*>& SystemInstances = GetSystemInstances(ENiagaraSystemInstanceState::Running);
+
+	for (int32 iSystemInstance = 0; iSystemInstance < SystemInstances.Num(); ++iSystemInstance)
+	{
+		FNiagaraSystemInstance& SystemInstance = *SystemInstances[iSystemInstance];
+
+		const bool bCacheValid = SimCache->Read(SystemInstance.GetAge(), &SystemInstance);
+		if (bCacheValid == false)
+		{
+			SystemInstance.SetActualExecutionState(ENiagaraExecutionState::Complete);
+		}
+	}
+
+	if (!bBindingsInitialized && SystemInstances.Num() > 0)
 	{
 		InitParameterDataSetBindings(SystemInstances[0]);
 	}
