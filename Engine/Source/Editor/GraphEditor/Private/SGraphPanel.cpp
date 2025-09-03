@@ -131,6 +131,7 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	MyRegisteredGraphChangedDelegateHandle = this->GraphObj->AddOnGraphChangedHandler(MyRegisteredGraphChangedDelegate);
 	
 	ShowGraphStateOverlay = InArgs._ShowGraphStateOverlay;
+	AllowConnectionSlicing = InArgs._AllowConnectionSlicing;
 
 	SavedMousePosForOnPaintEventLocalSpace = FVector2f::ZeroVector;
 	PreviousFrameSavedMousePosForSplineOverlap = FVector2f::ZeroVector;
@@ -492,24 +493,40 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 		}
 
 		const bool bUseDrawStateCaching = ConnectionDrawingPolicy->UseDrawStateCaching();
-		
-		TArray<TSharedPtr<SGraphPin>> OverridePins;
-		for (const FGraphPinHandle& Handle : PreviewConnectorFromPins)
-		{
-			TSharedPtr<SGraphPin> Pin = Handle.FindInGraphPanel(*this);
-			if (Pin.IsValid() && Pin->GetPinObj())
-			{
-				OverridePins.Add(Pin);
-			}
-		}
-		ConnectionDrawingPolicy->SetHoveredPins(CurrentHoveredPins, OverridePins, TimeWhenMouseEnteredPin);
-		ConnectionDrawingPolicy->SetMarkedPin(MarkedPin);
-		ConnectionDrawingPolicy->SetMousePosition(AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace));
 
-		if (IsRelinkingConnection())
+		// Even if we're now in 'slice mode', you need to keep holding the modifiers to actually commit the slice,
+		// to basically allow letting go of the modifiers to 'abort' your slice early instead of needing to undo it
+		const bool bShouldPreviewSliceLine = CurrentSlice.IsSet() && FSlateApplication::Get().GetModifierKeys().IsAltDown();
+
+		// Tell the connection policy about the slice line before we draw any connections so it will do intersection tests
+		if (bShouldPreviewSliceLine)
 		{
-			ConnectionDrawingPolicy->SetRelinkConnections(RelinkConnections);
-			ConnectionDrawingPolicy->SetSelectedNodes(GetSelectedGraphNodes());
+			FMarqueeRect AbsoluteLine = FMarqueeRect(AllottedGeometry.LocalToAbsolute(GraphCoordToPanelCoord(CurrentSlice->Line.StartPoint)));
+            AbsoluteLine.UpdateEndPoint(AllottedGeometry.LocalToAbsolute(GraphCoordToPanelCoord(CurrentSlice->Line.EndPoint)));
+            ConnectionDrawingPolicy->SetSliceLine(AbsoluteLine);
+		}
+		else
+		{
+			TArray<TSharedPtr<SGraphPin>> OverridePins;
+			for (const FGraphPinHandle& Handle : PreviewConnectorFromPins)
+			{
+				TSharedPtr<SGraphPin> Pin = Handle.FindInGraphPanel(*this);
+				if (Pin.IsValid() && Pin->GetPinObj())
+				{
+					OverridePins.Add(Pin);
+				}
+			}
+
+			ConnectionDrawingPolicy->SetHoveredPins(CurrentHoveredPins, OverridePins, TimeWhenMouseEnteredPin);
+			ConnectionDrawingPolicy->SetMarkedPin(MarkedPin);
+			
+			ConnectionDrawingPolicy->SetMousePosition(AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace));
+
+			if (IsRelinkingConnection())
+			{
+				ConnectionDrawingPolicy->SetRelinkConnections(RelinkConnections);
+				ConnectionDrawingPolicy->SetSelectedNodes(GetSelectedGraphNodes());
+			}
 		}
 
 		// Get the set of pins for all children and synthesize geometry for culled out pins so lines can be drawn to them.
@@ -632,9 +649,15 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 			// Update the spline hover state
 			if (const_cast<SGraphPanel*>(this)->OnSplineHoverStateChanged(OverlapData))
 			{
-				
 				// if hover state changed, we update the tooltip text based on the connection drawing policy
 				const_cast<SGraphPanel*>(this)->SetToolTip(ConnectionDrawingPolicy->GetConnectionToolTip(*this, OverlapData));
+			}
+
+			// After drawing all connections, we can draw the slice line on top of them
+			if (bShouldPreviewSliceLine && ConnectionDrawingPolicy->DrawSliceLine())
+			{
+				// Take ownership of the intersected connections to save a copy, since we're about to delete the drawing policy
+				const_cast<SGraphPanel*>(this)->CurrentSlice->ConnectionsIntersectingSliceLine = MoveTemp(ConnectionDrawingPolicy->ConnectionsIntersectingSliceLine);
 			}
 		}
 
@@ -970,16 +993,35 @@ FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 {
 	const bool bIsControlDown = MouseEvent.IsControlDown();
 	const bool bIsAltDown = MouseEvent.IsAltDown();
-	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && (bIsAltDown || bIsControlDown))
+	
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && (bIsAltDown || bIsControlDown))
 	{
-		// Intercept alt-left clicking on the hovered spline for targeted break link
-		UEdGraphPin* Pin1;
-		UEdGraphPin* Pin2;
-		if (bIsAltDown && PreviousFrameSplineOverlap.GetPins(*this, Pin1, Pin2))
+		if (bIsAltDown)
 		{
-			const UEdGraphSchema* Schema = GraphObj->GetSchema();
-			Schema->BreakSinglePinLink(Pin1, Pin2);
-			return FReply::Handled();
+			// If we allow slicing, we want to defer break links to OnMouseButtonUp so we can tell if the mouse was dragged to slice or if we want a normal
+			if (AllowConnectionSlicing.Get())
+			{
+				LastClickSplineOverlap = PreviousFrameSplineOverlap;
+				// Don't allow starting a slice while hovering a node, or for read-only graphs
+				if (!NodeUnderMousePtr.IsValid() && IsGraphEditable() && !DisplayAsReadOnly.Get())
+				{
+					const FVector2f GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
+					CurrentSlice = FConnectionSlice(GraphMousePos);
+					return FReply::Handled().CaptureMouse(SharedThis(this));
+				}
+			}
+			// If we don't allow slicing, run default pin break behavior (executes on mouse down instead of mouse up)
+			else
+			{
+				UEdGraphPin* Pin1;
+				UEdGraphPin* Pin2;
+				if (PreviousFrameSplineOverlap.GetPins(*this, Pin1, Pin2))
+				{
+					const UEdGraphSchema* Schema = GraphObj->GetSchema();
+					Schema->BreakSinglePinLink(Pin1, Pin2);
+					return FReply::Handled();
+				}
+			}
 		}
 		else if (SGraphPin* BestPinFromHoveredSpline = GetBestPinFromHoveredSpline())
 		{
@@ -1057,6 +1099,44 @@ TArray<UEdGraphNode*> SGraphPanel::GetSelectedGraphNodes() const
 
 FReply SGraphPanel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	const bool bIsAltDown = MouseEvent.IsAltDown();
+	if (CurrentSlice && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && bIsAltDown)
+	{
+		if (bInSlicingMode)
+		{
+			ensure(HasMouseCapture());
+			const FScopedTransaction SliceTransaction(NSLOCTEXT("GraphEditor", "SliceConnectionsAction", "Slice Connections"));
+		
+			const UEdGraphSchema* Schema = GraphObj->GetSchema();
+		
+			for (const TPair<FEdGraphPinReference, FEdGraphPinReference>& ConnectionPair : CurrentSlice->ConnectionsIntersectingSliceLine)
+			{
+				UEdGraphPin* Pin1 = ConnectionPair.Key.Get();
+				UEdGraphPin* Pin2 = ConnectionPair.Value.Get();
+			
+				if (Pin1 && Pin2)
+				{
+					Schema->BreakSinglePinLink(Pin1, Pin2);
+				}
+			}
+
+			CurrentSlice.Reset();
+            bInSlicingMode = false;
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+
+		// Intercept alt-left clicking on the hovered spline for targeted break link
+		UEdGraphPin* Pin1;
+		UEdGraphPin* Pin2;
+		if (LastClickSplineOverlap.GetPins(*this, Pin1, Pin2))
+		{
+			const UEdGraphSchema* Schema = GraphObj->GetSchema();
+			Schema->BreakSinglePinLink(Pin1, Pin2);
+			CurrentSlice.Reset();
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+	
 	if (!NodeUnderMousePtr.IsValid() && !Marquee.IsValid() && (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && (MouseEvent.IsShiftDown()))
 	{
 		if (SGraphPin* BestPinFromHoveredSpline = GetBestPinFromHoveredSpline())
@@ -1248,6 +1328,25 @@ FReply SGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	{
 		NodeSnappingManager->UpdateDrag(MyGeometry, MouseEvent);
 		return FReply::Handled();
+	}
+
+	// Keep updating the slice line as long as the mouse button is held, regardless of whether still holding the modifier keys
+	// Also consume the mouse move since we don't really want other graph behaviour happening while slicing
+	if (CurrentSlice)
+	{
+		if (this->HasMouseCapture())
+		{
+			const FVector2f GraphMousePos = PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+			CurrentSlice->Line.UpdateEndPoint(GraphMousePos);
+			if (!CurrentSlice->Line.GetSize().IsNearlyZero())
+			{
+				bInSlicingMode = true;
+			}
+			return FReply::Handled();
+		}
+
+		// If we somehow lost mouse capture (eg. window was deactivated) then we should cancel the slice
+		CurrentSlice.Reset();
 	}
 
 	return SNodePanel::OnMouseMove(MyGeometry, MouseEvent);

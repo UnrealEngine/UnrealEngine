@@ -208,6 +208,7 @@ public:
 		: _AdditionalCommands( TSharedPtr<FUICommandList>() )
 		, _IsEditable(true)
 		, _DisplayAsReadOnly(false)
+		, _AllowConnectionSlicing(true)
 		{}
 
 
@@ -227,6 +228,8 @@ public:
 
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
+		/** Allow graph connections to be sliced and removed */
+		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
 	SLATE_END_ARGS()
 
 	void Construct( const FArguments& InArgs );

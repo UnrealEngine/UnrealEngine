@@ -90,6 +90,24 @@ UE::Slate::FDeprecateVector2DResult FGeometryHelper::FindClosestPointOnGeom(cons
 	return BestPoint;
 }
 
+namespace IntersectionHelpers
+{
+	static bool SegmentIntersection2D(const FVector2f& SegmentAStart, const FVector2f& SegmentAEnd, const FVector2f& SegmentBStart, const FVector2f& SegmentBEnd, FVector2f& OutIntersectionPoint)
+	{
+		FVector Intersection;
+		if ( FMath::SegmentIntersection2D(FVector(SegmentAStart.X, SegmentAStart.Y, 0),
+			FVector(SegmentAEnd.X, SegmentAEnd.Y, 0),
+			FVector(SegmentBStart.X, SegmentBStart.Y, 0),
+			FVector(SegmentBEnd.X, SegmentBEnd.Y, 0),
+			Intersection))
+		{
+			OutIntersectionPoint = FVector2f(static_cast<float>(Intersection.X), static_cast<float>(Intersection.Y));
+			return true;
+		}
+		return false;
+	}
+}
+
 /////////////////////////////////////////////////////
 // FConnectionDrawingPolicy
 
@@ -107,6 +125,7 @@ FConnectionDrawingPolicy::FConnectionDrawingPolicy(int32 InBackLayerID, int32 In
 	MidpointImage = nullptr;
 	MidpointRadius = FVector2f::ZeroVector;
 	HoverDeemphasisDarkFraction = 0.8f;
+	SliceDeemphasisAlphaMultiplier = 0.5f;
 
 	BubbleImage = FAppStyle::GetBrush( TEXT("Graph.ExecutionBubble") );
 }
@@ -202,6 +221,11 @@ void FConnectionDrawingPolicy::SetMousePosition(const UE::Slate::FDeprecateVecto
 	LocalMousePosition = InMousePos;
 }
 
+void FConnectionDrawingPolicy::SetSliceLine(const FMarqueeRect& InLine)
+{
+	SliceLine = InLine;
+}
+
 void FConnectionDrawingPolicy::SetMarkedPin(TWeakPtr<SGraphPin> InMarkedPin)
 {
 	if (InMarkedPin.IsValid())
@@ -290,6 +314,8 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 	const FVector2f P0Tangent = (Params.StartTangent.IsNearlyZero()) ? ((Params.StartDirection == EGPD_Output) ? SplineTangent : -SplineTangent) : Params.StartTangent;
 	const FVector2f P1Tangent = (Params.EndTangent.IsNearlyZero()) ? ((Params.EndDirection == EGPD_Input) ? SplineTangent : -SplineTangent) : Params.EndTangent;
 
+	bool bSliceLineIntersectsSpline = false;
+
 	if (Settings->bTreatSplinesLikePins)
 	{
 		// Distance to consider as an overlap
@@ -299,11 +325,12 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 		// dead zone to avoid mistakes caused by missing a double-click on a connection.
 		const float QueryDistanceForCloseSquared = FMath::Square(FMath::Sqrt(QueryDistanceTriggerThresholdSquared) + Settings->SplineCloseTolerance);
 
+		bool bSliceLineIntersectsSplineBounds = false;
 		bool bCloseToSpline = false;
 		{
 			// The curve will include the endpoints but can extend out of a tight bounds because of the tangents
 			// P0Tangent coefficient maximizes to 4/27 at a=1/3, and P1Tangent minimizes to -4/27 at a=2/3.
-			const float MaximumTangentContribution = 4.0f / 27.0f;
+			constexpr float MaximumTangentContribution = 4.0f / 27.0f;
 			FBox2f Bounds(ForceInit);
 
 			Bounds += FVector2f(P0);
@@ -312,6 +339,12 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 			Bounds += FVector2f(P1 - MaximumTangentContribution * P1Tangent);
 
 			bCloseToSpline = Bounds.ComputeSquaredDistanceToPoint(LocalMousePosition) < QueryDistanceForCloseSquared;
+
+			// Re-use the bounds we just constructed to check if the slice line intersects the spline
+			if (SliceLine.IsValid())
+			{
+				bSliceLineIntersectsSplineBounds = FMath::LineBoxIntersection2D(Bounds, SliceLine.StartPoint, SliceLine.EndPoint);
+			}
 
 			// Draw the bounding box for debugging
 #if 0
@@ -333,19 +366,40 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 			}
 #endif
 		}
+		
+		constexpr int32 NumStepsToTest = 16;
+		constexpr float TestStepInterval = 1.0f / NumStepsToTest;
+		
+		// Only bother checking for precise spline intersection if we intersected the bounding box
+		if (bSliceLineIntersectsSplineBounds)
+		{
+			// Find the intersecting point on the spline
+			FVector2f OutIntersectionPoint;
+			FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
+			for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += TestStepInterval)
+			{
+				const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + TestStepInterval);
+				
+				if (IntersectionHelpers::SegmentIntersection2D(SliceLine.StartPoint, SliceLine.EndPoint, Point1, Point2, OutIntersectionPoint))
+				{
+					bSliceLineIntersectsSpline = true;
+					ConnectionsIntersectingSliceLine.Emplace(Params.AssociatedPin1, Params.AssociatedPin2);
+					break;
+				}
+
+				Point1 = Point2;
+			}
+		}
 
 		if (bCloseToSpline)
 		{
 			// Find the closest approach to the spline
 			FVector2f ClosestPoint(ForceInit);
 			float ClosestDistanceSquared = FLT_MAX;
-
-			const int32 NumStepsToTest = 16;
-			const float StepInterval = 1.0f / (float)NumStepsToTest;
 			FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
-			for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += StepInterval)
+			for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += TestStepInterval)
 			{
-				const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + StepInterval);
+				const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + TestStepInterval);
 
 				const FVector2f ClosestPointToSegment = FMath::ClosestPointOnSegment2D(LocalMousePosition, Point1, Point2);
 				const float DistanceSquared = (LocalMousePosition - ClosestPointToSegment).SizeSquared();
@@ -377,6 +431,13 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 		}
 	}
 
+	// Apply an opacity fade to wires intersected by the slice line
+	FLinearColor WireColor = Params.WireColor;
+	if (bSliceLineIntersectsSpline)
+	{
+		WireColor.A *= SliceDeemphasisAlphaMultiplier;
+	}
+
 	// Draw the spline itself
 	FSlateDrawElement::MakeDrawSpaceSpline(
 		DrawElementsList,
@@ -385,7 +446,7 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 		P1, P1Tangent,
 		Params.WireThickness,
 		ESlateDrawEffect::None,
-		Params.WireColor
+		WireColor
 	);
 
 	if (Params.bDrawBubbles || (MidpointImage != nullptr))
@@ -472,6 +533,46 @@ void FConnectionDrawingPolicy::DrawPreviewConnector_DeprecationHelper(const FGeo
 	DetermineWiringStyle(Pin, nullptr, /*inout*/ Params);
 
 	DrawSplineWithArrow(StartPoint, EndPoint, Params);
+}
+
+bool FConnectionDrawingPolicy::DrawSliceLine()
+{
+	if (SliceLine.IsValid())
+	{
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(SliceLine.StartPoint);
+		LinePoints.Add(SliceLine.EndPoint);
+		
+		// Draw a solid line instead of dashes if the dash length is zero (or close to, to avoid the line disappearing due to dashes being too small)
+		if (Settings->SliceLineDashLength <= 1.f)
+		{
+			FSlateDrawElement::MakeLines(
+				DrawElementsList,
+				WireLayerID,
+				FPaintGeometry(),
+				LinePoints,
+				ESlateDrawEffect::None,
+				Settings->SliceLineColor,
+				true,
+				Settings->SliceLineThickness
+			);
+		}
+		else
+		{
+			FSlateDrawElement::MakeDashedLines(
+				DrawElementsList,
+				WireLayerID,
+				FPaintGeometry(),
+				CopyTemp(LinePoints),
+				ESlateDrawEffect::None,
+				Settings->SliceLineColor,
+				Settings->SliceLineThickness,
+				Settings->SliceLineDashLength
+			);
+		}
+		return true;
+	}
+	return false;
 }
 
 void FConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params)

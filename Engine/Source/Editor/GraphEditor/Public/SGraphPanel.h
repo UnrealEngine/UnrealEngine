@@ -12,6 +12,7 @@
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Framework/MarqueeRect.h"
 #include "GraphEditAction.h"
 #include "GraphEditor.h"
 #include "GraphSplineOverlapResult.h"
@@ -73,6 +74,19 @@ struct FGraphContextMenuArguments
 	TArray<UEdGraphPin*> DragFromPins;
 };
 
+// Data we need to store while the user is slicing through connections in the graph
+struct FConnectionSlice
+{
+	// The start/end points of the slice line, in graph coords
+	FMarqueeRect Line;
+
+	// The pin connections which were intersecting the line last frame when the connection policy was drawn,
+	// and which should be broken if this slice is executed
+	TArray<TPair<FEdGraphPinReference, FEdGraphPinReference>> ConnectionsIntersectingSliceLine;
+
+	explicit FConnectionSlice(const FVector2f StartPosition)
+		: Line(StartPosition) { }
+};
 
 class SGraphPanel : public SNodePanel, public FGCObject
 {
@@ -88,6 +102,7 @@ public:
 		, _IsEditable( true )
 		, _DisplayAsReadOnly( false )
 		, _ShowGraphStateOverlay(true)
+		, _AllowConnectionSlicing(true)
 		, _OnUpdateGraphPanel()
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
@@ -140,6 +155,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_ATTRIBUTE( bool, DisplayAsReadOnly )
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
+		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
 		SLATE_EVENT( FOnNodeVerifyTextCommit, OnVerifyTextCommit )
 		SLATE_EVENT( FOnNodeTextCommitted, OnTextCommitted )
 		
@@ -344,6 +360,8 @@ protected:
 	/** Time since the last mouse enter/exit on a pin */
 	double TimeWhenMouseEnteredPin;
 	double TimeWhenMouseLeftPin;
+	
+	bool bInSlicingMode = false;
 
 	/** Sometimes the panel draws a preview connector; e.g. when the user is connecting pins */
 	TArray< FGraphPinHandle > PreviewConnectorFromPins;
@@ -356,6 +374,7 @@ protected:
 	/** The overlap results from the previous OnPaint call */
 	FDeprecateSlateVector2D PreviousFrameSavedMousePosForSplineOverlap;
 	FGraphSplineOverlapResult PreviousFrameSplineOverlap;
+	FGraphSplineOverlapResult LastClickSplineOverlap;
 
 	/** The mouse state from the last mouse move event, used to synthesize pin actions when hovering over a spline on the panel */
 	FGeometry LastPointerGeometry;
@@ -402,6 +421,9 @@ protected:
 
 	/** Whether to draw decorations for graph state (PIE / ReadOnly etc.) */
 	TAttribute<bool> ShowGraphStateOverlay;
+
+	/** Whether to allow slicing of connections in this graph panel */
+	TAttribute<bool> AllowConnectionSlicing;
 
 private:
 	/** Set of nodes selected by the user, tracked while a visual update is pending */
@@ -469,6 +491,9 @@ private:
 
 	/** A flag indicating that we need to check if we have any nodes which use invalid pointers */
 	bool bCheckNodeGraphObjValidity;
+
+	/** Exists while the user is making a slice, and tracks the line points and any connections intersecting the line */
+	TOptional<FConnectionSlice> CurrentSlice;
 };
 
 #undef UE_API

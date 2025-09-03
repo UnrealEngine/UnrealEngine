@@ -58,6 +58,7 @@ private:
 		FSimpleDelegate InOnNavigateHistoryBack,
 		FSimpleDelegate InOnNavigateHistoryForward,
 		TAttribute<bool> ShowGraphStateOverlay,
+		TAttribute<bool> AllowConnectionSlicing,
 		FOnGraphEditorTickDelegate InOnTickDelegate);
 
 private:
