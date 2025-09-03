@@ -103,7 +103,7 @@ struct FLinearQueueAllocator
 UMassStateTreeFragmentDestructor::UMassStateTreeFragmentDestructor()
 	: EntityQuery(*this)
 {
-	ExecutionFlags = (int32)(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
+	ExecutionFlags = static_cast<uint8>(UE::MassStateTree::ExecutionFlags);
 	ObservedType = FMassStateTreeInstanceFragment::StaticStruct();
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true;
@@ -161,6 +161,7 @@ void UMassStateTreeFragmentDestructor::Execute(FMassEntityManager& EntityManager
 UMassStateTreeActivationProcessor::UMassStateTreeActivationProcessor()
 	: EntityQuery(*this)
 {
+	ExecutionFlags = static_cast<uint8>(UE::MassStateTree::ExecutionFlags);
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::LOD);
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Behavior);
 	bRequiresGameThreadExecution = true; // due to UMassStateTreeSubsystem RW access
@@ -251,6 +252,7 @@ UMassStateTreeProcessor::UMassStateTreeProcessor(const FObjectInitializer& Objec
 {
 	bRequiresGameThreadExecution = bProcessEntitiesInParallel;
 
+	ExecutionFlags = static_cast<uint8>(UE::MassStateTree::ExecutionFlags);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Behavior;
 
 	// `Behavior` doesn't run on clients but `Tasks` do.

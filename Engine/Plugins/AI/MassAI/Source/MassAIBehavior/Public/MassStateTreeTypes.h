@@ -2,8 +2,9 @@
 
 #pragma once
 
+#include "MassProcessingTypes.h"
 #include "StateTreeConditionBase.h"
-#include "StateTreeEvaluatorBase.h" 
+#include "StateTreeEvaluatorBase.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeTaskBase.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -11,9 +12,16 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeTypes.generated.h"
 
+enum class EProcessorExecutionFlags : uint8;
 namespace UE::MassBehavior
 {
 struct FStateTreeDependencyBuilder;
+}
+
+namespace UE::MassStateTree
+{
+/** Flags to indicates to the MassStateTree processors and traits in which contexts they can execute (e.g., Standalone, Server, etc.) */
+static constexpr EProcessorExecutionFlags ExecutionFlags(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);;
 }
 
 /**
