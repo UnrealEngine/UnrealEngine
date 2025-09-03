@@ -493,29 +493,21 @@ void FMetaHumanToolkitBase::SetMediaTrack(EMediaTrackType InTrackType, TSubclass
 
 void FMetaHumanToolkitBase::HandleDepthMapVisibilityChanged(bool bInDepthMapVisibility)
 {
-	// automatically change whether the depth map track is muted in sequencer according to the visibility of the depthmap
+	// automatically change whether the depth map track is disabled in sequencer according to the visibility of the depthmap
 	if (DepthMediaTrack != nullptr && DepthMediaTexture != nullptr)
 	{
-		UMovieScene* MovieScene = Sequence->GetMovieScene();
-		check(MovieScene);
-		const TArray<FString> CurMuteNodes = MovieScene->GetMuteNodes();
+		bool bCurVisibility = !DepthMediaTrack->IsEvalDisabled();
 
-		bool bCurVisibility = CurMuteNodes.Find(DepthMediaTrack.GetName()) == INDEX_NONE;
 		if (bInDepthMapVisibility != bCurVisibility)
 		{
-			MovieScene->Modify();
-			TArray<FString>& MuteNodes = MovieScene->GetMuteNodes();
+			DepthMediaTrack->Modify();
+			DepthMediaTrack->SetEvalDisabled(!bInDepthMapVisibility);
+
 			if (bInDepthMapVisibility)
 			{
-				MuteNodes.Remove(DepthMediaTrack.GetName());
-
 				// this is a HACK to ensure that the image media cache for the depth map is updated when we turn the depth map back on
 				// otherwise it will not be updated if we are currently outside the cache
 				TimelineSequencer->SetLocalTime(TimelineSequencer->GetLastEvaluatedLocalTime().RoundToFrame());
-			}
-			else
-			{
-				MuteNodes.AddUnique(DepthMediaTrack.GetName());
 			}
 
 			TimelineSequencer->RefreshTree();

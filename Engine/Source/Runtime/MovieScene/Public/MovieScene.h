@@ -971,11 +971,13 @@ public:
 	/**
 	 * Gets the nodes marked as transient solo in the editor, as node tree paths
 	 */
+	UE_DEPRECATED(5.7, "GetSoloNodes is now deprecated. Use FindDecoration")
 	TArray<FString>& GetSoloNodes() { return EditorData.SoloNodes; }
 
 	/**
 	 * Gets the nodes marked as transient muted in the editor, as node tree paths
 	 */
+	UE_DEPRECATED(5.7, "GetMuteNodes is now deprecated. Use FindDecoration")
 	TArray<FString>& GetMuteNodes() { return EditorData.MuteNodes; }
 	
 	//WIP Set of Delegates

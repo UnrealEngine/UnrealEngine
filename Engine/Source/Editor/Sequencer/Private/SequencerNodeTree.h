@@ -184,11 +184,6 @@ private:
 	 */
 	bool UpdateFilters();
 
-	/**
-	 * Cleans outdated mute/solo markers
-	 */
-	void CleanupMuteSolo(UMovieScene* MovieScene);
-
 public:
 
 	int32 GetTotalDisplayNodeCount() const;

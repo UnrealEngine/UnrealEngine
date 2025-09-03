@@ -113,6 +113,14 @@ public:
 	UE_API bool CanDelete(FText* OutErrorMessage) const override;
 	UE_API void Delete() override;
 
+	/*~ IMutableExtension */
+	UE_API bool IsMuted() const override;
+	UE_API void SetIsMuted(bool bIsMuted) override;
+
+	/*~ ISolableExtension */
+	UE_API bool IsSolo() const override;
+	UE_API void SetIsSoloed(bool bIsSoloed) override;
+
 public:
 
 	UE_API virtual void SetParentBindingID(const FGuid& InObjectBindingID);

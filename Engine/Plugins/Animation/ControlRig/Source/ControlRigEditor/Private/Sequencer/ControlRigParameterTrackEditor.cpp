@@ -115,6 +115,7 @@
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
+#include "Decorations/MovieSceneMuteSoloDecoration.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
 
@@ -332,8 +333,6 @@ void FControlRigParameterTrackEditor::OnInitialize()
 			FControlRigEditMode* ControlRigEditMode = GetEditMode();
 			if (ControlRigEditMode)
 			{
-				const TArray<FString>& MuteNodes = MovieScene->GetMuteNodes();
-
 				const TArrayView<const TWeakObjectPtr<UControlRig>> ControlRigs = ControlRigEditMode->GetControlRigs();
 				for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
 				{
@@ -341,11 +340,12 @@ void FControlRigParameterTrackEditor::OnInitialize()
 					{
 						if (ControlRig->GetObjectBinding() && ControlRig->GetObjectBinding()->GetBoundObject() == nullptr)
 						{
-							IterateTracks([this, ControlRig, &MuteNodes, &bRequestEvaluate](UMovieSceneControlRigParameterTrack* Track)
+							IterateTracks([this, ControlRig, &bRequestEvaluate](UMovieSceneControlRigParameterTrack* Track)
 							{
 								if (ControlRig == Track->GetControlRig())
 								{
-									if (MuteNodes.Find(Track->GetName()) != INDEX_NONE) //only re-evalute if  not muted, TODO, need function to test to see if a track is evaluating at a certain time
+									UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Track->FindDecoration<UMovieSceneMuteSoloDecoration>();
+									if (!MuteSoloDecoration || !MuteSoloDecoration->IsMuted()) //only re-evalute if  not muted, TODO, need function to test to see if a track is evaluating at a certain time
 									{
 										bRequestEvaluate = true;
 									}

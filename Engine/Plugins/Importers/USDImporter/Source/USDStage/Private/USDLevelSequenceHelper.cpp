@@ -247,36 +247,20 @@ namespace UE::USDLevelSequenceHelper::Private
 		return nullptr;
 	}
 
-	void MuteTrack(UMovieSceneTrack* Track, UMovieScene* MovieScene, const FString& ComponentBindingString, const FString& TrackName, bool bMute)
+	void DisableTrack(UMovieSceneTrack* Track, UMovieScene* MovieScene, const FString& ComponentBindingString, const FString& TrackName, bool bDisable)
 	{
 		if (!Track || !MovieScene)
 		{
 			return;
 		}
 
-		if (Track->IsEvalDisabled() == bMute)
+		if (Track->IsEvalDisabled() == bDisable)
 		{
 			return;
 		}
 
-#if WITH_EDITOR
-		// We need to update the MovieScene too, because if MuteNodes disagrees with Track->IsEvalDisabled() the sequencer
-		// will chose in favor of MuteNodes
-		MovieScene->Modify();
-
-		const FString MuteNode = FString::Printf(TEXT("%s.%s"), *ComponentBindingString, *TrackName);
-		if (bMute)
-		{
-			MovieScene->GetMuteNodes().AddUnique(MuteNode);
-		}
-		else
-		{
-			MovieScene->GetMuteNodes().Remove(MuteNode);
-		}
-#endif	  // WITH_EDITOR
-
 		Track->Modify();
-		Track->SetEvalDisabled(bMute);
+		Track->SetEvalDisabled(bDisable);
 	}
 
 #if WITH_EDITOR
@@ -3660,7 +3644,7 @@ TrackType* FUsdLevelSequenceHelperImpl::AddTrack(
 #endif	  // WITH_EDITOR
 	}
 
-	UE::USDLevelSequenceHelper::Private::MuteTrack(Track, MovieScene, ComponentBinding.ToString(), Track->GetName(), bIsMuted);
+	UE::USDLevelSequenceHelper::Private::DisableTrack(Track, MovieScene, ComponentBinding.ToString(), Track->GetName(), bIsMuted);
 
 	return Track;
 }

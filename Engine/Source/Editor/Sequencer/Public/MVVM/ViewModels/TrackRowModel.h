@@ -106,6 +106,14 @@ public:
 	UE_API EConditionableConditionState GetConditionState() const override;
 	UE_API void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
 
+	/*~ IMutableExtension */
+	UE_API bool IsMuted() const override;
+	UE_API void SetIsMuted(bool bIsMuted) override;
+
+	/*~ ISolableExtension */
+	UE_API bool IsSolo() const override;
+	UE_API void SetIsSoloed(bool bIsSoloed) override;
+
 private:
 
 	FViewModelListHead SectionList;

@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "EventHandlers/IFolderEventHandler.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
 #include "Math/Color.h"
@@ -28,7 +29,8 @@ namespace UE { namespace MovieScene { class IFolderEventHandler; } }
 
 /** Represents a folder used for organizing objects in tracks in a movie scene. */
 UCLASS(DefaultToInstanced, MinimalAPI, BlueprintType)
-class UMovieSceneFolder : public UObject
+class UMovieSceneFolder
+	: public UMovieSceneDecorationContainerObject
 {
 	GENERATED_UCLASS_BODY()
 

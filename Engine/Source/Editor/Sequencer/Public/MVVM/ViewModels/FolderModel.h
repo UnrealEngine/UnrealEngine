@@ -107,6 +107,14 @@ public:
 	bool CanDelete(FText* OutErrorMessage) const override;
 	void Delete() override;
 
+	/*~ IMutableExtension */
+	bool IsMuted() const override;
+	void SetIsMuted(bool bIsMuted) override;
+
+	/*~ ISolableExtension */
+	bool IsSolo() const override;
+	void SetIsSoloed(bool bIsSoloed) override;
+
 private:
 
 	/*~ FViewModel interface */
