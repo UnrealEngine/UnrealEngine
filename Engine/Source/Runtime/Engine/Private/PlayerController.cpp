@@ -6473,7 +6473,7 @@ void APlayerController::RemoveFromNetConditionGroup(FName NetGroup)
 
 
 #if UE_WITH_IRIS
-void APlayerController::OnReplicationStartedForIris(const FOnReplicationStartedParameters& Params)
+void APlayerController::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	using namespace UE::Net;
 

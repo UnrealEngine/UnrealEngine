@@ -21,8 +21,8 @@ class UNetConnection;
 class UNetDriver;
 class FRepChangedPropertyTracker;
 
-struct FStartReplicatingActorParameters;
-struct FStopReplicatingActorParameters;
+struct FActorReplicationParams;
+struct FStopReplicatingActorParams;
 
 namespace UE::Net
 {
@@ -66,7 +66,7 @@ struct FReplicationSystemUtil
 	ENGINE_API static void StartReplicatingActor(AActor* Actor);
 	
 	/** Stop replicating an actor. Will destroy handle for actor and registered subobjects. */
-	ENGINE_API static void StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParameters& StopReplicatingActorParameters);
+	ENGINE_API static void StopReplicatingActor(AActor* Actor, const FStopReplicatingActorParams& StopReplicatingActorParams);
 
 	/** Create NetHandle for actor component and add it as a subobject to the actor. */
 	ENGINE_API static void StartReplicatingActorComponent(const AActor* Actor, UActorComponent* ActorComponent);

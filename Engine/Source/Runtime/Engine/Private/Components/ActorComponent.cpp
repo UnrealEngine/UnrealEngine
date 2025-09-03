@@ -3068,11 +3068,11 @@ void UActorComponent::RegisterReplicationFragments(UE::Net::FFragmentRegistratio
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
 
-void UActorComponent::OnReplicationStartedForIris(const FOnReplicationStartedParameters&)
+void UActorComponent::OnReplicationStartedForIris(const FOnReplicationStartedParams&)
 {
 }
 
-void UActorComponent::OnStopReplicationForIris(const FOnStopReplicationParameters&)
+void UActorComponent::OnStopReplicationForIris(const FOnStopReplicationParams&)
 {
 }
 

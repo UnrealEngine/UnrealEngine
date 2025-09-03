@@ -3220,7 +3220,7 @@ void AActor::RouteEndPlay(const EEndPlayReason::Type EndPlayReason)
 			{
 				World->RemoveNetworkActor(this);
 #if UE_WITH_IRIS
-				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParameters(EndPlayReason));
+				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParams(EndPlayReason));
 #endif
 			}
 		}
@@ -3248,7 +3248,7 @@ void AActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 #if UE_WITH_IRIS
 		// This must be called otherwise the ReplicationSystem will keep a reference to the actor forever.
-		UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParameters(EndPlayReason));
+		UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParams(EndPlayReason));
 #endif
 
 		// Dispatch the blueprint events
@@ -4583,7 +4583,7 @@ void AActor::SetReplicates(bool bInReplicates)
 #if UE_WITH_IRIS
 			else if (HasActorBegunPlay())
 			{
-				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParameters(EEndPlayReason::RemovedFromWorld));
+				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParams(EEndPlayReason::RemovedFromWorld));
 			}
 #endif
 
