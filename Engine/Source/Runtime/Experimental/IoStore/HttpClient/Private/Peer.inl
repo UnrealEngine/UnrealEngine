@@ -258,7 +258,7 @@ static void Ssl_SetupAlpn(SSL* Ssl, int32 HttpVersion)
 	switch (HttpVersion)
 	{
 	case 1:		AlpnProtos = "\x08" "http/1.1";	break;
-//	case 2:		AlpnProtos = "\x02" "h2";		break;
+	case 2:		AlpnProtos = "\x02" "h2";		break;
 	default:	break;
 	}
 
@@ -284,7 +284,7 @@ static int32 Ssl_GetProtocolVersion(SSL* Ssl)
 	FAnsiStringView Needle(AlpnProto, AlpnProtoLen);
 	FAnsiStringView Candidates[] = {
 		"http/1.1",
-	//	"h2",
+		"h2",
 	};
 	for (uint32 i = 0; i < UE_ARRAY_COUNT(Candidates); ++i)
 	{
@@ -517,6 +517,7 @@ FOutcome FTlsPeer::Recv(char* Out, int32 MaxSize)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+#include "TransactionTwo.inl"
 #include "TransactionOne.inl"
 
 namespace UE::IoStore::HTTP
@@ -536,6 +537,7 @@ public:
 	};
 
 					FHttpPeer() = default;
+					~FHttpPeer();
 					FHttpPeer(FHttpPeer&& Rhs) = delete;
 					FHttpPeer(const FHttpPeer& Rhs) = delete;
 	FHttpPeer&		operator = (FHttpPeer&& Rhs);
@@ -546,6 +548,7 @@ public:
 	FOutcome		GetPendingTransactId();
 
 private:
+	void*			PeerData = nullptr;
 	uint8			Proto;
 };
 
@@ -561,8 +564,20 @@ FHttpPeer::FHttpPeer(FParams&& Params)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+FHttpPeer::~FHttpPeer()
+{
+	switch (Proto)
+	{
+	case 1:		GoAwayOne(*this, PeerData);
+	case 2:		GoAwayTwo(*this, PeerData);
+	default:	break;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FHttpPeer& FHttpPeer::operator = (FHttpPeer&& Rhs)
 {
+	Swap(PeerData, Rhs.PeerData);
 	Swap(Proto, Rhs.Proto);
 
 	FTlsPeer::operator = (MoveTemp(Rhs));
@@ -585,37 +600,38 @@ FOutcome FHttpPeer::Handshake()
 		{
 			return FOutcome::Error("Failed to negotiate protocol version");
 		}
+
+		/* intentional fallthrough */
 	}
 
-	if (Proto == 1)
+	switch (Proto)
 	{
-		return FOutcome::Ok();
+	case 1:		return HandshakeOne(*this, PeerData);
+	case 2:		return HandshakeTwo(*this, PeerData);
+	default:	return FOutcome::Error("Unsupported");
 	}
-
-	return FOutcome::Error("Unsupported version");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FTransactRef FHttpPeer::Transact(FBuffer& Buffer)
 {
-	if (Proto == 1)
+	switch (Proto)
 	{
-		return CreateTransactOne(Buffer);
+	case 1:		return CreateTransactOne(Buffer, PeerData);
+	case 2:		return CreateTransactTwo(Buffer, PeerData);
+	default:	return FTransactRef();
 	}
-
-	check(!"unsupported");
-	return FTransactRef();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FHttpPeer::GetPendingTransactId()
 {
-	if (Proto == 1)
+	switch (Proto)
 	{
-		return FOutcome::Ok(1);
+	case 1:		return TickOne(*this, PeerData);
+	case 2:		return TickTwo(*this, PeerData);
+	default:	return FOutcome::Error("Unsupported");
 	}
-
-	return FOutcome::Error("unsupported");
 }
 
 } // namespace UE::IoStore::HTTP

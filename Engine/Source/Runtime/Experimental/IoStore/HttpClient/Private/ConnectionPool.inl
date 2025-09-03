@@ -239,6 +239,7 @@ FConnectionPool::FConnectionPool(const FParams& Params)
 {
 	check(Params.ConnectionCount - 1u <= 63u);
 	check(Params.Port <= 0xffffu);
+	check(Params.HttpVersion != EHttpVersion::Two || Params.ConnectionCount == 1); // only one as per rfc9113
 
 	// Alloc a new internal object
 	uint32 HostNameLen = Params.HostName.Len();

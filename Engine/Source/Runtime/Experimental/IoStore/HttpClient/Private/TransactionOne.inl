@@ -6,9 +6,6 @@ namespace UE::IoStore::HTTP
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-using FTransactId = uint32;
-
-////////////////////////////////////////////////////////////////////////////////
 struct FMessageOffsets
 {
 	uint8	StatusCode;
@@ -128,21 +125,6 @@ static void EnumerateHeaders(FAnsiStringView Headers, LambdaType&& Lambda)
 
 		Cursor = Right + 2;
 	} while (Cursor < End);
-}
-
-
-
-////////////////////////////////////////////////////////////////////////////////
-bool IsContentless(uint32 StatusCode)
-{
-	return (StatusCode < 200) | (StatusCode == 204) | (StatusCode == 304);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-bool IsStatusCodeOk(uint32 StatusCode)
-{
-	enum { MinCode = 100, MaxCode = 999 };
-	return uint32(StatusCode - MinCode) <= uint32(MaxCode - MinCode);
 }
 
 
@@ -894,11 +876,32 @@ public:
 
 
 ////////////////////////////////////////////////////////////////////////////////
+FOutcome HandshakeOne(FTlsPeer&, void*)
+{
+	return FOutcome::Ok();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome TickOne(FTlsPeer&, void*)
+{
+	return FOutcome::Ok(1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void GoAwayOne(FTlsPeer&, void*)
+{
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
 class FTransaction
 {
 public:
 #define TR_METHOD(x, ...) \
 	template <typename... Arg> auto x(Arg&&... Args) __VA_ARGS__ { \
+		if (auto Self = UPTRINT(this); Self & 1) \
+			return ((FTransactionTwo*)(Self ^ 1))->x(Forward<Arg>(Args)...); \
 		return ((FTransactionOne*)this)->x(Forward<Arg>(Args)...); \
 	}
 	TR_METHOD(Begin)
@@ -921,6 +924,14 @@ private:
 
 	void Destruct()
 	{
+		if (auto Self = UPTRINT(this); Self & 1)
+		{
+			void* Addr = (void*)(Self ^ 1);
+			((FTransactionTwo*)Addr)->~FTransactionTwo();
+			FMemory::Free(Addr);
+			return;
+		}
+
 		((FTransactionOne*)this)->~FTransactionOne();
 		FMemory::Free(this);
 	}
@@ -934,6 +945,7 @@ class FTransactRef
 public:
 						FTransactRef() = default;
 						~FTransactRef();
+						FTransactRef(UPTRINT Ptr, int32 Ver);
 						FTransactRef(FTransactRef&&) = delete;
 						FTransactRef(const FTransactRef&) = delete;
 	void				operator = (const FTransactRef& Rhs) = delete;
@@ -952,9 +964,10 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransactRef::FTransactRef(UPTRINT Ptr)
-: Self(Ptr)
+FTransactRef::FTransactRef(UPTRINT Ptr, int32 Ver)
+: Self(Ptr | (Ver == 2))
 {
+	check((Ptr & 1) == 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1007,11 +1020,28 @@ FTransactRef::~FTransactRef()
 
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransactRef CreateTransactOne(FBuffer& Buffer)
+FTransactRef CreateTransactOne(FBuffer& Buffer, void*&)
 {
 	void* Ptr = FMemory::Malloc(sizeof(FTransactionOne), alignof(FTransactionOne));
 	new (Ptr) FTransactionOne(Buffer);
-	return FTransactRef(UPTRINT(Ptr));
+	return FTransactRef(UPTRINT(Ptr), 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FTransactRef CreateTransactTwo(FBuffer& Buffer, void* PeerData)
+{
+#if IAS_HTTP_WITH_TWO
+	using namespace DetailTwo;
+
+	auto* Driver = (FDriverNg*)PeerData;
+
+	void* Ptr = FMemory::Malloc(sizeof(FTransactionTwo), alignof(FTransactionTwo));
+	new (Ptr) FTransactionTwo(*Driver);
+
+	return FTransactRef(UPTRINT(Ptr), 2);
+#else
+	return FTransactRef();
+#endif
 }
 
 } // namespace UE::IoStore::HTTP

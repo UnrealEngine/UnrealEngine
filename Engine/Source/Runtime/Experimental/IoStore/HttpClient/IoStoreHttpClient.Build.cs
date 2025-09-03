@@ -13,5 +13,10 @@ public class IoStoreHttpClient : ModuleRules
 		PrivateDefinitions.Add("IAS_HTTP_HAS_OPENSSL=1");
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error; 
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PrivateDependencyModuleNames.Add("nghttp2");
+		}
 	}
 }
