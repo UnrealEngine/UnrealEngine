@@ -1585,8 +1585,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 		else if (ViewFamily.UseDebugViewPS())
 		{
 			// Override the base pass with one of the debug view shader mode (see EDebugViewShaderMode) if required.
-			FSceneUniformBuffer& SceneUniformBuffer = Renderer.GetSceneUniforms();
-			RenderDebugViewMode(GraphBuilder, InViews, SceneTextures.QuadOverdraw, BasePassRenderTargets, SceneUniformBuffer, Renderer.VirtualShadowMapArray);
+			RenderDebugViewMode(GraphBuilder, InViews, SceneTextures.QuadOverdraw, BasePassRenderTargets);
 		}
 	}
 	else

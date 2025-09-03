@@ -15,15 +15,12 @@
 #undef EYE_ADAPTATION_DISABLED
 #define EYE_ADAPTATION_DISABLED 1
 
-#define NANITE_USE_VIEW_UNIFORM_BUFFER 1
-
 #include "Common.ush"
 #include "SHCommon.ush"
 #if OUTPUT_QUAD_OVERDRAW
 #include "QuadOverdraw.ush"
 #endif
 #include "VirtualTextureCommon.ush"
-#include "VirtualShadowMaps/VirtualShadowMapVisualize.ush"
 
 #define UNDEF_ACCURACY 1024
 
@@ -516,18 +513,8 @@ void Main(
 {
 	StereoSetupPS(DebugInputs.StereoInput);
 
-	uint PrimitiveId = DebugInputs.PrimitiveId;
-	uint InstanceId  = DebugInputs.InstanceId;
-
-	FNaniteView NaniteView						= GetNaniteView(ResolvedView.GPUSceneViewId);
-	FInstanceSceneData InstanceData				= GetInstanceSceneData(InstanceId);
-	FInstanceViewData InstanceViewData			= GetInstanceViewData(InstanceId, ResolvedView.GPUSceneViewId);
-	FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData, true);
-	FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(PrimitiveId);
-
 	// If we see pink something went wrong.
 	float4 VisualizeColor = float4(1, 0, 1, 1);
-	bool bApplyDebugShading = false;
 
 	BRANCH
 	if (VisualizeMode == DVSM_ShaderComplexity ||
@@ -562,22 +549,6 @@ void Main(
 	else if (VisualizeMode == DVSM_VisualizeGPUSkinCache)
 	{
 		VisualizeColor = VisualizeGPUSkinCache(DebugInputs, bIsFrontFace);
-	}
-	else if (VisualizeMode == DVSM_ShadowCasters)
-	{
-		VisualizeColor = float4(GetShadowCasterColor(NaniteView, InstanceData, InstanceViewData, InstanceDynamicData, PrimitiveData), 1);
-		bApplyDebugShading = true;
-	}
-
-	if (bApplyDebugShading)
-	{
-		// Apply N dot V shading using face normal
-		float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(DebugInputs.SvPosition);
-		float3 N = normalize(cross(ddx(TranslatedWorldPosition), ddy(TranslatedWorldPosition)));
-
-		float3 V = normalize( TranslatedWorldPosition - View.TranslatedWorldCameraOrigin );
-
-		VisualizeColor *= abs( dot( N, V ) ) * 0.7 + 0.3;
 	}
 
 	OutColor = RETURN_COLOR(VisualizeColor);	

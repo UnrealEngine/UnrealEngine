@@ -209,20 +209,12 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(,FDebugViewModeVS,TEXT("/Engine/Private/DebugView
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDebugViewModePassUniformParameters, Pass)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void RenderDebugViewMode(
-	FRDGBuilder& GraphBuilder, 
-	TArrayView<FViewInfo> Views, 
-	FRDGTextureRef QuadOverdrawTexture, 
-	const FRenderTargetBindingSlots& RenderTargets, 
-	FSceneUniformBuffer& SceneUniformBuffer,
-	FVirtualShadowMapArray& VirtualShadowMapArray)
+void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef QuadOverdrawTexture, const FRenderTargetBindingSlots& RenderTargets)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "DebugViewMode");
 
@@ -237,10 +229,8 @@ void RenderDebugViewMode(
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
 			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture);
 			PassParameters->RenderTargets = RenderTargets;
-			PassParameters->VirtualShadowMap = VirtualShadowMapArray.GetUniformBuffer(ViewIndex);
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();
 			check(Scene != nullptr);
@@ -707,9 +697,7 @@ void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef QuadOverdrawTexture,
-	const FRenderTargetBindingSlots& RenderTargets,
-	FSceneUniformBuffer& SceneUniformBuffer,
-	FVirtualShadowMapArray& VirtualShadowMapArray)
+	const FRenderTargetBindingSlots& RenderTargets)
 {}
 
 #endif // WITH_DEBUG_VIEW_MODES
