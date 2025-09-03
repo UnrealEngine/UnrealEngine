@@ -14,17 +14,32 @@ struct FTextureCollectionResource : public FRenderResource
 {
 	FTextureCollectionResource(UTextureCollection* InParent);
 
+	/** Is this a bindless collection? */
+	bool bIsBindless = false;
+	
+	/** Name of the parent collection */
+	FName CollectionName;
+};
+
+struct FBindlessTextureCollectionResource : public FTextureCollectionResource
+{
+	FBindlessTextureCollectionResource(UTextureCollection* InParent);
+	virtual ~FBindlessTextureCollectionResource() override = default;
+
 	// FRenderResource Interface
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) final;
 	virtual void ReleaseRHI() final;
 	// ~FRenderResource
 
-	FRHIResourceCollection* GetRHI() const { return ResourceCollectionRHI.GetReference(); }
-
+	FRHIResourceCollection* GetResourceCollectionRHI() const
+	{
+		check(ResourceCollectionRHI);
+		return ResourceCollectionRHI.GetReference();
+	}
+	
 private:
-	TArray<FTextureResource*>       InputTextureResources;
-	TArray<FTextureReferenceRHIRef> InputTextures;
-	FRHIResourceCollectionRef       ResourceCollectionRHI;
+	TArray<FTextureResource*> InputTextureResources;
+	FRHIResourceCollectionRef ResourceCollectionRHI;
 };
 
 UCLASS(MinimalAPI)
@@ -47,10 +62,12 @@ public:
 	ENGINE_API FTextureCollectionResource* GetResource() const;
 	ENGINE_API FTextureCollectionResource* GetResource();
 
-	ENGINE_API FTextureCollectionResource* CreateResource();
+	virtual ENGINE_API FTextureCollectionResource* CreateResource();
 	ENGINE_API void ReleaseResource();
 	ENGINE_API void UpdateResource();
 
+	virtual bool IsVirtualCollection() const { return false; }
+	
 protected:
 #if WITH_EDITOR
 	void NotifyMaterials();

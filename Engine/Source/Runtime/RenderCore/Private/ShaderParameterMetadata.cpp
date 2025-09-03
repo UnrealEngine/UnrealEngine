@@ -383,6 +383,10 @@ EShaderCodeResourceBindingType ParseShaderResourceBindingType(const TCHAR* Shade
 	{
 		BindingType = EShaderCodeResourceBindingType::ResourceCollection;
 	}
+	else if (!bIsRWResource && ShaderTypeLength == 23 && FCString::Strncmp(ComparedShaderType, TEXT("FIndirectVirtualTexture"), ShaderTypeLength) == 0)
+	{
+		BindingType = EShaderCodeResourceBindingType::Buffer;
+	}
 	else if (bIsRasterizerOrderedResource)
 	{
 		BindingType = EShaderCodeResourceBindingType::RasterizerOrderedTexture2D;
@@ -777,7 +781,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 				}
 				else if (BindingType == EShaderCodeResourceBindingType::ResourceCollection)
 				{
-					bIsValidBindingType = (BaseType == UBMT_RESOURCE_COLLECTION);
+					bIsValidBindingType = BaseType == UBMT_RESOURCE_COLLECTION;
 				}
 				else
 				{
