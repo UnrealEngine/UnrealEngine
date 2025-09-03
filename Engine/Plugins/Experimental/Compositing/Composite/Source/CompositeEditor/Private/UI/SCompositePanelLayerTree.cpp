@@ -830,7 +830,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					SNew(SCheckBox)
 						.Style(FAppStyle::Get(), "RadioButton")
 						.IsChecked(this, &SCompositePanelLayerTree::GetGlobalActiveCheckState)
-						.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalEnabledCheckActiveChanged)
+						.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged)
 				]
 				
 				+SHeaderRow::Column(CompositePanelLayerTree::LayerTreeColumn_Enabled)
@@ -1275,7 +1275,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalActiveCheckState() const
 	return bAnyEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-void SCompositePanelLayerTree::OnGlobalEnabledCheckActiveChanged(ECheckBoxState CheckBoxState)
+void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState CheckBoxState)
 {
 	if (CheckBoxState == ECheckBoxState::Checked)
 	{
