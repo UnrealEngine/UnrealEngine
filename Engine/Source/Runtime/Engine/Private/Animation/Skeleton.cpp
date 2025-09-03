@@ -273,29 +273,6 @@ void USkeleton::GetCompatibleAssets(UClass* AssetClass, const TCHAR* InTag, TArr
 
 #endif
 
-bool USkeleton::IsCompatible(const USkeleton* InSkeleton) const
-{
-#if WITH_EDITORONLY_DATA
-	return IsCompatibleForEditor(InSkeleton);
-#else
-	if (InSkeleton == nullptr)
-	{
-		return false;
-	}
-
-	return true;
-#endif
-}
-
-bool USkeleton::IsCompatibleSkeletonByAssetString(const FString& SkeletonAssetString) const
-{
-#if WITH_EDITORONLY_DATA
-	return IsCompatibleForEditor(SkeletonAssetString);
-#else
-	return false;
-#endif
-}
-
 void USkeleton::AddCompatibleSkeleton(const USkeleton* SourceSkeleton)
 {
 	CompatibleSkeletons.AddUnique(const_cast<USkeleton*>(SourceSkeleton));
@@ -314,15 +291,6 @@ void USkeleton::RemoveCompatibleSkeleton(const USkeleton* SourceSkeleton)
 void USkeleton::RemoveCompatibleSkeleton(const TSoftObjectPtr<USkeleton>& SourceSkeleton)
 {
 	CompatibleSkeletons.Remove(SourceSkeleton);
-}
-
-bool USkeleton::IsCompatibleSkeletonByAssetData(const FAssetData& AssetData, const TCHAR* InTag) const
-{
-#if WITH_EDITORONLY_DATA
-	return IsCompatibleForEditor(AssetData, InTag);
-#else
-	return false;
-#endif
 }
 
 USkeleton::USkeleton(const FObjectInitializer& ObjectInitializer)
