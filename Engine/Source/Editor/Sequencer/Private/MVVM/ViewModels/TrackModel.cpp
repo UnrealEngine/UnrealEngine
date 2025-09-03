@@ -24,6 +24,8 @@
 #include "MovieSceneTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneNameableTrack.h"
+#include "Decorations/MovieSceneMuteSoloDecoration.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScenePrimitiveMaterialTrack.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
@@ -938,6 +940,72 @@ void FTrackModel::Delete()
 	else
 	{
 		MovieScene->RemoveTrack(*Track);
+	}
+}
+
+bool FTrackModel::IsMuted() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Track->FindDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		return MuteSoloDecoration->IsMuted();
+	}
+
+	return false;
+}
+
+void FTrackModel::SetIsMuted(bool bIsMuted)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Track->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Track->GetOrCreateDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		MuteSoloDecoration->SetMuted(bIsMuted);
+	}
+}
+
+bool FTrackModel::IsSolo() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Track->FindDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		return MuteSoloDecoration->IsSoloed();
+	}
+
+	return false;
+}
+
+void FTrackModel::SetIsSoloed(bool bIsSoloed)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Track->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Track->GetOrCreateDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		MuteSoloDecoration->SetSoloed(bIsSoloed);
 	}
 }
 

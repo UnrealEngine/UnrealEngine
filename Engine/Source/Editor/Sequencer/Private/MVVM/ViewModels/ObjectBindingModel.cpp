@@ -52,6 +52,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/SSequencerBindingLifetimeOverlay.h"
+#include "Decorations/MovieSceneMuteSoloDecoration.h"
 
 #define LOCTEXT_NAMESPACE "ObjectBindingModel"
 
@@ -1141,6 +1142,80 @@ void FObjectBindingModel::Delete()
 		}
 
 		BindingLifetimeOverlayModel.Reset();
+	}
+}
+
+bool FObjectBindingModel::IsMuted() const
+{
+	if (OwnerModel)
+	{
+		UMovieScene* MovieScene = OwnerModel->GetMovieScene();
+		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ObjectBindingID);
+		if (MovieSceneBinding)
+		{
+			if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = MovieSceneBinding->FindDecoration<UMovieSceneMuteSoloDecoration>())
+			{
+				return MuteSoloDecoration->IsMuted();
+			}
+		}
+	}
+	
+	return false;
+}
+
+void FObjectBindingModel::SetIsMuted(bool bIsMuted)
+{
+	if (OwnerModel)
+	{
+		UMovieScene* MovieScene = OwnerModel->GetMovieScene();
+		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ObjectBindingID);
+		if (MovieSceneBinding)
+		{	
+			const bool bAlwaysMarkDirty = false;
+			MovieScene->Modify(bAlwaysMarkDirty);
+
+			if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Cast<UMovieSceneMuteSoloDecoration>(MovieSceneBinding->GetOrCreateDecoration(UMovieSceneMuteSoloDecoration::StaticClass(), MovieScene, [this](UObject* Decoration) {})))
+			{
+				MuteSoloDecoration->SetMuted(bIsMuted);
+			}
+		}
+	}
+}
+
+bool FObjectBindingModel::IsSolo() const
+{
+	if (OwnerModel)
+	{
+		UMovieScene* MovieScene = OwnerModel->GetMovieScene();
+		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ObjectBindingID);
+		if (MovieSceneBinding)
+		{
+			if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = MovieSceneBinding->FindDecoration<UMovieSceneMuteSoloDecoration>())
+			{
+				return MuteSoloDecoration->IsSoloed();
+			}
+		}
+	}
+
+	return false;
+}
+
+void FObjectBindingModel::SetIsSoloed(bool bIsSoloed)
+{
+	if (OwnerModel)
+	{
+		UMovieScene* MovieScene = OwnerModel->GetMovieScene();
+		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ObjectBindingID);
+		if (MovieSceneBinding)
+		{
+			const bool bAlwaysMarkDirty = false;
+			MovieScene->Modify(bAlwaysMarkDirty);
+
+			if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Cast<UMovieSceneMuteSoloDecoration>(MovieSceneBinding->GetOrCreateDecoration(UMovieSceneMuteSoloDecoration::StaticClass(), MovieScene, [this](UObject* Decoration) {})))
+			{
+				MuteSoloDecoration->SetSoloed(bIsSoloed);
+			}
+		}
 	}
 }
 

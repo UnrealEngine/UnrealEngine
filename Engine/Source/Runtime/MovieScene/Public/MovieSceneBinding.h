@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "Misc/Guid.h"
 #include "MovieSceneTrack.h"
 #include "UObject/ObjectMacros.h"
@@ -19,7 +20,8 @@ class UMovieSceneTrack;
  * A set of tracks bound to runtime objects
  */
 USTRUCT()
-struct FMovieSceneBinding
+struct FMovieSceneBinding 
+	: public FMovieSceneDecorationContainer
 {
 	GENERATED_USTRUCT_BODY()
 

@@ -25,6 +25,7 @@
 #include "MovieSceneFolder.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
+#include "Decorations/MovieSceneTrackRowDecoration.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScenePrimitiveMaterialTrack.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
@@ -546,6 +547,71 @@ void FTrackRowModel::Delete()
 
 	Track->UpdateEasing();
 	Track->FixRowIndices();
+}
+bool FTrackRowModel::IsMuted() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Track->FindDecoration<UMovieSceneTrackRowDecoration>())
+	{
+		return TrackRowDecoration->IsMuted(GetRowIndex());
+	}
+
+	return false;
+}
+
+void FTrackRowModel::SetIsMuted(bool bIsMuted)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Track->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Cast<UMovieSceneTrackRowDecoration>(Track->GetOrCreateDecoration(UMovieSceneTrackRowDecoration::StaticClass())))
+	{
+		TrackRowDecoration->SetMuted(GetRowIndex(), bIsMuted);
+	}
+}
+
+bool FTrackRowModel::IsSolo() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Track->FindDecoration<UMovieSceneTrackRowDecoration>())
+	{
+		return TrackRowDecoration->IsSoloed(GetRowIndex());
+	}
+
+	return false;
+}
+
+void FTrackRowModel::SetIsSoloed(bool bIsSoloed)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Track->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Cast<UMovieSceneTrackRowDecoration>(Track->GetOrCreateDecoration(UMovieSceneTrackRowDecoration::StaticClass())))
+	{
+		TrackRowDecoration->SetSoloed(GetRowIndex(), bIsSoloed);
+	}
 }
 
 } // namespace UE::Sequencer

@@ -16,24 +16,6 @@
 
 namespace UE::Sequencer
 {
-
-TMap<TWeakPtr<FViewModel>, FString> GetNodePaths(FViewModelPtr RootModel)
-{
-	TMap<TWeakPtr<FViewModel>, FString> NodePaths;
-	constexpr bool bIncludeThis = true;
-	for (FParentFirstChildIterator ChildIt(RootModel, bIncludeThis); ChildIt; ++ChildIt)
-	{
-		FViewModelPtr CurrentViewModel = *ChildIt;
-		if (const IOutlinerExtension* TreeItem = CurrentViewModel->CastThis<IOutlinerExtension>())
-		{
-			const FString NodePath = IOutlinerExtension::GetPathName(CurrentViewModel);
-
-			NodePaths.Add(FWeakViewModelPtr(CurrentViewModel), NodePath);
-		}
-	}
-
-	return NodePaths;
-}
 	
 FSequencerEditorViewModel::FSequencerEditorViewModel(TSharedRef<ISequencer> InSequencer, const FSequencerHostCapabilities& InHostCapabilities)
 	: WeakSequencer(InSequencer)
@@ -86,15 +68,6 @@ void FSequencerEditorViewModel::InitializeEditorImpl()
 	PinnedTrackArea = CreateTrackAreaImpl();
 	PinnedTrackArea->GetOnHotspotChangedDelegate().AddSP(SharedThis(this), &FSequencerEditorViewModel::OnTrackAreaHotspotChanged);
 	GetEditorPanels().AddChild(PinnedTrackArea);
-
-	if (FViewModelPtr RootModel = GetRootModel())
-	{
-		TSharedPtr<FSharedViewModelData> RootSharedData = RootModel->GetSharedData();
-		RootSharedData->SubscribeToHierarchyChanged(RootModel)
-			.AddSP(this, &FSequencerEditorViewModel::HandleDataHierarchyChanged);
-
-		NodePaths = GetNodePaths(RootModel);
-	}
 }
 
 TSharedPtr<FSequencerCoreSelection> FSequencerEditorViewModel::CreateSelectionImpl()
@@ -135,30 +108,6 @@ bool FSequencerEditorViewModel::IsReadOnly() const
 TSharedPtr<FSequencerSelection> FSequencerEditorViewModel::GetSelection() const
 {
 	return StaticCastSharedPtr<FSequencerSelection>(FEditorViewModel::GetSelection());
-}
-
-void FSequencerEditorViewModel::HandleDataHierarchyChanged()
-{
-	if (FViewModelPtr RootModel = GetRootModel())
-	{
-		TMap<TWeakPtr<FViewModel>, FString> NewNodePaths = GetNodePaths(RootModel);
-
-		TSharedPtr<FSequencer> Sequencer = GetSequencerImpl();
-		if (Sequencer)
-		{
-			for (TMap<TWeakPtr<FViewModel>, FString>::TConstIterator It = NewNodePaths.CreateConstIterator(); It; ++It)
-			{
-				if (NodePaths.Contains(It.Key()))
-				{
-					FString OldPath = NodePaths[It.Key()];
-					FString NewPath = It.Value();
-					Sequencer->OnNodePathChanged(OldPath, NewPath);
-				}
-			}
-		}
-
-		NodePaths = NewNodePaths;
-	}
 }
 
 TSharedPtr<ITrackAreaHotspot> FSequencerEditorViewModel::GetHotspot() const

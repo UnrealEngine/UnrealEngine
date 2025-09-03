@@ -15,6 +15,7 @@
 #include "Decorations/IMovieSceneTrackDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
 #include "Decorations/IMovieSceneLifetimeDecoration.h"
+#include "Decorations/MovieSceneTrackRowDecoration.h"
 
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplate.h"
@@ -422,6 +423,11 @@ void UMovieSceneTrack::OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRow
 		}
 	}
 	TrackRowMetadata = NewTrackRowMetadata;
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = FindDecoration<UMovieSceneTrackRowDecoration>())
+	{
+		TrackRowDecoration->OnRowIndicesChanged(NewToOldRowIndices);
+	}
 }
 
 #if WITH_EDITOR

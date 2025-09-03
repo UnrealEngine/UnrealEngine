@@ -68,7 +68,7 @@ public:
 	/** Gets the current hotspots across any of our track areas */
 	UE_API TSharedPtr<ITrackAreaHotspot> GetHotspot() const;
 
-	UE_API void HandleDataHierarchyChanged();
+	UE_API void HandleDataHierarchyChanged() {}
 
 protected:
 
@@ -96,9 +96,6 @@ protected:
 	
 	/** The current hotspot, from any of our track areas */
 	TSharedPtr<ITrackAreaHotspot> CurrentHotspot;
-
-	/** Cached node paths to be used to compare when the hierarchy changes */
-	TMap<TWeakPtr<FViewModel>, FString> NodePaths;
 
 	/** Active customizations. */
 	TArray<TUniquePtr<ISequencerCustomization>> ActiveCustomizations;

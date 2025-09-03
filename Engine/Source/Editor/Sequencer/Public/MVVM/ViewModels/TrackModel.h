@@ -151,6 +151,14 @@ public:
 	UE_API bool CanDelete(FText* OutErrorMessage) const override;
 	UE_API void Delete() override;
 
+	/*~ IMutableExtension */
+	UE_API bool IsMuted() const override;
+	UE_API void SetIsMuted(bool bIsMuted) override;
+
+	/*~ ISoloableExtension */
+	UE_API bool IsSolo() const override;
+	UE_API void SetIsSoloed(bool bIsSoloed) override;
+
 	/*~ FViewModel interface */
 	UE_API virtual void OnConstruct() override;
 

@@ -1536,6 +1536,7 @@ void UMovieScene::RemoveNullTracks()
 	for (FMovieSceneBinding& Binding : ObjectBindings)
 	{
 		Binding.RemoveNullTracks();
+		Binding.RemoveNulls();
 	}
 
 #if WITH_EDITORONLY_DATA

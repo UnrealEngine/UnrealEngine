@@ -176,14 +176,6 @@ public:
 		, ISoloableExtension
 		, IDeactivatableExtension);
 
-	/*~ ISoloableExtension */
-	UE_API bool IsSolo() const override;
-	UE_API void SetIsSoloed(bool bIsSoloed) override;
-
-	/*~ IMutableExtension */
-	UE_API bool IsMuted() const override;
-	UE_API void SetIsMuted(bool bIsMuted) override;
-
 	/*~ IDeactivatableExtension */
 	UE_API virtual bool IsDeactivated() const override;
 	UE_API virtual void SetIsDeactivated(const bool bInIsDeactivated) override;
