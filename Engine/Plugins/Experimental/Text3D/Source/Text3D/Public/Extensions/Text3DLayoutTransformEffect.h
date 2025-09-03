@@ -165,6 +165,7 @@ protected:
 
 	//~ Begin UObject
 #if WITH_EDITOR
+	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;
 #endif
 	//~ End UObject

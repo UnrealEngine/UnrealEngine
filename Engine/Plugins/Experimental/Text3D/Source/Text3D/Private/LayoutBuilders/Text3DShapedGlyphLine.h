@@ -20,6 +20,9 @@ namespace UE::Text3D::Layout
 		/** Style applied on this entry */
 		FName StyleTag = NAME_None;
 
+		/** Actual size of the glyph */
+		float Size = 48.f;
+
 		/** Actual entry for the glyph */
 		FShapedGlyphEntry Entry;
 	};

@@ -58,6 +58,24 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Style")
+	TEXT3D_API void SetOverrideFontSize(bool bInOverride);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Style")
+	bool GetOverrideFontSize() const
+	{
+		return bOverrideFontSize;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Style")
+	TEXT3D_API void SetFontSize(float InSize);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Style")
+	float GetFontSize() const
+	{
+		return FontSize;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Style")
 	TEXT3D_API void SetOverrideFrontColor(bool bInOverride);
 
 	UFUNCTION(BlueprintPure, Category = "Text3D|Style")
@@ -108,11 +126,21 @@ protected:
 	UPROPERTY(EditAnywhere, Setter, Getter, Category="Style", meta=(EditCondition="bOverrideFont", GetOptions="GetTypefaceNames", AllowPrivateAccess="true"))
 	FName FontTypeface;
 
+	/** Behavior for the size rule of this style */
+	UPROPERTY(EditAnywhere, Setter="SetOverrideFontSize", Getter="GetOverrideFontSize", Category="Style", meta=(AllowPrivateAccess="true", InlineEditConditionToggle))
+	bool bOverrideFontSize = true;
+
+	/** Text font size to render and scale each character */
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Style", meta=(ClampMin="0.1", EditCondition="bOverrideFontSize", AllowPrivateAccess="true"))
+	float FontSize = 48.f;
+
 	/** Behavior for the front color rule of this style */
 	UPROPERTY(EditAnywhere, Setter="SetOverrideFrontColor", Getter="GetOverrideFrontColor", Category="Style", meta=(AllowPrivateAccess="true", InlineEditConditionToggle))
 	bool bOverrideFrontColor = true;
 
 	/** Text front color */
-	UPROPERTY(EditAnywhere, Category="Style", meta=(EditCondition="bOverrideFrontColor", AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Style", meta=(EditCondition="bOverrideFrontColor", AllowPrivateAccess="true"))
 	FLinearColor FrontColor = FLinearColor::White;
+
+	
 };
