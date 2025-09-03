@@ -8,6 +8,8 @@
 #include "AnimMixerComponentTypes.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "DecompressionTools.h"
+#include "MovieScene.h"
+#include "MovieSceneSequence.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
@@ -285,6 +287,19 @@ UMovieSceneStitchAnimSection::UMovieSceneStitchAnimSection(const FObjectInitiali
 	: Super(ObjectInitializer)
 {
 	BlendType = EMovieSceneBlendType::Absolute;
+
+	UMovieSceneSequence* OuterSequence = GetTypedOuter<UMovieSceneSequence>();
+
+	if (OuterSequence)
+	{
+		FFrameRate TickResolution = GetTypedOuter<UMovieSceneSequence>()->GetMovieScene()->GetTickResolution();
+		FFrameRate DisplayRate = GetTypedOuter<UMovieSceneSequence>()->GetMovieScene()->GetDisplayRate();
+
+		FFrameTime EndTime = ConvertFrameTime(FFrameTime(5), DisplayRate, TickResolution);
+
+		SectionRange.Value = TRange<FFrameNumber>(FFrameNumber(0), EndTime.FrameNumber);
+	}
+	
 }
 
 EMovieSceneChannelProxyType UMovieSceneStitchAnimSection::CacheChannelProxy()

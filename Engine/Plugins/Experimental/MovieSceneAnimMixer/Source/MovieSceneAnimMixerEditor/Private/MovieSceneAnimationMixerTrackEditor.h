@@ -7,9 +7,10 @@
 #include "MovieSceneTrackEditor.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 
+DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<ISequencerSection>, FOnMakeSectionInterfaceDelegate, UMovieSceneSection&, UMovieSceneTrack&, FGuid);
+
 namespace UE::Sequencer
 {
-
 
 class FAnimationMixerTrackEditor
 	: public FCommonAnimationTrackEditor
@@ -17,6 +18,17 @@ class FAnimationMixerTrackEditor
 public:
 
 	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> InSequencer);
+
+
+	static void RegisterCustomMixerAnimSection(const UClass* InClass, FOnMakeSectionInterfaceDelegate InMakeSectionInterfaceDelegate)
+	{
+		MakeSectionInterfaceCallbacks.Add(TTuple<const UClass*, FOnMakeSectionInterfaceDelegate>{InClass, InMakeSectionInterfaceDelegate});
+	}
+
+	static void UnregisterCustomMixerAnimSection(const UClass* InClass)
+	{
+		MakeSectionInterfaceCallbacks.Remove(InClass);
+	}
 
 public:
 
@@ -43,6 +55,8 @@ private:
 	bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);
 	void OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
 	void OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
+
+	MOVIESCENEANIMMIXEREDITOR_API static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
 };
 
 

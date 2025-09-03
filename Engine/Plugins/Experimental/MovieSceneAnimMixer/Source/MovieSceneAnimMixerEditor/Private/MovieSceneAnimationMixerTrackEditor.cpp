@@ -210,6 +210,8 @@ public:
 	}
 };
 
+TMap<const UClass*, FOnMakeSectionInterfaceDelegate> FAnimationMixerTrackEditor::MakeSectionInterfaceCallbacks;
+
 TSharedRef<ISequencerTrackEditor> FAnimationMixerTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InSequencer)
 {
 	return MakeShareable(new FAnimationMixerTrackEditor(InSequencer));
@@ -294,6 +296,14 @@ TSharedRef<ISequencerSection> FAnimationMixerTrackEditor::MakeSectionInterface(U
 	if (SectionObject.IsA<UMovieSceneSkeletalAnimationSection>())
 	{
 		return MakeShared<FAnimMixerAnimationSection>(SectionObject, GetSequencer());
+	}
+
+	if (FOnMakeSectionInterfaceDelegate* MakeSectionInterfaceDelegate = MakeSectionInterfaceCallbacks.Find(SectionObject.GetClass()))
+	{
+		if ((*MakeSectionInterfaceDelegate).IsBound())
+		{
+			return (*MakeSectionInterfaceDelegate).Execute(SectionObject, Track, ObjectBinding);
+		}
 	}
 
 	return FMovieSceneTrackEditor::MakeSectionInterface(SectionObject, Track, ObjectBinding);

@@ -89,7 +89,7 @@ class FStitchAnimSection
 public:
 
 	/** Constructor. */
-	FStitchAnimSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
+	FStitchAnimSection(UMovieSceneSection& InSection);
 
 	/** Virtual destructor. */
 	virtual ~FStitchAnimSection();
@@ -109,9 +109,6 @@ private:
 
 	/** The section we are visualizing */
 	UMovieSceneStitchAnimSection& Section;
-
-	/** Used to draw animation frame, need selection state and local time*/
-	TWeakPtr<ISequencer> Sequencer;
 
 	TUniquePtr<FMovieSceneSequenceTransform> InitialDragTransform;
 };
