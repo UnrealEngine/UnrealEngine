@@ -267,10 +267,16 @@ void VolumeGenerateLightSamplesCS(
 			uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
 			LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
 
-			const float RandomScalar0 = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
-			const float RandomScalar1 = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord) + BlueNoise.Dimensions.xy / 2, MegaLightsStateFrameIndex);
-			FLightSampler LightSampler = InitLightSampler(RandomScalar0);
-			FLightSampler HiddenLightSampler = InitLightSampler(RandomScalar1);
+			#if REFERENCE_MODE
+				FLightSampler LightSampler;
+				FLightSampler HiddenLightSampler;
+				InitLightSamplerFromSequence(LightSampler, HiddenLightSampler, VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
+			#else
+				const float RandomScalar0 = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
+				const float RandomScalar1 = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord) + BlueNoise.Dimensions.xy / 2, MegaLightsStateFrameIndex);
+				FLightSampler LightSampler = InitLightSamplerStratified(RandomScalar0);
+				FLightSampler HiddenLightSampler = InitLightSamplerStratified(RandomScalar1);
+			#endif
 
 			const uint EyeIndex = 0;
 #if TRANSLUCENCY_LIGHTING_VOLUME
@@ -354,7 +360,6 @@ void VolumeGenerateLightSamplesCS(
 
 						const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 						const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-
 						const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
 						const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
 						float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);

@@ -103,7 +103,8 @@ namespace MegaLights
 		const FMegaLightsParameters& MegaLightsParameters,
 		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 		const FMegaLightsVolumeParameters& MegaLightsTranslucencyVolumeParameters,
-		EMegaLightsInput InputType
+		EMegaLightsInput InputType,
+		bool bDebug
 	);
 
 	bool UseWaveOps(EShaderPlatform ShaderPlatform);
