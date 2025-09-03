@@ -88,7 +88,7 @@ private:
 	// Previously opened URL.
 	FString LastOpenedUrl;
 	// Whether navigation changed.
-	bool bOpenedUrlChanged;
+	bool bOpenedUrlChanged = false;
 	// Previously loaded URL that was not a redirect.
 	FString LastOpenedNonRedirectUrl;
 
