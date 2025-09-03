@@ -201,9 +201,11 @@ namespace BuildPatchServices
 					// 5 of them.
 					if (!bExistenceCheckPassed)
 					{
-						uint64 SizeOnDisk = IFileManager::Get().FileSize(*(InstallationDirectory / InstalledFileName));
+						int64 SizeOnDisk = 0;
+						bool bGotFileSizeSuccessfully = InFileSystem->GetFileSize(*(InstallationDirectory / InstalledFileName), SizeOnDisk);
 						uint64 ExpectedSize = InstalledManifest->GetFileSize(InstalledFileName);
-						if (SizeOnDisk == ExpectedSize)
+						if (bGotFileSizeSuccessfully &&
+							(uint64)SizeOnDisk == ExpectedSize)
 						{
 							bExistenceCheckPassed = true;
 						}

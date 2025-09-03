@@ -373,6 +373,8 @@ void FInstallChunkSourceSpec::InventUsableChunkData()
 			const FGuid& TheChunk = MockManifest->DataList[ChunkIndex + ChunkCountPerSource*ManifestIndex];
 			SomeAvailableChunks.Add(TheChunk);
 			ThisMockManifest->ProducibleChunks.Add(TheChunk);
+			ThisMockManifest->ChunksRequiredForFiles.Add(TheChunk);
+			MockManifest->ChunksRequiredForFiles.Add(TheChunk);
 
 			// make sure we can evenly divide the chunk in to 4 files without worrying about leftovers,
 			// and that we can fill using unsigned ints.
