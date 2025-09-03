@@ -1960,12 +1960,14 @@ void UPCGComponent::OnUnregister()
 		{
 			// Dispatch delete of actors to next tick
 			::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakWorld = TWeakObjectPtr<UWorld>(GetWorld()), InActorsToDelete = MoveTemp(ActorsToDelete)]()
+			{
+				LLM_SCOPE_BYTAG(PCG);
+
+				if (UWorld* World = WeakWorld.Get())
 				{
-					if (UWorld* World = WeakWorld.Get())
-					{
-						UPCGActorHelpers::DeleteActors(World, InActorsToDelete.Array());
-					}
-				});
+					UPCGActorHelpers::DeleteActors(World, InActorsToDelete.Array());
+				}
+			});
 		}
 	}
 #endif // WITH_EDITOR

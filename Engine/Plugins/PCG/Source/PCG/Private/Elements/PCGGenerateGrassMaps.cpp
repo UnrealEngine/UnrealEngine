@@ -516,6 +516,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 		ENQUEUE_RENDER_COMMAND(GenerateGrassMaps)([ContextHandle, LandscapeComponentExtent=Context->LandscapeComponentExtent, LandscapeTileCoords=MoveTemp(LandscapeTileCoords), ComponentSizeQuads=LandscapeProxy->ComponentSizeQuads](FRHICommandListImmediate& RHICmdList)
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
 			FPCGGenerateGrassMapsContext* Context = SharedContext.Get();
 			if (!Context)
@@ -596,6 +598,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			// Pass exported buffer back to game thread and wake up this element.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, GrassMapExported]()
 			{
+				LLM_SCOPE_BYTAG(PCG);
+
 				FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
 				if (FPCGGenerateGrassMapsContext* Context = SharedContext.Get())
 				{

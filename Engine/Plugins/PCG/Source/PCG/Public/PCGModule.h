@@ -27,7 +27,7 @@ namespace PCGEngineShowFlags
 // Stats
 DECLARE_STATS_GROUP(TEXT("PCG"), STATGROUP_PCG, STATCAT_Advanced);
 
-// CVars
+LLM_DECLARE_TAG(PCG);
 
 // Delegates
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPCGGraphChangedDelegate, UPCGGraph* /*InGraph*/, EPCGChangeType /*ChangeType*/);

@@ -1244,6 +1244,7 @@ namespace PCGSplineSamplerHelpers
 
 		ParallelFor(NumDispatch, [&](int32 DispatchIndex)
 		{
+			LLM_SCOPE_BYTAG(PCG);
 			const bool bIsLastIteration = (DispatchIndex == (NumDispatch - 1));
 			const int32 StartIterationIndex = DispatchIndex * NumIterationsPerDispatch;
 			const int32 EndIterationIndex = bIsLastIteration ? NumIterations : (StartIterationIndex + NumIterationsPerDispatch);

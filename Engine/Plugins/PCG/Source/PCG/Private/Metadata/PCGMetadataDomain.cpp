@@ -1446,6 +1446,8 @@ void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKe
 		const int32 AttributeCountInCurrentDispatch = FMath::Min(AttributesPerDispatch, Attributes.Num() - AttributeOffset);
 		ParallelFor(AttributeCountInCurrentDispatch, [this, OptionalContext, AttributeOffset, InMetadata, &AttributeNames, &InKeys, &OutKeys](int32 WorkerIndex)
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			const FName AttributeName = AttributeNames[AttributeOffset + WorkerIndex];
 			FPCGMetadataAttributeBase* Attribute = Attributes[AttributeName];
 

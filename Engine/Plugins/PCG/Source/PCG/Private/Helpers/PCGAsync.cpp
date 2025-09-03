@@ -3,6 +3,7 @@
 #include "Helpers/PCGAsync.h"
 
 #include "PCGContext.h"
+#include "PCGModule.h"
 #include "PCGPoint.h"
 
 #include "Tasks/Task.h"
@@ -80,6 +81,8 @@ namespace FPCGAsync
 
 			AsyncTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&IterationInnerLoop, StartIndex, EndIndex, bInitBPContext]()
 			{
+				LLM_SCOPE_BYTAG(PCG);
+
 				if (bInitBPContext)
 				{
 					GInitRunaway(); // Reset counter as threads can run multiple workloads and might not be properly reset.
@@ -187,6 +190,8 @@ namespace FPCGAsync
 
 			AsyncTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&IterationInnerLoop, StartIndex, EndIndex, bInitBPContext]() -> TArray<FPCGPoint>
 			{
+				LLM_SCOPE_BYTAG(PCG);
+
 				if (bInitBPContext)
 				{
 					GInitRunaway(); // Reset counter as threads can run multiple workloads and might not be properly reset.
@@ -265,6 +270,8 @@ namespace FPCGAsync
 
 			AsyncTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&IterationInnerLoop, StartIndex, EndIndex, bInitBPContext]() -> TPair<int32, int32>
 			{
+				LLM_SCOPE_BYTAG(PCG);
+
 				if (bInitBPContext)
 				{
 					GInitRunaway(); // Reset counter as threads can run multiple workloads and might not be properly reset.
@@ -588,6 +595,8 @@ namespace FPCGAsync
 
 				AsyncTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&JobTask, &SynchroStruct, &StartEnd = AsyncState.TasksChunksStartEnd[TaskIndex]]() -> void
 				{
+					LLM_SCOPE_BYTAG(PCG);
+
 					// Do at least one run, as we could fall into an infinite loop if we always have to stop before doing anything.
 					// Quit if we have no more work to do or we were told to stop.
 					do

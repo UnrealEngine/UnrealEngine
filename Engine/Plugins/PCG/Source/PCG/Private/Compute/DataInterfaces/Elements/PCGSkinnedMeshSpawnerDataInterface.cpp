@@ -720,6 +720,8 @@ bool FPCGSkinnedMeshSpawnerDataProviderProxy::IsValid(FValidationData const& InV
 
 void FPCGSkinnedMeshSpawnerDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	if (!PrimitiveStringKeys.IsEmpty())
 	{
 		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(PrimitiveStringKeys.GetTypeSize(), PrimitiveStringKeys.Num());

@@ -299,6 +299,8 @@ bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValida
 
 void FPCGMetaDataPartitionProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	// For each data, precompute a target partition index for each attribute value.
 	{
 		const int32 NumIndicesToAllocate = FMath::Max(1, NumInputData * NumPartitions);

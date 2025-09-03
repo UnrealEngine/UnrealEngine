@@ -35,6 +35,8 @@ void FPCGComputeModule::ShutdownModule()
 
 IMPLEMENT_MODULE(FPCGComputeModule, PCGCompute);
 
-PCGCOMPUTE_API DEFINE_LOG_CATEGORY(LogPCGCompute);
+DEFINE_LOG_CATEGORY(LogPCGCompute);
+
+LLM_DEFINE_TAG(PCGCompute);
 
 #undef LOCTEXT_NAMESPACE

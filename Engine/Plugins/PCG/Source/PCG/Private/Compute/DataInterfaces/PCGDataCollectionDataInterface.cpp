@@ -725,6 +725,7 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources);
+	LLM_SCOPE_BYTAG(PCG);
 
 	if (!bProducedByCPU)
 	{
@@ -788,6 +789,8 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, SizeBytes = SizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
 			{
+				LLM_SCOPE_BYTAG(PCG);
+
 				// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
 				UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();
 				if (!DataProvider)

@@ -216,6 +216,8 @@ void UPCGSubsystem::PostInitialize()
 {
 	Super::PostInitialize();
 
+	LLM_SCOPE_BYTAG(PCG);
+
 	// Gather world pcg actor if it exists
 	if (!PCGWorldActor)
 	{
@@ -301,6 +303,7 @@ bool UPCGSubsystem::RemoveAndCopyConstructionScriptSourceComponent(AActor* InCom
 void UPCGSubsystem::Tick(float DeltaSeconds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::Tick);
+	LLM_SCOPE_BYTAG(PCG);
 
 	Super::Tick(DeltaSeconds);
 
