@@ -175,6 +175,7 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	FEditorDelegates::OnAssetsDeleted.AddSP(this, &FMediaProfileEditor::OnAssetsDeleted);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPreEditChange);
 	FCoreUObjectDelegates::OnObjectModified.AddSP(this, &FMediaProfileEditor::OnObjectModified);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPropertyChanged);
 	
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MediaProfileEditor_Layout")
 		->AddArea
@@ -230,6 +231,7 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 
 FMediaProfileEditor::~FMediaProfileEditor()
 {
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
 	FEditorDelegates::OnAssetsDeleted.RemoveAll(this);
@@ -574,6 +576,7 @@ TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_Details(const FSpawnTabArgs& 
 		.Label(LOCTEXT("DetailsTabLabel", "Details"))
 		[
 			SAssignNew(DetailsPanel, SMediaProfileDetailsPanel, SharedThis(this), MediaProfileBeingEdited)
+			.OnRefresh(this, &FMediaProfileEditor::RefreshSelectedMediaItems)
 		];
 }
 
@@ -603,6 +606,42 @@ void FMediaProfileEditor::ExtendToolbar()
 	);
 
 	AddToolbarExtender(ToolbarExtender);
+}
+
+void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMediaSources,const TArray<int32>& InMediaOutputs)
+{
+	if (!IsValid(MediaProfileBeingEdited))
+	{
+		return;
+	}
+
+	for (int32 Index = 0; Index < InMediaSources.Num(); ++Index)
+	{
+		const int32 SrcIndex = InMediaSources[Index];
+
+		if (MediaProfileBeingEdited->GetPlaybackManager()->IsSourceOpenFromIndex(SrcIndex))
+		{
+			UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+			Args.Consumer = this;
+			Args.bForceClose = true;
+		
+			MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(SrcIndex, Args);
+			MediaProfileBeingEdited->GetPlaybackManager()->OpenSourceFromIndex(SrcIndex, this);
+		}
+	}
+
+	for (int32 Index = 0; Index < InMediaOutputs.Num(); ++Index)
+	{
+		const int32 OutputIndex = InMediaOutputs[Index];
+		if (UMediaOutput* MediaOutput = MediaProfileBeingEdited->GetMediaOutput(OutputIndex))
+		{
+			if (IsMediaOutputCapturing(MediaOutput))
+			{
+				StopCapturingMediaOutput(MediaOutput);
+				StartCapturingMediaOutput(MediaOutput);
+			}
+		}
+	}
 }
 
 void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex)
@@ -797,6 +836,52 @@ void FMediaProfileEditor::OnObjectModified(UObject* Object)
 			}
 		});
 	}
+}
+
+void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (!IsValid(MediaProfileBeingEdited))
+	{
+		return;
+	}
+	
+	if (!InObject)
+	{
+		return;
+	}
+
+	if (MediaProfileBeingEdited != InObject)
+	{
+		if (UMediaSource* MediaSource = Cast<UMediaSource>(InObject))
+		{
+			const int32 SrcIndex = MediaProfileBeingEdited->FindMediaSourceIndex(MediaSource);
+			if (SrcIndex != INDEX_NONE)
+			{
+				if (MediaProfileBeingEdited->GetPlaybackManager()->IsSourceOpenFromIndex(SrcIndex))
+				{
+					UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+					Args.Consumer = this;
+					Args.bForceClose = true;
+		
+					MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(SrcIndex, Args);
+					MediaProfileBeingEdited->GetPlaybackManager()->OpenSourceFromIndex(SrcIndex, this);
+				}
+			}
+		}
+
+		if (UMediaOutput* MediaOutput = Cast<UMediaOutput>(InObject))
+		{
+			const int32 OutputIndex = MediaProfileBeingEdited->FindMediaOutputIndex(MediaOutput);
+			if (OutputIndex != INDEX_NONE)
+			{
+				if (IsMediaOutputCapturing(MediaOutput))
+				{
+					StopCapturingMediaOutput(MediaOutput);
+					StartCapturingMediaOutput(MediaOutput);
+				}
+			}
+		}
+	}	
 }
 
 TSharedPtr<FMediaProfileEditor::FViewportCapture> FMediaProfileEditor::FindOrCreateViewportCaptureImpl(int32 ViewportOutputInfoIndex)
