@@ -34,7 +34,20 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			await pm.FinalizeAsync(ct);
 		}
 	}
-	
+
+	[TestMethod]
+	public async Task SyncLatestAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.DirectoryPath.FullName);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(7, state!.Changelist);
+	}
+
 	[TestMethod]
 	public async Task TestAllStatesAsync()
 	{
@@ -77,8 +90,6 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	{
 		RemoveTempDir();
 		CreateTempDir();
-		
-		Console.WriteLine("Temp dir is " + TempDir.FullName);
         
 		if (scenario.LocalState != null)
 		{
@@ -127,6 +138,12 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await pm.SyncAsync(state.Cl, state.ShelvedCl, new SyncOptions(), cancellationToken);
 		state.Stream.GetChangelist(state.ShelvedCl > 0 ? state.ShelvedCl : state.Cl).AssertDepotFiles(pm.DirectoryPath.FullName);
 		await pm.FinalizeAsync(cancellationToken);
+		
+		PerforceMaterializer.State? pmState = await pm.LoadStateForTestAsync(cancellationToken);
+		Assert.AreEqual(state.Cl, pmState!.Changelist);
+		Assert.AreEqual(state.ShelvedCl, pmState!.ShelvedChangelist);
+		Assert.AreEqual(state.Stream.Root, pmState.Stream);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, pmState.Status);
 	}
 
 	private PerforceMaterializer CreatePm(StreamFixture stream, string? dataDir = null, string? identifier = "pmTest")
