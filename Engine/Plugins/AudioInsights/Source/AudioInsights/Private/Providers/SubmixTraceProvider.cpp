@@ -542,10 +542,7 @@ namespace UE::Audio::Insights
 						Entry->Timestamp = EnvelopeValuesMessage.Timestamp;
 
 						Entry->AudioMeterInfo->NumChannels = EnvelopeValuesMessage.EnvelopeValues.Num();
-						for (const auto& EnvelopeValue : EnvelopeValuesMessage.EnvelopeValues)
-						{
-							Entry->AudioMeterInfo->EnvelopeValues.Emplace(EnvelopeValue);
-						}
+						Entry->AudioMeterInfo->EnvelopeValues = EnvelopeValuesMessage.EnvelopeValues;
 					});
 				}
 			}
