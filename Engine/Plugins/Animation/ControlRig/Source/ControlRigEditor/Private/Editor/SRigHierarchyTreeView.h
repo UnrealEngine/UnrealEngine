@@ -417,15 +417,13 @@ class SSearchableRigHierarchyTreeView : public SCompoundWidget
 public:
 
 	SLATE_BEGIN_ARGS(SSearchableRigHierarchyTreeView)
-		:_MaxHeight(0.f)
 	{}
 		SLATE_ARGUMENT(FRigTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(FText, InitialFilterText)
-		SLATE_ARGUMENT(float, MaxHeight)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SSearchableRigHierarchyTreeView() {}
+	
 	TSharedRef<SSearchBox> GetSearchBox() const { return SearchBox.ToSharedRef(); }
 	TSharedRef<SRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 	const FRigTreeDisplaySettings& GetDisplaySettings();
@@ -439,7 +437,6 @@ private:
 	FRigTreeDisplaySettings Settings;
 	TSharedPtr<SSearchBox> SearchBox;
 	TSharedPtr<SRigHierarchyTreeView> TreeView;
-	float MaxHeight = 0.f;
 };
 
 #undef UE_API
