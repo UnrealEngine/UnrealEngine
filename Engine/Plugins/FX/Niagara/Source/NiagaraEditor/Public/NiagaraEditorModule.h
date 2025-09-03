@@ -368,7 +368,12 @@ private:
 		{
 			const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 			TArray<FAssetData> AssetData;
-			AssetRegistryModule.GetRegistry().GetAssetsByClass(AssetType::StaticClass()->GetClassPathName(), AssetData);
+
+			FARFilter Filter;
+			Filter.ClassPaths.Add(AssetType::StaticClass()->GetClassPathName());
+			Filter.bRecursiveClasses = false;
+			Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// Enumerate disk-only assets during cook to ensure deterministic results
+			AssetRegistryModule.GetRegistry().GetAssets(Filter, AssetData);
 
 			FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
 			CachedAssets.Reset(AssetData.Num());
