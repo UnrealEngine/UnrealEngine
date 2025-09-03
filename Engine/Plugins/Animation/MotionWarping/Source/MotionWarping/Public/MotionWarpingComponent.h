@@ -216,7 +216,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	UE_API int32 RemoveWarpTargets(const TArray<FName>& WarpTargetNames);
 
-	UFUNCTION(BlueprintCallable, Category="Motion Warping")
+	UFUNCTION(BlueprintCallable, Category="Motion Warping|Experimental")
 	UE_API void AddSwitchOffCondition(FName WarpTargetName, UMotionWarpingSwitchOffCondition* Condition);
 	
 	UE_API void RemoveSwitchOffConditions(FName WarpTargetName);
@@ -236,7 +236,7 @@ protected:
 	UPROPERTY(Transient, Replicated)
 	TArray<FMotionWarpingTarget> WarpTargets;
 		
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, Experimental)
     TArray<FSwitchOffConditionData> SwitchOffConditions;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

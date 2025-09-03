@@ -167,7 +167,7 @@ private:
 	ERootMotionModifierState State = ERootMotionModifierState::Waiting;
 };
 
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(Experimental))
 enum class EWarpTargetLocationOffsetDirection : uint8
 {
 	/* LocationOffset.X translates the target transform along the target component's forward vector. */
@@ -214,7 +214,7 @@ struct FMotionWarpingTarget
 
 	/** Determines how LocationOffset is applied by FMotionWarpingTarget when calculating a target transform
 	Only relevant when the warp target is created from a component */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Experimental)
 	EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector;
 
 	/** Optional static location offset. Only relevant when the warp target is created from a component */
