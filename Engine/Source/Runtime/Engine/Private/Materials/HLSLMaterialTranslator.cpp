@@ -14234,6 +14234,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 				/*Roughness*/                        %s,\n\
 				/*Anisotropy*/                       %s,\n\
 				/*SSSProfileId*/                     ExtractSubsurfaceProfileInt(%s),\n\
+				/*bSupportDefaultSSSProfile*/		 false,\n\
 				/*SSSMFP*/                           %s,\n\
 				/*SSSMFPScale*/                      %s,\n\
 				/*SSSPhaseAniso*/                    %s,\n\
@@ -14304,6 +14305,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 			/*Roughness*/                        %s,\n\
 			/*Anisotropy*/                       %s,\n\
 			/*SSSProfileId*/                     ExtractSubsurfaceProfileInt(%s),\n\
+			/*bSupportDefaultSSSProfile*/		 false,\n\
 			/*SSSMFP*/                           %s,\n\
 			/*SSSMFPScale*/                      %s,\n\
 			/*SSSPhaseAniso*/                    %s,\n\
