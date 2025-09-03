@@ -23,7 +23,7 @@ namespace PCGLog::InputOutput
 	{
 		const UEnum* PCGDataTypeEnum = StaticEnum<EPCGDataType>();
 		const FText TypeText = PCGDataTypeEnum ? PCGDataTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(DataType)) : LOCTEXT("UnknownDataType", "Unknown");
-		LogWarningOnGraph(FText::Format(Format::TypedInputNotFound, FText::FromName(PinLabel), TypeText), InContext);
+		LogWarningOnGraph(FText::Format(Format::TypedInputNotFound, TypeText, FText::FromName(PinLabel)), InContext);
 	}
 
 	void LogFirstInputOnlyWarning(const FName PinLabel, const FPCGContext* InContext)
