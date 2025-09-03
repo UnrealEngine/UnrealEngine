@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Factory/AnimGraphFactory.h"
 
@@ -6,10 +6,13 @@
 #include "Containers/StripedMap.h"
 #include "Factory/AnimNextAnimGraphBuilder.h"
 #include "Graph/AnimNextAnimationGraph.h"
+#include "Misc/CoreDelegates.h"
 #include "TraitCore/TraitWriter.h"
 
 namespace UE::UAF::Private
 {
+
+static FDelegateHandle GAnimGraphFactoryPreExitHandle;
 
 // References to all generated factory graphs, keyed by method
 static TStripedMap<32, uint64, TWeakObjectPtr<const UAnimNextAnimationGraph>> GAnimationGraphMap;
@@ -141,5 +144,22 @@ TConstArrayView<UClass*> FAnimGraphFactory::GetRegisteredClasses()
 	return Private::GAllFactoryClasses;
 }
 
+void FAnimGraphFactory::Init()
+{
+	Private::GAnimGraphFactoryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FAnimGraphFactory::OnPreExit);
+}
+
+void FAnimGraphFactory::Destroy()
+{
+	FCoreDelegates::OnEnginePreExit.Remove(Private::GAnimGraphFactoryPreExitHandle);
+	Private::GAnimGraphFactoryPreExitHandle.Reset();
+}
+
+void FAnimGraphFactory::OnPreExit()
+{
+	Private::GAnimationGraphMap.Empty();
+	Private::GDefaultParamsForObject.Empty();
+	Private::GAllFactoryClasses.Empty();
+}
 
 }
