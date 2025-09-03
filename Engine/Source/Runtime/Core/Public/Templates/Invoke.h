@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM.h"
 #include "Traits/MemberFunctionPtrOuter.h"
 #include <type_traits>
 
@@ -40,14 +41,14 @@ namespace UE::Core::Private
  * See: http://en.cppreference.com/w/cpp/utility/functional/invoke
  */
 template <typename FuncType, typename... ArgTypes>
-UE_FORCEINLINE_HINT constexpr auto Invoke(FuncType&& Func, ArgTypes&&... Args)
+AUTORTFM_INFER UE_FORCEINLINE_HINT constexpr auto Invoke(FuncType&& Func, ArgTypes&&... Args)
 	-> decltype(((FuncType&&)Func)((ArgTypes&&)Args...))
 {
 	return ((FuncType&&)Func)((ArgTypes&&)Args...);
 }
 
 template <typename ReturnType, typename ObjType, typename TargetType>
-constexpr auto Invoke(ReturnType ObjType::*pdm, TargetType&& Target)
+AUTORTFM_INFER constexpr auto Invoke(ReturnType ObjType::*pdm, TargetType&& Target)
 	-> decltype(UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*pdm)
 {
 	return UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*pdm;
@@ -59,7 +60,7 @@ template <
 	typename... ArgTypes,
 	typename    ObjType = TMemberFunctionPtrOuter_T<PtrMemFunType>
 >
-constexpr auto Invoke(PtrMemFunType PtrMemFun, TargetType&& Target, ArgTypes&&... Args)
+AUTORTFM_INFER constexpr auto Invoke(PtrMemFunType PtrMemFun, TargetType&& Target, ArgTypes&&... Args)
 	-> decltype((UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*PtrMemFun)((ArgTypes&&)Args...))
 {
 	return (UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*PtrMemFun)((ArgTypes&&)Args...);
@@ -74,7 +75,7 @@ constexpr auto Invoke(PtrMemFunType PtrMemFun, TargetType&& Target, ArgTypes&&..
  *
  * TArray<FMyType> Array = ...;
  *
- * // Doesn't compile, because you can't take the address of an overloaded function when its type needs to be deduced. 
+ * // Doesn't compile, because you can't take the address of an overloaded function when its type needs to be deduced.
  * Algo::SortBy(Array, &LexToString);
  *
  * // Works as expected
