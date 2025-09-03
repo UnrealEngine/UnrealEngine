@@ -188,7 +188,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings VCUserFileSettings, VSSettings InVSSettings, string InConditionString, TargetRules InTargetRules, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference? NMakeOutputPath, string ProjectName, string? ForeignUProjectPath)
+		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings VCUserFileSettings, VSSettings InVSSettings, string InConditionString, TargetRules InTargetRules, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference? NMakeOutputPath, string ProjectName, string UProjectPath, string? ForeignUProjectPath)
 		{
 			if (AGDEInstalled
 				&& (InVSSettings.Platform == UnrealTargetPlatform.Android)
@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 					// so regardless of what value it has, Split(':')[1] will never throw an exception.
 					string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 					Out.AppendLine(
-						$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"$(SolutionDir){ProjectName}.uproject\" -FastIterate -FromMsBuild -client -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+						$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "")}\" -FastIterate -FromMsBuild -client -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 
 					// Ensure the following properties are up to date even if .vcxproj.user already exists and are in correct order between each other.
 					VCUserFileSettings.PatchProperty("AndroidDebugTarget", true);
