@@ -386,12 +386,15 @@ private:
 	TOptional<UE::Geometry::FGeometrySelection> GeometrySelection;
 	TSet<int32> SelectionTids;
 	TSet<int32> SelectionVids;
-	UE_API bool ShouldFilterTriangles() const;
+	bool IsFilteringTrianglesBySelection() const;
+	bool IsFilteringTrianglesByFrontFacing() const;
 	
 	void ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData, const FBrushActionData& BrushData);
 
 	void UpdateMaterialMode(EMeshAttributePaintMaterialMode MaterialMode);
 	void UpdateFlatShadingSetting(bool bNewValue);
+
+	bool IsTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh) const;
 };
 
 
