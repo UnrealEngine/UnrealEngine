@@ -126,8 +126,7 @@ static FKeyHandle SequencerOpenSpaceSwitchDialog(UControlRig* ControlRig, TArray
 	});
 	// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
 
-	FReply Reply = PickerWidget->OpenDialog(true);
-	if (Reply.IsEventHandled())
+	if (const TSharedPtr<SWindow> Window = PickerWidget->OpenDialog(true))
 	{
 		return Handle;
 	}

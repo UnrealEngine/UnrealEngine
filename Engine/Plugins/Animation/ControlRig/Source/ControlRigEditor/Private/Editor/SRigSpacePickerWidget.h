@@ -68,7 +68,7 @@ public:
 
 	UE_API void SetControls(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls);
 
-	UE_API FReply OpenDialog(bool bModal = true);
+	UE_API TSharedPtr<SWindow> OpenDialog(bool bModal = true);
 	UE_API void CloseDialog();
 	
 	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;

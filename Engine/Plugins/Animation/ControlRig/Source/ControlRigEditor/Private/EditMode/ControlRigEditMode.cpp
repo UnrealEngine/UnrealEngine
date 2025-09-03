@@ -86,6 +86,7 @@
 #include "Slate/SceneViewport.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Misc/RigEditModeUtils.h"
+#include "Picker/FloatingSpacePickerManager.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/MotionTrailOptions.h"
 
@@ -3396,169 +3397,16 @@ void FControlRigEditMode::SetAnimLayerPassthroughKey()
 void FControlRigEditMode::OpenSpacePickerWidget()
 {
 	using namespace UE::ControlRigEditor;
-	const FInitialSpacePickerSelection InitialSelection = DetermineInitialSpacePickerSelection(*this);
-	if (!InitialSelection.IsValid())
+
+	// Lazily create it. If you need access to it outside OpenSpacePickerWidget, consider refactoring creation to be when this mode is created.
+	if (!FloatingSpacePickerManager)
 	{
-		return;
+		FloatingSpacePickerManager = MakePimpl<FFloatingSpacePickerManager>(*this);
 	}
-	const TArray<FRigElementKey>& SelectedControls = InitialSelection.SelectedControls;
-	UControlRig* RuntimeRig = InitialSelection.RuntimeRig;
 	
-	TSharedRef<SRigSpacePickerWidget> PickerWidget =
-	SNew(SRigSpacePickerWidget)
-	.Hierarchy(InitialSelection.Hierarchy)
-	.Controls(InitialSelection.SelectedControls)
-	.Title(LOCTEXT("PickSpace", "Pick Space"))
-	.AllowDelete(AreEditingControlRigDirectly())
-	.AllowReorder(AreEditingControlRigDirectly())
-	.AllowAdd(AreEditingControlRigDirectly())
-	.GetControlCustomization_Lambda([this, RuntimeRig](URigHierarchy*, const FRigElementKey& InControlKey)
-	{
-		return RuntimeRig->GetControlCustomization(InControlKey);
-	})
-	.OnActiveSpaceChanged_Lambda([this, SelectedControls, RuntimeRig](URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const FRigElementKey& InSpaceKey)
-	{
-		check(SelectedControls.Contains(InControlKey));
-		if (!AreEditingControlRigDirectly())
-		{
-			if (WeakSequencer.IsValid())
-			{
-				if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InControlKey))
-				{
-					ISequencer* Sequencer = WeakSequencer.Pin().Get();
-					if (Sequencer)
-					{
-						constexpr bool bDoNotCreate = false;
-						FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(RuntimeRig, InControlKey.Name, Sequencer, bDoNotCreate);
-						if (!SpaceChannelAndSection.SpaceChannel)
-						{
-							// no need to create a space channel if InSpaceKey is the current parent 
-							if (InHierarchy->GetActiveParent(InControlKey) == InSpaceKey)
-							{
-								return;
-							}
-						}
-						
-						FScopedTransaction Transaction(LOCTEXT("KeyControlRigSpace", "Key Control Rig Space"));
-						SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(RuntimeRig, InControlKey.Name, Sequencer, true /*bCreateIfNeeded*/);
-						if (SpaceChannelAndSection.SpaceChannel)
-						{
-							const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-							const FFrameTime FrameTime = Sequencer->GetLocalTime().ConvertTo(TickResolution);
-							FFrameNumber CurrentTime = FrameTime.GetFrame();
-							FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(RuntimeRig, Sequencer, SpaceChannelAndSection.SpaceChannel, SpaceChannelAndSection.SectionToKey, CurrentTime, InHierarchy, InControlKey, InSpaceKey);
-						}
-					}
-				}
-			}
-		}
-		else
-		{
-			if (RuntimeRig->IsAdditive())
-			{
-				const FTransform Transform = RuntimeRig->GetControlGlobalTransform(InControlKey.Name);
-				RuntimeRig->SwitchToParent(InControlKey, InSpaceKey, false, true);
-				{
-					const TGuardValue<float> AbsoluteTimeGuard(RuntimeRig->AbsoluteTime, RuntimeRig->AbsoluteTime);
-				    RuntimeRig->Evaluate_AnyThread();
-				}
-				FRigControlValue ControlValue = RuntimeRig->GetControlValueFromGlobalTransform(InControlKey.Name, Transform, ERigTransformType::CurrentGlobal);
-				RuntimeRig->SetControlValue(InControlKey.Name, ControlValue);
-				{
-					const TGuardValue<float> AbsoluteTimeGuard(RuntimeRig->AbsoluteTime, RuntimeRig->AbsoluteTime);
-					RuntimeRig->Evaluate_AnyThread();
-				}
-			}
-			else
-			{
-				constexpr bool bInitial = false, bAffectChildren = true;
-				const FTransform Transform = InHierarchy->GetGlobalTransform(InControlKey);
-				FRigDependenciesProviderForControlRig DependenciesProvider(RuntimeRig);
-				FString OutFailureReason;
-				if (InHierarchy->SwitchToParent(InControlKey, InSpaceKey, bInitial, bAffectChildren, DependenciesProvider, &OutFailureReason))
-				{
-					InHierarchy->SetGlobalTransform(InControlKey, Transform);
-				}
-				else
-				{
-					if(URigHierarchyController* Controller = InHierarchy->GetController())
-					{
-						static constexpr TCHAR MessageFormat[] = TEXT("Could not switch %s to parent %s: %s");
-						Controller->ReportAndNotifyErrorf(MessageFormat,
-							*InControlKey.Name.ToString(),
-							*InSpaceKey.Name.ToString(),
-							*OutFailureReason);
-					}
-				}
-			}
-		}
-		
-	})
-	.OnSpaceListChanged_Lambda([this, SelectedControls, RuntimeRig](URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const TArray<FRigElementKeyWithLabel>& InSpaceList)
-	{
-		check(SelectedControls.Contains(InControlKey));
-
-		// check if we are in the control rig editor or in the level
-		if(AreEditingControlRigDirectly())
-		{
-			if (FControlRigAssetInterfacePtr Blueprint = RuntimeRig->GetClass()->ClassGeneratedBy)
-			{
-				if(URigHierarchy* Hierarchy = Blueprint->GetHierarchy())
-				{
-					// update the settings in the control element
-					if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InControlKey))
-					{
-						Blueprint->Modify();
-						FScopedTransaction Transaction(LOCTEXT("ControlChangeAvailableSpaces", "Edit Available Spaces"));
-
-						ControlElement->Settings.Customization.AvailableSpaces = InSpaceList;
-						Hierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
-					}
-
-					// also update the debugged instance
-					if(Hierarchy != InHierarchy)
-					{
-						if(FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InControlKey))
-						{
-							ControlElement->Settings.Customization.AvailableSpaces = InSpaceList;
-							InHierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
-						}
-					}
-				}
-			}
-		}
-		else
-		{
-			// update the settings in the control element
-			if(FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InControlKey))
-			{
-				FScopedTransaction Transaction(LOCTEXT("ControlChangeAvailableSpaces", "Edit Available Spaces"));
-
-				InHierarchy->Modify();
-
-				FRigControlElementCustomization ControlCustomization = *RuntimeRig->GetControlCustomization(InControlKey);	
-				ControlCustomization.AvailableSpaces = InSpaceList;
-				ControlCustomization.RemovedSpaces.Reset();
-
-				// remember  the elements which are in the asset's available list but removed by the user
-				for(const FRigElementKeyWithLabel& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
-				{
-					if(ControlCustomization.AvailableSpaces.FindByKey(AvailableSpace.Key) == nullptr)
-					{
-						ControlCustomization.RemovedSpaces.Add(AvailableSpace.Key);
-					}
-				}
-
-				RuntimeRig->SetControlCustomization(InControlKey, ControlCustomization);
-				InHierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
-			}
-		}
-
-	});
-	// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
-
-	PickerWidget->OpenDialog(false);
+	FloatingSpacePickerManager->SummonSpacePickerAtCursor();
 }
+
 static void ToggleTool(const FString& InToolName)
 {
 	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
