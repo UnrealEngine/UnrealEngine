@@ -130,7 +130,7 @@ namespace UE::Jni::Asis
 	{
 		static constexpr FAnsiStringView ClassName = "com/epicgames/asis/AsisGameActivity";
 	
-		static jstring JNICALL nativeGetObbComment(JNIEnv* env, jobject clazz);
+		static jstring JNICALL nativeGetObbComment(JNIEnv* env, jclass clazz);
 		static void JNICALL nativeMain(JNIEnv* env, jclass clazz, jstring projectModule);
 		static void JNICALL nativeSetCommandline(JNIEnv* env, jclass clazz, jstring commandline);
 		static void JNICALL nativeAppCommand(JNIEnv* env, jclass clazz, jint cmd);
