@@ -12404,7 +12404,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 				return;
 			}
 
-			UpdateLandscapeSplines();
+			UpdateAllLandscapeSplines();
 			bSplineLayerUpdateRequested = false;
 		}
 	}
@@ -13996,9 +13996,15 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 	return Hash;
 }
 
+// Deprecated
 void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpdateOnlySelected, bool bInForceUpdateAllCompoments)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_UpdateLandscapeSplines);
+	UpdateAllLandscapeSplines(InTargetLayer, bInForceUpdateAllCompoments);
+}
+
+void ALandscape::UpdateAllLandscapeSplines(const FGuid& InTargetLayer, bool bInForceUpdateAllCompoments)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_UpdateAllLandscapeSplines);
 	check(!IsTemplate());
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 	const ULandscapeEditLayerBase* SplinesEditLayer = FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
@@ -14009,7 +14015,7 @@ void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpda
 		FScopedSetLandscapeEditingLayer Scope(this, TargetLayerGuid, [this] { this->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
 		// Temporarily disable material instance updates since it will be done once at the end (requested by RequestLayersContentUpdateForceAll)
 		GDisableUpdateLandscapeMaterialInstances = true;
-		TSet<TObjectPtr<ULandscapeComponent>>* ModifiedComponent = nullptr;
+		TSet<TObjectPtr<ULandscapeComponent>>* ModifiedComponents = nullptr;
 		if (SplinesEditLayer != nullptr)
 		{
 			// Check that we can modify data
@@ -14041,12 +14047,10 @@ void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpda
 			const bool bMarkPackageDirty = false;
 			ClearEditLayer(SplinesEditLayer->GetGuid(), (!bInForceUpdateAllCompoments && LandscapeSplinesAffectedComponents.Num()) ? &LandscapeSplinesAffectedComponents : nullptr, ELandscapeToolTargetTypeFlags::All, bMarkPackageDirty);
 			LandscapeSplinesAffectedComponents.Empty();
-			ModifiedComponent = &LandscapeSplinesAffectedComponents;
-			// For now, in Landscape Layer System Mode with a reserved layer for splines, we always update all the splines since we clear the whole layer first
-			bInUpdateOnlySelected = false;
+			ModifiedComponents = &LandscapeSplinesAffectedComponents;
 
 			// Apply splines without clearing up weightmap allocations
-			LandscapeInfo->ApplySplines(bInUpdateOnlySelected, ModifiedComponent, bMarkPackageDirty);
+			LandscapeInfo->ApplySplines(ModifiedComponents, bMarkPackageDirty);
 
 			for (const TPair<ULandscapeComponent*, uint32>& Pair : PreviousHashes)
 			{
@@ -14067,7 +14071,7 @@ void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpda
 		}
 		else
 		{
-			LandscapeInfo->ApplySplines(bInUpdateOnlySelected, ModifiedComponent);
+			LandscapeInfo->ApplySplines(ModifiedComponents);
 		}
 		GDisableUpdateLandscapeMaterialInstances = false;
 	}

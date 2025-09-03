@@ -444,7 +444,7 @@ TArray<ULandscapeEditLayerSplines::FEditLayerAction> ULandscapeEditLayerSplines:
 		LOCTEXT("LandscapeEditLayerSplines_UpdateSplines", "Update Splines"),
 		FEditLayerAction::FExecuteDelegate::CreateWeakLambda(this, [](const FEditLayerAction::FExecuteParams& InParams)
 		{
-			InParams.GetLandscape()->UpdateLandscapeSplines(FGuid(), /*bUpdateOnlySelection = */false, /*bForceUpdate =*/true);
+			InParams.GetLandscape()->UpdateAllLandscapeSplines(FGuid(), /*bForceUpdate =*/true);
 			return FEditLayerAction::FExecuteResult(/*bInSuccess = */true);
 		}),
 		FEditLayerAction::FCanExecuteDelegate::CreateWeakLambda(this, [](const FEditLayerAction::FExecuteParams& InParams, FText& OutReason)
