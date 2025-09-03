@@ -33,7 +33,7 @@ TSoftClassPtr<ASlateIMInGameWidgetBase> FSlateIMInGameWidgetModularFeature::Find
 			continue;
 		}
 
-		return DebugWidgetModularFeature->WidgetClass.Get();
+		return DebugWidgetModularFeature->WidgetClass;
 	}
 
 	return {};
