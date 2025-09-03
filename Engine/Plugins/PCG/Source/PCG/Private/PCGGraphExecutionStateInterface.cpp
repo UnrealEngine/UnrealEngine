@@ -25,6 +25,14 @@ IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
 	return Subsystem;
 }
 
+FPCGGridDescriptor IPCGGraphExecutionState::GetGridDescriptor(uint32 InGridSize) const
+{
+	return FPCGGridDescriptor()
+		.SetGridSize(InGridSize)
+		.SetIs2DGrid(Use2DGrid())
+		.SetIsRuntime(IsManagedByRuntimeGenSystem());
+}
+
 #if WITH_EDITOR
 
 FPCGDynamicTrackingPriority IPCGGraphExecutionState::GetDynamicTrackingPriority() const

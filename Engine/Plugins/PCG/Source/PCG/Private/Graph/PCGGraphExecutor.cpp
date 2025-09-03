@@ -3138,15 +3138,17 @@ namespace PCGGraphExecutor
 		check(InContext);
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGGraphExecutor::ExecuteGridLinkage);
 
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-		if (!SourceComponent)
+		const IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
+		if (!ExecutionSource)
 		{
 			// Source no longer exists, nothing to be done.
 			return true;
 		}
 
+		const IPCGGraphExecutionState& ExecutionState = InContext->ExecutionSource->GetExecutionState();
+
 		// Non-hierarchical generation - no linkage required - data should just pass through.
-		if (!InContext->ExecutionSource->GetExecutionState().GetGraph()->IsHierarchicalGenerationEnabled()
+		if (!ExecutionState.GetGraph()->IsHierarchicalGenerationEnabled()
 			|| !ensure(PCGHiGenGrid::IsValidGrid(InFromGrid) || InFromGrid == EPCGHiGenGrid::Unbounded))
 		{
 			InContext->OutputData = InContext->InputData;
@@ -3199,58 +3201,49 @@ namespace PCGGraphExecutor
 
 			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteStore(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey, Data.TaggedData.Num());
 			
-			SourceComponent->StoreOutputDataForPin(InResourceKey, Data);
+			ExecutionState.StoreOutputDataForPin(InResourceKey, Data);
 		}
 		else if (InToGrid == InGenerationGrid && FromGridSize != ToGridSize)
 		{
 			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieve(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey);
 
-			UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetWorld());
-			if (!ensure(Subsystem))
-			{
-				return false;
-			}
+			IPCGGraphExecutionSource* ExecSourceWithData = nullptr;
+			bool bExecSourceWithDataIsOriginal = false;
 
-			UPCGComponent* ComponentWithData = nullptr;
-			bool bComponentWithDataIsOriginalComponent = false;
 			if (FromGridSize == PCGHiGenGrid::UnboundedGridSize())
 			{
-				ComponentWithData = SourceComponent->GetOriginalComponent();
-				bComponentWithDataIsOriginalComponent = true;
+				ExecSourceWithData = ExecutionState.GetOriginalSource();
+				bExecSourceWithDataIsOriginal = true;
 			}
 			else
 			{
-				const AActor* ComponentActor = SourceComponent->GetOwner();
-				if (ComponentActor)
+				const IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource();
+				if (!ensure(OriginalSource))
 				{
-					const UPCGComponent* OriginalComponent = SourceComponent->GetOriginalComponent();
-					if (!ensure(OriginalComponent))
-					{
-						return false;
-					}
-
-					const FPCGGridDescriptor GridDescriptor = OriginalComponent->GetGridDescriptor(FromGridSize);
-
-					// Get grid coords using the parent grid (FromGridSize).
-					const FIntVector CellCoords = UPCGActorHelpers::GetCellCoord(ComponentActor->GetActorLocation(), GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
-
-					ComponentWithData = Subsystem->GetLocalComponent(GridDescriptor, CellCoords, OriginalComponent);
+					return false;
 				}
+
+				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(FromGridSize);
+
+				// Get grid coords using the parent grid (FromGridSize).
+				const FIntVector CellCoords = UPCGActorHelpers::GetCellCoord(ExecutionState.GetTransform().GetLocation(), GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
+
+				ExecSourceWithData = ExecutionState.GetLocalSource(GridDescriptor, CellCoords);
 			}
 
-			if (!ComponentWithData)
+			if (!ExecSourceWithData)
 			{
-				// Nothing we can do currently if PCG component not present. One idea is to schedule an artifact-less execution but that
+				// Nothing we can do currently if execution source is not present. One idea is to schedule an artifact-less execution but that
 				// comes with complications - artifacts/side effects are an integral part of execution. Most likely we'll do a cleanup
-				// pass of any unwanted artifacts/local-components later.
+				// pass of any unwanted artifacts/local-execution sources later.
 				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveNoLocalSource(InContext, InResourceKey);
 				return true;
 			}
 
-			// Once we've found our component, try to retrieve the data.
-			if (const FPCGDataCollection* Data = ComponentWithData->RetrieveOutputDataForPin(InResourceKey))
+			// Once we've found our execution source, try to retrieve the data.
+			if (const FPCGDataCollection* Data = ExecSourceWithData->GetExecutionState().RetrieveOutputDataForPin(InResourceKey))
 			{
-				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveSuccess(InContext, ComponentWithData, InResourceKey, Data->TaggedData.Num());
+				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveSuccess(InContext, ExecSourceWithData, InResourceKey, Data->TaggedData.Num());
 				InContext->OutputData = *Data;
 
 				// Grid Linkages have a single virtual output pin which forwards the same label as the upstream output pin. Apply the label now.
@@ -3265,39 +3258,36 @@ namespace PCGGraphExecutor
 			}
 
 			// At this point we could not get to the data, so we'll try executing the graph if we did not do that already.
-			// If we need data from a local component but the local component is still generating, then we'll wait for it. On the other hand
-			// if we need data from the original component we assume the generation has already happened because it is always scheduled before
-			// the local components.
-			const bool bWaitForGeneration = bComponentWithDataIsOriginalComponent ? false : ComponentWithData->IsGenerating();
+			// If we need data from a local execution source but the local execution source is still generating, then we'll wait for it. On the other hand
+			// if we need data from the original execution source we assume the generation has already happened because it is always scheduled before
+			// the local execution source.
+			const bool bWaitForGeneration = bExecSourceWithDataIsOriginal ? false : ExecSourceWithData->GetExecutionState().IsGenerating();
 			if (bWaitForGeneration)
 			{
-				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveWaitOnScheduledGraph(InContext, ComponentWithData, InResourceKey);
+				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveWaitOnScheduledGraph(InContext, ExecSourceWithData, InResourceKey);
 
-				// The component was already generating, but we were not paused. Not really clear what's happening here,
+				// The execution source was already generating, but we were not paused. Not really clear what's happening here,
 				// but in any case go to paused and unpause when it's done.
 				InContext->bIsPaused = true;
 
 				// Wake up this task after graph has generated.
-				FPCGTaskId GenerationTask = ComponentWithData->GetGenerationTaskId();
+				FPCGTaskId GenerationTask = ExecSourceWithData->GetExecutionState().GetGenerationTaskId();
 				if (ensure(GenerationTask != InvalidPCGTaskId))
 				{
-					InContext->DynamicDependencies.Add(ComponentWithData->GetGenerationTaskId());
+					InContext->DynamicDependencies.Add(GenerationTask);
 				}
 
 				return false;
 			}
 
 			// Graph is not currently generating. If we have not already tried generating, try it once now.
-			// But don't do this for the original component as this will always be scheduled before the local components.
-			if (!InContext->bScheduledGraph && !bComponentWithDataIsOriginalComponent)
+			// But don't do this for the original execution source as this will always be scheduled before the local execution source.
+			if (!InContext->bScheduledGraph && !bExecSourceWithDataIsOriginal)
 			{
-				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveScheduleGraph(InContext, ComponentWithData, InResourceKey);
-
-				EPCGComponentGenerationTrigger GenTrigger = PCGHelpers::IsRuntimeGeneration(InContext->ExecutionSource.Get()) ?
-					EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
+				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveScheduleGraph(InContext, ExecSourceWithData, InResourceKey);
 
 				// Wake up this task after graph has generated.
-				const FPCGTaskId GraphTaskId = ComponentWithData->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true);
+				const FPCGTaskId GraphTaskId = ExecSourceWithData->GetExecutionState().GenerateLocalGetTaskId();
 
 				// Update state and go to paused.
 				InContext->DynamicDependencies.Add(GraphTaskId);
@@ -3308,7 +3298,7 @@ namespace PCGGraphExecutor
 			else
 			{
 				// We tried generating but no luck, at this point give up.
-				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveNoData(InContext, ComponentWithData, InResourceKey);
+				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveNoData(InContext, ExecSourceWithData, InResourceKey);
 				return true;
 			}
 		}

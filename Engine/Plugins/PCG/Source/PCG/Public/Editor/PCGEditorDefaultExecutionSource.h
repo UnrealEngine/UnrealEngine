@@ -29,6 +29,7 @@ public:
 	PCG_API virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
 	PCG_API virtual void Cancel() override;
 	PCG_API virtual bool IsGenerating() const override;
+	PCG_API virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 
 #if WITH_EDITOR
 	PCG_API virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
