@@ -69,11 +69,15 @@ void UInstancedActorsVisualizationSwitcherProcessor::SwitchEntityMeshDesc(FMassI
 				&& ensureMsgf(ISMInfosView.IsValidIndex(RepresentationFragment.StaticMeshDescHandle.ToIndex()), TEXT("Switching visualization while StaticMeshDescHandle is not a valid ISMInfo index, %d out of %d")
 					, RepresentationFragment.StaticMeshDescHandle.ToIndex(), ISMInfosView.Num()))
 			{
-				FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[RepresentationFragment.StaticMeshDescHandle.ToIndex()];
+				const int32 ISMInfoIndex = RepresentationFragment.StaticMeshDescHandle.ToIndex();
+				if (ensureMsgf(ISMInfosView.IsValidIndex(ISMInfoIndex), TEXT("Invalid handle index %u for ISMInfosView"), ISMInfoIndex))
+				{
+					FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[ISMInfoIndex];
 
-				// Note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
-				// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
-				ISMInfo.RemoveInstance(EntityHandle, RepresentationFragment.PrevLODSignificance);
+					// Note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
+					// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
+					ISMInfo.RemoveInstance(EntityHandle, RepresentationFragment.PrevLODSignificance);
+				}
 			}
 
 			// Set PrevRepresentation to None to match the new removed instance state and let 

@@ -139,9 +139,15 @@ void UMassAgentComponent::RegisterWithAgentSubsystem()
 
 void UMassAgentComponent::UnregisterWithAgentSubsystem()
 {
+	UWorld* World = GetWorld();
+	if (World && World->bIsTearingDown)
+	{
+		// no need to Unregister during world teardown
+		return;
+	}
 	if (State != EAgentComponentState::None)
 	{
-		if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld()))
+		if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(World))
 		{
 			UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
 			AgentSubsystem->ShutdownAgentComponent(*this);
@@ -364,6 +370,11 @@ void UMassAgentComponent::SwitchToState(EAgentComponentState NewState)
 void UMassAgentComponent::DebugCheckStateConsistency()
 {
 #if DO_CHECK
+	if (GetWorld() && GetWorld()->bIsTearingDown)
+	{
+		// Inconsistency is expected during teardown
+		return;
+	}
 	switch (State)
 	{
 		case EAgentComponentState::None:

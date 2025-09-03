@@ -159,6 +159,8 @@ protected:
 	MASSREPRESENTATION_API virtual void Deinitialize() override;
 	// USubsystem END
 
+	MASSREPRESENTATION_API bool SpawnVisualizer(TNotNull<UWorld*> World);
+
 	/** Needed for batching the update of static mesh transform */
 	MASSREPRESENTATION_API void OnProcessingPhaseStarted(const float DeltaSeconds, const EMassProcessingPhase Phase) const;
 
@@ -218,4 +220,11 @@ protected:
 
 	/** Keeping track of all the mass agent this subsystem is responsible for spawning actors */
 	TMap<FMassEntityHandle, int32> HandledMassAgents;
+
+private:
+	UFUNCTION()
+	MASSREPRESENTATION_API void HandleVisualizerEndPlay(AActor* Actor, const EEndPlayReason::Type EndPlayReason);
+
+	/** Used for default return value from GetMutableInstancedStaticMeshInfos */
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancedStaticMeshInfosDetector);
 };
