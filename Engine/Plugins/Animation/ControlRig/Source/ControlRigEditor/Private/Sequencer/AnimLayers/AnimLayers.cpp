@@ -1591,17 +1591,17 @@ bool UAnimLayers::HasAnimLayers(ISequencer* InSequencer)
 	return false;
 }
 
-UAnimLayers* UAnimLayers::GetAnimLayers(ISequencer* SequencerPtr)
+UAnimLayers* UAnimLayers::GetAnimLayers(ISequencer* SequencerPtr, bool bAddIfDoesNotExist)
 {
 	if (!SequencerPtr)
 	{
 		return nullptr;
 	}
 	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
-	return UAnimLayers::GetAnimLayers(LevelSequence);
+	return UAnimLayers::GetAnimLayers(LevelSequence,bAddIfDoesNotExist);
 }
 
-UAnimLayers* UAnimLayers::GetAnimLayers(ULevelSequence* LevelSequence)
+UAnimLayers* UAnimLayers::GetAnimLayers(ULevelSequence* LevelSequence, bool bAddIfDoesNotExist)
 {
 	if(!LevelSequence)
 	{
@@ -3919,5 +3919,6 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 	return true;
 }
 #undef LOCTEXT_NAMESPACE
+
 
 
