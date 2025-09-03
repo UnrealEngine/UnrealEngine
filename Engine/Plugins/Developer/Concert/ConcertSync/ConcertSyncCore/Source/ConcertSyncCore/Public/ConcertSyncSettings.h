@@ -65,7 +65,7 @@ public:
 	UConcertSyncConfig()
 		: bInteractiveHotReload(false)
 		, bShowPresenceInPIE(true)
-		, bIncludeAnnotationObjectChanges(false)
+		, bIncludeAnnotationObjectChanges(true)
 		, SnapshotTransactionsPerSecond(30.0f)
 	{}
 
