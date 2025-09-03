@@ -72,6 +72,7 @@ class SAppleWebBrowserWidget : public SViewport
 		WebBrowserWindowPtr = Args._WebBrowserWindow;
 		Is3DBrowser = false;
 		bAcquiredInitialFocus = false;
+		bFocused = false;
 
 		bool bEnableFloatingCloseButton = false;
 		GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);

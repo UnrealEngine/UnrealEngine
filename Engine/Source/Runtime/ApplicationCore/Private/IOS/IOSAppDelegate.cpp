@@ -1832,13 +1832,10 @@ extern double GCStartTime;
 	 Save data if appropriate.
 	 See also applicationDidEnterBackground:.
 	 */
-	AsyncTask(ENamedThreads::Type::GameThread, []
-    {
-		if (!UE::IsGCLocked())
-		{
-			FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
-		}
-	});
+	if (!UE::IsGCLocked())
+	{
+		FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
+	}
     
     // note that we are shutting down
     // TODO: fix the reason why we are hanging when asked to shutdown
