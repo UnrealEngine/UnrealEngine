@@ -52,6 +52,7 @@ static void SetCrashContextOnGameThread(const FString KeyIn, const FString Value
 	}
 }
 
+#if USE_ANDROID_JNI
 void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetStringKey(JNIEnv* jenv, jobject thiz, jstring JavaKey, jstring JavaValue)
 {
 	FString Key, Value;
@@ -89,6 +90,7 @@ void JNICALL UE::Jni::FGameActivity::nativeCrashContextSetDoubleKey(JNIEnv* jenv
 	SetCrashContextOnGameThread(Key, *TTypeToString<double>::ToString(JavaValue));
 }
 
+#endif
 /** Implement platform specific static cleanup function */
 void FGenericCrashContext::CleanupPlatformSpecificFiles()
 {

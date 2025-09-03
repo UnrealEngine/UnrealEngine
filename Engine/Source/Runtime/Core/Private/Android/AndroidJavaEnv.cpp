@@ -325,6 +325,7 @@ namespace UE::Jni
 	
 	void FEnv::Initialize() const
 	{
+#if USE_ANDROID_JNI
 		using namespace Java::Lang;
 
 		Class<FString> = NewGlobalRef(*FScopedJavaObject<TClass<FString>*>{Value->FindClass(ClassName<FString>.GetData())});
@@ -335,5 +336,6 @@ namespace UE::Jni
 		Initialize<FGameActivity, false>(Class<FGameActivity>);
 
 		ClassLoader = NewGlobalRef(*Get<FClassLoader* ()>(*FScopedJavaObject<TClass<FClass>*>{Value->FindClass(ClassName<FClass>.GetData())}, "getClassLoader")(Class<FGameActivity>));
-	}
+#endif
+		}
 }
