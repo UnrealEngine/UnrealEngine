@@ -78,7 +78,7 @@ public:
 	// ISkeletonProvider implementation
 	UE_API virtual FReferenceSkeleton GetSkeleton() const override;
 	
-	// ISkeletonComitter implementation
+	// ISkeletonCommitter implementation
 	UE_API virtual void SetupSkeletonModifier(USkeletonModifier* InModifier) override;
 	UE_API virtual void CommitSkeletonModifier(USkeletonModifier* InModifier) override;
 	
