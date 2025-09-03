@@ -182,6 +182,7 @@ private:
 	friend class FVirtualTextureProducerCollection;
 	friend class FTexturePageMap;
 	friend class FTexturePagePool;
+	friend class FRendererModule;
 
 	FVirtualTextureSystem();
 	~FVirtualTextureSystem();

@@ -67,6 +67,7 @@
 
 #include "/Engine/Public/BindlessResources.ush"
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Public/IndirectVirtualTexture.ush"
 #include "/Engine/Public/OverloadMacros.ush"
 
 
