@@ -10,8 +10,8 @@
 
 struct FMovieSceneMuteSoloData
 {
-	bool bMuted;
-	bool bSoloed;
+	bool bMuted = false;
+	bool bSoloed = false;
 };
 
 UCLASS(MinimalAPI, Transient)
