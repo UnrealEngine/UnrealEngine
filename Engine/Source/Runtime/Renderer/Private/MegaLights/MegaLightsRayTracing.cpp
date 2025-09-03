@@ -1228,9 +1228,9 @@ void MegaLights::RayTraceLightSamples(
 	const FMegaLightsParameters& MegaLightsParameters,
 	const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 	const FMegaLightsVolumeParameters& MegaLightsTranslucencyVolumeParameters,
-	EMegaLightsInput InputType)
+	EMegaLightsInput InputType,
+	bool bDebug)
 {
-	const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
 	const bool bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
 	const bool bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
 	const bool bTraceStats = CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();

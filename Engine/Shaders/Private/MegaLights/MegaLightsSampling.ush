@@ -51,7 +51,7 @@ struct FLightSampler
 	float WeightSum;
 };
 
-FLightSampler InitLightSampler(float RandomScalar)
+FLightSampler InitLightSamplerStratified(float RandomScalar)
 {
 	FLightSampler LightSampler;
 	LightSampler.WeightSum = 0.0f;
@@ -63,6 +63,23 @@ FLightSampler InitLightSampler(float RandomScalar)
 	}
 
 	return LightSampler;
+}
+
+void InitLightSamplerFromSequence(inout FLightSampler LightSampler, inout FLightSampler HiddenLightSampler, uint2 ScreenCoord, uint StateFrameIndex)
+{
+	LightSampler.WeightSum = 0.0f;
+	HiddenLightSampler.WeightSum = 0.0f;
+
+	for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_1D; ++LightSampleIndex)
+	{
+		FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, StateFrameIndex), LightSampleIndex, NUM_SAMPLES_1D);
+
+		LightSampler.PackedSamples[LightSampleIndex] = PackCandidateLightSample(InitCandidateLightSample());
+		HiddenLightSampler.PackedSamples[LightSampleIndex] = PackCandidateLightSample(InitCandidateLightSample());
+
+		LightSampler.LightIndexRandom[LightSampleIndex] = RandSequence.Get1D();
+		HiddenLightSampler.LightIndexRandom[LightSampleIndex] = RandSequence.Get1D();
+	}
 }
 
 float DirectionalLightSampleRatio;
