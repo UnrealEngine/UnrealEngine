@@ -13,7 +13,7 @@ struct FMassEntityHandle;
 struct FMassEQSRequestData;
 
 /** Holds Utility functions for Mass EQS Needs */
-struct FMassEQSUtils
+struct MASSEQS_API FMassEQSUtils
 {
 
 	/** Returns the Item stored in QueryInstance/QueryResult Items[Index] as EntityInfo */

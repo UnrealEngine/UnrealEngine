@@ -25,12 +25,12 @@ public:
 	FMassEQSRequestHandle PushRequest(const FEnvQueryInstance& QueryInstance, const int32 RequestQueueIndex, TUniquePtr<FMassEQSRequestData>&& Request);
 
 	/** Dequeue next Request off the RequestQueue, removing it from the queue, and transferring ownership of UniquePtr */
-	TUniquePtr<FMassEQSRequestData> PopRequest(const int32 RequestQueueIndex);
+	MASSEQS_API TUniquePtr<FMassEQSRequestData> PopRequest(const int32 RequestQueueIndex);
 
 	/** Send results from a finished/processed request to be stored in this subsystem */
-	void SubmitResults(FMassEQSRequestHandle RequestHandle, TUniquePtr<FMassEQSRequestData>&& Result);
+	MASSEQS_API void SubmitResults(FMassEQSRequestHandle RequestHandle, TUniquePtr<FMassEQSRequestData>&& Result);
 	/** Try to Acquire the results from a request from the QueryInstance, if it is available. */
-	TUniquePtr<FMassEQSRequestData> TryAcquireResults(FMassEQSRequestHandle RequestHandle);
+	MASSEQS_API TUniquePtr<FMassEQSRequestData> TryAcquireResults(FMassEQSRequestHandle RequestHandle);
 
 	/** Returns the index into RequestQueues for the input class */
 	int32 GetRequestQueueIndex(TSubclassOf<UEnvQueryNode> RequestClass);

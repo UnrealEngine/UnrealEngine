@@ -16,14 +16,14 @@ public:
 	 * This will send this Test Request to MassEQSSubsystem the first time it is called,
 	 * and Try to complete Testing with the Result from MassEQSSubsystem on subsequent calls.
 	 */
-	virtual void RunTest(FEnvQueryInstance& QueryInstance) const final;
+	MASSEQS_API virtual void RunTest(FEnvQueryInstance& QueryInstance) const final;
 	virtual FORCEINLINE bool IsCurrentlyRunningAsync() const final { return MassEQSRequestHandler.IsPendingResults(); }
 
 	// Begin IMassEQSRequestInterface
-	virtual TUniquePtr<FMassEQSRequestData> GetRequestData(FEnvQueryInstance& QueryInstance) const override PURE_VIRTUAL(UMassEnvQueryTest::GetRequestData, return nullptr;)
-	virtual UClass* GetRequestClass() const override PURE_VIRTUAL(UMassEnvQueryTest::GetRequestClass, return nullptr;);
+	MASSEQS_API virtual TUniquePtr<FMassEQSRequestData> GetRequestData(FEnvQueryInstance& QueryInstance) const override PURE_VIRTUAL(UMassEnvQueryTest::GetRequestData, return nullptr;)
+	MASSEQS_API virtual UClass* GetRequestClass() const override PURE_VIRTUAL(UMassEnvQueryTest::GetRequestClass, return nullptr;);
 
-	virtual bool TryAcquireResults(FEnvQueryInstance& QueryInstance) const override PURE_VIRTUAL(UMassEnvQueryTest::GetRequestData, return false;)
+	MASSEQS_API virtual bool TryAcquireResults(FEnvQueryInstance& QueryInstance) const override PURE_VIRTUAL(UMassEnvQueryTest::GetRequestData, return false;)
 	// ~IMassEQSRequestInterface
 
 protected:

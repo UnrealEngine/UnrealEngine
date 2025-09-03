@@ -9,7 +9,7 @@ class UEnvQueryNode;
 
 /** Processor for completing MassEQSSubsystem Requests sent from UMassEnvQueryTest_MassEntityTags */
 UCLASS(Abstract, meta = (DisplayName = "Mass EQS Processor Base"))
-class UMassEnvQueryProcessorBase : public UMassProcessor
+class MASSEQS_API UMassEnvQueryProcessorBase : public UMassProcessor
 {
 	GENERATED_BODY()
 
