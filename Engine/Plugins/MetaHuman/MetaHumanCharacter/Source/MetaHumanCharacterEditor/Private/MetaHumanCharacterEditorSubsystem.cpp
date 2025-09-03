@@ -3372,7 +3372,11 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFail
 
 void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey)
 {
-	check(CharacterCloudRequests.Contains(InCharacterKey));
+	if (!CharacterCloudRequests.Contains(InCharacterKey))
+	{
+		// this can happen if some textures are in the DDC and others are not, while the user is not logged in
+		return;
+	}
 	check(IsInGameThread());
 
 	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests[InCharacterKey];
