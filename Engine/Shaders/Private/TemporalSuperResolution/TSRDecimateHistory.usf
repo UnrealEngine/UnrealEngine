@@ -102,7 +102,7 @@ tsr_halfC CorrectGuideColorExposure(tsr_halfC ReprojectedHistoryGuideColor, cons
 tsr_half4 ReprojectPrevHistoryMoire(tsr_ushort2 InputPixelPos, float2 TextureUV)
 {
 	uint2 Random = Rand3DPCG16(int3(InputPixelPos - InputInfo_ViewportMin, View.StateFrameIndexMod8)).xy;
-	float2 E = Hammersley16(0, 1, Random).xy;
+	float2 E = Rand16ToFloat(Random);
 
 	return PrevHistoryMoire.SampleLevel(GlobalPointClampedSampler, float3(TextureUV + (E - 0.5) * PrevGuideInfo_ExtentInverse, 0), 0);
 }
@@ -484,8 +484,8 @@ void MainCS(
 			
 		#if CONFIG_ENABLE_STOCASTIC_QUANTIZATION && 1
 		{
-			uint2 Random = Rand3DPCG16(int3(InputPixelPos - InputInfo_ViewportMin, View.StateFrameIndexMod8)).xy;
-			tsr_half E = tsr_half(Hammersley16(0, 1, Random).x);
+			uint Random = Rand3DPCG16(int3(InputPixelPos - InputInfo_ViewportMin, View.StateFrameIndexMod8)).x;
+			tsr_half E = tsr_half(Rand16ToFloat(Random));
 
 			ReprojectedHistoryGuideColor = QuantizeForUNormRenderTarget(ReprojectedHistoryGuideColor, E, HistoryGuideQuantizationError);
 		}

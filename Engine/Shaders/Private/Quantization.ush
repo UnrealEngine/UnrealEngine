@@ -32,8 +32,8 @@ float3 QuantizeFloatColor(in float3 Color, in float3 QuantizationError, in float
 
 	if (NoiseType == QUANTIZE_NOISE_HAMMERSLEY)
 	{
-		uint2 Random = Rand3DPCG16(int3(Pos2D, View.StateFrameIndexMod8)).xy;
-		E = Hammersley16(0, 1, Random).x;
+		uint Random = Rand3DPCG16(int3(Pos2D, View.StateFrameIndexMod8)).x;
+		E = Rand16ToFloat(Random);
 	}
 	else // QUANTIZE_NOISE_INTERLEAVEDGRADIENT
 	{

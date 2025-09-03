@@ -472,8 +472,8 @@ void DenoiserTemporalCS(
 
 		AddTextBackground(DebugContext, FontBackground);
 
-		const uint2 Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
-		const float QuantizationRand = Hammersley16(0, 1, Random).x;
+		const uint Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).x;
+		const float QuantizationRand = Rand16ToFloat(Random);
 
 		RWDiffuseLighting[ScreenCoord] = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
 		RWSpecularLighting[ScreenCoord] = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
