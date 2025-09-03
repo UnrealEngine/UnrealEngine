@@ -160,6 +160,7 @@ namespace UE::Audio::Insights
 		virtual bool ClearSelectionOnClick() const { return false; }
 
 		virtual bool EnableHorizontalScrollBox() const { return true; }
+		virtual void OnListViewScrolled(double InScrollOffset) { }
 
 		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
