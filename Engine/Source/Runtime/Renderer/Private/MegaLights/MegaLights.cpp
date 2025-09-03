@@ -633,7 +633,9 @@ namespace MegaLights
 		}
 
 		// SM6 because it uses typed loads to accumulate lights
-		return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6) && RHISupportsWaveOperations(ShaderPlatform);
+		return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
+			&& RHISupportsWaveOperations(ShaderPlatform) 
+			&& RHISupportsRayTracing(ShaderPlatform);
 	}
 
 	bool IsRequested(const FSceneViewFamily& ViewFamily)
