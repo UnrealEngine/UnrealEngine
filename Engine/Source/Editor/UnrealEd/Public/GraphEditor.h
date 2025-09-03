@@ -192,6 +192,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, _GraphToEdit(NULL)
 		, _AutoExpandActionMenu(false)
 		, _ShowGraphStateOverlay(true)
+		, _AllowConnectionSlicing(true)
 		{}
 
 		SLATE_ARGUMENT( TSharedPtr<FUICommandList>, AdditionalCommands )
@@ -221,7 +222,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_EVENT(FOnGraphEditorTickDelegate, OnTick);
 
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
-		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)				
+		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
+		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
 	SLATE_END_ARGS()
 
 	/**

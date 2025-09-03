@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Framework/MarqueeRect.h"
 #include "GraphEditorSettings.h"
 #include "GraphSplineOverlapResult.h"
 #include "HAL/Platform.h"
@@ -115,6 +116,7 @@ public:
 	FDeprecateSlateVector2D MidpointRadius;
 
 	FGraphSplineOverlapResult SplineOverlapResult;
+	TArray<TPair<FEdGraphPinReference, FEdGraphPinReference>> ConnectionsIntersectingSliceLine;
 
 	/** Handle for a currently relinked connection. */
 	struct FRelinkConnection
@@ -126,6 +128,7 @@ public:
 protected:
 	float ZoomFactor; 
 	float HoverDeemphasisDarkFraction;
+	float SliceDeemphasisAlphaMultiplier;
 	const FSlateRect& ClippingRect;
 	FSlateWindowElementList& DrawElementsList;
 	TMap< UEdGraphPin*, TSharedPtr<SGraphPin> > PinToPinWidgetMap;
@@ -139,6 +142,8 @@ protected:
 
 	/** Selected nodes in the graph panel. */
 	TArray<UEdGraphNode*> SelectedGraphNodes;
+	
+	FMarqueeRect SliceLine;
 public:
 	virtual ~FConnectionDrawingPolicy() {}
 	
@@ -148,6 +153,10 @@ public:
 	UE_API void SetHoveredPins(const TSet< FEdGraphPinReference >& InHoveredPins, const TArray< TSharedPtr<SGraphPin> >& OverridePins, double HoverTime);
 
 	UE_API void SetMousePosition(const UE::Slate::FDeprecateVector2DParameter& InMousePos);
+
+	// If a (valid) slice line has been set, we'll intersect any drawn splines via DrawConnection() with that line,
+	// and add any intersecting pin pairs to the public ConnectionsIntersectingSliceLine array. 
+	UE_API void SetSliceLine(const FMarqueeRect& InLine);
 
 	// Update the drawing policy with the marked pin (which may not be valid)
 	UE_API void SetMarkedPin(TWeakPtr<SGraphPin> InMarkedPin);
@@ -178,6 +187,10 @@ public:
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	UE_API virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
 	UE_API virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin);
+
+	// If a SliceLine has already been set, draw it. Subclasses may return false to indicate they don't support drawing a
+	// slice line or draw it in a different style.
+	UE_API virtual bool DrawSliceLine();
 
 	// Give specific editor modes a chance to highlight this connection or darken non-interesting connections
 	UE_API virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params);
