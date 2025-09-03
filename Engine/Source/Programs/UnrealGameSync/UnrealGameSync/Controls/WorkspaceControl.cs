@@ -283,6 +283,9 @@ namespace UnrealGameSync
 		{
 			InitializeComponent();
 
+			FilterContextMenu_Type_UEFN.Enabled = openProjectInfo.ProjectInfo.IsUEFNProject;
+			FilterContextMenu_Type_UEFN.Visible = openProjectInfo.ProjectInfo.IsUEFNProject;
+
 			s_syncActionsInactiveToolTip.ShowAlways = true;
 
 			// Winforms doesn't seem to DPI scale the left gutter for toolstrip menus correctly, but setting a custom image forces it to work correctly. (?)
@@ -1662,6 +1665,10 @@ namespace UnrealGameSync
 					return false;
 				}
 				if (_projectSettings.FilterType == FilterType.Content && !details.ContainsContent)
+				{
+					return false;
+				}
+				if (_projectSettings.FilterType == FilterType.UEFN && !details.ContainsUEFN)
 				{
 					return false;
 				}
@@ -3161,6 +3168,11 @@ namespace UnrealGameSync
 				{
 					Color badgeColor = ProgramApplicationContext.GetTheme().ContentBadgeColor;
 					badges.Add(new BadgeInfo("Content", "ChangeType", badgeColor));
+				}
+				if (ProjectInfo.IsUEFNProject && details.ContainsUEFN)
+				{
+					Color badgeColor = ProgramApplicationContext.GetTheme().UEFNBadgeColor;
+					badges.Add(new BadgeInfo("UEFN", "ChangeType", badgeColor));
 				}
 			}
 			if (badges.Count == 0)
@@ -7102,6 +7114,7 @@ namespace UnrealGameSync
 			FilterContextMenu_Type_ShowAll.Checked = _projectSettings.FilterType == FilterType.None;
 			FilterContextMenu_Type_Code.Checked = _projectSettings.FilterType == FilterType.Code;
 			FilterContextMenu_Type_Content.Checked = _projectSettings.FilterType == FilterType.Content;
+			FilterContextMenu_Type_UEFN.Checked = _projectSettings.FilterType == FilterType.UEFN;
 
 			FilterContextMenu_Badges.DropDownItems.Clear();
 			FilterContextMenu_Badges.Checked = _projectSettings.FilterBadges.Count > 0;
@@ -7295,6 +7308,14 @@ namespace UnrealGameSync
 		private void FilterContextMenu_Type_Content_Click(object sender, EventArgs e)
 		{
 			_projectSettings.FilterType = FilterType.Content;
+			_projectSettings.Save(_logger);
+
+			UpdateBuildListFilter();
+		}
+
+		private void FilterContextMenu_Type_UEFN_Click(object sender, EventArgs e)
+		{
+			_projectSettings.FilterType = FilterType.UEFN;
 			_projectSettings.Save(_logger);
 
 			UpdateBuildListFilter();

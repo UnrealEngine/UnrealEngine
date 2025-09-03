@@ -48,7 +48,8 @@ namespace UnrealGameSync
 	{
 		None,
 		Code,
-		Content
+		Content,
+		UEFN
 	}
 
 	/// <summary>
