@@ -823,6 +823,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FMobileDirectionalLightSha
 	SHADER_PARAMETER(uint32, DirectionalLightShadowMapChannelMask)
 	SHADER_PARAMETER_TEXTURE(Texture2D, DirectionalLightShadowTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, DirectionalLightShadowSampler)
+	SHADER_PARAMETER(uint32, ShadowedBits)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 //////////////////////////////////////////////////////////////////////////
