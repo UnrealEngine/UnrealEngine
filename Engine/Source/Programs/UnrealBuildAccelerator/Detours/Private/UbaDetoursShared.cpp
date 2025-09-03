@@ -32,6 +32,8 @@ namespace uba
 	bool g_allowKeepFilesInMemory = IsWindows;
 	bool g_allowOutputFiles = IsWindows;
 	bool g_suppressLogging = false;
+	u32 g_vfsEntryCount;
+	u32 g_vfsMatchingLength;
 
 	void InitSharedVariables()
 	{
@@ -47,6 +49,9 @@ namespace uba
 		g_exeDirMem.Create();
 		g_systemRootMem.Create();
 		g_systemTempMem.Create();
+
+		g_vfsEntryCount = 0;
+		g_vfsMatchingLength = 0;
 
 		u64 reserveSizeMb = IsWindows ? 256 : 1024; // The sync primitives on linux/macos is much bigger
 		g_memoryBlockMem.Create(reserveSizeMb * 1024 * 1024);
@@ -176,8 +181,6 @@ namespace uba
 
 	struct VfsEntry { StringView vfs; StringView local; VfsEntry() : vfs(NoInit), local(NoInit) {}; };
 	VfsEntry g_vfsEntries[32];
-	u32 g_vfsEntryCount;
-	u32 g_vfsMatchingLength;
 
 	void PopulateVfs(BinaryReader& vfsReader)
 	{

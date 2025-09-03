@@ -1047,7 +1047,10 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	UBA_ASSERT(g_systemRoot.count);
 
 	wchar_t systemTemp[256];
-	True_GetEnvironmentVariableW(L"TEMP", systemTemp, 256);
+	DWORD tempLen = True_GetEnvironmentVariableW(L"TEMP", systemTemp, sizeof_array(systemTemp));(void)tempLen;
+	UBA_ASSERTF(tempLen, TC("TEMP environment variable not found?"));
+	UBA_ASSERTF(tempLen < sizeof_array(systemTemp), TC("systemTemp buffer not large enough"));
+
 	FixPath(g_systemTemp, systemTemp);
 
 	StringBuffer<512> applicationBuffer;

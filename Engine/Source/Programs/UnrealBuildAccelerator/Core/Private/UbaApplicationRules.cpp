@@ -372,7 +372,7 @@ namespace uba
 
 		virtual bool KeepInMemory(StringView fileName, StringView systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
-			return fileName.StartsWith(systemTemp);
+			return fileName.count > systemTemp.count && fileName.StartsWith(systemTemp);
 		}
 	};
 
@@ -697,6 +697,15 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesIcxExe : public ApplicationRulesClangClExe
+	{
+		using Super = ApplicationRulesClangClExe;
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
+		{
+			return Super::IsOutputFile(fileName, systemTemp) || fileName.count > systemTemp.count && fileName.StartsWith(systemTemp);
+		}
+	};
+
 	template<typename T, size_t size>
 	constexpr u32 ApplicationHash(T (&buffer)[size])
 	{
@@ -754,6 +763,7 @@ namespace uba
 			{ ApplicationHash(TC("include-what-you-use.exe")),	new ApplicationRulesIWYU() },
 			{ ApplicationHash(TC("ubatestapp.exe")),			new ApplicationRulesUbaTestApp() },
 			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
+			{ ApplicationHash(TC("icx.exe")),					new ApplicationRulesIcxExe() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },
