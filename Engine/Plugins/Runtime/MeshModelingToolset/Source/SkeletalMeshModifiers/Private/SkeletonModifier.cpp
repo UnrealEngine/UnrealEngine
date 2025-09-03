@@ -23,9 +23,14 @@
 #include "Misc/MessageDialog.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Runtime/GeometryFramework/Public/UDynamicMesh.h"
+#include "DynamicMesh/DynamicBoneAttribute.h"
+#include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonModifier)
 
+#define LOCTEXT_NAMESPACE "SkeletonModifier"
 
 namespace USkeletonModifierLocals
 {
@@ -348,6 +353,25 @@ void USkeletonModifier::ExternalUpdate(const FReferenceSkeleton& InRefSkeleton, 
 	BoneIndexTracker = InIndexTracker;
 }
 
+void USkeletonModifier::ExternalUpdate(const FReferenceSkeleton& InRefSkeleton)
+{
+	if (!ReferenceSkeleton)
+	{
+		return;
+	}
+	
+	*ReferenceSkeleton = InRefSkeleton;
+	
+	TransformComposer.Reset(new FTransformComposer(*ReferenceSkeleton));
+
+	int32 NumBones = InRefSkeleton.GetRawBoneNum();
+	BoneIndexTracker.Reset(NumBones);
+	for (int32 Index = 0; Index < NumBones; Index++)
+	{
+		BoneIndexTracker.Add(Index);
+	}
+}
+
 bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 {
 	SkeletalMesh = nullptr;
@@ -410,6 +434,162 @@ bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 	ensureMsgf(false, TEXT("Skeleton Modifier is an editor only feature."));
 	return false;
 #endif
+}
+
+bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
+{
+#if WITH_EDITORONLY_DATA
+	
+	if (!InDynamicMesh)
+	{
+		return false;
+	}
+	
+	WeakDynamicMesh = InDynamicMesh;
+
+	ReferenceSkeleton.Reset();
+	TransformComposer.Reset();
+	BoneIndexTracker.Reset();
+
+	// store reference skeleton to edit
+	ReferenceSkeleton = MakeUnique<FReferenceSkeleton>();
+	{
+		const FDynamicMesh3& Mesh = InDynamicMesh->GetMeshRef();
+		
+		const int32 NumBones = Mesh.Attributes()->GetNumBones();
+		FReferenceSkeletonModifier RefSkeletonModifier(*ReferenceSkeleton, nullptr);
+
+		using namespace UE::Geometry;
+		const FDynamicMeshBoneNameAttribute* BoneNameAttrib = Mesh.Attributes()->GetBoneNames();
+		const FDynamicMeshBoneParentIndexAttribute* BoneParentIndexAttrib = Mesh.Attributes()->GetBoneParentIndices();
+		const FDynamicMeshBonePoseAttribute* BonePoses = Mesh.Attributes()->GetBonePoses();
+
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			const int32 ParentBoneIndex = BoneParentIndexAttrib->GetValue(BoneIndex);
+			FName BoneName = BoneNameAttrib->GetValue(BoneIndex);
+			FMeshBoneInfo BoneInfo(BoneName, BoneName.ToString(), ParentBoneIndex);
+
+			FTransform Transform = BonePoses->GetValue(BoneIndex);
+			RefSkeletonModifier.Add(BoneInfo, Transform);
+		}	
+	}
+	
+
+	TransformComposer.Reset(new FTransformComposer(*ReferenceSkeleton));
+
+	// store initial bones indices to track for changes
+	const int32 NumBones = ReferenceSkeleton->GetRawBoneNum();
+	BoneIndexTracker.Reserve(NumBones);
+	for (int32 Index = 0; Index < NumBones; Index++)
+	{
+		BoneIndexTracker.Add(Index);
+	}
+	return true;
+	
+#else
+	ensureMsgf(false, TEXT("Skeleton Modifier is an editor only feature."));
+	return false;
+#endif
+
+}
+
+bool USkeletonModifier::CommitSkeletonToDynamicMesh()
+{
+	if (!WeakDynamicMesh.IsValid())
+	{
+		return false;
+	}
+	
+	UDynamicMesh* DynamicMesh = WeakDynamicMesh.Get();
+	
+	TSharedPtr<FDynamicMesh3> OldMeshShared = MakeShared<FDynamicMesh3>();
+	DynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh) { *OldMeshShared = ReadMesh; });
+
+	DynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		const int32 NumBones = ReferenceSkeleton->GetNum();
+		
+		using namespace UE::Geometry;
+		Mesh.Attributes()->EnableBones(NumBones);
+		
+		FDynamicMeshBoneNameAttribute* BoneNameAttrib = Mesh.Attributes()->GetBoneNames();
+		FDynamicMeshBoneParentIndexAttribute* BoneParentIndexAttrib = Mesh.Attributes()->GetBoneParentIndices();
+		FDynamicMeshBonePoseAttribute* BonePoses = Mesh.Attributes()->GetBonePoses();
+
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			FName BoneName = ReferenceSkeleton->GetBoneName(BoneIndex);
+			int32 ParentIndex = ReferenceSkeleton->GetParentIndex(BoneIndex);
+			const FTransform& RefBonePose = ReferenceSkeleton->GetRefBonePose()[BoneIndex];
+
+			BoneNameAttrib->SetValue(BoneIndex, BoneName);
+			BoneParentIndexAttrib->SetValue(BoneIndex, ParentIndex);
+			BonePoses->SetValue(BoneIndex, RefBonePose);
+		}	
+	});
+
+	// Update skin weights
+	DynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		using namespace UE::Geometry;
+		using namespace UE::AnimationCore;
+		
+		FBoneWeightsSettings BoneSettings; BoneSettings.SetNormalizeType(EBoneWeightNormalizeType::None);
+		
+		TArray<FName> SkinWeightProfiles;
+		Mesh.Attributes()->GetSkinWeightsAttributes().GenerateKeyArray(SkinWeightProfiles);
+
+		for (const FName SkinWeightProfile: SkinWeightProfiles)
+		{
+			FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = Mesh.Attributes()->GetSkinWeightsAttribute(SkinWeightProfile);
+
+			for (int32 VertexID = 0 ; VertexID < Mesh.VertexCount(); VertexID++ )
+			{
+				FBoneWeights BoneWeights;
+				SkinWeights->GetValue(VertexID, BoneWeights);
+				
+				if (const int32 NumBoneWeights = BoneWeights.Num())
+				{
+					TArray<FBoneWeight> NewWeights;
+					for (int32 Idx = 0; Idx < NumBoneWeights; ++Idx)
+					{
+						const FBoneWeight& OldBoneWeight = BoneWeights[Idx];
+						const int32 BoneIndex = OldBoneWeight.GetBoneIndex();
+
+						int32 NewBoneIndex = 0;
+						if (ensure(BoneIndexTracker.IsValidIndex(BoneIndex)))
+						{
+							NewBoneIndex = BoneIndexTracker[BoneIndex];							
+						}
+						else
+						{
+							UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index."), BoneIndex);
+						}
+
+						if (NewBoneIndex != INDEX_NONE)
+						{
+							NewWeights.Add(FBoneWeight(NewBoneIndex, OldBoneWeight.GetRawWeight()));
+						}
+					}
+					SkinWeights->SetValue(VertexID, FBoneWeights::Create(NewWeights, BoneSettings));
+				}
+			}
+		}	
+	});
+
+	
+	TSharedPtr<FDynamicMesh3> NewMeshShared = MakeShared<FDynamicMesh3>();
+	DynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh) { *NewMeshShared = ReadMesh; });
+	
+	TUniquePtr<FMeshReplacementChange> ReplaceChange = MakeUnique<FMeshReplacementChange>(OldMeshShared, NewMeshShared);
+
+	FScopedTransaction Transaction(LOCTEXT("SkeletonModifierCommitDynamicMesh", "Update Skeleton"));
+	check(GUndo != nullptr);
+	DynamicMesh->Modify();
+	GUndo->StoreUndo(DynamicMesh, MoveTemp(ReplaceChange));
+	
+	return true;
 }
 
 bool USkeletonModifier::IsReferenceSkeletonValid(const bool bLog) const
@@ -2170,3 +2350,4 @@ const FTransform& USkeletonModifier::GetTransform(const int32 InBoneIndex, const
 }
 
 
+#undef LOCTEXT_NAMESPACE

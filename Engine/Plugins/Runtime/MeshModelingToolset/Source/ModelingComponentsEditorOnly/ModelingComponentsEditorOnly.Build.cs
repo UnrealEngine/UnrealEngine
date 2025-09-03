@@ -39,7 +39,8 @@ public class ModelingComponentsEditorOnly : ModuleRules
                 "RHI",
 				"AssetTools",
 				"UnrealEd", 
-				"SkeletalMeshUtilitiesCommon" // required for asset factories
+				"SkeletalMeshUtilitiesCommon", // required for asset factories,
+				"SkeletalMeshModifiers"
 			}
 			);
 

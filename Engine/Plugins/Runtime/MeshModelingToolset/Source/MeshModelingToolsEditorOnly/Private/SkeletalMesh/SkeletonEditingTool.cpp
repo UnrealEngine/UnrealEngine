@@ -23,6 +23,9 @@
 
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "TargetInterfaces/SkeletonProvider.h"
+#include "TargetInterfaces/SkeletonCommitter.h"
+#include "TargetInterfaces/SkeletalMeshBackedTarget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonEditingTool)
 
@@ -72,7 +75,11 @@ bool USkeletonEditingToolBuilder::CanBuildTool(const FToolBuilderState& SceneSta
 
 const FToolTargetTypeRequirements& USkeletonEditingToolBuilder::GetTargetRequirements() const
 {
-	static const FToolTargetTypeRequirements TypeRequirements(UPrimitiveComponentBackedTarget::StaticClass());
+	static const FToolTargetTypeRequirements TypeRequirements({
+			UPrimitiveComponentBackedTarget::StaticClass(),
+			USkeletonProvider::StaticClass(),
+			USkeletonCommitter::StaticClass()
+			});
 	return TypeRequirements;
 }
 
@@ -105,18 +112,17 @@ void USkeletonEditingTool::Setup()
 {
 	Super::Setup();
 
-	const IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
-	USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(TargetComponent->GetOwnerComponent());
+	const IPrimitiveComponentBackedTarget* PrimitiveComponentTarget = Cast<IPrimitiveComponentBackedTarget>(Target);
+	ISkeletonCommitter* SkeletonCommitter = CastChecked<ISkeletonCommitter>(Target);
+	UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(PrimitiveComponentTarget->GetOwnerComponent());
 
-	USkeletalMesh* SkeletalMesh = Component ? Component->GetSkeletalMeshAsset() : nullptr;
-	if (!SkeletalMesh)
+	if (ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(Target))
 	{
-		return;
+		// Used to get bone draw size, optional
+		WeakMesh = SkeletalMeshBackedTarget->GetSkeletalMesh();
 	}
-
-	WeakMesh = SkeletalMesh;
-
-	SetupModifier(SkeletalMesh);
+	
+	SetupModifier(SkeletonCommitter);
 	SetupPreviewMesh();
 	SetupProperties();
 	SetupBehaviors();
@@ -131,17 +137,10 @@ void USkeletonEditingTool::Setup()
 	}
 }
 
-void USkeletonEditingTool::SetupModifier(USkeletalMesh* InSkeletalMesh)
+void USkeletonEditingTool::SetupModifier(ISkeletonCommitter* InCommitter)
 {
-	if (InSkeletalMesh)
-	{
-		Modifier = NewObject<USkeletonModifier>(this);
-		Modifier->SetSkeletalMesh(InSkeletalMesh);
-	}
-	else
-	{
-		Modifier = nullptr;
-	}
+	Modifier = NewObject<USkeletonModifier>(this);
+	InCommitter->SetupSkeletonModifier(Modifier);
 }
 
 void USkeletonEditingTool::SetupPreviewMesh()
@@ -209,7 +208,7 @@ void USkeletonEditingTool::SetupBehaviors()
 	AddInputBehavior(ClickDragBehavior);
 }
 
-void USkeletonEditingTool::SetupGizmo(USkeletalMeshComponent* InComponent)
+void USkeletonEditingTool::SetupGizmo(USceneComponent* InComponent)
 {
 	if (!GizmoContext.IsValid() || !InComponent)
 	{
@@ -410,7 +409,8 @@ void USkeletonEditingTool::Shutdown(EToolShutdownType ShutdownType)
 	if (ShutdownType == EToolShutdownType::Accept)
 	{
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkeletonEditingTool", "Commit Skeleton Editing"));
-		Modifier->CommitSkeletonToSkeletalMesh();
+		ISkeletonCommitter* SkeletonCommitter = CastChecked<ISkeletonCommitter>(Target);
+		SkeletonCommitter->CommitSkeletonModifier(Modifier);
 		GetToolManager()->EndUndoTransaction();
 
 		// to force to refresh the tree

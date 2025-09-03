@@ -12,6 +12,8 @@
 
 #include "Misc/ITransaction.h"
 #include "ScopedTransaction.h"
+#include "DynamicMesh/DynamicBoneAttribute.h"
+#include "SkeletalMeshModifiers/Public/SkeletonModifier.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMeshComponentToolTarget)
 
@@ -217,6 +219,50 @@ UBodySetup* UDynamicMeshComponentToolTarget::GetBodySetup() const
 IInterface_CollisionDataProvider* UDynamicMeshComponentToolTarget::GetComplexCollisionProvider() const
 {
 	return IsValid() ? Cast<UDynamicMeshComponent>(Component) : nullptr;
+}
+
+FReferenceSkeleton UDynamicMeshComponentToolTarget::GetSkeleton() const
+{
+	if (!IsValid())
+	{
+		return FReferenceSkeleton();
+	}
+	
+	const FDynamicMesh3& EditingMesh = *(Cast<UDynamicMeshComponent>(Component)->GetMesh());
+	
+	FReferenceSkeleton RefSkeleton;
+
+	{
+		FReferenceSkeletonModifier RefSkeletonModifier(RefSkeleton, nullptr);
+
+		using namespace UE::Geometry;
+		const FDynamicMeshBoneNameAttribute* BoneNameAttrib = EditingMesh.Attributes()->GetBoneNames();
+		const FDynamicMeshBoneParentIndexAttribute* BoneParentIndexAttrib = EditingMesh.Attributes()->GetBoneParentIndices();
+		const FDynamicMeshBonePoseAttribute* BonePoses = EditingMesh.Attributes()->GetBonePoses();
+		const int32 NumBones = EditingMesh.Attributes()->GetNumBones();
+		
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			const int32 ParentBoneIndex = BoneParentIndexAttrib->GetValue(BoneIndex);
+			FName BoneName = BoneNameAttrib->GetValue(BoneIndex);
+			FMeshBoneInfo BoneInfo(BoneName, BoneName.ToString(), ParentBoneIndex);
+
+			FTransform Transform = BonePoses->GetValue(BoneIndex);
+			RefSkeletonModifier.Add(BoneInfo, Transform);
+		}
+	}
+	
+	return RefSkeleton;
+}
+
+void UDynamicMeshComponentToolTarget::SetupSkeletonModifier(USkeletonModifier* InModifier)
+{
+	InModifier->SetDynamicMesh(GetDynamicMeshContainer());
+}
+
+void UDynamicMeshComponentToolTarget::CommitSkeletonModifier(USkeletonModifier* InModifier)
+{
+	InModifier->CommitSkeletonToDynamicMesh();
 }
 
 
