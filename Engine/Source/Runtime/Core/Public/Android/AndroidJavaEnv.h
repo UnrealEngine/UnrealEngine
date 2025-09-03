@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if USE_ANDROID_JNI
+
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
@@ -1170,3 +1172,4 @@ public:
 	// Converts the java objectArray to an array of FStrings. jopbjectArray must be a String[] on the Java side
 	static CORE_API TArray<FString> ObjectArrayToFStringTArray(JNIEnv* Env, jobjectArray ObjectArray);
 };
+#endif

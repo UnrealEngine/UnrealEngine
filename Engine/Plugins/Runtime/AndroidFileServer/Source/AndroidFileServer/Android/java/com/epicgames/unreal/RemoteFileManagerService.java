@@ -16,7 +16,7 @@ import android.app.NotificationManager;
 import android.app.NotificationChannel;
 import android.app.PendingIntent;
 
-import com.epicgames.unreal.GameActivity;
+import com.epicgames.unreal.IAndroidFileServerSetup;
 import com.epicgames.unreal.RemoteFileManager;
 
 import java.io.BufferedReader;
@@ -70,12 +70,14 @@ public class RemoteFileManagerService extends Service {
 			return START_NOT_STICKY;
 		}
 
+		IAndroidFileServerSetup AppAFSInterface = (IAndroidFileServerSetup)getApplication();
+
 		String action = intent.getAction();
 		if (action != null && action.equals("com.epicgames.unreal.RemoteFileManager.intent.COMMAND2")) {
 			String cmd = intent.getStringExtra("cmd");
 			String token = intent.getStringExtra("token");
 			int port = intent.getIntExtra("port", SERVER_PORT);
-			if (cmd != null && cmd.equals("start") && GameApplication.AndroidFileServer_Verify(token)) {
+			if (AppAFSInterface != null && cmd != null && cmd.equals("start") && AppAFSInterface.AndroidFileServer_Verify(token)) {
 				String packageName = getPackageName();
 				PackageManager pm = getPackageManager();
 

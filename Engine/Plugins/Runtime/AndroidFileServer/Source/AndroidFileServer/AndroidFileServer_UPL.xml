@@ -133,15 +133,18 @@
 					<true>
 						<copyFile src="$S(PluginDir)/Android/java/com/epicgames/unreal/RemoteFileManagerActivity.java" dst="$S(BuildDir)/src/com/epicgames/unreal/RemoteFileManagerActivity.java" />
 						<copyFile src="$S(PluginDir)/Android/java/com/epicgames/unreal/RemoteFileManagerService.java" dst="$S(BuildDir)/src/com/epicgames/unreal/RemoteFileManagerService.java" />
+						<copyFile src="$S(PluginDir)/Android/java/com/epicgames/unreal/IAndroidFileServerSetup.java" dst="$S(BuildDir)/src/com/epicgames/unreal/IAndroidFileServerSetup.java" />
 					</true>
 					<false>
 						<isArch arch="arm64-v8a">
 							<deleteFiles filespec="arm64/src/com/epicgames/unreal/RemoteFileManagerActivity.java" />
 							<deleteFiles filespec="arm64/src/com/epicgames/unreal/RemoteFileManagerService.java" />
+							<deleteFiles filespec="arm64/src/com/epicgames/unreal/IAndroidFileServerSetup.java" />
 						</isArch>
 						<isArch arch="x86_64">
 							<deleteFiles filespec="x64/src/com/epicgames/unreal/RemoteFileManagerActivity.java" />
 							<deleteFiles filespec="x64/src/com/epicgames/unreal/RemoteFileManagerService.java" />
+							<deleteFiles filespec="x64/src/com/epicgames/unreal/IAndroidFileServerSetup.java" />
 						</isArch>
 					</false>
 				</if>
@@ -151,11 +154,13 @@
 					<deleteFiles filespec="arm64/src/com/epicgames/unreal/RemoteFileManager.java" />
 					<deleteFiles filespec="arm64/src/com/epicgames/unreal/RemoteFileManagerActivity.java" />
 					<deleteFiles filespec="arm64/src/com/epicgames/unreal/RemoteFileManagerService.java" />
+					<deleteFiles filespec="arm64/src/com/epicgames/unreal/IAndroidFileServerSetup.java" />
 				</isArch>
 				<isArch arch="x86_64">
 					<deleteFiles filespec="x64/src/com/epicgames/unreal/RemoteFileManager.java" />
 					<deleteFiles filespec="x64/src/com/epicgames/unreal/RemoteFileManagerActivity.java" />
 					<deleteFiles filespec="x64/src/com/epicgames/unreal/RemoteFileManagerService.java" />
+					<deleteFiles filespec="x64/src/com/epicgames/unreal/IAndroidFileServerSetup.java" />
 				</isArch>
 			</false>
 		</if>
@@ -359,6 +364,10 @@ tasks.whenTaskAdded { task ->
 		</if>
 	</settingsGradleAdditions>
 
+	<gameApplicationInterfaceAdditions>
+		<insert>, IAndroidFileServerSetup </insert>
+	</gameApplicationInterfaceAdditions>
+
 	<gameApplicationImportAdditions>
 		<if condition="bEmbedAFS">
 			<true>
@@ -390,7 +399,7 @@ import com.epicgames.unreal.RemoteFileManager;
 				<if condition="Distribution">
 					<true>
 						<insert>
-	public static boolean AndroidFileServer_Init(String filename)
+	public boolean AndroidFileServer_Init(String filename)
 	{
 		return false;
 	}
@@ -398,7 +407,7 @@ import com.epicgames.unreal.RemoteFileManager;
 					</true>
 					<false>
 						<insert>
-	public static boolean AndroidFileServer_Init(String filename)
+	public boolean AndroidFileServer_Init(String filename)
 	{
 		File file = new File(filename);
 		try
@@ -447,7 +456,7 @@ import com.epicgames.unreal.RemoteFileManager;
 				</if>
 				<insertNewline/>
 				<insert>
-	public static boolean AndroidFileServer_Verify(String Token)
+	public boolean AndroidFileServer_Verify(String Token)
 	{
 				</insert>
 				<if condition="bTokenOptional">
@@ -465,12 +474,12 @@ import com.epicgames.unreal.RemoteFileManager;
 			</true>
 			<false>
 				<insert>
-	public static boolean AndroidFileServer_Init(String filename)
+	public AndroidFileServer_Init(String filename)
 	{
 		return true;
 	}
 
-	public static boolean AndroidFileServer_Verify(String Token)
+	public boolean AndroidFileServer_Verify(String Token)
 	{
 		return false;
 	}
