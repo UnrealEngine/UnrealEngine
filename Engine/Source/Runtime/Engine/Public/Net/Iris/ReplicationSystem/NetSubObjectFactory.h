@@ -4,16 +4,13 @@
 
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 
-#if UE_WITH_IRIS
 #include "Iris/Core/NetObjectReference.h"
-#endif
 
 #include "NetSubObjectFactory.generated.h"
 
 
 namespace UE::Net
 {
-#if UE_WITH_IRIS
 
 /**
 * Header information to to tell if it is a dynamic or static header
@@ -74,8 +71,6 @@ public:
 
 };
 
-#endif // UE_WITH_IRIS
-
 } // end namespace UE::Net
 
 /**
@@ -85,8 +80,6 @@ UCLASS(MinimalAPI)
 class UNetSubObjectFactory : public UNetObjectFactory
 {
 	GENERATED_BODY()
-
-#if UE_WITH_IRIS
 
 public:
 
@@ -111,7 +104,5 @@ protected:
 
 	/** Write the needed header information for a dynamic subobject */
 	ENGINE_API bool FillDynamicHeader(UE::Net::FNetDynamicSubObjectCreationHeader* DynamicHeader, const UObject* SubObject, UE::Net::FNetRefHandle Handle);
-
-#endif // UE_WITH_IRIS
 };
 

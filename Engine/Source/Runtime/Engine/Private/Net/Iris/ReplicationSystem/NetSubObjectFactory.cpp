@@ -2,8 +2,6 @@
 
 #include "Net/Iris/ReplicationSystem/NetSubObjectFactory.h"
 
-#if UE_WITH_IRIS
-
 #include "GameFramework/Actor.h"
 
 #include "HAL/UnrealMemory.h"
@@ -22,11 +20,7 @@
 
 #include "Net/DataBunch.h"
 
-#endif // UE_WITH_IRIS
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetSubObjectFactory)
-
-#if UE_WITH_IRIS
 
 namespace UE::Net::Private
 {
@@ -388,5 +382,3 @@ bool FNetDynamicSubObjectCreationHeader::Deserialize(const FCreationHeaderContex
 }
 
 } // end namespace UE::Net
-
-#endif //UE_WITH_IRIS
