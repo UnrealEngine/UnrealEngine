@@ -1145,23 +1145,31 @@ namespace UE
 			InFileMetadata.Add(TEXT("unreal/stats/memory/peakUsedPhysicalMB"), LexToString(MemoryStats.PeakUsedPhysical / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/peakUsedVirtualMB"), LexToString(MemoryStats.PeakUsedVirtual / MBDivider));
 		}
-		
+
 		void GetMetadataFromCineCamera(UCineCameraComponent* InComponent, const FString& InCameraName, const FString& InRenderPassName, TMap<FString, FString>& InOutMetadata)
 		{
-			if (InComponent)
-			{
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/sensorWidth"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->Filmback.SensorWidth));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/sensorHeight"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->Filmback.SensorHeight));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/sensorAspectRatio"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->Filmback.SensorAspectRatio));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/minFocalLength"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->LensSettings.MinFocalLength));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/maxFocalLength"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->LensSettings.MaxFocalLength));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/minFStop"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->LensSettings.MinFStop));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/maxFStop"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->LensSettings.MaxFStop));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/dofDiaphragmBladeCount"), *InCameraName, *InRenderPassName), FString::FromInt(InComponent->LensSettings.DiaphragmBladeCount));
-				InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/%s/focalLength"), *InCameraName, *InRenderPassName), FString::SanitizeFloat(InComponent->CurrentFocalLength));
-			}
+			FString Prefix = FString::Printf(TEXT("unreal/%s/%s"), *InCameraName, *InRenderPassName);
+			GetMetadataFromCineCamera(InComponent, Prefix, InOutMetadata);
 		}
 		
+		void GetMetadataFromCineCamera(UCineCameraComponent* InComponent, const FString& InPrefix, TMap<FString, FString>& InOutMetadata)
+		{
+			if (!InComponent) 
+			{ 
+				return; 
+			}
+
+			InOutMetadata.Add(FString::Printf(TEXT("%s/sensorWidth"), *InPrefix), FString::SanitizeFloat(InComponent->Filmback.SensorWidth));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/sensorHeight"), *InPrefix), FString::SanitizeFloat(InComponent->Filmback.SensorHeight));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/sensorAspectRatio"), *InPrefix), FString::SanitizeFloat(InComponent->Filmback.SensorAspectRatio));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/minFocalLength"), *InPrefix), FString::SanitizeFloat(InComponent->LensSettings.MinFocalLength));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/maxFocalLength"), *InPrefix), FString::SanitizeFloat(InComponent->LensSettings.MaxFocalLength));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/minFStop"), *InPrefix), FString::SanitizeFloat(InComponent->LensSettings.MinFStop));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/maxFStop"), *InPrefix), FString::SanitizeFloat(InComponent->LensSettings.MaxFStop));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/dofDiaphragmBladeCount"), *InPrefix), FString::FromInt(InComponent->LensSettings.DiaphragmBladeCount));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/focalLength"), *InPrefix), FString::SanitizeFloat(InComponent->CurrentFocalLength));
+		}
+
 		void GetMetadataFromCameraLocRot(const FString& InCameraName, const FString& InRenderPassName, const FVector& InCurLoc, const FRotator& InCurRot, const FVector& InPrevLoc, const FRotator& InPrevRot, TMap<FString, FString>& InOutMetadata)
 		{
 			// InRenderPassName could be empty (for global camera stuff), and to support proper backwards compat metadata
@@ -1171,19 +1179,26 @@ namespace UE
 			{
 				CamName = InCameraName;
 			}
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/curPos/x"), *CamName), FString::SanitizeFloat(InCurLoc.X));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/curPos/y"), *CamName), FString::SanitizeFloat(InCurLoc.Y));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/curPos/z"), *CamName), FString::SanitizeFloat(InCurLoc.Z));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/curRot/pitch"), *CamName),  FString::SanitizeFloat(InCurRot.Pitch));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/curRot/yaw"), *CamName), FString::SanitizeFloat(InCurRot.Yaw));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/curRot/roll"), *CamName), FString::SanitizeFloat(InCurRot.Roll));
 
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/prevPos/x"), *CamName), FString::SanitizeFloat(InPrevLoc.X));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/prevPos/y"), *CamName), FString::SanitizeFloat(InPrevLoc.Y));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/prevPos/z"), *CamName), FString::SanitizeFloat(InPrevLoc.Z));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/prevRot/pitch"), *CamName), FString::SanitizeFloat(InPrevRot.Pitch));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/prevRot/yaw"), *CamName), FString::SanitizeFloat(InPrevRot.Yaw));
-			InOutMetadata.Add(FString::Printf(TEXT("unreal/%s/prevRot/roll"), *CamName), FString::SanitizeFloat(InPrevRot.Roll));
+			FString Prefix = FString::Printf(TEXT("unreal/%s"), *CamName);
+			GetMetadataFromCameraLocRot(InCurLoc, InCurRot, InPrevLoc, InPrevRot, Prefix, InOutMetadata);
+		}
+		
+		void GetMetadataFromCameraLocRot(const FVector& InCurLoc, const FRotator& InCurRot, const FVector& InPrevLoc, const FRotator& InPrevRot, const FString& InPrefix, TMap<FString, FString>& InOutMetadata)
+		{
+			InOutMetadata.Add(FString::Printf(TEXT("%s/curPos/x"), *InPrefix), FString::SanitizeFloat(InCurLoc.X));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/curPos/y"), *InPrefix), FString::SanitizeFloat(InCurLoc.Y));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/curPos/z"), *InPrefix), FString::SanitizeFloat(InCurLoc.Z));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/curRot/pitch"), *InPrefix),  FString::SanitizeFloat(InCurRot.Pitch));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/curRot/yaw"), *InPrefix), FString::SanitizeFloat(InCurRot.Yaw));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/curRot/roll"), *InPrefix), FString::SanitizeFloat(InCurRot.Roll));
+
+			InOutMetadata.Add(FString::Printf(TEXT("%s/prevPos/x"), *InPrefix), FString::SanitizeFloat(InPrevLoc.X));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/prevPos/y"), *InPrefix), FString::SanitizeFloat(InPrevLoc.Y));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/prevPos/z"), *InPrefix), FString::SanitizeFloat(InPrevLoc.Z));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/prevRot/pitch"), *InPrefix), FString::SanitizeFloat(InPrevRot.Pitch));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/prevRot/yaw"), *InPrefix), FString::SanitizeFloat(InPrevRot.Yaw));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/prevRot/roll"), *InPrefix), FString::SanitizeFloat(InPrevRot.Roll));
 		}
 
 
@@ -1487,6 +1502,11 @@ namespace UE
 			{
 				return AlignDown(FMath::Min(Resolution.X / 3, Resolution.Y / 2), 8);
 			}
+		}
+
+		FString GetMetadataPrefixPath(const FMovieGraphRenderDataIdentifier& Identifier)
+		{
+			return FString::Printf(TEXT("unreal/%s/%s/%s"), *Identifier.LayerName, *Identifier.RendererName, *Identifier.CameraName);
 		}
 
 	}

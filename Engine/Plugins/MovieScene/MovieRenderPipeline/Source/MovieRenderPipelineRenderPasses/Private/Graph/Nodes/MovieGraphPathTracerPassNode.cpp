@@ -8,6 +8,7 @@
 #include "RenderUtils.h"
 #include "ShowFlags.h"
 #include "PathTracingDenoiser.h"
+#include "MoviePipelineUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPathTracerPassNode)
 
@@ -52,11 +53,16 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 
 void UMovieGraphPathTracerRenderPassNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
 {
-	OutMergedFormatArgs.FilenameArguments.Add(TEXT("path_tracer_sampling_count"), FString::FromInt(SpatialSampleCount));
+	FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(InRenderDataIdentifier);
+	
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("ss_count"), FString::FromInt(SpatialSampleCount));
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/spatialSampleCount"), *MetadataPrefix), FString::FromInt(SpatialSampleCount));
+	
 	OutMergedFormatArgs.FilenameArguments.Add(TEXT("path_tracer_seed_offset"), FString::FromInt(SeedOffset));
-
-	OutMergedFormatArgs.FileMetadata.Add(TEXT("unreal/pathTracer/samplingCount"), FString::FromInt(SpatialSampleCount));
-	OutMergedFormatArgs.FileMetadata.Add(TEXT("unreal/pathTracer/seedOffset"), FString::FromInt(SeedOffset));
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/seedOffset"), *MetadataPrefix), FString::FromInt(SeedOffset));
+	
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("disable_tonecurve"), FString::FromInt(bDisableToneCurve));
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/disableTonecurve"), *MetadataPrefix), FString::FromInt(bDisableToneCurve));
 }
 
 #if WITH_EDITOR
