@@ -132,57 +132,6 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 
 	if (IsToolActive("Splines"))
 	{
-		ToolsCategory.AddCustomRow(LOCTEXT("ApplySplinesLabel", "Apply Splines"))
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(0, 6, 0, 0)
-			[
-				SNew(STextBlock)
-				.Font(DetailBuilder.GetDetailFont())
-				.ShadowOffset(FVector2D::UnitVector)
-				.Text(LOCTEXT("Spline.ApplySplines", "Deform Landscape to Splines:"))
-			]
-		];
-
-		// Once a Splines Edit Layer exists, disable the buttons since spline updates happen automatically
-		ToolsCategory.AddCustomRow(LOCTEXT("ApplySplinesLabel", "Apply Splines"))
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			[
-				SNew(SButton)
-				.ToolTipText_Lambda([LandscapeEdMode]()
-				{
-					return LandscapeEdMode && LandscapeEdMode->HasSplinesEditLayer() ? LOCTEXT("Spline.SplineEditLayerEnabled", "The landscape deformation is controlled by the Splines Edit Layer. Changes made to the spline are instantly reflected to the landscape.")
-						: LOCTEXT("Spline.ApplySplines.All.Tooltip", "Deforms and paints the landscape to fit all the landscape spline segments and points.");
-				})
-				.Text(LOCTEXT("Spline.ApplySplines.All", "All Splines"))
-				.HAlign(HAlign_Center)
-				.OnClicked_Static(&FLandscapeEditorDetailCustomization_MiscTools::OnApplyAllSplinesButtonClicked)
-				.IsEnabled_Lambda([LandscapeEdMode]()
-				{
-					return LandscapeEdMode && !LandscapeEdMode->HasSplinesEditLayer();
-				})
-			]
-			+ SHorizontalBox::Slot()
-			[
-				SNew(SButton)
-				.ToolTipText_Lambda([LandscapeEdMode]()
-				{
-					return LandscapeEdMode && LandscapeEdMode->HasSplinesEditLayer() ? LOCTEXT("Spline.SplineEditLayerEnabled", "The landscape deformation is controlled by the Splines Edit Layer. Changes made to the spline are instantly reflected to the landscape.")
-						: LOCTEXT("Spline.ApplySplines.Segments.Tooltip", "Deforms and paints the landscape to fit only the selected landscape spline segments.");
-				})
-				.Text(LOCTEXT("Spline.ApplySplines.Selected", "Selected Segments"))
-				.HAlign(HAlign_Center)
-				.OnClicked_Static(&FLandscapeEditorDetailCustomization_MiscTools::OnApplySelectedSplinesButtonClicked)
-				.IsEnabled_Lambda([LandscapeEdMode]()
-				{
-					return LandscapeEdMode && !LandscapeEdMode->HasSplinesEditLayer();
-				})
-			]
-		];
-
 		ToolsCategory.AddCustomRow(LOCTEXT("SelectAllLabel", "Select all"))
 		[
 			SNew(SHorizontalBox)
@@ -520,29 +469,6 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnClearRegionSelectionButt
 			LandscapeInfo->Modify();
 			LandscapeInfo->ClearSelectedRegion(false);
 		}
-	}
-
-	return FReply::Handled();
-}
-
-FReply FLandscapeEditorDetailCustomization_MiscTools::OnApplyAllSplinesButtonClicked()
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
-	{
-		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_ApplyAllSplines", "Apply All Splines to Landscape"));
-		LandscapeEdMode->UpdateLandscapeSplines(false);
-	}
-	return FReply::Handled();
-}
-
-FReply FLandscapeEditorDetailCustomization_MiscTools::OnApplySelectedSplinesButtonClicked()
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
-	{
-		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_ApplySelectedSplines", "Apply Selected Splines to Landscape"));
-		LandscapeEdMode->UpdateLandscapeSplines(true);
 	}
 
 	return FReply::Handled();
