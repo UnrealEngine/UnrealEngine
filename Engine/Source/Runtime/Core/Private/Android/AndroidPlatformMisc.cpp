@@ -2482,6 +2482,7 @@ bool FAndroidMisc::AllowThreadHeartBeat()
 	return AllowThreadHeartBeatOnce == 1;
 }
 
+#if USE_ANDROID_JNI
 void JNICALL UE::Jni::FGameActivity::nativeSetConfigRulesVariables(JNIEnv* jenv, jobject thiz, Java::Lang::TArray<jstring>* KeyValuePairs)
 {
 	int32 Count = jenv->GetArrayLength(KeyValuePairs);
@@ -2498,10 +2499,12 @@ void JNICALL UE::Jni::FGameActivity::nativeSetConfigRulesVariables(JNIEnv* jenv,
 	AvailableConfigRuleVarsEvent.Notify();
 }
 
+#endif
 extern bool AndroidThunkCpp_HasMetaDataKey(const FString& Key);
 
 static bool bDetectedDebugger = false;
 
+#if USE_ANDROID_JNI
 void JNICALL UE::Jni::FGameActivity::nativeSetAndroidStartupState(JNIEnv* jenv, jobject thiz, jboolean bDebuggerAttached)
 {
 	// if Java debugger attached, mark detected (but don't lose previous trigger state)
@@ -2511,6 +2514,7 @@ void JNICALL UE::Jni::FGameActivity::nativeSetAndroidStartupState(JNIEnv* jenv, 
 	}
 }
 
+#endif
 bool FAndroidMisc::UseNewWindowBehavior()
 {
 #if USE_ANDROID_STANDALONE
@@ -2814,7 +2818,6 @@ bool FAndroidMisc::HasActiveWiFiConnection()
 	return (ConnectionType == ENetworkConnectionType::WiFi ||
 			ConnectionType == ENetworkConnectionType::WiMAX);
 }
-#endif
 
 void JNICALL UE::Jni::FGameActivity::nativeNetworkChanged(JNIEnv* jenv, jobject thiz)
 {
@@ -2830,6 +2833,7 @@ void JNICALL UE::Jni::FGameActivity::nativeNetworkChanged(JNIEnv* jenv, jobject 
 	}
 }
 
+#endif
 static FAndroidMisc::ReInitWindowCallbackType OnReInitWindowCallback;
 
 FAndroidMisc::ReInitWindowCallbackType FAndroidMisc::GetOnReInitWindowCallback()
