@@ -1028,6 +1028,14 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				}
 			}
 
+			CurrentWorldPtr->InvalidateModelGeometry(nullptr);
+
+			const TArray<ULevel*>& Levels = CurrentWorldPtr->GetLevels();
+			for (ULevel* Level : Levels)
+			{
+				Level->UpdateModelComponents();
+			}
+			
 			CurrentWorldPtr->PropagateLightingScenarioChange();
 		}
 
