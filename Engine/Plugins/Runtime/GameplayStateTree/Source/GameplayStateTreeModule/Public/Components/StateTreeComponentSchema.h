@@ -48,16 +48,16 @@ protected:
 	struct FContextDataSetter
 	{
 	public:
-		FContextDataSetter(TNotNull<const UBrainComponent*> BrainComponent, FStateTreeExecutionContext& Context);
+		UE_API FContextDataSetter(TNotNull<const UBrainComponent*> BrainComponent, FStateTreeExecutionContext& Context);
 
 		TNotNull<const UBrainComponent*> GetComponent() const
 		{
 			return BrainComponent;
 		}
-		TNotNull<const UStateTree*> GetStateTree() const;
-		TNotNull<const UStateTreeComponentSchema*> GetSchema() const;
+		UE_API TNotNull<const UStateTree*> GetStateTree() const;
+		UE_API TNotNull<const UStateTreeComponentSchema*> GetSchema() const;
 
-		bool SetContextDataByName(FName Name, FStateTreeDataView DataView);
+		UE_API bool SetContextDataByName(FName Name, FStateTreeDataView DataView);
 
 	private:
 		TNotNull<const UBrainComponent*> BrainComponent;
