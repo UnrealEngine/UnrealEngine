@@ -66,11 +66,26 @@ namespace UE::StateTree::Compiler
 		TEXT("Enable binding from delegate dispatchers that are in the state tree parameters.")
 	);
 
-	FAutoConsoleVariable CVarLogEnablePropertyFunctionWithEvaluationScopeInstanceData(
+	bool bEnablePropertyFunctionWithEvaluationScopeInstanceData = true;
+	FAutoConsoleVariableRef CVarEnablePropertyFunctionWithEvaluationScopeInstanceData(
 		TEXT("StateTree.Compiler.EnablePropertyFunctionWithEvaluationScopeInstanceData"),
-		true,
+		bEnablePropertyFunctionWithEvaluationScopeInstanceData,
 		TEXT("Use EvaluationScope data for property functions instead of SharedInstance data.\n")
 		TEXT("SharedInstance is the previous behavior that is deprecated.")
+	);
+
+	bool bEnableConditionWithEvaluationScopeInstanceData = false;
+	FAutoConsoleVariableRef CVarEnableConditionWithEvaluationScopeInstanceData(
+		TEXT("StateTree.Compiler.EnableConditionWithEvaluationScopeInstanceData"),
+		bEnableConditionWithEvaluationScopeInstanceData,
+		TEXT("Use EvaluationScope data for conditions instead of SharedInstance data.")
+	);
+
+	bool bEnableUtilityConsiderationWithEvaluationScopeInstanceData = false;
+	FAutoConsoleVariableRef CVarEnableUtilityConsiderationWithEvaluationScopeInstanceData(
+		TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"),
+		bEnableUtilityConsiderationWithEvaluationScopeInstanceData,
+		TEXT("Use EvaluationScope data for utility considerations instead of SharedInstance data.")
 	);
 
 	FAutoConsoleVariable CVarLogCompiledStateTree(
@@ -1263,7 +1278,9 @@ bool FStateTreeCompiler::CreateStateTransitions()
 		}
 		CompactState.EnterConditionsNum = uint8(EnterConditionsNum);
 
-		if (!CreateBindingsForNodes(SourceState->EnterConditions, FStateTreeIndex16(EnterConditionsBegin), SharedInstanceStructs))
+		const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableConditionWithEvaluationScopeInstanceData;
+		TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
+		if (!CreateBindingsForNodes(SourceState->EnterConditions, FStateTreeIndex16(EnterConditionsBegin), InstancedStructContainer))
 		{
 			bSucceeded = false;
 			continue;
@@ -1552,7 +1569,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			}
 			CompactTransition.ConditionsNum = uint8(ConditionsNum);
 
-			if (!CreateBindingsForNodes(Transition.Conditions, FStateTreeIndex16(ConditionsBegin), SharedInstanceStructs))
+			if (!CreateBindingsForNodes(Transition.Conditions, FStateTreeIndex16(ConditionsBegin), InstancedStructContainer))
 			{
 				bTransitionSucceeded = false;
 				continue;
@@ -1622,7 +1639,9 @@ bool FStateTreeCompiler::CreateStateConsiderations()
 		}
 		CompactState.UtilityConsiderationsNum = uint8(UtilityConsiderationsNum);
 
-		if (!CreateBindingsForNodes(SourceState->Considerations, FStateTreeIndex16(UtilityConsiderationsBegin), SharedInstanceStructs))
+		const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableUtilityConsiderationWithEvaluationScopeInstanceData;
+		TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
+		if (!CreateBindingsForNodes(SourceState->Considerations, FStateTreeIndex16(UtilityConsiderationsBegin), InstancedStructContainer))
 		{
 			bSucceeded = false;
 			continue;
@@ -1793,7 +1812,7 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 	StructDesc.Name = FuncEditorNode.GetName();
 	StructDesc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
 
-	const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::CVarLogEnablePropertyFunctionWithEvaluationScopeInstanceData->GetBool();
+	const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnablePropertyFunctionWithEvaluationScopeInstanceData;
 	const FStateTreeDataHandle DataHandle = bUseEvaluationScopeInstanceData
 		? FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceData, EvaluationScopeStructs.Num())
 		: FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceData, SharedInstanceStructs.Num());
@@ -2018,24 +2037,31 @@ bool FStateTreeCompiler::CreateCondition(UStateTreeState& State, const FString& 
 	InstanceDesc.Name = CondNode.GetName();
 	InstanceDesc.DataSource = EStateTreeBindableStructSource::Condition;
 
-	FInstancedStruct* CreatedNode = CreateNodeWithSharedInstanceData(&State, CondNode, InstanceDesc);
-	if (CreatedNode)
+	const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableConditionWithEvaluationScopeInstanceData;
+	const FStateTreeDataHandle DataHandle = bUseEvaluationScopeInstanceData
+		? FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceData, EvaluationScopeStructs.Num())
+		: FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceData, SharedInstanceStructs.Num());
+	TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
+	FInstancedStruct* CreatedNode = CreateNode(&State, CondNode, InstanceDesc, DataHandle, InstancedStructContainer);
+	if (CreatedNode == nullptr)
 	{
-		FStateTreeConditionBase* Cond = CreatedNode->GetMutablePtr<FStateTreeConditionBase>();
-		if (ensure(Cond))
-		{
-			if (Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedFalse
-				|| Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
-			{
-				Log.Reportf(EMessageSeverity::Info, InstanceDesc,
-						TEXT("The condition result will always be %s."),
-						Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue ? TEXT("True") : TEXT("False"));
-			}
+		return false;
+	}
 
-			Cond->Operand = Operand;
-			Cond->DeltaIndent = DeltaIndent;
-			return true;
+	FStateTreeConditionBase* Cond = CreatedNode->GetMutablePtr<FStateTreeConditionBase>();
+	if (ensure(Cond))
+	{
+		if (Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedFalse
+			|| Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
+		{
+			Log.Reportf(EMessageSeverity::Info, InstanceDesc,
+					TEXT("The condition result will always be %s."),
+					Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue ? TEXT("True") : TEXT("False"));
 		}
+
+		Cond->Operand = Operand;
+		Cond->DeltaIndent = DeltaIndent;
+		return true;
 	}
 
 	return false;
@@ -2085,16 +2111,23 @@ bool FStateTreeCompiler::CreateConsideration(UStateTreeState& State, const FStri
 	InstanceDesc.Name = ConsiderationNode.GetName();
 	InstanceDesc.DataSource = EStateTreeBindableStructSource::Consideration;
 
-	FInstancedStruct* CreatedNode = CreateNodeWithSharedInstanceData(&State, ConsiderationNode, InstanceDesc);
-	if (CreatedNode)
+	const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableUtilityConsiderationWithEvaluationScopeInstanceData;
+	const FStateTreeDataHandle DataHandle = bUseEvaluationScopeInstanceData
+		? FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceData, EvaluationScopeStructs.Num())
+		: FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceData, SharedInstanceStructs.Num());
+	TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
+	FInstancedStruct* CreatedNode = CreateNode(&State, ConsiderationNode, InstanceDesc, DataHandle, InstancedStructContainer);
+	if (CreatedNode == nullptr)
 	{
-		FStateTreeConsiderationBase* Consideration = CreatedNode->GetMutablePtr<FStateTreeConsiderationBase>();
-		if (ensure(Consideration))
-		{
-			Consideration->Operand = Operand;
-			Consideration->DeltaIndent = DeltaIndent;
-			return true;
-		}
+		return false;
+	}
+
+	FStateTreeConsiderationBase* Consideration = CreatedNode->GetMutablePtr<FStateTreeConsiderationBase>();
+	if (ensure(Consideration))
+	{
+		Consideration->Operand = Operand;
+		Consideration->DeltaIndent = DeltaIndent;
+		return true;
 	}
 
 	return false;

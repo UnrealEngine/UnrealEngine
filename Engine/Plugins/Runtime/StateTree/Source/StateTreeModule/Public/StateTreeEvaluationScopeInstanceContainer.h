@@ -17,12 +17,7 @@ namespace UE::StateTree::InstanceData
 	{
 	public:
 		/** The memory requirement for the container allocation. */
-		struct FMemoryRequirement
-		{
-			int32 Size = 0;
-			int32 Alignment = 0;
-			int32 NumberOfElements = 0;
-		};
+		using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeMemoryRequirement;
 
 		/** Builds the amount of memory required to store the provided structures. */
 		struct FMemoryRequirementBuilder
