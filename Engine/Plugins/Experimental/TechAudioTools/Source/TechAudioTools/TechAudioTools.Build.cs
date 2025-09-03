@@ -12,6 +12,7 @@ public class TechAudioTools : ModuleRules
             new string[]
             {
                 "Core",
+                "ModelViewViewModel",
             }
         );
 
