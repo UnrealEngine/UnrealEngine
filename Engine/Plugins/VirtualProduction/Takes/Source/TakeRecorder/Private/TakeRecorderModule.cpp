@@ -452,9 +452,12 @@ void FTakeRecorderModule::RegisterDetailCustomizations()
 
 void FTakeRecorderModule::UnregisterDetailCustomizations()
 {
-	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	if (UObjectInitialized() && !IsEngineExitRequested())
 	{
-		PropertyEditorModule->UnregisterCustomClassLayout(UTakeRecorderProjectSettings::StaticClass()->GetFName());
+		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			PropertyEditorModule->UnregisterCustomClassLayout(UTakeRecorderProjectSettings::StaticClass()->GetFName());
+		}
 	}
 }
 

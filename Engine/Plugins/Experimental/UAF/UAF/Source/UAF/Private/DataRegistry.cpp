@@ -2,6 +2,7 @@
 
 #include "DataRegistry.h"
 
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeRWLock.h"
 #include "DataRegistryTypes.h"
 #include "GenerationTools.h"
@@ -17,6 +18,7 @@ namespace // Private
 UE::UAF::FDataRegistry* GAnimationDataRegistry = nullptr;
 constexpr int32 BASIC_TYPE_ALLOC_BLOCK = 1000;
 FDelegateHandle PostGarbageCollectHandle;
+FDelegateHandle DataRegistryPreExitHandle;
 
 static TAutoConsoleVariable<float> CVar_GCCleanupTimeBudget(TEXT("a.AnimNext.GCCleanupTimeBudget"), 100.0f / (1000.0f * 1000.0f), TEXT("Amount of time in seconds that we can use when reclaiming memory post-GC"));
 
@@ -32,6 +34,7 @@ namespace UE::UAF
 		GAnimationDataRegistry = new FDataRegistry();
 
 		PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&FDataRegistry::HandlePostGarbageCollect);
+		DataRegistryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FDataRegistry::OnPreExit);
 	}
 }
 
@@ -40,20 +43,16 @@ namespace UE::UAF
 	if (GAnimationDataRegistry != nullptr)
 	{
 		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
+		PostGarbageCollectHandle.Reset();
+
+		FCoreDelegates::OnEnginePreExit.Remove(DataRegistryPreExitHandle);
+		DataRegistryPreExitHandle.Reset();
 
 		if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
 		{
 			GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
 
 			FTSTicker::RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
-		}
-
-		// When the module unloads, we cannot use ScriptStructs and our ParamTypes to free the memory
-		// we allocated. To avoid crashing on an invalid access, we clear the type map which means that
-		// destructors won't run for allocated data. If they were to free memory, it will leak on app exit.
-		{
-			FRWScopeLock ScopedDataTypeDefsLock(GAnimationDataRegistry->DataTypeDefsLock, SLT_Write);
-			GAnimationDataRegistry->DataTypeDefs.Empty();
 		}
 
 		GAnimationDataRegistry->ReleaseReferencePoseData(); // release any registered poses
@@ -64,6 +63,20 @@ namespace UE::UAF
 		delete GAnimationDataRegistry;
 		GAnimationDataRegistry = nullptr;
 	}
+}
+
+void FDataRegistry::OnPreExit()
+{
+	checkf(GAnimationDataRegistry, TEXT("Animation Data Registry is not instanced. It is only valid to access this while the engine module is loaded."));
+
+	if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
+	{
+		GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
+
+		FTSTicker::RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
+	}
+
+	GAnimationDataRegistry->ReleaseReferencePoseData(); // release any registered poses
 }
 
 FDataRegistry* FDataRegistry::Get()

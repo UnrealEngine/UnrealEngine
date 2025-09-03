@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,6 +13,11 @@ namespace UE::UAF
 	class FTraitWriter;
 	struct IAnimGraphBuilder;
 	struct FAnimGraphFactory;
+
+	namespace AnimGraph
+	{
+		class FAnimNextAnimGraphModule;
+	}
 }
 
 namespace UE::UAF
@@ -81,6 +86,18 @@ struct FAnimGraphFactory
 
 	// Get all registered classes used to generate factory graphs
 	UAFANIMGRAPH_API static TConstArrayView<UClass*> GetRegisteredClasses();
+
+private:
+	// Called on module init
+	UAFANIMGRAPH_API static void Init();
+
+	// Called on module shutdown to unload everything
+	UAFANIMGRAPH_API static void Destroy();
+
+	// Called before engine shutdown to clear internal state while UObjects are still valid
+	static void OnPreExit();
+
+	friend AnimGraph::FAnimNextAnimGraphModule;
 };
 
 }
