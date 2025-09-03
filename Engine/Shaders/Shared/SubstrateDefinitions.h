@@ -45,7 +45,9 @@
 // The default thickness of a layer is considered to be 0.01 centimeter = 0.1 millimeter
 #define SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM			0.01f
 
-// Min Fuzz Roughness to avoid numerical issue
+// Min GGX/Fuzz Roughness to avoid numerical issue
+// Avoid INF value when computing GGX's D term (similar to IntegrateBxDF() logic)
+#define SUBSTRATE_MIN_GGX_ROUGHNESS						0.02f
 #define SUBSTRATE_MIN_FUZZ_ROUGHNESS					0.02f
 
 #define SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT			3
