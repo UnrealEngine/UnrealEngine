@@ -99,6 +99,8 @@ namespace uba
 			}
 		}
 
+		bool isAbsolute = false;
+
 		while (tchar c = *read++)
 		{
 			if (c == '/')
@@ -110,6 +112,8 @@ namespace uba
 			}
 			else if (c == '.' && lastChar == '.')
 				hasDotDot = true;
+			else if (c == ':')
+				isAbsolute = true;
 			if (c == '\\')
 			{
 				if (lastChar == '.')
@@ -147,7 +151,7 @@ namespace uba
 		{
 			startsWithDoubleBackslash = true;
 		}
-		else if (buffer[1] != ':') // If not absolute, add current dir
+		else if (!isAbsolute) // If not absolute, add current dir
 		{
 			tchar* copyFrom = buffer;
 			if (copyFrom[0] == '\\')
