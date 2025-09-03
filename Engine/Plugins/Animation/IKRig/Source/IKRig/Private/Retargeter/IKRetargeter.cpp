@@ -294,8 +294,8 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 		Settings->BlendToSourceTranslationWeights = RootSettings_DEPRECATED->Settings.BlendToSourceWeights;
 		Settings->ScaleHorizontal = RootSettings_DEPRECATED->Settings.ScaleHorizontal;
 		Settings->ScaleVertical = RootSettings_DEPRECATED->Settings.ScaleVertical;
-		Settings->TranslationOffset = RootSettings_DEPRECATED->Settings.TranslationOffset;
-		Settings->RotationOffset = RootSettings_DEPRECATED->Settings.RotationOffset;
+		Settings->TranslationOffsetGlobal = RootSettings_DEPRECATED->Settings.TranslationOffset;
+		Settings->RotationOffsetLocal = RootSettings_DEPRECATED->Settings.RotationOffset;
 		Settings->AffectIKHorizontal = RootSettings_DEPRECATED->Settings.AffectIKHorizontal;
 		Settings->AffectIKVertical = RootSettings_DEPRECATED->Settings.AffectIKVertical;
 	}

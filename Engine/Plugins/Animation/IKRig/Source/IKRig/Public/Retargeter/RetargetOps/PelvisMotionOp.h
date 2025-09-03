@@ -49,9 +49,13 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Rotation", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double RotationAlpha = 1.0f;
 
-	/** Applies a static local-space rotation offset to the retarget pelvis.*/
+	/** Applies a static local-space rotation offset to the pelvis.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Rotation", meta = (ClampMin = "-180.0", ClampMax = "180.0", UIMin = "-180.0", UIMax = "180.0"))
-	FRotator RotationOffset = FRotator::ZeroRotator;
+	FRotator RotationOffsetLocal = FRotator::ZeroRotator;
+
+	/** Applies a static global-space rotation offset to the pelvis.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Rotation", meta = (ClampMin = "-180.0", ClampMax = "180.0", UIMin = "-180.0", UIMax = "180.0"))
+	FRotator RotationOffsetGlobal = FRotator::ZeroRotator;
 	
 	/** Range 0 to 1. Default 1. Blends the amount of retargeted pelvis translation to apply.
 	*  At 0 the pelvis is left at the position from the retarget pose.
@@ -59,9 +63,13 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Translation", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double TranslationAlpha = 1.0f;
 
-	/** Applies a static component-space translation offset to the pelvis.*/
+	/** Applies a static local-space translation offset to the pelvis.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Translation")
-	FVector TranslationOffset = FVector::ZeroVector;
+	FVector TranslationOffsetLocal = FVector::ZeroVector;
+	
+	/** Applies a static global-space translation offset to the pelvis.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Translation")
+	FVector TranslationOffsetGlobal = FVector::ZeroVector;
 	
 	/** Range 0 to 1. Default 0. Blends the retarget pelvis' translation to the exact source location.
 	*  At 0 the pelvis is placed at the retargeted location.
@@ -110,6 +118,12 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	IKRIG_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
 
+	UPROPERTY(meta = (DeprecatedProperty))
+	FVector TranslationOffset_DEPRECATED = FVector::ZeroVector;
+
+	UPROPERTY(meta = (DeprecatedProperty))
+	FRotator RotationOffset_DEPRECATED = FRotator::ZeroRotator;
+	
 	UPROPERTY(meta = (DeprecatedProperty))
 	bool bEnableDebugDraw_DEPRECATED = true;
 };

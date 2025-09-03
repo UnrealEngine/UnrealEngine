@@ -258,6 +258,12 @@ void FIKRetargetPelvisMotionOp::PostLoad(const FIKRigObjectVersion::Type InVersi
 	{
 		Settings.bDebugDraw = Settings.bEnableDebugDraw_DEPRECATED;
 	}
+
+	if (InVersion < FIKRigObjectVersion::AddedLocalGlobalOffsetsToPelvisOp)
+	{
+		Settings.TranslationOffsetGlobal = Settings.TranslationOffset_DEPRECATED;
+		Settings.RotationOffsetLocal = Settings.RotationOffset_DEPRECATED;
+	}
 }
 
 int32 FIKRetargetPelvisMotionOp::GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const
@@ -281,6 +287,28 @@ void FIKRetargetPelvisMotionOp::EncodePose(const TArray<FTransform>& SourceGloba
 
 void FIKRetargetPelvisMotionOp::DecodePose(FTransform& OutPelvisGlobalPose)
 {
+	// retarget rotation
+	// NOTE: rotation must be done before translation to get proper orientation for local position offsets
+	FQuat Rotation;
+	{
+		// calc offset between initial source/target root rotations
+		const FQuat RotationDelta = Source.CurrentRotation * Source.InitialRotation.Inverse();
+		// add retarget pose delta to the current source rotation
+		const FQuat RetargetedRotation = RotationDelta * Target.InitialRotation;
+
+		// apply static LOCAL rotation offset
+		Rotation = RetargetedRotation * Settings.RotationOffsetLocal.Quaternion();
+		// apply static GLOBAL rotation offset
+		Rotation = Settings.RotationOffsetGlobal.Quaternion() * Rotation;
+
+		// blend with alpha
+		Rotation = FQuat::FastLerp(Target.InitialRotation, Rotation, Settings.RotationAlpha);
+		Rotation.Normalize();
+
+		// record the delta created by all the modifications made to the root rotation
+		Target.PelvisRotationDelta = RetargetedRotation * Target.InitialRotation.Inverse();
+	}
+	
 	// retarget position
 	FVector Position;
 	{
@@ -320,33 +348,17 @@ void FIKRetargetPelvisMotionOp::DecodePose(FTransform& OutPelvisGlobalPose)
 		const FVector HorizontalOffset = (ScaledRetargetedPosition - Target.InitialPosition) * FVector(Settings.ScaleHorizontal, Settings.ScaleHorizontal, 1.0f);
 		Position = Target.InitialPosition + HorizontalOffset;
 		
-		// apply a static offset
-		Position += Settings.TranslationOffset;
+		// apply a static GLOBAL offset
+		Position += Settings.TranslationOffsetGlobal;
+
+		// apply a static LOCAL offset
+		Position += Rotation.RotateVector(Settings.TranslationOffsetLocal);
 
 		// blend with alpha
 		Position = FMath::Lerp(Target.InitialPosition, Position, Settings.TranslationAlpha);
 
 		// record the delta created by all the modifications made to the root translation
 		Target.PelvisTranslationDelta = Position - RetargetedPosition;
-	}
-
-	// retarget rotation
-	FQuat Rotation;
-	{
-		// calc offset between initial source/target root rotations
-		const FQuat RotationDelta = Source.CurrentRotation * Source.InitialRotation.Inverse();
-		// add retarget pose delta to the current source rotation
-		const FQuat RetargetedRotation = RotationDelta * Target.InitialRotation;
-
-		// add static rotation offset
-		Rotation = RetargetedRotation * Settings.RotationOffset.Quaternion();
-
-		// blend with alpha
-		Rotation = FQuat::FastLerp(Target.InitialRotation, Rotation, Settings.RotationAlpha);
-		Rotation.Normalize();
-
-		// record the delta created by all the modifications made to the root rotation
-		Target.PelvisRotationDelta = RetargetedRotation * Target.InitialRotation.Inverse();
 	}
 
 	// apply to target
