@@ -9,7 +9,7 @@
 class USkeletalMesh;
 
 USTRUCT()
-struct FDynamicWindJointImportData
+struct DYNAMICWINDEDITOR_API FDynamicWindJointImportData
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -21,7 +21,7 @@ struct FDynamicWindJointImportData
 };
 
 USTRUCT(BlueprintType)
-struct FDynamicWindSkeletalImportData
+struct DYNAMICWINDEDITOR_API FDynamicWindSkeletalImportData
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -42,7 +42,7 @@ namespace DynamicWind
 {
 
 /** Attempts to create dynamic wind asset user data for a skeletal mesh with the given import data */
-UDynamicWindSkeletalData* ImportSkeletalData(
+DYNAMICWINDEDITOR_API UDynamicWindSkeletalData* ImportSkeletalData(
 	USkeletalMesh& TargetSkeletalMesh,
 	const FDynamicWindSkeletalImportData& ImportData
 );

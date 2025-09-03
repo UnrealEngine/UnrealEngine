@@ -6,8 +6,6 @@
 #include "Facades/MegaPlantBranchFacade.h"
 #include "Facades/MegaPlantPointFacade.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-#include "PCGMegaPlantData.h"
-
 
 class FGeometryCollection;
 
@@ -177,11 +175,68 @@ namespace MegaPlants::Facades
 			}
 		}
 	}
+
+	void SetBranchSimulationGroupIndex(const FPointFacade& PointFacade, FBranchFacade& BranchFacade)
+	{
+		TArray<float> BranchRootPScales;
+		int32 NumBranches = BranchFacade.GetElementCount();
+		BranchRootPScales.Reserve(NumBranches);
+
+		float Min = FLT_MAX;
+		float Max = UE_KINDA_SMALL_NUMBER;
+
+		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
+		{
+			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIdx);
+			check(BranchPoints.Num() > 0);
+			const int32 BranchRootIndex = BranchPoints[0];
+
+			float Pscale = PointFacade.GetPointScale(BranchRootIndex);
+			BranchRootPScales.Emplace(Pscale);
+
+			Min = FMath::Min(Min, Pscale);
+			Max = FMath::Max(Max, Pscale);
+		}
+
+		for (auto& Pscale : BranchRootPScales)
+		{
+			const UE::Math::TVector2<float> InputRange(Min, Max);
+			const UE::Math::TVector2<float> OutputRange(0, 1);
+			Pscale = FMath::GetMappedRangeValueClamped(InputRange, OutputRange, Pscale);
+		}
+
+		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
+		{
+			TArray<int32> ParentIndices = BranchFacade.GetParentBranchIndices(BranchIdx);
+			int32 ParentIndex = ParentIndices.Num() > 0 ? ParentIndices.Last() : -1;
+
+			if (BranchRootPScales.IsValidIndex(ParentIndex))
+			{
+				BranchRootPScales[ParentIndex] = FMath::Min(BranchRootPScales[BranchIdx], BranchRootPScales[ParentIndex]);
+			}
+		}
+
+		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
+		{
+			int32 LogicalDepth = FMath::RoundToInt32(BranchRootPScales[BranchIdx]*2);
+			BranchFacade.SetBranchSimulationGroupIndex(BranchIdx, LogicalDepth);
+		}
+	}
+
+	void FBoneFacade::SetWindSimulationData(FManagedArrayCollection& Collection)
+	{
+		FPointFacade PointFacade = FPointFacade(*BoneName.GetCollection());
+		FBranchFacade BranchFacade = FBranchFacade(*BoneName.GetCollection());
+		
+		SetBranchSimulationGroupIndex(PointFacade, BranchFacade);
+	}
 	
 	void FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength)
 	{
 		FPointFacade PointFacade(VertexPointIds.GetConstCollection());
 		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
+
+		SetWindSimulationData(*VertexPointIds.GetCollection());
 		
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
 		TArray<int32> SortedBranchIndices;

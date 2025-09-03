@@ -3,6 +3,10 @@
 #include "Helpers/MegaPlantExportHelper.h"
 
 #include "DynamicMeshEditor.h"
+#if WITH_EDITOR
+#include "DynamicWindImportData.h"
+#endif
+#include "DynamicWindSkeletalData.h"
 #include "MegaPlantLink.h"
 #include "MegaPlantsModule.h"
 #include "MeshDescriptionToDynamicMesh.h"
@@ -609,6 +613,19 @@ namespace MegaPlants::Export::Internal
 #endif
 	}
 
+#if WITH_EDITOR
+	void BuildWindImportData(FDynamicWindSkeletalImportData& OutImportData, const FManagedArrayCollection& Collection, const TArray<MegaPlants::Facades::FBoneNode>& Bones)
+	{
+		Facades::FBranchFacade BranchFacade(Collection);
+
+		for (const auto& Bone : Bones)
+		{
+			int32 SimulationGroupIndex = BranchFacade.GetBranchSimulationGroupIndex(Bone.BranchIndex);
+			OutImportData.Joints.Add({Bone.BoneName, SimulationGroupIndex});
+		}
+	}
+#endif
+
 	void ExportCollectionToSkeletalMesh(
 		TObjectPtr<USkeletalMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
@@ -750,6 +767,15 @@ namespace MegaPlants::Export::Internal
 			{
 				//Build the nanite assemblies
 				BuildNaniteAssemblyData(ExportedCollection, ExportMesh);
+
+				FDynamicWindSkeletalImportData ImportData;
+				BuildWindImportData(ImportData,ExportedCollection, BoneNodes);
+				
+				if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
+				{
+					UE_LOG(LogTemp, Warning, TEXT("Failed to build wind data"));
+				}
+				
 				ExportMesh->Build();
 			}
 			else

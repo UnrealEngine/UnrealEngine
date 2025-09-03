@@ -28,6 +28,7 @@ namespace MegaPlants::AttributeNames
 	inline static const FName BranchUVMaterial = FName(TEXT("branchUVMat"));
 	inline static const FName TrunkMaterialPath = FName(TEXT("TrunkMaterialPath"));
 	inline static const FName BranchHierarchyNumber = FName(TEXT("branchHierarchyNumber"));
+	inline static const FName BranchSimulationGroupIndex = FName(TEXT("branchSimulationGroupIndex"));
 
 	//Point Attributes
 	inline static const FName PointPosition = FName(TEXT("Position"));
