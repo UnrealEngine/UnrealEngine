@@ -2,55 +2,52 @@
 
 #include "DisplayClusterViewportClient.h"
 
-#include "SceneManagement.h"
-#include "SceneView.h"
-#include "Engine/Canvas.h"
-#include "SceneViewExtension.h"
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "BufferVisualizationData.h"
+#include "EngineModule.h"
+#include "EngineStats.h"
+#include "EngineUtils.h"
+#include "FXSystem.h"
+#include "GlobalRenderResources.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
-#include "BufferVisualizationData.h"
-#include "Engine/Engine.h"
-#include "Engine/Console.h"
-#include "Engine/LocalPlayer.h"
+#include "RenderGraph.h"
+#include "SceneManagement.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "UnrealEngine.h"
-#include "EngineUtils.h"
-#include "ShaderCore.h"
 
-#include "AudioDeviceManager.h"
-#include "AudioDevice.h"
 #include "Audio/AudioDebug.h"
-
-#include "GameFramework/PlayerController.h"
-#include "Debug/DebugDrawService.h"
-#include "ContentStreaming.h"
-#include "EngineModule.h"
-#include "GlobalRenderResources.h"
-#include "FXSystem.h"
-#include "GameFramework/HUD.h"
-#include "SubtitleManager.h"
 #include "Components/LineBatchComponent.h"
-#include "GameFramework/GameUserSettings.h"
+#include "Debug/DebugDrawService.h"
+#include "Engine/Engine.h"
+#include "Engine/Canvas.h"
+#include "Engine/Console.h"
+#include "Engine/CoreSettings.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/HUD.h"
 #include "Slate/SceneViewport.h"
-
-#include "EngineStats.h"
-
-#include "Render/Device/IDisplayClusterRenderDevice.h"
+#include "UObject/Package.h"
+#include "Widgets/SWindow.h"
 
 #include "DisplayClusterEnums.h"
 #include "DisplayClusterSceneViewExtensions.h"
-#include "Misc/DisplayClusterGlobals.h"
-
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
-#include "Game/IDisplayClusterGameManager.h"
-
-#include "Render/Viewport/IDisplayClusterViewportManager.h"
-#include "Render/Viewport/IDisplayClusterViewport.h"
-#include "Render/Viewport/RenderFrame/DisplayClusterRenderFrame.h"
 
 #include "Config/DisplayClusterConfigManager.h"
-#include "UObject/Package.h"
+#include "Game/IDisplayClusterGameManager.h"
+#include "Misc/DisplayClusterGlobals.h"
+#include "Render/Device/IDisplayClusterRenderDevice.h"
+#include "Render/GUILayer/DisplayClusterGuiLayerController.h"
+#include "Render/Viewport/IDisplayClusterViewport.h"
+#include "Render/Viewport/IDisplayClusterViewportManager.h"
+#include "Render/Viewport/RenderFrame/DisplayClusterRenderFrame.h"
 
 
 // Debug feature to synchronize and force all external resources to be transferred cross GPU at the end of graph execution.
@@ -410,13 +407,17 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 
 	//Get world for render
 	UWorld* const MyWorld = GetWorld();
+	if (MyWorld == nullptr)
+	{
+		return;
+	}
 
 	////////////////////////////////
 	// Otherwise we use our own version of the UGameViewportClient::Draw which is basically
 	// a simpler version of the original one but with multiple ViewFamilies support
 
-	// Valid SceneCanvas is required.  Make this explicit.
 	check(SceneCanvas);
+	check(GEngine);
 
 	OnBeginDraw().Broadcast();
 
@@ -443,6 +444,9 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	{
 		DebugCanvas->SetScaledToRenderTarget(bStereoRendering);
 		DebugCanvas->SetStereoRendering(bStereoRendering);
+
+		const bool bGuiPropagationActive = FDisplayClusterGuiLayerController::Get().IsActiveThisFrame();
+		DebugCanvas->SetWriteDestinationAlpha(bGuiPropagationActive);
 	}
 	if (SceneCanvas)
 	{
@@ -810,8 +814,11 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	// custom postprocess single frame flag must be removed at frame end on game thread
 	DCRenderDevice->FinalizeNewFrame();
 
-	// Update level streaming.
-	MyWorld->UpdateLevelStreaming();
+	if (!GUseUnifiedTimeBudgetForStreaming)
+	{
+		// Update level streaming.
+		MyWorld->UpdateLevelStreaming();
+	}
 
 	// Remove temporary debug lines.
 	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };
@@ -822,6 +829,29 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	{
 		MyWorld->FXSystem->DrawDebug(SceneCanvas);
 	}
+
+#if WITH_STATE_STREAM
+	if (IStateStreamManager* Manager = MyWorld->GetStateStreamManager())
+	{
+		class FStateStreamDebugRenderer : public IStateStreamDebugRenderer
+		{
+		public:
+			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
+
+			virtual void DrawText(const FStringView& Text) override
+			{
+				Canvas->SetDrawColor(FColor::Orange);
+				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
+				Y += 20;
+			}
+
+			uint32 Y = 200;
+			FViewport* Viewport;
+			UCanvas* Canvas;
+		} StateStreamDebugRenderer(InViewport, DebugCanvasObject);
+		Manager->Game_DebugRender(StateStreamDebugRenderer);
+	}
+#endif
 
 	{
 		//ensure canvas has been flushed before rendering UI
@@ -843,27 +873,16 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 
 	if (DebugCanvas)
 	{
-		// Reset the debug canvas to be full-screen before drawing the console
-		// (the debug draw service above has messed with the viewport size to fit it to a single player's subregion)
-		DebugCanvasObject->Init(DebugCanvasSize.X, DebugCanvasSize.Y, NULL, DebugCanvas);
-
 		DrawStatsHUD(MyWorld, InViewport, DebugCanvas, DebugCanvasObject, DebugProperties, PlayerCameraLocation, PlayerCameraRotation);
-
-		if (GEngine->IsStereoscopic3D(InViewport))
-		{
-#if 0 //!UE_BUILD_SHIPPING
-			// TODO: replace implementation in OculusHMD with a debug renderer
-			if (GEngine->XRSystem.IsValid())
-			{
-				GEngine->XRSystem->DrawDebug(DebugCanvasObject);
-			}
-#endif
-		}
 
 		if (GDisplayClusterDebugDraw && !ViewFamilies.IsEmpty())
 		{
 			UDebugDrawService::Draw(ViewFamilies.Last()->EngineShowFlags, InViewport, const_cast<FSceneView*>(ViewFamilies.Last()->Views[0]), DebugCanvas, DebugCanvasObject);
 		}
+
+		// Reset the debug canvas to be full-screen before drawing the console
+		// (the debug draw service above has messed with the viewport size to fit it to a single player's subregion)
+		DebugCanvasObject->Init(DebugCanvasSize.X, DebugCanvasSize.Y, NULL, DebugCanvas);
 
 		// Render the console absolutely last because developer input is was matter the most.
 		if (ViewportConsole)
