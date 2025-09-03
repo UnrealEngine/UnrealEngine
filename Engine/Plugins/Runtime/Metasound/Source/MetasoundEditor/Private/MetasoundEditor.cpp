@@ -1844,6 +1844,11 @@ namespace Metasound
 					{
 						for (TScriptInterface<IMetaSoundDocumentInterface> ExcludedMetaSound : ExcludedMetaSounds)
 						{
+							if (!ExcludedMetaSound)
+							{
+								continue;
+							}
+
 							// This MetaSound or the referenced MetaSound is excluded 
 							const FMetasoundFrontendGraphClass& ExcludedGraphClass = ExcludedMetaSound->GetConstDocument().RootGraph;
 							const FNodeRegistryKey ExcludedRegistryKey(ExcludedGraphClass);
