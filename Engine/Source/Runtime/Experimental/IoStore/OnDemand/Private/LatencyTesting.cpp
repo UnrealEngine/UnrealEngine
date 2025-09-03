@@ -14,6 +14,8 @@
 namespace UE::IoStore
 {
 
+extern int32 GIaxHttpVersion;
+
 void LatencyTest(FAnsiStringView InUrl, FAnsiStringView InPath, uint32 TimeOutMs, TArrayView<int32> OutResults)
 {
 	using namespace HTTP;
@@ -21,6 +23,11 @@ void LatencyTest(FAnsiStringView InUrl, FAnsiStringView InPath, uint32 TimeOutMs
 	FConnectionPool::FParams PoolParams;
 	PoolParams.SetHostFromUrl(InUrl);
 	PoolParams.ConnectionCount = 1;
+	PoolParams.HttpVersion = (GIaxHttpVersion == 2) ? EHttpVersion::Two : EHttpVersion::One;
+	if (PoolParams.HttpVersion == EHttpVersion::Two)
+	{
+		PoolParams.VerifyCert = FCertRoots::Default();
+	}
 	
 	FConnectionPool Pool(PoolParams);
 

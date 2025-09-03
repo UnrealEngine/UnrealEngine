@@ -23,6 +23,8 @@
 namespace UE::IoStore
 {
 
+extern int32 GIaxHttpVersion;
+
 static int32 GDistributedEndpointTimeout = 30;
 static FAutoConsoleVariableRef CVar_DistributedEndpointTimeout(
 	TEXT("ias.DistributedEndpointTimeout"),
@@ -104,7 +106,14 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 		Loop.SetFailTimeout(GDistributedEndpointTimeout * 1000);
 	}
 
-	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = true };
+	FEventLoop::FRequestParams RequestParams = {
+		.bAllowChunked = true,
+		.HttpVersion = (GIaxHttpVersion == 2) ? EHttpVersion::Two : EHttpVersion::One,
+	};
+	if (RequestParams.HttpVersion == EHttpVersion::Two)
+	{
+		RequestParams.VerifyCert = FCertRoots::Default();
+	}
 	FRequest Request = Loop.Get(AnsiUrl, &RequestParams);
 	Request.Header("accept", "application/json");
 	Loop.Send(MoveTemp(Request), OnRequestStatus);

@@ -28,6 +28,8 @@ LLM_DEFINE_TAG(Ias);
 namespace UE::IoStore
 {
 
+extern int32 GIaxHttpVersion;
+
 float GIasStatisticsLogInterval = 60.f;
 static FAutoConsoleVariableRef CVar_StatisticsLogInterval(
 	TEXT("ias.StatisticsLogInterval"),
@@ -769,6 +771,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		{
 			TStringBuilder<256> Builder;
 			Builder << TEXT("IAX Http:");
+			Builder << TEXT(" v") << GIaxHttpVersion;
 			if (GIasHttpRateLimitKiBPerSecond > 0)
 			{
 				Builder << TEXT(" DataRate Cap: ") << GIasHttpRateLimitKiBPerSecond << TEXT("KiB/s");
