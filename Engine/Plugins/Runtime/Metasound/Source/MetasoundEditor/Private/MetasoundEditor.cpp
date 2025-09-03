@@ -1860,6 +1860,11 @@ namespace Metasound
 				// This MetaSound is in the inclusion list 
 				for (TScriptInterface<IMetaSoundDocumentInterface> IncludedMetaSound : IncludedMetaSounds)
 				{
+					if (!IncludedMetaSound)
+					{
+						continue;
+					}
+
 					// This MetaSound or the referenced MetaSound is included 
 					const FMetasoundFrontendGraphClass& IncludedGraphClass = IncludedMetaSound->GetConstDocument().RootGraph;
 					const FNodeRegistryKey IncludedRegistryKey(IncludedGraphClass);
@@ -2614,6 +2619,12 @@ namespace Metasound
 							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition);
 						}
 
+						if (UserPresetWidget.IsValid() && IsPlaying())
+						{
+							constexpr bool bIsAuditioning = true;
+							IMetaSoundPresetWidgetInterface::Execute_OnAuditionStateChanged(UserPresetWidget.Get(), PreviewComp, bIsAuditioning);
+						}
+
 						SetPreviewID(PreviewComp->GetUniqueID());
 
 						if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
@@ -2639,6 +2650,13 @@ namespace Metasound
 						{
 							UpdatePageInfo(bIsPlaying);
 							GraphConnectionManager = RebuildConnectionManager();
+
+							if (UserPresetWidget.IsValid())
+							{
+								constexpr bool bIsAuditioning = false;
+								IMetaSoundPresetWidgetInterface::Execute_OnAuditionStateChanged(UserPresetWidget.Get(), nullptr, bIsAuditioning);
+							}
+
 							return EActiveTimerReturnType::Stop;
 						}
 					})
