@@ -618,7 +618,7 @@ struct TBezierDerivativeCalculator
 
 template<typename ValueType>
 float FindNearestPoint_Cubic(
-	const TArrayView<ValueType> Coeffs,
+	const TArray<ValueType>& Coeffs,
 	float StartParam,
 	float EndParam, 
 	float& OutSquaredDistance)
