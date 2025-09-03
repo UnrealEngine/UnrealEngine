@@ -409,14 +409,22 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 				break;
 		}
 	}
-	
-
 
 #if !UE_BUILD_SHIPPING
 	ensureMsgf(!(Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) || RootObjectParams.StaticPriority >= 1.0f, TEXT("Very low NetPriority %.02f for always relevant or owner relevant Actor %s. Set it to 1.0f or higher."), Actor->NetPriority, ToCStr(Actor->GetName()));
 #endif
 
-	FNetRefHandle ActorRefHandle = StartReplicatingRootObject(Actor, RootObjectParams, ActorFactoryId);
+	// Find the factory ID if this actor does not use the default one.
+	FNetObjectFactoryId FactoryId = ActorFactoryId;
+	if (ActorParams.NetFactoryName != NAME_None)
+	{
+		const FNetObjectFactoryId CustomFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(ActorParams.NetFactoryName);
+		ensureMsgf(CustomFactoryId != InvalidNetObjectFactoryId, TEXT("Could not find Factory: %s for Actor: %s"), *ActorParams.NetFactoryName.ToString(), *GetNameSafe(Actor));
+
+		FactoryId = CustomFactoryId != InvalidNetObjectFactoryId ? CustomFactoryId : ActorFactoryId;
+	}
+
+	FNetRefHandle ActorRefHandle = StartReplicatingRootObject(Actor, RootObjectParams, FactoryId);
 
 	if (!ActorRefHandle.IsValid())
 	{
