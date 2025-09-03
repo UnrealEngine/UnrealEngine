@@ -333,6 +333,7 @@ struct TPropertyTrackWithOverridableChannelsEntityImportHelperImpl
 	void Commit(const UMovieSceneSection* InSection, const UE::MovieScene::FEntityImportParams& Params, UE::MovieScene::FImportedEntity* OutImportedEntity)
 	{
 		const FGuid ObjectBindingID = Params.GetObjectBindingID();
+		const FMovieSceneEvaluationFieldEntityMetaData* MetaData = Params.EntityMetaData;
 		const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 		const FMovieSceneTracksComponentTypes* TracksComponents = FMovieSceneTracksComponentTypes::Get();
 
@@ -340,10 +341,13 @@ struct TPropertyTrackWithOverridableChannelsEntityImportHelperImpl
 		{
 			if (FMovieScenePropertyTrackEntityImportHelper::IsPropertyValueID(Params))
 			{
+				const FName NotifyFunctionName = (MetaData ? MetaData->NotifyFunctionName : NAME_None);
+
 				OutImportedEntity->AddBuilder(
 					Builder
 					.Add(BuiltInComponents->PropertyBinding, PropertyTrack->GetPropertyBinding())
-					.AddConditional(BuiltInComponents->GenericObjectBinding, ObjectBindingID, ObjectBindingID.IsValid()));
+					.AddConditional(BuiltInComponents->GenericObjectBinding, ObjectBindingID, ObjectBindingID.IsValid())
+					.AddConditional(TracksComponents->PropertyNotify, FPropertyNotifyComponentData{ NotifyFunctionName }, !NotifyFunctionName.IsNone()));
 			}
 			else if (FMovieScenePropertyTrackEntityImportHelper::IsEditConditionToggleID(Params))
 			{

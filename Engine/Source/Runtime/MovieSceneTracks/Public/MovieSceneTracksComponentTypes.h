@@ -250,6 +250,13 @@ struct FFadeComponentData
 	bool bFadeAudio;
 };
 
+struct FPropertyNotifyComponentData
+{
+	FName NotifyFunctionName;
+	TWeakObjectPtr<UFunction> WeakNotifyFunction;
+	bool bNotifyFunctionCached = false;
+};
+
 struct FFloatPropertyTraits : IPropertyTraits
 {
 	static constexpr bool bIsComposite = false;
@@ -579,6 +586,8 @@ struct FMovieSceneTracksComponentTypes
 	TComponentTypeID<TWeakObjectPtr<UMaterialParameterCollection>> MPC;
 
 	TComponentTypeID<FFadeComponentData> Fade;
+
+	TComponentTypeID<FPropertyNotifyComponentData> PropertyNotify;
 
 	TComponentTypeID<FMovieSceneAudioComponentData> Audio;
 	TComponentTypeID<FMovieSceneAudioInputData> AudioInputs;
