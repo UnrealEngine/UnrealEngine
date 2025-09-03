@@ -89,6 +89,9 @@ int32 GuardedMain( const TCHAR* CmdLine )
 	FTrackedActivity::GetEngineActivity().Update(TEXT("Starting"), FTrackedActivity::ELight::Yellow);
 
 	FTaskTagScope Scope(ETaskTag::EGameThread);
+	// remember thread id of the main thread
+	GGameThreadId = FPlatformTLS::GetCurrentThreadId();
+	GIsGameThreadIdInitialized = true;
 
 #if !(UE_BUILD_SHIPPING)
 
