@@ -30,7 +30,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 	/// Temporary scratch dir, deleted after every test.
 	/// Provides a location for (managed) workspace root or cache files. 
 	/// </summary>
-	protected DirectoryReference TempDir { get; }
+	protected DirectoryReference TempDir { get; set;  }
 
 	/// <summary>
 	/// A Perforce connection to the fixture test server
@@ -42,6 +42,11 @@ public abstract class BasePerforceFixtureTest : IDisposable
 	/// </summary>
 	protected PerforceFixture Fixture { get; } = new();
 
+	/// <summary>
+	/// Unique ID to avoid tests clashing with each other
+	/// </summary>
+	protected string TestGuid;
+	
 	private readonly string _clientName;
 
 	protected BasePerforceFixtureTest()
@@ -52,9 +57,9 @@ public abstract class BasePerforceFixtureTest : IDisposable
 		// That initialize method will get called after the constructor ensuring the connection is instantiated.
 		PerforceConnection = null!;
 
-		_clientName = "test-fixture-" + Guid.NewGuid().ToString()[..8];
-		TempDir = new DirectoryReference(Path.Join(Path.GetTempPath(), "p4-" + _clientName));
-		DirectoryReference.CreateDirectory(TempDir);
+		TestGuid = Guid.NewGuid().ToString()[..8];
+		_clientName = "test-fixture-" + TestGuid;
+		CreateTempDir();
 	}
 
 	[TestInitialize]
@@ -70,19 +75,31 @@ public abstract class BasePerforceFixtureTest : IDisposable
 		PerforceConnection = GetPerforceConnection(serverUrl!);
 	}
 
+	protected void CreateTempDir()
+	{
+		DirectoryReference dir = new (Path.Join(Path.GetTempPath(), "p4-" + _clientName));
+		DirectoryReference.CreateDirectory(dir);
+		TempDir = dir;
+	}
+
 	[TestCleanup]
 	public void RemoveTempDir()
 	{
-		if (Directory.Exists(TempDir.FullName))
+		DeletePerforceDir(TempDir.FullName);
+	}
+
+	public void DeletePerforceDir(string dirPath)
+	{
+		if (Directory.Exists(dirPath))
 		{
 			// Remove the read-only flags set by the P4 client
-			foreach (string filePath in Directory.EnumerateFiles(TempDir.FullName, "*", SearchOption.AllDirectories))
+			foreach (string filePath in Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories))
 			{
 				FileInfo fileInfo = new FileInfo(filePath);
 				fileInfo.IsReadOnly = false;
 			}
 
-			Directory.Delete(TempDir.FullName, true);
+			Directory.Delete(dirPath, true);
 		}
 	}
 
