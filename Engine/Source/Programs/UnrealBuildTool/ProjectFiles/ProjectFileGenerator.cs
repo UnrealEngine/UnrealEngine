@@ -3172,6 +3172,11 @@ namespace UnrealBuildTool
 			// Second step
 			foreach (FileReference TargetFilePath in AllTargetsExceptSubTargets)
 			{
+				if (!TargetInfos.ContainsKey(TargetFilePath))
+				{
+					continue;
+				}
+
 				(
 				TargetRules TargetRulesObject,
 				string ProjectFileNameBase,
