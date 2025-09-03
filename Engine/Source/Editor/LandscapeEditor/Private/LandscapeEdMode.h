@@ -547,7 +547,6 @@ public:
 	bool IsGridBased() const;
 
 	// Edit Layers
-	bool HasSplinesEditLayer() const;
 	int32 GetLayerCount() const;
 	void SetSelectedEditLayer(int32 InLayerIndex);
 	int32 GetSelectedEditLayerIndex() const;
@@ -558,7 +557,6 @@ public:
 	bool IsLayerAlphaVisible(int32 InLayerIndex) const;
 	const ULandscapeEditLayerBase* GetCurrentEditLayerConst() const;
 	FGuid GetCurrentLayerGuid() const;
-	void UpdateLandscapeSplines(bool bUpdateOnlySelected = false);
 	void AutoUpdateDirtyLandscapeSplines();
 	bool CanEditLayer(FText* Reason = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);
 	bool CanEditSelectedTargetLayer(FText* Reason = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);

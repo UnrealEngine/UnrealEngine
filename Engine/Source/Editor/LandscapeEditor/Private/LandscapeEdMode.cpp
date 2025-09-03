@@ -3940,16 +3940,6 @@ ELandscapeEditingState FEdModeLandscape::GetEditingState() const
 	return ELandscapeEditingState::Enabled;
 }
 
-bool FEdModeLandscape::HasSplinesEditLayer() const
-{
-	if (ALandscape* Landscape = GetLandscape(); Landscape != nullptr)
-	{
-		const ULandscapeEditLayerBase* SplinesLayer = Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
-		return SplinesLayer != nullptr;
-	}
-	return false;
-}
-
 int32 FEdModeLandscape::GetLayerCount() const
 {
 	ALandscape* Landscape = GetLandscape();
@@ -4204,14 +4194,6 @@ bool FEdModeLandscape::CanEditTargetLayer(FText* Reason /*=nullptr*/, const ULan
 		return false;
 	}
 	return true;
-}
-
-void FEdModeLandscape::UpdateLandscapeSplines(bool bUpdateOnlySelected /* = false*/)
-{
-	if (ALandscape* Landscape = GetLandscape())
-	{
-		Landscape->UpdateLandscapeSplines(GetCurrentLayerGuid(), bUpdateOnlySelected);
-	}
 }
 
 FGuid FEdModeLandscape::GetCurrentLayerGuid() const
