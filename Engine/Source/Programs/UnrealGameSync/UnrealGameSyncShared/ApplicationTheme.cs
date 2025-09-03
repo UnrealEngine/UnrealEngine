@@ -88,6 +88,9 @@ namespace UnrealGameSync
 		public Color ContentBadgeColor { get; init; } = Color.FromArgb(162, 155, 255);
 
 		[Theme]
+		public Color UEFNBadgeColor { get; init; } = Color.FromArgb(255, 116, 162);
+
+		[Theme]
 		public Color SyncBadgeColor { get; init; } = Color.FromArgb(140, 180, 230);
 		[Theme]
 		public Color SyncHoverBadgeColor { get; init; } = Color.FromArgb(112, 146, 190);

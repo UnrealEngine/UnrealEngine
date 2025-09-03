@@ -145,6 +145,7 @@ namespace UnrealGameSync
 			toolStripSeparator10 = new ToolStripSeparator();
 			FilterContextMenu_Type_Code = new ToolStripMenuItem();
 			FilterContextMenu_Type_Content = new ToolStripMenuItem();
+			FilterContextMenu_Type_UEFN = new ToolStripMenuItem();
 			FilterContextMenu_Badges = new ToolStripMenuItem();
 			FilterContextMenu_Robomerge = new ToolStripMenuItem();
 			FilterContextMenu_Robomerge_ShowAll = new ToolStripMenuItem();
@@ -1087,7 +1088,7 @@ namespace UnrealGameSync
 			// 
 			// FilterContextMenu_Type
 			// 
-			FilterContextMenu_Type.DropDownItems.AddRange(new ToolStripItem[] { FilterContextMenu_Type_ShowAll, toolStripSeparator10, FilterContextMenu_Type_Code, FilterContextMenu_Type_Content });
+			FilterContextMenu_Type.DropDownItems.AddRange(new ToolStripItem[] { FilterContextMenu_Type_ShowAll, toolStripSeparator10, FilterContextMenu_Type_Code, FilterContextMenu_Type_Content, FilterContextMenu_Type_UEFN });
 			FilterContextMenu_Type.Name = "FilterContextMenu_Type";
 			FilterContextMenu_Type.Size = new Size(231, 22);
 			FilterContextMenu_Type.Text = "Type";
@@ -1117,6 +1118,13 @@ namespace UnrealGameSync
 			FilterContextMenu_Type_Content.Size = new Size(120, 22);
 			FilterContextMenu_Type_Content.Text = "Content";
 			FilterContextMenu_Type_Content.Click += FilterContextMenu_Type_Content_Click;
+			// 
+			// FilterContextMenu_Type_UEFN
+			// 
+			FilterContextMenu_Type_UEFN.Name = "FilterContextMenu_Type_Content";
+			FilterContextMenu_Type_UEFN.Size = new Size(120, 22);
+			FilterContextMenu_Type_UEFN.Text = "UEFN";
+			FilterContextMenu_Type_UEFN.Click += FilterContextMenu_Type_UEFN_Click;
 			// 
 			// FilterContextMenu_Badges
 			// 
@@ -1389,6 +1397,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Type;
 		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Type_Code;
 		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Type_Content;
+		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Type_UEFN;
 		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Type_ShowAll;
 		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Robomerge;
 		private System.Windows.Forms.ToolStripMenuItem FilterContextMenu_Robomerge_ShowAll;
