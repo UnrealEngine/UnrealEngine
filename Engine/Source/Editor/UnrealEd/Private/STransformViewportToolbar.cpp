@@ -618,7 +618,7 @@ float STransformViewportToolBar::GetCamSpeedSliderPosition() const
 	{
 		if (TSharedPtr<FEditorViewportClient> Client = ViewportPin->GetViewportClient())
 		{
-			SliderPos = Client->GetCameraSpeedSettings().GetRelativeSpeed();
+			SliderPos = Client->GetCameraSpeedSettings().GetRelativeUISpeed();
 		}
 	}
 	
@@ -633,7 +633,7 @@ void STransformViewportToolBar::OnSetCamSpeed(float NewValue)
 		if (TSharedPtr<FEditorViewportClient> Client = ViewportPin->GetViewportClient())
 		{
 			FEditorViewportCameraSpeedSettings Settings = Client->GetCameraSpeedSettings();
-			Settings.SetRelativeSpeed(NewValue);
+			Settings.SetRelativeUISpeed(NewValue);
 			Client->SetCameraSpeedSettings(Settings);
 			OnCamSpeedChanged.ExecuteIfBound(Settings.GetCurrentSpeed());
 		}

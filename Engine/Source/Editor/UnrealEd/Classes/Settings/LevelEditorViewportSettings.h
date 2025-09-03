@@ -349,8 +349,8 @@ class ULevelEditorViewportSettings
 	UPROPERTY(EditAnywhere, config, Category=LookAndFeel, meta=( DisplayName = "Enable Axis drawing for transform Edit Widget" ))
 	uint32 bAllowEditWidgetAxisDisplay:1;
 
-	/** The settings for camera speed for the given viewport. */
-	UPROPERTY(config)
+	/** The camera speed settings for level viewports. */
+	UPROPERTY(EditAnywhere, config, Category=Controls)
 	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
 
 	/** How fast the perspective camera moves when flying through the world. */
