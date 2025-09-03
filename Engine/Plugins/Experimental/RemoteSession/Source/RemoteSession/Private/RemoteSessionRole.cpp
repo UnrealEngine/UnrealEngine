@@ -51,10 +51,7 @@ struct FRemoteSessionRoleCancellationToken
 };
 
 FRemoteSessionRole::FRemoteSessionRole()
-	:bIsUsingPixelStreaming(false)
 {
-	ExternalHelloRouteDelegateHandles.Empty();
-	ExternalHelloRoutePendingDelegates.Empty();
 }
 
 FRemoteSessionRole::~FRemoteSessionRole()
@@ -243,39 +240,11 @@ FDelegateHandle FRemoteSessionRole::RegisterChannelListDelegate(FOnRemoteSession
 	return ReceiveChannelListDelegate.Add(InDelegate);
 }
 
-void FRemoteSessionRole::RegisterHelloRouteMessageDelegate(FBackChannelRouteDelegate::FDelegate InDelegate)
-{
-	if (BackChannelConnection.IsValid())
-	{
-		TBackChannelSharedPtr<IBackChannelConnection> CurrentConnection = BackChannelConnection.Pin();
-		FDelegateHandle Handle = CurrentConnection->AddRouteDelegate(kHelloEndPoint, InDelegate);
-		ExternalHelloRouteDelegateHandles.Add(Handle);
-	}
-	else
-	{
-		ExternalHelloRoutePendingDelegates.Add(InDelegate);
-	}
-}
-
 void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 {
 	ConnectionChangeDelegate.RemoveAll(UserObject);
 	ChannelChangeDelegate.RemoveAll(UserObject);
 	ReceiveChannelListDelegate.RemoveAll(UserObject);
-
-	if (!BackChannelConnection.IsValid())
-	{
-		return;
-	}
-
-	TBackChannelSharedPtr<IBackChannelConnection> CurrentConnection = BackChannelConnection.Pin();
-	for (FDelegateHandle& Handle : ExternalHelloRouteDelegateHandles)
-	{
-		CurrentConnection->RemoveRouteDelegate(kHelloEndPoint, Handle);
-	}
-
-	ExternalHelloRouteDelegateHandles.Empty();
-	ExternalHelloRoutePendingDelegates.Empty();
 }
 
 void FRemoteSessionRole::RemoveRouteDelegates()
@@ -292,12 +261,6 @@ void FRemoteSessionRole::RemoveRouteDelegates()
 	InConnection->RemoveRouteDelegate(kPongEndPoint, RouteDelegates.Pong);
 	InConnection->RemoveRouteDelegate(kLegacyVersionEndPoint, RouteDelegates.LegacyReceive);
 	InConnection->RemoveRouteDelegate(kChangeChannelEndPoint, RouteDelegates.ChangeChannel);
-
-	for (FDelegateHandle& Handle : ExternalHelloRouteDelegateHandles)
-	{
-		InConnection->RemoveRouteDelegate(kHelloEndPoint, Handle);
-	}
-	ExternalHelloRouteDelegateHandles.Empty();
 
 	BackChannelConnection = {};
 }
@@ -323,13 +286,6 @@ void FRemoteSessionRole::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnect
 
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveChangeChannel);
 	RouteDelegates.ChangeChannel = InConnection->AddRouteDelegate(kChangeChannelEndPoint, Delegate);
-
-	for (FBackChannelRouteDelegate::FDelegate& PendingDelegate : ExternalHelloRoutePendingDelegates)
-	{
-		FDelegateHandle Handle = InConnection->AddRouteDelegate(kHelloEndPoint, PendingDelegate);
-		ExternalHelloRouteDelegateHandles.Add(Handle);
-	}
-	ExternalHelloRoutePendingDelegates.Empty();
 
 	BackChannelConnection = InConnection;
 }
@@ -415,9 +371,6 @@ void FRemoteSessionRole::SendHello()
 
 		Packet->SetPath(kHelloEndPoint);
 		Packet->Write(TEXT("Version"), IRemoteSessionModule::GetLocalVersion());
-
-		AppendExtraInfoToBackChannelPacket(Packet);
-
 		OSCConnection->SendPacket(Packet);
 	}
 }
@@ -430,8 +383,6 @@ void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 		RemoteVersion = TEXT("");
 		FBackChannelOSCMessage::SetLegacyMode(false);
 	}
-
-	Message.ResetReading();
 
 	// Read the version
 	FString VersionString;
@@ -506,24 +457,18 @@ void FRemoteSessionRole::OnReceiveGoodbye(IBackChannelPacket& Message)
 
 void FRemoteSessionRole::SendPing()
 {
-	if (OSCConnection.IsValid())
-	{
-		UE_LOG(LogRemoteSession, Verbose, TEXT("Sending ping to %s to check connection"), *Connection->GetDescription());
-		FBackChannelOSCMessage Msg(kPingEndPoint);
-		OSCConnection->SendPacket(Msg);
-		LastPingTime = FPlatformTime::Seconds();
-	}
+	UE_LOG(LogRemoteSession, Verbose, TEXT("Sending ping to %s to check connection"), *Connection->GetDescription());
+	FBackChannelOSCMessage Msg(kPingEndPoint);
+	OSCConnection->SendPacket(Msg);
+	LastPingTime = FPlatformTime::Seconds();
 }
 
 void FRemoteSessionRole::OnReceivePing(IBackChannelPacket& InMessage)
 {
 	// send pong
-	if (OSCConnection.IsValid())
-	{
-		UE_LOG(LogRemoteSession, Verbose, TEXT("Received Ping, Sending Pong"));
-		FBackChannelOSCMessage OutMessage(kPongEndPoint);
-		OSCConnection->SendPacket(OutMessage);
-	}
+	UE_LOG(LogRemoteSession, Verbose, TEXT("Received Ping, Sending Pong"));
+	FBackChannelOSCMessage OutMessage(kPongEndPoint);
+	OSCConnection->SendPacket(OutMessage);
 }
 
 void FRemoteSessionRole::OnReceivePong(IBackChannelPacket& Message)
