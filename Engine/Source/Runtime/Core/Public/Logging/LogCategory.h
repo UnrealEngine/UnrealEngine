@@ -28,6 +28,15 @@ struct FLogCategoryBase
 	 */
 	UE_API FLogCategoryBase(const FLogCategoryName& CategoryName, ELogVerbosity::Type DefaultVerbosity, ELogVerbosity::Type CompileTimeVerbosity);
 
+	/**
+	 * Constructor, registers with the log suppression system and sets up the default values.
+	 *
+	 * @param CategoryName           Name of the category.
+	 * @param DefaultVerbosity       Default verbosity used to filter this category at runtime.
+	 * @param CompileTimeVerbosity   Verbosity used to filter this category at compile time.
+	 */
+	UE_API FLogCategoryBase(const TCHAR* CategoryName, ELogVerbosity::Type DefaultVerbosity, ELogVerbosity::Type CompileTimeVerbosity);
+
 	/** Destructor, unregisters from the log suppression system. */
 	UE_API ~FLogCategoryBase();
 
@@ -83,6 +92,11 @@ struct FLogCategory : public FLogCategoryBase
 	inline constexpr ELogVerbosity::Type GetCompileTimeVerbosity() const { return CompileTimeVerbosity; }
 
 	UE_FORCEINLINE_HINT FLogCategory(const FLogCategoryName& InCategoryName)
+		: FLogCategoryBase(InCategoryName, InDefaultVerbosity, CompileTimeVerbosity)
+	{
+	}
+
+	UE_FORCEINLINE_HINT FLogCategory(const TCHAR* InCategoryName)
 		: FLogCategoryBase(InCategoryName, InDefaultVerbosity, CompileTimeVerbosity)
 	{
 	}
