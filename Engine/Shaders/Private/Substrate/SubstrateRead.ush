@@ -117,7 +117,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				FuzzAmount = GBuffer.CustomData.a;
 				FuzzRoughness = GBuffer.Roughness;
 			}
-			else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
+			else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE || GBuffer.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN)
 			{
 				SSSType = SSS_TYPE_DIFFUSION;	//  SSS_TYPE_DIFFUSION_PROFILE will be selected in InternalGetSubstrateSlabBSDF based on SSSProfileID and SSSMFPScale.
 				SSSMFP = 0;

@@ -1550,7 +1550,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
 	SSSMFPScale = saturate(SSSMFPScale);
-	const bool bSSSProfilePlugged = SSSProfileID > (bSupportDefaultSSSProfile ? 0u : 1u);
+	const bool bSSSProfilePlugged = SSSProfileID >= (bSupportDefaultSSSProfile ? 0u : 1u);
 	const bool bMFPPlugged = any(SSSMFP >= 0);
 	const bool bIsThin = bIsAtTheBottomOfTopology && (bMFPPlugged && bIsThinSurface); // Enable thin only if MFP is plugged, as otherwise there will be no back-tramission
 
