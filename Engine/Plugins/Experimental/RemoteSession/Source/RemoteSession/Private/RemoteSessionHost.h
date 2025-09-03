@@ -39,6 +39,8 @@ protected:
 	
 	bool			ProcessIncomingConnection(TSharedRef<IBackChannelSocketConnection> NewConnection);
 
+	void			OnReceiveHello(IBackChannelPacket& Message);
+	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) override;
 
 	TSharedPtr<IBackChannelSocketConnection> Listener;
 
