@@ -315,7 +315,7 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		const EBodyTextureType TextureType = BodyTexturePair.Key;
 		const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
 
-		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(TextureType);
+		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(TextureType, Texture->VirtualTextureStreaming);
 
 		// Update body and face materials - underwear mask is set on both 
 		if (TextureType <= EBodyTextureType::Body_Underwear_Mask)
