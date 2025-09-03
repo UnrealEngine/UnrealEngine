@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "Cache/IAudioCachedMessage.h"
 #include "Math/NumericLimits.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
@@ -14,58 +15,52 @@
 
 namespace UE::Audio::Insights
 {
-	struct FVirtualLoopMessageBase
+	namespace VirtualLoopMessageNames
+	{
+		extern const FName Virtualize;
+		extern const FName StopOrRealize;
+		extern const FName Update;
+	};
+
+	struct FVirtualLoopMessageBase : public IAudioCachedMessage
 	{
 		FVirtualLoopMessageBase() = default;
-		FVirtualLoopMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
-		{
-			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			DeviceId = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
-			Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-			PlayOrder = EventData.GetValue<uint32>("PlayOrder");
-		}
+		FVirtualLoopMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetID() const override { return PlayOrder; }
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
-		double Timestamp = 0.0;
 	};
-
-	using FVirtualLoopStopOrRealizeMessage = FVirtualLoopMessageBase;
 
 	struct FVirtualLoopVirtualizeMessage : public FVirtualLoopMessageBase
 	{
 		FVirtualLoopVirtualizeMessage() = default;
-		FVirtualLoopVirtualizeMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
-			: FVirtualLoopMessageBase(InContext)
-		{
-			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			EventData.GetString("Name", Name);
-			ComponentId = EventData.GetValue<uint64>("ComponentId");
-		}
+		FVirtualLoopVirtualizeMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::Virtualize; }
+		virtual uint32 GetSizeOf() const override;
 
 		FString Name;
 		uint64 ComponentId = TNumericLimits<uint64>::Max();
 	};
 
+	struct FVirtualLoopStopOrRealizeMessage : public FVirtualLoopMessageBase
+	{
+		FVirtualLoopStopOrRealizeMessage() = default;
+		FVirtualLoopStopOrRealizeMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::StopOrRealize; }
+		virtual uint32 GetSizeOf() const override;
+	};
+
 	struct FVirtualLoopUpdateMessage : public FVirtualLoopMessageBase
 	{
 		FVirtualLoopUpdateMessage() = default;
-		FVirtualLoopUpdateMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
-			: FVirtualLoopMessageBase(InContext)
-		{
-			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			TimeVirtualized = EventData.GetValue<float>("TimeVirtualized");
-			PlaybackTime = EventData.GetValue<float>("PlaybackTime");
-			UpdateInterval = EventData.GetValue<float>("UpdateInterval");
+		FVirtualLoopUpdateMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
-			LocationX = EventData.GetValue<double>("LocationX");
-			LocationY = EventData.GetValue<double>("LocationY");
-			LocationZ = EventData.GetValue<double>("LocationZ");
-
-			RotatorPitch = EventData.GetValue<double>("RotatorPitch");
-			RotatorYaw = EventData.GetValue<double>("RotatorYaw");
-			RotatorRoll = EventData.GetValue<double>("RotatorRoll");
-		}
+		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::Update; }
+		virtual uint32 GetSizeOf() const override;
 
 		float TimeVirtualized = 0.0f;
 		float PlaybackTime = 0.0f;
