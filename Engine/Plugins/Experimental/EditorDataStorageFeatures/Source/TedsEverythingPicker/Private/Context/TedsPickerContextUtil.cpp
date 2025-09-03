@@ -11,8 +11,6 @@
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 
-#include "QueryStack/TopLevelRowsNode.h"
-
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/STedsTableViewer.h"
 
@@ -80,12 +78,8 @@ namespace UE::Editor::DataStorage::Picker
 
 		TSharedPtr<FHierarchyViewerLegacyData> HierarchyData = MakeShared<FHierarchyViewerLegacyData>(FTableRowParentColumn::StaticStruct(), MoveTemp(ParentExtractionFunction));
 
-		// Node that filters out the ReferenceQueryResultsNode or SearchNode (if enabled) to generate all the top level nodes
-		TSharedRef<QueryStack::FTopLevelRowsNode> TopLevelNode = MakeShared<QueryStack::FTopLevelRowsNode>(Storage, HierarchyData, SearchNode);
-
 		TSharedPtr<SHierarchyViewer> ReferenceView = SNew(SHierarchyViewer, HierarchyData)
 			.AllNodeProvider(SearchNode)
-			.TopLevelNodeProvider(TopLevelNode)
 			.Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			.CellWidgetPurpose(PurposeId)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)

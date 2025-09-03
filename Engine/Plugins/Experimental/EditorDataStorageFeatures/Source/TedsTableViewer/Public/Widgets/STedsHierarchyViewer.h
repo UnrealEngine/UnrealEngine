@@ -56,9 +56,6 @@ namespace UE::Editor::DataStorage
 			
 		}
 
-		// RowNode that provides the top level rows for the hierarchy
-		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, TopLevelNodeProvider)
-
 		// Query Stack that will supply the rows to be displayed
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, AllNodeProvider)
 
@@ -96,7 +93,8 @@ namespace UE::Editor::DataStorage
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) override;
 
-		// Add a custom column to display in the table viewer, that doesn't necessarily map to a Teds column
+    	// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
+		// This means a new column for the hierarchy viewer
 		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn) override;
 
 		// Execute the given callback for each row that is selected in the table viewer
@@ -163,7 +161,7 @@ namespace UE::Editor::DataStorage
 		TAttribute<EExpansionState> DefaultExpansionState;
 
 		// A specialized query stack node to only contain the top level rows present in the actual query stack we are using.
-		TSharedPtr<QueryStack::IRowNode> HierarchyNode;
+		TSharedPtr<QueryStack::IRowNode> TopLevelRowsNode;
 		
 		// The cached list of top level rows
 		TArray<TableViewerItemPtr> TopLevelRows;

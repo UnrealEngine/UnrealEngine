@@ -15,9 +15,6 @@ namespace UE::Editor::DataStorage
 namespace UE::Editor::DataStorage::QueryStack
 {
 	// A custom query stack node to get top level rows of the given rows to display in the hierarchy viewer
-	// This node considers any rows that don't have a parent or that have a parent that is not present in the parent node as "top level"
-	// This node can be a bit expensive on large lists since it does a sort + binary search on the parent rows, consider using a custom node to collect
-	// top level rows specific to the use case if necessary
 	class FTopLevelRowsNode : public IRowNode
 	{
 	public:

@@ -33,15 +33,7 @@ public:
 	void Construct(
 		const FArguments& InArgs,
 		UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
-		TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode>& InTopLevelRowProvider);
+		TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode>& InRowProvider);
 
 private:
-
-	bool TickProvider(float);
-
-	// Provides the top level rows
-	TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> TopLevelRowProvider;
-	// Provides the rows that will be shown in the associated tree view
-	TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> TreeRowProvider;
-	UE::Editor::DataStorage::FHierarchyHandle HierarchyHandle;
 };
