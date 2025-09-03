@@ -68,7 +68,8 @@ void SPhysicsAssetGraph::Construct(const FArguments& InArgs, const TSharedRef<FP
 		.GraphToEdit(GraphObj)
 		.GraphEvents(GraphEvents)
 		.Appearance(AppearanceInfo)
-		.ShowGraphStateOverlay(false);
+		.ShowGraphStateOverlay(false)
+		.AllowConnectionSlicing(false);
 
 	static const FName DefaultForegroundName("DefaultForeground");
 

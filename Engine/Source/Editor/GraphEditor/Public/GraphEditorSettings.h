@@ -283,6 +283,18 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = NodeTitleColors)
 	FLinearColor PreviewNodeTitleColor;
 
+	/** The color of the line shown while slicing connections */
+	UPROPERTY(EditAnywhere, config, Category=Slicing)
+	FLinearColor SliceLineColor;
+
+	/** The length of each dash in the slice line */
+	UPROPERTY(EditAnywhere, config, Category=Slicing)
+	float SliceLineDashLength;
+
+	/** The visual thickness of the slice line, does not affect collision */
+	UPROPERTY(EditAnywhere, config, Category=Slicing)
+	float SliceLineThickness;
+
 public:
 	/** The thickness of a data wire */
 	UPROPERTY(EditAnywhere, config, Category=Tracing)
@@ -351,7 +363,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=ContextMenu)
 	bool bOpenCreateMenuOnBlankGraphAreas;
 
-/** Whether a comment node should move any fully enclosed nodes around when it is moved */
+	/** Whether a comment node should move any fully enclosed nodes around when it is moved */
 	UPROPERTY(EditAnywhere, config, Category = CommentNodes)
 	TEnumAsByte<ECommentBoxMode::Type> DefaultCommentNodeMoveMode;
 

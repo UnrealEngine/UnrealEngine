@@ -98,6 +98,11 @@ UGraphEditorSettings::UGraphEditorSettings( const FObjectInitializer& ObjectInit
 	ResultNodeTitleColor = FLinearColor(1.0f, 0.65f, 0.4f, 1.0f);
 	DefaultCommentNodeTitleColor = FLinearColor(0.15f, 0.15f, 0.15f, 0.5f);
 	PreviewNodeTitleColor = FLinearColor(0.0f, 0.0f, 1.0f, 1.0f);
+
+	// Graph connection slicing visuals
+	SliceLineColor = FLinearColor(1.0f, 0.9f, 0.1f, 1.f);
+	SliceLineDashLength = 8.f;
+	SliceLineThickness = 2.f;
 }
 
 #if WITH_EDITOR
