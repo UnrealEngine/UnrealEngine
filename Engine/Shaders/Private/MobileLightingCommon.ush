@@ -276,9 +276,15 @@ half4 SampleScreenSpaceShadowMask(float2 BufferUV, uint EyeIndex)
 {
 #if ENABLE_SHADOWMASKTEXTURE 
 	#if MOBILE_MULTI_VIEW
-		return Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(BufferUV, EyeIndex));
+		half4 Sample = Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(BufferUV, EyeIndex));
 	#else
-		return Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, BufferUV);
+		half4 Sample = Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, BufferUV);
+	#endif
+
+	#if ALLOW_STATIC_LIGHTING
+		return Sample;
+	#else	
+		return half4(Sample.r, 1.0, 1.0, Sample.g); // PG_RG8 with a AO in g
 	#endif
 #endif
 	return 1.0;
