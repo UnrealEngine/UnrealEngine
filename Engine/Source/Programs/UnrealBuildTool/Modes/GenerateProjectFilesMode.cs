@@ -37,6 +37,7 @@ namespace UnrealBuildTool
 		[CommandLine("-VSWorkspace", Value = nameof(ProjectFileFormat.VisualStudioWorkspace))]
 		[CommandLine("-CLion", Value = nameof(ProjectFileFormat.CLion))]
 		[CommandLine("-Rider", Value = nameof(ProjectFileFormat.Rider))]
+		[CommandLine("-AndroidStudio", Value = nameof(ProjectFileFormat.AndroidStudio))]
 #if __VPROJECT_AVAILABLE__
 		[CommandLine("-VProject", Value = nameof(ProjectFileFormat.VProject))]
 #endif
@@ -235,6 +236,9 @@ namespace UnrealBuildTool
 						break;
 					case ProjectFileFormat.Rider:
 						Generator = new RiderProjectFileGenerator(ProjectFile, Arguments);
+						break;
+					case ProjectFileFormat.AndroidStudio:
+						Generator = new AndroidStudioFileGenerator(ProjectFile);
 						break;
 #if __VPROJECT_AVAILABLE__
 					case ProjectFileFormat.VProject:

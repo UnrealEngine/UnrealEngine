@@ -212,6 +212,7 @@ namespace UnrealBuildTool
 			[CommandLine("-VSMac", Value = "GenerateProjectFiles", Description = "Generate project files for Visual Studio Mac")]
 			[CommandLine("-CLion", Value = "GenerateProjectFiles", Description = "Generate project files for CLion")]
 			[CommandLine("-Rider", Value = "GenerateProjectFiles", Description = "Generate project files for Rider")]
+			[CommandLine("-AndroidStudio", Value = "GenerateProjectFiles", Description = "Generate project files for Android Studio")]
 #if __VPROJECT_AVAILABLE__
 			[CommandLine("-VProject", Value = "GenerateProjectFiles")]
 #endif
