@@ -1017,7 +1017,7 @@ class FScreenProbeTileClassificationBuildListsCS : public FGlobalShader
 			return false;
 		}
 
-		if (PermutationVector.Get<FOverflowTile>() && !Substrate::IsSubstrateEnabled())
+		if (PermutationVector.Get<FOverflowTile>() && !Lumen::SupportsMultipleClosureEvaluation(Parameters.Platform))
 		{
 			return false;
 		}
@@ -1106,7 +1106,7 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FOverflowTile>() && !Substrate::IsSubstrateEnabled())
+		if (PermutationVector.Get<FOverflowTile>() && !Lumen::SupportsMultipleClosureEvaluation(Parameters.Platform))
 		{
 			return false;
 		}
@@ -1116,7 +1116,7 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FOverflowTile>() && !Substrate::IsSubstrateEnabled())
+		if (PermutationVector.Get<FOverflowTile>() && !Lumen::SupportsMultipleClosureEvaluation(Parameters.Platform))
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
@@ -1250,14 +1250,14 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 	class FShortRangeGI : SHADER_PERMUTATION_BOOL("SHORT_RANGE_GI");
 	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FFastUpdateModeNeighborhoodClamp, FHistoryRejectBasedOnNormal, FOverflowTile, FSupportBackfaceDiffuse, FIntegrateDownsampleFactor, FShortRangeAOMode, FShortRangeAODownsampleFactor, FShortRangeGI>;
 
-	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
 		if (PermutationVector.Get<FShortRangeAOMode>() == 0)
 		{
 			PermutationVector.Set<FShortRangeAODownsampleFactor>(1);
 		}
 
-		if (!Substrate::IsSubstrateEnabled())
+		if (!Lumen::SupportsMultipleClosureEvaluation(ShaderPlatform))
 		{
 			PermutationVector.Set<FOverflowTile>(false);
 		}
@@ -1268,7 +1268,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (RemapPermutation(PermutationVector) != PermutationVector)
+		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
 		{
 			return false;
 		}
@@ -1881,7 +1881,7 @@ void UpdateHistoryScreenProbeGather(
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FShortRangeAOMode >(bSupportShortRangeAO ? (bSupportShortRangeAOBentNormalInTemporal ? 2 : 1) : 0);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FShortRangeAODownsampleFactor >(LumenShortRangeAO::GetDownsampleFactor());
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FShortRangeGI >(bSupportShortRangeGI);
-		PermutationVector = FScreenProbeTemporalReprojectionCS::RemapPermutation(PermutationVector);
+		PermutationVector = FScreenProbeTemporalReprojectionCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeTemporalReprojectionCS>(PermutationVector);
 
 		FScreenProbeTemporalReprojectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeTemporalReprojectionCS::FParameters>();
