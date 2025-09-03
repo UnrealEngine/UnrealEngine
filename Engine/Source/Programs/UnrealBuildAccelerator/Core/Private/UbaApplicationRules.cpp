@@ -702,7 +702,7 @@ namespace uba
 		using Super = ApplicationRulesClangClExe;
 		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
 		{
-			return Super::IsOutputFile(fileName, systemTemp) || fileName.count > systemTemp.count && fileName.StartsWith(systemTemp);
+			return Super::IsOutputFile(fileName, systemTemp) || (fileName.count > systemTemp.count && fileName.StartsWith(systemTemp));
 		}
 	};
 
