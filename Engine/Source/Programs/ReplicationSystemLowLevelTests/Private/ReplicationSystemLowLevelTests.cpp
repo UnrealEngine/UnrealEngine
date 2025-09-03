@@ -13,6 +13,7 @@
 #include "SlateGlobals.h"
 #include "Styling/SlateWidgetStyleContainerBase.h"
 #include "TestCommon/Initialization.h"
+#include "AutoRTFM/AutoRTFMUE.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -73,6 +74,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Fatal);
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogStreaming, ELogVerbosity::Error);
 		InitAll(true, true);
+		AutoRTFM::InitializeForUE();
 	}
 
 	for (const FName ModuleToLoad : {"IrisCore", "ReplicationSystemTestPlugin"})
