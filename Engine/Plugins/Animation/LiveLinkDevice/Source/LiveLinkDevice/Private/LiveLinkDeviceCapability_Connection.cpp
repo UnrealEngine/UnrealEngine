@@ -38,6 +38,7 @@ public:
 			.IsSelected(InArgs._IsDeviceRowSelected)
 			.OnTextCommitted(InArgs._OnTextCommitted)
 			.Text(InArgs._Text)
+			.ToolTipText(InArgs._Text)
 		];
 	}
 

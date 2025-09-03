@@ -16,6 +16,7 @@ UENUM(BlueprintType)
 enum class EDeviceHealth : uint8
 {
 	Nominal = 0,
+	Good,
 	Info,
 	Warning,
 	Error,
