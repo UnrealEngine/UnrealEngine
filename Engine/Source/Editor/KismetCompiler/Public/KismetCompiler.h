@@ -245,13 +245,6 @@ public:
 		return Result;
 	}
 
-	template <typename NodeType>
-	UE_DEPRECATED(5.4, "SpawnIntermediateEventNode is equivalent to SpawnIntermediateNode, this redundant function has been deprecated.")
-	NodeType* SpawnIntermediateEventNode(UEdGraphNode* SourceNode, UEdGraphPin* SourcePin = nullptr, UEdGraph* ParentGraph = nullptr)
-	{
-		return SpawnIntermediateNode<NodeType>(SourceNode, ParentGraph);
-	}
-
 	/**
 	 * Moves pin links over from the source-pin to the specified intermediate, 
 	 * and validates the result (additionally logs a redirect from the 
