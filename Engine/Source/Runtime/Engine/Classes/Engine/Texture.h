@@ -1150,6 +1150,8 @@ struct FTextureFormatSettings
 		, SRGB(false)
 	{}
 
+	bool operator==(const FTextureFormatSettings& other) const = default;
+
 	UPROPERTY()
 	TEnumAsByte<enum TextureCompressionSettings> CompressionSettings;
 

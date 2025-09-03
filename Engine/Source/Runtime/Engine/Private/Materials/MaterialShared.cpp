@@ -116,6 +116,19 @@ bool IsUsingNewMaterialTranslatorPrototype()
 
 IMPLEMENT_TYPE_LAYOUT(FHashedMaterialParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FUniformExpressionSet);
+
+void FUniformExpressionSet::CountTextureCollections(uint32& BindlessCollections, uint32& VirtualCollections) const
+{
+	VirtualCollections = 0;
+	
+	for (const FMaterialTextureCollectionParameterInfo& UniformTextureCollectionParameter : UniformTextureCollectionParameters)
+	{
+		VirtualCollections += UniformTextureCollectionParameter.bIsVirtualCollection;
+	}
+
+	BindlessCollections = UniformTextureCollectionParameters.Num() - VirtualCollections;
+}
+
 IMPLEMENT_TYPE_LAYOUT(FMaterialCompilationOutput);
 IMPLEMENT_TYPE_LAYOUT(FMeshMaterialShaderMap);
 IMPLEMENT_TYPE_LAYOUT(FMaterialProcessedSource);

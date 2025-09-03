@@ -9,6 +9,7 @@
 #include "TextureResource.h"
 #include "UObject/UObjectIterator.h"
 #include "VirtualTexturing.h"
+#include "Engine/VirtualTextureCollection.h"
 #include "VT/RuntimeVirtualTexture.h"
 
 namespace VirtualTexture
@@ -44,6 +45,11 @@ namespace VirtualTexture
 			{
 				Owner->MarkRenderStateDirty();
 			}
+		}
+		
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			It->UpdateResource();
 		}
 	}
 
@@ -126,6 +132,14 @@ namespace VirtualTexture
 				{
 					Owner->MarkRenderStateDirty();
 				}
+			}
+		}
+		
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			if (InFormat.Num() == 1 && It->RuntimePixelFormat == InFormat[0])
+			{
+				It->UpdateResource();
 			}
 		}
 	}
