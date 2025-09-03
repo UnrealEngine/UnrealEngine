@@ -19,8 +19,6 @@ struct FDebugVSToPS
 	float3 TangentToWorld0 : TEXCOORD3;
 	float3 TangentToWorld1 : TEXCOORD4;
 	float3 TangentToWorld2 : TEXCOORD5;
-	nointerpolation uint PrimitiveId : PRIMITIVE_ID;
-	nointerpolation uint InstanceId : INSTANCE_ID;
 	FStereoVSOutput StereoOutput;
 };
 
@@ -33,8 +31,6 @@ struct FDebugPSIn
 	float3 TangentToWorld0 : TEXCOORD3;
 	float3 TangentToWorld1 : TEXCOORD4;
 	float3 TangentToWorld2 : TEXCOORD5;
-	nointerpolation uint PrimitiveId : PRIMITIVE_ID;
-	nointerpolation uint InstanceId : INSTANCE_ID;
 	FStereoPSInput StereoInput;
 #if (OUTPUT_QUAD_OVERDRAW)
 	uint SvPrimitiveID : SV_PrimitiveID;
