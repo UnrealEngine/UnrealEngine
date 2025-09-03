@@ -466,7 +466,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			float3 DiffuseColor			= SLAB_DIFFUSEALBEDO(BSDFContext.BSDF);
 			float3 F0					= SLAB_F0(BSDFContext.BSDF);
 			float3 F90					= SLAB_F90(BSDFContext.BSDF);
-			const float SafeRoughness	= MakeRoughnessSafe(SLAB_ROUGHNESS(BSDFContext.BSDF));
+			const float SafeRoughness	= MakeRoughnessSafe(SLAB_ROUGHNESS(BSDFContext.BSDF), SUBSTRATE_MIN_GGX_ROUGHNESS);
 			const bool bHasAnisotropy	= BSDF_GETHASANISOTROPY(BSDFContext.BSDF) && !bIsRectLight && SUPPORTS_ANISOTROPIC_MATERIALS;
 			const bool bHaziness		= BSDF_GETHASHAZINESS(BSDFContext.BSDF);
 
@@ -691,7 +691,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			
 				const FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDFContext.BSDF));
 				const float HazeWeight = Haziness.Weight;
-				const float HazeSafeRoughness = MakeRoughnessSafe(Haziness.Roughness);
+				const float HazeSafeRoughness = MakeRoughnessSafe(Haziness.Roughness, SUBSTRATE_MIN_GGX_ROUGHNESS);
 				const bool bHazeAsSimpleClearCoat = Haziness.bSimpleClearCoat;
 
 				if (bHazeAsSimpleClearCoat)
@@ -1160,7 +1160,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			float3 DiffuseColor	= EYE_DIFFUSEALBEDO(BSDFContext.BSDF);
 			float3 F0			= EYE_F0(BSDFContext.BSDF);
 			float3 F90			= EYE_F90(BSDFContext.BSDF);
-			const float SafeRoughness	= MakeRoughnessSafe(EYE_ROUGHNESS(BSDFContext.BSDF));
+			const float SafeRoughness	= MakeRoughnessSafe(EYE_ROUGHNESS(BSDFContext.BSDF), SUBSTRATE_MIN_GGX_ROUGHNESS);
 
 			// Specular occlusion is only used here once to affect the F90 source parameters. F0 will decrease naturally to 0.
 			F90 *= F0RGBToMicroOcclusion(F0);
