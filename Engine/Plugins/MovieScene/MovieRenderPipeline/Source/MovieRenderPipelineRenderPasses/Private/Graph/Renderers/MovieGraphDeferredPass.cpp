@@ -33,10 +33,11 @@ namespace UE::MovieGraph::Rendering
 {
 	namespace MetadataHelper
 	{
-		void UpdateSpatialSampleMetadata(const FSceneViewProjectionData& InProjectionData, TMap<FString, FString>& InOutMetadataMap)
+		void UpdateSpatialSampleMetadata(const FSceneViewProjectionData& InProjectionData, TMap<FString, FString>& InOutMetadataMap, const FMovieGraphRenderDataIdentifier& InIdentifier)
 		{
-			InOutMetadataMap.Add(FString::Printf(TEXT("unreal/sampling/matrix/worldToCamera")), InProjectionData.ViewRotationMatrix.ToString());
-			InOutMetadataMap.Add(FString::Printf(TEXT("unreal/sampling/matrix/worldToUEClip")), InProjectionData.ProjectionMatrix.ToString());
+			FString Prefix = UE::MoviePipeline::GetMetadataPrefixPath(InIdentifier);
+			InOutMetadataMap.Add(FString::Printf(TEXT("%s/matrix/worldToCamera"), *Prefix), InProjectionData.ViewRotationMatrix.ToString());
+			InOutMetadataMap.Add(FString::Printf(TEXT("%s/matrix/worldToUEClip"), *Prefix), InProjectionData.ProjectionMatrix.ToString());
 		}
 	}
 
@@ -481,7 +482,16 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 				ApplyMovieGraphOverridesToSampleState(SampleState);
 
-				MetadataHelper::UpdateSpatialSampleMetadata(SceneViewInitOptions, SampleState.AdditionalFileMetadata);
+				MetadataHelper::UpdateSpatialSampleMetadata(SceneViewInitOptions, SampleState.AdditionalFileMetadata, RenderDataIdentifier);
+				FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(RenderDataIdentifier);
+					UE::MoviePipeline::GetMetadataFromCameraLocRot(
+					CameraInfo.ViewInfo.Location, CameraInfo.ViewInfo.Rotation, 
+					CameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetLocation(), CameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetRotation().Rotator(), 
+					MetadataPrefix, SampleState.AdditionalFileMetadata
+				);
+				
+				// ToDo: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
+				UE::MoviePipeline::GetMetadataFromCineCamera(CameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>(), MetadataPrefix, SampleState.AdditionalFileMetadata);
 
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;
