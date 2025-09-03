@@ -232,6 +232,7 @@ private:
 	 * Mark all records used by the SBTAllocation as dirty again
 	 */
 	void MarkDirty(FRayTracingSBTAllocation* SBTAllocation);
+	void MarkSet(FRayTracingSBTAllocation* SBTAllocation, bool bValue);
 
 	struct FAllocationKey
 	{
@@ -279,9 +280,12 @@ private:
 
 	FRayTracingShaderBindingTableInitializer PersistentSBTInitializer;	 //< Shared initializer used for all persistent SBTs - so they can all be versioned together
 	TArray<FPersistentSBTData> PersistentSBTs;							 //< All currently allocated persistent SBTs (FRayTracingPersistentShaderBindingTableID contains index into this array so can be sparse)
-	TBitArray<> ValidPersistentRecords;									 //< BitArray containing which bits are valid in the cached persistent SBTs (used to build the dirty set)
-	TArray<FRayTracingSBTAllocation*> PersistentAllocationsToClear;		 //< Persistent SBT allocations about which the cached persistent SBTs need to be notified (clear internal cached record data)
+	TBitArray<> SetPersistentRecords;									 //< BitArray containing which bits are valid in the cached persistent SBTs (use for validation)
+	TBitArray<> DirtyPersistentRecords;									 //< BitArray containing which bits are dirty in the cached persistent SBTs (used during dirty binding collection from currently visible bindings)
+	TBitArray<> PersistentRecordsToClear;								 //< BitArray containing which bits need to be cleared in the persisten SBTs
 	
+	TArray<FRayTracingSBTAllocation*> PendingStaticAllocationsToFree;	 //< All pending allocations to free during next flush
+
 	FCriticalSection StaticAllocationCS;								 //< Critical section used to access all static allocation data
 	bool bStaticAllocationsLocked = false;								 //< Static allocations are not allowed when this bool is set (used for validation)
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges
