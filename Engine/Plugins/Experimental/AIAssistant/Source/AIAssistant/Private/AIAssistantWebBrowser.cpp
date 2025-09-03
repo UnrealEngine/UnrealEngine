@@ -17,6 +17,7 @@
 
 using namespace UE::AIAssistant;
 
+
 //
 // Macros.
 //
@@ -37,6 +38,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	
 	LoadConfig();
 	
+
+	auto UpdateWebBrowserLoadState = [this](const EWebBrowserLoadState InWebBrowserLoadState) -> void
+	{
+		WebBrowserLoadState = InWebBrowserLoadState; // ..set this first
+		
+		FExecuteWhenReady::Update();
+	};
+
 
 	// We need to call this mainly to initialize CEF (Chromium Embedded Framework.)
 	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would not be necessary, and this would have been taken
@@ -88,14 +97,18 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 			}
 			else
 			{
-				return LoadUrl(Url, true); // ..open link externally instead
+				(void) LoadUrl(Url, true); // ..open link externally instead
+
+				return true; // ..means block navigation in THIS browser
 			}
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
 			// 'Popup' means an attempt to open a new browser window.
 
-			return LoadUrl(Url, true); // ..open link externally instead
+			(void) LoadUrl(Url, true); // ..open link externally instead
+
+			return true; // ..means block navigation in THIS browser
 		})
 		.OnConsoleMessage_Lambda([](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
 		{
@@ -114,11 +127,15 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
 			}
 		})
-		.OnLoadStarted_Lambda([this]() -> void
+		.OnLoadStarted_Lambda([this, UpdateWebBrowserLoadState]() -> void
 		{
-			// Moved BindUObject() call to below. See comments there. This is actually happens 'too late' for BindUObject().
+			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadStarted);
 		})
-		.OnLoadCompleted_Lambda([this]() -> void
+		.OnLoadError_Lambda([this, UpdateWebBrowserLoadState]() -> void
+		{
+			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
+		})
+		.OnLoadCompleted_Lambda([this, UpdateWebBrowserLoadState]() -> void
 		{
 			if (bOpenedUrlChanged && LastOpenedUrl == Config.MainUrl && !bConfiguredAgentEnvironment)
 			{
@@ -127,17 +144,21 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				AgentEnvironment.Descriptor.EnvironmentName = TEXT("UE");  // TODO: support switching to the UEFN profile.
 				AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 				WebApi->AddAgentEnvironment(AgentEnvironment).Then(
-					[this](const auto& ResultFuture) mutable -> void
+					[this, UpdateWebBrowserLoadState](const auto& ResultFuture) mutable -> void
 					{
 						const auto& Result = ResultFuture.Get();
 						if (Result.HasError())
 						{
 							UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
+
+							UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
 						}
 						else
 						{
 							WebApi->SetAgentEnvironment(Result.GetValue().Id);
 							bConfiguredAgentEnvironment = true;
+
+							UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
 						}
 					});
 			}
@@ -145,8 +166,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	
 	
 	// Bind the AI Assistant subsystem to the Web Browser, so it provides its Blueprint functions as JavaScript functions to it.
-	// This was in OnLoadStarted_Lambda() above. But that actually happens 'too late' for BindUObject(). It works when here.
-	// NOTE_JAVASCRIPT_CPP_FUNCTIONS
+	// See all NOTE_JAVASCRIPT_CPP_FUNCTIONS.
 
 	WebBrowserWidget->BindUObject("aiassistantsubsystem", GEditor->GetEditorSubsystem<UAIAssistantSubsystem>(), true);
 
@@ -167,6 +187,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	[
 		WebBrowserWidget.ToSharedRef()
 	];
+}
+
+
+void SAIAssistantWebBrowser::OnClosed()
+{
+	WebBrowserLoadState = EWebBrowserLoadState::Default;
+	
+	FExecuteWhenReady::Reset();
 }
 
 
@@ -232,7 +260,23 @@ void SAIAssistantWebBrowser::LoadConfig()
 	AllowedUrlRegexPatterns = Config.GetAllowedUrlRegexPatterns();
 }
 
+
 FWebApi& SAIAssistantWebBrowser::GetWebApi()
 {
 	return *WebApi;
+}
+
+
+/*virtual*/ FExecuteWhenReady::EReadyState SAIAssistantWebBrowser::GetReadyState()
+{
+	if (WebBrowserLoadState == EWebBrowserLoadState::LoadComplete)
+	{
+		return EReadyState::Execute;
+	}
+	else if (WebBrowserLoadState == EWebBrowserLoadState::LoadError)
+	{
+		return EReadyState::Reject;
+	}
+
+	return EReadyState::Wait;
 }
