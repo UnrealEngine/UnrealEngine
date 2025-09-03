@@ -188,6 +188,7 @@
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
+#include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
 
@@ -1846,6 +1847,18 @@ void FSequencer::GetConstructionScriptActors(UMovieScene* MovieScene, FMovieScen
 	{
 		FGuid ThisGuid = MovieScene->GetPossessable(Index).GetGuid();
 
+		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ThisGuid);
+		if (MovieSceneBinding)
+		{
+			if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = MovieSceneBinding->FindDecoration<UMovieSceneMuteSoloDecoration>())
+			{
+				if (MuteSoloDecoration->IsMuted())
+				{
+					continue;
+				}
+			}
+		}
+		
 		for (TWeakObjectPtr<> WeakObject : FindBoundObjects(ThisGuid, SequenceID))
 		{
 			AActor* Actor = Cast<AActor>(WeakObject.Get());
@@ -1860,6 +1873,18 @@ void FSequencer::GetConstructionScriptActors(UMovieScene* MovieScene, FMovieScen
 	for (int32 Index = 0; Index < MovieScene->GetSpawnableCount(); ++Index)
 	{
 		FGuid ThisGuid = MovieScene->GetSpawnable(Index).GetGuid();
+
+		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ThisGuid);
+		if (MovieSceneBinding)
+		{
+			if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = MovieSceneBinding->FindDecoration<UMovieSceneMuteSoloDecoration>())
+			{
+				if (MuteSoloDecoration->IsMuted())
+				{
+					continue;
+				}
+			}
+		}
 
 		for (TWeakObjectPtr<> WeakObject : FindBoundObjects(ThisGuid, SequenceID))
 		{
@@ -7166,60 +7191,6 @@ bool FSequencer::IsTrackVisible(const UMovieSceneTrack* InTrack)
 	}
 
 	return true;
-}
-
-void FSequencer::OnNodePathChanged(const FString& OldPath, const FString& NewPath)
-{
-	if (!OldPath.Equals(NewPath))
-	{
-		UMovieScene* MovieScene = GetFocusedMovieSceneSequence()->GetMovieScene();
-
-		MovieScene->GetNodeGroups().UpdateNodePath(OldPath, NewPath);
-
-		// If the node is in the solo list, replace it with it's new path
-		if (MovieScene->GetSoloNodes().Remove(OldPath))
-		{
-			MovieScene->GetSoloNodes().Add(NewPath);
-		}
-
-		// If the node is in the mute list, replace it with it's new path
-		if (MovieScene->GetMuteNodes().Remove(OldPath))
-		{
-			MovieScene->GetMuteNodes().Add(NewPath);
-		}
-
-		// Find any solo/muted nodes with a path that is a child of the renamed node, and rename their paths as well
-		FString PathPrefix = OldPath + '.';
-
-		auto RenamePathsInArray = [this, &NewPath, &PathPrefix](TArray<FString>& InArray)
-		{
-			TArray<FString> PathsToRename;
-			for (const FString& NodePath : InArray)
-			{
-				if (NodePath.StartsWith(PathPrefix) && NodePath != NewPath)
-				{
-					PathsToRename.Add(NodePath);
-				}
-			}
-
-			for (const FString& NodePath : PathsToRename)
-			{
-				FString NewNodePath = NodePath;
-				if (NewNodePath.RemoveFromStart(PathPrefix))
-				{
-					NewNodePath = NewPath + '.' + NewNodePath;
-					if (NodeTree->GetNodeAtPath(NewNodePath))
-					{
-						InArray.Remove(NodePath);
-						InArray.Add(NewNodePath);
-					}
-				}
-			}
-		};
-
-		RenamePathsInArray(MovieScene->GetSoloNodes());
-		RenamePathsInArray(MovieScene->GetMuteNodes());
-	}
 }
 
 void FSequencer::OnSelectedNodesOnlyChanged()

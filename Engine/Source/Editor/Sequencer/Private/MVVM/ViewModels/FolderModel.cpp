@@ -25,10 +25,10 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "SequencerOutlinerItemDragDropOp.h"
-
 #include "MovieScene.h"
 #include "MovieSceneBinding.h"
 #include "MovieSceneFolder.h"
+#include "Decorations/MovieSceneMuteSoloDecoration.h"
 
 #include "DragAndDrop/ActorDragDropOp.h"
 #include "ScopedTransaction.h"
@@ -824,6 +824,72 @@ void FFolderModel::Delete()
 	{
 		MovieScene->Modify();
 		MovieScene->RemoveRootFolder(GetFolder());
+	}
+}
+
+bool FFolderModel::IsMuted() const
+{
+	UMovieSceneFolder* Folder = WeakFolder.Get();
+	if (!Folder)
+	{
+		return false;
+	}
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Folder->FindDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		return MuteSoloDecoration->IsMuted();
+	}
+
+	return false;
+}
+
+void FFolderModel::SetIsMuted(bool bIsMuted)
+{
+	UMovieSceneFolder* Folder = WeakFolder.Get();
+	if (!Folder)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Folder->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Folder->GetOrCreateDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		MuteSoloDecoration->SetMuted(bIsMuted);
+	}
+}
+
+bool FFolderModel::IsSolo() const
+{
+	UMovieSceneFolder* Folder = WeakFolder.Get();
+	if (!Folder)
+	{
+		return false;
+	}
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Folder->FindDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		return MuteSoloDecoration->IsSoloed();
+	}
+
+	return false; 
+}
+
+void FFolderModel::SetIsSoloed(bool bIsSoloed)
+{
+	UMovieSceneFolder* Folder = WeakFolder.Get();
+	if (!Folder)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Folder->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Folder->GetOrCreateDecoration<UMovieSceneMuteSoloDecoration>())
+	{
+		MuteSoloDecoration->SetSoloed(bIsSoloed);
 	}
 }
 
