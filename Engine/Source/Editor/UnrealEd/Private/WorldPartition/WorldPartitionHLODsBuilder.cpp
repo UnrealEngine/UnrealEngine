@@ -929,7 +929,9 @@ TArray<UWorldPartitionHLODsBuilder::FHLODWorkload> UWorldPartitionHLODsBuilder::
 {
 	if (!WorldPartition)
 	{
-		return { FHLODWorkload() };
+		FHLODWorkload HLODWorkload;
+		HLODWorkload.PerWorldHLODWorkloads.Add( { FGuid() } );
+		return { HLODWorkload };
 	}
 
 	// Build a mapping of HLODActor to WorldPartition Index to be used when splitting actors into workloads
