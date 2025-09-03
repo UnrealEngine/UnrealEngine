@@ -1816,6 +1816,44 @@ namespace HordeServer.Tests.Issues
 		}
 
 		[TestMethod]
+		public async Task HashedIssueFileMetadataTestAsync()
+		{
+			// Scenario: Job step fails at CL 325
+			// Expected: Creates hashed issue and blames submitter at CL 305 and 320 using the file metadata. CL 310, 315, and 325 are omitted from the suspect list.
+			{
+				IJob job1 = CreateJob(MainStreamId, 300, "Test Build", Graph);
+				await UpdateCompleteStepAsync(job1, 0, 0, JobStepOutcome.Success);
+
+				IJob job2 = CreateJob(MainStreamId, 325, "Test Build", Graph);
+
+				string[] lines =
+				{
+					"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Error\",\"message\":\"Assertion failed: 1 == 2\",\"properties\":{ \"file\":\"a/c.cpp\"} }",
+					"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Error\",\"message\":\"Assertion failed: 1 == 2\",\"properties\":{ \"file\":\"a/d.uasset\"} }"
+				};
+
+				// need to edit lines to evoid localization issue handler handling the error
+				await ParseEventsAsync(job2, 0, 0, lines);
+				await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
+
+				// TODO: test multiple events in the same step with lines
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				Assert.AreEqual(1, issues.Count);
+
+				IIssue issue = issues[0];
+				Assert.AreEqual("Errors in Update Version Files", issue.Summary);
+
+				IReadOnlyList<IIssueSuspect> suspects = await IssueCollection.FindSuspectsAsync(issue);
+				suspects = suspects.OrderBy(x => x.Id).ToList();
+				Assert.AreEqual(2, suspects.Count);
+
+				Assert.AreEqual(320, suspects[0].CommitId.GetPerforceChange());
+				Assert.AreEqual(305, suspects[1].CommitId.GetPerforceChange());
+			}
+		}
+
+		[TestMethod]
 		public async Task ScopedIssueTest1Async()
 		{
 			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);

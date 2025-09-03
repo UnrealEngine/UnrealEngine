@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -82,6 +83,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					issue.Events.Add(stepEvent);
 					issue.Keys.AddHash(hash);
 					stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", hash, stepEvent.Render());
+					AddFileMetadata(issue, stepEvent);
 					issue.Metadata.Add("Node", _context.NodeName);
 					issues.Add(issue);
 				}
@@ -98,6 +100,7 @@ namespace EpicGames.Horde.Issues.Handlers
 							issues.Add(genericErrorsFingerprint);
 						}
 						genericErrorsFingerprint.Events.Add(stepEvent);
+						AddFileMetadata(genericErrorsFingerprint, stepEvent);
 					}
 					else
 					{
@@ -110,11 +113,44 @@ namespace EpicGames.Horde.Issues.Handlers
 							issues.Add(genericFingerprint);
 						}
 						genericFingerprint.Events.Add(stepEvent);
+						AddFileMetadata(genericFingerprint, stepEvent);
 					}
 				}
 			}
 
 			return issues;
+		}
+
+		static void AddFileMetadata(IssueEventGroup issue, IssueEvent stepEvent)
+		{
+			try
+			{
+				foreach (JsonLogEvent line in stepEvent.Lines)
+				{
+					JsonDocument document = JsonDocument.Parse(line.Data);
+
+					JsonElement properties;
+					if (document.RootElement.TryGetProperty("properties", out properties) && properties.ValueKind == JsonValueKind.Object)
+					{
+						foreach (JsonProperty property in properties.EnumerateObject())
+						{
+							if (property.NameEquals("file") && property.Value.ValueKind == JsonValueKind.String)
+							{
+								string file = property.Value.GetString()!;
+								int endIdx = file.LastIndexOfAny(new char[] { '/', '\\' }) + 1;
+								string fileName = file.Substring(endIdx);
+
+								issue.Metadata.Add("File", fileName);
+								stepEvent.AuditLogger?.LogDebug("Metadata added for file: '{File}'", fileName);
+							}
+						}
+					}
+				}
+			}
+			catch (System.Exception ex)
+			{
+				stepEvent.AuditLogger?.LogError("Exception adding file metadata to issue: '{Exception}'", ex);
+			}
 		}
 
 		static bool TryGetHash(string message, out Md5Hash hash)
