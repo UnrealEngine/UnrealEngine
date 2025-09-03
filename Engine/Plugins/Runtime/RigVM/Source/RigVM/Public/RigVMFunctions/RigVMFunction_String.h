@@ -500,6 +500,42 @@ struct FRigVMFunction_StringPadInteger : public FRigVMFunction_StringBase
 	FString Result;
 };
 
+/**
+ * Converts a string to an integer
+ */
+USTRUCT(meta = (DisplayName = "To Integer", Keywords = "ToInt,Number"))
+struct FRigVMFunction_StringToInteger : public FRigVMFunction_StringBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_StringToInteger()
+	{
+		Value = FString();
+		Result = INDEX_NONE;
+		ChopLeft  = ChopRight = Success = false;
+	}
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute();
+
+	UPROPERTY(meta = (Input))
+	FString Value;
+
+	// chops non-digit characters from the left of the string
+	UPROPERTY(meta = (Input))
+	bool ChopLeft;
+
+	// chops non-digit characters from the right of the string
+	UPROPERTY(meta = (Input))
+	bool ChopRight;
+
+	UPROPERTY(meta = (Output))
+	int32 Result;
+
+	UPROPERTY(meta = (Output))
+	bool Success;
+};
+
 /*
  * Converts any value to string
  */
