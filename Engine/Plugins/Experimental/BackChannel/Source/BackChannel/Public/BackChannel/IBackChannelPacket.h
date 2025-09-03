@@ -72,7 +72,4 @@ public:
 
 	/* Read a block of data from the message */
 	virtual int Read(const TCHAR* InName, void* OutBlob, int32 MaxBlobSize, int32& OutBlobSize) = 0;
-
-	/* Reset the reading position */
-	virtual void ResetReading() = 0;
 };

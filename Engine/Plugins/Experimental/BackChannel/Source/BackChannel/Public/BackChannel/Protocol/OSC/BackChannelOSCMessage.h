@@ -246,12 +246,6 @@ public:
 	/* Read a blob of data from our arguments */
 	UE_API virtual int Read(const TCHAR* InName, void* InBlob, int32 MaxBlobSize, int32& OutBlobSize) override;	
 
-	/* Reset the reading position */
-	UE_API virtual void ResetReading() override
-	{
-		ResetRead();
-	}
-
 	/* 
 		Read data from the message into a TArray. It must have been serialized by the Read form for TArray(!). 
 		Note - data will be appended to the array.

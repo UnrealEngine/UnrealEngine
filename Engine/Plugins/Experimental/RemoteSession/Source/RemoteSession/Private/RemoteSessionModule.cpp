@@ -197,14 +197,14 @@ void FRemoteSessionModule::OnPIEEnded(bool bSimulating)
 	StopHost(TEXT("PIE Ended"));
 }
 
-TSharedPtr<IRemoteSessionRole> FRemoteSessionModule::CreateClient(const TCHAR* RemoteAddress, bool bUsingPixelStreaming)
+TSharedPtr<IRemoteSessionRole> FRemoteSessionModule::CreateClient(const TCHAR* RemoteAddress)
 {
 	// todo - remove this and allow multiple clients (and hosts) to be created
 	if (Client.IsValid())
 	{
 		StopClient(Client, TEXT("New Client"));
 	}
-	Client = MakeShareable(new FRemoteSessionClient(RemoteAddress, bUsingPixelStreaming));
+	Client = MakeShareable(new FRemoteSessionClient(RemoteAddress));
 	return Client;
 }
 

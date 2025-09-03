@@ -13,7 +13,7 @@ class FRemoteSessionClient : public FRemoteSessionRole
 {
 public:
 
-	FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsingPixelStreaming);
+	FRemoteSessionClient(const TCHAR* InHostAddress);
 	~FRemoteSessionClient();
 
 	virtual void Tick(float DeltaTime) override;
@@ -31,9 +31,6 @@ protected:
 	void				OnReceiveChannelList(IBackChannelPacket& Message);
 
 	void				RequestChannel(const FRemoteSessionChannelInfo& Info);
-
-	void				OnReceiveHello(IBackChannelPacket& Message);
-	virtual void		AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) override;
 
 	FString				HostAddress;
 	
