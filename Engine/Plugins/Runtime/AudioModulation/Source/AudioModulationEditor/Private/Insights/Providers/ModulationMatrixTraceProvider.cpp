@@ -290,7 +290,7 @@ namespace AudioModulationEditor
 				Builder.RouteEvent(RouteId_Deactivate, "Audio", "ModulatingSourceDeactivate");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FModulationMatrixTraceAnalyzer"));
 
