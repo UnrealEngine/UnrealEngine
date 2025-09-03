@@ -6,8 +6,6 @@
 
 #include "Framework/Commands/Commands.h"
 
-#include "AIAssistantStyle.h"
-
 
 //
 // FAIAssistantCommands
@@ -19,14 +17,13 @@ class FAIAssistantCommands : public TCommands<FAIAssistantCommands>
 public:
 
 	
-	FAIAssistantCommands()
-		: TCommands<FAIAssistantCommands>(TEXT("AIAssistant"), NSLOCTEXT("Contexts", "AIAssistant", "AIAssistant Plugin"), NAME_None, FAIAssistantStyle::GetStyleSetName())
-	{
-	}
+	FAIAssistantCommands();
+	
 
 	// TCommands<> interface
 	virtual void RegisterCommands() override;
 
 	
-	TSharedPtr<FUICommandInfo> OpenPluginWindow;
+	TSharedPtr<FUICommandInfo> OpenPluginTabCommand;
+	TSharedPtr<FUICommandInfo> SlateQueryCommand; // ..key event can be configured in Editor Preferences -> Keyboard Shortcuts
 };
