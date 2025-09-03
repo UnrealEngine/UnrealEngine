@@ -242,16 +242,14 @@ namespace UnrealBuildTool
 
 		private int GetApiLevelInt(string ApiString)
 		{
-			int VersionInt = 0;
-			if (ApiString.Contains('-'))
+			int DashIndex = ApiString.LastIndexOf('-');
+			if (DashIndex != -1 && int.TryParse(ApiString.Substring(DashIndex + 1), out int Version))
 			{
-				int Version;
-				if (Int32.TryParse(ApiString.Substring(ApiString.LastIndexOf('-') + 1), out Version))
-				{
-					VersionInt = Version;
-				}
+				return Version;
 			}
-			return VersionInt;
+			
+			Logger.LogWarning("Unable to parse SDK API level '{ApiString}', it is expected to be of the form 'android-NN'", ApiString);
+			return 0;
 		}
 
 		private string? CachedSDKLevel = null;
