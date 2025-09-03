@@ -2,16 +2,17 @@
 
 #pragma once
 
-#include "MovieScene.h"
-#include "MovieSceneTrack.h"
-#include "MovieSceneSection.h"
-#include "MovieSceneSequence.h"
+#include "Compilation/IMovieSceneTrackTemplateProducer.h"
 #include "Evaluation/MovieSceneEvalTemplate.h"
 #include "GameFramework/Actor.h"
-#include "Sections/MovieSceneSubSection.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 #include "Sections/MovieSceneHookSection.h"
+#include "Sections/MovieSceneSubSection.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneSubTrack.h"
-#include "Compilation/IMovieSceneTrackTemplateProducer.h"
 
 #include "MovieSceneTestObjects.generated.h"
 
@@ -159,6 +160,14 @@ public:
 	}
 };
 
+UENUM(BlueprintType)
+enum class ETestMovieSceneEnum : uint8
+{
+	One,
+	Two,
+	Three
+};
+
 USTRUCT(BlueprintType)
 struct FTestMovieSceneStruct
 {
@@ -171,7 +180,34 @@ struct FTestMovieSceneStruct
 	float Second = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	ETestMovieSceneEnum Enum = ETestMovieSceneEnum::One;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
 	FVector Vector = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TArray<int32> MultipleIntegers;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TArray<FVector> MultipleVectors;
+};
+
+USTRUCT(BlueprintType)
+struct FTestMovieSceneStruct2
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	float First = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	float Second = 0.f;
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class UTestMovieSceneObject : public UObject
+{
+	GENERATED_BODY()
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -182,7 +218,19 @@ class ATestMovieSceneArrayPropertiesActor : public AActor
 public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
-	FVector TestVector;
+	bool TestBool = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	ETestMovieSceneEnum TestEnum = ETestMovieSceneEnum::One;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	int32 TestInt32 = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TObjectPtr<UTestMovieSceneObject> TestObject;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	FVector TestVector = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
 	TArray<float> MultipleFloats;
@@ -192,9 +240,31 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
 	TArray<FTestMovieSceneStruct> MultipleStructs;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	FInstancedStruct SingleInstancedStruct;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TArray<FInstancedStruct> MultipleInstancedStructs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter="SetTestSetterFloat", Interp, Category="Test")
+	float TestSetterFloat = 0;
+
+public:
+
+	int32 NumSetTestSetterFloatCalls = 0;
+
+public:
 
 	ATestMovieSceneArrayPropertiesActor(const FObjectInitializer& ObjInit)
 		: AActor(ObjInit)
 	{}
+
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetTestSetterFloat(float InValue)
+	{
+		TestSetterFloat = InValue;
+		++NumSetTestSetterFloatCalls;
+	}
 };
 
