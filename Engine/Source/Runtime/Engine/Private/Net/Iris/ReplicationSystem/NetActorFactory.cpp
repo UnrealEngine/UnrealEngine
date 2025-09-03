@@ -2,8 +2,6 @@
 
 #include "Net/Iris/ReplicationSystem/NetActorFactory.h"
 
-#if UE_WITH_IRIS
-
 #include "Engine/Level.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
@@ -29,13 +27,10 @@
 
 #include "UObject/Package.h"
 
-#endif // UE_WITH_IRIS
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetActorFactory)
 
 namespace UE::Net::Private
 {
-#if UE_WITH_IRIS
 	static int32 SerializeNewActorMaxBunchSize = 1024;
 	static FAutoConsoleVariableRef CVarSerializeNewActorMaxBunchSize(
 	TEXT("net.Iris.SerializeNewActorMaxBunchSize"),
@@ -85,10 +80,7 @@ namespace UE::Net::Private
 	}
 
 	
-#endif // UE_WITH_IRIS
 } // end namespace UE::Net::Private
-
-#if UE_WITH_IRIS
 
 //------------------------------------------------------------------------
 // UNetActorFactory
@@ -747,5 +739,4 @@ FString FPreRegisteredActorNetCreationHeader::ToString() const
 
 } // end namespace UE::Net
 
-#endif // UE_WITH_IRIS
 

@@ -11,8 +11,6 @@ class UNetDriver;
 class UIrisObjectReferencePackageMap;
 struct FAnalyticsEventAttribute;
 
-#if UE_WITH_IRIS
-
 class UActorComponent;
 class UWorld;
 
@@ -81,8 +79,6 @@ struct FStopReplicatingActorParams
 	EEndPlayReason::Type EndPlayReason = EEndPlayReason::Type::Destroyed;
 };
 
-#endif // UE_WITH_IRIS
-
 UCLASS(Transient, MinimalAPI, config=Engine)
 class UEngineReplicationBridge final : public UObjectReplicationBridge
 {
@@ -91,8 +87,6 @@ class UEngineReplicationBridge final : public UObjectReplicationBridge
 public:
 	ENGINE_API UEngineReplicationBridge();
 	virtual ENGINE_API ~UEngineReplicationBridge() override;
-
-#if UE_WITH_IRIS
 
 	ENGINE_API static UEngineReplicationBridge* Create(UNetDriver* NetDriver);
 
@@ -181,8 +175,6 @@ private:
 
 	UE::Net::FNetObjectFactoryId ActorFactoryId;
 	UE::Net::FNetObjectFactoryId SubObjectFactoryId;
-
-#endif // UE_WITH_IRIS
 
 	UNetDriver* NetDriver = nullptr;
 

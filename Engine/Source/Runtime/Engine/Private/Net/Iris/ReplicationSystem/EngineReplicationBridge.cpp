@@ -3,8 +3,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EngineReplicationBridge)
 
-#if UE_WITH_IRIS
-
 #include "Net/Iris/ReplicationSystem/NetActorFactory.h"
 #include "Net/Iris/ReplicationSystem/NetSubObjectFactory.h"
 
@@ -1080,10 +1078,3 @@ void UEngineReplicationBridge::ConsumeNetMetrics(TArray<FAnalyticsEventAttribute
 
 	GetReplicationSystem()->ResetNetMetrics();
 }
-
-#else //!UE_WITH_IRIS
-
-UEngineReplicationBridge::UEngineReplicationBridge() = default;
-UEngineReplicationBridge::~UEngineReplicationBridge() = default;
-
-#endif
