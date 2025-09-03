@@ -181,7 +181,7 @@ namespace Lumen
 
 	bool SupportsMultipleClosureEvaluation(const FViewInfo& View)
 	{
-		return Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()) && View.SubstrateViewData.SceneData->ViewsMaxClosurePerPixel > 1;
+		return SupportsMultipleClosureEvaluation(View.GetShaderPlatform()) && View.SubstrateViewData.SceneData->ViewsMaxClosurePerPixel > 1;
 	}
 }
 
