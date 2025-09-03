@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RemoteSessionTypes.h"
+#include "BackChannel/Types.h"
 
 class IRemoteSessionChannel;
 
@@ -30,6 +31,8 @@ public:
 
 	/* Register for notifications whenever a change in the state of a channel occurs */
 	virtual FDelegateHandle RegisterChannelChangeDelegate(FOnRemoteSessionChannelChange::FDelegate InDelegate) = 0;
+
+	virtual void RegisterHelloRouteMessageDelegate(FBackChannelRouteDelegate::FDelegate InDelegate) = 0;
 
 	/* Unregister all delegates for the specified object */
 	virtual void RemoveAllDelegates(FDelegateUserObject UserObject) = 0;
