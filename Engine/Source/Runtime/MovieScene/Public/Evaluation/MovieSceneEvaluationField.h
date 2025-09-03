@@ -128,6 +128,7 @@ struct FMovieSceneEvaluationFieldEntityMetaData
 			A.bEvaluateInSequencePreRoll == B.bEvaluateInSequencePreRoll && 
 			A.bEvaluateInSequencePostRoll == B.bEvaluateInSequencePostRoll &&
 			A.OverrideBoundPropertyPath == B.OverrideBoundPropertyPath &&
+			A.NotifyFunctionName == B.NotifyFunctionName &&
 			A.Condition == B.Condition;
 	}
 
@@ -140,6 +141,11 @@ struct FMovieSceneEvaluationFieldEntityMetaData
 	UPROPERTY()
 	FString OverrideBoundPropertyPath;
 
+	/** Opt-in - when this value is set, the entity should call the specified function on the bound object (if it exists) */
+	UPROPERTY()
+	FName NotifyFunctionName;
+
+	/** Opt-in - when this value is not MIN_int32, the entity should use this time to evaluate */
 	UPROPERTY()
 	FFrameNumber ForcedTime;
 
