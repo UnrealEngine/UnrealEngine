@@ -122,6 +122,11 @@ bool TOrientedBox3<RealType>::Intersects(const TOrientedBox3& OtherBox, RealType
 {
 	using namespace UE::OrientedBoxTypeLocals;
 
+	if (!IsValid() || !OtherBox.IsValid())
+	{
+		return false;
+	}
+
 	TQuaternion<RealType> ToFrameRot = Frame.Rotation.Inverse();
 	TQuaternion<RealType> LocalRot = ToFrameRot * OtherBox.Frame.Rotation;
 
@@ -140,6 +145,11 @@ template<typename RealType>
 bool TOrientedBox3<RealType>::Intersects(const TAxisAlignedBox3<RealType>& OtherBox, RealType ParallelAxesTolerance) const
 {
 	using namespace UE::OrientedBoxTypeLocals;
+
+	if (!IsValid() || OtherBox.IsEmpty())
+	{
+		return false;
+	}
 
 	TVector<RealType> LocalAxesB[3];
 	Frame.Rotation.GetAxes(LocalAxesB[0], LocalAxesB[1], LocalAxesB[2]);
