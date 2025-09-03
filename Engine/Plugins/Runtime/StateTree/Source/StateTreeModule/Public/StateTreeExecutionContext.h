@@ -1108,73 +1108,36 @@ protected:
 		const FStateTreeSharedEvent* TransitionEvent = nullptr,
 		const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
-	/** Requests transition to a specified state with specified priority. */
-	UE_DEPRECATED(5.7, "Use the RequestTransitionInternal with TransitionArguments")
-	UE_API bool RequestTransitionInternal(
-		const FStateTreeExecutionFrame& SourceFrame,
-		UE::StateTree::FActiveStateID SourceStateID,
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal,
-		FStateTreeSharedEvent TransitionEvent = FStateTreeSharedEvent(),
-		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
 	UE_DEPRECATED(5.7, "Use the SetupNextTransition with TransitionArguments")
 	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority);
-
-	/** Sets up NextTransition based on the provided parameters and the current execution status. */
-	UE_DEPRECATED(5.7, "Use the SetupNextTransition with TransitionArguments")
-	UE_API void SetupNextTransition(
-		const FStateTreeExecutionFrame& SourceFrame,
-		UE::StateTree::FActiveStateID SourceStateID,
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		EStateTreeTransitionPriority Priority);
-
-	/** Sets up NextTransition based on the provided parameters and the current execution status. */
-	UE_DEPRECATED(5.7, "Use the SetupNextTransition with TransitionArguments")
-	UE_API void SetupNextTransition(
-		const FStateTreeExecutionFrame& SourceFrame,
-		UE::StateTree::FActiveStateID SourceStateID,
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		EStateTreeTransitionPriority Priority,
-		FStateTreeTransitionResult& OutTransitionResult);
 	
+	/** Optional arguments for a transition request. */
 	struct FTransitionArguments
 	{
-		FTransitionArguments(const FStateTreeExecutionFrame& InSourceFrame
-			, UE::StateTree::FActiveStateID InSourceStateID
-			, UE::StateTree::ExecutionContext::FStateHandleContext InTargetState
-			, EStateTreeTransitionPriority InPriority = EStateTreeTransitionPriority::Normal
-			, FStateTreeSharedEvent InTransitionEvent = FStateTreeSharedEvent()
-			, EStateTreeSelectionFallback InFallback = EStateTreeSelectionFallback::None
-			, EStateTreeStateSelectionRules InAdditionalSelectionRules = EStateTreeStateSelectionRules::None)
-			:
-			SourceFrame(InSourceFrame)
-			, SourceStateID(InSourceStateID)
-			, TargetState(InTargetState)
-			, Priority(InPriority)
-			, TransitionEvent(InTransitionEvent)
-			, Fallback(InFallback)
-			, AdditionalSelectionRules(InAdditionalSelectionRules)
-		{
-		};
-
-		const FStateTreeExecutionFrame& SourceFrame;
-		UE::StateTree::FActiveStateID SourceStateID;
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState;
 		EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal;
-		FStateTreeSharedEvent TransitionEvent = FStateTreeSharedEvent();
+		FStateTreeSharedEvent TransitionEvent;
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
-		EStateTreeStateSelectionRules AdditionalSelectionRules = EStateTreeStateSelectionRules::None;
 	};
 
-	/** Requests transition to a specified state with specified priority. */
-	UE_API bool RequestTransitionInternal(const FTransitionArguments& Args);
+	/** Requests transition to a specified state. */
+	UE_API bool RequestTransitionInternal(const FStateTreeExecutionFrame& SourceFrame,
+		UE::StateTree::FActiveStateID SourceStateID,
+		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
+		const FTransitionArguments& Args);
 	
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
-	UE_API void SetupNextTransition(const FTransitionArguments& Args);
+	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& SourceFrame,
+		UE::StateTree::FActiveStateID SourceStateID,
+		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
+		const FTransitionArguments& Args);
 
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
-	UE_API void SetupNextTransition(const FTransitionArguments& Args, FStateTreeTransitionResult& OutTransitionResult);
+	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& SourceFrame,
+		UE::StateTree::FActiveStateID SourceStateID,
+		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
+		const FTransitionArguments& Args,
+		FStateTreeTransitionResult& OutTransitionResult);
 
 	/**
 	 * Tick (if needed) event, delayed, delegate and, tick state completion transitions.
@@ -1255,8 +1218,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
 		/** The type of selection. */
 		ESelectStateBehavior Behavior = ESelectStateBehavior::StateTransition;
-		/** True implies we should always create a new state. */
-		EStateTreeStateSelectionRules AdditionalSelectionRules = EStateTreeStateSelectionRules::None;
+		/** Rule to Selection state rules. */
+		EStateTreeStateSelectionRules SelectionRules = EStateTreeStateSelectionRules::None;
 	};
 
 	/**
