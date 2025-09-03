@@ -72,6 +72,8 @@ struct FLiveLinkSubjectUIEntry
 	FText GetItemText() const;
 	// Get the livelink role of this entry
 	TSubclassOf<ULiveLinkRole> GetItemRole() const;
+	// Get the translated role for this subject (if translating rebroadcast subjects).
+	TSubclassOf<ULiveLinkRole> GetItemTranslatedRole() const;
 	// Remove the subject or source from the livelink client
 	void RemoveFromClient() const;
 	// Pause or unpause a subject if it's already paused
