@@ -317,9 +317,10 @@ namespace UnrealBuildTool
 		/// <param name="ProjectFilePath">The project file path</param>
 		/// <param name="NMakeOutputPath">Output path for NMake</param>
 		/// <param name="ProjectName">The name of the project</param>
+		/// <param name="UProjectPath">Path to the project .uproject file</param>
 		/// <param name="ForeignUProjectPath">Path to foreign .uproject file, if any</param>
 		/// <returns>The string to append to the user file</returns>
-		public virtual string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings VCUserFileSettings, VSSettings InVSSettings, string InConditionString, TargetRules InTargetRules, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference? NMakeOutputPath, string ProjectName, string? ForeignUProjectPath)
+		public virtual string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings VCUserFileSettings, VSSettings InVSSettings, string InConditionString, TargetRules InTargetRules, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference? NMakeOutputPath, string ProjectName, string UProjectPath, string? ForeignUProjectPath)
 		{
 			return String.Empty;
 		}
