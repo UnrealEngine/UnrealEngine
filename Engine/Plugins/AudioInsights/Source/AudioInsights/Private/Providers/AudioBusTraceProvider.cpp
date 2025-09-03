@@ -85,16 +85,9 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Stop,           "Audio", "AudioBusStop");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FAudioBusTraceAnalyzer"));
-
-#if WITH_EDITOR
-				if (ShouldIgnoreNewEvents())
-				{
-					return true;
-				}
-#endif // WITH_EDITOR
 
 				FAudioBusMessages& Messages = GetProvider<FAudioBusTraceProvider>().TraceMessages;
 
@@ -173,11 +166,6 @@ namespace UE::Audio::Insights
 
 	bool FAudioBusTraceProvider::ProcessMessages()
 	{
-		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
-		{
-			return true;
-		}
-
 		// Helper lambdas
 		auto CreateEntry = [this](const FAudioBusMessageBase& Msg)
 		{

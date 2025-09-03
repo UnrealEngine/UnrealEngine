@@ -58,16 +58,9 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_SoundStop, "Audio", "SoundStop");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FAudioEventLogTraceAnalyzer"));
-
-#if WITH_EDITOR
-				if (ShouldIgnoreNewEvents())
-				{
-					return true;
-				}
-#endif // WITH_EDITOR
 
 				FAudioEventLogMessages& Messages = GetProvider<FAudioEventLogTraceProvider>().TraceMessages;
 				switch (RouteId)
@@ -126,13 +119,6 @@ namespace UE::Audio::Insights
 
 	bool FAudioEventLogTraceProvider::ProcessMessages()
 	{
-#if WITH_EDITOR
-		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
-		{
-			return true;
-		}
-#endif // WITH_EDITOR
-
 		auto AddEntryFunc = [this](const FAudioEventLogMessage& Msg)
 		{
 			TSharedPtr<FAudioEventLogDashboardEntry>* ToReturn = nullptr;

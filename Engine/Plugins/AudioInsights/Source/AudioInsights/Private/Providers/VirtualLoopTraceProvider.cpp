@@ -196,11 +196,6 @@ namespace UE::Audio::Insights
 
 	bool FVirtualLoopTraceProvider::ProcessMessages()
 	{
-		if (GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
-		{
-			return true;
-		}
-
 		auto RemoveEntryFunc = [this](const FVirtualLoopStopOrRealizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
 #if !WITH_EDITOR
@@ -311,16 +306,9 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Virtualize, "Audio", "VirtualLoopVirtualize");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/FVirtualLoopTraceAnalyzer"));
-
-#if WITH_EDITOR
-				if (ShouldIgnoreNewEvents())
-				{
-					return true;
-				}
-#endif // WITH_EDITOR
 
 				FVirtualLoopMessages& Messages = GetProvider<FVirtualLoopTraceProvider>().TraceMessages;
 				switch (RouteId)
