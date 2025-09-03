@@ -1497,30 +1497,29 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			if (MaterialShadingModels.HasShadingModel(MSM_Cloth))
 			{
 				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Fuzz;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Fuzz;
 			}
-			else if (MaterialShadingModels.HasShadingModel(MSM_ClearCoat))
+			if (MaterialShadingModels.HasShadingModel(MSM_ClearCoat))
 			{
 				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat;
 			}
-			else if (MaterialShadingModels.HasShadingModel(MSM_Eye))
-			{
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Eye;
-			}
-			else if (MaterialShadingModels.HasShadingModel(MSM_Hair))
-			{
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::Hair;
-			}
-
 			if (MaterialShadingModels.HasAnyShadingModel({ MSM_Subsurface,MSM_SubsurfaceProfile,MSM_TwoSidedFoliage,MSM_Eye,MSM_PreintegratedSkin }))
 			{
-				// Override complexity only if this is Simple or Single
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = FMath::Max(uint8(SUBSTRATE_MATERIAL_TYPE_SINGLE), MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType);
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLE;
 				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::SSS;
 			}
+			if (MaterialShadingModels.HasShadingModel(MSM_Eye))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Eye;
+			}
+			if (MaterialShadingModels.HasShadingModel(MSM_Hair))
+			{
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
+				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Hair;
+			}
+
 		}
 	}
 
