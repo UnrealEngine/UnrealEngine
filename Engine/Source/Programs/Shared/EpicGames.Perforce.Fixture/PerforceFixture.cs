@@ -283,6 +283,28 @@ public class PerforceFixture
 				}, true),
 		});
 
+	public StreamFixture StreamFooRelease { get; } = new("//Foo/Release",
+		new List<ChangelistFixture>
+		{
+			new(10, "Initial import",
+				new List<DepotFileFixture>()
+				{
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2\n", 1),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
+					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
+					// data.txt is excluded in view
+				}),
+			new(11, "Initial import",
+				new List<DepotFileFixture>()
+				{
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2 in //Foo/Release\n", 1),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
+					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
+					new("//Foo/Main/release.cpp", "release.cpp", "This is change release.cpp #1 in //Foo/Release\n", 1),
+					// data.txt is excluded in view
+				}),
+		});
+
 	public static string CalcMd5(string content)
 	{
 		byte[] data = Encoding.ASCII.GetBytes(content);
