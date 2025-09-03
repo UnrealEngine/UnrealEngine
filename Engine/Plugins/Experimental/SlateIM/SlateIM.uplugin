@@ -20,6 +20,11 @@
 			"Name": "SlateIM",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "SlateIMInGame",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
