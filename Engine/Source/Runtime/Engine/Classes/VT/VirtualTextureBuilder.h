@@ -43,7 +43,7 @@ struct FVirtualTextureBuildDesc
  * This has a simple BuildTexture() interface but we may want to extend in the future to support partial builds
  * or other more blueprint driven approaches for data generation.
  */
-UCLASS(ClassGroup = Rendering, BlueprintType, MinimalAPI)
+UCLASS(ClassGroup = Rendering, BlueprintType, MinimalAPI, meta = (DisplayName = "Streaming Runtime Virtual Texture"))
 class UVirtualTextureBuilder : public UObject
 {
 public:
