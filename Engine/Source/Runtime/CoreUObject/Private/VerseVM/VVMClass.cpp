@@ -815,25 +815,6 @@ UStruct* VClass::GetOrCreateNativeType(FRunningContext Context, bool bRequireCon
 	}
 	NativeType.Set(Context, Struct);
 
-	// Construct non-native classes here, as they do not depend on other classes being linked.
-	// (Their superclass must also be non-native and thus can also be linked on-demand here.)
-	//
-	// Native classes will be constructed by the module top-level, where they can use leniency
-	// to wait for their super and field types to be linked first.
-	if (!IsNativeRepresentation())
-	{
-		VShape* Shape = BindNativeClass(Context, false);
-		if (IsStruct())
-		{
-			VerseStruct->SetShape(Context, Shape);
-		}
-		else
-		{
-			VerseClass->SetShape(Context, Shape);
-			ConstructNativeDefaultObject(Context, bRequireConcreteEffectToken);
-		}
-	}
-
 	return Struct;
 }
 
