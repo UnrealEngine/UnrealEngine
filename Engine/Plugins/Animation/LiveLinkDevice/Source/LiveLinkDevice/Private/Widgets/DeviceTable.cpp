@@ -6,6 +6,7 @@
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceCapability.h"
 #include "LiveLinkDeviceModule.h"
+#include "LiveLinkDeviceStyle.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "Widgets/Input/SButton.h"
 
@@ -174,16 +175,47 @@ void SLiveLinkDeviceRowWidget::Construct(
 
 TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FName& InColumnId)
 {
-	ULiveLinkDevice* Device = GetDevice();
-
-	if (!ensure(Device))
+	if (!ensure(GetDevice()))
 	{
 		return SNullWidget::NullWidget;
 	}
 
+	TWeakObjectPtr<ULiveLinkDevice> WeakDevice = GetDevice();
+
 	if (InColumnId == SLiveLinkDeviceTable::ColumnName_StatusIcon)
 	{
-		return SNullWidget::NullWidget;
+		return SNew(SImage)
+			.Image_Lambda(
+		        [WeakDevice]
+				() -> const FSlateBrush*
+				{
+			        if (ULiveLinkDevice* Device = WeakDevice.Get())
+					{
+						switch (Device->GetDeviceHealth())
+						{
+							case EDeviceHealth::Good: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Good");
+							case EDeviceHealth::Info: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Info");
+							case EDeviceHealth::Warning: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Warning");
+							case EDeviceHealth::Error: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Error");
+							default: return nullptr;
+						}
+					}
+
+				    return nullptr;
+				}
+			)
+			.ToolTipText_Lambda(
+				[WeakDevice]
+				() -> FText
+				{
+			        if (ULiveLinkDevice* Device = WeakDevice.Get())
+			        {
+						return Device->GetHealthText();
+			        }
+
+				    return FText::GetEmpty();
+				}
+			);
 	}
 
 	if (InColumnId == SLiveLinkDeviceTable::ColumnName_DisplayName)
@@ -194,8 +226,28 @@ TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FNam
 			.BorderImage(FAppStyle::GetBrush("NoBorder"))
 			[
 				SNew(STextBlock)
-				.Text_Lambda([Device]() { return Device->GetDisplayName(); })
-				.ToolTipText_Lambda([Device]() { return Device->GetDisplayName(); })
+				.Text_Lambda(
+					[WeakDevice]
+					()
+					{
+						if (ULiveLinkDevice* Device = WeakDevice.Get())
+						{
+							return Device->GetDisplayName();
+						}
+
+						return FText::GetEmpty();
+					})
+				.ToolTipText_Lambda(
+					[WeakDevice]
+					()
+					{
+						if (ULiveLinkDevice* Device = WeakDevice.Get())
+						{
+							return Device->GetDisplayName();
+						}
+
+						return FText::GetEmpty();
+					})
 			];
 	}
 
@@ -210,10 +262,13 @@ TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FNam
 			.ForegroundColor(FSlateColor::UseForeground())
 			.IsFocusable(false)
 			.OnClicked_Lambda(
-				[Device]
+				[WeakDevice]
 				{
-					ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
-					Subsystem->RemoveDevice(Device);
+			        if (ULiveLinkDevice* Device = WeakDevice.Get())
+			        {
+						ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+						Subsystem->RemoveDevice(Device);
+			        }
 					return FReply::Handled();
 				})
 			[
@@ -232,7 +287,7 @@ TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FNam
 	}
 
 	const TSubclassOf<ULiveLinkDeviceCapability>& CapabilityClass = ColumnIdToCapability.FindChecked(InColumnId);
-	if (!Device->GetClass()->ImplementsInterface(CapabilityClass))
+	if (!GetDevice()->GetClass()->ImplementsInterface(CapabilityClass))
 	{
 		// Device does not implement the capability responsible for populating this column.
 		return SNullWidget::NullWidget;
@@ -242,7 +297,7 @@ TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FNam
 		.IsRowSelected = TDelegate<bool()>::CreateSPLambda(this, [this]() { return IsSelected(); })
 	};
 
-	return Device->GenerateWidgetForColumn(InColumnId, Args);
+	return GetDevice()->GenerateWidgetForColumn(InColumnId, Args);
 }
 
 
