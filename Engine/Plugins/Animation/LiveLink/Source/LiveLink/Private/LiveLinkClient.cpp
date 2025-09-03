@@ -1639,6 +1639,26 @@ TSubclassOf<ULiveLinkRole> FLiveLinkClient::GetSubjectRole_AnyThread(FLiveLinkSu
 	return TSubclassOf<ULiveLinkRole>();
 }
 
+TSubclassOf<ULiveLinkRole> FLiveLinkClient::GetSubjectTranslatedRole_AnyThread(const FLiveLinkSubjectKey& InSubjectKey) const
+{
+	if (GetDefault<ULiveLinkSettings>()->bTranslateRebroadcastFrames)
+	{
+		if (const FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(InSubjectKey))
+		{
+			if (FLiveLinkSubject* Subject = SubjectItem->GetLiveSubject())
+			{
+				TArray<ULiveLinkFrameTranslator::FWorkerSharedPtr> Translators = Subject->GetFrameTranslators();
+				if (Translators.Num() && Translators[0])
+				{
+					return Translators[0]->GetToRole();
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 bool FLiveLinkClient::DoesSubjectSupportsRole_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, TSubclassOf<ULiveLinkRole> InSupportedRole) const
 {
 	if (const FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(InSubjectKey))
