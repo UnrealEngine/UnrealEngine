@@ -24,8 +24,6 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 {
 	using namespace UE::Net::Private;
 
-#if UE_WITH_IRIS
-
 	// Factories cannot be modified while Iris NetDrivers exist
 	if (!bIsFactoryRegistrationAllowed)
 	{
@@ -93,14 +91,12 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 	}
 
 	UE_LOG(LogIris, Verbose, TEXT("FNetObjectFactoryRegistry::RegisterFactory has registered factory: %s name: %s id: %u"), *GetNameSafe(NetFactories[Index].NetFactoryClass.Get()), *NetFactories[Index].Name.ToString(), NetFactories[Index].Id);
-#endif
 }
 
 void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 {
 	using namespace UE::Net::Private;
-#if UE_WITH_IRIS
-	
+
 	// Factories cannot be modified while Iris NetDrivers exist
 	if (!bIsFactoryRegistrationAllowed)
 	{
@@ -124,12 +120,10 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 
 	UE_LOG(LogIris, Error, TEXT("FNetObjectFactoryRegistry::UnregisterFactory could not find any factories using name: %s"), *FactoryName.ToString());
 	ensure(false);
-#endif
 }
 	  
 FNetObjectFactoryId FNetObjectFactoryRegistry::GetFactoryIdFromName(FName FactoryName)
 {
-#if UE_WITH_IRIS
 	for (const FFactoryData& Data : NetFactories)
 	{
 		if (Data.Name == FactoryName)
@@ -137,7 +131,6 @@ FNetObjectFactoryId FNetObjectFactoryRegistry::GetFactoryIdFromName(FName Factor
 			return Data.Id;
 		}
 	}
-#endif
 
 	return InvalidNetObjectFactoryId;
 }
