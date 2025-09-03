@@ -215,7 +215,7 @@ FOpErr ThrowRuntimeErrorSentry;
 
 namespace
 {
-struct FExecutionState
+struct AUTORTFM_DISABLE FExecutionState
 {
 	FOp* PC{nullptr};
 	VFrame* Frame{nullptr};
@@ -245,7 +245,7 @@ struct FExecutionState
 // To avoid unnecessary boxing and unboxing of VValues, we add an optimization where we try to avoid boxing/unboxing as much as possible
 // This function reconciles the number of expected parameters with the number of provided arguments and boxes/unboxes only as needed
 template <typename ArgFunction, typename StoreFunction, typename NamedArgFunction, typename NamedStoreFunction>
-static void UnboxArguments(FAllocationContext Context, uint32 NumParams, uint32 NumNamedParams, uint32 NumArgs, FNamedParam* NamedParams, TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs, ArgFunction GetArg, StoreFunction StoreArg, NamedArgFunction GetNamedArg, NamedStoreFunction StoreNamedArg)
+AUTORTFM_DISABLE static void UnboxArguments(FAllocationContext Context, uint32 NumParams, uint32 NumNamedParams, uint32 NumArgs, FNamedParam* NamedParams, TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs, ArgFunction GetArg, StoreFunction StoreArg, NamedArgFunction GetNamedArg, NamedStoreFunction StoreNamedArg)
 {
 	// --- Unnamed parameters -------------------------------
 	if (NumArgs == NumParams)
@@ -299,7 +299,7 @@ static void UnboxArguments(FAllocationContext Context, uint32 NumParams, uint32 
 }
 
 template <typename ReturnSlotType, typename ArgFunction, typename NamedArgFunction>
-V_FORCEINLINE static VFrame& MakeFrameForCallee(
+AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	FRunningContext Context,
 	FOp* CallerPC,
 	VFrame* CallerFrame,
@@ -341,7 +341,7 @@ static constexpr bool DoStats = false;
 static double NumReuses;
 static double TotalNumFailureContexts;
 
-class FInterpreter
+class AUTORTFM_DISABLE FInterpreter
 {
 	FRunningContext Context;
 
@@ -604,6 +604,7 @@ class FInterpreter
 		FString String;
 		const TCHAR* Separator = TEXT("");
 		Op.ForEachOperand([&](EOperandRole Role, auto& OperandOrValue, const TCHAR* Name) {
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
 			if (RolesToPrint.Find(Role) != INDEX_NONE)
 			{
 				String += Separator;
@@ -775,6 +776,7 @@ class FInterpreter
 			// Given how the interpreter is structured, we know these must be resolved
 			// to placeholders. They can't be pointing to values or we should be using
 			// the value they point to.
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
 			checkSlow(!Left.IsPlaceholder() || Left.Follow().IsPlaceholder());
 			checkSlow(!Right.IsPlaceholder() || Right.Follow().IsPlaceholder());
 
@@ -1028,8 +1030,6 @@ class FInterpreter
 	// the outermost frame of this Interpreter instance.
 	bool UnwindIfNeeded()
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		if (NumUnescapedFailureContexts)
 		{
 			// When we suspend in a failure context, we escape that failure context.
@@ -2385,15 +2385,18 @@ class FInterpreter
 		TArray<VClass*> InheritedClasses = {};
 		int32 NumInherited = Inherited.Num();
 		InheritedClasses.Reserve(NumInherited);
+		bool bInheritsNativeRepresentation = false;
 		for (int32 Index = 0; Index < NumInherited; ++Index)
 		{
 			const VValue CurrentArg = GetOperand(Inherited[Index]);
 			REQUIRE_CONCRETE(CurrentArg);
-			InheritedClasses.Add(&CurrentArg.StaticCast<VClass>());
+			VClass* Class = &CurrentArg.StaticCast<VClass>();
+			InheritedClasses.Add(Class);
+			bInheritsNativeRepresentation |= Class->IsNativeRepresentation();
 		}
 
 		VClass::EFlags Flags = Op.Flags;
-		if (Op.bNativeBound || Attrs.Num() > 0 || InheritedClasses.ContainsByPredicate([](VClass* Class) { return Class->IsNativeRepresentation(); }))
+		if (Op.bNativeBound || Attrs.Num() > 0 || bInheritsNativeRepresentation)
 		{
 			EnumAddFlags(Flags, VClass::EFlags::NativeRepresentation);
 		}
@@ -3845,6 +3848,7 @@ class FInterpreter
 		// we're not yet done checking for inequality because we need to
 		// check the concrete values.
 		ECompares Cmp = VValue::Equal(Context, LeftSource, RightSource, [&](VValue Left, VValue Right) {
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
 			checkSlow(Left.IsPlaceholder() || Right.IsPlaceholder());
 			if (!ToSuspendOn)
 			{
@@ -5230,7 +5234,6 @@ public:
 
 	FOpResult::EKind Execute()
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		V_DIE_UNLESS(AutoRTFM::ForTheRuntime::GetContextStatus() == AutoRTFM::EContextStatus::OnTrack);
 
 		if (CVarTraceExecution.GetValueOnAnyThread())
@@ -5259,9 +5262,6 @@ public:
 
 	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals, bool bRequireConcreteEffectToken = true)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		VRestValue ReturnSlot(0);
 
 		VFunction::Args Arguments = MoveTemp(IncomingArguments);
@@ -5320,9 +5320,6 @@ public:
 	template <typename TFunction>
 	static FOpResult Spawn(FRunningContext Context, TFunction F)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
@@ -5347,9 +5344,6 @@ public:
 
 	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
@@ -5417,8 +5411,6 @@ public:
 
 	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task, FOp* AwaitPC = nullptr)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
@@ -5466,9 +5458,6 @@ public:
 
 	static FOpResult::EKind Unwind(FRunningContext Context, VTask& Task)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
@@ -5502,11 +5491,13 @@ public:
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals, bool bRequireConcreteEffectToken)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals, bRequireConcreteEffectToken);
 }
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	if (NamedArg)
 	{
 		TArray<TWriteBarrier<VUniqueString>> NamedArgs{*NamedArg};
@@ -5518,16 +5509,19 @@ FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VVal
 
 FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
 
 FOpResult::EKind VTask::Resume(FRunningContext Context, VValue ResumeArgument)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::Resume(Context, ResumeArgument, *this);
 }
 
 FOpResult::EKind VTask::Unwind(FRunningContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::Unwind(Context, *this);
 }
 
