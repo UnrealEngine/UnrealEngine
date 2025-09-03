@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "CoreMinimal.h"
+#include "PCGGraph.h"
+#include "ProceduralVegetation.generated.h"
+
+class UMegaSeedDataAsset;
+
+UCLASS(MinimalAPI)
+class UProceduralVegetationGraph : public UPCGGraph
+{
+	GENERATED_BODY()
+
+public:
+	UProceduralVegetationGraph(const FObjectInitializer& ObjectInitializer)
+		: UPCGGraph(ObjectInitializer)
+	{
+#if WITH_EDITOR
+		// Hides input and output nodes
+		SetHiddenFlagInputNode(/*bHidden=*/true);
+		SetHiddenFlagOutputNode(/*bHidden=*/true);
+#endif
+	}
+};
+
+/**
+ * Asset type for procedural plant generation
+ */
+UCLASS()
+class PROCEDURALVEGETATION_API UProceduralVegetation : public UObject
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UProceduralVegetationGraph> Graph;
+
+public:
+	TObjectPtr<UProceduralVegetationGraph>& GetGraph() { return Graph; }
+	const TObjectPtr<UProceduralVegetationGraph>& GetGraph() const { return Graph; }
+
+	void CreateGraph(const UProceduralVegetationGraph* InGraph = nullptr);
+
+#if WITH_EDITOR
+	void CreateGraphFromMegaSeed(const TObjectPtr<UMegaSeedDataAsset> MegaSeedAsset);
+#endif
+};
