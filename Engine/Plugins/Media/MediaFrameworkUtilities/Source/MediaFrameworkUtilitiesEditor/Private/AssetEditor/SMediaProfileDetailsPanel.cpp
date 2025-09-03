@@ -12,9 +12,11 @@
 #include "MediaOutput.h"
 #include "MediaProfileMediaItemDetailCustomization.h"
 #include "SMediaProfileDetailsInfoPanel.h"
+#include "SPositiveActionButton.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "Modules/ModuleManager.h"
 #include "Profile/MediaProfile.h"
+#include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -25,6 +27,7 @@ void SMediaProfileDetailsPanel::Construct(const FArguments& InArgs, const TShare
 {
 	OwningEditor = InOwningEditor;
 	MediaProfile = InMediaProfile;
+	OnRefresh = InArgs._OnRefresh;
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsArgs;
@@ -77,6 +80,28 @@ void SMediaProfileDetailsPanel::Construct(const FArguments& InArgs, const TShare
 				[
 					DetailsView->GetFilterAreaWidget().ToSharedRef()
 				]
+				
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(6.0f)
+				[
+					SNew(SPositiveActionButton)
+					.Icon(FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("ToolbarIcon.Refresh"))
+					.Text(LOCTEXT("RefreshButtonLabel", "Refresh Media Properties"))
+					.ToolTipText(LOCTEXT("RefreshButtonTooltip", "Refreshes the streams of the selected media items to match the item's current property values"))
+					.Visibility_Lambda([this]
+					{
+						return !SelectedMediaSources.IsEmpty() || !SelectedMediaOutputs.IsEmpty() ? EVisibility::Visible : EVisibility::Hidden;
+					})
+					.OnClicked_Lambda([this]
+					{
+						OnRefresh.ExecuteIfBound(SelectedMediaSources, SelectedMediaOutputs);
+						return FReply::Handled();
+					})
+				]
+				
 				+SVerticalBox::Slot()
 				[
 					DetailsView.ToSharedRef()

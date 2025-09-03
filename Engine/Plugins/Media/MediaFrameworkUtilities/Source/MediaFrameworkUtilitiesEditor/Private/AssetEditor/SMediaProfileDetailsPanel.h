@@ -17,10 +17,12 @@ class SMediaProfileDetailsPanel : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE(FOnDetailsChanged);
+	DECLARE_DELEGATE_TwoParams(FOnRefreshMediaItems, const TArray<int32>& /* InMediaSources */, const TArray<int32>& /* InMediaOutputs */)
 	
 public:
 	SLATE_BEGIN_ARGS(SMediaProfileDetailsPanel) {}
 		SLATE_EVENT(FOnDetailsChanged, OnDetailsChanged)
+		SLATE_EVENT(FOnRefreshMediaItems, OnRefresh)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs, const TSharedPtr<FMediaProfileEditor> InOwningEditor, UMediaProfile* InMediaProfile);
@@ -56,4 +58,7 @@ private:
 
 	/** Indices of the selected media outputs within the media profile to display in the details panel */
 	TArray<int32> SelectedMediaOutputs;
+
+	/** Raised when the refresh button is pressed */
+	FOnRefreshMediaItems OnRefresh;
 };

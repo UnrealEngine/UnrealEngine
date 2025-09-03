@@ -59,6 +59,22 @@ public:
 	 */
 	UMediaTexture* OpenSource(UMediaSource* InMediaSource, void* InConsumer = nullptr);
 
+	/**
+	 * Gets whether a media source is currently open
+	 * @param InMediaSourceIndex The index of the media source within the media profile
+	 * @param InConsumer If not null, additionally checks if the specified consumer is using the media source
+	 * @return true if the media source is open (and being used by InConsumer, if provided); otherwise false
+	 */
+	bool IsSourceOpenFromIndex(int32 InMediaSourceIndex, void* InConsumer = nullptr) const;
+
+	/**
+	 * Gets whether a media source is currently open
+	 * @param InMediaSource The media source within the media profile
+	 * @param InConsumer If not null, additionally checks if the specified consumer is using the media source
+	 * @return true if the media source is open (and being used by InConsumer, if provided); otherwise false
+	 */
+	bool IsSourceOpen(UMediaSource* InMediaSource, void* InConsumer = nullptr) const;
+	
 	/** Arguments that control what happens when a media source is closed */
 	struct FCloseSourceArgs
 	{

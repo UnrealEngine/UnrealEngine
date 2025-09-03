@@ -154,6 +154,53 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSource(UMediaSource* InMediaSou
 	return OpenSourceFromIndex(MediaSourceIndex, InConsumer);
 }
 
+bool UMediaProfilePlaybackManager::IsSourceOpenFromIndex(int32 InMediaSourceIndex, void* InConsumer) const
+{
+	if (!MediaSourceTextures.IsValidIndex(InMediaSourceIndex))
+	{
+		return false;
+	}
+	
+	UMediaProfile* MediaProfile = GetOwningMediaProfile();
+	if (!MediaProfile)
+	{
+		return false;
+	}
+	
+	if (InMediaSourceIndex < 0 || InMediaSourceIndex >= MediaProfile->NumMediaSources())
+	{
+		return false;
+	}
+
+	if (!MediaSourcePlayers.Contains(InMediaSourceIndex))
+	{
+		return false;
+	}
+
+	const TObjectPtr<UMediaPlayer>& MediaPlayer = MediaSourcePlayers[InMediaSourceIndex];
+	const bool bIsOpen = !MediaPlayer->IsClosed();
+
+	if (InConsumer != nullptr)
+	{
+		const bool bHasConsumer = SourceConsumers.Contains(MediaPlayer) && SourceConsumers[MediaPlayer].Contains(InConsumer);
+		return bIsOpen && bHasConsumer;
+	}
+	
+	return bIsOpen;
+}
+
+bool UMediaProfilePlaybackManager::IsSourceOpen(UMediaSource* InMediaSource, void* InConsumer) const
+{
+	UMediaProfile* MediaProfile = GetOwningMediaProfile();
+	if (!MediaProfile)
+	{
+		return false;
+	}
+	
+	int32 MediaSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaSource);
+	return IsSourceOpenFromIndex(MediaSourceIndex, InConsumer);
+}
+
 void UMediaProfilePlaybackManager::CloseSourceFromIndex(int32 InMediaSourceIndex, const FCloseSourceArgs& InArgs)
 {
 	if (!MediaSourcePlayers.Contains(InMediaSourceIndex))
