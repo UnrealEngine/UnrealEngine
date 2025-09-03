@@ -111,12 +111,12 @@ public:
 
 	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
+	bool IsNativeBound() const { return (VerseClassFlags & VCLASS_NativeBound) != VCLASS_None; }
 	bool IsUHTNative() const { return (VerseClassFlags & VCLASS_UHTNative) != VCLASS_None; }
+	bool IsTuple() const { return (VerseClassFlags & VCLASS_Tuple) != VCLASS_None; }
+	bool IsParametric() const { return (VerseClassFlags & VCLASS_Parametric) != VCLASS_None; }
 
-	void SetNativeBound()
-	{
-		VerseClassFlags |= VCLASS_NativeBound;
-	}
+	void SetNativeBound() { VerseClassFlags |= VCLASS_NativeBound; }
 
 	const FVniTypeDesc* GetNativeTypeDesc() { return NativeTypeDesc; }
 	void SetNativeTypeDesc(const FVniTypeDesc* InNativeTypeDesc) { NativeTypeDesc = InNativeTypeDesc; }

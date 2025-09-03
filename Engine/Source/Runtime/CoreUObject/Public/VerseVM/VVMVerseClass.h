@@ -311,6 +311,7 @@ public:
 	COREUOBJECT_API void EnableDynamicInstancedReferenceSupport();
 	COREUOBJECT_API void DisableDynamicInstancedReferenceSupport();
 
+	bool IsNativeBound() const { return (SolClassFlags & VCLASS_NativeBound) != VCLASS_None; }
 	bool IsUniversallyAccessible() const { return (SolClassFlags & VCLASS_UniversallyAccessible) != VCLASS_None; }
 	bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }
 	bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
@@ -321,7 +322,9 @@ public:
 	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
 	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
+	bool IsParametric() const { return (SolClassFlags & VCLASS_Parametric) != VCLASS_None; }
 	bool IsVNIEpicInternal() const { return (SolClassFlags & VCLASS_VNIEpicInternal) != VCLASS_None; }
+	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 

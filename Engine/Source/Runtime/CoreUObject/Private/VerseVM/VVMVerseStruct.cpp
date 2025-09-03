@@ -70,7 +70,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
-	if (HasAnyFlags(RF_WasLoaded) && (VerseClassFlags & VCLASS_UHTNative) == 0 && (VerseClassFlags & VCLASS_Tuple) == 0)
+	if (HasAnyFlags(RF_WasLoaded) && !IsUHTNative() && !IsTuple())
 	{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -87,7 +87,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		// For native classes, we need to bind them explicitly here -- we need to do it
 		// after Super::Link() (so it can find named properties/functions), but before
 		// CDO creation (since binding can affect property offsets and class size).
-		if ((VerseClassFlags & VCLASS_NativeBound) != EVerseClassFlags::VCLASS_None)
+		if (IsNativeBound())
 		{
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			ensure(Environment);
@@ -100,7 +100,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if ((VerseClassFlags & VCLASS_Tuple) != EVerseClassFlags::VCLASS_None)
+		if (IsTuple())
 		{
 			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 

@@ -216,7 +216,7 @@ FOpResult VNativeRef::GetStruct(FAllocationContext Context, const void* Data, US
 	VShape* Shape = nullptr;
 	if (UVerseStruct* UeStruct = Cast<UVerseStruct>(Struct))
 	{
-		if ((UeStruct->VerseClassFlags & VCLASS_Tuple) != 0)
+		if (UeStruct->IsTuple())
 		{
 			uint32 NumElements = 0;
 			for (TFieldIterator<FProperty> Counter(UeStruct); Counter; ++Counter)
@@ -466,7 +466,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
 		{
-			if ((VerseStruct->VerseClassFlags & VCLASS_Tuple) != 0)
+			if (VerseStruct->IsTuple())
 			{
 				VArrayBase& Array = Value.StaticCast<VArrayBase>();
 				// Unpack to temporary storage first

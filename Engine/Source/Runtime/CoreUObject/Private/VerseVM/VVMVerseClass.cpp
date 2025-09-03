@@ -143,7 +143,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		FProperty* NextProp = DestructorLinkBuilder.GetNext(*Prop);
 
 		const UVerseClass* SolOwnerClass = Cast<UVerseClass>(Prop->GetOwnerClass());
-		if (SolOwnerClass && (SolOwnerClass->SolClassFlags & VCLASS_NativeBound) != EVerseClassFlags::VCLASS_None)
+		if (SolOwnerClass && SolOwnerClass->IsNativeBound())
 		{
 			// property should be removed from linked list
 			DestructorLinkBuilder.Remove(*Prop);
@@ -188,7 +188,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		// For native classes, we need to bind them explicitly here -- we need to do it
 		// after Super::Link() (so it can find named properties/functions), but before
 		// CDO creation (since binding can affect property offsets and class size).
-		if ((SolClassFlags & VCLASS_NativeBound) != EVerseClassFlags::VCLASS_None)
+		if (IsNativeBound())
 		{
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			ensure(Environment);
@@ -331,7 +331,7 @@ void UVerseClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	// For natively-bound classes, we need their coroutine objects serialized first,
 	// because we bind on Link() (called during Serialize()) and native binding
 	// for a class will binds its coroutine task objects at the same time.
-	if ((SolClassFlags & VCLASS_NativeBound) != EVerseClassFlags::VCLASS_None)
+	if (IsNativeBound())
 	{
 		for (UVerseClass* TaskClass : TaskClasses)
 		{

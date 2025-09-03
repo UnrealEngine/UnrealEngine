@@ -1916,7 +1916,7 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Export.Object))
 				{
 					Class = VerseStruct->Class.Get();
-					if ((VerseStruct->VerseClassFlags & VCLASS_Tuple) != 0)
+					if (VerseStruct->IsTuple())
 					{
 						check(Class == nullptr);
 						FUtf8String MangledNameString = VerseStruct->GetFName().ToUtf8String();
