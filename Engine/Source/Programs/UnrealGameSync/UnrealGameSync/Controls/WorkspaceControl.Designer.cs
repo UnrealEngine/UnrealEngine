@@ -1121,7 +1121,7 @@ namespace UnrealGameSync
 			// 
 			// FilterContextMenu_Type_UEFN
 			// 
-			FilterContextMenu_Type_UEFN.Name = "FilterContextMenu_Type_Content";
+			FilterContextMenu_Type_UEFN.Name = "FilterContextMenu_Type_UEFN";
 			FilterContextMenu_Type_UEFN.Size = new Size(120, 22);
 			FilterContextMenu_Type_UEFN.Text = "UEFN";
 			FilterContextMenu_Type_UEFN.Click += FilterContextMenu_Type_UEFN_Click;
