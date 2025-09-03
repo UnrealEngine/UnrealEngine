@@ -131,6 +131,11 @@ struct TOrientedBox3
 			(TMathUtil<RealType>::Abs(InFramePoint.Z) <= Extents.Z);
 	}
 
+	/** @return true if box is valid (has non-negative extents) */
+	bool IsValid() const
+	{
+		return Extents.X >= 0 && Extents.Y >= 0 && Extents.Z >= 0;
+	}
 
 	// corners [ (-x,-y), (x,-y), (x,y), (-x,y) ], -z, then +z
 	//
