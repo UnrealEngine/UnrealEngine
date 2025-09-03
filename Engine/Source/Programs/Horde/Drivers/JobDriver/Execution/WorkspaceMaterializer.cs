@@ -81,12 +81,12 @@ public interface IWorkspaceMaterializer : IDisposable
 	/// Once method has completed, file tree is available on disk.
 	/// </summary>
 	/// <param name="changeNum">Change number to materialize</param>
-	/// <param name="preflightChangeNum">Preflight change number to add</param>
+	/// <param name="shelveChangeNum">Preflight change number to add</param>
 	/// <param name="options">Additional options</param>
 	/// <param name="cancellationToken">Cancellation token for the call</param>
 	/// <exception cref="WorkspaceMaterializationException">Thrown if syncing fails</exception>
 	/// <returns>Async task</returns>
-	Task SyncAsync(int changeNum, int preflightChangeNum, SyncOptions options, CancellationToken cancellationToken);
+	Task SyncAsync(int changeNum, int shelveChangeNum, SyncOptions options, CancellationToken cancellationToken);
 
 	/// <summary>
 	/// Finalize and clean file system
