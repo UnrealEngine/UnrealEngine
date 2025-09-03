@@ -695,7 +695,7 @@ FText FEaseCurveTool::GetSelectionErrorText() const
 	case EEaseCurveToolError::None:
 		return FText::GetEmpty();
 	case EEaseCurveToolError::LastKey:
-		return LOCTEXT("LastSelectedKey", "No next key to ease to");
+		return LOCTEXT("LastSelectedKey", "No next key to ease to!");
 	case EEaseCurveToolError::SameValues:
 		return LOCTEXT("EqualValueKeys", "No different key values!");
 	case EEaseCurveToolError::NoWeightedBrokenCubicTangents:
