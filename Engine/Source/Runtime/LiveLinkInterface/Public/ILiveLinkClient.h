@@ -155,6 +155,12 @@ public:
 	/** Get the role of the subject with this name */
 	virtual TSubclassOf<ULiveLinkRole> GetSubjectRole_AnyThread(FLiveLinkSubjectName SubjectName) const = 0;
 
+	/**
+	 * Get the translated role of a subject (if it's being translated before being rebroadcast). 
+	 * If the subject is not being translated, this function will return an invalid TSubclassOf.
+	 */
+	virtual TSubclassOf<ULiveLinkRole> GetSubjectTranslatedRole_AnyThread(const FLiveLinkSubjectKey& SubjectKey) const = 0;
+
 	/** Whether a subject support a particular role, either directly or through a translator */
 	virtual bool DoesSubjectSupportsRole_AnyThread(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> SupportedRole) const = 0;
 

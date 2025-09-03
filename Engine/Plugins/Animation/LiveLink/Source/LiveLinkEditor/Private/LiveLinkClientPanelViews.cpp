@@ -51,6 +51,7 @@ namespace SubjectTreeUI
 	static const FName EnabledColumnName(TEXT("Enabled"));
 	static const FName NameColumnName(TEXT("Name"));
 	static const FName RoleColumnName(TEXT("Role"));
+	static const FName TranslatedRoleColumnName(TEXT("TranslatedRole"));
 	static const FName ActionsColumnName(TEXT("Action"));
 };
 
@@ -473,6 +474,11 @@ TSubclassOf<ULiveLinkRole> FLiveLinkSubjectUIEntry::GetItemRole() const
 	return IsSubject() ? Client->GetSubjectRole_AnyThread(SubjectKey) : TSubclassOf<ULiveLinkRole>();
 }
 
+TSubclassOf<ULiveLinkRole> FLiveLinkSubjectUIEntry::GetItemTranslatedRole() const
+{
+	return IsSubject() ? Client->GetSubjectTranslatedRole_AnyThread(SubjectKey) : TSubclassOf<ULiveLinkRole>();
+}
+
 void FLiveLinkSubjectUIEntry::RemoveFromClient() const
 {
 	Client->RemoveSubject_AnyThread(SubjectKey);
@@ -556,10 +562,29 @@ public:
 		}
 		else if (ColumnName == SubjectTreeUI::RoleColumnName)
 		{
-			auto RoleAttribute = MakeAttributeSP(this, &SLiveLinkClientPanelSubjectRow::GetItemRole);
-			return SNew(STextBlock)
+			TAttribute<FText> RoleAttribute = MakeAttributeSP(this, &SLiveLinkClientPanelSubjectRow::GetItemRole);
+
+			return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
 				.ColorAndOpacity(this, &SLiveLinkClientPanelSubjectRow::GetSubjectTextColor)
-				.Text(EntryPtr->IsSubject() ? RoleAttribute : FText::GetEmpty());
+				.Text(EntryPtr->IsSubject() ? RoleAttribute : FText::GetEmpty())
+			];
+		}
+		else if (ColumnName == SubjectTreeUI::TranslatedRoleColumnName)
+		{
+			TAttribute<FText> TranslatedRoleAttribute = MakeAttributeSP(this, &SLiveLinkClientPanelSubjectRow::GetItemTranslatedRole);
+
+			return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+					.ColorAndOpacity(this, &SLiveLinkClientPanelSubjectRow::GetSubjectTextColor)
+					.Text(EntryPtr->IsSubject() ? TranslatedRoleAttribute : FText::GetEmpty())
+			];
 		}
 		else if (ColumnName == SubjectTreeUI::ActionsColumnName)
 		{
@@ -583,9 +608,21 @@ private:
 	FText GetItemRole() const
 	{
 		TSubclassOf<ULiveLinkRole> Role = EntryPtr->GetItemRole();
-		if (Role.Get())
+		if (Role)
 		{
 			return Role->GetDefaultObject<ULiveLinkRole>()->GetDisplayName();
+		}
+		return FText::GetEmpty();
+	}
+
+	// If role is translated, put the original role in the extra info.
+	FText GetItemTranslatedRole() const
+	{
+		TSubclassOf<ULiveLinkRole> TranslatedRole = EntryPtr->GetItemTranslatedRole();
+
+		if (TranslatedRole.Get())
+		{
+			return TranslatedRole->GetDefaultObject<ULiveLinkRole>()->GetDisplayName();
 		}
 		return FText::GetEmpty();
 	}
@@ -1162,15 +1199,24 @@ void FLiveLinkSubjectsView::CreateSubjectsTreeView(const TSharedPtr<FUICommandLi
 		.HeaderRow
 		(
 			SNew(SHeaderRow)
+			.CanSelectGeneratedColumn(true)
+			.HiddenColumnsList({ SubjectTreeUI::TranslatedRoleColumnName })
 			+ SHeaderRow::Column(SubjectTreeUI::EnabledColumnName)
+			.DefaultTooltip(LOCTEXT("EnabledToolTip", "Whether this subject should be evaluated."))
 			.DefaultLabel(FText())
 			.FixedWidth(22)
 			+ SHeaderRow::Column(SubjectTreeUI::NameColumnName)
 			.DefaultLabel(LOCTEXT("SubjectItemName", "Subject Name"))
+			.DefaultTooltip(LOCTEXT("NameToolTip", "Unique name for this subject."))
 			.FillWidth(0.60f)
 			+ SHeaderRow::Column(SubjectTreeUI::RoleColumnName)
 			.DefaultLabel(LOCTEXT("RoleName", "Role"))
-			.FillWidth(0.40f)
+			.ManualWidth(90.f)
+			.DefaultTooltip(LOCTEXT("RoleToolTip", "Role of this subject."))
+			+ SHeaderRow::Column(SubjectTreeUI::TranslatedRoleColumnName)
+			.DefaultLabel(LOCTEXT("TranslatedRoleName", "Translated"))
+			.DefaultTooltip(LOCTEXT("TranslatedRoleToolTip", "Get the translated role of a subject if it's being translated before being rebroadcast. This should only be relevant in Live Link Hub."))
+			.ManualWidth(70.f)
 			+ SHeaderRow::Column(SubjectTreeUI::ActionsColumnName)
 			.ManualWidth(20.f)
 			.DefaultLabel(FText())
