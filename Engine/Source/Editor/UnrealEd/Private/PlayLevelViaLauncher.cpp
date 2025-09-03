@@ -160,7 +160,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		const UProjectPackagingSettings* AllPlatformPackagingSettings = GetDefault<UProjectPackagingSettings>();
 		const UPlatformsMenuSettings* PlatformsSettings = GetDefault<UPlatformsMenuSettings>();
 
-		EProjectPackagingBuildConfigurations BuildConfig = PlatformsSettings->GetBuildConfigurationForPlatform(*IniPlatformName);
+		EProjectPackagingBuildConfigurations BuildConfig = PlatformsSettings->GetLaunchOnBuildConfiguration();
 		// if PPBC_MAX is set, then the project default should be used instead of the per platform build config
 		if (BuildConfig == EProjectPackagingBuildConfigurations::PPBC_MAX)
 		{

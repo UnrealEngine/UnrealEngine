@@ -10,7 +10,14 @@
 
 #define UE_API DEVELOPERTOOLSETTINGS_API
 
-
+// ProjectPackagingSettings has two arrays of custom builds: EngineCustomBuilds and ProjectCustomBuilds. That makes it
+// possible to have two builds with the same name (one in each list). For this reason, we need to store the settings
+// separately for both.
+enum class ECustomBuildType : uint8
+{
+	EngineCustomBuilds,
+	ProjectCustomBuilds,
+};
 
 UCLASS(MinimalAPI, config=Game)
 class UPlatformsMenuSettings
@@ -26,31 +33,62 @@ class UPlatformsMenuSettings
 	UPROPERTY(config)
 	FString LaunchOnTarget;
 
+	/** Name of the platform (IniPlatformName) to use when the "Cook Content" button is clicked in the menu */
+	UPROPERTY(config)
+	FName CookPlatform;
+
+	/** Build target to use when the "Cook Content" button is clicked in the menu */
+	UPROPERTY(config)
+	FString CookBuildTarget;
+
+	/** Name of the platform (IniPlatformName) to use when the "Package Project" button is clicked in the menu */
+	UPROPERTY(config)
+	FName PackagePlatform;
+
+	/** Build target to use when the "Package Project" button is clicked in the menu */
+	UPROPERTY(config)
+	FString PackageBuildTarget;
+
+	/** Name of the platform (IniPlatformName) to use when the "Prepare for Debugging" button is clicked in the menu */
+	UPROPERTY(config)
+	FName PrepareForDebuggingPlatform;
+
+	/** Build target to use when the "Prepare for Debugging" button is clicked in the menu */
+	UPROPERTY(config)
+	FString PrepareForDebuggingBuildTarget;
+
 	/** Gets the current launch on target, checking that it's valid, and the default build target if it is not */
 	UE_API const FTargetInfo* GetLaunchOnTargetInfo() const;
 	
-	/**
-	 * Get and set the per-platform build config and targetplatform settings for the Turnkey/Launch on menu
-	 */
-	UE_API EProjectPackagingBuildConfigurations GetBuildConfigurationForPlatform(FName PlatformName) const;
-	UE_API void SetBuildConfigurationForPlatform(FName PlatformName, EProjectPackagingBuildConfigurations Configuration);
+	UE_API FName GetTargetFlavorForPlatform(FName IniPlatformName) const;
+	UE_API void SetTargetFlavorForPlatform(FName IniPlatformName, FName TargetFlavorName);
 
-	UE_API FName GetTargetFlavorForPlatform(FName PlatformName) const;
-	UE_API void SetTargetFlavorForPlatform(FName PlatformName, FName TargetFlavorName);
+	UE_API FString GetArchitectureForPlatform(FName IniPlatformName) const;
+	UE_API void SetArchitectureForPlatform(FName IniPlatformName, FString ArchitectureName);
 
-	UE_API FString GetArchitectureForPlatform(FName PlatformName) const;
-	UE_API void SetArchitectureForPlatform(FName PlatformName, FString ArchitectureName);
+	UE_API const FTargetInfo* GetBuildTargetInfo(const FString& TargetName, bool& bOutIsProjectTarget) const;
 
-	UE_API FString GetBuildTargetForPlatform(FName PlatformName) const;
-	UE_API void SetBuildTargetForPlatform(FName PlatformName, FString BuildTargetName);
+	UE_API EProjectPackagingBuildConfigurations GetLaunchOnBuildConfiguration() const;
+	UE_API void SetLaunchOnBuildConfiguration(EProjectPackagingBuildConfigurations BuildConfiguration);
 
-	UE_API const FTargetInfo* GetBuildTargetInfoForPlatform(FName PlatformName, bool& bOutIsProjectTarget) const;
+	UE_API EProjectPackagingBuildConfigurations GetPackageBuildConfiguration() const;
+	UE_API void SetPackageBuildConfiguration(EProjectPackagingBuildConfigurations BuildConfiguration);
+
+	/* Returns the IniPlatformName selected for the custom build */
+	UE_API FName GetPlatformForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName) const;
+	UE_API void SetPlatformForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName, FName IniPlatformName);
+
+	UE_API FString GetDeviceIdForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName) const;
+	UE_API void SetDeviceIdForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName, const FString& DeviceId);
+
+	UE_API EProjectPackagingBuildConfigurations GetBuildConfigurationForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName) const;
+	UE_API void SetBuildConfigurationForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName, EProjectPackagingBuildConfigurations BuildConfiguration);
+
+	UE_API FString GetBuildTargetForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName) const;
+	UE_API void SetBuildTargetForCustomBuild(ECustomBuildType Type, const FString& CustomBuildName, const FString& TargetName);
+
 
 private:
-	/** Per platform build configuration */
-	UPROPERTY(config)
-	TMap<FName, EProjectPackagingBuildConfigurations> PerPlatformBuildConfig;
-
 	/** Per platform flavor cooking target */
 	UPROPERTY(config)
 	TMap<FName, FName> PerPlatformTargetFlavorName;
@@ -59,12 +97,45 @@ private:
 	UPROPERTY(config, EditAnywhere, Category=Project)
 	TMap<FName, FString> PerPlatformArchitecture;
 
-	/** Per platform build target */
-	UPROPERTY(config, EditAnywhere, Category=Project)
-	TMap<FName, FString> PerPlatformBuildTarget;
+	/** Platform name setting stored per entry in EngineCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, FName> PerEngineCustomBuildPlatformName;
 
+	/** Platform name setting stored per entry in ProjectCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, FName> PerProjectCustomBuildPlatformName;
 
-	
+	/** Device ID setting stored per entry in EngineCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, FString> PerEngineCustomBuildDeviceId;
+
+	/** Device ID setting stored per entry in ProjectCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, FString> PerProjectCustomBuildDeviceId;
+
+	/** Build configuration setting stored per entry in EngineCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, EProjectPackagingBuildConfigurations> PerEngineCustomBuildBuildConfiguration;
+
+	/** Build configuration setting stored per entry in ProjectCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, EProjectPackagingBuildConfigurations> PerProjectCustomBuildBuildConfiguration;
+
+	/** Build target name setting stored per entry in EngineCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, FString> PerEngineCustomBuildBuildTargetName;
+
+	/** Build target name setting stored per entry in ProjectCustomBuilds */
+	UPROPERTY(config)
+	TMap<FString, FString> PerProjectCustomBuildBuildTargetName;
+
+	/** Build configuration to use for LaunchOn */
+	UPROPERTY(config)
+	TOptional<EProjectPackagingBuildConfigurations> LaunchOnBuildConfiguration;
+
+	/** Build configuration to use when the "Package Project" button is clicked in the menu */
+	UPROPERTY(config)
+	TOptional<EProjectPackagingBuildConfigurations> PackageBuildConfiguration;
 };
 
 #undef UE_API
