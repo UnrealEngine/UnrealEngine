@@ -931,7 +931,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 	if(bRebuildContent)
 	{
 		const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
-		if(Hierarchy)
+		if (ensure(Hierarchy))
 		{
 			TArray<const FRigSocketElement*> Sockets;
 			TArray<const FRigConnectorElement*> Connectors;
@@ -1454,36 +1454,27 @@ void SSearchableRigHierarchyTreeView::Construct(const FArguments& InArgs)
 	FRigTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
 	SuperGetRigTreeDisplaySettings = TreeDelegates.OnGetDisplaySettings;
 
-	MaxHeight = InArgs._MaxHeight;
-
 	TreeDelegates.OnGetDisplaySettings.BindSP(this, &SSearchableRigHierarchyTreeView::GetDisplaySettings);
 
 	TSharedPtr<SVerticalBox> VerticalBox;
 	ChildSlot
 	[
-		SAssignNew(VerticalBox, SVerticalBox)
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.VAlign(VAlign_Top)
-		.HAlign(HAlign_Fill)
-		.Padding(0.0f)
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 		[
-			SAssignNew(SearchBox, SSearchBox)
-			.InitialText(InArgs._InitialFilterText)
-			.OnTextChanged(this, &SSearchableRigHierarchyTreeView::OnFilterTextChanged)
-		]
-
-		+SVerticalBox::Slot()
-		.VAlign(VAlign_Top)
-		.HAlign(HAlign_Fill)
-		.Padding(0.0f, 0.0f)
-		[
-			SNew(SScrollBox)
-			+ SScrollBox::Slot()
+			SAssignNew(VerticalBox, SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(SBorder)
-				.Padding(2.0f)
-				.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
+				SAssignNew(SearchBox, SSearchBox)
+				.InitialText(InArgs._InitialFilterText)
+				.OnTextChanged(this, &SSearchableRigHierarchyTreeView::OnFilterTextChanged)
+			]
+
+			+SVerticalBox::Slot()
+			[
+				SNew(SScrollBox)
+				+SScrollBox::Slot()
 				[
 					SAssignNew(TreeView, SRigHierarchyTreeView)
 					.RigTreeDelegates(TreeDelegates)
@@ -1491,15 +1482,6 @@ void SSearchableRigHierarchyTreeView::Construct(const FArguments& InArgs)
 			]
 		]
 	];
-
-	if (MaxHeight > SMALL_NUMBER)
-	{
-		VerticalBox->GetSlot(1).SetMaxHeight(MaxHeight);
-	}
-	else
-	{
-		VerticalBox->GetSlot(1).SetAutoHeight();
-	}
 }
 
 const FRigTreeDisplaySettings& SSearchableRigHierarchyTreeView::GetDisplaySettings()
