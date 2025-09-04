@@ -25,14 +25,13 @@ struct FCardsTextureSettings
 	int32 NumTextures = 75;
 };
 
-/** Generate the clumps used to build the cards from the strands */
+/** Generate the cards texture for final rendering */
 USTRUCT(meta = (Experimental, DataflowGroom))
 struct FGenerateCardsTexturesNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGenerateCardsTexturesNode, "GenerateCardsTextures", "Groom", "")
-	DATAFLOW_NODE_RENDER_TYPE("TextureRender", FName("FCardsCollection"), "Collection")
 
 public:
 
@@ -41,29 +40,24 @@ public:
 	static const FName ObjectTextureIndicesAttribute;
 	static const FName VertexTextureUVsAttribute;
 	
-	FGenerateCardsTexturesNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-	: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&CardsSettings);
-		RegisterOutputConnection(&Collection, &Collection);
-		RegisterOutputConnection(&CardsSettings, &CardsSettings);
-	}
+	FGenerateCardsTexturesNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
 	/** Per LOD settings for each cards generation */
-	UPROPERTY(EditAnywhere, Category = "GroomCards")
+	UPROPERTY(EditAnywhere, Category = "Groom Cards", meta = (DisplayName = "Override Settings"))
 	TArray<FCardsTextureSettings> TextureSettings;
 
 	/** Managed array collection to be used to store datas */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection", DataflowRenderGroups = "CardsTexture"))
 	FManagedArrayCollection Collection;
 
 	/** Generator settings to be used */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "CardsSettings", DataflowPassthrough  = "CardsSettings"));
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Cards Settings", DataflowPassthrough  = "CardsSettings"));
 	TArray<FGroomCardsSettings> CardsSettings;
 };
 

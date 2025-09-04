@@ -3,7 +3,7 @@
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 
-namespace UE::GeometryCollection::Facades
+namespace GeometryCollection::Facades
 {
 	// Curves facade  Groups
 	const FName FCollectionCurveGeometryFacade::CurvesGroup("Curves");

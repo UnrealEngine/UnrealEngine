@@ -27,7 +27,9 @@ namespace UnrealBuildTool.Rules
 					"HairCardGeneratorEditor",
 					"HairCardGeneratorFramework",
 					"Engine",
-					"GeometryCore"
+					"GeometryCore",
+					"PlanarCut",
+					"GeometryFramework"
 				}
 			);
 		}

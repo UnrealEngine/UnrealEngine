@@ -2,7 +2,6 @@
 
 #include "GenerateCardsGeometryNode.h"
 #include "GenerateCardsClumpsNode.h"
-#include "GroomCollectionFacades.h"
 #include "HairCardGeneratorEditorModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateCardsGeometryNode)
@@ -14,6 +13,15 @@ const FName FGenerateCardsGeometryNode::VertexCardIndicesAttribute("VertexCardIn
 
 const FName FGenerateCardsGeometryNode::CardsVerticesGroup("CardsVertices_LOD");
 const FName FGenerateCardsGeometryNode::CardsFacesGroup("CardsFaces_LOD");
+
+FGenerateCardsGeometryNode::FGenerateCardsGeometryNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&CardsSettings);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&CardsSettings, &CardsSettings);
+}
 
 void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -46,7 +54,7 @@ void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const
 		}
 		else if(Out->IsA<FManagedArrayCollection>(&Collection))
 		{
-			FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+			FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 			
 			for(FGroomCardsSettings& LODSettings : OutputSettings)
 			{
@@ -99,15 +107,15 @@ void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const
 							FString CardsFacesLODGroup = CardsFacesGroup.ToString();
 							CardsFacesLODGroup.AppendInt(GenerationSettings->GetLODIndex());
 							
-							TManagedArray<FVector3f>& VertexClumpPositions = GroomCollection.AddAttribute<FVector3f>(VertexClumpPositionsAttribute, FName(CardsVerticesLODGroup));
-							TManagedArray<FIntVector3>& FaceVertexIndices = GroomCollection.AddAttribute<FIntVector3>(FaceVertexIndicesAttribute, FName(CardsFacesLODGroup));
-							TManagedArray<int32>& VertexCardIndices = GroomCollection.AddAttribute<int32>(VertexCardIndicesAttribute, FName(CardsVerticesLODGroup));
+							TManagedArray<FVector3f>& VertexClumpPositions = GeometryCollection.AddAttribute<FVector3f>(VertexClumpPositionsAttribute, FName(CardsVerticesLODGroup));
+							TManagedArray<FIntVector3>& FaceVertexIndices = GeometryCollection.AddAttribute<FIntVector3>(FaceVertexIndicesAttribute, FName(CardsFacesLODGroup));
+							TManagedArray<int32>& VertexCardIndices = GeometryCollection.AddAttribute<int32>(VertexCardIndicesAttribute, FName(CardsVerticesLODGroup));
 							
-							GroomCollection.EmptyGroup(FName(CardsVerticesLODGroup));
-							GroomCollection.AddElements(ClumpsVertices.Num(), FName(CardsVerticesLODGroup));
+							GeometryCollection.EmptyGroup(FName(CardsVerticesLODGroup));
+							GeometryCollection.AddElements(ClumpsVertices.Num(), FName(CardsVerticesLODGroup));
 							
-							GroomCollection.EmptyGroup(FName(CardsFacesLODGroup));
-                            GroomCollection.AddElements(ClumpsFaces.Num(), FName(CardsFacesLODGroup));
+							GeometryCollection.EmptyGroup(FName(CardsFacesLODGroup));
+                            GeometryCollection.AddElements(ClumpsFaces.Num(), FName(CardsFacesLODGroup));
 							
 							for(int32 VertexIndex = 0, NumVertices = ClumpsVertices.Num(); VertexIndex < NumVertices; ++VertexIndex)
 							{
@@ -122,7 +130,7 @@ void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const
 					}
 				}
 			}
-			SetValue(Context, MoveTemp(GroomCollection), &Collection);
+			SetValue(Context, MoveTemp(GeometryCollection), &Collection);
 		}
 	}
 }
