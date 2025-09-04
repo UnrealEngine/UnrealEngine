@@ -1599,8 +1599,7 @@ namespace ChaosTest
 		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
 
 		// This emulates what happens in @PushToPhysicsStateImp (SingleParticlePhysicsProxy.cpp).
-		Test.ParticleHandles[2]->SetDynamics(Dynamics);
-		Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles[2]);
+		Test.Evolution.SetParticleDynamics(Test.ParticleHandles[2], Dynamics);
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[2], EObjectStateType::Dynamic);
 
 		Test.Advance();
@@ -1671,8 +1670,7 @@ namespace ChaosTest
 			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
 			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
-			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+			Test.Evolution.SetParticleDynamics(Test.ParticleHandles.Last(), Dynamics);
 
 			Test.Advance();
 
@@ -1749,8 +1747,7 @@ namespace ChaosTest
 			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
 			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
-			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+			Test.Evolution.SetParticleDynamics(Test.ParticleHandles.Last(), Dynamics);
 
 			Test.Advance();
 
@@ -1845,8 +1842,7 @@ namespace ChaosTest
 			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
 			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
-			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+			Test.Evolution.SetParticleDynamics(Test.ParticleHandles.Last(), Dynamics);
 
 			Test.Advance();
 
@@ -1956,8 +1952,7 @@ namespace ChaosTest
 			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
 			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
-			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+			Test.Evolution.SetParticleDynamics(Test.ParticleHandles.Last(), Dynamics);
 
 			Test.Advance();
 
@@ -2215,8 +2210,7 @@ namespace ChaosTest
 		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 		Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
 		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-		Test.ParticleHandles[7]->SetDynamics(Dynamics);
-		Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles[7]);
+		Test.Evolution.SetParticleDynamics(Test.ParticleHandles[7], Dynamics);
 
 		Test.Advance();
 
@@ -2323,8 +2317,7 @@ namespace ChaosTest
 			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
 			for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
 			{
-				Particle->SetDynamics(Dynamics);
-				Test.Evolution.ResetVSmoothFromForces(*Particle);
+				Test.Evolution.SetParticleDynamics(Particle, Dynamics);
 			}
 
 			// Step one more time, the sleep counter should be reset to 0 because the particles are moving
@@ -2376,8 +2369,7 @@ namespace ChaosTest
 			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
 			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
-			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+			Test.Evolution.SetParticleDynamics(Test.ParticleHandles.Last(), Dynamics);
 
 			// Step one more time, the particles should not sleep since a wake-up event just happened.
 			Test.Advance();
@@ -2550,8 +2542,7 @@ namespace ChaosTest
 		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
 		Dynamics.SetLinearImpulseVelocity(FVec3(0, 0.1, 0));
 		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
-		Test.ParticleHandles[4]->SetDynamics(Dynamics);
-		Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles[4]);
+		Test.Evolution.SetParticleDynamics(Test.ParticleHandles[4], Dynamics);
 
 		Test.Advance();
 
