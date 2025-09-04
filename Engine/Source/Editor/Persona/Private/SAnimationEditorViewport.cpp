@@ -831,13 +831,8 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 	BindCommands();
 
 	PopulateNumUVChannels();
-	PopulateSkinWeightProfileNames();
 
 	GetPreviewScene()->OnRecordingStateChanged().AddSP(this, &SAnimationEditorViewportTabBody::AddRecordingNotification);
-	if (GetPreviewScene()->GetPreviewMesh())
-	{
-		GetPreviewScene()->GetPreviewMesh()->OnPostMeshCached().AddSP(this, &SAnimationEditorViewportTabBody::UpdateSkinWeightSelection);
-	}
 
 	AddPostProcessNotification();
 
@@ -1973,16 +1968,10 @@ bool SAnimationEditorViewportTabBody::IsUsingPreSkinnedBounds() const
 void SAnimationEditorViewportTabBody::HandlePreviewMeshChanged(class USkeletalMesh* OldSkeletalMesh, class USkeletalMesh* NewSkeletalMesh)
 {
 	PopulateNumUVChannels();
-	PopulateSkinWeightProfileNames();
 
 	if (OldSkeletalMesh)
 	{
 		OldSkeletalMesh->OnPostMeshCached().RemoveAll(this);
-	}
-	
-	if (NewSkeletalMesh)
-	{
-		NewSkeletalMesh->OnPostMeshCached().AddSP(this, &SAnimationEditorViewportTabBody::UpdateSkinWeightSelection);
 	}
 }
 
