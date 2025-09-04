@@ -51,7 +51,6 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = OutlinerQueryDescription;
-	Params.bUseDefaultTedsFilters = false;
 	Params.bShowRowHandleColumn = false;
 	Params.bUseDefaultObservers = false; // CVD uses custom observers to time slice addition and removal currently
 
