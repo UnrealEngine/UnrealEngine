@@ -1766,7 +1766,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (const FMetasoundFrontendClass* NodeClass = InExistingDependency.Get())
 				{
 					TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
-					if (NodeClass->Metadata.GetType() != EMetasoundFrontendClassType::Graph) // Subgraphs do not have extensions
+					if (NodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+					{
+						if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FNodeClassRegistryKey(NodeClass->Metadata)))
+						{
+							Configuration = Template->CreateFrontendTemplateNodeConfiguration();
+						}
+					}
+					else if (NodeClass->Metadata.GetType() != EMetasoundFrontendClassType::Graph) // Subgraphs do not have extensions
 					{
 						Configuration = INodeClassRegistry::Get()->CreateFrontendNodeConfiguration(FNodeClassRegistryKey(NodeClass->Metadata));
 					}

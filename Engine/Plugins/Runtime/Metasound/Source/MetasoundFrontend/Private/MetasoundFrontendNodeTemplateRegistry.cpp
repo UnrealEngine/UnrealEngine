@@ -14,7 +14,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundFrontendNodeTemplateRegistry)
 
-
 namespace Metasound::Frontend
 {
 #if WITH_EDITOR
@@ -127,6 +126,11 @@ namespace Metasound::Frontend
 		}
 
 		return nullptr;
+	}
+
+	TInstancedStruct<FMetaSoundFrontendTemplateNodeConfiguration> FNodeTemplateBase::CreateFrontendTemplateNodeConfiguration() const
+	{
+		return TInstancedStruct<FMetaSoundFrontendTemplateNodeConfiguration>();
 	}
 
 #if WITH_EDITOR

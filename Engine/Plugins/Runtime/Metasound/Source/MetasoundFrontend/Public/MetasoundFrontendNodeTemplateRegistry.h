@@ -4,11 +4,10 @@
 
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistryKey.h"
+#include "MetasoundFrontendTemplateNodeConfiguration.h"
 #include "MetasoundVertex.h"
-#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NoExportTypes.h"
-#include "UObject/ScriptInterface.h"
 
 #include "MetasoundFrontendNodeTemplateRegistry.generated.h"
 
@@ -135,6 +134,9 @@ namespace Metasound::Frontend
 		// Returns note template class name.
 		virtual const FMetasoundFrontendClassName& GetClassName() const = 0;
 
+		// Create a node configuration for the node template.
+		virtual TInstancedStruct<FMetaSoundFrontendTemplateNodeConfiguration> CreateFrontendTemplateNodeConfiguration() const = 0;
+
 #if WITH_EDITOR
 		virtual FText GetNodeDisplayName(const IMetaSoundDocumentInterface& Interface, const FGuid& InPageID, const FGuid& InNodeID) const = 0;
 
@@ -224,6 +226,7 @@ namespace Metasound::Frontend
 	{
 	public:
 		UE_API virtual const TArray<FMetasoundFrontendClassInputDefault>* FindNodeClassInputDefaults(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, FName VertexName) const override;
+		UE_API virtual TInstancedStruct<FMetaSoundFrontendTemplateNodeConfiguration> CreateFrontendTemplateNodeConfiguration() const override;
 
 #if WITH_EDITOR
 		UE_API virtual FText GetNodeDisplayName(const IMetaSoundDocumentInterface& Interface, const FGuid& InPageID, const FGuid& InNodeID) const override;
