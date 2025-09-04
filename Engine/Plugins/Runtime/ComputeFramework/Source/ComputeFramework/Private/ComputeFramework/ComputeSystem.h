@@ -21,6 +21,5 @@ public:
 
 private:
 	TMap<FSceneInterface const*, FComputeGraphTaskWorker*> ComputeWorkers;
-
-	TSharedPtr<FComputeViewExtension, ESPMode::ThreadSafe> ViewExtension;
+	TMap<FSceneInterface const*, TSharedPtr<FComputeViewExtension, ESPMode::ThreadSafe>> ViewExtensions;
 };
