@@ -416,7 +416,7 @@ struct FLeaveSession
 		FAccountId LocalAccountId;
 
 		/** Local name for the session */
-		FName SessionName;
+		FName SessionName; // TODO (MATIAS): This could be a FOnlineSessionId 
 
 		/** Whether the call should attempt to destroy the session instead of just leave it */
 		bool bDestroySession;
@@ -495,6 +495,9 @@ struct FJoinSession
 
 		/** Whether this session should be set as the user's new presence session. False by default */
 		bool bPresenceEnabled = false;
+
+		/** Whether to join as a spectator instead of player */
+		bool bJoinAsSpectator = false;
 	};
 
 	struct Result
@@ -533,7 +536,6 @@ struct FRemoveSessionMember
 
 		/** Id handle for the user to be kicked */
 		FAccountId TargetAccountId; // TODO: Can we consider adding this parameter ?
-
 		/** Local name for the session */
 		FName SessionName;
 	};
@@ -1083,7 +1085,8 @@ BEGIN_ONLINE_STRUCT_META(FJoinSession::Params)
 	ONLINE_STRUCT_FIELD(FJoinSession::Params, LocalAccountId),
 	ONLINE_STRUCT_FIELD(FJoinSession::Params, SessionName),
 	ONLINE_STRUCT_FIELD(FJoinSession::Params, SessionId),
-	ONLINE_STRUCT_FIELD(FJoinSession::Params, bPresenceEnabled)
+	ONLINE_STRUCT_FIELD(FJoinSession::Params, bPresenceEnabled),
+	ONLINE_STRUCT_FIELD(FJoinSession::Params, bJoinAsSpectator)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FJoinSession::Result)
