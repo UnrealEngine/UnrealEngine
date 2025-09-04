@@ -79,6 +79,7 @@ struct RBFLogic<T>::Private
         return *this;
     }
 
+    pma::DefaultMemoryResource dmr{};
     DriverJointControls driverJointControls;
     std::vector<SolverPtr> solvers;
     std::vector<std::vector<std::uint16_t>> poseInputControlIndices;
@@ -239,7 +240,7 @@ bool RBFLogic<T>::Init(const dna::Reader* reader)
         recipe.targetValues = reader->getRBFSolverRawControlValues(si);
         m->rawTargetValues.push_back(std::vector<float>{ recipe.targetValues.begin(), recipe.targetValues.end() });
         recipe.targetScales = targetScales;
-        m->solvers.push_back(pma::makeScoped<rbfs::RBFSolver>(recipe));
+        m->solvers.push_back(pma::makeScoped<rbfs::RBFSolver>(recipe, &m->dmr));
     }
 
     return true;

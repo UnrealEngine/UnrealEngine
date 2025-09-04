@@ -51,8 +51,6 @@ public:
 
     static std::shared_ptr<MetaHumanCreatorBodyAPI> TITAN_API CreateMHCBodyApi(const dna::Reader* PCABodyModel,
         dna::Reader* InCombinedBodyArchetypeDnaReader,
-        const std::string& RBFModelPath,
-        const std::string& SkinModelPath,
         const std::string& CombinedSkinningWeightGenerationConfigPath,
         const std::string& CombinedLodGenerationConfigPath = {},
         const std::string& PhysicsBodiesConfigPath = {},
@@ -140,8 +138,8 @@ public:
         bool fitSkeleton { false };
         //! whether to fit the scale
         bool fitRigidAndScale { false };
-        bool enforceAnatomicalPose {false};
-        int iterations = 250;
+        //! option to snap result to floor plane
+        bool snapToFloor { false };
     };
 
     TITAN_API bool FitToTarget(State& state,
@@ -162,6 +160,7 @@ public:
 
 	//! Get the number of mesh vertices for LOD 0, either for the standalone body, or the combined body
 	TITAN_API bool GetNumLOD0MeshVertices(int& OutNumMeshVertices, bool bInCombined) const;
+
 private:
     MetaHumanCreatorBodyAPI();
 

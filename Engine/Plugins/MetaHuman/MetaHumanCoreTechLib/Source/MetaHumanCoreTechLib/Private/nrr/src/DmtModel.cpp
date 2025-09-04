@@ -164,7 +164,7 @@ __pragma(warning(push))
 // this should not be an issue due to use of the EIGEN_MAKE_ALIGNED_OPERATOR_NEW macro
 #endif
         template <class T>
-        void DmtModel<T>::ForwardDmtDelta(typename PatchBlendModel<T>::State& state,
+        void DmtModel<T>::ForwardDmtDelta(PatchBlendModel<T>::State& state,
             int landmarkIndex,
             const Eigen::Vector3<T>& delta,
             bool symmetric,
@@ -177,7 +177,7 @@ __pragma(warning(push))
 }
 
 template <class T>
-void DmtModel<T>::ForwardDmtDelta(typename PatchBlendModel<T>::State& state,
+void DmtModel<T>::ForwardDmtDelta(PatchBlendModel<T>::State& state,
     int landmarkIndex,
     const Eigen::Vector3<T>& delta,
     const SolveOptions& solveOptions) const

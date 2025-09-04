@@ -81,17 +81,10 @@ inline std::string AsString(const ConfigurationParameterVariant& value)
 class ConfigurationParameter
 {
 public:
-#if defined(_MSC_VER) && defined(_M_ARM64EC)
-#pragma warning(push)
-#pragma warning(disable : 4702) // warning C4702: unreachable code
-#endif
     ConfigurationParameter() : m_value(int(0)), m_rangeStart(int(0)), m_rangeEnd(int(0))
     {
         CARBON_CRITICAL("Creating config parameter of invalid type");
     }
-#if defined(_MSC_VER) && defined(_M_ARM64EC)
-#pragma warning(pop)
-#endif
 
     explicit ConfigurationParameter(bool value) : m_value(value), m_rangeStart(int(0)), m_rangeEnd(int(0))
     {}
