@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BuildGroomSkinningNodes.h"
-#include "GroomCollectionFacades.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshLODRenderDataToDynamicMesh.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "DynamicMesh/MeshTransforms.h"
+#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
+#include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "Operations/TransferBoneWeights.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -15,7 +16,7 @@
 
 namespace UE::Groom::Private
 {
-	FORCEINLINE bool SkeletalMeshToDynamicMesh(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, UE::Geometry::FDynamicMesh3& ToDynamicMesh)
+	static bool SkeletalMeshToDynamicMesh(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, UE::Geometry::FDynamicMesh3& ToDynamicMesh)
 	{
 		if (SkeletalMesh->HasMeshDescription(LodIndex))
 		{
@@ -54,175 +55,54 @@ namespace UE::Groom::Private
 
 		return true;
 	}
-
-	template<typename FacadeType>
-	static void BuildSkinningData(FManagedArrayCollection& GroomCollection, const int32 GroupIndex, const TObjectPtr<USkeletalMesh> SkeletalMesh, const int32 LODIndex,
-		const FTransform& RelativeTransform)
+		
+	static void BuildGeometrySkinWeights(GeometryCollection::Facades::FCollectionMeshFacade& MeshFacade, GeometryCollection::Facades::FVertexBoneWeightsFacade& SkinningFacade,
+		const FDataflowVertexSelection& VertexSelection, const TObjectPtr<USkeletalMesh> SkeletalMesh, const int32 LODIndex, const FTransform& RelativeTransform)
 	{
-		FacadeType GroomFacade(GroomCollection);
-
-		if(GroomFacade.IsValid())
+		if(MeshFacade.IsValid() && SkeletalMesh && SkeletalMesh->IsValidLODIndex(LODIndex))
 		{
-			TManagedArray<TObjectPtr<UObject>>& ObjectSkeletalMeshes =
-				GroomCollection.AddAttribute<TObjectPtr<UObject>>(UE::Groom::FGroomGuidesFacade::ObjectSkeletalMeshesAttribute, FacadeType::ObjectsGroup);
+			const bool bValidSelection = VertexSelection.IsValidForCollection(SkinningFacade.GetManagedArrayCollection());
 
-			TManagedArray<int32>& ObjectMeshLODs =
-				GroomCollection.AddAttribute<int32>(UE::Groom::FGroomGuidesFacade::ObjectMeshLODsAttribute, FacadeType::ObjectsGroup);
-
-			TManagedArray<FIntVector4>& VertexBoneIndices =
-				GroomCollection.AddAttribute<FIntVector4>(UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute, FacadeType::VerticesGroup);
-
-			TManagedArray<FVector4f>& VertexBoneWeights =
-				GroomCollection.AddAttribute<FVector4f>(UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute, FacadeType::VerticesGroup);
-			
-			if(GroupIndex == INDEX_NONE)
+			TMap<FName, FBoneIndexType> TargetBoneToIndex;
+			TargetBoneToIndex.Reserve(SkeletalMesh->GetRefSkeleton().GetRawBoneNum());
+			for (int32 BoneIdx = 0; BoneIdx < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++BoneIdx)
 			{
-				for(int32 LocalIndex = 0; LocalIndex < ObjectSkeletalMeshes.Num(); ++LocalIndex)
-				{
-					ObjectSkeletalMeshes[LocalIndex] = SkeletalMesh;
-					ObjectMeshLODs[LocalIndex] = LODIndex;
-				}
+				TargetBoneToIndex.Add(SkeletalMesh->GetRefSkeleton().GetRawRefBoneInfo()[BoneIdx].Name, BoneIdx);
 			}
-			else if(ObjectSkeletalMeshes.IsValidIndex(GroupIndex) && ObjectMeshLODs.IsValidIndex(GroupIndex))
+			UE::Geometry::FDynamicMesh3 DynamicMesh;
+			if (UE::Groom::Private::SkeletalMeshToDynamicMesh(SkeletalMesh, LODIndex, DynamicMesh))
 			{
-				ObjectSkeletalMeshes[GroupIndex] = SkeletalMesh;
-				ObjectMeshLODs[GroupIndex] = LODIndex;
-			}
-			if(SkeletalMesh && SkeletalMesh->IsValidLODIndex(LODIndex))
-			{
-				TMap<FName, FBoneIndexType> TargetBoneToIndex;
-				TargetBoneToIndex.Reserve(SkeletalMesh->GetRefSkeleton().GetRawBoneNum());
-				for (int32 BoneIdx = 0; BoneIdx < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++BoneIdx)
-				{
-					TargetBoneToIndex.Add(SkeletalMesh->GetRefSkeleton().GetRawRefBoneInfo()[BoneIdx].Name, BoneIdx);
-				}
-				UE::Geometry::FDynamicMesh3 DynamicMesh;
-				if (UE::Groom::Private::SkeletalMeshToDynamicMesh(SkeletalMesh, LODIndex, DynamicMesh))
-				{
-					MeshTransforms::ApplyTransform(DynamicMesh, RelativeTransform, true);
+				MeshTransforms::ApplyTransform(DynamicMesh, RelativeTransform, true);
 
-					UE::Geometry::FTransferBoneWeights TransferBoneWeights(&DynamicMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName);
-					TransferBoneWeights.bUseParallel = true;
-					TransferBoneWeights.MaxNumInfluences = 4;
-					TransferBoneWeights.TransferMethod = UE::Geometry::FTransferBoneWeights::ETransferBoneWeightsMethod::ClosestPointOnSurface;
+				UE::Geometry::FTransferBoneWeights TransferBoneWeights(&DynamicMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName);
+				TransferBoneWeights.bUseParallel = true;
+				TransferBoneWeights.MaxNumInfluences = 4;
+				TransferBoneWeights.TransferMethod = UE::Geometry::FTransferBoneWeights::ETransferBoneWeightsMethod::ClosestPointOnSurface;
 
-					if (TransferBoneWeights.Validate() == UE::Geometry::EOperationValidationResult::Ok)
+				if (TransferBoneWeights.Validate() == UE::Geometry::EOperationValidationResult::Ok)
+				{
+					for(int32 GeometryIndex = 0; GeometryIndex < SkinningFacade.NumGeometry(); ++GeometryIndex)
 					{
-						const int32 LocalIndex = GroupIndex;
-						ParallelFor(GroomFacade.GetNumPoints(), [&TransferBoneWeights, &TargetBoneToIndex, &GroomFacade, LocalIndex, &VertexBoneIndices, &VertexBoneWeights](
-							int32 PointIndex)
+						SkinningFacade.ModifyGeometryBinding(GeometryIndex, SkeletalMesh, LODIndex);
+						
+						const TArrayView<const FVector3f> VertexPositions = MeshFacade.GetVertexPositions(GeometryIndex);
+						const TArray<int32> VertexIndices = MeshFacade.GetVertexIndices(GeometryIndex);
+						
+						const int32 NumVertices = VertexPositions.Num();
+						ParallelFor(NumVertices, [&TransferBoneWeights, &TargetBoneToIndex, &VertexPositions, &VertexIndices, &SkinningFacade,
+							&VertexSelection, bValidSelection](const int32 LocalIndex)
 						{
-							const int32 CurveIndex = GroomFacade.GetPointCurveIndices()[PointIndex];
-							const int32 ObjectIndex = GroomFacade.GetCurveObjectIndices()[CurveIndex];
+							const int32 VertexIndex = VertexIndices[LocalIndex];
 
-							if(LocalIndex == INDEX_NONE || ObjectIndex == LocalIndex)
+							if(!bValidSelection || (bValidSelection && (VertexSelection.IsSelected(VertexIndex))))
 							{
 								TArray<int32> BoneIndices;
 								TArray<float> BoneWeights;
-								TransferBoneWeights.TransferWeightsToPoint(BoneIndices, BoneWeights,
-									GroomFacade.GetPointRestPositions()[PointIndex],&TargetBoneToIndex);
-
-								FIntVector4 PointBoneIndices(INDEX_NONE);
-								FVector4f PointBoneWeights(0.0f);
-
-								for(int32 BoneIdx = 0; BoneIdx < BoneIndices.Num(); ++BoneIdx)
-								{
-									PointBoneIndices[BoneIdx] = BoneIndices[BoneIdx];
-									PointBoneWeights[BoneIdx] = BoneWeights[BoneIdx];
-								}
-								VertexBoneIndices[2*PointIndex] = PointBoneIndices;
-								VertexBoneIndices[2*PointIndex+1] = PointBoneIndices;
-								
-								VertexBoneWeights[2*PointIndex] = PointBoneWeights;
-								VertexBoneWeights[2*PointIndex+1] = PointBoneWeights;
+									
+								TransferBoneWeights.TransferWeightsToPoint(BoneIndices, BoneWeights,VertexPositions[LocalIndex], &TargetBoneToIndex);
+								SkinningFacade.ModifyBoneWeight(VertexIndex, BoneIndices, BoneWeights);
 							}
-
-						}, TransferBoneWeights.bUseParallel  ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
-					}
-				}
-			}
-		}
-	}
-	
-	template<typename FacadeType>
-	FORCEINLINE void ExtractSkinningData(FManagedArrayCollection& GroomCollection, const FCollectionAttributeKey& BoneIndicesKey, const FCollectionAttributeKey& BoneWeightsKey)
-	{
-		if (!BoneIndicesKey.Attribute.IsEmpty() && !BoneWeightsKey.Attribute.IsEmpty())
-		{
-			FacadeType GroomFacade(GroomCollection);
-
-			if(GroomFacade.IsValid())
-			{
-				const TManagedArray<FIntVector4>* BoneIndices = GroomCollection.FindAttributeTyped<FIntVector4>(FName(UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute), FacadeType::VerticesGroup);
-				const TManagedArray<FVector4f>* BoneWeights = GroomCollection.FindAttributeTyped<FVector4f>(FName(UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute), FacadeType::VerticesGroup);
-				
-				if(BoneIndices && BoneWeights)
-				{
-					TManagedArray<TArray<int32>>& IndicesArray = GroomCollection.AddAttribute<TArray<int32>>(FName(BoneIndicesKey.Attribute), FName(BoneIndicesKey.Group));
-					TManagedArray<TArray<float>>& WeightsArray = GroomCollection.AddAttribute<TArray<float>>(FName(BoneWeightsKey.Attribute), FName(BoneWeightsKey.Group));
-
-					const int32 NumVertices = GroomFacade.GetNumVertices();
-					for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-					{
-						const FIntVector4& PointIndices = (*BoneIndices)[VertexIndex];
-						const FVector4f& PointWeights = (*BoneWeights)[VertexIndex];
-
-						IndicesArray[VertexIndex].Reset(4);
-						WeightsArray[VertexIndex].Reset(4);
-						for(int32 WeightIndex = 0; WeightIndex < 4; ++WeightIndex)
-						{
-							if(PointIndices[WeightIndex] != INDEX_NONE)
-							{
-								IndicesArray[VertexIndex].Add(PointIndices[WeightIndex]);
-								WeightsArray[VertexIndex].Add(PointWeights[WeightIndex]);
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	template<typename FacadeType>
-	FORCEINLINE void ReportSkinningData(FManagedArrayCollection& GroomCollection, const FCollectionAttributeKey& BoneIndicesKey, const FCollectionAttributeKey& BoneWeightsKey)
-	{
-		if (!BoneIndicesKey.Attribute.IsEmpty() && !BoneWeightsKey.Attribute.IsEmpty())
-		{
-			FacadeType GroomFacade(GroomCollection);
-
-			if(GroomFacade.IsValid())
-			{
-				const TManagedArray<TArray<int32>>* IndicesArray = GroomCollection.FindAttributeTyped<TArray<int32>>(FName(BoneIndicesKey.Attribute), FName(BoneIndicesKey.Group));
-				const TManagedArray<TArray<float>>* WeightsArray = GroomCollection.FindAttributeTyped<TArray<float>>(FName(BoneWeightsKey.Attribute), FName(BoneWeightsKey.Group));
-
-				if(IndicesArray && WeightsArray)
-				{
-					TManagedArray<FIntVector4>& BoneIndices = GroomCollection.AddAttribute<FIntVector4>(FName(UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute), FacadeType::VerticesGroup);
-					TManagedArray<FVector4f>& BoneWeights = GroomCollection.AddAttribute<FVector4f>(FName(UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute), FacadeType::VerticesGroup);
-				
-					const int32 NumVertices = GroomFacade.GetNumVertices();
-					for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-					{
-						FIntVector4 PointIndices(INDEX_NONE);
-						FVector4f PointWeights(0.0f);
-
-						const int32 NumWeights = FMath::Min(4, (*IndicesArray)[VertexIndex].Num());
-						float TotalWeight = 0.0;
-						for(int32 BoneIdx = 0; BoneIdx < NumWeights; ++BoneIdx)
-						{
-							PointIndices[BoneIdx] = (*IndicesArray)[VertexIndex][BoneIdx];
-							PointWeights[BoneIdx] = (*WeightsArray)[VertexIndex][BoneIdx];
-							TotalWeight += PointWeights[BoneIdx];
-						}
-						if(TotalWeight != 0.0)
-						{
-							for(int32 BoneIdx = 0; BoneIdx < NumWeights; ++BoneIdx)
-							{
-								PointWeights[BoneIdx] /= TotalWeight;
-							}
-						}
-						BoneIndices[VertexIndex] = PointIndices;
-						BoneWeights[VertexIndex] = PointWeights;
+						}, TransferBoneWeights.bUseParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 					}
 				}
 			}
@@ -242,62 +122,67 @@ FTransferSkinWeightsGroomNode::FTransferSkinWeightsGroomNode(const UE::Dataflow:
 }
 
 void FTransferSkinWeightsGroomNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{}
+
+FTransferGeometrySkinWeightsDataflowNode::FTransferGeometrySkinWeightsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&VertexSelection);
+	RegisterInputConnection(&SkeletalMesh);
+	RegisterInputConnection(&LODIndex).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RelativeTransform).SetCanHidePin(true).SetPinIsHidden(true);
+	
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&BoneIndicesKey);
+	RegisterOutputConnection(&BoneWeightsKey);
+}
+
+void FTransferGeometrySkinWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&Collection))
 	{
-		FManagedArrayCollection GroomCollection = GetValue(Context, &Collection);
+		FManagedArrayCollection GeometryCollection = GetValue(Context, &Collection);
+		GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(GeometryCollection);
 
-		if(CurvesType == EGroomCollectionType::Guides)
+		if(MeshFacade.IsValid())
 		{
-			UE::Groom::Private::BuildSkinningData<UE::Groom::FGroomGuidesFacade>(GroomCollection, GroupIndex, SkeletalMesh, LODIndex, RelativeTransform);
+			GeometryCollection::Facades::FVertexBoneWeightsFacade SkinningFacade(GeometryCollection, false);
+			SkinningFacade.DefineSchema();
+			
+			UE::Groom::Private::BuildGeometrySkinWeights(MeshFacade, SkinningFacade, GetValue<FDataflowVertexSelection>(Context, &VertexSelection),
+				GetValue<TObjectPtr<USkeletalMesh>>(Context, &SkeletalMesh), GetValue<int32>(Context, &LODIndex),
+				GetValue<FTransform>(Context, &RelativeTransform));
 		}
-		else
-		{
-			UE::Groom::Private::BuildSkinningData<UE::Groom::FGroomStrandsFacade>(GroomCollection, GroupIndex, SkeletalMesh, LODIndex, RelativeTransform);
-		}
-		SetValue(Context, MoveTemp(GroomCollection), &Collection);
+
+		SetValue(Context, MoveTemp(GeometryCollection), &Collection);
 	}
-	else if (Out->IsA(&BoneIndicesKey))
+	else if (Out->IsA<FCollectionAttributeKey>(&BoneIndicesKey))
 	{
 		SetValue(Context, GetBoneIndicesKey(), &BoneIndicesKey);
 	}
-	else if (Out->IsA(&BoneWeightsKey))
+	else if (Out->IsA<FCollectionAttributeKey>(&BoneWeightsKey))
 	{
 		SetValue(Context, GetBoneWeightsKey(), &BoneWeightsKey);
 	}
-	else if (Out->IsA(&SkeletalMesh))
-	{
-		SafeForwardInput(Context, &SkeletalMesh, &SkeletalMesh);
-	}
 }
 
-FCollectionAttributeKey FTransferSkinWeightsGroomNode::GetBoneIndicesKey() const
+FCollectionAttributeKey FTransferGeometrySkinWeightsDataflowNode::GetBoneIndicesKey()
 {
 	FCollectionAttributeKey Key;
-	Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
-		UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
-	Key.Attribute = UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute.ToString();
+	Key.Group = FGeometryCollection::VerticesGroup.ToString();
+	Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString();
+	
 	return Key;
 }
 
-FCollectionAttributeKey FTransferSkinWeightsGroomNode::GetBoneWeightsKey() const
+FCollectionAttributeKey FTransferGeometrySkinWeightsDataflowNode::GetBoneWeightsKey()
 {
 	FCollectionAttributeKey Key;
-	Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
-		UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
-	Key.Attribute = UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute.ToString();
+	Key.Group = FGeometryCollection::VerticesGroup.ToString();
+	Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString();
 	return Key;
 }
 
-TArray<UE::Dataflow::FRenderingParameter> FTransferSkinWeightsGroomNode::GetRenderParametersImpl() const
-{
-	if(CurvesType == EGroomCollectionType::Guides)
-	{
-		return { {TEXT("GuidesRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
-	}
-	else
-	{
-		return { {TEXT("StrandsRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
-	}
-}
+
 

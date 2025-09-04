@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "ChaosLog.h"
-#include "GroomCollectionFacades.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowConnectionTypes.h"
+#include "GetGroomAssetNode.h"
 
 #include "GetGroomAttributesNodes.generated.h"
 
@@ -22,8 +22,8 @@ enum class EGroomAttributeType : uint8
 };
 
 /** Get the kinematic weights attributes names */
-USTRUCT(meta = (Experimental, DataflowGroom))
-struct FGetGroomAttributesDataflowNode : public FDataflowNode
+USTRUCT(meta = (Experimental, DataflowGroom, Deprecated="5.7"))
+struct UE_DEPRECATED(5.7, "Use the newer version of this node instead.") FGetGroomAttributesDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	
@@ -54,3 +54,30 @@ public:
 	EGroomAttributeType AttributeType = EGroomAttributeType::KinematicWeights;
 };
 
+
+/** Get the kinematic weights attributes names */
+USTRUCT(meta = (Experimental, DataflowGroom))
+struct FGetCurveAttributesDataflowNode : public FDataflowNode
+{
+	GENERATED_BODY()
+	
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetCurveAttributesDataflowNode, "GetCurveAttributes", "Groom", "")
+
+public:
+	
+	FGetCurveAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+
+	/** Attribute key to build */
+	UPROPERTY(meta = (DisplayName = "Attribute Key", DataflowOutput))
+	FCollectionAttributeKey AttributeKey;
+	
+	/** Type of attribute to use */
+	UPROPERTY(EditAnywhere, Category = "Groom", meta = (DisplayName = "Attribute Type"))
+	EGroomAttributeType AttributeType = EGroomAttributeType::KinematicWeights;
+};
