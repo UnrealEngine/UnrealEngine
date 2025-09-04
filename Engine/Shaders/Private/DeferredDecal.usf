@@ -35,14 +35,6 @@
 #include "MobileLightingCommon.ush"
 #endif
 
-#define MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER (SUBSTRATE_ENABLED && (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING || SUBSTRATE_GBUFFER_FORMAT==0))
-
-#if MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER
-#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
-#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
-#include "/Engine/Private/Substrate/SubstrateExport.ush"
-#endif
-
 #endif // PIXELSHADER
 
 // large world coordinate tile position
@@ -89,6 +81,14 @@ void MainVS(
 // DECAL_PRIMITIVE informs material templates which functions to expose when rendering decals.
 #define DECAL_PRIMITIVE 1
 #include "/Engine/Generated/Material.ush"
+
+#define MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER (SUBSTRATE_ENABLED && (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING || SUBSTRATE_GBUFFER_FORMAT==0))
+
+#if MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#include "/Engine/Private/Substrate/SubstrateExport.ush"
+#endif
 
 // If virtual texture feedback is enabled then use early depth test so that UAV feedback buffer writes respect the depth test
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK
