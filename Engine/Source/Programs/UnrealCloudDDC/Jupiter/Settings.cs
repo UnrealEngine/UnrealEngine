@@ -237,6 +237,12 @@ namespace Jupiter
 		/// Larger value means more RAM used but less load on the filesystem.
 		/// </summary>
 		public int MultiPartMaxMemoryBufferSize { get; set; } = int.MaxValue;
+
+		/// <summary>
+		/// Set this to disable payload signing and checksum generation	 during S3 uploads, saves cpu load when uploading large objects at some consistency risk and a requirement to use https connections see
+		/// https://docs.aws.amazon.com/sdkfornet/v3/apidocs/items/S3/TTransferUtilityUploadRequest.html
+		/// </summary>
+		public bool? DisablePayloadChecksums { get; set; } = null;
 	}
 
 	public class GCSettings
