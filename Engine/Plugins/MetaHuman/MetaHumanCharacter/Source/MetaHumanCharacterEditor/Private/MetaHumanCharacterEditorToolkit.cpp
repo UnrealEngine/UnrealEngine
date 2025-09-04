@@ -61,6 +61,7 @@
 #include "ToolMenus.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
+#include "UI/SMetaHumanAuthenticationMenuButton.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
 #include "MetaHumanCharacterViewport.h"
@@ -523,6 +524,18 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 							FMetaHumanCharacterEditorCommands::Get().RefreshPreview->GetLabel(),
 							FMetaHumanCharacterEditorCommands::Get().RefreshPreview->GetDescription(),
 							FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Refresh"))
+						)
+					);
+
+					CharacterToolsSection.AddSeparator(NAME_None);
+
+					CharacterToolsSection.AddEntry
+					(
+						FToolMenuEntry::InitWidget
+						(
+							TEXT("AuthenticationMenuButton"),
+							SNew(SMetaHumanAuthenticationMenuButton),
+							LOCTEXT("AuthenticationMenuButton_Label", "Authentication Menu")
 						)
 					);
 				}
