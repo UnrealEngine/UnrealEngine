@@ -115,6 +115,30 @@ private:
 	FSharedInternalContentHandle Handle;
 };
 
+/** Arguments for registering a new host group. */ 
+struct FOnDemandRegisterHostGroupArgs
+{
+	/** Name of the host group. */
+	FName HostGroupName;
+	/** List of host name(s). */ 
+	TArray<FString> HostNames;
+	/** Test URL. */
+	FString TestUrl;
+	/** Whether to use secure https. */
+	bool bUseSecureHttp = false;
+};
+
+/** Holds the result when registering a host group. */
+struct FOnDemandRegisterHostGroupResult
+{
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
+	/** The registered host group. */
+	FOnDemandHostGroup HostGroup;
+	/** Error information about the request. */ 
+	TOptional<UE::UnifiedError::FError> Error;
+};
+
 /** Options for controlling the behavior of mounted container(s). */
 enum class EOnDemandMountOptions
 {
@@ -538,6 +562,12 @@ public:
 	virtual ~IOnDemandIoStore() = default;
 	/** Initialize the I/O store. Called after the module feature has been registered. */
 	virtual FIoStatus InitializePostHotfix() = 0;
+	/**
+	 * Register a new host group.
+	 * @param	Args	Request arguments.
+	 * @return			Error information about the request.
+	 */
+	virtual FOnDemandRegisterHostGroupResult RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) = 0;
 	/**
 	 * Mount an on-demand container.
 	 * @param	Args		Mount arguments.

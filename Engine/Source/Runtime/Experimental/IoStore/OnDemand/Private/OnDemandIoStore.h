@@ -361,6 +361,7 @@ public:
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;
 	virtual FIoStatus					InitializePostHotfix() override;
+	virtual FOnDemandRegisterHostGroupResult RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) override;
 	virtual void						Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) override;
 	virtual FOnDemandInstallRequest 	Install(FOnDemandInstallArgs&& Args,
 											FOnDemandInstallCompleted&& OnCompleted,
