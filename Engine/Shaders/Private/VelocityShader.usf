@@ -22,6 +22,10 @@ static const float GDepthBias = 0.001f;
 struct FVelocityInterpsVSToPS
 {
 #if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
+#if STEREO_MOTION_VECTORS
+	// float3(ScreenPos.xyzw)
+	float4 PackedVelocityA : TEXCOORD6;
+#endif
 	// float4(PrevScreenPos.xyzw)
 	float4 PackedVelocityC : TEXCOORD7;
 #endif
@@ -83,6 +87,10 @@ void MainVertexShader(
 		float4 PrevScreenPosObj = mul(float4(PrevTranslatedWorldPosition.xyz, 1), ResolvedView.PrevTranslatedWorldToClip);
 		Output.Position = INVARIANT(mul(float4(TranslatedWorldPosition.xyz, 1), ResolvedView.TranslatedWorldToClip));
 
+#if STEREO_MOTION_VECTORS
+		Output.Interps.PackedVelocityA = Output.Position;
+#endif
+
 #if USE_GLOBAL_CLIP_PLANE
 		OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(TranslatedWorldPosition.xyz, 1));
 #endif
@@ -132,7 +140,13 @@ void MainPixelShader(
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Input.FactoryInterpolants, SvPosition);
 	FPixelMaterialInputs PixelMaterialInputs;
 
+#if STEREO_MOTION_VECTORS
+	float4 ScreenPosition = Input.PackedVelocityA;
+#else
 	float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
+#endif
+
+
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
 	float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
 	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, Input.PixelPositionExcludingWPO);
@@ -231,7 +245,12 @@ void MainPixelShader(
 		Velocity = Calculate3DVelocity(ScreenPosition, Input.PackedVelocityC);
 	#endif // !VELOCITY_CLIPPED_DEPTH_PASS
 
+#if STEREO_MOTION_VECTORS
+	OutColor.xyz = Velocity;
+	OutColor.w = 0.0f;
+#else
 	OutColor = EncodeVelocityToTexture(Velocity, bHasPixelAnimationFlag, TemporalResponsiveness);
+#endif
 #else
 	// We only want velocity generated from camera movement and depth so write zero which is the special clear color value.
 	OutColor = 0;

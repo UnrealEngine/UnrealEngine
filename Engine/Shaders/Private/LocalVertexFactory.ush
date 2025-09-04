@@ -1267,6 +1267,13 @@ float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexF
 	PrevLocalPosition = mul(Input.Position, InstanceTransform);
 #endif
 	FDFMatrix PreviousLocalToWorld = GetInstanceData(Intermediates).PrevLocalToWorld;
+
+#if defined(IS_VELOCITY_SHADER) && STEREO_MOTION_VECTORS
+	FLWCMatrix CurrentLocalToWorld = GetInstanceData(Intermediates).LocalToWorld;
+	if (!IsSmoothRotation(PreviousLocalToWorld.M._11_21_31, PreviousLocalToWorld.M._12_22_32, CurrentLocalToWorld.M._11_21_31, CurrentLocalToWorld.M._12_22_32))
+		PreviousLocalToWorld = CurrentLocalToWorld;
+#endif
+
 	return TransformPreviousLocalPositionToTranslatedWorld(PrevLocalPosition.xyz, PreviousLocalToWorld);
 }
 

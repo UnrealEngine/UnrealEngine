@@ -81,6 +81,14 @@ static TAutoConsoleVariable<int32> CVarVelocityPixelShaderMotionVectorWorldOffse
 	TEXT("Whether motion vector offset is supported in PS pass. Allow user to modify the motion vector per pixel.\n"),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<bool> CVarVelocityDirectlyRenderOpenXRMotionVectors(
+	TEXT("r.Velocity.DirectlyRenderOpenXRMotionVectors"),
+	1,
+	TEXT("If true and using the Vulkan mobile forward renderer, the engine will render velocity in the OpenXR motion vector format, at the size recommended by FOpenXRHMD::GetRecommendedMotionVectorTextureSize.\n")
+	TEXT("Because the existing scene depth cannot be used to calculate flattened velocity for stationary objects due to the likely size mismatch, this requires including ALL meshes in the velocity pass, even stationary ones which would usually be excluded.\n")
+	TEXT("This setting disables normal velocity rendering and all other features dependent on it, such as Temporal Anti-Aliasing and Motion Blur."),
+	ECVF_ReadOnly);
+
 DECLARE_GPU_DRAWCALL_STAT_NAMED(RenderVelocities, TEXT("Render Velocities"));
 
 /** Validate that deprecated CVars are no longer set. */
@@ -135,6 +143,38 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
+		return false;
+	}
+
+	FVelocityVS() = default;
+	FVelocityVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{}
+};
+
+bool SupportsTranslucentClippedDepth(EShaderPlatform ShaderPlatform)
+{
+	// Translucent clipped depth requires atomics on uint64. So holds the same requirement of Nanite.
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.OutputTranslucentClippedDepth.Supported"));
+	return FDataDrivenShaderPlatformInfo::GetSupportsNanite(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
+}
+
+enum EVelocityPassMode
+{
+	Velocity_Standard,
+	Velocity_ClippedDepth,
+	Velocity_StereoMotionVectors,
+};
+
+// Use template to allow shader pipeline binding for better performance on some platforms
+template <EVelocityPassMode PassMode>
+class TVelocityVS : public FVelocityVS
+{
+public:
+	DECLARE_SHADER_TYPE(TVelocityVS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
 		// Compile for default material.
 		const bool bIsDefault = Parameters.MaterialParameters.bIsSpecialEngineMaterial;
 
@@ -151,8 +191,20 @@ public:
 		const bool bModifiesMotionVectorStatus = 
 			(Parameters.MaterialParameters.bUsesMotionVectorWorldOffset && SupportsPixelShaderMotionVectorWorldOffset(Parameters.Platform)) || 
 			(Parameters.MaterialParameters.bUsesTemporalResponsiveness && SupportsTemporalResponsiveness(Parameters.Platform));
-			
-		const bool bHasPlatformSupport = PlatformSupportsVelocityRendering(Parameters.Platform);
+
+		bool bHasPlatformSupport = false;
+		if constexpr (PassMode == EVelocityPassMode::Velocity_Standard)
+		{
+			bHasPlatformSupport = PlatformSupportsVelocityRendering(Parameters.Platform);
+		}
+		else if constexpr (PassMode == EVelocityPassMode::Velocity_ClippedDepth)
+		{
+			bHasPlatformSupport = PlatformSupportsVelocityRendering(Parameters.Platform) && SupportsTranslucentClippedDepth(Parameters.Platform);
+		}
+		else if constexpr (PassMode == EVelocityPassMode::Velocity_StereoMotionVectors)
+		{
+			bHasPlatformSupport = PlatformSupportsOpenXRMotionVectors(Parameters.Platform);
+		}
 
 		/**
 		 * If we don't use base pass velocity then we may need to generate permutations for this shader. 
@@ -170,18 +222,22 @@ public:
 		return bHasPlatformSupport && !bIsNaniteFactory && (bIsDefault || bIsSeparateVelocityPassRequired || bIsSeparateVelocityPassRequiredByMaterial);
 	}
 
-	FVelocityVS() = default;
-	FVelocityVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMeshMaterialShader(Initializer)
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FVelocityVS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		constexpr bool bIsStereoMotionVectorPass = (PassMode == EVelocityPassMode::Velocity_StereoMotionVectors);
+		OutEnvironment.SetDefine(TEXT("STEREO_MOTION_VECTORS"), bIsStereoMotionVectorPass ? 1 : 0);
+	}
+
+	TVelocityVS()
+	{
+	}
+
+	TVelocityVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FVelocityVS(Initializer)
 	{}
 };
-
-bool SupportsTranslucentClippedDepth(EShaderPlatform ShaderPlatform)
-{
-	// Translucent clipped depth requires atomics on uint64. So holds the same requirement of Nanite.
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.OutputTranslucentClippedDepth.Supported"));
-	return FDataDrivenShaderPlatformInfo::GetSupportsNanite(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
-}
 
 class FVelocityPS : public FMeshMaterialShader
 {
@@ -208,12 +264,6 @@ public:
 	{}
 };
 
-enum EVelocityPassMode
-{
-	Velocity_Standard,
-	Velocity_ClippedDepth
-};
-
 // Use template to allow shader pipeline binding for better performance on some platforms
 template <EVelocityPassMode PassMode>
 class TVelocityPS : public FVelocityPS
@@ -223,28 +273,18 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		if (FVelocityVS::ShouldCompilePermutation(Parameters))
-		{
-			const bool bIsVelocityClippedDepthPass = PassMode == EVelocityPassMode::Velocity_ClippedDepth;
-
-			if (bIsVelocityClippedDepthPass)
-			{
-				return SupportsTranslucentClippedDepth(Parameters.Platform);
-			}
-			else
-			{
-				return true;
-			}
-		}
-		
-		return false;
+		return TVelocityVS<PassMode>::ShouldCompilePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FVelocityPS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		const bool bIsVelocityClippedDepthPass = (PassMode == EVelocityPassMode::Velocity_ClippedDepth);
+
+		constexpr bool bIsVelocityClippedDepthPass = (PassMode == EVelocityPassMode::Velocity_ClippedDepth);
 		OutEnvironment.SetDefine(TEXT("VELOCITY_CLIPPED_DEPTH_PASS"), bIsVelocityClippedDepthPass ? 1 : 0);
+
+		constexpr bool bIsMotionVectorPass = (PassMode == EVelocityPassMode::Velocity_StereoMotionVectors);
+		OutEnvironment.SetDefine(TEXT("STEREO_MOTION_VECTORS"), bIsMotionVectorPass ? 1 : 0);
 
 		if (bIsVelocityClippedDepthPass)
 		{
@@ -268,11 +308,17 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_SHADER_TYPE(,FVelocityVS, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainVertexShader"), SF_Vertex);
 IMPLEMENT_SHADER_TYPE(,FVelocityPS, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainPixelShader"), SF_Pixel);
 
+IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityVS<EVelocityPassMode::Velocity_Standard>, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainVertexShader"), SF_Vertex);
+IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainVertexShader"), SF_Vertex);
+IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainVertexShader"), SF_Vertex);
+
 IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityPS<EVelocityPassMode::Velocity_Standard>, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainPixelShader"), SF_Pixel);
 IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainPixelShader"), SF_Pixel);
+IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>, TEXT("/Engine/Private/VelocityShader.usf"), TEXT("MainPixelShader"), SF_Pixel);
 
-IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(StandardVelocityPipeline, FVelocityVS, TVelocityPS<EVelocityPassMode::Velocity_Standard>, true);
-IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(VelocityClippedDepthPipeline, FVelocityVS, TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>, true);
+IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(StandardVelocityPipeline, TVelocityVS<EVelocityPassMode::Velocity_Standard>, TVelocityPS<EVelocityPassMode::Velocity_Standard>, true);
+IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(VelocityClippedDepthPipeline, TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>, TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>, true);
+IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(VelocityMotionVectorsPipeline, TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>, TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>, true);
 
 class FMotionVectorWorldOffsetVelocityResolveCS : public FGlobalShader
 {
@@ -523,6 +569,9 @@ void FSceneRenderer::RenderVelocities(
 	{
 		FViewInfo& View = InViews[ViewIndex];
 
+		checkf(!View.Family->EngineShowFlags.StereoMotionVectors,
+			TEXT("Normal velocity rendering is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
+
 		if (View.ShouldRenderView())
 		{
 			const bool bHasAnyDraw = HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshPass]);
@@ -690,6 +739,8 @@ void FSceneRenderer::RenderVelocities(
 void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
 {
 	checkSlow(RHICmdList.IsInsideRenderPass());
+	checkf(!View.Family->EngineShowFlags.StereoMotionVectors,
+		TEXT("Normal velocity rendering is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
 
 	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity])
 	{
@@ -772,9 +823,8 @@ bool FVelocityMeshProcessor::PrimitiveHasVelocityForView(const FViewInfo& View, 
 		return false;
 	}
 
-	// Only enabled when TAA is enabled on mobile
-	bool bUsesTAA = (View.AntiAliasingMethod == AAM_TemporalAA);
-	if (IsMobilePlatform(View.GetShaderPlatform()) && !bUsesTAA)
+	// Only enabled on mobile when TAA is enabled or we're rendering OpenXR motion vectors
+	if (!PlatformSupportsVelocityRendering(View.GetShaderPlatform()))
 	{
 		return false;
 	}
@@ -797,7 +847,8 @@ bool FVelocityMeshProcessor::PrimitiveHasVelocityForView(const FViewInfo& View, 
 
 bool FOpaqueVelocityMeshProcessor::PrimitiveCanHaveVelocity(EShaderPlatform ShaderPlatform, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
 {
-	return PrimitiveCanHaveVelocity(ShaderPlatform, PrimitiveSceneProxy->DrawsVelocity(), PrimitiveSceneProxy->HasStaticLighting());
+	const bool bDrawsVelocity = PrimitiveSceneProxy->DrawsVelocity() || VelocityIncludeStationaryPrimitives(ShaderPlatform);
+	return PrimitiveCanHaveVelocity(ShaderPlatform, bDrawsVelocity, PrimitiveSceneProxy->HasStaticLighting());
 }
 
 bool FOpaqueVelocityMeshProcessor::PrimitiveCanHaveVelocity(EShaderPlatform ShaderPlatform, bool bDrawVelocity, bool bHasStaticLighting)
@@ -815,9 +866,9 @@ bool FOpaqueVelocityMeshProcessor::PrimitiveCanHaveVelocity(EShaderPlatform Shad
 	return true;
 }
 
-bool FOpaqueVelocityMeshProcessor::PrimitiveHasVelocityForFrame(const FPrimitiveSceneProxy* PrimitiveSceneProxy)
+bool FOpaqueVelocityMeshProcessor::PrimitiveHasVelocityForFrame(EShaderPlatform ShaderPlatform, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
 {
-	if (!PrimitiveSceneProxy->AlwaysHasVelocity())
+	if (!PrimitiveSceneProxy->AlwaysHasVelocity() && !VelocityIncludeStationaryPrimitives(ShaderPlatform))
 	{
 		// Check if the primitive has moved.
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
@@ -892,7 +943,7 @@ void FOpaqueVelocityMeshProcessor::AddMeshBatch(
 
 	if (ViewIfDynamicMeshCommand)
 	{
-		if (!PrimitiveHasVelocityForFrame(PrimitiveSceneProxy))
+		if (!PrimitiveHasVelocityForFrame(ShaderPlatform, PrimitiveSceneProxy))
 		{
 			return;
 		}
@@ -927,6 +978,8 @@ void FOpaqueVelocityMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	bool bDrawsVelocity = (PreCacheParams.Mobility == EComponentMobility::Movable || PreCacheParams.Mobility == EComponentMobility::Stationary);
 	bDrawsVelocity = bDrawsVelocity || (/*VertexDeformationOutputsVelocity() &&*/ (PreCacheParams.bAnyMaterialHasWorldPositionOffset || Material.MaterialUsesWorldPositionOffset_GameThread()));
+	bDrawsVelocity = bDrawsVelocity || VelocityIncludeStationaryPrimitives(ShaderPlatform);
+
 	if (!PrimitiveCanHaveVelocity(ShaderPlatform, bDrawsVelocity, PreCacheParams.bStaticLighting))
 	{
 		return;
@@ -1089,23 +1142,35 @@ bool GetVelocityPassShaders(
 	const FMaterial& Material,
 	const FVertexFactoryType* VertexFactoryType,
 	ERHIFeatureLevel::Type FeatureLevel,
-	bool bIsTranslucentClippedDepthPass,
+	EVelocityPassMode PassMode,
 	TShaderRef<FVelocityVS>& VertexShader,
 	TShaderRef<FVelocityPS>& PixelShader)
 {
 	FMaterialShaderTypes ShaderTypes;
-	
-	ShaderTypes.AddShaderType<FVelocityVS>();
 
-	if (bIsTranslucentClippedDepthPass)
+	switch (PassMode)
 	{
-		ShaderTypes.PipelineType = &VelocityClippedDepthPipeline;
-		ShaderTypes.AddShaderType<TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>>();
-	}
-	else
-	{
-		ShaderTypes.PipelineType = &StandardVelocityPipeline;
-		ShaderTypes.AddShaderType<TVelocityPS<EVelocityPassMode::Velocity_Standard>>();
+		case EVelocityPassMode::Velocity_Standard:
+			ShaderTypes.PipelineType = &StandardVelocityPipeline;
+			ShaderTypes.AddShaderType<TVelocityVS<EVelocityPassMode::Velocity_Standard>>();
+			ShaderTypes.AddShaderType<TVelocityPS<EVelocityPassMode::Velocity_Standard>>();
+			break;
+
+		case EVelocityPassMode::Velocity_ClippedDepth:
+			ShaderTypes.PipelineType = &VelocityClippedDepthPipeline;
+			ShaderTypes.AddShaderType<TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>>();
+			ShaderTypes.AddShaderType<TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>>();
+			break;
+
+		case EVelocityPassMode::Velocity_StereoMotionVectors:
+			ShaderTypes.PipelineType = &VelocityMotionVectorsPipeline;
+			ShaderTypes.AddShaderType<TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>>();
+			ShaderTypes.AddShaderType<TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>>();
+			break;
+
+		default:
+			checkNoEntry();
+			break;
 	}
 
 	FMaterialShaders Shaders;
@@ -1135,12 +1200,24 @@ bool FVelocityMeshProcessor::Process(
 		FVelocityVS,
 		FVelocityPS> VelocityPassShaders;
 
-	bool bIsTranslucentClippedDepthPass = (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth);
+	const bool bIsTranslucentClippedDepthPass = (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth);
+
+	EVelocityPassMode PassMode = EVelocityPassMode::Velocity_Standard;
+	if (PlatformSupportsOpenXRMotionVectors(GetFeatureLevelShaderPlatform(FeatureLevel)))
+	{
+		checkf(!bIsTranslucentClippedDepthPass, TEXT("Translucent velocity clipped depth is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
+		PassMode = EVelocityPassMode::Velocity_StereoMotionVectors;
+	}
+	else if (bIsTranslucentClippedDepthPass)
+	{
+		PassMode = EVelocityPassMode::Velocity_ClippedDepth;
+	}
+
 	if (!GetVelocityPassShaders(
 		MaterialResource,
 		VertexFactory->GetType(),
 		FeatureLevel,
-		bIsTranslucentClippedDepthPass,
+		PassMode,
 		VelocityPassShaders.VertexShader,
 		VelocityPassShaders.PixelShader))
 	{
@@ -1209,13 +1286,24 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 		FVelocityVS,
 		FVelocityPS> VelocityPassShaders;
 
-	bool bIsTranslucentClippedDepthPass = (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth);
+	const bool bIsTranslucentClippedDepthPass = (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth);
+
+	EVelocityPassMode PassMode = EVelocityPassMode::Velocity_Standard;
+	if (PlatformSupportsOpenXRMotionVectors(GetFeatureLevelShaderPlatform(FeatureLevel)))
+	{
+		checkf(!bIsTranslucentClippedDepthPass, TEXT("Translucent velocity clipped depth is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
+		PassMode = EVelocityPassMode::Velocity_StereoMotionVectors;
+	}
+	else if (bIsTranslucentClippedDepthPass)
+	{
+		PassMode = EVelocityPassMode::Velocity_ClippedDepth;
+	}
 
 	if (!GetVelocityPassShaders(
 		MaterialResource,
 		VertexFactoryData.VertexFactoryType,
 		FeatureLevel,
-		bIsTranslucentClippedDepthPass,
+		PassMode,
 		VelocityPassShaders.VertexShader,
 		VelocityPassShaders.PixelShader))
 	{
@@ -1270,7 +1358,9 @@ FMeshPassProcessor* CreateVelocityPassProcessor(ERHIFeatureLevel::Type FeatureLe
 	
 	FMeshPassProcessorRenderState VelocityPassState;
 	VelocityPassState.SetBlendState(TStaticBlendState<CW_RGBA>::GetRHI());
-	VelocityPassState.SetDepthStencilState((EarlyZPassMode == DDM_AllOpaqueNoVelocity) // if the depth mode is all opaque except velocity, it relies on velocity to write the depth of the remaining meshes
+
+	const bool bNeedStationaryPrimitiveDepth = VelocityIncludeStationaryPrimitives(GetFeatureLevelShaderPlatform(FeatureLevel));
+	VelocityPassState.SetDepthStencilState(bNeedStationaryPrimitiveDepth || (EarlyZPassMode == DDM_AllOpaqueNoVelocity) // if the depth mode is all opaque except velocity, it relies on velocity to write the depth of the remaining meshes
 										    ? TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI()
 											: TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
 

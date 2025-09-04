@@ -482,6 +482,7 @@ private:
 		SetHighResScreenshotMask(false);
 		SetHMDDistortion(false); // only effective if a HMD is in use
 		SetAlphaInvert(false);
+		SetStereoMotionVectors(false);
 		SetStereoRendering(false);
 		SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
 		SetVisualizeLightCulling(false);
