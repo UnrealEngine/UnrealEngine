@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
@@ -57,7 +57,7 @@ namespace UE::GeometryCollection::Facades
 	{
 		return PointRestOrientations.IsValid() && PointRestPositions.IsValid() && 
 			CurvePointOffsets.IsValid() && GeometryCurveOffsets.IsValid() && PointCurveIndices.IsValid() &&
-					CurveGeometryIndices.IsValid() && PointRestOrientations.IsValid() && GeometryGroupNames.IsValid() &&
+					CurveGeometryIndices.IsValid() && GeometryGroupNames.IsValid() &&
 						GeometryCurveThickness.IsValid() && CurveSourceIndices.IsValid();
 	}
 	
