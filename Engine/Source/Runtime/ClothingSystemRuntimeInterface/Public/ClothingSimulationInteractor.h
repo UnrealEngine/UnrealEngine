@@ -51,8 +51,8 @@ class UClothingSimulationInteractor : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Create a cloth specific interactor. Override either this method or the simpler CreateClothingInteractor method. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void CreateClothingInteractor(const UClothingAssetBase* ClothingAsset, int32 ClothingId);
+	/** Create a cloth specific interactor. */
+	CLOTHINGSYSTEMRUNTIMEINTERFACE_API void CreateClothingInteractor(const UClothingAssetBase* ClothingAsset, int32 ClothingId);
 
 	/** Destroy all interactors. */
 	CLOTHINGSYSTEMRUNTIMEINTERFACE_API void DestroyClothingInteractors();
@@ -142,24 +142,15 @@ public:
 
 	/**Return a cloth interactor for this simulation. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API UClothingInteractor* GetClothingInteractor(const FName ClothingAssetName) const;
-
-	UE_DEPRECATED(5.7, "Use FName version instead.")
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API UClothingInteractor* GetClothingInteractor(const FString& ClothingAssetName) const
-	{
-		return GetClothingInteractor(FName(ClothingAssetName));
-	}
+	CLOTHINGSYSTEMRUNTIMEINTERFACE_API UClothingInteractor* GetClothingInteractor(const FString& ClothingAssetName) const;
 
 	/** Cloth interactors currently created. */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UClothingInteractor>> ClothingInteractors;
 
 protected:
-	/** Create a clothing interactor. This method is called by the public CreateClothingInteractor() default implementation. */
 	virtual UClothingInteractor* CreateClothingInteractor()
-	{
-		return nullptr;
-	}
+	PURE_VIRTUAL(UClothingSimulationInteractor::CreateClothingInteractor, return nullptr;);
 
 private:
 	// Simulation infos updated during the sync
