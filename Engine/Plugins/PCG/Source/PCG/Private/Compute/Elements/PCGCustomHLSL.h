@@ -58,7 +58,6 @@ public:
 	//~Begin UPCGSettings interface
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return InputPins; }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
-	virtual bool HasOverridableParams() const override { return false; }
 	virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override { return true; }
 	virtual bool UseSeed() const override { return true; }
 #if WITH_EDITOR
@@ -95,9 +94,6 @@ public:
 	bool IsShaderTextReadOnly() const override;
 	//~End IPCGNodeSourceTextProvider interface
 #endif
-
-	/** Get user multiplier value applied to the dispatch thread count. */
-	uint32 GetThreadCountMultiplier() const { return IsThreadCountMultiplierInUse() ? static_cast<uint32>(ThreadCountMultiplier) : 1u; }
 
 #if WITH_EDITOR
 	UFUNCTION()
@@ -141,12 +137,12 @@ protected:
 	bool IsTextureKernel() const { return KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureGenerator; }
 	bool IsPointKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator; }
 
-protected:
+public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	EPCGKernelType KernelType = EPCGKernelType::PointProcessor;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Num Elements", Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::PointGenerator", EditConditionHides))
-	int PointCount = 256;
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::PointGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElements = 256;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Num Elements", Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides))
 	FIntPoint NumElements2D = FIntPoint(64, 64);
@@ -154,16 +150,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom", EditConditionHides))
 	EPCGDispatchThreadCount DispatchThreadCount = EPCGDispatchThreadCount::FromFirstOutputPin;
 
-	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int ThreadCountMultiplier = 1;
 
-	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom && DispatchThreadCount == EPCGDispatchThreadCount::Fixed", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom && DispatchThreadCount == EPCGDispatchThreadCount::Fixed", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int FixedThreadCount = 1;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Input Pins", Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom && DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins", EditConditionHides, GetOptions = "GetInputPinNames"))
 	TArray<FName> ThreadCountInputPinLabels;
 
-public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FPCGPinProperties> InputPins = Super::DefaultPointInputPinProperties();
 
@@ -212,6 +207,9 @@ protected:
 	/** Helper data and functions that can be used from the shader code. Intended to be viewed using the HLSL Source Editor window. */
 	UPROPERTY(Transient)
 	FString HelperDeclarations;
+
+	UPROPERTY()
+	int PointCount_DEPRECATED = 0;
 #endif
 
 	friend class UPCGCustomHLSLKernel;

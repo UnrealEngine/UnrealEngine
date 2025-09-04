@@ -145,6 +145,25 @@ bool FPCGKernelParams::GetValueBool(FName InParamName) const
 	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : false;
 }
 
+int FPCGKernelParams::GetValueInt(FName InParamName) const
+{
+	const FIntProperty* Property = nullptr;
+	const void* ValuePtr = nullptr;
+
+	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+	{
+		Property = CastField<FIntProperty>(PropertyAndAddress->Key);
+		ValuePtr = PropertyAndAddress->Value;
+	}
+	else if (const UPCGSettings* Settings = WeakSettings.Get())
+	{
+		Property = CastField<FIntProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+	}
+
+	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0;
+}
+
 FName FPCGKernelParams::GetValueName(FName InParamName) const
 {
 	const FNameProperty* Property = nullptr;

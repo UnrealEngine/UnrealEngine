@@ -15,6 +15,7 @@ struct FPCGKernelParams
 {
 public:
 	bool GetValueBool(FName InParamName) const;
+	int GetValueInt(FName InParamName) const;
 	FName GetValueName(FName InParamName) const;
 
 	template<typename EnumValueType>
