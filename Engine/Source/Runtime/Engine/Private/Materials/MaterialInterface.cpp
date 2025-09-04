@@ -212,7 +212,7 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 	{
 		// Mark whether this material is part of the base game or of a DLC shipped with the base game.
 		// This provides information on whether it is safe to be used as a parent safely in child modules.
-		bIncludedInBaseGame = Ar.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No || CookContext->GetCookInfo()->ExperimentalDoNotUse_IsCookingDLCBaseGamePlugin();
+		bIncludedInBaseGame = Ar.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No;
 	}
 #endif
 

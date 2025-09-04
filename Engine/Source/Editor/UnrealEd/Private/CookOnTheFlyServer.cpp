@@ -6809,12 +6809,19 @@ UE::Cook::ECookType UCookOnTheFlyServer::GetCookType()
 UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC()
 {
 	using namespace UE::Cook;
-	return IsCookingDLC() ? ECookingDLC::Yes : ECookingDLC::No;
-}
-
-bool UCookOnTheFlyServer::ExperimentalDoNotUse_IsCookingDLCBaseGamePlugin()
-{
-	return IsCookingDLC() && bCookingDLCBaseGamePlugin;
+	if (!IsCookingDLC())
+	{
+		return ECookingDLC::No;
+	}
+	if (bCookingDLCBaseGamePlugin)
+	{
+		// Temporary solution to support MultiProductBuild: separate cooks that will be welded together into the
+		// basegame BuildLayer should not be treated as the legacy idea of DLC. We plan to change this later into a
+		// new concept - BuildLayers - and replace the ECookingDLC API with functions that read properties about
+		// the BuildLayer being cooked from project-specific code in AssetManager.
+		return ECookingDLC::No;
+	}
+	return ECookingDLC::Yes;
 }
 
 FString UCookOnTheFlyServer::GetDLCName()

@@ -213,7 +213,6 @@ public:
 	virtual UE::Cook::ECookType GetCookType() = 0;
 	/** Whether DLC is being cooked (e.g. via "-dlcname=<PluginName>"). This function will not return ECookingDLC::Unknown. */
 	virtual UE::Cook::ECookingDLC GetCookingDLC() = 0;
-	virtual bool ExperimentalDoNotUse_IsCookingDLCBaseGamePlugin() = 0;
 	/** When DLC is being cooked (@see GetCookingDLC), this will return the name of the DLC plugin. */
 	virtual FString GetDLCName() = 0;
 	/** The role the current process plays in its MPCook session, or EProcessType::SingleProcess if it is running standalone. */
