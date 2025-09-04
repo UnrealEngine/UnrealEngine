@@ -5,6 +5,12 @@
 
 #define LOCTEXT_NAMESPACE "InterchangeGenericAudioTranslator"
 
+// TODO: This should be revisited when the code will 
+// rely on the common Audio File Import Utils used by both the Sound Factory and Interchange.
+#ifndef WITH_SNDFILE_IO
+	#define WITH_SNDFILE_IO 0
+#endif
+
 static bool GInterchangeEnableAudio = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableAudioSupport(
 	TEXT("Interchange.FeatureFlags.Import.Audio"),
@@ -16,8 +22,7 @@ TArray<FString> UInterchangeGenericAudioTranslator::GetSupportedFormats() const
 {
 	TArray<FString> Formats;
 
-#if WITH_EDITOR
-	if (GInterchangeEnableAudio || GIsAutomationTesting)
+	if (GInterchangeEnableAudio)
 	{
 #if WITH_SNDFILE_IO
 		Formats.Add(TEXT("aif;Audio Interchange File"));
@@ -27,10 +32,8 @@ TArray<FString> UInterchangeGenericAudioTranslator::GetSupportedFormats() const
 		Formats.Add(TEXT("opus;OGG OPUS bitstream format"));
 		Formats.Add(TEXT("mp3;MPEG Layer 3 Audio"));
 #endif // WITH_SNDFILE_IO
-
 		Formats.Add(TEXT("wav;Wave Audio File"));
 	}
-#endif
 	return Formats;
 }
 
