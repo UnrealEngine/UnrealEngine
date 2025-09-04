@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AbstractSkeleton/Sets/SetBindingFactory.h"
+#include "UAF/AbstractSkeleton/SetBindingFactory.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UObject/Package.h"
 
