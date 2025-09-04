@@ -155,6 +155,8 @@ namespace UE::MediaCapture::Private
 		virtual bool PostInitialize() = 0;
 		virtual EMediaCaptureSourceType GetSourceType() = 0;
 		virtual FIntPoint GetSize() = 0;
+		/** Returns whether the underlying captured resource is still valid. */
+		virtual bool IsValid() const = 0;
 		
 		virtual ECaptureType GetCaptureType() const
 		{
@@ -309,6 +311,11 @@ namespace UE::MediaCapture::Private
 		{
 			return WeakViewport.Pin();
 		}
+
+		virtual bool IsValid() const override
+		{
+			return WeakViewport.IsValid();
+		}
 		
 		TWeakPtr<FSceneViewport> WeakViewport;
 	};
@@ -344,6 +351,12 @@ namespace UE::MediaCapture::Private
 
 		virtual bool ValidateSource(const FIntPoint& DesiredSize, const EPixelFormat DesiredPixelFormat, const bool bCurrentlyCapturing) override
 		{
+			return true;
+		}
+
+		virtual bool IsValid() const override
+		{
+			// We don't keep a handle to the resource, and it may change on every frame so we always return true to prevent stopping the capture.
 			return true;
 		}
 
@@ -416,6 +429,11 @@ namespace UE::MediaCapture::Private
 		virtual UTextureRenderTarget2D* GetRenderTarget() const override
 		{
 			return RenderTarget.Get();
+		}
+
+		virtual bool IsValid() const override
+		{
+			return RenderTarget.IsValid();
 		}
 
 		TWeakObjectPtr<UTextureRenderTarget2D> RenderTarget;
