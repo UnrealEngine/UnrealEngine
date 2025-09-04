@@ -21,6 +21,8 @@ class UStreamableRenderAsset;
 
 ENGINE_API bool IsAssetStreamingSuspended();
 
+extern ENGINE_API bool GEnableAssetUpdateFastCancels;
+
 /**
 * This class provides a framework for loading and unloading the texture/mesh LODs.
 * Each thread essentially calls Tick() until the job is done.
@@ -73,6 +75,14 @@ public:
 	virtual void Abort()
 	{
 		MarkAsCancelled();
+	}
+
+	/**
+	* Allows the update to decouple any internal tasks it is awaiting on in preparation to be garbage collected.
+	* This is called when we query IsReadyForFinishDestroy on the UStreamableRenderAsset.
+	*/
+	virtual void FastCancel()
+	{	
 	}
 
 	/** Returns whether the task was aborted through Abort() or cancelled.  */

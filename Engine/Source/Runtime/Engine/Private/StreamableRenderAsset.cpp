@@ -475,6 +475,11 @@ bool UStreamableRenderAsset::IsReadyForFinishDestroy()
 
 	if (PendingUpdate)
 	{
+		if (GEnableAssetUpdateFastCancels)
+		{
+			PendingUpdate->FastCancel();
+		}
+		
 		// To avoid async tasks from timing-out the GC, we tick as Async to force completion if this is relevant.
 		// This could lead the asset from releasing the PendingUpdate, which will be deleted once the async task completes.
 		if (PendingUpdate->GetRelevantThread() == FRenderAssetUpdate::TT_Async)
