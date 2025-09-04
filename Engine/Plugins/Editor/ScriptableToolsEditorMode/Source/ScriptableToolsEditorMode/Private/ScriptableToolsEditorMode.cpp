@@ -445,18 +445,29 @@ void UScriptableToolsEditorMode::SetFocusInViewport()
 		return;
 	}
 
-	const TWeakPtr<SViewport> ViewportWidget = ViewportClient->GetEditorViewportWidget()->GetSceneViewport()->GetViewportWidget();
-	if (!ViewportWidget.IsValid())
+	TSharedPtr<SEditorViewport> EditorViewport = ViewportClient->GetEditorViewportWidget();
+	if (!EditorViewport)
+	{
+		return;
+	}
+
+	TSharedPtr<FSceneViewport> SceneViewport = EditorViewport->GetSceneViewport();
+	if (!SceneViewport)
 	{
 		return;
 	}
 
 	// set focus to viewport so that hotkeys are immediately detected
-	TSharedPtr<SWidget> ViewportContents = ViewportWidget.Pin()->GetContent();
-	FSlateApplication::Get().ForEachUser([&ViewportContents](FSlateUser& User)
+	if(const TSharedPtr<SViewport> ViewportWidget = SceneViewport->GetViewportWidget().Pin())
 	{
-		User.SetFocus(ViewportContents.ToSharedRef());
-	});
+		if (TSharedPtr<SWidget> ViewportContents = ViewportWidget->GetContent())
+		{
+			FSlateApplication::Get().ForEachUser([&ViewportContents](FSlateUser& User)
+			{
+				User.SetFocus(ViewportContents.ToSharedRef());
+			});
+		}
+	}
 }
 
 void UScriptableToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
