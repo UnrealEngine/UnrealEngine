@@ -22,7 +22,6 @@
 #include "AnimViewportLODCommands.h"
 #include "AnimViewportPlaybackCommands.h"
 #include "AnimPreviewInstance.h"
-#include "AssetViewerSettings.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "IEditableSkeleton.h"
 #include "EditorAxisDisplayInfo.h"
@@ -249,7 +248,8 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 			RightSection.AddEntry(UE::AnimationEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::AnimationEditor::CreateLODSubmenu());
-
+			RightSection.AddEntry(UE::AnimationEditor::CreateSkinWeightProfileMenu());
+			
 			// Add Preview Scene Submenu
 			{
 				const FName AssetViewerProfileMenuName = "AnimationEditor.ViewportToolbar.AssetViewerProfile";
@@ -749,41 +749,6 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 		.Font(SmallLayoutFont)
 		.OnSelectionChanged(this, &SAnimationEditorViewportTabBody::ComboBoxSelectionChanged);
 
-	PopulateSkinWeightProfileNames();
-	
-	SkinWeightCombo = SNew(SNameComboBox)
-		.OptionsSource(&SkinWeightProfileNames)
-		.InitiallySelectedItem(SkinWeightProfileNames.Num() > 0 ? SkinWeightProfileNames[0] : nullptr)
-		.OnComboBoxOpening(FOnComboBoxOpening::CreateLambda([this]() 
-		{ 
-			// Retrieve currently selected value, and check whether or not it is still valid, it could be that a profile has been renamed or removed without updating the entries
-			FName Name = SkinWeightCombo->GetSelectedItem().IsValid() ? *SkinWeightCombo->GetSelectedItem().Get() : NAME_None;
-			PopulateSkinWeightProfileNames();
-			const int32 Index = SkinWeightProfileNames.IndexOfByPredicate([Name](TSharedPtr<FName> SearchName) { return Name == *SearchName; });
-			if (Index != INDEX_NONE)
-			{
-				SkinWeightCombo->SetSelectedItem(SkinWeightProfileNames[Index]);
-			}
-
-		}))
-		.OnSelectionChanged(SNameComboBox::FOnNameSelectionChanged::CreateLambda([WeakScenePtr = PreviewScenePtr](TSharedPtr<FName> SelectedProfile, ESelectInfo::Type SelectInfo)
-		{
-			// Apply the skin weight profile to the component, according to the selected the name, 
-			if (WeakScenePtr.IsValid() && SelectedProfile.IsValid())
-			{
-				UDebugSkelMeshComponent* MeshComponent = WeakScenePtr.Pin()->GetPreviewMeshComponent();
-				if (MeshComponent)
-				{
-					MeshComponent->ClearSkinWeightProfile();
-
-					if (*SelectedProfile != NAME_None)
-					{
-						MeshComponent->SetSkinWeightProfile(*SelectedProfile);
-					}					
-				}
-			}
-		}));	
-
 	FAnimationEditorViewportRequiredArgs ViewportArgs(InPreviewScene, SharedThis(this), InAssetEditorToolkit, InViewportIndex);
 
 	ViewportWidget = SNew(SAnimationEditorViewport, ViewportArgs)
@@ -878,8 +843,6 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 
 	AddMinLODNotification();
 
-	AddSkinWeightProfileNotification();
-	
 	if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScene = PreviewScenePtr.Pin())
 	{
 		UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, LevelViewportClient);
@@ -2111,42 +2074,6 @@ void SAnimationEditorViewportTabBody::PopulateUVChoices()
 	}
 }
 
-void SAnimationEditorViewportTabBody::PopulateSkinWeightProfileNames()
-{
-	SkinWeightProfileNames.Empty();
-
-	// Always make sure we have a default 'none' option
-	const FName DefaultProfileName = NAME_None;
-	SkinWeightProfileNames.Add(MakeShared<FName>(DefaultProfileName));
-
-	// Retrieve all possible skin weight profiles from the component
-	if (UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent())
-	{
-		if (USkeletalMesh* Mesh = PreviewComponent->GetSkeletalMeshAsset())
-		{
-			for (const FSkinWeightProfileInfo& Profile : Mesh->GetSkinWeightProfiles())
-			{
-				SkinWeightProfileNames.AddUnique(MakeShared<FName>(Profile.Name));
-			}
-		}
-	}
-}
-
-void SAnimationEditorViewportTabBody::UpdateSkinWeightSelection(USkeletalMesh* InSkeletalMesh)
-{
-	 // Check (post a mesh build) whether or not our currently selected profile name is still valid, and if not reset to 'none'
-	if (SkinWeightCombo->GetSelectedItem().IsValid())
-	{
-		const FName OldSelection = *SkinWeightCombo->GetSelectedItem();
-		PopulateSkinWeightProfileNames();
-		
-		const int32 SelectionIndex = SkinWeightProfileNames.IndexOfByPredicate([OldSelection](TSharedPtr<FName> InName) { return *InName == OldSelection; });		
-		
-		// Select new entry or otherwise select none
-		SkinWeightCombo->SetSelectedItem(SelectionIndex != INDEX_NONE ? SkinWeightProfileNames[SelectionIndex] : SkinWeightProfileNames[0]);
-	}
-}
-
 void SAnimationEditorViewportTabBody::UpdateScrubPanel(UAnimationAsset* AnimAsset)
 {
 	// We might not have a scrub panel if we're in animation mode.
@@ -2338,6 +2265,49 @@ void SAnimationEditorViewportTabBody::OnDebugForcedLODChanged()
 		PopulateUVChoices();
 		GetPreviewScene()->BroadcastOnSelectedLODChanged();
 	}
+}
+
+void SAnimationEditorViewportTabBody::OnSetSkinWeightProfile(FName InProfileName, ESkinWeightProfileLayer InLayer)
+{
+	// Apply the skin weight profile to the component, according to the selected the name, 
+	if (PreviewScenePtr.IsValid())
+	{
+		if (UDebugSkelMeshComponent* MeshComponent = PreviewScenePtr.Pin()->GetPreviewMeshComponent())
+		{
+			MeshComponent->SetSkinWeightProfile(InProfileName, InLayer);
+		}
+	}
+}
+
+bool SAnimationEditorViewportTabBody::IsSkinWeightProfileSelected(FName InProfileName, ESkinWeightProfileLayer InLayer) const
+{
+	// Returns true if the given profile on that layer is enabeld. 
+	if (PreviewScenePtr.IsValid())
+	{
+		if (UDebugSkelMeshComponent* MeshComponent = PreviewScenePtr.Pin()->GetPreviewMeshComponent())
+		{
+			return MeshComponent->GetCurrentSkinWeightProfileName(InLayer) == InProfileName;
+		}
+	}
+	return InProfileName.IsNone();
+}
+
+TArray<FName> SAnimationEditorViewportTabBody::GetSelectedProfileNames() const
+{
+	// Get a list of the selected profile names. If only a single profile is selected, whether on primary or secondary,
+	// only one entry is returned. If no profile is selected, a single entry with NAME_None is returned. 
+	if (PreviewScenePtr.IsValid())
+	{
+		if (UDebugSkelMeshComponent* MeshComponent = PreviewScenePtr.Pin()->GetPreviewMeshComponent())
+		{
+			return MeshComponent->GetCurrentSkinWeightProfileLayerNames();
+		}
+	}
+
+	TArray<FName> ProfileNames;
+	ProfileNames.SetNum(FSkinWeightProfileStack::MaxLayerCount);
+	
+	return ProfileNames;
 }
 
 void SAnimationEditorViewportTabBody::OnBeginSliderMovementFloorOffset()
@@ -3132,66 +3102,6 @@ void SAnimationEditorViewportTabBody::AddMinLODNotification()
 	);
 }
 
-void SAnimationEditorViewportTabBody::AddSkinWeightProfileNotification()
-{
-	if(WeakSkinWeightPreviewNotification.IsValid())
-	{
-		return;
-	}
-
-	auto GetSkinWeightProfileNotificationVisibility = [this]()
-	{
-		if (GetPreviewScene()->GetPreviewMeshComponent() && GetPreviewScene()->GetPreviewMeshComponent()->IsUsingSkinWeightProfile())
-		{
-			return EVisibility::Visible;
-		}
-
-		return EVisibility::Collapsed;
-	};
-
-	auto GetSkinWeightProfileNotificationText = [this]() -> FText
-	{
-		FName ProfileName = NAME_None;
-		if (GetPreviewScene()->GetPreviewMeshComponent())
-		{
-			ProfileName = GetPreviewScene()->GetPreviewMeshComponent()->GetCurrentSkinWeightProfileName();
-		}
-
-		return FText::FormatOrdered(LOCTEXT("ProfileSkinWeightPreviewNotification", "Previewing Skin Weight Profile: {0}"), FText::FromName(ProfileName));
-	};
-
-	WeakSkinWeightPreviewNotification = AddNotification(EMessageSeverity::Info,
-		false,
-		SNew(SHorizontalBox)
-		.Visibility_Lambda(GetSkinWeightProfileNotificationVisibility)
-		.ToolTipText(LOCTEXT("ProfileSkinWeightPreviewTooltip", "Previewing a Skin Weight Profile."))
-		+SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		.Padding(2.0f, 4.0f)
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), "AnimViewport.MessageText")
-				.Font(FAppStyle::Get().GetFontStyle("FontAwesome.9"))
-				.Text(FEditorFontGlyphs::Eye)
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.FillWidth(1.0f)
-			[
-				SNew(STextBlock)
-				.Text_Lambda(GetSkinWeightProfileNotificationText)
-				.TextStyle(FAppStyle::Get(), "AnimViewport.MessageText")
-			]
-		],
-		FPersonaViewportNotificationOptions(TAttribute<EVisibility>::Create(GetSkinWeightProfileNotificationVisibility))
-	);
-}
 
 void SAnimationEditorViewportTabBody::HandleFocusCamera()
 {

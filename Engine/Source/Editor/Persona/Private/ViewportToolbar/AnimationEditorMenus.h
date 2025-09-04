@@ -42,6 +42,10 @@ FToolMenuEntry CreateLODSubmenu();
 FText GetLODMenuLabel(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab);
 TSharedRef<SWidget> GenerateLODMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab);
 
+
+FToolMenuEntry CreateSkinWeightProfileMenu();
+FText GetSkinWeightProfileMenuLabel(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab);
+
 TSharedRef<SWidget> MakeFloorOffsetWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTabWeak);
 
 void ExtendViewModesSubmenu(FName InViewModesSubmenuName);
