@@ -10,6 +10,9 @@
 
 AWorldPartitionCustomHLODPlaceholder::AWorldPartitionCustomHLODPlaceholder(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+#if WITH_EDITOR
+	, CustomHLODActorDescInstance(nullptr)
+#endif
 {
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
