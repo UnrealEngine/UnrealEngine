@@ -119,10 +119,10 @@ public:
 	// To be used by ApplePlatformBackgroundHttpManager
 	static void SaveBackgroundHttpFileHashHelperState();
 
-	// Returns an ordered list of CDNs used to issue actual downloads.
+	// Returns an ordered list of CDNs used to issue actual downloads, including AbosluteURL, ResponseTime (in ms) and Status
 	// A list of URLS provided to CreateOrFindDownload might change order if CDNReorderingTimeout > 0 to ensure better success rate.
 	// List is empty before first CreateOrFindDownload call.
-	static TArray<FString> GetCDNOrderArray();
+	static TArray<TTuple<FString, uint32, FString>> GetCDNAnalyticsData();
 
 #if !UE_BUILD_SHIPPING
 	static void GetDownloadDebugText(const uint64 DownloadId, TArray<FString>& Output);
