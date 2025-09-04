@@ -131,7 +131,6 @@ void UChaosClothComponent::ResetConfigProperties()
 	}
 }
 
-#if WITH_EDITOR
 void UChaosClothComponent::UpdateConfigProperties()
 {
 	using namespace ::Chaos::Softs;
@@ -156,7 +155,6 @@ void UChaosClothComponent::UpdateConfigProperties()
 		}
 	}
 }
-#endif
 
 void UChaosClothComponent::WaitForExistingParallelClothSimulation_GameThread()
 {
@@ -626,6 +624,20 @@ FDelegateHandle UChaosClothComponent::RegisterOnBoneTransformsFinalizedDelegate(
 void UChaosClothComponent::UnregisterOnBoneTransformsFinalizedDelegate(const FDelegateHandle& DelegateHandle)
 {
 	OnBoneTransformsFinalizedMC.Remove(DelegateHandle);
+}
+
+bool UChaosClothComponent::HasAnyRenderClothMappingData(int32 LODIndex) const
+{
+	if (const UChaosClothAssetBase* const AssetToRender = GetAsset())
+	{
+		if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = AssetToRender->GetResourceForRendering())
+		{
+			return
+				SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex) &&
+				SkeletalMeshRenderData->LODRenderData[LODIndex].HasClothData();
+		}
+	}
+	return false;
 }
 
 TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> UChaosClothComponent::CreateClothSimulationProxy()

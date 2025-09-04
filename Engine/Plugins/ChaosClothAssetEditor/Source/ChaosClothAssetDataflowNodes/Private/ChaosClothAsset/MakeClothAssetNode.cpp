@@ -37,8 +37,7 @@ void FChaosClothAssetMakeClothAssetNode::Evaluate(UE::Dataflow::FContext& Contex
 	{
 		TObjectPtr<UChaosClothAsset> OutClothAsset = NewObject<UChaosClothAsset>();
 
-		TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
-		TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = OutClothAsset->GetClothCollections();
+		const TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
 
 		FText ErrorText;
 		FText VerboseText;

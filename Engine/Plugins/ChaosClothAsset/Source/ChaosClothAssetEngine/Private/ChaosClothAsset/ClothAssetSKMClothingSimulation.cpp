@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothAssetSKMClothingSimulation.h"
+#include "ChaosClothAsset/ClothAssetSKMClothingSimulationInteractor.h"
+#include "Chaos/CollectionPropertyFacade.h"
+#include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothComponent.h"  // For FChaosClothSimulationProperties  TODO: Move FChaosClothSimulationProperties to its own header file?
 #include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "ChaosClothAsset/CollisionSources.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "ClothCollisionData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetSKMClothingSimulation)
@@ -16,6 +21,43 @@ namespace UE::Chaos::ClothAsset
 {
 	FSKMClothingSimulation::FSKMClothingSimulation() = default;
 	FSKMClothingSimulation::~FSKMClothingSimulation() = default;
+
+	void FSKMClothingSimulation::ResetConfigProperties()
+	{
+		check(IsInGameThread());
+
+		// Update collection, facade and outfit interactor
+		for (FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		{
+			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			{
+				if (const int32 ClothSimulationModelIndex = ClothAssetSKMClothingAsset->GetClothSimulationModelIndex(); ClothSimulationModelIndex != INDEX_NONE)
+				{
+					if (const UChaosClothAssetBase* const Asset = ClothAssetSKMClothingAsset->GetAsset(); ensure(Asset))  // ClothSimulationModelIndex has already been checked, so the ClothAsset can't be null
+					{
+						Properties.Value.Initialize(Asset->GetCollections(ClothSimulationModelIndex));
+					}
+				}
+			}
+		}
+	}
+
+	void FSKMClothingSimulation::RecreateClothSimulationProxy()
+	{
+		ClothSimulationProxy = MakeShared<FClothSimulationProxy>(*this);
+		if (ClothSimulationProxy.IsValid())
+		{
+			// Re-add all assets to the proxy
+			ClothSimulationProxy->PostConstructor();
+		}
+	}
+
+	UChaosClothAssetInteractor* FSKMClothingSimulation::GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	{
+		const int32 SimulationGroupId = GetSimulationGroupId(Asset, ModelIndex);
+		checkf(SimulationGroupId != INDEX_NONE, TEXT("Invalid arguments"));
+		return AssetClothSimulationProperties[SimulationGroupId].Value.ClothOutfitInteractor;
+	}
 
 	void FSKMClothingSimulation::Initialize()
 	{
@@ -73,7 +115,7 @@ namespace UE::Chaos::ClothAsset
 							Properties.Key->GetClothSimulationModelIndex() == ClothSimulationModelIndex;
 					};
 
-				const int32 FirstSimDataIndex =  AssetClothSimulationProperties.IndexOfByPredicate(ClothAssetPredicate);
+				const int32 FirstSimDataIndex = AssetClothSimulationProperties.IndexOfByPredicate(ClothAssetPredicate);
 				if (FirstSimDataIndex == INDEX_NONE)
 				{
 					FChaosClothSimulationProperties& ClothSimulationProperties = AssetClothSimulationProperties[SimDataIndex].Value;
@@ -179,6 +221,39 @@ namespace UE::Chaos::ClothAsset
 		OutCollisions.Reset();
 	}
 
+	void FSKMClothingSimulation::SetNumIterations(int32 NumIterations)
+	{
+		for (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& SolverPropertyFacade : GetSolverPropertyFacades())
+		{
+			if (SolverPropertyFacade)
+			{
+				SolverPropertyFacade->SetValue(::Chaos::FClothingSimulationSolver::NumIterationsName, NumIterations);
+			}
+		}
+	}
+
+	void FSKMClothingSimulation::SetMaxNumIterations(int32 MaxNumIterations)
+	{
+		for (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& SolverPropertyFacade : GetSolverPropertyFacades())
+		{
+			if (SolverPropertyFacade)
+			{
+				SolverPropertyFacade->SetValue(::Chaos::FClothingSimulationSolver::MaxNumIterationsName, MaxNumIterations);
+			}
+		}
+	}
+
+	void FSKMClothingSimulation::SetNumSubsteps(int32 NumSubsteps)
+	{
+		for (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& SolverPropertyFacade : GetSolverPropertyFacades())
+		{
+			if (SolverPropertyFacade)
+			{
+				SolverPropertyFacade->SetValue(::Chaos::FClothingSimulationSolver::NumSubstepsName, NumSubsteps);
+			}
+		}
+	}
+
 	const USkinnedMeshComponent& FSKMClothingSimulation::GetOwnerComponent() const
 	{
 		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
@@ -209,7 +284,7 @@ namespace UE::Chaos::ClothAsset
 			const FAssetClothSimulationProperties& Properties = AssetClothSimulationProperties[Index];
 			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
 			{
-				if (ClothAssetSKMClothingAsset->GetAsset() == Asset && 
+				if (ClothAssetSKMClothingAsset->GetAsset() == Asset &&
 					ClothAssetSKMClothingAsset->GetClothSimulationModelIndex() == ModelIndex)
 				{
 					return Index;
@@ -255,18 +330,41 @@ namespace UE::Chaos::ClothAsset
 
 	const TArray<TSharedPtr<const FManagedArrayCollection>>& FSKMClothingSimulation::GetSolverPropertyCollections() const
 	{
-		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		if (const FChaosClothSimulationProperties* const SolverProperties = FSKMClothingSimulation::GetSolverProperties())
 		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
-			{
-				if (ClothAssetSKMClothingAsset->GetAsset())
-				{
-					return Properties.Value.PropertyCollections;
-				}
-			}
+			return SolverProperties->PropertyCollections;
 		}
 		static const TArray<TSharedPtr<const FManagedArrayCollection>> EmptyManagedArrayCollectionArray;
 		return EmptyManagedArrayCollectionArray;
+	}
+
+	bool FSKMClothingSimulation::HasAnyRenderClothMappingData(int32 LodIndex) const
+	{
+		if (const USkeletalMesh* const SkeletalMesh = OwnerComponent->GetSkeletalMeshAsset())
+		{
+			if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering())
+			{
+				if (SkeletalMeshRenderData->LODRenderData.IsValidIndex(LodIndex))
+				{
+					for (const FSkelMeshRenderSection& SkelMeshRenderSection : SkeletalMeshRenderData->LODRenderData[LodIndex].RenderSections)
+					{
+						if (SkelMeshRenderSection.HasClothingData() &&
+							AssetClothSimulationProperties.IsValidIndex(SkelMeshRenderSection.CorrespondClothAssetIndex))
+						{
+							if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = AssetClothSimulationProperties[SkelMeshRenderSection.CorrespondClothAssetIndex].Key)
+							{
+								if (SkelMeshRenderSection.ClothingData.AssetGuid == ClothAssetSKMClothingAsset->GetAssetGuid() &&
+									SkelMeshRenderSection.ClothingData.AssetLodIndex == LodIndex)
+								{
+									return true;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	void FSKMClothingSimulation::AddReferencedObjects(FReferenceCollector& Collector)
@@ -284,6 +382,31 @@ namespace UE::Chaos::ClothAsset
 	{
 		return TEXT("UE::Chaos::ClothAsset::FSKMClothingSimulation");
 	}
+
+	const FChaosClothSimulationProperties* FSKMClothingSimulation::GetSolverProperties() const
+	{
+		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		{
+			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			{
+				if (ClothAssetSKMClothingAsset->GetAsset())
+				{
+					return &Properties.Value;  // Return the properties for the first valid asset for now, there might be way to improve this in the future
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& FSKMClothingSimulation::GetSolverPropertyFacades() const
+	{
+		if (const FChaosClothSimulationProperties* const SolverProperties = FSKMClothingSimulation::GetSolverProperties())
+		{
+			return SolverProperties->CollectionPropertyFacades;
+		}
+		static const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> EmptyManagedArrayCollectionArray;
+		return EmptyManagedArrayCollectionArray;
+	}
 }  // namespace UE::Chaos::ClothAsset
 
 UChaosClothAssetSKMClothingSimulationFactory::UChaosClothAssetSKMClothingSimulationFactory() = default;
@@ -292,4 +415,9 @@ UChaosClothAssetSKMClothingSimulationFactory::~UChaosClothAssetSKMClothingSimula
 bool UChaosClothAssetSKMClothingSimulationFactory::SupportsAsset(const UClothingAssetBase* Asset) const
 {
 	return Cast<UChaosClothAssetSKMClothingAsset>(Asset) != nullptr;
+}
+
+UClothingSimulationInteractor* UChaosClothAssetSKMClothingSimulationFactory::CreateInteractor()
+{
+	return NewObject<UChaosClothAssetSKMClothingSimulationInteractor>(GetTransientPackage());
 }

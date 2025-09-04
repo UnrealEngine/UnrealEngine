@@ -367,12 +367,7 @@ void FChaosClothPreviewScene::SetClothAsset(UChaosClothAsset* Asset)
 	check(SceneActor);
 	check(ClothComponent);
 
-	if (Cast<UChaosClothAsset>(ClothComponent->GetAsset()) == Asset)
-	{
-		// Update the config properties on the component from the asset.
-		ClothComponent->UpdateConfigProperties();
-	}
-	else
+	if (Cast<UChaosClothAsset>(ClothComponent->GetAsset()) != Asset)
 	{
 		ClothComponent->SetAsset(Asset);
 	}

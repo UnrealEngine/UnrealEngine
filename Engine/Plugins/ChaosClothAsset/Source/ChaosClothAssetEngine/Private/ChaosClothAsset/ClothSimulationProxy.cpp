@@ -362,26 +362,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		// Check that the render mesh current LOD isn't just fully skinned
-		const TArray<const UChaosClothAssetBase*> Assets = ClothComponentAdapter.GetAssets();
-		const int32 LodIndex = ClothSimulationContext->LodIndex;
-		bool bHasAssetValidClothRenderData = false;
-		for (const UChaosClothAssetBase* const Asset : Assets)
-		{
-			if (Asset &&
-				Asset->GetResourceForRendering() &&
-				Asset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) &&
-				Asset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
-			{
-				bHasAssetValidClothRenderData = true;
-				break;
-			}
-		}
-		if (!bHasAssetValidClothRenderData)
+		if (!ClothComponentAdapter.HasAnyRenderClothMappingData(ClothSimulationContext->LodIndex))
 		{
 			return false;
 		}
 
-		// Check whether there some actual simulation needs to happen
+		// Check whether some actual simulation needs to happen
 		bIsSimulating = (DeltaTime > 0.f && !ClothComponentAdapter.IsSimulationSuspended() && bIsSolverEnabled);
 		if (!bIsSimulating)
 		{
