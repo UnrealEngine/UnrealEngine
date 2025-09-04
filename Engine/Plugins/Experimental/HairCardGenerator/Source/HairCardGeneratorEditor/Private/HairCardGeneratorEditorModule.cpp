@@ -409,9 +409,9 @@ static bool GenerateHairCardGenGroomData(const int PointsPerStrand, const FHairD
 	return true;
 }
 
-void FHairCardGeneratorUtils::BuildCardsGroups(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& GroupNames)
+void FHairCardGeneratorUtils::BuildCardsGroups(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& GroupNames, TArray<int32>& GroupCount)
 {
-	HairCardSettings_Helpers::GetStrandCardGroupInfo(GroomAsset, GroupNames);
+	HairCardSettings_Helpers::GetStrandCardGroupInfo(GroomAsset, GroupNames, GroupCount);
 }
 
 bool FHairCardGeneratorUtils::LoadGroomStrands(const UGroomAsset* GroomAsset, const FBuilderFunction& BuilderFunction)

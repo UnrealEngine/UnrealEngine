@@ -1609,7 +1609,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (TransformToGeometryIndexAttribute.IsValid() && CurveFacade.IsValid())
 		{
 			const TManagedArray<int32>& TransformToGeometryIndices = TransformToGeometryIndexAttribute.Get();
@@ -1641,7 +1641,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const TArray<int32>& CurveOffsets = CurveFacade.GetGeometryCurveOffsets();
@@ -1667,7 +1667,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const int32 NumCurves = CurveFacade.GetNumCurves();
@@ -1713,7 +1713,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const int32 NumCurves = CurveFacade.GetNumCurves();
@@ -1759,7 +1759,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const int32 NumCurves = CurveFacade.GetNumCurves();
@@ -1785,7 +1785,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const int32 NumCurves = CurveFacade.GetNumCurves();
@@ -1811,7 +1811,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const TArray<int32>& CurveOffsets = CurveFacade.GetGeometryCurveOffsets();
@@ -1857,7 +1857,7 @@ namespace GeometryCollection::Facades
 	{
 		TArray<int32> OutSelection;
 
-		UE::GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid() && TransformIndexAttribute.IsValid())
 		{
 			const TManagedArray<int32>& TransformIndices = TransformIndexAttribute.Get();
