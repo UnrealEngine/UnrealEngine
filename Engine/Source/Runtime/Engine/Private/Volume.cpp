@@ -111,7 +111,7 @@ bool AVolume::EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float*
 	}
 	else
 	{
-		UE_LOG(LogVolume, Log, TEXT("AVolume::EncompassesPoint : No BrushComponent"));
+		UE_LOG(LogVolume, Log, TEXT("AVolume::EncompassesPoint : No BrushComponent on %s"), *GetActorNameOrLabel());
 		return false;
 	}
 }
