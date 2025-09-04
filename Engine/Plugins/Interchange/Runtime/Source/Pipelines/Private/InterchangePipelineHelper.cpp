@@ -13,6 +13,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "GeometryCache.h"
 #include "GroomAsset.h"
+#include "GroomCache.h"
 #include "FoliageType_InstancedStaticMesh.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InterchangePipelineBase.h"
@@ -125,7 +126,7 @@ namespace UE::Interchange::PipelineHelper
 			{
 				Suffix = TEXT("GeometryCaches");
 			}
-			else if (Class->IsChildOf(UGroomAsset::StaticClass()))
+			else if (Class->IsChildOf(UGroomAsset::StaticClass()) || Class->IsChildOf(UGroomCache::StaticClass()))
 			{
 				Suffix = TEXT("Grooms");
 			}
