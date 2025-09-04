@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
+import { ChangeSummaryData, GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
-import { StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
+import { StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
 import { decodeStepKey, decodeTemplateKey, encodeStepNameFromStrings } from "../BuildHealthUtilities";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
@@ -90,6 +90,7 @@ export interface StepOutcomeFilters {
  */
 export class StepOutcomeDataHandler extends PollBase {
     private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,batches,preflightCommitId,preflightDescription,cancellationReason";
+    private readonly STREAM_CHANGES_FILTER = "id,dateUtc";
     private readonly MAX_JOB_COUNT_DEFAULT = 150;
 
     // #region -- Private Members -- 
@@ -104,6 +105,7 @@ export class StepOutcomeDataHandler extends PollBase {
 
     private activeFilter: StepOutcomeFilters;
     private jobData: GetJobResponse[] = [];
+    private changeData: Map<number, UpdatedChangeSummaryData> = new Map<number, UpdatedChangeSummaryData>();
     private stepOutcomeTableData: StepOutcomeTable = new StepOutcomeTable();
 
     //#endregion -- Private Members
@@ -176,6 +178,7 @@ export class StepOutcomeDataHandler extends PollBase {
         });
 
         const queries: { streamId: string; query: JobStreamQuery }[] = [];
+        const changeQueries: { streamId: string; query: any }[] = [];
 
         for (const streamId of streamList) {
             const jobsForStream = jobsByStream[streamId] ?? [];
@@ -187,17 +190,49 @@ export class StepOutcomeDataHandler extends PollBase {
                     modifiedAfter: modifiedAfter
                 };
                 queries.push({ streamId, query });
+                changeQueries.push({ streamId: streamId, query: { filter: this.STREAM_CHANGES_FILTER } });
             }
         }
 
-        // Parallelize backend calls
+        // Parallelize backend calls for stream jobs
         const results = await Promise.all(
             queries.map(({ streamId, query }) => backend.getStreamJobs(streamId, query))
         );
 
+        // Annotate the changes that we need to request in getChangeSummaries.
+        let jobHistoryCount: Map<string, number[]> = new Map<string, number[]>();
+
+        results.forEach((jobs, i) => {
+            const streamId = queries[i].streamId;
+
+            const newChanges = jobs
+                .map(job => job.change!)
+                .filter(change => !this.changeData.has(change));
+
+            if (newChanges.length > 0) {
+                if (!jobHistoryCount.has(streamId)) {
+                    jobHistoryCount.set(streamId, []);
+                } 
+                
+                jobHistoryCount.get(streamId)!.push(...newChanges);
+            }
+        });
 
         // Flatten all jobData
         this.jobData = results.flat();
+        
+        if (jobHistoryCount.size > 0) {
+            // Parallelize backend calls for change summaries
+            const changeResults = await Promise.all(
+                changeQueries.map(({ streamId, query }) => backend.getChangeSummaries(streamId, undefined, undefined, jobHistoryCount.get(streamId), query.filter))
+            );
+
+            changeResults.flat().map((value: UpdatedChangeSummaryData) => {
+                if (!this.changeData.has(value.id.order)) {
+                    this.changeData.set(value.id.order, value);
+                }
+            });
+        }
 
         for (const streamResult of results) {
             // Process all job responses
@@ -220,7 +255,7 @@ export class StepOutcomeDataHandler extends PollBase {
                         ) {
 
                             this.stepOutcomeTableData.addEntry(
-                                new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change)
+                                new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change), this.changeData.get(jobResponse.change!)
                             );
                         }
                     }
@@ -228,7 +263,7 @@ export class StepOutcomeDataHandler extends PollBase {
             }
         }
 
-        console.info(`Retrieved ${this.jobData.length} job instance results for StepOutcome query.`);
+        console.info(`Retrieved: (${this.jobData.length} job instance) results & (${this.changeData.size} change summary) results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
 
