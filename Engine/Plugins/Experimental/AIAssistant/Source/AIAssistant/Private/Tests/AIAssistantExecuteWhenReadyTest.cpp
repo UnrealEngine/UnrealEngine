@@ -37,17 +37,17 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 		FakeExecuteWhenReady.SetFakeStateCount(I);
 		FakeExecuteWhenReady.Update();
 
-		if (TestMode == UE::AIAssistant::FFakeExecuteWhenReady::ExecuteWhenStateHitsValue)
+		if (TestMode == FFakeExecuteWhenReady::ExecuteWhenStateHitsValue)
 		{
 			if (I >= FFakeExecuteWhenReady::FakeStateTransitionCount)
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenExecuted);
-				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetDeferredExecutionFunctions().Num(), 0);
+				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 0);
 			}
 			else 
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
-				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetDeferredExecutionFunctions().Num(), 2);
+				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);
 			}
 		}
 		else if (TestMode == FFakeExecuteWhenReady::RejectWhenStateHitsValue)
@@ -55,18 +55,18 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 			if (I >= FFakeExecuteWhenReady::FakeStateTransitionCount)
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
-				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetDeferredExecutionFunctions().Num(), 0);
+				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 0);
 			}
 			else 
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
-				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetDeferredExecutionFunctions().Num(), 2);
+				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);
 			}
 		}
 		else if (TestMode == FFakeExecuteWhenReady::IgnoreWhenStateHitsValue)
 		{
 			AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
-			AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetDeferredExecutionFunctions().Num(), 2);
+			AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);
 		}
 	}
 }
