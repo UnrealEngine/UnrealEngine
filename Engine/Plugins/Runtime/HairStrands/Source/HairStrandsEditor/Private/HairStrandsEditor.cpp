@@ -158,7 +158,7 @@ void FGroomEditor::StartupModule()
 
 	// default no dataflow template
 	UE::Groom::RegisterGroomDataflowTemplate({ "SelectNoDataflowTemplate", "No Dataflow", "Don't add a Dataflow to this Groom Asset. Useful when a Dataflow already exists.", "", false });
-	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow/Templates"));
+	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow"));
 }
 
 void FGroomEditor::ShutdownModule()

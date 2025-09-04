@@ -1,95 +1,60 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AttachGuidesRootsNode.h"
+#include "GroomCollectionFacades.h"
 #include "Dataflow/DataflowObjectInterface.h"
-#include "GeometryCollection/Facades/CollectionCurveFacade.h"
-#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AttachGuidesRootsNode)
 
-void FAttachGuidesRootsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{}
-
-void FAttachCurveRootsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+namespace UE::Groom::Private
 {
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
-	{
-		FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurvesFacade(GeometryCollection);
-
-		if(CurvesFacade.IsValid())
-		{
-			GeometryCollection::Facades::FVertexBoneWeightsFacade SkinningFacade(GeometryCollection, false);
-			SkinningFacade.DefineSchema();
-			
-			const bool bValidSelection = CurveSelection.IsValidForCollection(CurvesFacade.GetManagedArrayCollection());
-			
-			const FDataflowCurveSelection& DataflowSelection = GetValue<FDataflowCurveSelection>(Context, &CurveSelection);
-			
-			ParallelFor(CurvesFacade.GetNumCurves(), [&SkinningFacade, &CurvesFacade, DataflowSelection, bValidSelection](int32 CurveIndex)
-			{
-				int32 PointIndex = (CurveIndex == 0) ? 0 : CurvesFacade.GetCurvePointOffsets()[CurveIndex-1];
-				if(!bValidSelection || (bValidSelection && DataflowSelection.IsSelected(CurveIndex)))
-				{
-					SkinningFacade.ModifyKinematicWeight(2*PointIndex,1.0f);
-					SkinningFacade.ModifyKinematicWeight(2*PointIndex+1, 1.0f);
-				}
-					
-				PointIndex += 1;
-				if(!bValidSelection || (bValidSelection && DataflowSelection.IsSelected(CurveIndex)))
-				{
-					SkinningFacade.ModifyKinematicWeight(2*PointIndex, 1.0f);
-					SkinningFacade.ModifyKinematicWeight(2*PointIndex+1, 1.0f);
-				}
-			}, EParallelForFlags::None);
-		}
-		
-		SetValue(Context, MoveTemp(GeometryCollection), &Collection);
-	}
-	else if (Out->IsA<FCollectionAttributeKey>(&KinematicWeightsKey))
+	FCollectionAttributeKey GetKinematicWeightsKey()
 	{
 		FCollectionAttributeKey Key;
-		Key.Group =  FGeometryCollection::VerticesGroup.ToString();
-		Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::KinematicWeightAttributeName.ToString();
-		
-		SetValue(Context, Key, &KinematicWeightsKey);
+		Key.Group =  UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString();
+		Key.Attribute = UE::Groom::FGroomGuidesFacade::PointKinematicWeightsAttribute.ToString();
+		return Key;
 	}
 }
 
-void FBuildCurveWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FAttachGuidesRootsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
-		FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurvesFacade(GeometryCollection);
+		FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		
+		UE::Groom::FGroomGuidesFacade GuidesFacade(GroomCollection);
 
-		if(CurvesFacade.IsValid())
+		if(GuidesFacade.IsValid())
 		{
-			const FCollectionAttributeKey WeightKey = GetValue<FCollectionAttributeKey>(Context, &WeightsAttribute);
-			const FDataflowCurveSelection& DataflowSelection = GetValue<FDataflowCurveSelection>(Context, &CurveSelection);
+			TArray<float> KinematicWeights = GuidesFacade.GetPointKinematicWeights();
 			
-			if(TManagedArray<float>* WeightsValue = GeometryCollection.FindAttribute<float>(FName(WeightKey.Attribute), FName(WeightKey.Group)))
+			const int32 LocalIndex = GroupIndex;
+			ParallelFor(GuidesFacade.GetNumPoints(), [&KinematicWeights, &GuidesFacade, LocalIndex](int32 PointIndex)
 			{
-				const bool bValidSelection = CurveSelection.IsValidForCollection(CurvesFacade.GetManagedArrayCollection());;
-				
-				ParallelFor(CurvesFacade.GetNumPoints(), [this, &WeightsValue, &CurvesFacade, &DataflowSelection, bValidSelection](int32 PointIndex)
-				{
-					const int32 CurveIndex = CurvesFacade.GetPointCurveIndices()[PointIndex];
-					if(!bValidSelection || (bValidSelection && DataflowSelection.IsSelected(CurveIndex)))
-					{
-						const int32 NextPoint = CurvesFacade.GetCurvePointOffsets()[CurveIndex];
-						const int32 PrevPoint = (CurveIndex == 0) ? 0 : CurvesFacade.GetCurvePointOffsets()[CurveIndex-1];
-						
-						const float PointCoord = static_cast<float>(PointIndex - PrevPoint) / (NextPoint - 1 - PrevPoint);
+				const int32 CurveIndex = GuidesFacade.GetPointCurveIndices()[PointIndex];
+				const int32 ObjectIndex = GuidesFacade.GetCurveObjectIndices()[CurveIndex];
 
-						(*WeightsValue)[2 * PointIndex] = CurveWeights.GetRichCurveConst()->Eval(PointCoord);
-						(*WeightsValue)[2 * PointIndex + 1] = (*WeightsValue)[2 * PointIndex];
+				if(LocalIndex == INDEX_NONE || ObjectIndex == LocalIndex)
+				{
+					const int32 PointOffset = (CurveIndex == 0) ? 0 : GuidesFacade.GetCurvePointOffsets()[CurveIndex-1];
+					const int32 LocalPoint = PointIndex - PointOffset;
+
+					if(LocalPoint < 2)
+					{
+						KinematicWeights[2*PointIndex] = 1.0f;
+						KinematicWeights[2*PointIndex+1] = 1.0f;
 					}
-				}, EParallelForFlags::None);
-			}
+				}
+			}, EParallelForFlags::None);
+			GuidesFacade.SetPointKinematicWeights(KinematicWeights);
 		}
 		
-		SetValue(Context, MoveTemp(GeometryCollection), &Collection);
+		SetValue(Context, MoveTemp(GroomCollection), &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&KinematicWeightsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetKinematicWeightsKey(), &KinematicWeightsKey);
 	}
 }
 

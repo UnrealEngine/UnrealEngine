@@ -141,11 +141,6 @@ namespace UE::Groom
 		TArray<FGroomDataflowTemplateData>	TemplateData;
 		TArray<FString> DynamicallyLoadedTemplatePaths;
 	};
-	
-	TArray<SMessageDialog::FButton> BuildGroomDataflowTemplateButtons(TFunction<void(FString)> OnButtonClicked)
-	{
-		return FGroomDataflowTemplateManager::GetInstance().BuildDataflowTemplateButtons(OnButtonClicked);
-	}
 
 	void RegisterGroomDataflowTemplate(const FGroomDataflowTemplateData& DataflowTemplate)
 	{

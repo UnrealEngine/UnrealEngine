@@ -1,28 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenerateCardsClumpsNode.h"
+#include "GroomCollectionFacades.h"
 #include "HairCardGeneratorEditorModule.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "Generators/MinimalBoxMeshGenerator.h"
-#include "GeometryCollection/Facades/CollectionCurveFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateCardsClumpsNode)
 
 // Clumps Attributes
-const FName FGenerateCardsClumpsNode::CurveClumpIndicesAttribute("ClumpIndices_LOD");
-const FName FGenerateCardsClumpsNode::ObjectNumClumpsAttribute("NumClumps_LOD");
-const FName FGenerateCardsClumpsNode::CurveFilterIndicesAttribute("FilterIndices_LOD");
-
-FGenerateCardsClumpsNode::FGenerateCardsClumpsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&Collection);
-	RegisterInputConnection(&CardsSettings);
-	RegisterOutputConnection(&Collection, &Collection);
-	RegisterOutputConnection(&CardsSettings, &CardsSettings);
-}
+const FName FGenerateCardsClumpsNode::CurveClumpIndicesAttribute("CurveClumpIndices_LOD");
+const FName FGenerateCardsClumpsNode::ObjectNumClumpsAttribute("ObjectNumClumps_LOD");
 
 void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -57,7 +47,7 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		}
 		else if(Out->IsA<FManagedArrayCollection>(&Collection))
 		{
-			FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+			FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 			
 			for(FGroomCardsSettings& LODSettings : OutputSettings)
 			{
@@ -66,14 +56,12 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 					if(FHairCardGeneratorUtils::LoadGenerationSettings(GenerationSettings))
 					{
 						TArray<int32> StrandsClumps;
-						TArray<int32> StrandsFilter;
 						int32 NumClumps = 0;
 
-						StrandsClumps.Init(INDEX_NONE, GeometryCollection.NumElements(GeometryCollection::Facades::FCollectionCurveGeometryFacade::CurvesGroup));
-						StrandsFilter.Init(INDEX_NONE, GeometryCollection.NumElements(GeometryCollection::Facades::FCollectionCurveGeometryFacade::CurvesGroup));
+						StrandsClumps.Init(INDEX_NONE, GroomCollection.NumElements(UE::Groom::FGroomStrandsFacade::CurvesGroup));
 						
 						bool bHasClumps = FHairCardGeneratorUtils::RunCardsGeneration(GenerationSettings, LODSettings.PipelineFlags,
-				[&StrandsClumps, &NumClumps, &StrandsFilter](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
+				[&StrandsClumps, &NumClumps](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 						{
 							TArray<int32> FilterClumps; int32 ClumpCount = 0;
 							if(FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, FilterClumps, ClumpCount))
@@ -83,7 +71,6 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 									if (StrandsClumps.IsValidIndex(CurveIndex) && (FilterClumps[CurveIndex] != INDEX_NONE))
 									{
 										StrandsClumps[CurveIndex] = FilterClumps[CurveIndex] + NumClumps;
-										StrandsFilter[CurveIndex] = FilterIndex;
 									}
 								}
 								NumClumps += ClumpCount;
@@ -99,18 +86,13 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 			
 							FString NumClumpsLOD = ObjectNumClumpsAttribute.ToString();
 							NumClumpsLOD.AppendInt(GenerationSettings->GetLODIndex());
-
- 							FString FilterIndicesLOD = CurveFilterIndicesAttribute.ToString();
- 							FilterIndicesLOD.AppendInt(GenerationSettings->GetLODIndex());
 					
-							TManagedArray<int32>& CurveClumpIndices = GeometryCollection.AddAttribute<int32>(FName(ClumpIndicesLOD), GeometryCollection::Facades::FCollectionCurveGeometryFacade::CurvesGroup);
-							TManagedArray<int32>& ObjectNumClumps = GeometryCollection.AddAttribute<int32>(FName(NumClumpsLOD), FGeometryCollection::GeometryGroup);
- 							TManagedArray<int32>& CurveFilterIndices = GeometryCollection.AddAttribute<int32>(FName(FilterIndicesLOD), GeometryCollection::Facades::FCollectionCurveGeometryFacade::CurvesGroup);
- 							
+							TManagedArray<int32>& CurveClumpIndices = GroomCollection.AddAttribute<int32>(FName(ClumpIndicesLOD), UE::Groom::FGroomStrandsFacade::CurvesGroup);
+							TManagedArray<int32>& ObjectNumClumps = GroomCollection.AddAttribute<int32>(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup);
+							
 							for(int32 CurveIndex = 0, NumCurves = CurveClumpIndices.Num(); CurveIndex < NumCurves; ++CurveIndex)
 							{
 								CurveClumpIndices[CurveIndex] = StrandsClumps[CurveIndex];
-								CurveFilterIndices[CurveIndex] = StrandsFilter[CurveIndex];
 							}
 							for(int32 ObjectIndex = 0, NumObjects = ObjectNumClumps.Num(); ObjectIndex < NumObjects; ++ObjectIndex)
 							{
@@ -120,7 +102,7 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 					}
 				}
 			}
-			SetValue(Context, MoveTemp(GeometryCollection), &Collection);
+			SetValue(Context, MoveTemp(GroomCollection), &Collection);
 		}
 	}
 }

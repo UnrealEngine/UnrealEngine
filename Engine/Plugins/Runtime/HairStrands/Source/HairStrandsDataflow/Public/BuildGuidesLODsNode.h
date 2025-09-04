@@ -13,8 +13,8 @@
 
 
 /** Builds the guides LODs */
-USTRUCT(meta = (Experimental, DataflowGroom, Deprecated="5.7"))
-struct UE_DEPRECATED(5.7, "Use the newer version of this node instead.") FBuildGuidesLODsDataflowNode : public FDataflowNode
+USTRUCT(meta = (Experimental, DataflowGroom))
+struct FBuildGuidesLODsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	
@@ -39,41 +39,6 @@ public:
 	/** Managed array collection to be used to store data */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))
 	FManagedArrayCollection Collection;
-	
-	/** Curve parent indices key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Curve Parents", DataflowOutput))
-	FCollectionAttributeKey CurveParentsKey;
-
-	/** Curve lods indices key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Curve Lods", DataflowOutput))
-	FCollectionAttributeKey CurveLodsKey;
-};
-
-/** Builds the curves LODs */
-USTRUCT(meta = (Experimental, DataflowGroom))
-struct FBuildCurveLODsDataflowNode : public FDataflowNode
-{
-	GENERATED_BODY()
-	
-	DATAFLOW_NODE_DEFINE_INTERNAL(FBuildCurveLODsDataflowNode, "BuildCurveLODs", "Groom", "")
-
-public:
-	
-	FBuildCurveLODsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-	
-private:
-
-	//~ Begin FDataflowNode interface
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-	//~ End FDataflowNode interface
-
-	/** Managed array collection to be used to store data */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection", DataflowRenderGroups = "Surface"))
-	FManagedArrayCollection Collection;
-
-	/** Curve selection to focus the geometry LODs spatially */
-	UPROPERTY(meta = (DataflowInput, DisplayName = "Curve Selection"))
-	FDataflowCurveSelection CurveSelection;
 	
 	/** Curve parent indices key to be used in other nodes if necessary */
 	UPROPERTY(meta = (DisplayName = "Curve Parents", DataflowOutput))

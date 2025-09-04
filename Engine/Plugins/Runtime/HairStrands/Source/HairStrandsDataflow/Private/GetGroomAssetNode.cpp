@@ -1,110 +1,108 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GetGroomAssetNode.h"
 #include "GroomEdit.h"
 #include "GroomInstance.h"
+#include "GroomCollectionFacades.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowObjectInterface.h"
-#include "GeometryCollection/Facades/CollectionCurveFacade.h"
-#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GetGroomAssetNode)
 
 namespace UE::Groom::Private
 {
-	FORCEINLINE void BuildCurveCollection(FManagedArrayCollection& GroomCollection, FEditableGroom& EditGroom, const FString& GroomName, const EGroomCollectionType CurvesType, const float CurveThickness)
+	FORCEINLINE const UGroomAsset* FillEditableAsset(Dataflow::FContext& Context, const UGroomAsset* NodeGroom, FEditableGroom& EditGroom)
+	{
+		const UGroomAsset* GroomAsset = NodeGroom;
+		if (!GroomAsset)
+		{
+			if (const Dataflow::FEngineContext* EngineContext = Context.AsType<Dataflow::FEngineContext>())
+			{
+				GroomAsset = Cast<UGroomAsset>(EngineContext->Owner);
+			}
+		}
+
+		if (GroomAsset)
+		{
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false, false);
+		}
+		return GroomAsset;
+	}
+	
+	template<typename FacadeType>
+	FORCEINLINE void BuildGroomCollection(FManagedArrayCollection& GroomCollection, FEditableGroom& EditGroom, const FString& GroomName)
 	{
 		TArray<FVector3f> PointRestPositions;
-		TArray<int32> GeometryCurveOffsets;
+		TArray<int32> ObjectCurveOffsets;
 		TArray<int32> CurvePointOffsets;
-		TArray<FString> GeometryGroupNames;
-		TArray<float> GeometryCurveThickness;
-		TArray<int32> CurveSourceIndices;
+		TArray<FString> ObjectGroupNames;
 
 		uint32 GroupIndex = 0;
 		for(FEditableGroomGroup& GroomGroup : EditGroom.Groups)
 		{
-			if(CurvesType == EGroomCollectionType::Guides)
+			for( const typename FacadeType::FEditableType& EditType : FacadeType::GetEditableGroom(GroomGroup))
 			{
-				for (const FEditableHairGuide& EditType : GroomGroup.Guides)
+				for(auto& GuidePoint : EditType.ControlPoints)
 				{
-					for(auto& GuidePoint : EditType.ControlPoints)
-					{
-						PointRestPositions.Add(GuidePoint.Position);
-					}
-					CurvePointOffsets.Add(PointRestPositions.Num());
-					CurveSourceIndices.Add(0);
+					PointRestPositions.Add(GuidePoint.Position);
 				}
+				CurvePointOffsets.Add(PointRestPositions.Num());
 			}
-			else
-			{
-				for (const FEditableHairStrand& EditType : GroomGroup.Strands)
-				{
-					for(auto& GuidePoint : EditType.ControlPoints)
-					{
-						PointRestPositions.Add(GuidePoint.Position);
-					}
-					CurvePointOffsets.Add(PointRestPositions.Num());
-					CurveSourceIndices.Add(0);
-				}
-			}
-			GeometryCurveOffsets.Add(CurvePointOffsets.Num());
+			ObjectCurveOffsets.Add(CurvePointOffsets.Num());
 			
-			FString GroupName = (CurvesType == EGroomCollectionType::Guides) ? GroomName + TEXT("_Guides") : GroomName + TEXT("_Strands");
-			GroupName += TEXT("_") + GroomGroup.GroupName.ToString();
-			GeometryGroupNames.Add(GroupName);
-			GeometryCurveThickness.Add(CurveThickness);
+			const FString GroupName = GroomName + TEXT("_") + FacadeType::GroupPrefix.ToString();
+			ObjectGroupNames.Add(GroupName);
 			++GroupIndex;
 		}
-		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurvesFacade(GroomCollection);
-		CurvesFacade.InitCurvesCollection(PointRestPositions, CurvePointOffsets, GeometryCurveOffsets, GeometryGroupNames, GeometryCurveThickness, CurveSourceIndices);
+		FacadeType CurvesFacade(GroomCollection);
+		CurvesFacade.InitGroomCollection(PointRestPositions, CurvePointOffsets, ObjectCurveOffsets, ObjectGroupNames);
 	}
 }
 
 void FGetGroomAssetDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-}
-
-void FGetGroomAssetDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	if (Out->IsA<TObjectPtr<const UGroomAsset>>(&GroomAsset))
-	{
-		TObjectPtr<const UGroomAsset> LocalAsset = GroomAsset;
-		if (!LocalAsset)
-		{
-			if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
-			{
-				LocalAsset = Cast<UGroomAsset>(EngineContext->Owner);
-			}
-		}
-		SetValue(Context, LocalAsset, &GroomAsset);
-	}
-}
-
-FGroomAssetToCollectionDataflowNode::FGroomAssetToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-		: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&GroomAsset);
-	RegisterInputConnection(&CurvesThickness).SetCanHidePin(true).SetPinIsHidden(true);
-	RegisterInputConnection(&CurvesType).SetCanHidePin(true).SetPinIsHidden(true);
-	RegisterOutputConnection(&Collection);
-}
-
-void FGroomAssetToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
 		FManagedArrayCollection GroomCollection;
 		FEditableGroom EditGroom;
-		if(TObjectPtr<const UGroomAsset> InputAsset = GetValue<TObjectPtr<const UGroomAsset>>(Context, &GroomAsset))
+		if(const UGroomAsset* LocalGroom = UE::Groom::Private::FillEditableAsset(Context, GroomAsset, EditGroom))
 		{
-			const float GeometryThickness = GetValue<float>(Context, &CurvesThickness);
-			ConvertFromGroomAsset(const_cast<UGroomAsset*>(InputAsset.Get()), &EditGroom, false, false, false);
+			// Fill the guides facade
+			UE::Groom::Private::BuildGroomCollection<UE::Groom::FGroomGuidesFacade>(
+					GroomCollection, EditGroom, LocalGroom->GetName());
 
-			UE::Groom::Private::BuildCurveCollection(GroomCollection, EditGroom, InputAsset->GetName(), CurvesType, GeometryThickness);
+			// Fill the strands facade
+			UE::Groom::Private::BuildGroomCollection<UE::Groom::FGroomStrandsFacade>(
+					GroomCollection, EditGroom, LocalGroom->GetName());
+
+			// Add guides points samples for future resampling
+			TArray<int32> ObjectPointSamples, CurveStrandIndices;
+			const TArray<FHairGroupsPhysics>& GroupsPhysics = LocalGroom->GetHairGroupsPhysics();
+			for(const FHairGroupsPhysics& GroupPhysics : GroupsPhysics)
+			{
+				ObjectPointSamples.Add(static_cast<uint8>(GroupPhysics.StrandsParameters.StrandsSize));
+			}
+			
+			UE::Groom::FGroomGuidesFacade GuidesFacade(GroomCollection);
+			if(GroomCollection.NumElements(UE::Groom::FGroomGuidesFacade::ObjectsGroup) == 0)
+			{
+				GroomCollection.AddElements(ObjectPointSamples.Num(), UE::Groom::FGroomGuidesFacade::ObjectsGroup);
+			}
+			GuidesFacade.SetObjectPointSamples(ObjectPointSamples);
 		}
 
 		SetValue(Context, MoveTemp(GroomCollection), &Collection);
 	}
 }
 
+TArray<UE::Dataflow::FRenderingParameter> FGetGroomAssetDataflowNode::GetRenderParametersImpl() const
+{
+	if(CurvesType == EGroomCollectionType::Guides)
+	{
+		return { {TEXT("GuidesRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
+	}
+	else
+	{
+		return { {TEXT("StrandsRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
+	}
+}
