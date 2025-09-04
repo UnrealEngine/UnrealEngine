@@ -12,7 +12,7 @@
  * Example use cases:
  *
  *   constexpr FAsciiSet WhitespaceCharacters(" \v\f\t\r\n");
- *   bool bIsWhitespace = WhitespaceCharacters.Test(MyChar);
+ *   bool bIsWhitespace = WhitespaceCharacters.Contains(MyChar);
  *   const char* HelloWorld = FAsciiSet::Skip("  \t\tHello world!", WhitespaceCharacters);
  *   
  *   constexpr FAsciiSet XmlEscapeChars("&<>\"'");
