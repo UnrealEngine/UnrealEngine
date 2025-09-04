@@ -238,7 +238,7 @@ protected:
 	/** Applies the cached component instance data to a newly blueprint constructed component. */
 	void ApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* ComponentInstanceData);
 
-	FInstanceDataManagerSourceDataDesc GetComponentDesc(ERHIFeatureLevel::Type FeatureLevel);
+	FInstanceDataManagerSourceDataDesc GetComponentDesc(EShaderPlatform InShaderPlatform);
 
 #if WITH_EDITOR
 	/** One bit per instance if the instance is selected. */
