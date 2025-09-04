@@ -125,7 +125,7 @@ public class GameApplication extends Application implements LifecycleObserver //
 		{
 //$${gameApplicationEarlyLoadAdditions}$$
 		}
-		catch (Exception e)
+		catch (Exception | UnsatisfiedLinkError e)
 		{
 			Log.debug(e.toString());
 		}
