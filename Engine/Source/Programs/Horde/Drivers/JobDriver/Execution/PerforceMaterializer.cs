@@ -6,6 +6,7 @@ using EpicGames.Core;
 using EpicGames.Perforce;
 using HordeCommon.Rpc.Messages;
 using JobDriver.Utility;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 
@@ -40,7 +41,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	/// <summary>
 	/// Name of this materializer
 	/// </summary>
-	public const string Name = "Perforce";
+	public const string TypeName = "Perforce";
 	
 	internal enum TransactionStatus { Clean = 0, Dirty = 1 }
 	internal record State(
@@ -54,7 +55,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	
     /// <inheritdoc/>
 	public DirectoryReference DirectoryPath { get; }
-	
+
+    /// <inheritdoc/>
+	public string Name => TypeName;
+
 	/// <inheritdoc/>
 	public string Identifier { get; }
 	
@@ -356,5 +360,21 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	internal Task<State?> LoadStateForTestAsync(CancellationToken cancellationToken)
 	{
 		return LoadStateAsync(cancellationToken);
+	}
+}
+
+class PerforceMaterializerFactory(IServiceProvider serviceProvider) : IWorkspaceMaterializerFactory
+{
+	/// <inheritdoc/>
+	public Task<IWorkspaceMaterializer?> CreateMaterializerAsync(string name, RpcAgentWorkspace workspaceInfo, DirectoryReference workspaceDir, bool forAutoSdk, CancellationToken cancellationToken)
+	{
+		if (name.Equals(PerforceMaterializer.TypeName, StringComparison.OrdinalIgnoreCase))
+		{
+			Tracer tracer = serviceProvider.GetRequiredService<Tracer>();
+			ILogger<PerforceMaterializer> logger = serviceProvider.GetRequiredService<ILogger<PerforceMaterializer>>();
+			PerforceMaterializerOptions options = new (workspaceDir.FullName, workspaceInfo);
+			return Task.FromResult<IWorkspaceMaterializer?>(new PerforceMaterializer(options, tracer, logger));
+		}
+		return Task.FromResult<IWorkspaceMaterializer?>(null);
 	}
 }

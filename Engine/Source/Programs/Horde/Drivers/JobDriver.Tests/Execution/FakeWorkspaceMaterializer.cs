@@ -19,7 +19,7 @@ class FakeWorkspaceMaterializer : IWorkspaceMaterializer
 	public DirectoryReference DirectoryPath => _rootDir;
 
 	public string Identifier => "fakeWorkspaceIdentifier";
-
+	public string Name => "FakeWorkspaceMaterializer";
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 
 	public bool IsPerforceWorkspace => false;
