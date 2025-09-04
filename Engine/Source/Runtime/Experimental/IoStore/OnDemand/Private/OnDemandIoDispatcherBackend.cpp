@@ -794,6 +794,7 @@ void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 			}
 			else
 			{
+				// Failed or canceled requests
 				CompleteRequest(ChunkRequest);
 			}
 		}, EHttpRequestType::Streaming);
