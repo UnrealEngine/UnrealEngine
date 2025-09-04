@@ -1634,7 +1634,7 @@ void FNiagaraSystemSimulation::SimCacheTick_GameThread(UNiagaraSimCache* SimCach
 
 	// Should we run concurrently or not?
 	// Data interfaces are not thread safe for reading, we will need to implement a way to do this....
-	if (GNiagaraSystemSimulationAllowASyncSimCache && !SimCache->HasStoredDataInterfaces())
+	if (GNiagaraSystemSimulationAllowASyncSimCache && SimCache->CanRunAsync())
 	{
 		// Create finalize tick batch information to fit into how things work
 		struct FFinalizeTickBatch

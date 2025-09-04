@@ -974,6 +974,28 @@ bool UNiagaraSimCache::CanRead(UNiagaraSystem* NiagaraSystem)
 		CachedScriptVMIds.Shrink();
 #endif
 		bNeedsReadComponentMappingRecache = false;
+
+		// Determine if we can run async or not
+		bCanRunAsync = !HasStoredDataInterfaces();
+		if (bCanRunAsync)
+		{
+			bool bHasAnyPostReadDataInterface = false;
+			FNiagaraDataInterfaceUtilities::ForEachDataInterface(
+				NiagaraSystem,
+				[&bHasAnyPostReadDataInterface](const FNiagaraDataInterfaceUtilities::FDataInterfaceUsageContext& DIContext)->bool
+				{
+					if (Cast<INiagaraSimCacheCustomStorageInterface>(DIContext.DataInterface) != nullptr)
+					{
+						bHasAnyPostReadDataInterface = true;
+					}
+					return !bHasAnyPostReadDataInterface;
+				}
+			);
+			if (bHasAnyPostReadDataInterface)
+			{
+				bCanRunAsync = false;
+			}
+		}
 	}
 
 	return true;
