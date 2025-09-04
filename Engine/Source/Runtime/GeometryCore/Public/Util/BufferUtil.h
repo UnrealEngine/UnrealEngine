@@ -76,4 +76,65 @@ namespace BufferUtil
 		}
 	}
 
+
+	/**
+	 * Sort an array view's values by the values in a second array view
+	 */
+	template<typename SortType, typename ValueType>
+	void SortByValuesArray(TArrayView<SortType> ToSort, TConstArrayView<ValueType> Values, bool bStableSort, bool bAscendingOrder)
+	{
+		const int32 NumValues = Values.Num();
+		if (!ensureMsgf(ToSort.Num() == NumValues, TEXT("Values array must have same length as ToSort array, but did not (%d vs %d)"), NumValues, ToSort.Num()))
+		{
+			return;
+		}
+
+		// make a reference array of indices, that we will sort based on values
+		TArray<int32> Indices;
+		Indices.SetNumUninitialized(NumValues);
+		for (int32 Idx = 0; Idx < NumValues; ++Idx)
+		{
+			Indices[Idx] = Idx;
+		}
+
+		// sort it
+		if (!bStableSort)
+		{
+			if (bAscendingOrder)
+			{
+				Indices.Sort([&Values](int32 A, int32 B) { return Values[A] < Values[B]; });
+			}
+			else
+			{
+				Indices.Sort([&Values](int32 A, int32 B) { return Values[A] > Values[B]; });
+			}
+		}
+		else
+		{
+			if (bAscendingOrder)
+			{
+				Indices.StableSort([&Values](int32 A, int32 B) { return Values[A] < Values[B]; });
+			}
+			else
+			{
+				Indices.StableSort([&Values](int32 A, int32 B) { return Values[A] > Values[B]; });
+			}
+		}
+
+		// swap the ToSort array to follow the ordering of the reference array
+		for (int32 Idx = 0; Idx < NumValues; ++Idx)
+		{
+			int32 SwapFromIndex = Indices[Idx];
+			while (SwapFromIndex < Idx)
+			{
+				SwapFromIndex = Indices[SwapFromIndex];
+			}
+
+			if (SwapFromIndex != Idx)
+			{
+				Swap(ToSort[Idx], ToSort[SwapFromIndex]);
+			}
+		}
+	}
+
 }
