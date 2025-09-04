@@ -174,6 +174,22 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
 	static UNREALED_API void ReloadPackages(const TArray<UPackage*>& PackagesToReload, bool& bOutAnyPackagesReloaded, FText& OutErrorMessage, const EReloadPackagesInteractionMode InteractionMode = EReloadPackagesInteractionMode::Interactive);
+
+	/**
+	 * Fully loads the given packages, so that UE no longer has a write lock on their on-disk files.
+	 *
+	 * @param Packages Array of packages to fully load.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
+	static UNREALED_API void FullyLoadPackages(const TArray<UPackage*>& Packages);
+
+	/**
+	 * Fully loads the given assets, so that UE no longer has a write lock on their on-disk files.
+	 *
+	 * @param Assets Array of assets to fully load.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
+	static UNREALED_API void FullyLoadAssets(const TArray<UObject*>& Assets);
 };
 
 
