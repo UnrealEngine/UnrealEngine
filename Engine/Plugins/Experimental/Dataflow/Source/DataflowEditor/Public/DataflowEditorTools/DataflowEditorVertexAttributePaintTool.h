@@ -33,6 +33,7 @@
 
 #define UE_API DATAFLOWEDITOR_API
 
+class IToolsContextTransactionsAPI;
 class UMeshElementsVisualizer;
 class UDataflowWeightMapSmoothBrushOpProps;
 class UDataflowVertexAttributePaintBrushOpProps;
@@ -292,7 +293,7 @@ public:
 		}
 	}
 
-	void UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
+	void UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject, IToolsContextTransactionsAPI* TransactionAPI);
 
 private:
 	// DynamicMesh might be unwelded mesh, but weights are on the welded mesh.
