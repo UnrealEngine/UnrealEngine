@@ -17,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
+#include "Editor.h"
 #endif//WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterTrack)
@@ -77,6 +78,10 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Override);
 
 	UE::MovieScene::ShouldUseLegacyControlRigTemplate = &UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate;
+
+#if WITH_EDITOR
+	FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+#endif
 }
 
 void UMovieSceneControlRigParameterTrack::BeginDestroy()
@@ -129,6 +134,33 @@ void UMovieSceneControlRigParameterTrack::CheckForNameChanges()
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+void UMovieSceneControlRigParameterTrack::OnShutdownPIE(bool bIsSimulating)
+{
+	TArray<TWeakObjectPtr<UWorld>> KeysToRemove;
+	for (const TPair<TWeakObjectPtr<UWorld>,TObjectPtr<UControlRig>>& Pair : GameWorldControlRigs)
+	{
+		if (!Pair.Key.IsValid() || Pair.Key.IsStale())
+		{
+			KeysToRemove.Add(Pair.Key);
+			if (UControlRig* GameWorldControlRig = Pair.Value)
+			{
+				if (IsValid(GameWorldControlRig))
+				{
+					GameWorldControlRig->MarkAsGarbage();
+				}
+			}
+		}
+	}
+	for (const TWeakObjectPtr<UWorld>& KeyToRemove : KeysToRemove)
+	{
+		GameWorldControlRigs.Remove(KeyToRemove);
+	}
+}
+
+#endif
 
 UMovieSceneSection* UMovieSceneControlRigParameterTrack::CreateNewSection()
 {
