@@ -33,4 +33,8 @@ public:
 	/** Handles healing events */
 	UFUNCTION(BlueprintCallable, Category="Damageable")
 	virtual void ApplyHealing(float Healing, AActor* Healer) = 0;
+
+	/** Notifies the actor of impending danger such as an incoming hit, allowing it to react. */
+	UFUNCTION(BlueprintCallable, Category="Damageable")
+	virtual void NotifyDanger(const FVector& DangerLocation, AActor* DangerSource) = 0;
 };
