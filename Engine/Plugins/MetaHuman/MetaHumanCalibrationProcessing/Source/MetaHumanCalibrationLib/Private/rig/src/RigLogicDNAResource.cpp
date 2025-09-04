@@ -31,12 +31,9 @@ RigLogicDNAResource& RigLogicDNAResource::operator=(RigLogicDNAResource&&) = def
 
 std::shared_ptr<const RigLogicDNAResource> RigLogicDNAResource::LoadDNA(const std::string& dnaFile, bool retain)
 {
-    std::u8string u8str(dnaFile.begin(), dnaFile.end());
-    auto dnaFileUtf8 = std::filesystem::path(u8str);
-
-    if (!std::filesystem::exists(dnaFileUtf8))
+    if (!std::filesystem::exists(dnaFile))
     {
-        CARBON_CRITICAL("dna file \"{}\" does not exist", dnaFileUtf8);
+        CARBON_CRITICAL("dna file \"{}\" does not exist", dnaFile);
     }
 
     static std::mutex mutex;

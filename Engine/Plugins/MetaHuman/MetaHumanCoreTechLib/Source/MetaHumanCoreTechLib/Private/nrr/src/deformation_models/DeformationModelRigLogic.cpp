@@ -7,7 +7,6 @@
 #include <nls/geometry/AffineVariable.h>
 #include <nls/geometry/QuaternionVariable.h>
 
-
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 template <class T>
@@ -170,14 +169,13 @@ Cost<T> DeformationModelRigLogic<T>::EvaluateModelConstraints(Context<T>* contex
     Cost<T> cost;
 
     const T l2Regularization = m->config["l2Regularization"].template Value<T>();
-  
-    const DiffData<T> guiControls = EvaluateGuiControls(context);
 
     if (l2Regularization > 0)
     {
         cost.Add(m->varSolveControls.Evaluate(context), l2Regularization, "l2Regularization");
     }
 
+    const DiffData<T> guiControls = EvaluateGuiControls(context);
     cost.Add(EvaluateSymmetryConstraints(guiControls));
 
     return cost;

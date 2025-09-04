@@ -132,8 +132,6 @@ public:
     //! Sets symmetric controls. @see SymmetricControls().
     void SetSymmetricControls(const std::vector<std::tuple<std::string, std::string, T>>& symmetricControls);
 
-    
-
 private:
     struct Private;
     TITAN_NAMESPACE::Pimpl<Private> m;

@@ -501,7 +501,12 @@ int LodGeneration<T>::LodForMesh(const std::string& meshName) const
 template <class T>
 bool LodGeneration<T>::SaveModelBinary(const std::string& lodGenerationModelFile) const
 {
-    FILE* pFile = OpenUtf8File(lodGenerationModelFile, "wb");
+    FILE* pFile = nullptr;
+#ifdef _MSC_VER
+    fopen_s(&pFile, lodGenerationModelFile.c_str(), "wb");
+#else
+    pFile = fopen(lodGenerationModelFile.c_str(), "wb");
+#endif
     bool bSuccess = true;
     if (pFile)
     {
@@ -531,7 +536,12 @@ bool LodGeneration<T>::SaveModelBinary(const std::string& lodGenerationModelFile
 template <class T>
 bool LodGeneration<T>::LoadModelBinary(const std::string& lodGenerationModelFile)
 {
-    FILE* pFile = OpenUtf8File(lodGenerationModelFile, "rb");
+    FILE* pFile = nullptr;
+#ifdef _MSC_VER
+    fopen_s(&pFile, lodGenerationModelFile.c_str(), "rb");
+#else
+    pFile = fopen(lodGenerationModelFile.c_str(), "rb");
+#endif
     bool bSuccess = true;
     if (pFile)
     {
