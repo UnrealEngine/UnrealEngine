@@ -32,7 +32,7 @@ public:
 	// ~End UObject interface
 
 	/**
-	 * Main execution function that will contain the logic for this PCG Element. Use GetContext to have access to the context.
+	 * Main execution function that will contain the logic for this PCG Element. Use GetContextHandle to have access to the context.
 	 * @param Input  - Input collection containing all the data passed as input to the node.
 	 * @param Output - Data collection that will be passed as the output of the node, with pins matching the ones provided during the execution.
 	 */

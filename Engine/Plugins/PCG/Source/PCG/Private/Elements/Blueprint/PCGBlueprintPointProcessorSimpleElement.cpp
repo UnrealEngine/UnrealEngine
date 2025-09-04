@@ -81,7 +81,7 @@ void UPCGBlueprintPointProcessorSimpleElement::Execute_Implementation(const FPCG
 
 				if (PointLoopBody(InputPointData, InPoint, OutputPointData, OutPoint, ReadIndex))
 				{
-					OutputValueRanges.SetFromPoint(NumWritten, OutPoint);
+					OutputValueRanges.SetFromPoint(StartWriteIndex + NumWritten, OutPoint);
 					++NumWritten;
 				}
 			}
