@@ -46,3 +46,18 @@ UObject* UUserObjectListEntryLibrary::GetListItemObject(TScriptInterface<IUserOb
 	return nullptr;
 }
 
+int32 UUserObjectListEntryLibrary::GetListItemIndex(TScriptInterface<IUserObjectListEntry> UserObjectListEntry)
+{
+	if (UserObjectListEntry)
+	{
+		if (UUserWidget* Item = Cast<UUserWidget>(UserObjectListEntry->GetListItem()))
+		{
+			const UListView* OwningListView = Cast<UListView>(UUserListEntryLibrary::GetOwningListView(Item));
+			if (OwningListView != nullptr)
+			{
+				return OwningListView->GetIndexForItem(Item);
+			}
+		}
+	}
+	return INDEX_NONE;
+}

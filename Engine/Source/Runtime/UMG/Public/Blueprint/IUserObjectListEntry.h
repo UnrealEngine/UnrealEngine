@@ -56,4 +56,8 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = UserObjectListEntry, meta = (DefaultToSelf = UserObjectListEntry))
 	static UMG_API UObject* GetListItemObject(TScriptInterface<IUserObjectListEntry> UserObjectListEntry);
+
+	/** Returns the index of the list item in the owning UListView */
+	UFUNCTION(BlueprintPure, Category = UserObjectListEntry, meta = (DefaultToSelf = UserObjectListEntry))
+	static UMG_API int32 GetListItemIndex(TScriptInterface<IUserObjectListEntry> UserObjectListEntry);
 };
