@@ -285,7 +285,14 @@ bool UPCGPin::BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes/*= nullp
 		UPCGEdge* Edge = Edges[EdgeIndex];
 		UPCGPin* OtherPin = Edge->GetOtherPin(this);
 
-		bool bRemoveEdge = !IsCompatible(OtherPin) || (!AllowsMultipleConnections() && bHasAValidEdge);
+		bool bRemoveEdge = (!AllowsMultipleConnections() && bHasAValidEdge);
+
+		// If the edge is not compatible because of a subtype mismatch, we do not want to break it for deprecation purposes.
+		const EPCGDataTypeCompatibilityResult Compatibility = GetCompatibilityWithOtherPin(OtherPin);
+		if (!PCGDataTypeCompatibilityResult::IsValid(Compatibility) && Compatibility != EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible)
+		{
+			bRemoveEdge = true;
+		}
 
 		if (bRemoveEdge)
 		{
@@ -368,7 +375,7 @@ FPCGDataTypeIdentifier UPCGPin::GetCurrentTypesID() const
 bool UPCGPin::IsCompatible(const UPCGPin* OtherPin) const
 {
 	const EPCGDataTypeCompatibilityResult Compatibility = GetCompatibilityWithOtherPin(OtherPin);
-	return Compatibility != EPCGDataTypeCompatibilityResult::NotCompatible && Compatibility != EPCGDataTypeCompatibilityResult::UnknownType;
+	return PCGDataTypeCompatibilityResult::IsValid(Compatibility);
 }
 
 EPCGDataTypeCompatibilityResult UPCGPin::GetCompatibilityWithOtherPin(const UPCGPin* OtherPin, FText* OptionalOutCompatibilityMessage) const
@@ -388,7 +395,7 @@ EPCGDataTypeCompatibilityResult UPCGPin::GetCompatibilityWithOtherPin(const UPCG
 bool UPCGPin::IsDownstreamPinTypeCompatible(const EPCGDataType UpstreamTypes) const
 {
 	const EPCGDataTypeCompatibilityResult Compatibility = FPCGModule::GetConstDataTypeRegistry().IsCompatible(FPCGDataTypeIdentifier{UpstreamTypes}, Properties.AllowedTypes);
-	return Compatibility != EPCGDataTypeCompatibilityResult::NotCompatible && Compatibility != EPCGDataTypeCompatibilityResult::UnknownType;
+	return PCGDataTypeCompatibilityResult::IsValid(Compatibility);
 }
 
 bool UPCGPin::AllowsMultipleConnections() const

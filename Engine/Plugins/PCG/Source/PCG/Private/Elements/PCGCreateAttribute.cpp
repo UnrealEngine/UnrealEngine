@@ -269,7 +269,9 @@ TArray<FPCGPinProperties> UPCGCreateAttributeSetSettings::InputPinProperties() c
 TArray<FPCGPinProperties> UPCGCreateAttributeSetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
+	FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
+
+	Pin.AllowedTypes.CustomSubtype = static_cast<int32>(AttributeTypes.Type);
 
 	return PinProperties;
 }

@@ -35,6 +35,9 @@ namespace PCGAttributeAccessorHelpers
 	/** Returns true if the property chain exists,  and the last property is supported by PCG types and has a conversion to a Metadata type. */
 	PCG_API bool IsPropertyAccessorChainSupported(const TArray<FName>& InPropertyNames, const UStruct* InStruct);
 
+	/** Returns the metadata type associated with this property. */
+	PCG_API EPCGMetadataTypes GetMetadataTypeForProperty(const FProperty* InProperty);
+
 	/** Create an accessor for the given property. Property needs to be supported by PCG (cf. IsPropertyAccessorSupported). */
 	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(const FProperty* InProperty);
 	

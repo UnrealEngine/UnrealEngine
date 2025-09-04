@@ -427,6 +427,40 @@ FText FPCGDataTypeIdentifier::ToDisplayText() const
 	return FText::FromString(ToString());
 }
 
+#if WITH_EDITOR
+FText FPCGDataTypeIdentifier::GetSubtypeTooltip() const
+{
+	if (IsValid() && !IsComposition())
+	{
+		if (const FPCGDataTypeInfo* Info = FPCGModule::GetConstDataTypeRegistry().GetTypeInfo(GetId()))
+		{
+			if (TOptional<FText> Tooltip = Info->GetSubtypeTooltip(*this); Tooltip.IsSet())
+			{
+				return MoveTemp(Tooltip.GetValue());
+			}
+		}
+	}
+
+	return ToDisplayText();
+}
+
+FText FPCGDataTypeIdentifier::GetExtraTooltip() const
+{
+	if (IsValid() && !IsComposition())
+	{
+		if (const FPCGDataTypeInfo* Info = FPCGModule::GetConstDataTypeRegistry().GetTypeInfo(GetId()))
+		{
+			if (TOptional<FText> Tooltip = Info->GetExtraTooltip(*this); Tooltip.IsSet())
+			{
+				return MoveTemp(Tooltip.GetValue());
+			}
+		}
+	}
+
+	return {};
+}
+#endif // WITH_EDITOR
+
 FPCGDataTypeIdentifier UPCGDataTypeIdentifierHelpers::GetIdentifierFromLegacyType(EPCGExclusiveDataType LegacyDataType)
 {
 	const UEnum* DataTypeEnum = StaticEnum<EPCGDataType>();

@@ -181,6 +181,24 @@ struct FPCGDataTypeIdentifier
 	PCG_API FString ToString() const;
 	PCG_API FText ToDisplayText() const;
 
+#if WITH_EDITOR
+	/**
+	 * Return a subtype tooltip associated with this type.
+	 * If it is a combination it will just return "ToDisplayText()".
+	 * If it is not a combination, it will query the Data Registry for the underlying FPCGDataTypeInfo, if it has anything.
+	 * If the FPCGDataTypeInfo doesn't provide a custom tooltip, it will just return "ToDisplayText()"
+	 */
+	PCG_API FText GetSubtypeTooltip() const;
+
+	/**
+	 * Return an extra tooltip associated with this type.
+	 * If it is a combination it will return an empty text.
+	 * If it is not a combination, it will query the Data Registry for the underlying FPCGDataTypeInfo, if it has anything.
+	 * If the FPCGDataTypeInfo doesn't provide a custom tooltip, it will just return empty.
+	 */
+	PCG_API FText GetExtraTooltip() const;
+#endif // WITH_EDITOR
+
 private:
 	PCG_API void ComposeFromLegacyType(EPCGDataType LegacyType);
 	PCG_API void ComposeFromPCGDataSubclass(TSubclassOf<UPCGData> Subclass);

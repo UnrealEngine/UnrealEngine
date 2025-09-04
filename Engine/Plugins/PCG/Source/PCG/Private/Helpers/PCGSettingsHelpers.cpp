@@ -426,6 +426,10 @@ namespace PCGSettingsHelpers
 					Param.Properties.Add(Property);
 					Param.Properties.Append(std::move(ChildParam.Properties));
 					Param.PropertyClass = InClass;
+#if WITH_EDITOR
+					Param.UnderlyingType = ChildParam.UnderlyingType;
+#endif //WITH_EDITOR
+					
 					if (!ChildParam.bHasNameClash && !bHasNameClash)
 					{
 						Param.Label = Label;
@@ -493,6 +497,7 @@ namespace PCGSettingsHelpers
 				Param.bSupportsGPU = Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU) || Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 				Param.bRequiresGPUReadback = Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 				GatherAliases(Property, Param);
+				Param.UnderlyingType = PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(Property);
 #endif // WITH_EDITOR
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyToCheck))
