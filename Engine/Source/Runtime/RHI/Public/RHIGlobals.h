@@ -496,6 +496,15 @@ struct FRHIGlobals
 	/** Whether or not the current GPU is integrated into to CPU */
 	bool DeviceIsIntegrated = false;
 
+	/** Whether or not the current device has a Unified Memory Architecture (UMA) - Memory Shared across GPU and CPU but separate Virtual Addresses*/
+	bool DeviceIsUMASeparateVA = false;
+
+	/** Whether or not the current device UMA is Cache Coherent between the GPU and the CPU */
+	bool DeviceIsCacheCoherentUMA = false;
+
+	/** Whether or not the current device supports GPU Uploads Heaps (ReBar) */
+	bool DeviceSupportsGPUUploadHeaps = false;
+
 	/**
 	* Specifies the minimum and maximum number of lanes in the SIMD wave that this GPU can support. I.e. 32 on NVIDIA, 64 on AMD.
 	* Valid values are in range [4..128] (as per SM 6.0 specification) or 0 if unknown.
@@ -862,6 +871,9 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHIRayTracingInstanceDescriptorSize                   GRHIGlobals.RayTracing.InstanceDescriptorSize
 #define GRHISupportsWaveOperations                             GRHIGlobals.SupportsWaveOperations
 #define GRHIDeviceIsIntegrated                                 GRHIGlobals.DeviceIsIntegrated
+#define GRHIDeviceIsUMASeparateVA                              GRHIGlobals.DeviceIsUMASeparateVA
+#define GRHIDeviceIsCacheCoherentUMA                           GRHIGlobals.DeviceIsCacheCoherentUMA
+#define GRHIDeviceSupportsGPUUploadHeaps                       GRHIGlobals.DeviceSupportsGPUUploadHeaps
 #define GRHIMinimumWaveSize                                    GRHIGlobals.MinimumWaveSize
 #define GRHIMaximumWaveSize                                    GRHIGlobals.MaximumWaveSize
 #define GRHISupportsRHIThread                                  GRHIGlobals.SupportsRHIThread

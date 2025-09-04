@@ -53,6 +53,8 @@ struct FD3D12DeviceBasicInfo
 	bool                        bSupportsWaveOps;
 	bool                        bSupportsAtomic64;
 	bool						bUMA;
+	bool						bCacheCoherentUMA;
+	bool						bSupportsGPUUploadHeaps;
 	ERHIFeatureLevel::Type      MaxRHIFeatureLevel;
 };
 
@@ -90,6 +92,12 @@ struct FD3D12AdapterDesc
 
 	/** Whether the GPU has unified memory. This can be used to identify integrated GPU as well. */
 	bool bUMA = false;
+
+	/** Whether the UMA device has cache coherency between the GPU and CPU.  */
+	bool bCacheCoherentUMA = false;
+
+	/** Whether the device supports GPU Upload Heaps  */
+	bool bSupportsGPUUploadHeaps = false;
 
 	/** Whether SM6.0 wave ops are supported */
 	bool bSupportsWaveOps = false;

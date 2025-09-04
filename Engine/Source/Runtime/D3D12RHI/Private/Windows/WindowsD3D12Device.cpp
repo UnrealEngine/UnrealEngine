@@ -477,13 +477,27 @@ inline bool GetSupportsAtomic64(IDXGIAdapter* Adapter, ID3D12Device* Device)
 	return (D3D12Caps9.AtomicInt64OnTypedResourceSupported || CheckDeviceForEmulatedAtomic64Support(Adapter, Device));
 }
 
-inline bool IsDeviceUMA(ID3D12Device* device)
+inline bool GetDeviceUMAInformation(ID3D12Device* device, bool& OutUMA, bool& OutCacheCoherentUMA)
 {
 	D3D12_FEATURE_DATA_ARCHITECTURE data = { 0 };
 	if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &data, sizeof(D3D12_FEATURE_DATA_ARCHITECTURE))))
 	{
-		return (bool)(data.UMA);
+		OutUMA = (bool)(data.UMA);
+		OutCacheCoherentUMA = (bool)(data.CacheCoherentUMA);
+		return true;
 	}
+	return false;
+}
+
+inline bool GetSupportGPUUploadHeaps(ID3D12Device* device)
+{
+	D3D12_FEATURE_DATA_D3D12_OPTIONS16 options16 = {};
+	
+	if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS16, &options16, sizeof(options16))))
+	{
+		return (bool)(options16.GPUUploadHeapSupported);
+	}
+
 	return false;
 }
 
@@ -509,7 +523,12 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL M
 
 			OutInfo.MaxRHIFeatureLevel = FindMaxRHIFeatureLevel(OutInfo.MaxFeatureLevel, OutInfo.MaxShaderModel, OutInfo.ResourceBindingTier, OutInfo.bSupportsWaveOps, OutInfo.bSupportsAtomic64);
 
-			OutInfo.bUMA = IsDeviceUMA(Device);
+			if (GetDeviceUMAInformation(Device, OutInfo.bUMA, OutInfo.bCacheCoherentUMA) == false)
+			{
+				OutInfo.bUMA = OutInfo.bCacheCoherentUMA = false;
+			}
+
+			OutInfo.bSupportsGPUUploadHeaps = GetSupportGPUUploadHeaps(Device);
 
 			Device->Release();
 			return true;
@@ -901,12 +920,14 @@ void FD3D12DynamicRHIModule::FindAdapter()
 				);
 
 				UE_LOG(LogD3D12RHI, Log,
-					TEXT("  Adapter has %uMB of dedicated video memory, %uMB of dedicated system memory, and %uMB of shared system memory, %d output[s], UMA:%s"),
+					TEXT("  Adapter has %uMB of dedicated video memory, %uMB of dedicated system memory, and %uMB of shared system memory, %d output[s], UMA:%s CacheCoherentUMA:%s GPU Upload Heaps:%s"),
 					(uint32)(AdapterDesc.DedicatedVideoMemory / (1024 * 1024)),
 					(uint32)(AdapterDesc.DedicatedSystemMemory / (1024 * 1024)),
 					(uint32)(AdapterDesc.SharedSystemMemory / (1024 * 1024)),
 					OutputCount,
-					DeviceInfo.bUMA ? TEXT("true") : TEXT("false")
+					DeviceInfo.bUMA ? TEXT("true") : TEXT("false"),
+					DeviceInfo.bCacheCoherentUMA ? TEXT("true") : TEXT("false"),
+					DeviceInfo.bSupportsGPUUploadHeaps ? TEXT("true") : TEXT("false")
 				);
 
 				const bool bIsWARP = (RHIConvertToGpuVendorId(AdapterDesc.VendorId) == EGpuVendorId::Microsoft);
@@ -1098,6 +1119,9 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 		const bool bIsIntegrated = ChosenAdapters[0].Get()->GetDesc().bUMA;
 		FGenericCrashContext::SetEngineData(TEXT("RHI.IntegratedGPU"), bIsIntegrated ? TEXT("true") : TEXT("false"));
 		GRHIDeviceIsIntegrated = bIsIntegrated;
+		GRHIDeviceIsUMASeparateVA = ChosenAdapters[0].Get()->GetDesc().bUMA;
+		GRHIDeviceIsCacheCoherentUMA = ChosenAdapters[0].Get()->GetDesc().bCacheCoherentUMA;
+		GRHIDeviceSupportsGPUUploadHeaps = ChosenAdapters[0].Get()->GetDesc().bSupportsGPUUploadHeaps;
 		UE_LOG(LogD3D12RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 	}
 

@@ -928,6 +928,8 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	GRHIDeviceId = ChosenAdapter.DXGIAdapterDesc.DeviceId;
 	GRHIDeviceRevision = ChosenAdapter.DXGIAdapterDesc.Revision;
 	GRHIDeviceIsIntegrated = ChosenAdapter.bUMA;
+	GRHIDeviceIsUMASeparateVA = ChosenAdapter.bUMA;
+
 	UE_LOG(LogD3D11RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 }
 
