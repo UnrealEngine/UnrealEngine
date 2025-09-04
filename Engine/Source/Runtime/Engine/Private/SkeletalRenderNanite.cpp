@@ -553,6 +553,11 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 	{
 		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
 
+		if (!Section.IsValid())
+		{
+			continue;
+		}
+
 		FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
 		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 
