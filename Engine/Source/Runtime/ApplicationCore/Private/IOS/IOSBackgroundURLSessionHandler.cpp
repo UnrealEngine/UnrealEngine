@@ -1867,9 +1867,9 @@ void FBackgroundURLSessionHandler::SaveBackgroundHttpFileHashHelperState()
 	}
 }
 
-TArray<FString> FBackgroundURLSessionHandler::GetCDNOrderArray()
+TArray<TTuple<FString, uint32, FString>> FBackgroundURLSessionHandler::GetCDNAnalyticsData()
 {
-	TArray<FString> Result;
+	TArray<TTuple<FString, uint32, FString>> Result;
 
 	@autoreleasepool
 	{
@@ -1877,7 +1877,20 @@ TArray<FString> FBackgroundURLSessionHandler::GetCDNOrderArray()
 
 		for (FBackgroundNSURLCDNInfo* Info in CDNInfo)
 		{
-			Result.Add(FString(Info.CDNAbsoluteURL));
+			FString StatusString;
+			switch (Info.Response) {
+				case EBackgroundNSURLCDNInfoResponse::Ok:
+					StatusString = TEXT("OK");
+					break;
+				case EBackgroundNSURLCDNInfoResponse::Timeout:
+					StatusString = TEXT("Timeout");
+					break;
+				case EBackgroundNSURLCDNInfoResponse::Error:
+				default:
+					StatusString = TEXT("Error");
+					break;
+			}
+			Result.Emplace(TTuple<FString, uint32, FString>(Info.CDNAbsoluteURL, (uint32)(Info.ResponseTime * MSEC_PER_SEC), StatusString));
 		}
 	}
 
