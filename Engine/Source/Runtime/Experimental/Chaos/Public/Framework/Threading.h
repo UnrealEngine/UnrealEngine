@@ -15,6 +15,8 @@
 #include "AutoRTFM.h"
 #include "Templates/SharedPointer.h"
 #include "ChaosInsights/ChaosInsightsMacros.h"
+#include "Containers/SpscQueue.h"
+#include "Containers/TransactionallySafeSpscQueue.h"
 
 #ifndef PHYSICS_THREAD_CONTEXT
 	#if (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
@@ -1202,6 +1204,14 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 #else
 	using FPhysSceneLock = FPhysSceneLockNonTransactional;
+#endif
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+template<typename T>
+using TPhysicsSpscQueue = TTransactionallySafeSpscQueue<T>;
+#else
+template<typename T>
+using TPhysicsSpscQueue = TSpscQueue<T>;
 #endif
 
 	// Stable types to use in calling code configured by the compiler switches above

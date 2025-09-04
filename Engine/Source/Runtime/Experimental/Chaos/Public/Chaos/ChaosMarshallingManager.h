@@ -9,6 +9,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxyFwd.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/AsyncInitBodyHelper.h"
+#include "Framework/Threading.h"
 
 class FGeometryCollectionResults;
 
@@ -505,8 +506,8 @@ private:
 
 	//pull
 	FPullPhysicsData* CurPullData;	//the current pull data sim is writing to
-	TSpscQueue<FPullPhysicsData*> PullDataQueue;	//the results the simulation has written to. Consumed by external thread
-	TSpscQueue<FPullPhysicsData*> PullDataPool;	//the pull data pool to avoid reallocs. Pushed by external thread, popped by internal
+	TPhysicsSpscQueue<FPullPhysicsData*> PullDataQueue;	//the results the simulation has written to. Consumed by external thread
+	TPhysicsSpscQueue<FPullPhysicsData*> PullDataPool;	//the pull data pool to avoid reallocs. Pushed by external thread, popped by internal
 	TArray<TUniquePtr<FPullPhysicsData>> BackingPullBuffer;		//all pull data is cleaned up by this
 
 	std::atomic<int32> Delay;
