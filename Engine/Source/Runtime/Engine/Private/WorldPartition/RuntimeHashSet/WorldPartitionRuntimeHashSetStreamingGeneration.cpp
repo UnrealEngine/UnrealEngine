@@ -11,6 +11,8 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/CustomHLODPlaceholderActor.h"
+#include "WorldPartition/HLOD/CustomHLODPlaceholderActorDesc.h"
 
 #if WITH_EDITOR
 bool UWorldPartitionRuntimeHashSet::GenerateRuntimePartitionsStreamingDescs(const IStreamingGenerationContext* StreamingGenerationContext, TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>>& OutRuntimeCellDescs) const
@@ -169,6 +171,8 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 		return RuntimeCell;
 	};
 
+	CustomHLODActorToSourceCellsMap.Empty();
+
 	TMap<FGuid, FGuid> StandaloneHLODActorToCell;
 	TArray<UWorldPartitionRuntimeCell*> RuntimeCells;
 	TMap<URuntimePartition*, FRuntimePartitionStreamingData> RuntimePartitionsStreamingData;
@@ -184,6 +188,23 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 				UWorldPartitionRuntimeCell* RuntimeCell = RuntimeCells.Emplace_GetRef(CreateRuntimeCellFromCellDesc(CellDescInstance, StreamingPolicy->GetRuntimeCellClass(), UWorldPartitionRuntimeCellDataHashSet::StaticClass()));
 				RuntimeCell->SetIsAlwaysLoaded(bIsCellAlwaysLoaded);
 				RuntimeCell->SetIsSpatiallyLoaded(CellDescInstance.bIsSpatiallyLoaded);
+
+				// Handle Custom HLOD Placeholder actors.
+				// Save information about mapping from Custom HLOD actor GUID to Source cell and remove placeholder actor from the list of actors to be placed in this cell.
+				// For more information see FWorldPartitionStreamingGenerator::CreateActorDescViewMap
+				bool bRemovedAnyCustomHLODPlaceholderActors = false;
+				for (TArray<IStreamingGenerationContext::FActorInstance>::TIterator ActorInstanceIterator = CellActorInstances.CreateIterator(); ActorInstanceIterator; ++ActorInstanceIterator)
+				{
+					if (ActorInstanceIterator->GetActorDescView().GetActorNativeClass()->IsChildOf<AWorldPartitionCustomHLODPlaceholder>())
+					{
+						const FCustomHLODPlaceholderActorDesc* CustomHLODPlaceholderActorDesc = static_cast<const FCustomHLODPlaceholderActorDesc*>(ActorInstanceIterator->GetActorDescView().GetActorDesc());
+						CustomHLODActorToSourceCellsMap.Add(CustomHLODPlaceholderActorDesc->GetCustomHLODActorGuid(), RuntimeCell->GetGuid());
+						ActorInstanceIterator.RemoveCurrent();
+						bRemovedAnyCustomHLODPlaceholderActors = true;
+					}
+				}
+				// If, after removing all placeholder actors, there are no actors left in this cell, mark the cell as Custom HLOD Placeholder cell, so that we can still use it at runtime to control Custom HLOD actor's visibility.
+				RuntimeCell->SetIsCustomHLODPlaceholderCell(bRemovedAnyCustomHLODPlaceholderActors && CellActorInstances.IsEmpty());
 
 				PopulateRuntimeCell(RuntimeCell, CellActorInstances, OutPackagesToGenerate);
 

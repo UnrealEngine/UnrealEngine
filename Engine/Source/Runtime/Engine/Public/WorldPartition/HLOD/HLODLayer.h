@@ -33,7 +33,8 @@ enum class EHLODLayerType : uint8
 	MeshMerge				UMETA(DisplayName = "Merged Mesh"),
 	MeshSimplify			UMETA(DisplayName = "Simplified Mesh"),
 	MeshApproximate			UMETA(DisplayName = "Approximated Mesh"),
-	Custom					UMETA(DisplayName = "Custom"),
+	Custom					UMETA(DisplayName = "Custom Builder"),
+	CustomHLODActor			UMETA(DisplayName = "Custom HLOD Actor"),
 };
 
 UCLASS(Blueprintable, MinimalAPI)

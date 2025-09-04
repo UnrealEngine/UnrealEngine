@@ -38,4 +38,10 @@ public:
 
 	/** Returns Standalone HLOD Guid */
 	virtual const FGuid& GetStandaloneHLODGuid() const = 0;
+
+	/** Returns whether the HLOD objects represents custom HLOD */
+	virtual bool IsCustomHLOD() const = 0;
+
+	/** Returns Custom HLOD Guid */
+	virtual const FGuid& GetCustomHLODGuid() const = 0;
 };

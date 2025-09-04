@@ -34,6 +34,8 @@ public:
 	virtual const FGuid& GetSourceCellGuid() const override;
 	virtual bool IsStandalone() const override;
 	virtual const FGuid& GetStandaloneHLODGuid() const override;
+	virtual bool IsCustomHLOD() const override;
+	virtual const FGuid& GetCustomHLODGuid() const override;
 	// ~End IWorldPartitionHLODObject interface
 
 #if WITH_EDITOR
@@ -45,6 +47,7 @@ public:
 	void SetSourceCellGuid(const FGuid& InSourceCellGuid);
 	void SetRequireWarmup(bool bInRequireWarmup);
 	void SetStandaloneHLODGuid(const FGuid& InStandaloneHLODGuid);
+	void SetCustomHLODGuid(const FGuid& InCustomHLODGuid);
 #endif
 
 private:
@@ -56,4 +59,5 @@ private:
 	bool bRequireWarmup;
 	FGuid SourceCellGuid;
 	FGuid StandaloneHLODGuid;
+	FGuid CustomHLODGuid;
 };

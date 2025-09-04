@@ -1357,3 +1357,8 @@ const FGuid* UWorldPartitionRuntimeHashSet::GetStandaloneHLODActorSourceCellOver
 {
 	return StandaloneHLODActorToSourceCellsMap.Find(InActorGuid);
 }
+
+const FGuid* UWorldPartitionRuntimeHashSet::GetCustomHLODActorSourceCellOverride(const FGuid& InActorGuid) const
+{
+	return CustomHLODActorToSourceCellsMap.Find(InActorGuid);
+}
