@@ -451,6 +451,8 @@ public:
 	NIAGARA_API bool Read(float TimeSeconds, FNiagaraSystemInstance* SystemInstance) const;
 	NIAGARA_API bool ReadFrame(int32 FrameIndex, float FrameFraction, FNiagaraSystemInstance* SystemInstance) const;
 
+	bool CanRunAsync() const { return bCanRunAsync; }
+
 	/** Get the time the simulation was at when recorded. */
 	UFUNCTION(BlueprintCallable, Category = NiagaraSimCache)
 	float GetStartSeconds() const { return StartSeconds; }
@@ -630,6 +632,9 @@ private:
 
 	UPROPERTY(transient)
 	bool bNeedsReadComponentMappingRecache = true;
+
+	UPROPERTY(transient)
+	bool bCanRunAsync = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(transient)
