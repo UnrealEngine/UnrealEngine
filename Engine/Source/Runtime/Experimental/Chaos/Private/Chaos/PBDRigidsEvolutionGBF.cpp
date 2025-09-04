@@ -1701,6 +1701,19 @@ void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle
 	}
 }
 
+void FPBDRigidsEvolutionGBF::SetParticleDynamics(FPBDRigidParticleHandle* Rigid, const FParticleDynamics& Dynamics)
+{
+	Rigid->SetDynamics(Dynamics);
+	ResetVSmoothFromForces(*Rigid);
+	GetIslandManager().FlagParticleUpdated(Rigid->Handle());
+}
+
+void FPBDRigidsEvolutionGBF::SetParticleMassProps(FPBDRigidParticleHandle* Rigid, const FParticleMassProps& MassProperties)
+{
+	Rigid->SetMassProps(MassProperties);
+	GetIslandManager().FlagParticleUpdated(Rigid->Handle());
+}
+
 void FPBDRigidsEvolutionGBF::ApplyParticleTransformCorrectionDelta(FGeometryParticleHandle* InParticle, const FVec3& InPosDelta, const FVec3& InRotDelta, const bool bApplyToConnectedBodies, const bool bInRecalculateFrictionOnConnectedBodies, const TArray<FParticleID>& ExcludeConnections)
 {
 	ApplyParticleTransformCorrection(
@@ -1856,6 +1869,8 @@ void FPBDRigidsEvolutionGBF::SetParticleVelocities(FGeometryParticleHandle* InPa
 			{
 				WakeParticle(Rigid);
 			}
+
+			GetIslandManager().FlagParticleUpdated(Rigid->Handle());
 
 			// @todo(chaos): do we want to reset static friction an any existing contacts as well?
 		}

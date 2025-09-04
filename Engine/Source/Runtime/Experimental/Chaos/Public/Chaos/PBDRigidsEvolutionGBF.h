@@ -213,6 +213,15 @@ namespace Chaos
 		 */
 		CHAOS_API void SetParticleVelocities(FGeometryParticleHandle* InParticle, const FVec3& InV, const FVec3f& InW);
 
+		/**
+		 * User has changed particle dynamics
+		 */
+		CHAOS_API void SetParticleDynamics(FPBDRigidParticleHandle* Rigid, const FParticleDynamics& Dynamics);
+
+		/**
+		 * User has changed particle mass properties
+		 */
+		CHAOS_API void SetParticleMassProps(FPBDRigidParticleHandle* Rigid, const FParticleMassProps& MassProperties);
 
 		/**
 		 * Reload the particles cache for all particles where appropriate
@@ -273,9 +282,6 @@ namespace Chaos
 				const FVec3 PredictedAngularVelocity = Particle.GetW() + Particle.AngularAcceleration() * FakeDT + Particle.AngularImpulseVelocity();
 				Particle.WSmooth() = FMath::Lerp(Particle.WSmooth(), PredictedAngularVelocity, SmoothRate);
 			}
-
-			// Flag the particle as potentially updated when calling ResetVSmoothFromForces
-			GetIslandManager().FlagParticleUpdated(Particle.Handle());
 		}
 
 		template<typename TParticleView> 
