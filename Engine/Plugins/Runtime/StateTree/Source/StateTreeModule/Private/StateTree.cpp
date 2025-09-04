@@ -645,7 +645,7 @@ bool UStateTree::Link()
 
 	// Resolves nodes references to other StateTree data
 	{
-		FStateTreeLinker Linker(Schema);
+		FStateTreeLinker Linker(this);
 
 		for (int32 Index = 0; Index < Nodes.Num(); Index++)
 		{
