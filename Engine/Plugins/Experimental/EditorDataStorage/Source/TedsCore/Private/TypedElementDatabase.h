@@ -142,7 +142,7 @@ public:
 
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) override;
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const override;
-	UE_API virtual bool IsValidHierachyHandle(UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual bool IsValidHierarchyHandle(UE::Editor::DataStorage::FHierarchyHandle) const override;
 	UE_API virtual const UScriptStruct* GetChildTagType(
 		UE::Editor::DataStorage::FHierarchyHandle) const override;
 	UE_API virtual const UScriptStruct* GetParentTagType(

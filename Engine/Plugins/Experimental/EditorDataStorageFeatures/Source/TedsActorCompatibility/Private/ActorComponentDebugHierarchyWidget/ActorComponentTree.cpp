@@ -41,7 +41,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 				
 				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(TEXT("ActorComponent"));
 
-				if (DataStorageInterface->IsValidHierachyHandle(HierarchyHandle))
+				if (DataStorageInterface->IsValidHierarchyHandle(HierarchyHandle))
 				{
 					// Query node which will enumerate all selected actor rows and provide access to their hierarchy
 					TSharedRef<QueryStack::FQueryNode> QueryNode = MakeShared<QueryStack::FQueryNode>(*DataStorageInterface);

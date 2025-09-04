@@ -1095,7 +1095,7 @@ UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::FindHierarchyByNam
 	return Environment->GetHierarchyRegistrar().FindHierarchyByName(Name);
 }
 
-bool UEditorDataStorage::IsValidHierachyHandle(UE::Editor::DataStorage::FHierarchyHandle Handle) const
+bool UEditorDataStorage::IsValidHierarchyHandle(UE::Editor::DataStorage::FHierarchyHandle Handle) const
 {
 	return Environment->GetHierarchyRegistrar().GetAccessInterface(Handle) != nullptr;
 }

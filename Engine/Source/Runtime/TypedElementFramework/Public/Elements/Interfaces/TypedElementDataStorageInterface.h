@@ -381,7 +381,7 @@ public:
 	
 	virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) = 0;
 	virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const = 0;
-	virtual bool IsValidHierachyHandle(FHierarchyHandle) const = 0;
+	virtual bool IsValidHierarchyHandle(FHierarchyHandle) const = 0;
 
 	// Gets the tag type indicating the row is a child in this hierarchy and thus has a parent
 	virtual const UScriptStruct* GetChildTagType(FHierarchyHandle InHierarchyHandle) const = 0;
