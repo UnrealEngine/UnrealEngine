@@ -6,37 +6,24 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)
 
-void USubtitlesBlueprintFunctionLibrary::QueueSubtitle(const USubtitleAssetUserData* Subtitle, const ESubtitleTiming Timing)
+void USubtitlesBlueprintFunctionLibrary::QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing)
 {
-	if (!Subtitle)
-	{
-		return;
-	}
-
-	FQueueSubtitleParameters Params{ *CastChecked<const UAssetUserData>(Subtitle) };
+	FQueueSubtitleParameters Params{ Subtitle };
 	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, Timing);
 }
 
-bool USubtitlesBlueprintFunctionLibrary::IsSubtitleActive(const USubtitleAssetUserData* Subtitle)
+bool USubtitlesBlueprintFunctionLibrary::IsSubtitleActive(const FSubtitleAssetData& Subtitle)
 {
-	if (!Subtitle)
-	{
-		return false;
-	}
 	if (!FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.IsBound())
 	{
 		return false;
 	}
-	return FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Execute(*CastChecked<const UAssetUserData>(Subtitle));
+	return FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Execute(Subtitle);
 }
 
-void USubtitlesBlueprintFunctionLibrary::StopSubtitle(const USubtitleAssetUserData* Subtitle)
+void USubtitlesBlueprintFunctionLibrary::StopSubtitle(const FSubtitleAssetData& Subtitle)
 {
-	if (!Subtitle)
-	{
-		return;
-	}
-	FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(*CastChecked<const UAssetUserData>(Subtitle));
+	FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
 }
 
 void USubtitlesBlueprintFunctionLibrary::StopAllSubtitles()

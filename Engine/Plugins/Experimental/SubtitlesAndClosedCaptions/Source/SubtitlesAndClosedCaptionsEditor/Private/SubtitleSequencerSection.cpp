@@ -12,9 +12,13 @@ FText FSubtitleSequencerSection::GetSectionTitle() const
 	if (TStrongObjectPtr<const UMovieSceneSection> SectionPin = WeakSection.Pin())
 	{
 		const UMovieSceneSubtitleSection& SubtitlesSection = *CastChecked<const UMovieSceneSubtitleSection>(SectionPin.Get());
-		if (const USubtitleAssetUserData* Subtitle = SubtitlesSection.GetSubtitle())
+		if (const USubtitleAssetUserData* SubtitleAsset = SubtitlesSection.GetSubtitle())
 		{
-			return Subtitle->Text;
+			const TArray<FSubtitleAssetData>& Subtitles = SubtitleAsset->Subtitles;
+			if (!Subtitles.IsEmpty())
+			{
+				return Subtitles[0].Text;
+			}
 		}
 	}
 

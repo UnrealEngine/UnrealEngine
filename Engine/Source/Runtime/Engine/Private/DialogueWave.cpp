@@ -486,26 +486,7 @@ void UDialogueSoundWaveProxy::Parse(class FAudioDevice* AudioDevice, const UPTRI
 		// Add in the subtitle if they exist
 		if (ActiveSound.bHandleSubtitles && bHasSubtitles)
 		{
-			if (UseNewSubtitles)
-			{
-				IModularFeatures& ModularFeatures = IModularFeatures::Get();
-				if (ModularFeatures.IsModularFeatureAvailable(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName()))
-				{
-					USubtitleAssetUserData* SubtitleCue = NewObject<USubtitleAssetUserData>(GetTransientPackage(), NAME_None, RF_Transient);
-					SubtitleCue->Text = SubtitleText;
-					SubtitleCue->Priority = ActiveSound.SubtitlePriority;
-					SubtitleCue->Duration = GetDuration();
-					SubtitleCue->StartOffset = ActiveSound.RequestedStartTime;
-
-					const ISubtitlesAndClosedCaptionsModule& SubtitlesModule = ModularFeatures.GetModularFeature<ISubtitlesAndClosedCaptionsModule>(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName());
-					FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ *SubtitleCue }, ESubtitleTiming::InternallyTimed);
-				}
-				else
-				{
-					UE_LOG(LogAudio, Warning, TEXT("The SubtitlesAndClosedCaptions plugin needs to be enabled for subtitles to be displayed."), *GetPathName());
-				}
-			}
-			else
+			if (!UseNewSubtitles)
 			{
 				FQueueSubtitleParams QueueSubtitleParams(Subtitles);
 				{

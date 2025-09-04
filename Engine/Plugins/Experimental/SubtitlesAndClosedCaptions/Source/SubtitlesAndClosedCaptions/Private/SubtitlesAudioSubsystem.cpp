@@ -3,6 +3,7 @@
 #include "SubtitlesAudioSubsystem.h"
 
 #include "ActiveSound.h"
+#include "Sound/DialogueSoundWaveProxy.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesAudioSubsystem)
@@ -15,14 +16,27 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSoun
 	{
 		if (Sound->HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()))
 		{
-			for (const TObjectPtr<UAssetUserData>& UserData: Sound->AssetUserData)
+			const USubtitleAssetUserData* Subtitles = CastChecked<USubtitleAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()));
+			for (const FSubtitleAssetData& Subtitle : Subtitles->Subtitles)
 			{
-				check(IsValid(UserData));
-				if (const USubtitleAssetUserData* Subtitle = Cast<USubtitleAssetUserData>(UserData.Get()))
-				{
-					const bool bUseDurationProperty = (Subtitle->SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
-					FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ *Subtitle }, bUseDurationProperty ? ESubtitleTiming::InternallyTimed : ESubtitleTiming::ExternallyTimed);
-				}
+				const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle }, bUseDurationProperty ? ESubtitleTiming::InternallyTimed : ESubtitleTiming::ExternallyTimed);
+			}
+		}
+
+		// Also check for DialogueWaves with localized text
+		if (ActiveSound.bHandleSubtitles)
+		{
+			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(ActiveSound.GetSound());
+			if (IsValid(DialogueWave))
+			{
+				FSubtitleAssetData SubtitleCue;
+				SubtitleCue.Text = DialogueWave->GetSubtitleText();
+				SubtitleCue.Priority = ActiveSound.SubtitlePriority;
+				SubtitleCue.Duration = DialogueWave->GetDuration();
+				SubtitleCue.StartOffset = ActiveSound.RequestedStartTime;
+
+				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ SubtitleCue }, ESubtitleTiming::InternallyTimed);
 			}
 		}
 	}
@@ -36,14 +50,15 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 	{
 		if (Sound->HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()))
 		{
-			for (const TObjectPtr<UAssetUserData>& UserData : Sound->AssetUserData)
+			if (Sound->HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()))
 			{
-				check(IsValid(UserData));
-				if (const USubtitleAssetUserData* Subtitle = Cast<USubtitleAssetUserData>(UserData.Get()))
+				const USubtitleAssetUserData* Subtitles = CastChecked<USubtitleAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()));
+				for (const FSubtitleAssetData& Subtitle : Subtitles->Subtitles)
 				{
-					if (Subtitle->SubtitleDurationType == ESubtitleDurationType::UseSoundDuration)
+					const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+					if (!bUseDurationProperty)
 					{
-						FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(*Subtitle);
+						FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
 					}
 				}
 			}

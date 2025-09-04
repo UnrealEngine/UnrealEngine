@@ -55,7 +55,7 @@ void USubtitlesSubsystem::QueueSubtitle(const FQueueSubtitleParameters& Params, 
 		return;
 	}
 
-	const USubtitleAssetUserData& Subtitle = *CastChecked<const USubtitleAssetUserData>(&Params.Subtitle);
+	const FSubtitleAssetData& Subtitle = Params.Subtitle;
 	UE_LOG(LogSubtitlesAndClosedCaptions, Display, TEXT("QueueSubtitle: '%s'"), *Subtitle.Text.ToString());
 
 
@@ -66,47 +66,47 @@ void USubtitlesSubsystem::QueueSubtitle(const FQueueSubtitleParameters& Params, 
 		Duration = Params.Duration.IsSet() ? Params.Duration.GetValue() : Subtitle.Duration;
 	}
 
+	const float StartOffset = Params.StartOffset.IsSet() ? Params.StartOffset.GetValue() : Subtitle.StartOffset;
+
 	if (IsInGameThread())
 	{
-		AddActiveSubtitle(Subtitle, Duration, Timing);
+		AddActiveSubtitle(Subtitle, Duration, StartOffset, Timing);
 	}
 	else
 	{
 		ExecuteOnGameThread(
 			TEXT("USubtitlesSubsystem::HandleQueueSubtitle"),
-			[WeakThis = TWeakObjectPtr<USubtitlesSubsystem>(this), WeakSubtitle = TWeakObjectPtr<const USubtitleAssetUserData>(&Subtitle), Duration, Timing]()
+			[WeakThis = TWeakObjectPtr<USubtitlesSubsystem>(this), Subtitle, Duration, StartOffset, Timing]()
 			{
 				if (TStrongObjectPtr<USubtitlesSubsystem> ThisPin = WeakThis.Pin())
 				{
-					if (TStrongObjectPtr<const USubtitleAssetUserData> SubtitlePin = WeakSubtitle.Pin())
-					{
-						ThisPin->AddActiveSubtitle(*SubtitlePin, Duration, Timing);
-					}
+					ThisPin->AddActiveSubtitle(Subtitle, Duration, StartOffset, Timing);
 				}
 			}
 		);
 	}
 }
 
-void USubtitlesSubsystem::AddActiveSubtitle(const USubtitleAssetUserData& Subtitle, float Duration, const ESubtitleTiming Timing)
+void USubtitlesSubsystem::AddActiveSubtitle(const FSubtitleAssetData& Subtitle, float Duration, const float StartOffset, const ESubtitleTiming Timing)
 {
 	// If the subtitle is already active then update its duration (by removing it then and then re-adding it)
 	const FActiveSubtitle* FoundActiveSubtitle = ActiveSubtitles.FindByPredicate(
-		[SubtitlePtr = &Subtitle](const FActiveSubtitle& ActiveSubtitle) { return ActiveSubtitle.Subtitle == SubtitlePtr; });
+		[&Subtitle](const FActiveSubtitle& ActiveSubtitle) { return ActiveSubtitle.Subtitle == Subtitle; });
 	if (FoundActiveSubtitle != nullptr)
 	{
-		RemoveActiveSubtitle(&Subtitle);
+		RemoveActiveSubtitle(Subtitle);
 	}
 
-	FActiveSubtitle NewActiveSubtitle{ &Subtitle };
+	FActiveSubtitle NewActiveSubtitle{ Subtitle };
 
 	// Subtitles with delayed offset need a timer to await their entry in the queue.
-	if (Subtitle.StartOffset > 0.f)
+	if (StartOffset > 0.f)
 	{
 		// The timer handle will be reused for the duration when it enters the active subtitle queue.
 		// For now the timer tracks how long until it enters that queue.
-		FTimerDelegate Delegate = FTimerDelegate::CreateUObject(this, &USubtitlesSubsystem::MakeDelayedSubtitleActive, NewActiveSubtitle.Subtitle, Timing);
-		GetWorldRef().GetTimerManager().SetTimer(NewActiveSubtitle.DurationTimerHandle, MoveTemp(Delegate), Subtitle.StartOffset, /*bLoop=*/false);
+		FTimerDelegate Delegate;
+		Delegate.BindUFunction(this, FName(TEXT("MakeDelayedSubtitleActive")), NewActiveSubtitle.Subtitle, Timing);
+		GetWorldRef().GetTimerManager().SetTimer(NewActiveSubtitle.DurationTimerHandle, MoveTemp(Delegate), StartOffset, /*bLoop=*/false);
 
 		DelayedSubtitles.Add(MoveTemp(NewActiveSubtitle));
 	}
@@ -116,7 +116,8 @@ void USubtitlesSubsystem::AddActiveSubtitle(const USubtitleAssetUserData& Subtit
 		{
 			// Without the delayed offset, instantly enter the queue as usual.
 			// The timer here tracks how long until the subtitle will expire and leave the active subtitle queue.
-			FTimerDelegate Delegate = FTimerDelegate::CreateUObject(this, &USubtitlesSubsystem::RemoveActiveSubtitle, NewActiveSubtitle.Subtitle);
+			FTimerDelegate Delegate;
+			Delegate.BindUFunction(this, FName(TEXT("RemoveActiveSubtitle")), NewActiveSubtitle.Subtitle);
 			Duration = FMath::Max(Duration, SubtitleMinDuration);
 			GetWorldRef().GetTimerManager().SetTimer(NewActiveSubtitle.DurationTimerHandle, MoveTemp(Delegate), Duration, /*bLoop=*/false);
 		}
@@ -125,44 +126,41 @@ void USubtitlesSubsystem::AddActiveSubtitle(const USubtitleAssetUserData& Subtit
 	}
 }
 
-void USubtitlesSubsystem::MakeDelayedSubtitleActive(TObjectPtr<const USubtitleAssetUserData> Subtitle, const ESubtitleTiming Timing)
+void USubtitlesSubsystem::MakeDelayedSubtitleActive(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing)
 {
-	if (IsValid(Subtitle))
+	FActiveSubtitle* DelayedSubtitle = Algo::FindByPredicate(DelayedSubtitles, [&Subtitle](const FActiveSubtitle& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; });
+
+	if (DelayedSubtitle != nullptr)
 	{
-		FActiveSubtitle* DelayedSubtitle = Algo::FindByPredicate(DelayedSubtitles, [&Subtitle](const FActiveSubtitle& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; });
+		const FSubtitleAssetData& SubtitleAsset = DelayedSubtitle->Subtitle;
+		const float Duration = FMath::Max(SubtitleAsset.Duration, SubtitleMinDuration);
 
-		if (DelayedSubtitle != nullptr)
+		if (Timing == ESubtitleTiming::InternallyTimed)
 		{
-			const USubtitleAssetUserData& SubtitleAsset = *DelayedSubtitle->Subtitle;
-			const float Duration = FMath::Max(SubtitleAsset.Duration, SubtitleMinDuration);
-
-			if (Timing == ESubtitleTiming::InternallyTimed)
-			{
-				// Reuse the Timer Handle for duration, now that it's no longer needed for the delay.
-				FTimerDelegate Delegate = FTimerDelegate::CreateUObject(this, &USubtitlesSubsystem::RemoveActiveSubtitle, DelayedSubtitle->Subtitle);
-				GetWorldRef().GetTimerManager().SetTimer(DelayedSubtitle->DurationTimerHandle, MoveTemp(Delegate), Duration, /*bLoop=*/false);
-			}
-
-			// Insert the new subtitle to the actual queue and ensure it remains sorted by priority.
-			AddAndDisplaySubtitle(*DelayedSubtitle);
-
-			// Remove from the list of Delayed Subtitles
-			const int32 FirstRemovedIndex = Algo::RemoveIf(DelayedSubtitles, [&Subtitle](const FActiveSubtitle& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; });
-			DelayedSubtitles.SetNum(FirstRemovedIndex);
+			// Reuse the Timer Handle for duration, now that it's no longer needed for the delay.
+			FTimerDelegate Delegate;
+			Delegate.BindUFunction(this, FName(TEXT("RemoveActiveSubtitle")), DelayedSubtitle->Subtitle);
+			GetWorldRef().GetTimerManager().SetTimer(DelayedSubtitle->DurationTimerHandle, MoveTemp(Delegate), Duration, /*bLoop=*/false);
 		}
+
+		// Insert the new subtitle to the actual queue and ensure it remains sorted by priority.
+		AddAndDisplaySubtitle(*DelayedSubtitle);
+
+		// Remove from the list of Delayed Subtitles
+		const int32 FirstRemovedIndex = Algo::RemoveIf(DelayedSubtitles, [&Subtitle](const FActiveSubtitle& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; });
+		DelayedSubtitles.SetNum(FirstRemovedIndex);
 	}
 }
 
 void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitle& NewActiveSubtitle)
 {
-	check(NewActiveSubtitle.Subtitle); // Should only be called from AddActiveSubtitle or MakeDelayedSubtitle active, which would have a valid subtitle.
-	const USubtitleAssetUserData& NewSubtitle = *NewActiveSubtitle.Subtitle.Get();
+	const FSubtitleAssetData& NewSubtitle = NewActiveSubtitle.Subtitle;
 
 	bool ShouldAddSubtitle = true;
 	// Warn if the subtitle won't play due to being lower-priority than the currently-playing subtitle in that category.
 	for (const FActiveSubtitle& PreQueuedSubtitle : ActiveSubtitles)
 	{
-		const USubtitleAssetUserData& PreQueuedSubtitleData = *PreQueuedSubtitle.Subtitle.Get();
+		const FSubtitleAssetData& PreQueuedSubtitleData = PreQueuedSubtitle.Subtitle;
 		if (PreQueuedSubtitleData.SubtitleType == NewSubtitle.SubtitleType && (PreQueuedSubtitleData.Priority >= NewSubtitle.Priority))
 		{
 			UE_LOG(LogSubtitlesAndClosedCaptions, Display, TEXT("Subtitle %s won't display: its priority is lower than or equal to the currently-playing subtitle in that category."), *NewSubtitle.Text.ToString());
@@ -173,31 +171,28 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitle& NewActiveSubtit
 	if (ShouldAddSubtitle)
 	{
 		ActiveSubtitles.Add(MoveTemp(NewActiveSubtitle));
-		ActiveSubtitles.StableSort([](const FActiveSubtitle& Lhs, const FActiveSubtitle& Rhs) { return Lhs.Subtitle->Priority > Rhs.Subtitle->Priority; });
+		ActiveSubtitles.StableSort([](const FActiveSubtitle& Lhs, const FActiveSubtitle& Rhs) { return Lhs.Subtitle.Priority > Rhs.Subtitle.Priority; });
 
 		UpdateWidgetData();
 	}
 }
 
-bool USubtitlesSubsystem::IsSubtitleActive(const UAssetUserData& Data) const
+bool USubtitlesSubsystem::IsSubtitleActive(const FSubtitleAssetData& Data) const
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("IsSubtitleActive must currently be run on the GameThread - ActiveSubtitles vector is not locked")))
 	{
 		return false;
 	}
 
-	const USubtitleAssetUserData* Subtitle = CastChecked<const USubtitleAssetUserData>(&Data);
-
 	const FActiveSubtitle* FoundActiveSubtitle = ActiveSubtitles.FindByPredicate(
-		[Subtitle](const FActiveSubtitle& ActiveSubtitle) { return ActiveSubtitle.Subtitle == Subtitle; });
+		[Data](const FActiveSubtitle& ActiveSubtitle) { return ActiveSubtitle.Subtitle == Data; });
 
 	return FoundActiveSubtitle != nullptr;
 }
 
-void USubtitlesSubsystem::StopSubtitle(const UAssetUserData& Data)
+void USubtitlesSubsystem::StopSubtitle(const FSubtitleAssetData& Data)
 {
-	const USubtitleAssetUserData* Subtitle = CastChecked<const USubtitleAssetUserData>(&Data);
-	RemoveActiveSubtitle(Subtitle);
+	RemoveActiveSubtitle(Data);
 }
 
 void USubtitlesSubsystem::StopAllSubtitles()
@@ -230,7 +225,7 @@ void USubtitlesSubsystem::StopAllSubtitles()
 	}
 }
 
-void USubtitlesSubsystem::RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUserData> Subtitle)
+void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitle)
 {
 	bool bSuccessfullyRemoved = false;
 	int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, [&Subtitle](const FActiveSubtitle& ActiveSubtitle) {return ActiveSubtitle.Subtitle == Subtitle; });
@@ -247,11 +242,11 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUs
 	// Stop Displaying the removed subtitle and display a newly-most-relevant one if applicable.
 	if (bSuccessfullyRemoved && IsValid(SubtitleWidget))
 	{
-		SubtitleWidget->StopDisplayingSubtitle(Subtitle->SubtitleType);
+		SubtitleWidget->StopDisplayingSubtitle(Subtitle.SubtitleType);
 
 		if (!ActiveSubtitles.IsEmpty())
 		{
-			const USubtitleAssetUserData& HighestPrioritySubtitle = *ActiveSubtitles[0].Subtitle;
+			const FSubtitleAssetData& HighestPrioritySubtitle = ActiveSubtitles[0].Subtitle;
 			SubtitleWidget->StartDisplayingSubtitle(HighestPrioritySubtitle);
 		}
 	}
@@ -306,7 +301,7 @@ void USubtitlesSubsystem::UpdateWidgetData()
 			bInitializedWidget = true;
 		}
 
-		const USubtitleAssetUserData& NewHighestPrioritySubtitle = *ActiveSubtitles[0].Subtitle;
+		const FSubtitleAssetData& NewHighestPrioritySubtitle = ActiveSubtitles[0].Subtitle;
 		SubtitleWidget->StartDisplayingSubtitle(NewHighestPrioritySubtitle);
 	}
 	else

@@ -2,9 +2,10 @@
 
 #pragma once 
 
-class USubtitleAssetUserData;
+struct FSubtitleAssetData;
 
 #include "Engine/TimerHandle.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "UObject/ObjectPtr.h"
 
 #include "ActiveSubtitle.generated.h"
@@ -15,7 +16,7 @@ struct FActiveSubtitle
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TObjectPtr<const USubtitleAssetUserData> Subtitle = nullptr;
+	FSubtitleAssetData Subtitle;
 
 	FTimerHandle DurationTimerHandle;
 };
