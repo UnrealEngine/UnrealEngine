@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
@@ -7,6 +8,7 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using EpicGames.Perforce;
 using HordeServer.Auditing;
 using HordeServer.Commits;
 using HordeServer.Jobs;
@@ -17,6 +19,7 @@ using HordeServer.Server;
 using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -122,7 +125,7 @@ namespace HordeServer.Streams
 			}
 
 			IStream? stream = await _streamCollection.GetAsync(streamConfig.Id, cancellationToken);
-			if(stream == null)
+			if (stream == null)
 			{
 				return NotFound(streamId);
 			}
@@ -182,20 +185,34 @@ namespace HordeServer.Streams
 		}
 
 		/// <summary>
+		/// Headers key utilized for expressing missing commits in <see cref="StreamsController.GetChangesAsync"/>.
+		/// </summary>
+		public const string MissingCommitsHeader = "X-Missing-Commits";
+
+		private const int MaxConcurrentSCMChangeRequests = 32;
+
+		/// <summary>
 		/// Gets a list of changes for a stream
 		/// </summary>
 		/// <param name="streamId">The stream id</param>
 		/// <param name="min">The starting changelist number</param>
 		/// <param name="max">The ending changelist number</param>
+		/// <param name="changeNumbers">
+		///		Array of specific changelist IDs to retrieve for the stream.
+		///		If provided, this parameter is mutually exclusive with <paramref name="min"/>, <paramref name="max"/>, <paramref name="tags"/>,
+		///		A <see cref="BadRequestObjectResult"/> will return if any of the above are provided alongside changeNumbers.
+		///		<paramref name="results"/> will be ignored.
+		/// </param>
 		/// <param name="results">Number of results to return</param>
 		/// <param name="tags">Tags to filter the changes returned</param>
 		/// <param name="filter">The filter to apply to the results</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Http result code</returns>
+		/// Returns 200 OK with list of filtered commits. Partial failures for batch retrieval are indicated via the <see cref="MissingCommitsHeader"/> header.
+		/// <remarks>Batch request mode executed with <paramref name="changeNumbers"/> will store any commits that were not found or that threw exceptions in the <see cref="MissingCommitsHeader"/> response header.</remarks>
 		[HttpGet]
 		[Route("/api/v1/streams/{streamId}/changes")]
 		[ProducesResponseType(typeof(List<GetCommitResponse>), 200)]
-		public async Task<ActionResult<List<object>>> GetChangesAsync(StreamId streamId, [FromQuery] CommitId? min = null, [FromQuery] CommitId? max = null, [FromQuery] int results = 50, [FromQuery] string? tags = null, PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<object>>> GetChangesAsync(StreamId streamId, [FromQuery] CommitId? min = null, [FromQuery] CommitId? max = null, [FromQuery] CommitId[]? changeNumbers = null, [FromQuery] int results = 50, [FromQuery] string? tags = null, PropertyFilter? filter = null, CancellationToken cancellationToken = default)
 		{
 			StreamConfig? streamConfig;
 			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
@@ -206,6 +223,10 @@ namespace HordeServer.Streams
 			{
 				return Forbid(StreamAclAction.ViewChanges, streamId);
 			}
+			if (changeNumbers != null && (min != null || max != null || tags != null))
+			{
+				return BadRequest("The changeNumbers option is mutually exclusive with min/max/tag options.");
+			}
 
 			List<CommitTag>? commitTags = null;
 			if (tags != null)
@@ -213,7 +234,49 @@ namespace HordeServer.Streams
 				commitTags = tags.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(x => new CommitTag(x)).ToList();
 			}
 
-			List<ICommit> commits = await _commitService.GetCollection(streamConfig).FindAsync(min, max, results, commitTags, cancellationToken).ToListAsync(cancellationToken);
+			List<ICommit>? commits = null;
+
+			if (changeNumbers != null) // Batch commit request path.
+			{
+				commits = new List<ICommit>(changeNumbers.Length);
+				ConcurrentBag<string> failedCommits = [];
+
+				// This is a pre-emptive measure as to not inundate our SCM with too many concurrent requests.
+				using SemaphoreSlim maxSCMActiveRequests = new SemaphoreSlim(MaxConcurrentSCMChangeRequests);
+				Task<ICommit?>[] commitServiceTasks = [.. changeNumbers.Select(async id =>
+				{
+					await maxSCMActiveRequests.WaitAsync(cancellationToken);
+					try
+					{
+						return await _commitService.GetCollection(streamConfig).GetAsync(id, cancellationToken);
+					}
+					catch (PerforceException) // Swallow PerforceExceptions, and store failed commits.
+					{
+						failedCommits.Add(id.ToString());
+
+						return null;
+					}
+					finally
+					{
+						maxSCMActiveRequests.Release();
+					}
+				})];
+
+				ICommit?[] commitServiceResults = await Task.WhenAll(commitServiceTasks);
+				commits = [.. commitServiceResults.Where(c => c != null).Select(c => c!)];
+
+				// Store any failed commits into the response header.
+				if (!failedCommits.IsEmpty)
+				{
+					Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
+				}
+
+				commits = [.. commits.OrderByDescending(x => x.Id)];
+			}
+			else // Change range & tag request path.
+			{
+				commits = await _commitService.GetCollection(streamConfig).FindAsync(min, max, results, commitTags, cancellationToken).ToListAsync(cancellationToken);
+			}
 
 			List<GetCommitResponse> responses = new List<GetCommitResponse>();
 			foreach (ICommit commit in commits)
@@ -423,7 +486,7 @@ namespace HordeServer.Streams
 			}
 
 			IStream? stream = await _streamCollection.GetAsync(streamId);
-			if(stream == null)
+			if (stream == null)
 			{
 				return NotFound(streamId);
 			}
