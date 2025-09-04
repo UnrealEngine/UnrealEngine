@@ -54,6 +54,11 @@ public interface IWorkspaceMaterializer : IDisposable
 	public const int LatestChangeNumber = -2;
 
 	/// <summary>
+	/// Name of this materializer
+	/// </summary>
+	string Name { get; }
+	
+	/// <summary>
 	/// Path to local file system directory where files from changelist are materialized
 	/// </summary>
 	DirectoryReference DirectoryPath { get; }

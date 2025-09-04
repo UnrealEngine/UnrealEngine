@@ -81,6 +81,7 @@ namespace JobDriver
 			services.AddSingleton<IJobExecutorFactory, TestExecutorFactory>();
 
 			services.AddSingleton<IWorkspaceMaterializerFactory, ManagedWorkspaceMaterializerFactory>();
+			services.AddSingleton<IWorkspaceMaterializerFactory, PerforceMaterializerFactory>();
 
 			services.AddCommandsFromAssembly(Assembly.GetExecutingAssembly());
 		}
