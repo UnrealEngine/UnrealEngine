@@ -36,32 +36,27 @@ struct FGenerateCardsClumpsNode : public FDataflowNode
 	GENERATED_BODY()
 	
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGenerateCardsClumpsNode, "GenerateCardsClumps", "Groom", "")
-	DATAFLOW_NODE_RENDER_TYPE("ClumpsRender", FName("FCardsCollection"), "Collection")
 
 public:
 
 	static const FName CurveClumpIndicesAttribute;
 	static const FName ObjectNumClumpsAttribute;
+	static const FName CurveFilterIndicesAttribute;
 	
-	FGenerateCardsClumpsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-	: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&CardsSettings);
-		RegisterOutputConnection(&Collection, &Collection);
-		RegisterOutputConnection(&CardsSettings, &CardsSettings);
-	}
+	FGenerateCardsClumpsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 	
 	/** Per LOD settings for each cards generation */
-	UPROPERTY(EditAnywhere, Category = "GroomCards")
+	UPROPERTY(EditAnywhere, Category = "Groom Cards", meta = (DisplayName = "Override Settings"))
 	TArray<FCardsClumpsSettings> ClumpsSettings;
 
 	/** Managed array collection to be used to store datas */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection", DataflowRenderGroups = "CardsClumps"))
 	FManagedArrayCollection Collection;
 
 	/** Generator settings to be used */

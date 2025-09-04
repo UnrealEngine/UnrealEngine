@@ -45,7 +45,7 @@ struct HAIRCARDGENERATOREDITOR_API FHairCardGeneratorUtils
 	static bool LoadGroomStrands(const UGroomAsset* GroomAsset, const FBuilderFunction& BuilderFunction);
 	
 	/** Build the cards group names */
-	static void BuildCardsGroups(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& GroupNames);
+	static void BuildCardsGroups(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& GroupNames, TArray<int32>& GroupCount);
 };
 
 /** FHairCardGeneratorEditorModule  */

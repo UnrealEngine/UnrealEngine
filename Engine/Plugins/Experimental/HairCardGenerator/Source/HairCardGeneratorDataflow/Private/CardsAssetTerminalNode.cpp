@@ -3,7 +3,6 @@
 #include "CardsAssetTerminalNode.h"
 
 #include "BuildCardsSettingsNode.h"
-#include "GroomCollectionFacades.h"
 #include "GroomEdit.h"
 #include "HairCardGenControllerBase.h"
 #include "HairCardGeneratorEditorModule.h"
@@ -12,8 +11,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CardsAssetTerminalNode)
 
-namespace UE::Groom::Private
+
+FCardsAssetTerminalNode::FCardsAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowTerminalNode(InParam, InGuid)
 {
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&CardsSettings);
+	RegisterOutputConnection(&Collection, &Collection);
 }
 
 void FCardsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
