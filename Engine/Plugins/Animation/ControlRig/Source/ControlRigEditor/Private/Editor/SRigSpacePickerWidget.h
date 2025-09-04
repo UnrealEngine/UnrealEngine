@@ -11,9 +11,11 @@
 #include "Misc/FrameNumber.h"
 #include "EditorUndoClient.h"
 #include "RigSpacePickerBakeSettings.h"
+#include "SPositiveActionButton.h"
 
 #define UE_API CONTROLRIGEDITOR_API
 
+class SComboButton;
 class IMenu;
 
 DECLARE_DELEGATE_RetVal_TwoParams(FRigElementKey, FRigSpacePickerGetActiveSpace, URigHierarchy*, const FRigElementKey&);
@@ -131,9 +133,18 @@ private:
 	UE_API FReply HandleSpaceMoveDown(FRigElementKey InKey);
 	UE_API void HandleSpaceDelete(FRigElementKey InKey);
 
+	/** The combo button for adding items. Can be nullptr. */
+	TSharedPtr<SPositiveActionButton> AddComboButton;
+
+	bool bIsAddMenuOpen = false;
+	
+	TSharedRef<SWidget> CreateAddButton();
+	TSharedRef<SWidget> OnGetAddButtonContent();
+	void OnMenuOpenChanged(bool bIsOpen);
+	void HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElement> InItem);
+
 public:
 	
-	UE_API FReply HandleAddElementClicked();
 	UE_API bool IsRestricted() const;
 
 private:
@@ -163,7 +174,6 @@ private:
 	bool bAllowDelete;
 	bool bAllowAdd;
 	bool bShowBakeAndCompensateButton;
-	bool bLaunchingContextMenu;
 
 	FRigSpacePickerGetControlCustomization GetControlCustomizationDelegate;
 	FRigSpacePickerGetActiveSpace GetActiveSpaceDelegate;
@@ -174,7 +184,6 @@ private:
 	TSharedPtr<SVerticalBox> ItemSpacesListBox;
 	TSharedPtr<SHorizontalBox> BottomButtonsListBox;
 	TWeakPtr<SWindow> DialogWindow;
-	TWeakPtr<IMenu> ContextMenu;
 	FDelegateHandle HierarchyModifiedHandle;
 	FDelegateHandle ActiveSpaceChangedWindowHandle;
 	FRigTreeDisplaySettings HierarchyDisplaySettings;
