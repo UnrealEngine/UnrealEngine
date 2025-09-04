@@ -30,10 +30,9 @@ namespace Audio
 	{
 	public:
 		// Creates an audio bus.
-		// SourceMnager		The owning source manager object.
+		// SourceManager		The owning source manager object.
 		// bInIsAutomatic	Whether or not this audio bus was created automatically via source buses.
 		// InNumChannels	The number of channels of the source bus.
-		// InNumFrames		The number of frames to mix per mix buffer call. I.e. source manager render size.
 		// InBusKey         The unique key used to identify this bus.
 		FMixerAudioBus(FMixerSourceManager* SourceManager, bool bInIsAutomatic, int32 InNumChannels, const FAudioBusKey InBusKey);
 
