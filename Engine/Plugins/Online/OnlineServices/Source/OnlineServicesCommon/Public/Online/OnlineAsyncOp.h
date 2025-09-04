@@ -1289,10 +1289,10 @@ public:
 	}
 
 	template <typename QueueType>
-	void Enqueue(QueueType& Queue)
+	void Enqueue(QueueType& Queue, double DelayInSeconds = 0.0)
 	{
 		static_assert(std::is_same_v<T, void>, "Continuation result discarded. Continuation prior to calling Enqueue must have a void or TFuture<void> return type.");
-		OwningOperation.Enqueue(Queue);
+		OwningOperation.Enqueue(Queue, DelayInSeconds);
 	}
 
 	TOnlineAsyncOp<OpType>& GetOwningOperation()
@@ -1329,9 +1329,9 @@ public:
 	}
 
 	template <typename QueueType>
-	void Enqueue(QueueType& Queue)
+	void Enqueue(QueueType& Queue, double DelayInSeconds = 0.0)
 	{
-		OwningOperation.Enqueue(Queue);
+		OwningOperation.Enqueue(Queue, DelayInSeconds);
 	}
 
 	TOnlineAsyncOp<OpType>& GetOwningOperation()
@@ -1462,12 +1462,12 @@ public:
 	IOnlineServices& GetOnlineServices() const { return Services; }
 
 	template <typename QueueType>
-	void Enqueue(QueueType& Queue)
+	void Enqueue(QueueType& Queue, double DelayInSeconds = 0.0)
 	{
 		check(SharedState->State < EAsyncOpState::Queued);
 		SharedState->State = EAsyncOpState::Queued;
 		UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(SharedState->State));
-		Queue.Enqueue(*this);
+		Queue.Enqueue(*this, DelayInSeconds);
 	}
 
 	void Start()

@@ -26,9 +26,9 @@ public:
 	}
 
 	template <typename OpType>
-	void Enqueue(TOnlineAsyncOp<OpType>& Op)
+	void Enqueue(TOnlineAsyncOp<OpType>& Op, double DelayInSeconds = 0.0)
 	{
-		QueuedOperations.Enqueue(MakeShared<TWrappedOp<OpType>>(Op));
+		QueuedOperations.Enqueue(MakeShared<TWrappedOp<OpType>>(Op, DelayInSeconds));
 		TryStartOperations();
 	}
 
@@ -51,8 +51,10 @@ protected:
 	public:
 		virtual ~TWrappedOp() {}
 
-		TWrappedOp(TOnlineAsyncOp<OpType>& InOp)
+		TWrappedOp(TOnlineAsyncOp<OpType>& InOp, double InDelayInSeconds)
 			: Op(InOp.AsShared())
+			, DelayInSeconds(InDelayInSeconds)
+			, EnqueueCycles(InDelayInSeconds > 0.0 ? FPlatformTime::Cycles64() : 0)
 		{
 		}
 
@@ -66,7 +68,31 @@ protected:
 					OnCompleteEvent.Broadcast();
 				}
 			});
-			Op->Start();
+			if (DelayInSeconds > 0.0)
+			{
+				const double ElapsedTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - EnqueueCycles);
+				if (DelayInSeconds > ElapsedTime)
+				{
+					FTSTicker::GetCoreTicker().AddTicker(TEXT("StartDelayedOnlineAsyncOp"), DelayInSeconds - ElapsedTime,
+						[WeakOp = Op.ToWeakPtr()](float)
+						{
+							TSharedPtr<TOnlineAsyncOp<OpType>> PinnedOp = WeakOp.Pin();
+							if (PinnedOp.IsValid())
+							{
+								PinnedOp->Start();
+							}
+							return false;
+						});
+				}
+				else
+				{
+					Op->Start();
+				}
+			}
+			else
+			{
+				Op->Start();
+			}
 		}
 
 		virtual void Cancel(const FOnlineError& Reason) override final
@@ -86,6 +112,8 @@ protected:
 
 	private:
 		TSharedRef<TOnlineAsyncOp<OpType>> Op;
+		const double DelayInSeconds = 0.0;
+		const uint64 EnqueueCycles = 0;
 		TOnlineEventCallable<void(void)> OnCompleteEvent;
 		FOnlineEventDelegateHandle OnCompleteHandle;
 	};

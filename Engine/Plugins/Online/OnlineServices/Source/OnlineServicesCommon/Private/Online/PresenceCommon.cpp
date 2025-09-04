@@ -20,6 +20,11 @@ void FPresenceCommon::RegisterCommands()
 	RegisterCommand(&FPresenceCommon::PartialUpdatePresence);
 }
 
+void FPresenceCommon::UpdateConfig()
+{
+	TOnlineComponent::UpdateConfig();
+}
+
 TOnlineAsyncOpHandle<FQueryPresence> FPresenceCommon::QueryPresence(FQueryPresence::Params&& Params)
 {
 	TOnlineAsyncOpRef<FQueryPresence> Operation = GetOp<FQueryPresence>(MoveTemp(Params));

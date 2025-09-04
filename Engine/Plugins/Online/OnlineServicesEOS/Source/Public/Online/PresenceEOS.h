@@ -14,7 +14,7 @@
 namespace UE::Online {
 
 class FOnlineServicesEpicCommon;
-	
+
 class FPresenceEOS : public FPresenceCommon
 {
 public:
@@ -24,6 +24,7 @@ public:
 
 	ONLINESERVICESEOS_API virtual void Initialize() override;
 	ONLINESERVICESEOS_API virtual void PreShutdown() override;
+	ONLINESERVICESEOS_API virtual void UpdateConfig() override;
 
 	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FQueryPresence> QueryPresence(FQueryPresence::Params&& Params) override;
 	ONLINESERVICESEOS_API virtual TOnlineResult<FGetCachedPresence> GetCachedPresence(FGetCachedPresence::Params&& Params) override;
@@ -56,6 +57,8 @@ protected:
 	TMap<FAccountId, TMap<FAccountId, TSharedRef<FUserPresence>>> PresenceLists;
 	
 	FEOSEventRegistrationPtr OnPresenceChanged;
+
+	double AsyncOpEnqueueDelay = 0.0;
 };
 
 /* UE::Online */ }
