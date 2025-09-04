@@ -76,6 +76,20 @@ protected:
 	/** Keeps track of which camera is active */
 	bool bFrontCameraActive = false;
 
+	/** Keeps track of whether the car is flipped. If this is true for two flip checks, resets the vehicle automatically */
+	bool bPreviousFlipCheck = false;
+
+	/** Time between automatic flip checks */
+	UPROPERTY(EditAnywhere, Category="Flip Check", meta = (Units = "s"))
+	float FlipCheckTime = 3.0f;
+
+	/** Minimum dot product value for the vehicle's up direction that we still consider upright */
+	UPROPERTY(EditAnywhere, Category="Flip Check")
+	float FlipCheckMinDot = -0.2f;
+
+	/** Flip check timer */
+	FTimerHandle FlipCheckTimer;
+
 public:
 	ATP_VehicleAdvPawn();
 
@@ -87,6 +101,13 @@ public:
 
 	// Begin Actor interface
 
+	/** Initialization */
+	virtual void BeginPlay() override;
+
+	/** Cleanup */
+	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
+
+	/** Update */
 	virtual void Tick(float Delta) override;
 
 	// End Actor interface
@@ -166,6 +187,10 @@ protected:
 	/** Called when the brake lights are turned on or off */
 	UFUNCTION(BlueprintImplementableEvent, Category="Vehicle")
 	void BrakeLights(bool bBraking);
+
+	/** Checks if the car is flipped upside down and automatically resets it */
+	UFUNCTION()
+	void FlippedCheck();
 
 public:
 	/** Returns the front spring arm subobject */
