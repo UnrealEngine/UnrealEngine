@@ -134,6 +134,9 @@ protected:
 	 */
 	static void ConvertNeutralNodesToDot(MaterialX::ElementPtr NodeGraph);
 
+	/** Convert <geompropvalue> nodes that are vector2 with the exact input geomprop named "st" as <texcoord> nodes*/
+	static void ConvertGeomPropValueNodesToTexCoord(MaterialX::GraphElementPtr Graph);
+
 	/**
 	 * Helper function that create a MaterialX node, useful to insert a node between 2 nodes especially when an operation cannot be done in one pass
 	 * If the node already exists in the graph, this one is returned
