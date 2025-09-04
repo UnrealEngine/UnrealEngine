@@ -187,7 +187,7 @@ void UToolMeshSelector::Render(IToolsContextRenderAPI* RenderAPI)
 	PolygonSelectionMechanic->Render(RenderAPI);
 }
 
-const TArray<int32>& UToolMeshSelector::GetSelectedVertices()
+const TArray<int32>& UToolMeshSelector::GetSelectedVertices(bool bRemapToOriginal)
 {
 	using UE::Geometry::FNonManifoldMappingSupport;
 
@@ -203,17 +203,27 @@ const TArray<int32>& UToolMeshSelector::GetSelectedVertices()
 	const FNonManifoldMappingSupport NonManifoldMappingSupport(*DynamicMesh);
 
 	// validate and add vertices to the output array
-	auto AddVertices = [this, &AllVertices, &NonManifoldMappingSupport](const TSet<int32>& VerticesToAdd)
+	auto AddVertices = [this, bRemapToOriginal, &AllVertices, &NonManifoldMappingSupport](const TSet<int32>& VerticesToAdd)
 		{
-			// we have to make sure that the vertex ids are safe to use as PolygonSelectionMechanic does not act on the
-			// mesh description but on the dynamic mesh that can duplicate vertices when dealing with degenerate triangles.
-			// cf. FMeshDescriptionToDynamicMesh::Convert for more details.
-			for (const int32 VertexToAdd : VerticesToAdd)
+			if (bRemapToOriginal)
 			{
-				const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexToAdd);
-				if (AllVertices.IsValid(SrcVertexID))
+				// we have to make sure that the vertex ids are safe to use as PolygonSelectionMechanic does not act on the
+				// mesh description but on the dynamic mesh that can duplicate vertices when dealing with degenerate triangles.
+				// cf. FMeshDescriptionToDynamicMesh::Convert for more details.
+				for (const int32 VertexToAdd : VerticesToAdd)
 				{
-					SelectedVerticesInternal.Add(SrcVertexID);
+					const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexToAdd);
+					if (AllVertices.IsValid(SrcVertexID))
+					{
+						SelectedVerticesInternal.Add(SrcVertexID);
+					}
+				}
+			}
+			else
+			{
+				for (const int32 VertexToAdd : VerticesToAdd)
+				{
+					SelectedVerticesInternal.Add(VertexToAdd);
 				}
 			}
 		};
