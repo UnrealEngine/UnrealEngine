@@ -321,12 +321,30 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	{
 		//no lock required the command on the render thread is not active yet
 		CaptureSource = MoveTemp(InSource);
-		
+
 		if (DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::EndFrame)
 		{
 			/** If we are running with color conversion, we need our extension to be executed before the OCIO extension is applied to the viewport. */
 			const int32 Priority =  DesiredCaptureOptions.ColorConversionSettings.IsValid() ? OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 : 0;
-			ViewExtension = FSceneViewExtensions::NewExtension<FMediaCaptureSceneViewExtension>(this, DesiredCaptureOptions.CapturePhase, Priority);
+
+			FRenderTarget* RenderTarget = nullptr;
+			if (CaptureSource->GetSceneViewport())
+			{
+				RenderTarget = CaptureSource->GetSceneViewport()->GetViewport();
+			}
+			else if (CaptureSource->GetRenderTarget())
+			{
+				RenderTarget = CaptureSource->GetRenderTarget()->GameThread_GetRenderTargetResource();
+			}
+
+			if (RenderTarget) 
+			{
+				ViewExtension = FSceneViewExtensions::NewExtension<FMediaCaptureSceneViewExtension>(this, DesiredCaptureOptions.CapturePhase, Priority, RenderTarget);
+			}
+			else
+			{
+				UE_LOG(LogMediaIOCore, Warning, TEXT("Could not acquire a render target to initialize the scene view extension. Consider changing the capture phase to End Frame."));
+			}
 		}
 
 		if (ViewExtension)
@@ -1357,6 +1375,11 @@ void UMediaCapture::OnBeginFrame_GameThread()
 	TRACE_CPUPROFILER_EVENT_SCOPE(MediaCapture::BeginFrame);
 
 	if (ViewExtension && !ViewExtension->IsValid())
+	{
+		SetState(EMediaCaptureState::Error);
+	}
+
+	if (CaptureSource && !CaptureSource->IsValid())
 	{
 		SetState(EMediaCaptureState::Error);
 	}
