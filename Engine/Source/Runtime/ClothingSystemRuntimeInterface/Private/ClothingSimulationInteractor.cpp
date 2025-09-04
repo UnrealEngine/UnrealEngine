@@ -24,9 +24,9 @@ void UClothingSimulationInteractor::DestroyClothingInteractors()
 	ClothingInteractors.Reset();
 }
 
-UClothingInteractor* UClothingSimulationInteractor::GetClothingInteractor(const FString& ClothingAssetName) const
+UClothingInteractor* UClothingSimulationInteractor::GetClothingInteractor(const FName ClothingAssetName) const
 {
-	if (const TObjectPtr<UClothingInteractor>* ClothingInteractor = ClothingInteractors.Find(FName(ClothingAssetName)))
+	if (const TObjectPtr<UClothingInteractor>* ClothingInteractor = ClothingInteractors.Find(ClothingAssetName))
 	{
 		return *ClothingInteractor;
 	}
