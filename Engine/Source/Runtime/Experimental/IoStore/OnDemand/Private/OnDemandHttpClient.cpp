@@ -2,6 +2,7 @@
 
 #include "OnDemandHttpClient.h"
 
+#include "Async/UniqueLock.h"
 #include "Containers/StringConv.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/FileManager.h"
@@ -139,12 +140,41 @@ FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
 	return DefaultCerts.Status;
 }
 
+/**
+ * Generates a new FHttpTicketId when called.
+ * 
+ * Calling this should be thread safe and will always return a new unique non zero identifier.
+ * In theory identifiers may be reused once the internal counter has overflowed but in practical
+ * terms this should never cause us a problem as the identifiers are only used for a relatively
+ * short lifespan.
+ */
+FMultiEndpointHttpClient::FHttpTicketId GenerateTicketId()
+{
+	static std::atomic<FMultiEndpointHttpClient::FHttpTicketId> NextFreeId = 1;
+
+	FMultiEndpointHttpClient::FHttpTicketId NewId = 0;
+
+	// To protect against the unlikely scenario where we somehow assign all of the ids and end up
+	// overflowing we need to make sure that we don't return 0 as an Id.
+	do 
+	{
+		NewId = NextFreeId++;
+	} while (NewId == 0);
+	
+	return NewId;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& InConfig)
 	: Config(InConfig)
 {
 	EventLoop.SetFailTimeout(Config.TimeoutMs);
+}
+
+FMultiEndpointHttpClient::~FMultiEndpointHttpClient()
+{
+	check(TicketLookupMap.IsEmpty());
 }
 
 TUniquePtr<FMultiEndpointHttpClient> FMultiEndpointHttpClient::Create(const FMultiEndpointHttpClientConfig& Config)
@@ -219,22 +249,22 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 	return FIoStatus(EIoErrorCode::ReadError, Reason.ToView());
 }
 
-void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
 {
 	FIoOffsetAndLength DefaultChunkRange(0,0);
-	Get(HostGroup, RelativeUrl, DefaultChunkRange, MoveTemp(OnResponse));
+	return Get(HostGroup, RelativeUrl, DefaultChunkRange, MoveTemp(OnResponse));
 }
 
-void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse)
 {
-	Get(HostGroup, RelativeUrl, ChunkRange, TArray<FAnsiString>(), MoveTemp(OnResponse));
+	return Get(HostGroup, RelativeUrl, ChunkRange, TArray<FAnsiString>(), MoveTemp(OnResponse));
 }
 
-void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse)
 {
 	FConnection& Connection = GetConnection(HostGroup);
 
-	IssueRequest(FRequest
+	FHttpTicketId TicketId = IssueRequest(FRequest
 	{
 		.OnResponse		= MoveTemp(OnResponse),
 		.Headers		= MoveTemp(Headers),
@@ -244,22 +274,18 @@ void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStr
 		.StartTime		= FPlatformTime::Cycles64(),
 		.Host			= Connection.CurrentHost
 	});
+
+	return TicketId;
 }
 
 bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMultiEndpointHttpClient::Tick);
 	EventLoop.Throttle(MaxKiBPerSecond);
+
 	const uint32 TicketCount = EventLoop.Tick(WaitTimeMs);
 
-	if (Retries.IsEmpty() == false)
-	{
-		const int32 RequestCount = FMath::Min(Retries.Num(), int32(HTTP::FEventLoop::MaxActiveTickets - TicketCount));
-		for (int32 Idx = 0; Idx < RequestCount; Idx++)
-		{
-			IssueRequest(MoveTemp(Retries[Idx]));
-		}
-		Retries.RemoveAtSwap(0, RequestCount);
-	}
+	ProcessRetryAttempts(TicketCount);
 
 	const bool bIsIdle = EventLoop.IsIdle();
 	if (bIsIdle)
@@ -278,6 +304,29 @@ bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 	}
 
 	return bIsIdle == false;
+}
+
+void FMultiEndpointHttpClient::CancelRequest(FHttpTicketId TicketId)
+{
+	if (TicketId == 0)
+	{
+		return;
+	}
+
+	UE::TUniqueLock _(TicketLookupMutex);
+
+	// Note that normally we would expect to find an entry for a valid FHttpTicketId
+	// but it is possible that the request just completed and was removed from the
+	//  map. See the HttpSink in ::IssueRequest.
+	if (FTicketInfo* Ticket = TicketLookupMap.Find(TicketId))
+	{
+		Ticket->bCancelRequested = true;
+
+		if (Ticket->HttpTicket != 0)
+		{
+			EventLoop.Cancel(Ticket->HttpTicket);
+		}
+	}
 }
 
 void FMultiEndpointHttpClient::UpdateConnections()
@@ -300,7 +349,7 @@ void FMultiEndpointHttpClient::UpdateConnections()
 	}
 }
 
-void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 {
 	using namespace UE::IoStore::HTTP;
 
@@ -337,6 +386,14 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 		HttpRequest.Header(ANSITEXTVIEW("range"),
 			WriteToAnsiString<64>(ANSITEXTVIEW("bytes="), Request.Range.GetOffset(), ANSITEXTVIEW("-"), Request.Range.GetOffset() + Request.Range.GetLength() - 1));
 	}
+
+	// If the request is new then we need to assign an identifier
+	if (Request.TicketId == 0)
+	{
+		Request.TicketId = GenerateTicketId();
+	}
+
+	FHttpTicketId RequestId = Request.TicketId;
 
 	auto HttpSink = [this, Request = MoveTemp(Request)](const FTicketStatus& TicketStatus) mutable
 	{
@@ -435,11 +492,17 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 					}
 					else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
 					{
-						Response.Reason = TEXT("Cancelled");
+						Response.Reason = TEXT("Canceled");
+						Response.bCanceled = true;
 					}
 					else if (!Request.ResponseMessage.IsEmpty())
 					{
 						Response.Reason = MoveTemp(Request.ResponseMessage);
+					}
+
+					{
+						UE::TUniqueLock _(TicketLookupMutex);
+						TicketLookupMap.Remove(Request.TicketId);
 					}
 
 					FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
@@ -450,7 +513,15 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 		}
 	};
 
-	EventLoop.Send(MoveTemp(HttpRequest), MoveTemp(HttpSink));
+	FTicket RequestTicket = EventLoop.Send(MoveTemp(HttpRequest), MoveTemp(HttpSink));
+	check(RequestTicket != 0);
+
+	{
+		UE::TUniqueLock _(TicketLookupMutex);
+		TicketLookupMap.Add(RequestId, FTicketInfo{ .HttpTicket = RequestTicket});
+	}
+
+	return RequestId;
 }
 
 void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
@@ -467,10 +538,78 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 		}
 	}
 
+	// Clear the ticket association, note that we don't check if the request is canceled as we'd have to
+	// check it again anyway when the retry attempts are being reissued so we might as well wait and do
+	// it in one place.
+	{
+		UE::TUniqueLock _(TicketLookupMutex);
+		if (FTicketInfo* TicketInfo = TicketLookupMap.Find(Request.TicketId))
+		{
+			TicketInfo->HttpTicket = 0;
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	}
+
 	Request.StatusCode = 0;
 	Request.RetryCount++;
 	Request.Host = Connection.CurrentHost;
 	Retries.Emplace(MoveTemp(Request));
+}
+
+void FMultiEndpointHttpClient::ProcessRetryAttempts(uint32 TicketCount)
+{
+	if(Retries.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMultiEndpointHttpClient::ProcessRetryAttempts);
+	UE::TUniqueLock _(TicketLookupMutex);
+
+	const int32 RequestCount = FMath::Min(Retries.Num(), int32(HTTP::FEventLoop::MaxActiveTickets - TicketCount));
+	for (int32 Idx = 0; Idx < RequestCount; Idx++)
+	{
+		FRequest& Request = Retries[Idx];
+
+		if (FTicketInfo* TicketInfo = TicketLookupMap.Find(Request.TicketId))
+		{
+			check(TicketInfo->HttpTicket == 0);
+
+			if (!TicketInfo->bCancelRequested)
+			{
+				IssueRequest(MoveTemp(Request));
+			}
+			else
+			{
+				FMultiEndpointHttpClientResponse Response
+				{
+					.Reason = TEXT("Canceled"),
+					.DurationMilliseconds = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime)),
+					.StatusCode = Request.StatusCode,
+					.RetryCount = Request.RetryCount,
+					.HostIndex = Request.Host,
+					.bCanceled = true,
+					.CDNCacheStatus = Request.CDNCacheStatus
+				};
+
+				// The request is completed so we can remove it from the lookup map
+				TicketLookupMap.Remove(Request.TicketId);
+
+				// TODO: Consider moving this outside of the TicketLookupMutex lock?
+				FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
+				OnResponse(MoveTemp(Response));	
+			}
+		}
+		else
+		{
+			checkNoEntry(); // If the request is ongoing then we should always have a valid entry
+		}
+	}
+
+	Retries.RemoveAtSwap(0, RequestCount);
 }
 
 TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAnsiStringView HostUrl) const
@@ -479,7 +618,7 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 
 	FConnectionPool::FParams Params;
 	ensure(Params.SetHostFromUrl(HostUrl) >= 0);
-	
+
 	if (Config.ReceiveBufferSize >= 0)
 	{
 		Params.RecvBufSize = Config.ReceiveBufferSize;
@@ -513,9 +652,9 @@ FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(c
 	}
 
 	FConnection& Conn = *Connections.Emplace_GetRef(new FConnection
-	{
-		.HostGroup	= HostGroup,
-	});
+		{
+			.HostGroup = HostGroup,
+		});
 
 	Conn.Pools.SetNum(HostGroup.Hosts().Num());
 	Conn.CurrentHost = HostGroup.PrimaryHostIndex();
@@ -548,8 +687,13 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 #if !NO_LOGGING
 
 	using namespace UE::IoStore::HTTP;
-	 
-	const ELogVerbosity::Type Verbosity = !GIaxWarnOnFailure || IsHttpStatusOk(Request.StatusCode) ? Config.LogVerbosity : ELogVerbosity::Type::Warning;
+
+	ELogVerbosity::Type Verbosity = Config.LogVerbosity;
+	// We count  a request as failed if it's status code is bad AND the request was not canceled
+	if (GIaxWarnOnFailure && !IsHttpStatusOk(Request.StatusCode) && TicketStatus.GetId() != FTicketStatus::EId::Cancelled)
+	{
+		Verbosity = ELogVerbosity::Type::Warning;
+	}
 
 	if (Config.LogCategory == nullptr || Config.LogCategory->IsSuppressed(Verbosity))
 	{
@@ -566,7 +710,7 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 	}
 	else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
 	{
-		Reason << TEXT(" Cancelled");
+		Reason << TEXT(" Canceled");
 	}
 	else if (!Request.ResponseMessage.IsEmpty())
 	{

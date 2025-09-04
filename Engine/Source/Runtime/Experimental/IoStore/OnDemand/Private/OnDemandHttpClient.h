@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/RecursiveMutex.h"
 #include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
@@ -73,9 +74,14 @@ struct FMultiEndpointHttpClientConfig
 
 struct FMultiEndpointHttpClientResponse
 {
-	const bool	IsOk() const
+	bool IsOk() const
 	{
 		return IsHttpStatusOk(StatusCode);
+	}
+
+	bool IsCanceled() const
+	{
+		return bCanceled;
 	}
 
 	FIoBuffer					Body;
@@ -85,6 +91,7 @@ struct FMultiEndpointHttpClientResponse
 	uint32						StatusCode = 0;
 	uint32						RetryCount = 0;
 	int32						HostIndex = INDEX_NONE;
+	bool						bCanceled = false;
 	int8						CDNCacheStatus = -1;
 };
 
@@ -103,19 +110,27 @@ class FMultiEndpointHttpClient
 public:
 	UE_NONCOPYABLE(FMultiEndpointHttpClient);
 
+	using FHttpTicketId = uint32;
 	using FOnHttpResponse = TFunction<void(FMultiEndpointHttpClientResponse&&)>;
+
+	~FMultiEndpointHttpClient();
 
 	[[nodiscard]] static TUniquePtr<FMultiEndpointHttpClient> Create(const FMultiEndpointHttpClientConfig& Config);
 
 	/** Blocking method */
 	[[nodiscard]] static TIoStatusOr<FMultiEndpointHttpClientResponse> Get(FAnsiStringView Url, const FMultiEndpointHttpClientConfig& Config);
 
-	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
-	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
-	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse);
+	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
+	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
+	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse);
 
 	bool Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond);
-	bool Tick() { return Tick(-1, 0); }
+	bool Tick()
+	{
+		return Tick(-1, 0);
+	}
+
+	void CancelRequest(FHttpTicketId TicketId);
 
 	void UpdateConnections();
 
@@ -135,6 +150,7 @@ private:
 		TArray<FAnsiString>	Headers;
 		FAnsiString			RelativeUrl;
 		FIoOffsetAndLength	Range;
+		FHttpTicketId		TicketId;
 		FConnection&		Connection;
 		/** Stored the response body */
 		FIoBuffer			Body;
@@ -154,8 +170,11 @@ private:
 	};
 
 										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
-	void								IssueRequest(FRequest&& Request);
+
+	FHttpTicketId						IssueRequest(FRequest&& Request);
 	void								RetryRequest(FRequest&& Request);
+
+	void								ProcessRetryAttempts(uint32 TicketCount);
 
 	TUniquePtr<HTTP::FConnectionPool>	CreateConnection(FAnsiStringView HostUrl) const;
 	FConnection&						GetConnection(const FOnDemandHostGroup& HostGroup);
@@ -169,6 +188,15 @@ private:
 	TArray<TUniquePtr<FConnection>>		Connections;
 	HTTP::FEventLoop					EventLoop;
 	TArray<FRequest>					Retries;
+	struct FTicketInfo
+	{
+		HTTP::FTicket HttpTicket;
+		bool bCancelRequested = false;
+	};
+
+	UE::FRecursiveMutex					TicketLookupMutex;
+	TMap<FHttpTicketId, FTicketInfo>	TicketLookupMap;
+
 };
 
 } // namespace UE::IoStore
