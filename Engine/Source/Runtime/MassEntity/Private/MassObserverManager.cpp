@@ -339,10 +339,21 @@ void FMassObserverManager::Initialize()
 		}
 	});
 #endif // WITH_MASSENTITY_DEBUG
+
+	if (!ModulesUnloadedHandle.IsValid())
+	{
+		ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FMassObserverManager::OnModulePackagesUnloaded);
+	}
 }
 
 void FMassObserverManager::DeInitialize()
 {
+	if (ModulesUnloadedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
+		ModulesUnloadedHandle.Reset();
+	}
+
 	for (int32 i = 0; i < (int32)EMassObservedOperation::MAX; ++i)
 	{
 		(*FragmentObservers[i]).Empty();
@@ -786,6 +797,32 @@ void FMassObserverManager::OnPostFork(EForkProcessRole)
 	if (TSharedPtr<FObserverLock> ActiveContext = ActiveObserverLock.Pin())
 	{
 		ActiveContext->ForceUpdateCurrentThreadID();
+	}
+}
+
+void FMassObserverManager::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassObserverManager::OnModulePackagesUnloaded);
+
+	const auto ProcessObserversMap = [&Packages](FMassObserversMap& ObserversMap)
+	{
+		for (auto MapIt = (*ObserversMap).CreateIterator(); MapIt; ++MapIt)
+		{
+			TObjectPtr<const UScriptStruct> ObserverClass = MapIt->Key;
+			const UPackage* ObserverPackage = ObserverClass->GetPackage();
+
+			if (Packages.Contains(ObserverPackage))
+			{
+				UE_LOG(LogMass, Verbose, TEXT("%hs: removed observer %s (%s)"), __FUNCTION__, *ObserverClass->GetName(), *ObserverPackage->GetName());
+				MapIt.RemoveCurrent();
+			}
+		}
+	};
+
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<uint32>(EMassObservedOperation::MAX); ++OperationIndex)
+	{
+		ProcessObserversMap(FragmentObservers[OperationIndex]);
+		ProcessObserversMap(TagObservers[OperationIndex]);
 	}
 }
 

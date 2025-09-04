@@ -70,6 +70,11 @@ public:
 
 	using FObserverClassesMap = TMap<TObjectKey<const UScriptStruct>, TArray<FSoftClassPath>>;
 protected:
+
+	void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+
+	FDelegateHandle ModulesUnloadedHandle;
+
 	friend FMassObserverManager;
 	FObserverClassesMap FragmentObserverMaps[static_cast<uint8>(EMassObservedOperation::MAX)];
 	FObserverClassesMap TagObserverMaps[static_cast<uint8>(EMassObservedOperation::MAX)];

@@ -216,6 +216,8 @@ protected:
 
 	MASSENTITY_API void OnPostFork(EForkProcessRole);
 
+	MASSENTITY_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+
 	//TSharedRef<FObserverLock> GetOrMakeObserverLock(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	MASSENTITY_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
@@ -256,6 +258,8 @@ protected:
 
 	UPROPERTY()
 	FMassObserversMap TagObservers[(uint8)EMassObservedOperation::MAX];
+
+	FDelegateHandle ModulesUnloadedHandle;
 
 	/** 
 	 * The owning EntityManager. No need for it to be a UPROPERTY since by design we don't support creation of 

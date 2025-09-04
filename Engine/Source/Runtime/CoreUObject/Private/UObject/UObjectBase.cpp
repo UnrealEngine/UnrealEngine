@@ -112,7 +112,7 @@ static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
 #endif
 
 /** Must be called before modules will unload that contains UObject classes */
-static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames);
+static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames);
 
 /** Can be called to confirm full removal of UObjects in a list of modules */
 static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames);
@@ -999,7 +999,7 @@ void RegisterModularObjectsProcessing()
 	UE_CALL_ONCE([]()
 	{
 		FModuleManager::Get().OnProcessLoadedObjectsCallback().AddStatic(ProcessNewlyLoadedUObjects);
-		FModuleManager::Get().OnModulesUnloaded().AddStatic(RemoveLoadedUObjects);
+		FModuleManager::Get().OnModulesUnloaded().AddStatic(RemoveCompiledInUObjects);
 		FModuleManager::Get().OnCheckLiveObjectsInModulesCallback().BindStatic(CheckLiveObjectsInModules);
 
 		FCoreUObjectDelegates::GarbageCollectComplete.AddLambda([]()
@@ -1108,6 +1108,8 @@ static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName>
 {
 	TArray<UPackage*> Packages;
 
+	Packages.Reserve(2 * InModuleNames.Num());
+
 	for (const FName ModuleName : InModuleNames)
 	{
 		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/Script/"), ModuleName).ToString()))
@@ -1124,7 +1126,7 @@ static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName>
 	return Packages;
 }
 
-static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
+static void RemoveObjectsInModules(TConstArrayView<UPackage*> Packages)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
@@ -1132,7 +1134,6 @@ static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
 
 	FPermanentObjectPoolExtents PermanentPool;
 
-	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames);
 	for (UPackage* Package : Packages)
 	{
 		UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
@@ -1210,14 +1211,17 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 	}
 }
 
-static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames)
+static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveLoadedUObjects"), STAT_RemoveLoadedUObjects, STATGROUP_ObjectVerbose);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveCompiledInUObjects"), STAT_RemoveCompiledInUObjects, STATGROUP_ObjectVerbose);
 
 	FlushAsyncLoading();
-	RemoveObjectsInModules(InModuleNames);
+
+	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames);
+	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Broadcast(Packages);
+	RemoveObjectsInModules(Packages);
 }
 
 static int32 GVarMaxObjectsNotConsideredByGC;
