@@ -71,7 +71,7 @@ public:
 	UE_API void Render(IToolsContextRenderAPI* RenderAPI);
 
 	// get a list of currently selected vertices (converting edges and faces to vertices)
-	UE_API const TArray<int32>& GetSelectedVertices();
+	UE_API const TArray<int32>& GetSelectedVertices(bool bRemapToOriginal = true);
 	UE_API bool IsAnyComponentSelected() const;
 	UE_API void GetSelectedTriangles(TArray<int32>& OutTriangleIndices) const;
 
