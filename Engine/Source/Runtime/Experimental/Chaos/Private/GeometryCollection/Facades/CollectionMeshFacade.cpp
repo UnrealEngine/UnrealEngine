@@ -123,7 +123,7 @@ namespace GeometryCollection::Facades
 		const TManagedArray<int32>& VertexCounts = VertexCountAttribute.Get();
 		const TManagedArray<FVector3f>& Vertices = VertexAttribute.Get();
 
-		return TArrayView<const FVector3f>(Vertices.GetData() + VertexStarts[TransformToGeometryIndicies[BoneIdx]], VertexCounts[TransformToGeometryIndicies[BoneIdx]] + 1);
+		return TArrayView<const FVector3f>(Vertices.GetData() + VertexStarts[TransformToGeometryIndicies[BoneIdx]], VertexCounts[TransformToGeometryIndicies[BoneIdx]]);
 	}
 
 	const TArray<int32> FCollectionMeshFacade::GetFaceIndices(int32 BoneIdx) const

@@ -1612,6 +1612,13 @@ void FCollectionSelectionByAttrDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 					OutMaterialSelection.Initialize(NewGenericSelection);
 				}
 				SetValue(Context, MoveTemp(OutMaterialSelection), &MaterialSelection);
+				
+				FDataflowCurveSelection OutCurveSelection;
+				if (GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Curves))
+				{
+					OutCurveSelection.Initialize(NewGenericSelection);
+				}
+				SetValue(Context, MoveTemp(OutCurveSelection), &CurveSelection);
 
 				return;
 			}
@@ -1622,6 +1629,7 @@ void FCollectionSelectionByAttrDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		SetValue(Context, FDataflowTransformSelection(), &TransformSelection);
 		SetValue(Context, FDataflowGeometrySelection(), &GeometrySelection);
 		SetValue(Context, FDataflowMaterialSelection(), &MaterialSelection);
+		SetValue(Context, FDataflowCurveSelection(), &CurveSelection);
 	}
 	else if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{

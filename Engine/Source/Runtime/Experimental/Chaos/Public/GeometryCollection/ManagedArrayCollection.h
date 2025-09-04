@@ -517,6 +517,15 @@ public:
 	CHAOS_API void CopyAttribute(const FManagedArrayCollection& InCollection, FName SrcName, FName DestName, FName Group);
 
 	/**
+	* Copy an attribute from one group to another group. Will perform an implicit group sync.
+	* @param SrcName - The name of the attribute being copied from
+	* @param DestName - The name of the attribute being copied to
+	* @param SrcGroup - The group that manages the attribute being copied from 
+	* @param DstGroup - The group that manages the attribute being copied to
+	*/
+	CHAOS_API void CopyAttribute(const FManagedArrayCollection& InCollection, FName SrcName, FName DestName, FName SrcGroup, FName DstGroup);
+
+	/**
 	* Copy attributes that match the input collection. This is a utility to easily sync collections
 	* @param InCollection - All groups from this collection found in the input will be sized accordingly
 	* @param SkipList - Group/Attrs to skip. Keys are group names, values are attributes in those groups.
@@ -832,6 +841,14 @@ protected:
 	* @param Group - The group that manages the attribute
 	*/
 	CHAOS_API void SyncGroupSizeFrom(const FManagedArrayCollection& InCollection, FName Group);
+	
+	/**
+	* Size and order a dstgroup so that it matches the srcgroup found in the input collection.
+	* @param InCollection - The collection we are ordering our group against. 
+	* @param SrcGroup - The group that manages the attribute in the input collection
+	* @param DstGroup - The group that manages the attribute in the output collection
+	*/
+	CHAOS_API void SyncGroupSizeFrom(const FManagedArrayCollection& InCollection, FName SrcGroup, FName DstGroup);
 
 	/**
 	 * Version to indicate need for conditioning to current expected data layout during serialization loading.

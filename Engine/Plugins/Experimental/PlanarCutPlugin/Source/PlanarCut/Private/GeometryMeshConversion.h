@@ -43,6 +43,7 @@ namespace AugmentedDynamicMesh
 	/// Initialize UV overlays based on the custom AugmentedDynamicMesh per-vertex UV attributes.  Optionally use FirstUVLayer to skip layers
 	void InitializeOverlayToPerVertexUVs(UE::Geometry::FDynamicMesh3& Mesh, int32 NumUVLayers, int32 FirstUVLayer = 0);
 	void InitializeOverlayToPerVertexTangents(UE::Geometry::FDynamicMesh3& Mesh);
+	void InitializeOverlayToPerVertexColors(UE::Geometry::FDynamicMesh3& Mesh);
 	void ComputeTangents(UE::Geometry::FDynamicMesh3& Mesh, bool bOnlyInternalSurfaces,
 		bool bRecomputeNormals = true, bool bMakeSharpEdges = false, float SharpAngleDegrees = 60);
 	void AddCollisionSamplesPerComponent(UE::Geometry::FDynamicMesh3& Mesh, double Spacing);

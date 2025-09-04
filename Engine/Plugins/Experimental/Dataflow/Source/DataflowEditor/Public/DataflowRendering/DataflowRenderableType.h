@@ -40,7 +40,7 @@ namespace UE::Dataflow
 	static inline const FName OutputTypeName = TEXT(#Type); \
 	virtual FName GetOutputType() const override \
 		{ return OutputTypeName; } \
-	const Type& Get##Name(const FRenderableTypeInstance& Instance, const Type& Default = Type()) const \
+	const Type& Get##Name(const UE::Dataflow::FRenderableTypeInstance& Instance, const Type& Default = Type()) const \
 		{ return Instance.GetOutputValue<Type>(Default); }
 
 #define UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Name) \

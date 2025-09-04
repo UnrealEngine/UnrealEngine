@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "UObject/UnrealNames.h"
 
 class AActor;
 class UPrimitiveComponent;
@@ -27,10 +28,13 @@ namespace UE::Dataflow
 		* returns  the newly added component so that it can be configured by the caller 
 		*/
 		template<typename T UE_REQUIRES(TIsDerivedFrom<T, UPrimitiveComponent>::Value)>
-		T* AddNewComponent()
+		T* AddNewComponent(FName ComponentName = NAME_None, UObject* ComponentParent = nullptr)
 		{
+			UObject* ObjectOwner = ComponentParent ? ComponentParent : RootActor;
+			const FName ObjectName = MakeUniqueObjectName(ObjectOwner, T::StaticClass(), FName(ComponentName));
+			
 			// for now always allocate a new one - in the future we could use a pool 
-			T* NewComponent = NewObject<T>(RootActor);
+			T* NewComponent = NewObject<T>(ObjectOwner/*, ObjectName*/);
 			if (NewComponent)
 			{
 				Components.Add(NewComponent);

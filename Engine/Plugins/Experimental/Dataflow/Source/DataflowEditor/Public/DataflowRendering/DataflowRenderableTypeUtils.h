@@ -10,6 +10,9 @@ struct FMeshDescription;
 class UDynamicMeshComponent;
 class USkeletalMesh;
 class UStaticMesh;
+class UMaterial;
+
+#define UE_API DATAFLOWEDITOR_API
 
 namespace UE::Geometry
 {
@@ -22,6 +25,9 @@ namespace UE::Dataflow
 
 	namespace Rendering
 	{
+		/** Get the default vertex material for dynamic meshes */
+		UE_API UMaterial* GetVertexMaterial();
+		
 		/** Generate a dynamic mesh from a mesh description UV data */
 		TSharedPtr<UE::Geometry::FDynamicMesh3> GenerateUvMesh(const FMeshDescription& MeshDescription, int32 UvChannel);
 
@@ -57,3 +63,5 @@ namespace UE::Dataflow
 		}
 	}
 }
+
+#undef UE_API
