@@ -304,6 +304,11 @@ struct FFileSystemCacheStoreMaintainer::FRoot
 	bool bScannedRoot = false;
 };
 
+// Temp workaround for icx compiler crash
+#if defined(__INTEL_LLVM_COMPILER)
+#pragma optimize("", off)
+#endif // #if defined(__INTEL_LLVM_COMPILER)
+// End temp workaround for icx compiler crash
 struct FFileSystemCacheStoreMaintainer::FLegacyRoot
 {
 	inline explicit FLegacyRoot(FRandomStream& Stream)
@@ -319,6 +324,11 @@ struct FFileSystemCacheStoreMaintainer::FLegacyRoot
 	TStaticBitArray<10> ExistsLevel2[10][10];
 	uint32 DirectoryScanCount = 0;
 };
+// Temp workaround for icx compiler crash
+#if defined(__INTEL_LLVM_COMPILER)
+#pragma optimize("", on)
+#endif // #if defined(__INTEL_LLVM_COMPILER)
+// End temp workaround for icx compiler crash
 
 FFileSystemCacheStoreMaintainer::FFileSystemCacheStoreMaintainer(
 	const FFileSystemCacheStoreMaintainerParams& InParams,
