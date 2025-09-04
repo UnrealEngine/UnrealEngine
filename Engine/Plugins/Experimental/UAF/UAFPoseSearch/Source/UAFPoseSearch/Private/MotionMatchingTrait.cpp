@@ -189,72 +189,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif
 
-		bool bIsInteraction = false;
 		const TArrayView<const FPoseSearchInteractionAvailability> Availabilities = SharedData->GetAvailabilities(Binding);
-		if (!Availabilities.IsEmpty())
-		{
-			// WIP motion matched interactions
-			CheckInteractionThreadSafety(AnimContext);
-
-			FPoseSearchBlueprintResult SearchResult;
-			UPoseSearchInteractionLibrary::MotionMatchInteraction(SearchResult, Availabilities, AnimContext, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
-			check(SearchResult.ActorRootTransforms.Num() == SearchResult.ActorRootBoneTransforms.Num());
-
-			if (SearchResult.SelectedAnim)
-			{
-				bIsInteraction = true;
-				MotionMatchingState.SearchResult = SearchResult;
-			}
-		}
+		const bool bIsInteraction = UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding), SharedData->GetbKeepInteractionAlive(Binding), SharedData->BlendArguments.BlendTime);
 
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!bIsInteraction)
 		{
-			const bool bKeepInteractionAlive = SharedData->GetbKeepInteractionAlive(Binding);
-			if (!MotionMatchingState.SearchResult.bIsInteraction)
-			{
-				// @todo: ask blendstack what it's playing instead of relying on MotionMatchingInteractionState.SelectedAnim
-				//MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
-				MotionMatchingState.SearchResult.SelectedTime = TimelineNormalizedTime;
-				// @todo: ask blendstack what the blend parameters are
-				//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
-			}
-			else if (bKeepInteractionAlive)
-			{
-				// @todo: ask blendstack what it's playing instead of relying on MotionMatchingInteractionState.SelectedAnim
-				//MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
-				MotionMatchingState.SearchResult.SelectedTime = TimelineNormalizedTime;
-				// @todo: ask blendstack what the blend parameters are
-				//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
-
-				// checking if the kept alive interaction has reached the end of animation 
-				if (!MotionMatchingState.SearchResult.SelectedDatabase || INDEX_NONE == MotionMatchingState.SearchResult.SelectedDatabase->GetPoseIndex(MotionMatchingState.SearchResult.SelectedAnim.Get(), MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bIsMirrored, MotionMatchingState.SearchResult.BlendParameters))
-				{
-					MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
-				}
-				else
-				{
-					// letting the interaction animation run until its length minus blend time
-					// (to avoid having to blend from a frozen animation that reached its end for the entire duration of the blend)
-					const UAnimationAsset* AnimationAssetForRole = MotionMatchingState.SearchResult.GetAnimationAssetForRole();
-					if (!AnimationAssetForRole || MotionMatchingState.SearchResult.SelectedTime >= (AnimationAssetForRole->GetPlayLength() - SharedData->BlendArguments.BlendTime))
-					{
-						MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
-					}
-					else
-					{
-						// we're keeping alive only the animation part of the search result
-						MotionMatchingState.SearchResult.ActorRootTransforms.Reset();
-						MotionMatchingState.SearchResult.ActorRootBoneTransforms.Reset();
-						MotionMatchingState.SearchResult.AnimContexts.Reset();
-					}
-				}
-			}
-			else
-			{
-				MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
-			}
-
 			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
 			if (DatabasesToSearch.IsEmpty())
 			{
@@ -334,12 +274,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				MotionMatchingState.CurrentSearchResult = SearchResult;
 				MotionMatchingState.WantedPlayRate = WantedPlayRate;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-				const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
-
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				MotionMatchingState.bJumpedToPose = bJumpToPose;
+				MotionMatchingState.bJumpedToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
@@ -448,7 +383,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ActiveGraphInstance->AccessVariablesStruct<FBlendSpacePlayerData>([&SharedData, &Binding, DesiredPlayRate](FBlendSpacePlayerData& InBlendSpacePlayer)
 			{
 				InBlendSpacePlayer.PlayRate = DesiredPlayRate;
-				// always updating the blend paramters if bUpdateBlendSpaceInputs
+				// always updating the blend parameters if bUpdateBlendSpaceInputs
 				if (SharedData->GetbUpdateBlendSpaceInputs(Binding))
 				{
 					InBlendSpacePlayer.XAxisSamplePoint = SharedData->GetXAxisSamplePoint(Binding);

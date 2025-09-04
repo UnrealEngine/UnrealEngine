@@ -132,7 +132,7 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 	{
 		const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex);
 		check(AnimContext);
-		const USkeleton* Skeleton = GetContextSkeleton(AnimContext);
+		const USkeleton* Skeleton = GetContextSkeleton(AnimContext, false);
 		const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(AnimContextIndex);
 		check(PoseHistory && Skeleton);
 		
@@ -904,7 +904,7 @@ const AActor* FInteractionIsland::GetMainActor() const
 {
 	if (IsInitialized())
 	{
-		return GetContextOwningActor(GetMainAnimContext());
+		return GetContextOwningActor(GetMainAnimContext(), false);
 	}
 	return nullptr;
 }
@@ -990,7 +990,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 	TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
 	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
 
-	// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded enviroment without locks
+	// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded environment without locks
 	PoseSearchResults.SetNum(SearchContexts.Num());
 
 	for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
@@ -1047,7 +1047,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 {
 	check(AnimContext);
 
-	const AActor* Actor = bCompareOwningActors ? GetContextOwningActor(AnimContext) : nullptr;
+	const AActor* Actor = bCompareOwningActors ? GetContextOwningActor(AnimContext, false) : nullptr;
 
 	// looking for AnimContext in SearchResults to fill up Result
 	for (const FInteractionSearchResult& SearchResult : SearchResults)
@@ -1058,7 +1058,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 			bool bAnimContextFound = false;
 			if (bCompareOwningActors)
 			{
-				bAnimContextFound = GetContextOwningActor(SearchContext.GetAnimContext(AnimContextIndex)) == Actor;
+				bAnimContextFound = GetContextOwningActor(SearchContext.GetAnimContext(AnimContextIndex), false) == Actor;
 			}
 			else
 			{
