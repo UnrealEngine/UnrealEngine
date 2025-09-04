@@ -24,13 +24,13 @@ class FMediaCaptureSceneViewExtension : public FSceneViewExtensionBase
 {
 public:
 	
-	FMediaCaptureSceneViewExtension(const FAutoRegister& InAutoRegister, UMediaCapture* InMediaCapture, EMediaCapturePhase InCapturePhase, int32 InPriority)
+	FMediaCaptureSceneViewExtension(const FAutoRegister& InAutoRegister, UMediaCapture* InMediaCapture, EMediaCapturePhase InCapturePhase, int32 InPriority, FRenderTarget* InRenderTarget)
 		: FSceneViewExtensionBase(InAutoRegister)
 		, WeakCapture(InMediaCapture)
 		, CapturePhase(InCapturePhase)
 		, Priority(InPriority)
+		, CurrentRenderTarget(InRenderTarget)
 	{
-		
 	}
 
 	//~ Begin FSceneViewExtensionBase Interface
@@ -41,7 +41,7 @@ public:
 
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override 
 	{
-		if (bValidPhase)
+		if (bValidPhase && CurrentRenderTarget == InView.Family->RenderTarget)
 		{
 			// Copied from PostProcessing.h
 			if (InView.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
@@ -59,7 +59,7 @@ public:
 				bPostProcessingEnabled = InView.Family->EngineShowFlags.PostProcessing && !InView.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
 			}
 
-			if (CapturePhase != EMediaCapturePhase::BeforePostProcessing && CapturePhase != EMediaCapturePhase::EndFrame)
+			if (CapturePhase != EMediaCapturePhase::BeforePostProcessing && CapturePhase != EMediaCapturePhase::EndFrame && CapturePhase != EMediaCapturePhase::PostRender)
 			{
 				if (!bPostProcessingEnabled)
 				{
@@ -71,14 +71,17 @@ public:
 		}
 	};
 
-	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override
+	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override
 	{
-		if ((CapturePhase == EMediaCapturePhase::AfterMotionBlur && PassId == EPostProcessingPass::MotionBlur)
-			|| (CapturePhase == EMediaCapturePhase::AfterToneMap && PassId == EPostProcessingPass::Tonemap)
-			|| (CapturePhase == EMediaCapturePhase::AfterFXAA && PassId == EPostProcessingPass::FXAA)
-			|| (CapturePhase == EMediaCapturePhase::BeforePostProcessing && PassId == EPostProcessingPass::SSRInput))
+		if (CurrentRenderTarget == InView.Family->RenderTarget)
 		{
-			InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateSP(this, &FMediaCaptureSceneViewExtension::PostProcessCallback_RenderThread));
+			if ((CapturePhase == EMediaCapturePhase::AfterMotionBlur && PassId == EPostProcessingPass::MotionBlur)
+				|| (CapturePhase == EMediaCapturePhase::AfterToneMap && PassId == EPostProcessingPass::Tonemap)
+				|| (CapturePhase == EMediaCapturePhase::AfterFXAA && PassId == EPostProcessingPass::FXAA)
+				|| (CapturePhase == EMediaCapturePhase::BeforePostProcessing && PassId == EPostProcessingPass::SSRInput))
+			{
+				InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateSP(this, &FMediaCaptureSceneViewExtension::PostProcessCallback_RenderThread));
+			}
 		}
 	}
 
@@ -89,7 +92,7 @@ public:
 
 	virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override
 	{
-		if (CapturePhase == EMediaCapturePhase::PostRender)
+		if (CapturePhase == EMediaCapturePhase::PostRender && CurrentRenderTarget == InView.Family->RenderTarget)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MediaCaptureExtensionCallback);
 
@@ -140,5 +143,7 @@ private:
 	bool bValidPhase = true;
 	FString LastErrorMessage;
 	int32 Priority = 0;
+	/** Render target that should be considered by this scene view extension. */
+	FRenderTarget* CurrentRenderTarget = nullptr;
 };
 
