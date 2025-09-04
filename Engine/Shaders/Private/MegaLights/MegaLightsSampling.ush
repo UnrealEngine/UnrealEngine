@@ -65,20 +65,14 @@ FLightSampler InitLightSamplerStratified(float RandomScalar)
 	return LightSampler;
 }
 
-void InitLightSamplerFromSequence(inout FLightSampler LightSampler, inout FLightSampler HiddenLightSampler, uint2 ScreenCoord, uint StateFrameIndex)
+void InitLightSamplerFromSequence(inout FLightSampler LightSampler, uint2 ScreenCoord, uint StateFrameIndex)
 {
 	LightSampler.WeightSum = 0.0f;
-	HiddenLightSampler.WeightSum = 0.0f;
 
 	for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_1D; ++LightSampleIndex)
 	{
 		FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, StateFrameIndex), LightSampleIndex, NUM_SAMPLES_1D);
-
 		LightSampler.PackedSamples[LightSampleIndex] = PackCandidateLightSample(InitCandidateLightSample());
-		HiddenLightSampler.PackedSamples[LightSampleIndex] = PackCandidateLightSample(InitCandidateLightSample());
-
-		LightSampler.LightIndexRandom[LightSampleIndex] = RandSequence.Get1D();
-		HiddenLightSampler.LightIndexRandom[LightSampleIndex] = RandSequence.Get1D();
 	}
 }
 
@@ -115,39 +109,5 @@ void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint F
 		}
 
 		LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
-	}
-}
-
-/**
- * Mix visible and invisible samples using a desired ratio
- */
-void CombineLightSamplers(inout FLightSampler LightSampler, inout FLightSampler HiddenLightSampler, bool bHasValidHistory, float HiddenRatio, inout FShaderPrintContext DebugContext)
-{
-	float WeightRatio = HiddenLightSampler.WeightSum / max(LightSampler.WeightSum, MinSampleClampingWeight);
-	WeightRatio = min(WeightRatio, bHasValidHistory ? HiddenRatio : 1.0f);
-	float ClampedHiddenWeightSum = max(LightSampler.WeightSum, MinSampleClampingWeight) * WeightRatio;
-	float HiddenSampleWeightScale = ClampedHiddenWeightSum / HiddenLightSampler.WeightSum;
-
-	float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + ClampedHiddenWeightSum);
-	LightSampler.WeightSum += ClampedHiddenWeightSum;
-
-	for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_1D; ++LightSampleIndex)
-	{
-		if (LightSampler.LightIndexRandom[LightSampleIndex] >= Tau)
-		{
-			LightSampler.LightIndexRandom[LightSampleIndex] = (LightSampler.LightIndexRandom[LightSampleIndex] - Tau) / (1.0f - Tau);
-			uint HiddenLightSampleIndex = clamp(LightSampler.LightIndexRandom[LightSampleIndex] * NUM_SAMPLES_1D, 0, NUM_SAMPLES_1D - 1);
-
-			FCandidateLightSample LightSample = UnpackCandidateLightSample(HiddenLightSampler.PackedSamples[HiddenLightSampleIndex]);
-			LightSample.Weight *= HiddenSampleWeightScale;
-			LightSampler.PackedSamples[LightSampleIndex] = PackCandidateLightSample(LightSample);
-		}
-	}
-
-	if (DebugContext.bIsActive)
-	{
-		Newline(DebugContext);
-		Print(DebugContext, TEXT("Clamped hidden wsum: "));
-		Print(DebugContext, ClampedHiddenWeightSum, FontValue);
 	}
 }
