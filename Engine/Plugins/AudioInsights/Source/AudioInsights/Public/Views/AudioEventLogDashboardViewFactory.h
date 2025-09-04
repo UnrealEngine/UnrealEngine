@@ -12,6 +12,8 @@
 
 namespace UE::Audio::Insights
 {
+	class FAudioEventLogTraceProvider;
+
 	using FEventLogFilterID = int32;
 
 	class FAudioEventLogFilter : public FGenericFilter<FEventLogFilterID>
@@ -78,9 +80,7 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> OnGetSettingsMenuContent() override;
 		UE_API virtual FText OnGetSettingsMenuToolTip() override;
 
-#if WITH_EDITOR
 		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu() override;
-#endif //WITH_EDITOR
 
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 		virtual bool ClearSelectionOnClick() const override { return true; }
@@ -115,6 +115,10 @@ namespace UE::Audio::Insights
 
 		void BindCommands();
 		void ResetInspectTimestamp();
+
+		void ClearActiveAudioDeviceEntries();
+
+		TSharedPtr<FAudioEventLogTraceProvider> AudioEventLogTraceProvider;
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SAudioFilterBar<FEventLogFilterID>> FilterBar;

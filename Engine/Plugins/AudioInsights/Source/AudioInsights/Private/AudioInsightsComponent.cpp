@@ -137,17 +137,18 @@ namespace UE::Audio::Insights
 
 	bool FAudioInsightsComponent::GetIsLiveSession() const
 	{
-		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+		const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();
 		if (Session.IsValid())
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-			const UE::Trace::FStoreClient* StoreClient = UnrealInsightsModule.GetStoreClient();
-			const UE::Trace::FStoreClient::FSessionInfo* SessionInfo = StoreClient ? StoreClient->GetSessionInfoByTraceId(Session->GetTraceId()) : nullptr;
-
-			return !Session->IsAnalysisComplete() && StoreClient != nullptr && SessionInfo != nullptr;
+			const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*Session.Get());
+			if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+			{
+				return !Session->IsAnalysisComplete() && DiagnosticsProvider->IsSessionInfoAvailable();
+			}
 		}
 
 		return false;

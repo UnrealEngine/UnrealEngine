@@ -204,6 +204,18 @@ namespace UE::Audio::Insights
 			return DeviceDataMap.Find(AudioDeviceId);
 		}
 
+		virtual void ClearActiveAudioDeviceEntries()
+		{
+#if WITH_EDITOR
+			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
+			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
+#else
+			const ::Audio::FDeviceId AudioDeviceId = GetAudioDeviceIdFromDeviceDataMap();
+#endif // WITH_EDITOR
+
+			DeviceDataMap.Remove(AudioDeviceId);
+		}
+
 	protected:
 		using Super = TDeviceDataMapTraceProvider<EntryKey, EntryType>;
 
@@ -291,6 +303,25 @@ namespace UE::Audio::Insights
 			InEntryMutator(Entry);
 		}
 
+#if !WITH_EDITOR
+	const uint32 GetAudioDeviceIdFromDeviceDataMap() const
+	{
+		// In Audio Insights for Unreal Insights we don't have access to the Audio Device Manager, 
+		// we need to extract the AudioDeviceId from the already recorded trace info stored in DeviceDataMap
+		uint32 AudioDeviceId = 1; // 1 is the default audio device id
+
+		for (const auto& [DeviceId, DeviceData] : DeviceDataMap)
+		{
+			if (DeviceId > AudioDeviceId)
+			{
+				AudioDeviceId = DeviceId;
+			}
+		}
+
+		return AudioDeviceId;
+	}
+#endif // !WITH_EDITOR
+
 	private:
 #if WITH_EDITOR
 		void RegisterDelegates()
@@ -330,23 +361,6 @@ namespace UE::Audio::Insights
 					}
 				}
 			}
-		}
-#else
-		const uint32 GetAudioDeviceIdFromDeviceDataMap() const
-		{
-			// In Audio Insights for Unreal Insights we don't have access to the Audio Device Manager, 
-			// we need to extract the AudioDeviceId from the already recorded trace info stored in DeviceDataMap
-			uint32 AudioDeviceId = 1; // 1 is the default audio device id
-			
-			for (const auto& [DeviceId, DeviceData] : DeviceDataMap)
-			{
-				if (DeviceId > AudioDeviceId)
-				{
-					AudioDeviceId = DeviceId;
-				}
-			}
-
-			return AudioDeviceId;
 		}
 #endif // WITH_EDITOR
 
