@@ -143,15 +143,14 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 
 			if(bHasDynamicData)
 			{
-				if(auto NewData = ParticleData.FindMassProps(Manager,DataIdx))
+				if(const FParticleMassProps* NewData = ParticleData.FindMassProps(Manager,DataIdx))
 				{
-					RigidHandle->SetMassProps(*NewData);
+					Evolution.SetParticleMassProps(RigidHandle, *NewData);
 				}
 
-				if(auto NewData = ParticleData.FindDynamics(Manager, DataIdx))
+				if(const FParticleDynamics* NewData = ParticleData.FindDynamics(Manager, DataIdx))
 				{
-					RigidHandle->SetDynamics(*NewData);
-					Evolution.ResetVSmoothFromForces(*RigidHandle);
+					Evolution.SetParticleDynamics(RigidHandle, *NewData);
 				}
 
 				if(NewDynamicMiscData )

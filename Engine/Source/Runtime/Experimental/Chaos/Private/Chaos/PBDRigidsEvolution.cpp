@@ -1183,6 +1183,8 @@ namespace Chaos
 		// E.g., this will reset the sleep counter to prevent the particle from immediately sleeping again.
 		// NOTE: This also allows us to "wake" a kinematic which will wake all islands that the kinematic is in.
 		IslandManager.WakeParticleIslands(Particle);
+
+		IslandManager.FlagParticleUpdated(Particle);
 	}
 
 	void FPBDRigidsEvolutionBase::SetParticleSleepType(FPBDRigidParticleHandle* Particle, ESleepType InSleepType)

@@ -515,6 +515,124 @@ namespace ChaosTest
 		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
+	TEST_P(SleepingTests, UpdateMassOfCubeInStack)
+	{
+		const int32 NumOfStackedObjects = 5;
+		const FReal Dimension = 200;
+		const bool bPartialSleepEnabled = GetParam();
+
+		// Turn off momentum propagation to test level-based waking only
+		IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+		check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+		const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+		CVarMomentumPropagation->Set(0);
+
+		IConsoleVariable* CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialWakePreIntegration"), false);
+		check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
+		const bool bPartialWakePreIntegrationDefault = CVarPartialWakePreIntegration->GetBool();
+		CVarPartialWakePreIntegration->Set(true);
+
+		// Create a stack of cubes
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeStackOfCubes(NumOfStackedObjects, /*Size=*/Dimension);
+
+		// Simulate until all particles are sleeping
+		Test.AdvanceUntilSleeping();
+
+		// Check that everything is sleeping
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		// Update the particle mass without waking the particle
+		Test.ParticleHandles[3]->SetM(10);
+
+		Test.Advance();
+
+		// Updating the particle mass only will not wake the stack.
+		// Neither in full nor in partial island sleep mode.
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		// Update the particle mass and wake up the particle
+		Test.ParticleHandles[3]->SetM(20);
+		Test.ParticleHandles[3]->SetObjectState(EObjectStateType::Dynamic);
+
+		Test.Advance();
+
+		if (!bPartialSleepEnabled)
+		{
+			// The entire stack wakes up.
+			for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+			{
+				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
+			}
+		}
+		else
+		{
+			// The stack wakes up only above the level of where the mass was changed.
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
+		}
+
+		CVarMomentumPropagation->Set(MomentumPropagationDefault);
+		CVarPartialWakePreIntegration->Set(bPartialWakePreIntegrationDefault);
+	}
+
+	TEST_P(SleepingTests, DeleteBottomCubeInStack)
+	{
+		const int32 NumOfStackedObjects = 5;
+		const FReal Dimension = 200;
+		const bool bPartialSleepEnabled = GetParam();
+
+		// Turn off momentum propagation to test level-based waking only
+		IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+		check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+		const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+		CVarMomentumPropagation->Set(0);
+
+		IConsoleVariable* CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialWakePreIntegration"), false);
+		check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
+		const bool bPartialWakePreIntegrationDefault = CVarPartialWakePreIntegration->GetBool();
+		CVarPartialWakePreIntegration->Set(true);
+
+		// Create a stack of cubes
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeStackOfCubes(NumOfStackedObjects, /*Size=*/Dimension);
+
+		// Simulate until all particles are sleeping
+		Test.AdvanceUntilSleeping();
+
+		// Check that everything is sleeping
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		// Delete the bottom cube
+		FSingleParticlePhysicsProxy* BottomBoxProxy = Test.ParticleProxies[0];
+		Test.ParticleHandles.RemoveAt(0);
+		Test.ParticleProxies.RemoveAt(0);
+		Test.Solver->UnregisterObject(BottomBoxProxy);
+
+		Test.Advance();
+
+		// The entire stack will wake up
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
+		}
+
+		CVarMomentumPropagation->Set(MomentumPropagationDefault);
+		CVarPartialWakePreIntegration->Set(bPartialWakePreIntegrationDefault);
+	}
+
 	TEST_P(SleepingTests, TeleportCubeOutOfStack)
 	{
 		const int32 NumOfStackedObjects = 5;

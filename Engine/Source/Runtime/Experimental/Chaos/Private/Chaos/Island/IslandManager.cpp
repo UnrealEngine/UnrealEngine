@@ -837,7 +837,7 @@ namespace Chaos::Private
 			if (Node->Island != nullptr)
 			{
 				// We permit sleeping for this island if partial island sleeping and pre-integration waking are enabled.
-				// This will allows us to perform partial waking if a particle is moved into the island by updating its transform explicitly.
+				// This will allows us to perform partial island waking if a dynamic particle has been woken by the user or had its transform set explicitly.
 				if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration)
 				{
 					bIsSleepAllowed = true;
