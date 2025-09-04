@@ -209,6 +209,10 @@ private:
 	//look for name changes in particularly with modular rigs so we can update the rotation order map
 	void CheckForNameChanges();
 
+#if WITH_EDITOR
+	void OnShutdownPIE(bool bIsSimulating);
+#endif
+
 private:
 
 
