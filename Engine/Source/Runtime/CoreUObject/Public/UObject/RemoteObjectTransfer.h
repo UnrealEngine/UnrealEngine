@@ -143,23 +143,26 @@ namespace UE::RemoteObject::Transfer
 	/** Delegate that requests remote object data from LastKnownResidentServerId to be transferred to DestinationServerId. Allows requests to be forwarded if ObjectId does not reside on LastKnownResidentServerId. */
 	extern COREUOBJECT_API TDelegate<void(FRemoteWorkPriority /*RequestPriority*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*LastKnownResidentServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
 
-	/** Delegate executed when objects have been migrated from another server. */
-	extern COREUOBJECT_API TMulticastDelegate<void(const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectDataReceivedDelegate;
+	/***************************************************************************************
+	 * Notification delegates (not required to be bound to); useful for stats reporting
+	 */
 
 	/** Delegate executed when objects have been migrated from another server. */
-	extern COREUOBJECT_API TMulticastDelegate<void(const TArray<UObject*>& /*MigratedObjects*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsReceivedDelegate;
+	extern COREUOBJECT_API TMulticastDelegate<void(const TArray<UObject*>& /*ReceivedObjects*/, const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsReceivedDelegate;
 
 	/** Delegate executed when object data has been migrated to another server */
-	extern COREUOBJECT_API TMulticastDelegate<void(const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectDataSentDelegate;
+	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<UObject*>& /*SentObjects*/,  const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsSentDelegate;
 
-	/** 
-	 * Delegate executed when objects have been migrated to another server. Migrated objects can still be resolved with weak pointers but at this point 
-	 * any changes to their internal state won't be migrated across to the remote server 
-	 */
-	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<UObject*>& /*MigratedObjects*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsSentDelegate;
+	/** Delegate executed when object data has been loaded from disk */
+	extern COREUOBJECT_API TMulticastDelegate<void(const TArray<UObject*>& /*LoadedObjects*/, const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsLoadedFromDiskDelegate;
+
+	/** Delegate executed when object data has been saved to disk */
+	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<UObject*>& /*SavedObjects*/, const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsSavedToDiskDelegate;
 
 	/** Delegate executed when an object has been accessed by a transaction */
 	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteObjectId /*ObjectId*/)> OnObjectTouchedDelegate;
+
+	/***************************************************************************************/
 
 	/** Delegate that stores locally unrachable object data into a database. */
 	extern COREUOBJECT_API TDelegate<void(const FMigrateSendParams&)> StoreRemoteObjectDataDelegate;

@@ -31,10 +31,10 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	DEFINE_MIGRATION_DELEGATE(RemoteObjectTransferDelegate);
 	DEFINE_MIGRATION_DELEGATE(RemoteObjectDeniedTransferDelegate);
 	DEFINE_MIGRATION_DELEGATE(RequestRemoteObjectDelegate);
-	DEFINE_MIGRATION_DELEGATE(OnObjectDataReceivedDelegate);
 	DEFINE_MIGRATION_DELEGATE(OnObjectsReceivedDelegate);
-	DEFINE_MIGRATION_DELEGATE(OnObjectDataSentDelegate);
 	DEFINE_MIGRATION_DELEGATE(OnObjectsSentDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectsLoadedFromDiskDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectsSavedToDiskDelegate);
 	DEFINE_MIGRATION_DELEGATE(OnObjectTouchedDelegate);
 	DEFINE_MIGRATION_DELEGATE(StoreRemoteObjectDataDelegate);
 	DEFINE_MIGRATION_DELEGATE(RestoreRemoteObjectDataDelegate);
@@ -221,9 +221,6 @@ public:
 							*GetNameSafe(SO));
 					}
 
-					// Notify that object data has been migrated (actually will be but SendObjectData does a MoveTemp on the data)
-					OnObjectDataSentDelegate.Broadcast(ObjectData, MigrationContext);
-
 					FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData };
 					SendRemoteObject(SendRemoteObjectParams);
 
@@ -233,7 +230,7 @@ public:
 						FUnsafeToMigrateScope UnsafeToMigrateScope;
 
 						// Notify that objects have been migrated to a remote server
-						OnObjectsSentDelegate.Broadcast(SentObjects, MigrationContext);
+						OnObjectsSentDelegate.Broadcast(SentObjects, ObjectData, MigrationContext);
 
 						for (UObject* SentObject : SentObjects)
 						{
@@ -829,10 +826,7 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 
 	check(!AutoRTFM::IsClosed());
 
-	// Notify that object data has been migrated from a remote server
-	OnObjectDataReceivedDelegate.Broadcast(ObjectData, MigrationContext);
-
-	FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
+ 	FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	TArray<FRemoteObjectId> ReceivedObjectRemoteIds;
 	TArray<UObject*> ReceivedObjects;
 	int32 RequestedObjectIndex = DeserializeObjectData(ObjectData, &MigrationContext, ReceivedObjectRemoteIds, ReceivedObjects);
@@ -916,8 +910,16 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	}
 #endif
 
-	// Notify that objects have been migrated from a remote server
-	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, MigrationContext);
+ 	if (MigrationContext.RemoteServerId == DatabaseId)
+ 	{
+ 		// Let other systems know that we've loaded an object from storage
+ 		OnObjectsLoadedFromDiskDelegate.Broadcast(ReceivedObjects, ObjectData, MigrationContext);
+ 	}
+ 	else
+	{
+		// Notify that objects have been migrated from a remote server
+		OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, ObjectData, MigrationContext);
+	}
 
 	// Set the ownership to the correct server id
 	for (UObject* ReceivedObject : ReceivedObjects)
@@ -1111,9 +1113,6 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 			*GetNameSafe(SO));
 	}
 
-	// Notify that object data has been migrated (actually will be but SendObjectData does a MoveTemp on the data)
-	OnObjectDataSentDelegate.Broadcast(ObjectData, MigrationContext);
-
 	FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData };
 	GTransferQueue.SendRemoteObject(SendRemoteObjectParams);
 
@@ -1125,7 +1124,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 		FUnsafeToMigrateScope UnsafeToMigrateScope;
 
 		// Notify that objects have been migrated to a remote server
-		OnObjectsSentDelegate.Broadcast(SentObjects, MigrationContext);
+		OnObjectsSentDelegate.Broadcast(SentObjects, ObjectData, MigrationContext);
 
 		for (UObject* SentObject : SentObjects)
 		{
@@ -1287,6 +1286,9 @@ void StoreObjectToDatabase(UObject* Object)
 
 			const FMigrateSendParams Params { .MigrationContext = StoreToDatabaseContext, .ObjectData = ObjectData };
 			StoreRemoteObjectDataDelegate.Execute(Params);
+
+			// Let other systems know that we've saved out object(s)
+			UE::RemoteObject::Transfer::OnObjectsSavedToDiskDelegate.Broadcast(SentObjects, Params.ObjectData, StoreToDatabaseContext);
 		}
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());
