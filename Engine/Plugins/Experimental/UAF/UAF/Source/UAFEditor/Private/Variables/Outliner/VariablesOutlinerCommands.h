@@ -23,7 +23,8 @@ public:
 	TSharedPtr<FUICommandInfo> FindReferencesInWorkspace;
 	TSharedPtr<FUICommandInfo> FindReferencesInAsset;
 	TSharedPtr<FUICommandInfo> SaveAsset;	
-	TSharedPtr<FUICommandInfo> ToggleVariableExport;
+	TSharedPtr<FUICommandInfo> SetVariableExportPublic;
+	TSharedPtr<FUICommandInfo> SetVariableExportPrivate;
 	TSharedPtr<FUICommandInfo> CreateSharedVariablesAssets;
 };
 

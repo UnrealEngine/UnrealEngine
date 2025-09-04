@@ -16,7 +16,8 @@ void FVariablesOutlinerCommands::RegisterCommands()
 
 	UI_COMMAND(SaveAsset, "Save Asset", "Save the selected asset.", EUserInterfaceActionType::Button, FInputChord());
 
-	UI_COMMAND(ToggleVariableExport, "Toggle Variable Export", "Sets Variable to be either Public or Private.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SetVariableExportPublic, "Sets Variable Export to Public", "Sets Variable to be Public.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SetVariableExportPrivate, "Sets Variable Export to Private", "Sets Variable to be Private.", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(CreateSharedVariablesAssets, "Create Shared Variables from Selection", "Creates a new Shared Variables asset from the selected set of variables.", EUserInterfaceActionType::Button, FInputChord());
 }

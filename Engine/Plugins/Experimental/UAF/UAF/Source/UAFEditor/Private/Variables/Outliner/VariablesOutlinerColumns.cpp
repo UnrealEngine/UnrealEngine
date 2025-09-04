@@ -24,6 +24,7 @@
 #include "Variables/AnimNextVariableSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Variables/Outliner/VariablesOutlinerMode.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerColumns"
 
@@ -557,20 +558,16 @@ class SVariablesOutlinerAccessSpecifier : public SCompoundWidget, public FNotify
 
 	FReply OnClicked() const
 	{
-		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
-		if(!TreeItem.IsValid())
+		if (TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin())
 		{
-			return FReply::Unhandled();
+			if (TSharedPtr<ISceneOutliner> SceneOutliner = TreeItem->WeakSceneOutliner.Pin())
+			{
+				if (const FVariablesOutlinerMode* Mode = static_cast<const FVariablesOutlinerMode*>(SceneOutliner->GetMode()))
+				{
+					Mode->ToggleSelectedVariablesExportAccessSpecifiers(TreeItem);
+				}
+			}
 		}
-		
-		IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(TreeItem->WeakEntry.Get());
-		if(Export == nullptr)
-		{
-			return FReply::Unhandled();
-		}
-
-		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
-		Export->SetExportAccessSpecifier(Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? EAnimNextExportAccessSpecifier::Private : EAnimNextExportAccessSpecifier::Public);  
 
 		return FReply::Unhandled();	// Fall through so we dont deselect our item
 	}

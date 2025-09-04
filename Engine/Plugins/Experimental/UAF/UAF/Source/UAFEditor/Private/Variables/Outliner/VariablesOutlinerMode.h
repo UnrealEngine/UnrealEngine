@@ -48,6 +48,12 @@ public:
 	void SetHighlightedItem(FSceneOutlinerTreeItemID InID) const;
 	void ClearHighlightedItem(FSceneOutlinerTreeItemID InID) const;
 
+	// Sets the export access specifier on ItemToChange and the current selection if ItemToChange is part of it
+	void SetSelectedVariablesExportAccessSpecifiers(FSceneOutlinerTreeItemPtr ItemToChange, EAnimNextExportAccessSpecifier VariableAccessSpecifier) const;
+
+	// Toggles the export access specifier on ItemToChange and sets the current selection to match, if ItemToChange is part of it
+	void ToggleSelectedVariablesExportAccessSpecifiers(FSceneOutlinerTreeItemPtr ItemToChange) const;
+
 	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);
 protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
@@ -69,8 +75,8 @@ protected:
 	void Paste() const;
 	virtual bool CanPaste() const override;
 
-	void ToggleVariableExport() const;
-	bool CanToggleVariableExport() const;
+	void SetVariableExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier VariableAccessSpecifier) const;
+	bool CanModifyVariableExport() const;
 
 	void Duplicate() const;
 	bool CanDuplicate() const;

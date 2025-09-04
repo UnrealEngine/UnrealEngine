@@ -38,6 +38,7 @@
 #include "Variables/AnimNextSharedVariablesFactory.h"
 #include "Variables/AnimNextVariableSettings.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "AnimNextScopedCompileJob.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerMode"
 
@@ -139,14 +140,42 @@ TSharedPtr<SWidget> FVariablesOutlinerMode::CreateContextMenu()
 					
 					VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Copy, MenuContext->WeakCommandList.Pin());
 
-					if (NumSelectedVariables == 1)
+					// Check which export access related context menu entries we need to populate
+					if (NumSelectedVariables > 0)
 					{
-						if (const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(MenuContext->WeakEntries[0].Get()))
+						bool bHasPublicVariables = false;
+						bool bHasPrivateVariables = false;
+						for (const TWeakObjectPtr<UAnimNextRigVMAssetEntry> WeakEntry : MenuContext->WeakEntries)
 						{
-							VariablesSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().ToggleVariableExport, MenuContext->WeakCommandList.Pin(), VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private ? LOCTEXT("MakePublicMenuLabel", "Expose as Public") : LOCTEXT("MakePrivateMenuLabel", "Make Private"), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private ? "Level.VisibleIcon16x" : "Level.NotVisibleHighlightIcon16x"));
+							if (const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(WeakEntry))
+							{
+								if (VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+								{
+									bHasPublicVariables = true;
+								}
+								else if (VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private)
+								{
+									bHasPrivateVariables = true;
+								}
+							}
+
+							if (bHasPrivateVariables && bHasPublicVariables)
+							{
+								break;
+							}
+						}
+
+						if (bHasPrivateVariables)
+						{
+							VariablesSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().SetVariableExportPublic, MenuContext->WeakCommandList.Pin(), LOCTEXT("MakePublicMenuLabel", "Expose as Public"), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Level.VisibleIcon16x"));
+						}
+
+						if (bHasPublicVariables)
+						{
+							VariablesSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().SetVariableExportPrivate, MenuContext->WeakCommandList.Pin(), LOCTEXT("MakePrivateMenuLabel", "Make Private"), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Level.NotVisibleHighlightIcon16x"));
 						}
 					}
-
+					
 					AssetSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().CreateSharedVariablesAssets, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FUAFStyle::Get().GetStyleSetName(), "ClassIcon.AnimNextSharedVariables"));
 				}
 
@@ -351,12 +380,20 @@ void FVariablesOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutC
 		);
 	
 	CommandList->MapAction(
-		FVariablesOutlinerCommands::Get().ToggleVariableExport,
-		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::ToggleVariableExport),
-		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanToggleVariableExport),
+		FVariablesOutlinerCommands::Get().SetVariableExportPublic,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::SetVariableExportAccessSpecifiersOnSelection, EAnimNextExportAccessSpecifier::Public),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanModifyVariableExport),
 		FIsActionChecked(),
-		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanToggleVariableExport)
-		);
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanModifyVariableExport)
+	);
+
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().SetVariableExportPrivate,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::SetVariableExportAccessSpecifiersOnSelection, EAnimNextExportAccessSpecifier::Private),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanModifyVariableExport),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanModifyVariableExport)
+	);
 
 	CommandList->MapAction(		
 		FVariablesOutlinerCommands::Get().CreateSharedVariablesAssets,
@@ -515,52 +552,71 @@ bool FVariablesOutlinerMode::CanPaste() const
 	return false;
 }
 
-void FVariablesOutlinerMode::ToggleVariableExport() const
+void FVariablesOutlinerMode::SetVariableExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier VariableAccessSpecifier) const
 {
+	if (!SceneOutliner)
+	{
+		return;
+	}
+	
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
-	if (Selection.Num())
-	{		
-		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
-		Selection.ForEachItem<FVariablesOutlinerEntryItem>([](const FVariablesOutlinerEntryItem& EntryItem)
-		{			
-			if (IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(EntryItem.WeakEntry.Get()))
+	if (Selection.Num() > 0)
+	{
+		TArray<UObject*> ObjectsToCompile;
+		TArray<IAnimNextRigVMExportInterface*> ExportsToChange;
+		Selection.ForEachItem<FVariablesOutlinerEntryItem>([&ObjectsToCompile, &ExportsToChange](const FVariablesOutlinerEntryItem& SelectedItem)
+		{
+			if (IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(SelectedItem.WeakEntry.Get()))
 			{
-				if (UAnimNextRigVMAsset* OuterAsset = EntryItem.WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>())
+				if (UAnimNextRigVMAsset* OuterAsset = SelectedItem.WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>())
 				{
 					if (OuterAsset->GetClass() && OuterAsset->GetClass() != UAnimNextSharedVariables::StaticClass())
 					{
-						Export->SetExportAccessSpecifier(Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? EAnimNextExportAccessSpecifier::Private : EAnimNextExportAccessSpecifier::Public);
+						ObjectsToCompile.AddUnique(OuterAsset);
+						ExportsToChange.AddUnique(Export);
 					}
 				}
 			}
 		});
+
+		UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssets_SetAccessSpecifierOnSelection", "Modified Assets Set Access Specifier on Selection"), ObjectsToCompile);
+
+		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierSelectionTransaction", "Set Access Specifier on Selection"));
+
+		for (IAnimNextRigVMExportInterface* Export : ExportsToChange)
+		{
+			if (Export)
+			{
+				Export->SetExportAccessSpecifier(VariableAccessSpecifier);
+			}
+		}
 	}
 }
 
-bool FVariablesOutlinerMode::CanToggleVariableExport() const
+bool FVariablesOutlinerMode::CanModifyVariableExport() const
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num())
 	{
-		bool bCanToggle = false;
+		bool bCanModify = false;
 		
 		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
-		Selection.ForEachItem<FVariablesOutlinerEntryItem>([&bCanToggle](const FVariablesOutlinerEntryItem& EntryItem)
+		Selection.ForEachItem<FVariablesOutlinerEntryItem>([&bCanModify](const FVariablesOutlinerEntryItem& EntryItem)
 		{
 			if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(EntryItem.WeakEntry.Get()))
 			{
 				if (UAnimNextRigVMAsset* OuterAsset = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>())
 				{
-					// Disable toggling public/private for pure UAnimNextSharedVariables objects				
+					// Disable modifying of variable export for pure UAnimNextSharedVariables objects				
 					if (OuterAsset->GetClass() && OuterAsset->GetClass() != UAnimNextSharedVariables::StaticClass())
 					{
-						bCanToggle = true;
+						bCanModify = true;
 					}
 				}
 			}
 		});
 
-		return bCanToggle;
+		return bCanModify;
 	}
 
 	return false;
@@ -939,6 +995,45 @@ void FVariablesOutlinerMode::ClearHighlightedItem(FSceneOutlinerTreeItemID InID)
 			Outliner->ClearHighlightedItem(ItemPtr);
 		}
 	}
+}
+
+void FVariablesOutlinerMode::SetSelectedVariablesExportAccessSpecifiers(FSceneOutlinerTreeItemPtr ItemToChange, EAnimNextExportAccessSpecifier VariableAccessSpecifier) const
+{
+	if (!SceneOutliner || !ItemToChange.IsValid())
+	{
+		return;
+	}
+
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	const bool bEditChangedItemOnly = !Selection.SelectedItems.Contains(ItemToChange);
+
+	FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
+
+	if (bEditChangedItemOnly)
+	{
+		if (TSharedPtr<FVariablesOutlinerEntryItem> VariablesOutlinerItem = StaticCastSharedPtr<FVariablesOutlinerEntryItem>(ItemToChange))
+		{
+			if (IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(VariablesOutlinerItem->WeakEntry.Get()))
+			{
+				Export->SetExportAccessSpecifier(VariableAccessSpecifier);
+			}
+		}
+	}
+	else
+	{
+		SetVariableExportAccessSpecifiersOnSelection(VariableAccessSpecifier);
+	}
+}
+
+void FVariablesOutlinerMode::ToggleSelectedVariablesExportAccessSpecifiers(FSceneOutlinerTreeItemPtr ItemToChange) const
+{
+	if (TSharedPtr<FVariablesOutlinerEntryItem> VariablesOutlinerItem = StaticCastSharedPtr<FVariablesOutlinerEntryItem>(ItemToChange))
+	{
+		if (IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(VariablesOutlinerItem->WeakEntry.Get()))
+		{
+			SetSelectedVariablesExportAccessSpecifiers(ItemToChange, Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? EAnimNextExportAccessSpecifier::Private : EAnimNextExportAccessSpecifier::Public);
+		}
+	}	
 }
 
 void FVariablesOutlinerMode::SaveAsset() const
