@@ -26,10 +26,12 @@ public:
 private:
 	TSharedRef<SButton> MakeAlignmentButton(EText3DVerticalTextAlignment InAlignment, FName InBrushName, const FText& InTooltip);
 	FSlateColor GetButtonColorAndOpacity(EText3DVerticalTextAlignment InAlignment) const;
-	FReply OnAlignmentButtonClicked(EText3DVerticalTextAlignment InAlignment);
+	TEXT3DEDITOR_API FReply OnAlignmentButtonClicked(EText3DVerticalTextAlignment InAlignment);
 	EText3DVerticalTextAlignment GetPropertyAlignment() const;
 	void OnPropertyChanged();
 
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	FOnVerticalAlignmentChanged AlignmentChangedDelegate;
+
+	friend class UText3DEditorAccessHelper;
 };
