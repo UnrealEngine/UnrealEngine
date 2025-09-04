@@ -10,7 +10,11 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-std::shared_ptr<TaskThreadPoolUE> TaskThreadPoolUE::GlobalInstance(bool createIfNotAvailable, int numThreads) { return std::make_shared<TaskThreadPoolUE>(numThreads); }
+std::shared_ptr<TaskThreadPoolUE> TaskThreadPoolUE::GlobalInstance(bool createIfNotAvailable, int numThreads, bool /*recreateFromScratch*/) 
+{ 
+    // NB we always recreateFromScratch for the UE ThreadPool; this parameter is not used and is present just to match the non UE API
+    return std::make_shared<TaskThreadPoolUE>(numThreads); 
+}
 
 TaskThreadPoolUE::TaskThreadPoolUE()
 {
