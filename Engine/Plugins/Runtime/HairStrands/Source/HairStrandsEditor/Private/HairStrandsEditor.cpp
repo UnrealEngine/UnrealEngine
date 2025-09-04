@@ -158,7 +158,7 @@ void FGroomEditor::StartupModule()
 
 	// default no dataflow template
 	UE::Groom::RegisterGroomDataflowTemplate({ "SelectNoDataflowTemplate", "No Dataflow", "Don't add a Dataflow to this Groom Asset. Useful when a Dataflow already exists.", "", false });
-	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow"));
+	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow/Templates"));
 }
 
 void FGroomEditor::ShutdownModule()
@@ -189,6 +189,7 @@ void FGroomEditor::ShutdownModule()
 			PropertyModule->UnregisterCustomClassLayout(UGroomComponent::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UGroomBindingAsset::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UGroomCreateBindingOptions::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UGroomHairGroupsMapping::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomPropertyTypeLayout(FGroomCacheImportSettings::StaticStruct()->GetFName());
 		}
 
@@ -204,7 +205,7 @@ void FGroomEditor::ShutdownModule()
 	}
 
 	UE::Groom::UnregisterGroomDataflowTemplate("SelectNoDataflowTemplate");
-	UE::Groom::UnregisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow"));
+	UE::Groom::UnregisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow/Templates"));
 }
 
 void FGroomEditor::RegisterMenus()
