@@ -290,6 +290,8 @@ public class Win64Platform : Platform
 					
 					const int ExecArgsResourceId = 202;
 					Update.SetData(ExecArgsResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes(StagedArguments + "\0"));
+					const int ExecFileOverrideResourceId = 205;
+					Update.SetData(ExecFileOverrideResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes("\0"));
 				}
 			}
 			else
