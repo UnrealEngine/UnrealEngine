@@ -494,6 +494,7 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 	check(Markers);
 	bool bIsSelectedCuePresent = false;
 	bool bTransformationChanged = false;
+	bool bTransformationChangedWithoutMarkingDirty = false;
 
 	for (FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
 	{
@@ -513,6 +514,12 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 			{
 				CuePoint.FrameLength = FMath::Max(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
 				bTransformationChanged = true;
+			}
+
+			if (Markers->SelectedCue == CuePoint.CuePointID && !IsLoopRegionActive())
+			{
+				bTransformationChangedWithoutMarkingDirty = true;
+				PreviewSelectedLoop();
 			}
 
 			// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
@@ -553,6 +560,10 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 	if (bTransformationChanged)
 	{
 		OnTransformationChanged.ExecuteIfBound(true);
+	}
+	else if (bTransformationChangedWithoutMarkingDirty)
+	{
+		OnTransformationChanged.ExecuteIfBound(false);
 	}
 }
 
@@ -736,6 +747,7 @@ void UWaveformTransformationMarkers::SelectLoopRegionByKeyboard(const FKey& Pres
 	}
 }
 
+#if WITH_EDITOR
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -786,6 +798,30 @@ void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 	CueChanged.ExecuteIfBound();
 }
+
+void UWaveCueArray::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	// Clear selection if property change type is ArrayRemove, ArrayClear, ToggleEditable (edit condition state has changed), or Unspecified.
+	SelectedCue = INDEX_NONE;
+	if ( PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd
+										   |EPropertyChangeType::ResetToDefault
+										   |EPropertyChangeType::ValueSet
+										   |EPropertyChangeType::Duplicate
+										   |EPropertyChangeType::Interactive
+										   |EPropertyChangeType::ArrayMove
+										   |EPropertyChangeType::Redirected) )
+	{
+		if (CuesAndLoops.Num() > 0)
+		{
+			int32 MemberNodeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetName());
+			check(MemberNodeIndex < CuesAndLoops.Num());
+			SelectedCue = CuesAndLoops[MemberNodeIndex].CuePointID;
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 void UWaveCueArray::InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers)
 {
