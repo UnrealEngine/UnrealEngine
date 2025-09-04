@@ -70,10 +70,18 @@ public:
  	EInterchangeForceMeshType ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_None;
 
 	/**
+	* If enabled, converted static meshes to skeletal meshes will use a skeleton with a unique bone.
+	* Otherwise, the bone structure is determined by the model hierarchy.
+	* This setting is only used if Force All Meshes As Type setting is set to "Skeletal Mesh".
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh"))
+	bool bSingleBoneSkeleton = false;
+
+	/**
 	 * If enabled, and some static mesh transforms are animated, the pipeline will convert the static mesh into a rigid skeletal mesh.
 	 * This setting is only used if the Force All Meshes As Type setting is set to "None".
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None"))
 	bool bAutoDetectMeshType = true;
 
 	/** If enabled, any existing LODs for meshes are imported. This setting is only used if the Bake Meshes setting is also enabled. */
@@ -145,6 +153,7 @@ public:
 		static const TSet<FName> NeedRefreshProperties =
 		{
 			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, ForceAllMeshAsType),
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bSingleBoneSkeleton),
 			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bAutoDetectMeshType)
 		};
 

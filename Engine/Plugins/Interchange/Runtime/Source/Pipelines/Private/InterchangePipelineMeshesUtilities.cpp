@@ -905,7 +905,8 @@ void UInterchangePipelineMeshesUtilities::IterateAllMeshInstanceUsingMeshGeometr
 	}
 }
 
-void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid) const
+void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid,
+	bool bUseSingleBoneForConvertedMeshes /*= false*/) const
 {
 	check(BaseNodeContainer);
 
@@ -918,10 +919,11 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 		{
 			continue;
 		}
+
 		bool bIsStaticMesh = !MeshInstance.bReferenceSkinnedMesh;
 		//Find the root skeleton for this MeshInstance
 		FString SkeletonRootUid; // = CurrentDataContext.FindSkeletalMeshSkeletonRootFromMeshInstance(MeshInstance, BaseNodeContainer);
-		
+
 		for (const FString& MeshGeometryUid : MeshInstance.ReferencingMeshGeometryUids)
 		{
 			if (const FString* SkeletonRootUidPtr = SkeletonRootUidPerMeshUid.Find(MeshGeometryUid))
@@ -952,7 +954,7 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 						{
 							if (const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
 							{
-								if(ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+								if (ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
 								{
 									SkeletonRootUid = ParentUid;
 								}
@@ -964,6 +966,24 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 						if (!bIsNestedIntoSkeleton && SkeletonRootUid.Equals(MeshInstance.MeshInstanceUid))
 						{
 							SkeletonRootUid = LastSceneNodeUid;
+						}
+
+						//If we want to use a single bone skeleton for the static mesh, we need create or reuse a dedicated scene node for that
+						//Make sure to ignore nested static meshes so we don't affect "Import Meshes In Bone Hierarchy" option behaviour
+						if (!bIsNestedIntoSkeleton && bUseSingleBoneForConvertedMeshes)
+						{
+							//Make sure to use the SkeletonRootUid found above so all meshes under the same root joint will use the same single bone skeleton too.
+							const FString NodeUid = SkeletonRootUid + "_SingleBone_RootNode";
+
+							const UInterchangeBaseNode* SingleBoneRootNode = BaseNodeContainer->GetNode(NodeUid);
+							if (!SingleBoneRootNode)
+							{
+								UInterchangeSceneNode* SkeletonRootNode = NewObject<UInterchangeSceneNode>(BaseNodeContainer);
+								BaseNodeContainer->SetupNode(SkeletonRootNode, NodeUid, "Root", EInterchangeNodeContainerType::TranslatedAsset);
+								SkeletonRootNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
+							}
+
+							SkeletonRootUid = NodeUid;
 						}
 					}
 				}
@@ -979,6 +999,7 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 			//Skip this MeshInstance
 			continue;
 		}
+
 		TArray<FString>& MeshInstanceUids = OutMeshInstanceUidsPerSkeletonRootUid.FindOrAdd(SkeletonRootUid);
 		MeshInstanceUids.Add(MeshInstanceUidAndMeshInstance.Key);
 	}
