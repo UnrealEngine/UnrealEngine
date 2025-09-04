@@ -3,19 +3,25 @@
 #pragma once
 
 #include "ChaosClothAsset/ClothComponentAdapter.h"
+#include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "ClothingSimulation.h"
 #include "ClothingSimulationFactory.h"
 #include "UObject/GCObject.h"
 #include "ClothAssetSKMClothingSimulation.generated.h"
 
 class USkinnedMeshComponent;
+class UChaosClothAssetInteractor;
 class UChaosClothAssetSKMClothingAsset;
 struct FChaosClothSimulationProperties;
+
+namespace Chaos::Softs
+{
+	class FCollectionPropertyFacade;
+}
 
 namespace UE::Chaos::ClothAsset
 {
 	using FSKMClothingSimulationContext = FClothingSimulationContextCommon;
-	class FClothSimulationProxy;
 
 	class FSKMClothingSimulation final
 		: public FClothingSimulationCommon
@@ -25,6 +31,15 @@ namespace UE::Chaos::ClothAsset
 	public:
 		FSKMClothingSimulation();
 		virtual ~FSKMClothingSimulation() override;
+
+		/** Reset all cloth simulation config properties to the values stored in the original cloth asset. Game thread only. */
+		void ResetConfigProperties();
+
+		/** Hard reset the cloth simulation by recreating the proxy. */
+		void RecreateClothSimulationProxy();
+
+		/** Return a property interactor for the specified asset and model. */
+		UChaosClothAssetInteractor* GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
 
 	private:
 		//~ Begin IClothingSimulation Interface
@@ -53,6 +68,16 @@ namespace UE::Chaos::ClothAsset
 		virtual void AddExternalCollisions(const FClothCollisionData& Data) override;
 		virtual void ClearExternalCollisions() override;
 		virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const override;
+		virtual void SetNumIterations(int32 NumIterations) override;
+		virtual void SetMaxNumIterations(int32 MaxNumIterations) override;
+		virtual void SetNumSubsteps(int32 NumSubsteps) override;
+		virtual int32 GetNumCloths() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumCloths() : 0; }
+		virtual int32 GetNumKinematicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumKinematicParticles() : 0; }
+		virtual int32 GetNumDynamicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumDynamicParticles() : 0; }
+		virtual int32 GetNumIterations() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumIterations() : 0; }
+		virtual int32 GetNumSubsteps() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumSubsteps() : 0; }
+		virtual float GetSimulationTime() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetSimulationTime() : 0.f; }
+		virtual bool IsTeleported() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->IsTeleported() : false; }
 		//~ End IClothingSimulation Interface
 
 		//~ Begin IClothComponentAdapter Interface
@@ -80,12 +105,16 @@ namespace UE::Chaos::ClothAsset
 		virtual float GetClothGeometryScale() const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const override;
+		virtual bool HasAnyRenderClothMappingData(int32 LodIndex) const override;
 		//~ End IClothComponentAdapter Interface
 
 		//~ Begin FGCObject Interface
 		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		virtual FString GetReferencerName() const override;
 		//~ End FGCObject Interface
+
+		const FChaosClothSimulationProperties* GetSolverProperties() const;
+		const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& GetSolverPropertyFacades() const;
 
 		USkeletalMeshComponent* OwnerComponent = nullptr;
 		TUniquePtr<FCollisionSources> CollisionSources;
@@ -124,13 +153,10 @@ private:
 
 	virtual bool SupportsRuntimeInteraction() const override
 	{
-		return false;
+		return true;
 	}
 
-	virtual UClothingSimulationInteractor* CreateInteractor() override
-	{
-		return nullptr;  // NewObject<UChaosClothAssetSimulationInteractor>(GetTransientPackage());
-	}
+	virtual UClothingSimulationInteractor* CreateInteractor() override;
 
 	virtual TArrayView<const TSubclassOf<UClothConfigBase>> GetClothConfigClasses() const override
 	{

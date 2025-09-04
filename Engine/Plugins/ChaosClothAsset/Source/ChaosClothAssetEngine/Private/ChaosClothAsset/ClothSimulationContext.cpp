@@ -24,24 +24,11 @@ namespace UE::Chaos::ClothAsset
 
 		// Retrieve the list of assets to simulate
 		const TArray<const UChaosClothAssetBase*> Assets = ClothComponentAdapter.GetAssets();
-		if (!bIsInitialization)
+
+		// Do not simulate if there's no asset to render
+		if (!bIsInitialization && !ClothComponentAdapter.HasAnyRenderClothMappingData(LodIndex))
 		{
-			bool bHasAssetValidClothRenderData = false;
-			for (const UChaosClothAssetBase* const Asset : Assets)
-			{
-				if (Asset &&
-					Asset->GetResourceForRendering() &&
-					Asset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) &&
-					Asset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
-				{
-					bHasAssetValidClothRenderData = true;
-					break;  
-				}
-			}
-			if (!bHasAssetValidClothRenderData)
-			{
-				return;  // This Lod will not simulate, so no need to update the context.
-			}
+			return;  // This Lod will not simulate, so no need to update the context.
 		}
 
 		// Set the teleport mode
@@ -138,21 +125,17 @@ namespace UE::Chaos::ClothAsset
 		{
 			for (const UChaosClothAssetBase* const Asset : Assets)
 			{
-				if (const FSkeletalMeshRenderData* const RenderData = Asset ? Asset->GetResourceForRendering() : nullptr)
+				if (Asset)
 				{
-					if (RenderData->LODRenderData.IsValidIndex(LodIndex))  // TODO Disable this conditional to drive skeletal meshes
+					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
 					{
-						for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
+						const TSharedPtr<const FChaosClothSimulationModel>& ClothModel = Asset->GetClothSimulationModel(ModelIndex);
+						if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))
 						{
-							const TSharedPtr<const FChaosClothSimulationModel>& ClothModel = Asset->GetClothSimulationModel(ModelIndex);
-							if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))
-							{
-								RequiredExtraBones.Append(ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
-							}
+							RequiredExtraBones.Append(ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
 						}
-						ClothComponentAdapter.GetOwnerComponent().GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, &RequiredExtraBones);
-						bSetRefToLocalMatricesToIdentity = false;
 					}
+					bSetRefToLocalMatricesToIdentity = false;
 				}
 			}
 		}
@@ -165,6 +148,10 @@ namespace UE::Chaos::ClothAsset
 			{
 				RefToLocalMatrices[BoneIndex] = FMatrix44f::Identity;
 			}
+		}
+		else
+		{
+			ClothComponentAdapter.GetOwnerComponent().GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, &RequiredExtraBones);
 		}
 		
 		// Update gravity

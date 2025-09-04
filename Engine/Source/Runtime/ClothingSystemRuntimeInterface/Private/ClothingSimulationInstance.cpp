@@ -28,6 +28,7 @@ FClothingSimulationInstance::FClothingSimulationInstance(USkeletalMeshComponent*
 			if (ClothingSimulationInteractor)
 			{
 				ClothingSimulationInteractor->CreateClothingInteractor(ClothingAsset, ClothingAssetIndex);
+				ClothingSimulationInteractor->Sync(ClothingSimulation, ClothingSimulationContext);  // An early sync is required by some interactors to complete the initializations
 			}
 		}
 	}

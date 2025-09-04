@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "UObject/Object.h"
+#include "ClothingSimulationInteractor.h"
 #include "CoreTypes.h"
 #include "Math/MathFwd.h"
 #include "ClothAssetInteractor.generated.h"
@@ -12,7 +12,7 @@ class FCollectionPropertyFacade;
 }
 
 UCLASS(BlueprintType, MinimalAPI)
-class UChaosClothAssetInteractor : public UObject
+class UChaosClothAssetInteractor : public UClothingInteractor
 {
 	GENERATED_BODY()
 public:
@@ -29,59 +29,59 @@ public:
 
 	/** Get the value for a property cast to float. DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API float GetFloatPropertyValue(const FName& PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
+	CHAOSCLOTHASSETENGINE_API float GetFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
 
 	/** Get the low value for a weighted property value (same as GetFloatValue). DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API float GetLowFloatPropertyValue(const FName& PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
+	CHAOSCLOTHASSETENGINE_API float GetLowFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
 
 	/** Get the high value for a weighted property value. DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API float GetHighFloatPropertyValue(const FName& PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
+	CHAOSCLOTHASSETENGINE_API float GetHighFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
 
 	/** Get the low and high values for a weighted property value. DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API FVector2D GetWeightedFloatPropertyValue(const FName& PropertyName, int32 LODIndex = 0, FVector2D DefaultValue = FVector2D(0., 0.)) const;
+	CHAOSCLOTHASSETENGINE_API FVector2D GetWeightedFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, FVector2D DefaultValue = FVector2D(0., 0.)) const;
 
 	/** Get the value for a property cast to int. DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API int32 GetIntPropertyValue(const FName& PropertyName, int32 LODIndex = 0, int32 DefaultValue = 0) const;
+	CHAOSCLOTHASSETENGINE_API int32 GetIntPropertyValue(const FName PropertyName, int32 LODIndex = 0, int32 DefaultValue = 0) const;
 
 	/** Get the value for a property cast to vector. DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API FVector GetVectorPropertyValue(const FName& PropertyName, int32 LODIndex = 0, FVector DefaultValue = FVector(0.)) const;
+	CHAOSCLOTHASSETENGINE_API FVector GetVectorPropertyValue(const FName PropertyName, int32 LODIndex = 0, FVector DefaultValue = FVector(0.)) const;
 
 	/** Get the string value for a property (typically the associated map name for weighted values). DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API FString GetStringPropertyValue(const FName& PropertyName, int32 LODIndex = 0, const FString& DefaultValue = "") const;
+	CHAOSCLOTHASSETENGINE_API FString GetStringPropertyValue(const FName PropertyName, int32 LODIndex = 0, const FString& DefaultValue = "") const;
 
 	/**Set the value for a property (if it exists). This sets the Low and High values for weighted values. All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetFloatPropertyValue(const FName& PropertyName, int32 LODIndex = -1, float Value = 0.f);
+	CHAOSCLOTHASSETENGINE_API void SetFloatPropertyValue(const FName PropertyName, int32 LODIndex = -1, float Value = 0.f);
 
 	/**Set the low value for a weighted property (if it exists). All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetLowFloatPropertyValue(const FName& PropertyName, int32 LODIndex = -1, float Value = 0.f);
+	CHAOSCLOTHASSETENGINE_API void SetLowFloatPropertyValue(const FName PropertyName, int32 LODIndex = -1, float Value = 0.f);
 
 	/**Set the high value for a weighted property (if it exists). All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetHighFloatPropertyValue(const FName& PropertyName, int32 LODIndex = -1, float Value = 0.f);
+	CHAOSCLOTHASSETENGINE_API void SetHighFloatPropertyValue(const FName PropertyName, int32 LODIndex = -1, float Value = 0.f);
 
 	/**Set the low and high values for a weighted property (if it exists). All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetWeightedFloatPropertyValue(const FName& PropertyName, int32 LODIndex = -1, FVector2D Value = FVector2D(0., 0.));
+	CHAOSCLOTHASSETENGINE_API void SetWeightedFloatPropertyValue(const FName PropertyName, int32 LODIndex = -1, FVector2D Value = FVector2D(0., 0.));
 
 	/**Set the value for a property (if it exists). All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetIntPropertyValue(const FName& PropertyName, int32 LODIndex = -1, int32 Value = 0);
+	CHAOSCLOTHASSETENGINE_API void SetIntPropertyValue(const FName PropertyName, int32 LODIndex = -1, int32 Value = 0);
 
 	/**Set the value for a property (if it exists). All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetVectorPropertyValue(const FName& PropertyName, int32 LODIndex = -1, FVector Value = FVector(0.));
+	CHAOSCLOTHASSETENGINE_API void SetVectorPropertyValue(const FName PropertyName, int32 LODIndex = -1, FVector Value = FVector(0.));
 
 	/**Set the string value for a property (if it exists). This is typically the map name associated with a property. All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
-	CHAOSCLOTHASSETENGINE_API void SetStringPropertyValue(const FName& PropertyName, int32 LODIndex = -1, const FString& Value = "");
+	CHAOSCLOTHASSETENGINE_API void SetStringPropertyValue(const FName PropertyName, int32 LODIndex = -1, const FString& Value = "");
 
 	// Deprecated string-based key versions.
 	/** Generate a list of all properties held by this interactor. Properties for all LODs will be returned if LODIndex = -1.*/

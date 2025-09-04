@@ -275,8 +275,11 @@ public:
 #endif
 
 protected:
+	/** Update all properties for components currently using this asset. */
+	UE_API void OnPropertyChanged() const;
+
 	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
-	UE_API void ReregisterComponents();
+	UE_API void ReregisterComponents() const;
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
