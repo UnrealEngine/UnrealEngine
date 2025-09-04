@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalRHI.h: Public Metal RHI definitions..
+	MetalDynamicRHI.h: Public Metal RHI definitions..
 =============================================================================*/
 
 #pragma once 
@@ -32,6 +32,9 @@ struct FMetalDeferredDeleteObject
 					FRHIDescriptorHandle,
 #endif
 					FMetalFence*,
+#if METAL_RHI_RAYTRACING
+					FMetalAccelerationStructure*,
+#endif
 					TUniqueFunction<void()>*> TObjectStorage;
 	
 	TObjectStorage Storage;
@@ -52,6 +55,11 @@ struct FMetalDeferredDeleteObject
 
 	explicit FMetalDeferredDeleteObject(FMetalFence* InFence) : Storage(TInPlaceType<FMetalFence*>(), InFence)
 	{}
+	
+#if METAL_RHI_RAYTRACING
+	explicit FMetalDeferredDeleteObject(FMetalAccelerationStructure* InAccelerationStructure) : Storage(TInPlaceType<FMetalAccelerationStructure*>(), InAccelerationStructure)
+	{}
+#endif
 	
 	explicit FMetalDeferredDeleteObject(TUniqueFunction<void()>&& Func) : 
 			Storage(TInPlaceType<TUniqueFunction<void()>*>(), new TUniqueFunction<void()>(MoveTemp(Func)))

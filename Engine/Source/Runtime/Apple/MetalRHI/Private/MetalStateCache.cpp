@@ -1459,12 +1459,12 @@ void FMetalStateCache::SetShaderBuffer(
 }
 
 #if METAL_RHI_RAYTRACING
-void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, MTL::AccelerationStructure* AccelerationStructure, NS::UInteger const Index, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources)
+void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMetalAccelerationStructure* AccelerationStructure, NS::UInteger const Index, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources)
 {
 	check(Frequency < EMetalShaderStages::Num);
 	check(Index < ML_MaxBuffers);
 
-	if (ShaderBuffers[Frequency].Buffers[Index].AccelerationStructure.GetPtr() != AccelerationStructure.GetPtr())
+	if (ShaderBuffers[Frequency].Buffers[Index].AccelerationStructure != AccelerationStructure)
 	{
 		ShaderBuffers[Frequency].Buffers[Index].AccelerationStructure = AccelerationStructure;
 		ShaderBuffers[Frequency].Buffers[Index].Buffer = nullptr;
@@ -1526,8 +1526,10 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
     switch (SRV->GetMetalType())
     {
         case FMetalResourceViewBase::EMetalType::Null:
-            checkf(false, TEXT("Attempt to bind a null SRV."));
-            break;
+		{
+			checkf(false, TEXT("Attempt to bind a null SRV."));
+			break;
+		}
             
         case FMetalResourceViewBase::EMetalType::TextureView:
         {
@@ -1536,26 +1538,22 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
 			
 			break;
         }
-            
-            
         case FMetalResourceViewBase::EMetalType::BufferView:
         {
             auto const& View = SRV->GetBufferView();
 			CacheOrSkipResourceResidencyUpdate(View.Buffer->GetMTLBuffer(), Frequency, true);
 			
 			break;
-        }
-            
-            
-#if 0
+        }            
+#if METAL_RHI_RAYTRACING
         case FMetalResourceViewBase::EMetalType::AccelerationStructure:
         {
-            MTL::AccelerationStructure* AccelerationStructure = SRV->GetAccelerationStructure();
-            AddUsedResource(AccelerationStructure, MTL::ResourceUsageRead, SRV->ReferencedResources);
+            FMetalAccelerationStructure* AccelerationStructure = SRV->GetAccelerationStructure();
+			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetIndirectArgumentBuffer()->GetMTLBuffer(), Frequency, true);
+			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetAccelerationStructure().get(), Frequency, true);
 			
 			break;
         }
-		
 #endif
     };
 }
@@ -1788,28 +1786,30 @@ void FMetalStateCache::SetShaderResourceView(EMetalShaderStages ShaderStage, uin
 	{
 		switch (SRV->GetMetalType())
 		{
-		case FMetalResourceViewBase::EMetalType::Null:
-			checkf(false, TEXT("Attempt to bind a null SRV."));
-			break;
-
-		case FMetalResourceViewBase::EMetalType::TextureView:
-            {
-                SetShaderTexture(ShaderStage, SRV->GetTextureView().get(), BindIndex, MTL::ResourceUsage(MTL::ResourceUsageRead | MTL::ResourceUsageSample));
-            }
-			break;
-
-		case FMetalResourceViewBase::EMetalType::BufferView:
+			case FMetalResourceViewBase::EMetalType::Null:
+			{
+				checkf(false, TEXT("Attempt to bind a null SRV."));
+				break;
+			}
+			case FMetalResourceViewBase::EMetalType::TextureView:
+			{
+				SetShaderTexture(ShaderStage, SRV->GetTextureView().get(), BindIndex, MTL::ResourceUsage(MTL::ResourceUsageRead | MTL::ResourceUsageSample));
+				break;
+			}
+			case FMetalResourceViewBase::EMetalType::BufferView:
 			{
 				auto const& View = SRV->GetBufferView();
 				SetShaderBuffer(ShaderStage, View.Buffer, nullptr, View.Offset, View.Size, BindIndex, MTL::ResourceUsageRead);
+				break;
 			}
-			break;
-
-#if METAL_RHI_RAYTRACING
-		case FMetalResourceViewBase::EMetalType::AccelerationStructure:
-			SetShaderBuffer(ShaderStage, Buffer->GetAccelerationStructure(), BindIndex, SRV->ReferencedResources);
-			break;
-#endif
+			
+	#if METAL_RHI_RAYTRACING
+			case FMetalResourceViewBase::EMetalType::AccelerationStructure:
+			{
+				SetShaderBuffer(ShaderStage, SRV->GetAccelerationStructure(), BindIndex, SRV->ReferencedResources);
+				break;
+			}
+	#endif
 		}
 	}
 }
@@ -1823,40 +1823,40 @@ void FMetalStateCache::SetShaderUnorderedAccessView(EMetalShaderStages ShaderSta
 
 		switch (UAV->GetMetalType())
 		{
-		case FMetalResourceViewBase::EMetalType::Null:
-			checkf(false, TEXT("Attempt to bind a null UAV."));
-			break;
+			case FMetalResourceViewBase::EMetalType::Null:
+				checkf(false, TEXT("Attempt to bind a null UAV."));
+				break;
 
-		case FMetalResourceViewBase::EMetalType::TextureView:
-            {
-                SetShaderTexture(ShaderStage, UAV->GetTextureView().get(), BindIndex, Usage);
-            }
-			break;
-
-		case FMetalResourceViewBase::EMetalType::BufferView:
+			case FMetalResourceViewBase::EMetalType::TextureView:
+			{
+				SetShaderTexture(ShaderStage, UAV->GetTextureView().get(), BindIndex, Usage);
+				break;
+			}
+			case FMetalResourceViewBase::EMetalType::BufferView:
 			{
 				auto const& View = UAV->GetBufferView();
 				SetShaderBuffer(ShaderStage, View.Buffer, nullptr, View.Offset, View.Size, BindIndex, Usage);
+				break;
 			}
-			break;
-                
-        case FMetalResourceViewBase::EMetalType::TextureBufferBacked:
-            {
-                auto const& View = UAV->GetTextureBufferBacked();
-                uint32 BytesPerRow = View.Texture->bufferBytesPerRow();
-                uint32 ElementsPerRow = BytesPerRow / GPixelFormats[View.Format].BlockBytes;
-                
-                SetShaderBuffer(ShaderStage, View.Buffer, nullptr, View.Offset, View.Size,
-                                BindIndex, Usage, static_cast<EPixelFormat>(View.Format), ElementsPerRow);
-                SetShaderTexture(ShaderStage, View.Texture.get(), BindIndex, Usage);
-            }
-            break;
-
-#if METAL_RHI_RAYTRACING
-		case FMetalResourceViewBase::EMetalType::AccelerationStructure:
-			checkNoEntry(); // not implemented
-			break;
-#endif
+			case FMetalResourceViewBase::EMetalType::TextureBufferBacked:
+			{
+				auto const& View = UAV->GetTextureBufferBacked();
+				uint32 BytesPerRow = View.Texture->bufferBytesPerRow();
+				uint32 ElementsPerRow = BytesPerRow / GPixelFormats[View.Format].BlockBytes;
+				
+				SetShaderBuffer(ShaderStage, View.Buffer, nullptr, View.Offset, View.Size,
+								BindIndex, Usage, static_cast<EPixelFormat>(View.Format), ElementsPerRow);
+				SetShaderTexture(ShaderStage, View.Texture.get(), BindIndex, Usage);
+				break;
+			}
+				
+	#if METAL_RHI_RAYTRACING
+			case FMetalResourceViewBase::EMetalType::AccelerationStructure:
+			{
+				checkNoEntry(); // not implemented
+				break;
+			}
+	#endif
 		}
 
 		if (UAV->IsTexture())
@@ -2173,7 +2173,7 @@ void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQ
 		
 		if (LoadAction == ERenderTargetLoadAction::EClear)
 		{
-			StoreAction == ERenderTargetStoreAction::EStore;
+			StoreAction = ERenderTargetStoreAction::EStore;
 		}
 		else
 		{
@@ -2784,7 +2784,7 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 #if METAL_RHI_RAYTRACING
 			else if (Binding.AccelerationStructure)
 			{
-				CommandEncoder.SetShaderAccelerationStructure(Type, Binding.AccelerationStructure, Index);
+				CommandEncoder.SetShaderAccelerationStructure(Type, Binding.AccelerationStructure->GetAccelerationStructure(), Index);
 			}
 #endif // METAL_RHI_RAYTRACING
 		}

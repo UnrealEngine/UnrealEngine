@@ -42,10 +42,10 @@ static IRDescriptorTableEntry CreateDescriptor(MTL::Texture* Texture)
 	return DescriptorData;
 }
 
-static IRDescriptorTableEntry CreateDescriptor(FMetalBuffer* Buffer)
+static IRDescriptorTableEntry CreateDescriptor(FMetalBuffer* Buffer, const uint32_t ExtraOffset = 0)
 {
 	IRDescriptorTableEntry DescriptorData{};
-	IRDescriptorTableSetBuffer(&DescriptorData, Buffer->GetGPUAddress(), Buffer->GetLength());
+	IRDescriptorTableSetBuffer(&DescriptorData, Buffer->GetGPUAddress() + ExtraOffset, Buffer->GetLength());
 	return DescriptorData;
 }
 
@@ -82,10 +82,10 @@ static IRDescriptorTableEntry CreateDescriptor(const FMetalResourceViewBase::FTe
 }
 
 #if METAL_RHI_RAYTRACING
-static IRDescriptorTableEntry CreateDescriptor(const MTL::AccelerationStructure& AccelerationStructure)
+static IRDescriptorTableEntry CreateDescriptor(FMetalAccelerationStructure* AccelerationStructure)
 {
 	IRDescriptorTableEntry DescriptorData{};
-	IRDescriptorTableSetAccelerationStructure(&DescriptorData, [AccelerationStructure.GetPtr() gpuResourceID]._impl);
+	IRDescriptorTableSetAccelerationStructure(&DescriptorData, AccelerationStructure->GetIndirectArgumentBuffer()->GetGPUAddress());
 	return DescriptorData;
 }
 #endif
@@ -214,9 +214,9 @@ FRHIDescriptorHandle FMetalBindlessDescriptorManager::AllocateDescriptor(ERHIDes
 	return StandardResources.AllocateDescriptor(DescriptorType, Descriptor);
 }
 
-FRHIDescriptorHandle FMetalBindlessDescriptorManager::AllocateDescriptor(ERHIDescriptorType DescriptorType, FMetalBuffer* Buffer)
+FRHIDescriptorHandle FMetalBindlessDescriptorManager::AllocateDescriptor(ERHIDescriptorType DescriptorType, FMetalBuffer* Buffer, const uint32_t ExtraOffset)
 {
-	IRDescriptorTableEntry Descriptor = CreateDescriptor(Buffer);
+	IRDescriptorTableEntry Descriptor = CreateDescriptor(Buffer, ExtraOffset);
 	return StandardResources.AllocateDescriptor(DescriptorType, Descriptor);
 }
 

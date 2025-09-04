@@ -7,27 +7,30 @@
 #pragma once
 
 #include "MetalRHIPrivate.h"
+#include "MetalResources.h"
+#include "RayTracingBuiltInResources.h"
 
 #if METAL_RHI_RAYTRACING
 
-struct FMetalRayTracingGeometryParameters
-{
-	FMetalRHIBuffer* IndexBuffer;
-	FMetalRHIBuffer* VertexBuffer;
-	uint64 RootConstantsBufferOffsetInBytes;
-	uint64 VertexBufferOffset;
+struct FMetalHitGroupSystemParameters
+{	
+	uint32 BindlessHitGroupSystemIndexBuffer;
+	uint32 BindlessHitGroupSystemVertexBuffer;
+	
+	FHitGroupSystemRootConstants RootConstants;
 };
 
 class FMetalRayTracingGeometry : public FRHIRayTracingGeometry
 {
 public:
-	FMetalRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer);
+	FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer);
 	~FMetalRayTracingGeometry();
 
 	void ReleaseUnderlyingResource();
-
+	void ReleaseDescriptors();
+	
 	/** FRHIRayTracingGeometry Interface */
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return (FRayTracingAccelerationStructureAddress)SceneIndex; }
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override;
 	/** FRHIRayTracingGeometry Interface */
 
 	void Swap(FMetalRayTracingGeometry& Other);
@@ -38,68 +41,68 @@ public:
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
 
-	MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor;
+	MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor = nullptr;
 
 	bool bHasPendingCompactionRequests;
-	uint32_t CompactionSizeIndex;
+	uint32 CompactionSizeIndex;
 
-	uint32_t SceneIndex; // TODO: Workaround since we can't provide a GPU VA when we build the instance descriptors for the TLAS (we need to use the AS index instead).
-
-	static constexpr uint32 MaxNumAccelerationStructure = 2;
 	static constexpr uint32 IndicesPerPrimitive = 3; // Triangle geometry only
 
-	inline TRefCountPtr<FMetalRHIBuffer> GetAccelerationStructureRead()
+	inline FMetalAccelerationStructure* GetAccelerationStructure() const
 	{
-		return AccelerationStructure[AccelerationStructureIndex];
+		return AccelerationStructure;
 	}
-
-	inline TRefCountPtr<FMetalRHIBuffer> GetAccelerationStructureWrite()
-	{
-		uint32 NextAccelerationStructure = (AccelerationStructureIndex + 1) % MaxNumAccelerationStructure;
-		return AccelerationStructure[NextAccelerationStructure];
-	}
-
-	inline void NextAccelerationStructure()
-	{
-		AccelerationStructureIndex = (++AccelerationStructureIndex % MaxNumAccelerationStructure);
-	}
-
+	
+	void SetAccelerationStructure(FMetalAccelerationStructure* InBuffer);
+	void SetupHitGroupSystemParameters();
+	void ReleaseBindlessHandles();
+	
+	TArray<FMetalHitGroupSystemParameters> HitGroupSystemParameters;
+	
 private:
-	NSMutableArray<MTLAccelerationStructureGeometryDescriptor*>* GeomArray;
+	FMetalDevice& Device;
+	
+	TArray<MTL::AccelerationStructureTriangleGeometryDescriptor*> GeomArray;
 
 	uint32 AccelerationStructureIndex;
-	TRefCountPtr<FMetalRHIBuffer> AccelerationStructure[MaxNumAccelerationStructure];
+	FMetalAccelerationStructure* AccelerationStructure = nullptr;
+	
+	TArray<FRHIDescriptorHandle> HitGroupSystemVertexViews;
+	FRHIDescriptorHandle HitGroupSystemIndexView;
+	
+	NS::Array* GeometryDescriptors =  nullptr;
 };
 
 class FMetalRayTracingScene : public FRHIRayTracingScene
 {
 public:
-	FMetalRayTracingScene(FRayTracingSceneInitializer InInitializer);
+	FMetalRayTracingScene(FMetalDevice& InDevice, FRayTracingSceneInitializer InInitializer);
 	virtual ~FMetalRayTracingScene();
 
 	void BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffset);
 	void BuildAccelerationStructure(
 		FMetalRHICommandContext& CommandContext,
 		FMetalRHIBuffer* ScratchBuffer, uint32 ScratchOffset,
-		FMetalRHIBuffer* InstanceBuffer, uint32 InstanceOffset);
+		FMetalRHIBuffer* InstanceBuffer, uint32 InstanceOffset,
+		FMetalRHIBuffer* HitGroupContributionsBuffer, uint32 HitGroupContributionsBufferOffset, 
+		uint32 NumInstances);
 
 	inline const FRayTracingSceneInitializer& GetInitializer() const override final { return Initializer; }
 
-	TRefCountPtr<FMetalShaderResourceView> InstanceBufferSRV;
-
-	TRefCountPtr<FMetalShaderResourceView> ShaderResourceView;
-
+	// Unique list of geometries referenced by all instances in this scene.
+	// Any referenced geometry is kept alive while the scene is alive.
+	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
+	
 private:
 	friend class FMetalRHICommandContext;
 
 private:
+	FMetalDevice& Device;
+	
 	/** The initializer provided to build the scene. Contains all the free standing stuff that used to be owned by the RT implementation. */
 	const FRayTracingSceneInitializer Initializer;
 
 	/** Acceleration Structure for the whole scene. */
-	TRefCountPtr<FMetalRHIBuffer> AccelerationStructureBuffer;
-
-	/** Segments descriptors  (populated when the constructor is called). */
-	NSMutableArray<id<MTLAccelerationStructure>>* MutableAccelerationStructures;
+	FMetalAccelerationStructure* AccelerationStructure; 
 };
 #endif // METAL_RHI_RAYTRACING

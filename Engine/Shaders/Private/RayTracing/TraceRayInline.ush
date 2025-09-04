@@ -30,7 +30,7 @@
 #if (COMPILER_VULKAN || PLATFORM_USE_TRACE_RAY_INLINE_VULKAN_USH)
 #include "/Engine/Private/RayTracing/TraceRayInlineVulkan.ush"
 #elif COMPILER_METAL
-// #include "/Engine/Private/RayTracing/TraceRayInlineMetal.ush"
+#include "/Engine/Private/RayTracing/TraceRayInlineMetal.ush"
 #elif SM6_PROFILE || SM5_PROFILE
 #include "/Engine/Private/RayTracing/TraceRayInlineD3D12.ush"
 #endif // COMPILER_VULKAN

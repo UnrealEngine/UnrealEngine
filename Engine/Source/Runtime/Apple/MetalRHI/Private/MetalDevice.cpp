@@ -454,11 +454,14 @@ void FMetalDevice::EnumerateFeatureSupport()
 	{
 		Features |= EMetalFeaturesFences;
 	}
-	
-	if (!GForceNoMetalHeap && 
-		  !DeviceName.Contains(TEXT("Intel")) &&
-		  Device->hasUnifiedMemory() &&
-		  FParse::Param(FCommandLine::Get(),TEXT("metalheap")))
+
+	if (!DeviceName.Contains(TEXT("Intel")) &&
+		  Device->hasUnifiedMemory() 
+#if !PLATFORM_MAC
+		&& !GForceNoMetalHeap
+		&& FParse::Param(FCommandLine::Get(),TEXT("metalheap"))
+#endif
+		)
 	{
 		Features |= EMetalFeaturesHeaps;
 	}
@@ -478,6 +481,11 @@ void FMetalDevice::EnumerateFeatureSupport()
 	if(bSupportsMac2Minimum || Device->supportsFamily(MTL::GPUFamilyApple5))
 	{
 		Features |= EMetalFeaturesLayeredRendering;
+	}
+	
+	if(Device->supportsRaytracing())
+	{
+		Features |= EMetalFeaturesRayTracing;
 	}
 	
 #if PLATFORM_IOS

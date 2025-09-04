@@ -24,6 +24,8 @@ namespace MTL
 typedef NS::SharedPtr<MTL::CommandBuffer> MTLCommandBufferPtr;
 typedef NS::SharedPtr<MTL::Texture> MTLTexturePtr;
 typedef NS::SharedPtr<MTL::Buffer> MTLBufferPtr;
+typedef NS::SharedPtr<MTL::AccelerationStructure> MTLAccelerationStructurePtr;
+
 typedef NS::SharedPtr<MTL::Heap> MTLHeapPtr;
 
 typedef NS::SharedPtr<MTL::TextureDescriptor> MTLTextureDescriptorPtr;

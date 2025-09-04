@@ -23,15 +23,17 @@ DECLARE_LLM_MEMORY_STAT(TEXT("Metal Buffers"), STAT_MetalBuffersLLM, STATGROUP_L
 DECLARE_LLM_MEMORY_STAT(TEXT("Metal Textures"), STAT_MetalTexturesLLM, STATGROUP_LLMPlatform);
 DECLARE_LLM_MEMORY_STAT(TEXT("Metal Heaps"), STAT_MetalHeapsLLM, STATGROUP_LLMPlatform);
 DECLARE_LLM_MEMORY_STAT(TEXT("Metal RenderTargets"), STAT_MetalRenderTargetsLLM, STATGROUP_LLMPlatform);
+DECLARE_LLM_MEMORY_STAT(TEXT("Metal AccelerationStructures"), STAT_MetalAccelerationStructuresLLM, STATGROUP_LLMPlatform);
 
 // *** order must match ELLMTagMetal enum ***
 const FLLMTagInfoMetal ELLMTagNamesMetal[] =
 {
 	// csv name									// stat name										// summary stat name						// enum value
-	{ TEXT("Metal Buffers"),		GET_STATFNAME(STAT_MetalBuffersLLM),		GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::Buffers
-	{ TEXT("Metal Textures"),		GET_STATFNAME(STAT_MetalTexturesLLM),		GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::Textures
-	{ TEXT("Metal Heaps"),			GET_STATFNAME(STAT_MetalHeapsLLM),			GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::Heaps
-	{ TEXT("Metal Render Targets"),	GET_STATFNAME(STAT_MetalRenderTargetsLLM),	GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::RenderTargets
+	{ TEXT("Metal Buffers"),					GET_STATFNAME(STAT_MetalBuffersLLM),				GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::Buffers
+	{ TEXT("Metal Textures"),					GET_STATFNAME(STAT_MetalTexturesLLM),				GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::Textures
+	{ TEXT("Metal Heaps"),						GET_STATFNAME(STAT_MetalHeapsLLM),					GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::Heaps
+	{ TEXT("Metal Render Targets"),				GET_STATFNAME(STAT_MetalRenderTargetsLLM),			GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::RenderTargets
+	{ TEXT("Metal Acceleration Structures"),	GET_STATFNAME(STAT_MetalAccelerationStructuresLLM),	GET_STATFNAME(STAT_EngineSummaryLLM) },		// ELLMTagMetal::AccelerationStructures	
 };
 
 /*
