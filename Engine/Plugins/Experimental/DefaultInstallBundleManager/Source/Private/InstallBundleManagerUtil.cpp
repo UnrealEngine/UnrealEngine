@@ -824,9 +824,8 @@ namespace InstallBundleManagerAnalytics
 		JsonWriter.WriteArrayStart();
 		if (ChunkDownloadInfos)
 		{
-			for (int i = 0; i < ChunkDownloadInfos->Num(); i++)
+			for (const auto& ChunkInfo : *ChunkDownloadInfos)
 			{
-				const FInstallBundleChunkDownloadInfo& ChunkInfo = (*ChunkDownloadInfos)[i];
 				JsonWriter.WriteObjectStart();
 
 				JsonWriter.WriteValue(TEXT("ChunkName"), ChunkInfo.ChunkName);
