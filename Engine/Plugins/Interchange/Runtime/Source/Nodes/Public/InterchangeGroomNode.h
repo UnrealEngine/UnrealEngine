@@ -24,6 +24,21 @@ enum class EInterchangeGroomPayLoadType : uint8
 	ANIMATED	UMETA(DisplayName = "Groom Cache")
 };
 
+UENUM(BlueprintType)
+enum class EInterchangeGroomCacheAttributes : uint8
+{
+	None = 0,
+	Position = 1,
+	Width = 1 << 1,
+	Color = 1 << 2,
+	
+	// For display names
+	PositionWidth = (Position | Width) UMETA(DisplayName = "Position & Width"),
+	PositionColor = (Position | Color) UMETA(DisplayName = "Position & Color"),
+	WidthColor = (Position | Color) UMETA(DisplayName = "Width & Color"),
+	PositionWidthColor = (Position | Width | Color) UMETA(DisplayName = "Position, Width, Color")
+};
+
 USTRUCT(BlueprintType)
 struct FInterchangeGroomPayloadKey
 {
@@ -78,6 +93,53 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom")
 	UE_API void SetPayloadKey(const FString& PayloadKey, EInterchangeGroomPayLoadType PayLoadType = EInterchangeGroomPayLoadType::STATIC);
+
+	/** Get the start frame index of the animation */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool GetCustomStartFrame(int32& AttributeValue) const;
+
+	/** Set the start frame index of the animation */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool SetCustomStartFrame(const int32& AttributeValue);
+
+	/** Get the end frame index of the animation */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool GetCustomEndFrame(int32& AttributeValue) const;
+
+	/** Set the end frame index of the animation */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool SetCustomEndFrame(const int32& AttributeValue);
+
+	/** Get the number of frames in the animation */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool GetCustomNumFrames(int32& AttributeValue) const;
+
+	/** Set the number of frames in the animation */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool SetCustomNumFrames(const int32& AttributeValue);
+
+	/** Get the animation's frame rate */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool GetCustomFrameRate(double& AttributeValue) const;
+
+	/** Set the animation's frame rate */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool SetCustomFrameRate(const double& AttributeValue);
+
+	/** Get the groom attributes that are animated */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool GetCustomGroomCacheAttributes(EInterchangeGroomCacheAttributes& AttributeValue) const;
+
+	/** Set the groom attributes that are animated */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Groom Cache")
+	UE_API bool SetCustomGroomCacheAttributes(const EInterchangeGroomCacheAttributes& AttributeValue);
+
+private:
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(NumFrames);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(StartFrame);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(EndFrame);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(FrameRate);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(GroomCacheAttributes);
 };
 
 #undef UE_API

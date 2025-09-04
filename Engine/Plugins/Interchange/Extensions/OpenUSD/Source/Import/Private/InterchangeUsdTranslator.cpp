@@ -316,7 +316,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			bool& bOutNeedsFrameTrack
 		);
 
-		FString AddGroomNode(
+		TOptional<FString> AddGroomNode(
 			const UE::FUsdPrim& Prim,
 			UInterchangeBaseNodeContainer& NodeContainer
 		);
@@ -3237,7 +3237,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		return VolumeAssetNodeUids.Array();
 	}
 
-	FString UInterchangeUSDTranslatorImpl::AddGroomNode(
+	TOptional<FString> UInterchangeUSDTranslatorImpl::AddGroomNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeBaseNodeContainer& NodeContainer
 	)
@@ -3254,10 +3254,38 @@ namespace UE::InterchangeUsdTranslator::Private
 			return NodeUid;
 		}
 
+		// Check if there's any actual groom data
+		FGroomAnimationInfo AnimInfo;
+		FHairDescription HairDescription;
+		if (!UsdToUnreal::ConvertGroomHierarchy(Prim, UsdUtils::GetEarliestTimeCode(), FTransform::Identity, HairDescription, &AnimInfo))
+		{
+			return {};
+		}
+
+		const double StageTimeCodesPerSecond = Prim.GetStage().GetTimeCodesPerSecond();
+		AnimInfo.SecondsPerFrame = static_cast<float>(1 / StageTimeCodesPerSecond);
+
+		const bool bIsValidGroomCache = AnimInfo.IsValid();
+
 		UInterchangeGroomNode* GroomNode = NewObject<UInterchangeGroomNode>(&NodeContainer);
 		NodeContainer.SetupNode(GroomNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		GroomNode->SetAssetName(NodeName);
-		GroomNode->SetPayloadKey(PrimPath);
+		GroomNode->SetPayloadKey(PrimPath, bIsValidGroomCache ? EInterchangeGroomPayLoadType::ANIMATED : EInterchangeGroomPayLoadType::STATIC);
+
+		if (bIsValidGroomCache)
+		{
+			GroomNode->SetCustomNumFrames(AnimInfo.NumFrames);
+			GroomNode->SetCustomStartFrame(AnimInfo.StartFrame);
+			GroomNode->SetCustomEndFrame(AnimInfo.EndFrame);
+			GroomNode->SetCustomFrameRate(StageTimeCodesPerSecond);
+
+			static_assert((int)EGroomCacheAttributes::None == (int)EInterchangeGroomCacheAttributes::None);
+			static_assert((int)EGroomCacheAttributes::Position == (int)EInterchangeGroomCacheAttributes::Position);
+			static_assert((int)EGroomCacheAttributes::Width == (int)EInterchangeGroomCacheAttributes::Width);
+			static_assert((int)EGroomCacheAttributes::Color == (int)EInterchangeGroomCacheAttributes::Color);
+
+			GroomNode->SetCustomGroomCacheAttributes(static_cast<EInterchangeGroomCacheAttributes>(AnimInfo.Attributes));
+		}
 
 		return NodeUid;
 	}
@@ -4214,7 +4242,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		else if ((Prim.IsA(TEXT("BasisCurves")) || Prim.IsA(TEXT("Xform"))) && Prim.HasAPI(TEXT("GroomAPI")))
 		{
-			AssetNodeUids = {TranslatorImpl.AddGroomNode(Prim, NodeContainer)};
+			TOptional<FString> AssetNodeUid = TranslatorImpl.AddGroomNode(Prim, NodeContainer);
+			if (AssetNodeUid.IsSet())
+			{
+				AssetNodeUids = {*AssetNodeUid};
+			}
 		}
 		else if (Prim.IsA(TEXT("SpatialAudio")))
 		{
@@ -5160,7 +5192,7 @@ EInterchangeTranslatorType UInterchangeUSDTranslator::GetTranslatorType() const
 
 EInterchangeTranslatorAssetType UInterchangeUSDTranslator::GetSupportedAssetTypes() const
 {
-	return EInterchangeTranslatorAssetType::Materials | EInterchangeTranslatorAssetType::Meshes | EInterchangeTranslatorAssetType::Animations;
+	return EInterchangeTranslatorAssetType::Materials | EInterchangeTranslatorAssetType::Meshes | EInterchangeTranslatorAssetType::Animations | EInterchangeTranslatorAssetType::Grooms;
 }
 
 TArray<FString> UInterchangeUSDTranslator::GetSupportedFormats() const
@@ -5922,10 +5954,11 @@ TOptional<UE::Interchange::FGroomPayloadData> UInterchangeUSDTranslator::GetGroo
 
 	FGroomAnimationInfo AnimInfo;
 	UE::Interchange::FGroomPayloadData PayloadData;
+	const double TimeCode = PayloadKey.Type == EInterchangeGroomPayLoadType::ANIMATED ? PayloadKey.FrameNumber : UsdUtils::GetEarliestTimeCode();
 
 	const bool bSuccess = UsdToUnreal::ConvertGroomHierarchy(
 		Prim,
-		UsdUtils::GetEarliestTimeCode(),
+		TimeCode,
 		FTransform::Identity,
 		PayloadData.HairDescription,
 		&AnimInfo

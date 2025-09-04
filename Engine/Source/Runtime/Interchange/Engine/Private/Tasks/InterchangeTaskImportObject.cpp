@@ -376,7 +376,13 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
 		if (bRefObjectIsMap || !FPackageUtils::IsMapPackageAsset(PackageName))
 		{
+			//Try to find the package in memory
 			Pkg = FindPackage(nullptr, *PackageName);
+			if (!Pkg)
+			{
+				//Try to load the package from disk
+				Pkg = LoadPackage(nullptr, *PackageName, LOAD_NoWarn | LOAD_Quiet);
+			}
 			if (Pkg)
 			{
 				FollowRedirectorCode();

@@ -86,3 +86,53 @@ void UInterchangeGroomNode::SetPayloadKey(const FString& PayloadKey, EInterchang
 		LogAttributeStorageErrors(Result, TEXT("UInterchangeGroomNode.SetPayloadTypeKey"), UE::Interchange::FGroomNodeStaticData::PayloadTypeKey());
 	}
 }
+
+bool UInterchangeGroomNode::GetCustomStartFrame(int32& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(StartFrame, int32);
+}
+
+bool UInterchangeGroomNode::SetCustomStartFrame(const int32& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(StartFrame, int32);
+}
+
+bool UInterchangeGroomNode::GetCustomEndFrame(int32& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(EndFrame, int32);
+}
+
+bool UInterchangeGroomNode::SetCustomEndFrame(const int32& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(EndFrame, int32);
+}
+
+bool UInterchangeGroomNode::GetCustomNumFrames(int32& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(NumFrames, int32);
+}
+
+bool UInterchangeGroomNode::SetCustomNumFrames(const int32& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(NumFrames, int32);
+}
+
+bool UInterchangeGroomNode::GetCustomFrameRate(double& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(FrameRate, double);
+}
+
+bool UInterchangeGroomNode::SetCustomFrameRate(const double& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FrameRate, double);
+}
+
+bool UInterchangeGroomNode::GetCustomGroomCacheAttributes(EInterchangeGroomCacheAttributes& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GroomCacheAttributes, EInterchangeGroomCacheAttributes);
+}
+
+bool UInterchangeGroomNode::SetCustomGroomCacheAttributes(const EInterchangeGroomCacheAttributes& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(GroomCacheAttributes, EInterchangeGroomCacheAttributes);
+}

@@ -156,8 +156,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGroomFactory::BeginImpor
 	FHairDescriptionGroups GroupsDescription;
 	FGroomBuilder::BuildHairDescriptionGroups(HairDescription, GroupsDescription);
 
+	FHairGroupsInterpolation GroupInterpolationSettings;
+	GroomFactoryNode->GetCustomGroupInterpolationSettings(GroupInterpolationSettings);
+
 	TArray<FHairGroupsInterpolation> GroomInterpolationSettings;
-	GroomInterpolationSettings.SetNum(GroupsDescription.HairGroups.Num());
+	GroomInterpolationSettings.Init(GroupInterpolationSettings, GroupsDescription.HairGroups.Num());
 	UGroomImportOptions* ImportOptions = CreateGroomImportOptions(GroupsDescription, GroomInterpolationSettings);
 
 	FHairImportContext HairImportContext(ImportOptions);

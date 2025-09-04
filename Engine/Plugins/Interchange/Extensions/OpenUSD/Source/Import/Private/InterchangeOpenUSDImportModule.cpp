@@ -71,6 +71,7 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 				EInterchangeTranslatorAssetType::Materials,
 				EInterchangeTranslatorAssetType::Meshes,
 				EInterchangeTranslatorAssetType::Animations,
+				EInterchangeTranslatorAssetType::Grooms,
 			};
 
 			for (EInterchangeTranslatorAssetType AssetType : AssetTypes)

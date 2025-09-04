@@ -1435,6 +1435,9 @@ TArray<FString> UInterchangeManager::GetSupportedFormatsForObject(const UObject*
 				case EInterchangeFactoryAssetType::Textures:
 					FileExtensions = GetSupportedAssetTypeFormats(EInterchangeTranslatorAssetType::Textures, TranslatorType, bStrictMatchTranslatorType);
 					break;
+				case EInterchangeFactoryAssetType::Grooms:
+					FileExtensions = GetSupportedAssetTypeFormats(EInterchangeTranslatorAssetType::Grooms, TranslatorType, bStrictMatchTranslatorType);
+					break;
 				case EInterchangeFactoryAssetType::None: //Actor factories return None
 					FileExtensions = GetSupportedFormats(EInterchangeTranslatorType::Actors);
 					break;
