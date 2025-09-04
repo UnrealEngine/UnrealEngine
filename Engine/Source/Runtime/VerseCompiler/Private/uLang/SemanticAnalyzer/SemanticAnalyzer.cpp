@@ -8398,14 +8398,6 @@ private:
                         ValidateNonAttributeType(PositiveReturnType, Function->GetReturnTypeAst()->GetMappedVstNode());
                     }
                 });
-
-                if (PositiveReturnType->GetNormalType().IsA<CLogicType>() && Effects[EEffect::decides])
-                {
-                    AppendGlitch(
-                        *Function->GetDefineeAst(),
-                        EDiagnostic::ErrSemantic_InvalidReturnType,
-                        CUTF8String("Function `%s` returns `logic` and can also fail. This combination is not allowed for semantic clarity.", Function->AsNameCString()));
-                }
             }
             else
             {
