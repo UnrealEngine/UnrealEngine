@@ -794,6 +794,7 @@ MATERIALX_NAMESPACE_BEGIN
 		// Geometric nodes
 		static constexpr const char* Bitangent = "bitangent";
 		static constexpr const char* GeomColor = "geomcolor";
+		static constexpr const char* GeomPropValue = "geompropvalue";
 		static constexpr const char* Normal = "normal";
 		static constexpr const char* Position = "position";
 		static constexpr const char* Tangent = "tangent";
