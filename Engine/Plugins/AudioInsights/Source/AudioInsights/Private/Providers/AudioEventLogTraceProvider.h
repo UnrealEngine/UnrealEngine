@@ -18,6 +18,8 @@ namespace UE::Audio::Insights
 
 		static FName GetName_Static();
 
+		virtual void ClearActiveAudioDeviceEntries() override;
+
 	private:
 		virtual bool ProcessMessages() override;
 		virtual bool ProcessManuallyUpdatedEntries() override;
@@ -34,6 +36,7 @@ namespace UE::Audio::Insights
 		{
 			const FString ActorLabel;
 			const FName ActorIconName;
+			const ::Audio::FDeviceId AudioDeviceId = 0;
 		};
 
 		TMap<uint32, FActorInformation> PlayOrderToActorInfoMap;
