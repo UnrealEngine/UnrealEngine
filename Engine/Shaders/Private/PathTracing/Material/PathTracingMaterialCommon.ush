@@ -198,3 +198,17 @@ float3 GetPathTracingDiffuseModel(float3 DiffuseColor, float Roughness, float No
 	return DiffuseColor;
 #endif
 }
+
+// Given two diffuse colors as found on either SHADINGMODELID_TWOSIDED_FOLIAGE or SHADINGMODELID_SUBSURFACE, balance them out to ensure they don't reflect more than 100% energy
+void AdjustPathTracingTwoSidedColorBalance(inout float3 FrontColor, inout float3 BackColor)
+{
+	float3 Sum = FrontColor + BackColor;
+	float S = max(Sum.x, max(Sum.y, Sum.z));
+	if (S > 1)
+	{
+		// nudge the material back to something physically plausible
+		// NOTE: we ignore spec here since it should be accounted for by the brdf model itself
+		FrontColor /= S;
+		BackColor /= S;
+	}
+}

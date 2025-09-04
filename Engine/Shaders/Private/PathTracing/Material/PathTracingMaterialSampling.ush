@@ -367,10 +367,13 @@ void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyO
 		}
 		case SHADINGMODELID_TWOSIDED_FOLIAGE:
 		{
+			float3 TransmissionColor = HitPayload.GetFoliageTransmissionColor();
 			if (bApplyOverrides)
 			{
-				HitPayload.SetFoliageTransmissionColor(HitPayload.GetFoliageTransmissionColor() * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz);
+				TransmissionColor = TransmissionColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
 			}
+			AdjustPathTracingTwoSidedColorBalance(HitPayload.DiffuseColor, TransmissionColor);
+			HitPayload.SetFoliageTransmissionColor(TransmissionColor);
 			break;
 		}
 		case SHADINGMODELID_CLEAR_COAT:
@@ -387,6 +390,7 @@ void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyO
 			float IrisMask = HitPayload.GetEyeIrisMask();
 			HitPayload.SubsurfaceColor = HitPayload.DiffuseColor - IrisMask * HitPayload.DiffuseColor;
 			HitPayload.DiffuseColor *= IrisMask;
+			AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.MeanFreePath);
 			break;
 		}
 	}
@@ -410,24 +414,14 @@ void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyO
 		case SHADINGMODELID_TWOSIDED_FOLIAGE:
 		{
 			HitPayload.SubsurfaceColor = HitPayload.GetSubsurfaceColor();
-			float3 Front = HitPayload.DiffuseColor;
-			float3 Back = HitPayload.SubsurfaceColor;
-			float3 Sum = Front + Back;
-			float S = max(Sum.x, max(Sum.y, Sum.z));
-			if (S > 1)
-			{
-				// nudge the material back to something physically plausible
-				// NOTE: we ignore spec here since it should be accounted for by the brdf model itself
-				HitPayload.DiffuseColor = Front / S;
-				HitPayload.SubsurfaceColor = Back / S;
-			}
-			if (HitPayload.ShadingModelID != SHADINGMODELID_TWOSIDED_FOLIAGE)
-			{
-				AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.SubsurfaceRadius);
-			}
 			if (bApplyOverrides)
 			{
 				HitPayload.SubsurfaceColor = HitPayload.SubsurfaceColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
+			}
+			AdjustPathTracingTwoSidedColorBalance(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor);
+			if (HitPayload.ShadingModelID != SHADINGMODELID_TWOSIDED_FOLIAGE)
+			{
+				AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.SubsurfaceRadius);
 			}
 			break;
 		}
