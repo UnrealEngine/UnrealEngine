@@ -19,6 +19,9 @@
 #endif
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "ClothingSimulationFactory.h"
+#include "ClothingSimulationInstance.h"
+#include "ClothingSimulationInteractor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetBase)
 namespace UE::Chaos::ClothAsset::Private
@@ -599,7 +602,52 @@ bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) con
 }
 #endif  // #if WITH_EDITOR
 
-void UChaosClothAssetBase::ReregisterComponents()
+void UChaosClothAssetBase::OnPropertyChanged() const
+{
+	// Update cloth components properties
+	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UChaosClothComponent* const Component = *ObjectIterator)
+		{
+			if (Component->GetAsset() == this)
+			{
+				Component->UpdateConfigProperties();
+			}
+		}
+	}
+	// Update skeletal mesh components properties
+	for (TObjectIterator<USkeletalMeshComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (USkeletalMeshComponent* const Component = *ObjectIterator)
+		{
+			if (Component->GetSkeletalMeshAsset())
+			{
+				for (const TObjectPtr<UClothingAssetBase>& ClothingAsset : Component->GetSkeletalMeshAsset()->GetMeshClothingAssets())
+				{
+					if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Cast<UChaosClothAssetSKMClothingAsset>(ClothingAsset))
+					{
+						if (ClothAssetSKMClothingAsset->GetAsset() == this)
+						{
+							for (const FClothingSimulationInstance& ClothingSimulationInstance : Component->GetClothingSimulationInstances())
+							{
+								if (ClothingSimulationInstance.GetClothingSimulationFactory() &&
+									ClothingSimulationInstance.GetClothingSimulationFactory()->SupportsAsset(ClothAssetSKMClothingAsset))
+								{
+									if (UClothingSimulationInteractor* const ClothingSimulationInteractor = ClothingSimulationInstance.GetClothingSimulationInteractor())
+									{
+										ClothingSimulationInteractor->ClothConfigUpdated();
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void UChaosClothAssetBase::ReregisterComponents() const
 {
 	// Reregister cloth components
 	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)

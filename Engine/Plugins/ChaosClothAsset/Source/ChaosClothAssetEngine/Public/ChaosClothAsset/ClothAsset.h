@@ -80,16 +80,13 @@ public:
 #endif
 	//~ End USkinnedAsset interface
 
-	/** Return the enclosed Cloth Collection object. */
+	UE_DEPRECATED(5.7, "Use SetClothCollections() or GetClothCollectionsInternal() instead.")
 	TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollections()
 	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClothCollections;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return GetClothCollectionsInternal();
 	}
 
-	/** Return the enclosed Cloth Collection object, const version. */
+	/** Return the enclosed Cloth Collections. */
 	const TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollections() const
 	{
 		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
@@ -97,6 +94,9 @@ public:
 		return ClothCollections;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	/** Set new Cloth Collections for this Cloth Asset. */
+	UE_API void SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections);
 
 	/**
 	 * Rebuild this asset from the specified managed array collection data.
@@ -220,6 +220,15 @@ private:
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
 	UE_API void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+
+	/** Return the cloth collection array with async protection access. */
+	TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollectionsInternal()  // TODO: Can be renamed GetClothCollections() once the current public method is removed in 5.9
+	{
+		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ClothCollections;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 #if WITH_EDITORONLY_DATA
 	/** Dataflow asset. */

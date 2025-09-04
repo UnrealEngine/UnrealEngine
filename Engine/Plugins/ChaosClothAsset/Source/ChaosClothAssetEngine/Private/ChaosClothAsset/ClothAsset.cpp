@@ -211,7 +211,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 	UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
 	ClothFacade.DefineSchema();
-	GetClothCollections().Emplace(MoveTemp(ClothCollection));
+	GetClothCollectionsInternal().Emplace(MoveTemp(ClothCollection));
 }
 
 UChaosClothAsset::UChaosClothAsset(FVTableHelper& Helper)
@@ -239,14 +239,14 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	if (bCooked && Ar.IsSaving())
 	{
 		TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections = 
-			Private::TrimOnCook(GetPathName(), GetClothCollections());
+			Private::TrimOnCook(GetPathName(), GetClothCollectionsInternal());
 		Chaos::FChaosArchive ChaosArchive(Ar);
 		Private::Serialize(ChaosArchive, OutputCollections);
 	}
 	else
 	{
 		Chaos::FChaosArchive ChaosArchive(Ar);
-		Private::Serialize(ChaosArchive, GetClothCollections());
+		Private::Serialize(ChaosArchive, GetClothCollectionsInternal());
 	}
 
 #if WITH_EDITOR
@@ -264,7 +264,7 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ClothAssetSkinweightsValidation)
 	{
 		// Fix the skeleton mesh binding, which can cause crashes in the render code, or make the sim mesh disappear when missing
-		for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
+		for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollectionsInternal())
 		{
 			const FCollectionClothConstFacade ClothConstFacade(ClothCollection);
 			if (ClothConstFacade.IsValid())
@@ -393,21 +393,21 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
 	// Make sure that there is at least one valid collection
-	if (GetClothCollections().IsEmpty())
+	if (GetClothCollectionsInternal().IsEmpty())
 	{
 		UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection (no LODs) found while loading Cloth Asset %s."), *GetFullName());
 		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.DefineSchema();
-		GetClothCollections().Emplace(MoveTemp(ClothCollection));
+		GetClothCollectionsInternal().Emplace(MoveTemp(ClothCollection));
 	}
 
 	// Check that all LODs have the cloth schema
-	const int32 NumLods = GetClothCollections().Num();
+	const int32 NumLods = GetClothCollectionsInternal().Num();
 	check(NumLods >= 1);  // The default LOD 0 should be present now if it ever was missing
 	for (int32 LODIndex = 0; LODIndex < NumLods; ++LODIndex)
 	{
-		const TSharedRef<const FManagedArrayCollection>& ClothCollection = GetClothCollections()[LODIndex];
+		const TSharedRef<const FManagedArrayCollection>& ClothCollection = GetClothCollectionsInternal()[LODIndex];
 
 		const FCollectionClothConstFacade ClothConstFacade(ClothCollection);
 		if (!ClothConstFacade.IsValid())
@@ -416,7 +416,7 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 			TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>();
 			FCollectionClothFacade NewClothFacade = FCollectionClothFacade(NewClothCollection);
 			NewClothFacade.DefineSchema();
-			GetClothCollections()[LODIndex] = MoveTemp(NewClothCollection);
+			GetClothCollectionsInternal()[LODIndex] = MoveTemp(NewClothCollection);
 		}
 	}
 
@@ -507,6 +507,17 @@ void UChaosClothAsset::CalculateBounds()
 }
 #endif
 
+void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections)
+{
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ClothCollections = MoveTemp(InClothCollections);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	OnPropertyChanged();
+}
+
 void UChaosClothAsset::Build(
 	const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections,
 	TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache,
@@ -516,7 +527,7 @@ void UChaosClothAsset::Build(
 	using namespace UE::Chaos::ClothAsset;
 
 	// Reset the asset's collection
-	TArray<TSharedRef<const FManagedArrayCollection>>& OutClothCollections = GetClothCollections();
+	TArray<TSharedRef<const FManagedArrayCollection>>& OutClothCollections = GetClothCollectionsInternal();
 	OutClothCollections.Reset(InClothCollections.Num());
 
 	// Reset the asset's material list
@@ -673,7 +684,7 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	CalculateInvRefMatrices();
 
 	// Add LODs to the render data
-	const int32 NumLods = FMath::Max(GetClothCollections().Num(), 1);  // The render data will always look for at least one default LOD 0
+	const int32 NumLods = FMath::Max(GetClothCollectionsInternal().Num(), 1);  // The render data will always look for at least one default LOD 0
 
 	// Rebuild LOD Infos
 	LODInfo.Reset(NumLods);
@@ -877,8 +888,8 @@ void UChaosClothAsset::UpdateSkeletonFromCollection(bool /*bRebuildModels*/)
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	check(GetClothCollections().Num());
-	FCollectionClothConstFacade ClothFacade(GetClothCollections()[0]);
+	check(GetClothCollectionsInternal().Num());
+	FCollectionClothConstFacade ClothFacade(GetClothCollectionsInternal()[0]);
 	check(ClothFacade.IsValid());
 
 	const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
@@ -891,7 +902,7 @@ void UChaosClothAsset::UpdateSkeletonFromCollection(bool /*bRebuildModels*/)
 void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 {
 	using namespace UE::Chaos::ClothAsset;
-	check(GetClothCollections().Num());
+	check(GetClothCollectionsInternal().Num());
 
 	// Add a default material if none is specified
 	const FSoftObjectPath RenderMaterialPathName = FSoftObjectPath(Material ?
@@ -899,7 +910,7 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 		FString(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided")));
 
 	bool bAnyLodHasRenderMesh = false;
-	for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
+	for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollectionsInternal())
 	{
 		TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollection);
 		constexpr bool bSingleRenderPattern = true;

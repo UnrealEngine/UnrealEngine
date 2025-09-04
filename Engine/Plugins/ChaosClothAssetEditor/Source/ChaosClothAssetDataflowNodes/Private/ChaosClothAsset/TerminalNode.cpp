@@ -112,7 +112,7 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 		using namespace UE::Chaos::ClothAsset;
 
 		TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
-		TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
+		TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections = static_cast<const UChaosClothAsset*>(ClothAsset)->GetClothCollections();
 
 		const uint32 PreviousChecksum = ClothColllectionChecksum;
 		const bool bPreviousChecksumsValid = bClothCollectionChecksumValid;
@@ -131,6 +131,8 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 				Properties.UpdateProperties(InClothCollections[LODIndex].ToSharedPtr());
 				ClothCollections[LODIndex] = MoveTemp(ClothCollection);
 			}
+
+			ClothAsset->SetClothCollections(MoveTemp(ClothCollections));
 
 			// Asset must be resaved
 			ClothAsset->MarkPackageDirty();
@@ -306,16 +308,17 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
-		TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
+		const TArray<TSharedRef<const FManagedArrayCollection>>& RefClothCollections = static_cast<const UChaosClothAsset*>(ClothAsset)->GetClothCollections();
 
 		const uint32 PreviousChecksum = ClothColllectionChecksum;
 		const bool bPreviousChecksumsValid = bClothCollectionChecksumValid;
 		ClothColllectionChecksum = Private::CalculateClothChecksum(InClothCollections);
 		bClothCollectionChecksumValid = InClothCollections.Num() > 0;
 
-		if (bPreviousChecksumsValid && PreviousChecksum == ClothColllectionChecksum && Private::PropertyKeysAndSolverTypesMatch(InClothCollections, ClothCollections))
+		if (bPreviousChecksumsValid && PreviousChecksum == ClothColllectionChecksum && Private::PropertyKeysAndSolverTypesMatch(InClothCollections, RefClothCollections))
 		{
 			// Cloth and property keys match. Just update property values.
+			TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections = RefClothCollections;  // Copy on write
 			check(InClothCollections.Num() == ClothCollections.Num());
 			check(ClothCollections.Num() > 0);
 			for (int32 LODIndex = 0; LODIndex < InClothCollections.Num(); ++LODIndex)
@@ -325,6 +328,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Properties.UpdateProperties(InClothCollections[LODIndex].ToSharedPtr());
 				ClothCollections[LODIndex] = MoveTemp(ClothCollection);
 			}
+
+			ClothAsset->SetClothCollections(MoveTemp(ClothCollections));
 
 			// Asset must be resaved
 			ClothAsset->MarkPackageDirty();

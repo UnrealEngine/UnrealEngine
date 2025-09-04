@@ -290,10 +290,8 @@ public:
 	UFUNCTION(BlueprintSetter, Category = ClothComponent)
 	UE_API void SetTeleportRotationThreshold(float Threshold);
 
-#if WITH_EDITOR
 	/** Update config properties from the asset. Will only update existing values.*/
 	UE_API void UpdateConfigProperties();
-#endif
 
 	/** Stalls on any currently running clothing simulations.*/
 	UE_API void WaitForExistingParallelClothSimulation_GameThread();
@@ -375,6 +373,7 @@ protected:
 		checkf(GetSimulationGroupId(InAsset, ModelIndex) != INDEX_NONE, TEXT("Invalid arguments"));
 		return GetPropertyCollections(ModelIndex);  // There's only this one asset for now, therefore this is the same as calling GetPropertyCollections(ModelIndex)
 	}
+	UE_API virtual bool HasAnyRenderClothMappingData(int32 LODIndex) const override;
 	//~ End IClothComponentAdapter Interface
 
 	/** Override this function for setting up custom simulation proxies when the component is registered. */
