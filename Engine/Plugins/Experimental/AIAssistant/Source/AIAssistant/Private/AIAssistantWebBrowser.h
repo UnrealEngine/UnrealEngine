@@ -8,6 +8,7 @@
 #include "SWebBrowser.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantConsole.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebApi.h"
@@ -102,6 +103,12 @@ private:
 	
 	// Load or reload the assistant configuration.
 	void LoadConfig();
+
+	// Set / update the agent environment.
+	void UpdateAgentEnvironment(bool bUseUefnMode);
+
+	// Update the current browser state.
+	void UpdateWebBrowserLoadState(const EWebBrowserLoadState InWebBrowserLoadState);
 	
 	
 	// Widgets.
@@ -121,5 +128,7 @@ private:
 
 	TOptional<UE::AIAssistant::FWebApi> WebApi;
 	// Whether the agent environment has been configured since loading the page.
-	bool bConfiguredAgentEnvironment = false;
+	TOptional<bool> bAgentEnvironmentIsUefn;
+
+	TOptional<UE::AIAssistant::FUefnModeSubscription> UefnModeSubscription;
 };

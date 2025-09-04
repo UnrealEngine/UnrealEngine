@@ -35,17 +35,7 @@ using namespace UE::AIAssistant;
 void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 {
 	// Load config.
-	
 	LoadConfig();
-	
-
-	auto UpdateWebBrowserLoadState = [this](const EWebBrowserLoadState InWebBrowserLoadState) -> void
-	{
-		WebBrowserLoadState = InWebBrowserLoadState; // ..set this first
-		
-		FExecuteWhenReady::Update();
-	};
-
 
 	// We need to call this mainly to initialize CEF (Chromium Embedded Framework.)
 	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would not be necessary, and this would have been taken
@@ -127,44 +117,30 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
 			}
 		})
-		.OnLoadStarted_Lambda([this, UpdateWebBrowserLoadState]() -> void
+		.OnLoadStarted_Lambda([this]() -> void
 		{
 			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadStarted);
 		})
-		.OnLoadError_Lambda([this, UpdateWebBrowserLoadState]() -> void
+		.OnLoadError_Lambda([this]() -> void
 		{
 			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
 		})
-		.OnLoadCompleted_Lambda([this, UpdateWebBrowserLoadState]() -> void
+		.OnLoadCompleted_Lambda([this]() -> void
 		{
-			if (bOpenedUrlChanged && LastOpenedUrl == Config.MainUrl && !bConfiguredAgentEnvironment)
+			// If UEFN mode changes aren't being monitored, subscribe to updates.
+			if (!UefnModeSubscription.IsSet())
 			{
-				// Configure the agent's environment.
-				FAgentEnvironment AgentEnvironment;
-				AgentEnvironment.Descriptor.EnvironmentName = TEXT("UE");  // TODO: support switching to the UEFN profile.
-				AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
-				WebApi->AddAgentEnvironment(AgentEnvironment).Then(
-					[this, UpdateWebBrowserLoadState](const auto& ResultFuture) mutable -> void
+				UefnModeSubscription.Emplace(
+					[this](bool bIsUefnMode) -> void
 					{
-						const auto& Result = ResultFuture.Get();
-						if (Result.HasError())
-						{
-							UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
-
-							UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
-						}
-						else
-						{
-							WebApi->SetAgentEnvironment(Result.GetValue().Id);
-							bConfiguredAgentEnvironment = true;
-
-							UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
-						}
+						UpdateAgentEnvironment(bIsUefnMode);
 					});
 			}
-			else
+			// If the URL changed, try updating the agent environment mode.
+			if (bOpenedUrlChanged)
 			{
-				UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
+				UpdateAgentEnvironment(
+					bAgentEnvironmentIsUefn.IsSet() ? bAgentEnvironmentIsUefn.GetValue() : false);
 			}
 		});
 	
@@ -197,8 +173,54 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 void SAIAssistantWebBrowser::OnClosed()
 {
 	WebBrowserLoadState = EWebBrowserLoadState::Default;
-	
+
 	FExecuteWhenReady::Reset();
+}
+
+
+void SAIAssistantWebBrowser::UpdateWebBrowserLoadState(const EWebBrowserLoadState InWebBrowserLoadState)
+{
+	WebBrowserLoadState = InWebBrowserLoadState; // ..set this first
+
+	FExecuteWhenReady::Update();
+};
+
+
+void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
+{
+	check(WebApi.IsSet());
+	bool bIsAssistantPage = LastOpenedUrl.StartsWith(Config.MainUrl);
+	bool bUefnModeChanged =
+		bAgentEnvironmentIsUefn.IsSet() && bAgentEnvironmentIsUefn.GetValue() != bUseUefnMode;
+	if (bIsAssistantPage && (bUefnModeChanged || !bAgentEnvironmentIsUefn.IsSet()))
+	{
+		bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
+
+		// Configure the agent's environment.
+		FAgentEnvironment AgentEnvironment;
+		AgentEnvironment.Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
+		AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
+		WebApi->AddAgentEnvironment(AgentEnvironment).Then(
+			[this, bUseUefnMode](const auto& ResultFuture) mutable -> void
+			{
+				const auto& Result = ResultFuture.Get();
+				if (Result.HasError())
+				{
+					UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
+					bAgentEnvironmentIsUefn.Reset();
+					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
+				}
+				else
+				{
+					WebApi->SetAgentEnvironment(Result.GetValue().Id);
+					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
+				}
+			});
+	}
+	else
+	{
+		UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
+	}
 }
 
 
