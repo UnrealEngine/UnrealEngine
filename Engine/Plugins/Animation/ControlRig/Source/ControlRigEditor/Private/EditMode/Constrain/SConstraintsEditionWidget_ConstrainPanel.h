@@ -45,9 +45,10 @@ private:
 	
 	/** The constraints edition widget we wrap. */
 	TSharedPtr<SConstraintsEditionWidget> ConstraintsEditionWidget;
-	
+
+	// Header area (similar to expandable area border we used to have)
 	TSharedRef<SWidget> CreateSelectionComboButton();
-	TSharedRef<SWidget> CreatePlusButton();
+	TSharedRef<SWidget> CreateAddConstraintButton();
 
 	/**  */
 	void OnSelectShowConstraints(int32 Index);

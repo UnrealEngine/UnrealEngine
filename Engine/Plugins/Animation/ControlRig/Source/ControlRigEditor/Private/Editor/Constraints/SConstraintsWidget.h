@@ -297,7 +297,16 @@ class SConstraintsEditionWidget : public SCompoundWidget, public FBaseConstraint
 {
 public:
 	SLATE_BEGIN_ARGS(SConstraintsEditionWidget)	{}
+		
+		// This is a temporary way to allow you to add "rows" above the details for this panel. This will be revisited in 5.8.
+		SLATE_NAMED_SLOT(FArguments, LeftSplitterContent)
+		SLATE_NAMED_SLOT(FArguments, MiddleSplitterContent)
+		SLATE_NAMED_SLOT(FArguments, RightSplitterContent)
+		
+		/** Allows adding extra buttons on the left of the bake button. */
+		SLATE_NAMED_SLOT(FArguments, LeftButtonArea)
 	SLATE_END_ARGS()
+	
 	/** Constructs this widget with InArgs */
 	UE_API void Construct(const FArguments& InArgs);
 

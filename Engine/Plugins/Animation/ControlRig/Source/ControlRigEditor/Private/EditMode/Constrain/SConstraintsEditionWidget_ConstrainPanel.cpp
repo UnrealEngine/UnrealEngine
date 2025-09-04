@@ -3,12 +3,12 @@
 #include "SConstraintsEditionWidget_ConstrainPanel.h"
 
 #include "EditMode/ControlRigEditMode.h"
-#include "EditMode/SComponentPickerPopup.h"
 #include "EditMode/Models/RigSelectionViewModel.h"
+#include "EditMode/SComponentPickerPopup.h"
+#include "SPositiveActionButton.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SExpandableConstraintsEditionWidget"
 
@@ -22,60 +22,37 @@ void SConstraintsEditionWidget_ConstrainPanel::Construct(
 	SelectionViewModel = InSelectionViewModel;
 
 	InSelectionViewModel->OnControlSelected().AddSP(this, &SConstraintsEditionWidget_ConstrainPanel::OnControlSelected);
-	
+
+	constexpr float TopAreaHeight = 22;
 	ChildSlot
 	[
-		SNew(SExpandableArea)
-		.InitiallyCollapsed(InArgs._InitiallyCollapsed)
-		.AreaTitle(LOCTEXT("ConstraintsWidget", "Constraints"))
-		.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
-		.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
-		.HeaderContent()
+		SNew(SVerticalBox)
+
+		+SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SHorizontalBox)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.Padding(2.f)
+			[
+				SAssignNew(ConstraintsEditionWidget, SConstraintsEditionWidget)
 
-			// "Constraints" label
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 0.f, 0.f, 0.f)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("ConstraintsWidget", "Constraints"))
-				.Font(FCoreStyle::Get().GetFontStyle("ExpandableArea.TitleFont"))
-			]
-
-			// Spacer
-			+SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			[
-				SNew(SSpacer)
-			]
-			
-			// "Selected" button
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 2.f, 8.f, 2.f)
-			[
-				// Combo Button to swap what constraints we show  
-				CreateSelectionComboButton()
-			]
-			
-			// "Plus" icon
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 2.f, 8.f, 2.f)
-			[
-				CreatePlusButton()
+				// We need to make sure the splitter "row" we're adding is the same height
+				.LeftSplitterContent()
+				[
+					SNew(SBox).HeightOverride(TopAreaHeight) [ SNullWidget::NullWidget ]
+				]
+				.RightSplitterContent()
+				[
+					SNew(SBox).HeightOverride(TopAreaHeight) [ CreateSelectionComboButton() ]
+				]
+				
+				.LeftButtonArea()
+				[
+					CreateAddConstraintButton()
+				]
 			]
 		]
-		.BodyContent() [ SAssignNew(ConstraintsEditionWidget, SConstraintsEditionWidget) ]
-		.OnAreaExpansionChanged_Lambda( [this](bool bIsExpanded){ ConstraintsEditionWidget->RefreshConstraintList(); })
 	];
 
 	// LevelSequence is the most sensible default. It should be set back to this even if the user had the panel open earlier, closed it, and reopend it.
@@ -120,27 +97,29 @@ TSharedRef<SWidget> SConstraintsEditionWidget_ConstrainPanel::CreateSelectionCom
 		];
 }
 
-TSharedRef<SWidget> SConstraintsEditionWidget_ConstrainPanel::CreatePlusButton()
+TSharedRef<SWidget> SConstraintsEditionWidget_ConstrainPanel::CreateAddConstraintButton()
 {
-	return SNew(SButton)
-		.ContentPadding(0.0f)
-		.ButtonStyle(FAppStyle::Get(), "NoBorder")
-		.IsEnabled_Lambda([this]()
+	const auto IsEnabled = [this]
+	{
+		const ULevel* CurrentLevel = OwningEditMode->GetWorld()->GetCurrentLevel();
+		const TArray<AActor*> SelectedActors = ObjectPtrDecay(CurrentLevel->Actors).FilterByPredicate([](const AActor* Actor)
 		{
-			const ULevel* CurrentLevel = OwningEditMode->GetWorld()->GetCurrentLevel();
-			const TArray<AActor*> SelectedActors = ObjectPtrDecay(CurrentLevel->Actors).FilterByPredicate([](const AActor* Actor)
-			{
-				return Actor && Actor->IsSelected();
-			});
-			return !SelectedActors.IsEmpty();
-		})
+			return Actor && Actor->IsSelected();
+		});
+		return !SelectedActors.IsEmpty();
+	};
+	
+	return SNew(SPositiveActionButton)
+		.IsEnabled_Lambda(IsEnabled)
 		.OnClicked(this, &SConstraintsEditionWidget_ConstrainPanel::HandleAddConstraintClicked)
 		.Cursor(EMouseCursor::Default)
-		.ToolTipText(LOCTEXT("AddConstraint", "Add Constraint"))
-		[
-			SNew(SImage)
-			.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
-		];
+		.Text(LOCTEXT("AddConstraint.Label", "Add"))
+		.ToolTipText_Lambda([IsEnabled]
+		{
+			return IsEnabled()
+				? LOCTEXT("AddConstraint.ToolTip.Enabled", "Add constraint")
+				: LOCTEXT("AddConstraint.ToolTip.Disabled", "Select a control rig to add constraint");
+		});
 }
 
 void SConstraintsEditionWidget_ConstrainPanel::OnSelectShowConstraints(int32 Index)
