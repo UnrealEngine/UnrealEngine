@@ -1810,8 +1810,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		NormalCodeChunkEnd = SharedPropertyCodeChunks[NormalShaderFrequency].Num();
 	}
 
-	if (!bSubstrateEnabled || !bMaterialUsesRootNodeToSubstrateHiddenConversion
-		|| GetSubstrateMaterialExportType() != ESubstrateMaterialExport::SME_None)	// Needed for material preview on node or any other export.
+	// Output all chunks types for legacy materials (in case shader code wants to work with legacy attributes directly)
 	{
 		// Rest of properties
 		Chunk[MP_EmissiveColor]	= Material->CompilePropertyAndSetMaterialProperty(MP_EmissiveColor,	this);
@@ -1961,7 +1960,6 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 	}
 
-	if (!bSubstrateEnabled || !bMaterialUsesRootNodeToSubstrateHiddenConversion)
 	{
 		Chunk[MP_CustomData0] = Material->CompilePropertyAndSetMaterialProperty(MP_CustomData0, this);
 		Chunk[MP_CustomData1] = Material->CompilePropertyAndSetMaterialProperty(MP_CustomData1, this);
