@@ -16,6 +16,9 @@ void ATP_VehicleAdvPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	
+	// ensure we're attached to the vehicle pawn so that World Partition streaming works correctly
+	bAttachToPawn = true;
+
 	// only spawn UI on local player controllers
 	if (IsLocalPlayerController())
 	{

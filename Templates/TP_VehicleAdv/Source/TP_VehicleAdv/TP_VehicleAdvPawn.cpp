@@ -11,6 +11,7 @@
 #include "InputActionValue.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "TP_VehicleAdv.h"
+#include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "VehiclePawn"
 
@@ -89,6 +90,22 @@ void ATP_VehicleAdvPawn::SetupPlayerInputComponent(class UInputComponent* Player
 	{
 		UE_LOG(LogTP_VehicleAdv, Error, TEXT("'%s' Failed to find an Enhanced Input component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
+}
+
+void ATP_VehicleAdvPawn::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// set up the flipped check timer
+	GetWorld()->GetTimerManager().SetTimer(FlipCheckTimer, this, &ATP_VehicleAdvPawn::FlippedCheck, FlipCheckTime, true);
+}
+
+void ATP_VehicleAdvPawn::EndPlay(EEndPlayReason::Type EndPlayReason)
+{
+	// clear the flipped check timer
+	GetWorld()->GetTimerManager().ClearTimer(FlipCheckTimer);
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATP_VehicleAdvPawn::Tick(float Delta)
@@ -253,6 +270,30 @@ void ATP_VehicleAdvPawn::DoResetVehicle()
 
 	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+}
+
+void ATP_VehicleAdvPawn::FlippedCheck()
+{
+	// check the difference in angle between the mesh's up vector and world up
+	const float UpDot = FVector::DotProduct(FVector::UpVector, GetMesh()->GetUpVector());
+
+	if (UpDot < FlipCheckMinDot)
+	{
+		// is this the second time we've checked that the vehicle is still flipped?
+		if (bPreviousFlipCheck)
+		{
+			// reset the vehicle to upright
+			DoResetVehicle();
+		}
+		
+		// set the flipped check flag so the next check resets the car
+		bPreviousFlipCheck = true;
+
+	} else {
+
+		// we're upright. reset the flipped check flag
+		bPreviousFlipCheck = false;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
