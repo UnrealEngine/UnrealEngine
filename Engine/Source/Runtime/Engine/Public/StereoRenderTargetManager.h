@@ -138,5 +138,42 @@ public:
 	 */
 	virtual bool ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform) { return false; };
 
+	/**
+	 * Gets the size of the motion vector texture recommended by the stereo device.
+	 * Allocating a motion vector texture of any other size may be detrimental to performance or be unsupported by the stereo device.
+	 *
+	 * @param OutTextureSize			(out) The size of the motion vector texture.
+	 * @return							true, if the stereo device can recommend a texture size; false, if not.
+	 */
+	virtual bool GetRecommendedMotionVectorTextureSize(FIntPoint& OutTextureSize) { return false; }
+	
+	/**
+	 * Allocates a motion vector texture.
+	 * The default implementation always returns false to indicate that the stereo device does not support motion vector textures.
+	 *
+	 * @param Size						(in) requested motion vector texture size
+	 * @param Format					(in) requested motion vector texture format
+	 * @param NumMips					(in) requested motion vector texture mips count
+	 * @param Flags						(in) requested motion vector texture flags
+	 * @param OutTexture				(out) motion vector texture resource allocated by the stereo device
+	 * @param NumSamples				(in) requested motion vector texture samples count
+	 * @return							true, if texture was allocated; false, if the stereo device can't provide a texture.
+	 */
+	virtual bool GetMotionVectorTexture(uint32 Index, const FIntPoint& Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, FTextureRHIRef& OutTexture, uint32 NumSamples = 1) { return false; }
+	
+	/**
+	 * Allocates a motion vector depth texture.
+	 * The default implementation always returns false to indicate that the stereo device doesn't support motion vector depth textures.
+	 *
+	 * @param Size						(in) requested motion vector depth texture size
+	 * @param Format					(in) requested motion vector depth texture format
+	 * @param NumMips					(in) requested motion vector depth texture mips count
+	 * @param Flags						(in) requested motion vector depth texture flags
+	 * @param OutTexture				(out) motion vector depth texture resource allocated by the stereo device
+	 * @param NumSamples				(in) requested motion vector depth texture samples count
+	 * @return							true, if texture was allocated; false, if the stereo device can't provide a texture.
+	 */
+	virtual bool GetMotionVectorDepthTexture(uint32 Index, const FIntPoint& Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, FTextureRHIRef& OutTexture, uint32 NumSamples = 1) { return false; }
+	
 	static EPixelFormat GetStereoLayerPixelFormat() { return PF_B8G8R8A8; }
 };

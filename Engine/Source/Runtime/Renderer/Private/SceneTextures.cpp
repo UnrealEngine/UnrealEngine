@@ -123,6 +123,25 @@ static TRefCountPtr<FRHITexture> FindStereoDepthTexture(uint32 bSupportsXRDepth,
 	return nullptr;
 }
 
+static bool FindStereoMotionVectorTexture(FIntPoint& OutVelocityTextureSize, FTextureRHIRef& OutVelocityTexture, FTextureRHIRef& OutVelocityDepthTexture)
+{
+	if (IStereoRenderTargetManager* StereoRenderTargetManager = FindStereoRenderTargetManager())
+	{
+		if (StereoRenderTargetManager->GetRecommendedMotionVectorTextureSize(OutVelocityTextureSize))
+		{
+			if (StereoRenderTargetManager->GetMotionVectorTexture(0, OutVelocityTextureSize, PF_FloatRGBA, 1, TexCreate_RenderTargetable | TexCreate_ResolveTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead, OutVelocityTexture))
+			{
+				StereoRenderTargetManager->GetMotionVectorDepthTexture(0, OutVelocityTextureSize, PF_DepthStencil, 1, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead, OutVelocityDepthTexture);
+				return true;
+			}
+		}
+	}
+	
+	OutVelocityTexture = nullptr;
+	OutVelocityDepthTexture = nullptr;
+	return false;
+}
+
 /** Helper class used to track and compute a suitable scene texture extent for the renderer based on history / global configuration. */
 class FSceneTextureExtentState
 {
@@ -746,6 +765,21 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		Desc.NumSamples = Config.NumSamples;
 		SceneTextures.DepthAux = CreateTextureMSAA(GraphBuilder, Desc, TEXT("SceneDepthAuxMS"), TEXT("SceneDepthAux"));
 	}
+
+	if (ViewFamily.EngineShowFlags.StereoMotionVectors)
+	{
+		FTextureRHIRef StereoMotionVectorRHI, StereoMotionVectorDepthRHI;
+		FIntPoint StereoMotionVectorSize;
+		if (FindStereoMotionVectorTexture(StereoMotionVectorSize, StereoMotionVectorRHI, StereoMotionVectorDepthRHI))
+		{
+			SceneTextures.StereoMotionVectors = RegisterExternalTexture(GraphBuilder, StereoMotionVectorRHI, TEXT("ExternalStereoMotionVectors"));
+			if (StereoMotionVectorDepthRHI)
+			{
+				SceneTextures.StereoMotionVectorDepth = RegisterExternalTexture(GraphBuilder, StereoMotionVectorDepthRHI, TEXT("ExternalStereoMotionVectorDepth"));
+			}
+		}
+	}
+
 #if WITH_EDITOR
 	{
 		const FRDGTextureDesc ColorDesc(FRDGTextureDesc::Create2D(Config.Extent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable, 1, Config.EditorPrimitiveNumSamples));

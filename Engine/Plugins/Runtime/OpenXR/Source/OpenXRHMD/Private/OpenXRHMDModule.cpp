@@ -589,14 +589,25 @@ bool FOpenXRHMDModule::GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensi
 #endif
 
 	// These extensions are mutually incompatible because XR_FB_COMPOSITION_LAYER_ALPHA_BLEND disables non-opaque environment blend modes
-	// XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA is the more modern and platform-agnostic option and is preferred
+	// XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA is the more modern and platform-agnostic option and is preferred when available
 	if (AvailableExtensions.Contains(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME))
 	{
 		OutExtensions.Add(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME);
 	}
-	else
+	else if (AvailableExtensions.Contains(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME))
 	{
 		OutExtensions.Add(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME);
+	}
+
+	// These extensions both perform frame synthesis, and require providing motion vector and motion vector depth swapchains at a requested size
+	// XR_EXT_FRAME_SYNTHESIS is not currently functioning properly on Quest, so XR_FB_SPACE_WARP is preferred when available
+	if (AvailableExtensions.Contains(XR_FB_SPACE_WARP_EXTENSION_NAME))
+	{
+		OutExtensions.Add(XR_FB_SPACE_WARP_EXTENSION_NAME);
+	}
+	else if (AvailableExtensions.Contains(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME))
+	{
+		OutExtensions.Add(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME);
 	}
 	
 	OutExtensions.Add(XR_EXT_LOCAL_FLOOR_EXTENSION_NAME);

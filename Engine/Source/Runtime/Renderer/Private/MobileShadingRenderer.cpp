@@ -1639,6 +1639,88 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	}
 }
 
+BEGIN_SHADER_PARAMETER_STRUCT(FMotionVectorPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+void FMobileSceneRenderer::RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager)
+{
+	SCOPED_NAMED_EVENT(RenderStereoMotionVectors, FColor::Magenta);
+
+	check(PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform()));
+
+	bool bClearedRTs = false;
+	if (View.ShouldRenderView())
+	{
+		constexpr int32 TotalMotionVectorPasses = 2;
+		for (int32 PassIndex = 0; PassIndex < TotalMotionVectorPasses; ++PassIndex)
+		{
+			const EVelocityPass VelocityPass = PassIndex == 0 ? EVelocityPass::Opaque : EVelocityPass::Translucent;
+			const EMeshPass::Type MeshPass = GetMeshPassFromVelocityPass(VelocityPass);
+			FParallelMeshDrawCommandPass* ParallelMeshPass = View.ParallelMeshDrawCommandPasses[MeshPass];
+
+			if (!ParallelMeshPass || !ParallelMeshPass->HasAnyDraw())
+			{
+				continue;
+			}
+
+			View.BeginRenderView();
+
+			FRenderTargetBindingSlots MotionVectorRenderTargets;
+			const ERenderTargetLoadAction LoadAction = bClearedRTs ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear;
+			MotionVectorRenderTargets[0] = FRenderTargetBinding(SceneTextures.StereoMotionVectors, LoadAction);
+			MotionVectorRenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.StereoMotionVectorDepth, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+
+			// If the main view isn't multiview but the app is, need to render as a single-view multiview due to shaders
+			MotionVectorRenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+
+			MotionVectorRenderTargets.SubpassHint = ESubpassHint::None;
+			bClearedRTs = true;
+
+			EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::SceneVelocity;
+			FMotionVectorPassParameters* PassParameters = GraphBuilder.AllocParameters<FMotionVectorPassParameters>();
+			PassParameters->View = View.GetShaderParameters();
+			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
+			PassParameters->RenderTargets = MotionVectorRenderTargets;
+
+			BuildMeshRenderingCommands(GraphBuilder, MeshPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("StereoMotionVectors"),
+				PassParameters,
+				ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
+				[this, PassParameters, MeshPass, &View, &SceneTextures](FRHICommandListImmediate& RHICmdList)
+			{
+				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderStereoMotionVectors);
+				SCOPED_DRAW_EVENT(RHICmdList, RenderStereoMotionVectors);
+				SCOPE_CYCLE_COUNTER(STAT_BasePassDrawTime);
+				SCOPED_GPU_MASK(RHICmdList, View.GPUMask);
+
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass])
+				{
+					// Always use full resolution velocity buffer
+					FIntPoint VelocityBufferSize(SceneTextures.StereoMotionVectors->GetRHI()->GetSizeXYZ().X, SceneTextures.StereoMotionVectors->GetRHI()->GetSizeXYZ().Y);
+					RHICmdList.SetStereoViewport(0, 0, 0, 0, 0.0f, VelocityBufferSize.X, VelocityBufferSize.X, VelocityBufferSize.Y, VelocityBufferSize.Y, 1.0f);
+
+					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				}
+			});
+		}
+	}
+}
+
+bool FMobileSceneRenderer::HasStereoMotionVectorRenderTargets(const FSceneTextures& SceneTextures)
+{
+	if (SceneTextures.StereoMotionVectors != nullptr && SceneTextures.StereoMotionVectorDepth != nullptr)
+	{
+		return true;
+	}
+	return false;
+}
+
 FRenderTargetBindingSlots FMobileSceneRenderer::InitRenderTargetBindings_Forward(FRDGTextureRef ViewFamilyTexture, FSceneTextures& SceneTextures)
 {
 	FRDGTextureRef SceneColor = nullptr;
@@ -1727,6 +1809,13 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 
 		SCOPED_GPU_MASK(GraphBuilder.RHICmdList, !View.IsInstancedStereoPass() ? View.GPUMask : (View.GPUMask | View.GetInstancedView()->GPUMask));
 		SCOPED_CONDITIONAL_DRAW_EVENTF(GraphBuilder.RHICmdList, EventView, RenderViews.Num() > 1, TEXT("View%d"), ViewContext.ViewIndex);
+
+		if (View.Family->EngineShowFlags.StereoMotionVectors
+			&& HasStereoMotionVectorRenderTargets(SceneTextures) 
+			&& !View.bIsSceneCapture && !View.bIsReflectionCapture)
+		{
+			RenderStereoMotionVectors(GraphBuilder, View, SceneTextures, InstanceCullingManager);
+		}
 
 		if (!ViewContext.bIsFirstView)
 		{

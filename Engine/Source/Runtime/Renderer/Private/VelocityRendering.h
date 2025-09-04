@@ -119,7 +119,7 @@ public:
 	static bool PrimitiveCanHaveVelocity(EShaderPlatform ShaderPlatform, bool bDrawVelocity, bool bHasStaticLighting);
 
 	/** Returns true if the primitive has velocity for the current frame. */
-	static bool PrimitiveHasVelocityForFrame(const FPrimitiveSceneProxy* PrimitiveSceneProxy);
+	static bool PrimitiveHasVelocityForFrame(EShaderPlatform ShaderPlatform, const FPrimitiveSceneProxy* PrimitiveSceneProxy);
 
 private:
 	bool TryAddMeshBatch(

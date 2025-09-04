@@ -152,8 +152,16 @@ static TAutoConsoleVariable<bool> CVarOpenXRLateUpdateDeviceLocationsAfterReflec
 static TAutoConsoleVariable<bool> CVarOpenXRAlphaInvertPass(
 	TEXT("OpenXR.AlphaInvertPass"),
 	0,
-	TEXT("Whether to run a render pass to un-invert the alpha value from unreal standard to the much more common standard where alpha 0 is fully transparent and alpha 1 is fully opaque."
-	TEXT("This cvar specifically enables the pass for the main XR view.  There is a more general r.ALphaInvertPass which enables it for all renders.")),
+	TEXT("Whether to run a render pass to un-invert the alpha value from unreal standard to the much more common standard where alpha 0 is fully transparent and alpha 1 is fully opaque.")
+	TEXT("This cvar specifically enables the pass for the main XR view.  There is a more general r.ALphaInvertPass which enables it for all renders."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarOpenXRFrameSynthesis(
+	TEXT("xr.OpenXRFrameSynthesis"),
+	1,
+	TEXT("If true and supported via XR_EXT_frame_synthesis or XR_FB_space_warp, enable and submit motion vector and motion vector depth swapchains for frame synthesis.\n")
+	TEXT("Currently only supported when using the Vulkan mobile renderer, using mobile multi-view, and r.Velocity.DirectlyRenderOpenXRMotionVectors=True.\n")
+	TEXT("Because normal velocity rendering is disabled when r.Velocity.DirectlyRenderOpenXRMotionVectors=True, temporal anti-aliasing and motion blur will be automatically disabled."),
 	ECVF_RenderThreadSafe);
 
 namespace {
@@ -1208,6 +1216,23 @@ void FOpenXRHMD::SetFinalViewRect(FRHICommandListImmediate& RHICmdList, const in
 	XrSwapchainSubImage& EmulationImage = PipelinedLayerStateRendering.EmulatedLayerState.EmulationImages[ViewIndex];
 	EmulationImage.imageArrayIndex = ColorImage.imageArrayIndex;
 	EmulationImage.imageRect = ColorImage.imageRect;
+
+	FIntPoint MotionVectorSize;
+	if (GetRecommendedMotionVectorTextureSize(MotionVectorSize))
+	{
+		const FIntRect MotionVectorRect(FIntPoint(0, 0), MotionVectorSize);
+
+		XrSwapchainSubImage& MotionVectorImage = PipelinedLayerStateRendering.MotionVectorImages[ViewIndex];
+		MotionVectorImage.imageArrayIndex = ColorImage.imageArrayIndex;
+		MotionVectorImage.imageRect = {
+			{ MotionVectorRect.Min.X, MotionVectorRect.Min.Y },
+			{ MotionVectorRect.Width(), MotionVectorRect.Height() }
+		};
+
+		XrSwapchainSubImage& MotionVectorDepthImage = PipelinedLayerStateRendering.MotionVectorDepthImages[ViewIndex];
+		MotionVectorDepthImage.imageArrayIndex = ColorImage.imageArrayIndex;
+		MotionVectorDepthImage.imageRect = MotionVectorImage.imageRect;
+	}
 }
 
 EStereoscopicPass FOpenXRHMD::GetViewPassForIndex(bool bStereoRequested, int32 ViewIndex) const
@@ -1342,6 +1367,24 @@ void FOpenXRHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 		InViewFamily.EngineShowFlags.Vignette = 0;
 		InViewFamily.EngineShowFlags.Bloom = 0;
 	}
+
+	if (InViewFamily.Scene)
+	{
+		EShaderPlatform ShaderPlatform = InViewFamily.Scene->GetShaderPlatform();
+		if (PlatformSupportsOpenXRMotionVectors(ShaderPlatform) && bIsMobileMultiViewEnabled)
+		{
+			static FShaderPlatformCachedIniValue<bool> FrameSynthesisIniValue(TEXT("xr.OpenXRFrameSynthesis"));
+			const bool bFrameSynthesisCVarEnabled = FrameSynthesisIniValue.Get(ShaderPlatform);
+			const bool bFrameSynthesisExtensionSupported =
+				IsExtensionEnabled(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME) ||
+				IsExtensionEnabled(XR_FB_SPACE_WARP_EXTENSION_NAME);
+
+			if (bFrameSynthesisCVarEnabled && bFrameSynthesisExtensionSupported)
+			{
+				InViewFamily.EngineShowFlags.StereoMotionVectors = true;
+			}
+		}
+	}
 }
 
 void FOpenXRHMD::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
@@ -1357,9 +1400,15 @@ void FOpenXRHMD::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	PipelinedLayerStateRendering.DepthLayers.SetNum(ViewConfigCount);
 	PipelinedLayerStateRendering.EmulatedLayerState.CompositedProjectionLayers.SetNum(ViewConfigCount);
 
+	PipelinedLayerStateRendering.FrameSynthesisLayers.SetNum(ViewConfigCount);
+	PipelinedLayerStateRendering.SpaceWarpLayers.SetNum(ViewConfigCount);
+
 	PipelinedLayerStateRendering.ColorImages.SetNum(PipelinedFrameStateRendering.ViewConfigs.Num());
 	PipelinedLayerStateRendering.DepthImages.SetNum(PipelinedFrameStateRendering.ViewConfigs.Num());
 	PipelinedLayerStateRendering.EmulatedLayerState.EmulationImages.SetNum(PipelinedFrameStateRendering.ViewConfigs.Num());
+
+	PipelinedLayerStateRendering.MotionVectorImages.SetNum(PipelinedFrameStateRendering.ViewConfigs.Num());
+	PipelinedLayerStateRendering.MotionVectorDepthImages.SetNum(PipelinedFrameStateRendering.ViewConfigs.Num());
 
 	if (bCompositionLayerColorScaleBiasSupported)
 	{
@@ -1411,6 +1460,8 @@ void FOpenXRHMD::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FS
 		XrSwapchainSubImage& ColorImage = PipelinedLayerStateRendering.ColorImages[ViewIndex];
 		XrSwapchainSubImage& DepthImage = PipelinedLayerStateRendering.DepthImages[ViewIndex];
 		XrSwapchainSubImage& EmulationImage = PipelinedLayerStateRendering.EmulatedLayerState.EmulationImages[ViewIndex];
+		XrSwapchainSubImage& MotionVectorImage = PipelinedLayerStateRendering.MotionVectorImages[ViewIndex];
+		XrSwapchainSubImage& MotionVectorDepthImage = PipelinedLayerStateRendering.MotionVectorDepthImages[ViewIndex];
 
 		ColorImage.swapchain = PipelinedLayerStateRendering.ColorSwapchain.IsValid() ? static_cast<FOpenXRSwapchain*>(PipelinedLayerStateRendering.ColorSwapchain.Get())->GetHandle() : XR_NULL_HANDLE;
 		if (EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitDepthLayer))
@@ -1420,6 +1471,13 @@ void FOpenXRHMD::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FS
 		if (EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitEmulatedFaceLockedLayer))
 		{
 			EmulationImage.swapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain.IsValid() ? static_cast<FOpenXRSwapchain*>(PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain.Get())->GetHandle() : XR_NULL_HANDLE;
+		}
+		if (EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitMotionVectorLayer))
+		{
+			check(PipelinedLayerStateRendering.MotionVectorSwapchain && PipelinedLayerStateRendering.MotionVectorDepthSwapchain);
+
+			MotionVectorImage.swapchain = PipelinedLayerStateRendering.MotionVectorSwapchain.IsValid() ? static_cast<FOpenXRSwapchain*>(PipelinedLayerStateRendering.MotionVectorSwapchain.Get())->GetHandle() : XR_NULL_HANDLE;
+			MotionVectorDepthImage.swapchain = PipelinedLayerStateRendering.MotionVectorDepthSwapchain.IsValid() ? static_cast<FOpenXRSwapchain*>(PipelinedLayerStateRendering.MotionVectorDepthSwapchain.Get())->GetHandle() : XR_NULL_HANDLE;
 		}
 
 		XrCompositionLayerProjectionView& Projection = PipelinedLayerStateRendering.ProjectionLayers[ViewIndex];
@@ -1454,6 +1512,61 @@ void FOpenXRHMD::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FS
 			CompositedProjection.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
 			CompositedProjection.next = nullptr;
 			CompositedProjection.subImage = EmulationImage;
+		}
+		if (EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitMotionVectorLayer))
+		{
+			if (IsExtensionEnabled(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME))
+			{
+				XrFrameSynthesisInfoEXT& FrameSynthesisLayerInfo = PipelinedLayerStateRendering.FrameSynthesisLayers[ViewIndex];
+
+				FTransform TrackingToWorld = GetTrackingToWorldTransform();
+				FTransform TrackingSpaceDeltaPose = TrackingToWorld * FrameSynthesisLastTrackingToWorld.Inverse();
+				FrameSynthesisLastTrackingToWorld = TrackingToWorld;
+				FTransform BaseTransform = FTransform(GetBaseOrientation(), GetBasePosition());
+				TrackingSpaceDeltaPose = BaseTransform.Inverse() * TrackingSpaceDeltaPose * BaseTransform;
+
+				FrameSynthesisLayerInfo.type = XR_TYPE_FRAME_SYNTHESIS_INFO_EXT;
+				FrameSynthesisLayerInfo.next = nullptr;
+				FrameSynthesisLayerInfo.layerFlags = 0;
+				FrameSynthesisLayerInfo.motionVectorSubImage = MotionVectorImage;
+				FrameSynthesisLayerInfo.motionVectorScale = { 1.0f, 1.0f, 1.0f, 0.0f };
+				FrameSynthesisLayerInfo.motionVectorOffset = {};
+				FrameSynthesisLayerInfo.appSpaceDeltaPose = ToXrPose(TrackingSpaceDeltaPose);
+				FrameSynthesisLayerInfo.depthSubImage = MotionVectorDepthImage;
+				FrameSynthesisLayerInfo.minDepth = 0.0f;
+				FrameSynthesisLayerInfo.maxDepth = 1.0f;
+				FrameSynthesisLayerInfo.nearZ = FLT_MAX;
+				FrameSynthesisLayerInfo.farZ = NearZ;
+
+				Projection.next = &FrameSynthesisLayerInfo;
+			}
+			else if (IsExtensionEnabled(XR_FB_SPACE_WARP_EXTENSION_NAME))
+			{
+				XrCompositionLayerSpaceWarpInfoFB& SpaceWarpLayerInfo = PipelinedLayerStateRendering.SpaceWarpLayers[ViewIndex];
+
+				FTransform TrackingToWorld = GetTrackingToWorldTransform();
+				FTransform TrackingSpaceDeltaPose = TrackingToWorld * FrameSynthesisLastTrackingToWorld.Inverse();
+				FrameSynthesisLastTrackingToWorld = TrackingToWorld;
+				FTransform BaseTransform = FTransform(GetBaseOrientation(), GetBasePosition());
+				TrackingSpaceDeltaPose = BaseTransform.Inverse() * TrackingSpaceDeltaPose * BaseTransform;
+
+				SpaceWarpLayerInfo.type = XR_TYPE_COMPOSITION_LAYER_SPACE_WARP_INFO_FB;
+				SpaceWarpLayerInfo.next = nullptr;
+				SpaceWarpLayerInfo.layerFlags = 0;
+				SpaceWarpLayerInfo.motionVectorSubImage = MotionVectorImage;
+				SpaceWarpLayerInfo.appSpaceDeltaPose = ToXrPose(TrackingSpaceDeltaPose);
+				SpaceWarpLayerInfo.depthSubImage = MotionVectorDepthImage;
+				SpaceWarpLayerInfo.minDepth = 0.0f;
+				SpaceWarpLayerInfo.maxDepth = 1.0f;
+				SpaceWarpLayerInfo.nearZ = FLT_MAX;
+				SpaceWarpLayerInfo.farZ = NearZ;
+
+				Projection.next = &SpaceWarpLayerInfo;
+			}
+			else
+			{
+				checkNoEntry();
+			}
 		}
 
 		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
@@ -1549,6 +1662,7 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	, LayerColorScale{ 1.0f, 1.0f, 1.0f, 1.0f }
 	, LayerColorBias{ 0.0f, 0.0f, 0.0f, 0.0f }
 	, bxrGetSystemPropertiesSuccessful(false)
+	, RecommendedMotionVectorTextureSize(0, 0)
 {
 	check(OpenXRAPIVersion != EOpenXRAPIVersion::V_INVALID);
 
@@ -1604,6 +1718,8 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 		Module->BindExtensionPluginDelegates(*this);
 		bRuntimeRequiresRHIContext |= Module->RequiresRHIContext();
 	}
+
+	FrameSynthesisLastTrackingToWorld = FTransform::Identity;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1757,8 +1873,11 @@ void FOpenXRHMD::EnumerateViews(FPipelinedFrameState& PipelineState)
 	// Enumerate the viewport configuration views
 	uint32 ViewConfigCount = 0;
 	TArray<XrViewConfigurationViewFovEPIC> ViewFov;
+	TArray<XrFrameSynthesisConfigViewEXT> ViewFrameSynthesis;
+
 	XR_ENSURE(xrEnumerateViewConfigurationViews(Instance, System, SelectedViewConfigurationType, 0, &ViewConfigCount, nullptr));
 	ViewFov.SetNum(ViewConfigCount);
+	ViewFrameSynthesis.SetNum(ViewConfigCount);
 	PipelineState.ViewConfigs.Empty(ViewConfigCount);
 	for (uint32 ViewIndex = 0; ViewIndex < ViewConfigCount; ViewIndex++)
 	{
@@ -1769,11 +1888,22 @@ void FOpenXRHMD::EnumerateViews(FPipelinedFrameState& PipelineState)
 		ViewFov[ViewIndex].next = nullptr;
 		View.next = bViewConfigurationFovSupported ? &ViewFov[ViewIndex] : nullptr;
 
+		if (IsExtensionEnabled(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME))
+		{
+			check(!IsExtensionEnabled(XR_FB_SPACE_WARP_EXTENSION_NAME));
+
+			ViewFrameSynthesis[ViewIndex].type = XR_TYPE_FRAME_SYNTHESIS_CONFIG_VIEW_EXT;
+			ViewFrameSynthesis[ViewIndex].next = View.next;
+			View.next = &ViewFrameSynthesis[ViewIndex];
+		}
+
 		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 		{
 			View.next = Module->OnEnumerateViewConfigurationViews(Instance, System, SelectedViewConfigurationType, ViewIndex, View.next);
 		}
 
+		XrFrameSynthesisConfigViewEXT FrameSynthesisViewConfig = { XR_TYPE_FRAME_SYNTHESIS_CONFIG_VIEW_EXT };
+		
 		PipelineState.ViewConfigs.Add(View);
 	}
 	XR_ENSURE(xrEnumerateViewConfigurationViews(Instance, System, SelectedViewConfigurationType, ViewConfigCount, &ViewConfigCount, PipelineState.ViewConfigs.GetData()));
@@ -1808,6 +1938,14 @@ void FOpenXRHMD::EnumerateViews(FPipelinedFrameState& PipelineState)
 			View.fov = XrFovf{ -PI / 4.0f, PI / 4.0f, PI / 4.0f, -PI / 4.0f };
 			View.pose = ToXrPose(FTransform::Identity);
 		}
+	}
+
+	if (IsExtensionEnabled(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME) && PipelineState.ViewConfigs.Num())
+	{
+		// Variable size between views is not currently supported
+		XrFrameSynthesisConfigViewEXT& FrameSynthConfig = ViewFrameSynthesis[0];
+		RecommendedMotionVectorTextureSize = FIntPoint(FrameSynthConfig.recommendedMotionVectorImageRectWidth, FrameSynthConfig.recommendedMotionVectorImageRectHeight);
+		check(RecommendedMotionVectorTextureSize.X && RecommendedMotionVectorTextureSize.Y);
 	}
 }
 
@@ -1980,6 +2118,12 @@ bool FOpenXRHMD::AcquireSystemIdAndProperties()
 	{
 		OpenXR::AppendChainStruct(Tail, &UserPresenceSystemProperties);
 	}
+	XrSystemSpaceWarpPropertiesFB SpaceWarpViewConfig = { XR_TYPE_SYSTEM_SPACE_WARP_PROPERTIES_FB };
+	if (IsExtensionEnabled(XR_FB_SPACE_WARP_EXTENSION_NAME))
+	{
+		check(!IsExtensionEnabled(XR_EXT_FRAME_SYNTHESIS_EXTENSION_NAME));
+		OpenXR::AppendChainStruct(Tail, &SpaceWarpViewConfig);
+	}
 
 	XrResult GetSystemPropsResult = xrGetSystemProperties(Instance, System, &SystemProperties);
 	XR_ENSURE(GetSystemPropsResult);
@@ -1990,6 +2134,12 @@ bool FOpenXRHMD::AcquireSystemIdAndProperties()
 	bLayerSupportOpenXRCompliant = SystemProperties.graphicsProperties.maxLayerCount >= XR_MIN_COMPOSITION_LAYERS_SUPPORTED;
 	bSupportsHandTracking = HandTrackingSystemProperties.supportsHandTracking == XR_TRUE;
 	bUserPresenceSupported = UserPresenceSystemProperties.supportsUserPresence == XR_TRUE;
+
+	if (IsExtensionEnabled(XR_FB_SPACE_WARP_EXTENSION_NAME))
+	{
+		RecommendedMotionVectorTextureSize = FIntPoint(SpaceWarpViewConfig.recommendedMotionVectorImageRectWidth, SpaceWarpViewConfig.recommendedMotionVectorImageRectHeight);
+		check(RecommendedMotionVectorTextureSize.X && RecommendedMotionVectorTextureSize.Y);
+	}
 
 	// We have built a linked list to function-scope structs and attached it to this member variable, those pointers will be bad after this function exits.
 	// Currently we never want to use them again, so we can just null out the next pointer.
@@ -2423,6 +2573,62 @@ XrSpace FOpenXRHMD::GetTrackingSpace() const
 	}
 }
 
+bool FOpenXRHMD::AllocateSwapchainTextures_RenderThread(const FOpenXRSwapchainProperties& InSwapchainProperties, FXRSwapChainPtr& InOutSwapchain, uint8& OutActualFormat)
+{
+	check(IsInRenderingThread());
+
+	FReadScopeLock Lock(SessionHandleMutex);
+	if (!Session)
+	{
+		return false;
+	}
+	
+	const FRHITexture* const SwapchainTexture = InOutSwapchain == nullptr ? nullptr : InOutSwapchain->GetTexture2DArray() ? InOutSwapchain->GetTexture2DArray() : InOutSwapchain->GetTexture2D();
+
+	if (InOutSwapchain == nullptr ||
+		SwapchainTexture == nullptr ||
+		SwapchainTexture->GetFormat() != InSwapchainProperties.Format || 
+		SwapchainTexture->GetSizeX() != InSwapchainProperties.SizeX ||
+		SwapchainTexture->GetSizeY() != InSwapchainProperties.SizeY ||
+		SwapchainTexture->GetDesc().ArraySize != InSwapchainProperties.ArraySize ||
+		SwapchainTexture->GetNumMips() != InSwapchainProperties.NumMips ||
+		SwapchainTexture->GetNumSamples() != InSwapchainProperties.NumSamples ||
+		SwapchainTexture->GetFlags() != InSwapchainProperties.CreateFlags)
+	{
+		InOutSwapchain = RenderBridge->CreateSwapchain(
+			Session,
+			InSwapchainProperties.Format,
+			OutActualFormat,
+			InSwapchainProperties.SizeX,
+			InSwapchainProperties.SizeY,
+			InSwapchainProperties.ArraySize,
+			InSwapchainProperties.NumMips,
+			InSwapchainProperties.NumSamples,
+			InSwapchainProperties.CreateFlags,
+			InSwapchainProperties.ClearValueBinding,
+			InSwapchainProperties.AuxiliaryCreateFlags);
+		
+		if (InOutSwapchain)
+		{
+			UE_LOG(LogHMD, Verbose, TEXT("Allocated %.*s OpenXR Swapchain of Format: %u, SizeX: %u, SizeY: %u, ArraySize: %u, NumMips: %u, NumSamples: %u, Flags: %llu"),
+				InSwapchainProperties.DebugName.Len(),
+				InSwapchainProperties.DebugName.GetData(),
+				InSwapchainProperties.Format,
+				InSwapchainProperties.SizeX,
+				InSwapchainProperties.SizeY,
+				InSwapchainProperties.ArraySize,
+				InSwapchainProperties.NumMips,
+				InSwapchainProperties.NumSamples,
+				InSwapchainProperties.CreateFlags);
+			
+        	InOutSwapchain->SetDebugLabel(InSwapchainProperties.DebugName);
+			return true;
+        }
+	}
+
+	return false;
+}
+
 bool FOpenXRHMD::IsInitialized() const
 {
 	return Instance != XR_NULL_HANDLE;
@@ -2540,6 +2746,25 @@ int32 FOpenXRHMD::AcquireDepthTexture()
 	if (Session)
 	{
 		const FXRSwapChainPtr& DepthSwapchain = PipelinedLayerStateRendering.DepthSwapchain;
+		const FXRSwapChainPtr& MotionVectorSwapchain = PipelinedLayerStateRendering.MotionVectorSwapchain;
+		const FXRSwapChainPtr& MotionVectorDepthSwapchain = PipelinedLayerStateRendering.MotionVectorDepthSwapchain;
+
+		// In the future, this function should be merged with AcquireColorTexture() into a single function that acquires all textures
+		// We currently acquire all textures at the same time in FSceneViewport::EnqueueBeginRenderFrame and only use the index returned by AcquireColorTexture()
+		if (MotionVectorSwapchain && MotionVectorDepthSwapchain)
+		{
+			if (bIsAcquireOnAnyThreadSupported)
+			{
+				MotionVectorSwapchain->IncrementSwapChainIndex_RHIThread();
+				MotionVectorDepthSwapchain->IncrementSwapChainIndex_RHIThread();
+			}
+
+			const int32 MotionVectorIndex = MotionVectorSwapchain->GetSwapChainIndex_RHIThread();
+			const int32 MotionVectorDepthIndex = MotionVectorDepthSwapchain->GetSwapChainIndex_RHIThread();
+			
+			check(MotionVectorIndex == MotionVectorDepthIndex);
+		}
+
 		if (DepthSwapchain)
 		{
 			if (bIsAcquireOnAnyThreadSupported)
@@ -2602,37 +2827,46 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 
 	FClearValueBinding ClearColor = FClearValueBinding::Transparent;
 
-	uint8 ActualFormat = Format;
 	FXRSwapChainPtr& Swapchain = PipelinedLayerStateRendering.ColorSwapchain;
-	const FRHITexture* const SwapchainTexture = Swapchain == nullptr ? nullptr : Swapchain->GetTexture2DArray() ? Swapchain->GetTexture2DArray() : Swapchain->GetTexture2D();
-	if (Swapchain == nullptr || SwapchainTexture == nullptr || Format != LastRequestedColorSwapchainFormat || SwapchainTexture->GetSizeX() != SizeX || SwapchainTexture->GetSizeY() != SizeY)
+	uint8 ActualFormat = Format;
+	ensureMsgf(NumSamples == 1, TEXT("OpenXR supports MSAA swapchains, but engine logic expects the swapchain target to be 1x."));
+	
+	const FOpenXRSwapchainProperties ColorSwapchainProperties = {
+		TEXT("ColorSwapchain"),
+		Format,
+		SizeX,
+		SizeY,
+		static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
+		NumMips,
+		NumSamples,
+		UnifiedCreateFlags,
+		ClearColor,
+		AuxiliaryCreateFlags
+	};
+	bool bAllocatedColorTextures = AllocateSwapchainTextures_RenderThread(ColorSwapchainProperties, Swapchain, ActualFormat);
+	// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
+	if (!bIsAcquireOnAnyThreadSupported)
 	{
-		ensureMsgf(NumSamples == 1, TEXT("OpenXR supports MSAA swapchains, but engine logic expects the swapchain target to be 1x."));
-
-		Swapchain = RenderBridge->CreateSwapchain(Session, Format, ActualFormat, SizeX, SizeY, bIsMobileMultiViewEnabled ? 2 : 1, NumMips, NumSamples, UnifiedCreateFlags, ClearColor, AuxiliaryCreateFlags);
-		if (!Swapchain)
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+		RHICmdList.EnqueueLambda([this, Swapchain](FRHICommandListImmediate&)
 		{
-			return false;
-		}
-		Swapchain->SetDebugLabel(TEXT("ColorSwapchain"));
-
-		// Image will be acquired by the viewport if supported, if not we acquire it ahead of time here
-		if (!bIsAcquireOnAnyThreadSupported)
-		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-			RHICmdList.EnqueueLambda([this, Swapchain](FRHICommandListImmediate&)
+			RenderBridge->RunOnRHISubmissionThread([Swapchain]()
 			{
-				RenderBridge->RunOnRHISubmissionThread([Swapchain]()
-				{
-					Swapchain->IncrementSwapChainIndex_RHIThread();
-				});
+				Swapchain->IncrementSwapChainIndex_RHIThread();
 			});
-			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		}
+		});
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+	}
+	if (Swapchain)
+	{
 		if (FBFoveationImageGenerator && FBFoveationImageGenerator->IsFoveationExtensionEnabled())
 		{
-			FBFoveationImageGenerator->UpdateFoveationImages(/* bReallocatedSwapchain */ true);
+			FBFoveationImageGenerator->UpdateFoveationImages(/* bReallocatedSwapchain */ bAllocatedColorTextures);
 		}
+	}
+	else
+	{
+		return false;
 	}
 
 	// Grab the presentation texture out of the swapchain.
@@ -2644,29 +2878,89 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 	if (IsEmulatingStereoLayers() && (SystemProperties.graphicsProperties.maxLayerCount > 1))
 	{
 		// If we have at least two native layers, use non-background layer to render the composited image of all the emulated face locked layers.
-		FXRSwapChainPtr& EmulationSwapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain;
-		const FRHITexture* const EmulationSwapchainTexture = EmulationSwapchain == nullptr ? nullptr : EmulationSwapchain->GetTexture2DArray() ? EmulationSwapchain->GetTexture2DArray() : EmulationSwapchain->GetTexture2D();
-		if (EmulationSwapchain == nullptr || EmulationSwapchainTexture == nullptr || EmulationSwapchainTexture->GetSizeX() != SizeX || EmulationSwapchainTexture->GetSizeY() != SizeY)
+		const ETextureCreateFlags EmulationCreateFlags = TexCreate_Dynamic | TexCreate_ShaderResource | TexCreate_RenderTargetable;
+		uint8 UnusedActualFormat = 0;
+
+		const FOpenXRSwapchainProperties EmulationSwapchainProperties = {
+			TEXT("EmulationSwapchain"),
+			IStereoRenderTargetManager::GetStereoLayerPixelFormat(),
+			SizeX,
+			SizeY,
+			static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
+			NumMips,
+			NumSamples,
+			EmulationCreateFlags,
+			FClearValueBinding::Transparent
+		};
+
+		AllocateSwapchainTextures_RenderThread(EmulationSwapchainProperties, PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain, UnusedActualFormat);
+
+		// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
+		if (!bIsAcquireOnAnyThreadSupported)
 		{
-			const ETextureCreateFlags EmulationCreateFlags = TexCreate_Dynamic | TexCreate_ShaderResource | TexCreate_RenderTargetable;
-
-			uint8 UnusedActualFormat = 0;
-			EmulationSwapchain = RenderBridge->CreateSwapchain(Session, IStereoRenderTargetManager::GetStereoLayerPixelFormat(), UnusedActualFormat, SizeX, SizeY, bIsMobileMultiViewEnabled ? 2 : 1, NumMips, NumSamples, EmulationCreateFlags, FClearValueBinding::Transparent);
-			EmulationSwapchain->SetDebugLabel(TEXT("EmulationSwapchain"));
-
-			// Image will be acquired by SetupFrameLayers_RenderThread if supported, if not we acquire it ahead of time here
-			if (!bIsAcquireOnAnyThreadSupported)
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			FXRSwapChainPtr& EmulationSwapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain;
+			RHICmdList.EnqueueLambda([this, EmulationSwapchain](FRHICommandListImmediate&)
 			{
-				FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-				RHICmdList.EnqueueLambda([this, EmulationSwapchain](FRHICommandListImmediate&)
+				RenderBridge->RunOnRHISubmissionThread([EmulationSwapchain]
 				{
-					RenderBridge->RunOnRHISubmissionThread([EmulationSwapchain]
-					{
-						EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
-					});
+					EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
 				});
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-			}
+			});
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		}
+	}
+
+	FIntPoint MotionVectorSwapchainSize = FIntPoint();
+	if (GetRecommendedMotionVectorTextureSize(MotionVectorSwapchainSize))
+	{
+		const ETextureCreateFlags MotionVectorCreateFlags = TexCreate_RenderTargetable | TexCreate_ResolveTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead | TexCreate_Dynamic;
+		uint8 UnusedActualFormat = 0;
+
+		const FOpenXRSwapchainProperties MotionVectorSwapchainProperties = {
+			TEXT("MotionVectorSwapchain"),
+			PF_FloatRGBA,
+			static_cast<uint32>(MotionVectorSwapchainSize.X),
+			static_cast<uint32>(MotionVectorSwapchainSize.Y),
+			static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
+			1,
+			1,
+			MotionVectorCreateFlags,
+			FClearValueBinding::Transparent
+		};
+
+		AllocateSwapchainTextures_RenderThread(MotionVectorSwapchainProperties, PipelinedLayerStateRendering.MotionVectorSwapchain, UnusedActualFormat);
+
+		const FOpenXRSwapchainProperties MotionVectorDepthSwapchainProperties = {
+			TEXT("MotionVectorDepthSwapchain"),
+			PF_DepthStencil,
+			static_cast<uint32>(MotionVectorSwapchainSize.X),
+			static_cast<uint32>(MotionVectorSwapchainSize.Y),
+			static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
+			1,
+			1,
+			TexCreate_DepthStencilTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead | TexCreate_Dynamic,
+			FClearValueBinding::DepthZero,
+			TexCreate_None
+		};
+		
+		AllocateSwapchainTextures_RenderThread(MotionVectorDepthSwapchainProperties, PipelinedLayerStateRendering.MotionVectorDepthSwapchain, UnusedActualFormat);
+
+		// Images will be acquired by the renderer if supported, if not we acquire it ahead of time here
+		if (!bIsAcquireOnAnyThreadSupported)
+		{
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			FXRSwapChainPtr& MotionVectorSwapchain = PipelinedLayerStateRendering.MotionVectorSwapchain;
+			FXRSwapChainPtr& MotionVectorDepthSwapchain = PipelinedLayerStateRendering.MotionVectorDepthSwapchain;
+			RHICmdList.EnqueueLambda([this, MotionVectorSwapchain, MotionVectorDepthSwapchain](FRHICommandListImmediate&)
+			{
+				RenderBridge->RunOnRHISubmissionThread([MotionVectorSwapchain, MotionVectorDepthSwapchain]
+				{
+					MotionVectorSwapchain->IncrementSwapChainIndex_RHIThread();
+					MotionVectorDepthSwapchain->IncrementSwapChainIndex_RHIThread();
+				});
+			});
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 		}
 	}
 
@@ -2686,46 +2980,48 @@ void FOpenXRHMD::AllocateDepthTextureInternal(uint32 SizeX, uint32 SizeY, uint32
 		return;
 	}
 
-	FXRSwapChainPtr& DepthSwapchain = PipelinedLayerStateRendering.DepthSwapchain;
-	const FRHITexture* const DepthSwapchainTexture = DepthSwapchain == nullptr ? nullptr : DepthSwapchain->GetTexture2DArray() ? DepthSwapchain->GetTexture2DArray() : DepthSwapchain->GetTexture2D();
-	if (DepthSwapchain == nullptr || DepthSwapchainTexture == nullptr ||
-		DepthSwapchainTexture->GetSizeX() != SizeX || DepthSwapchainTexture->GetSizeY() != SizeY || DepthSwapchainTexture->GetDesc().ArraySize != InArraySize)
+	// We're only creating a 1x target here, but we don't know whether it'll be the targeted texture
+	// or the resolve texture. Because of this, we unify the input flags.
+	ETextureCreateFlags UnifiedCreateFlags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead;
+
+	// This is not a static swapchain
+	UnifiedCreateFlags |= TexCreate_Dynamic;
+
+	// We assume this could be used as a resolve target
+	UnifiedCreateFlags |= TexCreate_DepthStencilResolveTarget;
+
+	ensureMsgf(NumSamples == 1, TEXT("OpenXR supports MSAA swapchains, but engine logic expects the swapchain target to be 1x."));
+	constexpr uint32 NumSamplesExpected = 1;
+	constexpr uint32 NumMipsExpected = 1;
+	uint8 UnusedActualFormat = 0;
+
+	const FOpenXRSwapchainProperties DepthSwapchainProperties = {
+		TEXT("DepthSwapchain"),
+		PF_DepthStencil,
+		SizeX,
+		SizeY,
+		InArraySize,
+		NumMipsExpected,
+		NumSamplesExpected,
+		UnifiedCreateFlags,
+		FClearValueBinding::DepthFar
+	};
+
+	AllocateSwapchainTextures_RenderThread(DepthSwapchainProperties, PipelinedLayerStateRendering.DepthSwapchain, UnusedActualFormat);
+
+	// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
+	if (!bIsAcquireOnAnyThreadSupported)
 	{
-		// We're only creating a 1x target here, but we don't know whether it'll be the targeted texture
-		// or the resolve texture. Because of this, we unify the input flags.
-		ETextureCreateFlags UnifiedCreateFlags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead;
-
-		// This is not a static swapchain
-		UnifiedCreateFlags |= TexCreate_Dynamic;
-
-		// We assume this could be used as a resolve target
-		UnifiedCreateFlags |= TexCreate_DepthStencilResolveTarget;
-
-		ensureMsgf(NumSamples == 1, TEXT("OpenXR supports MSAA swapchains, but engine logic expects the swapchain target to be 1x."));
-		constexpr uint32 NumSamplesExpected = 1;
-		constexpr uint32 NumMipsExpected = 1;
-
-		uint8 UnusedActualFormat = 0;
-		DepthSwapchain = RenderBridge->CreateSwapchain(Session, PF_DepthStencil, UnusedActualFormat, SizeX, SizeY, InArraySize, NumMipsExpected, NumSamplesExpected, UnifiedCreateFlags, FClearValueBinding::DepthFar);
-		if (!DepthSwapchain)
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+		FXRSwapChainPtr& DepthSwapchain = PipelinedLayerStateRendering.DepthSwapchain;
+		RHICmdList.EnqueueLambda([this, DepthSwapchain](FRHICommandListImmediate&)
 		{
-			return;
-		}
-		DepthSwapchain->SetDebugLabel(TEXT("DepthSwapchain"));
-
-		// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
-		if (!bIsAcquireOnAnyThreadSupported)
-		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-			RHICmdList.EnqueueLambda([this, DepthSwapchain](FRHICommandListImmediate&)
+			RenderBridge->RunOnRHISubmissionThread([DepthSwapchain]()
 			{
-				RenderBridge->RunOnRHISubmissionThread([DepthSwapchain]()
-				{
-					DepthSwapchain->IncrementSwapChainIndex_RHIThread();
-				});
+				DepthSwapchain->IncrementSwapChainIndex_RHIThread();
 			});
-			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		}
+		});
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	}
 }
 
@@ -2771,6 +3067,83 @@ bool FOpenXRHMD::AllocateDepthTexture(uint32 Index, uint32 SizeX, uint32 SizeY, 
 	OutTargetableTexture = OutShaderResourceTexture = (FTextureRHIRef&)PipelinedLayerStateRendering.DepthSwapchain->GetTextureRef();
 
 	PipelinedLayerStateRendering.LayerStateFlags |= EOpenXRLayerStateFlags::SubmitDepthLayer;
+
+	return true;
+}
+
+bool FOpenXRHMD::GetRecommendedMotionVectorTextureSize(FIntPoint& OutTextureSize)
+{
+	if (RecommendedMotionVectorTextureSize.X == 0 || RecommendedMotionVectorTextureSize.Y == 0)
+	{
+		OutTextureSize = FIntPoint();
+		return false;
+	}
+	
+	OutTextureSize = RecommendedMotionVectorTextureSize;
+	return true;
+}
+
+bool FOpenXRHMD::GetMotionVectorTexture(uint32 Index, const FIntPoint& Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, FTextureRHIRef& OutTexture, uint32 NumSamples)
+{
+	check(IsInRenderingThread());
+
+	const FXRSwapChainPtr& MotionVectorSwapchain = PipelinedLayerStateRendering.MotionVectorSwapchain;
+	if (MotionVectorSwapchain == nullptr)
+	{
+		return false;
+	}
+
+	const FRHITexture* const MotionVectorSwapchainTexture = MotionVectorSwapchain->GetTexture2DArray() ? MotionVectorSwapchain->GetTexture2DArray() : MotionVectorSwapchain->GetTexture2D();
+	const FRHITextureDesc& MotionVectorSwapchainDesc = MotionVectorSwapchainTexture->GetDesc();
+		
+	if (Size != MotionVectorSwapchainDesc.Extent)
+	{
+		// We don't yet support motion vector texture sizes other than the recommended size
+		return false;
+	}
+
+	// Sample count, mip count and size should be known at AllocateRenderTargetTexture time
+	check(EnumHasAllFlags(MotionVectorSwapchainDesc.Flags, Flags));
+	check(MotionVectorSwapchainDesc.Format == Format);
+	check(MotionVectorSwapchainDesc.NumMips == FMath::Max(NumMips, 1u));
+	check(MotionVectorSwapchainDesc.NumSamples == NumSamples);
+		
+	OutTexture = MotionVectorSwapchain->GetTextureRef();
+
+	PipelinedLayerStateRendering.LayerStateFlags |= EOpenXRLayerStateFlags::SubmitMotionVectorLayer;
+
+	return true;
+}
+
+bool FOpenXRHMD::GetMotionVectorDepthTexture(uint32 Index, const FIntPoint& Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, FTextureRHIRef& OutTexture, uint32 NumSamples)
+{
+	check(IsInRenderingThread());
+
+	const FXRSwapChainPtr& MotionVectorDepthSwapchain = PipelinedLayerStateRendering.MotionVectorDepthSwapchain;
+	if (MotionVectorDepthSwapchain == nullptr)
+	{
+		return false;
+	}
+
+	const FRHITexture* const MotionVectorDepthSwapchainTexture = MotionVectorDepthSwapchain->GetTexture2DArray() ? MotionVectorDepthSwapchain->GetTexture2DArray() : MotionVectorDepthSwapchain->GetTexture2D();
+	const FRHITextureDesc& MotionVectorDepthSwapchainDesc = MotionVectorDepthSwapchainTexture->GetDesc();
+
+	if (Size != MotionVectorDepthSwapchainDesc.Extent)
+	{
+		// We don't yet support motion vector depth texture sizes other than the recommended size
+		return false;
+	}
+
+	// Sample count, mip count and size should be known at AllocateRenderTargetTexture time
+	check(EnumHasAllFlags(MotionVectorDepthSwapchainDesc.Flags, Flags));
+	check(MotionVectorDepthSwapchainDesc.Format == Format);
+	check(MotionVectorDepthSwapchainDesc.NumMips == FMath::Max(NumMips, 1u));
+	check(MotionVectorDepthSwapchainDesc.NumSamples == NumSamples);
+
+	OutTexture = MotionVectorDepthSwapchain->GetTextureRef();
+
+	// Our currently supported extensions always expect motion vectors + motion vector depth, can't do just one
+	PipelinedLayerStateRendering.LayerStateFlags |= EOpenXRLayerStateFlags::SubmitMotionVectorLayer;
 
 	return true;
 }
@@ -3281,8 +3654,13 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 
 		FXRSwapChainPtr ColorSwapchain = PipelinedLayerStateRendering.ColorSwapchain;
 		FXRSwapChainPtr DepthSwapchain = PipelinedLayerStateRendering.DepthSwapchain;
+
+		// These swapchains are only present if we are supporting frame synthesis/spacewarp.
+		// Always sanity check before using them.
+		FXRSwapChainPtr MotionVectorSwapchain = PipelinedLayerStateRendering.MotionVectorSwapchain;
+		FXRSwapChainPtr MotionVectorDepthSwapchain = PipelinedLayerStateRendering.MotionVectorDepthSwapchain;
+
 		// This swapchain might not be present depending on the platform support for stereo layers.
-		// Always check for sanity before using it.
 		FXRSwapChainPtr EmulationSwapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain;
 
 		if (bFoveationExtensionSupported && FBFoveationImageGenerator.IsValid())
@@ -3293,12 +3671,12 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 
 		UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i EnqueueLambda OnBeginRendering_RHIThread"), HMDThreadString(), PipelinedFrameStateRendering.WaitCount);
 		// For now, leaving swapchain acquisition outside of an RDG pass to make sure the swapchain is acquired early enough.
-		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
+		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
 		{
 			IRHICommandContext* Context = &InRHICmdList.GetContext();
-			RenderBridge->RunOnRHISubmissionThread([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain, Context]()
+			RenderBridge->RunOnRHISubmissionThread([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain, Context]()
 			{
-				OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, EmulationSwapchain);
+				OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain);
 			});
 		});
 	}
@@ -3760,7 +4138,7 @@ void FOpenXRHMD::RequestExitApp()
 	}
 }
 
-void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr EmulationSwapchain)
+void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr MotionVectorSwapchain, FXRSwapChainPtr MotionVectorDepthSwapchain, FXRSwapChainPtr EmulationSwapchain)
 {
 	// TODO: Add a hook to resolve discarded frames before we start a new frame.
 	UE_CLOG(bIsRendering, LogHMD, Verbose, TEXT("Discarded previous frame and started rendering a new frame."));
@@ -3818,12 +4196,13 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 		// TODO Possibly move these Waits to SetFinalViewRect??
 		PipelinedLayerStateRHI.ColorSwapchain = ColorSwapchain;
 		PipelinedLayerStateRHI.DepthSwapchain = DepthSwapchain;
+		PipelinedLayerStateRHI.MotionVectorSwapchain = MotionVectorSwapchain;
+		PipelinedLayerStateRHI.MotionVectorDepthSwapchain = MotionVectorDepthSwapchain;
 		PipelinedLayerStateRHI.EmulatedLayerState.EmulationSwapchain = EmulationSwapchain;
 
 		// We need a new swapchain image unless we've already acquired one for rendering
 		if (!bIsRendering && ColorSwapchain)
 		{
-			TArray<XrSwapchain> Swapchains;
 			ColorSwapchain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
 			if (!bIsAcquireOnAnyThreadSupported)
 			{
@@ -3843,6 +4222,24 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 				if (!bIsAcquireOnAnyThreadSupported)
 				{
 					EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
+				}
+			}
+			if (MotionVectorSwapchain)
+			{
+				MotionVectorSwapchain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
+				if (!bIsAcquireOnAnyThreadSupported)
+				{
+					MotionVectorSwapchain->IncrementSwapChainIndex_RHIThread();
+				}
+			}
+			if (MotionVectorDepthSwapchain)
+			{
+				checkf(MotionVectorSwapchain, TEXT("Motion vector depth swapchain should not exist without a motion vector swapchain."));
+
+				MotionVectorDepthSwapchain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
+				if (!bIsAcquireOnAnyThreadSupported)
+				{
+					MotionVectorDepthSwapchain->IncrementSwapChainIndex_RHIThread();
 				}
 			}
 		}
@@ -3892,6 +4289,14 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 		{
 			PipelinedLayerStateRHI.DepthSwapchain->ReleaseCurrentImage_RHIThread(RHICommandContextIfRequired);
 		}
+		if (PipelinedLayerStateRHI.MotionVectorSwapchain)
+		{
+			PipelinedLayerStateRHI.MotionVectorSwapchain->ReleaseCurrentImage_RHIThread(RHICommandContextIfRequired);
+		}
+		if (PipelinedLayerStateRHI.MotionVectorDepthSwapchain)
+		{
+			PipelinedLayerStateRHI.MotionVectorDepthSwapchain->ReleaseCurrentImage_RHIThread(RHICommandContextIfRequired);
+		}
 		if (PipelinedLayerStateRHI.EmulatedLayerState.EmulationSwapchain)
 		{
 			PipelinedLayerStateRHI.EmulatedLayerState.EmulationSwapchain->ReleaseCurrentImage_RHIThread(RHICommandContextIfRequired);
@@ -3914,6 +4319,7 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 			Layer.space = PipelinedFrameStateRHI.TrackingSpace->Handle;
 			Layer.viewCount = PipelinedLayerStateRHI.ProjectionLayers.Num();
 			Layer.views = PipelinedLayerStateRHI.ProjectionLayers.GetData();
+
 			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&Layer));
 
 			if (CVarOpenXRInvertAlpha.GetValueOnRenderThread())

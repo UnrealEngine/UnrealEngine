@@ -198,6 +198,7 @@ public:
 		SubmitBackgroundLayer = (1u << 1),
 		SubmitDepthLayer = (1u << 2),
 		SubmitEmulatedFaceLockedLayer = (1u << 3),
+		SubmitMotionVectorLayer = (1u << 4),
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EOpenXRLayerStateFlags);
 
@@ -208,11 +209,19 @@ public:
 		TArray<XrCompositionLayerDepthInfoKHR> DepthLayers;
 		TArray<XrCompositionLayerDepthTestFB> CompositionDepthTestLayers;
 
+		TArray<XrFrameSynthesisInfoEXT> FrameSynthesisLayers;
+		TArray<XrCompositionLayerSpaceWarpInfoFB> SpaceWarpLayers;
+
 		TArray<XrSwapchainSubImage> ColorImages;
 		TArray<XrSwapchainSubImage> DepthImages;
 
+		TArray<XrSwapchainSubImage> MotionVectorImages;
+		TArray<XrSwapchainSubImage> MotionVectorDepthImages;
+
 		FXRSwapChainPtr ColorSwapchain;
 		FXRSwapChainPtr DepthSwapchain;
+		FXRSwapChainPtr MotionVectorSwapchain;
+		FXRSwapChainPtr MotionVectorDepthSwapchain;
 		TArray<FXRSwapChainPtr> NativeOverlaySwapchains;
 
 		FEmulatedLayerState EmulatedLayerState;
@@ -428,6 +437,9 @@ public:
 	virtual int32 AcquireColorTexture() override final;
 	virtual int32 AcquireDepthTexture() override final;
 	virtual bool AllocateDepthTexture(uint32 Index, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags InTexFlags, ETextureCreateFlags TargetableTextureFlags, FTextureRHIRef& OutTargetableTexture, FTextureRHIRef& OutShaderResourceTexture, uint32 NumSamples = 1) override final;
+	virtual bool GetRecommendedMotionVectorTextureSize(FIntPoint& OutTextureSize) override;
+	virtual bool GetMotionVectorTexture(uint32 Index, const FIntPoint& Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, FTextureRHIRef& OutTexture, uint32 NumSamples = 1) override;
+	virtual bool GetMotionVectorDepthTexture(uint32 Index, const FIntPoint& Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, FTextureRHIRef& OutTexture, uint32 NumSamples = 1) override;
 	virtual bool ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform) override;
 	virtual EPixelFormat GetActualColorSwapchainFormat() const override { return static_cast<EPixelFormat>(LastActualColorSwapchainFormat); }
 
@@ -456,7 +468,7 @@ public:
 	virtual ~FOpenXRHMD();
 
 	void OnBeginSimulation_GameThread();
-	void OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr EmulationSwapchain);
+	void OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr MotionVectorSwapchain, FXRSwapChainPtr MotionVectorDepthSwapchain, FXRSwapChainPtr EmulationSwapchain);
 	void OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext);
 
 	/** IOpenXRHMD */
@@ -490,6 +502,8 @@ public:
 
 	/** Provides the full asymmetric FOV information for the view, which allows proper centering of screen-based techniques based on forward eye gaze */
 	void GetFullFOVInformation(TArray<XrFovf>& FovInfos) const override;
+
+	virtual bool AllocateSwapchainTextures_RenderThread(const FOpenXRSwapchainProperties& InSwapchainProperies, FXRSwapChainPtr& InOutSwapchain, uint8& OutActualFormat) override;
 
 	/** Returns shader platform the plugin is currently configured for, in the editor it can change due to preview platforms. */
 	EShaderPlatform GetConfiguredShaderPlatform() const { check(ConfiguredShaderPlatform != EShaderPlatform::SP_NumPlatforms); return ConfiguredShaderPlatform; }
@@ -607,6 +621,9 @@ private:
 	XrColor4f				LayerColorBias;
 	bool					bCompositionLayerColorScaleBiasSupported;
 	bool					bxrGetSystemPropertiesSuccessful;
+	
+	FTransform				FrameSynthesisLastTrackingToWorld;
+	FIntPoint				RecommendedMotionVectorTextureSize;
 };
 
 ENUM_CLASS_FLAGS(FOpenXRHMD::EOpenXRLayerStateFlags);
