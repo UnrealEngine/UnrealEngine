@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "Data/Registry/PCGDataTypeCommon.h"
 
 #include "PCGDataType.generated.h"
 
@@ -73,6 +74,13 @@ struct FPCGDataTypeInfo
 	static EPCGDataType GetStaticAssociatedLegacyType() { return EPCGDataType::Any; }
 
 	/**
+	 * Can be overriden to have more restrictive compatibility based on the subtype. InType and OutType are expected to be already compatible without their subtype.
+	 * InType is expected to be the type associated with this type info.
+	 * Can also provide a custom compatibility message, instead of the generic "Not compatible"
+	 */
+	virtual EPCGDataTypeCompatibilityResult IsCompatibleForSubtype(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType, FText* OptionalOutCompatibilityMessage = nullptr) const { return EPCGDataTypeCompatibilityResult::Compatible; }
+
+	/**
 	 * Can be overriden by a type info to indicate if we can convert from InputType to ThisType.
 	 * Since we have a hierarchy of type, ThisType is by construction a child of the current type info ; But it can be a child and not the same type.
 	 * Can also return an optional simple conversion settings if the conversion is valid.
@@ -95,7 +103,11 @@ struct FPCGDataTypeInfo
 	PCG_API virtual TOptional<TArray<UPCGNode*>> AddConversionNodesTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const;
 
 #if WITH_EDITOR
-	PCG_API virtual FText GetTooltip() const;
+	/** Can provide a custom tooltip for subtype that will be shown when hovering a pin of this type. */
+	PCG_API virtual TOptional<FText> GetSubtypeTooltip(const FPCGDataTypeIdentifier& ThisType) const;
+
+	/** Can provide a custom extra tooltip that will be shown when hovering a pin of this type. */
+	PCG_API virtual TOptional<FText> GetExtraTooltip(const FPCGDataTypeIdentifier& ThisType) const;
 
 	// If the type should be hidden to the user.
 	PCG_API virtual bool Hidden() const;

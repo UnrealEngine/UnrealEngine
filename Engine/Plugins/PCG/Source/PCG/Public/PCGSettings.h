@@ -123,6 +123,11 @@ struct FPCGSettingsOverridableParam
 	UPROPERTY()
 	bool bRequiresGPUReadback = false;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	EPCGMetadataTypes UnderlyingType = EPCGMetadataTypes::Unknown;
+#endif // WITH_EDITORONLY_DATA
+
 	bool HasAliases() const { return !MapOfAliases.IsEmpty(); }
 
 	// Transient

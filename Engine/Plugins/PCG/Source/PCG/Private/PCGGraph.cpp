@@ -2049,7 +2049,10 @@ bool UPCGGraph::UserParametersIsPinTypeAccepted(FEdGraphPinType InPinType, bool 
 
 void UPCGGraph::OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName)
 {
-	if (InChangeType == EPCGGraphParameterEvent::RemovedUsed || InChangeType == EPCGGraphParameterEvent::RemovedUnused || InChangeType == EPCGGraphParameterEvent::PropertyRenamed)
+	if (InChangeType == EPCGGraphParameterEvent::RemovedUsed
+		|| InChangeType == EPCGGraphParameterEvent::RemovedUnused
+		|| InChangeType == EPCGGraphParameterEvent::PropertyRenamed
+		|| InChangeType == EPCGGraphParameterEvent::PropertyTypeModified)
 	{
 		// Look for all the Get Parameter nodes and make sure to delete all nodes that doesn't exist anymore
 		TArray<UPCGNode*> NodesToRemove;
@@ -2075,6 +2078,12 @@ void UPCGGraph::OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, F
 					Node->NodeTitle = PropertyDesc->Name;
 					// We make sure to keep the edges connected, by renaming the pin label
 					Node->RenameOutputPin(OldName, PropertyDesc->Name);
+				}
+
+				if (InChangeType == EPCGGraphParameterEvent::PropertyTypeModified)
+				{
+					// Also force a refresh on the pin output for the subtype.
+					Node->UpdatePins();
 				}
 			}
 		}

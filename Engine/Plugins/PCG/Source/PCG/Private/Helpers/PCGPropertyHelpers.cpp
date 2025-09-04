@@ -215,14 +215,7 @@ namespace PCGPropertyHelpers
 
 EPCGMetadataTypes PCGPropertyHelpers::GetMetadataTypeFromProperty(const FProperty* InProperty)
 {
-	if (!InProperty)
-	{
-		return EPCGMetadataTypes::Unknown;
-	}
-
-	TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(InProperty);
-
-	return PropertyAccessor.IsValid() ? EPCGMetadataTypes(PropertyAccessor->GetUnderlyingType()) : EPCGMetadataTypes::Unknown;
+	return PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(InProperty);
 }
 
 FPropertyBagPropertyDesc PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(const FName InPropertyName, const EPCGMetadataTypes Type)

@@ -17,6 +17,31 @@
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoParam, UPCGParamData)
 
+EPCGDataTypeCompatibilityResult FPCGDataTypeInfoParam::IsCompatibleForSubtype(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType, FText* OptionalOutCompatibilityMessage) const
+{	
+	// We can only compare subtypes if they are all params with valid custom subtype
+	if (HasValidSubtype(InType) && HasValidSubtype(OutType))
+	{
+		if (!PCG::Private::IsBroadcastableOrConstructible(static_cast<uint16>(InType.CustomSubtype), static_cast<uint16>(OutType.CustomSubtype)))
+		{
+			if (OptionalOutCompatibilityMessage)
+			{
+				*OptionalOutCompatibilityMessage = FText::Format(LOCTEXT("IncompatibleSubtypes", "Input pin type '{0}' is not a compatible with type '{1}'"), PCG::Private::GetTypeNameText(static_cast<uint16>(InType.CustomSubtype)), PCG::Private::GetTypeNameText(static_cast<uint16>(OutType.CustomSubtype)));
+			}
+
+			return EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible;
+		}
+		else
+		{
+			return EPCGDataTypeCompatibilityResult::Compatible;
+		}
+	}
+	else
+	{
+		return EPCGDataTypeCompatibilityResult::Compatible;
+	}
+}
+
 bool FPCGDataTypeInfoParam::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
 {
 	// Param can convert to points
@@ -33,6 +58,25 @@ bool FPCGDataTypeInfoParam::SupportsConversionTo(const FPCGDataTypeIdentifier& T
 	{
 		return FPCGDataTypeInfo::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
 	}
+}
+
+#if WITH_EDITOR
+TOptional<FText> FPCGDataTypeInfoParam::GetSubtypeTooltip(const FPCGDataTypeIdentifier& ThisType) const
+{
+	if (HasValidSubtype(ThisType))
+	{
+		return PCG::Private::GetTypeNameText(static_cast<uint16>(ThisType.CustomSubtype));
+	}
+	else
+	{
+		return LOCTEXT("NoTypeParam", "Any");
+	}
+}
+#endif // WITH_EDITOR
+
+bool FPCGDataTypeInfoParam::HasValidSubtype(const FPCGDataTypeIdentifier& Id)
+{
+	return !Id.IsComposition() && Id.GetId() == AsId() && Id.CustomSubtype >= 0 && Id.CustomSubtype < static_cast<int32>(EPCGMetadataTypes::Count);
 }
 
 UPCGParamData::UPCGParamData(const FObjectInitializer& ObjectInitializer)

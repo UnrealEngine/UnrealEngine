@@ -128,7 +128,7 @@ TSharedRef<SWidget> FPCGDataTypeIdentifierDetails::OnGetMenuContent()
 		
 		MenuBuilder.AddMenuEntry(
 			FText::FromString(DataType.ToString()),
-			TypeInfo->GetTooltip(),
+			FText{},
 			FSlateIcon(),
 			FUIAction
 			(

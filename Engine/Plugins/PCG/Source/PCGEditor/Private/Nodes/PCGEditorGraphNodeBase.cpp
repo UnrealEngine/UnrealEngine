@@ -1272,15 +1272,15 @@ void UPCGEditorGraphNodeBase::GetPinHoverText(const UEdGraphPin& Pin, FString& H
 {
 	const bool bIsInputPin = (Pin.Direction == EGPD_Input);
 	UPCGPin* MatchingPin = (PCGNode ? (bIsInputPin ? PCGNode->GetInputPin(Pin.PinName) : PCGNode->GetOutputPin(Pin.PinName)) : nullptr);
+	const FPCGDataTypeIdentifier Type = MatchingPin ? MatchingPin->GetCurrentTypesID() : FPCGDataTypeIdentifier{};
 
-	auto PinTypeToText = [](const FName& Category, UPCGPin* MatchingPin)
+	auto PinTypeToText = [&Type](const FName& Category)
 	{
 		if (Category != NAME_None)
 		{
 			return FText::FromName(Category);
 		}
-			
-		const FPCGDataTypeIdentifier Type = MatchingPin ? MatchingPin->GetCurrentTypesID() : FPCGDataTypeIdentifier{};
+
 		if (Type == EPCGDataType::Any)
 		{
 			return FText::FromName(FName("Any"));
@@ -1295,8 +1295,8 @@ void UPCGEditorGraphNodeBase::GetPinHoverText(const UEdGraphPin& Pin, FString& H
 		}
 	};
 
-	const FText DataTypeText = PinTypeToText(Pin.PinType.PinCategory, MatchingPin);
-	const FText DataSubtypeText = PinTypeToText(Pin.PinType.PinSubCategory, MatchingPin);
+	const FText DataTypeText = PinTypeToText(Pin.PinType.PinCategory);
+	const FText DataSubtypeText = Type.GetSubtypeTooltip();
 
 	FText Description;
 	if (MatchingPin)
@@ -1334,6 +1334,12 @@ void UPCGEditorGraphNodeBase::GetPinHoverText(const UEdGraphPin& Pin, FString& H
 		Required,
 		MultiDataSupport,
 		MultiConnectionSupport).ToString();
+
+	const FText ExtraTooltip = Type.GetExtraTooltip();
+	if (!ExtraTooltip.IsEmpty())
+	{
+		HoverTextOut = FText::Format(INVTEXT("{0}\n{1}"), FText::FromString(HoverTextOut), ExtraTooltip).ToString();
+	}
 }
 
 UObject* UPCGEditorGraphNodeBase::GetJumpTargetForDoubleClick() const

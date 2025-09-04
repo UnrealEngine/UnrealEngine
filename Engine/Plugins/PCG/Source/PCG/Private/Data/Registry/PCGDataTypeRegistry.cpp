@@ -347,9 +347,22 @@ EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDat
 		return EPCGDataTypeCompatibilityResult::UnknownType;
 	}
 
+	auto IsCompatibleForSubtype = [this, &InType, &OutType, &OptionalOutCompatibilityMessage]()
+	{
+		if (!InType.IsComposition())
+		{
+			const TInstancedStruct<FPCGDataTypeInfo>* InDefIt = Mapping.Find(InType.GetId());
+			return InDefIt ? InDefIt->Get().IsCompatibleForSubtype(InType, OutType, OptionalOutCompatibilityMessage) : EPCGDataTypeCompatibilityResult::UnknownType;
+		}
+		else
+		{
+			return EPCGDataTypeCompatibilityResult::Compatible;
+		}
+	};
+
 	if (InType.IsSameType(OutType))
 	{
-		return EPCGDataTypeCompatibilityResult::Compatible;
+		return IsCompatibleForSubtype();
 	}
 
 	// Run the intersection between the two.
@@ -358,7 +371,7 @@ EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDat
 	// If the intersection gives InType, it means OutType accept all InType, so it is compatible
 	if (Intersection.IsSameType(InType))
 	{
-		return EPCGDataTypeCompatibilityResult::Compatible;
+		return IsCompatibleForSubtype();
 	}
 	
 	// If the intersection gives OutType, or something else that is valid, it means that InType is wider than OutType, so we might need a filter or a conversion.
