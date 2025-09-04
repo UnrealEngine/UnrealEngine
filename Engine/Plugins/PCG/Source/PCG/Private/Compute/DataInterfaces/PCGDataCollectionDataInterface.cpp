@@ -692,7 +692,7 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 
 	if (SizeBytes <= 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Proxy invalid due to invalid buffer size."));
+		UE_LOG(LogPCG, Error, TEXT("FPCGDataCollectionDataProviderProxy invalid due to invalid buffer size."));
 		return false;
 	}
 

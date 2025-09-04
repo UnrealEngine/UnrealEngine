@@ -15,7 +15,13 @@ class FPCGDataCollectionDataInterfaceParameters;
 class FPCGDataUploadAdaptor;
 class UPCGDataBinding;
 
-/** Compute Framework Data Interface for reading PCG data. */
+/**
+* Compute Framework Data Interface for PCG data types that support being packed into data collections, which means they are composed of:
+* - One or more data items
+* - One or more elements
+* - Elements can have system attributes (like point transform, bounds, etc)
+* - Elements can have user-added attributes
+*/
 UCLASS(ClassGroup = (Procedural))
 class UPCGDataCollectionDataInterface : public UPCGExportableDataInterface
 {

@@ -33,8 +33,15 @@ public:
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
+	void SetUseRawInstanceCountsBuffer(bool bInUseRawInstanceCountsBuffer) { bUseRawInstanceCountsBuffer = bInUseRawInstanceCountsBuffer; }
+
 protected:
 #if WITH_EDITOR
 	virtual bool PerformStaticValidation() override;
 #endif
+
+protected:
+	/** Consume the instance counts as a raw buffer instead of an attribute set. */
+	UPROPERTY()
+	bool bUseRawInstanceCountsBuffer = false;
 };

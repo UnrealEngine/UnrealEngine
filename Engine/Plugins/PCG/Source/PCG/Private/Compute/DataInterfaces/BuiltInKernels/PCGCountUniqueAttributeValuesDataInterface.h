@@ -24,12 +24,24 @@ public:
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
-public:
+	FName GetAttributeToCountName() const { return AttributeToCountName; }
+	void SetAttributeToCountName(FName InAttributeToCountName) { AttributeToCountName = InAttributeToCountName; }
+
+	bool GetEmitPerDataCounts() const { return bEmitPerDataCounts; }
+	void SetEmitPerDataCounts(bool bInEmitPerDataCounts) { bEmitPerDataCounts = bInEmitPerDataCounts; }
+
+	bool GetOutputRawBuffer() const { return bOutputRawBuffer; }
+	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
+
+protected:
 	UPROPERTY()
 	FName AttributeToCountName;
 
 	UPROPERTY()
 	bool bEmitPerDataCounts = true;
+
+	UPROPERTY()
+	bool bOutputRawBuffer = false;
 };
 
 UCLASS()
@@ -61,6 +73,8 @@ public:
 	int32 OutputCountAttributeId = INDEX_NONE;
 
 	bool bEmitPerDataCounts = true;
+
+	bool bOutputRawBuffer = false;
 };
 
 class FPCGCountUniqueAttributeValuesProviderProxy : public FComputeDataProviderRenderProxy
