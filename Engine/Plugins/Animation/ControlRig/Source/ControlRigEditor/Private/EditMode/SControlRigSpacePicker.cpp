@@ -33,79 +33,22 @@ void SControlRigSpacePicker::Construct(
 	[
 		SNew(SScrollBox)
 		+ SScrollBox::Slot()
+		.AutoSize()
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SAssignNew(PickerExpander, SExpandableArea)
-				.InitiallyCollapsed(InArgs._InitiallyCollapsed)
-				.AreaTitle(LOCTEXT("Picker_SpaceWidget", "Spaces"))
-				.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
-				.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
-				.Padding(FMargin(8.f))
-				.HeaderContent()
-				[
-					SNew(SHorizontalBox)
-
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.Padding(0.f, 0.f, 0.f, 0.f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("Picker_SpaceWidget", "Spaces"))
-						.Font(FCoreStyle::Get().GetFontStyle("ExpandableArea.TitleFont"))
-					]
-				
-					+SHorizontalBox::Slot()
-					.FillWidth(1.f)
-					[
-						SNew(SSpacer)
-					]
-
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.Padding(0.f, 2.f, 8.f, 2.f)
-					[
-						SNew(SButton)
-						.ContentPadding(0.0f)
-						.ButtonStyle(FAppStyle::Get(), "NoBorder")
-						.OnClicked(this, &SControlRigSpacePicker::HandleAddSpaceClicked)
-						.Cursor(EMouseCursor::Default)
-						.ToolTipText(LOCTEXT("AddSpace", "Add Space"))
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
-						]
-						.Visibility_Lambda([this]()
-						{
-							return GetAddSpaceButtonVisibility();
-						})
-					]
-				]
-				.BodyContent()
-				[
-					SAssignNew(SpacePickerWidget, SRigSpacePickerWidget)
-					.AllowDelete(true)
-					.AllowReorder(true)
-					.AllowAdd(false)
-					.Hierarchy(InArgs._Hierarchy)
-					.Controls(InArgs._Controls)
-					.ShowBakeAndCompensateButton(true)
-					.GetControlCustomization(this, &SControlRigSpacePicker::HandleGetControlElementCustomization)
-					.OnActiveSpaceChanged(this, &SControlRigSpacePicker::HandleActiveSpaceChanged)
-					.OnSpaceListChanged(this, &SControlRigSpacePicker::HandleSpaceListChanged)
-					.OnCompensateKeyButtonClicked(this, &SControlRigSpacePicker::OnCompensateKeyClicked)
-					.OnCompensateAllButtonClicked(this, &SControlRigSpacePicker::OnCompensateAllClicked)
-					.OnBakeButtonClicked(this, &SControlRigSpacePicker::OnBakeControlsToNewSpaceButtonClicked)
-					// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
-				]
-			]
-
+			SAssignNew(SpacePickerWidget, SRigSpacePickerWidget)
+			.AllowDelete(true)
+			.AllowReorder(true)
+			.AllowAdd(true)
+			.Hierarchy(InArgs._Hierarchy)
+			.Controls(InArgs._Controls)
+			.ShowBakeAndCompensateButton(true)
+			.GetControlCustomization(this, &SControlRigSpacePicker::HandleGetControlElementCustomization)
+			.OnActiveSpaceChanged(this, &SControlRigSpacePicker::HandleActiveSpaceChanged)
+			.OnSpaceListChanged(this, &SControlRigSpacePicker::HandleSpaceListChanged)
+			.OnCompensateKeyButtonClicked(this, &SControlRigSpacePicker::OnCompensateKeyClicked)
+			.OnCompensateAllButtonClicked(this, &SControlRigSpacePicker::OnCompensateAllClicked)
+			.OnBakeButtonClicked(this, &SControlRigSpacePicker::OnBakeControlsToNewSpaceButtonClicked)
+			// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
 		]
 	];
 
@@ -247,11 +190,6 @@ void SControlRigSpacePicker::HandleSpaceListChanged(URigHierarchy* InHierarchy, 
 			SpacePickerWidget->RefreshContents();
 		}
 	}
-}
-
-FReply SControlRigSpacePicker::HandleAddSpaceClicked()
-{
-	return SpacePickerWidget->HandleAddElementClicked();
 }
 
 bool SControlRigSpacePicker::ReadyForBakeOrCompensation() const
