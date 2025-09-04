@@ -54,13 +54,19 @@ public:
 
 		CurrentOverlaidWidget = InOverlaidWidget.ToWeakPtr();
 
-		ReplaceOverlaidWidgetFunc(InOverlaidWidget);
+		if (ReplaceOverlaidWidgetFunc)
+		{
+			ReplaceOverlaidWidgetFunc(InOverlaidWidget);
+		}
 	}
 	void ClearOverlayWidget()
 	{
 		if (CurrentOverlaidWidget.IsValid())
 		{
-			ClearOverlaidWidgetFunc(CurrentOverlaidWidget.Pin().ToSharedRef());
+			if (ClearOverlaidWidgetFunc)
+			{
+				ClearOverlaidWidgetFunc(CurrentOverlaidWidget.Pin().ToSharedRef());
+			}
 			CurrentOverlaidWidget.Reset();
 		}
 	}
@@ -98,7 +104,10 @@ public:
 
 	void SetFocusInViewport()
 	{
-		SetFocusInViewportFunc();
+		if (SetFocusInViewportFunc)
+		{
+			SetFocusInViewportFunc();
+		}
 	}
 
 	virtual void Shutdown() override
