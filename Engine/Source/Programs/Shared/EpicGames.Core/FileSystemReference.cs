@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 
@@ -47,83 +48,104 @@ namespace EpicGames.Core
 		/// </summary>
 		private readonly Lazy<int> _hashCode;
 
-		static readonly ThreadLocal<StringBuilder> s_combineStringsStringBuilder = new ThreadLocal<StringBuilder>(() => new StringBuilder(260));
-
 		/// <summary>
 		/// Create a full path by concatenating multiple strings
 		/// </summary>
+		[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 		protected static string CombineStrings(DirectoryReference baseDirectory, params string[] fragments)
 		{
-			// Get the initial string to append to, and strip any root directory suffix from it
-			StringBuilder newFullName = s_combineStringsStringBuilder.Value!.Clear().Append(baseDirectory.FullName);
-			if (newFullName.Length > 0 && newFullName[^1] == Path.DirectorySeparatorChar)
-			{
-				newFullName.Remove(newFullName.Length - 1, 1);
-			}
+			char Sep = Path.DirectorySeparatorChar;
+			char Alt = Path.AltDirectorySeparatorChar;
 
-			// Scan through the fragments to append, appending them to a string and updating the base length as we go
-			foreach (string fragment in fragments)
+			Span<char> initial = stackalloc char[512];
+			using StackStringBuilder sb = new(initial);
+
+			foreach (string? fragment in fragments)
 			{
 				// Check if this fragment is an absolute path
 				if ((fragment.Length >= 2 && fragment[1] == ':') || (fragment.Length >= 1 && (fragment[0] == '\\' || fragment[0] == '/')))
 				{
 					// It is. Reset the new name to the full version of this path.
-					newFullName.Clear();
-					newFullName.Append(Path.GetFullPath(fragment).TrimEnd(Path.DirectorySeparatorChar));
-				}
-				else
-				{
-					// Append all the parts of this fragment to the end of the existing path.
-					int startIdx = 0;
-					while (startIdx < fragment.Length)
+					sb.Resize(0);
+					ReadOnlySpan<char> abs = Path.GetFullPath(fragment).AsSpan();
+					if (abs.Length == 3 && abs[2] == ':')
 					{
-						// Find the end of this fragment. We may have been passed multiple paths in the same string.
-						int endIdx = startIdx;
-						while (endIdx < fragment.Length && fragment[endIdx] != '\\' && fragment[endIdx] != '/')
-						{
-							endIdx++;
-						}
+						sb.Append(abs.Slice(0, 2));
+					}
+					else
+					{
+						sb.Append(abs);
+					}
+					continue;
+				}
+				else if (sb.Length == 0)
+				{
+					ReadOnlySpan<char> baseSpan = baseDirectory.FullName.AsSpan();
 
-						// Ignore any empty sections, like leading or trailing slashes, and '.' directory references.
-						int length = endIdx - startIdx;
-						if (length == 0)
-						{
-							// Multiple directory separators in a row; illegal.
-							throw new ArgumentException(String.Format("Path fragment '{0}' contains invalid directory separators.", fragment));
-						}
-						else if (length == 2 && fragment[startIdx] == '.' && fragment[startIdx + 1] == '.')
-						{
-							// Remove the last directory name
-							for (int separatorIdx = newFullName.Length - 1; separatorIdx >= 0; separatorIdx--)
-							{
-								if (newFullName[separatorIdx] == Path.DirectorySeparatorChar)
-								{
-									newFullName.Remove(separatorIdx, newFullName.Length - separatorIdx);
-									break;
-								}
-							}
-						}
-						else if (length != 1 || fragment[startIdx] != '.')
-						{
-							// Append this fragment
-							newFullName.Append(Path.DirectorySeparatorChar);
-							newFullName.Append(fragment, startIdx, length);
-						}
-
-						// Move to the next part
-						startIdx = endIdx + 1;
+					// If only drive, remove separator (otherwise there should never be a separator)
+					if (baseSpan.Length == 3 && baseSpan[2] == ':')
+					{
+						sb.Append(baseSpan.Slice(0, 2));
+					}
+					else
+					{
+						sb.Append(baseSpan);
 					}
 				}
-			}
 
-			// Append the directory separator
-			if (newFullName.Length == 0 || (newFullName.Length == 2 && newFullName[1] == ':'))
-			{
-				newFullName.Append(Path.DirectorySeparatorChar);
-			}
+				// Relative fragment: allow separators (including repeated); skip empty segments
+				ReadOnlySpan<char> span = fragment.AsSpan();
+				int idx = 0;
 
-			// Set the new path variables
-			return newFullName.ToString();
+				while (idx <= span.Length)
+				{
+					int rel = (idx < span.Length) ? span.Slice(idx).IndexOfAny(Sep, Alt) : -1;
+					int segLen = (rel < 0) ? (span.Length - idx) : rel;
+
+					if (segLen == 0)
+					{
+						// Empty segment (e.g., leading/trailing or repeated separators) — skip
+					}
+					else if (segLen == 1 && span[idx] == '.')
+					{
+						// Skip "."
+					}
+					else if (segLen == 2 && span[idx] == '.' && span[idx + 1] == '.')
+					{
+						// Pop last segment; if none, leave as-is
+						for (int i = sb.Length - 1; i >= 0; i--)
+						{
+							if (sb[i] == Sep)
+							{
+								sb.Resize(i);
+								break;
+							}
+						}
+					}
+					else
+					{
+						// Append separator only if there's already content and the last char isn't a separator
+						if (sb.Length > 0)
+						{
+							if (sb[sb.Length - 1] != Sep)
+							{
+								sb.Append(Sep);
+							}
+						}
+
+						// Append segment (no separators inside by construction)
+						sb.Append(span.Slice(idx, segLen));
+					}
+
+					if (rel < 0)
+					{
+						break;
+					}
+
+					idx += rel + 1; // move past the separator
+				}
+			}
+			return sb.ToString();
 		}
 
 		/// <summary>
@@ -231,6 +253,7 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="directory"></param>
 		/// <param name="result"></param>
+		[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 		public void WriteRelativeTo(DirectoryReference directory, StringBuilder result)
 		{
 			// Find how much of the path is common between the two paths. This length does not include a trailing directory separator character.

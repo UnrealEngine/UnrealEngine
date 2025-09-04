@@ -1,0 +1,103 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Buffers;
+using System.Runtime.CompilerServices;
+
+namespace EpicGames.Core
+{
+	/// <summary>
+	/// StringBuffer that can only live on the stack and does not make any allocations as long as initial buffer is big enough
+	/// Usage:
+	/// Span<char> initial = stackalloc char[512];
+	/// StackStringBuilder sb = new(initial);
+	/// sb.Append("Foo");
+	/// sb.Dispose(); // Needed in case StackStringBuffer reallocated
+	/// </summary>
+	ref struct StackStringBuilder
+	{
+		private Span<char> _chars;
+		private int _pos;
+		private char[]? _arrayToReturnToPool;
+
+		/// <summary>
+		/// Ctor
+		/// </summary>
+		/// <param name="initialBuffer">Initial buffer</param>
+		public StackStringBuilder(Span<char> initialBuffer)
+		{
+			_chars = initialBuffer;
+		}
+
+		public int Length => _pos;
+
+		public ref char this[int index] => ref _chars[index];
+
+		/// <summary>
+		/// Resize string buffer
+		/// </summary>
+		/// <param name="newSize"></param>
+		public void Resize(int newSize)
+		{
+			_pos = newSize;
+		}
+
+		/// <summary>
+		/// Append character
+		/// </summary>
+		/// <param name="c"></param>
+		public void Append(char c)
+		{
+			int pos = _pos;
+			if ((uint)pos < (uint)_chars.Length)
+			{
+				_chars[pos] = c;
+				_pos = pos + 1;
+			}
+			else
+			{
+				Grow(1);
+				Append(c);
+			}
+		}
+
+		/// <summary>
+		/// Append span of characters
+		/// </summary>
+		/// <param name="s"></param>
+		public void Append(ReadOnlySpan<char> s)
+		{
+			int newPos = _pos + s.Length;
+			if (newPos > _chars.Length)
+			{
+				Grow(s.Length);
+			}
+			s.CopyTo(_chars.Slice(_pos));
+			_pos = newPos;
+		}
+
+		public override string ToString()
+		{
+			return new string(_chars.Slice(0, _pos));
+		}
+
+		public void Dispose()
+		{
+			char[]? toReturn = _arrayToReturnToPool;
+			this = default;
+			if (toReturn is not null)
+			{
+				ArrayPool<char>.Shared.Return(toReturn);
+			}
+		}
+
+		private void Grow(int requiredAdditionalCapacity)
+		{
+			int newSize = Math.Max(_pos + requiredAdditionalCapacity, _chars.Length * 2);
+			char[] poolArray = ArrayPool<char>.Shared.Rent(newSize);
+			_chars.Slice(0, _pos).CopyTo(poolArray);
+			_chars = poolArray;
+			_arrayToReturnToPool = poolArray;
+		}
+	}
+}
