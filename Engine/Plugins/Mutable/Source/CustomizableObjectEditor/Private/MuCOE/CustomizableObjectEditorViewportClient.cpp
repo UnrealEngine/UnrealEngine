@@ -413,7 +413,7 @@ void FCustomizableObjectEditorViewportClient::Draw(const FSceneView* View, FPrim
 
 void FCustomizableObjectEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 {
-	// Defensive check to avoid unreal crashing inside render if the mesh is degenereated
+	// Defensive check to avoid unreal crashing inside render if the mesh is degenerated
 	for (const TPair<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Key : SkeletalMeshComponents)
 	{
 		UDebugSkelMeshComponent* Component = Key.Value.Get();

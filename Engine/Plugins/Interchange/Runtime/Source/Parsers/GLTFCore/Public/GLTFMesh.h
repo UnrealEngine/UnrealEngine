@@ -258,7 +258,7 @@ namespace GLTF
 		bool bIsValid = Primitives.FindByPredicate([](const FPrimitive& Prim) { return !Prim.IsValid(); }) == nullptr;
 
 		//if MorphTargetNames are not set, but mesh has morph targets (which is likely), this will generate isValid false;
-		//IsValidCache will have to be (re-)genereated post FAsset::GenerateNames (which is called at the end of GLTF::FReader) to overcome this issue.
+		//IsValidCache will have to be (re-)generated post FAsset::GenerateNames (which is called at the end of GLTF::FReader) to overcome this issue.
 
 		//Validate Morph Target Names and Morph Target Weights:
 		if ((MorphTargetNames.Num() > 0) && (MorphTargetWeights.Num() > 0))

@@ -72,7 +72,7 @@ void SDMXDelayEditWidget::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		[
 			SNew(SComboButton)
-			.OnGetMenuContent(this, &SDMXDelayEditWidget::GenereateDelayTypeMenu)
+			.OnGetMenuContent(this, &SDMXDelayEditWidget::GenerateDelayTypeMenu)
 			.ButtonContent()
 			[
 				SNew(STextBlock)
@@ -104,7 +104,7 @@ FFrameRate SDMXDelayEditWidget::GetDelayFrameRate() const
 	return DelayFrameRate;
 }
 
-TSharedRef<SWidget> SDMXDelayEditWidget::GenereateDelayTypeMenu()
+TSharedRef<SWidget> SDMXDelayEditWidget::GenerateDelayTypeMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
