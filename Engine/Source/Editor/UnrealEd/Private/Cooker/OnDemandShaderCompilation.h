@@ -33,7 +33,7 @@ private:
 	struct FWorldPartitionAssets
 	{
 		FString PackageName;
-		TObjectPtr<UPackage> PackagePtr;
+		TStrongObjectPtr<UPackage> PackagePtr;
 	};
 
 	static TMap<FString, FWorldPartitionAssets> WorldPartitionAssets;
