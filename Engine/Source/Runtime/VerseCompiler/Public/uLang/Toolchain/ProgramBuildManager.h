@@ -31,6 +31,7 @@ struct SToolchainOverrides
     TOptional<TSRefArray<IPostSemAnalysisInjection>>  PostSemAnalysisInjections;
     TOptional<TSRefArray<IPreTranslateInjection>>     PreTranslateInjections;
     TOptional<TSRefArray<IPreLinkInjection>>          PreLinkInjections;
+    TOptional<TSRefArray<IPostLinkInjection>>         PostLinkInjections;
 };
 
 struct SBuildManagerParams
