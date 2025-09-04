@@ -3385,6 +3385,10 @@ struct FCoreUObjectDelegates
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FCompiledInUObjectsRegisteredDelegate, FName /*Package*/, ECompiledInUObjectsRegisteredStatus Status);
 	static COREUOBJECT_API FCompiledInUObjectsRegisteredDelegate CompiledInUObjectsRegisteredDelegate;
 
+	/* Multicast delegate that is executed when any UObjects in packages need destroying before modules are unloaded. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FCompiledInUObjectsRemovedDelegate, TConstArrayView<UPackage*>);
+	static COREUOBJECT_API FCompiledInUObjectsRemovedDelegate CompiledInUObjectsRemovedDelegate;
+
 	/** Sent at the very beginning of LoadMap */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FPreLoadMapDelegate, const FString& /* MapName */);
 	static COREUOBJECT_API FPreLoadMapDelegate PreLoadMap;
