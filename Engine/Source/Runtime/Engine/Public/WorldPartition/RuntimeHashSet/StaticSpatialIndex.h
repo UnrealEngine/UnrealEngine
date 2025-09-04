@@ -274,7 +274,7 @@ private:
 		// Sort elements to maximize cache coherency during queries
 		if (ElementsSorter::NeedSort)
 		{
-			FBox ElementsBox;
+			FBox ElementsBox(ForceInit);
 			Algo::ForEach(Elements, [&ElementsBox](const TPair<FBox, ValueType>& Element) { ElementsBox += Element.Key; });
 
 			ElementsSorter Sorter;
