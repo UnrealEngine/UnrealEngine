@@ -294,7 +294,7 @@ void FChaosClothAssetWeightMapNode::GetVertexAttributeValues(UE::Dataflow::FCont
 	}
 }
 
-void FChaosClothAssetWeightMapNode::SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues)
+void FChaosClothAssetWeightMapNode::SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues, const TArray<int32>& InWeightIndices)
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -317,6 +317,11 @@ void FChaosClothAssetWeightMapNode::SetVertexAttributeValues(UE::Dataflow::FCont
 
 		UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, InValues, MapOverrideType, GetVertexWeights());
 	}
+}
+
+void FChaosClothAssetWeightMapNode::SwapStoredAttributeValuesWith(TArray<float>& OtherValues)
+{
+	Swap(VertexWeights, OtherValues);
 }
 
 void FChaosClothAssetWeightMapNode::SetVertexWeights(const TConstArrayView<float> InputMap, const TArray<float>& FinalValues)
