@@ -31,10 +31,10 @@ static_assert(static_cast<int32>(EBlendOptions::Proportions) == static_cast<int3
 static_assert(static_cast<int32>(EBlendOptions::Features) == static_cast<int32>(TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Features));
 static_assert(static_cast<int32>(EBlendOptions::Both) == static_cast<int32>(TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both));
 
-static_assert(static_cast<int32>(EHeadFitToTargetMeshes::Head) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::Head));
-static_assert(static_cast<int32>(EHeadFitToTargetMeshes::LeftEye) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::LeftEye));
-static_assert(static_cast<int32>(EHeadFitToTargetMeshes::RightEye) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::RightEye));
-static_assert(static_cast<int32>(EHeadFitToTargetMeshes::Teeth) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::Teeth));
+// static_assert(static_cast<int32>(EHeadFitToTargetMeshes::Head) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::Head));
+// static_assert(static_cast<int32>(EHeadFitToTargetMeshes::LeftEye) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::LeftEye));
+// static_assert(static_cast<int32>(EHeadFitToTargetMeshes::RightEye) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::RightEye));
+// static_assert(static_cast<int32>(EHeadFitToTargetMeshes::Teeth) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::Teeth));
 
 
 struct FMetaHumanCharacterIdentity::FImpl

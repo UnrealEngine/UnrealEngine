@@ -100,7 +100,7 @@ SculptFittingState<T> SculptFittingOptimization<T>::RegisterPose(const Eigen::Ma
             const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
                 gatheredScaleDiff,
                 (int)(rigGeometry->GetJointRig().NumJoints() * 3),
-                scatterIdsTrans);
+                scatterIdsScale);
 
             const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(3,
                                                                                                       (int)(rigGeometry->
@@ -298,7 +298,7 @@ SculptFittingState<T> SculptFittingOptimization<T>::RegisterPoseProjectToLinear(
         const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
             gatheredScaleDiff,
             (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-            scatterIdsTrans);
+            scatterIdsScale);
 
         const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(
             dofPerTransformType,
@@ -501,7 +501,7 @@ std::vector<SculptFittingState<T>> SculptFittingOptimization<T>::RegisterMultipl
             const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
                 gatheredScaleDiff,
                 (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-                scatterIdsTrans);
+                scatterIdsScale);
 
             const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(
                 dofPerTransformType,
@@ -580,7 +580,7 @@ std::vector<SculptFittingState<T>> SculptFittingOptimization<T>::RegisterMultipl
     const std::vector<std::shared_ptr<IdentityBlendModel<T>>> models,
     const std::vector<std::vector<Eigen::Matrix<T, -1, -1>>> &linearModels,
     const std::vector<std::vector<Eigen::Vector<T, -1>>> &linearModelsMeans,
-    const std::vector<std::map<std::string, Eigen::Vector<T, -1>>> &inputMasks,
+    const std::vector<std::map<std::string, Eigen::Matrix<T, -1, 1>>> &inputMasks,
     const SculptFittingParams<T> &params)
 {
     const int numJoints = (int)rigGeometry->GetJointRig().NumJoints();
@@ -803,7 +803,7 @@ std::vector<SculptFittingState<T>> SculptFittingOptimization<T>::RegisterMultipl
                 const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
                     gatheredScaleDiff,
                     (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-                    scatterIdsTrans);
+                    scatterIdsScale);
 
                 const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(
                     dofPerTransformType,
@@ -1020,7 +1020,7 @@ SculptFittingState<T> SculptFittingOptimization<T>::RegisterPose(const std::map<
             const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
                 gatheredScaleDiff,
                 (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-                scatterIdsTrans);
+                scatterIdsScale);
 
             const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(dofPerTransformType,
                                                                                                       (int)(rigGeometry->
@@ -1221,7 +1221,7 @@ std::vector<SculptFittingState<T>> SculptFittingOptimization<T>::RegisterMultipl
             const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
                 gatheredScaleDiff,
                 (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-                scatterIdsTrans);
+                scatterIdsScale);
 
             const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(
                 dofPerTransformType,
@@ -1404,7 +1404,7 @@ SculptFittingState<T> SculptFittingOptimization<T>::RegisterPoseJointsOnlyProjec
         const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
             gatheredScaleDiff,
             (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-            scatterIdsTrans);
+            scatterIdsScale);
 
         const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(
             dofPerTransformType,
@@ -1552,7 +1552,7 @@ SculptFittingState<T> SculptFittingOptimization<T>::RegisterPoseJointsOnly(const
         const DiffDataMatrix<T, 3, -1> scatteredScaleDiff = ScatterFunction<T>::template ScatterColumns<3, -1, -1>(
             gatheredScaleDiff,
             (int)(rigGeometry->GetJointRig().NumJoints() * dofPerTransformType),
-            scatterIdsTrans);
+            scatterIdsScale);
 
         const DiffDataMatrix<T, 3, -1> scatteredRotationsDiffAsRadians = DiffDataMatrix<T, 3, -1>(
             dofPerTransformType,

@@ -12,6 +12,7 @@
 #include <nrr/VertexWeights.h>
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
+#include <carbon/utils/StringUtils.h>
 #include <trio/Stream.h>
 
 #include <algorithm>
@@ -84,7 +85,7 @@ static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmar
 {
     std::vector<int> vertexIndices;
 
-    if (std::filesystem::exists(RegionLandmarksPath))
+    if (std::filesystem::exists(Utf8Path(RegionLandmarksPath)))
     {
         const int meshIndex = 0;
         auto rigGeometry = std::make_shared<RigGeometry<float>>();
@@ -148,6 +149,8 @@ MetaHumanCreatorBodyAPI::State::State(const State& other)
 
 std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyApi(const dna::Reader* PCABodyModel,
     dna::Reader* InCombinedBodyArchetypeDnaReader,
+    const std::string& RBFModelPath,
+    const std::string& SkinModelPath,
     const std::string& CombinedSkinningWeightGenerationConfigPath,
     const std::string& CombinedLodGenerationConfigPath,
     const std::string& PhysicsBodiesConfigPath,
@@ -165,7 +168,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         }
         APIInstance->m->ptr.SetThreadPool(APIInstance->m->threadPool);
         std::shared_ptr<LodGeneration<float>> CombinedLodGenerationData;
-        if (std::filesystem::exists(CombinedLodGenerationConfigPath))
+        if (std::filesystem::exists(Utf8Path(CombinedLodGenerationConfigPath)))
         {
             CombinedLodGenerationData = std::make_shared<LodGeneration<float>>();
             if (!CombinedLodGenerationData->LoadModelBinary(CombinedLodGenerationConfigPath))
@@ -193,8 +196,14 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         }
 
         const std::vector<int> MaxSkinWeightsPerLod = { 12, 8, 8, 4 };
-        APIInstance->m->ptr.Init(PCABodyModel, InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
 
+        auto skinModelStream = trio::makeScoped<trio::FileStream>(SkinModelPath.c_str(), trio::AccessMode::Read, trio::OpenMode::Binary);
+        auto rbfModelStream = trio::makeScoped<trio::FileStream>(RBFModelPath.c_str(), trio::AccessMode::Read, trio::OpenMode::Binary);
+        skinModelStream->open();
+        rbfModelStream->open();
+        APIInstance->m->ptr.Init(PCABodyModel, rbfModelStream.get(), skinModelStream.get(), InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
+        skinModelStream.release();
+        rbfModelStream.release();
         APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigPath, BodyMasksPath, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
         APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
 
@@ -579,7 +588,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         newState->SetVertexDeltaScale(VertexDeltaScale);
-        m->ptr.EvaluateState(*newState, state.m->ptr->GetApplyFloorOffset());
+        m->ptr.EvaluateState(*newState);
         state.m->ptr = newState;
         return true;
     }
@@ -597,12 +606,14 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
 
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         BodyShapeEditor::FitToTargetOptions bseOptions;
-        bseOptions.fitSkeleton = options.fitSkeleton;
-        bseOptions.fitRigidAndScale = options.fitRigidAndScale;
         bseOptions.optimizeEdges = false;
-        bseOptions.snapToFloor = options.snapToFloor;
+        bseOptions.enforceAnatomicalPose = options.enforceAnatomicalPose;
+        bseOptions.iterations = options.iterations;
 
-        m->ptr.FitToTarget(*newState, bseOptions, InVertices, InJoints);
+        m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions);
+        if(options.fitSkeleton){
+            m->ptr.SetNeutralJointsTranslations(*newState, InJoints);
+        }
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
         {
@@ -671,7 +682,6 @@ bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<flo
     }
 }
 
-
 bool MetaHumanCreatorBodyAPI::GetNumLOD0MeshVertices(int& OutNumMeshVertices, bool bInCombined) const
 {
 	try
@@ -685,9 +695,7 @@ bool MetaHumanCreatorBodyAPI::GetNumLOD0MeshVertices(int& OutNumMeshVertices, bo
 		TITAN_HANDLE_EXCEPTION("failure to get number of body LOD0 mesh vertices: {}", e.what());
 	}
 }
-
-
-
+	
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMesh(int lod) const
 {
     return m->ptr->GetMesh(lod).Vertices();

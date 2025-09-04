@@ -8,6 +8,7 @@
 #include <rig/rbfs/RBFSolver.h>
 #include <rig/DriverJointControls.h>
 #include <rig/TwistSwingLogic.h>
+#include <rig/rbfs/TDMQuaternionJacobian.h>
 
 #include <carbon/Algorithm.h>
 #include <carbon/utils/Timer.h>
@@ -252,7 +253,7 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
     }
 
     // setup psd calculation
-    m->psdToRawMap = SparseMatrix<T>(m->rawControlCount + m->psdControlCount, m->totalControlCount);
+    m->psdToRawMap = SparseMatrix<T>(m->totalControlCount, m->totalControlCount);
     m->psdDependsOnMLorRBF = false;
 
     std::vector<Eigen::Triplet<T>> psdToRawMapTriplets;
@@ -278,6 +279,7 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
 
         psdToRawMapTriplets.push_back(Eigen::Triplet<T>(row, col, reader->getPSDValues()[j]));
     }
+
     m->psdToRawMap.setFromTriplets(psdToRawMapTriplets.begin(), psdToRawMapTriplets.end());
 
 
@@ -823,6 +825,9 @@ DiffData<T> RigLogic<T>::EvaluatePSD(const DiffData<T>& rawControls, const Eigen
                 // corr(A, B) = A * B. If A is 1, and B is 0, then the derivative of corr(A, B) with respect to B is A.
                 for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, k); it; ++it)
                 {
+                    if (it.col() > m->rawControlCount) {
+                        continue;
+                    }
                     T accValue = T(1);
                     for (typename SparseMatrix<T>::InnerIterator it2(m->psdToRawMap, k); it2; ++it2)
                     {
@@ -873,6 +878,7 @@ DiffData<T> RigLogic<T>::EvaluatePSD(const DiffData<T>& rawControls, const Eigen
             }
             rowIndex++;
         }
+
         localJacobian.finalize();
         Jacobian = std::move(rawControls.Jacobian().Premultiply(localJacobian));
     }
@@ -931,22 +937,54 @@ DiffData<T> RigLogic<T>::EvaluateJoints(const DiffData<T>& psdControls, int lod)
 
     Eigen::VectorX<T> output = m->jointMatrixPerLOD[lod] * psdControls.Value();
     JacobianConstPtr<T> Jacobian;
-    if (psdControls.HasJacobian())
-    {
-        Jacobian = psdControls.Jacobian().Premultiply(m->jointMatrixPerLOD[lod]);
-    }
+
     
     for (const auto& [drivingJointIndex, mapping] : m->driverJointControls.Mappings())
     {
         const float x = static_cast<float>(psdControls.Value()[mapping.rawX]);
         const float y = static_cast<float>(psdControls.Value()[mapping.rawY]);
         const float z = static_cast<float>(psdControls.Value()[mapping.rawZ]);
-        const float w = static_cast<float>(psdControls.Value()[mapping.rawW]);
+        float w = static_cast<float>(psdControls.Value()[mapping.rawW]);
         // Since joints are directly driven by driver joint controls we need to update them as well
-        const auto euler = tdm::quat<float>(x, y, z, w).euler<tdm::rot_seq::xyz>();
+        if (x == 0.0f && y == 0.0f && z == 0.0f && w == 0.0f)
+        {
+            w = 1.0f;
+        }
+        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::xyz>();
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 3] = euler[0].value;
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 4] = euler[1].value;
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 5] = euler[2].value;
+    }
+
+    if (psdControls.HasJacobian())
+    {
+        auto jointMatrix = m->jointMatrixPerLOD[lod];
+        for (const auto& [drivingJointIndex, mapping] : m->driverJointControls.Mappings())
+        {
+            const float x = static_cast<float>(psdControls.Value()[mapping.rawX]);
+            const float y = static_cast<float>(psdControls.Value()[mapping.rawY]);
+            const float z = static_cast<float>(psdControls.Value()[mapping.rawZ]);
+            float w = static_cast<float>(psdControls.Value()[mapping.rawW]);
+            // Since joints are directly driven by driver joint controls we need to update them as well
+            if (x == 0.0f && y == 0.0f && z == 0.0f && w == 0.0f)
+            {
+                w = 1.0f;
+            }
+            std::vector<int> mappingQ = { mapping.rawX, mapping.rawY, mapping.rawZ, mapping.rawW };
+            tdm::quat<T> q = { x, y, z, w };
+            Eigen::Matrix<T, 3, 4> quaternionJ = epic::nls::QuaternionToEulerXYZJacobian(q.normalize()) * epic::nls::QuaternionNormalizationJacobian(q);
+
+            for (auto i = 0; i < 3; i++)
+            {
+                for (auto j = 0; j < 4; j++)
+                {
+                    auto row = drivingJointIndex * (m->withJointScaling ? 9 : 6) + 3 + i;
+                    auto col = mappingQ[j];
+                    jointMatrix.coeffRef(row, col) = quaternionJ(i, j);
+                }
+            }
+        }
+        Jacobian = psdControls.Jacobian().Premultiply(jointMatrix);
     }
 
     DiffData<T> joints = m->twistSwingLogic.EvaluateJointsFromJoints({std::move(output), std::move(Jacobian)});    

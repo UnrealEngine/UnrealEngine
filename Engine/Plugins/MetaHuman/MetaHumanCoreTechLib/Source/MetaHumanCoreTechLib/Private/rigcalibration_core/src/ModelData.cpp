@@ -68,12 +68,7 @@ bool LoadSkinningModelBinary(const std::string& filename,
     skinningModel.clear();
     regionsIncluded.clear();
 
-    FILE* pFile = nullptr;
-#ifdef _MSC_VER
-    fopen_s(&pFile, filename.c_str(), "rb");
-#else
-    pFile = fopen(filename.c_str(), "rb");
-#endif
+    auto pFile = OpenUtf8File(filename, "rb");
     if (pFile)
     {
         int readNumOfRegions = 0;
@@ -90,8 +85,9 @@ bool LoadSkinningModelBinary(const std::string& filename,
             fileRead &= io::FromBinaryFile(pFile, regionData.name);
             fileRead &= io::FromBinaryFile(pFile, regionData.mean);
             fileRead &= io::FromBinaryFile(pFile, regionData.modes);
-            fileRead &= io::FromBinaryFile(pFile, regionData.jointMapping);
+            fileRead &= io::FromBinaryFile(pFile, regionData.weights);
             fileRead &= io::FromBinaryFile(pFile, regionData.combinedVertexMapping);
+            fileRead &= io::FromBinaryFile(pFile, regionData.jointsMapping);
 
             skinningModel[regionData.name] = regionData;
             regionsIncluded.push_back(regionData.name);
@@ -118,12 +114,7 @@ bool LoadGeneCodeBinary(const std::string& filename,
         CARBON_CRITICAL("Missing file {}. Check your database.", filename);
     }
 
-    FILE* pFile = nullptr;
-#ifdef _MSC_VER
-    fopen_s(&pFile, filename.c_str(), "rb");
-#else
-    pFile = fopen(filename.c_str(), "rb");
-#endif
+    auto pFile = OpenUtf8File(filename, "rb");
     if (pFile)
     {
         int readNumOfRegions = 0;
@@ -190,7 +181,7 @@ struct ModelData::Private
 
     std::shared_ptr<TITAN_NAMESPACE::TaskThreadPool> taskThreadPool = TITAN_NAMESPACE::TaskThreadPool::GlobalInstance(true);
 
-    //! wait for initalization to finish i.e. all dnas have been loaded (can be slow)
+    //! wait for initialization to finish i.e. all dnas have been loaded (can be slow)
     void WaitForInitialization() const
     {
         std::lock_guard<std::mutex> lock(mutex);

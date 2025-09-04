@@ -60,6 +60,37 @@ void SaveMatrixAsNpy(const std::string& filename, const Eigen::Matrix<T, R, C, M
     SaveMatrixAsNpy(out, matrix);
 }
 
+template <class T, int R, int C, int MatrixOrder>
+void SaveVectorOfMatricesAsNpy(std::ostream& out, const std::vector<Eigen::Matrix<T, R, C, MatrixOrder>>& matrices)
+{
+    NPYHeader vertices_header;
+    vertices_header.m_dataType = NpyTypeName<T>();
+    vertices_header.m_shape = { int(matrices.size()), int(matrices.front().rows()), int(matrices.front().cols()) };
+    vertices_header.m_fortranOrder = (MatrixOrder == Eigen::ColMajor) ? true : false;
+
+    std::vector<T> buffer;
+    buffer.reserve(matrices.size()*matrices.front().rows()*matrices.front().cols());
+
+    for (size_t i = 0; i < matrices.size(); i++) {
+        const Eigen::Matrix<T, R, C, MatrixOrder>& mat = matrices[i];
+        buffer.insert(buffer.end(), mat.data(), mat.data() + mat.size());
+    }
+    SaveNPYRaw(out, vertices_header, (const uint8_t*)buffer.data(), sizeof(T) * buffer.size());
+}
+
+template <class T, int R, int C, int MatrixOrder>
+void SaveVectorOfMatricesAsNpy(const std::string& filename, const std::vector<Eigen::Matrix<T, R, C, MatrixOrder>>& matrices)
+{
+    constexpr size_t kFileIoBufferSize = 256 * 1024;
+    std::vector<char> buffer(kFileIoBufferSize);
+    {
+        std::ofstream out(filename, std::ios::binary);
+        out.rdbuf()->pubsetbuf(buffer.data(), buffer.size());
+        SaveVectorOfMatricesAsNpy(out, matrices);
+        out.close();
+    }
+}
+
 void LoadNPYRawHeader(const std::vector<char>& htxt, NPYHeader& header);
 void LoadNPYRawHeader(std::istream& in, NPYHeader& header);
 void LoadNPYRawData(std::istream& in, const NPYHeader& header, std::vector<uint8_t>& data);
