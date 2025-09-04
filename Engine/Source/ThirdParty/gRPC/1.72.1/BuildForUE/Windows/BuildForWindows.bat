@@ -3,7 +3,7 @@
 
 @rem Re2 needs an arm64 build
 
-set TARGET_CONFIGS=Release Debug
+set TARGET_CONFIGS=Release
 
 set LIB_ROOT=%~dp0..\..
 set ENGINE_ROOT=%~dp0..\..\..\..\..\..
