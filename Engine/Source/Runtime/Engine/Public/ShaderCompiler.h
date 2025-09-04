@@ -95,6 +95,7 @@ public:
 
 	int32 GetNumPendingJobs() const;
 
+	/** Despite being named a getter, this is drawing entries out of the list of pending compile jobs, i.e. the returned jobs will be removed from the list of pending jobs. */
 	int32 GetPendingJobs(EShaderCompilerWorkerType InWorkerType, EShaderCompileJobPriority InPriority, int32 MinNumJobs, int32 MaxNumJobs, TArray<FShaderCommonCompileJobPtr>& OutJobs);
 
 private:
@@ -138,6 +139,9 @@ struct FShaderCompileMemoryUsage
 	*/
 	uint64 PhysicalMemory;
 };
+
+/** Function signature to iterate over shader compile jobs (single and pipeline jobs). */
+using FShaderCompileJobCallback = TFunction<bool(FShaderCommonCompileJob*)>;
 
 class FShaderCompileThreadRunnableBase : public FRunnable
 {
@@ -209,6 +213,14 @@ public:
 
 	/** Events from the manager */
 	virtual void OnMachineResourcesChanged() {}
+
+	/**
+	 * Invokes the specified callback on each pending job this shader compile thread is processing.
+	 * Use this to find compile jobs that are already sent to a worker, since once a worker processes them,
+	 * they are no longer in the "pending list" of the shader compile manager (i.e. FShaderCompileJobCollection specifically).
+	 * @param PendingJobCallback Function callback that is invoked on each pending job. Returns false to exit the iteration early.
+	 */
+	virtual void ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const {}
 };
 
 /** 
@@ -286,6 +298,8 @@ private:
 	virtual int32 CompilingLoop() override;
 
 	virtual void OnMachineResourcesChanged() override;
+
+	virtual void ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const override;
 
 	void PrintWorkerMemoryUsageWithLockTaken();
 
@@ -378,6 +392,8 @@ public:
 	virtual int32 CompilingLoop() override;
 
 	static bool IsSupported();
+
+	virtual void ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const override;
 
 protected:
 	
@@ -1267,6 +1283,9 @@ public:
 
 	/** Version of ProcessAsyncResults that specifies use of ProcessGameThreadTargetTime for the timeslice. */
 	ENGINE_API void ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion);
+
+	/** Dumps the debug information for each pending job for which PendingJobCallback returns true. */
+	ENGINE_API void DumpDebugInfoForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const;
 
 	/**
 	 * Returns true if the given shader compile worker is still running.
