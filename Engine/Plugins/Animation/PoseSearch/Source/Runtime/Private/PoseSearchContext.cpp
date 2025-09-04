@@ -17,10 +17,9 @@
 namespace UE::PoseSearch
 {
 	
-const FTransform& GetContextTransform(const UObject* AnimContext)
+const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
-	// thread unsafe code. making sure we're on game thread!
-	check(IsInGameThread());
+	check(!bCheckIsInGameThread || IsInGameThread());
 
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
@@ -44,10 +43,9 @@ const FTransform& GetContextTransform(const UObject* AnimContext)
 	return FTransform::Identity;
 }
 
-const USkeleton* GetContextSkeleton(const UObject* AnimContext)
+const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
-	// @todo: make sure this is not called from worker threads!
-	// check(IsInGameThread());
+	check(!bCheckIsInGameThread || IsInGameThread());
 
 	const USkeleton* Skeleton = nullptr;
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
@@ -72,19 +70,17 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 	return Skeleton;
 }
 	
-const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context)
+const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context, bool bCheckIsInGameThread)
 {
-	// @todo: make sure this is not called from worker threads!
-	// check(IsInGameThread());
-
+	check(!bCheckIsInGameThread || IsInGameThread());
 	check(!Context.ObjectParams.IsEmpty());
-	return GetContextSkeleton(Context.ObjectParams[0].Object);
+
+	return GetContextSkeleton(Context.ObjectParams[0].Object, bCheckIsInGameThread);
 }
 
-const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext)
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
-	// thread unsafe code. making sure we're on game thread!
-	check(IsInGameThread());
+	check(!bCheckIsInGameThread || IsInGameThread());
 
 	const USkeletalMeshComponent* SkeletalMeshComponent = nullptr;
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
@@ -103,10 +99,9 @@ const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* Ani
 	return SkeletalMeshComponent;
 }
 
-const FBoneContainer GetBoneContainer(const UObject* AnimContext)
+const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
-	// thread unsafe code. making sure we're on game thread!
-	check(IsInGameThread());
+	check(!bCheckIsInGameThread || IsInGameThread());
 
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
@@ -132,8 +127,10 @@ const FBoneContainer GetBoneContainer(const UObject* AnimContext)
 	return FBoneContainer();
 }
 
-const AActor* GetContextOwningActor(const UObject* AnimContext)
+const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
+	check(!bCheckIsInGameThread || IsInGameThread());
+
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
 		return AnimInstance->GetOwningActor();
@@ -147,9 +144,9 @@ const AActor* GetContextOwningActor(const UObject* AnimContext)
 	return nullptr;
 }
 
-FVector GetContextLocation(const UObject* AnimContext)
+FVector GetContextLocation(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
-	return GetContextTransform(AnimContext).GetLocation();
+	return GetContextTransform(AnimContext, bCheckIsInGameThread).GetLocation();
 }
 
 #if ENABLE_DRAW_DEBUG
