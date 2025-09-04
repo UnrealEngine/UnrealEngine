@@ -55,6 +55,41 @@ void URollbackBlackboard::BlackboardEntryBase::RollBack(uint32 NewPendingFrame)
 }
 
 
+
+bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAt(const EntryTimeStamp& ReaderTimeStamp, EEntryIndexType IndexType) const
+{
+	const uint32 TimestampIdx = IndexType == EEntryIndexType::External ? ExternalIdx : InternalIdx;
+
+	if (!Timestamps[TimestampIdx].IsValid())
+	{
+		return false;	// entry isn't initialized yet or never set
+	}
+
+	switch (Settings->PersistencePolicy)
+	{
+		case EBlackboardPersistencePolicy::NextFrameOnly:
+		{
+			// if value wasn't last set during the current or immediate prior sim frame, then it can't be read
+			if (!(ReaderTimeStamp.Frame == Timestamps[TimestampIdx].Frame ||
+				  ReaderTimeStamp.Frame == Timestamps[TimestampIdx].Frame+1))
+			{
+				return false;
+			}
+		}
+		break;
+
+		case EBlackboardPersistencePolicy::Forever:		// Always allow reading
+			break;
+
+		default:		// Allow reading of any not-yet-implemented policies
+			break;
+	}
+
+	return true;
+}
+
+
+
 void URollbackBlackboard::BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
 {
 	check(!bIsSimulationInProgress && !bIsRollbackInProgress);
@@ -90,14 +125,19 @@ void URollbackBlackboard::BeginRollback()
 	bIsRollbackInProgress = true;
 }
 
-void URollbackBlackboard::RollBack(uint32 NewPendingFrame)
+void URollbackBlackboard::RollBack(const FMoverTimeStep& NewBaseTimeStep)
 {
 	check(!bIsSimulationInProgress && bIsRollbackInProgress);
 	
+	const EntryTimeStamp NewBaseTimeStamp((double)NewBaseTimeStep.BaseSimTimeMs, NewBaseTimeStep.ServerFrame);
+
 	for (const TPair<FName, TUniquePtr<BlackboardEntryBase>>& KVP : EntryMap)
 	{
-		KVP.Value->RollBack(NewPendingFrame);
+		KVP.Value->RollBack(NewBaseTimeStamp.Frame);
 	}
+
+	// As the rollback occurs, we need to pull back the timestamps to match
+	CurrentSimTimeStamp = InProgressSimTimeStamp = NewBaseTimeStamp;
 }
 
 void URollbackBlackboard::EndRollback()
