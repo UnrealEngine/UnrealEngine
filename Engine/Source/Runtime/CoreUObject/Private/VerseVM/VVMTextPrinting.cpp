@@ -10,11 +10,11 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 	checkfSlow(FirstCodeUnit < CodeUnitsEnd, TEXT("Can't decode UTF-8 from empty string!"));
 
 	// If ASCII, deal with it right here
-	UTF32CHAR Byte1 = *FirstCodeUnit;
+	UTF8CHAR Byte1 = *FirstCodeUnit;
 	if (Byte1 < 128)
 	{
 		++FirstCodeUnit;
-		OutCodePoint = Byte1;
+		OutCodePoint = static_cast<UTF32CHAR>(Byte1);
 		return true;
 	}
 	else if (Byte1 >= 192 && Byte1 < 224) // two bytes
@@ -23,7 +23,7 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 		if (FirstCodeUnit + 2 <= CodeUnitsEnd)
 		{
 			Byte1 -= (128 + 64);
-			const UTF32CHAR Byte2 = FirstCodeUnit[1];
+			const UTF8CHAR Byte2 = FirstCodeUnit[1];
 			if ((Byte2 & (128 + 64)) == 128) // Verify format 10xxxxxx
 			{
 				const UTF32CHAR CodePoint = ((Byte1 << 6) | (Byte2 - 128));
@@ -42,8 +42,8 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 		if (FirstCodeUnit + 3 <= CodeUnitsEnd)
 		{
 			Byte1 -= (128 + 64 + 32);
-			const UTF32CHAR Byte2 = FirstCodeUnit[1];
-			const UTF32CHAR Byte3 = FirstCodeUnit[2];
+			const UTF8CHAR Byte2 = FirstCodeUnit[1];
+			const UTF8CHAR Byte3 = FirstCodeUnit[2];
 			if ((Byte2 & (128 + 64)) == 128 && (Byte3 & (128 + 64)) == 128) // Verify format 10xxxxxx
 			{
 				const UTF32CHAR CodePoint = (((Byte1 << 12)) | ((Byte2 - 128) << 6) | ((Byte3 - 128)));
@@ -69,9 +69,9 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 		if (FirstCodeUnit + 4 <= CodeUnitsEnd)
 		{
 			Byte1 -= (128 + 64 + 32 + 16);
-			const UTF32CHAR Byte2 = FirstCodeUnit[1];
-			const UTF32CHAR Byte3 = FirstCodeUnit[2];
-			const UTF32CHAR Byte4 = FirstCodeUnit[3];
+			const UTF8CHAR Byte2 = FirstCodeUnit[1];
+			const UTF8CHAR Byte3 = FirstCodeUnit[2];
+			const UTF8CHAR Byte4 = FirstCodeUnit[3];
 			if ((Byte2 & (128 + 64)) == 128 && (Byte3 & (128 + 64)) == 128 && (Byte4 & (128 + 64)) == 128) // Verify format 10xxxxxx
 			{
 				const UTF32CHAR CodePoint = (((Byte1 << 18)) | ((Byte2 - 128) << 12) | ((Byte3 - 128) << 6) | ((Byte4 - 128)));
@@ -128,11 +128,11 @@ namespace Verse
 void AppendVerseToString(FUtf8StringBuilderBase& Builder, UTF8CHAR Char)
 {
 	char EscapedChar = 0;
-	if (IsPrintableAsEscapeCode(Char, EscapedChar))
+	if (IsPrintableAsEscapeCode(static_cast<UTF32CHAR>(Char), EscapedChar))
 	{
 		Builder.Appendf(UTF8TEXT("'\\%c'"), EscapedChar);
 	}
-	else if (IsPrintableASCII(Char))
+	else if (IsPrintableASCII(static_cast<UTF32CHAR>(Char)))
 	{
 		Builder.Appendf(UTF8TEXT("'%c'"), static_cast<char>(Char));
 	}
@@ -159,7 +159,7 @@ void AppendVerseToString(FUtf8StringBuilderBase& Builder, FUtf8StringView String
 		if (!DecodeCodePointFromUTF8(NextCodeUnit, CodeUnitsEnd, CodePoint))
 		{
 			// If UTF-8 decoding failed, just print the next code unit independently of the rest of the string.
-			CodePoint = *NextCodeUnit++;
+			CodePoint = static_cast<UTF32CHAR>(*NextCodeUnit++);
 		}
 
 		char EscapedChar = 0;
