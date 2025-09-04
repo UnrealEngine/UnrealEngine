@@ -176,7 +176,7 @@ void UControlRigComponent::OnUnregister()
 	{
 		if (AActor* Actor = GetOwner())
 		{
-			bBeginDestroyed = URigVMHost::IsGarbageOrDestroyed(Actor);
+			bBeginDestroyed = URigVMHost::IsGarbageOrDestroyed(Actor) || Actor->IsActorBeingDestroyed();
 		}
 	}
 
