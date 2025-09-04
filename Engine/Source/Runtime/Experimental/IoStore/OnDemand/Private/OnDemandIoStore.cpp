@@ -587,6 +587,84 @@ FIoStatus FOnDemandIoStore::InitializeStreamingBackend(const FOnDemandEndpointCo
 	return FIoStatus::Ok;
 }
 
+FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
+{
+	using namespace UE::UnifiedError::Core;
+
+	auto SanitizeHostNames = [bUseSecureHttp = Args.bUseSecureHttp](TArrayView<FString> HostNames) -> TArray<FAnsiString>
+	{
+		TArray<FAnsiString> OutHostNames;
+		for (FString& HostName : HostNames)
+		{
+			if (HostName.StartsWith(TEXT("http")) == false)
+			{
+				HostName = TEXT("https://") + HostName;
+			}
+			if (bUseSecureHttp == false)
+			{
+				HostName.ReplaceInline(TEXT("https"), TEXT("http"));
+			}
+			HostName.RemoveFromEnd(TEXT("/"));
+			OutHostNames.Add(FAnsiString(StringCast<ANSICHAR>(*HostName)));
+		}
+
+		return OutHostNames;
+	};
+
+	if (Args.HostGroupName.IsNone())
+	{
+		return FOnDemandRegisterHostGroupResult
+		{
+			.Error = ArgumentError::MakeError(TEXT("HostGroupName"), TEXT("Host group name cannot be empty"))
+		};
+	}
+
+	if (Args.HostNames.IsEmpty())
+	{
+		return FOnDemandRegisterHostGroupResult
+		{
+			.Error = ArgumentError::MakeError(TEXT("HostNames"), TEXT("No host name(s) specified"))
+		};
+	}
+
+	TArray<FAnsiString> HostNames	= SanitizeHostNames(Args.HostNames);
+	FAnsiString AnsiTestUrl			= FAnsiString(StringCast<ANSICHAR>(*Args.TestUrl));
+
+	FIoStatus Status = FIoStatus::Invalid;
+	FIASHostGroup RegisteredHostGroup;
+
+	if (FHttpIoDispatcher::IsInitialized())
+	{
+		Status				= FHttpIoDispatcher::RegisterHostGroup(Args.HostGroupName, HostNames, AnsiTestUrl); 
+		RegisteredHostGroup = FHostGroupManager::Get().Find(Args.HostGroupName); // The HTTP I/O dispatcher currenlty uses the host group manager
+	}
+	else
+	{
+		if (TIoStatusOr<FIASHostGroup> RegisterStatus = FHostGroupManager::Get().Register(Args.HostGroupName, AnsiTestUrl); RegisterStatus.IsOk())
+		{
+			RegisteredHostGroup = RegisterStatus.ConsumeValueOrDie();
+			Status				= RegisteredHostGroup.Resolve(HostNames);
+		}
+		else
+		{
+			Status = RegisterStatus.Status();
+		}
+	}
+
+	if (Status.IsOk() == false)
+	{
+		return FOnDemandRegisterHostGroupResult
+		{
+			.Error = ArgumentError::MakeError(TEXT("Args"), Status.ToString())
+		};
+	}
+
+	return FOnDemandRegisterHostGroupResult
+	{
+		.HostGroup = RegisteredHostGroup.GetUnderlyingHostGroup()
+	};
+}
+
 void FOnDemandIoStore::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted)
 {
 	FSharedMountRequest MountRequest = MakeShared<FMountRequest>();
