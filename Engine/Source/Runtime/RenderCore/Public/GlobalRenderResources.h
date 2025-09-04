@@ -28,6 +28,9 @@ extern RENDERCORE_API FTexture* GDummyTransitionTexture;
 // An empty vertex buffer with a UAV
 extern RENDERCORE_API FVertexBufferWithSRV* GEmptyVertexBufferWithUAV;
 
+// An empty uint4 vertex buffer with a UAV
+extern RENDERCORE_API FVertexBufferWithSRV* GEmptyVertexBufferUInt4WithUAV;
+
 // An empty structured buffer with a UAV
 extern RENDERCORE_API FVertexBufferWithSRV* GEmptyStructuredBufferWithUAV;
 
@@ -164,6 +167,19 @@ public:
 };
 extern RENDERCORE_API TGlobalResource<FTwoTrianglesIndexBuffer, FRenderResource::EInitPhase::Pre> GTwoTrianglesIndexBuffer;
 
+class FEmptyResourceCollection : public FRenderResource
+{
+public:
+	FEmptyResourceCollection() = default;
+	~FEmptyResourceCollection() = default;
+
+	RENDERCORE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	RENDERCORE_API virtual void ReleaseRHI() override;
+
+	FRHIResourceCollectionRef ResourceCollection;
+};
+
+extern RENDERCORE_API TGlobalResource<FEmptyResourceCollection, FRenderResource::EInitPhase::Pre> GEmptyResourceCollection;
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FGlobalDynamicVertexBuffer
