@@ -817,6 +817,7 @@ struct FPathTracingPayload : FMinimalPayload
 	float2 GetHairPrimitiveUV() { return SpecularEdgeColor.xy; }
 	void SetHairPrimitiveUV(float2 UV) { SpecularEdgeColor.xy = UV; }
 
+	// SHADINGMODELID_SOLID_GLASS
 	float3 GetExtinction() { return rcp(max(MeanFreePath, 1e-5)); }
 
 	// SHADINGMODELID_THIN_TRANSLUCENT
@@ -884,7 +885,7 @@ struct FPathTracingPayload : FMinimalPayload
 	float3 GetTransmittanceColor() { return CustomData0.xyz; }
 	void SetTransmittanceColor(float3 TransmittanceColor) { CustomData0.xyz = TransmittanceColor; }
 
-	// SHADINGMODELID_DEFAULT_LIT
+	// SHADINGMODELID_SOLID_GLASS
 	float3 GetExtinction() { return CustomData0.xyz; }
 	void SetExtinction(float3 SigmaT) { CustomData0.xyz = SigmaT; }
 

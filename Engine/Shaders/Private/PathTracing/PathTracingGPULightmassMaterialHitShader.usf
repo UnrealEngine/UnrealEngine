@@ -426,7 +426,9 @@ RAY_TRACING_ENTRY_ANY_HIT(GPULightmassMaterialAHS,
 
 	float3 Transparency = saturate((1.0f - Coverage) + Coverage * TransmittancePreCoverage);
 #else
-#error "Shouldn't need to compile AHS for non-substrate material"
+	// Invalid material
+	// SUBSTRATE_TODO: Investigate which materials land in this case, and if there is any need to process them more fully
+	float3 Transparency = 0;
 #endif
 
 #else // SUBSTRATE_ENABLED

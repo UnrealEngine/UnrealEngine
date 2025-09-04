@@ -6,8 +6,16 @@
 // * If Substrate is enabled: ON by default
 // * If Substrate is enabled with legacy blendable GBuffer: OFF by default for performance parity with legacy on low end platforms.
 // * If Substrate is disabled: OFF by default
-#if (SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT>0) || LEGACY_MATERIAL_ENERGYCONSERVATION
-	#undef USE_ENERGY_CONSERVATION
+#ifdef USE_ENERGY_CONSERVATION
+#error "USE_ENERGY_CONSERVATION is defined by this file, it should not be defined prior to including it"
+#endif
+
+#if PATH_TRACING && (SUBSTRATE_ENABLED || LEGACY_MATERIAL_ENERGYCONSERVATION)
+	// When using the path tracer, we use energy conservation either when:
+	//   * Substrate is enabled for the project
+	//   * It is enabled in the project for legacy materials
+	#define USE_ENERGY_CONSERVATION 1
+#elif (SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT>0) || LEGACY_MATERIAL_ENERGYCONSERVATION
 	#if SUPPORTS_INDEPENDENT_SAMPLERS 
 		#define USE_ENERGY_CONSERVATION 1
 	#else
@@ -16,7 +24,7 @@
 		#define USE_ENERGY_CONSERVATION 0
 	#endif
 #else
-	#undef USE_ENERGY_CONSERVATION
+	// SUBSTRATE_GBUFFER_FORMAT == 0 || LEGACY_MATERIAL_ENERGYCONSERVATION == 0
 	#define USE_ENERGY_CONSERVATION 0
 #endif
 
