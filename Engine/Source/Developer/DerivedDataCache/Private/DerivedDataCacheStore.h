@@ -5,7 +5,6 @@
 #include "Async/Mutex.h"
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheMethod.h"
 #include "Misc/MonotonicTime.h"
 #include "Templates/DontCopy.h"
 
@@ -325,75 +324,5 @@ inline void CompleteWithStatus(RequestRangeType&& Requests, OnCompleteType&& OnC
 		OnComplete(Request.MakeResponse(Status));
 	}
 }
-
-namespace Private
-{
-
-template <typename RequestType>
-struct TCacheRequestTraits;
-
-template <>
-struct TCacheRequestTraits<FCachePutRequest>
-{
-	using FRequest = FCachePutRequest;
-	using FResponse = FCachePutResponse;
-	using FOnComplete = FOnCachePutComplete;
-	constexpr static ECacheMethod Method = ECacheMethod::Put;
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::Put;
-};
-
-template <>
-struct TCacheRequestTraits<FCacheGetRequest>
-{
-	using FRequest = FCacheGetRequest;
-	using FResponse = FCacheGetResponse;
-	using FOnComplete = FOnCacheGetComplete;
-	constexpr static ECacheMethod Method = ECacheMethod::Get;
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::Get;
-};
-
-template <>
-struct TCacheRequestTraits<FCachePutValueRequest>
-{
-	using FRequest = FCachePutValueRequest;
-	using FResponse = FCachePutValueResponse;
-	using FOnComplete = FOnCachePutValueComplete;
-	constexpr static ECacheMethod Method = ECacheMethod::PutValue;
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::PutValue;
-};
-
-template <>
-struct TCacheRequestTraits<FCacheGetValueRequest>
-{
-	using FRequest = FCacheGetValueRequest;
-	using FResponse = FCacheGetValueResponse;
-	using FOnComplete = FOnCacheGetValueComplete;
-	constexpr static ECacheMethod Method = ECacheMethod::GetValue;
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::GetValue;
-};
-
-template <>
-struct TCacheRequestTraits<FCacheGetChunkRequest>
-{
-	using FRequest = FCacheGetChunkRequest;
-	using FResponse = FCacheGetChunkResponse;
-	using FOnComplete = FOnCacheGetChunkComplete;
-	constexpr static ECacheMethod Method = ECacheMethod::GetChunks;
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::GetChunks;
-};
-
-} // Private
-
-/** Alias for the response type corresponding to the request type. */
-template <typename RequestType> using TCacheResponseFor = typename Private::TCacheRequestTraits<RequestType>::FResponse;
-
-/** Alias for the completion callback type corresponding to the request type. */
-template <typename RequestType> using TCacheOnCompleteFor = typename Private::TCacheRequestTraits<RequestType>::FOnComplete;
-
-/** Alias for the cache method corresponding to the request type. */
-template <typename RequestType> inline constexpr auto CacheMethodFor = Private::TCacheRequestTraits<RequestType>::Method;
-
-/** Alias for the cache function corresponding to the request type. */
-template <typename RequestType> inline constexpr auto CacheFunctionFor = Private::TCacheRequestTraits<RequestType>::Function;
 
 } // UE::DerivedData

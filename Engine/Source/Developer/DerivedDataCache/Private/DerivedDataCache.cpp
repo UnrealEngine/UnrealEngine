@@ -257,13 +257,6 @@ FCacheGetChunkResponse FCacheGetChunkRequest::MakeResponse(const EStatus Status)
 FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetRequest& Request)
 {
 	Writer.BeginObject();
-	Private::SaveToCompactBinary(Writer, Request);
-	Writer.EndObject();
-	return Writer;
-}
-
-void Private::SaveToCompactBinary(FCbWriter& Writer, const FCacheGetRequest& Request)
-{
 	if (!Request.Name.IsEmpty())
 	{
 		Writer << ANSITEXTVIEW("Name") << Request.Name;
@@ -277,6 +270,8 @@ void Private::SaveToCompactBinary(FCbWriter& Writer, const FCacheGetRequest& Req
 	{
 		Writer << ANSITEXTVIEW("UserData") << Request.UserData;
 	}
+	Writer.EndObject();
+	return Writer;
 }
 
 bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& Request)
@@ -292,13 +287,6 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& Request)
 FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetValueRequest& Request)
 {
 	Writer.BeginObject();
-	Private::SaveToCompactBinary(Writer, Request);
-	Writer.EndObject();
-	return Writer;
-}
-
-void Private::SaveToCompactBinary(FCbWriter& Writer, const FCacheGetValueRequest& Request)
-{
 	if (!Request.Name.IsEmpty())
 	{
 		Writer << ANSITEXTVIEW("Name") << MakeStringView(Request.Name);
@@ -312,6 +300,8 @@ void Private::SaveToCompactBinary(FCbWriter& Writer, const FCacheGetValueRequest
 	{
 		Writer << ANSITEXTVIEW("UserData") << Request.UserData;
 	}
+	Writer.EndObject();
+	return Writer;
 }
 
 bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetValueRequest& Request)
@@ -327,13 +317,6 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetValueRequest& Request)
 FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetChunkRequest& Request)
 {
 	Writer.BeginObject();
-	Private::SaveToCompactBinary(Writer, Request);
-	Writer.EndObject();
-	return Writer;
-}
-
-void Private::SaveToCompactBinary(FCbWriter& Writer, const FCacheGetChunkRequest& Request)
-{
 	if (!Request.Name.IsEmpty())
 	{
 		Writer << ANSITEXTVIEW("Name") << MakeStringView(Request.Name);
@@ -363,6 +346,8 @@ void Private::SaveToCompactBinary(FCbWriter& Writer, const FCacheGetChunkRequest
 	{
 		Writer << ANSITEXTVIEW("UserData") << Request.UserData;
 	}
+	Writer.EndObject();
+	return Writer;
 }
 
 bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetChunkRequest& OutRequest)
