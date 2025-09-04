@@ -347,6 +347,11 @@ namespace EpicGames.Core
 		public static EventId Systemic_ManagedWorkspace { get; } = new EventId(769);
 
 		/// <summary>
+		/// Generic timeout message emmitted by UBA
+		/// </summary>
+		public static EventId Systemic_UbaCacheResponseTimeout { get; } = new EventId(770);
+
+		/// <summary>
 		/// Maximum code for systemic events. Add new events in the 700-799 range.
 		/// </summary>
 		public static EventId Systemic_Max { get; } = new EventId(799);
