@@ -81,6 +81,7 @@ public:
 	bool ExecMetalAr(EAppleSDKType SDK, const TCHAR* ScriptFile, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
 	// Executes metal-pack for 'SDK' on the local or remote machine, depending on configuration
     bool ExecMetalPack(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
+	bool ExecMetalStrip(EAppleSDKType SDK, const TCHAR* Parameters, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr) const;
 
 	// This toolchain is set up correctly and ready to use.
 	bool IsCompilerAvailable() const
@@ -197,6 +198,8 @@ public:
 	static FString MetalLibraryBinary;
 	// The name of metal-pack
     static FString MetalPackBinary;
+	// The name of metal-strip
+	static FString MetalStripBinary;
 
 	// The extension of the mapping from shader to metallib for shared material libraries - .metalmap
 	static FString MetalMapExtension;
@@ -236,6 +239,8 @@ private:
 
 	// The command string to invoke 'metal-pack'
     FString MetalPackBinaryCommand[AppleSDKCount];
+	// The command string to invoke 'metal-strip'
+	FString MetalStripBinaryCommand[AppleSDKCount];
 
 	// The compiler version string, parsed out of metal -v
 	FString	MetalCompilerVersionString[AppleSDKCount];
