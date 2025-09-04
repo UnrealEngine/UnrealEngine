@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditionInterface)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditingInterface)
 
 IMPLEMENT_HIT_PROXY(HBoneHitProxy, HHitProxy)
 

@@ -3,13 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SkeletalMeshEditorUtils.h"
 #include "StatusBarSubsystem.h"
 #include "Toolkits/BaseToolkit.h"
 
 
+class USkeletalMeshModelingToolsEditorMode;
+enum class EMeshLODIdentifier;
 class IToolkitHost;
 class STextBlock;
-class SButton;
 
 
 class FSkeletalMeshModelingToolsEditorModeToolkit : public FModeToolkit
@@ -37,6 +39,9 @@ private:
 	void PostWarning(const FText& Message);
 	void ClearWarning();
 
+
+	void OnEditorModeInitialized();
+	TSharedPtr<SWidget> MakeFooterWidget();
 	void UpdateActiveToolProperties(UInteractiveTool* Tool);
 
 	void RegisterPalettes();
@@ -58,4 +63,11 @@ private:
 	TSharedPtr<STextBlock> ModeWarningArea;
 	TSharedPtr<STextBlock> ModeHeaderArea;
 	TSharedPtr<STextBlock> ToolWarningArea;
+
+	TArray<EMeshLODIdentifier> AssetAvailableLODs;
+	TArray<TSharedPtr<FString>> AssetLODModes;
+	TSharedPtr<STextBlock> AssetLODModeLabel;
+	TSharedPtr<STextComboBox> AssetLODMode;
+	
+	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> EditorMode;
 };

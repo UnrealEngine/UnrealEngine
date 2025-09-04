@@ -9,8 +9,9 @@
 #include "HitProxies.h"
 #include "ToolContextInterfaces.h"
 #include "GenericPlatform/ICursor.h"
+#include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
-#include "SkeletalMeshEditionInterface.generated.h"
+#include "SkeletalMeshEditingInterface.generated.h"
 
 #define UE_API MESHMODELINGTOOLSEDITORONLY_API
 
@@ -20,9 +21,10 @@ class UInteractiveToolManager;
 class IGizmoStateTarget;
 class USkeletonModifier;
 struct FInputDeviceRay;
+class UToolTarget;
 
 /**
- * USkeletalMeshEditionInterface
+ * USkeletalMeshEditingInterface
  */
 
 UINTERFACE(MinimalAPI)
@@ -32,7 +34,7 @@ class USkeletalMeshEditingInterface : public UInterface
 };
 
 /**
- * ISkeletalMeshEditionInterface
+ * ISkeletalMeshEditingInterface
  */
 
 class ISkeletalMeshEditingInterface
@@ -152,9 +154,11 @@ class USkeletalMeshEditorContextObjectBase : public UObject
 	GENERATED_BODY()
 
 public:
+	virtual EMeshLODIdentifier GetEditingLOD() PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::GetEditingLOD, return EMeshLODIdentifier::LOD0;)
 	virtual void HideSkeleton() PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::HideSkeleton, return;)
 	virtual void ShowSkeleton() PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::ShowSkeleton, return;)
-	
+	virtual void ToggleBoneManipulation(bool bEnable) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::ToggleBoneManipulation, return;)
+	virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms(UToolTarget* InToolTarget) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::GetComponentSpaceBoneTransforms, static TArray<FTransform> Dummy; return Dummy;)
 	virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::BindTo, return;)
 	virtual void UnbindFrom(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::UnbindFrom, return;)
 };

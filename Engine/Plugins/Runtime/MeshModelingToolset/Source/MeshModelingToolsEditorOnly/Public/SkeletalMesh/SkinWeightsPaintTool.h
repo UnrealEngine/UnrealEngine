@@ -13,7 +13,7 @@
 #include "Misc/Optional.h"
 #include "Containers/Map.h"
 #include "DynamicMesh/DynamicMeshOctree3.h"
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "Engine/SkeletalMesh.h"
 #include "Selections/GeometrySelection.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
@@ -115,7 +115,7 @@ namespace SkinPaintTool
 	// data required to preview the skinning deformations as you paint
 	struct FSkinToolDeformer
 	{
-		void Initialize(const USkeletalMeshComponent* InSkelMeshComponent, const FMeshDescription* InMeshDescription);
+		void Initialize(const FReferenceSkeleton& InRefSkeleton, const TArray<FTransform>& PoseComponentSpace, const FDynamicMesh3& InMesh);
 
 		void SetAllVerticesToBeUpdated();
 
@@ -129,6 +129,8 @@ namespace SkinPaintTool
 		TSet<int32> VerticesWithModifiedWeights;
 		// position of all vertices in the reference pose
 		TArray<FVector> RefPoseVertexPositions;
+		// Store a ref to the Mesh so there is a way to iterate over valid verts
+		const FDynamicMesh3* Mesh;
 		// inverted, component space ref pose transform of each bone
 		TArray<FTransform> InvCSRefPoseTransforms;
 		// bones transforms used in last deformation update
@@ -138,8 +140,9 @@ namespace SkinPaintTool
 		// bone index to bone name
 		TArray<FName> BoneNames;
 		TMap<FName, BoneIndex> BoneNameToIndexMap;
-		// the skeletal mesh to get the current pose from
-		const USkeletalMeshComponent* Component;
+		
+		FReferenceSkeleton RefSkeleton;
+		
 	};
 
 	// store a sparse set of modifications to a set of vertex weights on a SINGLE bone
@@ -175,9 +178,8 @@ namespace SkinPaintTool
 	class FMeshSkinWeightsChange : public FToolCommandChange
 	{
 	public:
-		FMeshSkinWeightsChange(const EMeshLODIdentifier InLOD, const FName InSkinWeightProfile)
+		FMeshSkinWeightsChange(const FName InSkinWeightProfile)
 			: FToolCommandChange()
-			, LOD(InLOD)
 			, SkinWeightProfile(InSkinWeightProfile)
 		{}
 
@@ -196,7 +198,6 @@ namespace SkinPaintTool
 
 	private:
 		FMultiBoneWeightEdits AllWeightEdits;
-		EMeshLODIdentifier LOD = EMeshLODIdentifier::Default;
 		FName SkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 		
 	};
@@ -206,8 +207,8 @@ namespace SkinPaintTool
 	{
 		// copy the initial weight values from the skeletal mesh
 		void InitializeSkinWeights(
-			const USkeletalMeshComponent* SkeletalMeshComponent,
-			const FMeshDescription* Mesh);
+			USkinWeightsPaintTool* Tool,
+			const FDynamicMesh3& Mesh);
 
 		// applies an edit to a single vertex weight on a single bone, then normalizes the remaining weights while
 		// keeping the edited weight intact (ie, adapts OTHER influences to achieve normalization)
@@ -217,7 +218,7 @@ namespace SkinPaintTool
 			float NewWeightValue,
 			FMultiBoneWeightEdits& WeightEdits);
 
-		void ApplyCurrentWeightsToMeshDescription(FMeshDescription* MeshDescription);
+		void ApplyCurrentWeightsToMesh(FDynamicMesh3& Mesh);
 		
 		static float GetWeightOfBoneOnVertex(
 			const int32 BoneIndex,
@@ -421,9 +422,6 @@ public:
 	UPROPERTY(Config)
 	FSkinWeightBrushConfig BrushConfigRelax;
 
-	// skin weight layer properties
-	UPROPERTY(EditAnywhere, Category = SkinWeightLayer, meta = (DisplayName = "Active LOD", GetOptions = GetTargetLODsFunc))
-	FName ActiveLOD = "LOD0";
 	UPROPERTY(EditAnywhere, Category = SkinWeightLayer, meta = (DisplayName = "Active Profile", GetOptions = GetTargetSkinWeightProfilesFunc))
 	FName ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 	
@@ -457,8 +455,6 @@ public:
 	FTransform SourcePreviewOffset = FTransform::Identity;
 	
 private:
-	UFUNCTION()
-	UE_API TArray<FName> GetTargetLODsFunc() const;
 	UFUNCTION()
 	UE_API TArray<FName> GetTargetSkinWeightProfilesFunc() const;
 	UFUNCTION()
@@ -589,7 +585,6 @@ private:
 		
 	// when selection is isolated, we hide the full mesh and show a submesh
 	// when islated selection is unhidden, we remap all changes from the submesh back to the full mesh
-	TSharedPtr<FMeshDescription> PartialMeshDescription = nullptr; // only non-null during isolated selection
 	TArray<int32> CurrentlyIsolatedTriangles;
 	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreVertices;
 	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreEdges;
@@ -610,31 +605,7 @@ public:
 	UE_API virtual FString ToString() const override;
 };
 
-// Why does this exist?
-// It is important for the mesh selection algorithms to operate on a mesh that is free from floating vertices,
-// but changing the topology of the mesh the tool is working on causes issue with the non-manifold mapping, UV attributes and possibly other things
-//
-// So, rather than track these issues down individually, we leave the original mesh topology intact, and operate on a cleaned submesh.
-// When the tool exits, we copy the weight edits from the submesh to the full mesh.
-// This means weights of the floating vertices cannot be edited, however they do not matter since they do not belong to any triangles they cannot be rendered
-struct FCleanedEditMesh
-{
-	UE_API FCleanedEditMesh(const FDynamicMesh3& InDynamicMesh, const FMeshDescription& InMeshDescription);
-	UE_API void CopyWeightsToOriginalMesh(const FName InProfile);
-	UE_API FDynamicMesh3& GetEditableMesh();
-	UE_API FMeshDescription& GetEditableMeshDescription();
-	UE_API FDynamicMesh3& GetOriginalMesh();
-	UE_API FMeshDescription& GetOriginalMeshDescription();
 
-	// returns the VertexID on the original mesh 
-	UE_API int32 GetOriginalVertexID(const int32 InCleanedVertexId) const;
-	
-private:
-	FDynamicMesh3 OriginalDynamicMesh;
-	FMeshDescription OriginalMeshDescription;
-	UE::Geometry::FDynamicSubmesh3 CleanedSubMesh;
-	TSharedPtr<FMeshDescription> CleanedSubMeshDescription = nullptr;
-};
 
 // An interactive tool for painting and editing skin weights.
 UCLASS(MinimalAPI)
@@ -643,6 +614,11 @@ class USkinWeightsPaintTool : public UDynamicMeshBrushTool, public ISkeletalMesh
 	GENERATED_BODY()
 
 public:
+	// Derived tools can optionally override these if they are invoked in editors that don't offer skeletal mesh editor context object
+	UE_API virtual EMeshLODIdentifier GetEditingLOD();
+	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
+	UE_API virtual void ToggleBoneManipulation(bool bEnable);
+	
 
 	// UBaseBrushTool overrides
 	virtual bool HasCancel() const override { return true; }
@@ -675,7 +651,7 @@ public:
 
 	// using when ToolChange is applied via Undo/Redo
 	UE_API void ExternalUpdateWeights(const int32 BoneIndex, const TMap<int32, float>& IndexValues);
-	UE_API void ExternalUpdateSkinWeightLayer(const EMeshLODIdentifier InLOD, const FName InSkinWeightProfile);
+	UE_API void ExternalUpdateSkinWeightLayer(const FName InSkinWeightProfile);
 	UE_API void ExternalAddInfluenceToVertices(const BoneIndex InfluenceToAdd, const TArray<VertexIndex>& Vertices);
 	UE_API void ExternalRemoveInfluenceFromVertices(const BoneIndex InfluenceToRemove, const TArray<VertexIndex>& Vertices);
 
@@ -763,10 +739,8 @@ public:
 	// get the tool properties
 	UE_API USkinWeightsPaintToolProperties* GetWeightToolProperties() const;
 
-	// get access to the mesh description for the mesh being edited
-	UE_API FCleanedEditMesh* GetCurrentCleanedEditMesh() const;
-	UE_API FMeshDescription* GetCurrentlyEditedMeshDescription() const;
-	UE_API FDynamicMesh3* GetCurrentlyEditedDynamicMesh() const;
+	// get access to the mesh being edited
+	UE_API FDynamicMesh3& GetMesh() {return EditedMesh;};
 
 	// HOW TO EDIT WEIGHTS WITH UNDO/REDO:
 	//
@@ -787,10 +761,7 @@ public:
 	UE_API void ApplyWeightEditsAsTransaction(const SkinPaintTool::FMultiBoneWeightEdits& WeightEdits, const FText& TransactionLabel);
 
 	// call this whenever the target mesh is modified
-	UE_API void UpdateCurrentlyEditedMesh(
-		const USkeletalMeshComponent* Component,
-		const FDynamicMesh3& InDynamicMesh,
-		const FMeshDescription& InMeshDescription);
+	UE_API void UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDynamicMesh);
 
 	// Update the brush indicators visibility state
 	UE_API void UpdateBrushIndicators();
@@ -855,8 +826,7 @@ protected:
 	UE_API virtual void OnPropertyModified(UObject* ModifiedObject, FProperty* ModifiedProperty) override;
 	
 	// the currently edited mesh descriptions
-	mutable TMap<EMeshLODIdentifier, FCleanedEditMesh> EditedMeshes;
-	EMeshLODIdentifier CurrentlyEditedLOD;
+	FDynamicMesh3 EditedMesh;
 
 	// storage of vertex weights per bone 
 	SkinPaintTool::FSkinToolWeights Weights;
@@ -888,7 +858,7 @@ protected:
 	TArray<FName> SelectedBoneNames;
 	TArray<BoneIndex> SelectedBoneIndices;
 
-	// ISkeletalMeshEditionInterface
+	// ISkeletalMeshEditingInterface
 	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
 
 	// the selection system for the main mesh
@@ -896,10 +866,9 @@ protected:
 	TObjectPtr<UToolMeshSelector> MeshSelector;
 
 	// skin weight layer
-	UE_API void OnActiveLODChanged();
 	UE_API void OnActiveSkinWeightProfileChanged();
 	UE_API void OnNewSkinWeightProfileChanged();
-	UE_API bool IsProfileValid(const FName InProfileName) const;
+	UE_API bool IsProfileValid(const FName InProfileName);
 
 	// global properties stored on initialization
 	UPROPERTY()
@@ -919,6 +888,8 @@ protected:
 	
 	// editor state to restore when exiting the paint tool
 	FString PreviewProfileToRestore;
+
+	TArray<FTransform> DefaultComponentSpaceBoneTransforms;
 
 	friend SkinPaintTool::FSkinToolDeformer;
 };

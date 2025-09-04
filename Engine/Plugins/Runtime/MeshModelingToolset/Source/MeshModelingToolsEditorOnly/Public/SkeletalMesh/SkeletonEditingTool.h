@@ -8,7 +8,7 @@
 
 #include "SkeletalMeshNotifier.h"
 #include "SkeletonModifier.h"
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "Engine/World.h"
 #include "Changes/ValueWatcher.h"
 #include "Mechanics/RectangleMarqueeMechanic.h"
@@ -146,7 +146,7 @@ public:
 	UE_API void UnParentBones();
 	UE_API void SnapBoneToComponentSelection(const bool bCreate);
 	
-	// ISkeletalMeshEditionInterface overrides
+	// ISkeletalMeshEditingInterface overrides
 	UE_API virtual TArray<FName> GetSelectedBones() const override;
 
 	UE_API const TArray<FName>& GetSelection() const;
@@ -157,7 +157,7 @@ public:
 	// IModifierToggleBehaviorTarget overrides
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
-	// ISkeletalMeshEditionInterface overrides
+	// ISkeletalMeshEditingInterface overrides
 	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const override;
 
 	UE_API EEditingOperation GetOperation() const;
@@ -170,7 +170,7 @@ protected:
 	// UInteractiveTool overrides
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	// ISkeletalMeshEditionInterface overrides
+	// ISkeletalMeshEditingInterface overrides
 	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
 
 	// Modifier functions

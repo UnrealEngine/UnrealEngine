@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Animation/DebugSkelMeshComponent.h"
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 
 #include "UObject/Object.h"
 #include "UObject/WeakInterfacePtr.h"
@@ -12,9 +12,9 @@
 
 #define UE_API SKELETALMESHMODELINGTOOLS_API
 
+class USkeletalMeshModelingToolsEditorMode;
 class UInteractiveToolsContext;
 class UInteractiveToolManager;
-class ISkeletalMeshEditor;
 class USkeletalMeshEditorContextObject;
 class SReferenceSkeletonTree;
 
@@ -23,10 +23,10 @@ namespace UE
 	
 namespace SkeletalMeshEditorUtils
 {
-	SKELETALMESHMODELINGTOOLS_API bool RegisterEditorContextObject(UInteractiveToolsContext* InToolsContext);
-	SKELETALMESHMODELINGTOOLS_API bool UnregisterEditorContextObject(UInteractiveToolsContext* InToolsContext);
+	UE_API bool RegisterEditorContextObject(UInteractiveToolsContext* InToolsContext);
+	UE_API bool UnregisterEditorContextObject(UInteractiveToolsContext* InToolsContext);
 
-	SKELETALMESHMODELINGTOOLS_API USkeletalMeshEditorContextObject* GetEditorContextObject(UInteractiveToolsContext* InToolsContext);
+	UE_API USkeletalMeshEditorContextObject* GetEditorContextObject(UInteractiveToolsContext* InToolsContext);
 }
 	
 }
@@ -44,16 +44,21 @@ public:
 	UE_API void Register(UInteractiveToolManager* InToolManager);
 	UE_API void Unregister(UInteractiveToolManager* InToolManager);
 
-	UE_API void Init(const TWeakPtr<ISkeletalMeshEditor>& InEditor);
+	UE_API void Init(USkeletalMeshModelingToolsEditorMode* InEditorMode);
 
+	UE_API virtual EMeshLODIdentifier GetEditingLOD() override;
+	
 	UE_API virtual void HideSkeleton() override;
 	UE_API virtual void ShowSkeleton() override;
+	UE_API virtual void ToggleBoneManipulation(bool bEnable) override;
+	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms(UToolTarget* InToolTarget) override;
+
 
 	UE_API virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) override;
 	UE_API virtual void UnbindFrom(ISkeletalMeshEditingInterface* InEditingInterface) override;
 	
 private:
-	TWeakPtr<ISkeletalMeshEditor> Editor = nullptr;
+	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> EditorMode = nullptr;
 
 	UPROPERTY()
 	ESkeletonDrawMode SkeletonDrawMode = ESkeletonDrawMode::Default;
