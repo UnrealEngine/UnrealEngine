@@ -627,7 +627,7 @@ namespace UnrealBuildTool
 				// compiled the same way. This can cause false positive in some situations, for example with address
 				// sanitize enabled (see: https://github.com/protocolbuffers/protobuf/issues/13115).
 				ProtoCompileEnvironment.bDisableDynamicAnalysis = true;
-				// Disable warnings that are common in genereated proto cpp
+				// Disable warnings that are common in generated proto cpp
 				ProtoCompileEnvironment.CppCompileWarnings.DeprecationWarningLevel = WarningLevel.Off;
 				ProtoCompileEnvironment.CppCompileWarnings.ShortenSizeTToIntWarningLevel = WarningLevel.Off;
 				ProtoCompileEnvironment.CppCompileWarnings.UnusedParameterWarningLevel = WarningLevel.Off;

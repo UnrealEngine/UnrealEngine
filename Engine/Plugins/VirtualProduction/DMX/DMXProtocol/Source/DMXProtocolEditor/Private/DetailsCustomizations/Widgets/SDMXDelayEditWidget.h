@@ -44,7 +44,7 @@ public:
 
 private:
 	/** Generates the menu to select a Type */
-	TSharedRef<SWidget> GenereateDelayTypeMenu();
+	TSharedRef<SWidget> GenerateDelayTypeMenu();
 
 	/** Called when the value text changed but was not commited */
 	bool OnVerifyValueTextChanged(const FText& InNewText, FText& OutErrorMessage);
