@@ -2,14 +2,15 @@
 
 #pragma once
 
+#include "Brushes/SlateColorBrush.h"
 #include "CoreMinimal.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Input/DragAndDrop.h"
 #include "Misc/Guid.h"
 #include "SRCPanelTreeNode.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 
 class SRemoteControlPanel;
 struct SRCPanelTreeNode;
@@ -85,7 +86,7 @@ private:
 
 	void OnLabelCommitted(const FText& InLabel, ETextCommit::Type InCommitInfo);
 
-	const FSlateBrush* HandleGroupColor() const;
+	FSlateColor GetGroupColor() const;
 
 private:
 	/** Command list to use for context menu actions */
