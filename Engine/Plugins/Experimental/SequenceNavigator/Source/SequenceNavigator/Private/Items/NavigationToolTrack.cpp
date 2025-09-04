@@ -241,7 +241,7 @@ EItemContainsPlayhead FNavigationToolTrack::ContainsPlayhead() const
 	const TArray<UMovieSceneSection*> Sections = Track->GetAllSections();
 	for (const UMovieSceneSection* const Section : Sections)
 	{
-		if (Section->ComputeEffectiveRange().Contains(PlayheadTime.Time.FrameNumber))
+		if (Section->ComputeEffectiveRange().Contains(PlayheadFrame))
 		{
 			return EItemContainsPlayhead::ContainsPlayhead;
 		}
