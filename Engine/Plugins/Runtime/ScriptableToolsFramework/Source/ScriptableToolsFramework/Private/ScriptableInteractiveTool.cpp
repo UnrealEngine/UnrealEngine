@@ -1386,6 +1386,17 @@ void UScriptableInteractiveTool::ClearOverlayWidget()
 	}
 }
 
+void UScriptableInteractiveTool::SetFocusInViewport()
+{
+	UContextObjectStore* ContextStore = GetToolManager()->GetContextObjectStore();
+
+	UScriptableToolViewportFocusAPI* ViewportFocusAPI = ContextStore->FindContext< UScriptableToolViewportFocusAPI>();
+	if (ViewportFocusAPI)
+	{
+		ViewportFocusAPI->SetFocusInViewport();
+	}
+}
+
 FInputRayHit UScriptableToolsUtilityLibrary::MakeInputRayHit_Miss()
 {
 	return FInputRayHit();
