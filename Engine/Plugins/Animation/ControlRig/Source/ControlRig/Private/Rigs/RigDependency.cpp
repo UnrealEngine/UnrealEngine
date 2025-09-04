@@ -16,10 +16,12 @@ const TRigHierarchyDependencyMap& FEmptyRigDependenciesProvider::GetReverseRigHi
 	return Empty;
 }
 
-FRigDependenciesProviderForVM::FRigDependenciesProviderForVM(UControlRig* InControlRig, const FName& InEventName)
+FRigDependenciesProviderForVM::FRigDependenciesProviderForVM(UControlRig* InControlRig, const FName& InEventName, bool InFollowVariables)
 	: WeakControlRig(InControlRig)
 	, EventName(InEventName)
-{}
+	, bFollowVariables(InFollowVariables)
+{
+}
 
 // UE_DISABLE_OPTIMIZATION
 
@@ -157,7 +159,7 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 
 	// for each written transform / metadata on an instruction
 	TArray<TTuple<int32,FRigHierarchyRecord>> InstructionsToVisit;
-	TArray<FRigHierarchyRecord> ReadVariables, WrittenVariables;
+	TArray<FRigHierarchyRecord> WrittenVariables;
 	TMap<FRigVMOperand, TArray<int32>> InputOperandToInstructions;
 	TMap<FRigVMOperand, TArray<int32>> OutputOperandToInstructions;
 
@@ -166,6 +168,10 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 		FRigVMOperandArray InputOperands = InVM->GetByteCode().GetInputOperands(InstructionIndex);
 		for (const FRigVMOperand& Operand : InputOperands)
 		{
+			if (!bFollowVariables && Operand.GetMemoryType() == ERigVMMemoryType::External)
+			{
+				continue;
+			}
 			const FRigVMOperand OperandNoRegisterOffset(Operand.GetMemoryType(), Operand.GetRegisterIndex());
 			InputOperandToInstructions.FindOrAdd(OperandNoRegisterOffset).Add(InstructionIndex);
 		}
@@ -173,6 +179,10 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 		FRigVMOperandArray OutputOperands = InVM->GetByteCode().GetOutputOperands(InstructionIndex);
 		for (const FRigVMOperand& Operand : OutputOperands)
 		{
+			if (!bFollowVariables && Operand.GetMemoryType() == ERigVMMemoryType::External)
+			{
+				continue;
+			}
 			const FRigVMOperand OperandNoRegisterOffset(Operand.GetMemoryType(), Operand.GetRegisterIndex());
 			OutputOperandToInstructions.FindOrAdd(OperandNoRegisterOffset).Add(InstructionIndex);
 		}
@@ -180,7 +190,6 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 
 	for(int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 	{
-		ReadVariables.Reset();
 		WrittenVariables.Reset();
 
 		if (ReadRecordsPerInstruction.IsValidIndex(InstructionIndex))
@@ -210,6 +219,10 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 
 						if (OutputOperand.GetMemoryType() == ERigVMMemoryType::External)
 						{
+							if (!bFollowVariables)
+							{
+								continue;
+							}
 							const FRigHierarchyRecord VariableRecord(FRigHierarchyRecord::EType_Variable, OutputOperand.GetRegisterIndex(), ReadRecord.VM);
 							WrittenVariables.AddUnique(VariableRecord);
 							LastRecord = VariableRecord;
@@ -288,6 +301,10 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 
 						if (InputOperand.GetMemoryType() == ERigVMMemoryType::External)
 						{
+							if (!bFollowVariables)
+							{
+								continue;
+							}
 							const FRigHierarchyRecord VariableRecord(FRigHierarchyRecord::EType_Variable, InputOperand.GetRegisterIndex(), WrittenRecord.VM);
 							OutDependencies.FindOrAdd(InstructionsToVisit[InstructionToVisitIndex].Get<1>()).Add(VariableRecord);
 							LastRecord = VariableRecord;
@@ -311,8 +328,8 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 #endif
 }
 
-FRigDependenciesProviderForControlRig::FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName)
-	: FRigDependenciesProviderForVM(InControlRig, InEventName)
+FRigDependenciesProviderForControlRig::FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName, bool InFollowVariables)
+	: FRigDependenciesProviderForVM(InControlRig, InEventName, InFollowVariables)
 {
 }
 
