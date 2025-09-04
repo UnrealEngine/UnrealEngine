@@ -229,13 +229,20 @@ void SubstrateEnvLightingCommon(
 
 	// Diffuse component
 	DiffuseLighting = 0;
-#if ENABLE_DYNAMIC_SKY_LIGHT
+#if ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT
 	const bool bProcessFrontFaceDiffuse = any(SubstrateEnvLight.DiffuseWeight > 0.0f);
 	const bool bProcessBackFaceDiffuse = any(SubstrateEnvLight.DiffuseBackFaceWeight > 0.0f);
 	if (bProcessFrontFaceDiffuse || bProcessBackFaceDiffuse)
 	{
 		// Compute the common sky visibility factors
+		#if ENABLE_DYNAMIC_SKY_LIGHT
 		FSkyLightVisibilityData SkyVisData = GetSkyLightVisibilityData(SubstrateBSDFContext.N, SubstrateBSDFContext.N, SubstrateIrradianceAndOcclusion.MaterialAO, ScreenAmbientOcclusion, BentNormal);
+		#else
+		FSkyLightVisibilityData SkyVisData = (FSkyLightVisibilityData)0;
+		SkyVisData.SkyDiffuseLookUpMul		= CombinedScreenAndMaterialAO;
+		SkyVisData.SkyDiffuseLookUpAdd		= 0.f;
+		SkyVisData.SkyDiffuseLookUpNormal	= BentNormal;
+		#endif
 
 		if (bProcessFrontFaceDiffuse)
 		{
