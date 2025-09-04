@@ -162,6 +162,10 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 						}
 					});
 			}
+			else
+			{
+				UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
+			}
 		});
 	
 	

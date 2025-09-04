@@ -6,6 +6,7 @@
 
 #include "Templates/Function.h"
 #include "Containers/Array.h"
+#include "HAL/CriticalSection.h"
 
 
 //
@@ -43,8 +44,8 @@ namespace UE::AIAssistant
 		FExecuteWhenReady& operator=(const FExecuteWhenReady&) = delete;
 
 		// Allow moves.
-		FExecuteWhenReady(FExecuteWhenReady&&) noexcept = default;
-		FExecuteWhenReady& operator=(FExecuteWhenReady&&) noexcept = default;
+		FExecuteWhenReady(FExecuteWhenReady&&) noexcept;
+		FExecuteWhenReady& operator=(FExecuteWhenReady&&) noexcept;
 
 
 		/**
@@ -92,19 +93,26 @@ namespace UE::AIAssistant
 
 
 		/**
-		 * Accessor for internal deferred execution functions. Will be empty after execution or rejection.
-		 * @return Current array of deferred execution functions. 
+		 * How many deferred execution functions are stored? Will be 0 after execution or rejection.
+		 * @return Current number of deferred execution functions stored. 
 		 */
-		TArray<FDeferredExecutionFunction>& GetDeferredExecutionFunctions();
+
+		int32 GetNumDeferredExecutionFunctions() const;
 		
 
 	private:
 		
 
+		// Used during access/modification of deferred execution functions.
+		mutable FRWLock DeferredExecutionFunctionRWLock;
+
 		// Either executes incoming deferred execution function if ready now, or saves it to execute when ready later.
 		void Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction);
 
-		// Asynchronous functions to execute in order, when we become ready to execute them.
+		// Deferred functions to execute in order, when we become ready to execute them.
 		TArray<FDeferredExecutionFunction> DeferredExecutionFunctions;
+
+		// Used for custom moves.
+		void MoveFrom(FExecuteWhenReady& Other) noexcept;
 	};
 }
