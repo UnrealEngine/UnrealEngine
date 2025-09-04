@@ -133,18 +133,18 @@ bool TSmoothBoneWeights<BoneIndexType, BoneWeightType>::SmoothWeightsAtVertex(co
 {
 	using namespace SmoothBoneWeightsLocals;
 	
-	const UE::Geometry::FNonManifoldMappingSupport NonManifoldMappingSupport(*SourceMesh);
+	// const UE::Geometry::FNonManifoldMappingSupport NonManifoldMappingSupport(*SourceMesh);
 
 	// for each vertex in the stamp...
 	constexpr int32 AvgNumNeighbors = 8;
 	using VertexNeighborWeights = TArray<BoneWeightType, TInlineAllocator<AvgNumNeighbors>>;
 	TArray<int32> AllNeighborVertices;
 	TMap<BoneIndexType, VertexNeighborWeights> WeightsOnAllNeighbors;
-	const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexID);
+	// const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexID);
 
 	// get list of all neighboring vertices, AND this vertex
 	AllNeighborVertices.Add(VertexID);
-	for (const int32 NeighborVertexID : SourceMesh->VtxVerticesItr(SrcVertexID))
+	for (const int32 NeighborVertexID : SourceMesh->VtxVerticesItr(VertexID))
 	{
 		AllNeighborVertices.Add(NeighborVertexID);
 	}

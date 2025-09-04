@@ -47,13 +47,10 @@ void UToolMeshSelector::InitialSetup(UWorld* InWorld, UInteractiveTool* InParent
 
 void UToolMeshSelector::SetMesh(
 	UPreviewMesh* InPreviewMesh,
-	const FMeshDescription* InMeshDescription,
 	const FTransform3d& InMeshTransform)
 {
 	// store the mesh this is operating on
 	PreviewMesh = InPreviewMesh;
-	// copy the mesh description for selection validation
-	MeshDescription = *InMeshDescription;
 
 	if (!ensure(World))
 	{
@@ -187,10 +184,8 @@ void UToolMeshSelector::Render(IToolsContextRenderAPI* RenderAPI)
 	PolygonSelectionMechanic->Render(RenderAPI);
 }
 
-const TArray<int32>& UToolMeshSelector::GetSelectedVertices(bool bRemapToOriginal)
+const TArray<int32>& UToolMeshSelector::GetSelectedVertices()
 {
-	using UE::Geometry::FNonManifoldMappingSupport;
-
 	SelectedVerticesInternal.Empty();
 	if (!(PolygonSelectionMechanic && PreviewMesh))
 	{
@@ -199,32 +194,13 @@ const TArray<int32>& UToolMeshSelector::GetSelectedVertices(bool bRemapToOrigina
 
 	const FGroupTopologySelection& Selection = PolygonSelectionMechanic->GetActiveSelection();
 	const FDynamicMesh3* DynamicMesh = PreviewMesh->GetMesh();
-	const FVertexArray& AllVertices = MeshDescription.Vertices();
-	const FNonManifoldMappingSupport NonManifoldMappingSupport(*DynamicMesh);
 
 	// validate and add vertices to the output array
-	auto AddVertices = [this, bRemapToOriginal, &AllVertices, &NonManifoldMappingSupport](const TSet<int32>& VerticesToAdd)
+	auto AddVertices = [this](const TSet<int32>& VerticesToAdd)
 		{
-			if (bRemapToOriginal)
+			for (const int32 VertexToAdd : VerticesToAdd)
 			{
-				// we have to make sure that the vertex ids are safe to use as PolygonSelectionMechanic does not act on the
-				// mesh description but on the dynamic mesh that can duplicate vertices when dealing with degenerate triangles.
-				// cf. FMeshDescriptionToDynamicMesh::Convert for more details.
-				for (const int32 VertexToAdd : VerticesToAdd)
-				{
-					const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexToAdd);
-					if (AllVertices.IsValid(SrcVertexID))
-					{
-						SelectedVerticesInternal.Add(SrcVertexID);
-					}
-				}
-			}
-			else
-			{
-				for (const int32 VertexToAdd : VerticesToAdd)
-				{
-					SelectedVerticesInternal.Add(VertexToAdd);
-				}
+				SelectedVerticesInternal.Add(VertexToAdd);
 			}
 		};
 

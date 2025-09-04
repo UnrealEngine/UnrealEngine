@@ -12,6 +12,7 @@
 #include "ModelingToolTargetUtil.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -241,48 +242,47 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 			SkinWeightNode->ExtractVertexWeights(*DataflowContext, SetupIndices, SetupWeights,
 				TArrayView<TArray<int32>>(CurrentIndices), TArrayView<TArray<float>>(CurrentWeights));
 			
-			if(FCleanedEditMesh* EditedMesh = EditedMeshes.Find(EMeshLODIdentifier::LOD0))
+			// profile to edit
+			const FName ActiveProfile = WeightToolProperties->GetActiveSkinWeightProfile();
+
+			FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = EditedMesh.Attributes()->GetSkinWeightsAttribute(ActiveProfile);
+
+			FNonManifoldMappingSupport NonManifoldMappingSupport(EditedMesh);
+			for (int32 DynaMeshVertexIndex : EditedMesh.VertexIndicesItr())
 			{
-				const FMeshDescription& MeshDescription = EditedMesh->GetEditableMeshDescription();
+				int32 VertexIndex = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(DynaMeshVertexIndex);
+				
+				UE::AnimationCore::FBoneWeights BoneWeights;
+				SkinWeights->GetValue(DynaMeshVertexIndex, BoneWeights);
+				
+				const int32 CurrentIndex = VertexOffset+VertexIndex;
 			
-				// profile to edit
-				const FName ActiveProfile = WeightToolProperties->GetActiveSkinWeightProfile();
-			
-				FSkeletalMeshConstAttributes MeshAttribs(MeshDescription);
-				FSkinWeightsVertexAttributesConstRef SkinWeights = MeshAttribs.GetVertexSkinWeights(ActiveProfile);
-			
-				const int32 NumVertices = MeshDescription.Vertices().Num();
-				for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
+					CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
 				{
-					FVertexBoneWeightsConst BoneWeights = SkinWeights.Get(FVertexID(VertexIndex));
-					const int32 CurrentIndex = VertexOffset+VertexIndex;
-			
-					if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
-						CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
-					{
-						CurrentIndices[CurrentIndex].Reset(BoneWeights.Num());
-						CurrentWeights[CurrentIndex].Reset(BoneWeights.Num());
+					CurrentIndices[CurrentIndex].Reset(BoneWeights.Num());
+					CurrentWeights[CurrentIndex].Reset(BoneWeights.Num());
 
-						TArray<TPair<int32,float>> SortedWeights;
-						SortedWeights.Reserve(BoneWeights.Num());
+					TArray<TPair<int32,float>> SortedWeights;
+					SortedWeights.Reserve(BoneWeights.Num());
 						
-						for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
-						{
-							SortedWeights.Add({BoneWeights[WeightIndex].GetBoneIndex(), BoneWeights[WeightIndex].GetWeight()});
-						}
-						Algo::Sort(SortedWeights, [](const TPair<int32,float>& A, const TPair<int32,float>& B)
-						{
-							return A.Value > B.Value; 
-						});
-
-						for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
-						{
-							CurrentIndices[CurrentIndex].Add(SortedWeights[WeightIndex].Key);
-							CurrentWeights[CurrentIndex].Add(SortedWeights[WeightIndex].Value);
-						}
+					for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
+					{
+						SortedWeights.Add({BoneWeights[WeightIndex].GetBoneIndex(), BoneWeights[WeightIndex].GetWeight()});
 					}
-				}
+					Algo::Sort(SortedWeights, [](const TPair<int32,float>& A, const TPair<int32,float>& B)
+					{
+						return A.Value > B.Value; 
+					});
+
+					for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
+					{
+						CurrentIndices[CurrentIndex].Add(SortedWeights[WeightIndex].Key);
+						CurrentWeights[CurrentIndex].Add(SortedWeights[WeightIndex].Value);
+					}
+				}	
 			}
+			
 			SkinWeightNode->ReportVertexWeights(*DataflowContext, SetupIndices, SetupWeights, CurrentIndices, CurrentWeights);
 			SkinWeightNode->Invalidate();
 

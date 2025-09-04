@@ -10,7 +10,7 @@
 #include "PersonaModule.h"
 #include "SingleSelectionTool.h"
 #include "SKMMorphTargetBackedTarget.h"
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IMorphTargetEditingToolInterface)
 

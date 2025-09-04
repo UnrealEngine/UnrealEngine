@@ -35,6 +35,7 @@
 #include "EditMeshPolygonsTool.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "HoleFillTool.h"
+#include "IPersonaToolkit.h"
 #include "ISkeletalMeshEditor.h"
 #include "LatticeDeformerTool.h"
 #include "MeshAttributePaintTool.h"
@@ -58,7 +59,7 @@
 #include "SkeletalMeshNotifier.h"
 #include "Animation/DebugSkelMeshComponent.h"
 
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
 #include "SkeletalMesh/SkinWeightsBindingTool.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
@@ -271,6 +272,9 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	ToolSwitchModeToRestoreOnExit = GetInteractiveToolsContext()->ToolManager->GetToolSwitchMode();
 	// default to NOT applying changes to skeletal meshes when switching between tools without accepting
 	GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::CancelIfAble);
+
+	GetInteractiveToolsContext()->ToolManager->OnToolPostBuild.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolPostBuild);
+	GetInteractiveToolsContext()->ToolManager->OnToolEndedWithStatus.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus);
 }
 
 UDebugSkelMeshComponent* USkeletalMeshModelingToolsEditorMode::GetSkelMeshComponent() const
@@ -283,6 +287,61 @@ UDebugSkelMeshComponent* USkeletalMeshModelingToolsEditorMode::GetSkelMeshCompon
 
 	return Cast<UDebugSkelMeshComponent>(SkeletalMeshComponent);
 }
+
+ESkeletonDrawMode USkeletalMeshModelingToolsEditorMode::GetSkeletalMeshSkeletonDrawMode() const
+{
+	if (UDebugSkelMeshComponent* SkeletalMeshComponent = GetSkelMeshComponent())
+	{
+		return SkeletalMeshComponent->SkeletonDrawMode;
+	}
+
+	return ESkeletonDrawMode::Default;
+}
+
+void USkeletalMeshModelingToolsEditorMode::SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode DrawMode) const
+{
+	if (UDebugSkelMeshComponent* SkeletalMeshComponent = GetSkelMeshComponent())
+	{
+		SkeletalMeshComponent->SkeletonDrawMode = DrawMode;
+	}
+}
+
+ESkeletonDrawMode USkeletalMeshModelingToolsEditorMode::GetCurrentSkeletonDrawMode() const
+{
+	return GetSkeletalMeshSkeletonDrawMode();
+}
+
+
+TSharedPtr<FTabManager> USkeletalMeshModelingToolsEditorMode::GetAssociatedTabManager()
+{
+	if (Editor.IsValid())
+	{
+		return Editor.Pin()->GetAssociatedTabManager();
+	}
+
+	return nullptr;
+}
+
+const TArray<FTransform>& USkeletalMeshModelingToolsEditorMode::GetComponentSpaceBoneTransforms() const
+{
+	return GetSkelMeshComponent()->GetComponentSpaceTransforms();
+}
+
+void USkeletalMeshModelingToolsEditorMode::ToggleBoneManipulation(bool bEnable)
+{
+	if (Owner)
+	{
+		if (bEnable)
+		{
+			Owner->ActivateMode(FPersonaEditModes::SkeletonSelection);
+		}
+		else
+		{
+			Owner->DeactivateMode(FPersonaEditModes::SkeletonSelection);
+		}
+	}
+}
+
 
 void USkeletalMeshModelingToolsEditorMode::Exit()
 {
@@ -391,10 +450,9 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
 {
-	if (Binding.IsValid())
+	// Making sure we can still select bones from viewport even if FPersonaEditModes::SkeletonSelection is deactivated
+	if (TSharedPtr<ISkeletalMeshEditorBinding> BindingPtr = GetEditorBinding())
 	{
-		TSharedPtr<ISkeletalMeshEditorBinding> BindingPtr = Binding.Pin();
-
 		TArray<FName> SelectedBones;
 		if (HitProxy && BindingPtr->GetNameFunction())
 		{
@@ -429,9 +487,9 @@ bool USkeletalMeshModelingToolsEditorMode::ComputeBoundingBoxForViewportFocus(AA
 	{
 		check(Component->GetSkeletalMeshAsset());
 		
-		if (Binding.IsValid())
+		if (EditorBinding.IsValid())
 		{
-			const TArray<FName> Selection = Binding.Pin()->GetSelectedBones();
+			const TArray<FName> Selection = EditorBinding.Pin()->GetSelectedBones();
 			if (!Selection.IsEmpty())
 			{
 				TArray<FName> AllChildren;
@@ -476,16 +534,17 @@ void USkeletalMeshModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager
 	{
 		ExtensionToolCommandsGetter().BindCommandsForCurrentTool(Toolkit->GetToolkitCommands(), Tool);
 	}
-
-	// deactivate SkeletonSelection when a tool is activated.
-	// each tool is responsible for activating SkeletonSelection if necessary
-	if (Owner)
-	{
-		Owner->DeactivateMode(FPersonaEditModes::SkeletonSelection);
-	}
 }
 
-void USkeletalMeshModelingToolsEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
+void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool,
+	UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState)
+{
+	// Tools can decide for themselves if they want to enable bone manipulation
+	ToggleBoneManipulation(false);
+}
+
+void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
+	EToolShutdownType ShutdownType)
 {
 	FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), true);
 	if (ExtensionToolCommandsGetter)
@@ -494,11 +553,7 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEnded(UInteractiveToolManager* 
 		ExtensionToolCommandsGetter = nullptr;
 	}
 	
-	// reactivate SkeletonSelection when deactivating a tool
-	if (Owner)
-	{
-		Owner->ActivateMode(FPersonaEditModes::SkeletonSelection);
-	}
+	ToggleBoneManipulation(true);
 }
 
 bool USkeletalMeshModelingToolsEditorMode::ShouldToolStartBeAllowed(const FString& ToolIdentifier) const
@@ -515,11 +570,68 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 		return;
 	}
 	
-	Binding = InSkeletalMeshEditor.Pin()->GetBinding();
-
+	EditorBinding = InSkeletalMeshEditor.Pin()->GetBinding();
+	Editor = InSkeletalMeshEditor;
+	SkeletalMesh = InSkeletalMeshEditor.Pin()->GetPersonaToolkit()->GetMesh();
+	
 	if (USkeletalMeshEditorContextObject* ContextObject = UE::SkeletalMeshEditorUtils::GetEditorContextObject(GetInteractiveToolsContext()))
 	{
-		ContextObject->Init(InSkeletalMeshEditor);
+		ContextObject->Init(this);
+	}
+	
+	OnInitializedDelegate.Broadcast();
+}
+
+TSharedPtr<ISkeletalMeshEditorBinding> USkeletalMeshModelingToolsEditorMode::GetEditorBinding()
+{
+	if (!EditorBinding.IsValid())
+	{
+		return nullptr;
+	}
+	
+	return EditorBinding.Pin();
+}
+
+USkeletalMesh* USkeletalMeshModelingToolsEditorMode::GetSkeletalMesh() const
+{
+	return SkeletalMesh.Get();
+}
+
+bool USkeletalMeshModelingToolsEditorMode::CanSetEditingLOD()
+{
+	return !GetToolManager()->HasAnyActiveTool();
+}
+
+void USkeletalMeshModelingToolsEditorMode::SetEditingLOD(EMeshLODIdentifier InEditingLOD)
+{	
+	EditingLOD = InEditingLOD;
+
+	TObjectPtr<UToolTargetManager> TargetManager = GetInteractiveToolsContext(EToolsContextScope::EdMode)->TargetManager;
+	if (USkeletalMeshComponentToolTargetFactory* SkeletalMeshTargetFactory = TargetManager->FindFirstFactoryByType<USkeletalMeshComponentToolTargetFactory>())
+	{
+		SkeletalMeshTargetFactory->SetActiveEditingLOD(EditingLOD);
+	}
+}
+
+EMeshLODIdentifier USkeletalMeshModelingToolsEditorMode::GetEditingLOD()
+{
+	return EditingLOD;
+}
+
+void USkeletalMeshModelingToolsEditorMode::HideSkeletonForTool()
+{
+	if (GetSkeletalMeshSkeletonDrawMode() != ESkeletonDrawMode::Hidden)
+	{
+		SavedSkeletonDrawMode = GetSkeletalMeshSkeletonDrawMode();
+		SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode::Hidden);
+	}
+}
+
+void USkeletalMeshModelingToolsEditorMode::ShowSkeletonForTool()
+{
+	if (GetSkeletalMeshSkeletonDrawMode() == ESkeletonDrawMode::Hidden)
+	{
+		SetSkeletalMeshSkeletonDrawMode(SavedSkeletonDrawMode);
 	}
 }
 
@@ -530,22 +642,6 @@ ISkeletalMeshEditingInterface* USkeletalMeshModelingToolsEditorMode::GetSkeleton
 		return nullptr;
 	}
 	return static_cast<ISkeletalMeshEditingInterface*>(InTool->GetInterfaceAddress(USkeletalMeshEditingInterface::StaticClass()));
-}
-
-bool USkeletalMeshModelingToolsEditorMode::NeedsTransformGizmo() const
-{
-	UInteractiveTool* Tool = GetToolManager()->GetActiveTool(EToolSide::Mouse);
-	if (const ISkeletalMeshEditingInterface* SkeletonInterface = GetSkeletonInterface(Tool))
-	{
-		return !SkeletonInterface->GetSelectedBones().IsEmpty();
-	}
-
-	if (Binding.IsValid())
-	{
-		return !Binding.Pin()->GetSelectedBones().IsEmpty();
-	}
-	
-	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
