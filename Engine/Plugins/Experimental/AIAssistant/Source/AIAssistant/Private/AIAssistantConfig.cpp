@@ -13,7 +13,7 @@
 const FString FAIAssistantConfig::DefaultFilename("AIAssistant.json");
 
 const FString FAIAssistantConfig::DefaultMainUrl(
-	"https://dev.epicgames.com/community/assistant/embedded/unreal-engine");
+	"https://dev.epicgames.com/community/assistant/embedded");
 // URL patterns (regular expressions) that can be opened in the assistant view.
 // This allow-list is intended to allow non-redirect URLs required to perform operations like
 // authentication.
