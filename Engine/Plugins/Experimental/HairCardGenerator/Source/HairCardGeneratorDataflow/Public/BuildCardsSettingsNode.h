@@ -50,22 +50,6 @@ struct FGroomFilterSettings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	int32 GroupIndex = 0;
 
-	// Total number of cards to generate for this LOD settings
-	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000", DisplayName = "Num Clumps"))
-	int32 NumClumps = 50;
-
-	// Maximum number of cards to assign to flyaway strands
-	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="0", ClampMax="1000"))
-	int32 NumFlyaways = 10;
-
-	// Total number of triangles to generate for this LOD settings
-	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000"))
-	int32 NumTriangles = 2000;
-
-	// Total number of triangles to generate for this LOD settings
-	UPROPERTY(EditAnywhere, Category="Groom Cards")
-	int32 NumTextures = 75;
-
 	// Card group names that will belong to the filter group settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	TArray<FName> CardGroups;
@@ -81,9 +65,13 @@ struct FBuildCardsSettingsNode : public FDataflowNode
 
 public:
 	
-	FBuildCardsSettingsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
+	FBuildCardsSettingsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+	: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&CardsSettings);
+	}
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -95,7 +83,7 @@ private:
 	//~ End FDataflowNode interface
 
 	/** Groom asset to build the cards settings from */
-	UPROPERTY(EditAnywhere, Category = "Groom Cards", meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Groom Cards")
 	TObjectPtr<UGroomAsset> GroomAsset;
 	
 	/** Managed array collection to be used to store datas */

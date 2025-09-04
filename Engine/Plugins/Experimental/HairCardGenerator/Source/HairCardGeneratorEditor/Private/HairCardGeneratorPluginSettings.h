@@ -12,7 +12,7 @@ class FJsonObject;
 
 namespace HairCardSettings_Helpers
 {
-	void GetStrandCardGroupInfo(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& OutGrpIds, TArray<int32>& OutGrpCount);
+	void GetStrandCardGroupInfo(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& OutGrpIds);
 };
 
 UENUM(BlueprintType)

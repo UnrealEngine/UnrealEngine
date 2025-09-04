@@ -51,11 +51,11 @@ struct FHairSolverSettings
 	UE_API FHairSolverSettings();
 	
 	/** Use deformer for simulation  */
-	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use deformer for the groom solver", DisplayName = "Enable Deformation"))
+	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use deformer for the groom solver", DisplayName = "Enable Deformer Simulation"))
 	bool bEnableDeformation;
 
 	/** Use niagara for simulation */
-	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use niagara for the groom solver", DisplayName = "Enable Simulation"))
+	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use niagara for the groom solver", DisplayName = "Enable Niagara Simulation"))
 	bool EnableSimulation;
 
 	/** Niagara solver to be used for simulation */
