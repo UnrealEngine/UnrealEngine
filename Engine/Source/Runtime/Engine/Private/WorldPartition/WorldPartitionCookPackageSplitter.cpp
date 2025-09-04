@@ -10,6 +10,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 
 TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage)
 {
@@ -109,6 +110,8 @@ void FWorldPartitionCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardow
 
 void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICookPackageSplitter::FGeneratedPackage>& PackagesToGenerate) const
 {
+	const bool bEDLCopyChunkAssignmentFromGenerator = UWorldPartitionSettings::Get()->ShouldEDLPackagesInheritWorldChunkAssignmentsDuringCook();
+
 	for (const IWorldPartitionCookPackageGenerator* CookPackageGenerator : CookContext.GetCookPackageGenerators())
 	{
 		if (const TArray<FWorldPartitionCookPackage*>* CookPackages = CookContext.GetCookPackages(CookPackageGenerator))
@@ -124,11 +127,16 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 
 				UE_LOG(LogWorldPartition, Log, TEXT("Adding Cell %s with GenerationHash: %s to packages to generate"), *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
 
-				CookPackage->Type == FWorldPartitionCookPackage::EType::Level ? GeneratedPackage.SetCreateAsMap(true) : GeneratedPackage.SetCreateAsMap(false);
+				GeneratedPackage.SetCreateAsMap(CookPackage->Type == FWorldPartitionCookPackage::EType::Level);
 
 				// Fill generated package dependencies for iterative cooking
 				if (UWorldPartitionRuntimeCell* Cell = CookPackageGenerator->GetCellForPackage(*CookPackage))
 				{
+					check(CookPackage->Type == FWorldPartitionCookPackage::EType::Level);
+
+					// If this package belongs to an External Data Layer, do NOT inherit the generator's chunk assignment if this option is enabled for the project
+					GeneratedPackage.bCopyChunkAssignmentFromGenerator = bEDLCopyChunkAssignmentFromGenerator || Cell->GetExternalDataLayer().IsNone();
+
 					TSet<FName> ActorPackageNames = Cell->GetActorPackageNames();
 					GeneratedPackage.PackageDependencies.Reset(ActorPackageNames.Num());
 					for (FName ActorPackageName : ActorPackageNames)
@@ -139,6 +147,11 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 						GeneratedPackage.PackageDependencies.Add(FAssetDependency::PackageDependency(ActorPackageName,
 							UE::AssetRegistry::EDependencyProperty::Hard | UE::AssetRegistry::EDependencyProperty::Build));
 					}
+				}
+				else
+				{
+					// Copy chunk assignment only for level packages.
+					GeneratedPackage.bCopyChunkAssignmentFromGenerator = bEDLCopyChunkAssignmentFromGenerator || CookPackage->Type == FWorldPartitionCookPackage::EType::Level;
 				}
 			}
 		}

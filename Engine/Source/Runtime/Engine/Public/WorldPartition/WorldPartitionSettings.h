@@ -35,6 +35,7 @@ public:
 	
 	TSubclassOf<UWorldPartitionEditorHash> GetEditorHashDefaultClass() const { return EditorHashDefaultClass; }
 	TSubclassOf<UWorldPartitionRuntimeHash> GetRuntimeHashDefaultClass() const { return RuntimeHashDefaultClass; }
+	bool ShouldEDLPackagesInheritWorldChunkAssignmentsDuringCook() const { return bShouldEDLPackagesInheritWorldChunkAssignmentsDuringCook;	}
 
 	UWorldPartitionPropertyOverridePolicy* GetPropertyOverridePolicy() const
 	{
@@ -78,6 +79,9 @@ protected:
 
 	UPROPERTY(Config)
 	TMap<EHLODLayerType, FHLODLayerTypeUnsupportedActorClasses> UnsupportedActorClassesPerHLODLayerType;
+
+	UPROPERTY(EditAnywhere, Config, Category = WorldPartition, meta=(DisplayName="Cook - External Data Layers packages inherit World chunk assignments"))
+	bool bShouldEDLPackagesInheritWorldChunkAssignmentsDuringCook = true;
 };
 
 #undef UE_API
