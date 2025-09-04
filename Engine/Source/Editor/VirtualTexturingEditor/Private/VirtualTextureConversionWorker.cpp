@@ -139,6 +139,7 @@ void FVirtualTextureConversionWorker::FindAllTexturesAndMaterials_Iteration(TSet
 
 		// Check all materials using texture, make sure we're able to convert this texture
 		bool bIsVirtualTextureValid = true;
+		/*
 		for (UMaterialInterface* Material : MaterialsUsingTexture)
 		{
 			if (!bConvertBackward && !IsVirtualTextureValidForMaterial(Material, Tex2D))
@@ -150,6 +151,7 @@ void FVirtualTextureConversionWorker::FindAllTexturesAndMaterials_Iteration(TSet
 				break;
 			}
 		}
+		*/
 
 		if (bIsVirtualTextureValid)
 		{
