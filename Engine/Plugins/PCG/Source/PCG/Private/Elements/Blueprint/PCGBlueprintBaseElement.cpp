@@ -72,16 +72,41 @@ void UPCGBlueprintBaseElement::Initialize()
 #endif
 }
 
-FPCGContext& UPCGBlueprintBaseElement::GetContext() const
+FPCGBlueprintContextHandle UPCGBlueprintBaseElement::GetContextHandle() const
 {
-	checkf(CurrentContext, TEXT("Execution context is not ready - do not call the GetContext method inside of non-execution methods"));
-	return *CurrentContext;
+	FPCGBlueprintContextHandle BlueprintHandle;
+	BlueprintHandle.Handle = CurrentContext ? CurrentContext->GetOrCreateHandle() : nullptr;
+	return BlueprintHandle;
+}
+
+int32 UPCGBlueprintBaseElement::GetSeedWithContext(const FPCGBlueprintContextHandle& InContextHandle) const
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = InContextHandle.Handle.Pin())
+	{
+		if (const FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return Context->GetSeed();
+		}
+	}
+
+	return 42;
+}
+
+FRandomStream UPCGBlueprintBaseElement::GetRandomStreamWithContext(const FPCGBlueprintContextHandle& InContextHandle) const
+{
+	return FRandomStream(GetSeedWithContext(InContextHandle));
 }
 
 void UPCGBlueprintBaseElement::SetCurrentContext(FPCGContext* InCurrentContext)
 {
 	ensure(CurrentContext == nullptr || InCurrentContext == nullptr || CurrentContext == InCurrentContext);
 	CurrentContext = InCurrentContext;
+
+	// Make sure to create handle so that multi-threaded blueprint calls don't have to worry about concurrent creation
+	if (CurrentContext)
+	{
+		CurrentContext->GetOrCreateHandle();
+	}
 }
 
 FPCGContext* UPCGBlueprintBaseElement::ResolveContext()
@@ -90,7 +115,7 @@ FPCGContext* UPCGBlueprintBaseElement::ResolveContext()
 	{
 		if (UPCGBlueprintBaseElement* Caller = Cast<UPCGBlueprintBaseElement>(FFrame::GetThreadLocalTopStackFrame()->Object))
 		{
-			return &Caller->GetContext();
+			return Caller->CurrentContext;
 		}
 	}
 
@@ -277,16 +302,6 @@ bool UPCGBlueprintBaseElement::GetOutputPinByLabel(FName InPinLabel, FPCGPinProp
 
 	OutFoundPin = FPCGPinProperties();
 	return false;
-}
-
-int UPCGBlueprintBaseElement::GetSeed(FPCGContext& InContext) const
-{
-	return InContext.GetSeed();
-}
-
-FRandomStream UPCGBlueprintBaseElement::GetRandomStream(FPCGContext& InContext) const
-{
-	return FRandomStream(GetSeed(InContext));
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -174,4 +174,21 @@ void UPCGBlueprintElement::IterationLoop(FPCGContext& InContext, int64 NumIterat
 	std::swap(bPreviousBPStateValue, InContext.AsyncState.bIsCallingBlueprint);
 }
 
+FPCGContext& UPCGBlueprintElement::GetContext() const
+{
+	checkf(CurrentContext, TEXT("Execution context is not ready - do not call the GetContext method inside of non-execution methods"));
+	return *CurrentContext;
+}
+
+int UPCGBlueprintElement::GetSeed(FPCGContext& InContext) const
+{
+	return InContext.GetSeed();
+}
+
+FRandomStream UPCGBlueprintElement::GetRandomStream(FPCGContext& InContext) const
+{
+	return FRandomStream(GetSeed(InContext));
+}
+
+
 #undef LOCTEXT_NAMESPACE
