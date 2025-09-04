@@ -8,7 +8,7 @@ namespace UE::Chaos::ClothAsset
 {
 	struct FColorScheme
 	{
-		static inline const FLinearColor Asset = FColor(180, 120, 110);
+		static inline const FLinearColor Asset = FColor(242, 77, 26);  // Orange
 		static inline const FLinearColor NodeHeader = FColor(180, 120, 110);
 		static inline const FLinearColor NodeBody = FColor(18, 12, 11, 127);
 	};

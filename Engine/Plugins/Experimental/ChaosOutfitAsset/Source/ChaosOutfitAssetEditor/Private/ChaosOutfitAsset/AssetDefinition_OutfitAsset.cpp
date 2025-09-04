@@ -10,7 +10,7 @@
 
 namespace UE::Chaos::OutfitAsset::Private
 {
-	static const FLinearColor OutfitAssetColor = FColor(162, 108, 99);
+	static const FLinearColor OutfitAssetColor = FColor(243, 244, 11);  // Bright yellowx
 }
 
 FText UAssetDefinition_OutfitAsset::GetAssetDisplayName() const
