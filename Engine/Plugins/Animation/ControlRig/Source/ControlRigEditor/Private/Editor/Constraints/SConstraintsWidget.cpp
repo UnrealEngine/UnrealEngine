@@ -1270,7 +1270,7 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 	
 	WeakSequencer = GetSequencerChecked();
 
-	auto GetParentWidget = [this]()
+	auto GetParentWidget = [this, &InArgs]()
 	{
 		TSharedRef<SSplitter> Splitter = SNew(SSplitter)
 		.Style(FAppStyle::Get(), "DetailsView.Splitter")
@@ -1281,16 +1281,30 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 		+ SSplitter::Slot()
 		.Value(0.4f)
 		[
-			SNew(SHorizontalBox)
-			.Clipping(EWidgetClipping::OnDemand)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(20.0f, 0.0f, 0.0f, 0.0f)
+			SNew(SVerticalBox)
+
+			+SVerticalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
-				.Text(LOCTEXT("PreSelectedParent_Label", "Pre Selected Parent"))
+				InArgs._LeftSplitterContent.Widget
+			]
+
+			+SVerticalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				.Clipping(EWidgetClipping::OnDemand)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.Padding(20.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+					.Text(LOCTEXT("PreSelectedParent_Label", "Pre Selected Parent"))
+				]
 			]
 		]
 
@@ -1298,39 +1312,52 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 		+ SSplitter::Slot()
 		.Value(0.6f)
 		[
-			SNew(SAssetDropTarget)
-			.bSupportsMultiDrop(true)
-			.OnAreAssetsAcceptableForDrop_Lambda([](TArrayView<FAssetData> InAssets)
-			{
-				const bool bHasAnyNotConstrainable = InAssets.ContainsByPredicate([](const FAssetData& Data)
-				{
-					return !IsActorConstrainable(Cast<AActor>(Data.GetAsset()));	
-				});
-				return !bHasAnyNotConstrainable;
-			})
-			.OnAssetsDropped_Lambda( [this](const FDragDropEvent&, TArrayView<FAssetData> InAssets)
-			{
-				UpdateParent(InAssets.IsEmpty() ? nullptr : Cast<AActor>(InAssets[0].GetAsset()));
-			})
+			SNew(SVerticalBox)
+
+			+SVerticalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			.AutoHeight()
 			[
-				SNew(SHorizontalBox)
-											
-				// actor chooser widget
-				+ SHorizontalBox::Slot()
-				.Padding(FMargin(4.0f,2.0f))
-				.HAlign(HAlign_Right)
+				InArgs._MiddleSplitterContent.Widget
+			]
+
+			+SVerticalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			.AutoHeight()
+			[
+				SNew(SAssetDropTarget)
+				.bSupportsMultiDrop(true)
+				.OnAreAssetsAcceptableForDrop_Lambda([](TArrayView<FAssetData> InAssets)
+				{
+					const bool bHasAnyNotConstrainable = InAssets.ContainsByPredicate([](const FAssetData& Data)
+					{
+						return !IsActorConstrainable(Cast<AActor>(Data.GetAsset()));	
+					});
+					return !bHasAnyNotConstrainable;
+				})
+				.OnAssetsDropped_Lambda( [this](const FDragDropEvent&, TArrayView<FAssetData> InAssets)
+				{
+					UpdateParent(InAssets.IsEmpty() ? nullptr : Cast<AActor>(InAssets[0].GetAsset()));
+				})
 				[
-					GetActorChooserWidget().ToSharedRef()
-				]
-			
-				// use selected widget
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SBox)
-					.Padding(FMargin(4.0f,0.0f))
+					SNew(SHorizontalBox)
+												
+					// actor chooser widget
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
 					[
-						GetUseSelectedActorWidget()
+						GetActorChooserWidget().ToSharedRef()
+					]
+				
+					// use selected widget
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SBox)
+						.Padding(FMargin(4.0f,0.0f))
+						[
+							GetUseSelectedActorWidget()
+						]
 					]
 				]
 			]
@@ -1343,36 +1370,50 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 		.MinSize(26.f)
 		.Resizable(false)
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
-			.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
+			SNew(SVerticalBox)
+
+			+SVerticalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			.AutoHeight()
 			[
-				SNew(SBox)
+				InArgs._RightSplitterContent.Widget
+			]
+
+			+SVerticalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
+				.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.WidthOverride(22.0f)
-				.HeightOverride(22.0f)
-				.ToolTipText(LOCTEXT("ResetParent_Tooltip", "Reset parent."))
 				[
-					SNew(SButton)
-					.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
-					.OnClicked_Lambda([this]()
-					{
-						ResetParent();
-						return FReply::Handled();
-					})
-					.Visibility_Lambda([this]()
-					{
-						return IsParentValid() ? EVisibility::Visible : EVisibility::Hidden;
-					})
-					.ContentPadding(0.0f)
-					.IsFocusable(false)
-					[ 
-						SNew( SImage )
-						.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
-						.ColorAndOpacity( FSlateColor::UseForeground() )
+					SNew(SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.WidthOverride(22.0f)
+					.HeightOverride(22.0f)
+					.ToolTipText(LOCTEXT("ResetParent_Tooltip", "Reset parent."))
+					[
+						SNew(SButton)
+						.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+						.OnClicked_Lambda([this]()
+						{
+							ResetParent();
+							return FReply::Handled();
+						})
+						.Visibility_Lambda([this]()
+						{
+							return IsParentValid() ? EVisibility::Visible : EVisibility::Hidden;
+						})
+						.ContentPadding(0.0f)
+						.IsFocusable(false)
+						[ 
+							SNew( SImage )
+							.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+							.ColorAndOpacity( FSlateColor::UseForeground() )
+						]
 					]
 				]
 			]
@@ -1419,9 +1460,15 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 		];
 	};
 
-	auto GetBakingWidget = [this]()
+	auto GetBakingWidget = [this, &InArgs]()
 	{
 		return SNew(SHorizontalBox)
+
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			InArgs._LeftButtonArea.Widget
+		]
 		
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.f)
