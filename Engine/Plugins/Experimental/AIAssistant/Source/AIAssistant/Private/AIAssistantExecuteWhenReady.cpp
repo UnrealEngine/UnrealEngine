@@ -23,7 +23,7 @@ UE::AIAssistant::FExecuteWhenReady& UE::AIAssistant::FExecuteWhenReady::operator
 
 void UE::AIAssistant::FExecuteWhenReady::Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction)
 {
-	if (GetReadyState() == EReadyState::Execute)
+	if (GetExecuteWhenReadyState() == EExecuteWhenReadyState::Execute)
 	{
 		DeferredExecutionFunction();
 	}
@@ -36,9 +36,9 @@ void UE::AIAssistant::FExecuteWhenReady::Enqueue(FDeferredExecutionFunction&& De
 }
 
 
-void UE::AIAssistant::FExecuteWhenReady::Update()
+void UE::AIAssistant::FExecuteWhenReady::UpdateExecuteWhenReady()
 {
-	if (GetReadyState() == EReadyState::Execute)
+	if (GetExecuteWhenReadyState() == EExecuteWhenReadyState::Execute)
 	{
 		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
 
@@ -48,14 +48,14 @@ void UE::AIAssistant::FExecuteWhenReady::Update()
 			Function();
 		}
 	}
-	else if (GetReadyState() == EReadyState::Reject)
+	else if (GetExecuteWhenReadyState() == EExecuteWhenReadyState::Reject)
 	{
-		Reset();
+		ResetExecuteWhenReady();
 	}
 }
 
 
-void UE::AIAssistant::FExecuteWhenReady::Reset()
+void UE::AIAssistant::FExecuteWhenReady::ResetExecuteWhenReady()
 {
 	FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
 
@@ -68,6 +68,12 @@ int32 UE::AIAssistant::FExecuteWhenReady::GetNumDeferredExecutionFunctions() con
 	FReadScopeLock ReadScopedLock(DeferredExecutionFunctionRWLock);
 
 	return DeferredExecutionFunctions.Num();
+}
+
+
+bool UE::AIAssistant::FExecuteWhenReady::IsExecuteWhenReadyPending() const
+{
+	return GetNumDeferredExecutionFunctions() > 0;
 }
 
 

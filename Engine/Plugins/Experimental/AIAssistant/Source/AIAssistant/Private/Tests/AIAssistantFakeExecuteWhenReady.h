@@ -29,7 +29,7 @@ namespace UE::AIAssistant
 		void SetFakeStateCount(const int32 InFakeStateCount);
 
 		
-		virtual EReadyState GetReadyState() override;
+		virtual EExecuteWhenReadyState GetExecuteWhenReadyState() override;
 
 		
 	private:

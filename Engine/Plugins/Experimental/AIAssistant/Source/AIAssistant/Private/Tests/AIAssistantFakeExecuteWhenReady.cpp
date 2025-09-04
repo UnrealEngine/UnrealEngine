@@ -18,18 +18,18 @@ void UE::AIAssistant::FFakeExecuteWhenReady::SetFakeStateCount(const int32 InFak
 }
 
 
-UE::AIAssistant::FExecuteWhenReady::EReadyState UE::AIAssistant::FFakeExecuteWhenReady::GetReadyState()
+UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState UE::AIAssistant::FFakeExecuteWhenReady::GetExecuteWhenReadyState()
 {
 	if (TestMode == ExecuteWhenStateHitsValue)
 	{
-		return (FakeStateCount == FakeStateTransitionCount ? EReadyState::Execute : EReadyState::Wait);
+		return (FakeStateCount == FakeStateTransitionCount ? EExecuteWhenReadyState::Execute : EExecuteWhenReadyState::Wait);
 	}
 	else if (TestMode == RejectWhenStateHitsValue)
 	{
-		return (FakeStateCount == FakeStateTransitionCount ? EReadyState::Reject : EReadyState::Wait);
+		return (FakeStateCount == FakeStateTransitionCount ? EExecuteWhenReadyState::Reject : EExecuteWhenReadyState::Wait);
 	}
 	else 
 	{
-		return EReadyState::Wait;
+		return EExecuteWhenReadyState::Wait;
 	}
 }

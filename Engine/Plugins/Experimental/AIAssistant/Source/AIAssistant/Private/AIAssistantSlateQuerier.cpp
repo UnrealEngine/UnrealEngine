@@ -773,22 +773,26 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 	
 	// Send widget query to AI Assistant.
 
-	AIAssistantWebBrowserWidget->ExecuteWhenReady([SlateQueryContext]
-		{
-			UAIAssistantSubsystem::NewChatThread();
+	if (!AIAssistantWebBrowserWidget->IsExecuteWhenReadyPending()) // ..avoid user prompt flooding
+	{
+		AIAssistantWebBrowserWidget->ExecuteWhenReady([SlateQueryContext]
+			{
+				UAIAssistantSubsystem::NewChatThread();
 
-				
-			const FString VisiblePromptString =
-				CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQuery.ToString());
+					
+				const FString VisiblePromptString =
+					CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQuery.ToString());
 
-			const FString HiddenContextString = 
-				CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQueryInstructions.ToString()) +
-				FText(LOCTEXT("ContextPrefix", "(Context: ")).ToString() +
-				CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedContext.ToString()) +
-				FText(LOCTEXT("ContextPostfix", ")")).ToString();
+				const FString HiddenContextString = 
+					CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQueryInstructions.ToString()) +
+					FText(LOCTEXT("ContextPrefix", "(Context: ")).ToString() +
+					CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedContext.ToString()) +
+					FText(LOCTEXT("ContextPostfix", ")")).ToString();
+					
+				UAIAssistantSubsystem::SendUserPrompt(VisiblePromptString, HiddenContextString);
 				
-			UAIAssistantSubsystem::SendUserPrompt(VisiblePromptString, HiddenContextString);
-		});
+			});
+	}
 }
 
 

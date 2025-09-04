@@ -77,12 +77,18 @@ public:
 	 */
 	UE::AIAssistant::FWebApi& GetWebApi();
 	
+	/**
+	 * Tells us if we are in a state suitable for using the AI Assistant.
+	 * @return Whether we have a valid AI Assistant web state.
+	 */
+	bool HasValidAIAssistantWebState() const;
+
 	
 private:
 
 	
 	// FExecuteWhenReady interface
-	virtual FExecuteWhenReady::EReadyState GetReadyState() override;
+	virtual EExecuteWhenReadyState GetExecuteWhenReadyState() override;
 
 	
 	enum class EWebBrowserLoadState : uint8
@@ -131,4 +137,6 @@ private:
 	TOptional<bool> bAgentEnvironmentIsUefn;
 
 	TOptional<UE::AIAssistant::FUefnModeSubscription> UefnModeSubscription;
+
+	bool bHasAgentEnvironment = false;
 };
