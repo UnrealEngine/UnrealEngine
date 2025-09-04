@@ -41,7 +41,13 @@ namespace UnrealBuildTool
 			string ProjectDir = Path.Combine(InPrimaryProjectDirectory.FullName, $"{InPrimaryProjectName}.gradle");
 			
 			UEDeployAndroid.DeleteDirectory(ProjectDir, Logger);
-			Directory.Delete(ProjectDir);
+			try
+			{
+				Directory.Delete(ProjectDir);
+			}
+			catch (DirectoryNotFoundException)
+			{
+			}
 		}
 
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
