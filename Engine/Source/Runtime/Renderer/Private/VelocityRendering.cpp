@@ -83,7 +83,7 @@ static TAutoConsoleVariable<int32> CVarVelocityPixelShaderMotionVectorWorldOffse
 
 static TAutoConsoleVariable<bool> CVarVelocityDirectlyRenderOpenXRMotionVectors(
 	TEXT("r.Velocity.DirectlyRenderOpenXRMotionVectors"),
-	1,
+	0,
 	TEXT("If true and using the Vulkan mobile forward renderer, the engine will render velocity in the OpenXR motion vector format, at the size recommended by FOpenXRHMD::GetRecommendedMotionVectorTextureSize.\n")
 	TEXT("Because the existing scene depth cannot be used to calculate flattened velocity for stationary objects due to the likely size mismatch, this requires including ALL meshes in the velocity pass, even stationary ones which would usually be excluded.\n")
 	TEXT("This setting disables normal velocity rendering and all other features dependent on it, such as Temporal Anti-Aliasing and Motion Blur."),
