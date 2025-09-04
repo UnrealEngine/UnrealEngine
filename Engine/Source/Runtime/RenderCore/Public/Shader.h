@@ -1582,12 +1582,7 @@ inline FString LexToString(FShaderType::EShaderTypeForDynamicCast ShaderType)
 class FShaderTypeRegistration
 {
 public:
-	FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor)
-		: LazyShaderTypeAccessor(LazyShaderTypeAccessor)
-	{
-		checkf(!AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
-		GetInstances().Add(this);
-	}
+	RENDERCORE_API FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor);
 
 	static RENDERCORE_API TArray<const FShaderTypeRegistration*>& GetInstances();
 

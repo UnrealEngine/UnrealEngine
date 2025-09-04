@@ -315,6 +315,14 @@ FShaderType::~FShaderType()
 
 bool FShaderTypeRegistration::bShaderTypesInitialized = false;
 static TArray<const FShaderTypeRegistration*>* GShaderTypeRegistrationInstances = nullptr;
+
+FShaderTypeRegistration::FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor)
+	: LazyShaderTypeAccessor(LazyShaderTypeAccessor)
+{
+	checkf(!AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
+	GetInstances().Add(this);
+}
+
 TArray<const FShaderTypeRegistration*>& FShaderTypeRegistration::GetInstances()
 {
 	if (GShaderTypeRegistrationInstances == nullptr)
