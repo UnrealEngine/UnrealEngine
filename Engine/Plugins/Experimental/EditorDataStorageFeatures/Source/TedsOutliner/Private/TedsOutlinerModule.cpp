@@ -13,14 +13,19 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
+#include "TedsAlertColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "Modules/ModuleManager.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
-#include "TedsAlertColumns.h"
 #include "Widgets/Docking/SDockTab.h"
+
+#include "Engine/DirectionalLight.h"
+#include "Engine/StaticMeshActor.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
 
@@ -70,7 +75,7 @@ TSharedRef<ISceneOutliner> FTedsOutlinerModule::CreateTedsOutliner(const FSceneO
 {
 	using namespace UE::Editor::DataStorage;
 	ensureMsgf(AreEditorDataStorageFeaturesEnabled(), TEXT("Unable to initialize the Teds-Outliner before TEDS itself is initialized."));
-
+	
 	FSceneOutlinerInitializationOptions InitOptions(InInitOptions);
 	FTedsOutlinerParams InitTedsOptions(InInitTedsOptions);
 
@@ -117,7 +122,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Columns;
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		
 	using namespace DataStorage::Queries;
 
@@ -173,15 +178,38 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = OutlinerQueryDescription;
 	Params.ColumnQueryDescription = GetLevelEditorTedsOutlinerColumnQueryDescription();
-	Params.bUseDefaultTedsFilters = true;
 
-	// Example Query to filter for actors
-	DataStorage::FQueryDescription ActorFilterQuery =
-		Select()
-		.Where()
-			.All<FTypedElementActorTag>()
-		.Compile();
-	Params.FilterQueries.Emplace("Actors", ActorFilterQuery);
+	Params.ClassFilters.Add(AActor::StaticClass());
+	Params.ClassFilters.Add(AStaticMeshActor::StaticClass());
+	Params.ClassFilters.Add(ADirectionalLight::StaticClass());
+	
+	// Example ways to create filters using query descriptions and functions
+	// Note QueryDescriptions should always be used over QueryFunctions when possible as they are more performant
+	Params.Filters.Emplace(
+		"ActorComponents", 
+		LOCTEXT("ActorFilterDisplayName", "Actor Components"), 
+		LOCTEXT("ActorFilterToolTip", "Filters for actor components"), 
+		"ClassIcon.Actor", 
+		nullptr,
+		Storage->RegisterQuery(
+			Select()
+			.Where()
+				.All<FActorComponentTypeTag>()
+			.Compile()));
+
+	// TODO: Make it possible to set EFunctionCallConfig::VerifyColumns in BuildQueryFunction as we will usually want to exclude rows that 
+	// don't have the columns we want to filter (MobilityColumn=Static will only filter on columns that have the Mobility Column and
+	// return true for rows that don't have that column), perhaps add it to EFilterOptions?
+	Params.Filters.Emplace(
+		"Static",
+		LOCTEXT("StaticFilterDisplayName", "Static"), 
+		LOCTEXT("StaticFilterToolTip", "Filter for Static Actors"),
+		FName(), 
+		nullptr,
+		[](TQueryContext<SingleRowInfo> Context, const FTedsActorMobilityColumn& MobilityColumn)
+		{
+			return MobilityColumn.Mobility == EComponentMobility::Static;
+		});
 		
 	// Empty selection set name is currently the level editor
 	Params.SelectionSetOverride = FName();
