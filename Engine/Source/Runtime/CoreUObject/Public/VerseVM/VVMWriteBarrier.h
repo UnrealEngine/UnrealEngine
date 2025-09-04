@@ -29,6 +29,7 @@ struct TWriteBarrier
 	static constexpr bool bIsVValue = std::is_same_v<T, VValue> || std::is_same_v<T, VInt>;
 	static constexpr bool bIsAux = IsTAux<T>;
 	using TValue = typename std::conditional_t<bIsVValue || bIsAux, T, T*>;
+	using TConstValue = typename std::conditional_t<bIsVValue || bIsAux, T, const T*>;
 	using TEncodedValue = typename std::conditional<bIsVValue, uint64, T*>::type;
 
 	TWriteBarrier() = default;
@@ -70,6 +71,14 @@ struct TWriteBarrier
 	bool operator==(const TWriteBarrier& Other) const
 	{
 		return Equals(Other);
+	}
+
+	// Allows `TMap::RemoveByHash` to match a `VCell*` with a `TWriteBarrier<VCell>`, or a
+	// `VValue` with a `TWriteBarrier<VValue>`, which lets us remove elements from a container
+	// without constructing an extraneous write barrier.
+	bool operator==(TConstValue Other) const
+	{
+		return Value == Other;
 	}
 
 	TWriteBarrier(FAccessContext Context, TValue Value)
