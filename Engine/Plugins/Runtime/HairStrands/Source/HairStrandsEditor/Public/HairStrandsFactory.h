@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Dialog/SMessageDialog.h"
 #include "Factories/Factory.h"
 #include "UObject/ObjectMacros.h"
 
@@ -29,6 +30,9 @@ namespace UE::Groom
 		/** Template primary flag */
 		bool bIsPrimaryTemplate = false;
 	};
+
+	/** Build dataflow template buttons */
+	HAIRSTRANDSEDITOR_API TArray<SMessageDialog::FButton> BuildGroomDataflowTemplateButtons(TFunction<void(FString)> OnButtonClicked);
 
 	/** Register dataflow template to the manager */
 	HAIRSTRANDSEDITOR_API void RegisterGroomDataflowTemplate(const FGroomDataflowTemplateData& DataflowTemplate);

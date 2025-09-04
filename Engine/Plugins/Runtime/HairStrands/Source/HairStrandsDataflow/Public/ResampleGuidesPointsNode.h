@@ -11,7 +11,7 @@
 #include "ResampleGuidesPointsNode.generated.h"
 
 /** Enum to pick the number of points per guide */
-UENUM()
+UENUM(BlueprintType)
 enum class EGroomNumPoints : uint8
 {
 	/** Default behavior coming from the strands size in the physics settings */
@@ -34,8 +34,8 @@ enum class EGroomNumPoints : uint8
 };
 
 /** Resample the groom guides with a fixed number of points (in physics strands size) */
-USTRUCT(meta = (Experimental, DataflowGroom))
-struct FResampleGuidesPointsDataflowNode : public FDataflowNode
+USTRUCT(meta = (Experimental, DataflowGroom, Deprecated="5.7"))
+struct UE_DEPRECATED(5.7, "Use the newer version of this node instead.") FResampleGuidesPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	
@@ -63,4 +63,40 @@ public:
 	UPROPERTY(EditAnywhere, Category="Geometry", meta = (DisplayName = "Points Count"))
 	EGroomNumPoints PointsCount = EGroomNumPoints::Default;
 };
+
+/** Resample the groom guides with a fixed number of points (in physics strands size) */
+USTRUCT(meta = (Experimental, DataflowGroom))
+struct FResampleCurvePointsDataflowNode : public FDataflowNode
+{
+	GENERATED_BODY()
+	
+	DATAFLOW_NODE_DEFINE_INTERNAL(FResampleCurvePointsDataflowNode, "ResampleCurvePoints", "Groom", "")
+
+public:
+	
+	FResampleCurvePointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+
+	/** Managed array collection to be used to store datas */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection", DataflowRenderGroups = "Surface"))
+	FManagedArrayCollection Collection;
+
+	/** Curve selection to focus the guides generation spatially */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "Curve Selection"))
+	FDataflowCurveSelection CurveSelection;
+
+	/** Max number of points */
+	UPROPERTY(EditAnywhere, Category="Geometry", meta = (DisplayName = "Points Count"))
+	EGroomNumPoints PointsCount = EGroomNumPoints::Size16;
+	
+	/** Max number of points (to be able to plug into a variable since enum is not supported in dataflow) */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "Points Count"))
+	int32 NumPoints = 16;
+};
+
 
