@@ -195,7 +195,7 @@ bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType
 	if (Substrate::IsSubstrateEnabled())
 	{
 		static_assert(uint32(ESubstrateTileType::EComplexSpecial) < sizeof(uint8)*8u);
-		check(TileType <= ESubstrateTileType::EComplexSpecial);		
+		check(TileType <= ESubstrateTileType::EComplexSpecial);
 
 		const bool bCompatible = TileType == ESubstrateTileType::EComplexSpecial ? !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()) : true;
 		const uint8 Mask = GetSubstrateTileTypeAsUint8(TileType);
@@ -1965,6 +1965,23 @@ void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FScene* Sce
 			}
 		}
 	}
+}
+
+bool ShouldCompileSubstrateTileTypePermutations(const int32 SubstrateTileType, const EShaderPlatform Platform)
+{
+	const bool bIsSubstrateEnabled = Substrate::IsSubstrateEnabled();
+
+	if (!bIsSubstrateEnabled && SubstrateTileType != 0)
+	{
+		return false; // When Substrate is disabled, only light type 0 is used.
+	}
+
+	if (bIsSubstrateEnabled && SubstrateTileType == SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL && IsSubstrateBlendableGBufferEnabled(Platform))
+	{
+		return false; // When Substrate is enabled and uses blendable GBuffer, ComplexSpecialTiles are nevers used (e.g. used for glints).
+	}
+
+	return true;
 }
 
 } // namespace Substrate
