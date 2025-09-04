@@ -80,6 +80,14 @@ void FMetalResourceViewBase::InitAsTextureBufferBacked(MTLTexturePtr Texture, FM
     Storage.Emplace<FTextureBufferBacked>(Texture, Buffer, Offset, Size, Format, bIsBuffer);
 }
 
+#if METAL_RHI_RAYTRACING
+void FMetalResourceViewBase::InitAsAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure)
+{
+	check(GetMetalType() == EMetalType::Null);
+	Storage.Emplace<FMetalAccelerationStructure*>(AccelerationStructure);
+}
+#endif
+
 FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHICommandListBase& RHICmdList, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc)
 	: FRHIShaderResourceView(InResource, InViewDesc),
 	  FMetalResourceViewBase(InDevice)
@@ -215,7 +223,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 
 		switch (Info.BufferType)
 		{
-		case FRHIViewDesc::EBufferType::Typed:
+			case FRHIViewDesc::EBufferType::Typed:
 			{
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
 				NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
@@ -238,19 +246,26 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 				MTLTexturePtr View = NS::TransferPtr(TransferBuffer->GetMTLBuffer()->newTexture(Desc, Info.OffsetInBytes+TransferBuffer->GetOffset(), SizeInBytes));
 				
 				InitAsTextureView(View);
+				break;
 			}
-			break;
-
-		case FRHIViewDesc::EBufferType::Raw:
-		case FRHIViewDesc::EBufferType::Structured:
+			case FRHIViewDesc::EBufferType::Raw:
+			case FRHIViewDesc::EBufferType::Structured:
 			{
 				InitAsBufferView(Buffer->GetCurrentBuffer(), Info.OffsetInBytes, Info.SizeInBytes);
+				break;
 			}
-			break;
-
-		default:
-			checkNoEntry();
-			break;
+#if METAL_RHI_RAYTRACING
+			case FRHIViewDesc::EBufferType::AccelerationStructure:
+			{
+				check(Info.OffsetInBytes == 0);
+				InitAsAccelerationStructure(Buffer->AccelerationStructure);
+				break;
+			}
+#endif
+			
+			default:
+				checkNoEntry();
+				break;
 		}
 	}
 #if METAL_USE_METAL_SHADER_CONVERTER

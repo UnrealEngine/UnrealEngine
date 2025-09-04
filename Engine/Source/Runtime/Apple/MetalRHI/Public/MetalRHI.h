@@ -6,5 +6,3 @@
 
 #pragma once 
 
-#define METAL_RHI_RAYTRACING (0)
-

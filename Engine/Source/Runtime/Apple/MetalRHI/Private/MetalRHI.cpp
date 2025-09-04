@@ -30,6 +30,10 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MetalResourceCollection.h"
  
+#if METAL_RHI_RAYTRACING
+#include "MetalRayTracing.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogMetal)
 
 bool GIsMetalInitialized = false;
@@ -1177,7 +1181,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #endif
 
 #if METAL_RHI_RAYTRACING
-	if (ImmediateContext.Context->GetDevice().IsRayTracingSupported())
+	if(Device->SupportsFeature(EMetalFeaturesRayTracing))
 	{
 		if (!FParse::Param(FCommandLine::Get(), TEXT("noraytracing")))
 		{
@@ -1194,13 +1198,19 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 			GRHISupportsRayTracing = false;
 		}
 
+		GRHISupportsInlineRayTracing = GRHISupportsRayTracing && RHISupportsInlineRayTracing(GMaxRHIShaderPlatform);
 		GRHISupportsRayTracingDispatchIndirect = true;
-		GRHIRayTracingAccelerationStructureAlignment = 16;
-		GRHIRayTracingScratchBufferAlignment = 4;
-		GRHIRayTracingInstanceDescriptorSize = uint32(sizeof(MTLAccelerationStructureUserIDInstanceDescriptor));
+		
+		GRHIRayTracingAccelerationStructureAlignment = Device->GetDevice()->heapAccelerationStructureSizeAndAlign(NS::UInteger(0)).align;
+		GRHIRayTracingScratchBufferAlignment = 256;
+		GRHIRayTracingInstanceDescriptorSize = uint32(sizeof(MTL::IndirectAccelerationStructureInstanceDescriptor));
+		GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer = true;
+		
+		check(sizeof(MTLIndirectAccelerationStructureInstanceDescriptor) == sizeof(MTL::IndirectAccelerationStructureInstanceDescriptor));
 
 		static auto CVarRayTracingAllowCompaction = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Metal.RayTracing.AllowCompaction"));
 		GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction = CVarRayTracingAllowCompaction->GetInt() != 0;
+		GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT = true;
 	}
 #endif
 		
@@ -1292,7 +1302,7 @@ void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 #endif
 
 #if METAL_RHI_RAYTRACING
-		UpdateRayTracing();
+		Device->UpdateRayTracing(*Contexts[ERHIPipeline::Graphics]);
 #endif // METAL_RHI_RAYTRACING
 	});
 
@@ -1706,6 +1716,15 @@ void FMetalDynamicRHI::RHIProcessDeleteQueue()
 					}
 					break;
 				}
+	#if METAL_RHI_RAYTRACING
+				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<FMetalAccelerationStructure*>():
+				{
+					FMetalAccelerationStructure* AS = Object.Storage.Get<FMetalAccelerationStructure*>();
+					Device->GetResourceHeap().ReleaseAccelerationStructure(AS);
+					
+					break;
+				}
+	#endif
 	#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<FRHIDescriptorHandle>():
 				{

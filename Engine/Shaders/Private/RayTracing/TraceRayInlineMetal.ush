@@ -8,24 +8,23 @@
 #pragma once
 
 #include "/Engine/Shared/RayTracingDefinitions.h"
+#include "/Engine/Shared/RayTracingBuiltInResources.h"
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
+#include "/Engine/Private/RayTracing/RayTracingHitGroupCommon.ush"
 
-#if COMPILER_DXC && COMPILER_METAL && PLATFORM_SUPPORTS_INLINE_RAY_TRACING
+#if COMPILER_DXC && PLATFORM_SUPPORTS_INLINE_RAY_TRACING && UE_BINDLESS_ENABLED
 
-#define PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES 0
+#define PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES 1
 
-// Counterpart of FHitGroupSystemRootConstants.
-// TODO: Need to retrieve geometry (VBs/IBs for BLAS).
-struct FMetalRayTracingGeometryParameters
+struct FMetalHitGroupSystemParameters
 {
-	uint Config;
-	uint IndexBufferOffsetInBytes;
-	uint FirstPrimitive;
-	uint UserData;
+	uint BindlessHitGroupSystemIndexBuffer;
+	uint BindlessHitGroupSystemVertexBuffers;
+	
+	FHitGroupSystemRootConstants RootConstants;
 };
 
-// Create a generic alias for the Metal-specific metadata type
-#define FRayTracingSceneMetadataRecord FMetalRayTracingGeometryParameters
+#define FRayTracingSceneMetadataRecord FMetalHitGroupSystemParameters
 
 uint GetInlineRayTracingHitGroupFirstPrimitive(
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
@@ -36,10 +35,9 @@ uint GetInlineRayTracingHitGroupFirstPrimitive(
 	uint RecordIndex = InstanceContributionToHitGroupIndex / MultiplierForGeometryContributionToHitGroupIndex + GeometryIndex;
 	FRayTracingSceneMetadataRecord Params = RayTracingSceneMetadata[RecordIndex];
 
-	return Params.FirstPrimitive;
+	return Params.RootConstants.FirstPrimitive;
 }
 
-// TODO: Need to retrieve VBs/IBs to fetch the position.
 FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
 	uint InstanceContributionToHitGroupIndex,
@@ -47,7 +45,21 @@ FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	uint GeometryIndex,
 	uint PrimitiveIndex)
 {
-	FTriangleBaseAttributes Result = (FTriangleBaseAttributes)0;
-	return Result;
+	uint RecordIndex = InstanceContributionToHitGroupIndex / MultiplierForGeometryContributionToHitGroupIndex + GeometryIndex;
+	FRayTracingSceneMetadataRecord Params = RayTracingSceneMetadata[RecordIndex];
+		
+	const uint IndexBufferOffsetInBytes = Params.RootConstants.IndexBufferOffsetInBytes;
+	const uint IndexBufferStride = Params.RootConstants.GetIndexStride();
+	const uint VertexStride = Params.RootConstants.GetVertexStride();
+	const uint VertexBufferOffsetInBytes = 0; // Base offset is already applied when the buffer is bound to the hit group
+	
+	const uint IndexBufferHandle = Params.BindlessHitGroupSystemIndexBuffer;
+	const uint VertexBufferHandle = Params.BindlessHitGroupSystemVertexBuffers;
+
+	ByteAddressBuffer IndexBuffer = ResourceDescriptorHeap[NonUniformResourceIndex(IndexBufferHandle)];
+	ByteAddressBuffer VertexBuffer = ResourceDescriptorHeap[NonUniformResourceIndex(VertexBufferHandle)];	
+		
+	return LoadTriangleBaseAttributes(IndexBuffer, IndexBufferOffsetInBytes, IndexBufferStride, VertexBuffer, VertexBufferOffsetInBytes, VertexStride, PrimitiveIndex);
 }
-#endif // COMPILER_DXC && COMPILER_METAL && PLATFORM_SUPPORTS_INLINE_RAY_TRACING
+
+#endif // COMPILER_DXC && PLATFORM_SUPPORTS_INLINE_RAY_TRACING && UE_BINDLESS_ENABLED

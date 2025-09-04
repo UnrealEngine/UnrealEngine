@@ -91,7 +91,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 #if METAL_RHI_RAYTRACING
 	if (EnumHasAnyFlags(CreateDesc.Usage, BUF_AccelerationStructure))
 	{
-		AccelerationStructureHandle = Device.GetDevice()->newAccelerationStructureWithSize(Size);
+		AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(Size, true);
 		return;
 	}
 #endif
@@ -559,8 +559,8 @@ void FMetalRHIBuffer::ReleaseOwnership()
 #if METAL_RHI_RAYTRACING
     if (EnumHasAnyFlags(GetUsage(), BUF_AccelerationStructure))
     {
-        Device.DeferredDelete(AccelerationStructureHandle);
-        AccelerationStructureHandle = nullptr;
+		FMetalDynamicRHI::Get().DeferredDelete(AccelerationStructure);
+        AccelerationStructure = nullptr;
     }
 #endif // METAL_RHI_RAYTRACING
 	

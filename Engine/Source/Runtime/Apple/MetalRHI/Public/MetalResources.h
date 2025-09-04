@@ -116,6 +116,48 @@ private:
 
 typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
 
+#if METAL_RHI_RAYTRACING
+class FMetalAccelerationStructure
+{
+public:
+	FMetalAccelerationStructure(FMetalBufferPtr InIndirectArgumentBuffer, MTLAccelerationStructurePtr InAccelerationStructure, uint32_t InSize) :
+		IndirectArgumentBuffer(InIndirectArgumentBuffer),
+		AccelerationStructure(InAccelerationStructure),
+		Size(InSize)
+	{	
+	}
+	
+	~FMetalAccelerationStructure();
+	
+	uint32_t GetSize() const
+	{
+		return Size;
+	}
+	
+	void SetLabel(const FString& Label)
+	{
+		IndirectArgumentBuffer->GetMTLBuffer()->setLabel(FStringToNSString(Label));
+		AccelerationStructure->setLabel(FStringToNSString(Label));
+	}
+	
+	FMetalBufferPtr GetIndirectArgumentBuffer()
+	{
+		return IndirectArgumentBuffer;
+	}
+	
+	MTLAccelerationStructurePtr GetAccelerationStructure()
+	{
+		return AccelerationStructure;
+	}
+	
+private:
+	FMetalBufferPtr IndirectArgumentBuffer;
+	MTLAccelerationStructurePtr AccelerationStructure; 
+	
+	uint32_t Size;
+};
+#endif
+
 struct FMetalTextureCreateDesc : public FRHITextureCreateDesc
 {
 	FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextureCreateDesc const& CreateDesc);
@@ -370,9 +412,9 @@ public:
 #if METAL_RHI_RAYTRACING
 	bool IsAccelerationStructure() const
 	{
-		return EnumHasAnyFlags(Usage, BUF_AccelerationStructure);
+		return AccelerationStructure != nullptr;
 	}
-    MTL::AccelerationStructure AccelerationStructureHandle;
+    FMetalAccelerationStructure* AccelerationStructure = nullptr;
 #endif // METAL_RHI_RAYTRACING
 
 	/**
@@ -455,7 +497,7 @@ public:
 	, FBufferView
 	, FTextureBufferBacked
 #if METAL_RHI_RAYTRACING
-	, MTL::AccelerationStructure
+	, FMetalAccelerationStructure*
 #endif
 	> TStorage;
 
@@ -466,7 +508,7 @@ public:
 		BufferView            = TStorage::IndexOfType<FBufferView>(),
 		TextureBufferBacked   = TStorage::IndexOfType<FTextureBufferBacked>(),
 #if METAL_RHI_RAYTRACING
-		AccelerationStructure = TStorage::IndexOfType<MTL::AccelerationStructure>()
+		AccelerationStructure  = TStorage::IndexOfType<FMetalAccelerationStructure*>()
 #endif
 	};
 
@@ -501,10 +543,10 @@ public:
 	}
 
 #if METAL_RHI_RAYTRACING
-	const MTL::AccelerationStructure& GetAccelerationStructure() const
+	FMetalAccelerationStructure* const& GetAccelerationStructure() const
 	{
 		check(GetMetalType() == EMetalType::AccelerationStructure);
-		return Storage.Get<MTL::AccelerationStructure>();
+		return Storage.Get<FMetalAccelerationStructure*>();
 	}
 #endif
 
@@ -517,6 +559,10 @@ protected:
 	void InitAsTextureView(MTLTexturePtr);
 	void InitAsBufferView(FMetalBufferPtr Buffer, uint32 Offset, uint32 Size);
 	void InitAsTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer);
+
+#if METAL_RHI_RAYTRACING
+	void InitAsAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure);
+#endif
 	
 	void Invalidate();
 	
@@ -605,6 +651,7 @@ class FMetalSuballocatedUniformBuffer;
 #if METAL_RHI_RAYTRACING
 class FMetalRayTracingScene;
 class FMetalRayTracingGeometry;
+class FMetalRayTracingShaderBindingTable;
 #endif // METAL_RHI_RAYTRACING
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 class FMetalMeshShader;
@@ -705,5 +752,10 @@ template<>
 struct TMetalResourceTraits<FRHIRayTracingGeometry>
 {
 	typedef FMetalRayTracingGeometry TConcreteType;
+};
+template<>
+struct TMetalResourceTraits<FRHIShaderBindingTable>
+{
+	typedef FMetalRayTracingShaderBindingTable TConcreteType;
 };
 #endif // METAL_RHI_RAYTRACING

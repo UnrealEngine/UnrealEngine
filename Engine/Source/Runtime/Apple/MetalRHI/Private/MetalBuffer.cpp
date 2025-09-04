@@ -1952,7 +1952,9 @@ void FMetalResourceHeap::ReleaseBuffer(FMetalBuffer* Buffer)
 	{
 		FreeBlock(*It);
 		AllocationHandlesLUT.Remove(MTLBuffer);
-		if (GMetalResourcePurgeOnDelete)
+		
+		static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
+		if (GMetalResourcePurgeOnDelete && !bSupportsHeaps)
 		{
 			MTLBuffer->setPurgeableState(MTL::PurgeableStateEmpty);
 		}
@@ -2080,6 +2082,96 @@ void FMetalResourceHeap::ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Te
 		}
 	}
 }
+
+#if METAL_RHI_RAYTRACING
+FMetalAccelerationStructure* FMetalResourceHeap::CreateAccelerationStructure(uint32 Size, bool bIsTLAS)
+{
+	LLM_SCOPE_METAL(ELLMTagMetal::AccelerationStructures);
+	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::AccelerationStructures);
+
+	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
+	check(bSupportsHeaps);
+	
+	MTLAccelerationStructurePtr AccelerationStructure;
+	
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		
+		MTL::SizeAndAlign SizeAndAlign = Device.GetDevice()->heapAccelerationStructureSizeAndAlign(Size);
+		uint32 ASStructSize = SizeAndAlign.size;
+		uint32 ASStructAlignment = SizeAndAlign.align;
+		
+		uint32_t ResourceOptions = MTL::ResourceStorageModePrivate | MTL::ResourceHazardTrackingModeTracked;
+		
+		auto BlockIt = FindOrAllocateBlock(ASStructSize, ASStructAlignment, ResourceOptions);
+		MemoryBlock& Block = *BlockIt;
+		
+		check(Block.Resource == nil && Block.Size == ASStructSize);
+		
+		uint32 HeapAllocationHandle = UINT32_MAX;
+		{
+			if (!InUseResourcesFreeList.IsEmpty())
+			{
+				InUseResourcesFreeList.Dequeue(HeapAllocationHandle);
+				InUseResources[HeapAllocationHandle] = BlockIt;
+			}
+			else
+			{
+				HeapAllocationHandle = InUseResources.Add(BlockIt);
+			}
+		}
+		check(HeapAllocationHandle != UINT32_MAX);
+		
+		AccelerationStructure = NS::TransferPtr(Block.Heap->newAccelerationStructure(ASStructSize, Block.Offset));
+		
+		AllocationHandlesLUT.Add(AccelerationStructure.get(), HeapAllocationHandle);
+		
+		Block.Resource = AccelerationStructure.get();
+		Block.Options = ResourceOptions;
+	}
+	
+	FMetalBufferPtr IndirectArgumentBuffer;
+	if(bIsTLAS)
+	{
+		IndirectArgumentBuffer = Device.GetResourceHeap().CreateBuffer(sizeof(IRRaytracingAccelerationStructureGPUHeader),
+																	   sizeof(IRRaytracingAccelerationStructureGPUHeader),
+																	   BUF_Dynamic,
+																	   MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared,
+																	   true);
+	}
+	
+	FMetalAccelerationStructure* AS = new FMetalAccelerationStructure(IndirectArgumentBuffer, AccelerationStructure, Size);
+	
+	return AS;
+}
+
+void FMetalResourceHeap::ReleaseAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure)
+{
+	if (AccelerationStructure)
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		
+		MTLAccelerationStructurePtr AS = AccelerationStructure->GetAccelerationStructure();
+		if (AS)
+		{
+			auto It = AllocationHandlesLUT.Find(AS.get());
+			if (It && *It != UINT32_MAX)
+			{
+				FreeBlock(*It);
+				AllocationHandlesLUT.Remove(AS.get());
+			}
+		}
+		
+		if(AccelerationStructure->GetIndirectArgumentBuffer())
+		{
+			AccelerationStructure->GetIndirectArgumentBuffer()->MarkDeleted();
+		}
+		
+		delete AccelerationStructure;
+		AccelerationStructure = nullptr;
+	}
+}
+#endif
 
 void FMetalResourceHeap::Compact(bool const bForce)
 {

@@ -101,7 +101,7 @@ public:
 
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, MTL::Texture* Texture);
-	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, FMetalBuffer* Buffer);
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, FMetalBuffer* Buffer, const uint32_t ExtraOffset = 0);
 	FRHIDescriptorHandle AllocateDescriptor(MTL::SamplerState* SamplerState);
 
 	void FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
