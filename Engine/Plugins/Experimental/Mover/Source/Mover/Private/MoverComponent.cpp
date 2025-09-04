@@ -1079,7 +1079,7 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 
 	RollbackBlackboard_InternalWrapper->BeginRollback();
 
-	RollbackBlackboard_InternalWrapper->RollBack(NewBaseTimeStep.ServerFrame);
+	RollbackBlackboard_InternalWrapper->RollBack(NewBaseTimeStep);
 
 	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 
