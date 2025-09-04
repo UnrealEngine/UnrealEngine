@@ -386,7 +386,33 @@ void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLOD
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject);
 	
-	if (FCellData* SourceCellData = GetCellData(InWorldPartitionHLOD))
+	if (InWorldPartitionHLOD->IsCustomHLOD())
+	{
+		if (const UWorldPartition* WorldPartition = FHLODRuntimeSubsystem::GetWorldPartition(InWorldPartitionHLOD))
+		{
+			if (const FGuid* CustomHLODSourceCellGuidPtr = WorldPartition->RuntimeHash->GetCustomHLODActorSourceCellOverride(InWorldPartitionHLOD->GetCustomHLODGuid()))
+			{
+				FGuid CustomHLODSourceCellGuid = *CustomHLODSourceCellGuidPtr;
+				if (FCellData* CustomHLODSourceCellData = GetCellData(WorldPartition, CustomHLODSourceCellGuid))
+				{
+					// Overriden source cell found in WorldPartitionHLODRuntimeData. Add the HLOD Actor to its LoadedHLODs.
+					UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering Custom HLOD %s for overriden source cell '%s'"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *CustomHLODSourceCellGuid.ToString());
+
+					CustomHLODSourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
+					InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CustomHLODSourceCellData->bIsCellVisible);
+				}
+				else
+				{
+					UE_LOG(LogHLODRuntimeSubsystem, Log, TEXT("Override source cell '%s' not found for Custom HLOD actor %s"), *CustomHLODSourceCellGuid.ToString(), *InWorldPartitionHLOD->GetHLODNameOrLabel());
+				}
+			}
+			else
+			{
+				UE_LOG(LogHLODRuntimeSubsystem, Log, TEXT("Override source cell not found for Custom HLOD actor %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel());
+			}
+		}
+	}
+	else if (FCellData* SourceCellData = GetCellData(InWorldPartitionHLOD))
 	{
 		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 
@@ -465,7 +491,24 @@ void UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODObject(IWorldPartitionHL
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODObject);
 
-	if (FCellData* CellData = GetCellData(InWorldPartitionHLOD))
+	if (InWorldPartitionHLOD->IsCustomHLOD())
+	{
+		if (const UWorldPartition* WorldPartition = FHLODRuntimeSubsystem::GetWorldPartition(InWorldPartitionHLOD))
+		{
+			if (const FGuid* CustomHLODSourceCellGuidPtr = WorldPartition->RuntimeHash->GetCustomHLODActorSourceCellOverride(InWorldPartitionHLOD->GetCustomHLODGuid()))
+			{
+				const FGuid CustomHLODSourceCellGuid = *CustomHLODSourceCellGuidPtr;
+				if (FCellData* CustomHLODSourceCellData = GetCellData(WorldPartition, CustomHLODSourceCellGuid))
+				{
+					// Overriden source cell found. Remove the HLOD object from its LoadedHLODs.
+					UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering Custom HLOD %s for overriden source cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *CustomHLODSourceCellGuid.ToString());
+
+					verify(CustomHLODSourceCellData->LoadedHLODs.Remove(InWorldPartitionHLOD));
+				}
+			}
+		}
+	}
+	else if (FCellData* CellData = GetCellData(InWorldPartitionHLOD))
 	{
 		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 

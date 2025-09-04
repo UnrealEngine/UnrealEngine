@@ -350,6 +350,9 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 
 	void SetIsHLOD(bool bInIsHLOD) { bIsHLOD = bInIsHLOD; }
 	bool GetIsHLOD() const { return bIsHLOD; }
+
+	void SetIsCustomHLODPlaceholderCell(bool bInIsCustomHLODPlaceholderCell) { bIsCustomHLODPlaceholderCell = bInIsCustomHLODPlaceholderCell; }
+	bool GetIsCustomHLODPlaceholderCell() const { return bIsCustomHLODPlaceholderCell; }
 	
 	const FGuid& GetGuid() const { return CellGuid; }
 	void SetGuid(const FGuid& InCellGuid) { CellGuid = InCellGuid; }
@@ -399,6 +402,9 @@ private:
 	bool bIsHLOD;
 
 	UPROPERTY()
+	bool bIsCustomHLODPlaceholderCell;
+
+	UPROPERTY()
 	bool bBlockOnSlowLoading;
 
 	UPROPERTY()
@@ -444,8 +450,8 @@ public:
 	/** Returns the cell's bounds, which is the uniform size of the cell. */
 	inline FBox GetCellBounds() const { return RuntimeCellData->GetCellBounds(); }
 
-	/** Returns the cell's streaming bounds, which is what the underlying runtime hash uses to intersect cells.  */
-	inline FBox GetStreamingBounds() const { return RuntimeCellData->GetStreamingBounds(); }
+	/** Returns the cell's streaming bounds, which is what the underlying runtime hash uses to intersect cells. If the cell is Custom HLOD Placeholder cell, returns cell bounds. */
+	inline FBox GetStreamingBounds() const { return bIsCustomHLODPlaceholderCell ? RuntimeCellData->GetCellBounds() : RuntimeCellData->GetStreamingBounds(); }
 
 	ENGINE_API virtual bool IsDebugShown() const;
 	//~End UWorldPartitionRuntimeCellData Proxy
