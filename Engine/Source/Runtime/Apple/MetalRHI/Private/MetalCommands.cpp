@@ -880,20 +880,6 @@ void FMetalRHICommandContext::PrepareToDispatch()
 			CurrentEncoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
 			StateCache.SetShaderBuffer(EMetalShaderStages::Compute, nullptr, nullptr, 0, 0, ComputeShader->SideTableBinding, MTL::ResourceUsage(0));
 		}
-		
-#if METAL_RHI_RAYTRACING
-		// TODO: Crappy workaround for inline raytracing support.
-		if (ComputeShader->RayTracingBindings.InstanceIndexBuffer != UINT32_MAX && InstanceBufferSRV.IsValid())
-		{
-			FMetalRHIBuffer* SourceBuffer = ResourceCast(InstanceBufferSRV->GetBuffer());
-			check(SourceBuffer);
-			FMetalBuffer CurBuffer = SourceBuffer->GetCurrentBufferOrNil();
-			check(CurBuffer);
-			
-			CurrentEncoder.SetShaderBuffer(mtlpp::FunctionType::Kernel, CurBuffer, InstanceBufferSRV->Offset, CurBuffer.GetLength(), ComputeShader->RayTracingBindings.InstanceIndexBuffer, MTL::ResourceUsage::Read);
-			State.SetShaderBuffer(EMetalShaderStages::Compute, CurBuffer, nullptr, InstanceBufferSRV->Offset, CurBuffer.GetLength(), ComputeShader->RayTracingBindings.InstanceIndexBuffer, MTL::ResourceUsage::Read);
-		}
-#endif //METAL_RHI_RAYTRACING
 	}
 	
 	StateCache.SetComputePipelineState(CurrentEncoder);

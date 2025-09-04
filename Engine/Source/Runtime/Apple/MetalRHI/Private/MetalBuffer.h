@@ -468,6 +468,11 @@ public:
 	virtual void ReleaseBuffer(FMetalBuffer* Buffer) override;
 	void ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Texture);
 	
+#if METAL_RHI_RAYTRACING
+	FMetalAccelerationStructure* CreateAccelerationStructure(uint32 Size, bool bIsTLAS);
+	void ReleaseAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure);
+#endif
+	
 	void Compact(bool const bForce);
 	
 private:

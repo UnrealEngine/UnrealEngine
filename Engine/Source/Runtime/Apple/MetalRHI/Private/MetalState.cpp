@@ -91,10 +91,11 @@ static MTL::BlendOperation TranslateBlendOp(EBlendOperation BlendOp)
 {
 	switch(BlendOp)
 	{
-		case BO_Subtract:	return MTL::BlendOperationSubtract;
-		case BO_Min:		return MTL::BlendOperationMin;
-		case BO_Max:		return MTL::BlendOperationMax;
-		default:			return MTL::BlendOperationAdd;
+		case BO_Subtract:			return MTL::BlendOperationSubtract;
+		case BO_Min:				return MTL::BlendOperationMin;
+		case BO_Max:				return MTL::BlendOperationMax;
+		case BO_ReverseSubtract:	return MTL::BlendOperationReverseSubtract;
+		default:					return MTL::BlendOperationAdd;
 	};
 }
 
@@ -135,10 +136,11 @@ static EBlendOperation TranslateBlendOp(MTL::BlendOperation BlendOp)
 {
 	switch(BlendOp)
 	{
-        case MTL::BlendOperationSubtract:		return BO_Subtract;
-        case MTL::BlendOperationMin:			return BO_Min;
-        case MTL::BlendOperationMax:			return BO_Max;
-        case MTL::BlendOperationAdd: default:	return BO_Add;
+        case MTL::BlendOperationSubtract:			return BO_Subtract;
+        case MTL::BlendOperationMin:				return BO_Min;
+        case MTL::BlendOperationMax:				return BO_Max;
+		case MTL::BlendOperationReverseSubtract: 	return BO_ReverseSubtract;
+        case MTL::BlendOperationAdd: default:		return BO_Add;
 	};
 }
 

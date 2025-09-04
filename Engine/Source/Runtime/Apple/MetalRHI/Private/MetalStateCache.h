@@ -107,7 +107,7 @@ public:
 	 * @param Index The index to modify.
 	 * @param BLAS The resources indirectly used by the bound buffer.
 	 */
-	void SetShaderBuffer(EMetalShaderStages const Frequency, MTL::AccelerationStructure* AccelerationStructure, NS::UInteger const Index, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> BLAS);
+	void SetShaderBuffer(EMetalShaderStages const Frequency, FMetalAccelerationStructure* AccelerationStructure, NS::UInteger const Index, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> BLAS);
 #endif
 
 #if METAL_USE_METAL_SHADER_CONVERTER
@@ -231,7 +231,7 @@ private:
 		/** The bound buffers or nullptr. */
 		FMetalBufferPtr Buffer = nullptr;
 		/** Optional bytes buffer used instead of an FMetalBuffer */
-		FMetalBufferData* Bytes;
+		FMetalBufferData* Bytes = nullptr;
 		/** The bound buffer offsets or 0. */
         NS::UInteger Offset;
 		/** The bound buffer lengths or 0. */
@@ -242,7 +242,7 @@ private:
 		MTL::ResourceUsage Usage;
 #if METAL_RHI_RAYTRACING
 		/** The bound acceleration structure or nullptr. */
-		MTL::AccelerationStructure* AccelerationStructure;
+		FMetalAccelerationStructure* AccelerationStructure = nullptr;
 #endif // METAL_RHI_RAYTRACING
 		/** The resources referenced by this binding (e.g. BLAS referenced by a TLAS) */
 		TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources;

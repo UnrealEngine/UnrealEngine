@@ -15,15 +15,35 @@
 #define PLATFORM_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE                    0x8 // MTLAccelerationStructureInstanceOptionNonOpaque
 
 // NOTE: Must be POD! (to avoid screwing up alignment for BLAS build).
-// Mirrors MTLAccelerationStructureUserIDInstanceDescriptor:
+// Mirrors IndirectAccelerationStructureInstanceDescriptor:
 struct FPlatformRayTracingInstanceDescriptor
 {
     float Transform[4][3]; // MTLPackedFloat4x3 transformationMatrix;
     uint Options;  //  MTLAccelerationStructureInstanceOptions options;
     uint InstanceMask; // uint32_t mask;
     uint InstanceContributionToHitGroupIndex; // uint32_t intersectionFunctionTableOffset;
-    uint AccelerationStructure; // uint32_t accelerationStructureIndex;
     uint InstanceID; // uint32_t userID;
+	uint2 AccelerationStructure; // uint2 accelerationStructureIndex;
+	
+	uint GetInstanceId()
+	{
+		return InstanceID;
+	}
+
+	uint GetMask()
+	{
+		return InstanceMask;
+	}
+
+	uint GetInstanceContributionToHitGroupIndex()
+	{
+		return InstanceContributionToHitGroupIndex;
+	}
+
+	uint GetFlags()
+	{
+		return Options;
+	}
 };
 
 void SetRayTracingInstanceTransform(inout FPlatformRayTracingInstanceDescriptor Desc, float3x4 LocalToWorld)
@@ -35,22 +55,22 @@ void SetRayTracingInstanceTransform(inout FPlatformRayTracingInstanceDescriptor 
 
 uint GetRayTracingInstanceDescriptorInstanceId(FPlatformRayTracingInstanceDescriptor Desc)
 {
-    return Desc.InstanceID;
+    return Desc.GetInstanceId();
 }
 
 uint GetRayTracingInstanceDescriptorMask(FPlatformRayTracingInstanceDescriptor Desc)
 {
-    return Desc.InstanceMask;
+    return Desc.GetMask();
 }
 
 uint GetRayTracingInstanceDescriptorInstanceContributionToHitGroupIndex(FPlatformRayTracingInstanceDescriptor Desc)
 {
-    return Desc.InstanceContributionToHitGroupIndex;
+    return Desc.GetInstanceContributionToHitGroupIndex();
 }
 
 uint GetRayTracingInstanceDescriptorFlags(FPlatformRayTracingInstanceDescriptor Desc)
 {
-    return Desc.Options;
+    return Desc.GetFlags();
 }
 
 FPlatformRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint InstanceMask, uint InstanceId, uint InstanceFlags, uint InstanceContributionToHitGroupIndex, float3x4 LocalToWorld, uint2 AccelerationStructureAddress)
@@ -59,7 +79,7 @@ FPlatformRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint I
     Desc.Options = InstanceFlags;
     Desc.InstanceMask = InstanceMask;
     Desc.InstanceContributionToHitGroupIndex = InstanceContributionToHitGroupIndex;
-    Desc.AccelerationStructure = AccelerationStructureAddress.x;
+    Desc.AccelerationStructure = AccelerationStructureAddress;
     Desc.InstanceID = InstanceId;
     SetRayTracingInstanceTransform(Desc, LocalToWorld);
 

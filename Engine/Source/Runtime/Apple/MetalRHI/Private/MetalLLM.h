@@ -29,6 +29,7 @@ enum class ELLMTagMetal : LLM_TAG_TYPE
 	Textures,
 	Heaps,
 	RenderTargets,
+	AccelerationStructures,
 	
 	Count
 };

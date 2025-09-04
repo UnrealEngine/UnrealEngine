@@ -13,13 +13,13 @@
 #import <CompositorServices/CompositorServices.h>
 #endif
 
-static int32 GMetalSampleBlitEncoderTimings = 1;
+static int32 GMetalSampleBlitEncoderTimings = 0;
 static FAutoConsoleVariableRef CVarMetalSampleBlitEncoderTimings(
 	TEXT("rhi.Metal.SampleBlitEncoderTimings"),
 	GMetalSampleBlitEncoderTimings,
 	TEXT("Whether to include Blit Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
 
-static int32 GMetalSampleComputeEncoderTimings = 1;
+static int32 GMetalSampleComputeEncoderTimings = 0;
 static FAutoConsoleVariableRef CVarMetalSampleComputeEncoderTimings(
 	TEXT("rhi.Metal.SampleComputeEncoderTimings"),
 	GMetalSampleComputeEncoderTimings,
@@ -269,7 +269,11 @@ void FMetalRHICommandContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallel
 	StateCache.StartRenderPass(RenderPassInfo, VisBuffer, nullptr, false);
 	RenderPassDesc = StateCache.GetRenderPassDescriptor();
 	
-	check(!CurrentEncoder.IsAnyCommandEncoderActive());
+	if(CurrentEncoder.IsAnyCommandEncoderActive())
+	{
+		CurrentEncoder.EndEncoding();
+	}
+	
 	check(IsInParallelRenderingThread());
 	
 	CurrentEncoder.SetRenderPassDescriptor(RenderPassDesc);

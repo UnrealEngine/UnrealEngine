@@ -66,6 +66,8 @@ typedef NS_OPTIONS(uint32, EMetalFeatures)
 	EMetalFeaturesStageCounterSampling = 1 << 17,
 	/** Supports counter sampling on the stage boundary */
 	EMetalFeaturesBoundaryCounterSampling = 1 << 18,
+	/** Whether the device supports ray tracing */
+	EMetalFeaturesRayTracing = 1 << 19,
 };
 
 /**
@@ -82,6 +84,8 @@ enum EMetalDebugLevel
 };
 
 class FMetalBindlessDescriptorManager;
+
+class FMetalRayTracingCompactionRequestHandler;
 
 class FMetalDevice
 {
@@ -232,11 +236,14 @@ private:
 
 	void InitializeRayTracing();
 	void CleanUpRayTracing();
-
+	
 public:
-	void UpdateRayTracing();
+	void UpdateRayTracing(FMetalRHICommandContext& Context);
 
 	inline FMetalRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler() const { return RayTracingCompactionRequestHandler; }
+	
+	// Dummy Index buffer used when creating descriptors
+	FMetalBufferPtr DummyIndexBuffer;
 #endif // METAL_RHI_RAYTRACING
 };
 

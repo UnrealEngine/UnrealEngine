@@ -563,11 +563,7 @@ void FMetalCommandEncoder::BeginBlitCommandEncoding(FMetalCounterSampler* Sample
 	MTL_SCOPED_AUTORELEASE_POOL;
 	
 	check(CommandBuffer);
-	check(IsRenderCommandEncoderActive() == false && IsComputeCommandEncoderActive() == false && IsBlitCommandEncoderActive() == false
-#if METAL_RHI_RAYTRACING
-	 && IsAccelerationStructureCommandEncoderActive() == false
-#endif // METAL_RHI_RAYTRACING
-	);
+	check(!IsAnyCommandEncoderActive());
 	
 	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
 	if (bSupportsFences METAL_DEBUG_OPTION(|| Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelValidation))
@@ -609,29 +605,30 @@ void FMetalCommandEncoder::BeginBlitCommandEncoding(FMetalCounterSampler* Sample
 void FMetalCommandEncoder::BeginAccelerationStructureCommandEncoding(void)
 {
 	check(CommandBuffer);
-	check(IsRenderCommandEncoderActive() == false && IsComputeCommandEncoderActive() == false && IsBlitCommandEncoderActive() == false && IsAccelerationStructureCommandEncoderActive() == false);
-
-	static bool bSupportsFences = CommandList.GetCommandQueue().SupportsFeature(EMetalFeaturesFences);
+	check(!IsAnyCommandEncoderActive());
+	
+	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
 	if (bSupportsFences METAL_DEBUG_OPTION(|| Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelValidation))
 	{
 		CommandEncoderFence.FenceResources = MoveTemp(TransitionedResources);
 	}
 
-	AccelerationStructureCommandEncoder = CommandBuffer.AccelerationStructureCommandEncoder();
 	EncoderNum++;
 
 	check(!EncoderFence);
-	NSString* Label = nullptr;
+	NS::String* Label = nullptr;
 
+	AccelerationStructureCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->accelerationStructureCommandEncoder());
+	
 	if(GetEmitDrawEvents())
 	{
-        Label = FStringToNSString(FString::Printf(TEXT("AccelerationStructureCommandEncoder: %s"), DebugGroups.Num() > 0 ? *FString(DebugGroups.Last()) : TEXT("InitialPass")));
-		AccelerationStructureCommandEncoder.SetLabel(Label);
-
-        for (NS::String* Group : DebugGroups)
-        {
-            AccelerationStructureCommandEncoder.PushDebugGroup(Group);
-        }
+		Label = FStringToNSString(FString::Printf(TEXT("AccelerationStructureEncoder: %s"), DebugGroups.Num() > 0 ? *NSStringToFString(DebugGroups.Last()) : TEXT("InitialPass")));
+		AccelerationStructureCommandEncoder->setLabel(Label);
+		
+		for (NS::String* Group : DebugGroups)
+		{
+			AccelerationStructureCommandEncoder->pushDebugGroup(Group);
+		}
 	}
 
 	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
@@ -840,7 +837,7 @@ TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding()
     {
         UpdateFence(EncoderFence);
 
-        AccelerationStructureCommandEncoder.EndEncoding();
+        AccelerationStructureCommandEncoder->endEncoding();
         AccelerationStructureCommandEncoder.reset();
         EncoderFence = nullptr;
     }
@@ -946,7 +943,7 @@ void FMetalCommandEncoder::InsertDebugSignpost(NS::String* String)
 #if METAL_RHI_RAYTRACING
 		else if (AccelerationStructureCommandEncoder)
 		{
-			AccelerationStructureCommandEncoder.InsertDebugSignpost(String);
+			AccelerationStructureCommandEncoder->insertDebugSignpost(String);
 		}
 #endif // METAL_RHI_RAYTRACING
 	}
@@ -974,7 +971,7 @@ void FMetalCommandEncoder::PushDebugGroup(NS::String* String)
 #if METAL_RHI_RAYTRACING
 		else if (AccelerationStructureCommandEncoder)
 		{
-			AccelerationStructureCommandEncoder.PushDebugGroup(String);
+			AccelerationStructureCommandEncoder->pushDebugGroup(String);
 		}
 #endif
 	}
@@ -1183,7 +1180,7 @@ void FMetalCommandEncoder::SetVisibilityResultMode(MTL::VisibilityResultMode con
 	
 #pragma mark - Public Shader Resource Mutators -
 #if METAL_RHI_RAYTRACING
-void FMetalCommandEncoder::SetShaderAccelerationStructure(MTL::FunctionType const FunctionType, MTL::AccelerationStructure const& AccelerationStructure, NS::UInteger const index)
+void FMetalCommandEncoder::SetShaderAccelerationStructure(MTL::FunctionType const FunctionType, MTLAccelerationStructurePtr AccelerationStructure, NS::UInteger const index)
 {
 	if (AccelerationStructure)
 	{
@@ -1691,7 +1688,7 @@ void FMetalCommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, u
 
 	FMetalBufferPtr Buffer = Binding.Buffers[Index];
 #if METAL_RHI_RAYTRACING
-	MTL::AccelerationStructure* AS = ShaderBuffers[uint32(Function)].AccelerationStructure[Index];
+	MTLAccelerationStructurePtr AS = ShaderBuffers[uint32(Function)].AccelerationStructure[Index];
 	if (AS)
 	{
 		switch (Function)
@@ -1699,8 +1696,8 @@ void FMetalCommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, u
 		case MTL::FunctionTypeKernel:
 			ShaderBuffers[uint32(Function)].Bound |= (1 << Index);
 			check(ComputeCommandEncoder);
-			ComputeCommandEncoder.UseResource(AS, MTL::ResourceUsage::Read);
-			ComputeCommandEncoder.SetAccelerationStructure(AS, Index);
+			ComputeCommandEncoder->useResource(AS.get(), MTL::ResourceUsageRead);
+			ComputeCommandEncoder->setAccelerationStructure(AS.get(), Index);
 			break;
 		default:
 			checkNoEntry();
