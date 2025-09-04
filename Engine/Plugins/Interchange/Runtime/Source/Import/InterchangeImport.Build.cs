@@ -55,6 +55,15 @@ namespace UnrealBuildTool.Rules
 				bEnableExceptions = true;
 				bDisableAutoRTFMInstrumentation = true;
 
+				// Public because MaterialX headers are #include'd in
+				// public InterchangeImport headers.
+				PublicDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"MaterialX"
+					}
+				);
+
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
@@ -62,7 +71,6 @@ namespace UnrealBuildTool.Rules
 						"HairStrandsEditor",
 						"InterchangeFbxParser",
 						"MaterialEditor",
-						"MaterialX",
 						"SkeletalMeshUtilitiesCommon",
 						"UnrealEd",
 						"VariantManager",
