@@ -1135,16 +1135,17 @@ namespace UnrealBuildTool
 		private WarningLevel _formatWarningLevel;
 
 		/// <summary>
-		/// Indicates what warning/error level to treat instances of implicit conversion between floating-point types of different precision.
+		/// Indicates what warning/error level to treat instances of implicit int conversion.
+		/// Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion
 		/// </summary>
-		[WarningsIntelCompiler(["-Wno-implicit-float-size-conversion"], ["-Wimplicit-float-size-conversion", "-Wno-error=implicit-float-size-conversion"], ["-Wimplicit-float-size-conversion"])]
+		[WarningsIntelCompiler(["-Wno-implicit-int-conversion"], ["-Wimplicit-int-conversion", "-Wno-error=implicit-int-conversion"], ["-Wimplicit-int-conversion"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
-		public WarningLevel ImplicitFloatSizeConversionWarningLevel
+		public WarningLevel ImplicitIntConversionWarningLevel
 		{
-			get => ResolveWarning(ParentCppCompileWarnings?.ImplicitFloatSizeConversionWarningLevel, _implicitFloatSizeConversionWarningLevel);
-			set => _implicitFloatSizeConversionWarningLevel = value;
+			get => ResolveWarning(ParentCppCompileWarnings?.ImplicitIntConversionWarningLevel, _implicitIntConversionWarningLevel);
+			set => _implicitIntConversionWarningLevel = value;
 		}
-		private WarningLevel _implicitFloatSizeConversionWarningLevel;
+		private WarningLevel _implicitIntConversionWarningLevel;
 
 		/// <summary>
 		/// Indicates what warning/error level to treat instances where a command line argument is provided, but not used for anything.
