@@ -167,6 +167,7 @@ public:
 	ENGINE_API virtual bool Draw2D(FWorldPartitionDraw2DContext& DrawContext) const override;
 	ENGINE_API virtual void Draw3D(const TArray<FWorldPartitionStreamingSource>& Sources) const override;
 	ENGINE_API virtual const FGuid* GetStandaloneHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
+	ENGINE_API virtual const FGuid* GetCustomHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
 	ENGINE_API void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
 	ENGINE_API int32 ComputeHLODHierarchyDepth() const;
 
@@ -236,9 +237,9 @@ private:
 public:
 	ENGINE_API const URuntimePartition* ResolveRuntimePartition(FName GridName, bool bMainPartitionLayer = false) const;
 
-private:
 	const URuntimePartition* ResolveRuntimePartitionForHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const;
 
+private:
 	void FixupHLODSetup(FRuntimePartitionDesc& RuntimePartition);
 
 	void RemoveIrrelevantCells(FRuntimePartitionStreamingData& StreamingData);
@@ -255,6 +256,9 @@ private:
 
 	UPROPERTY()
 	TMap<FGuid, FGuid> StandaloneHLODActorToSourceCellsMap;
+
+	UPROPERTY()
+	TMap<FGuid, FGuid> CustomHLODActorToSourceCellsMap;
 
 	// Optimized data
 	TMap<FName, TArray<const FRuntimePartitionStreamingData*>> RuntimeSpatiallyLoadedDataGridMap;

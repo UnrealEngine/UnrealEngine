@@ -48,6 +48,8 @@ public:
 	ENGINE_API virtual const FGuid& GetSourceCellGuid() const override;
 	ENGINE_API virtual bool IsStandalone() const override;
 	ENGINE_API virtual const FGuid& GetStandaloneHLODGuid() const override;
+	ENGINE_API virtual bool IsCustomHLOD() const override;
+	ENGINE_API virtual const FGuid& GetCustomHLODGuid() const override;
 	// ~End IWorldPartitionHLODObject interface
 
 #if WITH_EDITOR

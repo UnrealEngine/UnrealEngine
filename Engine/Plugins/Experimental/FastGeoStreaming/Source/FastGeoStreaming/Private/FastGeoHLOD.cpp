@@ -32,6 +32,7 @@ void FFastGeoHLOD::Serialize(FArchive& Ar)
 	Ar << bRequireWarmup;
 	Ar << SourceCellGuid;
 	Ar << StandaloneHLODGuid;
+	Ar << CustomHLODGuid;
 }
 
 ULevel* FFastGeoHLOD::GetHLODLevel() const
@@ -112,6 +113,16 @@ const FGuid& FFastGeoHLOD::GetStandaloneHLODGuid() const
 	return StandaloneHLODGuid;
 }
 
+bool FFastGeoHLOD::IsCustomHLOD() const
+{
+	return CustomHLODGuid.IsValid();
+}
+
+const FGuid& FFastGeoHLOD::GetCustomHLODGuid() const
+{
+	return CustomHLODGuid;
+}
+
 void FFastGeoHLOD::OnRegister()
 {
 	GetLevel()->GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->RegisterHLODObject(this);
@@ -136,6 +147,11 @@ void FFastGeoHLOD::SetRequireWarmup(bool bInRequireWarmup)
 void FFastGeoHLOD::SetStandaloneHLODGuid(const FGuid& InStandaloneHLODGuid)
 {
 	StandaloneHLODGuid = InStandaloneHLODGuid;
+}
+
+void FFastGeoHLOD::SetCustomHLODGuid(const FGuid& InCustomHLODGuid)
+{
+	CustomHLODGuid = InCustomHLODGuid;
 }
 
 FFastGeoComponent& FFastGeoHLOD::AddComponent(FFastGeoElementType InComponentType)

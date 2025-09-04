@@ -107,6 +107,17 @@ const FGuid& AWorldPartitionHLOD::GetStandaloneHLODGuid() const
 	return StandaloneHLODGuid;
 }
 
+bool AWorldPartitionHLOD::IsCustomHLOD() const
+{
+	return false;
+}
+
+const FGuid& AWorldPartitionHLOD::GetCustomHLODGuid() const
+{
+	static const FGuid InvalidGuid;
+	return InvalidGuid;
+}
+
 void AWorldPartitionHLOD::SetVisibility(bool bInVisible)
 {
 	ForEachComponent<USceneComponent>(false, [bInVisible](USceneComponent* SceneComponent)

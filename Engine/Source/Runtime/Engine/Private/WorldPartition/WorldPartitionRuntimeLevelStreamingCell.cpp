@@ -639,7 +639,7 @@ UWorldPartitionLevelStreamingDynamic* UWorldPartitionRuntimeLevelStreamingCell::
 	}
 #else
 	// In Runtime, always loaded cell level is handled by World directly
-	check(LevelStreaming || IsAlwaysLoaded());
+	check(LevelStreaming || IsAlwaysLoaded() || GetIsCustomHLODPlaceholderCell());
 #endif
 
 #if !WITH_EDITOR
@@ -692,6 +692,10 @@ void UWorldPartitionRuntimeLevelStreamingCell::Activate() const
 	{
 		LocalLevelStreaming->Activate();
 	}
+	else if (GetIsCustomHLODPlaceholderCell())
+	{
+		OnCellShown();
+	}
 }
 
 void UWorldPartitionRuntimeLevelStreamingCell::SetStreamingPriority(int32 InStreamingPriority) const
@@ -715,30 +719,38 @@ bool UWorldPartitionRuntimeLevelStreamingCell::CanUnload() const
 void UWorldPartitionRuntimeLevelStreamingCell::Unload() const
 {
 #if WITH_EDITOR
-	check(LevelStreaming || GetActorCount());
+	check(LevelStreaming || GetActorCount() || GetIsCustomHLODPlaceholderCell());
 #else
 	// In Runtime, always loaded cell level is handled by World directly
-	check(LevelStreaming || IsAlwaysLoaded());
+	check(LevelStreaming || IsAlwaysLoaded() || GetIsCustomHLODPlaceholderCell());
 #endif
 
 	if (LevelStreaming)
 	{
 		LevelStreaming->Unload();
 	}
+	else if (GetIsCustomHLODPlaceholderCell())
+	{
+		OnCellHidden();
+	}
 }
 
 void UWorldPartitionRuntimeLevelStreamingCell::Deactivate() const
 {
 #if WITH_EDITOR
-	check(LevelStreaming || GetActorCount());
+	check(LevelStreaming || GetActorCount() || GetIsCustomHLODPlaceholderCell());
 #else
 	// In Runtime, always loaded cell level is handled by World directly
-	check(LevelStreaming || IsAlwaysLoaded());
+	check(LevelStreaming || IsAlwaysLoaded() || GetIsCustomHLODPlaceholderCell());
 #endif
 
 	if (LevelStreaming)
 	{
 		LevelStreaming->Deactivate();
+	}
+	else if (GetIsCustomHLODPlaceholderCell())
+	{
+		OnCellHidden();
 	}
 }
 

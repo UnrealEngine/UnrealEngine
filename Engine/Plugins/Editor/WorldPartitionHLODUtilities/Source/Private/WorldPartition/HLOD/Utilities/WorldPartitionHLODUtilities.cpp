@@ -15,6 +15,7 @@
 #include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "WorldPartition/HLOD/HLODInstancedStaticMeshComponent.h"
+#include "WorldPartition/HLOD/Builders/HLODBuilderCustomHLODActor.h"
 #include "WorldPartition/HLOD/Builders/HLODBuilderInstancing.h"
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshMerge.h"
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshSimplify.h"
@@ -197,6 +198,20 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 
 			if (UHLODLayer* HLODLayer = Cast<UHLODLayer>(ActorDescView.GetHLODLayer().TryLoad()))
 			{
+				if (HLODLayer->GetLayerType() == EHLODLayerType::CustomHLODActor)
+				{
+					// Actors in the CustomHLODActor layer will be directly included in the HLOD representation, so we can use it as a source actor in the parent layer
+					// Or skip it if there's no parent layer
+					if (HLODLayer->GetParentLayer())
+					{
+						HLODLayer = HLODLayer->GetParentLayer();
+					}
+					else
+					{
+						continue;
+					}
+				}
+
 				TMap<FGuid, FWorldPartitionRuntimeCellObjectMapping>& SubActors = SourceActorsPerHLODLayer.FindOrAdd(HLODLayer);
 				AddSourceActor(ActorDescView, WorldPackageName, SubActors);
 			}
@@ -405,6 +420,9 @@ TSubclassOf<UHLODBuilder> FWorldPartitionHLODUtilities::GetHLODBuilderClass(cons
 
 	case EHLODLayerType::Custom:
 		return InHLODLayer->GetHLODBuilderClass();
+
+	case EHLODLayerType::CustomHLODActor:
+		return UHLODBuilderCustomHLODActor::StaticClass();
 
 	default:
 		checkf(false, TEXT("Unsupported type"));
