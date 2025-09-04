@@ -234,12 +234,7 @@ bool IdentityBlendModel<T, D>::LoadModelBinary(const std::string& identityModelF
 {
     try
     {
-        FILE *pFile = nullptr;
-        #ifdef _MSC_VER
-        fopen_s(&pFile, identityModelFile.c_str(), "rb");
-        #else
-        pFile = fopen(identityModelFile.c_str(), "rb");
-        #endif
+        auto pFile = OpenUtf8File(identityModelFile, "rb");
         if (pFile)
         {
             bool success = true;
@@ -325,13 +320,7 @@ void IdentityBlendModel<T, D>::LoadModelJson(const TITAN_NAMESPACE::JsonElement&
 template <class T, int D>
 void IdentityBlendModel<T, D>::SaveModelBinary(const std::string& filename) const
 {
-    FILE* pFile = nullptr;
-    #ifdef _MSC_VER
-    fopen_s(&pFile, filename.c_str(), "wb");
-    #else
-    pFile = fopen(filename.c_str(), "wb");
-    #endif
-
+    FILE* pFile = OpenUtf8File(filename, "wb");
     if (pFile)
     {
         io::ToBinaryFile<uint32_t>(pFile, IdentityBlendModelMagicNumber);

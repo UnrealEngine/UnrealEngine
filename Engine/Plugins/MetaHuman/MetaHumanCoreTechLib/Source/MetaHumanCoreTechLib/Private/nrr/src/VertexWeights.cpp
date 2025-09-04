@@ -87,12 +87,7 @@ void VertexWeights<T>::Load(const JsonElement& json, const std::string& weightsN
 template <class T>
 std::vector<T> LoadWeightsFromCSV(const std::string& filename)
 {
-    FILE* pFile = nullptr;
-    #ifdef _MSC_VER
-    fopen_s(&pFile, filename.c_str(), "r");
-    #else
-    pFile = fopen(filename.c_str(), "r");
-    #endif
+    FILE* pFile = OpenUtf8File(filename, "r");
     std::vector<T> weights;
     if (pFile)
     {
@@ -222,12 +217,7 @@ void VertexWeights<T>::SaveToDirectory(const std::string& dirname, const std::ma
     for (const auto&[maskName, maskWeights] : vertexWeights)
     {
         const std::string filename = dirname + "/" + maskName + ".csv";
-        FILE* pFile = nullptr;
-        #ifdef _MSC_VER
-        fopen_s(&pFile, filename.c_str(), "w");
-        #else
-        pFile = fopen(filename.c_str(), "w");
-        #endif
+        FILE* pFile = OpenUtf8File(filename, "w");
         if (pFile)
         {
             for (int i = 0; i < maskWeights.NumVertices(); ++i)

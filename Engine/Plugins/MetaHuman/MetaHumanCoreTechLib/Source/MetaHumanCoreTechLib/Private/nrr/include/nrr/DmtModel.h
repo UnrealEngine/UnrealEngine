@@ -33,10 +33,10 @@ public:
     void Init(const std::vector<int>& vertexIndices, int vertexIndexOffset, bool singleRegionPerLandmark, T regularizationWeight);
 
     //! @solve for delta pca parameters based on landmark delta. The landmark delta should be in model space (not canonical)
-    void ForwardDmtDelta(PatchBlendModel<T>::State& state, int landmarkIndex, const Eigen::Vector3<T>& delta, bool symmetric, float pcaThreshold) const;
+    void ForwardDmtDelta(typename PatchBlendModel<T>::State& state, int landmarkIndex, const Eigen::Vector3<T>& delta, bool symmetric, float pcaThreshold) const;
 
     //! @solve for delta pca parameters based on landmark delta. The landmark delta should be in model space (not canonical)
-    void ForwardDmtDelta(PatchBlendModel<T>::State& state, int landmarkIndex, const Eigen::Vector3<T>& delta, const SolveOptions& solveOptions) const;
+    void ForwardDmtDelta(typename PatchBlendModel<T>::State& state, int landmarkIndex, const Eigen::Vector3<T>& delta, const SolveOptions& solveOptions) const;
 
     //! @returns the regularization weight that we used during Init
     float GetRegularizationWeight() const { return m_regularizationWeight; }

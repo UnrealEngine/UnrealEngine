@@ -4,13 +4,18 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-std::shared_ptr<TaskThreadPoolStd> TaskThreadPoolStd::GlobalInstance(bool createIfNotAvailable, int numThreads)
+std::shared_ptr<TaskThreadPoolStd> TaskThreadPoolStd::GlobalInstance(bool createIfNotAvailable, int numThreads, bool recreateFromScratch)
 {
     static std::mutex mutex;
     static std::weak_ptr<TaskThreadPoolStd> weakPtr;
     std::unique_lock<std::mutex> lock(mutex);
     auto ptr = weakPtr.lock();
-    if (!ptr && createIfNotAvailable)
+    if (recreateFromScratch)
+    {
+        ptr = std::make_shared<TaskThreadPoolStd>(numThreads);
+        weakPtr = ptr;
+    }
+    else if (!ptr && createIfNotAvailable)
     {
         ptr = std::make_shared<TaskThreadPoolStd>(numThreads);
         weakPtr = ptr;

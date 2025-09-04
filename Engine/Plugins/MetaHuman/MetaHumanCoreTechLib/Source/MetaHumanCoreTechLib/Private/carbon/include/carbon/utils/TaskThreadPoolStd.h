@@ -23,7 +23,7 @@ class TaskFutureStd;
 class TaskThreadPoolStd
 {
 public:
-    static std::shared_ptr<TaskThreadPoolStd> GlobalInstance(bool createIfNotAvailable, int numThreads = MaxNumThreads());
+    static std::shared_ptr<TaskThreadPoolStd> GlobalInstance(bool createIfNotAvailable, int numThreads = MaxNumThreads(), bool recreateFromScratch = false);
     static void ParallelFor(int number, std::function<void(int)>&& Body);
 
     TaskThreadPoolStd(int numThreads);
