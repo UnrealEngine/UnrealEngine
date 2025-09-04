@@ -295,6 +295,21 @@ void FShaderCompileThreadRunnable::OnMachineResourcesChanged()
 	}
 }
 
+void FShaderCompileThreadRunnable::ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const
+{
+	FScopeLock WorkerScopeLock(&WorkerInfosLock);
+	for (const TUniquePtr<FShaderCompileWorkerInfo>& WorkerInfo : WorkerInfos)
+	{
+		for (const FShaderCommonCompileJobPtr& Job : WorkerInfo->QueuedJobs)
+		{
+			if (!PendingJobCallback(Job.GetReference()))
+			{
+				return;
+			}
+		}
+	}
+}
+
 /** Entry point for the shader compiling thread. */
 uint32 FShaderCompileThreadRunnableBase::Run()
 {

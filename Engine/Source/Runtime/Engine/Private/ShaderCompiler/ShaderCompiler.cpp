@@ -2603,6 +2603,19 @@ void FShaderMapCompileResults::CheckIfHung()
 
 			if (GCrashOnHungShaderMaps)
 			{
+				// Dump all pending compile jobs that are assigned to this shader map before we crash with the following Fatal error
+				GShaderCompilingManager->DumpDebugInfoForEachPendingJob([this](FShaderCommonCompileJob* Job) -> bool {
+					if (Job->PendingShaderMap.GetReference() == this && !Job->bSucceeded)
+					{
+						Job->ForEachSingleShaderJob([](FShaderCompileJob& SingleJob) -> void {
+							const double JobDuration = FPlatformTime::Seconds() - SingleJob.TimeAssignedToExecution;
+							UE_LOG(LogShaderCompilers, Log, TEXT("Job [%s] pending for %.1f seconds"), *SingleJob.Input.GenerateShaderName(), JobDuration);
+						});
+						return true;
+					}
+					return false;
+				});
+
 				UE_LOG(LogShaderCompilers, Fatal, TEXT("Crashing on a hung shadermap, time spent compiling: %f seconds, NumPendingJobs: %d, FinishedJobs: %d"),
 					DurationSoFar,
 					NumPendingJobs.GetValue(),
@@ -2747,6 +2760,24 @@ void FShaderCompilingManager::ProcessAsyncResults(bool bLimitExecutionTime, bool
 {
 	const float TimeSlice = bLimitExecutionTime ? ProcessGameThreadTargetTime : 0.f;
 	ProcessAsyncResults(TimeSlice, bBlockOnGlobalShaderCompletion);
+}
+
+void FShaderCompilingManager::DumpDebugInfoForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const
+{
+	check(PendingJobCallback);
+
+	for (const TUniquePtr<FShaderCompileThreadRunnableBase>& ShaderCompileThread : Threads)
+	{
+		ShaderCompileThread->ForEachPendingJob([this, &PendingJobCallback](FShaderCommonCompileJob* Job) -> bool {
+			check(Job);
+			if (PendingJobCallback(Job))
+			{
+				// Dump debug information for current job
+				FShaderCompileInternalUtilities::DumpDebugInfo(*Job);
+			}
+			return true; // Always perform full iteration, don't exit early
+		});
+	}
 }
 
 void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOnGlobalShaderCompletion)

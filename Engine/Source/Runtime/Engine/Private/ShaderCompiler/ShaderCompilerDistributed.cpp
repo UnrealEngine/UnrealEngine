@@ -560,9 +560,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 					UE_LOG(LogShaderCompilers, Display, TEXT("Executing %s"), *JobDiagnostics);
 
 					// Dumping debug info in case the compile job crashes the cooker
-					FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(*Job);
-					FShaderDebugDataContext Ctx;
-					Job->OnComplete(Ctx);
+					FShaderCompileInternalUtilities::DumpDebugInfo(*Job);
 
 					FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
 				}
@@ -614,6 +612,21 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 
 	// Return true if there is more work to be done.
 	return Manager->AllJobs.GetNumOutstandingJobs() > 0;
+}
+
+void FShaderCompileDistributedThreadRunnable_Interface::ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const
+{
+	for (auto Iter = DispatchedTasks.CreateConstIterator(); Iter; ++Iter)
+	{
+		const FDistributedShaderCompilerTask* Task = *Iter;
+		for (const FShaderCommonCompileJobPtr& Job : Task->ShaderJobs)
+		{
+			if (!PendingJobCallback(Job.GetReference()))
+			{
+				return;
+			}
+		}
+	}
 }
 
 const TCHAR* FShaderCompileDistributedThreadRunnable_Interface::GetThreadName() const
