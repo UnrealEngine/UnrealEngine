@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
-
-#include "Components/DynamicMeshComponent.h"
-
 #include "DataflowRendering/DataflowRenderableComponents.h"
 
+#include "Components/DynamicMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/Material.h"
 
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
@@ -17,6 +16,8 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "MeshDescriptionUVsToDynamicMesh.h"
 #include "StaticMeshAttributes.h"
+
+#include "Dataflow/DataflowEditorStyle.h"
 
 namespace UE::Dataflow::Rendering
 {
@@ -28,6 +29,13 @@ namespace UE::Dataflow::Rendering
 		{
 			return FVector3d((1 - Uv.Y) * UvScaleFactor, (Uv.X * UvScaleFactor), 0);
 		}
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	UMaterial* GetVertexMaterial()
+	{
+		return FDataflowEditorStyle::Get().VertexMaterial;
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////

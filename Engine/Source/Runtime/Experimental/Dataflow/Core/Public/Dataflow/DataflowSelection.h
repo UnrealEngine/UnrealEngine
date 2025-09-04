@@ -142,6 +142,18 @@ struct FDataflowMaterialSelection : public FDataflowSelection
 	{}
 };
 
+USTRUCT()
+struct FDataflowCurveSelection : public FDataflowSelection
+{
+	GENERATED_USTRUCT_BODY()
+
+	inline static const FName CurveGroupName = "Curves";
+
+	FDataflowCurveSelection()
+		: FDataflowSelection(CurveGroupName)
+	{}
+};
+
 UENUM(BlueprintType)
 enum class EDataflowSelectionType : uint8
 {
@@ -149,5 +161,6 @@ enum class EDataflowSelectionType : uint8
 	Vertices UMETA(DisplayName = "Vertices"),
 	Faces UMETA(DisplayName = "Faces"),
 	Geometry UMETA(DisplayName = "Geometry"),
+	Curves UMETA(DisplayName = "Curves"),
 };
 

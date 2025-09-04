@@ -100,7 +100,7 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowVertexSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowFaceSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowGeometrySelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowMaterialSelection)
-
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowCurveSelection)
 
 struct IDataflowTypePolicy
 {
@@ -287,7 +287,7 @@ struct FDataflowStringTypePolicy :
 };
 
 struct FDataflowSelectionTypePolicy :
-	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection>
+	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection, FDataflowCurveSelection>
 {
 };
 

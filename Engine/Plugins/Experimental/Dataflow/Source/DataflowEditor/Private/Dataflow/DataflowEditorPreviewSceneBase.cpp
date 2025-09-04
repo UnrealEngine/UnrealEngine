@@ -16,6 +16,7 @@
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementViewportColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Dataflow/DataflowDebugDrawComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorPreviewSceneBase)
 
@@ -149,7 +150,13 @@ FBox FDataflowPreviewSceneBase::GetBoundingBox() const
 			}
 			if(!SceneBounds.IsValid)
 			{
-				SceneBounds = RootSceneActor->GetComponentsBoundingBox(true);
+				RootSceneActor->ForEachComponent<UPrimitiveComponent>(false, [&](const UPrimitiveComponent* InPrimComp)
+				{
+					if (InPrimComp->IsRegistered() && InPrimComp != Cast<UPrimitiveComponent>(DebugDrawComponent.Get()))
+					{
+						SceneBounds += InPrimComp->Bounds.GetBox();
+					}
+				});
 			}
 		}
 	}

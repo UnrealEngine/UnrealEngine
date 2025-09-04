@@ -6,6 +6,8 @@
 #include "Containers/Map.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 namespace UE::Dataflow
 {
 	struct IRenderableType;
@@ -17,13 +19,13 @@ namespace UE::Dataflow
 		using FRenderableTypes = TArray<const IRenderableType*>;
 
 		/** register a renderable type instance - use UE_DATAFLOW_REGISTER_RENDERABLE_TYPE instead of calling this directly for ease of use */
-		void Register(const IRenderableType* RenderableType);
+		UE_API void Register(const IRenderableType* RenderableType);
 
 		/** Get all the available renderable types for a specific primary type */
-		const FRenderableTypes& GetRenderableTypes(FName PrimaryType) const;
+		UE_API const FRenderableTypes& GetRenderableTypes(FName PrimaryType) const;
 
 		/** get the one and only instance of this registry */
-		static FRenderableTypeRegistry& GetInstance();
+		UE_API static FRenderableTypeRegistry& GetInstance();
 
 	private:
 		FRenderableTypeRegistry() = default;
@@ -33,8 +35,10 @@ namespace UE::Dataflow
 	};
 }
 
+#undef UE_API
+
 // macro to use in a module / plugin to register a specific renderable type class
 
 #define UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(Type) \
 	static const Type InstanceOf##Type; \
-	FRenderableTypeRegistry::GetInstance().Register(&InstanceOf##Type);
+	UE::Dataflow::FRenderableTypeRegistry::GetInstance().Register(&InstanceOf##Type);

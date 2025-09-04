@@ -54,6 +54,10 @@ public:
 	static CHAOS_API const FName LevelAttribute;
 	static CHAOS_API const FName ConvexGroup;
 	static CHAOS_API const FName ConvexHullAttribute;
+	static CHAOS_API const FName BoneNameAttribute;
+	static CHAOS_API const FName BoneColorAttribute;
+	static CHAOS_API const FName BoneHierarchyAttribute;
+	static CHAOS_API const FName GeometryIndexAttribute;
 	
 	/** Schema */
 	static CHAOS_API void DefineTransformSchema(FManagedArrayCollection&);

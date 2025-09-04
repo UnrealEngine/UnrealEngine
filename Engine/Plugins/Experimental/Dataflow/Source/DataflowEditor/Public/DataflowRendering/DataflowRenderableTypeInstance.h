@@ -11,6 +11,8 @@
 class UPrimitiveComponent;
 class AActor;
 
+#define UE_API DATAFLOWEDITOR_API
+
 namespace UE::Dataflow
 {
 	struct IRenderableType;
@@ -91,7 +93,7 @@ namespace UE::Dataflow
 			return Default;
 		}
 
-		FContextCacheKey ComputeCacheKey() const;
+		UE_API FContextCacheKey ComputeCacheKey() const;
 
 		FRenderableTypeInstance(FContext& InContext, const TSharedPtr<const FDataflowNode>& InNode, const FName InOutputName, const IRenderableType* InRenderableType)
 			: EvaluationContext(InContext)
@@ -108,4 +110,6 @@ namespace UE::Dataflow
 	};
 }
 
+
+#undef UE_API
 

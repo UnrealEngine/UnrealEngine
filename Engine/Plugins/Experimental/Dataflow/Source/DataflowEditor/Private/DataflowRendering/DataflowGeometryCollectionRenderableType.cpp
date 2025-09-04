@@ -20,6 +20,7 @@
 #include "UObject/ObjectPtr.h"
 
 #include "PlanarCut.h" // for ConvertGeometryCollectionToDynamicMesh
+#include "Dataflow/DataflowEditorStyle.h"
 
 namespace UE::Dataflow::Private
 {
@@ -44,6 +45,7 @@ namespace UE::Dataflow::Private
 			// TODO(dataflow) : use a facade or a more generic way to convert a collection to a dynamic mesh
 			const TManagedArray<FTransform3f>* TransformAttribute = Collection.FindAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup);
 			const TManagedArray<int32>* TransformIndexAttribute = Collection.FindAttribute<int32>(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup);
+			const TManagedArray<FString>* BoneNameAttribute = Collection.FindAttribute<FString>(FTransformCollection::BoneNameAttribute, FTransformCollection::TransformGroup);
 
 			if (TransformAttribute && TransformIndexAttribute)
 			{
@@ -80,9 +82,13 @@ namespace UE::Dataflow::Private
 				{
 					if (DynamicMeshes[TransformIndex].VertexCount() > 0)
 					{
-						if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+						const FName ComponentName = BoneNameAttribute ? FName((*BoneNameAttribute)[TransformIndex]) :
+								FName(TEXT("Bone_Dynamic_Mesh_") + FString::FromInt(TransformIndex));
+						if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(ComponentName))
 						{
 							Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
+							Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+							Component->SetShadowsEnabled(false);
 						}
 					}
 				}

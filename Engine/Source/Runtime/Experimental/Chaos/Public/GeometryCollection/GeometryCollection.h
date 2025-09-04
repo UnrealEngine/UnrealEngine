@@ -113,6 +113,19 @@ public:
 	static CHAOS_API const FName TransformIndexAttribute;
 	static CHAOS_API const FName VertexStartAttribute;
 	static CHAOS_API const FName VertexCountAttribute;
+	static CHAOS_API const FName InnerRadiusAttribute;
+	static CHAOS_API const FName OuterRadiusAttribute;
+	static CHAOS_API const FName FaceStartAttribute;
+	static CHAOS_API const FName FaceCountAttribute;
+	static CHAOS_API const FName FaceIndicesAttribute;
+	static CHAOS_API const FName FaceVisibleAttribute;
+	static CHAOS_API const FName MaterialIndexAttribute;
+	static CHAOS_API const FName MaterialIDAttribute;
+	static CHAOS_API const FName VertexPositionAttribute;
+	static CHAOS_API const FName VertexNormalAttribute;
+	static CHAOS_API const FName VertexTangentUAttribute;
+	static CHAOS_API const FName VertexTangentVAttribute;
+	static CHAOS_API const FName VertexBoneMapAttribute;
 
 	enum ESimulationTypes : uint8
 	{
