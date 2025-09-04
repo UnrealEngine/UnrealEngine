@@ -849,7 +849,7 @@ void ResetLoaders(UObject* InPkg)
 	}
 }
 
-void ResetLoaders(TArrayView<UObject*> InOuters)
+void ResetLoaders(TConstArrayView<UObject*> InOuters)
 {
 	TSet<FLinkerLoad*> LinkersToReset;
 	for (UObject* Object : InOuters)
@@ -893,7 +893,7 @@ void ResetLoadersForSave(UPackage* Package, const TCHAR* Filename)
 	}
 }
 
-void ResetLoadersForSave(TArrayView<FPackageSaveInfo> InPackages)
+void ResetLoadersForSave(TConstArrayView<FPackageSaveInfo> InPackages)
 {
 	TSet<FLinkerLoad*> LinkersToReset;
 	Algo::TransformIf(InPackages, LinkersToReset,
