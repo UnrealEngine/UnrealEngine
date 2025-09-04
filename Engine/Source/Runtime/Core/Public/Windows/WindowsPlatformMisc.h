@@ -392,6 +392,6 @@ struct FWindowsPlatformMisc
 };
 
 
-#if WINDOWS_USE_FEATURE_PLATFORMMISC_CLASS
+#if defined(WINDOWS_USE_FEATURE_PLATFORMMISC_CLASS) && WINDOWS_USE_FEATURE_PLATFORMMISC_CLASS
 typedef FWindowsPlatformMisc FPlatformMisc;
 #endif
