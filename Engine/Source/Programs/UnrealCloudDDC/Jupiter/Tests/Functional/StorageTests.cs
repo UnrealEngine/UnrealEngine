@@ -66,7 +66,7 @@ namespace Jupiter.FunctionalTests.Storage
 		{
 			string s3BucketName = $"tests-mix-{TestNamespaceName}";
 
-			_s3 = provider.GetService<AmazonS3Factory>()!.Create();
+			_s3 = provider.GetService<IAmazonS3>();
 			Assert.IsNotNull(_s3);
 			try
 			{
@@ -245,7 +245,7 @@ namespace Jupiter.FunctionalTests.Storage
 		{
 			string s3BucketName = $"tests-{TestNamespaceName}";
 
-			_s3 = provider.GetService<AmazonS3Factory>()!.Create();
+			_s3 = provider.GetService<IAmazonS3>();
 			Assert.IsNotNull(_s3);
 			try
 			{

@@ -3,13 +3,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Security;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Threading;
+using Amazon;
 using Amazon.Extensions.NETCore.Setup;
 using Amazon.Runtime;
+using Amazon.S3;
 using Amazon.SecretsManager;
 using Cassandra;
 using Jupiter.Common.Implementation;
@@ -138,7 +141,7 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(IContentIdStore), ContentIdStoreFactory);
 
 			services.AddSingleton(serviceType: typeof(IBlobIndex), BlobIndexFactory);
-			services.AddSingleton<AmazonS3Factory>();
+			services.AddSingleton(serviceType: typeof(IAmazonS3), CreateS3);
 
 			services.AddSingleton(serviceType: typeof(IBlockStore), BlockIndexFactory);
 			services.AddSingleton(serviceType: typeof(IBuildStore), BuildStoreFactory);
@@ -511,6 +514,58 @@ namespace Jupiter
 			{
 				throw new NotImplementedException($"Unknown leader election set {settings.LeaderElectionImplementation}");
 			}
+		}
+
+		private IAmazonS3 CreateS3(IServiceProvider provider)
+		{
+			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
+
+			if (settings.StorageImplementations == null)
+			{
+				throw new ArgumentException("No storage implementation set");
+			}
+
+			bool isS3InUse = settings.StorageImplementations.Any(x =>
+				string.Equals(x, UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString(), StringComparison.OrdinalIgnoreCase));
+
+			if (isS3InUse)
+			{
+				S3Settings s3Settings = provider.GetService<IOptionsMonitor<S3Settings>>()!.CurrentValue!;
+				AWSCredentials awsCredentials = provider.GetService<AWSCredentials>()!;
+				AWSOptions awsOptions = Configuration.GetAWSOptions();
+				if (s3Settings.ConnectionString.ToUpper() != "AWS")
+				{
+					awsOptions.DefaultClientConfig.ServiceURL = s3Settings.ConnectionString;
+				}
+
+				awsOptions.Credentials = awsCredentials;
+
+				IAmazonS3 serviceClient = awsOptions.CreateServiceClient<IAmazonS3>();
+
+				if (serviceClient.Config is AmazonS3Config c)
+				{
+					if (s3Settings.ForceAWSPathStyle)
+					{
+						c.ForcePathStyle = true;
+						// this works around a issue with presigned urls when using minio to emulate S3 due to AWS SDK not defaulting to signature v4 for presigned urls outside of us-east-1
+						// see https://github.com/minio/minio/issues/19887
+						AWSConfigsS3.UseSignatureVersion4 = true;
+					}
+
+					if (s3Settings.UseArnRegion.HasValue)
+					{
+						c.UseArnRegion = s3Settings.UseArnRegion.Value;
+					}
+				}
+				else
+				{
+					throw new NotImplementedException();
+				}
+
+				return serviceClient;
+			}
+
+			return null!;
 		}
 
 		private IReplicationLog ReplicationLogFactory(IServiceProvider provider)
