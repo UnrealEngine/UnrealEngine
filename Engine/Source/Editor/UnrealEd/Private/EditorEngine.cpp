@@ -3387,18 +3387,11 @@ void UEditorEngine::GetAssetsToSyncToContentBrowser(TArray<FAssetData>& Assets, 
 						if (AActor* Actor = ObjectInterface.GetObjectAs<AActor>())
 						{
 							// If BrowseToAssetOverride is set, then use the asset it points to instead of the selected asset
-							const FName BrowseToAssetOverride = BrowseToAssetOverrideSubsystem->GetBrowseToAssetOverride(Actor);
-							if (!BrowseToAssetOverride.IsNone())
+							FAssetData AssetData;
+							if (BrowseToAssetOverrideSubsystem->TryGetBrowseToAssetOverride(Actor, AssetData))
 							{
-								if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-								{
-									TArray<FAssetData> FoundAssets;
-									if (AssetRegistry->GetAssetsByPackageName(BrowseToAssetOverride, FoundAssets) && FoundAssets.Num() > 0)
-									{
-										Assets.Add(FoundAssets[0]);
-										return true;
-									}
-								}
+								Assets.Add(MoveTemp(AssetData));
+								return true;
 							}
 						}
 					}

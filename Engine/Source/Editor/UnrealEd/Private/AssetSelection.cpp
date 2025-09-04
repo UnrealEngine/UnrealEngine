@@ -320,7 +320,7 @@ namespace AssetSelectionUtils
 						++ActorInfo.NumSimulationChanges;
 					}
 
-					if (!BrowseToAssetOverrideSubsystem->GetBrowseToAssetOverride(CurrentActor).IsNone())
+					if (!ActorInfo.bHaveBrowseOverride && BrowseToAssetOverrideSubsystem->HasBrowseToAssetOverride(CurrentActor))
 					{
 						ActorInfo.bHaveBrowseOverride = true;
 					}

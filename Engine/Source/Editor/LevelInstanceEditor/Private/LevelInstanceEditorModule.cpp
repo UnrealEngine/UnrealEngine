@@ -928,11 +928,11 @@ void FLevelInstanceEditorModule::RegisterToFirstLevelEditor()
 	}
 }
 
-FName FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset(const UObject* Object) const
+FTopLevelAssetPath FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset(const UObject* Object) const
 {
 	// Level instances browse to both the level instance asset and the current level asset by default, while we only want to browse to the former
 	const ILevelInstanceInterface* LevelInstanceInterface = CastChecked<ILevelInstanceInterface>(Object);
-	return FName(LevelInstanceInterface->GetWorldAssetPackage());
+	return LevelInstanceInterface->GetWorldAsset().GetUniqueID().GetAssetPath();
 }
 
 void FLevelInstanceEditorModule::StartupModule()
@@ -1004,7 +1004,7 @@ void FLevelInstanceEditorModule::StartupModule()
 	if (UBrowseToAssetOverrideSubsystem* BrowseToAssetOverrideSubsystem = UBrowseToAssetOverrideSubsystem::Get())
 	{
 		BrowseToAssetOverrideSubsystem->RegisterBrowseToAssetOverrideForInterface<ILevelInstanceInterface>(
-			FBrowseToAssetOverrideDelegate::CreateRaw(this, &FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset));
+			FGetBrowseToAssetOverrideDelegate::CreateRaw(this, &FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset));
 	}
 }
 

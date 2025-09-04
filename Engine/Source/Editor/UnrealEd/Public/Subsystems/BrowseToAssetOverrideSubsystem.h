@@ -5,10 +5,15 @@
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 #include "EditorSubsystem.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #include "BrowseToAssetOverrideSubsystem.generated.h"
 
+struct FAssetData;
+
 using FBrowseToAssetOverrideDelegate = TDelegate<FName(const UObject*)>;
+
+using FGetBrowseToAssetOverrideDelegate = TDelegate<FTopLevelAssetPath(const UObject*)>;
 
 UCLASS(MinimalAPI)
 class UBrowseToAssetOverrideSubsystem : public UEditorSubsystem
@@ -19,10 +24,40 @@ public:
 	static UNREALED_API UBrowseToAssetOverrideSubsystem* Get();
 
 	/**
+	 * Given an object, see if it has a "browse to asset" override.
+	 * @return Returns true if there is an override.
+	 */
+	UNREALED_API bool HasBrowseToAssetOverride(const UObject* Object) const;
+
+	/**
+	 * Given an object, see if it has a "browse to asset" override.
+	 * @return Returns true if there is an override.
+	 */
+	UNREALED_API bool TryGetBrowseToAssetOverride(const UObject* Object, FTopLevelAssetPath& OutAssetPath) const;
+
+	/**
+	 * Given an object, see if it has a "browse to asset" override.
+	 * @return Returns true if there is an override.
+	 */
+	UNREALED_API bool TryGetBrowseToAssetOverride(const UObject* Object, FAssetData& OutAssetData) const;
+
+	/**
 	 * Given an object, see if it has a "browse to asset" package name override.
 	 * @return The package name of override, or None if there is no override.
 	 */
 	UNREALED_API FName GetBrowseToAssetOverride(const UObject* Object);
+
+	/**
+	 * Register a per-class override for the "browse to asset" resolution.
+	 * @note Callback should return a valid top level asset path if there is an override.
+	 */
+	UNREALED_API void RegisterBrowseToAssetOverrideForClass(const FTopLevelAssetPath& Class, FGetBrowseToAssetOverrideDelegate&& Callback);
+
+	template <typename ClassType>
+	void RegisterBrowseToAssetOverrideForClass(FGetBrowseToAssetOverrideDelegate&& Callback)
+	{
+		RegisterBrowseToAssetOverrideForClass(ClassType::StaticClass()->GetClassPathName(), MoveTemp(Callback));
+	}
 
 	/**
 	 * Register a per-class override for the "browse to asset" resolution.
@@ -49,6 +84,18 @@ public:
 
 	/**
 	 * Register a per-interface override for the "browse to asset" resolution.
+	 * @note Callback should return a valid top level asset path if there is an override.
+	 */
+	UNREALED_API void RegisterBrowseToAssetOverrideForInterface(const FTopLevelAssetPath& Interface, FGetBrowseToAssetOverrideDelegate&& Callback);
+
+	template <typename InterfaceType>
+	void RegisterBrowseToAssetOverrideForInterface(FGetBrowseToAssetOverrideDelegate&& Callback)
+	{
+		RegisterBrowseToAssetOverrideForInterface(InterfaceType::UClassType::StaticClass()->GetClassPathName(), MoveTemp(Callback));
+	}
+
+	/**
+	 * Register a per-interface override for the "browse to asset" resolution.
 	 * @note Callback should return a package name, or None if there is no override.
 	 */
 	UNREALED_API void RegisterBrowseToAssetOverrideForInterface(const FTopLevelAssetPath& Interface, FBrowseToAssetOverrideDelegate&& Callback);
@@ -71,6 +118,6 @@ public:
 	}
 	
 private:
-	TMap<FTopLevelAssetPath, FBrowseToAssetOverrideDelegate> PerClassOverrides;
-	TMap<FTopLevelAssetPath, FBrowseToAssetOverrideDelegate> PerInterfaceOverrides;
+	TMap<FTopLevelAssetPath, FGetBrowseToAssetOverrideDelegate> PerClassOverrides;
+	TMap<FTopLevelAssetPath, FGetBrowseToAssetOverrideDelegate> PerInterfaceOverrides;
 };
