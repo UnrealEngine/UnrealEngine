@@ -47,7 +47,7 @@ public:
 	 * @returns Number of points that were written.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "PCG|Flow Control")
-	int32 RangePointLoopBody(const FPCGPointInputRange& InputRange, const FPCGPointOutputRange& OutputRange);
+	int32 RangePointLoopBody(const FPCGPointInputRange& InputRange, UPARAM(Ref) FPCGPointOutputRange& OutputRange);
 	
 	/** If true, output will inherit metadata from inputs */
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = Settings)
