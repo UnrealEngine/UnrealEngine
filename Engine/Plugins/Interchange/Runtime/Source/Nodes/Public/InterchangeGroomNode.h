@@ -35,7 +35,7 @@ enum class EInterchangeGroomCacheAttributes : uint8
 	// For display names
 	PositionWidth = (Position | Width) UMETA(DisplayName = "Position & Width"),
 	PositionColor = (Position | Color) UMETA(DisplayName = "Position & Color"),
-	WidthColor = (Position | Color) UMETA(DisplayName = "Width & Color"),
+	WidthColor = (Width | Color) UMETA(DisplayName = "Width & Color"),
 	PositionWidthColor = (Position | Width | Color) UMETA(DisplayName = "Position, Width, Color")
 };
 

@@ -141,7 +141,15 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGroomCacheFactory::Begin
 	double FrameRate = 0;
 	if (GroomCacheFactoryNode->GetCustomFrameRate(FrameRate))
 	{
-		AnimInfo.SecondsPerFrame = static_cast<float>(1 / FrameRate);
+		if (FrameRate != 0)
+		{
+			AnimInfo.SecondsPerFrame = static_cast<float>(1 / FrameRate);
+		}
+		else
+		{
+			// Fallback to 24 fps
+			AnimInfo.SecondsPerFrame = static_cast<float>(1.0 / 24.0);
+		}
 	}
 
 	EInterchangeGroomCacheAttributes Attributes;
@@ -187,7 +195,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGroomCacheFactory::Begin
 
 	// Initialize groom cache
 	EInterchangeGroomCacheImportType ImportType;
-	GroomCacheFactoryNode->GetCustomGroomCacheImportType(ImportType);
+	if (!GroomCacheFactoryNode->GetCustomGroomCacheImportType(ImportType))
+	{
+		LogGroomCacheFactoryError(LOCTEXT("GroomCacheFactory_NoImportType", "No GroomCache type was specified for import."));
+		return ImportAssetResult;
+	}
 	EGroomCacheType CacheType = static_cast<EGroomCacheType>(ImportType);
 	GroomCache->Initialize(CacheType);
 
