@@ -63,10 +63,9 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #include "Commandlets/TextAssetCommandlet.h"
+#include "FileHelpers.h"
 #include "Misc/FileHelper.h"
 #include "Internationalization/GatherableTextData.h"
-
-#include "ContentBrowserDataMenuContexts.h"
 
 #include "Editor/UnrealEdEngine.h"
 #include "Preferences/UnrealEdOptions.h"
@@ -461,7 +460,7 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 		Section.AddMenuEntry(
 			"Load",
 			LOCTEXT("Load", "Load"),
-			LOCTEXT("LoadTooltip", "Loads the selected assets into memory without opening any asset editors."),
+			LOCTEXT("LoadTooltip", "Loads the selected assets into memory without opening any asset editors.\nShift+Click to fully load the selected assets so that UE no longer has a write lock on their on-disk files."),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteLoad),
@@ -1685,13 +1684,24 @@ bool FAssetFileContextMenu::CanExecuteLoad() const
 
 void FAssetFileContextMenu::ExecuteLoad()
 {
+	const bool bFullyLoad = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+
 	FScopedSlowTask SlowTask(SelectedAssets.Num(), LOCTEXT("LoadingSelectedAssets", "Loading Selected Assets..."));
 	SlowTask.MakeDialogDelayed(1.0f);
 
+	TArray<UObject*> LoadedAssets;
 	for (const FAssetData& SelectedAsset : SelectedAssets)
 	{
-		SelectedAsset.GetAsset();
+		if (UObject* LoadedAsset = SelectedAsset.GetAsset())
+		{
+			LoadedAssets.Add(LoadedAsset);
+		}
 		SlowTask.EnterProgressFrame(1);
+	}
+
+	if (bFullyLoad)
+	{
+		UEditorLoadingAndSavingUtils::FullyLoadAssets(LoadedAssets);
 	}
 }
 

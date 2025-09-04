@@ -20,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Linker.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -5967,6 +5968,30 @@ void UEditorLoadingAndSavingUtils::UnloadPackages(const TArray<UPackage*>& Packa
 void UEditorLoadingAndSavingUtils::ReloadPackages(const TArray<UPackage*>& PackagesToReload, bool& bOutAnyPackagesReloaded, FText& OutErrorMessage, const EReloadPackagesInteractionMode InteractionMode)
 {
 	bOutAnyPackagesReloaded = UPackageTools::ReloadPackages(PackagesToReload, OutErrorMessage, InteractionMode);
+}
+
+void UEditorLoadingAndSavingUtils::FullyLoadPackages(const TArray<UPackage*>& Packages)
+{
+	TArray<int32> PendingPackageRequestIds;
+	for (UPackage* Package : Packages)
+	{
+		if (!Package->IsFullyLoaded())
+		{
+			PendingPackageRequestIds.Emplace(LoadPackageAsync(Package->GetName()));
+		}
+	}
+	if (PendingPackageRequestIds.Num() > 0)
+	{
+		FlushAsyncLoading(PendingPackageRequestIds);
+	}
+	ResetLoaders((const TArray<UObject*>&)Packages);
+}
+
+void UEditorLoadingAndSavingUtils::FullyLoadAssets(const TArray<UObject*>& Assets)
+{
+	TArray<UPackage*> Packages;
+	Algo::Transform(Assets, Packages, &UObject::GetPackage);
+	FullyLoadPackages(Packages);
 }
 
 #undef LOCTEXT_NAMESPACE
