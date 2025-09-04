@@ -127,6 +127,8 @@ void FEditorDataStorageModule::StartupModule()
 					Factory->RegisterTables(*DataStorage, *DataStorageCompatibility);
 					
 					Factory->RegisterTickGroups(*DataStorage);
+
+					Factory->RegisterHierarchies(*DataStorage);
 					
 					Factory->RegisterRegistrationFilters(*DataStorageCompatibility);
 					Factory->RegisterDealiaser(*DataStorageCompatibility);

@@ -38,6 +38,8 @@ public:
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) {}
 	virtual void RegisterTickGroups(UE::Editor::DataStorage::ICoreProvider& DataStorage) const {}
 	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
+	
+	virtual void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 
 	virtual void RegisterRegistrationFilters(UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) const {}
 	virtual void RegisterDealiaser(UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) const {}
