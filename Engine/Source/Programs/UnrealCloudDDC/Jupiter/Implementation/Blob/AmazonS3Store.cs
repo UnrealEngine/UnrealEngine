@@ -491,7 +491,9 @@ namespace Jupiter.Implementation
 					BucketName = _bucketName,
 					Key = path,
 					InputStream = stream,
-					UseChunkEncoding = _settings.CurrentValue.UseChunkEncoding
+					UseChunkEncoding = _settings.CurrentValue.UseChunkEncoding,
+					DisablePayloadSigning = _settings.CurrentValue.DisablePayloadChecksums,
+					DisableDefaultChecksumValidation = _settings.CurrentValue.DisablePayloadChecksums,
 				};
 
 				try
@@ -554,13 +556,30 @@ namespace Jupiter.Implementation
 					{
 						if (filePath != null)
 						{
-							await utility.UploadAsync(filePath, _bucketName, path, cancellationToken);
+							TransferUtilityUploadRequest uploadRequest = new TransferUtilityUploadRequest()
+							{
+								BucketName = _bucketName,
+								Key = path,
+								FilePath = filePath,
+								DisablePayloadSigning = _settings.CurrentValue.DisablePayloadChecksums,
+								DisableDefaultChecksumValidation = _settings.CurrentValue.DisablePayloadChecksums,
+							};
+							await utility.UploadAsync(uploadRequest, cancellationToken);
 						}
 						else
 						{
 							// reset the stream position so that we upload the entire stream each attempt
 							localStream.Position = 0;
-							await utility.UploadAsync(localStream, _bucketName, path, cancellationToken);
+
+							TransferUtilityUploadRequest uploadRequest = new TransferUtilityUploadRequest()
+							{
+								BucketName = _bucketName,
+								Key = path,
+								InputStream = stream,
+								DisablePayloadSigning = _settings.CurrentValue.DisablePayloadChecksums,
+								DisableDefaultChecksumValidation = _settings.CurrentValue.DisablePayloadChecksums,
+							};
+							await utility.UploadAsync(uploadRequest, cancellationToken);
 						}
 
 						break;
