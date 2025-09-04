@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IWaveformEditorModule.h"
+#include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 
 class IWaveformEditorInstantiator;
@@ -17,5 +18,8 @@ private:
 	virtual void RegisterContentBrowserExtensions(IWaveformEditorInstantiator* Instantiator) override;
 
 	TSharedPtr<IWaveformEditorInstantiator> WaveformEditorInstantiator = nullptr;
+
+	FDelegateHandle OnPostEngineInitHandle;
+	FDelegateHandle OnAssetPostImportHandle;
 };
 
