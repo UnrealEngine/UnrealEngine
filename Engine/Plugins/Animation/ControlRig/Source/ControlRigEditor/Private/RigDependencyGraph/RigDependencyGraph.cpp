@@ -55,7 +55,7 @@ void URigDependencyGraph::Initialize(const TSharedRef<IControlRigBaseEditor>& In
 
 	if(WeakControlRig.IsValid() && WeakControlRig.Get())
 	{
-		RigDependencyProvider = MakeShareable(new FRigDependenciesProviderForControlRig(WeakControlRig.Get()));
+		RigDependencyProvider = MakeShareable(new FRigDependenciesProviderForControlRig(WeakControlRig.Get(), NAME_None, true));
 	}
 	else
 	{
@@ -545,7 +545,7 @@ TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const
 					
 					if(DependencyRecord.IsInstruction() || DependencyRecord.IsVariable() || DependencyRecord.IsMetadata())
 					{
-						NodesToFollow.Add(DependencyRecord);
+						NodesToFollow.AddUnique(DependencyRecord);
 					}
 				}
 			}
