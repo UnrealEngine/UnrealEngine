@@ -116,6 +116,7 @@
 
 #if NUM_VIRTUALTEXTURE_SAMPLES || LIGHTMAP_VT_ENABLED
 	#include "/Engine/Private/VirtualTextureCommon.ush"
+	#include "/Engine/Public/IndirectVirtualTextureCommon.ush"
 #endif
 
 #include "/Engine/Private/MaterialTexture.ush"
