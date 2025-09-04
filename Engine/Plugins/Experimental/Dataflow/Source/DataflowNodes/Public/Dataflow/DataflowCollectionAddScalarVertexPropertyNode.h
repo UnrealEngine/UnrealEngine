@@ -90,14 +90,24 @@ struct FDataflowVertexAttributeEditableNode : public FDataflowNode
 	UE_API FDataflowVertexAttributeEditableNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 public:
+	class FEditNodeToolChange;
+	UE_API TUniquePtr<class FToolCommandChange> MakeEditNodeToolChange();
+
 	/** Get the list of view mode supported by this node when being edited */
 	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const { ensure(false); }
+
+	/** Provide a extra indirection vertex mapping */
+	//virtual void GetVertexMapping(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const { ensure(false); }
 
 	/** Get the absolute vertex attribute values */
 	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const { ensure(false); }
 
-	/** Set the absolute vertex attribute values */
-	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues) { ensure(false); }
+	/** Set the absolute vertex attribute values - InWeightIndices can be used to sepcify which indices are to be set */
+	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues, const TArray<int32>& InWeightIndices) { ensure(false); }
+
+private:
+	UE_API virtual const TArray<float>& GetStoredAttributeValues() const;
+	virtual void SwapStoredAttributeValuesWith(TArray<float>& OtherValues) { ensure(false); }
 };
 
 /** Scalar vertex properties. */
@@ -156,7 +166,9 @@ private:
 	//~ Begin - FDataflowVertexAttributeEditableNode API
 	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const override;
 	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const override;
-	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues) override;
+	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues, const TArray<int32>& InWeightIndices) override;
+	virtual const TArray<float>& GetStoredAttributeValues() const override { return VertexWeights; }
+	virtual void SwapStoredAttributeValuesWith(TArray<float>& OtherValues) override;
 	//~ End - FDataflowVertexAttributeEditableNode API
 };
 

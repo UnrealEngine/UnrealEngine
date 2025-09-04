@@ -513,7 +513,7 @@ float FDataflowEditorVertexAttributePaintToolData::GetAverageValue(const TArray<
 	return (float)AverageValue;
 }
 
-void FDataflowEditorVertexAttributePaintToolData::UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
+void FDataflowEditorVertexAttributePaintToolData::UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject, IToolsContextTransactionsAPI* TransactionAPI)
 {
 	if (ActiveWeightMap && NodeToUpdate)
 	{
@@ -521,21 +521,29 @@ void FDataflowEditorVertexAttributePaintToolData::UpdateNode(TObjectPtr<UDataflo
 		{
 			if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = InDataflowEditorContextObject->GetDataflowContext())
 			{
+				// Save previous state for undo
+				if (UDataflow* const Dataflow = InDataflowEditorContextObject ? InDataflowEditorContextObject->GetDataflowAsset(): nullptr)
+				{
+					if (TransactionAPI)
+					{
+						TransactionAPI->AppendChange(
+							Dataflow,
+							NodeToUpdate->MakeEditNodeToolChange(),
+							LOCTEXT("DataflowEditorVertexAttributePaintTool_ChangeDescription", "Update Weight Map Node")
+						);
+					}
+				}
+
+				// apply the new values to the node
 				TArray<float> WeightsToApply;
 				const int32 NumVertices = Mesh->VertexCount();
 				WeightsToApply.SetNumUninitialized(NumVertices);
 				for (int32 VertexID = 0; VertexID < NumVertices; ++VertexID)
 				{
-					if (bHaveDynamicMeshToWeightConversion)
-					{
-						ActiveWeightMap->GetValue(VertexID, &WeightsToApply[DynamicMeshToWeight[VertexID]]);
-					}
-					else
-					{
-						ActiveWeightMap->GetValue(VertexID, &WeightsToApply[VertexID]);
-					}
+					ActiveWeightMap->GetValue(VertexID, &WeightsToApply[VertexID]);
 				}
-				NodeToUpdate->SetVertexAttributeValues(*DataflowContext, WeightsToApply);
+				// WeightsToApply represents the weights of the selected sub-mesh, DynamicMeshToWeight allow to remap properly to the full collection mesh
+				NodeToUpdate->SetVertexAttributeValues(*DataflowContext, WeightsToApply, DynamicMeshToWeight);
 			}
 		}
 	}
@@ -807,11 +815,14 @@ void UDataflowEditorVertexAttributePaintTool::Shutdown(EToolShutdownType Shutdow
 
 void UDataflowEditorVertexAttributePaintTool::CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology)
 {
-	GetToolManager()->BeginUndoTransaction(LOCTEXT("DataflowEditorVertexAttributePaintTool_TransactionName", "Paint Weights"));
+	if (UInteractiveToolManager* ToolManager = GetToolManager())
+	{
+		ToolManager->BeginUndoTransaction(LOCTEXT("DataflowEditorVertexAttributePaintTool_TransactionName", "Paint Weights"));
 
-	VertexData.UpdateNode(DataflowEditorContextObject);
+		VertexData.UpdateNode(DataflowEditorContextObject, ToolManager->GetContextTransactionsAPI());
 
-	GetToolManager()->EndUndoTransaction();
+		ToolManager->EndUndoTransaction();
+	}
 }
 
 
@@ -1547,7 +1558,9 @@ TArray<int32> UDataflowEditorVertexAttributePaintTool::GetSelectedVertices() con
 {
 	if (MeshSelector)
 	{
-		return MeshSelector->GetSelectedVertices();
+		// we do not want to remap to original as the tool already take care of doing the remapping when necessary 
+		// we operate in the selected sub-mesh vertex range
+		return MeshSelector->GetSelectedVertices(/*bRemapToOriginal*/false);
 	}
 	return {};
 }
