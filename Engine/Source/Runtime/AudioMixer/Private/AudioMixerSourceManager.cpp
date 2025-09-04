@@ -1311,7 +1311,7 @@ namespace Audio
 
 					// If the bus is not registered, make a new entry. This will default to an automatic audio bus until explicitly made manual later.
 					bool bAlreadyExisted = false;
-					TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(SourceInfo.AudioBusId, InitParams.NumInputChannels, true, &bAlreadyExisted);
+					TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(SourceInfo.AudioBusId, InitParams.AudioBusChannels, true, &bAlreadyExisted);
 					AudioBusPtr->AddInstanceId(SourceId, SourceInfo.MixerSourceBuffer->GetInstanceID(), InitParams.NumInputChannels);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
