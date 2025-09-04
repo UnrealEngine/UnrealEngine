@@ -62,6 +62,8 @@ private:
 private:
 	TMap<FName, FRedirectContainer> RedirectsForPackage;
 	FRedirectContainer GlobalRedirects;
+	TSortedMap<FCoreRedirect, bool, FDefaultAllocator, FCompareRedirect> PrefixedRedirects;
+
 	/**
 	 * CoreRedirects are written when the engine is single threaded, but we do not write the hashes for the
 	 * global and per-package containers until they are requested on demand. The requests on demand can

@@ -35,8 +35,11 @@ FRedirectionSummary& FRedirectionSummary::operator=(FRedirectionSummary&& Other)
 
 	RedirectsForPackage = MoveTemp(Other.RedirectsForPackage);
 	GlobalRedirects = MoveTemp(Other.GlobalRedirects);
+	PrefixedRedirects = MoveTemp(Other.PrefixedRedirects);
+
 	Other.RedirectsForPackage.Empty();
 	Other.GlobalRedirects.Empty();
+	Other.PrefixedRedirects.Empty();
 
 	return *this;
 }
@@ -45,7 +48,11 @@ void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect)
 {
 	FWriteScopeLock ScopeLock(Lock);
 
-	if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
+	if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
+	{
+		PrefixedRedirects.Add(FCoreRedirect(CoreRedirect));
+	}
+	else if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
 	{
 		GlobalRedirects.Add(FCoreRedirect(CoreRedirect));
 	}
@@ -62,7 +69,11 @@ void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect)
 {
 	FWriteScopeLock ScopeLock(Lock);
 
-	if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
+	if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
+	{
+		PrefixedRedirects.Remove(CoreRedirect);
+	}
+	else if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
 	{
 		GlobalRedirects.Remove(CoreRedirect);
 	}
@@ -136,22 +147,48 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 		}
 	}
 
-	if (!bNeedWriteLock)
+	if (bNeedWriteLock)
 	{
-		return;
+
+		FWriteScopeLock WriteLock(Lock);
+		while (Index < PackageNamesNum)
+		{
+			FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
+			if (Container)
+			{
+				FBlake3 Hasher;
+				Container->AppendHashInWriteLock(Hasher);
+				Hashes[Index] = Hasher.Finalize();
+			}
+			++Index;
+		}
 	}
 
-	FWriteScopeLock WriteLock(Lock);
-	while (Index < PackageNamesNum)
+	//Now add prefixed redirects.
+	for (int32 PackageIndex = 0; PackageIndex < PackageNamesNum; ++PackageIndex)
 	{
-		FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
-		if (Container)
+		const FName& PackageName = PackageNamesData[PackageIndex];
+
+		bool bPrefixedRedirectFound = false;
+		FBlake3 Hasher;
+		for (const TPair<FCoreRedirect, bool>& Pair : PrefixedRedirects)
 		{
-			FBlake3 Hasher;
-			Container->AppendHashInWriteLock(Hasher);
-			Hashes[Index] = Hasher.Finalize();
+			FCoreRedirectObjectName ObjectName(PackageName.ToString());
+
+			const FCoreRedirect& Redirect = Pair.Key;
+			bool bMatch = Redirect.Matches(ObjectName);
+			if (bMatch)
+			{
+				Redirect.AppendHash(Hasher);
+				bPrefixedRedirectFound = true;
+			}
 		}
-		++Index;
+
+		if (bPrefixedRedirectFound)
+		{
+			Hasher.Update(&Hashes[PackageIndex], sizeof(FBlake3Hash));
+			Hashes[PackageIndex] = Hasher.Finalize();
+		}
 	}
 }
 
