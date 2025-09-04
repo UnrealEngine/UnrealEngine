@@ -615,7 +615,12 @@ bool AssetGeneration<T>::Apply(const std::map<std::string, Eigen::Matrix<T, 3, -
 template <class T>
 bool AssetGeneration<T>::SaveModelBinary(const std::string& AssetGenerationModelFile) const
 {
-    FILE* pFile = OpenUtf8File(AssetGenerationModelFile, "wb");
+    FILE* pFile = nullptr;
+#ifdef _MSC_VER
+    fopen_s(&pFile, AssetGenerationModelFile.c_str(), "wb");
+#else
+    pFile = fopen(AssetGenerationModelFile.c_str(), "wb");
+#endif
     bool bSuccess = true;
     if (pFile)
     {
@@ -653,7 +658,12 @@ bool AssetGeneration<T>::SaveModelBinary(const std::string& AssetGenerationModel
 template <class T>
 bool AssetGeneration<T>::LoadModelBinary(const std::string& AssetGenerationModelFile)
 {
-    FILE* pFile = OpenUtf8File(AssetGenerationModelFile, "rb");
+    FILE* pFile = nullptr;
+#ifdef _MSC_VER
+    fopen_s(&pFile, AssetGenerationModelFile.c_str(), "rb");
+#else
+    pFile = fopen(AssetGenerationModelFile.c_str(), "rb");
+#endif
     bool bSuccess = true;
     if (pFile)
     {

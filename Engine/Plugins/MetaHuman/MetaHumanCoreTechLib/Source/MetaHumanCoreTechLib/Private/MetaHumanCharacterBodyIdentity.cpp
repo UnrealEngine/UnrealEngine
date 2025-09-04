@@ -56,8 +56,6 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 #if WITH_EDITORONLY_DATA
 
 	FString BodyPCAModelPath = InModelPath + TEXT("/body_model.dna");
-	FString BodySkinModelPath = InModelPath + TEXT("/skin_model.binary");
-	FString BodyRBFModelPath = InModelPath + TEXT("/rbf_model.binary");
 	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromFile(BodyPCAModelPath);
 	FString CombinedBodyArchetypeFilename = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromFile(CombinedBodyArchetypeFilename);
@@ -71,14 +69,11 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::CreateMHCBodyApi(
 		PCAModelReader->Unwrap(), 
 		CombinedBodyArchetypeReader->Unwrap(),
-		TCHAR_TO_UTF8(*BodyRBFModelPath),
-		TCHAR_TO_UTF8(*BodySkinModelPath),
 		TCHAR_TO_UTF8(*SkinningWeightGenerationConfigPath),
 		TCHAR_TO_UTF8(*LodGenerationDataPath),
 		TCHAR_TO_UTF8(*PhysicsBodiesConfigPath),
 		TCHAR_TO_UTF8(*PhysicsBodiesMaskPath),
-		TCHAR_TO_UTF8(*RegionsLandmarksPath),
-		-1);
+		TCHAR_TO_UTF8(*RegionsLandmarksPath));
 
 	TMap<EMetaHumanBodyType, int32> BodyTypeLegacyIndexMap;
 

@@ -23,7 +23,6 @@ namespace trio
 class BoundedIOStream;
 } // namespace trio
 
-
 namespace TITAN_API_NAMESPACE
 {
 
@@ -38,11 +37,12 @@ enum class AlignmentOptions
 
 enum class HeadFitToTargetMeshes
 {
-    Head,
-    LeftEye,
-    RightEye,
-    Teeth
+	Head,
+	LeftEye,
+	RightEye,
+	Teeth
 };
+
 
 class MetaHumanCreatorAPI : public std::enable_shared_from_this<MetaHumanCreatorAPI>
 {
@@ -134,8 +134,9 @@ public:
     //! @returns the neck region index
     int TITAN_API GetNeckRegionIndex() const;
 
-    //! Get the number of vertices for the supplied mesh type at LOD 0
-    int TITAN_API GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const;
+	//! Get the number of vertices for the supplied mesh type at LOD 0
+	int TITAN_API GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const;
+
 
 private:
     MetaHumanCreatorAPI();
@@ -297,16 +298,7 @@ public:
 
     int SelectFaceVertex(const Eigen::Vector3f& InOriginXYZ, const Eigen::Vector3f& InDirectionXYZ, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
 
-    /*
-     * Serialize the state to a string.
-     * IMPORTANT: variants, expressions, HF variant, face scale and global scale are not currently serialized; we may address this in future
-     */
     bool Serialize(std::string& OutArchive) const;
-
-    /*
-     * Serialize the state to a stream.
-     * IMPORTANT: variants, expressions, HF variant, face scale and global scale are not currently serialized; we may address this in future
-     */
     bool Serialize(trio::BoundedIOStream* OutputStream) const;
 
     bool Deserialize(const std::string& InArchive);

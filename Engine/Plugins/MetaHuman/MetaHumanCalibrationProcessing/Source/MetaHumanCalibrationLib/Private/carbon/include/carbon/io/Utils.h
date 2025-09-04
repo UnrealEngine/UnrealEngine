@@ -7,14 +7,6 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-
-/**
- * @brief Open UTF8 File from given path
- * @return FILE pointer
- * @throw std::runtime_error if the file cannot be opened.
- */
-FILE* OpenUtf8File(const std::string& utf8Path, const char* mode);
-
 /**
  * @brief Reads all data in @p filename and returns it as std::string.
  * @return std::string with all data in the file.

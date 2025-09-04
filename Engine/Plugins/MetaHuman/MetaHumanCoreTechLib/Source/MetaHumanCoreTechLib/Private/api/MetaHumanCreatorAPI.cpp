@@ -69,8 +69,6 @@ namespace
                 const int vID = vertexIndices[j];
                 if (vID < 0)
                 {
-                    //If region/gizmo doesn't have a vertex we assume it is symmetric to itself
-                    out[j] = static_cast<int>(j);
                     continue;
                 }
                 const int sym_vID = symmetry[vID];
@@ -193,7 +191,7 @@ namespace
         DmtGizmoData& dmtGizmoData,
         DmtLandmarkData& dmtLandmarkData)
     {
-        if (!std::filesystem::exists(Utf8Path(filename)))
+        if (!std::filesystem::exists(filename))
         {
             LOG_ERROR("Failed to load mesh landmarks. File not existing on specified path.");
             return false;
@@ -777,7 +775,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         mhcApi->m->rigCalibrationModelData = std::make_shared<ModelData>();
         mhcApi->m->lodGenerationData = nullptr;
 
-        if (std::filesystem::exists(Utf8Path(PCAModelDescriptionPath)))
+        if (std::filesystem::exists(PCAModelDescriptionPath))
         {
             RigCalibrationDatabaseDescription databaseDescriptionLoader;
             databaseDescriptionLoader.Load(PCAModelDescriptionPath);
@@ -831,72 +829,28 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         auto rigGeometry = std::make_shared<RigGeometry<float>>();
         TITAN_CHECK_OR_RETURN(rigGeometry->Init(Impl, true), nullptr, "cannot load rig geometry");
 
-        if (std::filesystem::exists(Utf8Path(inputSkinningWeightsConfigJsonFilename)))
+        JsonElement skinningWeightsConfigJson;
+        try
         {
-            JsonElement skinningWeightsConfigJson;
-            try
-            {
-                const std::string skinningWeightsConfigData = ReadFile(inputSkinningWeightsConfigJsonFilename);
-                skinningWeightsConfigJson = ReadJson(skinningWeightsConfigData);
-            }
-            catch (const std::exception& e)
-            {
-                CARBON_CRITICAL("Failed to load skinning weights config file: {}, error: {}", inputSkinningWeightsConfigJsonFilename, e.what());
-            }
+            const std::string skinningWeightsConfigData = ReadFile(inputSkinningWeightsConfigJsonFilename);
+            skinningWeightsConfigJson = ReadJson(skinningWeightsConfigData);
+        }
+        catch (const std::exception& e)
+        {
+            CARBON_CRITICAL("Failed to load skinning weights config file: {}, error: {}", inputSkinningWeightsConfigJsonFilename, e.what());
+        }
 
-            if (skinningWeightsConfigJson.Contains("body_falloff_weights_map") && skinningWeightsConfigJson["body_falloff_weights_map"].IsObject())
+        if (skinningWeightsConfigJson.Contains("body_falloff_weights_map") && skinningWeightsConfigJson["body_falloff_weights_map"].IsObject())
+        {
+            bool bLoadedMasks = LoadNeckFalloffMasks<float>(skinningWeightsConfigJson["body_falloff_weights_map"], *rigGeometry, mhcApi->m->headVertexSkinningWeightsMasks);
+            if (!bLoadedMasks)
             {
-                bool bLoadedMasks = LoadNeckFalloffMasks<float>(skinningWeightsConfigJson["body_falloff_weights_map"], *rigGeometry, mhcApi->m->headVertexSkinningWeightsMasks);
-                if (!bLoadedMasks)
-                {
-                    CARBON_CRITICAL("Failed to parse neck falloff masks from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-                }
+                CARBON_CRITICAL("Failed to parse neck falloff masks from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
             }
-            else
-            {
-                CARBON_CRITICAL("Failed to find element body_falloff_weights_map in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }  
-            if (skinningWeightsConfigJson.Contains("neck_seam_snap_config") && skinningWeightsConfigJson["neck_seam_snap_config"].IsObject())
-            {
-                NeckSeamSnapConfig<float> snapConfig;
-
-                bool bLoaded = snapConfig.ReadJson(skinningWeightsConfigJson["neck_seam_snap_config"]);
-                if (!bLoaded)
-                {
-                    LOG_ERROR("Failed to read neck_seam_snap_config from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-                }
-
-                // check validity of snap config, but only if we have the body archetype
-                if (mhcApi->m->archetypeBodyGeometry)
-                {
-                    if (!snapConfig.IsValidForCombinedBodyAndFaceRigs(*mhcApi->m->archetypeBodyGeometry, *rigGeometry))
-                    {
-                        CARBON_CRITICAL("neck_seam_snap_config is not valid for supplied body and face rig geometry");
-                    }
-                }
-
-                mhcApi->m->neckBodySnapConfig = snapConfig.GetLodNeckSeamSnapConfigs();
-            }
-            else
-            {
-                CARBON_CRITICAL("Failed to find element neck_seam_snap_config in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }
-
-            if (skinningWeightsConfigJson.Contains("barycentric_coordinates_for_odd_lods") && skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"].IsObject())
-            {
-                BarycentricCoordinatesForOddLods<float> bcs;
-                bool bLoaded = bcs.ReadJson(skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"]);
-                if (!bLoaded)
-                {
-                    LOG_ERROR("Failed to read barycentric_coordinates_for_odd_lods from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-                }
-
-                mhcApi->m->barycentricCoordinatesForOddLods = bcs.GetBarycentricCoordinatesForOddLods();
-            }
-            else
-            {
-                CARBON_CRITICAL("Failed to find element barycentric_coordinates_for_odd_lods in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }
+        }
+        else
+        {
+            CARBON_CRITICAL("Failed to find element body_falloff_weights_map in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
         }
 
         mhcApi->m->archetypeFaceGeometry = rigGeometry;
@@ -913,7 +867,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         const std::string faceMeshName = rigGeometry->GetMeshName(faceMeshIndex);
         mhcApi->m->faceArchetypeMesh = std::make_shared<Mesh<float>>(rigGeometry->GetMesh(faceMeshIndex));
 
-        if (std::filesystem::exists(Utf8Path(MasksPath)))
+        if (std::filesystem::exists(MasksPath))
         {
             mhcApi->m->masks = VertexWeights<float>::LoadAllVertexWeights(MasksPath, rigGeometry->GetMesh(faceMeshIndex).NumVertices());
         }
@@ -925,16 +879,16 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
-        if (std::filesystem::exists(Utf8Path(VolumetricJointsConfigPath)) || std::filesystem::exists(Utf8Path(FaceSurfaceJointsMappingPath)))
+        if (std::filesystem::exists(VolumetricJointsConfigPath) || std::filesystem::exists(FaceSurfaceJointsMappingPath))
         {
             mhcApi->m->bindPoseJointsCalculation = std::make_shared<BindPoseJointsCalculation>();
         }
 
-        if (std::filesystem::exists(Utf8Path(VolumetricJointsConfigPath)))
+        if (std::filesystem::exists(VolumetricJointsConfigPath))
         {
             mhcApi->m->bindPoseJointsCalculation->LoadVolumetricConfig(VolumetricJointsConfigPath);
         }
-        if (std::filesystem::exists(Utf8Path(FaceSurfaceJointsMappingPath)))
+        if (std::filesystem::exists(FaceSurfaceJointsMappingPath))
         {
             mhcApi->m->bindPoseJointsCalculation->LoadSurfaceConfig(FaceSurfaceJointsMappingPath);
         }
@@ -965,7 +919,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
         mhcApi->m->meshSmoothing = meshSmoothing;
 
-        if (std::filesystem::exists(Utf8Path(PresetsPath)))
+        if (std::filesystem::exists(PresetsPath))
         {
             const auto json = ReadJson(ReadFile(PresetsPath));
             mhcApi->m->presets.clear();
@@ -1016,7 +970,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
 
         mhcApi->m->bodySurfaceJointMap.clear();
-        if (std::filesystem::exists(Utf8Path(BodyJointsMappingPath)))
+        if (std::filesystem::exists(BodyJointsMappingPath))
         {
             const JsonElement json = ReadJson(ReadFile(BodyJointsMappingPath));
             if (json.Contains("joint_correspondence"))
@@ -1069,7 +1023,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
 
         auto loadBlendModel = [](const std::string& filename)
         {
-            if (std::filesystem::exists(Utf8Path(filename)))
+            if (std::filesystem::exists(filename))
             {
                 auto model = std::make_shared<IdentityBlendModel<float>>();
                 if (model->LoadModelBinary(filename))
@@ -1107,7 +1061,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->hfVariants = hfMatrix.block(3 * faceRange.first, 0, 3 * (faceRange.second - faceRange.first), hfMatrix.cols());
         }
 
-        if (std::filesystem::exists(Utf8Path(FaceLodGenerationConfigPath)))
+        if (std::filesystem::exists(FaceLodGenerationConfigPath))
         {
             mhcApi->m->lodGenerationData = std::make_shared<LodGeneration<float>>();
             if (!mhcApi->m->lodGenerationData->LoadModelBinary(FaceLodGenerationConfigPath))
@@ -1143,6 +1097,48 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->bodyFaceJointMapping = skinningweightutils::CalculateBodyFaceJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
         }
 
+        if (skinningWeightsConfigJson.Contains("neck_seam_snap_config") && skinningWeightsConfigJson["neck_seam_snap_config"].IsObject())
+        {
+            NeckSeamSnapConfig<float> snapConfig;
+
+            bool bLoaded = snapConfig.ReadJson(skinningWeightsConfigJson["neck_seam_snap_config"]);
+            if (!bLoaded)
+            {
+                LOG_ERROR("Failed to read neck_seam_snap_config from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
+            }
+
+            // check validity of snap config, but only if we have the body archetype
+            if (mhcApi->m->archetypeBodyGeometry)
+            {
+                if (!snapConfig.IsValidForCombinedBodyAndFaceRigs(*mhcApi->m->archetypeBodyGeometry, *rigGeometry))
+                {
+                    CARBON_CRITICAL("neck_seam_snap_config is not valid for supplied body and face rig geometry");
+                }
+            }
+
+            mhcApi->m->neckBodySnapConfig = snapConfig.GetLodNeckSeamSnapConfigs();
+        }
+        else
+        {
+            CARBON_CRITICAL("Failed to find element neck_seam_snap_config in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
+        }
+
+        if (skinningWeightsConfigJson.Contains("barycentric_coordinates_for_odd_lods") && skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"].IsObject())
+        {
+            BarycentricCoordinatesForOddLods<float> bcs;
+            bool bLoaded = bcs.ReadJson(skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"]);
+            if (!bLoaded)
+            {
+                LOG_ERROR("Failed to read barycentric_coordinates_for_odd_lods from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
+            }
+
+            mhcApi->m->barycentricCoordinatesForOddLods = bcs.GetBarycentricCoordinatesForOddLods();
+        }
+        else
+        {
+            CARBON_CRITICAL("Failed to find element barycentric_coordinates_for_odd_lods in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
+        }
+
         if (mhcApi->m->archetypeBodyGeometry)
         {
             std::shared_ptr<FaceToBodySkinning> faceToBodySkinning = std::make_shared<FaceToBodySkinning>();
@@ -1163,7 +1159,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->regionRotationRanges.push_back({ euler - Eigen::Vector3f::Constant(defaultRotationRange), euler + Eigen::Vector3f::Constant(defaultRotationRange) });
             mhcApi->m->regionScaleRanges.push_back({ 0.85f, 1.3f });
         }
-        if (std::filesystem::exists(Utf8Path(boundsConfigFilename)))
+        if (std::filesystem::exists(boundsConfigFilename))
         {
             const auto json = ReadJson(ReadFile(boundsConfigFilename));
             if (json.IsArray() && (int)json.Size() == mhcApi->m->patchBlendModel->NumPatches())
@@ -1206,7 +1202,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
                 }
             }
             /*
-            if (!std::filesystem::exists(Utf8Path(boundsConfigFilename)))
+            if (!std::filesystem::exists(boundsConfigFilename))
             {
                 // save bound configs
                 JsonElement json(JsonElement::JsonType::Array);
@@ -1233,6 +1229,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             for (int i = 0; i < mhcApi->m->defaultState->m->faceState->NumPatches(); ++i)
             {
                 const int symmetricIndex = defaultDmtGizmoData->GetSymmetricIndex(i);
+
                 auto symmetricSwap = [](const Eigen::Vector3f& p) -> Eigen::Vector3f
                 {
                     return Eigen::Vector3f(-p[0], p[1], p[2]);
@@ -1493,6 +1490,7 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
 
         // the teeth variant must be evaluated BEFORE asset generation, otherwise the saliva mesh which is calculated from the teeth mesh will be incorrect
         const std::string teethVariantName = "teeth";
+
         if (State.m->variantValues.size() > 0)
         {
             for (const auto& [variantType, variantValues] : State.m->variantValues)
@@ -1588,23 +1586,20 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         }
 
         // update volumetric joints
-        if (State.m->mhcApi->m->bindPoseJointsCalculation)
+        if (State.m->settings->m->evaluationSettings.updateFaceVolumetricJoints && (State.m->mhcApi->m->bindPoseJointsCalculation->VolumetricDataLoaded()))
         {
-            if (State.m->settings->m->evaluationSettings.updateFaceVolumetricJoints && (State.m->mhcApi->m->bindPoseJointsCalculation->VolumetricDataLoaded()))
+            std::map<std::string, std::pair<int, int>> meshRanges;
+            for (const auto& meshId : m->archetypeFaceGeometry->GetMeshIndicesForLOD(0))
             {
-                std::map<std::string, std::pair<int, int>> meshRanges;
-                for (const auto& meshId : m->archetypeFaceGeometry->GetMeshIndicesForLOD(0))
-                {
-                    meshRanges[m->archetypeFaceGeometry->GetMeshName(meshId)] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshId);
-                }
-                State.m->mhcApi->m->bindPoseJointsCalculation->UpdateVolumetric(Vertices, meshRanges, State.m->mhcApi->m->jointNameToIndex);
+                meshRanges[m->archetypeFaceGeometry->GetMeshName(meshId)] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshId);
             }
+            State.m->mhcApi->m->bindPoseJointsCalculation->UpdateVolumetric(Vertices, meshRanges, State.m->mhcApi->m->jointNameToIndex);
+        }
 
-            // update surface joints
-            if (State.m->settings->m->evaluationSettings.updateFaceSurfaceJoints && (State.m->mhcApi->m->bindPoseJointsCalculation->SurfaceDataLoaded()))
-            {
-                State.m->mhcApi->m->bindPoseJointsCalculation->UpdateSurface(Vertices, m->patchBlendModelDataManipulator->NumJoints(), State.m->mhcApi->m->jointNameToIndex);
-            }
+        // update surface joints
+        if (State.m->settings->m->evaluationSettings.updateFaceSurfaceJoints && (State.m->mhcApi->m->bindPoseJointsCalculation->SurfaceDataLoaded()))
+        {
+            State.m->mhcApi->m->bindPoseJointsCalculation->UpdateSurface(Vertices, m->patchBlendModelDataManipulator->NumJoints(), State.m->mhcApi->m->jointNameToIndex);
         }
 
         if (State.m->settings->m->evaluationSettings.updateBodySurfaceJoints && (State.m->mhcApi->m->bodySurfaceJointMap.size() > 0))
