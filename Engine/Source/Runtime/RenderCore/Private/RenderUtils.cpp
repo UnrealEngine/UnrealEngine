@@ -1254,8 +1254,8 @@ RENDERCORE_API bool PlatformSupportsVelocityRendering(const FStaticShaderPlatfor
 {
 	if (IsMobilePlatform(Platform))
 	{
-		// Enable velocity rendering if desktop Gen4 TAA is supported on mobile.
-		return SupportsGen4TAA(Platform);
+		// Enable velocity rendering if desktop Gen4 TAA is supported on mobile or we're performing direct OpenXR motion vector rendering for frame synthesis.
+		return SupportsGen4TAA(Platform) || PlatformSupportsOpenXRMotionVectors(Platform);
 	}
 
 	return true;
@@ -1666,6 +1666,23 @@ bool VelocityEncodeHasPixelAnimation(const FStaticShaderPlatform Platform)
 	// which is completly disconnected to FVelocityRendering::GetFormat(). This ends up in the case where VelocityEncodeDepth() == true at cook time, but false at runtime
 	// and yet end up with FVelocityRendering::GetFormat() return a format to encode the velocity.
 	return !IsMobilePlatform(Platform);
+}
+
+bool PlatformSupportsOpenXRMotionVectors(const FStaticShaderPlatform Platform)
+{
+	if (IsVulkanMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform))
+	{
+		static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.Velocity.DirectlyRenderOpenXRMotionVectors"));
+		return PerPlatformCVar.Get(Platform);
+	}
+
+	return false;
+}
+
+bool VelocityIncludeStationaryPrimitives(const FStaticShaderPlatform Platform)
+{
+	// Directly rendering OpenXR motion vectors requires including all primitives in the velocity pass, even stationary primitives that would normally be excluded
+	return PlatformSupportsOpenXRMotionVectors(Platform);
 }
 
 RENDERCORE_API bool AllowTranslucencyPerObjectShadows(const FStaticShaderPlatform Platform)
