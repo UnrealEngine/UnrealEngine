@@ -6,6 +6,12 @@
 
 #include "InterchangeImportLog.h"
 
+// TODO: This should be revisited when the code will 
+// rely on the common Audio File Import Utils used by both the Sound Factory and Interchange.
+#ifndef WITH_SNDFILE_IO
+	#define WITH_SNDFILE_IO 0
+#endif
+
 namespace UE::Interchange::Private
 {
 	bool ConvertAudioFile(const TArray<uint8>& RawWaveData, FWaveModInfo& WaveInfo, TArray<uint8>& ConvertedRawWaveData, FString& ErrorMessage, bool bEnsureEqualNumSamples = true)
@@ -89,7 +95,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 	if (bFileNeedsConversion || *WaveInfo.pBitsPerSample != 16 || !WaveInfo.IsFormatSupported())
 	{
 		TArray<uint8> ConvertedRawWaveData;
-#if defined(WITH_SNDFILE_IO) && WITH_SNDFILE_IO
+#if WITH_SNDFILE_IO
 		const bool bEnsureEqualNumSamples = !bFileNeedsConversion;
 		if (!Private::ConvertAudioFile(ReadBuffer, WaveInfo, ConvertedRawWaveData, ErrorMessage, bEnsureEqualNumSamples))
 		{

@@ -13,6 +13,8 @@
 #include "Groom/InterchangeGroomCacheFactory.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
+#include "Audio/InterchangeAudioSoundWaveFactory.h"
+#include "Audio/InterchangeGenericAudioTranslator.h"
 #include "Material/InterchangeMaterialFactory.h"
 #include "MaterialX/InterchangeMaterialXTranslator.h"
 #include "Mesh/InterchangeGeometryCacheFactory.h"
@@ -92,6 +94,9 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterTranslator(UInterchangeGLTFTranslator::StaticClass());
 		InterchangeManager.RegisterTranslator(UInterchangeOBJTranslator::StaticClass());
 
+		// Audio
+		InterchangeManager.RegisterTranslator(UInterchangeGenericAudioTranslator::StaticClass());
+
 		//Materials
 		InterchangeManager.RegisterTranslator(UInterchangeMaterialXTranslator::StaticClass());
 
@@ -130,6 +135,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeSceneImportAssetFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSpecularProfileFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeHeterogeneousVolumeActorFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeAudioSoundWaveFactory::StaticClass());
 #if WITH_EDITOR
 		// Editor-only because SVT internals like UStreamableSparseVolumeTexture::AppendFrame are editor-only
 		InterchangeManager.RegisterFactory(UInterchangeSparseVolumeTextureFactory::StaticClass());

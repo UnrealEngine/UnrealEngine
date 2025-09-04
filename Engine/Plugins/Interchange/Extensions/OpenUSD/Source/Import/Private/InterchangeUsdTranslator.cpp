@@ -106,6 +106,14 @@ static FAutoConsoleVariableRef CVarInterchangeEnableUSDLevelImport(
 	TEXT("Whether support for USD level import is enabled.")
 );
 
+
+static bool GInterchangeEnableUSDAudioImport = true;
+static FAutoConsoleVariableRef CVarInterchangeEnableUSDAudioImport(
+	TEXT("Interchange.FeatureFlags.Import.USD.Audio"),
+	GInterchangeEnableUSDAudioImport,
+	TEXT("Whether support for USD Media Spatial Audio is enabled.")
+);
+
 namespace UE::InterchangeUsdTranslator::Private
 {
 #if USE_USD_SDK
@@ -4250,7 +4258,20 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		else if (Prim.IsA(TEXT("SpatialAudio")))
 		{
-			AssetNodeUids = { TranslatorImpl.AddSpatialAudioNode(Prim, NodeContainer) };
+			if (GInterchangeEnableUSDAudioImport)
+			{
+				AssetNodeUids = { TranslatorImpl.AddSpatialAudioNode(Prim, NodeContainer) };
+			}
+			else
+			{
+				UInterchangeResultWarning_Generic* Message = TranslatorImpl.ResultsContainer->Add<UInterchangeResultWarning_Generic>();
+				Message->SourceAssetName = TranslatorImpl.UsdStage.GetRootLayer().GetRealPath();
+				Message->Text = FText::Format(
+					LOCTEXT("UnsupportedSchemaType", "Prim '{0}' has schema '{1}', which is not yet supported via USD Interchange."),
+					FText::FromString(SceneNodeUid),
+					FText::FromName(TypeName)
+				);
+			}
 		}
 		else
 		{
