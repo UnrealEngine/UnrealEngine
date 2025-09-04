@@ -18,6 +18,36 @@ namespace PCGPointDataConstants
 	const FName ElementsDomainName = "Points";
 }
 
+USTRUCT(BlueprintType)
+struct FPCGPointInputRange
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	TObjectPtr<const UPCGBasePointData> PointData = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	int32 RangeStartIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	int32 RangeSize = 0;
+};
+
+USTRUCT(BlueprintType)
+struct FPCGPointOutputRange
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	TObjectPtr<UPCGBasePointData> PointData = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	int32 RangeStartIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	int32 RangeSize = 0;
+};
+
 USTRUCT()
 struct FPCGDataTypeInfoPoint : public FPCGDataTypeInfoConcrete
 {
@@ -74,9 +104,17 @@ public:
 
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const PURE_VIRTUAL(UPCGBasePointData::IsValidRef, return false;);
 
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	virtual int32 GetNumPoints() const PURE_VIRTUAL(UPCGBasePointData::GetNumPoints, return 0;);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	bool IsEmpty() const { return GetNumPoints() == 0; }
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) PURE_VIRTUAL(UPCGBasePointData::SetNumPoints, return;);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta=(DisplayName="Allocate Properties"))
+	void BP_AllocateProperties(UPARAM(meta = (BitMask, BitmaskEnum = "/Script/PCG.EPCGPointNativeProperties")) int32 Properties) { AllocateProperties((EPCGPointNativeProperties)Properties); }
 
 	virtual void AllocateProperties(EPCGPointNativeProperties Properties) {}
 	virtual void FreeProperties(EPCGPointNativeProperties Properties) {}
@@ -139,37 +177,94 @@ public:
 	const typename TPCGPointNativeProperty<Property>::Type& GetPointPropertyValue(int32 InPointIndex) const
 	{
 		const typename TPCGPointNativeProperty<Property>::ConstValueRange ConstPropertyValueRange = GetConstValueRange<TPCGPointNativeProperty<Property>::EnumValue>();
-		return ConstPropertyValueRange[InPointIndex];
+		if (ConstPropertyValueRange.IsValidIndex(InPointIndex))
+		{
+			return ConstPropertyValueRange[InPointIndex];
+		}
+		else
+		{
+			UE_LOG(LogPCG, Error, TEXT("Invalid point index : %d"), InPointIndex);
+			static typename TPCGPointNativeProperty<Property>::Type Invalid;
+			return Invalid;
+		}
 	}
 
-	UE_API virtual void SetTransform(const FPCGPointTransform::Type& InTransform);
-	UE_API virtual void SetDensity(FPCGPointDensity::Type InDensity);
-	UE_API virtual void SetBoundsMin(const FPCGPointBoundsMin::Type& InBoundsMin);
-	UE_API virtual void SetBoundsMax(const FPCGPointBoundsMax::Type& InBoundsMax);
-	UE_API virtual void SetColor(const FPCGPointColor::Type& InColor);
-	UE_API virtual void SetSteepness(FPCGPointSteepness::Type InSteepness);
-	UE_API virtual void SetSeed(FPCGPointSeed::Type InSeed);
-	UE_API virtual void SetMetadataEntry(FPCGPointMetadataEntry::Type InMetadataEntry);
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Transforms", ToolTip = "Set all transforms to same value"))
+	UE_API virtual void SetTransform(const FTransform& InTransform);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Densities", ToolTip = "Set all densities to same value"))
+	UE_API virtual void SetDensity(float InDensity);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Bounds Min", ToolTip = "Set all bounds min to same value"))
+	UE_API virtual void SetBoundsMin(const FVector& InBoundsMin);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Bounds Max", ToolTip = "Set all bounds max to same value"))
+	UE_API virtual void SetBoundsMax(const FVector& InBoundsMax);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Colors", ToolTip = "Set all colors to same value"))
+	UE_API virtual void SetColor(const FVector4& InColor);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Steepness", ToolTip = "Set all steepness to same value"))
+	UE_API virtual void SetSteepness(float InSteepness);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Seeds", ToolTip = "Set all seeds to same value"))
+	UE_API virtual void SetSeed(int32 InSeed);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Metadata Entries", ToolTip = "Set all metadata entries to same value"))
+	UE_API virtual void SetMetadataEntry(int64 InMetadataEntry);
 
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Extents", ToolTip = "Set all extents to same value"))
 	UE_API virtual void SetExtents(const FVector& InExtents);
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Set All Local Centers", ToolTip = "Set all local centers to same value"))
 	UE_API virtual void SetLocalCenter(const FVector& InLocalCenter);
 
-	UE_API virtual const FPCGPointTransform::Type& GetTransform(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointDensity::Type& GetDensity(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointBoundsMin::Type& GetBoundsMin(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointBoundsMax::Type& GetBoundsMax(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointColor::Type& GetColor(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointSteepness::Type& GetSteepness(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointSeed::Type& GetSeed(int32 InPointIndex) const;
-	UE_API virtual const FPCGPointMetadataEntry::Type& GetMetadataEntry(int32 InPointIndex) const;
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const FTransform& GetTransform(int32 InPointIndex) const;
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const float& GetDensity(int32 InPointIndex) const;
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const FVector& GetBoundsMin(int32 InPointIndex) const;
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const FVector& GetBoundsMax(int32 InPointIndex) const;
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const FVector4& GetColor(int32 InPointIndex) const;
+	
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const float& GetSteepness(int32 InPointIndex) const;
 
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const int32& GetSeed(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	UE_API virtual const int64& GetMetadataEntry(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FBoxSphereBounds GetDensityBounds(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FBox GetLocalDensityBounds(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FBox GetLocalBounds(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FVector GetLocalCenter(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FVector GetExtents(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FVector GetScaledExtents(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FVector GetLocalSize(int32 InPointIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API virtual FVector GetScaledLocalSize(int32 InPointIndex) const;
 		
 	/** Get the dirty status of the Octree. Note that the Point Octree can be rebuilt from another thread, so this info can be invalidated at anytime. */
@@ -241,6 +336,54 @@ public:
 
 		return PropertiesToAllocate;
 	}
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<FTransform> GetTransformValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<float> GetDensityValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<FVector> GetBoundsMinValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<FVector> GetBoundsMaxValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<FVector4> GetColorValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<float> GetSteepnessValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<int32> GetSeedValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static TArray<int64> GetMetadataEntryValuesFromRange(const FPCGPointInputRange& InputRange);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetTransformValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FTransform>& Values);
+		
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetDensityValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetBoundsMinValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetBoundsMaxValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetColorValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector4>& Values);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetSteepnessValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetSeedValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int32>& Values);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetMetadataEntryValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values);
 
 protected:
 

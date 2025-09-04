@@ -74,6 +74,20 @@ private:
 	FPCGContext* Context = nullptr;
 };
 
+/**
+ * Blueprint specific FPCGContext handle.
+ *
+ * This handle is safe to copy and pass around in BP.
+ * Prior API was using FPCGContext struct references. BP struct by reference can do actual copies causing issues specifically with multi-threaded access of FPCGContext.
+ */
+USTRUCT(BlueprintType)
+struct FPCGBlueprintContextHandle
+{
+	GENERATED_BODY()
+
+	TWeakPtr<FPCGContextHandle> Handle;
+};
+
 USTRUCT(BlueprintType)
 struct FPCGContext
 {
