@@ -8,7 +8,7 @@ namespace uba
 	{
 		switch (type)
 		{
-			#define UBA_SYSTEM_MESSAGE(x) case SystemMessageType_##x: return AsView(TC("")#x);
+			#define UBA_SYSTEM_MESSAGE(x) case SystemMessageType_##x: return AsView(TC("System_")#x);
 			UBA_SYSTEM_MESSAGES
 			#undef UBA_SYSTEM_MESSAGE
 		default:
@@ -20,7 +20,7 @@ namespace uba
 	{
 		switch (type)
 		{
-			#define UBA_STORAGE_MESSAGE(x) case StorageMessageType_##x: return AsView(TC("")#x);
+			#define UBA_STORAGE_MESSAGE(x) case StorageMessageType_##x: return AsView(TC("Storage_")#x);
 			UBA_STORAGE_MESSAGES
 			#undef UBA_STORAGE_MESSAGE
 		default:
@@ -32,7 +32,7 @@ namespace uba
 	{
 		switch (type)
 		{
-			#define UBA_SESSION_MESSAGE(x) case SessionMessageType_##x: return AsView(TC("")#x);
+			#define UBA_SESSION_MESSAGE(x) case SessionMessageType_##x: return AsView(TC("Session_")#x);
 			UBA_SESSION_MESSAGES
 			#undef UBA_SESSION_MESSAGE
 		default:
@@ -44,7 +44,7 @@ namespace uba
 	{
 		switch (type)
 		{
-			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return AsView(TC("")#x);
+			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return AsView(TC("Cache_")#x);
 			UBA_CACHE_MESSAGES
 			#undef UBA_CACHE_MESSAGE
 		default:

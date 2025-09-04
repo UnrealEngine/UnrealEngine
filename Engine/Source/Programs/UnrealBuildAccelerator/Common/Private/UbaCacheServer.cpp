@@ -1503,29 +1503,37 @@ namespace uba
 			if (reader.GetLeft())
 				hint = reader.ReadString();
 
+			u64 startTime = GetTime();
 			SCOPED_FUTEX(m_connectionsLock, lock);
 			if (m_isRunningMaintenance)
 			{
 				writer.WriteBool(false);
-				writer.WriteString(TC("Running maintenance..."));
+				writer.WriteString(TCV("Running maintenance..."));
 			}
-
 			writer.WriteBool(true);
 			auto insres = m_connections.try_emplace(connectionInfo.GetId());
 			auto& connection = insres.first->second;
 			connection.clientVersion = clientVersion;
 			connection.connectTime = GetTime();
 			m_peakConnectionCount = Max(m_peakConnectionCount, u32(m_connections.size()));
+			lock.Leave();
 
-			StringBuffer<> logStr;
-			logStr.Appendf(TC("Client %u connected"), connectionInfo.GetId());
-			if (clientVersion != CacheNetworkVersion)
-				logStr.Appendf(TC(" (v%u)"), clientVersion);
-			if (IsReadOnly(connectionInfo))
-				logStr.Appendf(TC(" (readonly)"));
-			if (!hint.empty())
-				logStr.Appendf(TC(" %s"), hint.c_str());
-			m_logger.Log(LogEntryType_Info, logStr);
+			u64 endTime = GetTime();
+			if (TimeToMs(endTime - startTime) > 60*1000)
+				m_logger.Warning(TC("Took %s to connect client"), TimeToText(endTime - startTime).str);
+
+			if (insres.second)
+			{
+				StringBuffer<> logStr;
+				logStr.Appendf(TC("Client %u connected"), connectionInfo.GetId());
+				if (clientVersion != CacheNetworkVersion)
+					logStr.Appendf(TC(" (v%u)"), clientVersion);
+				if (IsReadOnly(connectionInfo))
+					logStr.Appendf(TC(" (readonly)"));
+				if (!hint.empty())
+					logStr.Appendf(TC(" %s"), hint.c_str());
+				m_logger.Log(LogEntryType_Info, logStr);
+			}
 
 			return true;
 		}

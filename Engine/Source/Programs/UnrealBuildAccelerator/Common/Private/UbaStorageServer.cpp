@@ -192,6 +192,14 @@ namespace uba
 			}
 		}
 		{
+			struct StoreToRemove
+			{
+				FileAccessor* fileAccessor;
+				CasEntry* casEntry;
+				MappedView mappedView;
+			};
+			List<StoreToRemove> storesToRemove;
+
 			SCOPED_WRITE_LOCK(m_activeStoresLock, lock);
 			for (auto it=m_activeStores.begin(); it!=m_activeStores.end();)
 			{
@@ -202,14 +210,16 @@ namespace uba
 					continue;
 				}
 
-				{
-					SCOPED_WRITE_LOCK(store.casEntry->lock, entryLock);
-					store.casEntry->verified = false;
-					store.casEntry->beingWritten = false;
-					if (m_traceStore)
-						m_trace->FileStoreEnd(clientId, store.casEntry->key);
-				}
+				m_logger.Detail(TC("Cancelled store id %u because of disconnect of client with id %u"), u32(it->first), clientId);
+				
+				storesToRemove.push_back({store.fileAccessor, store.casEntry, store.mappedView});
 
+				it = m_activeStores.erase(it);
+			}
+			lock.Leave();
+
+			for (StoreToRemove& store : storesToRemove)
+			{
 				if (auto fa = store.fileAccessor)
 				{
 					const tchar* filename = fa->GetFileName();
@@ -220,7 +230,15 @@ namespace uba
 				m_casDataBuffer.UnmapView(store.mappedView, TC("OnDisconnected"));
 				if (store.mappedView.isIndependent)
 					CloseFileMapping(m_logger, store.mappedView.handle, TC("StoreDone"));
-				it = m_activeStores.erase(it);
+
+				SCOPED_WRITE_LOCK(store.casEntry->lock, entryLock);
+				if (!store.casEntry->beingWritten)
+					m_logger.Warning(TC("CasEntry does not have being written flag?")); // Searching for a bug
+
+				store.casEntry->verified = false;
+				store.casEntry->beingWritten = false;
+				if (m_traceStore)
+					m_trace->FileStoreEnd(clientId, store.casEntry->key);
 			}
 		}
 		{
@@ -243,6 +261,10 @@ namespace uba
 
 				it = m_activeFetches.erase(it);
 			}
+		}
+		{
+			SCOPED_WRITE_LOCK(m_connectionInfoLock, lock);
+			m_connectionInfo.erase(clientId);
 		}
 	}
 
@@ -339,7 +361,8 @@ namespace uba
 	{
 		SCOPED_READ_LOCK(m_connectionInfoLock, lock);
 		auto findIt = m_connectionInfo.find(clientId);
-		UBA_ASSERT(findIt != m_connectionInfo.end());
+		if (findIt == m_connectionInfo.end())
+			return m_logger.Error(TC("Couldn't find connection info for client %u"), clientId);
 		Info& info = findIt->second;
 		lock.Leave();
 
