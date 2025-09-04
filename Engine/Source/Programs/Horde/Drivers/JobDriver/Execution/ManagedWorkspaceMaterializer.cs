@@ -19,7 +19,7 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	/// <summary>
 	/// Name of this materializer
 	/// </summary>
-	public const string Name = "ManagedWorkspace";
+	public const string TypeName = "ManagedWorkspace";
 
 	private readonly RpcAgentWorkspace _agentWorkspace;
 	private readonly bool _useCacheFile;
@@ -30,6 +30,9 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 
 	/// <inheritdoc/>
 	public DirectoryReference DirectoryPath => _workspace.WorkspaceDir;
+	
+	/// <inheritdoc/>
+	public string Name => TypeName;
 
 	/// <inheritdoc/>
 	public string Identifier => _agentWorkspace.Identifier;
@@ -170,7 +173,7 @@ class ManagedWorkspaceMaterializerFactory : IWorkspaceMaterializerFactory
 	/// <inheritdoc/>
 	public async Task<IWorkspaceMaterializer?> CreateMaterializerAsync(string name, RpcAgentWorkspace workspaceInfo, DirectoryReference workspaceDir, bool forAutoSdk, CancellationToken cancellationToken)
 	{
-		if (name.Equals(ManagedWorkspaceMaterializer.Name, StringComparison.OrdinalIgnoreCase))
+		if (name.Equals(ManagedWorkspaceMaterializer.TypeName, StringComparison.OrdinalIgnoreCase))
 		{
 			Tracer tracer = _serviceProvider.GetRequiredService<Tracer>();
 			ILogger<ManagedWorkspaceMaterializer> logger = _serviceProvider.GetRequiredService<ILogger<ManagedWorkspaceMaterializer>>();

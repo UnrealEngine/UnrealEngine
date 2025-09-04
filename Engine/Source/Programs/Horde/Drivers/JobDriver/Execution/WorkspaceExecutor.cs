@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Specialized;
 using System.Text.RegularExpressions;
+using System.Web;
 using EpicGames.Core;
 using JobDriver.Utility;
 using Horde.Common.Rpc;
 using HordeCommon.Rpc.Messages;
+using HordeCommon.Rpc.Tasks;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 
@@ -163,12 +166,10 @@ namespace JobDriver.Execution
 			IWorkspaceMaterializer? autoSdkMaterializer = null;
 			try
 			{
-				string name = String.IsNullOrEmpty(options.JobOptions.WorkspaceMaterializer) ? ManagedWorkspaceMaterializer.Name : options.JobOptions.WorkspaceMaterializer;
-
-				workspaceMaterializer = await CreateMaterializerAsync(name, workspaceInfo, options.WorkingDir, forAutoSdk: false, cancellationToken);
+				workspaceMaterializer = await CreateMaterializerAsync(options.JobOptions, workspaceInfo, options.WorkingDir, forAutoSdk: false, cancellationToken);
 				if (autoSdkWorkspaceInfo != null)
 				{
-					autoSdkMaterializer = await CreateMaterializerAsync(name, autoSdkWorkspaceInfo, options.WorkingDir, forAutoSdk: true, cancellationToken);
+					autoSdkMaterializer = await CreateMaterializerAsync(options.JobOptions, autoSdkWorkspaceInfo, options.WorkingDir, forAutoSdk: true, cancellationToken);
 				}
 
 				return new WorkspaceExecutor(options, workspaceMaterializer, autoSdkMaterializer, _tracer, _loggerFactory.CreateLogger<WorkspaceExecutor>());
@@ -181,8 +182,22 @@ namespace JobDriver.Execution
 			}
 		}
 
-		async Task<IWorkspaceMaterializer> CreateMaterializerAsync(string name, RpcAgentWorkspace workspaceInfo, DirectoryReference workspaceDir, bool forAutoSdk, CancellationToken cancellationToken)
+		internal async Task<IWorkspaceMaterializer> CreateMaterializerAsync(RpcJobOptions jobOptions, RpcAgentWorkspace workspaceInfo, DirectoryReference workspaceDir, bool forAutoSdk, CancellationToken cancellationToken)
 		{
+			const string DefaultMaterializer = ManagedWorkspaceMaterializer.TypeName;
+			string name = DefaultMaterializer;
+			
+			if (!String.IsNullOrEmpty(workspaceInfo.Method))
+			{
+				NameValueCollection nameValues = HttpUtility.ParseQueryString(workspaceInfo.Method);
+				name = nameValues["name"] ?? name;
+			}
+			
+			if (!String.IsNullOrEmpty(jobOptions.WorkspaceMaterializer))
+			{
+				name = jobOptions.WorkspaceMaterializer;
+			}
+			
 			foreach (IWorkspaceMaterializerFactory materializerFactory in _materializerFactories)
 			{
 				IWorkspaceMaterializer? materializer = await materializerFactory.CreateMaterializerAsync(name, workspaceInfo, workspaceDir, forAutoSdk, cancellationToken);
