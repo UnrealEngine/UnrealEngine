@@ -4917,4 +4917,75 @@ float FVirtualShadowMapArray::InterpolateResolutionBias(float BiasNonMoving, flo
 	return FMath::Lerp(BiasNonMoving, FMath::Max(BiasNonMoving, BiasMoving), LightMobilityFactor);
 }
 
+FVirtualShadowMapSamplingParameters FVirtualShadowMapArray::CreateDummySamplingParameters(FRDGBuilder& GraphBuilder)
+{
+	FVirtualShadowMapSamplingParameters Parameters;
+	FVirtualShadowMapUniformParameters* UniformBufferParameters = GraphBuilder.AllocParameters<FVirtualShadowMapUniformParameters>();
+
+	UniformBufferParameters->NumFullShadowMaps						= 0;
+	UniformBufferParameters->NumSinglePageShadowMaps				= 0;
+	UniformBufferParameters->NumShadowMapSlots						= 0;
+	UniformBufferParameters->MaxPhysicalPages						= 0;
+	UniformBufferParameters->StaticCachedArrayIndex					= 0;
+	UniformBufferParameters->StaticHZBArrayIndex					= 0;
+	UniformBufferParameters->bExcludeNonNaniteFromCoarsePages		= 0;
+	UniformBufferParameters->CoarsePagePixelThresholdDynamic		= 0.0f;
+	UniformBufferParameters->CoarsePagePixelThresholdStatic			= 0.0f;
+	UniformBufferParameters->CoarsePagePixelThresholdDynamicNanite	= 0.0f;
+	UniformBufferParameters->MipModeLocal							= 0;
+	UniformBufferParameters->SceneFrameNumber						= 0;
+	
+	UniformBufferParameters->ScreenRayLength						= 0.0f;
+	UniformBufferParameters->NormalBias								= 0.0f;
+	UniformBufferParameters->SMRTAdaptiveRayCount					= 0;
+	UniformBufferParameters->SMRTRayCountLocal						= 0;
+	UniformBufferParameters->SMRTSamplesPerRayLocal					= 0;
+	UniformBufferParameters->SMRTExtrapolateMaxSlopeLocal			= 0.0f;
+	UniformBufferParameters->SMRTTexelDitherScaleLocal				= 0.0f;
+	UniformBufferParameters->SMRTMaxSlopeBiasLocal					= 0.0f;
+	UniformBufferParameters->SMRTCotMaxRayAngleFromLight			= 0.0f;
+	
+	UniformBufferParameters->SMRTRayCountDirectional				= 0;
+	UniformBufferParameters->SMRTSamplesPerRayDirectional			= 0;
+	UniformBufferParameters->SMRTExtrapolateMaxSlopeDirectional		= 0.0f;
+	UniformBufferParameters->SMRTTexelDitherScaleDirectional		= 0.0f;
+	UniformBufferParameters->SMRTRayLengthScale						= 0.0f;
+
+	UniformBufferParameters->SMRTHairRayCount						= 0;
+
+	UniformBufferParameters->PageTableSampler						= TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	const uint32 DummyPageTableElement								= 0xFFFFFFFF;
+	UniformBufferParameters->PageTable								= GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, DummyPageTableElement);
+	UniformBufferParameters->ProjectionData							= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVirtualShadowMapProjectionShaderData)));
+	UniformBufferParameters->PageFlags								= GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, 0u);
+	UniformBufferParameters->PageReceiverMasks						= GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, 0xFFFFFFFFu);
+
+	UniformBufferParameters->UncachedPageRectBounds					= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
+	UniformBufferParameters->AllocatedPageRectBounds				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
+	UniformBufferParameters->PerViewData							= MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
+	UniformBufferParameters->CachePrimitiveAsDynamic				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+
+
+	UniformBufferParameters->PhysicalPageRowMask					= 0;
+	UniformBufferParameters->PhysicalPageRowShift					= 0;
+	UniformBufferParameters->RecPhysicalPoolSize					= FVector4f(1.0f, 1.0f, 1.0f, 1.0f );
+	UniformBufferParameters->PhysicalPoolSize						= FIntPoint( 0, 0 );
+	UniformBufferParameters->PhysicalPoolSizePages					= FIntPoint( 0, 0 );
+
+	UniformBufferParameters->GlobalResolutionLodBias				= 0.0f;
+	UniformBufferParameters->PageTableRowMask						= 0;
+	UniformBufferParameters->PageTableRowShift						= 0;
+	UniformBufferParameters->PageTableTextureSizeInvSize			= FVector4f(1.0f, 1.0f, 1.0f, 1.0f );
+	UniformBufferParameters->PageReceiverMaskTextureSizeInvSize		= FVector4f(1.0f, 1.0f, 1.0f, 1.0f );
+
+	UniformBufferParameters->PackedShadowMaskMaxLightCount			= 0;
+	UniformBufferParameters->StaticHZBArrayIndex					= 0;
+	UniformBufferParameters->PhysicalPagePool						= GSystemTextures.GetZeroUIntArrayAtomicCompatDummy(GraphBuilder);
+
+	Parameters.VirtualShadowMap = GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
+	return Parameters;
+}
+
+
 #undef LOCTEXT_NAMESPACE

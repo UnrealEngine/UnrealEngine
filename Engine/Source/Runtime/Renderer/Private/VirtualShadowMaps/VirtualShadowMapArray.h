@@ -463,6 +463,11 @@ public:
 	 */
 	static float InterpolateResolutionBias(float BiasNonMoving, float BiasMoving, float LightMobilityFactor);
 
+	/**
+	 * Creates an uniform buffer filled with dummy values that can be used in scenarios where a shader is used that pulls in the VSM sampling UB but is not actually expected to do anything useful. 
+	 */
+	static FVirtualShadowMapSamplingParameters CreateDummySamplingParameters(FRDGBuilder& GraphBuilder);
+
 	// We keep a reference to the cache manager that was used to initialize this frame as it owns some of the buffers
 	FVirtualShadowMapArrayCacheManager* CacheManager = nullptr;
 
