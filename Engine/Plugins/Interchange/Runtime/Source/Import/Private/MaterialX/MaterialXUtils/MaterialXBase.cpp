@@ -22,6 +22,7 @@ void FMaterialXBase::UpdateDocumentRecursively(MaterialX::GraphElementPtr Graph)
 	//For example the node tiledimage is just a succession of the nodes image, multiply, add, etc.
 	Graph->flattenSubgraphs(mx::EMPTY_STRING, [](mx::NodePtr Node){return FMaterialXManager::GetInstance().FilterNodeGraph(Node);} );
 
+	ConvertGeomPropValueNodesToTexCoord(Graph);
 	ConvertNeutralNodesToDot(Graph);
 
 	mx::DocumentPtr Document = Graph->getDocument();
@@ -151,6 +152,27 @@ void FMaterialXBase::ConvertNeutralNodesToDot(MaterialX::ElementPtr NodeGraph)
 				Node->setCategory(mx::Category::Dot);
 			}
 		}
+	}
+}
+
+void FMaterialXBase::ConvertGeomPropValueNodesToTexCoord(MaterialX::GraphElementPtr Graph)
+{
+	const std::vector<mx::NodePtr> Nodes = Graph->getChildrenOfType<mx::Node>(mx::Category::GeomPropValue);
+	for (mx::NodePtr Node : Nodes)
+	{
+		if (Node->getType() != mx::Type::Vector2)
+		{
+			continue;
+		}
+
+		mx::InputPtr Input = Node->getInput("geomprop");
+		if (!(Input && Input->getValueString() == "st"))
+		{
+			continue;
+		}
+
+		// the default UV set is 0 (input "index" value=0)
+		Graph->changeChildCategory(Node, mx::Category::TexCoord);
 	}
 }
 
