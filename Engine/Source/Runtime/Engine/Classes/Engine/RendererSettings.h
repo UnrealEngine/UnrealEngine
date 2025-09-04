@@ -1024,6 +1024,15 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Enable cloud shadow on translucent surface not relying on the translucenct lighting volume, e.g. using Forward lighting. This is evaluated per vertex to reduce GPU cost and requires extra samplers/textures to be bound to vertex shaders. This is not implemented on mobile as VolumetricClouds are not available on these platforms.",
 		ConfigRestartRequired = true))
 		uint32 bSupportCloudShadowOnForwardLitTranslucent : 1;
+		
+	/**
+	"When enabled, the height fog scattering lob will match the volumetric fog phase function."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.ClusteredDeferredShading.EnableForProject", DisplayName = "Support Clustered Deferred Shading",
+		ToolTip = "Whether to support Clustered Deferred Shading for the project. When enabled, more shaders are compiled and the feature can be toggled on/off at runtime using r.UseClusteredDeferredShading.",
+		ConfigRestartRequired = true))
+		uint32 bClusteredDeferredShadingenableForProject : 1;
 
 	/**
 	"Select the format of the light function atlas texture."

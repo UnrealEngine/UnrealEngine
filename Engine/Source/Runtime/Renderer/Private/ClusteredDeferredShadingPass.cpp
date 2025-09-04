@@ -40,6 +40,13 @@ static FAutoConsoleVariableRef CVarUseClusteredDeferredShading(
 	ECVF_RenderThreadSafe
 );
 
+// The project setting (disable runtime and shader code)
+static TAutoConsoleVariable<int32> CVarClusteredDeferredShadingEnableForProject(
+	TEXT("r.ClusteredDeferredShading.EnableForProject"),
+	1,
+	TEXT("Enables Clustered Deferred Shading rendering and shader code."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 DECLARE_GPU_STAT_NAMED(ClusteredShading, TEXT("Clustered Shading"));
 
 using namespace LightFunctionAtlas;
@@ -49,7 +56,7 @@ bool FDeferredShadingSceneRenderer::ShouldUseClusteredDeferredShading() const
 	// The feature level is the same as in the shader compile conditions below, maybe we don't need SM5?
 	// NOTE: should also take into account the conditions for building the light grid, since these 
 	//       shaders might have another feature level.
-	return GUseClusteredDeferredShading != 0 && Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5;
+	return CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0 && GUseClusteredDeferredShading != 0 && Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5;
 }
 
 bool FDeferredShadingSceneRenderer::AreLightsInLightGrid() const
@@ -74,8 +81,7 @@ class FClusteredShadingVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// OLATODO: what level do we actually need for this?
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -131,8 +137,7 @@ class FClusteredShadingPS : public FGlobalShader
 			return false;
 		}
 
-		// OLATODO: what level do we actually need for this?
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -310,7 +315,7 @@ void FDeferredShadingSceneRenderer::AddClusteredDeferredShadingPass(
 	FRDGTextureRef HairStrandsShadowMaskBits,
 	FRDGTextureRef LightingChannelsTexture)
 {
-	check(GUseClusteredDeferredShading);
+	check(ShouldUseClusteredDeferredShading());
 
 	const int32 NumLightsToRender = SortedLightsSet.ClusteredSupportedEnd;
 

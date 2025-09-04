@@ -2374,6 +2374,15 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 	}
 
+	{
+		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ClusteredDeferredShading.EnableForProject"));
+		if (CVar && CVar->GetValueOnAnyThread() > 0)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("CLUDEFF"));
+		}
+	}
+
 	const bool bNeedsSeparateMainDirLightTexture = IsWaterSeparateMainDirLightEnabled(Platform);
 	if (bNeedsSeparateMainDirLightTexture)
 	{
