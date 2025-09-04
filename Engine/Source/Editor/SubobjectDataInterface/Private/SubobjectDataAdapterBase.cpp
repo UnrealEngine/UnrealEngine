@@ -2,6 +2,9 @@
 
 #include "SubobjectDataAdapterBase.h"
 
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "SubobjectDataHandle.h"
 
 #define LOCTEXT_NAMESPACE "FSubobjectDataBehaviorBase"
@@ -13,6 +16,32 @@ FSubobjectDataSubsystemContextData_SingleUObjectContextObject::FSubobjectDataSub
 FSubobjectDataSubsystemContextData_SingleUObjectContextObject::FSubobjectDataSubsystemContextData_SingleUObjectContextObject(UObject* ContextObject)
 	: Object(ContextObject)
 {
+}
+
+void UE::SubobjectData::QueryContextDataForObjects(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<const UObject*>& OutObjects, const bool bEvenIfPendingKill)
+{
+	if (const FSubobjectDataSubsystemContextData_SingleUObjectContextObject* SingleObjectData = ContextData.GetPtr<FSubobjectDataSubsystemContextData_SingleUObjectContextObject>())
+	{
+		if (const UObject* PinnedObject = SingleObjectData->Object.Get(bEvenIfPendingKill))
+		{
+			OutObjects.Add(PinnedObject);
+		}
+	}
+	else if (const FSubobjectDataSubsystemContextData_TedsRow* TedsRowData = ContextData.GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (ICoreProvider* EditorDataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			if (FTypedElementUObjectColumn* ObjectColumn = EditorDataStorage->GetColumn<FTypedElementUObjectColumn>(TedsRowData->RowHandle))
+			{
+				if (const UObject* ObjectValue = ObjectColumn->Object.Get(bEvenIfPendingKill))
+				{
+					OutObjects.Add(ObjectValue);
+				}
+			}
+		}
+	}
 }
 
 FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_TedsRow()

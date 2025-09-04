@@ -3336,9 +3336,23 @@ void SSubobjectEditor::GetSelectedItemsForContextMenu(TArray<FComponentEventCons
 		{
 			NewItem.Component = const_cast<UActorComponent*>(Data->FindComponentInstanceInActor(ContextAsActor));
 		}
-		else
+		else if (const UObject* BlueprintObject = Data->GetObjectForBlueprint(GetBlueprint()))
 		{
-			NewItem.Component = const_cast<UObject*>(Data->GetObjectForBlueprint(GetBlueprint()));
+			NewItem.Component = const_cast<UObject*>(BlueprintObject);
+		}
+		else if (Data->GetContextData().IsValid())
+		{
+			TArray<const UObject*> ContextDataObjects;
+			UE::SubobjectData::QueryContextDataForObjects(Data->GetContextData(), ContextDataObjects);
+
+			for (const UObject* ContextDataObject : ContextDataObjects)
+			{
+				FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
+				ContextItem.Component = const_cast<UObject*>(ContextDataObject);
+			}
+
+			// Skip adding the partially constructed NewItem since we handled that in our loop above
+			continue;
 		}
 		OutSelectedItems.Add(NewItem);
 	}

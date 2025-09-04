@@ -72,6 +72,11 @@ FSubobjectDataSubsystemContextData_TedsRow : public FSubobjectDataSubsystemConte
 	FTedsRowHandle RowHandle;
 };
 
+namespace UE::SubobjectData
+{
+	UE_API void QueryContextDataForObjects(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<const UObject*>& OutObjects, bool bEvenIfPendingKill = false);
+} // namespace UE::SubobjectData
+
 class FSubobjectDataSubsystemAdapterBase
 {
 public:
