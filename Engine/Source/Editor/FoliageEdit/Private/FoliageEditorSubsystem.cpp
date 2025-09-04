@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "InstancedFoliageActor.h"
+#include "LevelUtils.h"
 #include "FoliageHelper.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
 
@@ -86,6 +87,13 @@ void UFoliageEditorSubsystem::OnActorMoved(AActor* InActor)
 {
 	UWorld* InWorld = InActor->GetWorld();
 	if (!InWorld || InWorld->IsGameWorld())
+	{
+		return;
+	}
+
+	// Both MoveInstancesForMovedComponent and MoveInstancesForMovedOwnedActors early-out when FLevelUtils::IsApplyingLevelTransform() returns true, doing no work.
+	// Add the same check here to avoid expensive TActorIterator operations.
+	if (FLevelUtils::IsApplyingLevelTransform())
 	{
 		return;
 	}
