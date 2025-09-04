@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ControlRigAsset.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "EdGraph/EdGraph.h"
 #include "Rigs/RigHierarchyDefines.h"
 
@@ -121,7 +122,7 @@ public:
 
 	/** Get the control rig blueprint that we are editing */
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions, meta=(DeprecatedFunction, DeprecationMessage="Function has been deprecated, please rely on GetControlRigAssetInterface instead."))
-    UControlRigBlueprint* GetControlRigBlueprint() const { return nullptr; }
+    UControlRigBlueprint* GetControlRigBlueprint() const { return Cast<UControlRigBlueprint>(GetControlRigAssetInterface().GetObject()); }
 
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)
 	TScriptInterface<IControlRigAssetInterface> GetControlRigAssetInterface() const;

@@ -35,7 +35,7 @@ class UControlRigGraph;
 struct FEndLoadPackageContext;
 
 
-UINTERFACE(BlueprintType)
+UINTERFACE(NotBlueprintable)
 class UE_API UControlRigAssetInterface : public UInterface
 {
 	GENERATED_BODY()
@@ -51,6 +51,8 @@ public:
 	
 	virtual FRigVMAssetInterfacePtr GetRigVMAssetInterface() = 0;
 	virtual const FRigVMAssetInterfacePtr GetRigVMAssetInterface() const { return const_cast<IControlRigAssetInterface*>(this)->GetRigVMAssetInterface(); }
+
+	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
 	virtual URigHierarchy* GetHierarchy() = 0;
 	virtual URigHierarchy* GetHierarchy() const { return const_cast<IControlRigAssetInterface*>(this)->GetHierarchy(); }
 	UE_API virtual FRigVMClient* GetRigVMClient();
@@ -243,7 +245,8 @@ public:
 
 public:
 
-	UE_API virtual URigHierarchyController* GetHierarchyController() { return GetHierarchy()->GetController(true); }
+	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
+	virtual URigHierarchyController* GetHierarchyController() { return GetHierarchy()->GetController(true); }
 
 	virtual FModularRigModel& GetModularRigModel() = 0;
 	const FModularRigModel& GetModularRigModel() const { return const_cast<IControlRigAssetInterface*>(this)->GetModularRigModel(); }
