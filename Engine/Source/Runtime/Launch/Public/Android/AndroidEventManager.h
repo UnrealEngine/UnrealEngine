@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Queue.h"
+#include "Templates/Atomic.h"
 
 #if USE_ANDROID_EVENTS
 
@@ -78,12 +79,39 @@ public:
 	void SetEmptyQueueHandlerEvent(FEvent* InEventHandlerEvent);
 	void TriggerEmptyQueue();
 
+	void SetAppIsActive(bool bIsActive);
+
 	void PauseAudio();
 	void ResumeAudio();
 	static void ReleaseMicrophone(bool shuttingDown);
 
+	// When the game thread is stalled by operations like switching to background,
+	// GameThreadTicker can be used to resume the game thread for 1 frame and 
+	// stall it again in the subsequent frame.
+	// If a wait call is behind a GameThreadTicker object on another thread, the GT will
+	// be resumed until the wait returns and the life time of the object ends.
+	class GameThreadTicker
+	{
+	public:
+
+		GameThreadTicker()
+		{
+			FAppEventManager::GetInstance()->ResumePausedGameThread();
+		}
+
+		~GameThreadTicker()
+		{
+			FAppEventManager::GetInstance()->KeepGameThreadPaused();
+		}
+	};
+
+	friend class GameThreadTicker;
+
 protected:
 	FAppEventManager();
+
+	void ResumePausedGameThread();
+	void KeepGameThreadPaused();
 
 private:
 	FAppEventPacket DequeueAppEvent();
@@ -111,7 +139,10 @@ private:
 
 	bool bHaveWindow;
 	bool bHaveGame;
-	bool bRunning;
+	TAtomic<bool> bRunning;
+	
+	TAtomic<bool> bTempRunningTriggered;// Flag to identify if the temporary running has been trigged so that APP_EVENT_STATE_APP_ACTIVATED will be only enqueued once.
+	TAtomic<bool> bAppIsActive;			// Synced with bAppIsActive_EventThread in LaunchAndroid
 };
 
 bool IsInAndroidEventThread();

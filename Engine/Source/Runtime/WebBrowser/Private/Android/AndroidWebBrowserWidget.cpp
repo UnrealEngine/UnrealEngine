@@ -11,6 +11,7 @@
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidWindow.h"
 #include "Android/AndroidJava.h"
+#include "Android/AndroidEventManager.h"
 #include "Async/Async.h"
 #include "Misc/ScopeLock.h"
 #include "RHICommandList.h"
@@ -715,6 +716,8 @@ jbyteArray SAndroidWebBrowserWidget::HandleShouldInterceptRequest(jstring JUrl)
 				}
 			}
 		}, TStatId(), NULL, ENamedThreads::GameThread);
+
+		FAppEventManager::GameThreadTicker Ticker;
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnLoadUrl);
 	}
 
@@ -752,6 +755,8 @@ bool SAndroidWebBrowserWidget::HandleShouldOverrideUrlLoading(jstring JUrl)
 			}
 		}
 	}, TStatId(), NULL, ENamedThreads::GameThread);
+
+	FAppEventManager::GameThreadTicker Ticker;
 	FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnBeforeBrowse);
 
 	return Retval;
@@ -789,6 +794,8 @@ bool SAndroidWebBrowserWidget::HandleJsDialog(TSharedPtr<IWebBrowserDialog>& Dia
 			}
 		}
 	}, TStatId(), NULL, ENamedThreads::GameThread);
+
+	FAppEventManager::GameThreadTicker Ticker;
 	FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnShowDialog);
 
 	return Retval;
@@ -809,6 +816,8 @@ void SAndroidWebBrowserWidget::HandleReceivedTitle(jstring JTitle)
 			{
 				BrowserWindow->SetTitle(Title);
 			}, TStatId(), NULL, ENamedThreads::GameThread);
+
+			FAppEventManager::GameThreadTicker Ticker;
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnSetTitle);
 		}
 	}
@@ -831,6 +840,8 @@ void SAndroidWebBrowserWidget::HandlePageLoad(jstring JUrl, bool bIsLoading, int
 			{
 				BrowserWindow->NotifyDocumentLoadingStateChange(Url, bIsLoading);
 			}, TStatId(), NULL, ENamedThreads::GameThread);
+
+			FAppEventManager::GameThreadTicker Ticker;
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnNotifyDocumentLoadingStateChange);
 		}
 	}
@@ -850,6 +861,8 @@ void SAndroidWebBrowserWidget::HandleReceivedError(jint ErrorCode, jstring /* ig
 			{
 				BrowserWindow->NotifyDocumentError(Url, ErrorCode);
 			}, TStatId(), NULL, ENamedThreads::GameThread);
+
+			FAppEventManager::GameThreadTicker Ticker;
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnNotifyDocumentError);
 		}
 	}
@@ -866,6 +879,8 @@ void SAndroidWebBrowserWidget::FloatingCloseButtonPressed()
 				{
 					BrowserWindow->FloatingCloseButtonPressed();
 				}, TStatId(), NULL, ENamedThreads::GameThread);
+
+			FAppEventManager::GameThreadTicker Ticker;
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnRequestClose);
 		}
 	}
