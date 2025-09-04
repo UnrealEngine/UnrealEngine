@@ -2582,9 +2582,11 @@ export type GetChangeSummaryResponse = {
 	/**  The description text */
 	description: string;
 
+	/** The submit date of the changelist */
+	dateUtc: Date | string;
+
 	/**  Information about the change author */
 	authorInfo: GetThinUserInfoResponse;
-
 
 }
 

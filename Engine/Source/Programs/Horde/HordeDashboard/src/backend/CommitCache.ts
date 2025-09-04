@@ -81,14 +81,14 @@ export class CommitCache {
             }
 
             map!.set(c, {
-                number: 0, description: "", authorInfo : { id : "", email:"", name: ""}
+                number: 0, description: "", dateUtc: "", authorInfo : { id : "", email:"", name: ""}
             })
 
         })
 
         // new query
         try {
-            const commits = await backend.getChangeSummaries(streamId, minCL, maxCL, maxCL - minCL + 1);
+            const commits = await backend.getChangeSummaries(streamId, minCL, maxCL, undefined, undefined, maxCL - minCL + 1);
             commits.forEach(c => map!.set(c.number, c));
             this.setUpdated();
         } catch (reason) {

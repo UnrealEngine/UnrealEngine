@@ -585,7 +585,7 @@ export class Backend {
         // the disadvantage of the POST method using fetch is the lack of progression indicator for large download size
         // this method wait for the whole data to be downloaded before passing the data blob to the new window
         return new Promise<object>(() => {
-            this._fetch.post(url, request, {responseBlob: true}).then((response) => {
+            this._fetch.post(url, request, { responseBlob: true }).then((response) => {
                 // Create a temp link and activate it to save the incoming data
                 const blobURL = URL.createObjectURL(response.data);
                 const link = document.createElement('a');
@@ -829,16 +829,23 @@ export class Backend {
 
     }
 
-    getCommit(streamId?: string, changelist?: number): Promise<ChangeSummaryData | undefined> {
+    getCommit(streamId?: string, changelist?: number, filter?: string): Promise<ChangeSummaryData | undefined> {
 
         return new Promise<ChangeSummaryData | undefined>((resolve) => {
+            const params: any = {};
 
             if (!streamId || !changelist) {
                 resolve(undefined);
                 return;
             }
 
-            this._fetch.get(`/api/v1/streams/${streamId}/changes/${changelist}`).then((value) => {
+            if (filter) {
+                params.filter = filter
+            }
+
+            this._fetch.get(`/api/v1/streams/${streamId}/changes/${changelist}`, {
+                params: params
+            }).then((value) => {
                 resolve(value.data as ChangeSummaryData);
             }).catch(reason => {
                 console.error(reason);
@@ -847,7 +854,7 @@ export class Backend {
         });
     }
 
-    getChangeSummaries(streamId: string, minChange?: number, maxChange?: number, maxResults = 100): Promise<ChangeSummaryData[]> {
+    getChangeSummaries(streamId: string, minChange?: number, maxChange?: number, changeNumbers? :number[], filter?: string, maxResults = 100): Promise<ChangeSummaryData[]> {
 
         return new Promise<ChangeSummaryData[]>((resolve, reject) => {
 
@@ -861,6 +868,15 @@ export class Backend {
 
             if (maxChange) {
                 params.max = maxChange;
+            }
+
+            if (filter) {
+                params.filter = filter;
+            }
+
+            if(changeNumbers)
+            {
+                params.changeNumbers = changeNumbers;
             }
 
             this._fetch.get(`/api/v1/streams/${streamId}/changes`, {
@@ -1705,7 +1721,7 @@ export class Backend {
         });
     }
 
-    checkPreflightConfig(shelvedChange: number, cluster?: string ): Promise<PreflightConfigResponse> {
+    checkPreflightConfig(shelvedChange: number, cluster?: string): Promise<PreflightConfigResponse> {
 
         return new Promise<PreflightConfigResponse>((resolve, reject) => {
             this._fetch.post(`/api/v1/server/preflightconfig`, { shelvedChange: shelvedChange, cluster: cluster }).then((value) => {

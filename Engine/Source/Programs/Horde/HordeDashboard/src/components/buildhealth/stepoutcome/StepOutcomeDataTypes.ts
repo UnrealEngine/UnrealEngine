@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetStepResponse, IssueData } from "horde/backend/Api";
+import { ChangeSummaryData, GetStepResponse, IssueData } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 
 /**
@@ -31,6 +31,21 @@ export const INVALID_CHANGELIST: number = -1;
 // #endregion -- Constants --
 
 // #region -- Data Types --
+
+/**
+ * ChangeId type that has the string & numerical representation of a commit id.
+ */
+export type ChangeId = {
+    name: string
+    order: number
+}
+
+/**
+ * Convenience type to fold in change id into the existing ChangeSummaryData.
+ */
+export type UpdatedChangeSummaryData = ChangeSummaryData & {
+    id: ChangeId
+}
 
 /*
  * Convenience type to fold in extra metadata relevant for the StepResponse.
@@ -187,9 +202,10 @@ export class StepOutcomeTable {
     /**
      * Adds a new entry to the table data.
      * @param tableEntry The table entry to add to the data table.
+     * @param changeSummaryData The change summary data corresponding to the @see tableEntry.
      * @returns If tableEntry parameter is invalid, returns.
      */
-    addEntry(tableEntry: StepOutcomeTableEntry): void {
+    addEntry(tableEntry: StepOutcomeTableEntry, changeSummaryData :  UpdatedChangeSummaryData | undefined): void {
         if (tableEntry.change === undefined) {
             return;
         }
@@ -204,13 +220,12 @@ export class StepOutcomeTable {
             this.stepRowLookup.set(normalizedStepName, insertionRow);
             this.stepNameRowHeaders.push({ streamId: tableEntry.streamId, stepName: tableEntry.stepResponse.name });
         }
-
-        // Resolve or create column index
+        
         let insertionCol = this.changeColLookup.get(tableEntry.change);
         if (insertionCol === undefined) {
             insertionCol = this.changeColHeaders.length;
             this.changeColLookup.set(tableEntry.change, insertionCol);
-            this.changeColHeaders.push({ change: tableEntry.change, date: tableEntry.jobCreateTime });
+            this.changeColHeaders.push({ change: tableEntry.change, date: toDate(changeSummaryData?.dateUtc)?.toISOString() });
 
             for (const row of this.tableEntries) {
                 if (row) {
