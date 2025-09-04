@@ -7,7 +7,7 @@
 #include "BoneContainer.h"
 #include "InteractiveToolBuilder.h"
 #include "ModelingOperators.h"
-#include "SkeletalMeshEditionInterface.h"
+#include "SkeletalMeshEditingInterface.h"
 #include "BaseTools/MultiSelectionMeshEditingTool.h"
 #include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
 
@@ -134,7 +134,7 @@ protected:
 	// updates the skin weights using the operator's result
 	UE_API bool UpdateSkinWeightsFromDynamicMesh(UE::Geometry::FDynamicMesh3& InResultMesh) const;
 	
-	// ISkeletalMeshEditionInterface
+	// ISkeletalMeshEditingInterface
 	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
 
 	// Pending update function */

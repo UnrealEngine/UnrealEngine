@@ -139,27 +139,25 @@ bool USkeletalMeshReadOnlyToolTarget::CommitMaterialSetUpdate(USkeletalMesh* Ske
 	return true;
 }
 
-int32 USkeletalMeshReadOnlyToolTarget::GetValidEditingLOD(const USkeletalMesh* SkeletalMesh, int32 DefaultEditingLOD, bool bHaveRequestLOD, EMeshLODIdentifier RequestedEditingLOD)
+int32 USkeletalMeshReadOnlyToolTarget::GetValidEditingLOD(const USkeletalMesh* SkeletalMesh, EMeshLODIdentifier RequestedEditingLOD)
 {
 	using namespace SkeletalMeshToolTargetLocals;
 
-	int32 ValidEditingLOD = DefaultEditingLOD;
+	int32 ValidEditingLOD = 0;
 
-	if (bHaveRequestLOD)
+	if (RequestedEditingLOD == EMeshLODIdentifier::MaxQuality)
 	{
-		if (RequestedEditingLOD == EMeshLODIdentifier::MaxQuality)
-		{
-			ValidEditingLOD = 0;
-		}
-		else if (RequestedEditingLOD == EMeshLODIdentifier::HiResSource)
-		{
-			DisplayCriticalWarningMessage(LOCTEXT("SkelmeshHiresLODUnavailable", "HiRes LOD not available on skeletal meshes. Falling back to using LOD 0."));
-		}
-		else if (RequestedEditingLOD != EMeshLODIdentifier::Default)
-		{
-			ValidEditingLOD = static_cast<int32>(RequestedEditingLOD);
-		}
+		ValidEditingLOD = 0;
 	}
+	else if (RequestedEditingLOD == EMeshLODIdentifier::HiResSource)
+	{
+		DisplayCriticalWarningMessage(LOCTEXT("SkelmeshHiresLODUnavailable", "HiRes LOD not available on skeletal meshes. Falling back to using LOD 0."));
+	}
+	else if (RequestedEditingLOD != EMeshLODIdentifier::Default)
+	{
+		ValidEditingLOD = static_cast<int32>(RequestedEditingLOD);
+	}
+
 	
 	const int32 MaxLOD = SkeletalMesh->GetLODNum() - 1;
 	if (ValidEditingLOD > MaxLOD)
@@ -175,7 +173,8 @@ const FMeshDescription* USkeletalMeshReadOnlyToolTarget::GetMeshDescription(cons
 {
 	if (ensure(IsValid()))
 	{
-		const int32 LODIndex = GetValidEditingLOD(SkeletalMesh.Get(), DefaultEditingLOD, GetMeshParams.bHaveRequestLOD, GetMeshParams.RequestLOD);
+		EMeshLODIdentifier UseLOD = GetMeshParams.bHaveRequestLOD ? GetMeshParams.RequestLOD : EditingLOD;
+		const int32 LODIndex = GetValidEditingLOD(SkeletalMesh.Get(),UseLOD);
 	
 		return SkeletalMesh->GetMeshDescription(LODIndex);
 	}
@@ -221,9 +220,11 @@ void USkeletalMeshToolTarget::CommitMeshDescription(const FCommitter& Committer,
 {
 	if (ensure(IsValid()))
 	{
-		const int32 LODIndex = GetValidEditingLOD(SkeletalMesh.Get(), DefaultEditingLOD, CommitMeshParams.bHaveTargetLOD, CommitMeshParams.TargetLOD);
+		USkeletalMesh* Mesh = GetSkeletalMesh();
+		EMeshLODIdentifier UseLOD = CommitMeshParams.bHaveTargetLOD ? CommitMeshParams.TargetLOD : EditingLOD;
+		const int32 LODIndex = GetValidEditingLOD(Mesh, UseLOD);
 		
-		CommitMeshDescription(SkeletalMesh.Get(), Committer, LODIndex);
+		CommitMeshDescription(Mesh, Committer, LODIndex);
 	}
 }
 
@@ -348,6 +349,11 @@ bool USkeletalMeshToolTargetFactory::CanWriteToSource(const UObject* SourceObjec
 		return !SkeletalMesh->GetPathName().StartsWith(TEXT("/Engine/"));
 	}
 	return false;
+}
+
+void USkeletalMeshToolTargetFactory::SetActiveEditingLOD(EMeshLODIdentifier NewEditingLOD)
+{
+	EditingLOD = NewEditingLOD;
 }
 
 #undef LOCTEXT_NAMESPACE

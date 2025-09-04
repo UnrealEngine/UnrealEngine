@@ -4,7 +4,7 @@
 
 #include "UObject/Object.h"
 #include "Containers/UnrealString.h"
-#include "SkeletalMesh/SkeletalMeshEditionInterface.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 
 #include "SkeletalMeshGizmoUtils.generated.h"
 

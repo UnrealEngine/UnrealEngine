@@ -55,7 +55,6 @@ public:
 	// passing in a null preview mesh will disable the selector
 	UE_API void SetMesh(
 		UPreviewMesh* InMesh,
-		const FMeshDescription* InMeshDescription,
 		const FTransform3d& InMeshTransform);
 
 	UE_API void UpdateAfterMeshDeformation();
@@ -71,7 +70,7 @@ public:
 	UE_API void Render(IToolsContextRenderAPI* RenderAPI);
 
 	// get a list of currently selected vertices (converting edges and faces to vertices)
-	UE_API const TArray<int32>& GetSelectedVertices(bool bRemapToOriginal = true);
+	UE_API const TArray<int32>& GetSelectedVertices();
 	UE_API bool IsAnyComponentSelected() const;
 	UE_API void GetSelectedTriangles(TArray<int32>& OutTriangleIndices) const;
 
@@ -92,7 +91,6 @@ private:
 	TObjectPtr<UWorld> World;
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> PreviewMesh;
-	FMeshDescription MeshDescription;
 	UPROPERTY()
 	TObjectPtr<UPolygonSelectionMechanic> PolygonSelectionMechanic;
 

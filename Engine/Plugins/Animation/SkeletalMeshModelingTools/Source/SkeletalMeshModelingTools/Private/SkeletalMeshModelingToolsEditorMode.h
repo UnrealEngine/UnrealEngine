@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "EdMode.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
+#include "Animation/DebugSkelMeshComponent.h"
+#include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
 #include "SkeletalMeshModelingToolsEditorMode.generated.h"
 
@@ -18,6 +20,11 @@ class HHitProxy;
 class UDebugSkelMeshComponent;
 class ISkeletalMeshEditor;
 enum class EToolManagerToolSwitchMode;
+class FTabManager;
+enum class EToolSide;
+enum class EToolShutdownType : uint8;
+struct FToolBuilderState;
+
 namespace UE
 {
 	class IInteractiveToolCommandsInterface;
@@ -51,12 +58,35 @@ public:
 
 	// binding
 	void SetEditorBinding(const TWeakPtr<ISkeletalMeshEditor>& InSkeletalMeshEditor);
-		
+	TSharedPtr<ISkeletalMeshEditorBinding> GetEditorBinding();
+	
+	USkeletalMesh* GetSkeletalMesh() const;
+	
+	bool CanSetEditingLOD();
+	void SetEditingLOD(EMeshLODIdentifier EditingLOD);
+	EMeshLODIdentifier GetEditingLOD();
+	
+	void HideSkeletonForTool();	
+	void ShowSkeletonForTool();
+	const TArray<FTransform>& GetComponentSpaceBoneTransforms() const;
+	void ToggleBoneManipulation(bool bEnable);
+
+
+	TSharedPtr<FTabManager> GetAssociatedTabManager();
+	FSimpleMulticastDelegate& OnInitialized() { return OnInitializedDelegate; }
+	
 protected:
 	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	
+	void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
+	void OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool, EToolShutdownType ShutdownType);
 private:
+
+	TWeakPtr<ISkeletalMeshEditor> Editor;
+	TWeakPtr<ISkeletalMeshEditorBinding> EditorBinding;
+	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
+	
+	EMeshLODIdentifier EditingLOD;
+	
 	// Stylus support is currently disabled; this is left in for reference if/when it is brought back
 	//TUniquePtr<FStylusStateTracker> StylusStateTracker;
 
@@ -67,15 +97,15 @@ private:
 
 	UDebugSkelMeshComponent* GetSkelMeshComponent() const;
 
-	bool NeedsTransformGizmo() const;
-
 	bool bDeactivateOnPIEStartStateToRestore;
 
-	FDelegateHandle ToToolNotifierHandle;
-	FDelegateHandle FromToolNotifierHandle;
+	ESkeletonDrawMode GetSkeletalMeshSkeletonDrawMode() const;
+	void SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode DrawMode) const;
+	ESkeletonDrawMode GetCurrentSkeletonDrawMode() const;
 	
-	TWeakPtr<ISkeletalMeshEditorBinding> Binding;
+	ESkeletonDrawMode SavedSkeletonDrawMode = ESkeletonDrawMode::Default;
 
+	
 	void RegisterExtensions();
 	// Support extension tools having their own hotkey classes
 	TMap<FString, FExtensionToolDescription> ExtensionToolToInfo;
@@ -85,4 +115,6 @@ private:
 		TFunction<const UE::IInteractiveToolCommandsInterface&()>& OutGetter) const;
 	// Used to unbind extension tool commands
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
+
+	FSimpleMulticastDelegate OnInitializedDelegate;
 };

@@ -655,13 +655,8 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 	// compute the mesh description for the mesh selector to use
 	{
-		using namespace UE::Geometry;
-		FStaticMeshAttributes Attributes(PreviewMeshDescription);
-		Attributes.Register();
-		FConversionToMeshDescriptionOptions ConverterOptions;
-		FDynamicMeshToMeshDescription Converter(ConverterOptions);
-		Converter.Convert(Mesh, PreviewMeshDescription);
-		MeshSelector->SetMesh(PreviewMesh, &PreviewMeshDescription, FTransform::Identity);
+
+		MeshSelector->SetMesh(PreviewMesh, FTransform::Identity);
 	}
 
 	// initialize brush radius range interval, brush properties
@@ -1558,9 +1553,7 @@ TArray<int32> UDataflowEditorVertexAttributePaintTool::GetSelectedVertices() con
 {
 	if (MeshSelector)
 	{
-		// we do not want to remap to original as the tool already take care of doing the remapping when necessary 
-		// we operate in the selected sub-mesh vertex range
-		return MeshSelector->GetSelectedVertices(/*bRemapToOriginal*/false);
+		return MeshSelector->GetSelectedVertices();
 	}
 	return {};
 }
