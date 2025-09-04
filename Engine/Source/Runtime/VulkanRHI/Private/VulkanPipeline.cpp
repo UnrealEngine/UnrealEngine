@@ -3041,12 +3041,8 @@ void FVulkanPipelineStateCacheManager::LRUAdd(FVulkanGraphicsPipelineState* PSO)
 
 void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanGraphicsPipelineState* PSO)
 {
-	if(!bUseLRU)
-	{
-		return;
-	}
 	FScopeLock Lock(&LRUCS);
-	check((PSO->GetVulkanPipeline() == 0) == (PSO->LRUNode == 0));
+	check(!bUseLRU || ((PSO->GetVulkanPipeline() == 0) == (PSO->LRUNode == 0)));
 
 	if(PSO->LRUNode)
 	{
@@ -3090,7 +3086,7 @@ void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanGraphicsPipelineState* PS
 		}
 		else
 		{
-			check(PSO->LRUNode);
+			check(!bUseLRU || PSO->LRUNode);
 		}
 	}
 }
