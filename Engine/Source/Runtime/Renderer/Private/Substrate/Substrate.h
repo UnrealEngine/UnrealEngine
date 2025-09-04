@@ -291,4 +291,8 @@ void AddSubstrateDBufferBasePass(
 	FInstanceCullingManager& InstanceCullingManager, 
 	const FSubstrateSceneData& SubstrateSceneData);
 
+
+class FSubstrateTileType : SHADER_PERMUTATION_INT("SUBSTRATE_TILETYPE", 4);
+bool ShouldCompileSubstrateTileTypePermutations(const int32 SubstrateTileType, const EShaderPlatform Platform);
+
 }; // namespace Substrate
