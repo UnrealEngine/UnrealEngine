@@ -172,6 +172,11 @@ public:
 	ENGINE_API void OnEnableLoadingInEditorChanged();
 
 	ENGINE_API bool IsStreamingEnabledInEditor() const;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionEditorGameWorldEvent, UWorldPartition*);
+	static ENGINE_API FWorldPartitionEditorGameWorldEvent OnPrepareEditorGameWorldForPIE;
+	static ENGINE_API FWorldPartitionEditorGameWorldEvent OnShutdownEditorGameWorldForPIE;
+
 private:
 	ENGINE_API void SavePerUserSettings();
 		

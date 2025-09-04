@@ -331,6 +331,9 @@ void UWorldPartition::FWorldPartitionExternalDirtyActorsTracker::Tick(float InDe
 }
 
 UWorldPartition::FWorldPartitionChangedEvent UWorldPartition::WorldPartitionChangedEvent;
+UWorldPartition::FWorldPartitionEditorGameWorldEvent UWorldPartition::OnPrepareEditorGameWorldForPIE;
+UWorldPartition::FWorldPartitionEditorGameWorldEvent UWorldPartition::OnShutdownEditorGameWorldForPIE;
+
 #endif
 
 #if !NO_LOGGING
@@ -451,6 +454,11 @@ void UWorldPartition::PrepareEditorGameWorld()
 	check(!bIsPIE);
 	bIsPIE = GIsEditor && !IsRunningGame();
 
+	if (bIsPIE)
+	{
+		OnPrepareEditorGameWorldForPIE.Broadcast(this);
+	}
+
 	// In PIE, we always want to populate the map check dialog
 	FStreamingGenerationMapCheckErrorHandler MapCheckErrorHandler;
 	FStreamingGenerationLogErrorHandler LogErrorHandler;
@@ -487,6 +495,7 @@ void UWorldPartition::ShutdownEditorGameWorld()
 		RuntimeHash->ShutdownEditorGameWorld();
 		ExternalDataLayerManager->ShutdownEditorGameWorld();
 		RuntimeHash->ShutdownEditorGameWorld();
+		OnShutdownEditorGameWorldForPIE.Broadcast(this);
 		bIsPIE = false;
 	}
 }
