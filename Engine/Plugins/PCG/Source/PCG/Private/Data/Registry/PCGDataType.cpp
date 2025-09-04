@@ -100,9 +100,14 @@ TOptional<TArray<UPCGNode*>> FPCGDataTypeInfo::AddConversionNodesTo(const FPCGDa
 
 #if WITH_EDITOR
 
-FText FPCGDataTypeInfo::GetTooltip() const
+TOptional<FText> FPCGDataTypeInfo::GetSubtypeTooltip(const FPCGDataTypeIdentifier& ThisType) const
 {
-	return FText{};
+	return {};
+}
+
+TOptional<FText> FPCGDataTypeInfo::GetExtraTooltip(const FPCGDataTypeIdentifier& ThisType) const
+{
+	return {};
 }
 
 bool FPCGDataTypeInfo::Hidden() const

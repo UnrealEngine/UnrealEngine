@@ -351,6 +351,19 @@ bool PCGAttributeAccessorHelpers::IsPropertyAccessorChainSupported(const TArray<
 		PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(PropertyChain.Last());
 }
 
+EPCGMetadataTypes PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(const FProperty* InProperty)
+{
+	bool bFound = false;
+	const EPCGMetadataTypes Result = PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [&bFound](auto SignatureDummy, const auto* TypedProperty) -> EPCGMetadataTypes
+	{
+		bFound = true;
+		using TypedAccessor = typename decltype(SignatureDummy)::Type;
+		return static_cast<EPCGMetadataTypes>(PCG::Private::MetadataTypes<typename TypedAccessor::Type>::Id);
+	});
+
+	return bFound ? Result : EPCGMetadataTypes::Unknown;
+}
+
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateExtraAccessor(EPCGExtraProperties InExtraProperties)
 {
 	switch (InExtraProperties)

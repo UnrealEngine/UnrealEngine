@@ -174,7 +174,7 @@ TSharedRef<SWidget> FPCGEditorGraphFindResult::CreateIcon() const
 		// TODO get pin icon from nodebase?
 		Brush = FAppStyle::GetBrush(TEXT("GraphEditor.PinIcon"));
 		const UEdGraphSchema* Schema = ResolvedPin->GetSchema();
-		IconColor = Schema->GetPinTypeColor(ResolvedPin->PinType);
+		IconColor = Schema->GetPinColor(ResolvedPin);
 	}
 	else if (GraphNode.IsValid())
 	{

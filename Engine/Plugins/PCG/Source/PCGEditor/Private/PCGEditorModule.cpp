@@ -55,6 +55,7 @@
 #include "Details/PCGVolumeDetails.h"
 #include "Details/PCGInteractiveToolSettingsDetails.h"
 #include "Nodes/PCGEditorGraphNodeFactory.h"
+#include "Schema/PCGEditorGraphSchema.h"
 #include "Subsystems/PCGEditorSubsystem.h"
 
 #include "ContentBrowserMenuContexts.h"
@@ -79,6 +80,15 @@
 #include "Widgets/SPCGNodeSourceTextBox.h"
 
 #define LOCTEXT_NAMESPACE "FPCGEditorModule"
+
+namespace PCGEditorGraphSwitches
+{
+	TAutoConsoleVariable<bool> CVarEnableColorsOnParamPins{
+		TEXT("pcg.Editor.EnableColorsOnParamPins"),
+		true,
+		TEXT("Enable coloring of param pins based on their underlying types.")
+	};
+}
 
 namespace PCGEditorModule
 {
@@ -846,8 +856,19 @@ void FPCGEditorModule::RegisterPinColorAndIcons()
 	FPCGDataTypeRegistry& InRegistry = FPCGModule::GetMutableDataTypeRegistry();
 
 	// Pin Colors
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoParam::AsId(), [](const FPCGDataTypeIdentifier& InType)
+	{
+		if (PCGEditorGraphSwitches::CVarEnableColorsOnParamPins.GetValueOnAnyThread())
+		{
+			return GetDefault<UPCGEditorGraphSchema>()->GetMetadataTypeColor(static_cast<EPCGMetadataTypes>(InType.CustomSubtype));
+		}
+		else
+		{
+			return GetDefault<UPCGEditorSettings>()->ParamDataPinColor;
+		}
+	});
+
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPoint::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->PointDataPinColor; });
-	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoParam::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->ParamDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoConcrete::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->ConcreteDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPolyline::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->PolyLineDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoLandscape::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->LandscapeDataPinColor; });
@@ -941,8 +962,8 @@ void FPCGEditorModule::UnregisterPinColorAndIcons()
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoLandscape::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPolyline::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoConcrete::AsId());
-	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoParam::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPoint::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoParam::AsId());
 
 	// PinIcons. Just have catch all as most of it will be the same icons.
 	InRegistry.UnregisterPinIconsFunction(FPCGDataTypeInfo::AsId());

@@ -21,7 +21,14 @@ struct FPCGDataTypeInfoParam : public FPCGDataTypeInfo
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Param)
 
+	PCG_API virtual EPCGDataTypeCompatibilityResult IsCompatibleForSubtype(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType, FText* OptionalOutCompatibilityMessage) const override;
 	PCG_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const override;
+
+#if WITH_EDITOR
+	PCG_API virtual TOptional<FText> GetSubtypeTooltip(const FPCGDataTypeIdentifier& ThisType) const override;
+#endif // WITH_EDITOR
+
+	PCG_API static bool HasValidSubtype(const FPCGDataTypeIdentifier& Id);
 };
 
 /**

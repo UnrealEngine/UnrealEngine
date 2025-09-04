@@ -77,6 +77,8 @@ public:
 	PCGEDITOR_API UPCGEditorSettings(const FObjectInitializer& ObjectInitializer);
 
 	PCGEDITOR_API FLinearColor GetColor(UPCGSettings* InSettings) const;
+
+	UE_DEPRECATED(5.7, "Not used anymore, Pin Colors are queried from the PCG Data Type Registry.")
 	PCGEDITOR_API FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const;
 
 	/** Default node color */

@@ -416,7 +416,12 @@ void FPCGContext::OverrideSettings()
 			PropertyType Value{};
 			if (!PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, Value))
 			{
-				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' cannot be converted from attribute '{1}'"), FText::FromName(Param.Label), FText::FromName(AttributeName)));
+				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' ({1}) cannot be converted from attribute '{2}' ({3})"),
+					FText::FromName(Param.Label), 
+					PCG::Private::GetTypeNameText(PCG::Private::MetadataTypes<PropertyType>::Id),
+					FText::FromName(AttributeName),
+					PCG::Private::GetTypeNameText(AttributeAccessor->GetUnderlyingType())));
+				
 				return false;
 			}
 

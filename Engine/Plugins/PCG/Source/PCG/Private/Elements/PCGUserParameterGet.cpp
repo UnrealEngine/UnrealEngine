@@ -179,7 +179,33 @@ namespace PCGUserParameterGet
 TArray<FPCGPinProperties> UPCGUserParameterGetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PropertyName, EPCGDataType::Param);
+	FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PropertyName, EPCGDataType::Param);
+
+	if (PropertyName != NAME_None)
+	{
+		// Find the property associated with this param
+		const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+		const UPCGGraph* Graph = Node ? Node->GetGraph() : nullptr;
+		const FPropertyBagPropertyDesc* PropertyDesc = Graph ? Graph->GetUserParametersStruct()->FindPropertyDescByName(PropertyName) : nullptr;
+		if (PropertyDesc && PropertyDesc->CachedProperty)
+		{
+			// If the property is a container, check its inner
+			const FProperty* Property = PropertyDesc->CachedProperty;
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				Property = ArrayProperty->Inner;
+			}
+			else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+			{
+				Property = SetProperty->ElementProp;
+			}
+
+			if (Property)
+			{
+				Pin.AllowedTypes.CustomSubtype = static_cast<int32>(PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(Property));
+			}
+		}
+	}
 
 	return PinProperties;
 }

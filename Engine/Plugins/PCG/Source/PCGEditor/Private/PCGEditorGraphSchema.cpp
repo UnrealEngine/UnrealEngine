@@ -105,11 +105,6 @@ void UPCGEditorGraphSchema::GetGraphActions(FGraphActionMenuBuilder& ActionMenuB
 	}
 }
 
-FLinearColor UPCGEditorGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
-{
-	return GetDefault<UPCGEditorSettings>()->GetPinColor(PinType);
-}
-
 FConnectionDrawingPolicy* UPCGEditorGraphSchema::CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const
 {
 	return new FPCGEditorConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements, InGraphObj);
@@ -166,6 +161,7 @@ const FPinConnectionResponse UPCGEditorGraphSchema::CanCreateConnection(const UE
 		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionUsingFilter", "Filter data to match type") : CustomCompatiblityMessage);
 	case EPCGDataTypeCompatibilityResult::RequireConversion:
 		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionConversion", "Convert data to match type") : CustomCompatiblityMessage);
+	case EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible: // fall-through
 	case EPCGDataTypeCompatibilityResult::NotCompatible: // fall-through
 	case EPCGDataTypeCompatibilityResult::UnknownType:
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionTypesIncompatible", "Pins are incompatible") : CustomCompatiblityMessage);
@@ -890,7 +886,6 @@ FLinearColor UPCGEditorGraphSchema::GetMetadataTypeColor(const EPCGMetadataTypes
 			return GraphSettings->SoftClassPinTypeColor;
 		default: // fall-through
 		case EPCGMetadataTypes::Unknown:
-			ensure(false);
 			return FLinearColor::White;
 	}
 }
@@ -975,6 +970,29 @@ FLinearColor UPCGEditorGraphSchema::GetPropertyBagTypeColor(const FPropertyBagPr
 	return FLinearColor::White;
 }
 
+FLinearColor UPCGEditorGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
+{
+	if (!InPin)
+	{
+		return GetDefault<UPCGEditorSettings>()->DefaultPinColor;
+	}
+	
+	const UPCGEditorGraphNodeBase* EditorNode = CastChecked<const UPCGEditorGraphNodeBase>(InPin->GetOwningNode());
+	const UPCGNode* PCGNode = EditorNode ? EditorNode->GetPCGNode() : nullptr;
+	const UPCGPin* PCGPin = nullptr;
+	
+	if (InPin->Direction == EGPD_Input)
+	{
+		PCGPin = PCGNode ? PCGNode->GetInputPin(InPin->GetFName()) : nullptr;
+	}
+	else
+	{
+		PCGPin = PCGNode ? PCGNode->GetOutputPin(InPin->GetFName()) : nullptr;
+	}
+	
+	return PCGPin ? FPCGModule::GetConstDataTypeRegistry().GetPinColor(PCGPin->GetCurrentTypesID()) : GetDefault<UPCGEditorSettings>()->DefaultPinColor;
+}
+
 FPCGEditorConnectionDrawingPolicy::FPCGEditorConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraph)
 	: FConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements)
 	, Graph(CastChecked<UPCGEditorGraph>(InGraph))
@@ -1054,9 +1072,12 @@ void FPCGEditorConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Output
 	}
 
 	// Base the color of the wire on the color of the output pin
-	if (OutputPin)
+	if (OutputPin && Graph->GetSchema())
 	{
-		Params.WireColor = GetDefault<UPCGEditorSettings>()->GetPinColor(OutputPin->PinType);
+		if (const UPCGEditorGraphSchema* Schema = Cast<UPCGEditorGraphSchema>(Graph->GetSchema()))
+		{
+			Params.WireColor = Schema->GetPinColor(OutputPin);
+		}
 	}
 
 	// Desaturate connection if downstream node is disabled or if the data on this wire won't be used

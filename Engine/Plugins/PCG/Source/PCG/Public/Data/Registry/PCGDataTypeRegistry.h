@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "Data/Registry/PCGDataTypeCommon.h"
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 
 #include "StructUtils/InstancedStruct.h"
@@ -17,32 +18,6 @@ class FPCGModule;
 namespace PCGDataTypeHierarchy
 {
 	struct FTree;
-}
-
-enum class EPCGDataTypeCompatibilityResult
-{
-	// Types are not compatible, they can't be connected together.
-	NotCompatible = 0,
-
-	// Types are fully compatible, they can be connected as-is.
-	Compatible = 1,
-
-	// Types are compatible, but requires a filter to be added for the connection.
-	RequireFilter = 2,
-
-	// Types are compatible, but require conversion nodes to be added for the connection.
-	RequireConversion = 3,
-
-	// Error if the identifier is not found
-	UnknownType = 4
-};
-
-namespace PCGDataTypeCompatibilityResult
-{
-	inline bool IsValid(const EPCGDataTypeCompatibilityResult Result)
-	{
-		return Result != EPCGDataTypeCompatibilityResult::NotCompatible && Result != EPCGDataTypeCompatibilityResult::UnknownType;
-	}
 }
 
 /**

@@ -2,6 +2,7 @@
 
 #include "PCGEditorSettings.h"
 #include "PCGEditorCommon.h"
+#include "PCGModule.h"
 
 #include "EdGraph/EdGraphPin.h"
 #include "PCGSettings.h"
@@ -102,7 +103,11 @@ FLinearColor UPCGEditorSettings::GetColor(UPCGSettings* Settings) const
 		case EPCGSettingsType::PointOps:
 			return PointOpsNodeColor;
 		case EPCGSettingsType::GraphParameters:
-			return GraphParametersNodeColor;
+		{
+			// For graph parameters, use the output pin
+			const TArray<FPCGPinProperties> Properties = Settings->OutputPinProperties();
+			return !Properties.IsEmpty() ? FPCGModule::GetConstDataTypeRegistry().GetPinColor(Properties[0].AllowedTypes) : GraphParametersNodeColor;
+		}
 		case EPCGSettingsType::Reroute:
 			return RerouteNodeColor;
 		case EPCGSettingsType::DynamicMesh:
