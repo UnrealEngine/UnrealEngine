@@ -32,7 +32,14 @@ struct FAnimContextInfo
 	{
 		check(InAnimContextAvailabilities.AnimContext && !InAnimContextAvailabilities.Availabilities.IsEmpty());
 		AnimContextAvailabilities = &InAnimContextAvailabilities;
-		Location = GetContextLocation(InAnimContextAvailabilities.AnimContext);
+		Location = GetContextLocation(InAnimContextAvailabilities.AnimContext, false);
+
+		AvailabilitiesMaxBroadPhaseRadius = 0.f;
+		for (const FPoseSearchInteractionAvailabilityEx& Availability : AnimContextAvailabilities->Availabilities)
+		{
+			// @todo: optimize the AvailabilitiesMaxBroadPhaseRadius, since adding Availability.BroadPhaseRadiusIncrementOnInteraction is required ONLY if AnimContext is already part of an interaction
+			AvailabilitiesMaxBroadPhaseRadius = FMath::Max(AvailabilitiesMaxBroadPhaseRadius, Availability.BroadPhaseRadius + Availability.BroadPhaseRadiusIncrementOnInteraction);
+		}
 	}
 
 	// performs broad phase analysis checking if at least one of the Availabilities associated to AnimContext can interact with OtherAnimContextInfo.
@@ -52,27 +59,16 @@ struct FAnimContextInfo
 
 		const FVector DeltaLocation = Location - OtherAnimContextInfo.Location;
 		const float DistanceSquared = DeltaLocation.SquaredLength();
-		const float MaxDistance = FMath::Min(GetAvailabilitiesMaxBroadPhaseRadius(), OtherAnimContextInfo.GetAvailabilitiesMaxBroadPhaseRadius());
+		const float MaxDistance = FMath::Min(AvailabilitiesMaxBroadPhaseRadius, OtherAnimContextInfo.AvailabilitiesMaxBroadPhaseRadius);
 		const float MaxDistanceSquared = MaxDistance * MaxDistance;
 		return DistanceSquared <= MaxDistanceSquared;
-	}
-
-	float GetAvailabilitiesMaxBroadPhaseRadius() const
-	{
-		float AvailabilitiesMaxBroadPhaseRadius = 0.f;
-		check(AnimContextAvailabilities);
-		for (const FPoseSearchInteractionAvailabilityEx& Availability : AnimContextAvailabilities->Availabilities)
-		{
-			// @todo: optimize the AvailabilitiesMaxBroadPhaseRadius, since adding Availability.BroadPhaseRadiusIncrementOnInteraction is required ONLY if AnimContext is already part of an interaction
-			AvailabilitiesMaxBroadPhaseRadius = FMath::Max(AvailabilitiesMaxBroadPhaseRadius, Availability.BroadPhaseRadius + Availability.BroadPhaseRadiusIncrementOnInteraction);
-		}
-		return AvailabilitiesMaxBroadPhaseRadius;
 	}
 
 	const FPoseSearchInteractionAnimContextAvailabilities* AnimContextAvailabilities = nullptr;
 
 	// cached AnimContext location
 	FVector Location = FVector::ZeroVector;
+	float AvailabilitiesMaxBroadPhaseRadius = 0.f;
 	TArray<const FAnimContextInfo*, TInlineAllocator<8, TMemStackAllocator<>>> NearbyAnimContextInfos;
 };
 struct FAnimContextInfos : TArray<FAnimContextInfo, TMemStackAllocator<>> {};
@@ -443,13 +439,13 @@ UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(
 	{
 		if (bCompareOwningActors)
 		{
-			const AActor* Actor = GetContextOwningActor(AnimContext);
+			const AActor* Actor = GetContextOwningActor(AnimContext, false);
 
 			for (FInteractionIsland* Island : Islands)
 			{
 				for (const TWeakObjectPtr<const UObject>& IslandAnimContext : Island->GetIslandAnimContexts())
 				{ 
-					if (GetContextOwningActor(IslandAnimContext.Get()) == Actor)
+					if (GetContextOwningActor(IslandAnimContext.Get(), false) == Actor)
 					{
 						return Island;
 					}
@@ -508,55 +504,16 @@ void UPoseSearchInteractionSubsystem::AddAvailabilities(const TArrayView<const F
 
 	check(AnimContext && AnimContext->GetWorld() && AnimContext->GetWorld() == GetWorld());
 
-	// collecting valid availabilities indexes here to minimize the time spent on the lock and avoid locking at all 
-	// if there're actually no valid availabilities (as well as avoiding polluting AnimContextsAvailabilities with an empty entry).
-	// This is unfortunately a common setup, and that's the main reason we optimize against it
-	TArray<int32, TInlineAllocator<64>> ValidAvailabilityIndexes;
-	for (int32 AvailabilityIndex = 0; AvailabilityIndex < Availabilities.Num(); ++AvailabilityIndex)
+	const int32 ReservedAnimContextsAvailabilitiesIndex = AnimContextsAvailabilitiesIndex.Add(1);
+
+	if (ReservedAnimContextsAvailabilitiesIndex < AnimContextsAvailabilitiesBuffer.Num())
 	{
-		const FPoseSearchInteractionAvailability& Availability = Availabilities[AvailabilityIndex];
-		if ((Availability.Database && Availability.Database->Schema) || Availability.IsTagValid())
+		FPoseSearchInteractionAnimContextAvailabilities& AnimContextAvailabilities = AnimContextsAvailabilitiesBuffer[ReservedAnimContextsAvailabilitiesIndex];
+		AnimContextAvailabilities.AnimContext = AnimContext;
+		AnimContextAvailabilities.Availabilities.Reset();
+		for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 		{
-			ValidAvailabilityIndexes.Add(AvailabilityIndex);
-		}
-	}
-
-	if (!ValidAvailabilityIndexes.IsEmpty())
-	{
-		FScopeLock Lock(&AnimContextsAvailabilitiesMutex);
-
-		const int32 UpperBoundIndex = Algo::UpperBoundBy(AnimContextsAvailabilities, AnimContext,
-			[](const FPoseSearchInteractionAnimContextAvailabilities& AnimContextAvailabilities)
-			{
-				return AnimContextAvailabilities.AnimContext.Get();
-			},
-			[](const UObject* AnimContextA, const UObject* AnimContextB)
-			{
-				return AnimContextA < AnimContextB;
-			});
-
-		int32 AnimContextAvailabilityIndex;
-		if (UpperBoundIndex > 0 && AnimContextsAvailabilities[UpperBoundIndex - 1].AnimContext == AnimContext)
-		{
-			// we found the AnimContextsAvailabilities for AnimContext
-			AnimContextAvailabilityIndex = UpperBoundIndex - 1;
-		}
-		else
-		{
-			// we create a new AnimContextsAvailabilities for AnimContext, preserving AnimContextsAvailabilities sorting
-			AnimContextsAvailabilities.InsertDefaulted_GetRef(UpperBoundIndex).AnimContext = AnimContext;
-			AnimContextAvailabilityIndex = UpperBoundIndex;
-		}
-
-		for (const int32 AvailabilityIndex : ValidAvailabilityIndexes)
-		{
-			// Avoiding adding trivial duplicates. FPoseSearchInteractionAvailabilityEx could not be fully specified to understand if it's an actual duplicate in case the pose
-			// history is passed by name or the Availability.Database is null and supposed to be resolved using other availabilities Database(s) with the same Availability.Tag.
-			// The duplicated availabilities are excluded when creating the combinations of possible interactions during FAnimContextInfoVisitor when 
-			// FRoledAnimContextInfos.AddRoledAnimContextInfos calls FRoledAnimContextInfos.AddUnique
-			FPoseSearchInteractionAvailabilityEx AvailabilityEx;
-			AvailabilityEx.Init(Availabilities[AvailabilityIndex], PoseHistoryName, PoseHistory);
-			AnimContextsAvailabilities[AnimContextAvailabilityIndex].Availabilities.AddUnique(AvailabilityEx);
+			AnimContextAvailabilities.Availabilities.AddDefaulted_GetRef().Init(Availability, PoseHistoryName, PoseHistory);
 		}
 	}
 }
@@ -571,6 +528,7 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(
 	check(SubsystemWorld);
 	check(AnimContextInfos.IsEmpty() && TagToDatabases.IsEmpty());
 
+	TConstArrayView<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilities = MakeArrayView(AnimContextsAvailabilitiesBuffer.GetData(), AnimContextsAvailabilitiesNum);
 	check(Algo::IsSorted(AnimContextsAvailabilities, [](const FPoseSearchInteractionAnimContextAvailabilities& A, const FPoseSearchInteractionAnimContextAvailabilities& B)
 		{
 			return A.AnimContext < B.AnimContext;
@@ -971,7 +929,7 @@ void UPoseSearchInteractionSubsystem::OnInteractionStart(UE::PoseSearch::FValidI
 		{
 			if (const UObject* AnimContext = ValidInteractionSearch.SearchContext.GetAnimContext(AnimContextIndex))
 			{
-				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext));
+				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext, false));
 				check(Actor);
 				Actors.Add(Actor);
 				PrimitiveComponents.Add(Cast<UPrimitiveComponent>(Actor->GetRootComponent()));
@@ -1092,45 +1050,96 @@ void UPoseSearchInteractionSubsystem::UpdateValidInteractionSearches()
 	ValidInteractionSearches = NewValidInteractionSearches;
 }
 
+bool UPoseSearchInteractionSubsystem::ConsolidateAnimContextsAvailabilities()
+{
+	using namespace UE::PoseSearch;
+
+	const int32 AnimContextsAvailabilitiesIndexValue = AnimContextsAvailabilitiesIndex.GetValue();
+	AnimContextsAvailabilitiesNum = AnimContextsAvailabilitiesBuffer.Num();
+
+	// @todo: add some setttings to initialize AnimContextsAvailabilitiesBuffer to a big enough value
+	if (AnimContextsAvailabilitiesIndexValue > AnimContextsAvailabilitiesNum)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::ConsolidateAnimContextsAvailabilities not enough space to add more availabilities locklessly. It'll be adjusted automatically, but some availability requests has been lost this frame [capacity %d / requests %d]"), AnimContextsAvailabilitiesNum, AnimContextsAvailabilitiesIndexValue);
+		AnimContextsAvailabilitiesBuffer.SetNum(AnimContextsAvailabilitiesIndexValue);
+	}
+	else
+	{
+		AnimContextsAvailabilitiesNum = AnimContextsAvailabilitiesIndexValue;
+	}
+
+	if (AnimContextsAvailabilitiesNum <= 0)
+	{
+		for (FInteractionIsland* Island : Islands)
+		{
+			if (Island->IsInitialized())
+			{
+				return true;
+			}
+		}
+
+		// nothing to do. returning false for a subsequent early out in UPoseSearchInteractionSubsystem::Tick
+		return false;
+	}
+	
+	// consolidating AnimContextsAvailabilities sharing the same AnimInstance
+	TArrayView<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilities = MakeArrayView(AnimContextsAvailabilitiesBuffer.GetData(), AnimContextsAvailabilitiesNum);
+	AnimContextsAvailabilities.Sort([](const FPoseSearchInteractionAnimContextAvailabilities& AnimContextAvailabilitiesA, const FPoseSearchInteractionAnimContextAvailabilities& AnimContextAvailabilitiesB)
+		{
+			return AnimContextAvailabilitiesA.AnimContext < AnimContextAvailabilitiesB.AnimContext;
+		});
+
+	int32 WriteIndex = 0;
+	for (int32 ReadIndex = 1; ReadIndex < AnimContextsAvailabilitiesNum; ++ReadIndex)
+	{
+		// Avoiding adding trivial duplicates. FPoseSearchInteractionAvailabilityEx could not be fully specified to understand if it's an actual duplicate in case the pose
+		// history is passed by name or the Availability.Database is null and supposed to be resolved using other availabilities Database(s) with the same Availability.Tag.
+		// The duplicated availabilities are excluded when creating the combinations of possible interactions during FAnimContextInfoVisitor when 
+		// FRoledAnimContextInfos.AddRoledAnimContextInfos calls FRoledAnimContextInfos.AddUnique
+		if (AnimContextsAvailabilities[WriteIndex].AnimContext == AnimContextsAvailabilities[ReadIndex].AnimContext)
+		{
+			for (FPoseSearchInteractionAvailabilityEx& AvailabilityEx : AnimContextsAvailabilities[ReadIndex].Availabilities)
+			{
+				AnimContextsAvailabilities[WriteIndex].Availabilities.AddUnique(AvailabilityEx);
+			}
+		}
+		else
+		{
+			++WriteIndex;
+			if (WriteIndex != ReadIndex)
+			{
+				AnimContextsAvailabilities[WriteIndex] = AnimContextsAvailabilities[ReadIndex];
+			}
+		}
+	}
+		
+	AnimContextsAvailabilitiesNum = WriteIndex + 1;	
+	return true;
+}
+
 void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 {
+	using namespace UE::PoseSearch;
+
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_Tick);
 
-	using namespace UE::PoseSearch;
+	check(IsInGameThread());
 
 	Super::Tick(DeltaSeconds);
 
 	FMemMark Mark(FMemStack::Get());
 	UpdateValidInteractionSearches();
 
-	if (AnimContextsAvailabilities.IsEmpty())
+	if (ConsolidateAnimContextsAvailabilities())
 	{
-		bool bAllUninjected = true;
-		for (FInteractionIsland* Island : Islands)
-		{
-			if (Island->IsInitialized())
-			{
-				bAllUninjected = false;
-			}
-		}
-
-		if (bAllUninjected)
-		{
-			// nothing to do. early out
-			return;
-		}
-	}
-
-	check(IsInGameThread());
-
-	RegenerateAllIslands(DeltaSeconds);
-
-	// clearing up AnimContextsAvailabilities for the next frame
-	AnimContextsAvailabilities.Reset();
+		RegenerateAllIslands(DeltaSeconds);
 
 #if DO_CHECK
-	check(ValidateAllIslands());
+		check(ValidateAllIslands());
 #endif
+	}
+
+	AnimContextsAvailabilitiesIndex.Reset();
 }
 
 TStatId UPoseSearchInteractionSubsystem::GetStatId() const

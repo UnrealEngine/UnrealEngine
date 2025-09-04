@@ -26,7 +26,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 		return;
 	}
 
-	const AActor* Actor = GetContextOwningActor(AnimContext);
+	const AActor* Actor = GetContextOwningActor(AnimContext, false);
 	check(Actor);
 
 	const AActor* MainActor = ValidatingIsland->GetMainActor();
@@ -101,7 +101,7 @@ FInteractionValidator::~FInteractionValidator()
 		return;
 	}
 
-	const AActor* Actor = GetContextOwningActor(ValidatingAnimContext);
+	const AActor* Actor = GetContextOwningActor(ValidatingAnimContext, false);
 	check(Actor);
 
 	const AActor* MainActor = Island->GetMainActor();

@@ -3,8 +3,9 @@
 #pragma once
 
 #include "Animation/AnimNode_AssetPlayerBase.h"
-#include "GameplayTagContainer.h"
 #include "BlendStack/AnimNode_BlendStack.h"
+#include "GameplayTagContainer.h"
+#include "PoseSearch/PoseSearchInteractionAvailability.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "AnimNode_MotionMatching.generated.h"
 
@@ -59,6 +60,7 @@ public:
 
 	// FAnimNode_AssetPlayerBase interface
 	UE_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 	// End of FAnimNode_AssetPlayerBase interface
 
 private:
@@ -137,7 +139,7 @@ private:
 	FFloatInterval PlayRate = FFloatInterval(1.f, 1.f);
 	
 	// Experimental: Multiplier applied to the play rate of the selected animation after Motion Matching State has been updated.
-	UPROPERTY(EditAnywhere, Category = "Settings|Experimental", meta = (PinHiddenByDefault))
+	UPROPERTY(EditAnywhere, Category = "Settings | Experimental", meta = (PinHiddenByDefault))
 	float PlayRateMultiplier = 1.0f;
 	
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -158,7 +160,7 @@ private:
 	bool bShouldUseCachedChannelData = false;
 	
 	// Experimental, this feature might be removed without warning, not for production use
-	UPROPERTY(EditAnywhere, Category = "Settings|Experimental", meta = (PinHiddenByDefault))
+	UPROPERTY(EditAnywhere, Category = "Settings | Experimental", meta = (PinHiddenByDefault))
 	FPoseSearchEvent EventToSearch;
 
 	// Encapsulated motion matching algorithm and internal state
@@ -178,6 +180,34 @@ private:
 	// True if the Database property on this node has been overridden by SetDatabaseToSearch/SetDatabasesToSearch.
 	bool bOverrideDatabaseInput = false;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault))
+	TArray<FPoseSearchInteractionAvailability> Availabilities;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault))
+	bool bValidateResultAgainstAvailabilities = true;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault))
+	bool bKeepInteractionAlive = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// if bWarpUsingRootBone is true, warping will be calculated using the interacting actors previous frame root bone transforms (effective for setups with OffsetRootBone node allowing root bone drifting from capsule)
+	// if bWarpUsingRootBone is true, warping will be calculated using the previous frame root transforms (effective root motion driven for setups)
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault))
+	bool bWarpUsingRootBone = true;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// amount or translation warping to apply
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault, ClampMin = "0", ClampMax = "1"))
+	float WarpingTranslationRatio = 1.f;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// amount or rotation warping to apply
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault, ClampMin = "0", ClampMax = "1"))
+	float WarpingRotationRatio = 1.f;
+
 #if WITH_EDITORONLY_DATA
 	
 	UPROPERTY(meta=(FoldProperty))
@@ -187,6 +217,12 @@ private:
 
 	friend class UAnimGraphNode_MotionMatching;
 	friend class UMotionMatchingAnimNodeLibrary;
+
+private:
+	// Experimental, this feature might be removed without warning, not for production use
+	FTransform MeshWithOffset = FTransform::Identity;
+	// Experimental, this feature might be removed without warning, not for production use
+	FTransform MeshWithoutOffset = FTransform::Identity;
 };
 
 #undef UE_API

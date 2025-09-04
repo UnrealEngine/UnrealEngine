@@ -1379,7 +1379,7 @@ void UPoseSearchLibrary::MotionMatch(
 		{
 			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
-				const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex]);
+				const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex], false);
 				check(Skeleton);
 				// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
 				const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
