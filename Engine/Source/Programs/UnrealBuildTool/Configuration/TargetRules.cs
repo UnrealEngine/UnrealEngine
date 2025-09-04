@@ -3598,7 +3598,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="t"></param>
 		/// <returns></returns>
-		static UnrealTargetConfiguration[]? GetSupportedConfigurationFromAttribute(Type t) => s_supportedConfigurations.GetOrAdd(t, static type => new Lazy<UnrealTargetConfiguration[]?>(() =>
+		internal static UnrealTargetConfiguration[]? GetSupportedConfigurationFromAttribute(Type t) => s_supportedConfigurations.GetOrAdd(t, static type => new Lazy<UnrealTargetConfiguration[]?>(() =>
 		{
 			object[] attributes = type.GetCustomAttributes(typeof(SupportedConfigurationsAttribute), false);
 			if (attributes.Length > 0)
@@ -3618,7 +3618,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="t"></param>
 		/// <returns></returns>
-		static List<PropertyInfo> GetSubObjectProperties(Type t) => s_subPropsCache.GetOrAdd(t, static type => new Lazy<List<PropertyInfo>>(() =>
+		internal static List<PropertyInfo> GetSubObjectProperties(Type t) => s_subPropsCache.GetOrAdd(t, static type => new Lazy<List<PropertyInfo>>(() =>
 		{
 			var list = new List<PropertyInfo>();
 

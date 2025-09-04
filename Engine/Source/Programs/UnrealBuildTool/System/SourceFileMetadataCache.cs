@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Static cache of all constructed dependency caches
 		/// </summary>
-		static ConcurrentDictionary<FileReference, SourceFileMetadataCache> Caches = new ConcurrentDictionary<FileReference, SourceFileMetadataCache>();
+		static ConcurrentDictionary<FileReference, Lazy<SourceFileMetadataCache>> Caches = new();
 
 		/// <summary>
 		/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
@@ -559,11 +559,11 @@ namespace UnrealBuildTool
 		/// <returns>Reference to a dependency cache with the given settings</returns>
 		static SourceFileMetadataCache FindOrAddCache(FileReference Location, DirectoryReference BaseDirectory, SourceFileMetadataCache? Parent, ILogger Logger)
 		{
-			SourceFileMetadataCache Cache = Caches.GetOrAdd(Location, _ =>
+			SourceFileMetadataCache Cache = Caches.GetOrAdd(Location, new Lazy<SourceFileMetadataCache>(() =>
 			{
 				return new SourceFileMetadataCache(Location, BaseDirectory, Parent, Logger);
 				;
-			});
+			})).Value;
 
 			Debug.Assert(Cache.BaseDirectory == BaseDirectory);
 			Debug.Assert(Cache.Parent == Parent);
@@ -576,8 +576,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void SaveAll()
 		{
-			Parallel.ForEach(Caches.Values, Cache =>
+			Parallel.ForEach(Caches.Values, CacheLazy =>
 			{
+				SourceFileMetadataCache Cache = CacheLazy.Value;
 				if (Cache.bModified)
 				{
 					Cache.Write();
