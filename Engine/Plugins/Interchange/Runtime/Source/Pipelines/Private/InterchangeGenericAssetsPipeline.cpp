@@ -147,6 +147,11 @@ bool UInterchangeGenericAssetsPipeline::IsSettingsAreValid(TOptional<FText>& Out
 		return false;
 	}
 
+	if (GroomPipeline && !GroomPipeline->IsSettingsAreValid(OutInvalidReason))
+	{
+		return false;
+	}
+
 	if (AnimationPipeline && !AnimationPipeline->IsSettingsAreValid(OutInvalidReason))
 	{
 		return false;
@@ -432,7 +437,8 @@ bool UInterchangeGenericAssetsPipeline::IsPropertyChangeNeedRefresh(const FPrope
 		|| (CommonSkeletalMeshesAndAnimationsProperties && CommonSkeletalMeshesAndAnimationsProperties->IsPropertyChangeNeedRefresh(PropertyChangedEvent))
 		|| (MeshPipeline && MeshPipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent))
 		|| (MaterialPipeline && MaterialPipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent))
-		|| (AnimationPipeline && AnimationPipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent)))
+		|| (AnimationPipeline && AnimationPipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent))
+		|| (GroomPipeline && GroomPipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent)))
 	{
 		return true;
 	}

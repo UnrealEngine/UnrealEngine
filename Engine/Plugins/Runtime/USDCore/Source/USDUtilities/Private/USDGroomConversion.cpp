@@ -381,9 +381,10 @@ namespace UsdToUnreal
 
 			// Following the USD recommendation that gprims be not nested, a Curves prim is handled as a leaf
 		}
-		else if (pxr::UsdGeomImageable(Prim))
+		else
 		{
-			// UsdGeomImageable includes UsdGeomXformable and UsdGeomScope
+			// Traverse any prim type
+			// Extract the transform if it's a UsdGeomXformable
 			if (pxr::UsdGeomXform Xform = pxr::UsdGeomXform(Prim))
 			{
 				// Propagate the prim transform to the children

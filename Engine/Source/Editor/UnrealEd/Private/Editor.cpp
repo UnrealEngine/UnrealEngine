@@ -1010,6 +1010,9 @@ void FReimportManager::GetNewReimportPath(UObject* Obj, TArray<FString>& InOutFi
 					case EInterchangeFactoryAssetType::Textures:
 						TranslatorAssetType = EInterchangeTranslatorAssetType::Textures;
 						break;
+					case EInterchangeFactoryAssetType::Grooms:
+						TranslatorAssetType = EInterchangeTranslatorAssetType::Grooms;
+						break;
 				};
 				TranslatorFormats = UInterchangeManager::GetInterchangeManager().GetSupportedAssetTypeFormats(TranslatorAssetType, EInterchangeTranslatorType::Assets, false /*bStrictMatchTranslatorType*/);
 			}

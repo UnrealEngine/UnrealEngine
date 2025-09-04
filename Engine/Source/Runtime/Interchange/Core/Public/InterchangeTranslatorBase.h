@@ -59,6 +59,7 @@ enum class EInterchangeTranslatorAssetType : uint8
 	Meshes = 0x1 << 2,
 	Animations = 0x1 << 3,
 	Sounds = 0x1 << 4,
+	Grooms = 0x1 << 5,
 };
 ENUM_CLASS_FLAGS(EInterchangeTranslatorAssetType);
 
