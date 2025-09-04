@@ -57,7 +57,7 @@ static const FName AIAssistantTabName("AIAssistant");
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
 		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
-		.SetIcon(FSlateIcon("AIAssistantStyle", "AIAssistant.OpenPluginWindow"));
+		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"));
 
 	
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -113,6 +113,11 @@ TSharedPtr<SAIAssistantWebBrowser> FAIAssistantModule::GetAIAssistantWebBrowserW
 
 void FAIAssistantModule::ShowContextMenu(const FString& SelectedString, const FVector2f& ClientLocation) const
 {
+	if (!AIAssistantWebBrowserWidget.IsValid())
+	{
+		return;
+	}
+	
 	const bool bIsSelectedTextValid = (!SelectedString.IsEmpty());
 
 	
@@ -187,7 +192,7 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 		.TabRole(ETabRole::NomadTab)
 		.OnTabClosed_Lambda([this](TSharedRef<SDockTab>) -> void
 		{
-			AIAssistantWebBrowserWidget->OnClosed();
+			AIAssistantWebBrowserWidget->OnClosed();			
 		})
 		[
 			AIAssistantWebBrowserWidget.ToSharedRef()
