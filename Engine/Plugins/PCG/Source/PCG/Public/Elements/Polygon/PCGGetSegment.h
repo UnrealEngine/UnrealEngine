@@ -49,7 +49,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bOutputSplineData = false;
 
-	/** Specifies the segment index attribute, if using input segment data. */
+	/** Specifies the attribute from which to extract the segment index value. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (EditCondition = "bUseInputSegmentData", EditConditionHides, PCG_Overridable))
 	FPCGAttributePropertyInputSelector SegmentIndexAttribute;
 
@@ -57,7 +57,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (EditCondition = "!bUseInputSegmentData", EditConditionHides, PCG_Overridable))
 	int32 SegmentIndex = 0;
 
-	/** Specifies the hole index attribute, if using input segment data and polygon 2d data. Will be ignored if same value as the segment index attribute. */
+	/** Specifies the attribute from which to extract the hole index value. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (EditCondition = "bUseInputHoleData", EditConditionHides, PCG_Overridable))
 	FPCGAttributePropertyInputSelector HoleIndexAttribute;
 

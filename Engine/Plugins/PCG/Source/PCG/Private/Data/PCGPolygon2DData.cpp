@@ -605,7 +605,11 @@ FTransform UPCGPolygon2DData::GetTransformAtAlpha(float InAlpha) const
 
 	FTransform OutTransform;
 	OutTransform.SetLocation(FVector(PointOnSegment, 0.0));
-	OutTransform.SetRotation(FRotationMatrix::MakeFromXZ(FVector(Segment.Direction, 0.0), FVector::UpVector).ToQuat()); // unclear z sign here, should depend on winding(?)
+	
+	// @todo_pcg: check if Z sign has to be consequent with the polygon winding (likely)
+	const FQuat Rotation = Segment.Direction.IsNearlyZero() ? FQuat::Identity : FRotationMatrix::MakeFromXZ(FVector(Segment.Direction, 0.0), FVector::UpVector).ToQuat();
+	OutTransform.SetRotation(Rotation);
+	
 	OutTransform.SetScale3D(FVector::OneVector);
 
 	return OutTransform * Transform;
@@ -632,8 +636,11 @@ FTransform UPCGPolygon2DData::GetTransformAtDistance(int SegmentIndex, double Di
 	const FVector2D PointOnSegment = Segment.PointAt(Distance - Segment.Extent);
 
 	OutTransform.SetLocation(FVector(PointOnSegment, 0.0));
+
 	// @todo_pcg: check if Z sign has to be consequent with the polygon winding (likely)
-	OutTransform.SetRotation(FRotationMatrix::MakeFromXZ(FVector(Segment.Direction, 0.0), FVector::UpVector).ToQuat()); // unclear z sign here, should depend on winding(?)
+	const FQuat Rotation = Segment.Direction.IsNearlyZero() ? FQuat::Identity : FRotationMatrix::MakeFromXZ(FVector(Segment.Direction, 0.0), FVector::UpVector).ToQuat();
+	OutTransform.SetRotation(Rotation);
+
 	OutTransform.SetScale3D(FVector::OneVector);
 
 	if (bWorldSpace)
