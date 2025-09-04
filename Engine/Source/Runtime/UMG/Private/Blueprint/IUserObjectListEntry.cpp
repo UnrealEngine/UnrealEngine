@@ -50,7 +50,7 @@ int32 UUserObjectListEntryLibrary::GetListItemIndex(TScriptInterface<IUserObject
 {
 	if (UserObjectListEntry)
 	{
-		if (UUserWidget* Item = Cast<UUserWidget>(UserObjectListEntry->GetListItem()))
+		if (UObject* Item = Cast<UObject>(UserObjectListEntry->GetListItem()))
 		{
 			const UListView* OwningListView = Cast<UListView>(UUserListEntryLibrary::GetOwningListView(Item));
 			if (OwningListView != nullptr)
