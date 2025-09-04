@@ -32,11 +32,23 @@ struct FNetSerializeScriptStructCache
 
 	void InitForType(UScriptStruct* InScriptStruct);
 
+	void SetInitDirty()
+	{
+		bIsInitDirty = true;
+	}
+
+	void RemoveInPackages(TConstArrayView<UPackage*>);
+
 	// Serializes reference to given script struct (must be in the cache)
 	bool NetSerialize(FArchive& Ar, UScriptStruct*& Struct);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UScriptStruct>> ScriptStructs;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> BaseStructType;
+
+	bool bIsInitDirty = false;
 };
 
 
@@ -435,6 +447,9 @@ protected:
 
 private:
 	UE_API void PerformDeveloperSettingsUpgrade();
+
+	FDelegateHandle ModulesChangedHandle;
+	FDelegateHandle ModulesUnloadedHandle;
 
 public:
 	//To add functionality for opening assets directly from the game.
