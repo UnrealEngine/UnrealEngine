@@ -50,6 +50,14 @@ void UPCGCustomHLSLSettings::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITOR
+	if (PointCount_DEPRECATED > 0)
+	{
+		NumElements = PointCount_DEPRECATED;
+		PointCount_DEPRECATED = 0;
+	}
+#endif
+
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on load.
 	UpdatePinSettings();
 	UpdateAttributeKeys();
@@ -305,6 +313,8 @@ void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 	CreateParams.NodeOutputPinsToWire.Empty(OutputPins.Num());
 	Algo::Transform(OutputPins, CreateParams.NodeOutputPinsToWire, [](const FPCGPinProperties& InProps) { return InProps.Label; });
 
+	CreateParams.bRequiresOverridableParams = true;
+
 	PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
 #endif // WITH_EDITOR
@@ -341,15 +351,11 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 		if (KernelType == EPCGKernelType::PointGenerator)
 		{
-			InputDeclarations += FString::Format(TEXT(
-				"const uint NumElements = {0};\n"
-				"const uint NumPoints = {0}; // Deprecated, use NumElements instead.\n" // Deprecated 5.6
-				"\n"
-			), { PointCount });
+			InputDeclarations += TEXT("const uint NumElements;\n\n");
 		}
 		else if (KernelType == EPCGKernelType::TextureGenerator)
 		{
-			InputDeclarations += FString::Format(TEXT("const uint2 NumElements = uint2({0}, {1});\n\n"), { NumElements2D.X, NumElements2D.Y });
+			InputDeclarations += TEXT("const uint2 NumElements;\n\n");
 		}
 
 		InputDeclarations += TEXT("/*** INPUT PER-THREAD CONSTANTS ***/\n\n");

@@ -8,8 +8,9 @@
 #include "PCGPointPropertiesTraits.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
-#include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
+#include "Compute/DataInterfaces/Elements/PCGCustomHLSLDataInterface.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
 
 #include "ComputeFramework/ComputeSource.h"
 #include "Containers/StaticArray.h"
@@ -257,8 +258,15 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
+		const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(this);
+
+		if (!ensure(KernelParams))
+		{
+			return false;
+		}
+
 		// Generators always produce a single point data with known point count.
-		OutputDataDesc.DataDescs.Emplace(EPCGDataType::Point, CustomHLSLSettings->PointCount);
+		OutputDataDesc.DataDescs.Emplace(EPCGDataType::Point, KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
@@ -472,11 +480,10 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 	}
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
-		KernelSpecificPreamble += FString::Format(TEXT(
-			"    const uint NumElements = {0};\n"
+		KernelSpecificPreamble += TEXT(
+			"    const uint NumElements = NumElements_GetOverridableValue();\n"
 			"    // NumPoints is deprecated.\n"
-			"    const uint NumPoints = NumElements;\n"
-		), { CustomHLSLSettings->PointCount });
+			"    const uint NumPoints = NumElements;\n");
 
 		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin())
 		{
@@ -586,6 +593,16 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 
 	return Result;
 }
+
+void UPCGCustomHLSLKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
+{
+	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
+
+	TObjectPtr<UPCGCustomHLSLDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGCustomHLSLDataInterface>(InObjectOuter);
+	NodeDI->ProducerKernel = this;
+
+	OutDataInterfaces.Add(NodeDI);
+}
 #endif // WITH_EDITOR
 
 int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
@@ -593,10 +610,17 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	int ThreadCount = 0;
 
+	const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(this);
+
+	if (!ensure(KernelParams))
+	{
+		return ThreadCount;
+	}
+
 	if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
 		// Point generator has fixed thread count.
-		ThreadCount = CustomHLSLSettings->PointCount;
+		ThreadCount = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements));
 	}
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
@@ -633,7 +657,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 		}
 		else if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::Fixed)
 		{
-			ThreadCount = CustomHLSLSettings->FixedThreadCount;
+			ThreadCount = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, FixedThreadCount));
 		}
 	}
 	else
@@ -643,7 +667,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 
 	if (IsThreadCountMultiplierInUse())
 	{
-		ThreadCount *= CustomHLSLSettings->ThreadCountMultiplier;
+		ThreadCount *= KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ThreadCountMultiplier));
 	}
 
 	return ThreadCount;

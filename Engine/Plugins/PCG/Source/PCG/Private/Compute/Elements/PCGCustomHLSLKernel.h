@@ -119,6 +119,7 @@ public:
 #if WITH_EDITOR
 	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
 	virtual FString GetEntryPoint() const override { return EntryPoint; }
+	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 #endif
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const override;
