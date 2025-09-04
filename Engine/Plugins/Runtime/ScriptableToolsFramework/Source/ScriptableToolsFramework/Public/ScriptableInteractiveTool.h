@@ -951,6 +951,13 @@ public:
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Scriptable Tool Settings")
 	FScriptableToolGroupSet GroupTags;
+
+public:
+
+	// Viewport Focus API
+
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTools|Viewport")
+	UE_API void SetFocusInViewport();
 };
 
 

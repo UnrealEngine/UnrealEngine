@@ -83,3 +83,33 @@ private:
 
 	TWeakPtr<SWidget> CurrentOverlaidWidget;
 };
+
+UCLASS(MinimalAPI)
+class UScriptableToolViewportFocusAPI : public UScriptableToolContextObject
+{
+	GENERATED_BODY()
+
+public:
+
+	void Initialize(TUniqueFunction<void()> SetFocusInViewportFuncIn)
+	{
+		SetFocusInViewportFunc = MoveTemp(SetFocusInViewportFuncIn);
+	}
+
+	void SetFocusInViewport()
+	{
+		SetFocusInViewportFunc();
+	}
+
+	virtual void Shutdown() override
+	{
+	}
+
+	virtual void OnToolEnded(UInteractiveTool* DeadTool) override
+	{
+	}
+
+private:
+
+	TUniqueFunction<void()> SetFocusInViewportFunc;
+};

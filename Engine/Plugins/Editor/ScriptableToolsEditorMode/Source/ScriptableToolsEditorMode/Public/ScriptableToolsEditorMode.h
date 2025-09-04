@@ -96,6 +96,8 @@ protected:
 
 	UE_API void RebuildScriptableToolSet();
 
+	void SetFocusInViewport();
+
 private:
 
 	TArray<TWeakObjectPtr<UScriptableToolContextObject>> ContextsToUpdateOnToolEnd;
