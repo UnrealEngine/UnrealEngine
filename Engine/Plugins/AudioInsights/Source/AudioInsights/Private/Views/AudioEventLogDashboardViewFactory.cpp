@@ -8,6 +8,10 @@
 #include "Messages/AudioEventLogTraceMessages.h"
 #include "Providers/AudioEventLogTraceProvider.h"
 
+#if !WITH_EDITOR
+#include "AudioInsightsComponent.h"
+#endif // !WITH_EDITOR
+
 #define LOCTEXT_NAMESPACE "AudioInsightsEventLog"
 
 namespace UE::Audio::Insights
@@ -20,6 +24,17 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FAudioEventLogDashboardEntry&>(InData);
 		};
+
+		bool CanClearLog()
+		{
+#if WITH_EDITOR
+			return true;
+#else
+			const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+
+			return AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession();
+#endif // WITH_EDITOR
+		}
 
 		const FString CategorySoundActivity = LOCTEXT("EventLogCategory_SoundActivity", "Sound Activity").ToString();
 		const FString CategoryVirtualization = LOCTEXT("EventLogCategory_Virtualization", "Virtualization").ToString();
@@ -37,6 +52,9 @@ namespace UE::Audio::Insights
 		const FName AssetNameColumnID = "Asset";
 		const FName ActorColumnID = "Actor";
 		const FName CategoryColumnID = "Category";
+
+		const FText ClearLogText = LOCTEXT("AudioEventLog_ClearLog_Text", "Clear Log");
+		const FText ClearLogTooltipText = LOCTEXT("AudioEventLog_ClearLog_Tooltip", "Clears the event log for the currently selected world.");
 	} // namespace AudioEventLogPrivate
 
 	const TMap<FString, TSet<FString>> FAudioEventLogDashboardViewFactory::GetInitEventTypeFilters()
@@ -123,7 +141,7 @@ namespace UE::Audio::Insights
 
 		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 
-		const TSharedPtr<FAudioEventLogTraceProvider> AudioEventLogTraceProvider = MakeShared<FAudioEventLogTraceProvider>();
+		AudioEventLogTraceProvider = MakeShared<FAudioEventLogTraceProvider>();
 
 		AudioInsightsTraceModule.AddTraceProvider(AudioEventLogTraceProvider);
 
@@ -560,6 +578,52 @@ namespace UE::Audio::Insights
 			]
 #endif // WITH_EDITOR
 
+			// Clear log Button
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(15.0f, 0.0f, 6.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(AudioEventLogPrivate::ClearLogTooltipText)
+				.IsEnabled_Lambda([]()
+				{
+					return AudioEventLogPrivate::CanClearLog();
+				})
+				.OnClicked_Lambda([this]()
+				{
+					ClearActiveAudioDeviceEntries();
+
+					return FReply::Handled();
+				})
+				[
+					SNew(SBox)
+					[
+						SNew(SHorizontalBox)
+						// Clear log icon
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SImage)
+							.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.ClearLog"))
+						]
+						// Clear log text
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						.Padding(6.0f, 1.0f, 0.0f, 0.0f)
+						[
+							SNew(STextBlock)
+							.Justification(ETextJustify::Center)
+							.Text(AudioEventLogPrivate::ClearLogText)
+						]
+					]
+				]
+			]
+
 			// Settings button
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -598,12 +662,12 @@ namespace UE::Audio::Insights
 		return LOCTEXT("AudioEventLog_Settings_TooltipText", "Event log settings");
 	}
 
-#if WITH_EDITOR
 	TSharedPtr<SWidget> FAudioEventLogDashboardViewFactory::OnConstructContextMenu()
 	{
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
+#if WITH_EDITOR
 		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
 
 		MenuBuilder.BeginSection("EventLogDashboardActions", LOCTEXT("EventLogDashboard_Actions_HeaderText", "Editor Options"));
@@ -614,9 +678,38 @@ namespace UE::Audio::Insights
 
 		MenuBuilder.EndSection();
 
+		MenuBuilder.AddSeparator();
+#endif // WITH_EDITOR
+
+		MenuBuilder.AddMenuEntry(
+			AudioEventLogPrivate::ClearLogText,
+			AudioEventLogPrivate::ClearLogTooltipText,
+			FSlateStyle::Get().CreateIcon("AudioInsights.Icon.ClearLog"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FAudioEventLogDashboardViewFactory::ClearActiveAudioDeviceEntries),
+				FCanExecuteAction::CreateLambda([]()
+				{
+					return AudioEventLogPrivate::CanClearLog();
+				})
+			)
+		);
+
 		return MenuBuilder.MakeWidget();
 	}
-#endif // WITH_EDITOR
+
+	void FAudioEventLogDashboardViewFactory::ClearActiveAudioDeviceEntries()
+	{
+		if (AudioEventLogTraceProvider.IsValid())
+		{
+			AudioEventLogTraceProvider->ClearActiveAudioDeviceEntries();
+			DataViewEntries.Reset();
+
+			if (FilteredEntriesListView.IsValid())
+			{
+				RefreshFilteredEntriesListView();
+			}
+		}
+	}
 
 	void FAudioEventLogDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{

@@ -239,7 +239,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 			
 			// Cache the actor information associated with this PlayOrder ID so we can look it up later
-			PlayOrderToActorInfoMap.Add(Entry->PlayOrder, FActorInformation{ Msg.ActorLabel, FName(Msg.ActorIconName) });
+			PlayOrderToActorInfoMap.Add(Entry->PlayOrder, FActorInformation{ Msg.ActorLabel, FName(Msg.ActorIconName), Msg.DeviceId });
 		}
 
 		return Entry;
@@ -252,6 +252,26 @@ namespace UE::Audio::Insights
 		bCacheChunksUpdated = true;
 	}
 #endif // WITH_EDITOR
+
+	void FAudioEventLogTraceProvider::ClearActiveAudioDeviceEntries()
+	{
+#if WITH_EDITOR
+		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
+		const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
+#else
+		const ::Audio::FDeviceId AudioDeviceId = GetAudioDeviceIdFromDeviceDataMap();
+#endif // WITH_EDITOR
+
+		for (auto It = PlayOrderToActorInfoMap.CreateIterator(); It; ++It)
+		{
+			if (It.Value().AudioDeviceId == AudioDeviceId)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		Super::ClearActiveAudioDeviceEntries();
+	}
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE
