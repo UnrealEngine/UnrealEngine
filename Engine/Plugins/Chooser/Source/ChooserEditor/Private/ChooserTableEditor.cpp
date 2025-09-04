@@ -200,20 +200,6 @@ const FName FChooserTableEditor::ChooserEditorAppIdentifier( TEXT( "ChooserEdito
 
 FChooserTableEditor::~FChooserTableEditor()
 {
-	if (SelectedColumn)
-	{
-		SelectedColumn->ClearFlags(RF_Standalone);
-		SelectedColumn = nullptr;
-	}
-	for (UObject* SelectedRow : SelectedRowsCache)
-	{
-		if (SelectedRow)
-		{
-			SelectedRow->ClearFlags(RF_Standalone);
-		}
-	}
-	SelectedRows.Empty();
-
 	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
 	
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
@@ -1261,13 +1247,10 @@ void FChooserTableEditor::RefreshRowSelectionDetails()
 		{
 			if (SelectedRowsCache[SelectedRowsCacheIndex] == nullptr)
 			{
-				SelectedRowsCache[SelectedRowsCacheIndex] = NewObject<UChooserRowDetails>(GetTransientPackage(), FName("SelectedRow",SelectedRowsCacheIndex),RF_Standalone | RF_Transactional | RF_Transient);
+				SelectedRowsCache[SelectedRowsCacheIndex] = TStrongObjectPtr(NewObject<UChooserRowDetails>(GetTransientPackage(), NAME_None, RF_Transactional | RF_Transient));
 			}
-			TObjectPtr<UChooserRowDetails> Selection = SelectedRowsCache[SelectedRowsCacheIndex];
+			TObjectPtr<UChooserRowDetails> Selection = SelectedRowsCache[SelectedRowsCacheIndex].Get();
 			SelectedRowsCacheIndex ++;
-			
-			check(Selection->HasAnyFlags(RF_Standalone));
-			check(!Selection->HasAnyFlags(RF_MirroredGarbage))
 			
 			Selection->Chooser = Chooser;
 			Selection->Row = SelectedItem->RowIndex;
@@ -1833,12 +1816,12 @@ void FChooserTableEditor::SelectColumn(UChooserTable* ChooserEditor, int Index)
    	{
    		if (SelectedColumn == nullptr)
    		{
-   			SelectedColumn = NewObject<UChooserColumnDetails>(GetTransientPackage(), "ColumnSelection", RF_Standalone | RF_Transactional | RF_Transient);
+   			SelectedColumn = TStrongObjectPtr(NewObject<UChooserColumnDetails>(GetTransientPackage(), NAME_None, RF_Transactional | RF_Transient));
    		}
    
    		SelectedColumn->Chooser = Chooser;
    		SelectedColumn->Column = Index;
-   		DetailsView->SetObject(SelectedColumn, true);
+   		DetailsView->SetObject(SelectedColumn.Get(), true);
    		CurrentSelectionType = ESelectionType::Column;
    	}
    	else
@@ -1853,7 +1836,7 @@ void FChooserTableEditor::ClearSelectedColumn()
 	if (SelectedColumn != nullptr)
 	{
 		SelectedColumn->Column = -1;
-		if (DetailsView->GetSelectedObjects().Contains(SelectedColumn))
+		if (DetailsView->GetSelectedObjects().Contains(SelectedColumn.Get()))
 		{
 			SelectRootProperties();
 		}

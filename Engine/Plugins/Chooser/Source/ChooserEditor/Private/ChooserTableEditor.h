@@ -220,10 +220,10 @@ namespace UE::ChooserEditor
 		/** The root chooser asset being edited in this editor */
 		UChooserTable* RootChooser = nullptr;
 
-		UChooserColumnDetails* SelectedColumn = nullptr;
+		TStrongObjectPtr<UChooserColumnDetails> SelectedColumn;
 		TArray<TObjectPtr<UChooserRowDetails>> SelectedRows;
 		// cache of objects to reuse for SelectedRows
-		TArray<TObjectPtr<UChooserRowDetails>> SelectedRowsCache;
+		TArray<TStrongObjectPtr<UChooserRowDetails>> SelectedRowsCache;
 
 		TSharedPtr<SBreadcrumbTrail<UChooserTable*>> BreadcrumbTrail;
 		TRingBuffer<UChooserTable*> History;
