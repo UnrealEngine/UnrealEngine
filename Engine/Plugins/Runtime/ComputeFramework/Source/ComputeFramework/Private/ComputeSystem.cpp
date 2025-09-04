@@ -13,7 +13,7 @@ void FComputeFrameworkSystem::CreateWorkers(FSceneInterface const* InScene, TArr
 
 	if (UWorld* World = InScene->GetWorld())
 	{
-		ViewExtension = FSceneViewExtensions::NewExtension<FComputeViewExtension>(World);
+		ViewExtensions.Add(InScene, FSceneViewExtensions::NewExtension<FComputeViewExtension>(World));
 	}
 }
 
@@ -31,7 +31,7 @@ void FComputeFrameworkSystem::DestroyWorkers(FSceneInterface const* InScene, TAr
 		ComputeWorkers.Remove(InScene);
 	}
 
-	ViewExtension.Reset();
+	ViewExtensions.Remove(InScene);
 }
 
 FComputeGraphTaskWorker* FComputeFrameworkSystem::GetComputeWorker(FSceneInterface const* InScene) const
