@@ -452,7 +452,7 @@ UE_FORCEINLINE_HINT bool RequiresBlock4Alignment(EPixelFormat PixelFormat)
 struct FPixelFormatInfo
 {
 	FPixelFormatInfo() = delete;
-	FPixelFormatInfo(
+	constexpr FPixelFormatInfo(
 		EPixelFormat InUnrealFormat,
 		const TCHAR* InName,
 		int32 InBlockSizeX,

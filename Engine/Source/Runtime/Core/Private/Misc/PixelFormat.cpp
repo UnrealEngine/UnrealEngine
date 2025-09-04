@@ -7,7 +7,7 @@
 //	Pixel format information.
 //
 
-FPixelFormatInfo::FPixelFormatInfo(
+constexpr FPixelFormatInfo::FPixelFormatInfo(
 	EPixelFormat InUnrealFormat,
 	const TCHAR* InName,
 	int32 InBlockSizeX,
