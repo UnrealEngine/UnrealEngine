@@ -116,13 +116,13 @@ namespace UE::StylusInput::Mac
 							case kHIDUsage_GD_X:
 								context->SupportedProperties = context->SupportedProperties | ETabletSupportedProperties::X;
 								context->InputRectangle.Min[0] = IOHIDElementGetLogicalMin(element);
-								context->InputRectangle.Max[0] = IOHIDElementGetLogicalMax(element) - context->InputRectangle.Min[0];
+								context->InputRectangle.Max[0] = IOHIDElementGetLogicalMax(element);
 								NSLog(@"Supported X");
 								break;
 							case kHIDUsage_GD_Y:
 								context->SupportedProperties = context->SupportedProperties | ETabletSupportedProperties::Y;
 								context->InputRectangle.Min[1] = IOHIDElementGetLogicalMin(element);
-								context->InputRectangle.Max[1] = IOHIDElementGetLogicalMax(element) - context->InputRectangle.Min[1];
+								context->InputRectangle.Max[1] = IOHIDElementGetLogicalMax(element);
 								NSLog(@"Supported Y");
 								break;
 							case kHIDUsage_GD_Z:
@@ -159,6 +159,7 @@ namespace UE::StylusInput::Mac
 								context->SupportedProperties = context->SupportedProperties | ETabletSupportedProperties::PacketStatus;
 								context->HardwareCapabilities = context->HardwareCapabilities | ETabletHardwareCapabilities::Integrated;
 								NSLog(@"Touch Supported");
+								break;
 							case kHIDUsage_Dig_TipPressure:
 								context->SupportedProperties = context->SupportedProperties | ETabletSupportedProperties::NormalPressure;
 								NSLog(@"Pressure Supported");
@@ -208,6 +209,7 @@ namespace UE::StylusInput::Mac
 						}
 					}
 				}
+				CFRelease(elements);
 			}
 		}
 		CFRelease(DeviceSet);

@@ -22,6 +22,7 @@ namespace UE::StylusInput::Mac
 						   IStylusInputEventHandler* EventHandler)
 		: Instance(Instance)
 		, CocoaWindow(CocoaWindow)
+		, HIDManagerRef(nullptr)
 	{
 		if (EventHandler)
 		{
@@ -32,6 +33,11 @@ namespace UE::StylusInput::Mac
 
 	FNSEventHandler::~FNSEventHandler()
 	{
+		if (HIDManagerRef)
+		{
+			CFRelease(HIDManagerRef);
+			HIDManagerRef = nullptr;
+		}
 	}
 
 	void FNSEventHandler::StartListen()
@@ -42,6 +48,7 @@ namespace UE::StylusInput::Mac
 		{
 			LogVerbose(LOG_PREAMBLE, "Start IOHID");
 			IOHIDManagerRef hidManager = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
+			ensure(hidManager);
 
 			IOHIDManagerSetDeviceMatching(hidManager, NULL);
 
@@ -164,6 +171,12 @@ namespace UE::StylusInput::Mac
 		if (!hasDevices)
 		{
 			NSLog(@"No HID devices found or permission denied.");
+		}
+		
+		if (deviceSet)
+		{
+			CFRelease(deviceSet);
+			deviceSet = nullptr;
 		}
 
 		IOHIDManagerClose(manager, kIOHIDOptionsTypeNone);
