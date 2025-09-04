@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 		#region -- Intel Compiler Disables --
 
 		public WarningLevel FormatWarningLevel => _inner.FormatWarningLevel;
-		public WarningLevel ImplicitFloatSizeConversionWarningLevel => _inner.ImplicitFloatSizeConversionWarningLevel;
+		public WarningLevel ImplicitIntConversionWarningLevel => _inner.ImplicitIntConversionWarningLevel;
 		public WarningLevel SingleBitfieldConstantConversionWarningLevel => _inner.SingleBitfieldConstantConversionWarningLevel;
 		public WarningLevel UnusedCommandLineArgumentWarningLevel => _inner.UnusedCommandLineArgumentWarningLevel;
 		public WarningLevel CommentWarningLevel => _inner.CommentWarningLevel;
