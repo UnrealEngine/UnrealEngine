@@ -15,6 +15,17 @@
 
 namespace UE::Online {
 
+struct FPresenceEOSConfig
+{
+	double AsyncOpEnqueueDelay = 0.0;
+};
+
+namespace Meta {
+	BEGIN_ONLINE_STRUCT_META(FPresenceEOSConfig)
+		ONLINE_STRUCT_FIELD(FPresenceEOSConfig, AsyncOpEnqueueDelay)
+	END_ONLINE_STRUCT_META()
+}
+
 static inline EUserPresenceStatus ToEPresenceState(EOS_Presence_EStatus InStatus)
 {
 	switch (InStatus)
@@ -94,6 +105,16 @@ void FPresenceEOS::PreShutdown()
 	LoginStatusChangedHandle.Unbind();
 
 	OnPresenceChanged = nullptr;
+}
+
+void FPresenceEOS::UpdateConfig()
+{
+	Super::UpdateConfig();
+
+	FPresenceEOSConfig Config;
+	LoadConfig(Config);
+
+	AsyncOpEnqueueDelay = Config.AsyncOpEnqueueDelay;
 }
 
 void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& EventParameters)
@@ -178,7 +199,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 					InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				}
 			})
-			.Enqueue(GetSerialQueue());
+			.Enqueue(GetSerialQueue(), AsyncOpEnqueueDelay);
 	}
 	return Op->GetHandle();
 }
@@ -483,7 +504,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 			InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 		}
 	})
-	.Enqueue(GetSerialQueue());
+	.Enqueue(GetSerialQueue(), AsyncOpEnqueueDelay);
 
 	return Op->GetHandle();
 }
@@ -758,7 +779,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 					InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				}
 			})
-			.Enqueue(GetSerialQueue());
+			.Enqueue(GetSerialQueue(), AsyncOpEnqueueDelay);
 	}
 	return Op->GetHandle();
 }

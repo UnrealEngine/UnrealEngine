@@ -20,6 +20,7 @@ public:
 
 	// IOnlineComponent
 	UE_API virtual void RegisterCommands() override;
+	UE_API virtual void UpdateConfig() override;
 
 	// IPresence
 	UE_API virtual TOnlineAsyncOpHandle<FQueryPresence> QueryPresence(FQueryPresence::Params&& Params) override;
