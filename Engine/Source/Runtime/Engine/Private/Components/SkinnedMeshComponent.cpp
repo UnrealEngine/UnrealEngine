@@ -5264,12 +5264,15 @@ TArray<FName> USkinnedMeshComponent::GetCurrentSkinWeightProfileLayerNames() con
 		ProfileStack = FSkinWeightProfileStack{CurrentSkinWeightProfileLayers};
 	}
 
+	TArray<FName> ProfileNames;
+	ProfileNames.SetNum(FSkinWeightProfileStack::MaxLayerCount);
+	
 	if (USkinnedAsset* Asset = GetSkinnedAsset())
 	{
 		if (Asset->IsCompiling())
 		{
-			//Return an array with name none entry
-			return { NAME_None };
+			//Return an array with name none entries for all layers
+			return ProfileNames;
 		}
 
 		if (const FSkinWeightProfilesData* ProfileData = Asset->GetSkinWeightProfilesData(GetPredictedLODLevel()))
@@ -5281,8 +5284,6 @@ TArray<FName> USkinnedMeshComponent::GetCurrentSkinWeightProfileLayerNames() con
 		}
 	}
 
-	TArray<FName> ProfileNames;
-	ProfileNames.SetNum(FSkinWeightProfileStack::MaxLayerCount);
 	for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
 	{
 		ProfileNames[LayerIndex] = ProfileStack[LayerIndex];

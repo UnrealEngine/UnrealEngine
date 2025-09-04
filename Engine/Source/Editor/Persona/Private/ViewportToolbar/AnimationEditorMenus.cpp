@@ -25,6 +25,7 @@
 #include "SimulationEditorExtender.h"
 #include "ToolMenus.h"
 #include "UICommandList_Pinnable.h"
+#include "Animation/SkinWeightProfile.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/STextComboBox.h"
@@ -153,6 +154,59 @@ void PopulateLODSubmenu(UToolMenu* InMenu)
 			}
 		}
 	}
+}
+
+void PopulateSkinWeightProfileMenu(UToolMenu* InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	const TSharedPtr<SAnimationEditorViewportTabBody> AnimEditorViewportTab = GetAnimationEditorViewportTab(InMenu);
+	if (!AnimEditorViewportTab)
+	{
+		return;
+	}
+
+	FText NoProfileLabel = LOCTEXT("SkinWeightProfileMenu_NoProfile", "No Profile");
+
+	const TWeakObjectPtr<const USkeletalMesh> PreviewMeshWeak = AnimEditorViewportTab->GetPreviewScene()->GetPreviewMesh();
+
+	if (const TStrongObjectPtr<const USkeletalMesh>& PreviewMeshPinned = PreviewMeshWeak.Pin())
+	{
+		const TArray<FSkinWeightProfileInfo>& SkinWeightProfiles = PreviewMeshPinned->GetSkinWeightProfiles();
+
+		FToolMenuSection& ProfilesSection = InMenu->AddSection("SkinWeightActiveProfile", LOCTEXT("SkinWeightProfileMenu_ActiveProfile", "Active Profile"));
+
+		auto AddProfileEntries = [Viewport=AnimEditorViewportTab, NoProfileLabel, &SkinWeightProfiles](FToolMenuSection& InSection, ESkinWeightProfileLayer InLayer)
+			{
+				FName NoneProfile;
+				FUIAction ActionSetBaseProfile(FExecuteAction::CreateSP(Viewport.ToSharedRef(), &SAnimationEditorViewportTabBody::OnSetSkinWeightProfile, NoneProfile, InLayer),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP(Viewport.ToSharedRef(), &SAnimationEditorViewportTabBody::IsSkinWeightProfileSelected, NoneProfile, InLayer));
+
+				InSection.AddMenuEntry(FName(NoProfileLabel.ToString()), NoProfileLabel, FText::GetEmpty(), FSlateIcon(), ActionSetBaseProfile, EUserInterfaceActionType::RadioButton);
+				
+				// Retrieve all possible skin weight profiles from the component
+				for (const FSkinWeightProfileInfo& Profile : SkinWeightProfiles)
+				{
+					FUIAction Action(FExecuteAction::CreateSP(Viewport.ToSharedRef(), &SAnimationEditorViewportTabBody::OnSetSkinWeightProfile, Profile.Name, InLayer),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(Viewport.ToSharedRef(), &SAnimationEditorViewportTabBody::IsSkinWeightProfileSelected, Profile.Name, InLayer));
+					
+					InSection.AddMenuEntry(Profile.Name, FText::FromName(Profile.Name), FText::GetEmpty(), FSlateIcon(), Action, EUserInterfaceActionType::RadioButton);
+				}
+			};
+
+		AddProfileEntries(ProfilesSection, ESkinWeightProfileLayer::Primary);
+
+		if (SkinWeightProfiles.Num() > 1)
+		{
+			FToolMenuSection& SecondaryProfilesSection = InMenu->AddSection("SkinWeightActiveSecondaryProfiles", LOCTEXT("SkinWeightProfileMenu_ActiveSecondaryProfile", "Active Secondary Profile"));
+			AddProfileEntries(SecondaryProfilesSection, ESkinWeightProfileLayer::Secondary);
+		}
+	}	
 }
 
 void FillCharacterMirrorMenu(UToolMenu* InMenu)
@@ -809,12 +863,6 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBakedAnimation);
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().DisablePostProcessBlueprint);
 				}
-
-				FToolMenuSection& Section =
-					InSubMenu->AddSection("SkinWeights", LOCTEXT("SkinWeights_Label", "Skin Weight Profiles"));
-				Section.AddEntry(FToolMenuEntry::InitWidget(
-					"SkinWeightCombo", AnimEditorViewportTab->SkinWeightCombo.ToSharedRef(), FText()
-				));
 			}
 		)
 	);
@@ -1699,6 +1747,102 @@ TSharedRef<SWidget> UE::AnimationEditor::GenerateLODMenuWidget(const TWeakPtr<SA
 	}
 	return UToolMenus::Get()->GenerateWidget(OldShowMenuName, MenuContext);
 }
+
+FToolMenuEntry UE::AnimationEditor::CreateSkinWeightProfileMenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
+		"DynamicSkinWeightProfileOptions",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				TSharedPtr<SAnimationEditorViewportTabBody> AnimEditorViewportTab =
+					Private::GetAnimationEditorViewportTab(InDynamicSection);
+				if (!AnimEditorViewportTab)
+				{
+					return;
+				}
+
+				// Label updates based on currently selected skin weight profile
+				const TAttribute<FText> Label = TAttribute<FText>::CreateLambda(
+					[WeakTab = AnimEditorViewportTab.ToWeakPtr()]()
+					{
+						if (TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab = WeakTab.Pin())
+						{
+							return GetSkinWeightProfileMenuLabel(ViewportTab);
+						}
+
+						return LOCTEXT("SkinWeightProfileMenu_NoProfile", "No Profile");
+					}
+				);
+
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
+					"SkinWeightProfile",
+					Label,
+					LOCTEXT(
+						"SkinWeightProfileMenuTooltip", "Control how skin weight profiles are displayed."
+					),
+					FNewToolMenuDelegate::CreateLambda(
+						[](UToolMenu* Submenu) -> void
+						{
+							UE::AnimationEditor::Private::PopulateSkinWeightProfileMenu(Submenu);
+						}
+					),
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimViewportMenu.SkinWeightProfiles")
+				);
+
+
+				Entry.Visibility = [WeakTab = AnimEditorViewportTab.ToWeakPtr()]() -> bool
+					{
+						if (TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab = WeakTab.Pin())
+						{
+							if (const USkeletalMesh* SkeletalMesh = ViewportTab->GetPreviewScene()->GetPreviewMesh())
+							{
+								if (!SkeletalMesh->IsCompiling())
+								{
+									return SkeletalMesh->GetNumSkinWeightProfiles() > 0;
+								}
+							}
+						}
+						return false;
+					};
+
+				// Profiles are a lower priority than other menus. 
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 200;
+			}
+		)
+	);
+
+	return Entry;
+}
+
+FText UE::AnimationEditor::GetSkinWeightProfileMenuLabel(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab)
+{
+	FText NoProfileLabel = LOCTEXT("SkinWeightProfileMenu_NoProfile", "No Profile");
+
+	if (TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab = InAnimEditorViewportTab.Pin())
+	{
+		TArray<FName> ProfileNames = ViewportTab->GetSelectedProfileNames();
+
+		ProfileNames.RemoveAll([](FName InName) { return InName.IsNone(); });
+
+		if (ProfileNames.IsEmpty())
+		{
+			return NoProfileLabel;
+		}
+
+		TArray<FText> ProfileTextNames;
+		for (FName Name: ProfileNames)
+		{
+			ProfileTextNames.Add(FText::FromName(Name));
+		}
+
+		return FText::Join(LOCTEXT("SkinWeightProfileMenu_LabelJoin", " / "), ProfileTextNames);
+	}
+	
+	return NoProfileLabel;
+}
+
 
 TSharedRef<SWidget> UE::AnimationEditor::CreateShowMenuWidget(
 	const TSharedRef<SEditorViewport>& InViewport, const TArray<TSharedPtr<FExtender>>& InExtenders, bool bInShowViewportStatsToggle
