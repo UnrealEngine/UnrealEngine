@@ -575,7 +575,7 @@ namespace Jupiter.Implementation
 							{
 								BucketName = _bucketName,
 								Key = path,
-								InputStream = stream,
+								InputStream = localStream,
 								DisablePayloadSigning = _settings.CurrentValue.DisablePayloadChecksums,
 								DisableDefaultChecksumValidation = _settings.CurrentValue.DisablePayloadChecksums,
 							};
