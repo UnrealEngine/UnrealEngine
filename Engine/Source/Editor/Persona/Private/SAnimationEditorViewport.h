@@ -302,6 +302,10 @@ public:
 	void OnLODModelChanged();
 	void OnDebugForcedLODChanged();
 
+	void OnSetSkinWeightProfile(FName InProfileName, ESkinWeightProfileLayer InLayer);
+	bool IsSkinWeightProfileSelected(FName InProfileName, ESkinWeightProfileLayer InLayer) const;
+	TArray<FName> GetSelectedProfileNames() const;
+
 	void OnBeginSliderMovementFloorOffset();
 	void OnFloorOffsetChanged(float InNewValue);
 	void OnFloorOffsetCommitted(float InNewValue, ETextCommit::Type InCommitType);
@@ -643,10 +647,6 @@ private:
 	TArray<int32> NumUVChannels;
 
 public:
-	/** Skin Weight Profile Selector */
-	TSharedPtr<SNameComboBox> SkinWeightCombo;
-	TArray<TSharedPtr<FName>> SkinWeightProfileNames;
-
 	/** Box that contains scrub panel */
 	TSharedPtr<SVerticalBox> ScrubPanelContainer;
 
@@ -661,9 +661,6 @@ public:
 
 	/** Min LOD notification */
 	TWeakPtr<SWidget> WeakMinLODNotification;
-
-	/** Min LOD notification */
-	TWeakPtr<SWidget> WeakSkinWeightPreviewNotification;
 
 	/** Current LOD selection*/
 	int32 LODSelection;
@@ -692,7 +689,4 @@ public:
 
 	/** Add a notification to tell the user a min LOD is being applied */
 	void AddMinLODNotification();
-
-	/** Add a notification to tell the user a Skin Weight Profile is being previewed */
-	void AddSkinWeightProfileNotification();
 };
