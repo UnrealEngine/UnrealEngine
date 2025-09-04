@@ -27,3 +27,10 @@ void FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(FShaderCommonC
 		}
 	);
 }
+
+void FShaderCompileInternalUtilities::DumpDebugInfo(FShaderCommonCompileJob& Job)
+{
+	FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(Job);
+	FShaderDebugDataContext Ctx;
+	Job.OnComplete(Ctx);
+}
