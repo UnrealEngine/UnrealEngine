@@ -24,6 +24,7 @@ struct IRigDependenciesProvider
 	virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const = 0;
 	virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const = 0;
 	virtual void InvalidateCache() = 0;
+	virtual uint32 GetHash() const = 0;
 };
 
 /**
@@ -36,6 +37,7 @@ struct FEmptyRigDependenciesProvider : public IRigDependenciesProvider
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
 	UE_API virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const;
 	virtual void InvalidateCache() {}
+	virtual uint32 GetHash() const { return 0; }
 };
 
 /**
@@ -45,7 +47,7 @@ struct FEmptyRigDependenciesProvider : public IRigDependenciesProvider
 struct FRigDependenciesProviderForVM : public IRigDependenciesProvider
 {
 	FRigDependenciesProviderForVM() = default;
-	UE_API FRigDependenciesProviderForVM(UControlRig* InControlRig, const FName& InEventName = NAME_None);
+	UE_API FRigDependenciesProviderForVM(UControlRig* InControlRig, const FName& InEventName = NAME_None, bool InFollowVariables = false);
 	virtual ~FRigDependenciesProviderForVM() override = default;
 	
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
@@ -53,6 +55,7 @@ struct FRigDependenciesProviderForVM : public IRigDependenciesProvider
 	UE_API virtual void InvalidateCache() override;
 
 	UE_API UControlRig* GetControlRig() const;
+	virtual uint32 GetHash() const { return RecordsHash; }
 
 protected:
 
@@ -60,6 +63,7 @@ protected:
 
 	TWeakObjectPtr<UControlRig> WeakControlRig = nullptr;
 	FName EventName = NAME_None;
+	bool bFollowVariables;
 	
 	mutable TRigHierarchyDependencyMap CachedDependencies;
 	mutable TRigHierarchyDependencyMap CachedReverseDependencies;
@@ -75,7 +79,7 @@ protected:
 struct FRigDependenciesProviderForControlRig : public FRigDependenciesProviderForVM
 {
 	FRigDependenciesProviderForControlRig() = default;
-	UE_API FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName = NAME_None);
+	UE_API FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName = NAME_None, bool InFollowVariables = false);
 	virtual ~FRigDependenciesProviderForControlRig() override = default;
 	
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
