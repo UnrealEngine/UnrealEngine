@@ -9,6 +9,7 @@ using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;
+using EpicGames.Perforce;
 
 namespace HordeServer.Tests.Stubs.Services
 {
@@ -44,7 +45,7 @@ namespace HordeServer.Tests.Stubs.Services
 			public UserId OwnerId { get; }
 			public string Description { get; }
 			public string BasePath => throw new NotImplementedException();
-			public DateTime DateUtc => throw new NotImplementedException();
+			public DateTime DateUtc => DateTime.UtcNow;
 			public List<string> Files { get; }
 
 			public Commit(StreamId streamId, int number, int originalChange, UserId authorId, UserId ownerId, string description, List<string> files)
@@ -177,6 +178,11 @@ namespace HordeServer.Tests.Stubs.Services
 			List<ICommit> results = new List<ICommit>();
 			foreach (int changeNumber in changeNumbers)
 			{
+				if(!Changes.ContainsKey(stream.Id) || !Changes[stream.Id].ContainsKey(changeNumber))
+				{
+					throw new PerforceException($"PerforceServiceStub is simulating a changelist not found exception {changeNumber}");
+				}
+
 				results.Add(Changes[stream.Id][changeNumber]);
 			}
 			return Task.FromResult(results);

@@ -117,6 +117,7 @@ namespace HordeServer.Tests
 			lock (s_lockObject)
 			{
 				s_mongoDbRunner?.Dispose();
+				s_mongoDbRunner = null;
 			}
 		}
 	}
