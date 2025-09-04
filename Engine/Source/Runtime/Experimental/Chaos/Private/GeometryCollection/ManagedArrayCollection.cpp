@@ -535,12 +535,17 @@ void FManagedArrayCollection::SetDefaults(FName Group, uint32 StartSize, uint32 
 
 void FManagedArrayCollection::SyncGroupSizeFrom(const FManagedArrayCollection& InCollection, FName Group)
 {
-	if (!HasGroup(Group))
+	SyncGroupSizeFrom(InCollection, Group, Group);
+}
+
+void FManagedArrayCollection::SyncGroupSizeFrom(const FManagedArrayCollection& InCollection, FName SrcGroup, FName DstGroup)
+{
+	if (!HasGroup(DstGroup))
 	{
-		AddGroup(Group);
+		AddGroup(DstGroup);
 	}
 
-	Resize(InCollection.GroupInfo[Group].Size, Group);
+	Resize(InCollection.GroupInfo[SrcGroup].Size, DstGroup);
 }
 
 void FManagedArrayCollection::CopyMatchingAttributesFrom(const FManagedArrayCollection& FromCollection, const TArrayView<const FAttributeAndGroupId> SkipList)
@@ -615,16 +620,21 @@ void FManagedArrayCollection::CopyMatchingAttributesFrom(
 
 void FManagedArrayCollection::CopyAttribute(const FManagedArrayCollection& InCollection, FName Name, FName Group)
 {
-	CopyAttribute(InCollection, /*SrcName=*/Name, /*DestName=*/Name, Group);
+	CopyAttribute(InCollection, /*SrcName=*/Name, /*DestName=*/Name, Group, Group);
 }
 
 void FManagedArrayCollection::CopyAttribute(const FManagedArrayCollection& InCollection, FName SrcName, FName DestName, FName Group)
 {
-	SyncGroupSizeFrom(InCollection, Group);
-	FKeyType SrcKey = FManagedArrayCollection::MakeMapKey(SrcName, Group);
-	FKeyType DestKey = FManagedArrayCollection::MakeMapKey(DestName, Group);
+	CopyAttribute(InCollection, SrcName, DestName, Group, Group);
+}
 
-	if (!HasAttribute(DestName, Group))
+void FManagedArrayCollection::CopyAttribute(const FManagedArrayCollection& InCollection, FName SrcName, FName DestName, FName SrcGroup, FName DstGroup)
+{
+	SyncGroupSizeFrom(InCollection, SrcGroup, DstGroup);
+	FKeyType SrcKey = FManagedArrayCollection::MakeMapKey(SrcName, SrcGroup);
+	FKeyType DestKey = FManagedArrayCollection::MakeMapKey(DestName, DstGroup);
+
+	if (!HasAttribute(DestName, DstGroup))
 	{
 		FValueType NewAttribute(InCollection.Map[SrcKey]);
 		Map.Add(DestKey, MoveTemp(NewAttribute));

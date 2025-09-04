@@ -2175,6 +2175,7 @@ void ConvertToDynamicMeshTemplate(
 		FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), true);
 		AugmentedDynamicMesh::InitializeOverlayToPerVertexUVs(Mesh, Collection.NumUVLayers());
 		AugmentedDynamicMesh::InitializeOverlayToPerVertexTangents(Mesh);
+		AugmentedDynamicMesh::InitializeOverlayToPerVertexColors(Mesh);
 
 		if (RemapMaterialIDs)
 		{

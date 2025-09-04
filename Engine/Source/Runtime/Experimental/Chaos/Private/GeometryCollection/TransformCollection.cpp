@@ -15,6 +15,10 @@ const FName FTransformCollection::ParticlesAttribute = "Particles";
 const FName FTransformCollection::LevelAttribute = "Level";
 const FName FTransformCollection::ConvexGroup = "Convex";
 const FName FTransformCollection::ConvexHullAttribute = "ConvexHull";
+const FName FTransformCollection::BoneNameAttribute = "BoneName";
+const FName FTransformCollection::BoneColorAttribute = "BoneColor";
+const FName FTransformCollection::BoneHierarchyAttribute = "BoneHierarchy";
+const FName FTransformCollection::GeometryIndexAttribute = "TransformToGeometryIndex";
 
 FTransformCollection::FTransformCollection()
 	: FManagedArrayCollection()
@@ -28,8 +32,8 @@ void FTransformCollection::DefineTransformSchema(FManagedArrayCollection& InColl
 {
 	// Hierarchy Group
 	InCollection.AddAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup);
-	InCollection.AddAttribute<FString>("BoneName", FTransformCollection::TransformGroup);
-	InCollection.AddAttribute<FLinearColor>("BoneColor", FTransformCollection::TransformGroup);
+	InCollection.AddAttribute<FString>(FTransformCollection::BoneNameAttribute, FTransformCollection::TransformGroup);
+	InCollection.AddAttribute<FLinearColor>(FTransformCollection::BoneColorAttribute, FTransformCollection::TransformGroup);
 	InCollection.AddAttribute<int32>(FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup);
 	InCollection.AddAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FTransformCollection::TransformGroup);
 }
@@ -38,8 +42,8 @@ void FTransformCollection::Construct()
 {
 	// Hierarchy Group
 	AddExternalAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup, Transform);
-	AddExternalAttribute<FString>("BoneName", FTransformCollection::TransformGroup, BoneName);
-	AddExternalAttribute<FLinearColor>("BoneColor", FTransformCollection::TransformGroup, BoneColor);
+	AddExternalAttribute<FString>(FTransformCollection::BoneNameAttribute, FTransformCollection::TransformGroup, BoneName);
+	AddExternalAttribute<FLinearColor>(FTransformCollection::BoneColorAttribute, FTransformCollection::TransformGroup, BoneColor);
 	AddExternalAttribute<int32>(FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup, Parent);
 	AddExternalAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FTransformCollection::TransformGroup, Children);
 }
@@ -57,7 +61,7 @@ void FTransformCollection::Serialize(Chaos::FChaosArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		// for backwards compatibility convert old BoneHierarchy struct into split out arrays
-		const TManagedArray<FGeometryCollectionBoneNode>* BoneHierarchyPtr = FindAttribute<FGeometryCollectionBoneNode>("BoneHierarchy", FTransformCollection::TransformGroup);
+		const TManagedArray<FGeometryCollectionBoneNode>* BoneHierarchyPtr = FindAttribute<FGeometryCollectionBoneNode>(FTransformCollection::BoneHierarchyAttribute, FTransformCollection::TransformGroup);
 		if (BoneHierarchyPtr)
 		{
 			const TManagedArray<FGeometryCollectionBoneNode>& BoneHierarchy = *BoneHierarchyPtr;

@@ -216,6 +216,15 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 
 					SetValue(Context, MoveTemp(NewSelection), &Out);
 				}
+				else if (Output && Output->IsType<FDataflowCurveSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertTransformSelectionToCurveSelection(InValue.AsArray());
+
+					FDataflowCurveSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
 			}
 			else if (SelectionInput->IsType<FDataflowFaceSelection>())
 			{
@@ -242,6 +251,15 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertFaceSelectionToGeometrySelection(InValue.AsArray(), bAllElementsMustBeSelected);
 
 					FDataflowGeometrySelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowCurveSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertFaceSelectionToCurveSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowCurveSelection NewSelection;
 					NewSelection.InitFromArray(InCollection, SelectionArr);
 
 					SetValue(Context, MoveTemp(NewSelection), &Out);
@@ -276,6 +294,15 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 
 					SetValue(Context, MoveTemp(NewSelection), &Out);
 				}
+				else if (Output && Output->IsType<FDataflowCurveSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertVertexSelectionToCurveSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowCurveSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
 			}
 			else if (SelectionInput->IsType<FDataflowGeometrySelection>())
 			{
@@ -302,6 +329,54 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertGeometrySelectionToVertexSelection(InValue.AsArray());
 
 					FDataflowVertexSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowCurveSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertGeometrySelectionToCurveSelection(InValue.AsArray());
+
+					FDataflowCurveSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+			}
+			else if (SelectionInput->IsType<FDataflowCurveSelection>())
+			{
+				if (Output && Output->IsType<FDataflowTransformSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertCurveSelectionToTransformSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowTransformSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowFaceSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertCurveSelectionToFaceSelection(InValue.AsArray());
+
+					FDataflowFaceSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowVertexSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertCurveSelectionToVertexSelection(InValue.AsArray());
+
+					FDataflowVertexSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowGeometrySelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertCurveSelectionToGeometrySelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowGeometrySelection NewSelection;
 					NewSelection.InitFromArray(InCollection, SelectionArr);
 
 					SetValue(Context, MoveTemp(NewSelection), &Out);

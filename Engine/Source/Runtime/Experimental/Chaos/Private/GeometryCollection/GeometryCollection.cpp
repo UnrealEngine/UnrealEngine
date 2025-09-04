@@ -48,6 +48,19 @@ const FName FGeometryCollection::BoundingBoxAttribute("BoundingBox");
 const FName FGeometryCollection::TransformIndexAttribute("TransformIndex");
 const FName FGeometryCollection::VertexStartAttribute("VertexStart");
 const FName FGeometryCollection::VertexCountAttribute("VertexCount");
+const FName FGeometryCollection::InnerRadiusAttribute("InnerRadius");
+const FName FGeometryCollection::OuterRadiusAttribute("OuterRadius");
+const FName FGeometryCollection::FaceStartAttribute("FaceStart");
+const FName FGeometryCollection::FaceCountAttribute("FaceCount");
+const FName FGeometryCollection::FaceIndicesAttribute("Indices");
+const FName FGeometryCollection::FaceVisibleAttribute("Visible");
+const FName FGeometryCollection::MaterialIndexAttribute("MaterialIndex");
+const FName FGeometryCollection::MaterialIDAttribute("MaterialID");
+const FName FGeometryCollection::VertexPositionAttribute("Vertex");
+const FName FGeometryCollection::VertexNormalAttribute("Normal");
+const FName FGeometryCollection::VertexTangentUAttribute("TangentU");
+const FName FGeometryCollection::VertexTangentVAttribute("TangentV");
+const FName FGeometryCollection::VertexBoneMapAttribute("BoneMap");
 
 bool FGeometryCollection::AreCollisionParticlesEnabled()
 {
@@ -84,17 +97,18 @@ void FGeometryCollection::DefineGeometrySchema(FManagedArrayCollection& InCollec
 	// Vertices Group
 	InCollection.AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 	InCollection.AddAttribute<FVector3f>("Normal", FGeometryCollection::VerticesGroup);
-	GeometryCollection::UV::DefineUVSchema(InCollection);
 	InCollection.AddAttribute<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
 	InCollection.AddAttribute<FVector3f>("TangentU", FGeometryCollection::VerticesGroup);
 	InCollection.AddAttribute<FVector3f>("TangentV", FGeometryCollection::VerticesGroup);
 	InCollection.AddAttribute<int32>("BoneMap", FGeometryCollection::VerticesGroup, TransformDependency);
+	GeometryCollection::UV::DefineUVSchema(InCollection);
 
 	// Faces Group
 	InCollection.AddAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup, VerticesDependency);
 	InCollection.AddAttribute<bool>("Visible", FGeometryCollection::FacesGroup);
 	InCollection.AddAttribute<int32>("MaterialIndex", FGeometryCollection::FacesGroup);
 	InCollection.AddAttribute<int32>("MaterialID", FGeometryCollection::FacesGroup);
+	InCollection.AddAttribute<bool>("Internal", FGeometryCollection::FacesGroup);
 
 	// Geometry Group
 	InCollection.AddAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup, TransformDependency);

@@ -463,6 +463,28 @@ namespace AugmentedDynamicMesh
 			}
 		}
 	}
+	
+	void InitializeOverlayToPerVertexColors(FDynamicMesh3& Mesh)
+	{
+		Mesh.Attributes()->EnablePrimaryColors();
+		Mesh.Attributes()->PrimaryColors()->CreatePerVertex(0.f);
+		Mesh.EnableVertexColors(FVector3f::Zero());
+
+		if(Mesh.Attributes())
+		{
+			FDynamicMeshColorOverlay* const ColorOverlay = Mesh.Attributes()->PrimaryColors();
+			for (const int TriangleID : Mesh.TriangleIndicesItr())
+			{
+				const FIndex3i Tri = Mesh.GetTriangle(TriangleID);
+				const FIndex3i ColorElementTri = ColorOverlay->GetTriangle(TriangleID);
+				for (int TriVertIndex = 0; TriVertIndex < 3; ++TriVertIndex)
+				{
+					ColorOverlay->SetElement(ColorElementTri[TriVertIndex],
+						AugmentedDynamicMesh::GetVertexColor(Mesh, Tri[TriVertIndex]));
+				}
+			}
+		}
+	}
 
 	void InitializeOverlayToPerVertexUVs(FDynamicMesh3& Mesh, int32 NumUVLayers, int32 FirstUVLayer)
 	{

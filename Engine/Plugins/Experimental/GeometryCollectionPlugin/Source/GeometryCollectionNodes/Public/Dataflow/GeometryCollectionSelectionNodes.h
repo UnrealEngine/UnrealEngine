@@ -1441,7 +1441,8 @@ enum class ESelectionByAttrGroup : uint8
 	Faces UMETA(DisplayName = "Faces"),
 	Transform UMETA(DisplayName = "Transform"),
 	Geometry UMETA(DisplayName = "Geometry"),
-	Material UMETA(DisplayName = "Material")
+	Material UMETA(DisplayName = "Material"),
+	Curves UMETA(DisplayName = "Curves")
 };
 
 namespace UE::Dataflow::Private
@@ -1531,6 +1532,10 @@ public:
 	/** Material selection output */
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "MaterialSelection"))
 	FDataflowMaterialSelection MaterialSelection;
+	
+	/** Curve selection output */
+	UPROPERTY(meta = (DataflowOutput, DisplayName = "CurveSelection"))
+	FDataflowCurveSelection CurveSelection;
 
 	FCollectionSelectionByAttrDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
@@ -1543,6 +1548,7 @@ public:
 		RegisterOutputConnection(&TransformSelection);
 		RegisterOutputConnection(&GeometrySelection);
 		RegisterOutputConnection(&MaterialSelection);
+		RegisterOutputConnection(&CurveSelection);
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

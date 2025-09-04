@@ -229,10 +229,10 @@ namespace GeometryCollection::Facades
 		CHAOS_API TArray<int32> ConvertGeometrySelectionToFaceSelection(const TArray<int32>& InGeometrySelection) const;
 
 		/**
-		* Convert a GeometrySelection to a VartexSelection
+		* Convert a GeometrySelection to a VertexSelection
 		*/
 		CHAOS_API TArray<int32> ConvertGeometrySelectionToVertexSelection(const TArray<int32>& InGeometrySelection) const;
-
+		
 		/**
 		* Convert a FaceSelection to a GeometrySelection
 		*/
@@ -242,6 +242,46 @@ namespace GeometryCollection::Facades
 		* Convert a VertexSelection to a GeometrySelection
 		*/
 		CHAOS_API TArray<int32> ConvertVertexSelectionToGeometrySelection(const TArray<int32>& InVertexSelection, bool bAllElementsMustBeSelected) const;
+		
+		/**
+		* Convert a TransformSelection to a CurveSelection
+		*/
+		CHAOS_API TArray<int32> ConvertTransformSelectionToCurveSelection(const TArray<int32>& InTransformSelection) const;
+
+		/**
+		* Convert a GeometrySelection to a CurveSelection
+		*/
+		CHAOS_API TArray<int32> ConvertGeometrySelectionToCurveSelection(const TArray<int32>& InGeometrySelection) const;
+
+		/**
+		* Convert a VertexSelection to a CurveSelection
+		*/
+		CHAOS_API TArray<int32> ConvertVertexSelectionToCurveSelection(const TArray<int32>& InVertexSelection, bool bAllElementsMustBeSelected) const;
+
+		/**
+		* Convert a FaceSelection to a CurveSelection
+		*/
+		CHAOS_API TArray<int32> ConvertFaceSelectionToCurveSelection(const TArray<int32>& InFaceSelection, bool bAllElementsMustBeSelected) const;
+		
+		/**
+		* Convert a CurveSelection to a VertexSelection
+		*/
+		CHAOS_API TArray<int32> ConvertCurveSelectionToVertexSelection(const TArray<int32>& InCurveSelection) const;
+		
+		/**
+		* Convert a CurveSelection to a FaceSelection
+		*/
+		CHAOS_API TArray<int32> ConvertCurveSelectionToFaceSelection(const TArray<int32>& InCurveSelection) const;
+		
+		/**
+		* Convert a CurveSelection to a GeometrySelection
+		*/
+		CHAOS_API TArray<int32> ConvertCurveSelectionToGeometrySelection(const TArray<int32>& InCurveSelection, bool bAllElementsMustBeSelected) const;
+		
+		/**
+		* Convert a CurveSelection to a TransformSelection
+		*/
+		CHAOS_API TArray<int32> ConvertCurveSelectionToTransformSelection(const TArray<int32>& InCurveSelection, bool bAllElementsMustBeSelected) const;
 
 
 	private:

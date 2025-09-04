@@ -7,6 +7,7 @@
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
 #include "CoreMinimal.h"
+#include "MeshAttributes.h"
 #include "GeometryCollection/Facades/CollectionKinematicBindingFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 
@@ -16,33 +17,41 @@ namespace GeometryCollection::Facades
 {
 
 	// Attributes
-	const FName FVertexBoneWeightsFacade::BoneWeightAttributeName = "BoneWeights";
-	const FName FVertexBoneWeightsFacade::BoneIndexAttributeName = "BoneWeightsIndex";
-	const FName FVertexBoneWeightsFacade::KinematicAttributeName = "Kinematic";
+	const FName FVertexBoneWeightsFacade::BoneWeightsAttributeName = "BoneWeights";
+	const FName FVertexBoneWeightsFacade::BoneIndicesAttributeName = "BoneIndices";
+	const FName FVertexBoneWeightsFacade::KinematicWeightAttributeName = "KinematicWeight";
+	const FName FVertexBoneWeightsFacade::SkeletalMeshAttributeName = "SkeletalMesh";
+	const FName FVertexBoneWeightsFacade::GeometryLODAttributeName = "GeometryLOD";
+
+	// Deprecated
+	const FName FVertexBoneWeightsFacade::DeprecatedBoneWeightsAttributeName = "BoneWeight";
+	const FName FVertexBoneWeightsFacade::DeprecatedBoneIndicesAttributeName = "BoneWeightIndex";
+	const FName FVertexBoneWeightsFacade::DeprecatedKinematicFlagAttributeName = "Kinematic";
 	
-	FVertexBoneWeightsFacade::FVertexBoneWeightsFacade(FManagedArrayCollection& InCollection)
+	FVertexBoneWeightsFacade::FVertexBoneWeightsFacade(FManagedArrayCollection& InCollection, const bool bInInternalWeights)
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
-		, BoneIndexAttribute(InCollection, BoneIndexAttributeName, FGeometryCollection::VerticesGroup, FTransformCollection::TransformGroup)
-		, BoneWeightAttribute(InCollection, BoneWeightAttributeName, FGeometryCollection::VerticesGroup, FTransformCollection::TransformGroup)
-		, KinematicAttribute(InCollection, KinematicAttributeName, FGeometryCollection::VerticesGroup)
-		, ParentAttribute(InCollection, FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup)
-		, VerticesAttribute(InCollection, "Vertex", FGeometryCollection::VerticesGroup)
+		, BoneIndicesAttribute(InCollection, BoneIndicesAttributeName, FGeometryCollection::VerticesGroup, bInInternalWeights ? FTransformCollection::TransformGroup : NAME_None)
+		, BoneWeightsAttribute(InCollection, BoneWeightsAttributeName, FGeometryCollection::VerticesGroup, bInInternalWeights ? FTransformCollection::TransformGroup : NAME_None)
+		, KinematicWeightAttribute(InCollection, KinematicWeightAttributeName, FGeometryCollection::VerticesGroup)
+		, GeometryLODAttribute(InCollection, GeometryLODAttributeName, FGeometryCollection::GeometryGroup)
+		, SkeletalMeshAttribute(InCollection, SkeletalMeshAttributeName, FGeometryCollection::GeometryGroup)
+		, bInternalWeights(bInInternalWeights)
 	{
 		DefineSchema();
 	}
 
-	FVertexBoneWeightsFacade::FVertexBoneWeightsFacade(const FManagedArrayCollection& InCollection)
+	FVertexBoneWeightsFacade::FVertexBoneWeightsFacade(const FManagedArrayCollection& InCollection, const bool bInInternalWeights)
 		: ConstCollection(InCollection)
 		, Collection(nullptr)
-		, BoneIndexAttribute(InCollection, BoneIndexAttributeName, FGeometryCollection::VerticesGroup, FTransformCollection::TransformGroup)
-		, BoneWeightAttribute(InCollection, BoneWeightAttributeName, FGeometryCollection::VerticesGroup, FTransformCollection::TransformGroup)
-		, KinematicAttribute(InCollection, KinematicAttributeName, FGeometryCollection::VerticesGroup)
-		, ParentAttribute(InCollection, FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup)
-		, VerticesAttribute(InCollection, "Vertex", FGeometryCollection::VerticesGroup)
+		, BoneIndicesAttribute(InCollection, BoneIndicesAttributeName, FGeometryCollection::VerticesGroup, bInInternalWeights ? FTransformCollection::TransformGroup : NAME_None)
+		, BoneWeightsAttribute(InCollection, BoneWeightsAttributeName, FGeometryCollection::VerticesGroup, bInInternalWeights ? FTransformCollection::TransformGroup : NAME_None)
+		, KinematicWeightAttribute(InCollection, KinematicWeightAttributeName, FGeometryCollection::VerticesGroup)
+		, GeometryLODAttribute(InCollection, GeometryLODAttributeName, FGeometryCollection::GeometryGroup)
+		, SkeletalMeshAttribute(InCollection, SkeletalMeshAttributeName, FGeometryCollection::GeometryGroup)
+		, bInternalWeights(bInInternalWeights)
 	{
 	}
-
 
 	//
 	//  Initialization
@@ -51,45 +60,62 @@ namespace GeometryCollection::Facades
 	void FVertexBoneWeightsFacade::DefineSchema()
 	{
 		check(!IsConst());
-		BoneIndexAttribute.Add();
-		BoneWeightAttribute.Add();
-		KinematicAttribute.AddAndFill(false);
-		ParentAttribute.Add();
-		if (!BoneIndexAttribute.IsValid())
+		BoneIndicesAttribute.Add();
+		BoneWeightsAttribute.Add();
+		KinematicWeightAttribute.AddAndFill(0.0f);
+		SkeletalMeshAttribute.Add();
+		GeometryLODAttribute.Add();
+		
+		if (!BoneIndicesAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type TArray<int32>."), *FVertexBoneWeightsFacade::BoneIndexAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
+			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type TArray<int32>."), *FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 		}
-		if (!BoneWeightAttribute.IsValid())
+		if (!BoneWeightsAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type TArray<float>."), *FVertexBoneWeightsFacade::BoneWeightAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
+			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type TArray<float>."), *FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 		}
-		if (!KinematicAttribute.IsValid())
+		if (!KinematicWeightAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <bool>."), *FVertexBoneWeightsFacade::KinematicAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
+			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <float>."), *FVertexBoneWeightsFacade::KinematicWeightAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 		}
-		if (!ParentAttribute.IsValid())
+		if (!SkeletalMeshAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <int32>."), *FTransformCollection::ParentAttribute.ToString(), *FGeometryCollection::TransformGroup.ToString());
+			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <TObjectPtr<UObject>>."), *FVertexBoneWeightsFacade::SkeletalMeshAttributeName.ToString(), *FGeometryCollection::GeometryGroup.ToString());
+		}
+		if (!GeometryLODAttribute.IsValid())
+		{
+			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <int32>."), *FVertexBoneWeightsFacade::GeometryLODAttributeName.ToString(), *FGeometryCollection::GeometryGroup.ToString());
 		}
 	}
 
 	bool FVertexBoneWeightsFacade::IsValid() const
 	{
-		return BoneIndexAttribute.IsValid() && BoneWeightAttribute.IsValid() && ParentAttribute.IsValid() && VerticesAttribute.IsValid();
+		return BoneIndicesAttribute.IsValid() && BoneWeightsAttribute.IsValid() && KinematicWeightAttribute.IsValid() && SkeletalMeshAttribute.IsValid() && GeometryLODAttribute.IsValid();
 	}
 
+	void FVertexBoneWeightsFacade::ModifyGeometryBinding(const int32 GeometryIndex, const TObjectPtr<UObject>& SkeletalMesh, const int32 GeometryLOD)
+	{
+		TManagedArray< TObjectPtr<UObject> >& SkeletalMeshes = SkeletalMeshAttribute.Modify();
+		TManagedArray< int32 >& GeometryLODs = GeometryLODAttribute.Modify();
+
+		if(0 <= GeometryIndex && GeometryIndex < ConstCollection.NumElements(FGeometryCollection::GeometryGroup))
+		{
+			SkeletalMeshes[GeometryIndex] = SkeletalMesh;
+			GeometryLODs[GeometryIndex] = GeometryLOD;
+		}
+	}
 
 	//
 	//  Add Weights from a bone to a vertex 
 	//
 	void FVertexBoneWeightsFacade::AddBoneWeight(int32 VertexIndex, int32 BoneIndex, float BoneWeight)
 	{
-		TManagedArray< TArray<int32> >& IndicesArray = BoneIndexAttribute.Modify();
-		TManagedArray< TArray<float> >& WeightsArray = BoneWeightAttribute.Modify();
-		const TManagedArray<FVector3f>& Vertices = VerticesAttribute.Modify();
-		if (0 <= VertexIndex && VertexIndex < Vertices.Num())
+		TManagedArray< TArray<int32> >& IndicesArray = BoneIndicesAttribute.Modify();
+		TManagedArray< TArray<float> >& WeightsArray = BoneWeightsAttribute.Modify();
+
+		if (0 <= VertexIndex && VertexIndex < NumVertices())
 		{
-			if (0 <= BoneIndex && BoneIndex < ParentAttribute.Num())
+			if (!bInternalWeights || (0 <= BoneIndex && BoneIndex < NumBones()))
 			{
 				IndicesArray[VertexIndex].Add(BoneIndex);
 				WeightsArray[VertexIndex].Add(BoneWeight);
@@ -97,23 +123,35 @@ namespace GeometryCollection::Facades
 		}
 	}
 
-	void FVertexBoneWeightsFacade::ModifyBoneWeight(int32 VertexIndex, TArray<int32> VertexBoneIndex, TArray<float> VertexBoneWeight)
+	void FVertexBoneWeightsFacade::ModifyKinematicWeight(int32 VertexIndex, const float KinematicWeight)
 	{
-		TManagedArray< TArray<int32> >& IndicesArray = BoneIndexAttribute.Modify();
-		TManagedArray< TArray<float> >& WeightsArray = BoneWeightAttribute.Modify();
-		const TManagedArray<FVector3f>& Vertices = VerticesAttribute.Modify();
-		if (VerticesAttribute.IsValidIndex(VertexIndex))
+		if (KinematicWeightAttribute.IsValid() && KinematicWeightAttribute.IsValidIndex(VertexIndex))
+		{
+			KinematicWeightAttribute.ModifyAt(VertexIndex, KinematicWeight);
+		}
+	}
+
+	void FVertexBoneWeightsFacade::ModifyBoneWeight(int32 VertexIndex, const TArray<int32>& VertexBoneIndices, const TArray<float>& VertexBoneWeights)
+	{
+		TManagedArray< TArray<int32> >& IndicesArray = BoneIndicesAttribute.Modify();
+		TManagedArray< TArray<float> >& WeightsArray = BoneWeightsAttribute.Modify();
+		
+		if (IndicesArray.IsValidIndex(VertexIndex) && WeightsArray.IsValidIndex(VertexIndex))
 		{
 			IndicesArray[VertexIndex].Empty();
 			WeightsArray[VertexIndex].Empty();
 			float TotalWeight = 0.f;
-			for (int32 Idx = 0; Idx < VertexBoneIndex.Num(); ++Idx)
+			int32 LocalIndex = 0;
+			
+			for (const int32& BoneIndex : VertexBoneIndices)
 			{
-				if (ParentAttribute.IsValidIndex(VertexBoneIndex[Idx]))
+				if (!bInternalWeights || (0 <= BoneIndex && BoneIndex < NumBones()))
 				{
-					IndicesArray[VertexIndex].Add(VertexBoneIndex[Idx]);
-					WeightsArray[VertexIndex].Add(VertexBoneWeight[Idx]);
-					TotalWeight += VertexBoneWeight[Idx];
+					const float BoneWeight = VertexBoneWeights[LocalIndex++];
+					
+					IndicesArray[VertexIndex].Add(BoneIndex);
+					WeightsArray[VertexIndex].Add(BoneWeight);
+					TotalWeight += BoneWeight;
 				}
 			}
 			if (TotalWeight < 1.f - UE_KINDA_SMALL_NUMBER || TotalWeight > 1.f + UE_KINDA_SMALL_NUMBER)
@@ -125,22 +163,22 @@ namespace GeometryCollection::Facades
 
 	void FVertexBoneWeightsFacade::SetVertexKinematic(int32 VertexIndex, bool Value)
 	{
-		if (KinematicAttribute.IsValid() && KinematicAttribute.IsValidIndex(VertexIndex))
+		if (KinematicWeightAttribute.IsValid() && KinematicWeightAttribute.IsValidIndex(VertexIndex))
 		{
-			KinematicAttribute.ModifyAt(VertexIndex, Value);
+			KinematicWeightAttribute.ModifyAt(VertexIndex, Value);
 		}
 	}
 
 	void FVertexBoneWeightsFacade::SetVertexArrayKinematic(const TArray<int32>& VertexIndices, bool Value)
 	{
-		if (KinematicAttribute.IsValid())
+		if (KinematicWeightAttribute.IsValid())
 		{
-			TManagedArray<bool>& KinematicArray = KinematicAttribute.Modify();
+			TManagedArray<float>& KinematicWeights = KinematicWeightAttribute.Modify();
 			for (const int32& VertexIndex : VertexIndices)
 			{
-				if (KinematicArray.IsValidIndex(VertexIndex))
+				if (KinematicWeights.IsValidIndex(VertexIndex))
 				{
-					KinematicArray[VertexIndex] = Value;
+					KinematicWeights[VertexIndex] = Value;
 				}
 			}
 		}
@@ -148,89 +186,163 @@ namespace GeometryCollection::Facades
 
 	bool FVertexBoneWeightsFacade::IsKinematicVertex(int32 VertexIndex) const
 	{
-		if (KinematicAttribute.IsValid())
+		if(ConstCollection.HasAttribute(DeprecatedKinematicFlagAttributeName, FGeometryCollection::VerticesGroup))
+    	{
+    		const TManagedArray<bool>& KinematicFlag = ConstCollection.GetAttribute<bool>(DeprecatedKinematicFlagAttributeName, FGeometryCollection::VerticesGroup);
+    		return KinematicFlag.IsValidIndex(VertexIndex) && KinematicFlag.GetConstArray()[VertexIndex];
+    	}
+		else if (KinematicWeightAttribute.IsValid())
 		{
-			return KinematicAttribute.IsValidIndex(VertexIndex) && KinematicAttribute.Get()[VertexIndex];
+			return KinematicWeightAttribute.IsValidIndex(VertexIndex) && (KinematicWeightAttribute.Get()[VertexIndex] != 1.0);
+		}
+		else if(ConstCollection.HasAttribute(DeprecatedKinematicFlagAttributeName, FGeometryCollection::VerticesGroup))
+		{
+			const TManagedArray<bool>& KinematicFlag = ConstCollection.GetAttribute<bool>(DeprecatedKinematicFlagAttributeName, FGeometryCollection::VerticesGroup);
+			return KinematicFlag.IsValidIndex(VertexIndex) && KinematicFlag.GetConstArray()[VertexIndex];
 		}
 		else //backward compatibility for KinematicAttribute added in 5.5
 		{
-			return BoneIndexAttribute.IsValid() && BoneIndexAttribute.IsValidIndex(VertexIndex) && BoneIndexAttribute.Get()[VertexIndex].Num()
-				&& BoneWeightAttribute.IsValid() && BoneWeightAttribute.IsValidIndex(VertexIndex) && BoneWeightAttribute.Get()[VertexIndex].Num();
+			return BoneIndicesAttribute.IsValid() && BoneIndicesAttribute.IsValidIndex(VertexIndex) && BoneIndicesAttribute.Get()[VertexIndex].Num()
+				&& BoneWeightsAttribute.IsValid() && BoneWeightsAttribute.IsValidIndex(VertexIndex) && BoneWeightsAttribute.Get()[VertexIndex].Num();
 		}
 	};
+
+	const TManagedArray< TArray<int32> >* FVertexBoneWeightsFacade::FindBoneIndices()  const
+	{
+		if(ConstCollection.HasAttribute(DeprecatedBoneIndicesAttributeName, FGeometryCollection::VerticesGroup))
+		{
+			return ConstCollection.FindAttribute<TArray<int32> >(DeprecatedBoneIndicesAttributeName, FGeometryCollection::VerticesGroup);
+		}
+		else
+		{
+			return BoneIndicesAttribute.Find();
+		}
+	}
+	
+	const TManagedArray< TArray<int32> >& FVertexBoneWeightsFacade::GetBoneIndices() const
+	{
+		if(ConstCollection.HasAttribute(DeprecatedBoneIndicesAttributeName, FGeometryCollection::VerticesGroup))
+		{
+			return ConstCollection.GetAttribute<TArray<int32> >(DeprecatedBoneIndicesAttributeName, FGeometryCollection::VerticesGroup);
+		}
+		else
+		{
+			return BoneIndicesAttribute.Get();
+		}
+	}
+
+	const TManagedArray< TArray<float> >* FVertexBoneWeightsFacade::FindBoneWeights()  const
+	{
+		if(ConstCollection.HasAttribute(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup))
+		{
+			return ConstCollection.FindAttribute<TArray<float>>(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup);
+		}
+		else
+		{
+			return BoneWeightsAttribute.Find();
+		}
+	}
+	
+	const TManagedArray< TArray<float> >& FVertexBoneWeightsFacade::GetBoneWeights() const
+	{
+		if(ConstCollection.HasAttribute(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup))
+		{
+			return ConstCollection.GetAttribute<TArray<float>>(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup);
+		}
+		else
+		{
+			return BoneWeightsAttribute.Get();
+		}
+	}
 
 	//
 	//  Add Weights from Selection 
 	//
 
-	void FVertexBoneWeightsFacade::AddBoneWeightsFromKinematicBindings() {
+	void FVertexBoneWeightsFacade::NormalizeBoneWeights()
+	{
+		if (IsValid())
+		{
+			TManagedArray< TArray<float> >& WeightsArray = BoneWeightsAttribute.Modify();
+			for(TArray<float>& BoneWeights : WeightsArray)
+			{
+				float TotalWeight = 0.0;
+				for(float& BoneWeight : BoneWeights)
+				{
+					TotalWeight += BoneWeight;
+				}
+				if(TotalWeight <= 1.f + UE_KINDA_SMALL_NUMBER)
+				{
+					for(float& BoneWeight : BoneWeights)
+					{
+						BoneWeight /= TotalWeight;
+					}
+				}
+			}
+		}
+	}
+
+	void FVertexBoneWeightsFacade::AddBoneWeightsFromKinematicBindings()
+	{
 		check(!IsConst());
 		DefineSchema();
 
-		if (IsValid())
+		if (IsValid() && bInternalWeights)
 		{
-			TArray<float> Weights;
-			TArray<int32> Indices;
-
-			int32 NumBones = ParentAttribute.Num(), NumVertices = BoneIndexAttribute.Num();
-			TManagedArray< TArray<int32> >& IndicesArray = BoneIndexAttribute.Modify();
-			TManagedArray< TArray<float> >& WeightsArray = BoneWeightAttribute.Modify();
+			TManagedArray< TArray<int32> >& IndicesArray = BoneIndicesAttribute.Modify();
+			TManagedArray< TArray<float> >& WeightsArray = BoneWeightsAttribute.Modify();
 
 			TArray<float> TotalWeights;
 			TotalWeights.Init(0.f, WeightsArray.Num());
 
-			for (int32 Vert = 0; Vert < WeightsArray.Num(); Vert++)
+			int32 VertexIndex = 0;
+			for(TArray<float>& BoneWeights : WeightsArray)
 			{
-				for (int32 i = 0; i < WeightsArray[Vert].Num(); i++)
+				for(float& BoneWeight : BoneWeights)
 				{
-					TotalWeights[Vert] += WeightsArray[Vert][i];
+					TotalWeights[VertexIndex] += BoneWeight;
 				}
+				++VertexIndex;
 			}
 
 			GeometryCollection::Facades::FKinematicBindingFacade BindingFacade(ConstCollection);
 			for (int32 Kdx = BindingFacade.NumKinematicBindings() - 1; 0 <= Kdx; Kdx--)
 			{
-				int32 Bone;
-				TArray<int32> OutBoneVerts;
-				TArray<float> OutBoneWeights;
+				int32 BoneIndex;
+				TArray<int32> VertexIndices;
+				TArray<float> VertexWeights;
 
-				BindingFacade.GetBoneBindings(BindingFacade.GetKinematicBindingKey(Kdx), Bone, OutBoneVerts, OutBoneWeights);
+				BindingFacade.GetBoneBindings(BindingFacade.GetKinematicBindingKey(Kdx), BoneIndex, VertexIndices, VertexWeights);
 
-				if (0 <= Bone && Bone < NumBones)
+				if (0 <= BoneIndex && BoneIndex < NumBones())
 				{
-					for (int32 Vdx = 0; Vdx < OutBoneVerts.Num(); Vdx++)
+					for (int32 LocalVertex = 0; LocalVertex < VertexIndices.Num(); ++LocalVertex)
 					{
-						int32 Vert = OutBoneVerts[Vdx]; float Weight = OutBoneWeights[Vdx];
-						if (0 <= Vert && Vert < NumVertices && !IndicesArray[Vert].Contains(Bone))
+						VertexIndex = VertexIndices[LocalVertex];
+						const float VertexWeight = VertexWeights[LocalVertex];
+						if (0 <= VertexIndex && VertexIndex < NumVertices() && !IndicesArray[VertexIndex].Contains(BoneIndex))
 						{
-							SetVertexKinematic(Vert);
-							int32 BoneIndex = IndicesArray[Vert].Find(Bone);
-							if (TotalWeights[Vert] + Weight <= 1.f + UE_KINDA_SMALL_NUMBER)
+							SetVertexKinematic(VertexIndex);
+							int32 LocalBone = IndicesArray[VertexIndex].Find(BoneIndex);
+							if (TotalWeights[VertexIndex] + VertexWeight <= 1.f + UE_KINDA_SMALL_NUMBER)
 							{
-								if (BoneIndex == INDEX_NONE)
-								{
-									IndicesArray[Vert].Add(Bone);
-									WeightsArray[Vert].Add(Weight);
-									TotalWeights[Vert] += Weight;
-								}
-								else if (0 <= BoneIndex && BoneIndex < WeightsArray[Vert].Num())
-								{
-									WeightsArray[Vert][BoneIndex] = Weight;
-									TotalWeights[Vert] += Weight;
-								}
+								IndicesArray[VertexIndex].Add(BoneIndex);
+								WeightsArray[VertexIndex].Add(VertexWeight);
+
+								// Maybe we should re-normalize the weights after the kinematic bindings loop
+								TotalWeights[VertexIndex] += VertexWeight;
 							}
 							else
 							{
-								UE_LOG(LogChaos, Warning, TEXT("Bone weight sum %f exceeds 1 on vertex %d"), TotalWeights[Vert] + Weight, Vert);
+								UE_LOG(LogChaos, Warning, TEXT("Bone weight sum %f exceeds 1 on vertex %d"), TotalWeights[VertexIndex] + VertexWeight, VertexIndex);
 							}
 						}
 					}
 				}
 			}
-
+			NormalizeBoneWeights();
 		}
 	}
-
-};
+}
 
 
