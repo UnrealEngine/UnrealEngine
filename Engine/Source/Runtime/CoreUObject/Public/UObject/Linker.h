@@ -687,7 +687,7 @@ COREUOBJECT_API void ResetLinkerExports(UPackage* InPackage);
  * Flushes async loading.
  */
 COREUOBJECT_API void ResetLoaders(UObject* InOuter);
-COREUOBJECT_API void ResetLoaders(TArrayView<UObject*> InOuters);
+COREUOBJECT_API void ResetLoaders(TConstArrayView<UObject*> InOuters);
 
 
 /**
@@ -712,7 +712,7 @@ COREUOBJECT_API void ResetLoadersForSave(UPackage* Package, const TCHAR* Filenam
  *
  * @param	InPackage			The package we are saving along with their filename
  */
-COREUOBJECT_API void ResetLoadersForSave(TArrayView<FPackageSaveInfo> InPackages);
+COREUOBJECT_API void ResetLoadersForSave(TConstArrayView<FPackageSaveInfo> InPackages);
 
 /** Deletes all linkers that have finished loading */
 COREUOBJECT_API void DeleteLoaders();
