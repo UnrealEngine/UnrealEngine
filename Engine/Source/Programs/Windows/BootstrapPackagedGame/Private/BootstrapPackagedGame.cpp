@@ -6,6 +6,7 @@
 #define IDI_EXEC_ARGS 202
 #define IDI_EXEC_FILE_ARM64 203
 #define IDI_EXEC_FILE_ARM64EC 204
+#define IDI_EXEC_FILE_OVERRIDE 205
 
 struct VersionInfo
 {
@@ -433,6 +434,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	PathCanonicalize(ExecDirectory, TempExecDirectory);
 	delete[] TempExecDirectory;
 	PathRemoveFileSpec(ExecDirectory);
+
+	// Check for an exec file override.  The previously used exec file is used only to
+	// locate the binary folder for dependency checks, if an override is present.
+	WCHAR* ExecFileOverride = ReadResourceString(hInstance, MAKEINTRESOURCE(IDI_EXEC_FILE_OVERRIDE));
+	if (ExecFileOverride != NULL && wcslen(ExecFileOverride) > 0)
+	{
+		// If an override is present, use it instead of the one from the resource
+		delete[] ExecFile;
+		ExecFile = ExecFileOverride;
+	}
 
 	// Create a full command line for the program to run
 	WCHAR* BaseArgs = ReadResourceString(hInstance, MAKEINTRESOURCE(IDI_EXEC_ARGS));
