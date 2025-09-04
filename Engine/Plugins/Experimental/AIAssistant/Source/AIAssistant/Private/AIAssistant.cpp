@@ -41,7 +41,7 @@ static const FName AIAssistantTabName("AIAssistant");
 	PluginCommands = MakeShareable(new FUICommandList);
 
 	PluginCommands->MapAction(
-		FAIAssistantCommands::Get().OpenPluginTabCommand,
+		FAIAssistantCommands::Get().OpenAIAssistantTab,
 		FExecuteAction::CreateRaw(this, &FAIAssistantModule::OnOpenPluginTab),
 		FCanExecuteAction());
 
@@ -57,7 +57,7 @@ static const FName AIAssistantTabName("AIAssistant");
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
 		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
-		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"));
+		.SetIcon(FSlateIcon("AIAssistantStyle", "AIAssistant.OpenPluginWindow"));
 
 	
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -162,7 +162,7 @@ void FAIAssistantModule::RegisterMenus()
 
 		FToolMenuSection& Section = Menu->FindOrAddSection("WindowLayout");
 
-		Section.AddMenuEntryWithCommandList(FAIAssistantCommands::Get().OpenPluginTabCommand, PluginCommands);
+		Section.AddMenuEntryWithCommandList(FAIAssistantCommands::Get().OpenAIAssistantTab, PluginCommands);
 	}
 
 	{
@@ -170,7 +170,8 @@ void FAIAssistantModule::RegisterMenus()
 
 		FToolMenuSection& Section = ToolbarMenu->FindOrAddSection("Settings");
 
-		FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(FAIAssistantCommands::Get().OpenPluginTabCommand));
+		FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(
+			FAIAssistantCommands::Get().OpenAIAssistantTab));
 
 		Entry.SetCommandList(PluginCommands);
 	}
@@ -186,7 +187,7 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 		.TabRole(ETabRole::NomadTab)
 		.OnTabClosed_Lambda([this](TSharedRef<SDockTab>) -> void
 		{
-			AIAssistantWebBrowserWidget->OnClosed();			
+			AIAssistantWebBrowserWidget->OnClosed();
 		})
 		[
 			AIAssistantWebBrowserWidget.ToSharedRef()
