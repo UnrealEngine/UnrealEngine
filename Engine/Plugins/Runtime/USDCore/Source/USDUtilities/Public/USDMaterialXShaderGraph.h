@@ -6,12 +6,26 @@
 
 #if USE_USD_SDK && ENABLE_USD_MATERIALX
 #include "USDIncludesStart.h"
-#include "pxr/base/tf/token.h"
-#include "pxr/usd/sdf/layerUtils.h"
-#include "pxr/usd/usdShade/material.h"
+#include "pxr/pxr.h"
+#include "pxr/base/gf/vec2f.h"
+#include "pxr/base/gf/vec3f.h"
+#include "pxr/base/gf/vec4f.h"
 #include "USDIncludesEnd.h"
 
 #include "MaterialXFormat/Util.h"
+
+#include <unordered_map>
+#include <unordered_set>
+
+PXR_NAMESPACE_OPEN_SCOPE
+	class UsdPrim;
+	struct UsdShadeConnectionSourceInfo;
+	class UsdShadeInput;
+	class UsdShadeMaterial;
+	class UsdShadeNodeGraph;
+	class UsdShadeShader;
+PXR_NAMESPACE_CLOSE_SCOPE
+
 #endif // USE_USD_SDK && ENABLE_USD_MATERIALX
 
 /**

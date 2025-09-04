@@ -11,6 +11,17 @@
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfLayer.h"
 
+#include "USDIncludesStart.h"
+#include "pxr/base/tf/token.h"
+#include "pxr/usd/sdf/layerUtils.h"
+#include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usdShade/connectableAPI.h"
+#include "pxr/usd/usdShade/input.h"
+#include "pxr/usd/usdShade/material.h"
+#include "pxr/usd/usdShade/nodeGraph.h"
+#include "pxr/usd/usdShade/shader.h"
+#include "USDIncludesEnd.h"
+
 #define LOCTEXT_NAMESPACE "USDMaterialXShaderGraph"
 
 namespace mx = MaterialX;
