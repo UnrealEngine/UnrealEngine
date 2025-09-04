@@ -212,7 +212,7 @@ void UInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 		else if (Ar.IsSaving())
 		{
-			InstanceDataManager.WriteCookedRenderData(Ar, GetComponentDesc(GMaxRHIFeatureLevel));
+			InstanceDataManager.WriteCookedRenderData(Ar, GetComponentDesc(GMaxRHIShaderPlatform));
 		}
 #endif
 	}
@@ -288,7 +288,7 @@ inline void ReorderArray(ArrayType& InOutDataArray, const TArray<int32>& OldInde
 void UInstancedSkinnedMeshComponent::OptimizeInstanceData(bool bShouldRetainIdMap)
 {
 	// compute the optimal order 
-	TArray<int32> IndexRemap = InstanceDataManager.Optimize(GetComponentDesc(GMaxRHIFeatureLevel), bShouldRetainIdMap);
+	TArray<int32> IndexRemap = InstanceDataManager.Optimize(GetComponentDesc(GMaxRHIShaderPlatform), bShouldRetainIdMap);
 	
 	if (!IndexRemap.IsEmpty())
 	{
@@ -358,11 +358,11 @@ void UInstancedSkinnedMeshComponent::PostAssetCompilation()
 
 #endif 
 
-FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentDesc(ERHIFeatureLevel::Type FeatureLevel)
+FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentDesc(EShaderPlatform InShaderPlatform)
 {
 	FInstanceDataManagerSourceDataDesc ComponentDesc;
 
-	ComponentDesc.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
+	ComponentDesc.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(InShaderPlatform);
 
 	FInstanceDataFlags Flags;
 	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;
@@ -462,7 +462,7 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 		if (SceneProxy != nullptr)
 		{
 			// Make sure the instance data proxy is up to date:
-			if (InstanceDataManager.FlushChanges(GetComponentDesc(SceneProxy->GetScene().GetFeatureLevel())))
+			if (InstanceDataManager.FlushChanges(GetComponentDesc(SceneProxy->GetScene().GetShaderPlatform())))
 			{
 				UpdateBounds();
 				GetWorld()->Scene->UpdatePrimitiveInstances(this);
@@ -590,7 +590,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 	// If GPU-only flag set, instance data is entirely GPU driven, don't upload from CPU.
 	if (Result && !bIsInstanceDataGPUOnly)
 	{
-		InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetFeatureLevel()));
+		InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetShaderPlatform()));
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
