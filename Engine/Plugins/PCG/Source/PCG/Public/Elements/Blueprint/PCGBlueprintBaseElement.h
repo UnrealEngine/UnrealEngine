@@ -87,18 +87,17 @@ public:
 
 	/** Gets the seed from the associated settings & source component */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Random")
-	PCG_API int GetSeed(UPARAM(ref) FPCGContext& InContext) const;
+	PCG_API int32 GetSeedWithContext(const FPCGBlueprintContextHandle& InContextHandle) const;
 
 	/** Creates a random stream from the settings & source component */
-	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Random")
-	PCG_API FRandomStream GetRandomStream(UPARAM(ref) FPCGContext& InContext) const;
+	UFUNCTION(BlueprintCallable, Category = "PCG|Random")
+	PCG_API FRandomStream GetRandomStreamWithContext(const FPCGBlueprintContextHandle& InContextHandle) const;
 
 	/** Called after object creation to setup the object callbacks */
 	PCG_API void Initialize();
 
-	/** Retrieves the execution context - note that this will not be valid outside of the Execute functions */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Advanced", meta = (HideSelfPin = "true"))
-	PCG_API FPCGContext& GetContext() const;
+	PCG_API FPCGBlueprintContextHandle GetContextHandle() const;
 
 	/** Called after the element duplication during execution to be able to get the context easily - internal call only */
 	PCG_API void SetCurrentContext(FPCGContext* InCurrentContext);

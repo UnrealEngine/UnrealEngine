@@ -117,4 +117,16 @@ public:
 	/** Calls the IterationLoopBody a fixed number of times, optional parameters are used to potentially initialized the Out Data, but otherwise are used to remove the need to have variables */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Flow Control", meta = (HideSelfPin = "true"))
 	PCG_API void IterationLoop(UPARAM(ref) FPCGContext& InContext, int64 NumIterations, UPCGPointData*& OutData, const UPCGSpatialData* OptionalA = nullptr, const UPCGSpatialData* OptionalB = nullptr, UPCGPointData* OptionalOutData = nullptr) const;
+
+	/** Creates a random stream from the settings & source component */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Random")
+	PCG_API FRandomStream GetRandomStream(UPARAM(ref) FPCGContext& InContext) const;
+
+	/** Gets the seed from the associated settings & source component */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Random")
+	PCG_API int GetSeed(UPARAM(ref) FPCGContext& InContext) const;
+
+	/** Retrieves the execution context - note that this will not be valid outside of the Execute functions */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Advanced", meta = (HideSelfPin = "true"))
+	PCG_API FPCGContext& GetContext() const;
 };

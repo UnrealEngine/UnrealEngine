@@ -129,13 +129,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = SpatialData)
 	TArray<FPCGPoint> GetPointsCopy() const { return Points; }
 
-	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	virtual int32 GetNumPoints() const override { return Points.Num(); }
 
 	UE_API virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
-
-	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	bool IsEmpty() const { return Points.IsEmpty(); }
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	UE_API FPCGPoint GetPoint(int32 Index) const;

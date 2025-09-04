@@ -39,7 +39,7 @@ void UPCGGeometryBlueprintElement::Execute_Implementation(const FPCGDataCollecti
 	if (!bHasASingleInputPin || !bHasASingleOutputPin)
 	{
 		// Make sure to throw a warning if we are in this case and Process Dynamic Mesh is overridden to warn the user their function won't be called
-		PCGLog::LogWarningOnGraph(LOCTEXT("DynMeshOverridenButNotCalled", "Process Dynamic Mesh was overridden, but we don't have the expected setup (single input and output pin). Process Dynamic Mesh won't be called."), &GetContext());
+		PCGLog::LogWarningOnGraph(LOCTEXT("DynMeshOverridenButNotCalled", "Process Dynamic Mesh was overridden, but we don't have the expected setup (single input and output pin). Process Dynamic Mesh won't be called."), CurrentContext);
 		return;
 	}
 
@@ -69,12 +69,12 @@ UPCGDynamicMeshData* UPCGGeometryBlueprintElement::CopyOrStealInputData(const FP
 	{
 		// Verification that the user didn't change default settings
 		PCGLog::LogWarningOnGraph(LOCTEXT("SettingsDifferent", "In PCG Geometry Blueprint Element, the default settings were changed (not cacheable and not verifying outputs used multiple times)."
-			"Use the normal BP element if you want this behavior. Will always copy and never steal."), &GetContext());
+			"Use the normal BP element if you want this behavior. Will always copy and never steal."), CurrentContext);
 		const UPCGDynamicMeshData* InData = Cast<const UPCGDynamicMeshData>(InTaggedData.Data);
-		return InData ? CastChecked<UPCGDynamicMeshData>(InData->DuplicateData(&GetContext())) : nullptr;
+		return InData ? CastChecked<UPCGDynamicMeshData>(InData->DuplicateData(CurrentContext)) : nullptr;
 	}
 	
-	return IPCGDynamicMeshBaseElement::CopyOrSteal(InTaggedData, &GetContext());
+	return IPCGDynamicMeshBaseElement::CopyOrSteal(InTaggedData, CurrentContext);
 }
 
 #undef LOCTEXT_NAMESPACE

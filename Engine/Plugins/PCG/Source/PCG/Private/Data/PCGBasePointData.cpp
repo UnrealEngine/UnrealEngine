@@ -424,6 +424,81 @@ namespace PCGBasePointData
 
 		return Accessor;
 	}
+
+	template<EPCGPointNativeProperties PointProperty>
+	bool IsValidRange(const FPCGPointInputRange& Range, const typename TPCGPointNativeProperty<PointProperty>::ConstValueRange& ValueRange)
+	{
+		return Range.RangeSize > 0 && ValueRange.IsValidIndex(Range.RangeStartIndex) && ValueRange.IsValidIndex(Range.RangeStartIndex + Range.RangeSize - 1);
+	}
+
+	template<EPCGPointNativeProperties PointProperty>
+	TArray<typename TPCGPointNativeProperty<PointProperty>::Type> GetInputRangeValues(const FPCGPointInputRange& Range)
+	{
+		if (!Range.PointData)
+		{
+			UE_LOG(LogPCG, Error, TEXT("GetInputRangeValues '%s' called with invalid point data."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
+			return {};
+		}
+
+		const typename TPCGPointNativeProperty<PointProperty>::ConstValueRange ValueRange = Range.PointData->GetConstValueRange<PointProperty>();
+
+		if (!PCGBasePointData::IsValidRange<PointProperty>(Range, ValueRange))
+		{
+			UE_LOG(LogPCG, Error, TEXT("GetInputRangeValues '%s' called with input range [%d, %d[ when valid range is [0, %d[."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints());
+			return {};
+		}
+
+		TArray<typename TPCGPointNativeProperty<PointProperty>::Type> Values;
+		Values.Reserve(Range.RangeSize);
+
+		for (int32 Index = 0; Index < Range.RangeSize; ++Index)
+		{
+			Values.Add(ValueRange[Range.RangeStartIndex + Index]);
+		}
+
+		return Values;
+	}
+
+	template<EPCGPointNativeProperties PointProperty>
+	bool IsValidRange(const FPCGPointOutputRange& Range, const typename TPCGPointNativeProperty<PointProperty>::ValueRange& ValueRange)
+	{
+		return Range.RangeSize > 0 && ValueRange.IsValidIndex(Range.RangeStartIndex) && ValueRange.IsValidIndex(Range.RangeStartIndex + Range.RangeSize - 1);
+	}
+
+	template<EPCGPointNativeProperties PointProperty>
+	void SetOutputRangeValues(FPCGPointOutputRange& Range, const TArray<typename TPCGPointNativeProperty<PointProperty>::Type>& Values)
+	{
+		if (!IsValid(Range.PointData))
+		{
+			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with invalid point data."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
+			return;
+		}
+
+		if (!EnumHasAnyFlags(Range.PointData->GetAllocatedProperties(/*bWithInheritance=*/false), PointProperty))
+		{
+			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called on non-allocated property."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
+			return;
+		}
+
+		typename TPCGPointNativeProperty<PointProperty>::ValueRange ValueRange = Range.PointData->GetValueRange<PointProperty>(/*bAllocate=*/false);
+
+		if (!PCGBasePointData::IsValidRange<PointProperty>(Range, ValueRange))
+		{
+			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with output range [%d, %d[ when valid range is [0, %d[."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints());
+			return;
+		}
+
+		if (Values.Num() > Range.RangeSize)
+		{
+			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with invalid values array size '%d' when max array size '%d'."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Values.Num(), Range.RangeSize);
+			return;
+		}
+
+		for (int32 Index = 0; Index < Values.Num(); ++Index)
+		{
+			ValueRange[Range.RangeStartIndex + Index] = Values[Index];
+		}
+	}
 }
 
 bool FPCGDataTypeInfoPoint::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
@@ -1405,6 +1480,86 @@ void UPCGBasePointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	{
 		PCGMetadata->AddToCrc(Ar, bFullDataCrc);
 	}
+}
+
+TArray<FTransform> UPCGBasePointData::GetTransformValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::Transform>(InputRange);
+}
+
+TArray<float> UPCGBasePointData::GetDensityValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::Density>(InputRange);
+}
+
+TArray<FVector> UPCGBasePointData::GetBoundsMinValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::BoundsMin>(InputRange);
+}
+
+TArray<FVector> UPCGBasePointData::GetBoundsMaxValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::BoundsMax>(InputRange);
+}
+
+TArray<FVector4> UPCGBasePointData::GetColorValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::Color>(InputRange);
+}
+
+TArray<float> UPCGBasePointData::GetSteepnessValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::Steepness>(InputRange);
+}
+
+TArray<int32> UPCGBasePointData::GetSeedValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::Seed>(InputRange);
+}
+
+TArray<int64> UPCGBasePointData::GetMetadataEntryValuesFromRange(const FPCGPointInputRange& InputRange)
+{
+	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::MetadataEntry>(InputRange);
+}
+
+void UPCGBasePointData::SetTransformValuesFromRange(FPCGPointOutputRange& OutputRange, const TArray<FTransform>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Transform>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetDensityValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Density>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetBoundsMinValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::BoundsMin>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetBoundsMaxValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::BoundsMax>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetColorValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector4>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Color>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetSteepnessValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Steepness>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetSeedValuesFromRange(FPCGPointOutputRange& OutputRange, const TArray<int32>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Seed>(OutputRange, Values);
+}
+
+void UPCGBasePointData::SetMetadataEntryValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values)
+{
+	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::MetadataEntry>(OutputRange, Values);
 }
 
 #undef LOCTEXT_NAMESPACE

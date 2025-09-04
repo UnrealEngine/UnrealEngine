@@ -561,9 +561,10 @@ namespace FPCGAsync
 			// Futures are not returning anything.
 			TArray<UE::Tasks::TTask<void>> AsyncTasks;
 			AsyncTasks.Reserve(NumFutures);
+			const bool bInitBPContext = AsyncState.bIsCallingBlueprint;
 
 			// A job task will pick up the chunk to process, do the work on it, and push in the queue info that it processed the chunk and how many points it has written.
-			auto JobTask = [&IterationInnerLoop, &SynchroStruct, ChunkSize, NumIterations](const int32 CurrentChunkToProcess)
+			auto JobTask = [&IterationInnerLoop, &SynchroStruct, ChunkSize, NumIterations, bInitBPContext](const int32 CurrentChunkToProcess)
 			{
 				const int32 StartReadIndex = CurrentChunkToProcess * ChunkSize;
 				// We write in the same "memory space" with the async task (in preallocated output array) and will be collapsed by the main thread.
@@ -572,6 +573,11 @@ namespace FPCGAsync
 
 				check(Count > 0);
 				int32 NumElementsWritten;
+
+				if (bInitBPContext)
+				{
+					GInitRunaway(); // Reset counter as threads can run multiple workloads and might not be properly reset.
+				}
 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAsync::Private::AsyncProcessing::InnerLoop);
