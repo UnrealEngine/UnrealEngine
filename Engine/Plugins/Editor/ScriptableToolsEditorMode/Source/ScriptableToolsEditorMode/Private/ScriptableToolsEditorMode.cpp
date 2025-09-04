@@ -37,6 +37,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolsEditorMode)
 
@@ -405,7 +406,6 @@ void UScriptableToolsEditorMode::InitializeModeContexts()
 	};
 
 	UScriptableToolViewportWidgetAPI* ViewportWidgetAPI = NewObject<UScriptableToolViewportWidgetAPI>();
-	ViewportWidgetAPI = NewObject<UScriptableToolViewportWidgetAPI>();
 	ViewportWidgetAPI->Initialize(
 		[this](TSharedRef<SWidget> InOverlaidWidget) {
 			if (Toolkit.IsValid() && Toolkit->IsHosted())
@@ -422,9 +422,42 @@ void UScriptableToolsEditorMode::InitializeModeContexts()
 		);
 	AddContextObject(ViewportWidgetAPI);
 
+	UScriptableToolViewportFocusAPI* ViewportFocusAPI = NewObject<UScriptableToolViewportFocusAPI>();
+	ViewportFocusAPI->Initialize(
+		[this]() {
+			SetFocusInViewport();
+		}
+		);
+	AddContextObject(ViewportFocusAPI);
 }
 
+void UScriptableToolsEditorMode::SetFocusInViewport()
+{
+	FEditorModeTools& ModeManager = GLevelEditorModeTools();
 
+	const FEditorViewportClient* ViewportClient = ModeManager.GetHoveredViewportClient();
+	if (!ViewportClient)
+	{
+		ViewportClient = ModeManager.GetFocusedViewportClient();
+	}
+	if (!ViewportClient)
+	{
+		return;
+	}
+
+	const TWeakPtr<SViewport> ViewportWidget = ViewportClient->GetEditorViewportWidget()->GetSceneViewport()->GetViewportWidget();
+	if (!ViewportWidget.IsValid())
+	{
+		return;
+	}
+
+	// set focus to viewport so that hotkeys are immediately detected
+	TSharedPtr<SWidget> ViewportContents = ViewportWidget.Pin()->GetContent();
+	FSlateApplication::Get().ForEachUser([&ViewportContents](FSlateUser& User)
+	{
+		User.SetFocus(ViewportContents.ToSharedRef());
+	});
+}
 
 void UScriptableToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 {
