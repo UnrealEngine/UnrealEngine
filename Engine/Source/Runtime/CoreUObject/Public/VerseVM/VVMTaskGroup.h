@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/Set.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMMutableArray.h"
@@ -20,20 +21,14 @@ struct VTaskGroup : VCell
 
 	COREUOBJECT_API static VTaskGroup& New(FAllocationContext Context)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VTaskGroup))) VTaskGroup(Context);
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VTaskGroup))) VTaskGroup(Context);
 	}
 
 	/** Reports the number of tasks in the group. */
-	COREUOBJECT_API int64 GetNumActive() const
-	{
-		return ActiveTasks->Num();
-	}
+	COREUOBJECT_API int64 GetNumActive();
 
 	/** Adds an existing VTask from the group. */
-	COREUOBJECT_API void AddTask(FAllocationContext Context, VTask& Task)
-	{
-		ActiveTasks->AddValue(Context, Task);
-	}
+	COREUOBJECT_API void AddTask(FAllocationContext Context, VTask& Task);
 
 	/** Removes a VTask from the group. Does not terminate or otherwise affect the task itself. */
 	COREUOBJECT_API bool RemoveTask(FAllocationContext Context, VTask& Task);
@@ -41,11 +36,10 @@ struct VTaskGroup : VCell
 private:
 	COREUOBJECT_API VTaskGroup(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, ActiveTasks(Context, &VMutableArray::New(Context, 0, /*InitialCapacity*/ 4, EArrayType::VValue))
 	{
 	}
 
-	TWriteBarrier<VMutableArray> ActiveTasks;
+	TSet<TWriteBarrier<VTask>> ActiveTasks;
 };
 
 } // namespace Verse
