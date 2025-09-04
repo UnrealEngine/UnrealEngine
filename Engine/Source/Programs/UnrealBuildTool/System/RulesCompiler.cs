@@ -136,6 +136,8 @@ namespace UnrealBuildTool
 		/// <returns>New rules assembly</returns>
 		private static RulesAssembly CreateEngineRulesAssemblyInternal(List<DirectoryReference> RootDirectories, string AssemblyPrefix, IReadOnlyList<PluginInfo> Plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly? Parent, ILogger Logger)
 		{
+			using ITimelineEvent _ = Timeline.ScopeEvent("EngineRulesAssembly", Logger);
+
 			// Scope hierarchy
 			RulesScope Scope = new RulesScope("Engine", null);
 			RulesScope PluginsScope = new RulesScope("Engine Plugins", Scope);

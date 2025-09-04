@@ -676,6 +676,8 @@ namespace UnrealBuildTool
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
+			using ITimelineEvent _ = Timeline.ScopeEvent("Writing solution file", Logger);
+
 			bool bSuccess = true;
 
 			string SolutionFileName = PrimaryProjectName + ".sln";
