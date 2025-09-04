@@ -163,6 +163,13 @@ static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
 	TEXT("Http tick poll timeout in milliseconds")
 );
 
+bool GIaxEnableHttpCancellation = false;
+static FAutoConsoleVariableRef CVar_IaxEnableHttpCancellation(
+	TEXT("iax.EnableHttpCancellation"),
+	GIaxEnableHttpCancellation,
+	TEXT("When enabled the system will attempt to cancel inflight http requests")
+);
+
 #if UE_ALLOW_INVALID_URL_DEBUGGING
 float GIaxInvalidUrlChance = 0.0;
 static FAutoConsoleVariableRef CVar_GIaxInvalidUrlChance(
@@ -218,6 +225,7 @@ struct FHttpRequest
 	}
 
 	FHttpRequest* NextRequest = nullptr;
+	FMultiEndpointHttpClient::FHttpTicketId HttpTicketId = 0;
 	FOnDemandHttpThread::FCompletionCallback CompletionCallback;
 	FOnDemandChunkInfo ChunkInfo;
 	FIoOffsetAndLength ChunkRange;
@@ -344,11 +352,18 @@ void FOnDemandHttpThread::ReprioritizeRequest(FRequestHandle Request, int32 NewP
 	}
 }
 
-void FOnDemandHttpThread::CancelRequest(FRequestHandle Request)
+void FOnDemandHttpThread::CancelRequest(FRequestHandle RequestHandle)
 {
-	if (Request != 0)
+	if (RequestHandle != 0)
 	{
-		static_cast<FHttpRequest*>(Request)->bCancelled = true;
+		FHttpRequest* Request = static_cast<FHttpRequest*>(RequestHandle);
+		
+		Request->bCancelled = true;
+
+		if (GIaxEnableHttpCancellation)
+		{
+			HttpClient->CancelRequest(Request->HttpTicketId);
+		}
 	}
 }
 
@@ -493,7 +508,7 @@ void FOnDemandHttpThread::TickRequests()
 
 					FOnDemandIoBackendStats::Get()->OnHttpRequestStarted();
 
-					HttpClient->Get(HttpRequest->HostGroup().GetUnderlyingHostGroup(), ChunkUrl, HttpRequest->ChunkRange,
+					HttpRequest->HttpTicketId = HttpClient->Get(HttpRequest->HostGroup().GetUnderlyingHostGroup(), ChunkUrl, HttpRequest->ChunkRange,
 						[this, HttpRequest, &NumConcurrentRequests]
 						(FMultiEndpointHttpClientResponse&& HttpResponse)
 						{
@@ -515,7 +530,12 @@ void FOnDemandHttpThread::TickRequests()
 								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpRequest->Type, HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
 
 								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, MoveTemp(HttpResponse.Body));
-								DestroyRequest(HttpRequest);
+							}
+							else if (HttpResponse.IsCanceled())
+							{
+								FOnDemandIoBackendStats::Get()->OnHttpCancel(HttpRequest->Type);
+
+								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, MoveTemp(HttpResponse.Body));
 							}
 							else
 							{
@@ -528,8 +548,9 @@ void FOnDemandHttpThread::TickRequests()
 								}
 
 								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, FIoBuffer());
-								DestroyRequest(HttpRequest);
 							}
+
+							DestroyRequest(HttpRequest);
 						});
 				}
 			}
