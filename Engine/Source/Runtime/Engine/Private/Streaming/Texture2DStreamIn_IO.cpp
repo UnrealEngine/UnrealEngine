@@ -22,6 +22,15 @@ CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
 #include "RenderUtils.h"
 #endif
 
+#if !UE_BUILD_SHIPPING
+float GTextureStreamInFastCancelCallbackIOLatency = 0.0f;
+static FAutoConsoleVariableRef CVarTextureStreamInFastCancelCallbackIOLatency(
+	TEXT("r.Streaming.TextureStreamInFastCancelCallbackIOLatency"),
+	GTextureStreamInFastCancelCallbackIOLatency,
+	TEXT("Texture stream in latency (in ms), only applied to the bulk request callkbacks when fast cancels are enabled, useful to induce a case where FastCancel is called while the IO request is in flight"),
+	ECVF_Default);
+#endif // #if !UE_BUILD_SHIPPING
+
 FTexture2DStreamIn_IO::FTexture2DStreamIn_IO(UTexture2D* InTexture, bool InPrioritizedIORequest)
 	: FTexture2DStreamIn(InTexture)
 	, bPrioritizedIORequest(InPrioritizedIORequest)
@@ -114,7 +123,7 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 
 	TaskSynchronization.Increment();
 
-	Batch.Issue([this, InFlightBulkSize](FBulkDataBatchRequest::EStatus Status)
+	FBulkDataRequest::FCompletionCallback OnBulkDataRequestComplete = [this, InFlightBulkSize](FBulkDataBatchRequest::EStatus Status)
 	{
 		TaskSynchronization.Decrement();
 
@@ -138,8 +147,44 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 		// The tick here is intended to schedule the success or cancel callback.
 		// Using TT_None ensure gets which could create a dead lock.
 		Tick(FTexture2DUpdate::TT_None);
-	},
-	BatchRequest);
+	};
+
+	if (!GEnableAssetUpdateFastCancels)
+	{
+		Batch.Issue(MoveTemp(OnBulkDataRequestComplete), BatchRequest);
+	}
+	else
+	{
+		// Explicitly add/release ref to keep this object alive as the owning object can release their references if FastCanceled.
+		AddRef();
+
+		Batch.Issue([this, OnBulkDataRequestComplete = MoveTemp(OnBulkDataRequestComplete)](FBulkDataBatchRequest::EStatus Status)
+		{
+#if !UE_BUILD_SHIPPING
+			// This is separate from FRenderAssetStreamingSettings::ExtraIOLatency to make it easier to test fast cancels.
+			// FRenderAssetStreamingSettings::ExtraIOLatency is applied to many parts of the asset update that can in turn stall GC.
+			// Stalled GCs would not trigger the call to FastCancel, testing which is the purpose of this CVar.
+			if (GTextureStreamInFastCancelCallbackIOLatency > 0)
+			{
+				FPlatformProcess::Sleep(GTextureStreamInFastCancelCallbackIOLatency * .001f); // Slow down the streaming.
+			}
+#endif // !UE_BUILD_SHIPPING
+
+			// Handle fast cancels with early out.
+			if (TaskSynchronization.GetValue() <= 0)
+			{
+				check(bIsCancelled);
+				UE_LOG(LogContentStreaming, Warning, TEXT("Texture stream-in request was FastCanceled"));
+			}
+			else
+			{
+				OnBulkDataRequestComplete(Status);
+			}
+
+			Release();
+		},
+		BatchRequest);
+	}
 }
 
 void FTexture2DStreamIn_IO::CancelIORequests()
@@ -182,6 +227,16 @@ void FTexture2DStreamIn_IO::Abort()
 			// By checking that it was not already canceled, we make sure this doesn't get called twice.
 			(new FAsyncCancelIORequestsTask(this))->StartBackgroundTask();
 		}
+	}
+}
+
+void FTexture2DStreamIn_IO::FastCancel()
+{
+	check(GEnableAssetUpdateFastCancels);
+	if (!IsCompleted() && IsCancelled() && BatchRequest.IsPending() && TaskSynchronization.GetValue() > 0)
+	{
+		TaskSynchronization.Set(0);
+		UE_LOG(LogContentStreaming, Warning, TEXT("Decoupled FTexture2DStreamIn_IO from pending IO request in order to unblock GC"));
 	}
 }
 

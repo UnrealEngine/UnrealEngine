@@ -39,6 +39,8 @@ protected:
 	// Start an async task to cancel pending IO requests.
 	void Abort() override;
 
+	void FastCancel() override;
+
 private:
 
 	class FCancelIORequestsTask : public FNonAbandonableTask

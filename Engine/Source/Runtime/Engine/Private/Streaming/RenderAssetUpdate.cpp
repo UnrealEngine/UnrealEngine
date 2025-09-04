@@ -27,6 +27,14 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraAsyncLatency(
 	TEXT("An extra latency in milliseconds for each async task when doing the stress test."),
 	ECVF_Cheat);
 
+ENGINE_API bool GEnableAssetUpdateFastCancels = false;
+static FAutoConsoleVariableRef CVarEnableAssetUpdateFastCancels(
+	TEXT("r.Streaming.EnableAssetUpdateFastCancels"),
+	GEnableAssetUpdateFastCancels,
+	TEXT("Enable asset update fast cancel support, enables calls to FRenderAssetUpdate::FastCancel which can then be used to optionally decouple Asset Update internals that stall/prevent objects from being GC'd"),
+	ECVF_Default
+);
+
 
 std::atomic<int32> GRenderAssetStreamingSuspension = 0;
 
