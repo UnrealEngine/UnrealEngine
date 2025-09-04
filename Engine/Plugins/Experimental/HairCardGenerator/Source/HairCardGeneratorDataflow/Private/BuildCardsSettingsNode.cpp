@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BuildCardsSettingsNode.h"
+
+#include "GroomCollectionFacades.h"
 #include "HairCardGeneratorEditorModule.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
-#include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-#include "GeometryCollection/Facades/CollectionCurveFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BuildCardsSettingsNode)
 
@@ -12,23 +12,23 @@ namespace UE::CardGen::Private
 {
 	static void BuildStrandsPositions(const FManagedArrayCollection& GroomCollection, TArray<TArray<FVector>>& StrandsPositions)
 	{
-		const GeometryCollection::Facades::FCollectionCurveGeometryFacade CurvesFacade(GroomCollection);
-		if (CurvesFacade.IsValid())
+		const UE::Groom::FGroomStrandsFacade StrandsFacade(GroomCollection);
+		if (StrandsFacade.IsValid())
 		{
-			const int32 NumCurves = CurvesFacade.GetNumCurves();
-			StrandsPositions.SetNum(NumCurves);
+			const int32 NumStrands = StrandsFacade.GetNumCurves();
+			StrandsPositions.SetNum(NumStrands);
 
 			int32 PointOffset = 0;
-			for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
+			for(int32 StrandIndex = 0; StrandIndex < NumStrands; ++StrandIndex)
 			{
-				const int32 NumPoints = CurvesFacade.GetCurvePointOffsets()[CurveIndex]-PointOffset;
-				StrandsPositions[CurveIndex].SetNum(NumPoints);
+				const int32 NumPoints = StrandsFacade.GetCurvePointOffsets()[StrandIndex]-PointOffset;
+				StrandsPositions[StrandIndex].SetNum(NumPoints);
 				
 				for(int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 				{
-					StrandsPositions[CurveIndex][PointIndex] = FVector(CurvesFacade.GetPointRestPositions()[PointIndex + PointOffset]);
+					StrandsPositions[StrandIndex][PointIndex] = FVector(StrandsFacade.GetPointRestPositions()[PointIndex + PointOffset]);
 				}
-				PointOffset = CurvesFacade.GetCurvePointOffsets()[CurveIndex];
+				PointOffset = StrandsFacade.GetCurvePointOffsets()[StrandIndex];
 			}
 		}
 	}
@@ -36,45 +36,46 @@ namespace UE::CardGen::Private
 	static FString DisplayCardsGroups(const UGroomAsset* GroomAsset)
 	{
 		TArray<FName> GroupNames;
-		TArray<int32> GroupCount;
-		FHairCardGeneratorUtils::BuildCardsGroups(GroomAsset, GroupNames, GroupCount);
-
+		FHairCardGeneratorUtils::BuildCardsGroups(GroomAsset, GroupNames);
+		
+		bool bFirstGroup = true;
 		FString CardsGroups;
-		if(GroupNames.Num() == GroupCount.Num())
+		CardsGroups += "[";
+		for(const FName& GroupName : GroupNames)
 		{
-			for(int32 GroupIndex = 0; GroupIndex < GroupNames.Num(); ++GroupIndex)
+			if(!bFirstGroup)
 			{
-				CardsGroups += FString("Cards Groups Name = ") + GroupNames[GroupIndex].ToString() + FString(" | Num Strands = ") +
-					FString::FromInt(GroupCount[GroupIndex]) + FString("\n");
+				CardsGroups +=  ",";
 			}
+			CardsGroups += GroupName.ToString();
+			bFirstGroup = false;
 		}
+		CardsGroups += "]";
 		return CardsGroups;
 	}
-}
-
-FBuildCardsSettingsNode::FBuildCardsSettingsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&Collection);
-	RegisterInputConnection(&GroomAsset);
-	RegisterOutputConnection(&Collection, &Collection);
-	RegisterOutputConnection(&CardsSettings);
 }
 
 void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
-		FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		SetValue(Context, MoveTemp(GeometryCollection), &Collection);
+		FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		SetValue(Context, MoveTemp(GroomCollection), &Collection);
 	}
 	else if (Out->IsA<TArray<FGroomCardsSettings>>(&CardsSettings))
 	{
-		UGroomAsset* LocalAsset = GetValue<TObjectPtr<UGroomAsset>>(Context, &GroomAsset);
+		UGroomAsset* LocalAsset = const_cast<UGroomAsset*>(GroomAsset.Get());
+		if (!LocalAsset)
+		{
+			if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+			{
+				LocalAsset = Cast<UGroomAsset>(EngineContext->Owner);
+			}
+		}
 		TArray<FGroomCardsSettings> OutputSettings;
 		if(LocalAsset && !LocalAsset->GetHairGroupsCards().IsEmpty())
 		{
-			FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+			FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 			for(FHairGroupsCardsSourceDescription& HairCardsDescription : LocalAsset->GetHairGroupsCards())
 			{
 				if(HairCardsDescription.LODIndex != INDEX_NONE)
@@ -99,28 +100,11 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 							}
 						}
 						OutputSettings.Last().GenerationSettings->BuildFilterGroupSettings(FilterCardGroups, FilterGroupNames);
-	
-						for(const FGroomFilterSettings& LocalSettings : FilterSettings)
-						{
-							for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterGroups : OutputSettings.Last().GenerationSettings->GetFilterGroupSettings())
-							{
-								if (FilterGroups.Get())
-								{
-									if ((LocalSettings.FilterName != NAME_None && FilterGroups->GetFilterName() == LocalSettings.FilterName) || LocalSettings.FilterName == NAME_None)
-									{
-										FilterGroups->TargetNumberOfCards = LocalSettings.NumClumps * 3;
-										FilterGroups->MaxNumberOfFlyaways = LocalSettings.NumFlyaways;
-										FilterGroups->TargetTriangleCount = LocalSettings.NumTriangles;
-										FilterGroups->NumberOfTexturesInAtlas = LocalSettings.NumTextures;
-									}
-								}
-							}
-						}
 					}
 
-					FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GeometryCollection](TArray<TArray<FVector>>& CurvesPositions)
+					FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GroomCollection](TArray<TArray<FVector>>& StrandsPositions)
 					{
-						UE::CardGen::Private::BuildStrandsPositions(GeometryCollection, CurvesPositions);
+						UE::CardGen::Private::BuildStrandsPositions(GroomCollection, StrandsPositions);
 					});
 					OutputSettings.Last().GenerationSettings->UpdateStrandFilterAssignment();
 				}
@@ -151,7 +135,7 @@ void FBuildCardsSettingsNode::DebugDraw(UE::Dataflow::FContext& Context, IDatafl
 		if(LocalAsset)
 		{
 			FString CardsInfos = FString("Groom Asset Name : ") + LocalAsset->GetName() + FString("\n");
-			CardsInfos += UE::CardGen::Private::DisplayCardsGroups(LocalAsset);
+			CardsInfos += FString("Cards Groups Names : ") + UE::CardGen::Private::DisplayCardsGroups(LocalAsset) + FString("\n");
 			CardsInfos +=  FString("Num Cards Generations : ") + FString::FromInt(LocalAsset->GetHairGroupsCards().Num());
 			DataflowRenderingInterface.DrawOverlayText(CardsInfos);
 		}

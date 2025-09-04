@@ -32,6 +32,7 @@ struct FGenerateCardsGeometryNode : public FDataflowNode
 	GENERATED_BODY()
 	
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGenerateCardsGeometryNode, "GenerateCardsGeometry", "Groom", "")
+	DATAFLOW_NODE_RENDER_TYPE("GeometryRender", FName("FCardsCollection"), "Collection")
 
 public:
 
@@ -42,24 +43,29 @@ public:
 	static const FName CardsVerticesGroup;
 	static const FName CardsFacesGroup;
 	
-	FGenerateCardsGeometryNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
+	FGenerateCardsGeometryNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+	: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterInputConnection(&CardsSettings);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&CardsSettings, &CardsSettings);
+	}
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
 	/** Per LOD settings for each cards generation */
-	UPROPERTY(EditAnywhere, Category = "Groom Cards", meta = (DisplayName = "Override Settings"))
+	UPROPERTY(EditAnywhere, Category = "GroomCards")
 	TArray<FCardsGeometrySettings> GeometrySettings;
 
 	/** Managed array collection to be used to store datas */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection", DataflowRenderGroups = "CardsGeometry"))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))
 	FManagedArrayCollection Collection;
 
 	/** Generator settings to be used */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Cards Settings", DataflowPassthrough  = "CardsSettings"));
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "CardsSettings", DataflowPassthrough  = "CardsSettings"));
 	TArray<FGroomCardsSettings> CardsSettings;
 };
 

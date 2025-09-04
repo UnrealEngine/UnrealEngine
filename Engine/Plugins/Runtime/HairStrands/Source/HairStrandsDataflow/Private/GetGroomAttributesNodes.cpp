@@ -1,57 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GetGroomAttributesNodes.h"
+#include "GroomCollectionFacades.h"
 #include "Dataflow/DataflowObjectInterface.h"
-#include "GeometryCollection/GeometryCollection.h"
-#include "GeometryCollection/Facades/CollectionCurveFacade.h"
-#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GetGroomAttributesNodes)
 
 void FGetGroomAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-}
-
-FGetCurveAttributesDataflowNode::FGetCurveAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
-{
-	RegisterOutputConnection(&AttributeKey);
-}
-
-void FGetCurveAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
 	if (Out->IsA<FCollectionAttributeKey>(&AttributeKey))
 	{
 		FCollectionAttributeKey Key;
 
-		const FString VertexGroup = FGeometryCollection::VerticesGroup.ToString();
-		const FString CurveGroup = GeometryCollection::Facades::FCollectionCurveGeometryFacade::CurvesGroup.ToString();
+		const FString VertexGroup = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
+								UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
+		const FString CurveGroup = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::CurvesGroup.ToString() :
+								UE::Groom::FGroomStrandsFacade::CurvesGroup.ToString();
 		if(AttributeType == EGroomAttributeType::KinematicWeights)
 		{ 
 			Key.Group = VertexGroup;
-			Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::KinematicWeightAttributeName.ToString();
+			Key.Attribute = UE::Groom::FGroomGuidesFacade::PointKinematicWeightsAttribute.ToString();
 		}
 		else if (AttributeType == EGroomAttributeType::BoneIndices)
 		{
 			Key.Group = VertexGroup;
-			Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString();
+			Key.Attribute = UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute.ToString();
 		}
 		else if (AttributeType == EGroomAttributeType::BoneWeights)
 		{
 			Key.Group = VertexGroup;
-			Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString();
+			Key.Attribute = UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute.ToString();
 		}
 		else if (AttributeType == EGroomAttributeType::CurveLods)
 		{
 			Key.Group = CurveGroup;
-			Key.Attribute = GeometryCollection::Facades::FCollectionCurveHierarchyFacade::CurveLodIndicesAttribute.ToString();
+			Key.Attribute = UE::Groom::FGroomGuidesFacade::CurveLodIndicesAttribute.ToString();
 		}
 		else if (AttributeType == EGroomAttributeType::CurveParents)
 		{
 			Key.Group = CurveGroup;
-			Key.Attribute = GeometryCollection::Facades::FCollectionCurveHierarchyFacade::CurveParentIndicesAttribute.ToString();
+			Key.Attribute = UE::Groom::FGroomGuidesFacade::CurveParentIndicesAttribute.ToString();
 		}
-		
 		SetValue(Context, MoveTemp(Key), &AttributeKey);
 	}
 }

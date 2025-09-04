@@ -3,6 +3,7 @@
 #include "GenerateCardsTexturesNode.h"
 
 #include "GenerateCardsGeometryNode.h"
+#include "GroomCollectionFacades.h"
 #include "HairCardGeneratorEditorModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateCardsTexturesNode)
@@ -11,15 +12,6 @@
 const FName FGenerateCardsTexturesNode::ObjectTextureIndicesAttribute("ObjectTextureIndices");
 const FName FGenerateCardsTexturesNode::CardsObjectsGroup("CardsObjects_LOD");
 const FName FGenerateCardsTexturesNode::VertexTextureUVsAttribute("VertexTextureUVs");
-
-FGenerateCardsTexturesNode::FGenerateCardsTexturesNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
-{
-	RegisterInputConnection(&Collection);
-	RegisterInputConnection(&CardsSettings);
-	RegisterOutputConnection(&Collection, &Collection);
-	RegisterOutputConnection(&CardsSettings, &CardsSettings);
-}
 
 void FGenerateCardsTexturesNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
