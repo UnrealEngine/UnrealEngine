@@ -477,6 +477,8 @@ void UGameplayTagsManager::AddTagsFromAdditionalLooseIniFiles(const TArray<FStri
 			continue;
 		}
 
+		UE::TScopeLock Lock(GameplayTagMapCritical);
+
 		FGameplayTagSource* FoundSource = FindOrAddTagSource(TagSource, EGameplayTagSourceType::TagList);
 
 		UE_CLOG(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, TEXT("Loading Tag File: %s"), *IniFilePath);
@@ -919,16 +921,15 @@ void UGameplayTagsManager::RedirectTagsForContainer(FGameplayTagContainer& Conta
 
 	// First populate the NamesToRemove and TagsToAdd sets by finding tags in the container that have redirects
 	{
-		// Lock FGameplayTagRedirectors to safely iterate over gameplay tags using non-thread-safe functions
-		FGameplayTagRedirectors::Get().Lock();
-		ON_SCOPE_EXIT{ FGameplayTagRedirectors::Get().Unlock(); };
+		// Lock the tag map to safely iterate over gameplay tags using non-thread-safe functions
+		UE::TScopeLock Lock(GameplayTagMapCritical);
 
 		for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 		{
 			const FName TagName = TagIt->GetTagName();
 
 			FGameplayTag NewTag;
-			if (FGameplayTagRedirectors::Get().RedirectTagThreadUnsafe(TagName, NewTag))
+			if (FGameplayTagRedirectors::Get().RedirectTag(TagName, NewTag))
 			{
 				NamesToRemove.Add(TagName);
 				if (NewTag.IsValid())
@@ -972,6 +973,8 @@ void UGameplayTagsManager::RedirectTagsForContainer(FGameplayTagContainer& Conta
 
 void UGameplayTagsManager::RedirectSingleGameplayTag(FGameplayTag& Tag, FProperty* SerializingProperty) const
 {
+	UE::TScopeLock Lock(GameplayTagMapCritical);
+
 	const FName TagName = Tag.GetTagName();
 	FGameplayTag NewTag;
 	if (FGameplayTagRedirectors::Get().RedirectTag(TagName, NewTag))
@@ -1008,6 +1011,7 @@ bool UGameplayTagsManager::ImportSingleGameplayTag(FGameplayTag& Tag, FName Impo
 		return true;
 	}
 
+	UE::TScopeLock Lock(GameplayTagMapCritical);
 	bool bRetVal = false;
 	FGameplayTag RedirectedTag;
 	if (FGameplayTagRedirectors::Get().RedirectTag(ImportedTagName, RedirectedTag))

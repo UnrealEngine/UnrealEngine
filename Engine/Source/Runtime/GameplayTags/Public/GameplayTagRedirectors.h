@@ -6,7 +6,6 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
 #include "GameplayTagContainer.h"
 
 #include "GameplayTagRedirectors.generated.h"
@@ -42,28 +41,14 @@ public:
 	}
 };
 
+/** This class is not thread safe and is protected against issues using the locks in GameplayTagManager */
 class FGameplayTagRedirectors
 {
 public:
 	static FGameplayTagRedirectors& Get();
 
-	/** This class can be accessed by both the game thread and the async loading thread.Lock() / Unlock() must be used when calling unsafe functions. */
-	void Lock() 
-	{
-		Mutex.Lock();
-	}
-
-	/** This class can be accessed by both the game thread and the async loading thread.Lock() / Unlock() must be used when calling unsafe functions. */
-	void Unlock()
-	{
-		Mutex.Unlock();
-	}
-
 	/** Sees if the tag name should be redirected to a different tag, returns false if there is no active redirect */
 	bool RedirectTag(const FName& InTagName, FGameplayTag& OutTag) const;
-
-	/** Sees if the tag name should be redirected to a different tag, returns false if there is no active redirect. Not thread safe. Lock should be called prior to use that function */
-	bool RedirectTagThreadUnsafe(const FName& InTagName, FGameplayTag& OutTag) const;
 
 	/** Adds redirects from the specified source. Faster than refreshing the entire list */
 	void AddRedirectsFromSource(const struct FGameplayTagSource* Source);
@@ -84,7 +69,4 @@ private:
 
 	/** The map of ini-configured tag redirectors */
 	TMap<FName, FGameplayTag> TagRedirects;
-
-	/** TagRedirects can be accessed from multiple threads */
-	mutable FTransactionallySafeCriticalSection Mutex;
 };
