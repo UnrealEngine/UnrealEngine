@@ -152,6 +152,7 @@ public:
 	FOnRenameRequested OnRenameRequested;
 
 	static TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> IconPathToBrush;
+	static TArray<TStrongObjectPtr<UTexture2D>> Icons;
 
 	/** The brush to use when rendering an icon */
 	const FSlateBrush* IconBrush;

@@ -36,6 +36,7 @@
 #define LOCTEXT_NAMESPACE "SModularRigTreeView"
 
 TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> FModularRigTreeElement::IconPathToBrush;
+TArray<TStrongObjectPtr<UTexture2D>> FModularRigTreeElement::Icons;
 
 //////////////////////////////////////////////////////////////
 /// FModularRigTreeElement
@@ -1062,6 +1063,7 @@ TPair<const FSlateBrush*, FSlateColor> FModularRigTreeElement::GetBrushAndColor(
 							{
 								const TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateBrush(UWidgetBlueprintLibrary::MakeBrushFromTexture(Icon, 16.0f, 16.0f)));
 								IconPathToBrush.FindOrAdd(IconPath) = NewBrush;
+								Icons.Add(TStrongObjectPtr<UTexture2D>(Icon));
 								Brush = NewBrush.Get();
 							}
 						}
