@@ -407,7 +407,7 @@ void SPCGEditorGraphLogView::CreateAndAddItem(const UPCGEditorGraphNode* InPCGEd
 
 IPCGGraphExecutionSource* SPCGEditorGraphLogView::GetExecutionSource() const
 {
-	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGComponentBeingInspected() : nullptr;
+	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGSourceBeingInspected() : nullptr;
 }
 
 void SPCGEditorGraphLogView::OnDebugStackChanged(const FPCGStack& InPCGStack)

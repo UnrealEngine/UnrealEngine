@@ -23,7 +23,7 @@ void UPCGEditorSubsystem::Deinitialize()
 
 UPCGEditorDefaultExecutionSource* UPCGEditorSubsystem::CreateEditorExecutionSource(const FPCGEditorDefaultExecutionSourceParams& InParams)
 {
-	if (!InParams.Graph)
+	if (!InParams.GraphInterface)
 	{
 		return nullptr;
 	}
@@ -56,6 +56,33 @@ void UPCGEditorSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType 
 	}
 
 	IPCGBaseSubsystem::NotifyGraphChanged(InGraph, ChangeType);
+}
+
+void UPCGEditorSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
+{
+	IPCGBaseSubsystem::OnPCGSourceGenerationDone(InExecutionSource, InStatus);
+
+	UPCGEditorDefaultExecutionSource* EditorExecutionSource = Cast<UPCGEditorDefaultExecutionSource>(InExecutionSource);
+	if (EditorExecutionSource && ExecutionSources.Remove(EditorExecutionSource) != 0)
+	{
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+		{
+			PCGEditorModule->ClearExecutionMetadata(EditorExecutionSource);
+		}
+
+		// Make sure our execution sources get GCed
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+}
+
+void UPCGEditorSubsystem::GenerateGraph(const FPCGEditorDefaultExecutionSourceParams& InParams)
+{
+	TStrongObjectPtr<UPCGEditorDefaultExecutionSource> ExecutionSource(CreateEditorExecutionSource(InParams));
+	if (ExecutionSource.IsValid())
+	{
+		ExecutionSources.Add(ExecutionSource.Get());
+		ExecutionSource->Generate();
+	}
 }
 
 #endif // WITH_EDITOR

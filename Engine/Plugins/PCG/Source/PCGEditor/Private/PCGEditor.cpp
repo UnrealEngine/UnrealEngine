@@ -10,6 +10,7 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
+#include "Editor/PCGEditorDefaultExecutionSource.h"
 #include "Elements/PCGReroute.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Rendering/SlateRenderer.h"
@@ -153,6 +154,8 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 {
 	PCGGraphBeingEdited = InPCGGraph;
 
+	UpdateDefaultExecutionSource();
+
 	// Initializes the UPCGEditorGraph if needed
 	const TSubclassOf<UPCGEditorGraphSchema> SchemaClass = GetSchemaClass();
 	const bool bShouldUpdateSchema = !InPCGGraph->PCGEditorGraph || InPCGGraph->PCGEditorGraph->Schema != SchemaClass;
@@ -230,7 +233,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
 		{
-			EditorSubsystem->OnPCGSourceGenerationDone.AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
+			EditorSubsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
 		}
 	}
 
@@ -265,17 +268,17 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 		return;
 	}
 
-	IPCGGraphExecutionSource* LastComponent = LastValidPCGSourceBeingInspected.Get();
-	IPCGGraphExecutionSource* NewComponent = const_cast<IPCGGraphExecutionSource*>(FullStack.GetRootSource());
+	IPCGGraphExecutionSource* LastSource = LastValidPCGSourceBeingInspected.Get();
+	IPCGGraphExecutionSource* NewSource = const_cast<IPCGGraphExecutionSource*>(FullStack.GetRootSource());
 
-	if (NewComponent && NewComponent != LastComponent)
+	if (NewSource && NewSource != LastSource)
 	{
-		if (LastComponent && LastComponent->GetExecutionState().GetInspection().IsInspecting())
+		if (LastSource && LastSource->GetExecutionState().GetInspection().IsInspecting())
 		{
-			LastComponent->GetExecutionState().GetInspection().DisableInspection();
+			LastSource->GetExecutionState().GetInspection().DisableInspection();
 		}
 
-		LastValidPCGSourceBeingInspected = NewComponent;
+		LastValidPCGSourceBeingInspected = NewSource;
 	}
 
 	if (PCGGraphBeingEdited)
@@ -288,7 +291,7 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 		PCGGraphBeingEdited->EnableInspection(FullStack);
 	}
 
-	PCGSourceBeingInspected = NewComponent;
+	PCGSourceBeingInspected = NewSource;
 
 	StackBeingInspected = FullStack;
 	OnInspectedStackChangedDelegate.Broadcast(StackBeingInspected);
@@ -368,6 +371,11 @@ void FPCGEditor::ClearStackBeingInspected()
 	{
 		SetStackBeingInspected(FPCGStack());
 	}
+}
+
+UPCGComponent* FPCGEditor::GetPCGComponentBeingInspected() const
+{
+	return const_cast<UPCGComponent*>(Cast<UPCGComponent>(GetPCGSourceBeingInspected()));
 }
 
 void FPCGEditor::UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponent, UPCGComponent* InNewComponent, bool bInNewComponentStartedInspecting)
@@ -667,6 +675,7 @@ void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTa
 void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(PCGGraphBeingEdited);
+	Collector.AddReferencedObject(PCGDefaultExecutionSource);
 
 	for (TSharedPtr<SPCGEditorGraphAttributeListView> ALV : AttributesWidgets)
 	{
@@ -2872,7 +2881,7 @@ void FPCGEditor::OnClose()
 	{
 		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
 		{
-			EditorSubsystem->OnPCGSourceGenerationDone.RemoveAll(this);
+			EditorSubsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
 		}
 
 		UnregisterDelegatesForWorld(GEditor->GetEditorWorldContext().World());
@@ -3157,7 +3166,7 @@ void FPCGEditor::RegisterDelegatesForWorld(UWorld* World)
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World))
 	{
 		Subsystem->OnPCGComponentUnregistered.AddRaw(this, &FPCGEditor::OnComponentUnregistered);
-		Subsystem->OnPCGSourceGenerationDone.AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
+		Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
 	}
 }
 
@@ -3166,12 +3175,14 @@ void FPCGEditor::UnregisterDelegatesForWorld(UWorld* World)
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World))
 	{
 		Subsystem->OnPCGComponentUnregistered.RemoveAll(this);
-		Subsystem->OnPCGSourceGenerationDone.RemoveAll(this);
+		Subsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
 	}
 }
 
 void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
 {
+	UpdateDefaultExecutionSource();
+
 	if (!!(ChangeType & EPCGChangeType::ShaderSource))
 	{
 		// Flush the shader file cache in case we are editing engine or data interface shaders.
@@ -3215,7 +3226,7 @@ void FPCGEditor::OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType)
 {
 	if (InMapChangedType != EMapChangeType::SaveMap)
 	{
-		RefreshViewsOnLevelChange();
+		RefreshViews();
 
 		// Subsystem has been torn down and rebuilt.
 		if (GEditor)
@@ -3245,7 +3256,7 @@ void FPCGEditor::OnLevelActorDeleted(AActor* InActor)
 	}
 }
 
-void FPCGEditor::RefreshViewsOnLevelChange()
+void FPCGEditor::RefreshViews()
 {
 	if (DebugObjectTreeWidget.IsValid())
 	{
@@ -3258,6 +3269,28 @@ void FPCGEditor::RefreshViewsOnLevelChange()
 		{
 			AttributeWidget->RequestRefresh();
 		}
+	}
+}
+
+void FPCGEditor::UpdateDefaultExecutionSource()
+{
+	if (PCGGraphBeingEdited->bIsStandaloneGraph && !PCGDefaultExecutionSource)
+	{
+		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
+		{
+			PCGDefaultExecutionSource = EditorSubsystem->CreateEditorExecutionSource({ PCGGraphBeingEdited });
+			RefreshViews();
+		}
+	}
+	else if (!PCGGraphBeingEdited->bIsStandaloneGraph && PCGDefaultExecutionSource)
+	{
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+		{
+			PCGEditorModule->ClearExecutionMetadata(PCGDefaultExecutionSource);
+		}
+		PCGDefaultExecutionSource = nullptr;
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		RefreshViews();
 	}
 }
 

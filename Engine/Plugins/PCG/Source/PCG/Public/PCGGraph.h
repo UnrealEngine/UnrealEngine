@@ -178,6 +178,10 @@ public:
 	/** Signifies the graph has compatibility with the annotated tags. Multiple tags may be comma separated. Ex. "PCGTool1, PCGTool2, PCGTool3" */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(EditCondition = "bExposeToLibrary", EditConditionHides, PCGNoHash))
 	FString CompatibleToolTags;
+
+	/** When enabled, this graph can be executed outside of the world using an editor execution source */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash))
+	bool bIsStandaloneGraph = false;
 #endif
 
 	template <typename T>

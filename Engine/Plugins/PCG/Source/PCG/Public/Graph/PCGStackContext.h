@@ -153,6 +153,7 @@ public:
 	TArray<FPCGStackFrame>& GetStackFramesMutable() { return StackFrames; }
 
 	/** Component given by first stack frame. */
+	UE_DEPRECATED(5.7, "Use GetRootSource instead")
 	UE_API const UPCGComponent* GetRootComponent() const;
 
 	/** Execution source given by first stack frame. */

@@ -160,10 +160,10 @@ void FPCGNodeVisualLogs::ForAllMatchingLogs(const FPCGStack& InPCGStack, TFuncti
 	}
 }
 
-void FPCGNodeVisualLogs::GetLogs(const UPCGNode* InNode, FPCGPerNodeVisualLogs& OutLogs, TArray<const UPCGComponent*>& OutComponents) const
+void FPCGNodeVisualLogs::GetLogsAndSources(const UPCGNode* InNode, FPCGPerNodeVisualLogs& OutLogs, TArray<const IPCGGraphExecutionSource*>& OutExecutionSources) const
 {
 	OutLogs.Reset();
-	OutComponents.Reset();
+	OutExecutionSources.Reset();
 
 	FReadScopeLock ScopedReadLock(LogsLock);
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
@@ -172,18 +172,18 @@ void FPCGNodeVisualLogs::GetLogs(const UPCGNode* InNode, FPCGPerNodeVisualLogs& 
 		if (Stack.HasObject(InNode))
 		{
 			OutLogs.Append(Entry.Value);
-			const UPCGComponent* RootComponent = Stack.GetRootComponent();
+			const IPCGGraphExecutionSource* RootSource = Stack.GetRootSource();
 			for (int LogIndex = 0; LogIndex < Entry.Value.Num(); ++LogIndex)
 			{
-				OutComponents.Add(RootComponent);
+				OutExecutionSources.Add(RootSource);
 			}
 		}
 	}
 }
 
-FText FPCGNodeVisualLogs::GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, const TArray<const UPCGComponent*>* InComponents, ELogVerbosity::Type* OutMinimumVerbosity)
+FText FPCGNodeVisualLogs::GetSummaryTextWithSources(const FPCGPerNodeVisualLogs& InLogs, const TArray<const IPCGGraphExecutionSource*>* InExecutionSources, ELogVerbosity::Type* OutMinimumVerbosity)
 {
-	check(!InComponents || InLogs.Num() == InComponents->Num());
+	check(!InExecutionSources || InLogs.Num() == InExecutionSources->Num());
 
 	FText Summary = FText::GetEmpty();
 	ELogVerbosity::Type MinVerbosity = ELogVerbosity::All;
@@ -195,18 +195,33 @@ FText FPCGNodeVisualLogs::GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, co
 		const FPCGNodeLogEntry& LogEntry = InLogs[LogIndex];
 
 		const FText& MessageVerbosity = (LogEntry.Verbosity == ELogVerbosity::Warning ? PCGNodeVisualLogsConstants::Warning : PCGNodeVisualLogsConstants::Error);
-		if (InComponents)
+		if (InExecutionSources)
 		{
-			const UPCGComponent* Component = (*InComponents)[LogIndex];
-			const FText ActorName = (Component && Component->GetOwner()) ? FText::FromString(Component->GetOwner()->GetActorLabel()) : LOCTEXT("PCGLogMissingComponent", "MissingComponent");
+			const IPCGGraphExecutionSource* ExecutionSource = (*InExecutionSources)[LogIndex];
+			const UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource);
 
-			if (Summary.IsEmpty())
+			FText SourceName;
+			// Backward compat
+			if (Component && Component->GetOwner())
 			{
-				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActorEmpty", "[{0}] {1}: {2}"), ActorName, MessageVerbosity, LogEntry.Message);
+				SourceName = FText::FromString(Component->GetOwner()->GetActorLabel());
+			}
+			else if(ExecutionSource)
+			{ 
+				SourceName = FText::FromString(ExecutionSource->GetExecutionState().GetDebugName());
 			}
 			else
 			{
-				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActor", "{0}\n[{1}] {2}: {3}"), Summary, ActorName, MessageVerbosity, LogEntry.Message);
+				SourceName = LOCTEXT("PCGLogMissingSource", "MissingSource");
+			}
+
+			if (Summary.IsEmpty())
+			{
+				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActorEmpty", "[{0}] {1}: {2}"), SourceName, MessageVerbosity, LogEntry.Message);
+			}
+			else
+			{
+				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActor", "{0}\n[{1}] {2}: {3}"), Summary, SourceName, MessageVerbosity, LogEntry.Message);
 			}
 		}
 		else
@@ -249,15 +264,15 @@ FText FPCGNodeVisualLogs::GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, co
 FText FPCGNodeVisualLogs::GetLogsSummaryText(const UPCGNode* InNode, ELogVerbosity::Type& OutMinimumVerbosity) const
 {
 	FPCGPerNodeVisualLogs Logs;
-	TArray<const UPCGComponent*> Components;
-	GetLogs(InNode, Logs, Components);
+	TArray<const IPCGGraphExecutionSource*> ExecutionSources;
+	GetLogsAndSources(InNode, Logs, ExecutionSources);
 
-	return GetSummaryText(Logs, &Components, &OutMinimumVerbosity);
+	return GetSummaryTextWithSources(Logs, &ExecutionSources, &OutMinimumVerbosity);
 }
 
 FText FPCGNodeVisualLogs::GetLogsSummaryText(const FPCGStack& InBaseStack, ELogVerbosity::Type* OutMinimumVerbosity) const
 {
-	return GetSummaryText(GetLogs(InBaseStack), nullptr, OutMinimumVerbosity);
+	return GetSummaryTextWithSources(GetLogs(InBaseStack), nullptr, OutMinimumVerbosity);
 }
 
 void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
@@ -271,14 +286,14 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 		TArray<FPCGStack> StacksToRemove;
 		for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 		{
-			// Always take every opportunity to flush messages logged against invalid/dead components.
-			const bool bComponentValid = IsValid(Entry.Key.GetRootComponent());
+			// Always take every opportunity to flush messages logged against invalid/dead sources.
+			const bool bSourceValid = Entry.Key.GetRootSource() && IsValid(Cast<UObject>(Entry.Key.GetRootSource()));
 
-			if (!bComponentValid || Entry.Key.BeginsWith(InPCGStack))
+			if (!bSourceValid || Entry.Key.BeginsWith(InPCGStack))
 			{
-				if (!bComponentValid)
+				if (!bSourceValid)
 				{
-					UE_LOG(LogPCG, Verbose, TEXT("Cleared out logs for null component."));
+					UE_LOG(LogPCG, Verbose, TEXT("Cleared out logs for null source."));
 				}
 
 				StacksToRemove.Add(Entry.Key);

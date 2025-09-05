@@ -1771,7 +1771,7 @@ void UPCGSubsystem::ClearExecutionMetadata(const FPCGStack& BaseStack)
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		if (UPCGComponent* Component = const_cast<UPCGComponent*>(BaseStack.GetRootComponent()))
+		if (UPCGComponent* Component = const_cast<UPCGComponent*>(Cast<UPCGComponent>(BaseStack.GetRootSource())))
 		{
 			PCGEditorModule->ClearExecutionMetadata(Component);
 		}

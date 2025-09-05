@@ -46,12 +46,13 @@ FBox FPCGEditorDefaultExecutionState::GetBounds() const
 UPCGGraph* FPCGEditorDefaultExecutionState::GetGraph() const
 {
 	check(Source);
-	return Source->Graph;
+	return Source->GetGraph();
 }
 
 UPCGGraphInstance* FPCGEditorDefaultExecutionState::GetGraphInstance() const
 {
-	return nullptr;
+	check(Source);
+	return Source->GetGraphInstance();
 }
 
 void FPCGEditorDefaultExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
@@ -100,34 +101,44 @@ FPCGGraphExecutionInspection& FPCGEditorDefaultExecutionState::GetInspection()
 }
 #endif // WITH_EDITOR
 
-void UPCGEditorDefaultExecutionSource::SetGraph(UPCGGraph* InGraph)
+void UPCGEditorDefaultExecutionSource::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
 {
-	if (InGraph == Graph)
+	if (InGraphInterface == GraphInterface)
 	{
 		return;
 	}
 
 #if WITH_EDITOR
-	if (Graph)
+	if (GraphInterface)
 	{
-		Graph->OnGraphChangedDelegate.RemoveAll(this);
+		GraphInterface->OnGraphChangedDelegate.RemoveAll(this);
 	}
 #endif // WITH_EDITOR
 	
-	Graph = InGraph;
+	GraphInterface = InGraphInterface;
 
 #if WITH_EDITOR
-	if (Graph)
+	if (GraphInterface)
 	{
-		Graph->OnGraphChangedDelegate.AddUObject(this, &UPCGEditorDefaultExecutionSource::OnGraphChanged);
+		GraphInterface->OnGraphChangedDelegate.AddUObject(this, &UPCGEditorDefaultExecutionSource::OnGraphChanged);
 	}
 #endif // WITH_EDITOR
 }
 
-#if WITH_EDITOR
-void UPCGEditorDefaultExecutionSource::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
+UPCGGraphInstance* UPCGEditorDefaultExecutionSource::GetGraphInstance()
 {
-	if (InGraph != Graph)
+	return Cast<UPCGGraphInstance>(GraphInterface);
+}
+
+UPCGGraph* UPCGEditorDefaultExecutionSource::GetGraph()
+{
+	return GraphInterface ? GraphInterface->GetMutablePCGGraph() : nullptr;
+}
+
+#if WITH_EDITOR
+void UPCGEditorDefaultExecutionSource::OnGraphChanged(UPCGGraphInterface* InGraphInterface, EPCGChangeType ChangeType)
+{
+	if (InGraphInterface != GraphInterface)
 	{
 		return;
 	}
@@ -140,7 +151,7 @@ void UPCGEditorDefaultExecutionSource::OnGraphChanged(UPCGGraphInterface* InGrap
 		return;
 	}
 
-	if (!InGraph || !InGraph->GetGraph())
+	if (!InGraphInterface || !InGraphInterface->GetGraph())
 	{
 		return;
 	}
@@ -177,7 +188,7 @@ void UPCGEditorDefaultExecutionSource::Generate()
 					if (WeakSubsystem.IsValid())
 					{
 #if WITH_EDITOR
-						WeakSubsystem->OnPCGSourceGenerationDone.Broadcast(WeakSubsystem.Get(), this, EPCGGenerationStatus::Completed);
+						WeakSubsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Completed);
 #endif // WITH_EDITOR
 					}
 					
@@ -189,7 +200,7 @@ void UPCGEditorDefaultExecutionSource::Generate()
 					if (WeakSubsystem.IsValid())
 					{
 #if WITH_EDITOR
-						WeakSubsystem->OnPCGSourceGenerationDone.Broadcast(WeakSubsystem.Get(), this, EPCGGenerationStatus::Aborted);
+						WeakSubsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 #endif // WITH_EDITOR
 					}
 					
@@ -207,10 +218,10 @@ void UPCGEditorDefaultExecutionSource::Generate()
 void UPCGEditorDefaultExecutionSource::Sunset()
 {
 #if WITH_EDITOR
-	if (IsValid(Graph))
+	if (IsValid(GraphInterface))
 	{
-		check(Graph);
-		Graph->OnGraphChangedDelegate.RemoveAll(this);
+		check(GraphInterface);
+		GraphInterface->OnGraphChangedDelegate.RemoveAll(this);
 	}
 #endif // WITH_EDITOR
 }
@@ -227,7 +238,7 @@ UPCGEditorDefaultExecutionSource::~UPCGEditorDefaultExecutionSource()
 
 void UPCGEditorDefaultExecutionSource::Initialize(const FPCGEditorDefaultExecutionSourceParams& InParams)
 {
-	SetGraph(InParams.Graph);
+	SetGraphInterface(InParams.GraphInterface);
 	SetSeed(InParams.Seed);
 }
 
