@@ -461,7 +461,7 @@ void FGLTFDelayedSkeletalMeshTask::ProcessSourceModel(const TArray<FSkeletalMate
 			{
 				FGLTFJsonTarget& JSONMorphTarget = JsonPrimitive.Targets.AddDefaulted_GetRef();
 				if (PrimitiveTargetDescription.bHasPositions) JSONMorphTarget.Position = Builder.AddUniquePositionAccessor(PrimitiveTargetDescription.Positions);
-				if (PrimitiveTargetDescription.bHasNormals) JSONMorphTarget.Normal = Builder.AddUniqueNormalAccessor(PrimitiveTargetDescription.Normals);
+				if (PrimitiveTargetDescription.bHasNormals) JSONMorphTarget.Normal = Builder.AddUniqueNormalAccessor(PrimitiveTargetDescription.Normals, false);
 			}
 		}
 
@@ -593,6 +593,8 @@ void FGLTFDelayedSkeletalMeshTask::ProcessRenderData(const TArray<FSkeletalMater
 				));
 		}
 
+		const bool bHighPrecision = VertexBuffer.GetUseHighPrecisionTangentBasis();
+
 		if (MorphTargetsPositions.Num() > 0)
 		{
 			JsonPrimitive.Targets.Reserve(MorphTargetsPositions.Num());
@@ -605,8 +607,8 @@ void FGLTFDelayedSkeletalMeshTask::ProcessRenderData(const TArray<FSkeletalMater
 				if (PositionsDeltas.bIsValid || NormalsDeltas.bIsValid)
 				{
 					FGLTFJsonTarget& JSONMorphTarget = JsonPrimitive.Targets.AddDefaulted_GetRef();
-					if (PositionsDeltas.bIsValid) JSONMorphTarget.Position = Builder.AddUniquePositionAccessor(ConvertedSection, &PositionBuffer, &PositionsDeltas.Deltas);
-					if (NormalsDeltas.bIsValid) JSONMorphTarget.Normal = Builder.AddUniqueNormalAccessor(ConvertedSection, &VertexBuffer, &NormalsDeltas.Deltas);
+					if (PositionsDeltas.bIsValid) JSONMorphTarget.Position = Builder.AddUniquePositionDeltaAccessor(ConvertedSection, &PositionsDeltas.Deltas);
+					if (NormalsDeltas.bIsValid) JSONMorphTarget.Normal = Builder.AddUniqueNormalDeltaAccessor(ConvertedSection, &NormalsDeltas.Deltas, bHighPrecision);
 				}
 			}
 		}
