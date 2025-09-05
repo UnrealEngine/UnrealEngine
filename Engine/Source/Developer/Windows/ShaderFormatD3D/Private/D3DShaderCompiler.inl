@@ -564,6 +564,9 @@ inline void GenerateFinalOutput(
 			Output.AddStatistic<uint32>(TEXT("Resources Used"), CompileData.NumSRVs);
 			Output.AddStatistic<uint32>(TEXT("Resource Limit"), CompileData.MaxSRVs);
 
+			Output.AddStatistic<uint32>(TEXT("RW Resources Used"), CompileData.NumUAVs);
+			Output.AddStatistic<uint32>(TEXT("RW Resource Limit"), CompileData.MaxUAVs);
+
 			Output.AddStatistic<uint32>(TEXT("Samplers Used"), CompileData.NumSamplers);
 			Output.AddStatistic<uint32>(TEXT("Sampler Limit"), CompileData.MaxSamplers);
 		}
