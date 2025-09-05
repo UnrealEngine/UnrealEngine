@@ -20,6 +20,10 @@ class SGraphPinEnum : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinEnum) {}
+
+	/** The array of values to allow in the combobox. All values permitted if this array is empty. */
+	SLATE_ARGUMENT(TArray<FString>, ValidEnumValues)
+
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
@@ -71,7 +75,11 @@ private:
 	 */
 	UE_API FText OnGetTooltip(int32 EnumIndex);
 
-	TSharedPtr<class SPinComboBox>	ComboBox;
+	/** The array of values to allow in the combobox. All values permitted if this array is empty. */
+	TArray<FString> ValidEnumValues;
+
+	/** Shared pointer to the combobox widget. */
+	TSharedPtr<class SPinComboBox> ComboBox;
 };
 
 #undef UE_API
