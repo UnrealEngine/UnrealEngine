@@ -6,6 +6,7 @@
 
 #include "MediaPlayer.h"
 #include "MediaSampleQueue.h"
+#include "UObject/GCObject.h"
 
 class UMediaBundle;
 
