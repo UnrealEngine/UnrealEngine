@@ -40,7 +40,7 @@ bool UProceduralVegetationFactory::ConfigureProperties()
 	SampleProceduralVegetation = nullptr;
 	
 	const bool bPressedOk = SPVCreateDialog::OpenCreateModal(
-		LOCTEXT("ProceduralVegetationFactoryConfigureProperties", "Create ProceduralVegetation"),
+		LOCTEXT("ProceduralVegetationFactoryConfigureProperties", "Create Procedural Vegetation"),
 		SampleProceduralVegetation
 	);
 	return bPressedOk;
