@@ -2423,7 +2423,7 @@ void FObjectReplicator::StartBecomingDormant()
 	bLastUpdateEmpty = false; // Ensure we get one more attempt to update properties
 }
 
-void FObjectReplicator::CallRepNotifies(bool bSkipIfChannelHasQueuedBunches)
+void FObjectReplicator::CallRepNotifies(bool bSkipIfChannelHasQueuedBunches) const
 {
 	// This logic is mostly a copy of FRepLayout::CallRepNotifies, and they should be merged.
 
