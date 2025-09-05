@@ -1740,6 +1740,28 @@ EDataValidationResult AActor::IsDataValid(FDataValidationContext& Context) const
 	return Result;
 }
 
+ELevelInstanceType AActor::GetLevelInstanceType() const
+{
+	// ChildActorComponent Actors forward the call their ParentActor 
+	if (AActor* ParentActor = GetParentActor())
+	{
+		return ParentActor->GetLevelInstanceType();
+	}
+
+	return LevelInstanceType;
+}
+
+ELevelInstanceFlags AActor::GetLevelInstanceFlags() const
+{
+	// ChildActorComponent Actors forward the call their ParentActor 
+	if (AActor* ParentActor = GetParentActor())
+	{
+		return ParentActor->GetLevelInstanceFlags();
+	}
+
+	return LevelInstanceFlags;
+}
+
 //---------------------------------------------------------------------------
 // DataLayers (begin)
 
