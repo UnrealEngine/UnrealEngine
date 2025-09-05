@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/GLTFDelayedMeshTasks.h"
+#include "Algo/AllOf.h"
 #include "Converters/GLTFMeshUtilities.h"
 #include "Converters/GLTFBufferAdapter.h"
 #include "Builders/GLTFConvertBuilder.h"
@@ -196,11 +197,13 @@ void FGLTFDelayedStaticAndSplineMeshTask::ProcessMeshDescription(const TArray<FS
 	FMeshDescriptionParser MeshDescriptionParser(MeshDescription, MaterialSlots);
 
 	constexpr bool bExportVertexSkinWeights_False = false;
+	constexpr bool bExportMorphTargets_False = false;
 	constexpr int32 SkeletonInfluenceCountPerGroup_4 = 4;
-	FExportConfigs ExportConfigs(bExportVertexSkinWeights_False, Builder.ExportOptions->bExportVertexColors, SplineMeshComponent, SkeletonInfluenceCountPerGroup_4);
+	FExportConfigs ExportConfigs(bExportVertexSkinWeights_False, Builder.ExportOptions->bExportVertexColors, SplineMeshComponent, SkeletonInfluenceCountPerGroup_4, bExportMorphTargets_False);
 
 	TArray<FMeshPrimitiveDescription> MeshPrimitiveDescriptions;
-	MeshDescriptionParser.Parse(MeshPrimitiveDescriptions, ExportConfigs);
+	TArray<FString> TargetNames; //Dummy variable
+	MeshDescriptionParser.Parse(MeshPrimitiveDescriptions, TargetNames, ExportConfigs);
 	
 	if (MeshPrimitiveDescriptions.Num() != JsonMesh->Primitives.Num())
 	{
@@ -418,11 +421,11 @@ void FGLTFDelayedSkeletalMeshTask::ProcessSourceModel(const TArray<FSkeletalMate
 	
 	constexpr bool bExportVertexSkinWeights_True = true;
 	constexpr int32 SkeletonInfluenceCountPerGroup_4 = 4;
-	FExportConfigs ExportConfigs(bExportVertexSkinWeights_True, Builder.ExportOptions->bExportVertexColors, nullptr, SkeletonInfluenceCountPerGroup_4);
+	FExportConfigs ExportConfigs(bExportVertexSkinWeights_True, Builder.ExportOptions->bExportVertexColors, nullptr, SkeletonInfluenceCountPerGroup_4, Builder.ExportOptions->bExportMorphTargets);
 	
 
 	TArray<FMeshPrimitiveDescription> MeshPrimitiveDescriptions;
-	MeshDescriptionParser.Parse(MeshPrimitiveDescriptions, ExportConfigs);
+	MeshDescriptionParser.Parse(MeshPrimitiveDescriptions, JsonMesh->TargetNames, ExportConfigs);
 
 	if (MeshPrimitiveDescriptions.Num() != JsonMesh->Primitives.Num())
 	{
@@ -450,6 +453,16 @@ void FGLTFDelayedSkeletalMeshTask::ProcessSourceModel(const TArray<FSkeletalMate
 		for (size_t UVIndex = 0; UVIndex < MeshDescriptionParser.MeshDetails.UVCount; UVIndex++)
 		{
 			JsonPrimitive.Attributes.TexCoords[UVIndex] = Builder.AddUniqueUVAccessor(MeshPrimitiveDescription.UVs[UVIndex]);
+		}
+
+		for (FPrimitiveTargetDescription& PrimitiveTargetDescription : MeshPrimitiveDescription.Targets)
+		{
+			if (PrimitiveTargetDescription.bHasPositions || PrimitiveTargetDescription.bHasNormals)
+			{
+				FGLTFJsonTarget& JSONMorphTarget = JsonPrimitive.Targets.AddDefaulted_GetRef();
+				if (PrimitiveTargetDescription.bHasPositions) JSONMorphTarget.Position = Builder.AddUniquePositionAccessor(PrimitiveTargetDescription.Positions);
+				if (PrimitiveTargetDescription.bHasNormals) JSONMorphTarget.Normal = Builder.AddUniqueNormalAccessor(PrimitiveTargetDescription.Normals);
+			}
 		}
 
 		if (Builder.ExportOptions->bExportVertexSkinWeights)
@@ -519,6 +532,48 @@ void FGLTFDelayedSkeletalMeshTask::ProcessRenderData(const TArray<FSkeletalMater
 
 	const int32 MaterialCount = MaterialSlots.Num();
 
+	struct FTargetDeltas
+	{
+		TMap<uint32, FVector3f> Deltas;
+		bool bIsValid = false;
+
+		void Add(const uint32 VertexIndex, const FVector3f& Delta)
+		{
+			Deltas.Add(VertexIndex, Delta);
+		}
+
+		void GenerateIsValid()
+		{
+			bIsValid = Deltas.Num() && !Algo::AllOf(Deltas, [](const TPair<uint32, FVector3f>& Element) {
+				return Element.Value.IsZero();
+			});
+		}
+	};
+	
+	TArray<FTargetDeltas> MorphTargetsPositions;
+	TArray<FTargetDeltas> MorphTargetsNormals;
+
+	if (Builder.ExportOptions->bExportMorphTargets)
+	{
+		const TArray<TObjectPtr<UMorphTarget>>& MorphTargetObjectPtrs = SkeletalMesh->GetMorphTargets();
+		for (const TObjectPtr<UMorphTarget>& MorphTargetObjectPtr : MorphTargetObjectPtrs)
+		{
+			const UMorphTarget* MorphTarget = MorphTargetObjectPtr;
+
+			FTargetDeltas& PositionsDeltas = MorphTargetsPositions.AddDefaulted_GetRef();
+			FTargetDeltas& NormalsDeltas = MorphTargetsNormals.AddDefaulted_GetRef();
+
+			for (FMorphTargetDeltaIterator DeltaIt = MorphTarget->GetDeltaIteratorForLOD(LODIndex); !DeltaIt.AtEnd(); ++DeltaIt)
+			{
+				PositionsDeltas.Add(DeltaIt->SourceIdx, DeltaIt->PositionDelta);
+				NormalsDeltas.Add(DeltaIt->SourceIdx, DeltaIt->TangentZDelta);
+			}
+
+			PositionsDeltas.GenerateIsValid();
+			NormalsDeltas.GenerateIsValid();
+		}
+	}
+
 	for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
 	{
 		const FGLTFIndexArray SectionIndices = FGLTFMeshUtilities::GetSectionIndices(RenderData, MaterialIndex);
@@ -536,6 +591,24 @@ void FGLTFDelayedSkeletalMeshTask::ProcessRenderData(const TArray<FSkeletalMater
 					*MaterialSlots[MaterialIndex].MaterialSlotName.ToString(),
 					*ConvertedSection->ToString()
 				));
+		}
+
+		if (MorphTargetsPositions.Num() > 0)
+		{
+			JsonPrimitive.Targets.Reserve(MorphTargetsPositions.Num());
+
+			for (size_t TargetCounter = 0; TargetCounter < MorphTargetsPositions.Num(); TargetCounter++)
+			{
+				FTargetDeltas& PositionsDeltas = MorphTargetsPositions[TargetCounter];
+				FTargetDeltas& NormalsDeltas = MorphTargetsNormals[TargetCounter];
+
+				if (PositionsDeltas.bIsValid || NormalsDeltas.bIsValid)
+				{
+					FGLTFJsonTarget& JSONMorphTarget = JsonPrimitive.Targets.AddDefaulted_GetRef();
+					if (PositionsDeltas.bIsValid) JSONMorphTarget.Position = Builder.AddUniquePositionAccessor(ConvertedSection, &PositionBuffer, &PositionsDeltas.Deltas);
+					if (NormalsDeltas.bIsValid) JSONMorphTarget.Normal = Builder.AddUniqueNormalAccessor(ConvertedSection, &VertexBuffer, &NormalsDeltas.Deltas);
+				}
+			}
 		}
 
 		if (ColorBuffer != nullptr)

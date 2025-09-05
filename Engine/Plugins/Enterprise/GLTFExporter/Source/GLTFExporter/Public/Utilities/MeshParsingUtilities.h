@@ -14,6 +14,15 @@ class USplineMeshComponent;
 
 namespace UE::MeshParser
 {
+	struct FPrimitiveTargetDescription
+	{
+		bool bHasPositions = false;
+		FMeshAttributesArray<FVector3f>         Positions;
+
+		bool bHasNormals = false;
+		FMeshAttributesArray<FVector3f>         Normals;
+	};
+
 	struct FMeshPrimitiveDescription
 	{
 		int32                                   MaterialIndex = INDEX_NONE;
@@ -29,11 +38,13 @@ namespace UE::MeshParser
 		TArray<FMeshAttributesArray<UE::Math::TIntVector4<FBoneIndexType>>> JointInfluences; //TODO: Per Group (make group size configurable)
 		TArray<FMeshAttributesArray<UE::Math::TIntVector4<uint16>>>         JointWeights; //TODO: Per Group (make group size configurable)
 
+		TArray<FPrimitiveTargetDescription>		Targets; //MorphTargets
+
 		bool IsEmpty();
 		void EmptyContainers();
 
 		//Except for Joint related containers
-		void PrepareContainers(const int32& IndexCount, const int32& AttributesCount, const int32& UVCount, bool bHasVertexColors);
+		void PrepareContainers(const int32& IndexCount, const int32& AttributesCount, const int32& UVCount, bool bHasVertexColors, const int32& TargetCount);
 
 		void PrepareJointContainers(const uint32& JointGroupCount, const int32& AttributesCount);
 	};
@@ -51,11 +62,13 @@ namespace UE::MeshParser
 		bool bExportVertexColors = false;
 		const USplineMeshComponent* SplineMeshComponent = nullptr;
 		int32 SkeletonInfluenceCountPerGroup = INT32_MAX;
+		bool bExportMorphTargets = false;
 
 		FExportConfigs(bool bInExportVertexSkinWeights,
 			bool bInExportVertexColors,
 			const USplineMeshComponent* InSplineMeshComponent,
-			int32 InSkeletonInfluenceCountPerGroup);
+			int32 InSkeletonInfluenceCountPerGroup,
+			bool bInExportMorphTargets);
 	};
 
 	/*
@@ -74,7 +87,7 @@ namespace UE::MeshParser
 		/*
 		* Parses FMeshDescription into the FMeshPrimitiveMeshDescriptions array based on the provided ExportConfigs.
 		*/
-		void Parse(TArray<FMeshPrimitiveDescription>& OutMeshPrimitiveDescriptions, const FExportConfigs& ExportConfigs);
+		void Parse(TArray<FMeshPrimitiveDescription>& OutMeshPrimitiveDescriptions, TArray<FString>& OutTargetNames, const FExportConfigs& ExportConfigs);
 
 	private:
 		/*
@@ -107,6 +120,12 @@ namespace UE::MeshParser
 		TVertexInstanceAttributesConstRef<float> VertexInstanceBinormalSigns;
 		TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs;
 		TVertexInstanceAttributesConstRef<FVector4f> VertexInstanceColors;
+
+		//MorphTarget Deltas:
+		TArray<TVertexAttributesConstRef<FVector3f>> TargetVertexPositionDeltas;
+		TArray<TVertexInstanceAttributesConstRef<FVector3f>> TargetVertexInstanceNormalDeltas;
+		TArray<FString> TargetNames;
+		int32 NumOfTargets;
 
 		TConstArrayView<FVertexID> VertexInstanceIdToVertexId;
 		TPolygonGroupAttributesConstRef<FName> PolygonGroupMaterialSlotNames;
