@@ -11,7 +11,7 @@ FAudioSourceNode::FAudioSourceNode(const FString& InName) : FNode("AudioSource",
 {
 	Pins.Add(FPin("Audio Out", EPinDirection::Output, EPinType::Audio));
 	Pins.Add(FPin("Audio Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime));
-	Pins.Add(FPin("Dropped Frame Out", EPinDirection::Output, EPinType::Int));
+	Pins.Add(FPin("Dropped Frame Count Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("Audio Sample Time Source Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("Capture FPS", EPinDirection::Output, EPinType::Float));
 }
@@ -21,7 +21,7 @@ bool FAudioSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	FAudioDataType Audio;
 	FQualifiedFrameTime AudioSampleTime;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
-	int32 NumDroppedFrames = -1;
+	int32 NumDroppedFrames = 0;
 	float FPSCopy = -1;
 
 	int32 NumSamples = 0;
@@ -60,15 +60,20 @@ bool FAudioSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	}
 	else
 	{
-		NumDroppedFrames = 0; // Dont drop any audio frames right now. Could add in future and makes the audio and video interfaces more common.
-
 		FScopeLock Lock(&Mutex);
 
-		Audio = MoveTemp(AudioSamples[0].Audio);
-		AudioSampleTime = AudioSamples[0].Time;
-		AudioSampleTimeSource = AudioSamples[0].TimeSource;
+		for (int32 Index = 0; Index < NumSamples; ++Index)
+		{
+			NumDroppedFrames += AudioSamples[Index].NumDropped;
+		}
+		NumDroppedFrames += NumSamples - 1;
 
-		AudioSamples.RemoveAt(0);
+		Audio = MoveTemp(AudioSamples[NumSamples - 1].Audio);
+		Audio.bContiguous = NumDroppedFrames == 0;
+		AudioSampleTime = AudioSamples[NumSamples - 1].Time;
+		AudioSampleTimeSource = AudioSamples[NumSamples - 1].TimeSource;
+
+		AudioSamples.Reset();
 	}
 
 	InPipelineData->SetData<FAudioDataType>(Pins[0], MoveTemp(Audio));
@@ -99,7 +104,7 @@ void FAudioSourceNode::AddAudioSample(FAudioSample&& InAudioSample)
 		FPSStart = Now;
 	}
 
-	FPSCount++;
+	FPSCount += InAudioSample.NumDropped + 1;
 
 	FScopeLock Lock(&Mutex);
 

@@ -61,6 +61,7 @@ void FMetaHumanAudioBaseLiveLinkSubject::AddAudioSample(FAudioSample&& InAudioSa
 	PipelineAudioSample.Audio.Data = MoveTemp(InAudioSample.Data);
 	PipelineAudioSample.Time = InAudioSample.Time;
 	PipelineAudioSample.TimeSource = InAudioSample.TimeSource;
+	PipelineAudioSample.NumDropped = InAudioSample.NumDropped;
 
 	AudioSource->AddAudioSample(MoveTemp(PipelineAudioSample));
 }

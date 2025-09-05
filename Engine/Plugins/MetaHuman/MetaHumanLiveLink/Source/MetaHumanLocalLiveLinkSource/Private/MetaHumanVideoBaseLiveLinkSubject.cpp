@@ -201,6 +201,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::AddVideoSample(FVideoSample&& InVideoSa
 	PipelineVideoSample.Image.Data = MoveTemp(InVideoSample.Data);
 	PipelineVideoSample.Time = InVideoSample.Time;
 	PipelineVideoSample.TimeSource = InVideoSample.TimeSource;
+	PipelineVideoSample.NumDropped = InVideoSample.NumDropped;
 
 	VideoSource->AddVideoSample(MoveTemp(PipelineVideoSample));
 }
