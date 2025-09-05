@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ClothingSimulationInterface.h"
+#include "Math/BoxSphereBounds.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "ClothingSimulationInstance.generated.h"
