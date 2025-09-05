@@ -169,7 +169,7 @@ IPCGBaseSubsystem* FPVEditor::GetSubsystem() const
 TAttribute<FGraphAppearanceInfo> FPVEditor::GetAppearanceInfo() const
 {
 	FGraphAppearanceInfo AppearanceInfo;
-	AppearanceInfo.CornerText = INVTEXT("Megaseed");
+	AppearanceInfo.CornerText = INVTEXT("PVE Graph");
 
 	return AppearanceInfo;
 }
