@@ -31,6 +31,8 @@ struct FSpirvReflectBindings
 	TArray<SpvReflectDescriptorBinding*> SBufferSRVs;
 	TArray<SpvReflectDescriptorBinding*> SBufferUAVs;
 	TArray<SpvReflectDescriptorBinding*> AccelerationStructures;
+	int32 NumBindlessSamplers = 0;
+	int32 NumBindlessResources = 0;
 
 	/** Adds the specified descriptor binding to the corresponding container iff the descriptor is marked as being accessed. */
 	SHADERCOMPILERCOMMON_API void AddDescriptorBinding(SpvReflectDescriptorBinding* InBinding);

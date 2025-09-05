@@ -434,15 +434,16 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 }
 
 #if WITH_EDITORONLY_DATA
-static FString GetShaderString(const TArray<FGenericShaderStat>& Statistics)
+// Returns the specified array of shader statistics as string. Each entry begins with a newline character '\n'.
+static FString GenericShaderStatsToString(const TArray<FGenericShaderStat>& Statistics)
 {
 	TStringBuilder<2048> StatisticsStrBuilder;
-	for (const auto& Stat : Statistics)
+	for (const FGenericShaderStat& Stat : Statistics)
 	{
-		StatisticsStrBuilder << Stat.StatName << ": ";
+		StatisticsStrBuilder << "\n" << Stat.StatName << ": ";
 		Visit([&StatisticsStrBuilder](auto& StoredValue)
  		{
-			StatisticsStrBuilder << StoredValue << "\n";
+			StatisticsStrBuilder << StoredValue;
 		}, Stat.Value);
 	}
 
@@ -486,7 +487,7 @@ void FMaterialStatsUtils::GetRepresentativeInstructionCounts(TArray<FShaderInstr
 						Info.ShaderType = ShaderInfo.ShaderType;
 						Info.ShaderDescription = ShaderInfo.ShaderDescription;
 						Info.InstructionCount = NumInstructions;
-						Info.ShaderStatisticsString = GetShaderString(MaterialShaderMap->GetShaderStatistics(ShaderType));
+						Info.ShaderStatisticsString = GenericShaderStatsToString(MaterialShaderMap->GetShaderStatistics(ShaderType));
 						if (Info.ShaderStatisticsString.Len() == 0)
 						{
 							Info.ShaderStatisticsString = TEXT("n/a");
@@ -529,7 +530,7 @@ void FMaterialStatsUtils::GetRepresentativeInstructionCounts(TArray<FShaderInstr
 									Info.ShaderDescription = ShaderInfo.ShaderDescription;
 									Info.InstructionCount = NumInstructions;
 #if WITH_EDITORONLY_DATA
-									Info.ShaderStatisticsString = GetShaderString(MeshShaderMap->GetShaderStatistics(*MaterialShaderMap, ShaderType));
+									Info.ShaderStatisticsString = GenericShaderStatsToString(MeshShaderMap->GetShaderStatistics(*MaterialShaderMap, ShaderType));
 #endif // WITH_EDITORONLY_DATA
 									if (Info.ShaderStatisticsString.Len() == 0)
 									{
