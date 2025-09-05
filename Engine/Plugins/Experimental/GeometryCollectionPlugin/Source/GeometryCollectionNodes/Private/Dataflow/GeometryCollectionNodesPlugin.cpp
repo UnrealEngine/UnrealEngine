@@ -25,6 +25,7 @@
 #include "Dataflow/GeometryCollectionProcessingNodes.h"
 #include "Dataflow/GeometryCollectionSelectionNodes.h"
 #include "Dataflow/GeometryCollectionSamplingNodes.h"
+#include "Dataflow/GeometryCollectionRemoveMeshOverlapsNode.h"
 #include "Dataflow/GeometryCollectionSkeletalMeshToCollectionNode.h"
 #include "Dataflow/GeometryCollectionSkeletonToCollectionNode.h"
 #include "Dataflow/GeometryCollectionStaticMeshToCollectionNode.h"
@@ -66,6 +67,7 @@ void IGeometryCollectionNodesPlugin::StartupModule()
 	UE::Dataflow::GeometryCollectionArrayNodes();
 	UE::Dataflow::GeometryCollectionDebugNodes();
 	UE::Dataflow::GeometryCollectionSamplingNodes();
+	UE::Dataflow::GeometryCollectionRemoveMeshOverlapsNode();
 	UE::Dataflow::RegisterGeometryCollectionUVNodes();
 	UE::Dataflow::RegisterGeometryCollectionTextureNodes();
 	UE::Dataflow::RegisterGeometryCollectionMaterialInterfaceNodes();
