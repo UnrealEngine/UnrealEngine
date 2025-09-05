@@ -418,8 +418,11 @@ static FText FindItemName(const FWidgetPath& WidgetPath, FAIAssistantSlateQueryC
 	if (ConsoleInputBox->GetType() != "SNullWidgetContent")
 	{
 		TSharedRef<SWidget> EditableText = FindChildWidgetOfType(ConsoleInputBox, "SMultiLineEditableTextBox");
-		TSharedRef<SMultiLineEditableTextBox> ThisMultiLineEditableTextBoxCast = StaticCastSharedRef<SMultiLineEditableTextBox>(EditableText);
-		HintText = ThisMultiLineEditableTextBoxCast->GetHintText();
+		if (EditableText->GetType() != "SNullWidgetContent")
+		{
+			TSharedRef<SMultiLineEditableTextBox> ThisMultiLineEditableTextBoxCast = StaticCastSharedRef<SMultiLineEditableTextBox>(EditableText);
+			HintText = ThisMultiLineEditableTextBoxCast->GetHintText();
+		}
 		OutName = FText::Format(LOCTEXT("ConsoleInputBoxFormat", "{0}"), (HintText.IsEmpty() ? LOCTEXT("ConsoleInputBoxDefaultName","Console") : HintText));
 		OutDescriptor = LOCTEXT("ItemDescriptor_ConsoleInputBox", " input box");
 		SlateQueryContext.LastPickedWidget = ConsoleInputBox.ToSharedPtr();
