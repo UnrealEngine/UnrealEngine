@@ -959,15 +959,45 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 		}
 		else
 		{
+			if (SupportsManualOrthographicDepthControl())
+			{
+				const FVector StartingLocation = ViewTransform.GetLocation();
+				const FVector Forward = GetForwardVector();
+				
+				// Adjust the camera by the current forward instantly
+				const FVector LocationDelta = Position - StartingLocation;
+				const FVector ForwardLocationDelta = LocationDelta.ProjectOnToNormal(Forward);
+				ViewTransform.SetLocation(StartingLocation + ForwardLocationDelta);
+				
+				// Adjust the near & far planes so that they remain fixed in world space
+				const double ForwardDelta = ForwardLocationDelta.Dot(Forward);
+				
+				if (OrthographicNearPlane.IsSet())
+				{
+					OrthographicNearPlane = OrthographicNearPlane.GetValue() - ForwardDelta;
+				}
+				
+				if (OrthographicFarPlane.IsSet())
+				{
+					OrthographicFarPlane = OrthographicFarPlane.GetValue() - ForwardDelta;
+				}
+				
+				if (GetClipToSelectionOnFocus())
+				{
+					// Shift the orthographic near view plane back so that it is just before the object
+					OrthographicNearPlane = -Radius;
+					
+					// Ensure the orthographic far view plane can display the object
+					if (OrthographicFarPlane.IsSet())
+					{
+						OrthographicFarPlane = FMath::Max(OrthographicFarPlane.GetValue(), Radius);
+					}
+				}
+			}
+		
 			// For ortho viewports just set the camera position to the center of the bounding volume.
 			//SetViewLocation( Position );
 			ViewTransform.TransitionToLocation(Position, EditorViewportWidget, bInstant);
-			
-			if (SupportsManualOrthographicDepthControl())
-			{
-				// Shift the orthographic near view plane back so that it is behind the object
-				OrthographicNearPlane = -Radius;
-			}
 			
 			if (!(Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl)))
 			{
@@ -995,6 +1025,10 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 	Invalidate();
 }
 
+void FEditorViewportClient::SetClipToSelectionOnFocus(bool bInClipToSelection)
+{
+	bClipToSelectionOnFocus = bInClipToSelection;
+}
 
 void FEditorViewportClient::CenterViewportAtPoint(const FVector& NewLookAt, bool bInstant /* = false */)
 {
@@ -1386,9 +1420,13 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 					CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
 				}
 				
-				ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);	
-				ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
-				ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
+				ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
+				const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
+				if (Denominator > 0.0f)
+				{
+					ZScale = 1.0f / Denominator;
+					ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
+				}
 			}
 			else if(!ViewFamily->EngineShowFlags.Wireframe)
 			{

@@ -226,6 +226,7 @@ public:
 
 	TSharedPtr< FUICommandInfo > FocusAllViewportsToSelection;
 	TSharedPtr< FUICommandInfo > FocusViewportToSelection;
+	TSharedPtr< FUICommandInfo > FocusAndClipViewportToSelection;
 	TSharedPtr< FUICommandInfo > FocusOutlinerToSelection;
 	TSharedPtr< FUICommandInfo > FocusOutlinerToContextFolder;
 	

@@ -1094,6 +1094,16 @@ public:
 	UNREALED_API void FocusViewportOnBox( const FBox& BoundingBox, bool bInstant = false );
 
 	/**
+	 * Gets whether focusing on a box should clip to selection.
+	 */
+	bool GetClipToSelectionOnFocus() const { return bClipToSelectionOnFocus; }
+
+	/**
+	 * Sets whether focusing on a box should clip to selection.
+	 */
+	void SetClipToSelectionOnFocus(bool bInClipToSelection);
+
+	/**
 	 * Translates the viewport so that the given LookAt point is at the center of viewport, while maintaining current Location/LookAt distance
 	 *
 	 * @param NewLookAt			The new NewLookAt point to focus on
@@ -2219,6 +2229,9 @@ private:
 	
 	/** The location of the far clipping plane in orthographic view. */
 	TOptional<double> OrthographicFarPlane;
+	
+	/** Whether focusing on a box should clip the near plane to that selection. */
+	bool bClipToSelectionOnFocus = false;
 	
 	/** The cached bounds of the world. */
 	FBox CachedWorldBounds;

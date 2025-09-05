@@ -574,6 +574,11 @@ void SEditorViewport::BindCommands()
 		//FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("CAMERA ALIGN ACTIVEVIEWPORTONLY") ) )
 		);
 		
+	FUIAction FocusToAndClipAction = FExecuteAction::CreateSP( this, &SEditorViewport::OnFocusAndClipViewportToSelection );
+	FocusToAndClipAction.IsActionVisibleDelegate.BindSP( this, &SEditorViewport::CanUseDepthBar );
+		
+	CommandListRef.MapAction(Commands.FocusAndClipViewportToSelection, FocusToAndClipAction);
+		
 	CommandListRef.MapAction(
 		Commands.UseOrthographicClippingPlanes,
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnToggleUseDepthBar ),
@@ -729,6 +734,14 @@ EVisibility SEditorViewport::OnGetViewportContentVisibility() const
 	const bool bIsViewportUIHidden = EditorModeTools && EditorModeTools->IsViewportUIHidden();
 
 	return bIsViewportUIHidden ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+}
+
+void SEditorViewport::OnFocusAndClipViewportToSelection()
+{
+	const bool bPrevious = Client->GetClipToSelectionOnFocus(); 
+	Client->SetClipToSelectionOnFocus(true);
+	OnFocusViewportToSelection();
+	Client->SetClipToSelectionOnFocus(bPrevious);
 }
 
 EVisibility SEditorViewport::OnGetDepthBarVisibility() const
@@ -1161,6 +1174,10 @@ TSharedPtr<SWidget> SEditorViewport::BuildViewportDepthBar()
 	
 		FToolMenuSection& Actions = Menu->AddSection("Actions");
 		Actions.AddSeparator("Start");
+		
+		FToolMenuEntry& FocusEntry = Actions.AddMenuEntry(FEditorViewportCommands::Get().FocusAndClipViewportToSelection);
+		FocusEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
+		
 		Actions.AddEntry(CreateOrthographicClippingPlanesSubmenu(FOrthographicClippingPlanesSubmenuOptions { false } ));
 		
 		FToolMenuSection& EndSection = Menu->AddSection("End", {}, FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
