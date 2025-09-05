@@ -19,6 +19,7 @@ void FRigDependencyGraphCommands::RegisterCommands()
 	UI_COMMAND(RemoveUnrelated, "Hide Unrelated", "Hides nodes without any dependencies", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(IsolateSelected, "Isolate Selection", "Hides all non-selected nodes", EUserInterfaceActionType::Button, FInputChord(EKeys::I));
 	UI_COMMAND(SyncWithHierarchy, "Sync Hierarchy", "Syncs the content of the graph with the hierarchy selection", EUserInterfaceActionType::Button, FInputChord(EKeys::F5));
+	UI_COMMAND(RunLayoutSimulation, "Auto Layout", "Starts a layout simulation to relax the nodes", EUserInterfaceActionType::Button, FInputChord(EKeys::R));
 	UI_COMMAND(CancelLayoutSimulation, "Cancel Layout", "Cancels the currently running layout simulation", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
 	UI_COMMAND(FindNodesByName, "Find Nodes By Name", "Finds nodes by name", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::F));
 }

@@ -69,6 +69,7 @@ public:
 
 	/** Requests a layout refresh */
 	void RequestRefreshLayout();
+	void RequestRefreshLayout(const TArray<FNodeId>& InNodes);
 
 	/** Get whether a layout refresh was requested */
 	bool NeedsRefreshLayout() const;
@@ -87,7 +88,7 @@ public:
 	void SetFollowVMRelationShips(bool InFollowVMRelationShips);
 	void SetContentLocked(bool InLockContent);
 
-	TArray<FNodeId> GetNodesToExpand(const TArray<FNodeId>& InNodeIds) const;
+	TArray<FNodeId> GetNodesToExpand(const TArray<FNodeId>& InNodeIds, bool bExpandInputs = true, bool bExpandOutputs = true) const;
 
 	const URigVMNode* GetRigVMNodeForInstruction(const FNodeId& InNodeId) const;
 	FRigHierarchyRecord GetRecordForRigVMNode(const URigVMNode* InNode) const;
@@ -98,6 +99,8 @@ public:
 
 	void SelectAllNodes();
 	void RemoveAllNodes();
+	TArray<FNodeId> GetAllNodeIds() const;
+	const TArray<FNodeId>& GetSelectedNodeIds() const { return SelectedNodes; }
 	void RemoveSelectedNodes();
 	void RemoveUnselectedNodes();
 	void RemoveUnrelatedNodes();
@@ -170,6 +173,7 @@ private:
 	bool bFollowParentRelationShips;
 	bool bFollowVMRelationShips;
 	bool bLockContent;
+	bool bIsPerformingGridLayout;
 
 	/** As selection broadcasting is deferred in the graph, we need to block re-broadcasting a for a few frames on refresh */
 	int32 BlockSelectionCounter;

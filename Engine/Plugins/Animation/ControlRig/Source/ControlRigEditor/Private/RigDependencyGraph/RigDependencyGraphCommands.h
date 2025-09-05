@@ -57,6 +57,9 @@ public:
 	/* sync the view with the hierarchy */
 	TSharedPtr<FUICommandInfo> SyncWithHierarchy;
 
+	/* starts a layout simulation to relax the nodes */
+	TSharedPtr<FUICommandInfo> RunLayoutSimulation;
+
 	/* cancel an ongoing layout simulation */
 	TSharedPtr<FUICommandInfo> CancelLayoutSimulation;
 
