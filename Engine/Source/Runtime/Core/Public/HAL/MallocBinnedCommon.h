@@ -43,7 +43,7 @@
 #endif
 
 #define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					16	// Minimum alignment of bins
-#define UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT			4	// Alignment of bins, expressed as a shift
+#define UE_MBC_BIN_SIZE_SHIFT							4	// Alignment of bins, expressed as a shift
 #define UE_MBC_MAX_SMALL_POOL_ALIGNMENT					256
 
 #if !defined(AGGRESSIVE_MEMORY_SAVING)
@@ -103,6 +103,8 @@
 #if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER && !UE_MBC_ALLOCATOR_STATS
 #	error "MB lightweight bin callstack tracker needs UE_MBC_ALLOCATOR_STATS to be enabled."
 #endif
+
+#define UE_MBC_MAX_SUPPORTED_PLATFORM_PAGE_SIZE			16 * 1024	// MB3 and it's bins were designed around 4\16KB native page size. Having larger page size will increase memory waste and will be inefficient for current allocator design
 
 CSV_DECLARE_CATEGORY_EXTERN(MallocBinned);
 
@@ -489,6 +491,8 @@ public:
 	}
 
 protected:
+	static constexpr int SIZE_TO_POOL_INDEX_NUM = 1 + (MAX_SMALL_POOL_SIZE >> UE_MBC_BIN_SIZE_SHIFT);
+
 	struct FPerThreadFreeBlockLists
 	{
 		inline static FPerThreadFreeBlockLists* Get() TSAN_SAFE
@@ -825,7 +829,6 @@ protected:
 
 	inline SIZE_T QuantizeSizeCommon(SIZE_T Count, uint32 Alignment, const AllocType& Alloc) const
 	{
-		static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero"); // used below
 		checkSlow(FMath::IsPowerOfTwo(Alignment));
 		SIZE_T SizeOut;
 		if ((Count <= MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT)) // one branch, not two
@@ -859,10 +862,10 @@ protected:
 		return SizeOut;
 	}
 
-	inline uint32 BoundSizeToPoolIndex(SIZE_T Size, const uint8(&MemSizeToPoolIndex)[1 + (MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)]) const
+	inline uint32 BoundSizeToPoolIndex(SIZE_T Size, const uint8(&MemSizeToPoolIndex)[SIZE_TO_POOL_INDEX_NUM]) const
 	{
-		const auto Index = ((Size + UE_MBC_MIN_SMALL_POOL_ALIGNMENT - 1) >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
-		checkSlow(Index >= 0 && Index <= (MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)); // and it should be in the table
+		const auto Index = ((Size + UE_MBC_MIN_SMALL_POOL_ALIGNMENT - 1) >> UE_MBC_BIN_SIZE_SHIFT);
+		checkSlow(Index >= 0 && Index < SIZE_TO_POOL_INDEX_NUM); // and it should be in the table
 		const uint32 PoolIndex = uint32(MemSizeToPoolIndex[Index]);
 		checkSlow(PoolIndex >= 0 && PoolIndex < NUM_SMALL_POOLS);
 		return PoolIndex;
