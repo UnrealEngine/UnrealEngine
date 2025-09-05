@@ -17,9 +17,10 @@ namespace UnrealBuildTool
 	/// <param name="ExitCode">Process return code.  Zero is assumed to be success and all other values an error.</param>
 	/// <param name="ExecutionTime">Wall time</param>
 	/// <param name="ProcessorTime">CPU time</param>
+	/// <param name="PeakMemoryUsed">Peak Memory Used</param>
 	/// <param name="Action">Action</param>
 	/// <param name="AdditionalDescription">Additional description of action</param>
-	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, LinkedAction Action, string? AdditionalDescription = null);
+	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, long PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
 
 	class ActionLogger
 	{
@@ -146,19 +147,12 @@ namespace UnrealBuildTool
 		/// <param name="totalActions">Number of total actions</param>
 		public void LogAction(LinkedAction action, ExecuteResults? executeTaskResult, int totalActions)
 		{
-			List<string>? logLines = null;
-			int exitCode = Int32.MaxValue;
-			TimeSpan executionTime = TimeSpan.Zero;
-			TimeSpan processorTime = TimeSpan.Zero;
-			string? additionalDescription = null;
-			if (executeTaskResult != null)
-			{
-				logLines = executeTaskResult.LogLines;
-				exitCode = executeTaskResult.ExitCode;
-				executionTime = executeTaskResult.ExecutionTime;
-				processorTime = executeTaskResult.ProcessorTime;
-				additionalDescription = executeTaskResult.AdditionalDescription;
-			}
+			List<string>? logLines = executeTaskResult?.LogLines ?? null;
+			int exitCode = executeTaskResult?.ExitCode ?? Int32.MaxValue;
+			TimeSpan executionTime = executeTaskResult?.ExecutionTime ?? TimeSpan.Zero;
+			TimeSpan processorTime = executeTaskResult?.ProcessorTime ?? TimeSpan.Zero;
+			long peakMemory = executeTaskResult?.PeakMemoryUsed ?? 0;
+			string? additionalDescription = executeTaskResult?.AdditionalDescription;
 
 			// Write it to the log
 			string description = String.Empty;
@@ -203,9 +197,17 @@ namespace UnrealBuildTool
 
 				if (ShowPerActionCompilationTimes)
 				{
-					if (processorTime.Ticks > 0)
+					if (processorTime.Ticks > 0 && peakMemory > 0)
+					{
+						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s CPU: {processorTime.TotalSeconds:0.00}s Mem: {StringUtils.FormatBytesString(peakMemory)})";
+					}
+					else if (processorTime.Ticks > 0)
 					{
 						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s CPU: {processorTime.TotalSeconds:0.00}s)";
+					}
+					else if (peakMemory > 0)
+					{
+						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s Mem: {StringUtils.FormatBytesString(peakMemory)})";
 					}
 					else
 					{
@@ -312,14 +314,14 @@ namespace UnrealBuildTool
 			_flushToolOutput();
 
 			LogLevel LogLevel = success ? LogLevel.Information : LogLevel.Debug;
+			Logger.Log(LogLevel, "");
 			if (ShowCPUUtilization)
 			{
 				lock (_cpuUtilization)
 				{
 					if (_cpuUtilization.Count > 0)
 					{
-						Logger.Log(LogLevel, "");
-						Logger.Log(LogLevel, "Average CPU Utilization: {CPUPercentage}%", (int)(_cpuUtilization.Average()));
+						Logger.Log(LogLevel, "Average CPU Utilization : {CPUPercentage:0.00}%", _cpuUtilization.Average());
 					}
 				}
 			}
@@ -329,10 +331,20 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			Logger.Log(LogLevel, "");
-			if (ProcessGroup.TotalProcessorTime.Ticks > 0)
+			if (ProcessGroup.TotalProcessorTime.Ticks + ProcessGroup.PeakProcessMemoryUsed + ProcessGroup.PeakJobMemoryUsed > 0)
 			{
-				Logger.Log(LogLevel, "Total CPU Time: {TotalSeconds} s", ProcessGroup.TotalProcessorTime.TotalSeconds);
+				if (ProcessGroup.TotalProcessorTime.Ticks > 0)
+				{
+					Logger.Log(LogLevel, "Total Processor Time    : {TotalSeconds:0.00}s", ProcessGroup.TotalProcessorTime.TotalSeconds);
+				}
+				if (ProcessGroup.PeakProcessMemoryUsed > 0)
+				{
+					Logger.Log(LogLevel, "Peak Process Memory Used: {PeakProcessMemory}", StringUtils.FormatBytesString(ProcessGroup.PeakProcessMemoryUsed));
+				}
+				if (ProcessGroup.PeakJobMemoryUsed > 0)
+				{
+					Logger.Log(LogLevel, "Peak Total Memory Used  : {PeakTotalMemory}", StringUtils.FormatBytesString(ProcessGroup.PeakJobMemoryUsed));
+				}
 				Logger.Log(LogLevel, "");
 			}
 
@@ -351,13 +363,21 @@ namespace UnrealBuildTool
 					IExternalAction Action = Result.Action.Inner;
 
 					string Description = $"{(Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension())} {Action.StatusDescription}".Trim();
-					if (Result.ProcessorTime.Ticks > 0)
+					if (Result.ProcessorTime.Ticks > 0 && Result.PeakMemoryUsed > 0)
 					{
-						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00} s / CPU Time {ProcessorTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds);
+						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds, StringUtils.FormatBytesString(Result.PeakMemoryUsed));
+					}
+					else if (Result.ProcessorTime.Ticks > 0)
+					{
+						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds);
+					}
+					else if (Result.PeakMemoryUsed > 0)
+					{
+						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, StringUtils.FormatBytesString(Result.PeakMemoryUsed));
 					}
 					else
 					{
-						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds);
+						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00}s ]", Description, Result.ExecutionTime.TotalSeconds);
 					}
 				}
 				Logger.Log(LogLevel, "");
