@@ -34,62 +34,34 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 		return BitIndex;
 	}
 
-	static inline constexpr uint8 CountLeadingZeros8(uint8 Value)
+	static constexpr inline uint8 CountLeadingZeros8(uint8 Value)
 	{
 		// return 8 if value was 0
 
 		UE_IF_CONSTEVAL
 		{
-			if (Value == 0)
-			{
-				return 8;
-			}
-
-			uint8 Result = 0;
-			for (;;)
-			{
-				if (Value & 0x80)
-				{
-					return Result;
-				}
-				Value <<= 1;
-				++Result;
-			}
+			return FGenericPlatformMath::CountLeadingZeros8(Value);
 		}
 		else
 		{
 			unsigned long BitIndex;
-			_BitScanReverse(&BitIndex, uint32(Value)*2 + 1);
+			_BitScanReverse(&BitIndex, uint32(Value) * 2 + 1);
 			return uint8(8 - BitIndex);
 		}
 	}
 
-	static inline constexpr uint32 CountTrailingZeros(uint32 Value)
+	static constexpr inline uint32 CountTrailingZeros(uint32 Value)
 	{
-		// return 32 if value was 0
 
 		UE_IF_CONSTEVAL
 		{
-			if (Value == 0)
-			{
-				return 32;
-			}
-
-			uint32 Result = 0;
-			for (;;)
-			{
-				if (Value & 1)
-				{
-					return Result;
-				}
-				Value >>= 1;
-				++Result;
-			}
+			return FGenericPlatformMath::CountTrailingZeros(Value);
 		}
 		else
 		{
+			// return 32 if value was 0
 			unsigned long BitIndex;	// 0-based, where the LSB is 0 and MSB is 31
-			return _BitScanForward( &BitIndex, Value ) ? BitIndex : 32;
+			return _BitScanForward(&BitIndex, Value) ? BitIndex : 32;
 		}
 	}
 
@@ -109,8 +81,6 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 	{
 		return uint64(1) << CeilLogTwo64(Arg);
 	}
-
-#if PLATFORM_64BITS
 
 	#pragma intrinsic(_BitScanReverse64)
 
@@ -134,107 +104,53 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 		return 64 - CountLeadingZeros64(Arg - 1);
 	}
 
-	static inline constexpr uint64 CountLeadingZeros64(uint64 Value)
+	static constexpr inline uint64 CountLeadingZeros64(uint64 Value)
 	{
-		// return 64 if value if was 0
 
 		UE_IF_CONSTEVAL
 		{
-			if (Value == 0)
-			{
-				return 64;
-			}
-
-			uint64 Result = 0;
-			for (;;)
-			{
-				if (Value & 0x8000000000000000)
-				{
-					return Result;
-				}
-				Value <<= 1;
-				++Result;
-			}
+			return FGenericPlatformMath::CountLeadingZeros64(Value);
 		}
 		else
 		{
-			//https://godbolt.org/z/Ejh5G4vPK
+			//https://godbolt.org/z/Ejh5G4vPK	
+			// return 64 if value if was 0
 			unsigned long BitIndex;
-			if ( ! _BitScanReverse64(&BitIndex, Value) ) BitIndex = -1;
+			if (!_BitScanReverse64(&BitIndex, Value)) BitIndex = -1;
 			return 63 - BitIndex;
 		}
 	}
 
-	static inline constexpr uint64 CountTrailingZeros64(uint64 Value)
+	static constexpr inline uint64 CountTrailingZeros64(uint64 Value)
 	{
-		// return 64 if Value is 0
 
 		UE_IF_CONSTEVAL
 		{
-			if (Value == 0)
-			{
-				return 64;
-			}
-
-			uint64 Result = 0;
-			for (;;)
-			{
-				if (Value & 1)
-				{
-					return Result;
-				}
-				Value >>= 1;
-				++Result;
-			}
+			return FGenericPlatformMath::CountTrailingZeros64(Value);
 		}
 		else
 		{
+			// return 64 if Value is 0
 			unsigned long BitIndex;	// 0-based, where the LSB is 0 and MSB is 63
-			return _BitScanForward64( &BitIndex, Value ) ? BitIndex : 64;
+			return _BitScanForward64(&BitIndex, Value) ? BitIndex : 64;
 		}
 	}
 
-	static inline constexpr uint32 CountLeadingZeros(uint32 Value)
+	static constexpr inline uint32 CountLeadingZeros(uint32 Value)
 	{
-		// return 32 if value is zero
 
 		UE_IF_CONSTEVAL
 		{
-			if (Value == 0)
-			{
-				return 32;
-			}
-
-			uint32 Result = 0;
-			for (;;)
-			{
-				if (Value & 0x80000000)
-				{
-					return Result;
-				}
-				Value <<= 1;
-				++Result;
-			}
+			return FGenericPlatformMath::CountLeadingZeros(Value);
 		}
 		else
 		{
+			// return 32 if value is zero
 			unsigned long BitIndex;
-			_BitScanReverse64(&BitIndex, uint64(Value)*2 + 1);
+			_BitScanReverse64(&BitIndex, uint64(Value) * 2 + 1);
 			return 32 - BitIndex;
 		}
 	}
-
-#else // 32-bit
-
-	static inline uint32 CountLeadingZeros(uint32 Value)
-	{
-		// return 32 if value is zero
-		unsigned long BitIndex;
-		if ( ! _BitScanReverse(&BitIndex, Value) ) BitIndex = -1;
-		return 31 - BitIndex;
-	}
-
-#endif
 
 #if PLATFORM_ENABLE_POPCNT_INTRINSIC
 	static UE_FORCEINLINE_HINT int32 CountBits(uint64 Bits)
