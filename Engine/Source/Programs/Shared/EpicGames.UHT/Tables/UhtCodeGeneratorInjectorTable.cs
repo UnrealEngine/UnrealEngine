@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -124,11 +124,14 @@ namespace EpicGames.UHT.Tables
 			// Sort the delegates to ensure determinism across multiple runs
 			foreach (List<UhtCodeGeneratorInjectorDelegate>? injectors in _injectorsTable.Values)
 			{
-				if (injectors == null) { continue; }
-				injectors.Sort((Lhs, Rhs) =>
+				if (injectors == null)
 				{
-					MethodInfo methodLhs = Lhs.Method;
-					MethodInfo methodRhs = Rhs.Method;
+					continue;
+				}
+				injectors.Sort((lhs, rhs) =>
+				{
+					MethodInfo methodLhs = lhs.Method;
+					MethodInfo methodRhs = rhs.Method;
 					
 					// Sort by module
 					int moduleComparison = String.Compare(methodLhs.Module.Name, methodRhs.Module.Name, StringComparison.Ordinal);

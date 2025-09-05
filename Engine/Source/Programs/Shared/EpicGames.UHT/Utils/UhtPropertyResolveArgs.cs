@@ -465,7 +465,6 @@ namespace EpicGames.UHT.Utils
 			return Session.TryGetPropertyType(fullType, out propertyType);
 		}
 
-
 		/// <summary>
 		/// Given the current position of the token reader, return the segment being parsed
 		/// </summary>

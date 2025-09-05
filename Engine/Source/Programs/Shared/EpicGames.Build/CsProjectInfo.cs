@@ -712,7 +712,10 @@ namespace EpicGames.Core
 						{
 							string component = remainingComponents.First();
 							if (component[0] == '*')
+							{
 								break;
+							}
+
 							subPath += Path.DirectorySeparatorChar + component;
 							remainingComponents = remainingComponents.Skip(1);
 						}

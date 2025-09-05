@@ -1230,15 +1230,15 @@ namespace EpicGames.UHT.Utils
 
 			if (arguments != null)
 			{
-				foreach (UhtExporter Exporter in ExporterTable)
+				foreach (UhtExporter exporter in ExporterTable)
 				{
-					if (arguments.HasOption($"-{Exporter.Name}"))
+					if (arguments.HasOption($"-{exporter.Name}"))
 					{
-						SetExporterStatus(Exporter.Name, true);
+						SetExporterStatus(exporter.Name, true);
 					}
-					else if (arguments.HasOption($"-no{Exporter.Name}"))
+					else if (arguments.HasOption($"-no{exporter.Name}"))
 					{
-						SetExporterStatus(Exporter.Name, false);
+						SetExporterStatus(exporter.Name, false);
 					}
 				}
 			}

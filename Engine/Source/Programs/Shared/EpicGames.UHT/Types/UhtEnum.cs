@@ -164,7 +164,6 @@ namespace EpicGames.UHT.Types
 		}
 	}
 
-
 	/// <summary>
 	/// Represents a UEnum
 	/// </summary>

@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Tests.TestUtilities
 	{
 		public override UnrealTargetPlatform TargetPlatform => UnrealTargetPlatform.Win64;
 
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
 		}
 	}
