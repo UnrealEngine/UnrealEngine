@@ -9,17 +9,6 @@
 #include "LevelBounds.generated.h"
 
 /**
- *  Ticks only in the editor, regardless of viewport 'Realtime' option
- */
-class FEditorTickableLevelBounds 
-#if WITH_EDITOR
-	: public FTickableGameObject
-#endif
-{
-};
-
-/**
- *
  * Defines level bounds
  * Updates bounding box automatically based on actors transformation changes or holds fixed user defined bounding box
  * Uses only actors where AActor::IsLevelBoundsRelevant() == true
@@ -27,9 +16,12 @@ class FEditorTickableLevelBounds
 UCLASS(hidecategories=(Advanced, Collision, Display, Rendering, Physics, Input), showcategories=("Input|MouseInput", "Input|TouchInput"), MinimalAPI)
 class ALevelBounds
 	: public AActor
-	, public FEditorTickableLevelBounds 
+	, public FTickableGameObject 
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
+	ENGINE_API ALevelBounds(const FObjectInitializer& ObjectInitializer);
 		
 	/** Bounding box for the level bounds. */
 	UPROPERTY(EditAnywhere, Category = LevelBounds)
@@ -70,11 +62,10 @@ class ALevelBounds
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
 	
 protected:
-	/** FTickableGameObject interface */
+	/** FTickableGameObject interface, this ticks only in the editor regardless of viewport 'Realtime' option */
 	ENGINE_API virtual void Tick(float DeltaTime) override;
 	virtual UWorld* GetTickableGameObjectWorld() const override { return GetWorld(); }
 	ENGINE_API virtual TStatId GetStatId() const override;
-	ENGINE_API virtual ETickableTickType GetTickableTickType() const override;
 	ENGINE_API virtual bool IsTickable() const override;
 	ENGINE_API virtual bool IsTickableInEditor() const override;
 	
@@ -109,5 +100,10 @@ protected:
 
 private:
 	virtual bool ActorTypeIsMainWorldOnly() const override { return true; }
-#endif
+
+#else
+	// This never actually ticks as it starts disabled
+	virtual void Tick(float DeltaTime) override {}
+	virtual TStatId GetStatId() const override { return TStatId(); }
+#endif // WITH_EDITOR
 };
