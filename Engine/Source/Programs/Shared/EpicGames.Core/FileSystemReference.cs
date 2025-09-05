@@ -37,16 +37,32 @@ namespace EpicGames.Core
 		protected FileSystemReference(string fullName)
 		{
 			FullName = fullName;
-			_hashCode = new(() => Comparer.GetHashCode(FullName));
 		}
 
 		/// <inheritdoc/>
-		public override int GetHashCode() => _hashCode.Value;
+		public override int GetHashCode()
+		{
+			int h = _hashCode;
+			if (h != 0)
+			{
+				return h;
+			}
+
+			h = Comparer.GetHashCode(FullName);
+
+			if (h != 0)
+			{
+				Interlocked.CompareExchange(ref _hashCode, h, 0);
+				return _hashCode; // return whatever won the race
+			}
+
+			return 0;
+		}
 
 		/// <summary>
 		/// Lazy initialized hash code
 		/// </summary>
-		private readonly Lazy<int> _hashCode;
+		private int _hashCode;
 
 		/// <summary>
 		/// Create a full path by concatenating multiple strings
