@@ -595,6 +595,11 @@ ELinkerResult CToolchain::Link(const SBuildContext& BuildContext, const SProgram
         Result = (*_Params.Assembler)->Link(BuildContext, ProgramContext);
     }
 
+    if (!Result && Private_ToolchainImpl::InvokeApiInjections(_Params.LayerInjections._PostLinkInjections, BuildContext._AddedInjections._PostLinkInjections, BuildContext, ProgramContext))
+    {
+        Result = ELinkerResult::Link_Skipped_ByInjection;
+    }
+
     return Result;
 }
 
