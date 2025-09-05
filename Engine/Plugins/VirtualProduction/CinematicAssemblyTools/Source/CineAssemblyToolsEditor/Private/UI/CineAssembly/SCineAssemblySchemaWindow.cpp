@@ -749,7 +749,7 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateAssetRow(TSharedPtr<F
 		});
 
 	Row->TemplateObjectEntry = SNew(SObjectPropertyEntryBox)
-		.AllowCreate(true)
+		.AllowCreate(false)
 		.AllowClear(true)
 		.DisplayThumbnail(false)
 		.DisplayCompactSize(true)
@@ -962,7 +962,7 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<FS
 				.VAlign(VAlign_Center)
 				[
 					SAssignNew(TreeItem->TemplateObjectEntry, SObjectPropertyEntryBox)
-						.AllowCreate(true)
+						.AllowCreate(false)
 						.AllowClear(true)
 						.DisplayThumbnail(false)
 						.DisplayCompactSize(true)
