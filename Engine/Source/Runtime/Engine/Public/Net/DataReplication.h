@@ -218,7 +218,7 @@ public:
 
 	ENGINE_API void StartBecomingDormant();
 
-	ENGINE_API void CallRepNotifies(bool bSkipIfChannelHasQueuedBunches);
+	ENGINE_API void CallRepNotifies(bool bSkipIfChannelHasQueuedBunches) const;
 
 	ENGINE_API void UpdateUnmappedObjects(bool& bOutHasMoreUnmapped);
 
