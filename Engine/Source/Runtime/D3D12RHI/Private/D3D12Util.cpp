@@ -1467,6 +1467,38 @@ const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FD3D12ComputeSh
 #endif //! USE_STATIC_ROOT_SIGNATURE
 }
 
+const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(ERHIShaderBundleMode ShaderBundleMode, bool bBindless)
+{
+	// Determine the root signature for the bundle
+#if USE_STATIC_ROOT_SIGNATURE
+	if (ShaderBundleMode == ERHIShaderBundleMode::CS)
+	{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (bBindless)
+		{
+			return &StaticBindlessComputeWithConstantsRootSignature;
+		}
+#endif
+		return &StaticComputeWithConstantsRootSignature;
+	}
+
+	if (ShaderBundleMode == ERHIShaderBundleMode::MSPS || ShaderBundleMode == ERHIShaderBundleMode::VSPS)
+	{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (bBindless)
+		{
+			return &StaticBindlessGraphicsWithConstantsRootSignature;
+		}
+#endif
+
+		return &StaticGraphicsWithConstantsRootSignature;
+	}
+#endif // USE_STATIC_ROOT_SIGNATURE
+
+	checkNoEntry();
+	return nullptr;
+}
+
 const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FD3D12WorkGraphShader* WorkGraphShader)
 {
 	check(WorkGraphShader);
