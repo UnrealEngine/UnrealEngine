@@ -92,6 +92,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterAccentRegions Accents;
 
+	// The desired resolutions to use when requesting to download texture sources
+	UPROPERTY(EditAnywhere, Category = "Textures Sources", AdvancedDisplay)
+	FMetaHumanCharacterTextureSourceResolutions DesiredTextureSourcesResolutions;
+
 	UPROPERTY(EditAnywhere, Category = "Texture Overrides")
 	bool bEnableTextureOverrides = false;
 

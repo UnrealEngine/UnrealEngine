@@ -494,24 +494,14 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 					
 					CharacterToolsSection.AddSeparator(NAME_None);
 
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitComboButton
+					CharacterToolsSection.AddEntry
 					(
-						TEXT("DownloadHighResTexturesButton"),
-						FToolUIActionChoice(FUIAction(FExecuteAction(),
-						FCanExecuteAction::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures))),
-						FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
-						{
-							const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
-							FToolMenuSection& DownloadHighResTexturesSection = InToolMenu->AddSection(TEXT("DownloadHighResTexturesSubmenu"));
-								{
-									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures2k);
-									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures4k);
-									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures8k);
-								}
-						}),
-						LOCTEXT("DownloadHighResTexturesButtonLabel", "Download Texture Source"),
-						LOCTEXT("DownloadHighResTexturesButtonToolTip", "Download Texture Source"), 
-						FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures")))
+						FToolMenuEntry::InitToolBarButton
+						(
+							FMetaHumanCharacterEditorCommands::Get().DownloadTextureSources,
+							TAttribute<FText>::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::GetDownloadTextureSourcesLabel),
+							TAttribute<FText>::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::GetDownloadTextureSourcesTooltip)
+						)
 					);
 
 					CharacterToolsSection.AddSeparator(NAME_None);
@@ -561,30 +551,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 			{				
 				FToolMenuSection& Section = InMenu->AddSection(TEXT("MetaHumanCharacterAssetServicesActions"), LOCTEXT("MetaHumanCharacterAssetServicesActionsSection", "MetaHuman Character Online Services"));
 
-				Section.AddMenuEntry
-				(
-					Commands.DownloadHighResTextures2k,
-					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k->GetLabel(),
-					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k->GetDescription(),
-					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"))
-				);
-				
-				Section.AddMenuEntry
-				(
-					Commands.DownloadHighResTextures4k,
-					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k->GetLabel(),
-					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k->GetDescription(),
-					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"))
-				);
-
-				Section.AddMenuEntry
-				(
-					Commands.DownloadHighResTextures8k,
-					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k->GetLabel(),
-					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k->GetDescription(),
-					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"))
-				);
-
+				Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadTextureSources);
 
 				Section.AddMenuEntry
 				(
@@ -690,18 +657,10 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 
 void FMetaHumanCharacterEditorToolkit::BindCommands()
 {
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res2k),
-	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
-	
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res4k),
-	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
-	
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res8k),
-	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
-	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadTextureSources,
+							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestTextureSources),
+							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestTextureSources));
+
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly,
 	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, EMetaHumanRigType::JointsOnly),
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
@@ -779,20 +738,19 @@ void FMetaHumanCharacterEditorToolkit::OnToolkitHostingFinished(const TSharedRef
 	ModeUILayer->OnToolkitHostingFinished(InToolkit);
 }
 
-bool FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures() const
+bool FMetaHumanCharacterEditorToolkit::CanRequestTextureSources() const
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(MetaHumanCharacterSubsystem);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter);
+	UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	check(Character);
 
-	return MetaHumanCharacter->HasSynthesizedTextures() &&
-		!MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(MetaHumanCharacter) &&
-		MetaHumanCharacterSubsystem->IsTextureSynthesisEnabled();
+	return Character->HasSynthesizedTextures() &&
+		!Subsystem->IsRequestingHighResolutionTextures(Character) &&
+		Subsystem->IsTextureSynthesisEnabled();
 }
 
-void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTextureResolution InResolution)
+void FMetaHumanCharacterEditorToolkit::RequestTextureSources()
 {
 	if (HasActiveTool())
 	{
@@ -801,12 +759,14 @@ void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTex
 	}
 
 	UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	UMetaHumanCharacterEditorSubsystem::Get()->RequestHighResolutionTextures(Character, FMetaHumanCharacterTextureRequestParams
-																			 {
-																				 .Resolution = InResolution,
-																				 .bReportProgress = true,
-																				 .bBlocking = false,
-																			 });
+	check(Character);
+
+	UMetaHumanCharacterEditorSubsystem::Get()->RequestTextureSources(Character,
+																	 FMetaHumanCharacterTextureRequestParams
+																	 {
+																		 .bReportProgress = true,
+																		 .bBlocking = false,
+																	 });
 }
 
 void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment)
@@ -967,6 +927,83 @@ TNotNull<UMetaHumanCharacterEditorMode*> FMetaHumanCharacterEditorToolkit::GetMe
 bool FMetaHumanCharacterEditorToolkit::HasActiveTool() const
 {
 	return GetMetaHumanCharacterEditorMode()->GetInteractiveToolsContext()->HasActiveTool();
+}
+
+FText FMetaHumanCharacterEditorToolkit::GetDownloadTextureSourcesLabel() const
+{
+	const TSharedPtr<FUICommandInfo> DownloadTexturesCommand = FMetaHumanCharacterEditorCommands::Get().DownloadTextureSources;
+
+	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
+	{
+		if (Character->NeedsToDownloadTextureSources())
+		{
+			return FText::Format(INVTEXT("{0} *"), DownloadTexturesCommand->GetLabel());
+		}
+	}
+
+	return DownloadTexturesCommand->GetLabel();
+}
+
+FText FMetaHumanCharacterEditorToolkit::GetDownloadTextureSourcesTooltip() const
+{
+	const TSharedPtr<FUICommandInfo> DownloadTexturesCommand = FMetaHumanCharacterEditorCommands::Get().DownloadTextureSources;
+
+	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
+	{
+		const FMetaHumanCharacterTextureSourceResolutions& Resolutions = Character->SkinSettings.DesiredTextureSourcesResolutions;
+
+		auto GetCurrentRes = [](const FInt32Point& Res) 
+		{
+			return Res.X / 1024;
+		};
+
+		const FInt32Point FaceAlbedoResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
+		const FInt32Point FaceNormalResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Normal);
+		const FInt32Point FaceCavityResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Cavity);
+		const FInt32Point FaceAnimMapsResolutions = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor_Animated_CM1);
+
+		const FInt32Point BodyAlbedoResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
+		const FInt32Point BodyNormalResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Normal);
+		const FInt32Point BodyCavityResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Cavity);
+		const FInt32Point BodyMasksResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Underwear_Mask);
+
+		FText Tooltip = FText::FormatNamed(LOCTEXT("DownloadTextureSourcesTooltip",
+										   "{Description} \n\n"
+										   "The resolutions of each texture can be defined in the Skin tool under the \n"
+										   "Materials group and are currently set as the following:\n\n"
+										   "Face \n"
+										   "\t Albedo: {FaceAlbedoDesired} (Current: {FaceAlbedoCurrent}k) \n"
+										   "\t Normal: {FaceNormalDesired} (Current: {FaceNormalCurrent}k) \n"
+										   "\t Cavity: {FaceCavityDesired} (Current: {FaceCavityCurrent}k) \n"
+										   "\t Anim. Maps : {FaceAnimMapsDesired} (Current: {FaceAnimMapsCurrent}k) \n\n"
+										   "Body \n"
+										   "\t Albedo: {BodyAlbedoDesired} (Current: {BodyAlbedoCurrent}k) \n"
+										   "\t Normal: {BodyNormalDesired} (Current: {BodyNormalCurrent}k) \n"
+										   "\t Cavity: {BodyCavityDesired} (Current: {BodyCavityCurrent}k) \n"
+										   "\t Masks: {BodyMasksDesired} (Current: {BodyMasksCurrent}k)"),
+										   TEXT("Description"), DownloadTexturesCommand->GetDescription(),
+										   TEXT("FaceAlbedoDesired"), UEnum::GetDisplayValueAsText(Resolutions.FaceAlbedo),
+										   TEXT("FaceAlbedoCurrent"), GetCurrentRes(FaceAlbedoResolution),
+										   TEXT("FaceNormalDesired"), UEnum::GetDisplayValueAsText(Resolutions.FaceNormal),
+										   TEXT("FaceNormalCurrent"), GetCurrentRes(FaceNormalResolution),
+										   TEXT("FaceCavityDesired"), UEnum::GetDisplayValueAsText(Resolutions.FaceCavity),
+										   TEXT("FaceCavityCurrent"), GetCurrentRes(FaceCavityResolution),
+										   TEXT("FaceAnimMapsDesired"), UEnum::GetDisplayValueAsText(Resolutions.FaceAnimatedMaps),
+										   TEXT("FaceAnimMapsCurrent"), GetCurrentRes(FaceAnimMapsResolutions),
+										   TEXT("BodyAlbedoDesired"), UEnum::GetDisplayValueAsText(Resolutions.BodyAlbedo),
+										   TEXT("BodyAlbedoCurrent"), GetCurrentRes(BodyAlbedoResolution),
+										   TEXT("BodyNormalDesired"), UEnum::GetDisplayValueAsText(Resolutions.BodyNormal),
+										   TEXT("BodyNormalCurrent"), GetCurrentRes(BodyNormalResolution),
+										   TEXT("BodyCavityDesired"), UEnum::GetDisplayValueAsText(Resolutions.BodyCavity),
+										   TEXT("BodyCavityCurrent"), GetCurrentRes(BodyCavityResolution),
+										   TEXT("BodyMasksDesired"), UEnum::GetDisplayValueAsText(Resolutions.BodyMasks),
+										   TEXT("BodyMasksCurrent"), GetCurrentRes(BodyMasksResolution));
+
+		return Tooltip;
+	}
+
+	
+	return DownloadTexturesCommand->GetDescription();
 }
 
 bool FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig() const

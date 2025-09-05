@@ -3024,45 +3024,67 @@ void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(UMetaHumanCharacter*
 
 void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution)
 {
-	RequestHighResolutionTextures(InCharacter, FMetaHumanCharacterTextureRequestParams
-								  {
-									  .Resolution = InResolution,
-									  .bReportProgress = true,
-									  .bBlocking = false,
-								  });
+	// Backup the desired resolutions from the character and restore it after requesting.
+	// This is to keeps the deprecated function working as is
+	const FMetaHumanCharacterTextureSourceResolutions CurrentResolutions = InCharacter->SkinSettings.DesiredTextureSourcesResolutions;
+
+	// Set all desired resolutions to be the same
+	InCharacter->SkinSettings.DesiredTextureSourcesResolutions.SetAllResolutionsTo(InResolution);
+
+	RequestTextureSources(InCharacter,
+						  FMetaHumanCharacterTextureRequestParams
+						  {
+						   .bReportProgress = true,
+						   .bBlocking = false,
+						  });
+
+	// Restore the resolutions so the character is left unchanged
+	InCharacter->SkinSettings.DesiredTextureSourcesResolutions = CurrentResolutions;
 }
 
-void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams)
+void UMetaHumanCharacterEditorSubsystem::RequestTextureSources(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams)
 {
 	if (!IsInGameThread())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures must be called on the Game Thread");
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestTextureSources must be called on the Game Thread");
 		return;
 	}
 
 	if (!IsValid(InCharacter))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures called with invalid character");
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestTextureSources called with invalid character");
 		return;
 	}
 
 	if (!IsValid(InCharacter))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures called with {Character} that is not not added for editing", InCharacter->GetName());
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestTextureSources called with {Character} that is not added for editing", InCharacter->GetName());
 		return;
 	}
 
 	if (IsRequestingHighResolutionTextures(InCharacter))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures called for character {Character} that already has an active request", InCharacter->GetName());
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestTextureSources called for character {Character} that already has an active request", InCharacter->GetName());
 		return;
 	}
 
+	const FMetaHumanCharacterTextureSourceResolutions& Resolutions = InCharacter->SkinSettings.DesiredTextureSourcesResolutions;
+
 	UE_LOGFMT(LogMetaHumanCharacterEditor,
 			  Display,
-			  "Requesting high resolution textures for {Character}. Resolution: {Resolution} Report Progress: {ReportProgress} Blocking: {Blocking}",
+			  "Requesting texture sources for {Character}."
+			  " Face: Albedo {FaceAlbedo}, Normal {FaceNormal}, Cavity {FaceCavity}, Anim. Maps: {FaceAnimMaps}"
+			  " Body: Albedo {BodyAlbedo}, Normal {BodyNormal}, Cavity {BodyCavity}, Masks: {BodyMasks}"
+			  " Report Progress : {ReportProgress} Blocking: {Blocking}",
 			  InCharacter->GetName(),
-			  UEnum::GetDisplayValueAsText(InParams.Resolution).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.FaceAlbedo).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.FaceNormal).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.FaceCavity).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.FaceAnimatedMaps).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.BodyAlbedo).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.BodyNormal).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.BodyCavity).ToString(),
+			  UEnum::GetDisplayValueAsText(Resolutions.BodyMasks).ToString(),
 			  InParams.bReportProgress,
 			  InParams.bBlocking);
 
@@ -3084,20 +3106,18 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(UMetaHuma
 		CloudRequests.TextureSynthesis->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
 	}
 
-	const int32 Resolution = static_cast<int32>(InParams.Resolution);
-
 	// The request completion delegates will be called when *all* textures are downloaded
 	const TArray<UE::MetaHuman::FFaceTextureRequestParams, TInlineAllocator<static_cast<int32>(EFaceTextureType::Count)>> FaceTextureTypesToRequest =
 	{
-		{ EFaceTextureType::Basecolor, Resolution },
-		{ EFaceTextureType::Basecolor_Animated_CM1, Resolution },
-		{ EFaceTextureType::Basecolor_Animated_CM2, Resolution },
-		{ EFaceTextureType::Basecolor_Animated_CM3, Resolution },
-		{ EFaceTextureType::Normal, Resolution },
-		{ EFaceTextureType::Normal_Animated_WM1, Resolution },
-		{ EFaceTextureType::Normal_Animated_WM2, Resolution },
-		{ EFaceTextureType::Normal_Animated_WM3, Resolution },
-		{ EFaceTextureType::Cavity, Resolution },
+		{ EFaceTextureType::Basecolor, (int32) Resolutions.FaceAlbedo },
+		{ EFaceTextureType::Basecolor_Animated_CM1, (int32) Resolutions.FaceAnimatedMaps },
+		{ EFaceTextureType::Basecolor_Animated_CM2, (int32) Resolutions.FaceAnimatedMaps },
+		{ EFaceTextureType::Basecolor_Animated_CM3, (int32) Resolutions.FaceAnimatedMaps },
+		{ EFaceTextureType::Normal, (int32) Resolutions.FaceNormal },
+		{ EFaceTextureType::Normal_Animated_WM1, (int32) Resolutions.FaceAnimatedMaps },
+		{ EFaceTextureType::Normal_Animated_WM2, (int32) Resolutions.FaceAnimatedMaps },
+		{ EFaceTextureType::Normal_Animated_WM3, (int32) Resolutions.FaceAnimatedMaps },
+		{ EFaceTextureType::Cavity, (int32) Resolutions.FaceCavity },
 	};
 
 	const int32 NumSteps = 100;
@@ -3125,17 +3145,17 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(UMetaHuma
 	// The request completion delegates will be called when *all* textures are downloaded
 	const TArray<UE::MetaHuman::FBodyTextureRequestParams, TInlineAllocator<static_cast<int32>(EBodyTextureType::Count)>> BodyTextureTypesToRequest =
 	{
-		{ EBodyTextureType::Body_Basecolor, Resolution },
-		{ EBodyTextureType::Body_Normal, Resolution },
-		{ EBodyTextureType::Body_Cavity, Resolution },
-		{ EBodyTextureType::Body_Underwear_Basecolor, Resolution },
-		{ EBodyTextureType::Body_Underwear_Normal, Resolution },
-		{ EBodyTextureType::Body_Underwear_Mask, Resolution },
-		{ EBodyTextureType::Chest_Basecolor, Resolution },
-		{ EBodyTextureType::Chest_Normal, Resolution },
-		{ EBodyTextureType::Chest_Cavity, Resolution },
-		{ EBodyTextureType::Chest_Underwear_Basecolor, Resolution },
-		{ EBodyTextureType::Chest_Underwear_Normal, Resolution },
+		{ EBodyTextureType::Body_Basecolor, (int32) Resolutions.BodyAlbedo },
+		{ EBodyTextureType::Body_Normal, (int32) Resolutions.BodyNormal },
+		{ EBodyTextureType::Body_Cavity, (int32) Resolutions.BodyCavity },
+		{ EBodyTextureType::Body_Underwear_Basecolor, (int32) Resolutions.BodyAlbedo },
+		{ EBodyTextureType::Body_Underwear_Normal, (int32) Resolutions.BodyNormal },
+		{ EBodyTextureType::Body_Underwear_Mask, (int32) Resolutions.BodyMasks },
+		{ EBodyTextureType::Chest_Basecolor, (int32) Resolutions.BodyAlbedo },
+		{ EBodyTextureType::Chest_Normal, (int32) Resolutions.BodyNormal },
+		{ EBodyTextureType::Chest_Cavity, (int32) Resolutions.BodyCavity },
+		{ EBodyTextureType::Chest_Underwear_Basecolor, (int32) Resolutions.BodyAlbedo },
+		{ EBodyTextureType::Chest_Underwear_Normal, (int32) Resolutions.BodyNormal },
 	};
 
 	if (InParams.bReportProgress)
@@ -3151,7 +3171,8 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(UMetaHuma
 	CloudRequests.BodyTextureStartTime = FPlatformTime::Seconds();
 	CloudRequests.BodyTextures->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FBodyTextureRequestParams>(BodyTextureTypesToRequest.GetData(), BodyTextureTypesToRequest.Num()));
 
-	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InParams.Resolution);
+	// TODO: Upgrade analytics to support granular resolution requests
+	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InCharacter->SkinSettings.DesiredTextureSourcesResolutions.FaceAlbedo);
 
 	if (InParams.bBlocking)
 	{

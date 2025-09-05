@@ -419,6 +419,7 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 		TextItem.SetColor(FLinearColor::Transparent);
 		InCanvas->DrawItem(TextItem);
 		TextItem.SetColor(FLinearColor::White);
+		TextItem.bOutlined = true;
 		TextItem.Position.X -= TextItem.DrawnSize.X * DPIInvScale;
 		InCanvas->DrawItem(TextItem);
 	}
@@ -456,13 +457,82 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 	if (InCanvas && Character && Subsystem && Character->ViewportSettings.bShowViewportOverlays)
 	{
 		{
-			const int32 X = 20;
-			const int32 Y = 20;
-
 			TArray<TPair<FText, FText>> StatusInfos;
-			FText RigStateTextKey = LOCTEXT("RigStateKey", "Rig State");
+
+			const FInt32Point FaceAlbedoResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
+			const FInt32Point FaceNormalResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Normal);
+			const FInt32Point FaceCavityResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Cavity);
+			const FInt32Point FaceAnimMapsResolutions = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor_Animated_CM1);
+
+			const FInt32Point BodyAlbedoResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
+			const FInt32Point BodyNormalResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Normal);
+			const FInt32Point BodyCavityResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Cavity);
+			const FInt32Point BodyMasksResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Underwear_Mask);
+
+			bool bIsUsingTextureOverrides = false;
+			
+			if (const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = Subsystem->GetMetaHumanCharacterEditorData(Character))
+			{
+				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().bEnableTextureOverrides)
+				{
+					bIsUsingTextureOverrides = true;
+				}
+			}
+			else if (Character->SkinSettings.bEnableTextureOverrides)
+			{
+				bIsUsingTextureOverrides = true;
+			}
+
+			const FText TextureSourcesInfo = LOCTEXT("TextureSourcesKey", "Texture Sources");
+
+			if (bIsUsingTextureOverrides)
+			{
+				StatusInfos.Add({ TextureSourcesInfo, LOCTEXT("TextureSourcesOverriden", "Overrides") });
+			}
+			else
+			{
+				FText TextureSourceStatus = LOCTEXT("TextureSourceUpToDate", "Up to date");
+
+				if (Character->NeedsToDownloadTextureSources())
+				{
+					TextureSourceStatus = LOCTEXT("TextureSourcesNeeedsDownload", "Needs download");
+				}
+
+				StatusInfos.Add({ INVTEXT("Texture Sources"), TextureSourceStatus });
+
+				auto GetTextureResolutionText = [](const FInt32Point& Res) -> FText
+				{
+					const int32 ResK = Res.X / 1024;
+					if (ResK <= 0)
+					{
+						return LOCTEXT("TextureSourcesUnavailable", "Unavailable");
+					}
+					return FText::Format(INVTEXT("{0}k"), ResK);
+				};
+
+				const FText FaceTexturesInfo1 = FText::Format(LOCTEXT("FaceTexturesSourcesInfo1", "Albedo: {0} Normal: {1}"),
+															 GetTextureResolutionText(FaceAlbedoResolution),
+															 GetTextureResolutionText(FaceNormalResolution));
+
+				const FText FaceTexturesInfo2 = FText::Format(LOCTEXT("FaceTexturesSourceInfo2", "Cavity {0}: Anim. Maps: {1}"),
+															 GetTextureResolutionText(FaceCavityResolution),
+															 GetTextureResolutionText(FaceAnimMapsResolutions));
+
+				const FText BodyTextureInfo1 = FText::Format(LOCTEXT("BodyTexturesSourcesInfo1", "Albedo: {0} Normal: {1}"),
+															 GetTextureResolutionText(BodyAlbedoResolution),
+															 GetTextureResolutionText(BodyNormalResolution));
+
+				const FText BodyTextureInfo2 = FText::Format(LOCTEXT("BodyTetureSourcesInfo2", "Cavity: {0}, Masks: {1}"),
+															 GetTextureResolutionText(BodyCavityResolution),
+															 GetTextureResolutionText(BodyMasksResolution));
+
+				StatusInfos.Add({ INVTEXT("Face"), FaceTexturesInfo1});
+				StatusInfos.Add({ FText::GetEmpty(), FaceTexturesInfo2 });
+				StatusInfos.Add({ INVTEXT("Body"), BodyTextureInfo1 });
+				StatusInfos.Add({ FText::GetEmpty(), BodyTextureInfo2 });
+			}
+
 			FText RigStateTextValue = LOCTEXT("RigStateUnrigged", "Unrigged");
-			FLinearColor Color = FLinearColor::White;
 			if (Character->HasFaceDNA())
 			{
 				if (Character->HasFaceDNABlendshapes())
@@ -479,43 +549,9 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 				RigStateTextValue = LOCTEXT("RigStatePending", "Pending");
 			}
 
-			StatusInfos.Add(TPair<FText, FText>(RigStateTextKey, RigStateTextValue));
-
-			FText TextureSourcesKey = LOCTEXT("TextureSourcesKey", "Texture Sources");
-			FInt32Point FaceResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
-			FInt32Point BodyResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
-
-			FText TextureSourcesAvailable = LOCTEXT("TextureSourcesAvailable", "Available");
-			FText TextureSourcesUnavailable = LOCTEXT("TextureSourcesUnavailable", "Unavailable");
-			FText FaceTextValue = TextureSourcesUnavailable;
-			FText BodyTextValue = TextureSourcesUnavailable;
-			if (FaceResolution.X > 0)
-			{
-				FaceTextValue = FText::FromString(FString::FromInt(FaceResolution.X / 1024).Append(TEXT("k")));
-			}
-			if (BodyResolution.X > 0)
-			{
-				BodyTextValue = FText::FromString(FString::FromInt(BodyResolution.X / 1024).Append(TEXT("k")));
-			}
-			FText TextureSourcesValue = FText::FormatOrdered(FTextFormat::FromString(TEXT("{0} ({1}), {2} ({3})")), FaceTextValue, LOCTEXT("TextureSourcesFaceKey", "face"), BodyTextValue, LOCTEXT("TextureSourcesBodyKey", "body"));
-			const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = Subsystem->GetMetaHumanCharacterEditorData(Character);
-			if (MetaHumanCharacterEditorData)
-			{
-				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().bEnableTextureOverrides)
-				{
-					TextureSourcesValue = LOCTEXT("TextureSourcesOverriden", "Overrides");
-				}
-			}
-			else if (Character->SkinSettings.bEnableTextureOverrides)
-			{
-				TextureSourcesValue = LOCTEXT("TextureSourcesOverriden", "Overrides");
-			}
-			StatusInfos.Add(TPair<FText, FText>(TextureSourcesKey, TextureSourcesValue));
-
-
-			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
-			FText BodyTypeTextValue = (Character->bFixedBodyType) ? LOCTEXT("BodyTypeValueFixed", "Fixed") : LOCTEXT("BodyTypeValueParametric", "Parametric");
-			StatusInfos.Add(TPair<FText, FText>(BodyTypeTextKey, BodyTypeTextValue));
+			const FText BodyTypeTextValue = (Character->bFixedBodyType) ? LOCTEXT("BodyTypeValueFixed", "Fixed") : LOCTEXT("BodyTypeValueParametric", "Parametric");
+			StatusInfos.Add({ LOCTEXT("BodyTypeKey", "Body Type"), BodyTypeTextValue });
+			StatusInfos.Add({ LOCTEXT("RigStateKey", "Rig State"), RigStateTextValue });
 
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = true;

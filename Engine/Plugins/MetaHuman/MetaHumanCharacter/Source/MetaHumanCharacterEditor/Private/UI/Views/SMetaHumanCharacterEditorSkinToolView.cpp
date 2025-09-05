@@ -15,6 +15,7 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorTextComboBox.h"
 #include "UObject/StructOnScope.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
@@ -77,6 +78,13 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 				.AutoHeight()
 				[
 					CreateSkinToolViewAccentsSection()
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateTextureSourceSection()
 				]
 
 				+ SVerticalBox::Slot()
@@ -225,7 +233,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 							}
 							return EVisibility::Collapsed;
 						})
-			];;
+			];
 
 	}
 
@@ -445,6 +453,89 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewAcc
 	return AccentsSectionWidget;
 }
 
+TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSection()
+{
+	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
+	if (!SkinToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.bLockable = false;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bHideSelectionTip = true;
+	DetailsViewArgs.NotifyHook = this;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+	FStructureDetailsViewArgs StructureViewArgs;
+	StructureViewArgs.bShowObjects = true;
+	StructureViewArgs.bShowAssets = true;
+	StructureViewArgs.bShowClasses = true;
+	StructureViewArgs.bShowInterfaces = true;
+
+	TSharedRef<FStructOnScope> TextureSourcesResolutionsStruct = MakeShared<FStructOnScope>(FMetaHumanCharacterTextureSourceResolutions::StaticStruct(), (uint8*) &SkinToolProperties->DesiredTextureSourcesResolutions);
+	TSharedRef<IStructureDetailsView> TextureSourcesDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, TextureSourcesResolutionsStruct);
+	check(TextureSourcesDetailsView->GetWidget().IsValid());
+
+	TSharedRef<SHorizontalBox> ResolutionsPresetBox = SNew(SHorizontalBox);
+
+	for (ERequestTextureResolution Resolution : TEnumRange<ERequestTextureResolution>())
+	{
+		ResolutionsPresetBox->AddSlot()
+		[
+			SNew(SCheckBox)
+			.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+			.Type(ESlateCheckBoxType::ToggleButton)
+			.IsChecked_Lambda([SkinToolProperties, Resolution]
+			{			
+				return SkinToolProperties->DesiredTextureSourcesResolutions.AreAllResolutionsEqualTo(Resolution) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([SkinToolProperties, Resolution](ECheckBoxState NewState)
+			{
+				SkinToolProperties->DesiredTextureSourcesResolutions.SetAllResolutionsTo(Resolution);
+
+				FProperty* TextureResolutionsProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, DesiredTextureSourcesResolutions));
+
+				FPropertyChangedEvent ChangeEvent(TextureResolutionsProperty, EPropertyChangeType::ValueSet);
+				SkinToolProperties->PostEditChangeProperty(ChangeEvent);
+			})
+			[
+				SNew(STextBlock)
+				.Text(UEnum::GetDisplayValueAsText(Resolution))
+			]
+		];
+	}
+
+	const TSharedRef<SWidget> TextureSourcesSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("TextureManagementSectionLabel", "Textures Sources"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+
+			// Resolution Presets
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.AutoHeight()
+			[
+				ResolutionsPresetBox
+			]
+
+			// Texture Sources section
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.AutoHeight()
+			[
+				TextureSourcesDetailsView->GetWidget().ToSharedRef()
+			]
+		];
+
+	return TextureSourcesSectionWidget;
+}
+
 TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewTextureOverridesSection()
 {
 	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
@@ -480,7 +571,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewTex
 		[
 			SNew(SVerticalBox)
 
-			// Density spinbox section
+			// Enable Texture Overrides check box
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
@@ -489,7 +580,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewTex
 				CreatePropertyCheckBoxWidget(EnableTexturesProperty->GetDisplayNameText(), EnableTexturesProperty, SkinToolProperties)
 			]
 
-			// Strength spinbox section
+			// Texture Overrides section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.AutoHeight()
