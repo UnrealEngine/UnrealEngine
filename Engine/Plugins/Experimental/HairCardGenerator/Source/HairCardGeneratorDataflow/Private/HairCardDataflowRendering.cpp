@@ -140,7 +140,7 @@ namespace UE::CardGen::Private
 								Component->SetupAttachment(FilterComponent);
 								Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
 								Component->SetOverrideRenderMaterial(Dataflow::Rendering::GetVertexMaterial());
-								Component->SetShadowsEnabled(false);
+								Component->SetCastShadow(false);
 							}
 						}
 						++LocalIndex;
@@ -159,7 +159,7 @@ namespace UE::CardGen::Private
 					{
 						Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
 						Component->SetOverrideRenderMaterial(Dataflow::Rendering::GetVertexMaterial());
-						Component->SetShadowsEnabled(false);
+						Component->SetCastShadow(false);
 					}
 				}
 			}

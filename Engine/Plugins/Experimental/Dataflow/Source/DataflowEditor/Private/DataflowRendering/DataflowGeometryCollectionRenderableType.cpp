@@ -86,9 +86,9 @@ namespace UE::Dataflow::Private
 								FName(TEXT("Bone_Dynamic_Mesh_") + FString::FromInt(TransformIndex));
 						if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(ComponentName))
 						{
+							Component->SetCastShadow(false);
 							Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
 							Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
-							Component->SetShadowsEnabled(false);
 						}
 					}
 				}
