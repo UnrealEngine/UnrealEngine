@@ -129,12 +129,38 @@ void FMetaHumanMaterialBakingOptions::RefreshTextureResolutionsOverrides()
 {
 	if (UMetaHumanMaterialBakingSettings* BakingSettingsPtr = BakingSettings.LoadSynchronous())
 	{
-		TSet<FName> OutputTextures;
+		TMap<FName, EMetaHumanBuildTextureResolution> OutputTextures;
 		for (const FMetaHumanTextureGraphOutputProperties& Graph : BakingSettingsPtr->TextureGraphs)
 		{
 			for (const FMetaHumanOutputTextureProperties& OutputTexture : Graph.OutputTextures)
 			{
-				OutputTextures.Add(OutputTexture.OutputTextureName);
+				EMetaHumanBuildTextureResolution OverrideResolution = EMetaHumanBuildTextureResolution::Res1024;
+
+				// Searches the texture graph to obtain the resolution set in the in the output
+				for (const TPair<FTG_Id, FTG_OutputSettings>& OutputNode : Graph.TextureGraphInstance->OutputSettingsMap)
+				{
+					const int32 PinIndex = 3;
+					const FTG_Id PinId(OutputNode.Key.NodeIdx(), PinIndex);
+
+					const FName OutputParamName = Graph.TextureGraphInstance->Graph()->GetParamName(PinId);
+
+					if (OutputParamName == OutputTexture.OutputTextureNameInGraph)
+					{
+						const FTG_OutputSettings& OutputSettings = OutputNode.Value;
+						if (OutputSettings.Width == OutputSettings.Height)
+						{
+							const int32 OutputResolution = (int32) OutputSettings.Width;
+							if (((int32) EMetaHumanBuildTextureResolution::Res256) <= OutputResolution && OutputResolution <= ((int32) EMetaHumanBuildTextureResolution::Res8192))
+							{
+								OverrideResolution = (EMetaHumanBuildTextureResolution) OutputResolution;
+							}
+						}
+
+						break;
+					}
+				}
+
+				OutputTextures.FindOrAdd(OutputTexture.OutputTextureName) = OverrideResolution;
 			}
 		}
 
@@ -148,10 +174,7 @@ void FMetaHumanMaterialBakingOptions::RefreshTextureResolutionsOverrides()
 		}
 
 		// Add the new ones
-		for (FName OutputTexture : OutputTextures)
-		{
-			TextureResolutionsOverrides.FindOrAdd(OutputTexture, EMetaHumanBuildTextureResolution::Res1024);
-		}
+		TextureResolutionsOverrides.Append(OutputTextures);
 	}
 }
 

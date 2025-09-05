@@ -177,12 +177,12 @@ public:
 UENUM()
 enum class EMetaHumanBuildTextureResolution : int32
 {
-	Res256 = 256 UMETA(DisplayName = "256 x 256"),
-	Res512 = 512 UMETA(DisplayName = "512 x 512"),
-	Res1024 = 1024 UMETA(DisplayName = "1024 x 1024"),
-	Res2048 = 2048 UMETA(DisplayName = "2048 x 2048"),
-	Res4196 = 4096 UMETA(DisplayName = "4096 x 4096"),
-	Res8192 = 8192 UMETA(DisplayName = "8192 x 8192"),
+	Res256 = 256 UMETA(DisplayName = "256"),
+	Res512 = 512 UMETA(DisplayName = "512"),
+	Res1024 = 1024 UMETA(DisplayName = "1k"),
+	Res2048 = 2048 UMETA(DisplayName = "2k"),
+	Res4096 = 4096 UMETA(DisplayName = "4k"),
+	Res8192 = 8192 UMETA(DisplayName = "8k"),
 };
 
 USTRUCT()
@@ -215,7 +215,7 @@ public:
 
 	/** The resolution that the follicle map should be generated at */
 	UPROPERTY(EditAnywhere, Category = "Hair")
-	EMetaHumanBuildTextureResolution FollicleMapResolution = EMetaHumanBuildTextureResolution::Res4196;
+	EMetaHumanBuildTextureResolution FollicleMapResolution = EMetaHumanBuildTextureResolution::Res4096;
 };
 
 USTRUCT()
@@ -443,11 +443,11 @@ public:
 	bool bBakeMaterials;
 
 	// Configure the material face baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
 	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions;
 
 	// Configure the material body baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
 	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions;
 
 	// Overrides for the output texture resolutions defined in the face baking options
