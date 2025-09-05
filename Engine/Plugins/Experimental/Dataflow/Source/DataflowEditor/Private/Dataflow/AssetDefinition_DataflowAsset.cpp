@@ -34,7 +34,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 			const FString PackageName = Asset->GetOutermost()->GetName();
 			NewDataflowAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(PackageName);
 			const FString AssetName = Asset->GetName();
-			NewDataflowAssetDialogConfig.DefaultAssetName = AssetName + "_Dataflow";
+			NewDataflowAssetDialogConfig.DefaultAssetName = "DF_" + AssetName;
 			NewDataflowAssetDialogConfig.AssetClassNames.Add(DataflowClass->GetClassPathName());
 			NewDataflowAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Disallow;
 			NewDataflowAssetDialogConfig.DialogTitleOverride = LOCTEXT("NewDataflowAssetDialogTitle", "Save Dataflow Asset As");
