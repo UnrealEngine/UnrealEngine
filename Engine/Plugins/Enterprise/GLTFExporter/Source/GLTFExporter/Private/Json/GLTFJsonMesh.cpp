@@ -4,6 +4,19 @@
 #include "Json/GLTFJsonAccessor.h"
 #include "Json/GLTFJsonMaterial.h"
 
+void FGLTFJsonTarget::WriteObject(IGLTFJsonWriter& Writer) const
+{
+	if (Position != nullptr) Writer.Write(TEXT("POSITION"), Position);
+	if (Normal != nullptr) Writer.Write(TEXT("NORMAL"), Normal);
+}
+
+bool FGLTFJsonTarget::HasValue() const
+{
+	return (Position && Position->Count)
+		|| (Normal && Normal->Count);
+}
+
+
 void FGLTFJsonAttributes::WriteObject(IGLTFJsonWriter& Writer) const
 {
 	if (Position != nullptr) Writer.Write(TEXT("POSITION"), Position);
@@ -78,6 +91,11 @@ void FGLTFJsonPrimitive::WriteObject(IGLTFJsonWriter& Writer) const
 
 		Writer.EndExtensions();
 	}
+
+	if (Targets.Num() > 0)
+	{
+		Writer.Write(TEXT("targets"), Targets);
+	}
 }
 
 bool FGLTFJsonPrimitive::HasValue() const
@@ -102,6 +120,18 @@ void FGLTFJsonMesh::WriteObject(IGLTFJsonWriter& Writer) const
 		}
 	}
 	Writer.EndArray();
+
+	if (TargetNames.Num())
+	{
+		Writer.StartObject(TEXT("extras"));
+		Writer.StartArray(TEXT("targetNames"));
+		for (const FString& TargetName : TargetNames)
+		{
+			Writer.Write(TargetName);
+		}
+		Writer.EndArray();
+		Writer.EndObject();
+	}
 }
 
 bool FGLTFJsonMesh::HasValue() const

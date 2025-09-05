@@ -43,6 +43,25 @@ FGLTFInt16Vector4 FGLTFCoreUtilities::ConvertNormal(const FPackedRGBA16N& Normal
 	return { SafeNormal.X, SafeNormal.Z, SafeNormal.Y, 0 };
 }
 
+FGLTFVector3 FGLTFCoreUtilities::ConvertNormal(const FVector3f& Normal, const FVector3f& Offset)
+{
+	const FVector3f SafeNormal = (Normal + Offset).GetSafeNormal();
+	return ConvertVector(SafeNormal);
+}
+
+FGLTFInt8Vector4 FGLTFCoreUtilities::ConvertNormal(const FPackedNormal& Normal, const FVector3f& Offset)
+{
+	const FPackedNormal SafeNormal = (Normal.ToFVector3f() + Offset).GetSafeNormal();
+	return { SafeNormal.Vector.X, SafeNormal.Vector.Z, SafeNormal.Vector.Y, 0 };
+}
+
+FGLTFInt16Vector4 FGLTFCoreUtilities::ConvertNormal(const FPackedRGBA16N& Normal, const FVector3f& Offset)
+{
+	const FPackedRGBA16N SafeNormal = (Normal.ToFVector3f() + Offset).GetSafeNormal();
+	return { SafeNormal.X, SafeNormal.Z, SafeNormal.Y, 0 };
+}
+
+
 FGLTFVector4 FGLTFCoreUtilities::ConvertTangent(const FVector3f& Tangent, const FVector4f& Normal)
 {
 	// Unreal keeps the binormal sign in the normal's w-component.
