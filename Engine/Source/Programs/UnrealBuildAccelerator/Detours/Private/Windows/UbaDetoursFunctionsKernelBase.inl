@@ -1373,7 +1373,7 @@ DWORD Shared_GetModuleFileNameA(const tchar* func, HMODULE hModule, LPSTR lpFile
 {
 	// Verified called from used applications.. and does not automatically call W version
 	StringBuffer<> temp;
-	UBA_ASSERT(nSize < temp.capacity);
+	nSize = Min(nSize, (DWORD)temp.capacity);
 	DWORD res = Shared_GetModuleFileNameW(func, hModule, temp.data, nSize);
 	temp.Parse(lpFilename, res);
 	return res;

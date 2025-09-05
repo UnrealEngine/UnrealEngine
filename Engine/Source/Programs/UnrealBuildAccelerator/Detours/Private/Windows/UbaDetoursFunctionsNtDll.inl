@@ -774,7 +774,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			if (!CanDetour(createFileName))
 				suppressCreateFileDetour = true;
 			else if (!FixPath(fileName, createFileName))
-				UBA_ASSERTF(false, L"FixPath failed for string '%ls'", createFileName);
+			{
+				DEBUG_LOG(L"FixPath failed for string '%ls'", createFileName);
+				suppressCreateFileDetour = true;
+			}
 
 			// TODO: Instead of using t_createFileFileName.. should we just resolve the path from ObjectAttributes->RootDirectory?
 			ObjectAttributes->RootDirectory = nullptr;
