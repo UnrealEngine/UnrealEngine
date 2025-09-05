@@ -29,6 +29,8 @@
 // When enabled the cvar 'iax.InvalidUrlChance' will be enabled and allow us to simulate invalid urls
 #define UE_ALLOW_INVALID_URL_DEBUGGING !UE_BUILD_SHIPPING
 
+#define UE_ALLOW_CACHE_POISONING !UE_BUILD_SHIPPING
+
 namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
@@ -37,6 +39,9 @@ namespace UE::IoStore
 extern int32 GIasHttpTimeOutMs;
 extern int32 GOnDemandBackendThreadPriorityIndex; 
 extern float GIaxInvalidUrlChance;
+#if UE_ALLOW_CACHE_POISONING
+extern bool GIasPoisonCache;
+#endif // UE_ALLOW_CACHE_POISONING
 
 bool GHttpCacheEnabled = true;
 static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
@@ -1003,6 +1008,16 @@ void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointH
 
 void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached)
 {
+#if UE_ALLOW_CACHE_POISONING
+	if (GIasPoisonCache && bCached)
+	{
+		for (uint64 Index = 0; Index < Body.GetSize(); Index++)
+		{
+			Body.GetData()[Index] = 0x4d;
+		}
+	}
+#endif // UE_ALLOW_CACHE_POISONING
+
 	FHttpRequest* NextRequest = &Request;
 	while (NextRequest != nullptr)
 	{
@@ -1074,5 +1089,7 @@ TSharedPtr<IOnDemandHttpIoDispatcher> MakeOnDemanHttpIoDispatcher(TUniquePtr<cla
 }
 
 } // UE::IoStore
+
+#undef UE_ALLOW_CACHE_POISONING
 
 #undef UE_ALLOW_INVALID_URL_DEBUGGING
