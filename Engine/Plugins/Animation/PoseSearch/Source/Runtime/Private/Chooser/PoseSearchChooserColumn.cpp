@@ -110,11 +110,15 @@ void FPoseSearchColumn::CheckConsistency() const
 		check(DatabaseAnimationAsset);
 		
 		const UObject* AnimationAsset = DatabaseAnimationAsset->GetAnimationAsset();
-		const UObject* ReferencedObject = GetReferencedObject(GetRowIndex(AnimationAssetIndex));
-		check(AnimationAsset == ReferencedObject);
+		const int32 RowIndex = GetRowIndex(AnimationAssetIndex);
+		const UObject* ReferencedObject = GetReferencedObject(RowIndex);
+		if (AnimationAsset != ReferencedObject)
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchColumn::CheckConsistency failed for row %d: chooser table asset '%s' differs from internal database asset '%s'. Click 'AutoPopulate All' button in the Chooser Table Editor to try resynchronize the data"), RowIndex, *GetNameSafe(ReferencedObject), *GetNameSafe(AnimationAsset));
+		}
 	}
 
-#endif // DO_CHECK && WITH_EDITORONLY_DATA
+#endif // DO_CHECK && WITH_EDITORONLY_DATA 
 }
 
 #if WITH_EDITOR
