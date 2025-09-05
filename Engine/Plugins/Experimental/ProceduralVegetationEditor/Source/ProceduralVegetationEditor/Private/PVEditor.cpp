@@ -58,7 +58,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	
 	const FPCGEditorDefaultExecutionSourceParams Params
 	{
-		.Graph = ProceduralVegetationGraph
+		.GraphInterface = ProceduralVegetationGraph
 	};
 	
 	ExecutionSource = Subsystem->CreateEditorExecutionSource(Params);

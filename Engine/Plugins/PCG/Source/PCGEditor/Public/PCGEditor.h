@@ -30,6 +30,7 @@ class SPCGEditorGraphUserParametersView;
 class SPCGEditorViewport;
 class UEdGraphNode;
 class UPCGComponent;
+class UPCGEditorDefaultExecutionSource;
 class UPCGEditorGraph;
 class UPCGEditorGraphNodeBase;
 class UPCGGraph;
@@ -91,7 +92,9 @@ public:
 	PCGEDITOR_API void ClearStackBeingInspected();
 
 	/** Gets the PCG source we are debugging */
-	UPCGComponent* GetPCGComponentBeingInspected() const { return const_cast<UPCGComponent*>(StackBeingInspected.GetRootComponent()); }
+	UE_DEPRECATED(5.7, "Use GetPCGSourceBeingInspected instead")
+	PCGEDITOR_API UPCGComponent* GetPCGComponentBeingInspected() const;
+
 	IPCGGraphExecutionSource* GetPCGSourceBeingInspected() const { return const_cast<IPCGGraphExecutionSource*>(StackBeingInspected.GetRootSource()); }
 	
 	/** Gets the PCG stack we are inspecting */
@@ -182,6 +185,8 @@ public:
 
 	// Can override the schema used for this editor. By default, it's UPCGEditorSchema.
 	PCGEDITOR_API virtual TSubclassOf<UPCGEditorGraphSchema> GetSchemaClass() const;
+
+	UPCGEditorDefaultExecutionSource* GetDefaultExecutionSource() const { return PCGDefaultExecutionSource; }
 
 protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
@@ -441,7 +446,9 @@ private:
 	void OnEndPIE(bool bIsSimulating);
 	void OnLevelActorDeleted(AActor* InActor);
 
-	void RefreshViewsOnLevelChange();
+	void RefreshViews();
+
+	void UpdateDefaultExecutionSource();
 
 	TSharedRef<SDockTab> SpawnTab_GraphEditor(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PropertyDetails(const FSpawnTabArgs& Args, int PropertyDetailsIndex);
@@ -478,6 +485,7 @@ private:
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
+	TObjectPtr<UPCGEditorDefaultExecutionSource> PCGDefaultExecutionSource = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
 	FPCGSoftGraphExecutionSource PCGSourceBeingInspected;

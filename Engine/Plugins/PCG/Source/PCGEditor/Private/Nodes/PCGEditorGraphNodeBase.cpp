@@ -170,8 +170,8 @@ void UPCGEditorGraphNodeBase::Construct(UPCGNode* InPCGNode)
 	// Update to current graph/inspection state.
 	const UPCGEditorGraph* Graph = Cast<UPCGEditorGraph>(GetOuter());
 	const FPCGEditor* Editor = Graph ? Graph->GetEditor().Pin().Get() : nullptr;
-	UpdateStructuralVisualization(Editor ? Editor->GetPCGComponentBeingInspected() : nullptr, Editor ? Editor->GetStackBeingInspected() : nullptr, /*bNewlyPlaced=*/true);
-	UpdateGPUVisualization(Editor ? Editor->GetPCGComponentBeingInspected() : nullptr, Editor ? Editor->GetStackBeingInspected() : nullptr);
+	UpdateStructuralVisualization(Editor ? Editor->GetPCGSourceBeingInspected() : nullptr, Editor ? Editor->GetStackBeingInspected() : nullptr, /*bNewlyPlaced=*/true);
+	UpdateGPUVisualization(Editor ? Editor->GetPCGSourceBeingInspected() : nullptr, Editor ? Editor->GetStackBeingInspected() : nullptr);
 }
 
 void UPCGEditorGraphNodeBase::BeginDestroy()
@@ -524,7 +524,7 @@ void UPCGEditorGraphNodeBase::SetInspected(bool bInIsInspecting)
 			const FPCGEditor* Editor = EditorGraph ? EditorGraph->GetEditor().Pin().Get() : nullptr;
 
 			// Force refresh/regenerate.
-			if (UPCGComponent* Component = Editor ? Editor->GetPCGComponentBeingInspected() : nullptr)
+			if (UPCGComponent* Component = Editor ? Cast<UPCGComponent>(Editor->GetPCGSourceBeingInspected()) : nullptr)
 			{
 				if (Component->IsManagedByRuntimeGenSystem())
 				{

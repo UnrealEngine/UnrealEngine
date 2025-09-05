@@ -864,7 +864,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 
 	if (Subsystem)
 	{
-		Subsystem->OnPCGSourceGenerationDone.Broadcast(Subsystem, IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
+		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
 	}
 #endif
 }
@@ -1007,7 +1007,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 #if WITH_EDITOR
 	if (Subsystem)
 	{
-		Subsystem->OnPCGSourceGenerationDone.Broadcast(Subsystem, this, EPCGGenerationStatus::Aborted);
+		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
 #endif
 

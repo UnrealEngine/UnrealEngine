@@ -6,6 +6,7 @@
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
+#include "Editor/PCGEditorDefaultExecutionSource.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -127,7 +128,7 @@ namespace PCGEditorGraphDebugObjectTree
 
 		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
-			OutIconTooltipText = PCGEditorModule->GetNodeVisualLogs().GetSummaryText(Logs, nullptr);
+			OutIconTooltipText = PCGEditorModule->GetNodeVisualLogs().GetSummaryTextWithSources(Logs, nullptr);
 		}
 		
 		OutIconVisibility = OutIconTooltipText.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible;
@@ -251,6 +252,11 @@ const FSlateBrush* FPCGEditorGraphDebugObjectItem_Actor::GetIcon() const
 
 FString FPCGEditorGraphDebugObjectItem_PCGSource::GetLabel(bool bForSorting) const
 {
+	if (LabelOverride.IsSet())
+	{
+		return LabelOverride.GetValue();
+	}
+
 	//@todo_pcg: Should be part of the interface?
 	const UObject* Source = PCGSource.GetObject();
 	if (Source && PCGGraph.IsValid())
@@ -632,7 +638,7 @@ void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCG
 
 FReply SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked() const
 {
-	if (UPCGComponent* PCGComponent = PCGEditor.Pin()->GetPCGComponentBeingInspected())
+	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(PCGEditor.Pin()->GetPCGSourceBeingInspected()))
 	{
 		AActor* Actor = PCGComponent->GetOwner();
 		if (Actor && GEditor && GUnrealEd && GEditor->CanSelectActor(Actor, /*bInSelected=*/true))
@@ -649,7 +655,7 @@ FReply SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked() const
 
 bool SPCGEditorGraphDebugObjectTree::IsFocusOnDebugObjectButtonEnabled() const
 {
-	return PCGEditor.IsValid() && (PCGEditor.Pin()->GetPCGComponentBeingInspected() != nullptr);
+	return PCGEditor.IsValid() && (Cast<UPCGComponent>(PCGEditor.Pin()->GetPCGSourceBeingInspected()) != nullptr);
 }
 
 void SPCGEditorGraphDebugObjectTree::SetDebugObjectFromSelection_OnClicked()
@@ -1080,9 +1086,15 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack,
 					}
 					else
 					{
+						TSharedPtr<FPCGEditorGraphDebugObjectItem_PCGSource> Item = MakeShared<FPCGEditorGraphDebugObjectItem_PCGSource>(PCGSource, StackGraph, GraphStack, bIsDebuggable, bDisplayGrayedOut);
+						if (UObject* DefaultExecutionSource = PCGEditor.Pin()->GetDefaultExecutionSource(); PCGSource == Cast<IPCGGraphExecutionSource>(DefaultExecutionSource))
+						{
+							Item->SetLabel(TEXT("Standalone Graph"));
+						}
+
 						FPCGEditorGraphDebugObjectItemPtr TopGraphItem = InOutStackToItem.Emplace(
 							GraphStack,
-							MakeShared<FPCGEditorGraphDebugObjectItem_PCGSource>(PCGSource, StackGraph, GraphStack, bIsDebuggable, bDisplayGrayedOut));
+							MoveTemp(Item));
 
 						AllGraphItems.Add(TopGraphItem);
 
@@ -1168,6 +1180,11 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 	TArray<UObject*> PCGSources;
 	GetObjectsOfClass(UPCGComponent::StaticClass(), PCGSources, /*bIncludeDerivedClasses=*/ true);
 
+	if (UObject* DefaultExecutionSource = PCGEditor.Pin()->GetDefaultExecutionSource())
+	{
+		PCGSources.Add(DefaultExecutionSource);
+	}
+
 	if (!PCGSources.IsEmpty())
 	{
 		TMap<UObject*, TSharedPtr<FPCGEditorGraphDebugObjectItem>> OwnerItems;
@@ -1200,13 +1217,14 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 			}
 
 			const bool bIsPartitioned = PCGComponent && PCGComponent->IsPartitioned();
+			const uint32 GridSize = (bIsPartitioned || !PCGComponent) ? PCGHiGenGrid::UnboundedGridSize() : PCGComponent->GetGenerationGridSize();
 
 			// Process static stacks that can be read from the compiled graph.
 			{
 				//TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::RefreshTree::StaticStacks);
 				// Considering it's likely for multiple components to have the same graph, we'll do a per-graph check first prior to building the component + graph stack.
 				UPCGGraph* ComponentGraph = PCGSource->GetExecutionState().GetGraph();
-				FGraphContextMapKey MapKey(ComponentGraph, bIsPartitioned ? PCGHiGenGrid::UnboundedGridSize() : PCGComponent->GetGenerationGridSize(), bIsPartitioned);
+				FGraphContextMapKey MapKey(ComponentGraph, GridSize, bIsPartitioned);
 				FGraphContextMapValue* MapValue = GraphToContexts.Find(MapKey);
 
 				if (!MapValue)
@@ -1224,10 +1242,10 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 				check(MapValue);
 				if (MapValue->Get<1>())
 				{
-					FPCGStack ComponentStack;
-					ComponentStack.PushFrame(PCGSourceObject);
-					FPCGStackContext ComponentContext(MapValue->Get<0>(), ComponentStack);
-					AddStacksToTree(ComponentContext.GetStacks(), OwnerItems, StackToItem);
+					FPCGStack SourceStack;
+					SourceStack.PushFrame(PCGSourceObject);
+					FPCGStackContext SourceContext(MapValue->Get<0>(), SourceStack);
+					AddStacksToTree(SourceContext.GetStacks(), OwnerItems, StackToItem);
 				}
 			}
 		}

@@ -2623,10 +2623,10 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 #if WITH_EDITOR
 void FPCGGraphExecutor::SendInactivePinNotification(const UPCGNode* InNode, const FPCGStack* InStack, uint64 InactiveOutputPinBitmask)
 {
-	const UPCGComponent* Component = InStack ? InStack->GetRootComponent() : nullptr;
-	if (Component && InNode)
+	const IPCGGraphExecutionSource* ExecutionSource = InStack ? InStack->GetRootSource() : nullptr;
+	if (ExecutionSource && InNode)
 	{
-		Component->NotifyNodeDynamicInactivePins(InNode, InStack, InactiveOutputPinBitmask);
+		ExecutionSource->GetExecutionState().GetInspection().NotifyNodeDynamicInactivePins(InNode, InStack, InactiveOutputPinBitmask);
 	}
 }
 #endif
