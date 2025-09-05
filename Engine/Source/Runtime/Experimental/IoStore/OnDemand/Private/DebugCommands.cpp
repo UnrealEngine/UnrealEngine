@@ -80,7 +80,7 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 				return;
 			}
 
-			int32 ArgValue = TCString<TCHAR>::Atoi(*Args[0]);
+			int32 ArgValue = TCString<TCHAR>::Atoi(*Arg);
 			NumToRequest = ArgValue > 0 ? ArgValue : MAX_int32;
 		}
 		else if (Arg == "Cancel")
