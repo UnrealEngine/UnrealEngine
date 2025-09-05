@@ -104,6 +104,9 @@ public:
 	UE_API UDataflowSubGraph* GetSubGraph(const FGuid& SubGraphGuid) const;
 	UE_API UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
 
+	UE_API FGuid FocusOnNextVariableNode(FName VariableName, const FGuid& LastTimeNodeGuid);
+	void FindAllVariableNodeInGraph(UEdGraph* EdGraph, FName VariableName, TArray<UDataflowEdNode*>& OutEdNodes);
+
 	UE_API const FString& GetDebugDrawOverlayString() const;
 	
 	/** Get the toolkit evaluation mode */

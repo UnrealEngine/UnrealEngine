@@ -268,14 +268,14 @@ void FGetDataflowVariableNode::Evaluate(UE::Dataflow::FContext& Context, const F
 						return;
 					}
 				}
-				// no override or engine context , use the default defined in the dataflow asset
-				if (TStrongObjectPtr<UDataflow> DataflowAsset = WeakDataflowPtr.Pin())
+			}
+			// no override or engine context , use the default defined in the dataflow asset
+			if (TStrongObjectPtr<UDataflow> DataflowAsset = WeakDataflowPtr.Pin())
+			{
+				if (DataflowAsset->Variables.FindPropertyDescByName(VariableName) != nullptr)
 				{
-					if (DataflowAsset->Variables.FindPropertyDescByName(VariableName) != nullptr)
-					{
-						EvaluateFunction(*this, DataflowAsset->Variables, Context, *Out);
-						return;
-					}
+					EvaluateFunction(*this, DataflowAsset->Variables, Context, *Out);
+					return;
 				}
 			}
 		}
