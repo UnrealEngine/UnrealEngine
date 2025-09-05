@@ -67,9 +67,10 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
-				// MaterialX via USD is only enabled on Windows for now while
-				// we work through issues affecting Mac and Linux.
-				if (Target.Platform == UnrealTargetPlatform.Win64)
+				// MaterialX via USD is only enabled on Windows and Linux for now while
+				// we work through issues affecting Mac.
+				if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
+					Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 				{
 					// Public because MaterialX headers are #include'd in
 					// public USDUtilities headers.
