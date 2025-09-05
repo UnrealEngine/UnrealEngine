@@ -425,9 +425,11 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 	}
 
 	FRequest* NextRequest = nullptr;
+	bool bRequestQueueIsEmpty = false;
 	{
 		TUniqueLock Lock(Mutex);
-		if (CurrentRequest == nullptr && RequestQueue.IsEmpty() == false)
+		bRequestQueueIsEmpty = RequestQueue.IsEmpty();
+		if (CurrentRequest == nullptr && bRequestQueueIsEmpty == false)
 		{
 			RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
 			CurrentRequest = NextRequest;
@@ -441,7 +443,7 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 			[this, NextRequest] { ExecuteRequest(*NextRequest); },
 			UE::Tasks::ETaskPriority::BackgroundLow);
 	}
-	else if (UE::IoStore::CVars::bContentInstallerFlushOnIdle)
+	else if (bRequestQueueIsEmpty && UE::IoStore::CVars::bContentInstallerFlushOnIdle)
 	{
 		// Flush any pending chunks, but only if the installer is otherwise idle
 		InstallerPipe.Launch(
