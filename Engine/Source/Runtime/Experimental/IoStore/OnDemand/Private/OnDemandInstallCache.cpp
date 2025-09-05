@@ -3193,7 +3193,7 @@ FResult FOnDemandInstallCache::Defrag(
 		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
 		{
 			TResult<FSharedFileHandle> FileOpenResult = Cas.OpenRead(DefragBlock.BlockId);
-			if (FileOpenResult.HasValue())
+			if (FileOpenResult.HasError())
 			{
 				UE_LOGFMT(LogIoStoreOnDemand, Error, "Defrag failed to open CAS block for reading {Error}", FileOpenResult.GetError());
 
