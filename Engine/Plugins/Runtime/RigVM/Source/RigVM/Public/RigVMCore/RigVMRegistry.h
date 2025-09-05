@@ -1116,7 +1116,7 @@ protected:
 	}
 
 	// As above but registers a collection of functions for a struct
-	virtual void RegisterCompiledInStruct_NoLock(UScriptStruct* InStruct, TConstArrayView<FRigVMCompiledInFunction> InFunctions)
+	virtual void RegisterCompiledInStruct_NoLock(UScriptStruct* InStruct, TConstArrayView<FRigVMCompiledInFunction> InFunctions) override
 	{
 		Super::RegisterCompiledInStruct_NoLock(InStruct, InFunctions);
 	}
