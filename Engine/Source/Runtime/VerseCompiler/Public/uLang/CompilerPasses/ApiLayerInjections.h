@@ -42,4 +42,5 @@ class IIntraSemAnalysisInjection : public TApiLayerInjection<IIntraSemAnalysisIn
 class IPostSemAnalysisInjection  : public TApiLayerInjection<IPostSemAnalysisInjection, const TSRef<CSemanticProgram>&, const SProgramContext&>     { ULANG_FEATURE_ID_DECL(IPostSemAnalysisInjection); };
 class IPreTranslateInjection     : public TApiLayerInjection<IPreTranslateInjection, const TSRef<CSemanticProgram>&, const SProgramContext&>        { ULANG_FEATURE_ID_DECL(IPreTranslateInjection); };
 class IPreLinkInjection          : public TApiLayerInjection<IPreLinkInjection, const SProgramContext&>                                             { ULANG_FEATURE_ID_DECL(IPreLinkInjection); };
+class IPostLinkInjection         : public TApiLayerInjection<IPostLinkInjection, const SProgramContext&>                                            { ULANG_FEATURE_ID_DECL(IPostLinkInjection); };
 }

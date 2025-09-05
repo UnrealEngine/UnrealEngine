@@ -157,6 +157,17 @@ static SToolchainParams MakeToolchainParams(const SToolchainOverrides& Toolchain
     }
 
     //
+    // Post-Link Injections
+    if (ToolchainOverrides.PostLinkInjections.IsSet())
+    {
+        ToolchainParams.LayerInjections._PostLinkInjections = *ToolchainOverrides.PostLinkInjections;
+    }
+    else
+    {
+        ToolchainParams.LayerInjections._PostLinkInjections = GetModularFeaturesOfType<IPostLinkInjection>();
+    }
+
+    //
     // Intermediate representation
     {
         ToolchainParams.IrGenerator = GetModularFeature<IIrGeneratorPass>();
