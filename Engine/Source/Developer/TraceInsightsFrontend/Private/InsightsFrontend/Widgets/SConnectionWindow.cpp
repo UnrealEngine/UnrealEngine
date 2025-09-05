@@ -115,6 +115,26 @@ TSharedRef<SWidget> SConnectionWindow::ConstructConnectPanel()
 		.HAlign(HAlign_Fill)
 		.Padding(12.0f, 12.0f, 12.0f, 0.0f)
 		[
+			SNew(STextBlock)
+			.Font(FAppStyle::Get().GetFontStyle("Font.Large.Bold"))
+			.Text(LOCTEXT("DirectTrace_Title", "Direct Trace"))
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(12.0f, 4.0f, 12.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("DirectTrace_Subtitle", "Start Unreal Insights in \"listen for a Direct Trace stream\" mode..."))
+			.IsEnabled(false)
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(12.0f, 12.0f, 12.0f, 0.0f)
+		[
 			SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
@@ -331,33 +351,18 @@ TSharedRef<SWidget> SConnectionWindow::ConstructConnectPanel()
 		.HAlign(HAlign_Fill)
 		.Padding(12.0f, 12.0f, 12.0f, 0.0f)
 		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SBox)
-				.MinDesiredWidth(200.0f)
-				.HAlign(HAlign_Right)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("TraceDestination_Text", "Trace Destination"))
-					.ToolTipText(LOCTEXT("TraceDestination_ToolTip", "Destination of the trace stream (i.e. the trace recorder/processor)\n\nThe IP address of the machine running UnrealTraceServer\nor the IP address of the machine running Unreal Insights in Direct Trace mode."))
-				]
-			]
-
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.VAlign(VAlign_Center)
-			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-			[
-				SNew(SBox)
-				.MinDesiredWidth(120.0f)
-				[
-					SAssignNew(TraceRecorderAddressTextBox, SEditableTextBox)
-				]
-			]
+			SNew(STextBlock)
+			.Font(FAppStyle::Get().GetFontStyle("Font.Large.Bold"))
+			.Text(LOCTEXT("Connection_Title", "Connection"))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(12.0f, 4.0f, 12.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("Connection_Subtitle", "Late connect the trace source (game client, server, editor or other UE program) with the trace recorder/processor (the destination of trace data)..."))
+			.IsEnabled(false)
 		]
 
 		+ SVerticalBox::Slot()
@@ -390,6 +395,40 @@ TSharedRef<SWidget> SConnectionWindow::ConstructConnectPanel()
 				.MinDesiredWidth(120.0f)
 				[
 					SAssignNew(RunningInstanceAddressTextBox, SEditableTextBox)
+				]
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(12.0f, 12.0f, 12.0f, 0.0f)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.MinDesiredWidth(200.0f)
+				.HAlign(HAlign_Right)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("TraceDestination_Text", "Trace Destination"))
+					.ToolTipText(LOCTEXT("TraceDestination_ToolTip", "Destination of the trace stream (i.e. the trace recorder/processor)\n\nThe IP address of the machine running UnrealTraceServer or\nthe IP address of the machine running Unreal Insights in Direct Trace mode."))
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SBox)
+				.MinDesiredWidth(120.0f)
+				[
+					SAssignNew(TraceRecorderAddressTextBox, SEditableTextBox)
 				]
 			]
 		]
@@ -477,7 +516,7 @@ TSharedRef<SWidget> SConnectionWindow::ConstructConnectPanel()
 				SNew(SButton)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
 				.Text(LOCTEXT("Connect", "Connect"))
-				.ToolTipText(LOCTEXT("ConnectToolTip", "Late connect the running instance (the source of trace data) with the trace recorder (the destination of trace data)."))
+				.ToolTipText(LOCTEXT("ConnectToolTip", "Late connect the trace source (game client, server, editor or other UE program)\nwith the trace recorder/processor (the destination of trace data)."))
 				.OnClicked(this, &SConnectionWindow::Connect_OnClicked)
 				.IsEnabled_Lambda([this]() { return !bIsConnecting; })
 			]
