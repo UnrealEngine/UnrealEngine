@@ -202,12 +202,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Include order used in Unreal 5.5
 		/// </summary>
-		[Obsolete("The Unreal 5.5 include order is deprecated and will be unsupported in 5.8.")]
+		[Obsolete("The Unreal 5.5 include order is unsupported.")]
 		Unreal5_5,
 
 		/// <summary>
 		/// Include order used in Unreal 5.6
 		/// </summary>
+		[Obsolete("The Unreal 5.6 include order is deprecated and will be unsupported in 5.9.")]
 		Unreal5_6,
 
 		/// <summary>
@@ -215,12 +216,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		Unreal5_7,
 
+		/// <summary>
+		/// Include order used in Unreal 5.8
+		/// </summary>
+		Unreal5_8,
+
 		// *** When adding new entries here, be sure to update EngineIncludeOrderHelper.GetDeprecationDefine to ensure that the correct guard is used. ***
 
 		/// <summary>
 		/// Always use the latest version of include order. This value is updated every Unreal release, use with caution if you intend to integrate newer Unreal releases.
 		/// </summary>
-		Latest = Unreal5_7,
+		Latest = Unreal5_8,
 
 		/// <summary>
 		/// Contains the oldest version of include order that the engine supports.
@@ -452,9 +458,10 @@ namespace UnrealBuildTool
 	{
 		private static string GetDeprecationDefine(EngineIncludeOrderVersion inVersion) => inVersion switch
 		{
+			EngineIncludeOrderVersion.Unreal5_8 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8",
 			EngineIncludeOrderVersion.Unreal5_7 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7",
-			EngineIncludeOrderVersion.Unreal5_6 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6",
 #pragma warning disable CS0618 // Type or member is obsolete
+			EngineIncludeOrderVersion.Unreal5_6 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6",
 			EngineIncludeOrderVersion.Unreal5_5 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5",
 			EngineIncludeOrderVersion.Unreal5_4 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4",
 #pragma warning restore CS0618 // Type or member is obsolete
