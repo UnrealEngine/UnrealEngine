@@ -13,6 +13,7 @@
 /**
  * A bar that allows for visualization and manipulation of a viewport's depth
  */
+class UE_EXPERIMENTAL(5.7, "SDepthBar represents and controls view depth within viewports.") SDepthBar;
 class SDepthBar : public SPanel
 {
 public:
@@ -248,7 +249,8 @@ private:
 	};
 	EDragTarget HoverTarget = EDragTarget::None;
 	EDragTarget DragTarget = EDragTarget::None;
-	float DragOffset = 0.0f;
+	FVector2f StartDragPosition = FVector2f::Zero();
+	FVector2f DragPosition = FVector2f::Zero();
 	
 	TAttribute<EMode> Mode;
 	TAttribute<TOptional<FDepthSpace>> DepthSpace;

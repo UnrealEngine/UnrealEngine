@@ -47,7 +47,7 @@
 static TAutoConsoleVariable<float> CVarEditorViewportDepthBarMinSpace(
 	TEXT("r.Editor.DepthBarMinSpace"),
 	500.0f,
-	TEXT("The minimum vertical space to show the depth bar. Defaults to 600."),
+	TEXT("The minimum vertical space to show the depth bar. Defaults to 500."),
 	ECVF_Default);
 
 SEditorViewport::SEditorViewport()
@@ -1154,12 +1154,14 @@ TSharedPtr<SWidget> SEditorViewport::BuildViewportDepthBar()
 	
 	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
 	{
+		using namespace UE::UnrealEd;
+	
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::VerticalToolBar);
 		Menu->StyleName = "EditorViewport.DepthBar.Toolbar";
 	
 		FToolMenuSection& Actions = Menu->AddSection("Actions");
 		Actions.AddSeparator("Start");
-		Actions.AddEntry(UE::UnrealEd::CreateOrthographicClippingPlanesSubmenu());
+		Actions.AddEntry(CreateOrthographicClippingPlanesSubmenu(FOrthographicClippingPlanesSubmenuOptions { false } ));
 		
 		FToolMenuSection& EndSection = Menu->AddSection("End", {}, FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 		EndSection.AddMenuEntry(FEditorViewportCommands::Get().DismissOrthographicClippingPlanes);

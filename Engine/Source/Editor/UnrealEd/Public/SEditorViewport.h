@@ -272,26 +272,6 @@ protected:
 	 */
 	virtual void OnFocusViewportToSelection(){}
 
-	/**
-	 * Creates the viewport depth bar and any containing widgets
-	 */
-	TSharedPtr<SWidget> BuildViewportDepthBar();
-	
-	/**
-	 * Called when enabling or disabling the depth bar.
-	 */
-	void OnToggleUseDepthBar();
-
-	/**
-	 * @return True if the depth bar can be enabled. 
-	 */
-	bool CanUseDepthBar() const;
-
-	/**
-	 * @return True if the depth bar is active 
-	 */
-	bool IsDepthBarActive() const;
-
 	/** Gets the world this viewport is for */
 	UNREALED_API virtual UWorld* GetWorld() const;
 
@@ -361,6 +341,7 @@ protected:
 	TSharedPtr<FEditorViewportClient> Client;
 	
 	/** The depth bar used by this viewport */
+	UE_EXPERIMENTAL(5.7, "Experimental interface to the Depth bar controls")
 	TSharedPtr<SDepthBar> DepthBar;
 	
 	/** Commandlist used in the viewport (Maps commands to viewport specific actions) */
@@ -385,6 +366,26 @@ private:
 	 * Will register ITF viewport interactions, if OnRegisterViewportInteractions is overridden in your SEditorViewport
 	 */
 	void RegisterViewportInteractions();
+	
+	/**
+	 * Creates the viewport depth bar and any containing widgets
+	 */
+	TSharedPtr<SWidget> BuildViewportDepthBar();
+	
+	/**
+	 * Called when enabling or disabling the depth bar.
+	 */
+	void OnToggleUseDepthBar();
+
+	/**
+	 * @return True if the depth bar can be enabled. 
+	 */
+	bool CanUseDepthBar() const;
+
+	/**
+	 * @return True if the depth bar is active 
+	 */
+	bool IsDepthBarActive() const;
 	
 	/** @return The visibility of the viewport depth bar. */
 	EVisibility OnGetDepthBarVisibility() const;

@@ -136,10 +136,22 @@ FReply SDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 			const FVector2f MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		
 			DragTarget = HoverTarget;
-			if (DragTarget == EDragTarget::Slice)
+			
+			switch (DragTarget)
 			{
-				DragOffset = MousePosition.Y - Positions->BarFarPlane;
+			case EDragTarget::Far_Handle:
+			case EDragTarget::Slice:
+				DragPosition = FVector2f(0.0f, Positions->BarFarPlane);
+				break;
+			case EDragTarget::Near_Handle:
+				DragPosition = FVector2f(0.0f, Positions->BarNearPlane);
+				break;
+			default:
+				DragPosition = MousePosition;
+				break;
 			}
+			
+			StartDragPosition = DragPosition;
 			
 			return FReply::Handled().CaptureMouse(AsShared());
 		}
@@ -158,13 +170,26 @@ FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 	{
 		if (const FBarPositions* Positions = OptionalPositions.GetPtrOrNull())
 		{
-			const FVector2f MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			float DragRatio = 1.0f;
 			
+			if (MouseEvent.IsAltDown())
+			{
+				// Holding alt down should give consistent world-space movement (1px = 1u), but not if doing so would _lose_ precision.
+				DragRatio = FMath::Min(1.0f, (Positions->BarMax - Positions->BarMin) / static_cast<float>(Positions->DepthSpace.GetAlignedMax() - Positions->DepthSpace.GetAlignedMin()));
+			}
+			
+			if (MouseEvent.IsControlDown())
+			{
+				DragRatio *= 0.1f;
+			}
+			
+			DragPosition += MouseEvent.GetCursorDelta() * DragRatio;
+		
 			if (Mode.Get() == EMode::Orthographic)
 			{
 				if (DragTarget == EDragTarget::Far_Handle)
 				{
-					const float ClampedBarPosition = FMath::Clamp(MousePosition.Y, Positions->BarMin, Positions->BarNearPlane - MinIndicatorDifference);
+					const float ClampedBarPosition = FMath::Clamp(DragPosition.Y, Positions->BarMin, Positions->BarNearPlane - MinIndicatorDifference);
 					
 					if (ClampedBarPosition == Positions->BarMin)
 					{
@@ -179,7 +204,7 @@ FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 				}
 				if (DragTarget == EDragTarget::Near_Handle)
 				{
-					const float ClampedBarPosition = FMath::Clamp(MousePosition.Y, Positions->BarFarPlane + MinIndicatorDifference, Positions->BarMax);
+					const float ClampedBarPosition = FMath::Clamp(DragPosition.Y, Positions->BarFarPlane + MinIndicatorDifference, Positions->BarMax);
 					if (ClampedBarPosition == Positions->BarMax)
 					{
 						OnNearPlaneChanged.ExecuteIfBound(TOptional<double>());
@@ -193,7 +218,7 @@ FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 				}
 				if (DragTarget == EDragTarget::Slice)
 				{
-					const float RawPosition = MousePosition.Y - DragOffset;
+					const float RawPosition = DragPosition.Y;
 					const float ClampedBarPosition = FMath::Clamp(RawPosition, Positions->BarMin, Positions->BarMax - (Positions->BarNearPlane - Positions->BarFarPlane));
 					
 					OnFarPlaneChanged.ExecuteIfBound(Positions->BarToAlignedPosition(ClampedBarPosition));
@@ -244,6 +269,19 @@ FReply SDepthBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 {
 	if (DragTarget != EDragTarget::None)
 	{
+		constexpr float ClickThreshold = 3.0f;
+		if (FVector2f::DistSquared(DragPosition, StartDragPosition) < ClickThreshold)
+		{
+			if (DragTarget == EDragTarget::Far_Button)
+			{
+				OnFarPlaneChanged.ExecuteIfBound(TOptional<double>());
+			}
+			if (DragTarget == EDragTarget::Near_Button)
+			{
+				OnNearPlaneChanged.ExecuteIfBound(TOptional<double>());
+			}
+		}
+	
 		DragTarget = EDragTarget::None;
 		HoverTarget = EDragTarget::None;
 		return FReply::Handled().ReleaseMouseCapture();

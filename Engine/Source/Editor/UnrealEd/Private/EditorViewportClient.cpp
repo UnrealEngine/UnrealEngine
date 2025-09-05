@@ -131,7 +131,7 @@ static TAutoConsoleVariable<int32> CVarEditorViewGPUMirrorTest(
 
 static TAutoConsoleVariable<int32> CVarEditorViewportManualOrthographicDepthControl(
 	TEXT("r.Editor.ManualOrthoDepth"),
-	0,
+	1,
 	TEXT("Enable or disable the new orthographic depth tools."),
 	ECVF_RenderThreadSafe);
 
@@ -1366,14 +1366,24 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 				CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
 				CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
 
+				SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
+				
 				if (OrthographicNearPlane.IsSet())
 				{
 					CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
+				}
+				else if (!ViewFamily->EngineShowFlags.Wireframe)
+				{
+					CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
 				}
 				
 				if (OrthographicFarPlane.IsSet())
 				{
 					CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
+				}
+				else if (!ViewFamily->EngineShowFlags.Wireframe)
+				{
+					CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
 				}
 				
 				ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);	
