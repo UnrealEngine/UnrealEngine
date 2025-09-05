@@ -161,8 +161,8 @@ const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ h
                     {dataCount > 0 ? (
                         <Stack>
                             <Stack horizontalAlign="center" styles={{ root: { paddingTop: 8, paddingBottom: 8 } }}>
-                                <Text styles={{ root: { fontWeight: 'bold' } }}>{header}</Text>
-                                <Text >{subHeader} - {subSubHeader}</Text>
+                                <Text styles={{ root: { fontSize: "large", fontWeight: 'bold' } }}>{header}</Text>
+                                <Text styles={{ root: { fontSize: "small", fontWeight: 'bold' } }} >{subHeader} - {subSubHeader}</Text>
                             </Stack>
                             <StepOutcomeD3Table
                                 stepOutcomeTable={handler.StepOutcomeTableData}

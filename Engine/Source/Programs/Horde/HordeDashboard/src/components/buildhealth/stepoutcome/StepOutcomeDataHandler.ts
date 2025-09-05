@@ -80,6 +80,7 @@ export interface StepOutcomeFilters {
     steps?: string[];
     maxJobCount?: number;
     includePreflights: boolean;
+    includeDateAnchors: boolean;
 }
 
 // #endregion -- API Data Types & Utilities --
@@ -267,8 +268,7 @@ export class StepOutcomeDataHandler extends PollBase {
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
 
-        // @todo - UE-315881 will remove the need for this constraint.
-        this.StepOutcomeTableData.supportsDateAnchoredChanges = !this.activeFilter.includePreflights;
+        this.StepOutcomeTableData.supportsDateAnchoredChanges = this.activeFilter.includeDateAnchors;
 
         this.setUpdated();
 

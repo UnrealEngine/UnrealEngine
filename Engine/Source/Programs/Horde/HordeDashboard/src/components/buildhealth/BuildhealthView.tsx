@@ -474,6 +474,9 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const { hordeClasses } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
     const [includePreflight, setIncludePreflight] = useState(() => buildHealthOptions.state.includePreflight)
+    const [hideDateAnchors, setHideDateAnchors] = useState(() => buildHealthOptions.state.includeDateAnchors)
+
+    // #region -- Property Callbacks --
 
     const updateJobHistoryTimeSpan = (_ev, option) => {
         const select = option as TimeSpan;
@@ -486,6 +489,15 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         buildHealthOptions.setIncludePreflight(isChecked);
     }
 
+    const updateIncludeDateAnchors = (isChecked) => {
+        setHideDateAnchors(isChecked);
+        buildHealthOptions.setHideDateAnchors(isChecked);
+    }
+
+    // #endregion -- Property Callbacks --
+
+    // #region -- Property Use Effects --
+
     useEffect(() => {
         setTimeSpanKey(buildHealthOptions.state.jobHistoryTimeSpan.key);
     }, [buildHealthOptions.state.jobHistoryTimeSpan.key]);
@@ -493,6 +505,12 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     useEffect(() => {
         setIncludePreflight(buildHealthOptions.state.includePreflight);
     }, [buildHealthOptions.state.includePreflight]);
+
+    useEffect(() => {
+        setHideDateAnchors(buildHealthOptions.state.includeDateAnchors);
+    }, [buildHealthOptions.state.includeDateAnchors]);
+
+    // #endregion -- Property Use Effects --
 
     let timeComboWidth = 180;
 
@@ -525,9 +543,6 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                             <div style={{ maxWidth: 300 }}>
                                 <div>
                                     Include preflights in the job history results, or not.
-                                    <p>
-                                        <i>Note: Including preflights disables date anchors in header.</i>
-                                    </p>
                                 </div>
                             </div>
                         }>
@@ -535,6 +550,19 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                                 label="Include Preflights"
                                 checked={includePreflight}
                                 onChange={(_, isChecked) => updateIncludePreflight(!!isChecked)}
+                            />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={{ maxWidth: 300 }}>
+                                <div>
+                                    Include change submit date anchors in the header to separate changes.
+                                </div>
+                            </div>
+                        }>
+                            <Checkbox
+                                label="Use Date Anchors"
+                                checked={hideDateAnchors}
+                                onChange={(_, isChecked) => updateIncludeDateAnchors(!!isChecked)}
                             />
                         </TooltipHost>
                     </Stack>
@@ -557,13 +585,15 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         jobs: buildHealthState.stepOutcomeEnabledJobKeys,
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
         jobHistorySpan: { start: buildHealthState.startDate, end: buildHealthState.endDate },
-        includePreflights: buildHealthState.includePreflight
+        includePreflights: buildHealthState.includePreflight,
+        includeDateAnchors: buildHealthState.includeDateAnchors
     }), [
         buildHealthState.stepOutcomeEnabledStreamKeys,
         buildHealthState.stepOutcomeEnabledJobKeys,
         buildHealthState.stepOutcomeEnabledStepKeys,
         { start: buildHealthState.startDate, end: buildHealthState.endDate },
-        buildHealthState.includePreflight
+        buildHealthState.includePreflight,
+        buildHealthState.includeDateAnchors
     ]);
 
     return (
