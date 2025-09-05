@@ -428,7 +428,7 @@ namespace AutomationTool
 				if (!validArgumentNames.Contains(argumentName))
 				{
 					hasInvalidArguments = true;
-					logger.LogWarning("Unknown argument '{ArgumentName}' for '{Script}'", argumentName, file);
+					logger.LogWarning(KnownLogEvents.AutomationTool_BuildGraphScript, "Unknown argument '{ArgumentName}' for '{Script}'", argumentName, file);
 				}
 			}
 
