@@ -979,7 +979,7 @@ private:
 	FString InvalidTagCharacters;
 
 	// This critical section is to handle an issue where tag requests come from another thread when async loading from a background thread in FGameplayTagContainer::Serialize.
-	// This class is not generically threadsafe.
+	// This class is not generically threadsafe, but this should be locked by any operation that could update something read by a background thread.
 	mutable FTransactionallySafeCriticalSection GameplayTagMapCritical;
 
 #if WITH_EDITOR
