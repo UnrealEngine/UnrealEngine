@@ -930,12 +930,6 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 						{
 							// Export trajectories to assets.
 							UTrajectoryExportOperation::ExportTrajectory(&Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings, ExportDetails->ExportAssetInfo, TrajectoryOwnerNames[SelectedTrajectoryIndex].ToString());
-
-							// Close window after operation is done.
-							if (WidgetWindow.IsValid())
-							{
-								WidgetWindow.Pin()->RequestDestroyWindow();
-							}
 							
 							return FReply::Handled();
 						})
