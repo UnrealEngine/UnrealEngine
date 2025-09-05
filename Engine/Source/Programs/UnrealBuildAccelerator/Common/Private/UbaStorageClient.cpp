@@ -71,7 +71,7 @@ namespace uba
 	{
 		m_client.RegisterOnConnected([this]()
 			{
-				StackBinaryWriter<1024> writer;
+				StackBinaryWriter<2048> writer;
 				NetworkMessage msg(m_client, ServiceId, StorageMessageType_Connect, writer);
 				writer.WriteString(TC("Client"));
 				writer.WriteU32(StorageNetworkVersion);
