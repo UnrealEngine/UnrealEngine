@@ -63,7 +63,7 @@ protected:
 
 	TWeakObjectPtr<UControlRig> WeakControlRig = nullptr;
 	FName EventName = NAME_None;
-	bool bFollowVariables;
+	bool bFollowVariables = false;
 	
 	mutable TRigHierarchyDependencyMap CachedDependencies;
 	mutable TRigHierarchyDependencyMap CachedReverseDependencies;
