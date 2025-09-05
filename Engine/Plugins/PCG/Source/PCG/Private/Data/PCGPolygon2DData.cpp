@@ -592,6 +592,11 @@ FVector UPCGPolygon2DData::GetLocationAtAlpha(float Alpha) const
 
 FTransform UPCGPolygon2DData::GetTransformAtAlpha(float InAlpha) const
 {
+	if (SegmentCount == 0)
+	{
+		return FTransform::Identity;
+	}
+
 	const double Alpha = FMath::Clamp(InAlpha, 0.0, 1.0 - UE_SMALL_NUMBER);
 
 	// Note: alpha in splines is a value from 0 to 1, with each segment having the same relative value.

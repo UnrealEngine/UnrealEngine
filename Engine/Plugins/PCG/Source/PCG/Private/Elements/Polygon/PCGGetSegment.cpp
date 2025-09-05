@@ -126,13 +126,10 @@ bool FPCGGetSegmentElement::ExecuteInternal(FPCGContext* Context) const
 			}
 			
 			// Retrieve segment value
-			TArray<int> SegmentIndexFromParam;
-			const FPCGAttributePropertyInputSelector SegmentSelector = Settings->SegmentIndexAttribute.CopyAndFixLast(ParamData);
-
-			if (PCGAttributeAccessorHelpers::ExtractAllValues(ParamData, SegmentSelector, SegmentIndexFromParam, Context) && 
-				!SegmentIndexFromParam.IsEmpty())
+			int SegmentIndexFromParam = -1;
+			if (PCGAttributeAccessorHelpers::ExtractParamValue(ParamData, Settings->SegmentIndexAttribute, SegmentIndexFromParam, Context))
 			{
-				SegmentIndex = SegmentIndexFromParam[0];
+				SegmentIndex = SegmentIndexFromParam;
 			}
 		}
 
@@ -147,13 +144,10 @@ bool FPCGGetSegmentElement::ExecuteInternal(FPCGContext* Context) const
 			}
 
 			// Retrieve hole value only the input supports holes, e.g. is a Polygon2D.
-			TArray<int> HoleIndexFromParam;
-			const FPCGAttributePropertyInputSelector HoleSelector = Settings->HoleIndexAttribute.CopyAndFixLast(ParamData);
-			if (Cast<UPCGPolygon2DData>(Input.Data) &&
-				PCGAttributeAccessorHelpers::ExtractAllValues(ParamData, HoleSelector, HoleIndexFromParam, Context) &&
-				!HoleIndexFromParam.IsEmpty())
+			int HoleIndexFromParam = -1;
+			if (Cast<UPCGPolygon2DData>(Input.Data) && PCGAttributeAccessorHelpers::ExtractParamValue(ParamData, Settings->HoleIndexAttribute, HoleIndexFromParam, Context))
 			{
-				HoleIndex = HoleIndexFromParam[0];
+				HoleIndex = HoleIndexFromParam;
 			}
 			else
 			{

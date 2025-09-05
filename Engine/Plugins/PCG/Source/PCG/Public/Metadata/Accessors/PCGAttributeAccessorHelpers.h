@@ -197,6 +197,32 @@ namespace PCGAttributeAccessorHelpers
 
 		return bResult;
 	}
+
+	template <typename T>
+	bool ExtractParamValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, T& OutValue, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false)
+	{
+		const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InData);
+
+		TUniquePtr<const IPCGAttributeAccessor> Accessor = CreateConstAccessor(InData, Selector, bQuiet);
+		if (!Accessor.IsValid())
+		{
+			if (!bQuiet)
+			{
+				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
+			}
+			return false;
+		}
+
+		FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
+		bool bResult = Accessor->Get<T>(OutValue, FirstEntry, GetFlags);
+
+		if (!bResult && !bQuiet)
+		{
+			PCGLog::Metadata::LogFailToGetAttributeError(Selector, Context);
+		}
+
+		return bResult;
+	}
 	
 	/** 
 	 * Utility function to create the accessor and keys and write all the values for all the keys coming from InValues. Also, automatically resolve the selector for @Last.
