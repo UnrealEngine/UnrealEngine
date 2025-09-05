@@ -41,9 +41,10 @@ void VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
 	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
-	// TODO: if TSet::Emplace allowed multi-argument construction, we could avoid an extra move
-	// here; move-construction runs a second write barrier, unfortunately. #jira UE-318382
-	ActiveTasks.Emplace(TWriteBarrier<VTask>(Context, Task));
+	TPair<FSetElementId, bool> Result = ActiveTasks.Emplace(InPlace, Context, Task);
+
+	// If Emplace found this VTask existing in the set already, something is wrong.
+	V_DIE_IF(Result.Get<1>());
 }
 
 bool VTaskGroup::RemoveTask(FAllocationContext Context, VTask& Task)
