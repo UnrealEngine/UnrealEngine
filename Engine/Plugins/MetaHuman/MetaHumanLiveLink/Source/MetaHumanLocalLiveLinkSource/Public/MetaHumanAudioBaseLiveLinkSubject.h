@@ -19,8 +19,6 @@ public:
 
 	FMetaHumanAudioBaseLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanAudioBaseLiveLinkSubjectSettings* InSettings);
 
-	void SetMood(const ERealtimeAudioDrivenAnimationMood& InMood, float InMoodIntensity);
-
 protected:
 
 	class FAudioSample
