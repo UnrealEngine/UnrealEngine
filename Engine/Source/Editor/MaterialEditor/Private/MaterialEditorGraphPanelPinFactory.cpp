@@ -100,7 +100,7 @@ TSharedPtr<class SGraphPin> FMaterialEditorGraphPanelPinFactory::CreatePin(class
 						TArray<FString> ValidEnumValuesAsString;
 						InProperty->GetMetaData(ValidEnumValuesName).ParseIntoArray(ValidEnumValuesAsString, TEXT(","));
 
-						// For each value, trim it and then push to ValidEnumValues the equivalent FName.
+						// For each value, trim it and then push to ValidEnumValues.
 						for(FString& Value : ValidEnumValuesAsString)
 						{
 							Value.TrimStartAndEndInline();
