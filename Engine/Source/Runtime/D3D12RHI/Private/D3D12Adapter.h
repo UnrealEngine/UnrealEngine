@@ -238,6 +238,7 @@ public:
 
 	const FD3D12RootSignature* GetRootSignature(const FBoundShaderStateInput& BoundShaderState);
 	const FD3D12RootSignature* GetRootSignature(const class FD3D12ComputeShader* Shader);
+	const FD3D12RootSignature* GetRootSignature(ERHIShaderBundleMode ShaderBundleMode, bool bBindless);
 	
 	const FD3D12RootSignature* GetRootSignature(const class FD3D12WorkGraphShader* Shader);
 	const FD3D12RootSignature* GetGlobalWorkGraphRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout);
@@ -245,18 +246,6 @@ public:
 
 	const FD3D12RootSignature* GetLocalRootSignature(const class FD3D12RayTracingShader* Shader);
 	const FD3D12RootSignature* GetGlobalRayTracingRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout);
-
-#if USE_STATIC_ROOT_SIGNATURE
-	FORCEINLINE const FD3D12RootSignature* GetStaticGraphicsWithConstantsRootSignature() const
-	{
-		return &StaticGraphicsWithConstantsRootSignature;
-	}
-
-	FORCEINLINE const FD3D12RootSignature* GetStaticComputeWithConstantsRootSignature() const
-	{
-		return &StaticComputeWithConstantsRootSignature;
-	}
-#endif
 
 	FORCEINLINE FD3D12RootSignatureManager* GetRootSignatureManager()
 	{
