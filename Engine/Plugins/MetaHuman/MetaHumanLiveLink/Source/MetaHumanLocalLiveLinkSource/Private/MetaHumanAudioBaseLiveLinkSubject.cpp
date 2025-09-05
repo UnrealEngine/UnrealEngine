@@ -34,6 +34,8 @@ FMetaHumanAudioBaseLiveLinkSubject::FMetaHumanAudioBaseLiveLinkSubject(ILiveLink
 
 	Pipeline.MakeConnection(AudioSource, Convert);
 	Pipeline.MakeConnection(Convert, RealtimeAudioSolver);
+
+	SetMood(InSettings->Mood, InSettings->MoodIntensity);
 }
 
 void FMetaHumanAudioBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
@@ -66,4 +68,13 @@ void FMetaHumanAudioBaseLiveLinkSubject::AddAudioSample(FAudioSample&& InAudioSa
 void FMetaHumanAudioBaseLiveLinkSubject::SetError(const FString& InErrorMessage)
 {
 	AudioSource->SetError(InErrorMessage);
+}
+
+void FMetaHumanAudioBaseLiveLinkSubject::SetMood(const ERealtimeAudioDrivenAnimationMood& InMood, float InMoodIntensity)
+{
+	RealtimeAudioSolver->SetMood(InMood);
+	RealtimeAudioSolver->SetMoodIntensity(InMoodIntensity);
+
+	AnalyticsItems.Add(TEXT("Mood"), UEnum::GetDisplayValueAsText(InMood).ToString());
+	AnalyticsItems.Add(TEXT("MoodIntensity"), LexToString(InMoodIntensity));
 }
