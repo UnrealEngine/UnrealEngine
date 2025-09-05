@@ -175,6 +175,11 @@ spec:
     {{- if .Values.useDotnetMonitorSidecar }}
       - name: sidecar
         image: mcr.microsoft.com/dotnet/monitor:8.0.5
+        securityContext:
+          # since we run cloud ddc as root we need to run dotnet monitor as root
+          runAsNonRoot: false
+          runAsUser: 0
+          runAsGroup: 0
         env:
         - name: DOTNETMONITOR_DiagnosticPort__ConnectionMode
           value: Listen
