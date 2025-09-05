@@ -61,24 +61,20 @@ FSceneStateBindingDesc USceneStateBlueprint::CreateRootBinding() const
 	return CreateBindingDesc(*this);
 }
 
-void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& InParams, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
+void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& InParams, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs) const
 {
 	using namespace UE::SceneState::Graph;
 
-	TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
-
-	ON_SCOPE_EXIT
-	{
-		OutStructDescs.Append(MoveTemp(BindingDescs));
-	};
-
 	auto GatherDefaultBindingDescs =
-		[This=this, &InParams, &BindingDescs]()
+		[This=this, &InParams, &OutBindingDescs]()
 		{
-			GetGlobalBindingDescs(*This, InParams.TargetStructId, BindingDescs);
+			if (InParams.bIncludeGlobalDescs)
+			{
+				GetGlobalBindingDescs(*This, InParams.TargetStructId, OutBindingDescs);	
+			}
 			if (InParams.bIncludeFunctions)
 			{
-				GetFunctionBindingDescs(*This, InParams.TargetStructId, BindingDescs);
+				GetFunctionBindingDescs(*This, InParams.TargetStructId, OutBindingDescs);
 			}
 		};
 
@@ -86,7 +82,7 @@ void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& In
 	if (USceneStateMachineGraph* SceneStateMachine = FindStateMachineMatchingId(*this, InParams.TargetStructId))
 	{
 		GatherDefaultBindingDescs();
-		GetStateMachineBindingDescs(*this, *SceneStateMachine, BindingDescs);
+		GetStateMachineBindingDescs(*this, *SceneStateMachine, OutBindingDescs);
 		return;
 	}
 
@@ -94,7 +90,7 @@ void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& In
 	if (USceneStateMachineTransitionNode* TransitionNode = FindTransitionMatchingId(*this, InParams.TargetStructId))
 	{
 		GatherDefaultBindingDescs();
-		GetTransitionBindingDescs(*this, *TransitionNode, BindingDescs);
+		GetTransitionBindingDescs(*this, *TransitionNode, OutBindingDescs);
 		return;
 	}
 
@@ -105,15 +101,41 @@ void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& In
 	if (const USceneStateMachineTaskNode* TargetTaskNode = FindTaskNodeContainingId(*this, InParams.TargetStructId))
 	{
 		GatherDefaultBindingDescs();
-		GetTaskBindingDescs(*this, *TargetTaskNode, BindingDescs);
+		GetTaskBindingDescs(*this, *TargetTaskNode, OutBindingDescs);
 		return;
 	}
 
 	// Add only default binding descs if the target struct is a binding function
-	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(*this, InParams.TargetStructId))
+	FGuid OwnerStructId;
+	if (const FSceneStateBindingFunction* BindingFunction = FindBindingFunctionMatchingId(*this, InParams.TargetStructId, &OwnerStructId))
 	{
 		GatherDefaultBindingDescs();
+
+		// Gather the Binding Structs for the Owner
+		const FGetBindableStructsParams Params
+		{
+			.TargetStructId = OwnerStructId,
+			.bIncludeGlobalDescs = false,
+			.bIncludeFunctions = InParams.bIncludeFunctions,
+		};
+		GetBindingStructs(Params, OutBindingDescs);
 	}
+}
+
+bool USceneStateBlueprint::ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&, const FPropertyBindingBinding&)> InFunc) const
+{
+	for (const FPropertyBindingBinding& Binding : BindingCollection.GetBindings())
+	{
+		const FSceneStateBindingFunction* BindingFunction = Binding.GetPropertyFunctionNode().GetPtr<const FSceneStateBindingFunction>();
+		if (BindingFunction && BindingFunction->IsValid())
+		{
+			if (!InFunc(*BindingFunction, Binding))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 FSceneStateBindingCollection& USceneStateBlueprint::GetBindingCollection()
@@ -164,22 +186,6 @@ bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FScen
 	return true;
 }
 
-bool USceneStateBlueprint::ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&)> InFunc) const
-{
-	for (const FPropertyBindingBinding& Binding : BindingCollection.GetBindings())
-	{
-		const FSceneStateBindingFunction* BindingFunction = Binding.GetPropertyFunctionNode().GetPtr<const FSceneStateBindingFunction>();
-		if (BindingFunction && BindingFunction->IsValid())
-		{
-			if (!InFunc(*BindingFunction))
-			{
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
 void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
 {
 	const FGetBindableStructsParams Params
@@ -187,7 +193,10 @@ void USceneStateBlueprint::GetBindableStructs(const FGuid InTargetStructId, TArr
 			.TargetStructId = InTargetStructId,
 			.bIncludeFunctions = false,
 		};
-	GetBindingStructs(Params, OutStructDescs);
+
+	TArray<TInstancedStruct<FSceneStateBindingDesc>> BindingDescs;
+	GetBindingStructs(Params, BindingDescs);
+	OutStructDescs.Append(MoveTemp(BindingDescs));
 }
 
 bool USceneStateBlueprint::GetBindableStructByID(const FGuid InStructId, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const

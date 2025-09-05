@@ -78,6 +78,16 @@ void FSceneStateTask::Setup(const FSceneStateExecutionContext& InContext, FStruc
 
 	Instance->SetStatus(EExecutionStatus::NotStarted);
 	InContext.SetupFunctionInstances(BindingsBatch);
+
+	if (const FSceneStateTaskBindingExtension* BindingExtension = GetBindingExtension())
+	{
+		BindingExtension->VisitBindingBatches(InTaskInstance,
+			[&InContext](uint16 InBatchIndex, FStructView InTargetDataView)
+			{
+				InContext.SetupFunctionInstances(FPropertyBindingIndex16(InBatchIndex));
+			});
+	}
+
 	OnSetup(InContext, InTaskInstance);
 }
 
@@ -139,6 +149,16 @@ void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStruct
 	}
 
 	InContext.RemoveFunctionInstances(BindingsBatch);
+
+	if (const FSceneStateTaskBindingExtension* BindingExtension = GetBindingExtension())
+	{
+		BindingExtension->VisitBindingBatches(InTaskInstance,
+			[&InContext](uint16 InBatchIndex, FStructView InTargetDataView)
+			{
+				InContext.RemoveFunctionInstances(FPropertyBindingIndex16(InBatchIndex));
+			});
+	}
+
 	Instance->SetStatus(Private::GetTaskStatus(InStopReason));
 }
 

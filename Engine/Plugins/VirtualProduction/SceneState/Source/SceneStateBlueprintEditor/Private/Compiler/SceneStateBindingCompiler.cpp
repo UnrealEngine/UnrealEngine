@@ -264,7 +264,7 @@ bool FBindingCompiler::ValidateBinding(const FSceneStateBinding& InBinding) cons
 
 	// Source must be accessible by the target struct.
 	// This mismatch could happen if copying an object bound to a scoped parameter and pasting it outside such scope
-	TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
+	TArray<TInstancedStruct<FSceneStateBindingDesc>> AccessibleStructs;
 	Blueprint->GetBindingStructs(Params, AccessibleStructs);
 
 	const FGuid& SourceStructId = InBinding.GetSourcePath().GetStructID();
