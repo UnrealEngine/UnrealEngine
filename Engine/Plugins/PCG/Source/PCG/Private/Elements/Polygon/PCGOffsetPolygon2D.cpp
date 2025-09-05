@@ -5,10 +5,42 @@
 #include "PCGContext.h"
 #include "Data/PCGPolygon2DData.h"
 #include "Helpers/PCGPolygon2DProcessingHelpers.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Curve/PolygonOffsetUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGOffsetPolygon2D)
+
+namespace PCGOffsetPolygon2D
+{
+	const FLazyName OffsetPinLabel = "Offset";
+}
+
+#if WITH_EDITOR
+EPCGChangeType UPCGOffsetPolygon2DSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGOffsetPolygon2DSettings, bUseOffsetFromInput))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+
+	return ChangeType;
+}
+#endif // WITH_EDITOR
+
+TArray<FPCGPinProperties> UPCGOffsetPolygon2DSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties = PCGPolygon2DUtils::DefaultPolygonInputPinProperties();
+
+	if (bUseOffsetFromInput)
+	{
+		PinProperties.Emplace_GetRef(PCGOffsetPolygon2D::OffsetPinLabel, EPCGDataType::Param | EPCGDataType::Polygon2D).SetRequiredPin();
+	}
+
+	return PinProperties;
+}
 
 bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 {
@@ -20,8 +52,22 @@ bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	for (const FPCGTaggedData& Input : Inputs)
+	TArray<FPCGTaggedData> OffsetInputs;
+	if (Settings->bUseOffsetFromInput)
 	{
+		OffsetInputs = Context->InputData.GetInputsByPin(PCGOffsetPolygon2D::OffsetPinLabel);
+
+		// Verify that cardinality matches
+		if (OffsetInputs.Num() != 1 && OffsetInputs.Num() != Inputs.Num())
+		{
+			PCGLog::InputOutput::LogInvalidCardinalityError(PCGPinConstants::DefaultInputLabel, PCGOffsetPolygon2D::OffsetPinLabel, Context);
+			return true;
+		}
+	}
+
+	for(int InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
+	{
+		const FPCGTaggedData& Input = Inputs[InputIndex];
 		const UPCGPolygon2DData* PolygonData = Cast<UPCGPolygon2DData>(Input.Data);
 
 		if (!PolygonData)
@@ -36,6 +82,18 @@ bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 
 		bool bOperationSuccess = false;
 
+		double Offset = Settings->Offset;
+
+		if (Settings->bUseOffsetFromInput)
+		{
+			const UPCGData* OffsetData = OffsetInputs[InputIndex % OffsetInputs.Num()].Data;
+			double OffsetFromData = 0.0;
+			if (PCGAttributeAccessorHelpers::ExtractParamValue(OffsetData, Settings->OffsetAttribute, OffsetFromData, Context))
+			{
+				Offset = OffsetFromData;
+			}
+		}
+
 		const double MiterLimit = 2.0;
 		const UE::Geometry::EPolygonOffsetJoinType JoinType = UE::Geometry::EPolygonOffsetJoinType::Square;
 		const UE::Geometry::EPolygonOffsetEndType EndType = UE::Geometry::EPolygonOffsetEndType::Polygon;
@@ -43,7 +101,7 @@ bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 		if (Settings->Operation == EPCGPolygonOffsetOperation::Offset)
 		{
 			bOperationSuccess = UE::Geometry::PolygonsOffset(
-				Settings->Offset,
+				Offset,
 				PolyView,
 				OutPolys,
 				/*bCopyOnFailure=*/false,
@@ -53,7 +111,7 @@ bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 		}
 		else
 		{
-			const double FirstOffset = (Settings->Operation == EPCGPolygonOffsetOperation::Open) ? -Settings->Offset : +Settings->Offset;
+			const double FirstOffset = (Settings->Operation == EPCGPolygonOffsetOperation::Open) ? -Offset : +Offset;
 			const double SecondOffset = -FirstOffset;
 
 			bOperationSuccess = UE::Geometry::PolygonsOffsets(

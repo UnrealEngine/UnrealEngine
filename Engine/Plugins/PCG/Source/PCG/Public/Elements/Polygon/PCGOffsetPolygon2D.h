@@ -19,7 +19,7 @@ class FPCGOffsetPolygonElement : public IPCGElement
 {
 public:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
-	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
+	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::PrimaryPinAndBroadcastablePins; }
 };
 
 /**
@@ -38,10 +38,11 @@ public:
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGOffsetPolygon2D", "NodeTooltip", "Offsets polygon to either make it larger or smaller, or open/close holes based on the offset quantity."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	// @todo_pcg : presets for offset/open/close
+	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
 
 protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return PCGPolygon2DUtils::DefaultPolygonInputPinProperties(); }
+	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return PCGPolygon2DUtils::DefaultPolygonOutputPinProperties(); }
 	virtual FPCGElementPtr CreateElement() const override { return MakeShared<FPCGOffsetPolygonElement>(); }
 	//~End UPCGSettings interface
@@ -53,8 +54,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bInheritMetadata = true;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bUseOffsetFromInput = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bUseOffsetFromInput", EditConditionHides, PCG_Overridable))
+	FPCGAttributePropertyInputSelector OffsetAttribute;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bUseOffsetFromInput", EditConditionHides, PCG_Overridable))
 	double Offset = 100.0;
-	
-	// Note: uses UE::Geometry::PolygonsOffset, and geometry script does the same thing.
 };
