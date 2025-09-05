@@ -224,6 +224,8 @@ protected:
 	FName TextureName;
 	/** The FName of the texture package for stats */
 	FName PackageName;
+	/** A hash of the texture asset name */
+	uint32 FullNameHash = 0;
 	/** Cached sampler config */
 	TEnumAsByte<ESamplerFilter> Filter = SF_Point;
 	TEnumAsByte<ESamplerAddressMode> AddressU = AM_Wrap;
