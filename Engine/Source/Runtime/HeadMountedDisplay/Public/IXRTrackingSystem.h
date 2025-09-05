@@ -120,11 +120,6 @@ public:
 	virtual bool IsTracking(int32 DeviceId) = 0;
 
 	/** 
-	 * Temporary method until Morpheus controller code has been refactored.
-	 */
-	virtual void RebaseObjectOrientationAndPosition(FVector& Position, FQuat& Orientation) const {};
-
-	/** 
 	 * Get the current pose for a device.
 	 * This method must be callable both on the render thread and the game thread.
 	 * For devices that don't support positional tracking, OutPosition will be at the base position.
