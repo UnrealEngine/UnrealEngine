@@ -266,7 +266,7 @@ void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePa
 
         // Store this package's transitive dependencies now that we have seen them all.
         // This will accelerate future lookups referring to the same node
-        OutPackageToSortedDependencies.Insert(SourcePackage, SortedDeps);
+        OutPackageToSortedDependencies.Insert(SourcePackage, uLang::MoveIfPossible(SortedDeps));
     }
 }
 
