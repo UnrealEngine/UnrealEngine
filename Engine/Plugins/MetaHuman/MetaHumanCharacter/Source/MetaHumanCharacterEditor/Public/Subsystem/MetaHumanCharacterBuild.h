@@ -10,6 +10,7 @@
 #include "Templates/Function.h"
 #include "MetaHumanTypesEditor.h"
 #include "Features/IModularFeatures.h"
+#include "SkelMeshDNAUtils.h"
 
 #include "MetaHumanCharacterBuild.generated.h"
 
@@ -121,6 +122,41 @@ public:
 	virtual TArray<UObject*> GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }
 };
 
+namespace UE::MetaHuman
+{
+	// A mapping from vertices in the face and body meshes to the corresponding verts in the merged
+	// mesh.
+	//
+	// This allows the merged mesh to be quickly updated if the face or body has been changed in a
+	// way that doesn't affect topology, e.g. only vertex positions or normals have changed.
+	struct FMergedMeshMapping
+	{
+		void InitFromBodyFaceLODPairing(TConstArrayView<TPair<int32, int32>> BodyFaceLODPairing, int32 NumOriginalBodyLODs, int32 NumOriginalFaceLODs);
+
+		struct FLODVertexMap
+		{
+			bool IsValid() const
+			{
+				return MergedMeshLODIndex != INDEX_NONE;
+			}
+
+			// For each vertex in the separate mesh (e.g. the face or body by itself), this 
+			// contains the ID of the vertex in the merged mesh
+			TArray<FVertexID> OriginalMeshToMergedMesh;
+
+			int32 MergedMeshLODIndex = INDEX_NONE;
+		};
+
+		struct FVertexMap
+		{
+			TArray<FLODVertexMap> OriginalLODVertexMap;
+		};
+
+		FVertexMap BodyVertexMap;
+		FVertexMap FaceVertexMap;
+	};
+}
+
 struct FMetaHumanCharacterEditorBuild
 {
 	/**
@@ -155,7 +191,9 @@ struct FMetaHumanCharacterEditorBuild
 	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody_CreateAsset(
 		TNotNull<class USkeletalMesh*> InFaceMesh,
 		TNotNull<class USkeletalMesh*> InBodyMesh,
-		const FString& InAssetPathAndName);
+		const FString& InAssetPathAndName,
+		ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All,
+		UE::MetaHuman::FMergedMeshMapping* OutMeshMapping = nullptr);
 
 	/**
 	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
@@ -166,7 +204,9 @@ struct FMetaHumanCharacterEditorBuild
 	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody_CreateTransient(
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
-		UObject* InOuter);
+		UObject* InOuter,
+		ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All,
+		UE::MetaHuman::FMergedMeshMapping* OutMeshMapping = nullptr);
 
 	/**
 	 * @brief Gets the default pipeline class for the given pipeline type and quality.

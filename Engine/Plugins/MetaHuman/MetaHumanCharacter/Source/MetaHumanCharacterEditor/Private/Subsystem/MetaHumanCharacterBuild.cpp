@@ -21,6 +21,8 @@
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "DNACalibDNAReader.h"
+#include "DynamicMeshEditor.h"
+#include "DynamicMesh/MeshIndexMappings.h"
 #include "Commands/DNACalibSetLODsCommand.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IMessageLogListing.h"
@@ -52,6 +54,7 @@
 #include "ObjectTools.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/EngineVersion.h"
+#include "MeshDescriptionToDynamicMesh.h"
 #include "BlueprintCompilationManager.h"
 #include "AssetCompilingManager.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -170,16 +173,43 @@ namespace UE::MetaHuman::Build
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
 		UObject* InOuter,
-		const FString& InAssetPathAndName)
+		const FString& InAssetPathAndName,
+		ELodUpdateOption InLodUpdateOption,
+		UE::MetaHuman::FMergedMeshMapping* OutMeshMapping)
 	{
-		const TArray<TPair<int32, int32>> BodyFaceLodPairing =
+		TArray<TPair<int32, int32>, TFixedAllocator<4>> BodyFaceLodPairing;
+		switch (InLodUpdateOption)
 		{
-			{ 0, 1 },
-			{ 1, 3 },
-			{ 2, 5 },
-			{ 3, 7 },
-		};
+			case ELodUpdateOption::LOD0Only:
+				BodyFaceLodPairing = 		
+				{
+					{ 0, 1 },
+				};
+				break;
 
+			case ELodUpdateOption::LOD1AndHigher:
+				BodyFaceLodPairing = 		
+				{
+					{ 1, 3 },
+					{ 2, 5 },
+					{ 3, 7 },
+				};
+				break;
+
+			case ELodUpdateOption::All:
+				BodyFaceLodPairing = 		
+				{
+					{ 0, 1 },
+					{ 1, 3 },
+					{ 2, 5 },
+					{ 3, 7 },
+				};
+				break;
+
+			default:
+				checkNoEntry();
+		}
+	
 		const int32 FaceLODCount = InFaceMesh->GetLODNum();
 		const int32 BodyLODCount = InBodyMesh->GetLODNum();
 
@@ -193,29 +223,25 @@ namespace UE::MetaHuman::Build
 		}
 
 		// Creates dynamic from a skeletal mesh
-		auto SkelMeshToDynamic = [](TNotNull<USkeletalMesh*> SkelMesh, int32 LOD) -> UDynamicMesh*
+		auto SkelMeshToDynamic = [](TNotNull<USkeletalMesh*> SkelMesh, int32 LOD, TArray<FVertexID>* OutVertexMap) -> UDynamicMesh*
 			{
-				UDynamicMesh* DynamicMesh = NewObject<UDynamicMesh>();
-
-				FGeometryScriptCopyMeshFromAssetOptions AssetOptions;
-
-				FGeometryScriptMeshReadLOD RequestedLOD;
-				RequestedLOD.LODType = EGeometryScriptLODType::SourceModel;
-				RequestedLOD.LODIndex = LOD;
-
-				EGeometryScriptOutcomePins Result;
-
-				UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMesh(
-					SkelMesh,
-					DynamicMesh,
-					AssetOptions,
-					RequestedLOD,
-					Result
-				);
-
-				if (Result != EGeometryScriptOutcomePins::Success)
+				if (!SkelMesh->HasMeshDescription(LOD))
 				{
 					return nullptr;
+				}
+
+				UDynamicMesh* DynamicMesh = NewObject<UDynamicMesh>();
+
+				FDynamicMesh3 NewMesh;
+				FMeshDescriptionToDynamicMesh Converter;
+				const bool bCopyTangents = true;
+				Converter.Convert(SkelMesh->GetMeshDescription(LOD), NewMesh, bCopyTangents);
+
+				DynamicMesh->SetMesh(MoveTemp(NewMesh));
+
+				if (OutVertexMap)
+				{
+					*OutVertexMap = MoveTemp(Converter.VertIDMap);
 				}
 
 				return DynamicMesh;
@@ -227,11 +253,28 @@ namespace UE::MetaHuman::Build
 		// List of merged dynamic meshes per LOD
 		TArray<UDynamicMesh*> MergedLODs;
 
-		// Create merged dynamic mesh for each face - body LOD pair
-		for (const TPair<int32, int32>& Pair : BodyFaceLodPairing)
+		TArray<TArray<FVertexID>> BodyDynamicToMeshDescVertexMap;
+		TArray<TArray<FVertexID>> FaceDynamicToMeshDescVertexMap;
+		if (OutMeshMapping)
 		{
+			const int32 NumOriginalBodyLODs = 4;
+			const int32 NumOriginalFaceLODs = 8;
+			OutMeshMapping->InitFromBodyFaceLODPairing(BodyFaceLodPairing, NumOriginalBodyLODs, NumOriginalFaceLODs);
+
+			BodyDynamicToMeshDescVertexMap.Empty(BodyFaceLodPairing.Num());
+			BodyDynamicToMeshDescVertexMap.AddDefaulted(BodyFaceLodPairing.Num());
+
+			FaceDynamicToMeshDescVertexMap.Empty(BodyFaceLodPairing.Num());
+			FaceDynamicToMeshDescVertexMap.AddDefaulted(BodyFaceLodPairing.Num());
+		}
+
+		// Create merged dynamic mesh for each face - body LOD pair
+		for (int32 LODPairIndex = 0; LODPairIndex < BodyFaceLodPairing.Num(); LODPairIndex++)
+		{
+			const TPair<int32, int32>& Pair = BodyFaceLodPairing[LODPairIndex];
+
 			// Body mesh for this LOD
-			UDynamicMesh* BodyMeshLOD = SkelMeshToDynamic(InBodyMesh, Pair.Key);
+			UDynamicMesh* BodyMeshLOD = SkelMeshToDynamic(InBodyMesh, Pair.Key, OutMeshMapping ? &BodyDynamicToMeshDescVertexMap[LODPairIndex] : nullptr);
 
 			if (!BodyMeshLOD)
 			{
@@ -239,7 +282,7 @@ namespace UE::MetaHuman::Build
 			}
 			
 			// Face mesh for this LOD
-			UDynamicMesh* FaceMeshLOD = SkelMeshToDynamic(InFaceMesh, Pair.Value);
+			UDynamicMesh* FaceMeshLOD = SkelMeshToDynamic(InFaceMesh, Pair.Value, OutMeshMapping ? &FaceDynamicToMeshDescVertexMap[LODPairIndex] : nullptr);
 
 			if (!FaceMeshLOD)
 			{
@@ -325,17 +368,56 @@ namespace UE::MetaHuman::Build
 			// Remove joints from the face mesh
 			FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::DiscardBonesFromMesh(FaceMeshLOD);
 
-			FGeometryScriptAppendMeshOptions AppendOptions;
+			// Append the face onto the body mesh. Overlapping verts will not be combined.
+			UE::Geometry::FMeshIndexMappings FaceMeshToMergedMeshMappings;
+			BodyMeshLOD->EditMesh([&FaceMeshLOD, &FaceMeshToMergedMeshMappings](FDynamicMesh3& BodyMeshLOD)
+			{
+				FaceMeshLOD->ProcessMesh([&BodyMeshLOD, &FaceMeshToMergedMeshMappings](const FDynamicMesh3& FaceMeshLOD)
+				{
+					FGeometryScriptAppendMeshOptions AppendOptions;
+					AppendOptions.UpdateAttributesForCombineMode(BodyMeshLOD, FaceMeshLOD);
 
-			// Combine body and face meshes
-			UDynamicMesh* MergedLOD = UGeometryScriptLibrary_MeshBasicEditFunctions::AppendMesh(
-				BodyMeshLOD,
-				FaceMeshLOD,
-				FTransform::Identity,
-				false,
-				AppendOptions);
+					UE::Geometry::FDynamicMeshEditor Editor(&BodyMeshLOD);
+					Editor.AppendMesh(&FaceMeshLOD, FaceMeshToMergedMeshMappings);
+				});
+			});
 
-			MergedLODs.Add(MergedLOD);
+			// Generate mappings from the original face and body mesh verts to the merged mesh verts
+			if (OutMeshMapping)
+			{
+				// Body
+				{
+					const int32 NumBodyMeshDescVerts = InBodyMesh->GetMeshDescription(Pair.Key)->Vertices().Num();
+					TArray<FVertexID>& OriginalMeshToMergedMesh = OutMeshMapping->BodyVertexMap.OriginalLODVertexMap[Pair.Key].OriginalMeshToMergedMesh;
+					OriginalMeshToMergedMesh.Empty(NumBodyMeshDescVerts);
+					OriginalMeshToMergedMesh.AddZeroed(NumBodyMeshDescVerts);
+
+					for (int32 DynamicVertIndex = 0; DynamicVertIndex < BodyDynamicToMeshDescVertexMap[LODPairIndex].Num(); DynamicVertIndex++)
+					{
+						const FVertexID MeshDescVertexID = BodyDynamicToMeshDescVertexMap[LODPairIndex][DynamicVertIndex];
+						ensure(MeshDescVertexID.GetValue() < NumBodyMeshDescVerts);
+						OriginalMeshToMergedMesh[MeshDescVertexID.GetValue()] = DynamicVertIndex;
+					}
+				}
+
+				// Face
+				{
+					const int32 NumFaceMeshDescVerts = InFaceMesh->GetMeshDescription(Pair.Value)->Vertices().Num();
+					TArray<FVertexID>& OriginalMeshToMergedMesh = OutMeshMapping->FaceVertexMap.OriginalLODVertexMap[Pair.Value].OriginalMeshToMergedMesh;
+					OriginalMeshToMergedMesh.Empty(NumFaceMeshDescVerts);
+					OriginalMeshToMergedMesh.AddZeroed(NumFaceMeshDescVerts);
+
+					for (const TPair<int32, int32>& MergedMeshToFaceMeshPair : FaceMeshToMergedMeshMappings.GetVertexMap().GetReverseMap())
+					{
+						const int32 FaceDynamicVertIndex = MergedMeshToFaceMeshPair.Value;
+						const FVertexID MeshDescVertexID = FaceDynamicToMeshDescVertexMap[LODPairIndex][FaceDynamicVertIndex];
+						ensure(MeshDescVertexID.GetValue() < NumFaceMeshDescVerts);
+						OriginalMeshToMergedMesh[MeshDescVertexID.GetValue()] = MergedMeshToFaceMeshPair.Key;
+					}
+				}
+			}
+
+			MergedLODs.Add(BodyMeshLOD);
 		}
 
 		// Resulting skel mesh
@@ -463,6 +545,27 @@ namespace UE::MetaHuman::Build
 		}
 
 		return true;
+	}
+}
+
+namespace UE::MetaHuman
+{
+	void FMergedMeshMapping::InitFromBodyFaceLODPairing(TConstArrayView<TPair<int32, int32>> BodyFaceLODPairing, int32 NumOriginalBodyLODs, int32 NumOriginalFaceLODs)
+	{
+		BodyVertexMap.OriginalLODVertexMap.Empty(NumOriginalBodyLODs);
+		BodyVertexMap.OriginalLODVertexMap.AddDefaulted(NumOriginalBodyLODs);
+
+		FaceVertexMap.OriginalLODVertexMap.Empty(NumOriginalFaceLODs);
+		FaceVertexMap.OriginalLODVertexMap.AddDefaulted(NumOriginalFaceLODs);
+
+		int32 MergedMeshLODIndex = 0;
+		for (const TPair<int32, int32>& Pair : BodyFaceLODPairing)
+		{
+			BodyVertexMap.OriginalLODVertexMap[Pair.Key].MergedMeshLODIndex = MergedMeshLODIndex;
+			FaceVertexMap.OriginalLODVertexMap[Pair.Value].MergedMeshLODIndex = MergedMeshLODIndex;
+
+			MergedMeshLODIndex++;
+		}
 	}
 }
 
@@ -1450,25 +1553,33 @@ void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> I
 USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
 	TNotNull<class USkeletalMesh*> InFaceMesh,
 	TNotNull<class USkeletalMesh*> InBodyMesh,
-	const FString& InAssetPathAndName)
+	const FString& InAssetPathAndName,
+	ELodUpdateOption InLodUpdateOption,
+	UE::MetaHuman::FMergedMeshMapping* OutMeshMapping)
 {
 	return UE::MetaHuman::Build::MergeHeadAndBody(
 		InFaceMesh,
 		InBodyMesh,
 		nullptr,
-		InAssetPathAndName);
+		InAssetPathAndName,
+		InLodUpdateOption,
+		OutMeshMapping);
 }
 
 USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
 	TNotNull<USkeletalMesh*> InFaceMesh,
 	TNotNull<USkeletalMesh*> InBodyMesh,
-	UObject* InOuter)
+	UObject* InOuter,
+	ELodUpdateOption InLodUpdateOption,
+	UE::MetaHuman::FMergedMeshMapping* OutMeshMapping)
 {
 	USkeletalMesh* MergedSkelMesh = UE::MetaHuman::Build::MergeHeadAndBody(
 		InFaceMesh,
 		InBodyMesh,
 		InOuter,
-		TEXT(""));
+		TEXT(""),
+		InLodUpdateOption,
+		OutMeshMapping);
 
 	return MergedSkelMesh;
 }

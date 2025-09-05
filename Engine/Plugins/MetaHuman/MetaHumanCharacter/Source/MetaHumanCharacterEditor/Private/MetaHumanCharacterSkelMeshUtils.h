@@ -16,6 +16,11 @@ class USkeletalMesh;
 enum class EMetaHumanImportDNAType : uint8;
 enum class EMetaHumanCharacterTemplateType : uint8;
 
+namespace UE::MetaHuman
+{
+	struct FMergedMeshMapping;
+}
+
 enum class EVertexPositionsAndNormals : uint8
 {
 	PositionOnly, 	// vertex positions only
@@ -93,15 +98,20 @@ struct FMetaHumanCharacterSkelMeshUtils
 	// Copy from the FDNAUtilities::CheckDNACompatibility in MetaHuman plugin
 	static bool CheckDNACompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB);
 
-	// Function overloads for body & face states to update the vertex positions of LOD0 Import Model in the input Skeletal Mesh
-	// based on the input (evaluated) vertices of the state
+	// Function overloads for body & face states to update the vertex positions of the Import Model in the input Skeletal Mesh
+	// based on the input (evaluated) vertices of the state.
+	//
+	// If a merged head and body mesh is provided, this will also be updated.
 	static void UpdateLODModelVertexPositions(
 		TNotNull<USkeletalMesh*> InSkelMesh,
 		const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
 		const FMetaHumanCharacterIdentity::FState& InState,
 		const FDNAToSkelMeshMap& InDNAToSkelMeshMap,
 		ELodUpdateOption InUpdateOption, 
-		EVertexPositionsAndNormals InVertexUpdateOption);
+		EVertexPositionsAndNormals InVertexUpdateOption,
+		TObjectPtr<USkeletalMesh> InMergedHeadAndBody = nullptr,
+		const UE::MetaHuman::FMergedMeshMapping* InMergedMeshMapping = nullptr,
+		bool bInUpdateMergedMeshNormals = false);
 
 	static void UpdateLODModelVertexPositions(
 		TNotNull<USkeletalMesh*> InSkelMesh,
@@ -109,7 +119,10 @@ struct FMetaHumanCharacterSkelMeshUtils
 		const FMetaHumanCharacterBodyIdentity::FState& InState,
 		const FDNAToSkelMeshMap& InDNAToSkelMeshMap,
 		ELodUpdateOption InUpdateOption, 
-		EVertexPositionsAndNormals InVertexUpdateOption);
+		EVertexPositionsAndNormals InVertexUpdateOption,
+		TObjectPtr<USkeletalMesh> InMergedHeadAndBody = nullptr,
+		const UE::MetaHuman::FMergedMeshMapping* InMergedMeshMapping = nullptr,
+		bool bInUpdateMergedMeshNormals = false);
 
 	static void UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh,	TNotNull<USkeletalMesh*> InTargetSkelMesh);
 

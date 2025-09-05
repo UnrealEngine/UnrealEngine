@@ -24,12 +24,14 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Interfaces/IPluginManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SkeletalMeshAttributes.h"
 #include "Async/ParallelFor.h"
+#include "VectorUtil.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -88,30 +90,6 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
-	void SetNormalForSoftSkinVertex(
-		const FVector3f& InPosition, 
-		const FVector3f& InNormal,
-		FSoftSkinVertex& OutVertex,
-		EVertexPositionsAndNormals InVertexUpdateOption)
-	{
-		if (InVertexUpdateOption == EVertexPositionsAndNormals::PositionOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
-		{
-			OutVertex.Position = InPosition;
-		}
-
-		if (InVertexUpdateOption == EVertexPositionsAndNormals::NormalsOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
-		{
-			// Normalize the input normal to ensure it's unit length.
-			FVector3f TangentZVector = InNormal.GetSafeNormal();
-
-			// Store the normal and handedness (always right-handed) in TangentZ.
-			// Note that TangentX and TangentY will be regenerated
-			OutVertex.TangentZ = FVector4f(TangentZVector, /*Handedness*/-1.0f);
-		}
-	}
-
-
-
 	template<class IdentityState>
 	static void UpdateLODModelVertexPositions(
 		USkeletalMesh* InSkelMesh,
@@ -119,7 +97,10 @@ namespace UE::MetaHuman
 		const IdentityState& InState,
 		const FDNAToSkelMeshMap* InDNAToSkelMeshMap,
 		ELodUpdateOption InUpdateOption,
-		EVertexPositionsAndNormals InVertexUpdateOption)
+		EVertexPositionsAndNormals InVertexUpdateOption,
+		TObjectPtr<USkeletalMesh> InMergedHeadAndBody,
+		const UE::MetaHuman::FMergedMeshMapping::FVertexMap* InMergedMeshVertexMap,
+		bool bInUpdateMergedMeshNormals)
 	{
 		FSkeletalMeshModel* ImportedModel = InSkelMesh->GetImportedModel();
 		// Expects vertex map to be initialized beforehand	
@@ -144,35 +125,144 @@ namespace UE::MetaHuman
 
 		for (int32 LODIndex = LODStart; LODIndex < LODRangeSize; LODIndex++)
 		{
+			FMeshDescription* MergedMeshDescription = nullptr;
+			const TArray<FVertexID>* OriginalMeshToMergedMesh = nullptr;
+			TVertexAttributesRef<FVector3f> MergedVertexPositions;
+			TVertexInstanceAttributesRef<FVector3f> MergedInstanceNormals;
+
+			if (InMergedHeadAndBody 
+				&& InMergedMeshVertexMap
+				&& ensure(InMergedMeshVertexMap->OriginalLODVertexMap.IsValidIndex(LODIndex)))
+			{
+				const FMergedMeshMapping::FLODVertexMap& LODMap = InMergedMeshVertexMap->OriginalLODVertexMap[LODIndex];
+
+				if (LODMap.IsValid()
+					&& InMergedHeadAndBody->IsValidLODIndex(LODMap.MergedMeshLODIndex)
+					&& InMergedHeadAndBody->HasMeshDescription(LODMap.MergedMeshLODIndex))
+				{
+					MergedMeshDescription = InMergedHeadAndBody->GetMeshDescription(LODMap.MergedMeshLODIndex);
+
+					FSkeletalMeshAttributes Attributes(*MergedMeshDescription);
+					MergedVertexPositions = Attributes.GetVertexPositions();	
+					MergedInstanceNormals = Attributes.GetVertexInstanceNormals();
+
+					OriginalMeshToMergedMesh = &LODMap.OriginalMeshToMergedMesh;
+				}
+			}
+
 			FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
 			int32 SectionIndex = 0;
+			int32 NumInvalidSourceVertexIndices = 0;
 			for (FSkelMeshSection& Section : LODModel.Sections)
 			{
+				auto SetNormalForSoftSkinVertex = 
+				[
+					InVertexUpdateOption,
+					bInUpdateMergedMeshNormals,
+					MergedMeshDescription,
+					OriginalMeshToMergedMesh,
+					&MergedVertexPositions, 
+					&MergedInstanceNormals,
+					&NumInvalidSourceVertexIndices,
+					&LODModel,
+					SectionBaseVertexIndex = Section.BaseVertexIndex
+				](
+					const FVector3f& InPosition, 
+					const FVector3f& InNormal,
+					int32 InVertexIndex,
+					FSoftSkinVertex& OutVertex)
+				{
+					if (InVertexUpdateOption == EVertexPositionsAndNormals::PositionOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
+					{
+						OutVertex.Position = InPosition;
+					}
+
+					if (InVertexUpdateOption == EVertexPositionsAndNormals::NormalsOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
+					{
+						// Normalize the input normal to ensure it's unit length.
+						FVector3f TangentZVector = InNormal.GetSafeNormal();
+
+						// Store the normal and handedness (always right-handed) in TangentZ.
+						// Note that TangentX and TangentY will be regenerated
+						OutVertex.TangentZ = FVector4f(TangentZVector, /*Handedness*/-1.0f);
+					}
+
+					if (MergedMeshDescription)
+					{
+						const int32 SourceVertexIndex = SectionBaseVertexIndex + InVertexIndex;
+						if (LODModel.GetRawPointIndices().IsValidIndex(SourceVertexIndex))
+						{
+							// The vertex in the original face or body mesh
+							const int32 OriginalMeshVertexIndex = LODModel.GetRawPointIndices()[SourceVertexIndex];
+
+							// OriginalMeshToMergedMesh should contain this index if it was constructed correctly
+							if (ensure(OriginalMeshToMergedMesh->IsValidIndex(OriginalMeshVertexIndex)))
+							{
+								// The vertex in the merged face and body mesh
+								const int32 MergedTargetVertexIndex = (*OriginalMeshToMergedMesh)[OriginalMeshVertexIndex];
+								const FVertexID MergedVertexID(MergedTargetVertexIndex);
+
+								if (InVertexUpdateOption == EVertexPositionsAndNormals::PositionOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
+								{
+									if (ensure(MergedTargetVertexIndex < MergedVertexPositions.GetNumElements()))
+									{
+										MergedVertexPositions.Set(MergedVertexID, OutVertex.Position);
+									}
+								}
+
+								if (bInUpdateMergedMeshNormals
+									&& (InVertexUpdateOption == EVertexPositionsAndNormals::NormalsOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both))
+								{
+									const TArrayView<const FVertexInstanceID> VertexInstances = MergedMeshDescription->GetVertexVertexInstanceIDs(MergedVertexID);
+									for (const FVertexInstanceID Instance : VertexInstances)
+									{
+										if (ensure(Instance.GetValue() < MergedInstanceNormals.GetNumElements()))
+										{
+											MergedInstanceNormals.Set(Instance, OutVertex.TangentZ);
+										}
+									}
+								}
+							}
+						}
+						else 
+						{
+							NumInvalidSourceVertexIndices++;
+						}
+					}
+				};
+
 				const int32 DNAMeshIndex = InDNAToSkelMeshMap->ImportVtxToDNAMeshIndex[LODIndex][Section.GetVertexBufferIndex()];
 
 				const int32 NumSoftVertices = Section.GetNumVertices();
 				const TArray<TArray<int32>>& OverlappingMap = InDNAToSkelMeshMap->OverlappingVertices[LODIndex][SectionIndex];
 				int32 VertexBufferIndex = Section.GetVertexBufferIndex();
+				const TArray<int32>& ImportVtxToDNAVtxIndex = InDNAToSkelMeshMap->ImportVtxToDNAVtxIndex[LODIndex];
 				for (int32 VertexIndex = 0; VertexIndex < NumSoftVertices; VertexIndex++)
 				{
-					const int32 DNAVertexIndex = InDNAToSkelMeshMap->ImportVtxToDNAVtxIndex[LODIndex][VertexBufferIndex];
+					const int32 DNAVertexIndex = ImportVtxToDNAVtxIndex[VertexBufferIndex];
 
 					if (DNAVertexIndex >= 0)
 					{
 						const FVector3f Position = InState.GetVertex(InVerticesAndNormals.Vertices, DNAMeshIndex, DNAVertexIndex);
 						const FVector3f Normal = InState.GetVertex(InVerticesAndNormals.VertexNormals, DNAMeshIndex, DNAVertexIndex);
-						SetNormalForSoftSkinVertex(Position, Normal, Section.SoftVertices[VertexIndex], InVertexUpdateOption);
+						SetNormalForSoftSkinVertex(Position, Normal, VertexIndex, Section.SoftVertices[VertexIndex]);
 
 						// Check if the current vertex has overlapping vertices, and then update them as well.
 						const TArray<int32>& OverlappedIndices = OverlappingMap[VertexIndex];
 						for (int32 OverlappingVertexIndex : OverlappedIndices)
 						{
-							SetNormalForSoftSkinVertex(Position, Normal, Section.SoftVertices[OverlappingVertexIndex], InVertexUpdateOption);
+							SetNormalForSoftSkinVertex(Position, Normal, OverlappingVertexIndex, Section.SoftVertices[OverlappingVertexIndex]);
 						}
 					}
 					VertexBufferIndex++;
 				}
 				SectionIndex++;
+			}
+
+			if (NumInvalidSourceVertexIndices > 0)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to update merged mesh: Original mesh has {NumInvalidSourceVertexIndices} invalid raw point indices", 
+					NumInvalidSourceVertexIndices);
 			}
 		}
 	}
@@ -808,16 +898,50 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 	return true;
 }
 
-void FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(TNotNull<USkeletalMesh*> InSkelMesh, const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
-	const FMetaHumanCharacterIdentity::FState& InState, const FDNAToSkelMeshMap& InDNAToSkelMeshMap, ELodUpdateOption InUpdateOption, EVertexPositionsAndNormals InVertexUpdateOption)
+void FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+	TNotNull<USkeletalMesh*> InSkelMesh, 
+	const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
+	const FMetaHumanCharacterIdentity::FState& InState,
+	const FDNAToSkelMeshMap& InDNAToSkelMeshMap,
+	ELodUpdateOption InUpdateOption,
+	EVertexPositionsAndNormals InVertexUpdateOption, 
+	TObjectPtr<USkeletalMesh> InMergedHeadAndBody,
+	const UE::MetaHuman::FMergedMeshMapping* InMergedMeshMapping,
+	bool bInUpdateMergedMeshNormals)
 {
-	UE::MetaHuman::UpdateLODModelVertexPositions<FMetaHumanCharacterIdentity::FState>(InSkelMesh, InVerticesAndNormals, InState, &InDNAToSkelMeshMap, InUpdateOption, InVertexUpdateOption);
+	UE::MetaHuman::UpdateLODModelVertexPositions<FMetaHumanCharacterIdentity::FState>(
+		InSkelMesh, 
+		InVerticesAndNormals, 
+		InState, 
+		&InDNAToSkelMeshMap, 
+		InUpdateOption, 
+		InVertexUpdateOption,
+		InMergedHeadAndBody, 
+		InMergedMeshMapping ? &InMergedMeshMapping->FaceVertexMap : nullptr,
+		bInUpdateMergedMeshNormals);
 }
 
-void FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(TNotNull<USkeletalMesh*> InSkelMesh, const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
-	const FMetaHumanCharacterBodyIdentity::FState& InState, const FDNAToSkelMeshMap& InDNAToSkelMeshMap, ELodUpdateOption InUpdateOption, EVertexPositionsAndNormals InVertexUpdateOption)
+void FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+	TNotNull<USkeletalMesh*> InSkelMesh, 
+	const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
+	const FMetaHumanCharacterBodyIdentity::FState& InState,
+	const FDNAToSkelMeshMap& InDNAToSkelMeshMap, 
+	ELodUpdateOption InUpdateOption, 
+	EVertexPositionsAndNormals InVertexUpdateOption,
+	TObjectPtr<USkeletalMesh> InMergedHeadAndBody,
+	const UE::MetaHuman::FMergedMeshMapping* InMergedMeshMapping,
+	bool bInUpdateMergedMeshNormals)
 {
-	UE::MetaHuman::UpdateLODModelVertexPositions<FMetaHumanCharacterBodyIdentity::FState>(InSkelMesh, InVerticesAndNormals, InState, &InDNAToSkelMeshMap, InUpdateOption, InVertexUpdateOption);
+	UE::MetaHuman::UpdateLODModelVertexPositions<FMetaHumanCharacterBodyIdentity::FState>(
+		InSkelMesh, 
+		InVerticesAndNormals, 
+		InState, 
+		&InDNAToSkelMeshMap, 
+		InUpdateOption, 
+		InVertexUpdateOption,
+		InMergedHeadAndBody, 
+		InMergedMeshMapping ? &InMergedMeshMapping->BodyVertexMap : nullptr,
+		bInUpdateMergedMeshNormals);
 }
 
 void FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh, TNotNull<USkeletalMesh*> InTargetSkelMesh)

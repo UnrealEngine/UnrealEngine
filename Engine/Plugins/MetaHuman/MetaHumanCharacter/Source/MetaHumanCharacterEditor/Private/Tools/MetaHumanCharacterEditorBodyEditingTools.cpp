@@ -661,8 +661,8 @@ void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 
 		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-		// Outfit refit requires a full body skel mesh update
-		MetaHumanCharacterSubsystem->ApplyBodyState(InMetaHumanCharacter, Subsystem->CopyBodyState(InMetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+		// Update body state so that outfit resizing will see the updated mesh
+		MetaHumanCharacterSubsystem->ApplyBodyState(InMetaHumanCharacter, Subsystem->CopyBodyState(InMetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 
 		RefitClothingSlowTask.EnterProgressFrame();
 

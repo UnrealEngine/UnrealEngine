@@ -17,6 +17,7 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Subsystem/MetaHumanCharacterService.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Misc/Change.h"
@@ -24,6 +25,8 @@
 #include "MetaHumanCharacterEditorSubsystem.generated.h"
 
 
+struct FMetaHumanCharacterGeneratedAssets;
+struct FMetaHumanCharacterGeneratedAssetOptions;
 struct FMetaHumanRigEvaluatedState;
 enum class EMetaHumanServiceRequestResult;
 enum class EMetaHumanClothingVisibilityState : uint8;
@@ -265,6 +268,17 @@ struct FMetaHumanCharacterEditorData
 	// Reference to the character body identity creator
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState;
 
+	/** 
+	 * Merged head and body mesh used for fast outfit resizing while editing the face or body.
+	 * 
+	 * Contains only LOD 0. May have other limitations.
+	 */
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> PreviewMergedHeadAndBody;
+
+	// Info about how the separate face and body mesh verts correspond to the verts in the merged mesh.
+	UE::MetaHuman::FMergedMeshMapping PreviewMergedMeshMapping;
+
 	// Delegate called when the Face State changes
 	FSimpleMulticastDelegate OnFaceStateChangedDelegate;
 
@@ -295,7 +309,16 @@ struct FMetaHumanCharacterPreviewAssets
 	TObjectPtr<USkeletalMesh> BodyMesh;
 
 	UPROPERTY()
+	TObjectPtr<USkeletalMesh> MergedHeadAndBodyMesh;
+
+	UPROPERTY()
 	TMap<FString, float> BodyMeasurements;
+};
+
+struct FMetaHumanCharacterPreviewAssetOptions
+{
+	bool bGenerateMergedHeadAndBodyMesh = false;
+	bool bGenerateBodyMeasurements = false;
 };
 
 USTRUCT()
@@ -593,7 +616,13 @@ public:
 	[[nodiscard]] bool TryGenerateCharacterAssets(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
 		UObject* InOuterForGeneratedAssets,
-		struct FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets);
+		FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets);
+
+	[[nodiscard]] bool TryGenerateCharacterAssets(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		UObject* InOuterForGeneratedAssets,
+		const FMetaHumanCharacterGeneratedAssetOptions& InOptions,
+		FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets);
 
 	/** 
 	 * Fetches editor-owned assets needed for the preview build, such as the meshes being actively
@@ -604,6 +633,11 @@ public:
 	 */
 	[[nodiscard]] bool TryGetCharacterPreviewAssets(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		FMetaHumanCharacterPreviewAssets& OutPreviewAssets);
+
+	[[nodiscard]] bool TryGetCharacterPreviewAssets(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		const FMetaHumanCharacterPreviewAssetOptions& InOptions,
 		FMetaHumanCharacterPreviewAssets& OutPreviewAssets);
 
 	/**

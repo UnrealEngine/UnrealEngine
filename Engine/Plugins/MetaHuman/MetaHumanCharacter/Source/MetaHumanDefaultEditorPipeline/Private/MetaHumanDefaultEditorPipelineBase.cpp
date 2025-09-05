@@ -182,7 +182,6 @@ struct FCharacterPipelineData
 {
 	USkeletalMesh* FaceMesh = nullptr;
 	USkeletalMesh* BodyMesh = nullptr;
-	TMap<FString, float> BodyMeasurements;
 
 	TOptional<FMetaHumanCharacterGeneratedAssets> GeneratedAssets;
 
@@ -199,7 +198,7 @@ struct FCharacterPipelineData
 	TArray<int32> FaceMaterialChangesPerLOD;
 
 	USkeletalMesh* MergedHeadAndBody = nullptr;
-	bool bSkipTransferSkinWeights = false;
+	bool bTransferSkinWeights = true;
 	bool bStripSimMesh = false;
 };
 
@@ -311,37 +310,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	TMap<FMetaHumanPaletteItemKey, FCharacterPipelineData> CharacterPipelineData;
 	const bool bCanResizeOutfits = CanResizeOutfits();
 
-	auto GenerateMergedMesh = [bCanResizeOutfits, &CharacterPipelineData, OuterForGeneratedAssets](FCharacterPipelineData& PipelineData)
-		{
-			if (bCanResizeOutfits)
-			{
-				if (PipelineData.FaceMesh && PipelineData.BodyMesh)
-				{
-					// Note that this creates a mesh that has no render data and can't safely be 
-					// passed to other engine systems, other than Outfit resizing.
-					PipelineData.MergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
-						PipelineData.FaceMesh,
-						PipelineData.BodyMesh,
-						OuterForGeneratedAssets);
-
-					// Add body user data for measurements
-					if (PipelineData.MergedHeadAndBody
-						&& PipelineData.BodyMeasurements.Num() > 0)
-					{
-						UChaosOutfitAssetBodyUserData* BodyUserData = PipelineData.MergedHeadAndBody->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
-
-						if (!BodyUserData)
-						{
-							BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(PipelineData.MergedHeadAndBody);
-							PipelineData.MergedHeadAndBody->AddAssetUserData(BodyUserData);
-						}
-
-						BodyUserData->Measurements = PipelineData.BodyMeasurements;
-					}
-				}
-			}
-		};
-	
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
@@ -362,33 +330,52 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview
 			&& Input.EditorPreviewCharacter == ItemKey)
 		{
+			const FMetaHumanCharacterPreviewAssetOptions Options
+			{
+				.bGenerateMergedHeadAndBodyMesh = bCanResizeOutfits,
+				.bGenerateBodyMeasurements = bCanResizeOutfits
+			};
+
 			FMetaHumanCharacterPreviewAssets PreviewAssets;
-			if (MetaHumanCharacterEditorSubsystem->TryGetCharacterPreviewAssets(Character, PreviewAssets))
+			if (MetaHumanCharacterEditorSubsystem->TryGetCharacterPreviewAssets(Character, Options, PreviewAssets))
 			{
 				FCharacterPipelineData& PipelineData = CharacterPipelineData.Add(ItemKey);
 				PipelineData.FaceMesh = PreviewAssets.FaceMesh;
 				PipelineData.BodyMesh = PreviewAssets.BodyMesh;
-				PipelineData.BodyMeasurements = PreviewAssets.BodyMeasurements;
+				PipelineData.MergedHeadAndBody = PreviewAssets.MergedHeadAndBodyMesh;
+
 				// no skin transfer is required when no rig is available as animation is disabled anyhow
-				PipelineData.bSkipTransferSkinWeights = !Character->HasFaceDNA();
+				PipelineData.bTransferSkinWeights = Character->HasFaceDNA();
 				PipelineData.bStripSimMesh = !Character->HasFaceDNA();
 
 				PipelineData.FaceMaterialChangesPerLOD.AddZeroed(PipelineData.FaceMesh->GetLODNum());
-
-				GenerateMergedMesh(PipelineData);
 			}
 		}
 		else
 		{
+			const FMetaHumanCharacterGeneratedAssetOptions Options
+			{
+				.bGenerateMergedHeadAndBodyMesh = bCanResizeOutfits,
+				.bGenerateBodyMeasurements = bCanResizeOutfits
+			};
+
 			FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-			if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedAssets, GeneratedAssets))
+			if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedAssets, Options, GeneratedAssets))
 			{
 				FCharacterPipelineData& PipelineData = CharacterPipelineData.Add(ItemKey);
 				PipelineData.FaceMesh = GeneratedAssets.FaceMesh;
 				PipelineData.BodyMesh = GeneratedAssets.BodyMesh;
-				PipelineData.BodyMeasurements = GeneratedAssets.BodyMeasurements;
+				PipelineData.MergedHeadAndBody = GeneratedAssets.MergedHeadAndBodyMesh;
 				PipelineData.GeneratedAssets = GeneratedAssets;
-				PipelineData.bSkipTransferSkinWeights = false;
+
+				// Clear the merged mesh from the generated assets, as we don't want to pass it into the build output
+				if (GeneratedAssets.MergedHeadAndBodyMesh)
+				{
+					PipelineData.GeneratedAssets.GetValue().MergedHeadAndBodyMesh = nullptr;
+					PipelineData.GeneratedAssets.GetValue().RemoveAssetMetadata(GeneratedAssets.MergedHeadAndBodyMesh);
+				}
+
+				PipelineData.bTransferSkinWeights = true;
 				PipelineData.bStripSimMesh = false;
 
 				check(GeneratedAssets.FaceMesh);
@@ -406,9 +393,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.FaceMesh);
 				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.BodyMesh);
 				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.PhysicsAsset);
-
-				// This must be done before the LODs are removed
-				GenerateMergedMesh(PipelineData);
 
 				const UMetaHumanMaterialBakingSettings* BakingSettings = FaceMaterialBakingOptions.BakingSettings.LoadSynchronous();
 
@@ -530,7 +514,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 				OutputStruct.GeneratedAssets.FaceMesh = PipelineData.FaceMesh;
 				OutputStruct.GeneratedAssets.BodyMesh = PipelineData.BodyMesh;
-				OutputStruct.GeneratedAssets.BodyMeasurements = PipelineData.BodyMeasurements;
 			}
 			else
 			{
@@ -1261,7 +1244,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBody);
 					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, ClothAsset);
 
-					FittedOutfitVariableOverrides.OverrideVariableBool("SkipTransferSkinWeights", Pair.Value.bSkipTransferSkinWeights);
+					FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", Pair.Value.bTransferSkinWeights);
+					FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", !Pair.Value.bTransferSkinWeights);
 					FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", Pair.Value.bStripSimMesh);
 			
 					
