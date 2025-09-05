@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "Audio/Formats/InterchangeAudioTranslator_OPUS.h"
+
+#include "Audio/Formats/InterchangeAudioFormatsPrivate.h"
+#include "HAL/IConsoleManager.h"
+
+TArray<FString> UInterchangeAudioTranslator_OPUS::GetSupportedFormats() const
+{
+	using namespace Interchange::Audio;
+
+	TArray<FString> Formats;
+#if WITH_SNDFILE_IO
+	const IConsoleVariable* CVarFormatEnabled_OPUS = IConsoleManager::Get().FindConsoleVariable(*FAudioFormatCVarNames::GetAudioFormatCVarName_OPUS());
+	const bool bFormatEnabled_OPUS = CVarFormatEnabled_OPUS && CVarFormatEnabled_OPUS->GetBool();
+	if(bFormatEnabled_OPUS)
+	{
+		Formats.Add(TEXT("opus;OGG OPUS bitstream format"));
+	}
+#endif
+	return Formats;
+}

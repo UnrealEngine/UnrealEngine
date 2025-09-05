@@ -14,7 +14,13 @@
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
 #include "Audio/InterchangeAudioSoundWaveFactory.h"
-#include "Audio/InterchangeGenericAudioTranslator.h"
+#include "Audio/Formats/InterchangeAudioTranslator_AIF.h"
+#include "Audio/Formats/InterchangeAudioTranslator_AIFF.h"
+#include "Audio/Formats/InterchangeAudioTranslator_OGG.h"
+#include "Audio/Formats/InterchangeAudioTranslator_FLAC.h"
+#include "Audio/Formats/InterchangeAudioTranslator_OPUS.h"
+#include "Audio/Formats/InterchangeAudioTranslator_MP3.h"
+#include "Audio/Formats/InterchangeAudioTranslator_WAV.h"
 #include "Material/InterchangeMaterialFactory.h"
 #include "MaterialX/InterchangeMaterialXTranslator.h"
 #include "Mesh/InterchangeGeometryCacheFactory.h"
@@ -95,7 +101,13 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterTranslator(UInterchangeOBJTranslator::StaticClass());
 
 		// Audio
-		InterchangeManager.RegisterTranslator(UInterchangeGenericAudioTranslator::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_AIF::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_AIFF::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_OGG::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_FLAC::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_OPUS::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_MP3::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeAudioTranslator_WAV::StaticClass());
 
 		//Materials
 		InterchangeManager.RegisterTranslator(UInterchangeMaterialXTranslator::StaticClass());

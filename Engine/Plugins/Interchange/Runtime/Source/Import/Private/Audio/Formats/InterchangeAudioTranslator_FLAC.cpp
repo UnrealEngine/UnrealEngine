@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "Audio/Formats/InterchangeAudioTranslator_FLAC.h"
+
+#include "Audio/Formats/InterchangeAudioFormatsPrivate.h"
+#include "HAL/IConsoleManager.h"
+
+TArray<FString> UInterchangeAudioTranslator_FLAC::GetSupportedFormats() const
+{
+	using namespace Interchange::Audio;
+
+	TArray<FString> Formats;
+#if WITH_SNDFILE_IO
+	const IConsoleVariable* CVarFormatEnabled_FLAC = IConsoleManager::Get().FindConsoleVariable(*FAudioFormatCVarNames::GetAudioFormatCVarName_FLAC());
+	const bool bFormatEnabled_FLAC = CVarFormatEnabled_FLAC && CVarFormatEnabled_FLAC->GetBool();
+	if(bFormatEnabled_FLAC)
+	{
+		Formats.Add(TEXT("flac;Free Lossless Audio Codec"));
+	}
+#endif
+	return Formats;
+}
