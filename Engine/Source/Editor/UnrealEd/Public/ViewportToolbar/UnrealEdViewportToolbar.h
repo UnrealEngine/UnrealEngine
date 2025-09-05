@@ -284,7 +284,12 @@ UNREALED_API FToolMenuEntry CreateResetScalabilitySubmenu();
 
 UNREALED_API FText GetCameraSpeedTooltip();
 
-UNREALED_API FToolMenuEntry CreateOrthographicClippingPlanesSubmenu();
+struct FOrthographicClippingPlanesSubmenuOptions
+{
+	bool bDisplayAsToggle = true;
+};
+
+UNREALED_API FToolMenuEntry CreateOrthographicClippingPlanesSubmenu(const FOrthographicClippingPlanesSubmenuOptions& InOptions = {});
 
 /**
  * Returns Visible if the provided Viewport Client is in perspective view, Collapsed if not
