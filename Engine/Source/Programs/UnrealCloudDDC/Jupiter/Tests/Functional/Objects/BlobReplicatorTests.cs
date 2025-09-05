@@ -364,7 +364,7 @@ namespace Jupiter.FunctionalTests.Replication
 		{
 			await base.OnSetupAsync();
 			
-			IAmazonS3 s3 = Server!.Services.GetService<IAmazonS3>()!;
+			IAmazonS3 s3 = Server!.Services.GetService<AmazonS3Factory>()!.Create(TestRegion);
 
 			if (!await AmazonS3Util.DoesS3BucketExistV2Async(s3, TestBucketName))
 			{
