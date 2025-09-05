@@ -112,6 +112,8 @@ public:
 	virtual bool IsManagedByRuntimeGenSystem() const override;
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
+	virtual bool IsPartitioned() const override;
+	virtual bool IsLocalSource() const override;
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
 	virtual int32 GetGenerationGridSize() const override;
 	virtual FPCGTaskId GetGenerationTaskId() const override;

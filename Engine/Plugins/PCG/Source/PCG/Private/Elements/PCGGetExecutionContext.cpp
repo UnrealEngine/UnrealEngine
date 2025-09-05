@@ -2,7 +2,6 @@
 
 #include "Elements/PCGGetExecutionContext.h"
 
-#include "PCGComponent.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
 #include "Helpers/PCGHelpers.h"
@@ -74,7 +73,6 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 	OutputData.Data = ParamData;
 
 	const IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(ExecutionSource);
 
 	auto IsBoolOutput = [](EPCGGetExecutionContextMode Mode)
 	{
@@ -93,11 +91,11 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 		}
 		else if (Mode == EPCGGetExecutionContextMode::IsOriginal || Mode == EPCGGetExecutionContextMode::IsLocal)
 		{
-			Value = SourceComponent && (SourceComponent->IsLocalComponent() == (Mode == EPCGGetExecutionContextMode::IsLocal));
+			Value = ExecutionSource && (ExecutionSource->GetExecutionState().IsLocalSource() == (Mode == EPCGGetExecutionContextMode::IsLocal));
 		}
 		else if (Mode == EPCGGetExecutionContextMode::IsPartitioned)
 		{
-			Value = SourceComponent && SourceComponent->IsPartitioned();
+			Value = ExecutionSource && ExecutionSource->GetExecutionState().IsPartitioned();
 		}
 		else if (Mode == EPCGGetExecutionContextMode::IsRuntimeGeneration)
 		{
