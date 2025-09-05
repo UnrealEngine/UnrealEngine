@@ -2,7 +2,7 @@
 #include "Audio/Formats/InterchangeAudioFormatsPrivate.h"
 #include "HAL/IConsoleManager.h"
 
-namespace Interchange::Audio
+namespace UE::Interchange::Audio
 {
 	const FString& FAudioFormatCVarNames::GetAudioFormatCVarName_AIF()
 	{ 
@@ -49,49 +49,49 @@ namespace Interchange::Audio
 
 static bool GInterchangeEnableAIFImport = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableAIFImport(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_AIF(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_AIF(),
 	GInterchangeEnableAIFImport,
 	TEXT("Whether AIF support is enabled."),
 	ECVF_Default);
 
 static bool GInterchangeEnableAIFFImport = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableAIFFImport(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_AIFF(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_AIFF(),
 	GInterchangeEnableAIFFImport,
 	TEXT("Whether AIFF support is enabled."),
 	ECVF_Default);
 
 static bool GInterchangeEnableOGGImport = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableOGGImport(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_OGG(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_OGG(),
 	GInterchangeEnableOGGImport,
 	TEXT("Whether OGG support is enabled."),
 	ECVF_Default);
 
 static bool GInterchangeEnableFLACImport = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableFLACImport(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_FLAC(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_FLAC(),
 	GInterchangeEnableFLACImport,
 	TEXT("Whether FLAC support is enabled."),
 	ECVF_Default);
 
 static bool GInterchangeEnableOPUSImport = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableOPUSImport(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_OPUS(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_OPUS(),
 	GInterchangeEnableOPUSImport,
 	TEXT("Whether OPUS support is enabled."),
 	ECVF_Default);
 
 static bool GInterchangeEnableMP3Import = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableMP3Import(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_MP3(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_MP3(),
 	GInterchangeEnableMP3Import,
 	TEXT("Whether MP3 support is enabled."),
 	ECVF_Default);
 
 static bool GInterchangeEnableWAVImport = false;
 static FAutoConsoleVariableRef CCvarInterchangeEnableWAVImport(
-	*Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_WAV(),
+	*UE::Interchange::Audio::FAudioFormatCVarNames::GetAudioFormatCVarName_WAV(),
 	GInterchangeEnableWAVImport,
 	TEXT("Whether WAV support is enabled."),
 	ECVF_Default);

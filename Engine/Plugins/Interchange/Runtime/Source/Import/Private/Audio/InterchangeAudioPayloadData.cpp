@@ -24,9 +24,9 @@ namespace UE::Interchange::Private
 		RawAudioData.AddUninitialized(RawWaveData.Num());
 		FMemory::Memcpy(RawAudioData.GetData(), RawWaveData.GetData(), RawWaveData.Num());
 		
-		const uint32 OrigNumSamples = Audio::SoundFileUtils::GetNumSamples(RawAudioData);
+		const uint32 OrigNumSamples = ::Audio::SoundFileUtils::GetNumSamples(RawAudioData);
 
-		if (Audio::SoundFileUtils::ConvertAudioToWav(RawAudioData, ConvertedRawWaveData))
+		if (::Audio::SoundFileUtils::ConvertAudioToWav(RawAudioData, ConvertedRawWaveData))
 		{
 			WaveInfo = FWaveModInfo();
 			if (!WaveInfo.ReadWaveInfo(ConvertedRawWaveData.GetData(), ConvertedRawWaveData.Num(), &ErrorMessage))

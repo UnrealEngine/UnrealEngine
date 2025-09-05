@@ -8,7 +8,7 @@
 	#define WITH_SNDFILE_IO 0
 #endif
 
-namespace Interchange::Audio
+namespace UE::Interchange::Audio
 {
 	struct FAudioFormatCVarNames
 	{
