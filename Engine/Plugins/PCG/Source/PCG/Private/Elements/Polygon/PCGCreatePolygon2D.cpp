@@ -8,17 +8,25 @@
 #include "Data/PCGPolygon2DData.h"
 #include "Utils/PCGLogErrors.h"
 #include "Helpers/PCGPolygon2DProcessingHelpers.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "CompGeom/PolygonTriangulation.h"
 #include "Curve/PolygonOffsetUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreatePolygon2D)
 
+#define LOCTEXT_NAMESPACE "PCGCreatePolygonElement"
+
+UPCGCreatePolygon2DSettings::UPCGCreatePolygon2DSettings()
+{
+	HoleIndexAttribute.Update(StaticEnum<EPCGPolygon2DProperties>()->GetNameStringByValue(static_cast<int64>(EPCGPolygon2DProperties::HoleIndex)));
+}
+
 TArray<FPCGPinProperties> UPCGCreatePolygon2DSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 	// @todo_pcg: add landscape spline support?
-	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point | EPCGDataType::Spline);
+	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point | EPCGDataType::Spline).SetRequiredPin();
 
 	return PinProperties;
 }
@@ -33,6 +41,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 
 	TArray<FVector> Positions;
+	TArray<int> HoleIndices;
 	TArray<PCGMetadataEntryKey> EntryKeys;
 
 	for (const FPCGTaggedData& Input : Inputs)
@@ -45,6 +54,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		bool bInputHasMetadata = false;
 
 		Positions.Reset();
+		HoleIndices.Reset();
 		EntryKeys.Reset();
 
 		if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Input.Data))
@@ -95,6 +105,13 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 						EntryKeys.Add(EK);
 					}
 				}
+
+				// Get hole index information if relevant
+				if (Settings->bUseHoleAttribute &&
+					!PCGAttributeAccessorHelpers::ExtractAllValues(Input.Data, Settings->HoleIndexAttribute, HoleIndices, Context))
+				{
+					continue;
+				}
 			}
 		}
 		else
@@ -104,14 +121,16 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		// @todo_pcg: Eventually, add metadata.
-		auto CreatePolygonData = [Context, SpatialData, &Input]()
+		double OpenPolygonWidth = Settings->OpenPolygonWidth;
+
+		if (Settings->bUsePolygonWidthAttribute)
 		{
-			UPCGPolygon2DData* Polygon = FPCGContext::NewObject_AnyThread<UPCGPolygon2DData>(Context);
-			Polygon->InitializeFromData(SpatialData);
-			Context->OutputData.TaggedData.Add_GetRef(Input).Data = Polygon;
-			return Polygon;
-		};
+			double PolyWidthFromData = 0.0;
+			if (PCGAttributeAccessorHelpers::ExtractParamValue(Input.Data, Settings->PolygonWidthAttribute, PolyWidthFromData, Context))
+			{
+				OpenPolygonWidth = PolyWidthFromData;
+			}
+		}
 
 		// Project the positions so they lie on a plane. Note that we'll assume at this point that the polygon is always closed, regardless of whether that's true or not, without loss of generality.
 		FVector PlaneNormal = FVector::UpVector;
@@ -138,83 +157,138 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 
 		const bool bCreateOpenPolygon = (Settings->InputType == EPCGCreatePolygonInputType::ForceOpen || (bInputIsOpen && Settings->InputType == EPCGCreatePolygonInputType::Automatic));
 
-		if (bCreateOpenPolygon)
+		// Create starting polygon, which will be used as-is if this isn't an open polygon.
+		// 1. Split positions into outer/holes...
+		UE::Geometry::FGeneralPolygon2d SourcePolygon;
+
+		if (HoleIndices.IsEmpty())
 		{
 			// Special case: if we had a closed polygon but forced this here to be considered as an opened polygon, we'll still respect the loop.
-			if (bInputFromClosedSpline && !Positions2D.IsEmpty())
+			if (bCreateOpenPolygon && bInputFromClosedSpline && !Positions2D.IsEmpty())
 			{
 				const FVector2D FirstPosition2D = Positions2D[0];
 				Positions2D.Add(FirstPosition2D);
 			}
 
-			//Note: same values as FGeometryScriptOpenPathOffsetOptions, but could be parametrized in advanced settings
-			UE::Geometry::FOffsetPolygon2d PolygonOffset;
-			PolygonOffset.EndType = UE::Geometry::EPolygonOffsetEndType::Square;
-			PolygonOffset.JoinType = UE::Geometry::EPolygonOffsetJoinType::Square;
-			PolygonOffset.MiterLimit = 2.0;
-			PolygonOffset.MaxStepsPerRadian = 10.0;
-			PolygonOffset.DefaultStepsPerRadianScale = 1.0;
-			PolygonOffset.Offset = Settings->OpenPolygonWidth;
-			PolygonOffset.Polygons.Add(MoveTemp(Positions2D));
-
-			bool bOperationSuccessful = PolygonOffset.ComputeResult();
-			if (bOperationSuccessful)
+			UE::Geometry::FPolygon2d Polygon(Positions2D);
+			SourcePolygon.SetOuter(MoveTemp(Polygon));
+		}
+		else if (HoleIndices.Num() != Positions2D.Num())
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("PositionsAndHoleAttributeMismatch", "There needs to be the same number of hole indices as there are points in the data."), Context);
+			continue;
+		}
+		else if(!Positions2D.IsEmpty())
+		{
+			// Some assumptions here:
+			// Same hole vertices should be continuous.
+			// Increasing hole values, assumed to be starting from -1.
+			int CurrentIndex = 0;
+			while (CurrentIndex != Positions2D.Num())
 			{
-				for (int PolyIndex = 0; PolyIndex < PolygonOffset.Result.Num(); ++PolyIndex)
+				UE::Geometry::FPolygon2d Polygon;
+				bool bIsOuter = (CurrentIndex == 0);
+
+				const int StartIndex = CurrentIndex;
+				while (CurrentIndex < Positions2D.Num() && HoleIndices[CurrentIndex] == HoleIndices[StartIndex])
 				{
-					UE::Geometry::FGeneralPolygon2d& Poly = PolygonOffset.Result[PolyIndex];
+					Polygon.AppendVertex(Positions2D[CurrentIndex++]);
+				}
 
-					if (Poly.OuterIsClockwise())
-					{
-						Poly.Reverse();
-					}
+				// Similarly to the closed spline case, when we're forcing open a representation that is supposed to be closed, we need to duplicate the start/end point
+				if (bCreateOpenPolygon)
+				{
+					Polygon.AppendVertex(Positions2D[StartIndex]);
+				}
 
-					UPCGPolygon2DData* Polygon = CreatePolygonData();
-
-					if (bInputHasMetadata)
-					{
-						EntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling(SpatialData, Settings->OpenPolygonWidth, Poly, PlaneTransform, Polygon->MutableMetadata());
-					}
-
-					TConstArrayView<PCGMetadataEntryKey> EntryKeysView(EntryKeys);
-
-					Polygon->SetPolygon(MoveTemp(Poly), EntryKeysView.IsEmpty() ? nullptr : &EntryKeysView);
-					Polygon->SetTransform(PlaneTransform);
+				if (bIsOuter)
+				{
+					SourcePolygon.SetOuter(MoveTemp(Polygon));
+				}
+				else
+				{
+					SourcePolygon.AddHole(MoveTemp(Polygon));
 				}
 			}
-			else
+		}
+
+		// Cleanup
+		if (SourcePolygon.OuterIsClockwise())
+		{
+			SourcePolygon.Reverse();
+		}
+
+		TArray<UE::Geometry::FGeneralPolygon2d> OutPolygons;
+
+		if (bCreateOpenPolygon)
+		{
+			TConstArrayView<UE::Geometry::FGeneralPolygon2d> PolyView = MakeConstArrayView(&SourcePolygon, 1);
+			TArray<UE::Geometry::FGeneralPolygon2d> OffsetPolygons;
+
+			//Note: same values as FGeometryScriptOpenPathOffsetOptions, but could be parametrized in advanced settings
+			const UE::Geometry::EPolygonOffsetEndType EndType = UE::Geometry::EPolygonOffsetEndType::Square;
+			const UE::Geometry::EPolygonOffsetJoinType JoinType = UE::Geometry::EPolygonOffsetJoinType::Square;
+			const double MiterLimit = 2.0;
+			const double MaxStepsPerRadian = 10.0;
+			const double DefaultStepsPerRadianScale = 1.0;
+			const double Offset = OpenPolygonWidth;
+
+			bool bOperationSuccessful = UE::Geometry::PolygonsOffset(
+				Offset,
+				PolyView,
+				OffsetPolygons,
+				/*bCopyOnFailure=*/false,
+				MiterLimit,
+				JoinType,
+				EndType,
+				MaxStepsPerRadian,
+				DefaultStepsPerRadianScale);
+
+			if (!bOperationSuccessful)
 			{
 				// The offset failed, not something we can do a lot about at this point.
 				PCGLog::LogWarningOnGraph(NSLOCTEXT("PCGCreatePolygon2DElement", "ErrorInPolygonOffset", "Unable to create extruded polygon from open polygon."), Context);
 				continue;
 			}
+			else
+			{
+				OutPolygons = MoveTemp(OffsetPolygons);
+			}
 		}
 		else
 		{
-			// Create the outer polygon
-			UE::Geometry::FPolygon2d OuterPolygon(Positions2D);
-			UE::Geometry::FGeneralPolygon2d NewPolygon(OuterPolygon);
+			// Move source polygon into out polygons
+			OutPolygons.Add(MoveTemp(SourcePolygon));
+		}
 
-			if (NewPolygon.OuterIsClockwise())
+		for (UE::Geometry::FGeneralPolygon2d& OutPoly : OutPolygons)
+		{
+			if (OutPoly.OuterIsClockwise())
 			{
-				NewPolygon.Reverse();
+				OutPoly.Reverse();
 			}
 
-			UPCGPolygon2DData* Polygon = CreatePolygonData();
+			UPCGPolygon2DData* Polygon = FPCGContext::NewObject_AnyThread<UPCGPolygon2DData>(Context);
+			Polygon->InitializeFromData(SpatialData);
+			Context->OutputData.TaggedData.Add_GetRef(Input).Data = Polygon;
 
 			// Once we've created the polygon object we can assign new metadata entries as needed.
-			if (bBuildEntryKeysBySampling)
+			if (bCreateOpenPolygon && bInputHasMetadata)
+			{
+				EntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling(SpatialData, OpenPolygonWidth, OutPoly, PlaneTransform, Polygon->MutableMetadata());
+			}
+			else if (bBuildEntryKeysBySampling)
 			{
 				EntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysBySampling(SpatialData, Positions, Polygon->MutableMetadata());
 			}
 
 			TConstArrayView<PCGMetadataEntryKey> EntryKeysView(EntryKeys);
-			Polygon->SetPolygon(MoveTemp(NewPolygon), EntryKeysView.IsEmpty() ? nullptr : &EntryKeysView);
+			Polygon->SetPolygon(MoveTemp(OutPoly), EntryKeysView.IsEmpty() ? nullptr : &EntryKeysView);
 			Polygon->SetTransform(PlaneTransform);
-
-			// @todo_pcg: Create hole polygons / multi polygons...
 		}
 	}
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE
