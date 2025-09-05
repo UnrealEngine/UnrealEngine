@@ -1174,7 +1174,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			float Alpha2 = Pow4(SafeRoughness);
 
 			Init(BSDFContext.Context, BSDFContext.N, BSDFContext.V, AreaLight.SpecularL);
-			SphereMaxNoH(BSDFContext.Context, AreaLight.SphereSinAlpha, true);
+			SphereMaxNoH(BSDFContext.Context, AreaLight.SphereSinAlpha, false);
 
 			BSDFContext.Context.NoV = saturate(max(abs(BSDFContext.Context.NoV), SUBSTRATE_EPSILON));
 
