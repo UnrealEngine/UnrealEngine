@@ -117,6 +117,12 @@ public:
 	/** Retrieves a local execution source using grid descriptor and grid coordinates, returns nullptr if no such execution source is found. */
 	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const { return nullptr; }
 
+	/** Returns true if this execution source uses partitioned generation. */
+	virtual bool IsPartitioned() const { return false; }
+
+	/** Returns true if this execution source is a local source of a partitioned execution source. */
+	virtual bool IsLocalSource() const { return false; }
+
 	// @todo_pcg: The execution source should probably just have an execution domain instead of directly querying runtime gen vs etc.
 	/** Returns true if the execution source is managed by the runtime generation system. Nothing else should generate or cleanup this execution source. */
 	virtual bool IsManagedByRuntimeGenSystem() const { return false; }
