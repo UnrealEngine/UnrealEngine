@@ -477,18 +477,18 @@ void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanc
 }
 
 
-void FObjectTrace::OutputObject(const UObject* InObject)
+bool FObjectTrace::OutputObject(const UObject* InObject)
 {
 	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
  	{
- 		return;
+ 		return false;
  	}
 
 	uint64 InstanceId = GetObjectId(InObject);
 	
 	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{InstanceId}))
 	{
-		return;
+		return false;
 	}
 	
 	uint8 Flags = 0;
@@ -499,6 +499,7 @@ void FObjectTrace::OutputObject(const UObject* InObject)
  	
 	OutputObject(InObject->GetOuter());
 	OutputInstanceInternal(InObject, InstanceId, GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName(), Flags);
+	return true;
 }
 
 void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType)

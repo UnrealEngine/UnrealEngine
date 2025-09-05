@@ -67,7 +67,7 @@ struct FObjectTrace
 	};
 
 	/** Helper function to output an object */
-	ENGINE_API static void OutputObject(const UObject* InObject);
+	ENGINE_API static bool OutputObject(const UObject* InObject);
 	
 	/** Helper function to output an "object instance" which is not an actual UObject */
 	ENGINE_API static void OutputInstance(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName = FString());
