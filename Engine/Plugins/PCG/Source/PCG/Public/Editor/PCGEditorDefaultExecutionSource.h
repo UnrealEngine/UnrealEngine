@@ -9,6 +9,7 @@
 
 class UPCGEditorDefaultExecutionSource;
 class UPCGGraph;
+class UPCGGraphInstance;
 class UPCGGraphInterface;
 
 class FPCGEditorDefaultExecutionState : public IPCGGraphExecutionState
@@ -53,7 +54,7 @@ private:
 
 struct FPCGEditorDefaultExecutionSourceParams
 {
-	UPCGGraph* Graph = nullptr;
+	UPCGGraphInterface* GraphInterface = nullptr;
 	int32 Seed = 42;
 };
 
@@ -75,13 +76,16 @@ public:
 	virtual IPCGGraphExecutionState& GetExecutionState() override { return State; }
 	virtual const IPCGGraphExecutionState& GetExecutionState() const override { return State; }
 
-	PCG_API void SetGraph(UPCGGraph* InGraph);
-	UPCGGraph* GetGraph() const { return Graph.Get(); }
+	PCG_API void SetGraphInterface(UPCGGraphInterface* InGraphInterface);
+
+	UPCGGraphInterface* GetGraphInterface() { return GraphInterface.Get(); }
+	PCG_API UPCGGraphInstance* GetGraphInstance();
+	PCG_API UPCGGraph* GetGraph();
 
 	PCG_API void SetSeed(int32 InSeed);
 
 #if WITH_EDITOR
-	PCG_API void OnGraphChanged(UPCGGraphInterface* Graph, EPCGChangeType ChangeType);
+	PCG_API void OnGraphChanged(UPCGGraphInterface* GraphInterface, EPCGChangeType ChangeType);
 #endif // WITH_EDITOR
 	
 	PCG_API void Generate();
@@ -92,7 +96,7 @@ private:
 	FPCGTaskId CurrentGenerationTask = InvalidPCGTaskId;
 	
 	UPROPERTY()
-	TObjectPtr<UPCGGraph> Graph;
+	TObjectPtr<UPCGGraphInterface> GraphInterface;
 	
 	FPCGEditorDefaultExecutionState State;
 	int32 Seed = 42;

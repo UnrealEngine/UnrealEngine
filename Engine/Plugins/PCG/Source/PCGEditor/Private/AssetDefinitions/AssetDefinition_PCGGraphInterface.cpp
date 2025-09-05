@@ -7,8 +7,11 @@
 #include "PCGEditorCommon.h"
 #include "PCGEditorStyle.h"
 #include "PCGGraphFactory.h"
+#include "Editor/PCGEditorDefaultExecutionSource.h"
+#include "Subsystems/PCGEditorSubsystem.h"
 
 #include "ContentBrowserMenuContexts.h"
+#include "Editor.h"
 #include "IAssetTools.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
@@ -75,6 +78,54 @@ namespace MenuExtension_PCGGraphInterface
 					const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&ExecuteNewPCGGraphInstance);
 
 					InSection.AddMenuEntry("PCGGraph_NewInstance", Label, ToolTip, FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "ClassIcon.PCGGraphInstance"), UIAction);
+				}
+			}));
+
+			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
+
+				const bool bStandaloneGraphSelected = CBContext->SelectedAssets.ContainsByPredicate([](const FAssetData& InAsset)
+				{
+					if (!InAsset.IsInstanceOf<UPCGGraphInterface>())
+					{
+						return false;
+					}
+
+					bool bTagValue = false;
+					return InAsset.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph), bTagValue) && bTagValue;
+				});
+
+				if (bStandaloneGraphSelected)
+				{
+					const TAttribute<FText> Label = LOCTEXT("GenerateStandaloneGraphsMenuLabel", "Generate Standalone Graph(s)");
+					const TAttribute<FText> ToolTip = LOCTEXT("GenerateStandaloneGraphsMenuToolTip", "Will generate every standalone graph in the selection.");
+					const FSlateIcon Icon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "ClassIcon.PCGGraph");
+
+					FToolUIAction UIAction;
+					UIAction.ExecuteAction.BindLambda([](const FToolMenuContext& InContext)
+					{
+						const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+
+						if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
+						{
+							for (const FAssetData& AssetData : CBContext->SelectedAssets)
+							{
+								bool bTagValue = false;
+								const bool bIsStandaloneGraph = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph), bTagValue) && bTagValue;
+								if (!bIsStandaloneGraph)
+								{
+									continue;
+								}
+
+								if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(AssetData.GetAsset()))
+								{
+									EditorSubsystem->GenerateGraph({ GraphInterface });
+								}
+							}
+						}
+					});
+					InSection.AddMenuEntry("GenerateStandaloneGraphsMenu", Label, ToolTip, Icon, UIAction);
 				}
 			}));
 		}));

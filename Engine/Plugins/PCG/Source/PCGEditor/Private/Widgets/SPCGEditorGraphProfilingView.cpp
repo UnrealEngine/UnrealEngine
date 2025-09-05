@@ -801,7 +801,7 @@ void SPCGEditorGraphProfilingView::OnDebugStackChanged(const FPCGStack& InPCGSta
 
 IPCGGraphExecutionSource* SPCGEditorGraphProfilingView::GetExecutionSource() const
 {
-	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGComponentBeingInspected() : nullptr;
+	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGSourceBeingInspected() : nullptr;
 }
 
 TSharedRef<ITableRow> SPCGEditorGraphProfilingView::OnGenerateRow(PCGProfilingListViewItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable) const

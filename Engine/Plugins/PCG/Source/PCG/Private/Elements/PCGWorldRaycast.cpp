@@ -402,7 +402,11 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	UWorld* World = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetWorld() : nullptr;
-	check(World);
+	if (!World)
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("NoWorldFound", "Execution source does not belong to a world."), Context);
+		return true;
+	}
 
 	return ExecuteSlice(Context, [World](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
 	{

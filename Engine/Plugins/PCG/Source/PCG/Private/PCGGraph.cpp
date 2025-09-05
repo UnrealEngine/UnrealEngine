@@ -1600,8 +1600,6 @@ bool UPCGGraph::PrimeGraphCompilationCache()
 		return false;
 	}
 
-	const UPCGComponent* InspectedComponent = InspectedStack.GetRootComponent();
-
 	FPCGStackContext StackContext;
 	GraphCompiler->GetCompiledTasks(this, PCGHiGenGrid::UninitializedGridSize(), StackContext, /*bIsTopGraph=*/true);
 
@@ -1940,7 +1938,8 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph))
 	{
 		NotifyGraphChanged(EPCGChangeType::Cosmetic);
 	}

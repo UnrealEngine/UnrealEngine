@@ -115,6 +115,7 @@ public:
 	{}
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
+	void SetLabel(const FString& InLabel) { LabelOverride = InLabel; }
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual bool IsDebuggable() const override { return bIsDebuggable; }
 	virtual const UPCGGraph* GetPCGGraph() const override { return PCGGraph.Get(); }
@@ -127,6 +128,7 @@ protected:
 
 	FPCGStack PCGStack;
 	bool bIsDebuggable = false;
+	TOptional<FString> LabelOverride;
 };
 
 enum class EPCGEditorSubgraphNodeType : uint8

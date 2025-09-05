@@ -263,6 +263,10 @@ uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 	return GraphExecutor ? GraphExecutor->GetGraphCacheEntryCount(InElement) : 0;
 }
 
+void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
+{
+	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
+}
 
 void IPCGBaseSubsystem::SetDisableClearResults(bool bInDisableClearResults)
 {

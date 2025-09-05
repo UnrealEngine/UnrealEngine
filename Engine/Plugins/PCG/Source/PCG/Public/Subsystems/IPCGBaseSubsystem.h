@@ -112,7 +112,9 @@ public:
 	/** Returns how many times InElement is present in the cache. */
 	PCG_API uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
 	
-	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDone;
+	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus);
+
+	FPCGOnPCGSourceGenerationDone& GetOnPCGSourceGenerationDone() { return OnPCGSourceGenerationDoneDelegate; }
 #endif // WITH_EDITOR
 	
 protected:
@@ -130,5 +132,7 @@ protected:
 
 #if WITH_EDITOR
 	PCG_API void SetDisableClearResults(bool bInDisableClearResults);
+
+	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDoneDelegate;
 #endif
 };
