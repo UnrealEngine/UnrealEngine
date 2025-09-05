@@ -24,7 +24,7 @@ float3 GetShadowCasterColor(
 		// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
 		const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
 		const bool bCastShadowAsStatic = ShouldCacheInstanceAsStatic(InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
-		const bool bIsDeforming = GetInstanceViewData(InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
+		const bool bIsDeforming = InstanceViewData.bIsDeforming;
 		if (bCastShadowAsStatic)
 		{
 			if (InstanceDynamicData.bHasMoved || bIsDeforming)

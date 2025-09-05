@@ -31,6 +31,7 @@ float4 CPUTexelFactor; // In world space units.
 float4 NormalizedComplexity;
 int2 AnalysisParams; // (TextureAnalysisIndex, bOutputScales) or // (TextureAnalysisIndex, TextureResolution)
 float PrimitiveAlpha;
+int PrimitiveBlendMode;
 int TexCoordAnalysisIndex;
 float CPULogDistance;
 uint bShowQuadOverdraw;
@@ -508,13 +509,19 @@ PIXELSHADER_EARLYDEPTHSTENCIL
 void Main(
 	in FDebugPSIn DebugInputs
 	OPTIONAL_IsFrontFace,
-	out float4 OutColor : SV_Target0
+	out float4 OutColor : SV_Target0,
+	out uint4 OutDebugAux : SV_Target1
 	)
 {
 	StereoSetupPS(DebugInputs.StereoInput);
 
+	uint PrimitiveId = DebugInputs.PrimitiveId;
+	uint InstanceId  = DebugInputs.InstanceId;
+
 	// If we see pink something went wrong.
 	float4 VisualizeColor = float4(1, 0, 1, 1);
+	uint4 DebugAux = uint4(0, 0, 0, 0);
+	bool bApplyDebugShading = false;
 
 	BRANCH
 	if (VisualizeMode == DVSM_ShaderComplexity ||
@@ -550,6 +557,30 @@ void Main(
 	{
 		VisualizeColor = VisualizeGPUSkinCache(DebugInputs, bIsFrontFace);
 	}
+	else if (VisualizeMode == DVSM_ShadowCasters)
+	{
+		if (PrimitiveBlendMode != BLEND_Opaque && PrimitiveBlendMode != BLEND_Masked)
+		{
+			// Translucent objects don't work very well in this visualization, so we turn them off
+			// as they are non-shadowcasting in 99% of cases anyway, and their bounds will still show.
+			// Ideally we'd render them as translucent, or cull only the non-shadowcasting ones.
+			discard;
+			return;
+		}
+		DebugAux = uint4(InstanceId, 0, 0, 0);
+		VisualizeColor = float4(1, 1, 1, 1);
+		bApplyDebugShading = true;
+	}
 
-	OutColor = RETURN_COLOR(VisualizeColor);	
+	if (bApplyDebugShading)
+	{
+		// Apply N dot V shading using face normal
+		float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(DebugInputs.SvPosition);
+		float3 WorldNormal = normalize(cross(ddx(TranslatedWorldPosition), ddy(TranslatedWorldPosition)));
+		float3 ViewVector = normalize( TranslatedWorldPosition - View.TranslatedWorldCameraOrigin );
+		VisualizeColor *= abs(dot(WorldNormal, ViewVector)) * 0.7 + 0.3;
+	}
+
+	OutColor = RETURN_COLOR(VisualizeColor);
+	OutDebugAux = DebugAux;
 }

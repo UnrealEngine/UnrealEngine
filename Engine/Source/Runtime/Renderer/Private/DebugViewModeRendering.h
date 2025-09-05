@@ -23,6 +23,7 @@ class FPrimitiveSceneProxy;
 struct FMeshBatchElement;
 struct FMeshDrawingRenderState;
 class FDebugViewModeInterface;
+class FViewFamilyInfo;
 
 static const int32 NumStreamingAccuracyColors = 5;
 static const int32 NumLODColorationColors = 8;
@@ -42,7 +43,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 #if WITH_DEBUG_VIEW_MODES
 
 void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDebugViewModeUniformParameters& Parameters);
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture);
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture);
 
 /** Returns the RT index where the QuadOverdrawUAV will be bound. */
 extern int32 GetQuadOverdrawUAVIndex(EShaderPlatform Platform);
@@ -154,6 +155,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter, NormalizedComplexity);
 	LAYOUT_FIELD(FShaderParameter, AnalysisParamsParameter);
 	LAYOUT_FIELD(FShaderParameter, PrimitiveAlphaParameter);
+	LAYOUT_FIELD(FShaderParameter, PrimitiveBlendModeParameter);
 	LAYOUT_FIELD(FShaderParameter, TexCoordAnalysisIndexParameter);
 	LAYOUT_FIELD(FShaderParameter, CPULogDistanceParameter);
 	LAYOUT_FIELD(FShaderParameter, ShowQuadOverdraw);
@@ -212,8 +214,10 @@ public:
 
 #endif // WITH_DEBUG_VIEW_MODES
 
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture);
+
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
-	FRDGTextureRef QuadOverdrawTexture,
+	FRDGTextureRef DebugAuxTexture,
 	const FRenderTargetBindingSlots& RenderTargets);

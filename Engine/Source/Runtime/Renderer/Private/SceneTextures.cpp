@@ -812,14 +812,23 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 #endif
 
 #if WITH_DEBUG_VIEW_MODES
-	if (AllowDebugViewShaderMode(DVSM_QuadComplexity, Config.ShaderPlatform, Config.FeatureLevel))
 	{
-		FIntPoint QuadOverdrawExtent;
-		QuadOverdrawExtent.X = 2 * FMath::Max<uint32>((Config.Extent.X + 1) / 2, 1); // The size is time 2 since left side is QuadDescriptor, and right side QuadComplexity.
-		QuadOverdrawExtent.Y =     FMath::Max<uint32>((Config.Extent.Y + 1) / 2, 1);
+		FIntPoint DebugAuxTextureExtent { 1, 1 };
+		EPixelFormat DebugAuxTextureFormat = PF_R32_UINT;
 
-		const FRDGTextureDesc QuadOverdrawDesc(FRDGTextureDesc::Create2D(QuadOverdrawExtent, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV));
-		SceneTextures.QuadOverdraw = GraphBuilder.CreateTexture(QuadOverdrawDesc, TEXT("QuadOverdrawTexture"));
+		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
+		if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+		{
+			DebugAuxTextureExtent.X = 2 * FMath::Max<uint32>((Config.Extent.X + 1) / 2, 1); // The size is time 2 since left side is QuadDescriptor, and right side QuadComplexity.
+			DebugAuxTextureExtent.Y =     FMath::Max<uint32>((Config.Extent.Y + 1) / 2, 1);
+		}
+		else if (DebugViewMode == DVSM_ShadowCasters)
+		{
+			DebugAuxTextureExtent = Config.Extent;
+		}
+
+		const FRDGTextureDesc DebugAuxTextureDesc(FRDGTextureDesc::Create2D(DebugAuxTextureExtent, DebugAuxTextureFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV));
+		SceneTextures.DebugAux = GraphBuilder.CreateTexture(DebugAuxTextureDesc, TEXT("DebugAuxTexture"));
 	}
 #endif
 
@@ -946,7 +955,7 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(MobileLocalLightTextureA, Results);
 	AddTextureIfNonNull(MobileLocalLightTextureB, Results);
 	AddTextureIfNonNull(ScreenSpaceAO, Results);
-	AddTextureIfNonNull(QuadOverdraw, Results);
+	AddTextureIfNonNull(DebugAux, Results);
 #if WITH_EDITOR
 	AddTextureIfNonNull(EditorPrimitiveColor, Results);
 	AddTextureIfNonNull(EditorPrimitiveDepth, Results);

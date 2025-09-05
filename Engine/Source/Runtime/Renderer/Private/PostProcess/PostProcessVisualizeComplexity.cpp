@@ -130,15 +130,14 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 	PassParameters->DebugViewShaderMode = DVSM_ShaderComplexity;
 	FVisualizeComplexityApplyPS::EQuadOverdraw QuadOverdrawEnum = FVisualizeComplexityApplyPS::EQuadOverdraw::Disable;
 
-	if (SceneTextures.QuadOverdraw)
+	if ((DebugViewShaderMode == DVSM_QuadComplexity || DebugViewShaderMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures.DebugAux)
 	{
 		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
-		PassParameters->QuadOverdrawTexture = HasBeenProduced(SceneTextures.QuadOverdraw) ? SceneTextures.QuadOverdraw : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+		PassParameters->QuadOverdrawTexture = HasBeenProduced(SceneTextures.DebugAux) ? SceneTextures.DebugAux : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 		PassParameters->DebugViewShaderMode = DebugViewShaderMode;
 		QuadOverdrawEnum = FVisualizeComplexityApplyPS::EQuadOverdraw::Enable;
 	}
-
-	if (DebugViewShaderMode == DVSM_LWCComplexity)
+	else if (DebugViewShaderMode == DVSM_LWCComplexity)
 	{
 		PassParameters->DebugViewShaderMode = DVSM_LWCComplexity;
 	}

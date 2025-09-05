@@ -452,7 +452,15 @@ public:
 
 	// Add visualization composite pass, if enabled
 	bool IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const;
-	FScreenPassTexture AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& Output);
+	FScreenPassTexture AddVisualizePass(
+		FRDGBuilder& GraphBuilder, 
+		const FViewInfo& View, 
+		int32 ViewIndex, 
+		EVSMVisualizationPostPass Pass, 
+		FSceneUniformBuffer& SceneUniformBuffer, 
+		FScreenPassTexture& SceneColor, 
+		const FScreenPassTexture& SceneDepth, 
+		FScreenPassRenderTarget& Output);
 
 	//
 	bool UseHzbOcclusion() const { return bUseHzbOcclusion; }
