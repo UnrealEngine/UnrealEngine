@@ -280,7 +280,7 @@ TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshCom
 		{
 			ensure(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
 			DynamicMeshComponent->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
-			DynamicMeshComponent->SetShadowsEnabled(false);
+			DynamicMeshComponent->SetCastShadow(false);
 		}
 	}
 	else
