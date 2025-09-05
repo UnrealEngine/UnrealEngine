@@ -29,7 +29,6 @@ private:
 	UE::Editor::DataStorage::ICompatibilityProvider* DataStorageCompatibility{nullptr};
 
 	UE::Editor::DataStorage::TableHandle StandardActorTable{ UE::Editor::DataStorage::InvalidTableHandle };
-	UE::Editor::DataStorage::TableHandle StandardActorWithTransformTable{ UE::Editor::DataStorage::InvalidTableHandle };
 
 	TMap<UWorld*, FDelegateHandle> ActorDestroyedDelegateHandles;
 	FDelegateHandle PostWorldInitializationDelegateHandle;
