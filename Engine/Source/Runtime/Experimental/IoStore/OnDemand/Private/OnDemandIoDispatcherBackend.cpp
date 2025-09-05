@@ -166,7 +166,7 @@ static FAutoConsoleVariableRef CVar_IasCancelationEnabled(
 #endif //UE_ALLOW_DISABLE_CANCELLING
 
 #if !UE_BUILD_SHIPPING
-static int32 GIasPoisonCache = false;
+bool GIasPoisonCache = false;
 static FAutoConsoleVariableRef CVar_IasPoisonCache(
 	TEXT("ias.PoisonCache"),
 	GIasPoisonCache,
