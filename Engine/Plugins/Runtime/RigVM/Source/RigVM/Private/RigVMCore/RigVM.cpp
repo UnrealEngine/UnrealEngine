@@ -327,7 +327,8 @@ void URigVM::Load(FArchive& Ar)
 
 			if(CVarRigVMEnableLocalizedRegistry.GetValueOnAnyThread() == false)
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("VM '%s' was serialized with a localized registry, but CVarRigVMEnableLocalizedRegistry is disabled."), *GetPathName());
+				// disabling warning since it is causing cooking errors.
+				// UE_LOG(LogRigVM, Warning, TEXT("VM '%s' was serialized with a localized registry, but CVarRigVMEnableLocalizedRegistry is disabled."), *GetPathName());
 				Ar.Seek(ArchivePosAfterSerializedRegistry);
 			}
 			else
