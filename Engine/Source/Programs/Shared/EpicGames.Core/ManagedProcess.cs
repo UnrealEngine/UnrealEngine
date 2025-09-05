@@ -197,17 +197,23 @@ namespace EpicGames.Core
 		/// Returns the total CPU time usage for this job.
 		/// </summary>
 		public TimeSpan TotalProcessorTime =>
-			SupportsJobObjects && QueryInformationJobObject(JobHandle!, JobObjectBasicAccountingInformation, out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_BASIC_ACCOUNTING_INFORMATION)), out _)
+			SupportsJobObjects && JobHandle != null && QueryInformationJobObject(JobHandle, JobObjectBasicAccountingInformation, out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_BASIC_ACCOUNTING_INFORMATION)), out _)
 				? new TimeSpan((long)accountingInformation.TotalUserTime + (long)accountingInformation.TotalKernelTime)
 				: new TimeSpan();
 
+		/// <summary>
+		/// Returns the the peak memory for a process for this job.
+		/// </summary>
 		public long PeakProcessMemoryUsed =>
-			SupportsJobObjects && QueryInformationJobObject(JobHandle!, JobObjectExtendedLimitInformation, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)), out _)
+			SupportsJobObjects && JobHandle != null && QueryInformationJobObject(JobHandle, JobObjectExtendedLimitInformation, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)), out _)
 				? (long)accountingInformation.PeakProcessMemoryUsed
 				: 0;
 
+		/// <summary>
+		/// Returns the the peak memory for this job.
+		/// </summary>
 		public long PeakJobMemoryUsed =>
-			SupportsJobObjects && QueryInformationJobObject(JobHandle!, JobObjectExtendedLimitInformation, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)), out _)
+			SupportsJobObjects && JobHandle != null && QueryInformationJobObject(JobHandle, JobObjectExtendedLimitInformation, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)), out _)
 				? (long)accountingInformation.PeakJobMemoryUsed
 				: 0;
 
@@ -1242,6 +1248,9 @@ namespace EpicGames.Core
 		/// </summary>
 		public TimeSpan TotalProcessorTime => _accountingProcessGroup != null ? _accountingProcessGroup.TotalProcessorTime : new TimeSpan();
 
+		/// <summary>
+		/// Peak memory used
+		/// </summary>
 		public long PeakMemoryUsed => _accountingProcessGroup != null ? _accountingProcessGroup.PeakJobMemoryUsed : 0;
 
 		/// <summary>
