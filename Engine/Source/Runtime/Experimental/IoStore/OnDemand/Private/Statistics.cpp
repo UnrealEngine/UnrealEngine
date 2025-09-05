@@ -1407,12 +1407,12 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FOnDemandInstallCacheStats::OnStartupError(EIoErrorCode ErrorCode)
+void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 {
-	if (ErrorCode != EIoErrorCode::Ok)
+	if (Result.HasError())
 	{
-		UE::TUniqueLock Lock(InstallCacheAnalytics);
-		InstallCacheAnalytics.StartupErrorCode = static_cast<uint32>(ErrorCode);
+		FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadStartupError"), Result);
+		SendImmediateAnalytic(MoveTemp(Event));
 	}
 }
 
@@ -1432,15 +1432,15 @@ void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount)
 	InstallCacheAnalytics.FlushedBytes += ByteCount;
 }
 
-void FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount)
+void FOnDemandInstallCacheStats::OnJournalCommit(const FResult& Result, int64 ByteCount)
 {
-	if (ErrorCode == EIoErrorCode::Cancelled)
+	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
 
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	if (ErrorCode != EIoErrorCode::Ok)
+	if (Result.HasError())
 	{
 		InstallCacheAnalytics.JournalCommitErrorCount++;
 	}
