@@ -8,28 +8,51 @@
 #include <ctime>
 #include <chrono>
 
+#ifdef _WIN32
+#ifdef WITH_EDITOR
+#include "Microsoft/MinimalWindowsApi.h"
+#else
+#include <windows.h>
+#endif // WITH_EDITOR 
+#endif // _WIN32
+
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-std::string ReadFile(const std::string& filename) {
-    FILE* pFile = nullptr;
-    #ifdef _MSC_VER
-        if (fopen_s(&pFile, filename.c_str(), "rb") == 0 && pFile != nullptr) {
-    #else
-        pFile = fopen(filename.c_str(), "rb");
-        if (pFile) {
-            #endif
-            fseek(pFile, 0, SEEK_END);
-            const long pos = ftell(pFile);
-            std::string data;
-            data.resize(pos);
-            fseek(pFile, 0, SEEK_SET);
-            if (fread(&data[0], 1, pos, pFile) != size_t(pos)) {
-                CARBON_CRITICAL("failed to read all data of file {}", filename);
-            }
-            fclose(pFile);
-            return data;
-        }
-        CARBON_CRITICAL("no file {}", filename);
+#ifdef _WIN32
+FILE* OpenUtf8File(const std::string& utf8Path, const char* mode) {
+    std::u8string u8str(utf8Path.begin(), utf8Path.end());
+    std::filesystem::path path(u8str);
+
+    std::wstring wPath = path.native();
+    std::wstring wMode(mode, mode + strlen(mode));
+
+    FILE* file = nullptr;
+    _wfopen_s(&file, wPath.c_str(), wMode.c_str());
+    return file;
+}
+#else
+FILE* OpenUtf8File(const std::string& utf8Path, const char* mode) {
+    return fopen(utf8Path.c_str(), mode);
+}
+#endif //_WIN32
+
+std::string ReadFile(const std::string& utf8Path) {
+    FILE* file = OpenUtf8File(utf8Path, "rb");
+    if (!file)
+        CARBON_CRITICAL("Failed to open file: " + utf8Path);
+
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+
+    std::string data(size, '\0');
+    if (fread(data.data(), 1, size, file) != static_cast<size_t>(size)) {
+        fclose(file);
+        CARBON_CRITICAL("Failed to read file: " + utf8Path);
+    }
+
+    fclose(file);
+    return data;
 }
 
 void WriteFile(const std::string& filename, const std::string& data) {

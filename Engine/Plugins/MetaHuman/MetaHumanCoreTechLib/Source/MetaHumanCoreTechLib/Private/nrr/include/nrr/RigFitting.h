@@ -56,7 +56,7 @@ public:
                                         const Eigen::VectorXi& targetToModelDataMapping,
                                         const Affine<T, 3, 3> toTargetTransform,
                                         const std::shared_ptr<PatchBlendModel<T>>& model,
-                                        PatchBlendModel<T>::OptimizationState& modelState,
+                                        typename PatchBlendModel<T>::OptimizationState& modelState,
                                         const NeutralPoseFittingParams<T>& params,
                                         const Eigen::VectorX<T>& mask);
 
@@ -86,7 +86,7 @@ public:
 
     void UpdateRegularization(T regularization);
 
-    void Fit(PatchBlendModel<T>::State& state, const Eigen::Matrix3X<T>& vertices, const Settings& settings);
+    void Fit(typename PatchBlendModel<T>::State& state, const Eigen::Matrix3X<T>& vertices, const Settings& settings);
 
     Eigen::VectorX<T> FitRegion(int regionIndex, const Eigen::Matrix3X<T>& vertices) const;
 

@@ -395,6 +395,7 @@ ActorCreationAPI::~ActorCreationAPI()
     delete m;
 }
 
+
 bool ActorCreationAPI::Init(const char* InTemplateDescriptionJson, const char* InIdentityModelJson)
 {
     try
@@ -443,6 +444,20 @@ bool ActorCreationAPI::Init(const std::string& InConfigurationDirectory)
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to initialize: {}", e.what());
+    }
+}
+
+bool ActorCreationAPI::SetNumThreads(int numThreads)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        m->globalThreadPool->SetNumThreads(numThreads);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failed to set num threads {}", e.what());
     }
 }
 

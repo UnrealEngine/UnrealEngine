@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <string>
+#include <filesystem>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -71,6 +72,10 @@ inline std::string Trim(const std::string& s)
     }
 
     return std::string(it, rit.base());
+}
+
+inline std::filesystem::path Utf8Path(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
