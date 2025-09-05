@@ -384,7 +384,7 @@ UE_IAX_COUNTER(HttpBandwidthMbps, FCounterFloat);
 double GHttpDurationMsAvg[(uint8)EHttpRequestType::NUM_SOURCES] = { 0.0 };
 int32 GHttpDurationMsMax[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
 int64 GHttpDurationMsSum[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
-int32 GHttpNumConcurrentRequests = 0;
+std::atomic<int32> GHttpNumConcurrentRequests = 0;
 
 struct FHttpRecentHistoryStatistics
 {
@@ -781,8 +781,9 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 				Builder << TEXT(" DataRate Cap: None");
 			}
 
-			Builder << TEXT(" ConcurrentRequests: ") << GHttpNumConcurrentRequests << TEXT("/") << GIasHttpConcurrentRequests;
-			if (GHttpNumConcurrentRequests >= GIasHttpConcurrentRequests)
+			const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
+			Builder << TEXT(" ConcurrentRequests: ") << NumConcurrentRequests << TEXT("/") << GIasHttpConcurrentRequests;
+			if (NumConcurrentRequests >= GIasHttpConcurrentRequests)
 			{
 				Builder << TEXT("(saturated)");
 			}
