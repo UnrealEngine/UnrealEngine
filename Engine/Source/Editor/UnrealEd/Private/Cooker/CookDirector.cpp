@@ -2328,7 +2328,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
 			UE_LOG(LogCook, Warning,
-				TEXT("Package %s was retracted from %s, but already has no platforms needing commit. Demoting the package to idle instead of reassinging. State = %s. CookPhase = %s. WorkerAssignment = %s. [ %s ]"),
+				TEXT("InternalCookerError: Package %s was retracted from %s, but already has no platforms needing commit. Demoting the package to idle instead of reassinging. State = %s. CookPhase = %s. WorkerAssignment = %s. [ %s ]"),
 				*PackageData->GetPackageName().ToString(), *Director.GetDisplayName(FromWorker), LexToString(PackageData->GetState()),
 				LexToString(CookPhase), *Director.GetDisplayName(PackageData->GetWorkerAssignment()), *PlatformDataText);
 			PackageData->SetWorkerAssignment(FWorkerId::Invalid());
