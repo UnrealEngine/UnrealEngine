@@ -266,7 +266,6 @@ FControlRigBaseEditor::FControlRigBaseEditor()
 	, bIsConstructionEventRunning(false)
 	, LastHierarchyHash(INDEX_NONE)
 	, bRefreshDirectionManipulationTargetsRequired(false)
-	, bSchematicViewPortIsHidden(false)
 {
 	SchematicModel = MakeShared<FControlRigSchematicModel>();
 }
@@ -3029,7 +3028,7 @@ void FControlRigBaseEditor::HandleToggleSchematicViewport()
 	if(SchematicViewport.IsValid())
 	{
 		SchematicModel->UpdateControlRigContent();
-		bSchematicViewPortIsHidden = !bSchematicViewPortIsHidden; 
+		UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig = !UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig;
 	}
 }
 
@@ -3044,7 +3043,7 @@ bool FControlRigBaseEditor::IsSchematicViewportActive() const
 
 EVisibility FControlRigBaseEditor::GetSchematicOverlayVisibility() const
 {
-	if(bSchematicViewPortIsHidden)
+	if(!UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig)
 	{
 		return EVisibility::Hidden;
 	}

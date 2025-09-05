@@ -122,6 +122,12 @@ public:
 	FLinearColor BackwardsAndForwardsBorderColor;
 
 	/**
+	 * Show or hide the schematic view icons in the modular rig viewport
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Viewport)
+	bool bShowSchematicViewInModularRig;
+
+	/**
 	 * Option to toggle displaying the stacked hierarchy items.
 	 * Note that changing this option potentially requires to re-open the editors in question. 
 	 */
