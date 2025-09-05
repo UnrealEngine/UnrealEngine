@@ -3029,6 +3029,7 @@ void FControlRigBaseEditor::HandleToggleSchematicViewport()
 	{
 		SchematicModel->UpdateControlRigContent();
 		UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig = !UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig;
+		UControlRigEditorSettings::Get()->SaveConfig();
 	}
 }
 
