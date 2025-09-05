@@ -183,7 +183,7 @@ struct FSizeTableEntry
 class FMallocBinnedCommonBase : public FMalloc
 {
 public:
-	// This needs to be small enough to fit inside the smallest allocation handled by MallocBinned2\3, hence the union.
+	// This needs to be small enough to fit inside the smallest allocation handled by MallocBinned2\3
 	struct FBundleNode
 	{
 		uint64 NextNodeInCurrentBundle : 48;
