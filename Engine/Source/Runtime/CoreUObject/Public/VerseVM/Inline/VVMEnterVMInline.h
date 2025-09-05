@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMBytecodesAndCaptures.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
@@ -21,6 +22,14 @@ template <typename TFunctor>
 void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+	// TODO: ideally, we would always have an active content scope here and wouldn't need to check `IsActive`.
+	// At present, omitting `IsActive` breaks many tests, as well as FVerseVmAssembler::TranslateExpression.
+	// #jira SOL-8492
+	if (verse::FContentScopeGuard::IsActive() && !verse::FContentScopeGuard::GetActiveScope()->ShouldExecuteCodeWithThisScope())
+	{
+		return;
+	}
 
 	FContextImpl* Impl = GetImpl();
 	const bool bTopLevel = Impl->_NativeFrame == nullptr;
