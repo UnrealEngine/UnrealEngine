@@ -40,6 +40,7 @@
 #include "Dataflow/DataflowSimulationViewport.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
+#include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/DataflowMembersWidget.h"
 #include "Dataflow/DataflowSelectionView.h"
 #include "Dataflow/DataflowOutputLog.h"
@@ -2733,6 +2734,89 @@ TSharedRef<SGraphEditor> FDataflowEditorToolkit::CreateSubGraphEditorWidget(TSha
 		return CreateGraphEditorWidget(InGraph, NodeDetailsEditor);
 	}
 	return SNew(SGraphEditor);
+}
+
+void FDataflowEditorToolkit::FindAllVariableNodeInGraph(UEdGraph* EdGraph, FName VariableName, TArray<UDataflowEdNode*>& OutEdNodes)
+{
+	for (UEdGraphNode* EdNode : EdGraph->Nodes)
+	{
+		if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+		{
+			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
+			{
+				if (FGetDataflowVariableNode* VariableNode = DataflowNode->AsType<FGetDataflowVariableNode>())
+				{
+					if (VariableNode->GetVariableName() == VariableName)
+					{
+						OutEdNodes.Add(DataflowEdNode);
+					}
+				}
+			}
+		}
+	}
+}
+
+FGuid FDataflowEditorToolkit::FocusOnNextVariableNode(FName VariableName, const FGuid& LastTimeNodeGuid)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			// first collect all the nodes that match the specific variable 
+			TArray<UDataflowEdNode*> EdNodes;
+			FindAllVariableNodeInGraph(DataflowAsset, VariableName, EdNodes);
+			for (TObjectPtr<UDataflowSubGraph> SubGraphs : DataflowAsset->GetSubGraphs())
+			{
+				FindAllVariableNodeInGraph(SubGraphs, VariableName, EdNodes);
+			}
+
+			const int32 LastTimeIndex = EdNodes.IndexOfByPredicate(
+				[&LastTimeNodeGuid](const UDataflowEdNode* EdNode)
+				{
+					return (EdNode && EdNode->GetDataflowNodeGuid() == LastTimeNodeGuid);
+				});
+
+			int32 IndexToUse = 0;
+			if (LastTimeIndex != INDEX_NONE && EdNodes.Num() > 0)
+			{
+				IndexToUse = (LastTimeIndex + 1) % EdNodes.Num();
+			}
+
+			if (EdNodes.IsValidIndex(IndexToUse))
+			{
+				if (UDataflowEdNode* NextVariableNode = EdNodes[IndexToUse])
+				{
+					TSharedPtr<SDataflowGraphEditor> ActiveEditor = GraphEditor;
+					if (UDataflowSubGraph* SubGraph = Cast<UDataflowSubGraph>(NextVariableNode->GetGraph()))
+					{
+						OpenSubGraphTab(SubGraph);
+						ActiveEditor = ActiveSubGraphEditorWeakPtr.Pin();
+					}
+					else
+					{
+						// TODO : try to find a way to focus back on the main graph
+						//			current issue seem to be related to the tabspawner beeing unknown when calling thos method
+						//			maybe a better way would be to leverage the subgraph spawner and show the main graph in the subgraph list 
+						//			so that all graphs are spawned and treated the same way ( but this may be an issue to keep the pointer of the main graph )
+						//if (TSharedPtr<SDockTab> MainGraphTab = FGlobalTabmanager::Get()->TryInvokeTab(GraphCanvasTabId))
+						//{
+						//	MainGraphTab->ActivateInParent(SetDirectly);
+						//}
+					}
+					if (ActiveEditor)
+					{
+						// Clear node selection in the newly active graph
+						ActiveEditor->ClearSelectionSet();
+
+						// now jump to the relevant node 
+						ActiveEditor->JumpToNode(NextVariableNode);
+					}
+					return NextVariableNode->GetDataflowNodeGuid();
+				}
+			}
+		}
+	}
+	return FGuid();
 }
 
 FName FDataflowEditorToolkit::GetToolkitFName() const
