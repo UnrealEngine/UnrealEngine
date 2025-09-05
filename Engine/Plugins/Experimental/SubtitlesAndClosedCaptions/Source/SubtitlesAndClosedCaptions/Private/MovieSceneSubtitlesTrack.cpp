@@ -27,7 +27,9 @@ UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtit
 	UMovieSceneSubtitleSection* NewSection = Cast<UMovieSceneSubtitleSection>(CreateNewSection());
 
 	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
-	const FFrameTime DurationToUse = Subtitle.Duration * FrameRate;
+
+	// Find the maximum duration of all the subtitles in the UserData, including their delayed start offsets.
+	const FFrameTime DurationToUse = Subtitle.GetMaximumDuration() * FrameRate;
 
 	ensure(DurationToUse.FrameNumber.Value > 0);
 	NewSection->InitialPlacementOnRow(SubtitleSections, InStartTime, DurationToUse.FrameNumber.Value, InRowIndex);

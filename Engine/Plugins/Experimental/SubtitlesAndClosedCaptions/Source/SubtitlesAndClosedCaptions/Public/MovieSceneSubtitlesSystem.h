@@ -57,12 +57,11 @@ struct FEvaluateSubtitles
 			return;
 		}
 
-		const USubtitleAssetUserData* Subtitle = SubtitleData.SubtitleSection->GetSubtitle();
-		if (!ensureMsgf(Subtitle, TEXT("No valid subtitle found in subtitle section!")))
+		const USubtitleAssetUserData* SubtitleAsset = SubtitleData.SubtitleSection->GetSubtitle();
+		if (!ensureMsgf(SubtitleAsset, TEXT("No valid subtitle found in subtitle section!")))
 		{
 			return;
 		}
-		const UAssetUserData& AssetUserData = *CastChecked<const UAssetUserData>(Subtitle);
 
 		const EMovieScenePlayerStatus::Type Status = Context.GetStatus();
 #if !NO_LOGGING
@@ -87,25 +86,43 @@ struct FEvaluateSubtitles
 			FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.ExecuteIfBound();
 		}
 
-		// Only queue up the subtitle if it isn't already active so we don't spam queueing of subtitles every frame
 		if (FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.IsBound())
 		{
 			const FFrameNumber LastSubtitleFrame = SubtitleSection->GetRange().GetUpperBoundValue();
 			const FFrameNumber FirstSubtitleFrame = SubtitleSection->GetRange().GetLowerBoundValue();
 			const FFrameNumber LastEvaluatedFrame = Context.GetFrameNumberRange().GetUpperBoundValue();
 
-			// Queue the subtitle to display in short increments whenever playback is over the subtitle.
-			// This allows for jumping and scrubbing the sequence without the subtitle getting stuck on or off.
 			if (LastEvaluatedFrame >= FirstSubtitleFrame && LastEvaluatedFrame < LastSubtitleFrame)
 			{
-				FQueueSubtitleParameters Params{ AssetUserData };
-				Params.Duration = 0.25f;
-				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, ESubtitleTiming::InternallyTimed);
+				const FFrameRate FrameRate = Context.GetFrameRate();
+				for (const FSubtitleAssetData& Entry : SubtitleAsset->Subtitles)
+				{
+					const FFrameTime StartOffset = Entry.StartOffset * FrameRate;
+					const FFrameNumber FirstOffsetSubtitleFrame = FirstSubtitleFrame + StartOffset.FrameNumber;
+
+					// Only need to test for the initial offset for the beginning; the end of the section includes the delay when it is first initialized.
+					if (LastEvaluatedFrame >= FirstOffsetSubtitleFrame)
+					{
+						// Queue the subtitle to display in short (1/4 second) increments whenever playback is over the subtitle.
+						// This allows for jumping and scrubbing the sequence without the subtitle getting stuck on or off.
+						FQueueSubtitleParameters Params{ Entry };
+						Params.Duration = 0.25f;
+						Params.StartOffset = 0.f;
+
+						FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, ESubtitleTiming::InternallyTimed);
+					}
+				}
 			}
-			else if(FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Execute(AssetUserData) && (LastSubtitleFrame <= LastEvaluatedFrame))
+			else if(LastSubtitleFrame <= LastEvaluatedFrame)
 			{
-				// If the subtitle is already active and outside the range of frames it should display for, remove it.
-				FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(AssetUserData);
+				for (const FSubtitleAssetData& Entry : SubtitleAsset->Subtitles)
+				{
+					if (FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Execute(Entry))
+					{
+						// If the subtitle is already active and outside the range of frames it should display for, remove it.
+						FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Entry);
+					}
+				}
 			}
 		}
 	}

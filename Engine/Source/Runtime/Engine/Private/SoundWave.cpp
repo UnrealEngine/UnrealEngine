@@ -3212,11 +3212,15 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			if (IsValid(LastModifiedUserData))
 			{
 				USubtitleAssetUserData* UserDataAsSubtitle = Cast<USubtitleAssetUserData>(LastModifiedUserData.Get() );
-				if (IsValid(UserDataAsSubtitle) && UserDataAsSubtitle->Duration == SubtitleDefaultDuration && UserDataAsSubtitle->Text.IsEmpty())
+				if (IsValid(UserDataAsSubtitle) && !UserDataAsSubtitle->Subtitles.IsEmpty())
 				{
-					// If the sound is looping indefinitely, the subtitle duration will default to the length of the first loop.
-					// It is still editable by the user after this default is set.
-					UserDataAsSubtitle->Duration = Duration;
+					FSubtitleAssetData& Subtitle = UserDataAsSubtitle->Subtitles.Last();
+					if(Subtitle.Duration == SubtitleDefaultDuration && Subtitle.Text.IsEmpty())
+					{
+						// If the sound is looping indefinitely, the subtitle duration will default to the length of the first loop.
+						// It is still editable by the user after this default is set.
+						Subtitle.Duration = Duration;
+					}
 				}
 			}
 		}
@@ -5056,7 +5060,7 @@ void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCooke
 
 		float ResampleRatio = -1.0f;
 		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
-		if (ensure(CookingTarget))
+		if (ensure(CookingTarget) && CookingTarget != nullptr)
 		{
 			if (const FPlatformAudioCookOverrides* Overrides = FPlatformCompressionUtilities::GetCookOverrides(*CookingTarget->IniPlatformName()))
 			{

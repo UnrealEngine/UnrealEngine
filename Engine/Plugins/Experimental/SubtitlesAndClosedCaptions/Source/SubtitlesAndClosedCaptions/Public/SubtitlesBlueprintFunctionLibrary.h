@@ -8,8 +8,6 @@
 
 #define UE_API SUBTITLESANDCLOSEDCAPTIONS_API
 
-class USubtitleAssetUserData;
-
 UCLASS(MinimalAPI, meta = (ScriptName = "SubtitlesLibrary"))
 class USubtitlesBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
@@ -18,13 +16,13 @@ class USubtitlesBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 public:
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
-	static UE_API void QueueSubtitle(const USubtitleAssetUserData* Subtitle, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
+	static UE_API void QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
-	static UE_API bool IsSubtitleActive(const USubtitleAssetUserData* Subtitle);
+	static UE_API bool IsSubtitleActive(const FSubtitleAssetData& Subtitle);
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
-	static UE_API void StopSubtitle(const USubtitleAssetUserData* Subtitle);
+	static UE_API void StopSubtitle(const FSubtitleAssetData& Subtitle);
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
 	static UE_API void StopAllSubtitles();
