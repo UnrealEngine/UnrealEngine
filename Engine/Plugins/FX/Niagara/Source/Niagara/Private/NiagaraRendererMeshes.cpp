@@ -756,19 +756,18 @@ void FNiagaraRendererMeshes::PreparePerMeshData(FParticleMeshRenderData& Particl
 		}
 	}
 
+	const int32 NumTexCoords = VertexFactory.GetNumTexcoords();
+	const int32 ColorIndexMask = VertexFactory.GetColorIndexMask();
+	ParticleMeshRenderData.VertexFetch_Parameters = { ColorIndexMask, NumTexCoords, INDEX_NONE, INDEX_NONE };
+
 	if (RHISupportsManualVertexFetch(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
-		const int32 NumTexCoords = VertexFactory.GetNumTexcoords();
-		const int32 ColorIndexMask = VertexFactory.GetColorIndexMask();
-
-		ParticleMeshRenderData.VertexFetch_Parameters = { ColorIndexMask, NumTexCoords, INDEX_NONE, INDEX_NONE };
 		ParticleMeshRenderData.TexCoordBufferSrv = VertexFactory.GetTextureCoordinatesSRV();
 		ParticleMeshRenderData.PackedTangentsBufferSrv = VertexFactory.GetTangentsSRV();
 		ParticleMeshRenderData.ColorComponentsBufferSrv = VertexFactory.GetColorComponentsSRV();
 	}
 	else
 	{
-		ParticleMeshRenderData.VertexFetch_Parameters = FIntVector4(INDEX_NONE);
 		ParticleMeshRenderData.TexCoordBufferSrv = FNiagaraRenderer::GetDummyFloat2Buffer();
 		ParticleMeshRenderData.PackedTangentsBufferSrv = FNiagaraRenderer::GetDummyFloat4Buffer();
 		ParticleMeshRenderData.ColorComponentsBufferSrv = FNiagaraRenderer::GetDummyFloat4Buffer();

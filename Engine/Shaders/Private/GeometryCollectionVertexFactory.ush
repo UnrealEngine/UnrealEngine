@@ -19,12 +19,12 @@
 	#define USE_SHADER_BONE_TRANSFORM (MANUAL_VERTEX_FETCH)
 #endif
 
-#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
-	#define VF_ColorIndexMask_Index 0
-	#define VF_NumTexcoords_Index 1
-	#define FV_LightMapIndex_Index 2
-	#define VF_VertexOffset 3
+#define VF_ColorIndexMask_Index 0
+#define VF_NumTexcoords_Index 1
+#define FV_LightMapIndex_Index 2
+#define VF_VertexOffset 3
 
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	Buffer<float4> VertexFetch_BoneOriginBuffer;
 	Buffer<float4> VertexFetch_BoneLightmapBuffer;
 
@@ -259,8 +259,8 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.PreSkinnedPosition = Input.Position.xyz;
 	Result.PreSkinnedNormal = TangentToLocal[2];
 
-#if MANUAL_VERTEX_FETCH && NUM_MATERIAL_TEXCOORDS_VERTEX
 	const uint NumFetchTexCoords = GeometryCollectionVF.VertexFetch_Parameters[VF_NumTexcoords_Index];
+#if MANUAL_VERTEX_FETCH && NUM_MATERIAL_TEXCOORDS_VERTEX
 	UNROLL
 	for (uint CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; CoordinateIndex++)
 	{
@@ -273,25 +273,25 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 		Result.TexCoords[0] = Input.TexCoords0.xy;
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 1
-		Result.TexCoords[1] = Input.TexCoords0.zw;
+		Result.TexCoords[1] = NumFetchTexCoords > 1 ? Input.TexCoords0.zw : Result.TexCoords[0];
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 2
-		Result.TexCoords[2] = Input.TexCoords1.xy;
+		Result.TexCoords[2] = NumFetchTexCoords > 2 ? Input.TexCoords1.xy : Result.TexCoords[1];
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 3
-		Result.TexCoords[3] = Input.TexCoords1.zw;
+		Result.TexCoords[3] = NumFetchTexCoords > 3 ? Input.TexCoords1.zw : Result.TexCoords[2];
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 4
-		Result.TexCoords[4] = Input.TexCoords2.xy;
+		Result.TexCoords[4] = NumFetchTexCoords > 4 ? Input.TexCoords2.xy : Result.TexCoords[3];
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 5
-		Result.TexCoords[5] = Input.TexCoords2.zw;
+		Result.TexCoords[5] = NumFetchTexCoords > 5 ? Input.TexCoords2.zw : Result.TexCoords[4];
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 6
-		Result.TexCoords[6] = Input.TexCoords3.xy;
+		Result.TexCoords[6] = NumFetchTexCoords > 6 ? Input.TexCoords3.xy : Result.TexCoords[5];
 	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 7
-		Result.TexCoords[7] = Input.TexCoords3.zw;
+		Result.TexCoords[7] = NumFetchTexCoords > 7 ? Input.TexCoords3.zw : Result.TexCoords[6];
 	#endif
 #endif  //MANUAL_VERTEX_FETCH && NUM_MATERIAL_TEXCOORDS_VERTEX
 
