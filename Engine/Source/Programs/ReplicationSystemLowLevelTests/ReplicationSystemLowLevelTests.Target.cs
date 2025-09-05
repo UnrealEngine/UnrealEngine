@@ -23,7 +23,7 @@ public class ReplicationSystemLowLevelTestsTarget : TestTargetRules
 
 		if (!bGenerateProjectFiles && (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux) || Target.Platform == UnrealTargetPlatform.Win64))
 		{
-			bUseAutoRTFMCompiler = true;
+			//bUseAutoRTFMCompiler = true;
 		}
 
 		GlobalDefinitions.Add("UE_NET_TEST_FAKE_REP_TAGS=1");
