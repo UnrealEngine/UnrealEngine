@@ -290,9 +290,6 @@ private:
 	/** Called prior to syncing the selection in this Content Browser */
 	void PrepareToSyncVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bDisableFiltersThatHideAssets);
 
-	/** Called prior to syncing the selection in this Content Browser */
-	void PrepareToSyncLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderPaths, const bool bDisableFiltersThatHideAssets);
-
 	/** Called to retrieve the text that should be highlighted on assets */
 	FText GetHighlightedText() const;
 

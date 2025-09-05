@@ -1817,14 +1817,6 @@ void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, c
 	}
 }
 
-void SPathView::SyncToLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bAllowImplicitSync)
-{
-	TArray<FName> VirtualPathsToSync;
-	ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(AssetDataList, FolderList, /*UseFolderPaths*/true, VirtualPathsToSync);
-
-	SyncToVirtualPaths(VirtualPathsToSync, bAllowImplicitSync);
-}
-
 bool SPathView::DoesItemExist(FName InVirtualPath) const
 {
 	return TreeData->FindTreeItem(InVirtualPath).IsValid();

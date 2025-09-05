@@ -1976,10 +1976,7 @@ void SAssetView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, 
 
 void SAssetView::SyncToLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bFocusOnSync)
 {
-	PendingSyncItems.Reset();
-	ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(AssetDataList, FolderList, /*UseFolderPaths*/false, PendingSyncItems.SelectedVirtualPaths);
-	InitDeferredPendingSyncItems();
-	bPendingFocusOnSync = bFocusOnSync;
+	SyncToItems(ContentBrowserUtils::ConvertLegacySelectionToItems(AssetDataList, FolderList), bFocusOnSync);
 }
 
 void SAssetView::InitDeferredPendingSyncItems()

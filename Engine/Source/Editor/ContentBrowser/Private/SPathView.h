@@ -228,17 +228,6 @@ public:
 	 */
 	void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync = false );
 
-	/**
-	 * Selects the paths containing the specified assets and paths.
-	 *
-	 *	@param AssetDataList		- A list of assets to sync the view to
-	 *	@param FolderList			- A list of folders to sync the view to
-	 *
-	 *	@param bAllowImplicitSync	- true to allow the view to sync to parent folders if they are already selected,
-	 *								  false to force the view to select the explicit Parent folders of each asset
-	 */
-	void SyncToLegacy( TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bAllowImplicitSync = false );
-
 	/** Returns whether the tree contains an item with the given virtual path. */
 	bool DoesItemExist(FName InVirtualPath) const;
 

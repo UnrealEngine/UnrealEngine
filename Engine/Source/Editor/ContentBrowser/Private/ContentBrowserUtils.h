@@ -127,9 +127,8 @@ namespace ContentBrowserUtils
 	/** Returns if can perform a batched "explore" operation on the specified file and/or folder paths */
 	bool CanExploreFolders(const TArray<FContentBrowserItem>& InItems);
 
-	/** Convert a legacy asset and path selection to their corresponding virtual paths for content browser data items */
-	void ConvertLegacySelectionToVirtualPaths(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, TArray<FName>& OutVirtualPaths);
-	void ConvertLegacySelectionToVirtualPaths(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, TSet<FName>& OutVirtualPaths);
+	/** Convert a legacy asset and path selection to their corresponding content browser data items */
+	TArray<FContentBrowserItem> ConvertLegacySelectionToItems(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders);
 
 	/** Append the asset registry filter and permission lists to the content browser data filter */
 	void AppendAssetFilterToContentBrowserFilter(const FARFilter& InAssetFilter, const TSharedPtr<FPathPermissionList>& InAssetClassPermissionList, const TSharedPtr<FPathPermissionList>& InFolderPermissionList, FContentBrowserDataFilter& OutDataFilter);

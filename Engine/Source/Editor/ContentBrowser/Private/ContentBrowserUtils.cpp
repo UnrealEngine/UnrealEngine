@@ -866,42 +866,87 @@ bool ContentBrowserUtils::CanExploreFolders(const TArray<FContentBrowserItem>& I
 	return false;
 }
 
-template <typename OutputContainerType>
-void ConvertLegacySelectionToVirtualPathsImpl(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, OutputContainerType& OutVirtualPaths)
+TArray<FContentBrowserItem> ContentBrowserUtils::ConvertLegacySelectionToItems(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders)
 {
-	OutVirtualPaths.Reset();
-	if (InAssets.Num() == 0 && InFolders.Num() == 0)
-	{
-		return;
-	}
-
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
-	auto AppendVirtualPath = [&OutVirtualPaths](FName InPath)
-	{
-		OutVirtualPaths.Add(InPath);
-		return true;
-	};
+	TArray<FContentBrowserItem> Items;
+	Items.Reserve(InAssets.Num() + InFolders.Num());
 
-	for (const FAssetData& Asset : InAssets)
+	if (!InAssets.IsEmpty())
 	{
-		ContentBrowserData->Legacy_TryConvertAssetDataToVirtualPaths(Asset, InUseFolderPaths, AppendVirtualPath);
+		const TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
+
+		TArray<FName> VirtualPaths;
+		VirtualPaths.Reserve(InAssets.Num());
+
+		auto AppendVirtualPath = [&VirtualPaths](FName VirtualPath)
+		{
+			VirtualPaths.Add(VirtualPath);
+			return true;
+		};
+
+		for (const FAssetData& AssetData : InAssets)
+		{
+			if (FolderPermissions->PassesStartsWithFilter(AssetData.GetObjectPathString()))
+			{
+				const int32 PreviousNumVirtualPaths = VirtualPaths.Num();
+				ContentBrowserData->Legacy_TryConvertAssetDataToVirtualPaths(AssetData, /*UseFolderPaths*/false, AppendVirtualPath);
+				if (VirtualPaths.Num() > PreviousNumVirtualPaths)
+				{
+					// If we found a virtual path, continue, otherwise the item may only exist as an alias, so try those next.
+					continue;
+				}
+			}
+
+			TArray<FContentBrowserItemPath> Aliases = ContentBrowserData->GetAliasesForPath(*AssetData.GetObjectPathString());
+			for (const FContentBrowserItemPath& Alias : Aliases)
+			{
+				if (FolderPermissions->PassesStartsWithFilter(Alias.GetInternalPathName()))
+				{
+					VirtualPaths.Add(Alias.GetVirtualPathName());
+					break;
+				}
+			}
+		}
+
+		for (const FName& VirtualPath : VirtualPaths)
+		{
+			FContentBrowserItem ItemToSync = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFiles);
+			if (ItemToSync.IsValid())
+			{
+				Items.Add(MoveTemp(ItemToSync));
+			}
+		}
 	}
 
-	for (const FString& Folder : InFolders)
+	if (!InFolders.IsEmpty())
 	{
-		ContentBrowserData->Legacy_TryConvertPackagePathToVirtualPaths(*Folder, AppendVirtualPath);
+		TArray<FName> VirtualPaths;
+		VirtualPaths.Reserve(InFolders.Num());
+
+		auto AppendVirtualPath = [&VirtualPaths](FName VirtualPath)
+		{
+			VirtualPaths.Add(VirtualPath);
+			return true;
+		};
+
+		for (const FString& Folder : InFolders)
+		{
+			ContentBrowserData->Legacy_TryConvertPackagePathToVirtualPaths(*Folder, AppendVirtualPath);
+		}
+
+		for (const FName& VirtualPath : VirtualPaths)
+		{
+			FContentBrowserItem ItemToSync = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
+			if (ItemToSync.IsValid())
+			{
+				Items.Add(MoveTemp(ItemToSync));
+			}
+		}
 	}
-}
 
-void ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, TArray<FName>& OutVirtualPaths)
-{
-	ConvertLegacySelectionToVirtualPathsImpl(InAssets, InFolders, InUseFolderPaths, OutVirtualPaths);
-}
-
-void ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, TSet<FName>& OutVirtualPaths)
-{
-	ConvertLegacySelectionToVirtualPathsImpl(InAssets, InFolders, InUseFolderPaths, OutVirtualPaths);
+	return Items;
 }
 
 void ContentBrowserUtils::AppendAssetFilterToContentBrowserFilter(const FARFilter& InAssetFilter, const TSharedPtr<FPathPermissionList>& InAssetClassPermissionList, const TSharedPtr<FPathPermissionList>& InFolderPermissionList, FContentBrowserDataFilter& OutDataFilter)
