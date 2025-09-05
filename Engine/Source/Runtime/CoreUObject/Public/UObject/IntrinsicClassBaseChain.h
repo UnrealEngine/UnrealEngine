@@ -23,7 +23,7 @@ namespace UE::Private
 	{
 		using BaseChainPtr = const FStructBaseChain*;
 		static constexpr SIZE_T Num = sizeof...(Classes);
-		static inline constinit BaseChainPtr Bases[] = { ((BaseChainPtr)GetConstInitClass<Classes>())... };
+		static inline constinit BaseChainPtr Bases[] = { (static_cast<BaseChainPtr>GetConstInitClass<Classes>())... };
 
 		static consteval TArrayView<const FStructBaseChain*> ToArrayView()
 		{

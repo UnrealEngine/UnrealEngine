@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UObject/ObjectMacros.h"
+
 #if UE_WITH_CONSTINIT_UOBJECT
 
 #include "Templates/NoDestroy.h"
@@ -33,4 +35,4 @@ UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UScriptStruct, COREUOBJECT_API)
 
 #define UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(ClassName, RequiredAPI)
 
-#endif // !UE_WITH_CONSTINIT_UOBJECT
+#endif // UE_WITH_CONSTINIT_UOBJECT

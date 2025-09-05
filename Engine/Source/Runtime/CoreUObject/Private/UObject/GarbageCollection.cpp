@@ -6595,7 +6595,7 @@ bool FStructProperty::ContainsObjectReference(TArray<const FStructProperty*>& En
 	// Version that can iterate properties before full linking
 	for (TFieldIterator<FProperty> It(Struct); It; ++It)
 	{
-		if (It->ContainsObjectReference(EncounteredStructProps))
+		if (It->ContainsObjectReference(EncounteredStructProps, InReferenceType))
 		{
 			bValue = true;
 			break;

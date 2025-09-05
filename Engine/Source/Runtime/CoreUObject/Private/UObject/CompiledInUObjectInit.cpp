@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UObject/ObjectMacros.h"
+
 #if UE_WITH_CONSTINIT_UOBJECT
 
 #include "Logging/StructuredLog.h"

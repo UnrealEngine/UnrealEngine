@@ -1679,7 +1679,6 @@ namespace UE::CoreUObject::Private
 	//   ...:                         false
 	//   void(*HandlingFunctions[2]): { &Destruct<S>, &Identical<S> }
 	//
-	// We can't use constexpr because it uses reinterpret casts.
 	template <typename CppStruct, auto... Funcs>
 	inline constexpr const TStructOpsFakeVTable<Funcs...> TStructOpsFakeVTableInstance = 
 	{

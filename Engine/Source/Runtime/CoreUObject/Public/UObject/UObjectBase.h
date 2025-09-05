@@ -221,7 +221,7 @@ public:
 	FORCEINLINE FName GetFName() const
 	{
 #if UE_WITH_CONSTINIT_UOBJECT
-		checkfSlow(!EnumHasAllFlags((EObjectFlags)GetFlagsInternal(), RF_NeedInitialization|RF_MarkAsNative), TEXT("UObjectBase::GetName called on a native object which is not yet initialized."));
+		checkfSlow(!EnumHasAllFlags((EObjectFlags)GetFlagsInternal(), RF_NeedInitialization|RF_MarkAsNative), TEXT("UObjectBase::GetFName called on a native object which is not yet initialized."));
 #endif // UE_WITH_CONSTINIT_UOBJECT
 		return NamePrivate.Name;
 	}

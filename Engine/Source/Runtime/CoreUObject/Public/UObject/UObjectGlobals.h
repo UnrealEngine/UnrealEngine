@@ -4192,7 +4192,7 @@ namespace UECodeGen_Private
 	#define METADATA_PARAMS(x, y)
 #endif
 
-// UE_METADATA expands to its contents if WITH_METADATA is set, otherwise expands to nothing
+// IF_WITH_METADATA expands to its contents if WITH_METADATA is set, otherwise expands to nothing
 #if WITH_METADATA
 	#define IF_WITH_METADATA(...) __VA_ARGS__
 #else

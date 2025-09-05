@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UObject/ObjectMacros.h"
+
 #if UE_WITH_CONSTINIT_UOBJECT 
 
 #include "Misc/TVariant.h"
@@ -17,9 +19,9 @@ class FCompiledInObjectRegistry
     // Linked list of objects to construct. New items are added here, before items that may have
     // already been partially processed which are indicated by the following pointers.
     FRegisterCompiledInObjects* ListHead = nullptr;
-    // First block of objects that have already been processed by AddAndHashPendingObjects
+    // First block of objects that have already been processed by AddAndHashObjects
     FRegisterCompiledInObjects* AlreadyAdded = nullptr;
-    // First block of objects that have already been processed by FinishConstructingPendingObjects
+    // First block of objects that have already been processed by FinishConstructingObjects
     FRegisterCompiledInObjects* AlreadyConstructed = nullptr;
 
 public:

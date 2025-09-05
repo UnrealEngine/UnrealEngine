@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UObject/ObjectMacros.h"
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 
 #include "Modules/ModuleManager.h"
