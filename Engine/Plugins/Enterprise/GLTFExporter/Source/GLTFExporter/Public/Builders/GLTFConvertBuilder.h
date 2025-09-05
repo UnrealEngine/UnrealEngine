@@ -36,12 +36,14 @@ public:
 	UE_API bool IsSelectedActor(const AActor* Object) const;
 	UE_API bool IsRootActor(const AActor* Actor) const;
 
-	UE_API FGLTFJsonAccessor* AddUniquePositionAccessor(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetPositionDeltas = nullptr);
+	UE_API FGLTFJsonAccessor* AddUniquePositionAccessor(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer);
+	UE_API FGLTFJsonAccessor* AddUniquePositionDeltaAccessor(const FGLTFMeshSection* MeshSection, const TMap<uint32, FVector3f>* TargetPositionDeltas);
 	UE_API FGLTFJsonAccessor* AddUniquePositionAccessor(const FGLTFPositionArray& VertexBuffer);
 	UE_API FGLTFJsonAccessor* AddUniqueColorAccessor(const FGLTFMeshSection* MeshSection, const FColorVertexBuffer* VertexBuffer);
 	UE_API FGLTFJsonAccessor* AddUniqueColorAccessor(const FGLTFColorArray& VertexColorBuffer);
-	UE_API FGLTFJsonAccessor* AddUniqueNormalAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetNormalDeltas = nullptr);
-	UE_API FGLTFJsonAccessor* AddUniqueNormalAccessor(const FGLTFNormalArray& Normals);
+	UE_API FGLTFJsonAccessor* AddUniqueNormalAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer);
+	UE_API FGLTFJsonAccessor* AddUniqueNormalDeltaAccessor(const FGLTFMeshSection* MeshSection, const TMap<uint32, FVector3f>* TargetNormalDeltas, const bool& bHighPrecision);
+	UE_API FGLTFJsonAccessor* AddUniqueNormalAccessor(const FGLTFNormalArray& Normals, const bool& bNormalize = true);
 	UE_API FGLTFJsonAccessor* AddUniqueTangentAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer);
 	UE_API FGLTFJsonAccessor* AddUniqueTangentAccessor(const FGLTFTangentArray& Tangents);
 	UE_API FGLTFJsonAccessor* AddUniqueUVAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, int32 UVIndex);
@@ -112,8 +114,10 @@ public:
 
 	//'Original' converters:
 	TUniquePtr<IGLTFPositionBufferConverter> PositionBufferConverter = MakeUnique<FGLTFPositionBufferConverter>(*this);
+	TUniquePtr<IGLTFPositionDeltaBufferConverter> PositionDeltaBufferConverter = MakeUnique<FGLTFPositionDeltaBufferConverter>(*this);
 	TUniquePtr<IGLTFColorBufferConverter> ColorBufferConverter = MakeUnique<FGLTFColorBufferConverter>(*this);
 	TUniquePtr<IGLTFNormalBufferConverter> NormalBufferConverter = MakeUnique<FGLTFNormalBufferConverter>(*this);
+	TUniquePtr<IGLTFNormalDeltaBufferConverter> NormalDeltaBufferConverter = MakeUnique<FGLTFNormalDeltaBufferConverter>(*this);
 	TUniquePtr<IGLTFTangentBufferConverter> TangentBufferConverter = MakeUnique<FGLTFTangentBufferConverter>(*this);
 	TUniquePtr<IGLTFUVBufferConverter> UVBufferConverter = MakeUnique<FGLTFUVBufferConverter>(*this);
 	TUniquePtr<IGLTFBoneIndexBufferConverter> BoneIndexBufferConverter = MakeUnique<FGLTFBoneIndexBufferConverter>(*this);

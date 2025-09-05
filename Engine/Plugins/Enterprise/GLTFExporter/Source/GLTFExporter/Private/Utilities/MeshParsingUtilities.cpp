@@ -404,11 +404,11 @@ namespace UE::MeshParser
 							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
 							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
 
-							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = MeshPrimitiveDescription.Positions[ExportedVertexID] + TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
 
 							if (!CheckCompareSetValue(AttributesSetTracker.TargetNormals[TargetCounter][ExportedVertexID],
 								MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID],
-								VertexInstanceNormals[VertexInstanceID] + TargetVertexInstanceNormalDeltas[TargetCounter][OriginalVertexID]))
+								TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID]))
 							{
 								return false;
 							}
@@ -423,7 +423,7 @@ namespace UE::MeshParser
 							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
 							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
 
-							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = MeshPrimitiveDescription.Positions[ExportedVertexID] + TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
 						}
 					}
 				}
@@ -439,7 +439,7 @@ namespace UE::MeshParser
 
 						if (!CheckCompareSetValue(AttributesSetTracker.TargetNormals[TargetCounter][ExportedVertexID],
 							MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID],
-							VertexInstanceNormals[VertexInstanceID] + TargetVertexInstanceNormalDeltas[TargetCounter][OriginalVertexID]))
+							TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID]))
 						{
 							return false;
 						}
@@ -617,8 +617,8 @@ namespace UE::MeshParser
 							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
 							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
 
-							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = VertexPositions[OriginalVertexID] + (TargetVertexPositionDeltas[TargetCounter].IsValid() ? TargetVertexPositionDeltas[TargetCounter][OriginalVertexID] : FVector3f());
-							MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID] = VertexInstanceNormals[VertexInstanceID] + (TargetVertexInstanceNormalDeltas[TargetCounter].IsValid() ? TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID] : FVector3f());
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
+							MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID] = TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID];
 						}
 					}
 					else
@@ -630,7 +630,7 @@ namespace UE::MeshParser
 							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
 							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
 
-							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = VertexPositions[OriginalVertexID] + (TargetVertexPositionDeltas[TargetCounter].IsValid() ? TargetVertexPositionDeltas[TargetCounter][OriginalVertexID] : FVector3f());
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
 						}
 					}
 				}
@@ -643,7 +643,7 @@ namespace UE::MeshParser
 						FVertexID OriginalVertexID = VertexIdTracker.VertexId;
 						FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
 
-						MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID] = VertexInstanceNormals[VertexInstanceID] + (TargetVertexInstanceNormalDeltas[TargetCounter].IsValid() ? TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID] : FVector3f());
+						MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID] = TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID];
 					}
 				}
 			}
