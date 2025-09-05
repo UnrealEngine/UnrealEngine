@@ -22,54 +22,19 @@ namespace UnrealBuildBase
 		public readonly DirectoryReference Location;
 
 		/// <summary>
-		/// Cached value for whether the directory exists
+		/// The name of this directory
 		/// </summary>
-		Lazy<DirectoryInfo> Info;
-
-		/// <summary>
-		/// Cached maps of name to subdirectory and name to file
-		/// </summary>
-		Lazy<(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>)> Cache;
-
-		/// <summary>
-		/// Global map of location to item
-		/// </summary>
-		static ConcurrentDictionary<DirectoryReference, DirectoryItem> LocationToItem = [];
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Location">Path to this directory</param>
-		/// <param name="Info">Information about this directory</param>
-		private DirectoryItem(DirectoryReference Location, DirectoryInfo Info)
-		{
-			this.Location = Location;
-			Cache = new(Scan);
-
-			// For some reason we need to call an extra Refresh on Linux/Mac to not get wrong results from "Exists"
-			this.Info = OperatingSystem.IsWindows()
-				? new(Info)
-				: new(() =>
-				{
-					Info.Refresh();
-					return Info;
-				});
-		}
+		public readonly string Name;
 
 		/// <summary>
 		/// Accessor for map of name to subdirectory item
 		/// </summary>
-		Dictionary<string, DirectoryItem> Directories => Cache.Value.Item1;
+		Dictionary<string, DirectoryItem> Directories => _cache.Value.Item1;
 
 		/// <summary>
 		/// Accessor for map of name to file
 		/// </summary>
-		Dictionary<string, FileItem> Files => Cache.Value.Item2;
-
-		/// <summary>
-		/// The name of this directory
-		/// </summary>
-		public string Name => Info.Value.Name;
+		Dictionary<string, FileItem> Files => _cache.Value.Item2;
 
 		/// <summary>
 		/// The full name of this directory
@@ -79,31 +44,25 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Whether the directory exists or not
 		/// </summary>
-		public bool Exists => Info.Value.Exists;
+		public bool Exists => Update().Exists;
 
 		/// <summary>
 		/// The last write time of the file.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => Info.Value.LastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => Update().LastWriteTimeUtc;
 
 		/// <summary>
 		/// The creation time of the file.
 		/// </summary>
-		public DateTime CreationTimeUtc => Info.Value.CreationTimeUtc;
+		public DateTime CreationTimeUtc => Update().CreationTimeUtc;
 
 		/// <summary>
 		/// Gets the parent directory item
 		/// </summary>
 		public DirectoryItem? GetParentDirectoryItem()
 		{
-			if (Info.Value.Parent == null)
-			{
-				return null;
-			}
-			else
-			{
-				return GetItemByDirectoryInfo(Info.Value.Parent);
-			}
+			DirectoryReference? parent = Location.ParentDirectory;
+			return parent != null ? DirectoryItem.GetItemByDirectoryReference(parent) : null;
 		}
 
 		/// <summary>
@@ -128,9 +87,7 @@ namespace UnrealBuildBase
 		/// <param name="Location">Path to the directory</param>
 		/// <returns>The directory item for this location</returns>
 		public static DirectoryItem GetItemByDirectoryReference(DirectoryReference Location)
-			=> LocationToItem.TryGetValue(Location, out DirectoryItem? Result)
-				? Result
-				: LocationToItem.GetOrAdd(Location, new DirectoryItem(Location, new(Location.FullName)));
+			=> LocationToItem.GetOrAdd(Location, static loc => new DirectoryItem(loc, loc.GetDirectoryName(), null));
 
 		/// <summary>
 		/// Finds or creates a directory item from a DirectoryInfo object
@@ -144,16 +101,11 @@ namespace UnrealBuildBase
 		/// </summary>
 		public void ResetCachedInfo()
 		{
-			Info = new(() =>
-			{
-				DirectoryInfo Info = Location.ToDirectoryInfo();
-				Info.Refresh();
-				return Info;
-			});
+			_info = null;
 
-			if (Cache.IsValueCreated)
+			if (_cache.IsValueCreated)
 			{
-				(Dictionary<string, DirectoryItem> dirs, Dictionary<string, FileItem> files) = Cache.Value;
+				(Dictionary<string, DirectoryItem> dirs, Dictionary<string, FileItem> files) = _cache.Value;
 				foreach (DirectoryItem SubDirectory in dirs.Values)
 				{
 					SubDirectory.ResetCachedInfo();
@@ -162,7 +114,7 @@ namespace UnrealBuildBase
 				{
 					File.ResetCachedInfo();
 				}
-				Cache = new(Scan);
+				_cache = new(Scan);
 			}
 		}
 
@@ -184,13 +136,8 @@ namespace UnrealBuildBase
 		{
 			LocationToItem.Values.AsParallel().ForAll(Item =>
 			{
-				Item.Info = new Lazy<DirectoryInfo>(() =>
-				{
-					DirectoryInfo Info = Item.Location.ToDirectoryInfo();
-					Info.Refresh();
-					return Info;
-				});
-				Item.Cache = new(Item.Scan);
+				Item._info = null;
+				Item._cache = new(Item.Scan);
 			});
 			FileItem.ResetAllCachedInfo_SLOW();
 		}
@@ -198,7 +145,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Caches the subdirectories of this directories
 		/// </summary>
-		public bool CacheDirectories() => Cache.Value.Item1 != null;
+		public bool CacheDirectories() => _cache.Value.Item1 != null;
 
 		/// <summary>
 		/// Enumerates all the subdirectories
@@ -237,44 +184,87 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="Location">Path to this directory</param>
+		private DirectoryItem(DirectoryReference location, string name, Info? info)
+		{
+			Location = location;
+			Name = name;
+			_info = info;
+
+			_cache = new(Scan);
+		}
+
+		Info Update()
+		{
+			if (_info != null)
+			{
+				return _info;
+			}
+			Info newInfo = new();
+			if (DirectoryEnumerator.TryGetDirectoryFromPath(FullName, out DirectoryEnumerator.Entry entry))
+			{
+				newInfo.Exists = true;
+				newInfo.LastWriteTimeUtc = entry.LastWriteTimeUtc;
+				newInfo.CreationTimeUtc = entry.CreationTimeUtc;
+			}
+			_info = newInfo;
+			return newInfo;
+		}
+
+		/// <summary>
 		/// Scans the directory for directories and files, used for lazy initialization.
 		/// </summary>
 		/// <returns></returns>
 		(Dictionary<string, DirectoryItem> , Dictionary<string, FileItem>) Scan()
 		{
+			if (_info != null && !_info.Exists)
+			{
+				return ([], []);
+			}
+
 			try
 			{
-				// We want to turn enumerator to a list here since using EnumerateFiles.Count and then enumerate EnumerateFiles cause two iterations of findfirst/findnext
-				// Also, we don't check if exists to minimize kernel call count
-				List<FileSystemInfo> infos = Info.Value.EnumerateFileSystemInfos().ToList();
+				List<DirectoryEnumerator.Entry>? entries = DirectoryEnumerator.Enumerate(FullName);
 
-				int dirCount = 0;
-				foreach (FileSystemInfo info in infos)
+				if (entries == null)
 				{
-					if (info.Attributes.HasFlag(FileAttributes.Directory))
+					_info = new Info() { Exists = false };
+					return ([], []);
+				}
+				int dirCount = 0;
+				foreach (DirectoryEnumerator.Entry entry in entries)
+				{
+					if ((entry.Attributes & FileAttributes.Directory) != 0)
 					{
 						++dirCount;
 					}
 				}
 
 				Dictionary<string, DirectoryItem>? newDirs = new(dirCount, FileReference.Comparer);
-				Dictionary<string, FileItem>? newFiles = new(infos.Count - dirCount, FileReference.Comparer);
+				Dictionary<string, FileItem>? newFiles = new(entries.Count - dirCount, FileReference.Comparer);
 
-				foreach (FileSystemInfo info in infos)
+				foreach (DirectoryEnumerator.Entry entry in entries)
 				{
-					if (info.Attributes.HasFlag(FileAttributes.Directory))
+					if ((entry.Attributes & FileAttributes.Directory) != 0)
 					{
-						newDirs.Add(info.Name, DirectoryItem.GetItemByDirectoryInfo((DirectoryInfo)info));
+						Info info = new() { Exists = true, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+						DirectoryReference loc = DirectoryReference.Combine(Location, entry.Name);
+						DirectoryItem dir = LocationToItem.GetOrAdd(loc, loc => new DirectoryItem(loc, entry.Name, info));
+						newDirs.Add(entry.Name, dir);
 					}
 					else
 					{
-						FileItem FileItem = FileItem.GetItemByFileInfo((FileInfo)info);
+						FileItem.Info info = new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+						FileReference loc = FileReference.Combine(Location, entry.Name);
+						FileItem file = FileItem.UniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, info));
 
 						// There are folders in linux sdk that has files with same name but different casing.
 						// Ideally FileReference.Comparer should be case sensitive on linux/mac but I don't dare changing that right now
-						if (newFiles.TryAdd(info.Name, FileItem))
+						if (newFiles.TryAdd(entry.Name, file))
 						{
-							FileItem.UpdateCachedDirectory(this);
+							file.UpdateCachedDirectory(this);
 						}
 					}
 				}
@@ -297,7 +287,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Caches the files in this directory
 		/// </summary>
-		public bool CacheFiles() => Cache.Value.Item2 != null;
+		public bool CacheFiles() => _cache.Value.Item2 != null;
 
 		/// <summary>
 		/// Enumerates all the files
@@ -418,6 +408,17 @@ namespace UnrealBuildBase
 			return left is null ? right is null : left.CompareTo(right) >= 0;
 		}
 		#endregion
+
+		class Info
+		{
+			internal bool Exists;
+			internal DateTime LastWriteTimeUtc;
+			internal DateTime CreationTimeUtc;
+		}
+
+		Info? _info;
+		Lazy<(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>)> _cache;
+		static ConcurrentDictionary<DirectoryReference, DirectoryItem> LocationToItem = [];
 	}
 
 	/// <summary>

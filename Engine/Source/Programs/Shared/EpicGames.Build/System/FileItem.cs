@@ -29,39 +29,9 @@ namespace UnrealBuildBase
 		public readonly FileReference Location;
 
 		/// <summary>
-		/// The information about the file.
-		/// </summary>
-		Lazy<FileInfo> Info;
-
-		/// <summary>
-		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
-		/// </summary>
-		static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = new(-1, 100000);// [];
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Location">Location of the file</param>
-		/// <param name="Info">File info</param>
-		private FileItem(FileReference Location, FileInfo Info)
-		{
-			this.Location = Location;
-			CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory));
-
-			// For some reason we need to call an extra Refresh on Linux/Mac to not get wrong results from "Exists"
-			this.Info = OperatingSystem.IsWindows()
-				? new(Info)
-				: new(() =>
-				{
-					Info.Refresh();
-					return Info;
-				});
-		}
-
-		/// <summary>
 		/// Name of this file
 		/// </summary>
-		public string Name => Info.Value.Name;
+		public readonly string Name;
 
 		/// <summary>
 		/// Full name of this file
@@ -81,27 +51,27 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Whether the file exists.
 		/// </summary>
-		public bool Exists => Info.Value.Exists;
+		public bool Exists => Update().Attributes != 0;
 
 		/// <summary>
 		/// Size of the file if it exists, otherwise -1
 		/// </summary>
-		public long Length => Info.Value.Length;
+		public long Length => Update().Length;
 
 		/// <summary>
 		/// The attributes for this file
 		/// </summary>
-		public FileAttributes Attributes => Info.Value.Attributes;
+		public FileAttributes Attributes => Update().Attributes;
 
 		/// <summary>
 		/// The last write time of the file.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => Info.Value.LastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => Update().LastWriteTimeUtc;
 
 		/// <summary>
 		/// The creation time of the file.
 		/// </summary>
-		public DateTime CreationTimeUtc => Info.Value.CreationTimeUtc;
+		public DateTime CreationTimeUtc => Update().CreationTimeUtc;
 
 		/// <summary>
 		/// Determines if the file has the given extension
@@ -146,7 +116,7 @@ namespace UnrealBuildBase
 		/// <param name="Location">Location of the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
 		public static FileItem GetItemByFileReference(FileReference Location)
-			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.ToFileInfo()));
+			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.GetFileName(), null));
 
 		/// <summary>
 		/// Deletes the file.
@@ -200,12 +170,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public void ResetCachedInfo()
 		{
-			Info = new(() =>
-			{
-				FileInfo Info = Location.ToFileInfo();
-				Info.Refresh();
-				return Info;
-			});
+			_info = null;
 		}
 
 		/// <summary>
@@ -294,6 +259,50 @@ namespace UnrealBuildBase
 			return left is null ? right is null : left.CompareTo(right) >= 0;
 		}
 		#endregion
+
+
+		internal FileItem(FileReference Location, string name, Info? info)
+		{
+			this.Location = Location;
+			Name = name;
+			_info = info;
+
+			CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory)); // Take this in
+		}
+
+		private Info Update()
+		{
+			if (_info != null)
+			{
+				return _info;
+			}
+
+			Info newInfo = new();
+			if (DirectoryEnumerator.TryGetFileFromPath(FullName, out DirectoryEnumerator.Entry entry))
+			{
+				newInfo.Attributes = entry.Attributes;
+				newInfo.Length = entry.Size;
+				newInfo.LastWriteTimeUtc = entry.LastWriteTimeUtc;
+				newInfo.CreationTimeUtc = entry.CreationTimeUtc;
+			}
+			_info = newInfo;
+			return newInfo;
+		}
+
+		/// <summary>
+		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
+		/// </summary>
+		internal static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = new(-1, 100000);// [];
+
+		internal class Info
+		{
+			internal FileAttributes Attributes;
+			internal long Length;
+			internal DateTime LastWriteTimeUtc;
+			internal DateTime CreationTimeUtc;
+		}
+
+		Info? _info;
 	}
 
 	/// <summary>
