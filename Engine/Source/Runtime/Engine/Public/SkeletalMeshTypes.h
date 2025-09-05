@@ -9,6 +9,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "GPUSkinPublicDefs.h"
 
+class ISkinnedMeshComponent;
 class FMaterialRenderProxy;
 class FMeshElementCollector;
 class FPrimitiveDrawInterface;
@@ -179,7 +180,7 @@ public:
 private:
 
 	/** List of components to reset */
-	TArray<TWeakObjectPtr<USkinnedMeshComponent>> MeshComponents;
+	TArray<TPair<TWeakObjectPtr<>, ISkinnedMeshComponent*>> SkinnedMeshComponents;
 
 	/** Whether we'll refresh the component bounds as we reset */
 	bool bRefreshBounds;

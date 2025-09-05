@@ -513,6 +513,7 @@ void USkeletalMeshComponent::RefreshSkeletalMeshAsset()
 {
 #if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	NotifyIfSkinnedAssetChanged();
 	SkeletalMeshAsset = GetSkeletalMeshAsset();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

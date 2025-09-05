@@ -51,6 +51,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
+#include "ObjectCacheEventSink.h"
 #include "Animation/MeshDeformerGeometryReadback.h"
 #include "Misc/DataValidation.h"
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
@@ -641,6 +642,8 @@ void USkinnedMeshComponent::AllowDuplicateTransformUpdates(bool bAllow)
 // Override to have counting working better
 void USkinnedMeshComponent::Serialize(FArchive& Ar)
 {
+	NotifyIfSkinnedAssetChanged();
+
 	Super::Serialize(Ar);
 
 	if (Ar.IsCountingMemory())
@@ -650,10 +653,14 @@ void USkinnedMeshComponent::Serialize(FArchive& Ar)
 		ComponentSpaceTransformsArray[1].CountBytes(Ar);
 		LeaderBoneMap.CountBytes(Ar);
 	}
+
+	NotifyIfSkinnedAssetChanged();
 }
 
 void USkinnedMeshComponent::PostLoad()
 {
+	NotifyIfSkinnedAssetChanged();
+
 	Super::PostLoad();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -670,6 +677,27 @@ void USkinnedMeshComponent::PostLoad()
 	}
 
 	PrecachePSOs();
+}
+
+void USkinnedMeshComponent::PostApplyToComponent()
+{
+	NotifyIfSkinnedAssetChanged();
+	
+	Super::PostApplyToComponent();
+}
+
+void USkinnedMeshComponent::PostReinitProperties()
+{
+	NotifyIfSkinnedAssetChanged();
+	
+	Super::PostReinitProperties();
+}
+
+void USkinnedMeshComponent::PostInitProperties()
+{
+	NotifyIfSkinnedAssetChanged();
+	
+	Super::PostInitProperties();
 }
 
 void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
@@ -761,9 +789,18 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 	}
 }
 
+void USkinnedMeshComponent::InitializeComponent()
+{
+	NotifyIfSkinnedAssetChanged();
+
+	Super::InitializeComponent();
+}
+
 void USkinnedMeshComponent::OnRegister()
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
+
+	NotifyIfSkinnedAssetChanged();
 
 	// The reason this happens before register
 	// is so that any transform update (or children transform update)
@@ -1463,6 +1500,8 @@ bool USkinnedMeshComponent::CanEditChange(const FProperty* InProperty) const
 
 void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	NotifyIfSkinnedAssetChanged();
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (const FProperty* Property = PropertyChangedEvent.Property)
@@ -1480,6 +1519,27 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 			MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
 		}
 	}
+}
+
+void USkinnedMeshComponent::PostEditUndo()
+{
+	NotifyIfSkinnedAssetChanged();
+
+	Super::PostEditUndo();
+}
+
+void USkinnedMeshComponent::PostDuplicate(bool bDuplicateForPIE)
+{
+	NotifyIfSkinnedAssetChanged();
+
+	Super::PostDuplicate(bDuplicateForPIE);
+}
+
+void USkinnedMeshComponent::PostEditImport()
+{
+	NotifyIfSkinnedAssetChanged();
+
+	Super::PostEditImport();
 }
 
 EDataValidationResult USkinnedMeshComponent::IsDataValid(class FDataValidationContext& Context) const
@@ -1954,6 +2014,11 @@ FBoxSphereBounds USkinnedMeshComponent::CalcBounds(const FTransform& LocalToWorl
 
 void USkinnedMeshComponent::UpdateBounds()
 {
+	// UpdateBounds is currently the closest place we can get from the SkinnedAsset property
+	// being overwritten by a CDO construction from SpawnActor because PostInitProperties is 
+	// not currently being called during subobjects property copies.
+	NotifyIfSkinnedAssetChanged();
+
 	if (LastStreamerUpdateBoundsRadius < 0.f)
 	{
 		LastStreamerUpdateBoundsRadius = float(Bounds.SphereRadius);
@@ -2493,6 +2558,7 @@ void USkinnedMeshComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAss
 		ClearAllSkinWeightProfiles();
 
 		SetSkinnedAsset(InSkinnedAsset);
+		NotifyIfSkinnedAssetChanged();
 		SetPredictedLODLevel(0);
 
 		//FollowerPoseComponents is an array of weak obj ptrs, so it can contain null elements
@@ -2550,6 +2616,13 @@ void USkinnedMeshComponent::SetSkinnedAsset(class USkinnedAsset* InSkinnedAsset)
 USkinnedAsset* USkinnedMeshComponent::GetSkinnedAsset() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITOR
+	// This should never happen and is a last resort, we should have caught the property overwrite well before we reach this code
+	if (KnownSkinnedAsset != SkinnedAsset)
+	{
+		OutdatedKnownSkinnedAssetDetected();
+	}
+#endif
 	return !SkeletalMesh ? SkinnedAsset : SkeletalMesh;  // Return the SkeletalMesh pointer for backward compatibility until it is retired
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
@@ -4732,6 +4805,11 @@ void USkinnedMeshComponent::BeginDestroy()
 	Super::BeginDestroy();
 	ReleaseResources();
 
+#if WITH_EDITOR
+	// The object cache needs to be notified when we're getting destroyed
+	FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(GetSkinnedMeshComponentInterface());
+#endif // WITH_EDITOR
+
 	if (bSkinWeightProfilePending)
 	{
 		bSkinWeightProfilePending = false;
@@ -5622,6 +5700,61 @@ void USkinnedMeshComponent::GetSocketRequiredBones(const USkinnedAsset* SkinnedA
 
 	// Make sure all of these are in OutRequiredBones.
 	MergeInBoneIndexArrays(OutRequiredBones, ForceAnimatedSocketBones);
+}
+
+void USkinnedMeshComponent::NotifyIfSkinnedAssetChanged()
+{
+#if WITH_EDITOR
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (KnownSkinnedAsset != SkinnedAsset)
+	{
+		KnownSkinnedAsset = SkinnedAsset;
+		FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(GetSkinnedMeshComponentInterface());
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
+#if WITH_EDITOR
+void USkinnedMeshComponent::OutdatedKnownSkinnedAssetDetected() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ensureMsgf(
+		KnownSkinnedAsset == SkinnedAsset, 
+		TEXT("SkinnedAsset property overwritten for component %s without a call to NotifyIfSkinnedAssetChanged(). KnownSkinnedAsset (%p) != SkinnedAsset (%p - %s)"),
+		*GetFullName(),
+		KnownSkinnedAsset,
+		SkinnedAsset.Get(),
+		SkinnedAsset ? *SkinnedAsset->GetFullName() : TEXT("nullptr")
+		);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// This is a last resort, call the notification now
+	USkinnedMeshComponent* MutableThis = const_cast<USkinnedMeshComponent*>(this);
+	MutableThis->NotifyIfSkinnedAssetChanged();
+}
+#endif
+
+#if WITH_EDITOR
+void FActorSkinnedMeshComponentInterface::PostAssetCompilation()
+{
+	USkinnedMeshComponent::GetSkinnedMeshComponent(this)->PostAssetCompilation();
+}
+
+void FActorSkinnedMeshComponentInterface::PostSkeletalHierarchyChange()
+{
+	FComponentReregisterContext Context(USkinnedMeshComponent::GetSkinnedMeshComponent(this));
+}
+#endif
+
+USkinnedAsset* FActorSkinnedMeshComponentInterface::GetSkinnedAsset() const
+{
+	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetSkinnedAsset();
+}
+
+IPrimitiveComponent* FActorSkinnedMeshComponentInterface::GetPrimitiveComponentInterface()
+{
+	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetPrimitiveComponentInterface();
 }
 
 void FAnimUpdateRateParameters::SetTrailMode(float DeltaTime, uint8 UpdateRateShift, int32 NewUpdateRate, int32 NewEvaluationRate, bool bNewInterpSkippedFrames)
