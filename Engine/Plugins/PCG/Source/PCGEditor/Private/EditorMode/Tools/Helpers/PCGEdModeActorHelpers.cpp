@@ -53,7 +53,8 @@ namespace PCG::EditorMode
 				return nullptr;
 			}
 
-			return Owner->FindComponentByClass<UPCGComponent>();
+			TArray<UActorComponent*> ToolComponents = Owner->GetComponentsByTag(UPCGComponent::StaticClass(), Tags::ToolGeneratedTag);
+			return ToolComponents.IsEmpty() ? nullptr : Cast<UPCGComponent>(ToolComponents[0]);
 		}
 
 		UPCGComponent* Create(AActor* Owner, const FName ComponentName)
@@ -64,6 +65,7 @@ namespace PCG::EditorMode
 			}
 
 			UPCGComponent* PCGComponent = NewObject<UPCGComponent>(Owner, ComponentName);
+			PCGComponent->ComponentTags.Add(Tags::ToolGeneratedTag);
 			PCGComponent->RegisterComponent();
 			Owner->AddInstanceComponent(PCGComponent);
 			return PCGComponent;

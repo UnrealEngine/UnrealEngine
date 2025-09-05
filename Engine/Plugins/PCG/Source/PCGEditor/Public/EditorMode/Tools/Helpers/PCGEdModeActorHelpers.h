@@ -6,6 +6,11 @@
 
 namespace PCG::EditorMode
 {
+	namespace Tags
+	{
+		const FLazyName ToolGeneratedTag = "PCG Tool";
+	}
+
 	namespace Actor
 	{
 		/** Spawn an actor for the toolkit with spawn parameters. */

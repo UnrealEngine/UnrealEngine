@@ -387,7 +387,7 @@ void UPCGDrawSplineTool::ApplyToolInternal() const
 				}
 
 				Actor = Settings->TargetActor.Get();
-				PCGComponent = PCGComponent::Find(Actor);
+				PCGComponent = Actor ? PCGComponent::Find(Actor) : nullptr;
 			}
 			break;
 		default:
@@ -395,31 +395,38 @@ void UPCGDrawSplineTool::ApplyToolInternal() const
 		}
 
 		// @todo_pcg: Will overwrite the current spline. Could be an option.
-		USplineComponent* NewSpline = Spline::FindComponent(Actor);
-		if (!NewSpline)
+		if (Actor)
 		{
-			NewSpline = Spline::CreateComponent(Actor, Settings->SplineName, ToolSplineComponent, /*bTransactional=*/true);
-			check(NewSpline);
-		}
-		else
-		{
-			Spline::CopySplinePoints(*ToolSplineComponent, *NewSpline, /*bTransactional=*/true);
-		}
-
-		if(Settings->TargetGraph)
-		{
-			if (!PCGComponent)
+			USplineComponent* Spline = Spline::FindComponent(Actor);
+			if (!Spline)
 			{
-				PCGComponent = PCGComponent::Create(Actor, Settings->NewPCGComponentName);
-				check(PCGComponent);
+				Spline = Spline::CreateComponent(Actor, Settings->SplineName, ToolSplineComponent, /*bTransactional=*/true);
+				check(Spline);
+			}
+			else
+			{
+				Spline::CopySplinePoints(*ToolSplineComponent, *Spline, /*bTransactional=*/true);
+
+				// The copy points doesn't trigger a object changed event; we need to trigger one here manually so it gets picked up
+				FPropertyChangedEvent EmptyEvent{ nullptr };
+				FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Spline, EmptyEvent);
 			}
 
-			PCGComponent->SetGraph(Settings->TargetGraph);
-			PCGComponent->GetGraphInstance()->CopyParameterOverrides(WorkingComponent->GetGraphInstance());
-
-			if(Settings->bAutoGenerate)
+			if(Settings->TargetGraph)
 			{
-				PCGComponent->Generate();
+				if (!PCGComponent)
+				{
+					PCGComponent = PCGComponent::Create(Actor, Settings->NewPCGComponentName);
+					check(PCGComponent);
+				}
+
+				PCGComponent->SetGraph(Settings->TargetGraph);
+				PCGComponent->GetGraphInstance()->CopyParameterOverrides(WorkingComponent->GetGraphInstance());
+
+				if(Settings->bAutoGenerate)
+				{
+					PCGComponent->Generate();
+				}
 			}
 		}
 
