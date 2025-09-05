@@ -160,6 +160,7 @@ TSharedRef<SWidget> FCanvasSlotExtension::MakeAnchorWidget(EAnchorWidget AnchorT
 		.OnMouseButtonUp(this, &FCanvasSlotExtension::HandleAnchorEndDrag, AnchorType)
 		.OnMouseMove(this, &FCanvasSlotExtension::HandleAnchorDragging, AnchorType)
 		.Visibility(this, &FCanvasSlotExtension::GetAnchorVisibility, AnchorType)
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("AnchorMedallion")))
 		.Padding(FMargin(0))
 		[
 			SNew(SEventShim)
