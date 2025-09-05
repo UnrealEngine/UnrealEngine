@@ -532,6 +532,13 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 				StatusInfos.Add({ FText::GetEmpty(), BodyTextureInfo2 });
 			}
 
+			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+			if (Settings->bUseVirtualTextures)
+			{
+				const FText VTEnabledText = Settings->ShouldUseVirtualTextures() ? LOCTEXT("Enabled", "Enabled") : LOCTEXT("Disabled", "Disabled");
+				StatusInfos.Add({ LOCTEXT("VirtualTexturesInfo", "Virtual Textures"), VTEnabledText });
+			}
+
 			FText RigStateTextValue = LOCTEXT("RigStateUnrigged", "Unrigged");
 			if (Character->HasFaceDNA())
 			{
