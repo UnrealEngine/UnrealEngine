@@ -6,7 +6,7 @@
 
 TArray<FString> UInterchangeAudioTranslator_AIFF::GetSupportedFormats() const
 {
-	using namespace Interchange::Audio;
+	using namespace UE::Interchange::Audio;
 
 	TArray<FString> Formats;
 #if WITH_SNDFILE_IO
