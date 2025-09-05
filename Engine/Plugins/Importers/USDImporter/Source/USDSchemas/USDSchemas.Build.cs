@@ -69,7 +69,10 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
-				if (Target.Platform == UnrealTargetPlatform.Win64)
+				// MaterialX via USD is only enabled on Windows and Linux for now while
+				// we work through issues affecting Mac.
+				if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
+					Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 				{
 					PrivateDependencyModuleNames.AddRange(
 						new string[]
