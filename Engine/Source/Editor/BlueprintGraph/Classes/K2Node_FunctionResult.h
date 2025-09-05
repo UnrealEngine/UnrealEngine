@@ -46,6 +46,7 @@ class UK2Node_FunctionResult : public UK2Node_FunctionTerminator
 	virtual void PostPasteNode() override;
 	virtual bool CanUserDeleteNode() const override;
 	virtual void FixupPinStringDataReferences(FArchive* SavingArchive) override;
+	virtual ERenamePinResult RenameUserDefinedPinImpl(FName OldName, FName NewName, bool bTest) override;
 	//~ End UK2Node Interface
 
 	//~ Begin UK2Node_EditablePinBase Interface
