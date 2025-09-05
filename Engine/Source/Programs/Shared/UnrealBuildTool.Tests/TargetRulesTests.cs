@@ -50,7 +50,6 @@ namespace UnrealBuildTool.Tests
 					testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel = preWarningLevel;
 				}
 
-
 				// Mutate the object against a RequiresUniqueEnvironment (Clang only)
 				{
 					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.NonTrivialMemAccessWarningLevel;

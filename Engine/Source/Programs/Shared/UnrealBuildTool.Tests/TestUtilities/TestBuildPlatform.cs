@@ -7,31 +7,31 @@ namespace UnrealBuildTool.Tests.TestUtilities
 {
 	internal class TestBuildPlatfrom : UEBuildPlatform
 	{
-		public TestBuildPlatfrom(UnrealTargetPlatform InPlatform, UEBuildPlatformSDK SDK, UnrealArchitectureConfig ArchitectureConfig, ILogger InLogger) : base(InPlatform, SDK, ArchitectureConfig, InLogger)
+		public TestBuildPlatfrom(UnrealTargetPlatform inPlatform, UEBuildPlatformSDK sdk, UnrealArchitectureConfig architectureConfig, ILogger inLogger) : base(inPlatform, sdk, architectureConfig, inLogger)
 		{
 
 		}
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
 			throw new System.NotImplementedException();
 		}
 
-		public override void Deploy(TargetReceipt Receipt)
+		public override void Deploy(TargetReceipt receipt)
 		{
 
 		}
 
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
 			return false;
 		}
 
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
 
 		}
 
-		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules target)
 		{
 			return false;
 		}
