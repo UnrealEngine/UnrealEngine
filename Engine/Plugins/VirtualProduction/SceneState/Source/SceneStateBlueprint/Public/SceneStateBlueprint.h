@@ -10,7 +10,6 @@
 
 #define UE_API SCENESTATEBLUEPRINT_API
 
-class USceneStateGeneratedClass;
 class USceneStateMachineGraph;
 class USceneStateMachineStateNode;
 

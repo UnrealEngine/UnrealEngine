@@ -13,15 +13,16 @@
 #include "Nodes/SceneStateMachineTransitionNode.h"
 #include "Nodes/SceneStateTransitionResultNode.h"
 #include "SceneState.h"
-#include "SceneStateGeneratedClass.h"
 #include "SceneStateMachine.h"
 #include "SceneStateMachineConduitCompiler.h"
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineTaskCompiler.h"
 #include "SceneStateMachineTransitionCompiler.h"
+#include "SceneStateTemplateData.h"
 #include "SceneStateTransitionGraph.h"
 #include "SceneStateUtils.h"
 #include "Tasks/SceneStateBlueprintableTask.h"
+#include "Tasks/SceneStateTask.h"
 #include "UObject/UObjectThreadContext.h"
 
 namespace UE::SceneState::Editor
@@ -56,18 +57,17 @@ TMap<uint16, FInstancedPropertyBag> ConvertParameterMap(FSceneStateRange InTrans
 } // Private
 
 FStateMachineCompiler::FStateMachineCompiler(USceneStateMachineGraph* InGraph, IStateMachineCompilerContext& InCompilerContext)
-	: StateMachineGraph(InGraph)
+	: Outer(InCompilerContext.GetTargetOuter())
+	, TemplateData(InCompilerContext.GetTemplateData())
+	, StateMachineGraph(InGraph)
+	, Blueprint(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph))
 	, Context(InCompilerContext)
 {
-	GeneratedClass = InCompilerContext.GetGeneratedClass();
-	check(StateMachineGraph && GeneratedClass);
-	Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(InGraph);
+	check(TemplateData && StateMachineGraph && Outer);
 }
 
 FSceneStateMachine FStateMachineCompiler::Compile()
 {
-	check(StateMachineGraph && GeneratedClass);
-
 	FSceneStateMachine StateMachine;
 
 	USceneStateMachineEntryNode* EntryNode = StateMachineGraph->GetEntryNode();
@@ -114,24 +114,24 @@ FSceneStateMachine FStateMachineCompiler::Compile()
 		CompileStateTransitions(SceneState, StateNode);
 	}
 
-	StateMachine.StateRange.Index = GeneratedClass->States.Num();
+	StateMachine.StateRange.Index = TemplateData->States.Num();
 	StateMachine.StateRange.Count = States.Num();
 
-	GeneratedClass->States.Append(MoveTemp(States));
-	GeneratedClass->StateMetadata.Append(MoveTemp(StateMetadata));
+	TemplateData->States.Append(MoveTemp(States));
+	TemplateData->StateMetadata.Append(MoveTemp(StateMetadata));
 
 	States.Reset();
 	StateMetadata.Reset();
 
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateNodeIndexMap, StateMachine.StateRange.Index);
-	GeneratedClass->StateNodeToIndex.Append(MoveTemp(StateNodeIndexMap));
+	TemplateData->StateNodeToIndex.Append(MoveTemp(StateNodeIndexMap));
 
-	StateMachine.ConduitRange.Index = GeneratedClass->Conduits.Num();
+	StateMachine.ConduitRange.Index = TemplateData->Conduits.Num();
 	StateMachine.ConduitRange.Count = Conduits.Num();
 
-	GeneratedClass->Conduits.Append(MoveTemp(Conduits));
-	GeneratedClass->ConduitLinks.Append(MoveTemp(ConduitLinks));
+	TemplateData->Conduits.Append(MoveTemp(Conduits));
+	TemplateData->ConduitLinks.Append(MoveTemp(ConduitLinks));
 
 	Conduits.Reset();
 	ConduitLinks.Reset();
@@ -221,13 +221,13 @@ void FStateMachineCompiler::CompileSubStateMachines(FSceneState& InNewState, con
 		}
 	}
 
-	InNewState.StateMachineRange.Index = GeneratedClass->StateMachines.Num();
+	InNewState.StateMachineRange.Index = TemplateData->StateMachines.Num();
 	InNewState.StateMachineRange.Count = SubStateMachines.Num();
-	GeneratedClass->StateMachines.Append(MoveTemp(SubStateMachines));
+	TemplateData->StateMachines.Append(MoveTemp(SubStateMachines));
 
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateMachineGraphToIndex, InNewState.StateMachineRange.Index);
-	GeneratedClass->StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
+	TemplateData->StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
 }
 
 void FStateMachineCompiler::AddConduitToCompile(const USceneStateMachineConduitNode* InConduitNode)
@@ -262,28 +262,28 @@ void FStateMachineCompiler::CompileTasks(FSceneState& InNewState, const USceneSt
 {
 	FStateMachineTaskCompiler::FCompileResult TaskCompileResult;
 	{
-		FStateMachineTaskCompiler TaskCompiler(InStateNode->GetTaskPin(), /*Outer*/GeneratedClass);
+		FStateMachineTaskCompiler TaskCompiler(InStateNode->GetTaskPin(), /*Outer*/Outer);
 		TaskCompiler.Compile(TaskCompileResult);
 	}
 
-	InNewState.TaskRange.Index = GeneratedClass->Tasks.Num();
+	InNewState.TaskRange.Index = TemplateData->Tasks.Num();
 	InNewState.TaskRange.Count = TaskCompileResult.Tasks.Num();
 
 	// Convert the prerequisite range from relative to absolute
-	const uint16 TaskPrerequisiteIndex = GeneratedClass->TaskPrerequisites.Num();
+	const uint16 TaskPrerequisiteIndex = TemplateData->TaskPrerequisites.Num();
 	for (FInstancedStruct& Task : TaskCompileResult.Tasks)
 	{
 		Task.GetMutable<FSceneStateTask>().PrerequisiteRange.Index += TaskPrerequisiteIndex;
 	}
 
 	// todo: bigger chunks to reduce FInstancedStructContainer realloc
-	GeneratedClass->Tasks.Append(MoveTemp(TaskCompileResult.Tasks));
-	GeneratedClass->TaskInstances.Append(TaskCompileResult.TaskInstances);
-	GeneratedClass->TaskMetadata.Append(MoveTemp(TaskCompileResult.TaskMetadata));
-	GeneratedClass->TaskPrerequisites.Append(MoveTemp(TaskCompileResult.TaskPrerequisites));
+	TemplateData->Tasks.Append(MoveTemp(TaskCompileResult.Tasks));
+	TemplateData->TaskInstances.Append(TaskCompileResult.TaskInstances);
+	TemplateData->TaskMetadata.Append(MoveTemp(TaskCompileResult.TaskMetadata));
+	TemplateData->TaskPrerequisites.Append(MoveTemp(TaskCompileResult.TaskPrerequisites));
 
-	InNewState.InstanceTaskObjects(GeneratedClass
-		, GetStructViews(GeneratedClass->TaskInstances, InNewState.TaskRange)
+	InNewState.InstanceTaskObjects(Outer
+		, GetStructViews(TemplateData->TaskInstances, InNewState.TaskRange)
 		, TaskCompileResult.TaskInstances
 		, [this](FObjectDuplicationParameters& InParams)->UObject*
 		{
@@ -291,26 +291,26 @@ void FStateMachineCompiler::CompileTasks(FSceneState& InNewState, const USceneSt
 		});
 
 	ToAbsoluteIndexMap(TaskCompileResult.TaskToIndexMap, InNewState.TaskRange.Index);
-	GeneratedClass->TaskNodeToIndex.Append(MoveTemp(TaskCompileResult.TaskToIndexMap));
+	TemplateData->TaskNodeToIndex.Append(MoveTemp(TaskCompileResult.TaskToIndexMap));
 }
 
 void FStateMachineCompiler::CompileEventHandlers(FSceneState& InNewState, const USceneStateMachineStateNode* InStateNode)
 {
-	InNewState.EventHandlerRange.Index = GeneratedClass->EventHandlers.Num();
+	InNewState.EventHandlerRange.Index = TemplateData->EventHandlers.Num();
 	InNewState.EventHandlerRange.Count = InStateNode->EventHandlers.Num();
 
-	GeneratedClass->EventHandlers.Append(InStateNode->EventHandlers);
+	TemplateData->EventHandlers.Append(InStateNode->EventHandlers);
 }
 
 void FStateMachineCompiler::FinishTransitionCompilation(FSceneStateRange& OutTransitionRange, FStateMachineTransitionCompileResult&& InCompileResult)
 {
-	OutTransitionRange.Index = GeneratedClass->Transitions.Num();
+	OutTransitionRange.Index = TemplateData->Transitions.Num();
 	OutTransitionRange.Count = InCompileResult.Transitions.Num();
 
-	GeneratedClass->Transitions.Append(MoveTemp(InCompileResult.Transitions));
-	GeneratedClass->TransitionLinks.Append(MoveTemp(InCompileResult.Links));
-	GeneratedClass->TransitionMetadata.Append(MoveTemp(InCompileResult.Metadata));
-	GeneratedClass->TransitionParameters.Append(Private::ConvertParameterMap(OutTransitionRange, InCompileResult.Parameters));
+	TemplateData->Transitions.Append(MoveTemp(InCompileResult.Transitions));
+	TemplateData->TransitionLinks.Append(MoveTemp(InCompileResult.Links));
+	TemplateData->TransitionMetadata.Append(MoveTemp(InCompileResult.Metadata));
+	TemplateData->TransitionParameters.Append(Private::ConvertParameterMap(OutTransitionRange, InCompileResult.Parameters));
 }
 
 void FStateMachineCompiler::CompileStateTransitions(FSceneState& InNewState, const USceneStateMachineStateNode* InStateNode)

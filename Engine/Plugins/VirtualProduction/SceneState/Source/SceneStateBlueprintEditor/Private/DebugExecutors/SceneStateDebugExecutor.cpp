@@ -4,7 +4,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Nodes/SceneStateMachineNode.h"
 #include "SceneStateBlueprint.h"
-#include "SceneStateGeneratedClass.h"
 
 namespace UE::SceneState::Editor
 {

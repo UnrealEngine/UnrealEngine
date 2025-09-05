@@ -244,7 +244,7 @@ void FSceneState::AllocateTaskInstances(const FSceneStateExecutionContext& InCon
 		*TaskInstanceContainer = InTemplateTaskInstances;
 
 		// Instance each Template Object into the Instance data
-		InstanceTaskObjects(InContext.GetRootState()
+		InstanceTaskObjects(InContext.GetRootObject()
 			, UE::SceneState::GetStructViews(*TaskInstanceContainer)
 			, InTemplateTaskInstances
 			, [](FObjectDuplicationParameters& InParams)->UObject*

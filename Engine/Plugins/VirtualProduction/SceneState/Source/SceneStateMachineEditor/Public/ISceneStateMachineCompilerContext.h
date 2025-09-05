@@ -6,8 +6,8 @@
 #include "UObject/NameTypes.h"
 
 class UBlueprint;
-class USceneStateGeneratedClass;
 class USceneStateTransitionGraph;
+struct FSceneStateTemplateData;
 
 namespace UE::SceneState::Editor
 {
@@ -43,7 +43,11 @@ class IStateMachineCompilerContext
 public:
 	virtual UBlueprint* GetBlueprint() const = 0;
 
-	virtual USceneStateGeneratedClass* GetGeneratedClass() const = 0;
+	/** Gets the template data to compile the objects to */
+	virtual FSceneStateTemplateData* GetTemplateData() const = 0;
+
+	/** Returns the object to outer all compiled instanced UObjects to */
+	virtual UObject* GetTargetOuter() const = 0;
 
 	virtual FTransitionGraphCompileResult CompileTransitionGraph(USceneStateTransitionGraph* InTransitionGraph) = 0;
 };

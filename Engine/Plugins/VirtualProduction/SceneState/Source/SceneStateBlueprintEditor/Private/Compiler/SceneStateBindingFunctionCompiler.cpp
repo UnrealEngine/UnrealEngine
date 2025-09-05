@@ -2,7 +2,8 @@
 
 #include "SceneStateBindingFunctionCompiler.h"
 #include "SceneStateBindingFunction.h"
-#include "SceneStateGeneratedClass.h"
+#include "SceneStateTemplateData.h"
+#include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskBindingExtension.h"
 
 namespace UE::SceneState::Editor
@@ -36,7 +37,7 @@ void FBindingFunctionCompiler::CompileFunctions(const FGuid& InTargetStructId)
 	}
 	FunctionRangeMap.Add(InTargetStructId);
 
-	const FSceneStateBindingCollection& BindingCollection = Class->GetBindingCollection();
+	const FSceneStateBindingCollection& BindingCollection = TemplateData->BindingCollection;
 
 	TArray<FConstStructView> Functions;
 	TArray<FConstStructView> FunctionInstances;
@@ -73,17 +74,17 @@ void FBindingFunctionCompiler::CompileFunctions(const FGuid& InTargetStructId)
 	}
 
 	FSceneStateRange& FunctionRange = FunctionRangeMap[InTargetStructId];
-	FunctionRange.Index = Class->Functions.Num();
+	FunctionRange.Index = TemplateData->Functions.Num();
 	FunctionRange.Count = Functions.Num();
 
-	Class->Functions.Append(Functions);
-	Class->FunctionInstances.Append(FunctionInstances);
-	Class->FunctionMetadata.Append(MoveTemp(FunctionMetadata));
+	TemplateData->Functions.Append(Functions);
+	TemplateData->FunctionInstances.Append(FunctionInstances);
+	TemplateData->FunctionMetadata.Append(MoveTemp(FunctionMetadata));
 }
 
 void FBindingFunctionCompiler::CompileStateMachineFunctions()
 {
-	for (const TPair<FGuid, uint16>& Pair : Class->StateMachineIdToIndex)
+	for (const TPair<FGuid, uint16>& Pair : TemplateData->StateMachineIdToIndex)
 	{
 		CompileFunctions(Pair.Key);
 	}
@@ -91,24 +92,24 @@ void FBindingFunctionCompiler::CompileStateMachineFunctions()
 
 void FBindingFunctionCompiler::CompileTransitionFunctions()
 {
-	for (const TPair<uint16, FInstancedPropertyBag>& Pair : Class->TransitionParameters)
+	for (const TPair<uint16, FInstancedPropertyBag>& Pair : TemplateData->TransitionParameters)
 	{
-		const FSceneStateTransitionMetadata& TransitionMetadata = Class->TransitionMetadata[Pair.Key];
+		const FSceneStateTransitionMetadata& TransitionMetadata = TemplateData->TransitionMetadata[Pair.Key];
 		CompileFunctions(TransitionMetadata.ParametersId);
 	}
 }
 
 void FBindingFunctionCompiler::CompileTaskFunctions()
 {
-	check(Class->Tasks.Num() == Class->GetTaskMetadata().Num());
+	check(TemplateData->Tasks.Num() == TemplateData->TaskMetadata.Num());
 
-	for (int32 TaskIndex = 0; TaskIndex < Class->Tasks.Num(); ++TaskIndex)
+	for (int32 TaskIndex = 0; TaskIndex < TemplateData->Tasks.Num(); ++TaskIndex)
 	{
-		const FSceneStateTaskMetadata& TaskMetadata = Class->TaskMetadata[TaskIndex];
+		const FSceneStateTaskMetadata& TaskMetadata = TemplateData->TaskMetadata[TaskIndex];
 		CompileFunctions(TaskMetadata.TaskId);
 
-		const FSceneStateTask& Task = Class->Tasks[TaskIndex].Get<const FSceneStateTask>();
-		const FStructView TaskInstance = Class->TaskInstances[TaskIndex];
+		const FSceneStateTask& Task = TemplateData->Tasks[TaskIndex].Get<const FSceneStateTask>();
+		const FStructView TaskInstance = TemplateData->TaskInstances[TaskIndex];
 
 		if (const FSceneStateTaskBindingExtension* BindingExtension = Task.GetBindingExtension())
 		{

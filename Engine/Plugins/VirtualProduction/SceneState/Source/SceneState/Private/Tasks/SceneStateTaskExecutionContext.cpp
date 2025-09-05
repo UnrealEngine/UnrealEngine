@@ -15,7 +15,7 @@ namespace Private
 
 FExecutionContextHandle GetContextHandle(const FSceneStateExecutionContext& InContext)
 {
-	if (TSharedPtr<const FExecutionContextRegistry> ContextRegistry = InContext.GetContextRegistry().Pin())
+	if (TSharedPtr<const FExecutionContextRegistry> ContextRegistry = InContext.GetContextRegistry())
 	{
 		return ContextRegistry->FindHandle(InContext);
 	}

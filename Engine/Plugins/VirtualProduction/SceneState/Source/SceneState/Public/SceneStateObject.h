@@ -11,9 +11,10 @@
 #include "UObject/Object.h"
 #include "SceneStateObject.generated.h"
 
+#define UE_API SCENESTATE_API
+
 class USceneStateBlueprintableTask;
 class USceneStateEventStream;
-class USceneStateGeneratedClass;
 struct FPropertyBindingDataView;
 struct FSceneStateBindingDataHandle;
 struct FSceneStateExecutionContext;
@@ -33,17 +34,18 @@ class USceneStateObject : public UObject
 {
 	GENERATED_BODY()
 
-	friend USceneStateGeneratedClass;
-
 public:
-	SCENESTATE_API USceneStateObject();
+	UE_API USceneStateObject();
 
 	/** Gets the context name of the scene state player */
-	SCENESTATE_API FString GetContextName() const;
+	UE_API FString GetContextName() const;
+
+	/** Gets the template data (FSceneStateTemplate) for the given object */
+	UE_API FConstSharedStruct GetSharedTemplateData() const;
 
 	/** Gets the context object of the scene state player */
 	UFUNCTION(BlueprintCallable, Category="State")
-	SCENESTATE_API UObject* GetContextObject() const;
+	UE_API UObject* GetContextObject() const;
 
 	UFUNCTION(BlueprintPure, Category="Events")
 	USceneStateEventStream* GetEventStream() const
@@ -53,7 +55,7 @@ public:
 
 	/** Returns true if the object has an active root state */
 	UFUNCTION(BlueprintPure, Category="State")
-	SCENESTATE_API bool IsActive() const;
+	UE_API bool IsActive() const;
 
 	/** Called by the scene state player to setup this object and the root execution context */
 	void Setup();
@@ -76,17 +78,21 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, DisplayName = "Exit", Category = "State Events")
 	void ReceiveExit();
 
-	TSharedRef<UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
+	/** Gets the context registry owned by this object */
+	UE_API TSharedRef<UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
 
 	//~ Begin UObject
-	SCENESTATE_API virtual UWorld* GetWorld() const override final;
-	SCENESTATE_API virtual void BeginDestroy() override;
+	UE_API virtual UWorld* GetWorld() const override final;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
 
 private:
-	/** The class of this scene state object */
+	/** Resolves the root state from the shared template data, if any */
+	const FSceneState* GetRootState() const;
+
+	/** Scene State template data (FSceneStateTemplateData) to use for this object's execution. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonTransactional, meta=(NoBinding))
-	TObjectPtr<USceneStateGeneratedClass> GeneratedClass;
+	FConstSharedStruct SharedTemplateData;
 
 	/** Runtime Event System keeping track of Active Events that have been added */
 	UPROPERTY(Transient, Instanced, meta=(NoBinding))
@@ -99,3 +105,5 @@ private:
 	/** The registry containing all the execution contexts in this object */
 	TSharedPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistry;
 };
+
+#undef UE_API

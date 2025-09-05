@@ -7,7 +7,6 @@
 #include "UObject/ObjectPtr.h"
 #include "SceneStateConduit.generated.h"
 
-class USceneStateGeneratedClass;
 struct FSceneStateConduitLink;
 struct FSceneStateExecutionContext;
 
@@ -28,8 +27,8 @@ struct FSceneStateConduit
 {
 	GENERATED_BODY()
 
-	/** Called when the Generated Class is linking to cache the Event function and Result property */
-	void Link(const FSceneStateConduitLink& InConduitLink, USceneStateGeneratedClass* InGeneratedClass);
+	/** Called when the Owner Class is linking to cache the Event function and Result property */
+	void Link(const FSceneStateConduitLink& InConduitLink, TNotNull<const UClass*> InOwnerClass);
 
 	/** Called when a state that could evaluate this conduit has entered. Allocates and initializes the conduit instance */
 	void Setup(const FSceneStateExecutionContext& InContext) const;

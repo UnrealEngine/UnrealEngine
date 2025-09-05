@@ -8,10 +8,11 @@
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintCompilerContext.h"
 #include "SceneStateEventSchema.h"
-#include "SceneStateGeneratedClass.h"
 #include "SceneStatePropertyReference.h"
+#include "SceneStateTemplateData.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tasks/SceneStateBlueprintableTask.h"
+#include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskBindingExtension.h"
 
 #define LOCTEXT_NAMESPACE "SceneStateBindingCompiler"
@@ -59,24 +60,22 @@ EDataAccessType GetBindingBatchingType(const FSceneStateBindingCollection& InBin
 
 } // UE::SceneState::Editor::Private
 
-FBindingCompiler::FBindingCompiler(FBlueprintCompilerContext& InContext, USceneStateBlueprint* InBlueprint, USceneStateGeneratedClass* InGeneratedClass)
+FBindingCompiler::FBindingCompiler(FBlueprintCompilerContext& InContext, TNotNull<USceneStateBlueprint*> InBlueprint, TNotNull<FSceneStateTemplateData*> InTemplateData)
 	: Context(InContext)
 	, Blueprint(InBlueprint)
-	, Class(InGeneratedClass)
-	, BindingFunctionCompiler(InGeneratedClass)
+	, TemplateData(InTemplateData)
+	, BindingFunctionCompiler(InTemplateData)
 {
 }
 
 void FBindingCompiler::Compile()
 {
-	check(Blueprint && Class);
-
 	// Initial estimate count of the binding descs
-	const int32 BindingDescInitialCount = 1 + Class->Tasks.Num() + Class->EventHandlers.Num() + Class->TransitionParameters.Num();
+	const int32 BindingDescInitialCount = 1 + TemplateData->Tasks.Num() + TemplateData->EventHandlers.Num() + TemplateData->TransitionParameters.Num();
 
 	// Copy Editor Bindings and reserve for the binding descs to add
-	Class->BindingCollection.Bindings = Blueprint->BindingCollection.Bindings;
-	Class->BindingCollection.BindingDescs.Empty(BindingDescInitialCount);
+	TemplateData->BindingCollection.Bindings = Blueprint->BindingCollection.Bindings;
+	TemplateData->BindingCollection.BindingDescs.Empty(BindingDescInitialCount);
 
 	ValidBindingMap.Reserve(BindingDescInitialCount);
 
@@ -109,7 +108,7 @@ void FBindingCompiler::AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc)
 	// The binding data view can be filled in with null memory, as only the struct is required for resolution
 	ValidBindingMap.Add(InBindingDesc.ID, FPropertyBindingDataView(InBindingDesc.Struct, nullptr));
 
-	Class->BindingCollection.BindingDescs.Add(MoveTemp(InBindingDesc));
+	TemplateData->BindingCollection.BindingDescs.Add(MoveTemp(InBindingDesc));
 }
 
 void FBindingCompiler::AddRootBindingDesc()
@@ -117,7 +116,7 @@ void FBindingCompiler::AddRootBindingDesc()
 	FSceneStateBindingDesc BindingDesc = Blueprint->CreateRootBinding();
 
 	// Set the Struct to the New Class during compilation
-	BindingDesc.Struct = Class;
+	BindingDesc.Struct = TemplateData->OwnerClass;
 	BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Root);
 
 	AddBindingDesc(MoveTemp(BindingDesc));
@@ -125,11 +124,11 @@ void FBindingCompiler::AddRootBindingDesc()
 
 void FBindingCompiler::AddStateMachineBindingDescs()
 {
-	for (const TPair<FGuid, uint16>& Pair : Class->StateMachineIdToIndex)
+	for (const TPair<FGuid, uint16>& Pair : TemplateData->StateMachineIdToIndex)
 	{
 		const uint16 StateMachineIndex = Pair.Value;
 
-		const FSceneStateMachine& StateMachine = Class->StateMachines[StateMachineIndex];
+		const FSceneStateMachine& StateMachine = TemplateData->StateMachines[StateMachineIndex];
 		if (!StateMachine.Parameters.IsValid())
 		{
 			continue;
@@ -147,11 +146,11 @@ void FBindingCompiler::AddStateMachineBindingDescs()
 
 void FBindingCompiler::AddTransitionBindingDescs()
 {
-	for (const TPair<uint16, FInstancedPropertyBag>& Pair : Class->TransitionParameters)
+	for (const TPair<uint16, FInstancedPropertyBag>& Pair : TemplateData->TransitionParameters)
 	{
 		const uint16 TransitionIndex = Pair.Key;
 
-		const FSceneStateTransitionMetadata& TransitionMetadata = Class->TransitionMetadata[TransitionIndex];
+		const FSceneStateTransitionMetadata& TransitionMetadata = TemplateData->TransitionMetadata[TransitionIndex];
 
 		FSceneStateBindingDesc BindingDesc;
 		BindingDesc.ID = TransitionMetadata.ParametersId;
@@ -165,15 +164,15 @@ void FBindingCompiler::AddTransitionBindingDescs()
 
 void FBindingCompiler::AddTaskBindingDescs()
 {
-	check(Class->Tasks.Num() == Class->TaskMetadata.Num());
+	check(TemplateData->Tasks.Num() == TemplateData->TaskMetadata.Num());
 
-	TArray<FSceneStateBindingDesc>& BindingDescs = Class->BindingCollection.BindingDescs;
+	TArray<FSceneStateBindingDesc>& BindingDescs = TemplateData->BindingCollection.BindingDescs;
 
-	for (int32 TaskIndex = 0; TaskIndex < Class->Tasks.Num(); ++TaskIndex)
+	for (int32 TaskIndex = 0; TaskIndex < TemplateData->Tasks.Num(); ++TaskIndex)
 	{
-		const FSceneStateTask& Task = Class->Tasks[TaskIndex].Get<FSceneStateTask>();
-		const FSceneStateTaskMetadata& TaskMetadata = Class->TaskMetadata[TaskIndex];
-		const FStructView TaskInstance = Class->TaskInstances[TaskIndex];
+		const FSceneStateTask& Task = TemplateData->Tasks[TaskIndex].Get<FSceneStateTask>();
+		const FSceneStateTaskMetadata& TaskMetadata = TemplateData->TaskMetadata[TaskIndex];
+		const FStructView TaskInstance = TemplateData->TaskInstances[TaskIndex];
 
 		// Task Instance Binding
 		{
@@ -215,9 +214,9 @@ void FBindingCompiler::AddTaskBindingDescs()
 
 void FBindingCompiler::AddEventHandlerBindingDescs()
 {
-	for (int32 EventHandlerIndex = 0; EventHandlerIndex < Class->EventHandlers.Num(); ++EventHandlerIndex)
+	for (int32 EventHandlerIndex = 0; EventHandlerIndex < TemplateData->EventHandlers.Num(); ++EventHandlerIndex)
 	{
-		const FSceneStateEventHandler& EventHandler = Class->EventHandlers[EventHandlerIndex];
+		const FSceneStateEventHandler& EventHandler = TemplateData->EventHandlers[EventHandlerIndex];
 
 		const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema();
 		if (!EventSchema)
@@ -237,13 +236,13 @@ void FBindingCompiler::AddEventHandlerBindingDescs()
 
 void FBindingCompiler::AddFunctionBindingDescs()
 {
-	check(Class->Functions.Num() == Class->FunctionMetadata.Num()
-		&& Class->Functions.Num() == Class->FunctionInstances.Num());
+	check(TemplateData->Functions.Num() == TemplateData->FunctionMetadata.Num()
+		&& TemplateData->Functions.Num() == TemplateData->FunctionInstances.Num());
 
-	for (int32 FunctionIndex = 0; FunctionIndex < Class->Functions.Num(); ++FunctionIndex)
+	for (int32 FunctionIndex = 0; FunctionIndex < TemplateData->Functions.Num(); ++FunctionIndex)
 	{
-		const FStructView FunctionInstance = Class->FunctionInstances[FunctionIndex];
-		const FSceneStateFunctionMetadata& FunctionMetadata = Class->FunctionMetadata[FunctionIndex];
+		const FStructView FunctionInstance = TemplateData->FunctionInstances[FunctionIndex];
+		const FSceneStateFunctionMetadata& FunctionMetadata = TemplateData->FunctionMetadata[FunctionIndex];
 
 		FSceneStateBindingDesc BindingDesc;
 		BindingDesc.ID = FunctionMetadata.FunctionId;
@@ -311,7 +310,7 @@ bool FBindingCompiler::ValidateBinding(const FSceneStateBinding& InBinding) cons
 
 void FBindingCompiler::ResolveBindingDataHandles()
 {
-	for (TArray<FSceneStateBinding>::TIterator Iter(Class->BindingCollection.Bindings); Iter; ++Iter)
+	for (TArray<FSceneStateBinding>::TIterator Iter(TemplateData->BindingCollection.Bindings); Iter; ++Iter)
 	{
 		FSceneStateBinding& Binding = *Iter;
 		Binding.SourceDataHandle = GetDataHandleById(Binding.GetSourcePath().GetStructID());
@@ -328,12 +327,12 @@ void FBindingCompiler::RemoveInvalidBindings()
 {
 	// Remove all the bindings not present in the valid binding map
 	Blueprint->BindingCollection.RemoveInvalidBindings(ValidBindingMap);
-	Class->BindingCollection.RemoveInvalidBindings(ValidBindingMap);
+	TemplateData->BindingCollection.RemoveInvalidBindings(ValidBindingMap);
 }
 
 void FBindingCompiler::GroupBindings()
 {
-	FSceneStateBindingCollection& BindingCollection = Class->BindingCollection;
+	FSceneStateBindingCollection& BindingCollection = TemplateData->BindingCollection;
 
 	// Sort by Batching Type (Copy,Reference) then by the Target Data.
 	BindingCollection.Bindings.StableSort(
@@ -385,23 +384,23 @@ void FBindingCompiler::CompileCopies()
 		return;
 	}
 
-	TConstArrayView<FSceneStateBinding> CopyBindings = MakeArrayView(Class->BindingCollection.Bindings).Slice(CopyRange->Index, CopyRange->Count);
+	TConstArrayView<FSceneStateBinding> CopyBindings = MakeArrayView(TemplateData->BindingCollection.Bindings).Slice(CopyRange->Index, CopyRange->Count);
 
 	// Add 1 batch per group of bindings that all have the same target data handle
 	for (int32 BindingIndex = 0; BindingIndex < CopyBindings.Num();)
 	{
 		const FSceneStateBinding& CopyBinding = CopyBindings[BindingIndex];
 
-		const FSceneStateBindingDesc* TargetDesc = Class->BindingCollection.FindBindingDesc(CopyBinding.TargetDataHandle);
+		const FSceneStateBindingDesc* TargetDesc = TemplateData->BindingCollection.FindBindingDesc(CopyBinding.TargetDataHandle);
 		if (!ensure(TargetDesc))
 		{
 			++BindingIndex;
 			continue;
 		}
 
-		const FPropertyBindingIndex16 BatchBindings(Class->BindingCollection.GetNumCopyBatches());
+		const FPropertyBindingIndex16 BatchBindings(TemplateData->BindingCollection.GetNumCopyBatches());
 
-		FPropertyBindingCopyInfoBatch& CopyBatch = Class->BindingCollection.AddCopyBatch();
+		FPropertyBindingCopyInfoBatch& CopyBatch = TemplateData->BindingCollection.AddCopyBatch();
 		CopyBatch.TargetStruct = TInstancedStruct<FSceneStateBindingDesc>::Make(*TargetDesc);
 		CopyBatch.BindingsBegin = FPropertyBindingIndex16(BindingIndex);
 
@@ -444,9 +443,9 @@ void FBindingCompiler::CompileReferences()
 		return;
 	}
 
-	TConstArrayView<FSceneStateBinding> ReferenceBindings = MakeArrayView(Class->BindingCollection.Bindings).Slice(ReferenceRange->Index, ReferenceRange->Count);
+	TConstArrayView<FSceneStateBinding> ReferenceBindings = MakeArrayView(TemplateData->BindingCollection.Bindings).Slice(ReferenceRange->Index, ReferenceRange->Count);
 
-	Class->BindingCollection.References.Empty(ReferenceBindings.Num());
+	TemplateData->BindingCollection.References.Empty(ReferenceBindings.Num());
 
 	TArray<FPropertyBindingPathIndirection> TargetIndirections;
 	FString ErrorMessage;
@@ -478,9 +477,9 @@ void FBindingCompiler::CompileReferences()
 
 		FSceneStatePropertyReference* PropertyReference = static_cast<FSceneStatePropertyReference*>(const_cast<void*>(TargetIndirections.Last().GetPropertyAddress()));
 		check(PropertyReference);
-		PropertyReference->ReferenceIndex = Class->BindingCollection.References.AddDefaulted();
+		PropertyReference->ReferenceIndex = TemplateData->BindingCollection.References.AddDefaulted();
 
-		FSceneStateBindingReference& Reference =  Class->BindingCollection.References[PropertyReference->ReferenceIndex];
+		FSceneStateBindingReference& Reference =  TemplateData->BindingCollection.References[PropertyReference->ReferenceIndex];
 		Reference.SourcePropertyPath = ReferenceBinding.GetSourcePath();
 		Reference.SourceDataHandle = ReferenceBinding.SourceDataHandle;
 	}
@@ -496,12 +495,12 @@ void FBindingCompiler::OnBindingsBatchCompiled(FPropertyBindingIndex16 InBinding
 
 	if (DataType == ESceneStateDataType::Task)
 	{
-		FSceneStateTask& Task = Class->Tasks[DataIndex].Get<FSceneStateTask>();
+		FSceneStateTask& Task = TemplateData->Tasks[DataIndex].Get<FSceneStateTask>();
 		Task.BindingsBatch = InBindingsBatch;
 	}
 	else if (DataType == ESceneStateDataType::TaskExtension)
 	{
-		FSceneStateTask& Task = Class->Tasks[DataIndex].Get<FSceneStateTask>();
+		FSceneStateTask& Task = TemplateData->Tasks[DataIndex].Get<FSceneStateTask>();
 
 		FSceneStateTaskBindingExtension* BindingExtension = const_cast<FSceneStateTaskBindingExtension*>(Task.GetBindingExtension());
 		check(BindingExtension);
@@ -509,17 +508,17 @@ void FBindingCompiler::OnBindingsBatchCompiled(FPropertyBindingIndex16 InBinding
 	}
 	else if (DataType == ESceneStateDataType::StateMachine)
 	{
-		FSceneStateMachine& StateMachine = Class->StateMachines[DataIndex];
+		FSceneStateMachine& StateMachine = TemplateData->StateMachines[DataIndex];
 		StateMachine.BindingsBatch = InBindingsBatch;
 	}
 	else if (DataType == ESceneStateDataType::Transition)
 	{
-		FSceneStateTransition& Transition = Class->Transitions[DataIndex];
+		FSceneStateTransition& Transition = TemplateData->Transitions[DataIndex];
 		Transition.BindingsBatch = InBindingsBatch;
 	}
 	else if (DataType == ESceneStateDataType::Function)
 	{
-		FSceneStateFunction& Function = Class->Functions[DataIndex].Get<FSceneStateFunction>();
+		FSceneStateFunction& Function = TemplateData->Functions[DataIndex].Get<FSceneStateFunction>();
 		Function.BindingsBatch = InBindingsBatch;
 	}
 	else
@@ -537,9 +536,9 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 	}
 
 	// Tasks
-	for (int32 TaskIndex = 0; TaskIndex < Class->TaskMetadata.Num(); ++TaskIndex)
+	for (int32 TaskIndex = 0; TaskIndex < TemplateData->TaskMetadata.Num(); ++TaskIndex)
 	{
-		const FSceneStateTaskMetadata& TaskMetadata = Class->TaskMetadata[TaskIndex];
+		const FSceneStateTaskMetadata& TaskMetadata = TemplateData->TaskMetadata[TaskIndex];
 		if (TaskMetadata.TaskId == InStructId)
 		{
 			return FSceneStateBindingDataHandle(ESceneStateDataType::Task, TaskIndex);
@@ -547,7 +546,7 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 	}
 
 	// State Machines
-	for (const TPair<FGuid, uint16>& Pair : Class->StateMachineIdToIndex)
+	for (const TPair<FGuid, uint16>& Pair : TemplateData->StateMachineIdToIndex)
 	{
 		if (Pair.Key == InStructId)
 		{
@@ -556,11 +555,11 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 	}
 
 	// Transitions
-	for (const TPair<uint16, FInstancedPropertyBag>& Pair : Class->TransitionParameters)
+	for (const TPair<uint16, FInstancedPropertyBag>& Pair : TemplateData->TransitionParameters)
 	{
 		const uint16 TransitionIndex = Pair.Key;
 
-		const FSceneStateTransitionMetadata& TransitionMetadata = Class->TransitionMetadata[TransitionIndex];
+		const FSceneStateTransitionMetadata& TransitionMetadata = TemplateData->TransitionMetadata[TransitionIndex];
 		if (TransitionMetadata.ParametersId == InStructId)
 		{
 			return FSceneStateBindingDataHandle(ESceneStateDataType::Transition, TransitionIndex);
@@ -568,9 +567,9 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 	}
 
 	// Event Handlers
-	for (int32 EventHandlerIndex = 0; EventHandlerIndex < Class->EventHandlers.Num(); ++EventHandlerIndex)
+	for (int32 EventHandlerIndex = 0; EventHandlerIndex < TemplateData->EventHandlers.Num(); ++EventHandlerIndex)
 	{
-		const FSceneStateEventHandler& EventHandler = Class->EventHandlers[EventHandlerIndex];
+		const FSceneStateEventHandler& EventHandler = TemplateData->EventHandlers[EventHandlerIndex];
 		if (EventHandler.GetHandlerId() == InStructId)
 		{
 			return FSceneStateBindingDataHandle(ESceneStateDataType::EventHandler, EventHandlerIndex);
@@ -578,10 +577,10 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 	}
 
 	// Task Custom Data 
-	for (int32 TaskIndex = 0; TaskIndex < Class->Tasks.Num(); ++TaskIndex)
+	for (int32 TaskIndex = 0; TaskIndex < TemplateData->Tasks.Num(); ++TaskIndex)
 	{
-		const FSceneStateTask& Task = Class->Tasks[TaskIndex].Get<const FSceneStateTask>();
-		const FStructView TaskInstance = Class->TaskInstances[TaskIndex];
+		const FSceneStateTask& Task = TemplateData->Tasks[TaskIndex].Get<const FSceneStateTask>();
+		const FStructView TaskInstance = TemplateData->TaskInstances[TaskIndex];
 
 		FStructView DataView;
 		uint16 DataIndex;
@@ -594,9 +593,9 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 	}
 
 	// Functions
-	for (int32 FunctionIndex = 0; FunctionIndex < Class->Functions.Num(); ++FunctionIndex)
+	for (int32 FunctionIndex = 0; FunctionIndex < TemplateData->Functions.Num(); ++FunctionIndex)
 	{
-		const FSceneStateFunctionMetadata& FunctionMetadata = Class->FunctionMetadata[FunctionIndex];
+		const FSceneStateFunctionMetadata& FunctionMetadata = TemplateData->FunctionMetadata[FunctionIndex];
 		if (FunctionMetadata.FunctionId == InStructId)
 		{
 			return FSceneStateBindingDataHandle(ESceneStateDataType::Function, FunctionIndex);

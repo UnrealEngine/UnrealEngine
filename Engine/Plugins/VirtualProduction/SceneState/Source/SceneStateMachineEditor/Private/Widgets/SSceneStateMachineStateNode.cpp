@@ -7,12 +7,12 @@
 #include "SGraphPin.h"
 #include "SGraphPreviewer.h"
 #include "SSceneStateMachineOutputPin.h"
-#include "SceneStateGeneratedClass.h"
 #include "SceneStateMachine.h"
 #include "SceneStateMachineEditorStyle.h"
 #include "SceneStateMachineGraphSchema.h"
 #include "SceneStateMachineInstance.h"
 #include "SceneStateObject.h"
+#include "SceneStateTemplateData.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SErrorText.h"
@@ -190,15 +190,15 @@ void SStateMachineStateNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArr
 		return;
 	}
 
-	USceneStateGeneratedClass* Class = Cast<USceneStateGeneratedClass>(Blueprint->GeneratedClass);
-	if (!Class)
+	const FSceneStateTemplateData* TemplateData = RootState->GetSharedTemplateData().GetPtr<const FSceneStateTemplateData>();
+	if (!TemplateData)
 	{
 		return;
 	}
 
 	bIsActiveState = false;
 
-	Class->ForEachStateInstance(*RootState, GraphNode,
+	TemplateData->ForEachStateInstance(RootState->GetContextRegistry(), GraphNode,
 		[&OutPopups, &bIsActiveState = bIsActiveState, &ActiveColor = ActiveColor](const FSceneStateInstance& InInstance)
 		{
 			bIsActiveState = true;

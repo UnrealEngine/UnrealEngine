@@ -3,17 +3,17 @@
 #include "Conduit/SceneStateConduit.h"
 #include "Conduit/SceneStateConduitInstance.h"
 #include "Conduit/SceneStateConduitLink.h"
+#include "SceneState.h"
 #include "SceneStateExecutionContext.h"
-#include "SceneStateGeneratedClass.h"
-#include "SceneStateObject.h"
+#include "Transition/SceneStateTransition.h"
 #include "Transition/SceneStateTransitionEvaluation.h"
 #include "Transition/SceneStateTransitionResult.h"
 
-void FSceneStateConduit::Link(const FSceneStateConduitLink& InConduitLink, USceneStateGeneratedClass* InGeneratedClass)
+void FSceneStateConduit::Link(const FSceneStateConduitLink& InConduitLink, TNotNull<const UClass*> InOwnerClass)
 {
 	if (!InConduitLink.ResultPropertyName.IsNone())
 	{
-		ResultProperty = CastField<FStructProperty>(InGeneratedClass->FindPropertyByName(InConduitLink.ResultPropertyName));
+		ResultProperty = CastField<FStructProperty>(InOwnerClass->FindPropertyByName(InConduitLink.ResultPropertyName));
 		check(ResultProperty);
 	}
 	else
@@ -23,7 +23,7 @@ void FSceneStateConduit::Link(const FSceneStateConduitLink& InConduitLink, UScen
 
 	if (!InConduitLink.EventName.IsNone())
 	{
-		EvaluationEvent = InGeneratedClass->FindFunctionByName(InConduitLink.EventName);
+		EvaluationEvent = InOwnerClass->FindFunctionByName(InConduitLink.EventName);
 		check(EvaluationEvent);
 	}
 	else
@@ -79,11 +79,15 @@ bool FSceneStateConduit::ProcessEvaluationEvent(const UE::SceneState::FTransitio
 
 	void* FunctionParams = nullptr;
 
-	USceneStateObject* RootState = InParams.ExecutionContext.GetRootState();
-	check(RootState);
-	RootState->ProcessEvent(EvaluationEvent, FunctionParams);
+	UObject* RootObject = InParams.ExecutionContext.GetRootObject();
+	if (!ensure(RootObject))
+	{
+		return false;
+	}
 
-	const FSceneStateTransitionResult* Result = ResultProperty->ContainerPtrToValuePtr<FSceneStateTransitionResult>(RootState);
+	RootObject->ProcessEvent(EvaluationEvent, FunctionParams);
+
+	const FSceneStateTransitionResult* Result = ResultProperty->ContainerPtrToValuePtr<FSceneStateTransitionResult>(RootObject);
 	check(Result);
 	return Result->bCanTransition;
 }
