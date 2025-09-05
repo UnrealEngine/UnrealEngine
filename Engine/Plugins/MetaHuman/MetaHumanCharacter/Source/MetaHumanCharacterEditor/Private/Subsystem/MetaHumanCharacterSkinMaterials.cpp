@@ -453,7 +453,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(const FMe
 	{
 		if (bInWithVTSupport)
 		{
-			FoundationMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/5_7/Textures/ArtistDelights/Foundation/T_FoundationConcealer_001_VT.T_FoundationConcealer_001_VT'"));
+			FoundationMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/Foundation/T_FoundationConcealer_001_VT.T_FoundationConcealer_001_VT'"));
 		}
 		else
 		{
@@ -499,7 +499,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(const FMetaHuman
 
 		if (bInWithVTSupport)
 		{
-			EyeMaskTextureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/5_7/Textures/ArtistDelights/EyeMakeup/T_EyeMakeup_{0}_VT.T_EyeMakeup_{0}_VT'"), { EyeMaskTypeName });
+			EyeMaskTextureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/EyeMakeup/T_EyeMakeup_{0}_VT.T_EyeMakeup_{0}_VT'"), { EyeMaskTypeName });
 		}
 		else
 		{
@@ -546,7 +546,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(const FMetaHum
 
 		if (bInWithVTSupport)
 		{
-			BlushMaskTexureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/5_7/Textures/ArtistDelights/BlushMakeup/T_BlushMakeup_{0}_VT.T_BlushMakeup_{0}_VT'"), { BlushMaskTypeName });
+			BlushMaskTexureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/BlushMakeup/T_BlushMakeup_{0}_VT.T_BlushMakeup_{0}_VT'"), { BlushMaskTypeName });
 		}
 		else
 		{
@@ -587,7 +587,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(const FMetaHuma
 
 		if (bInWithVTSupport)
 		{
-			LipsMaskTextureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/5_7/Textures/ArtistDelights/LipsMakeup/T_LipsMakeup_{0}_VT.T_LipsMakeup_{0}_VT'"), { LipsMaskTypeName });
+			LipsMaskTextureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/LipsMakeup/T_LipsMakeup_{0}_VT.T_LipsMakeup_{0}_VT'"), { LipsMaskTypeName });
 		}
 		else
 		{
@@ -882,12 +882,12 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 		{
 			if (bInWithVTSupport)
 			{
-				BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD0_VT.MI_Skin_Head_UI_LOD0_VT'"));
-				BaseHeadMaterialLOD1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD1_VT.MI_Skin_Head_UI_LOD1_VT'"));
-				BaseHeadMaterialLOD2 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD2_VT.MI_Skin_Head_UI_LOD2_VT'"));
-				BaseHeadMaterialLOD3 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD3_VT.MI_Skin_Head_UI_LOD3_VT'"));
-				BaseHeadMaterialLOD4 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD4_VT.MI_Skin_Head_UI_LOD4_VT'"));
-				BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Head_UI_LOD57_VT.MI_Skin_Head_UI_LOD57_VT'"));
+				BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD0_VT.MI_Skin_Head_UI_LOD0_VT'"));
+				BaseHeadMaterialLOD1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD1_VT.MI_Skin_Head_UI_LOD1_VT'"));
+				BaseHeadMaterialLOD2 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD2_VT.MI_Skin_Head_UI_LOD2_VT'"));
+				BaseHeadMaterialLOD3 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD3_VT.MI_Skin_Head_UI_LOD3_VT'"));
+				BaseHeadMaterialLOD4 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD4_VT.MI_Skin_Head_UI_LOD4_VT'"));
+				BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD57_VT.MI_Skin_Head_UI_LOD57_VT'"));
 			}
 			else
 			{
@@ -963,7 +963,7 @@ UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMateri
 		{
 			if (bInWithVTSupport)
 			{
-				BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/5_7/Materials/MI_Skin_Body_MHC_VT.MI_Skin_Body_MHC_VT'"));
+				BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Body_MHC_VT.MI_Skin_Body_MHC_VT'"));
 			}
 			else
 			{
