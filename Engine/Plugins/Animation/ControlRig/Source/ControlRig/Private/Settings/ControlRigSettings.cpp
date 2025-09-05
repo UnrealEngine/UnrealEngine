@@ -29,6 +29,7 @@ UControlRigEditorSettings::UControlRigEditorSettings(const FObjectInitializer& O
 	ConstructionEventBorderColor = FLinearColor::Red;
 	BackwardsSolveBorderColor = FLinearColor::Yellow;
 	BackwardsAndForwardsBorderColor = FLinearColor::Blue;
+	bShowSchematicViewInModularRig = true;
 	bShowStackedHierarchy = false;
 	MaxStackSize = 16;
 	bLeftMouseDragDoesMarquee = true;

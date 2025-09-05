@@ -503,7 +503,6 @@ protected:
 	bool bRefreshDirectionManipulationTargetsRequired;
 	FSimpleMulticastDelegate RequestNavigateToConnectorWarningDelegate;
 	TSharedPtr<SSchematicGraphPanel> SchematicViewport;
-	bool bSchematicViewPortIsHidden;
 	FTimerHandle RecordReplayTimerHandle;
 
 public:
