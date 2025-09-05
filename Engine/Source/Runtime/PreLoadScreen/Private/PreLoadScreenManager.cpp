@@ -13,6 +13,8 @@
 #include "HAL/ThreadManager.h"
 #include "Modules/ModuleManager.h"
 
+#include "Stats/StatsSystem.h"
+
 #if BUILD_EMBEDDED_APP
 #include "Misc/EmbeddedCommunication.h"
 #endif
@@ -503,6 +505,8 @@ void FPreLoadScreenManager::GameLogicFrameTick()
 
         //Needed as this won't be incrementing on its own and some other tick functions rely on this (like analytics)
         GFrameCounter++;
+
+		UE::Stats::FStats::AdvanceFrame(false);
     }
 }
 
