@@ -14,6 +14,7 @@ static const FVector DefaultLevelSize = FVector(1000.f);
 
 ALevelBounds::ALevelBounds(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, FTickableGameObject(ETickableTickType::Never)
 {
 	BoxComponent = CreateDefaultSubobject<UBoxComponent>(TEXT("BoxComponent0"));
 	RootComponent = BoxComponent;
@@ -138,17 +139,14 @@ void ALevelBounds::Tick(float DeltaTime)
 	{
 		UpdateLevelBounds();
 		bLevelBoundsDirty = false;
+
+		SetTickableTickType(ETickableTickType::Never);
 	}
 }
 
 TStatId ALevelBounds::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(ALevelBounds, STATGROUP_Tickables);
-}
-
-ETickableTickType ALevelBounds::GetTickableTickType() const
-{
-	return ((GIsEditor && !IsTemplate()) ? ETickableTickType::Conditional : ETickableTickType::Never);
 }
 
 bool ALevelBounds::IsTickable() const
@@ -213,6 +211,11 @@ void ALevelBounds::UpdateLevelBounds()
 void ALevelBounds::MarkLevelBoundsDirty()
 {
 	bLevelBoundsDirty = true;
+
+	if (GIsEditor)
+	{
+		SetTickableTickType(ETickableTickType::Conditional);
+	}
 }
 
 bool ALevelBounds::IsUsingDefaultBounds() const
