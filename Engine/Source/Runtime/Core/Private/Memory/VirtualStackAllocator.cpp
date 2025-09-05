@@ -43,7 +43,7 @@ FVirtualStackAllocator::FVirtualStackAllocator(size_t RequestedStackSize, EVirtu
 		NextAllocationStart = NextUncommittedPage;
 		RecentHighWaterMark = NextUncommittedPage;
 
-#if PLATFORM_HAS_ASAN_INCLUDE
+#if PLATFORM_HAS_ASAN_INCLUDE && !UE_AUTORTFM // Disable poisoning when running with AutoRTFM, as poisoning cannot be safely rolled back.
 		ASAN_POISON_MEMORY_REGION(NextUncommittedPage, TotalReservationSize);
 #endif
 	}
@@ -98,11 +98,8 @@ void* FVirtualStackAllocator::Allocate(size_t Size, size_t Alignment)
 
 		NextAllocationStart = AllocationEnd;
 
-#if PLATFORM_HAS_ASAN_INCLUDE
-		UE_AUTORTFM_OPEN
-		{
-			ASAN_UNPOISON_MEMORY_REGION(AllocationStart, Size);
-		};
+#if PLATFORM_HAS_ASAN_INCLUDE && !UE_AUTORTFM // Disable poisoning when running with AutoRTFM, as poisoning cannot be safely rolled back.
+		ASAN_UNPOISON_MEMORY_REGION(AllocationStart, Size);
 #endif
 	}
  
