@@ -92,10 +92,12 @@ public:
 
     void UpdateBindPoses();
 
-private:
     //! Evaluates the joint deltas and stores it in @p state.
-    void EvaluateJointDeltas(const DiffData<T>& diffJoints, State& state) const;
+    void EvaluateJointDeltas(const DiffData<T>& diffJoints, State& state, bool evaluateSkinningMatrices = true) const;
+    //! perform inverse skinning for a given state plus optional mesh
+    const Eigen::Matrix3X<T> EvaluateInverseSkinning(const int lod, const State& state, const Eigen::Matrix3X<T>& vertices);
 
+private:
     //! Evaluates the joint deltas and stores it in @p state.
     void EvaluateJointDeltasWithoutJacobians(const DiffData<T>& diffJoints, State& state) const;
 
@@ -116,8 +118,6 @@ private:
     void EvaluateSkinningWithoutJacobians(const int lod, State& state) const;
     void EvaluateSkinningWithJacobians(const int lod, State& state) const;
 
-    //! perform inverse skinning for a given state plus optional mesh
-    const Eigen::Matrix3X<T> EvaluateInverseSkinning(const int lod, const State& state, const Eigen::Matrix3X<T>& vertices);
 
     //! evaluates the skinning only for the given vertex indices for geometry @p geometryName with state as input (evaluated blendshape vertices) and output (final vertices).
     void EvaluateIndexedSkinningWithoutJacobians(const int lod, State& state, const std::vector<int>& indices) const;
@@ -172,6 +172,8 @@ public:
     //! @return the current world matrix of the joint rig.
     const std::vector<Eigen::Transform<T, 3, Eigen::Affine>>& GetWorldMatrices() const { return worldMatrices; }
 
+    const Eigen::Matrix<T, -1, -1, Eigen::RowMajor>& GetWorldMatricesJacobian() const {return worldMatricesJacobian;}
+
     //! @return the current local matrix of the joint rig.
     const std::vector<Eigen::Transform<T, 3, Eigen::Affine>>& GetLocalMatrices() const { return localMatrices; }
 
@@ -190,6 +192,8 @@ public:
 private:
     //! the evaluated vertices
     DiffDataMatrix<T, 3, -1> vertices = DiffDataMatrix<T, 3, -1>(Eigen::Matrix<T, 3, -1>());
+
+    DiffDataMatrix<T, 3, -1> jointWorldTranslations = DiffDataMatrix<T, 3, -1>(Eigen::Matrix<T, 3, -1>());
 
     //! flag specifying whether the state has been set including Jacobians
     bool withJacobians = false;

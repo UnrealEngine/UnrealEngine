@@ -77,7 +77,6 @@ public:
         const std::vector<Eigen::Vector<T, -1>> &linearModelsMeans,
         const SculptFittingParams<T> &params);
 
-    //! @solve to target vertices, for multiple expressions, while projecting the parameters to the linear model, per region (increases number of DOF)
     static std::vector<SculptFittingState<T>> RegisterMultiplePosesPerRegionProjectToLinear(
         const std::vector<std::map<std::string, Eigen::Matrix<T, 3, -1>>> &targetVertices,
         const std::vector<std::map<std::string, std::pair<int, int>>> &targetToModelMapping,
@@ -86,7 +85,7 @@ public:
         const std::vector<std::shared_ptr<IdentityBlendModel<T>>> models,
         const std::vector<std::vector<Eigen::Matrix<T, -1, -1>>> &linearModels,
         const std::vector<std::vector<Eigen::Vector<T, -1>>> &linearModelsMeans,
-        const std::vector<std::map<std::string, Eigen::Vector<T, -1>>> &fittingMasks,
+        const std::vector<std::map<std::string, Eigen::Matrix<T, -1, 1>>> &inputMasks,
         const SculptFittingParams<T> &params);
 
     //! @solve to target vertices only with joints

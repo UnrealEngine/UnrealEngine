@@ -47,6 +47,8 @@ public:
     //! Initializes BodyLogic with the data from the dna::BinaryStreamReader
     bool Init(const dna::Reader* reader);
 
+    bool InitRBFJointMatrix(const dna::Reader* reader);
+
     //! @return the number of gui controls of the rig
     int NumGUIControls() const { return int(guiControlNames.size()); }
 

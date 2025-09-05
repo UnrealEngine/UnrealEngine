@@ -538,7 +538,7 @@ void FastPatchModelFitting<T>::UpdateSolveData()
 }
 
 template <typename T>
-void FastPatchModelFitting<T>::Fit(PatchBlendModel<T>::State& state, const Eigen::Matrix3X<T>& vertices, const Settings& settings)
+void FastPatchModelFitting<T>::Fit(typename PatchBlendModel<T>::State& state, const Eigen::Matrix3X<T>& vertices, const Settings& settings)
 {
     UpdateRegularization(settings.regularization);
 

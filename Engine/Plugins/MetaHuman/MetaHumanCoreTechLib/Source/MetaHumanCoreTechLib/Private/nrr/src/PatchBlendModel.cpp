@@ -443,7 +443,7 @@ Eigen::VectorX<T> PatchBlendModel<T>::State::SerializeToVector() const
 }
 
 template <class T>
-PatchBlendModel<T>::State PatchBlendModel<T>::OptimizationState::CreateState() const
+typename PatchBlendModel<T>::State PatchBlendModel<T>::OptimizationState::CreateState() const
 {
     PatchBlendModel<T>::State state(NumPatches());
     for (int regionIndex = 0; regionIndex < NumPatches(); ++regionIndex)
@@ -802,7 +802,7 @@ const std::string& PatchBlendModel<T>::PatchName(int id) const
 }
 
 template <class T>
-PatchBlendModel<T>::State PatchBlendModel<T>::CreateState() const
+typename PatchBlendModel<T>::State PatchBlendModel<T>::CreateState() const
 {
     State state;
     state.Reset(*this);
@@ -810,7 +810,7 @@ PatchBlendModel<T>::State PatchBlendModel<T>::CreateState() const
 }
 
 template <class T>
-PatchBlendModel<T>::OptimizationState PatchBlendModel<T>::CreateOptimizationState() const
+typename PatchBlendModel<T>::OptimizationState PatchBlendModel<T>::CreateOptimizationState() const
 {
     OptimizationState state;
     // TODO: hardcoded to use the nose region as fixed region (previous implementation of LoadModel()), otherwise use 10 (previous implementation of LoadModelFromIdentity())

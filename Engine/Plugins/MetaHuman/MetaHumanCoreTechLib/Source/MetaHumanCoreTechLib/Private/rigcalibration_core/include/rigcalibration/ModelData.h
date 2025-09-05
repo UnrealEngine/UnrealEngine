@@ -16,10 +16,11 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 struct SkinningRegionData
 {
-    Eigen::VectorXi jointMapping;
+    Eigen::VectorXf weights;
     Eigen::VectorXi combinedVertexMapping;
+    Eigen::VectorXi jointsMapping;
     Eigen::MatrixXf mean;
-    Eigen::MatrixXf modes;
+    Eigen::SparseMatrix<float> modes;
     std::string name;
 };
 
