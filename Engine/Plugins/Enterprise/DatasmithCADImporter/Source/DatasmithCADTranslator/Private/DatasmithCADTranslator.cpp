@@ -37,15 +37,6 @@ Default is disable\n"),
 
 void FDatasmithCADTranslator::Initialize(FDatasmithTranslatorCapabilities& OutCapabilities)
 {
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.CAD"), false);
-	bool bInterchangeCADEnabled = CVar ? CVar->GetBool() : false;
-
-	if (bInterchangeCADEnabled)
-	{
-		OutCapabilities.bIsEnabled = false;
-		return;
-	}
-
 	TFunction<bool()> GetCADInterfaceAvailability = []() -> bool
 	{
 		if (ICADInterfacesModule::GetAvailability() == ECADInterfaceAvailability::Unavailable)
@@ -152,14 +143,6 @@ void FDatasmithCADTranslator::Initialize(FDatasmithTranslatorCapabilities& OutCa
 
 bool FDatasmithCADTranslator::IsSourceSupported(const FDatasmithSceneSource& Source)
 {
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.CAD"), false);
-	bool bInterchangeCADEnabled = CVar ? CVar->GetBool() : false;
-
-	if (bInterchangeCADEnabled)
-	{
-		return false;
-	}
-
 	if (Source.GetSourceFileExtension() != TEXT("xml"))
 	{
 		return true;
