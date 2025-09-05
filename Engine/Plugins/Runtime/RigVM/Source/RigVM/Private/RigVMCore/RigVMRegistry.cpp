@@ -24,6 +24,43 @@ static FDelayedAutoRegisterHelper GRigVMRegistrySingletonHelper(EDelayedRegister
 static TAutoConsoleVariable<bool> CVarRigVMUpdateDispatchFactoriesGreedily(TEXT("RigVM.UpdateDispatchFactoriesGreedily"), true, TEXT("Set this to false to avoid loading dispatch factories during engine init / plugin mount."));
 TAutoConsoleVariable<bool> CVarRigVMEnableLocalizedRegistry(TEXT("RigVM.EnableLocalizedRegistry"), false, TEXT("Set this to true to allow VMs to serialize their own localized registries."));
 
+#if UE_WITH_CONSTINIT_UOBJECT
+static FRegisterRigVMStructs* GRigVMStructsToRegister = nullptr;
+FRegisterRigVMStructs::FRegisterRigVMStructs(TConstArrayView<FRigVMCompiledInStruct> InStructs)
+	: Structs(InStructs)
+{
+	Next = GRigVMStructsToRegister;
+	GRigVMStructsToRegister = this;
+}
+
+static void RegisterRigVMStructs()
+{
+	FRegisterRigVMStructs* Head = GRigVMStructsToRegister;
+	GRigVMStructsToRegister = nullptr;
+	FRigVMRegistry& Registry = FRigVMRegistry::Get();
+	for (; Head != nullptr; Head = Head->Next)
+	{
+		for (const FRigVMCompiledInStruct& Struct : Head->Structs)
+		{
+			Registry.RegisterCompiledInStruct(Struct.Struct, Struct.Functions);
+		}
+	}
+}
+
+static FDelayedAutoRegisterHelper GRigVMRegistry_PostUObjectInit(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+{
+	RegisterRigVMStructs();
+	// Register newly added structs as new modules create their UObjects
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda([](FName ModuleName, ECompiledInUObjectsRegisteredStatus Status)
+	{
+		if (Status != ECompiledInUObjectsRegisteredStatus::Delayed)
+		{
+			RegisterRigVMStructs();
+		}
+	});
+});
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 FRigVMRegistry_NoLock::FRigVMRegistry_NoLock(bool InIsGlobalRegistry)
 	: ThisHandle(this)
 	, bIsGlobalRegistry(InIsGlobalRegistry)
@@ -2287,6 +2324,23 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 	}
 
 #endif
+}
+
+void FRigVMRegistry_NoLock::RegisterCompiledInStruct_NoLock(UScriptStruct* InStruct, TConstArrayView<FRigVMCompiledInFunction> InFunctions)
+{
+	check(InStruct);
+	for (const FRigVMCompiledInFunction& Function : InFunctions)
+	{
+		// Predicates have no function ptr
+		if (Function.Function != nullptr)
+		{
+			Register_NoLock(Function.MethodName, Function.Function, InStruct, TArray<FRigVMFunctionArgument>(Function.Parameters));
+		}
+		else 
+		{
+			RegisterPredicate_NoLock(InStruct, Function.MethodName, TArray<FRigVMFunctionArgument>(Function.Parameters));
+		}
+	}
 }
 
 bool FRigVMRegistry_NoLock::RemoveFunction_NoLock(int32 InFunctionIndex)

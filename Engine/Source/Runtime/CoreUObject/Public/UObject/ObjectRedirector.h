@@ -11,6 +11,7 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Serialization/StructuredArchive.h"
+#include "UObject/IntrinsicClassFwd.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
@@ -18,6 +19,8 @@
 class FArchive;
 class FObjectPreSaveContext;
 class FString;
+
+UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UObjectRedirector, COREUOBJECT_API);
 
 /**
  * This class will redirect an object load to another object, so if an object is renamed

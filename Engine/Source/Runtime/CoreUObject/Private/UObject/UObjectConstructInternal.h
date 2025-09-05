@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectAllocator.h"
@@ -320,3 +322,4 @@ void ConstructUFunctionHelper(UFunction*& InOutFunction, const FunctionParams& P
 }
 
 } // namespace UECodeGen_Private
+#endif // !UE_WITH_CONSTINIT_UOBJECT

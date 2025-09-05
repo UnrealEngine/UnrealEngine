@@ -173,14 +173,13 @@ struct FEDLBootNotificationManager
 		return true;
 	}
 
-	void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic)
+	void NotifyRegistrationEvent(FName PackageFName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic)
 	{
 		if (!bEnabled || !GIsInitialLoad)
 		{
 			return;
 		}
 		static FName LongCoreUObjectPackageName(TEXT("/Script/CoreUObject")); // can't use the global here because it may not be initialized yet
-		FName PackageFName(PackageName);
 		if (PackageFName == LongCoreUObjectPackageName)
 		{
 			return; // We assume nothing in coreuobject ever loads assets in a constructor
@@ -192,7 +191,7 @@ struct FEDLBootNotificationManager
 		}
 
 		TStringBuilder<256> LongNameBuilder;
-		LongNameBuilder << PackageName;
+		LongNameBuilder << PackageFName;
 		FPathViews::Append(LongNameBuilder, Name);
 		FName LongFName(LongNameBuilder.ToView());
 
@@ -364,7 +363,9 @@ struct FEDLBootNotificationManager
 		{
 			UObject* BootObject = BootObjectRegister();
 			check(BootObject);
+#if !UE_WITH_CONSTINIT_UOBJECT
 			UObjectForceRegistration(BootObject);
+#endif
 			if (bIsCDO)
 			{
 				UClass* Class = CastChecked<UClass>(BootObject);
@@ -5585,7 +5586,7 @@ void FAsyncLoadingThread::NotifyConstructedDuringAsyncLoading(UObject* Object, b
 	}
 }
 
-void FAsyncLoadingThread::NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject)
+void FAsyncLoadingThread::NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject)
 {
 	EDLBootNotificationManager.NotifyRegistrationEvent(PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, InRegister, InbDynamic);
 }

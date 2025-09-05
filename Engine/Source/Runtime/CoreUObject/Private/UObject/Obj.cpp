@@ -2927,9 +2927,9 @@ void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilenam
 	// because ProcessNewlyLoadedUObjects hasn't happened yet
 	checkf(ConfigClass->PropertyLink != nullptr
 		|| (ConfigClass->GetSuperStruct() && HaveSameProperties(ConfigClass, ConfigClass->GetSuperStruct()))
-		|| ConfigClass->PropertiesSize == 0
+		|| (UE_WITH_CONSTINIT_UOBJECT ? !ConfigClass->HasAnyClassFlags(CLASS_Constructed) : ConfigClass->PropertiesSize == 0)
 		|| IsEngineExitRequested(), // Ignore this check when exiting as we may have requested exit during init when not everything is initialized
-		TEXT("class %s has uninitialized properties. Accessed too early?"), *ConfigClass->GetName());
+		TEXT("class %s has uninitialized properties. Accessed too early?"), *ConfigClass->GetPathName());
 #endif
 
 	UClass* ParentClass = ConfigClass->GetSuperClass();

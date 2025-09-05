@@ -8,11 +8,22 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
+#elif WITH_VERSE_BPVM 
+// When using the BPVM, we use a different property type for FVerseValue structs with UPROPERTY markup 
+class FVerseDynamicProperty;
+using FVerseValueProperty = FVerseDynamicProperty;
+#endif 
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 namespace Verse
 {
 struct VType;
 }
+
+class FVRestValueProperty;
+// Note that the property type for FVerseValue is FVRestValueProperty and not FVValueProperty 
+using FVerseValueProperty = FVRestValueProperty;
 
 template <>
 inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VCell>>::GetTypeName()
@@ -76,6 +87,13 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval TFVersePropertyBase(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	explicit TFVersePropertyBase(UField* InField)
 		: Super(InField)
@@ -115,6 +133,13 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVCellProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 };
 
 //
@@ -133,6 +158,13 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+	
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 };
 
 //
@@ -159,6 +191,13 @@ public:
 	 **/
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVRestValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual ~FVRestValueProperty();

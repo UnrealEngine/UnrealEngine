@@ -57,6 +57,12 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval UObjectBaseUtility(UE::CodeGen::ConstInit::FObjectParams InParams)
+	: UObjectBase(InParams)
+	{
+	}
+#endif
 
 	/*-------------------
 			Flags

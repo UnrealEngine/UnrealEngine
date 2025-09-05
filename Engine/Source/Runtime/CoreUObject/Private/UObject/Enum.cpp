@@ -24,6 +24,172 @@ DEFINE_LOG_CATEGORY(LogEnum);
 FRWLock UEnum::AllEnumNamesLock;
 TMap<FName, TMap<FName, UEnum*> > UEnum::AllEnumNames;
 
+UEnum::FNameData::~FNameData()
+{
+	Empty();
+}
+
+void UEnum::FNameData::DeleteNames()
+{
+	const bool bDeleteNames = (TaggedNames & TagDynamic) == TagDynamic;
+	if (bDeleteNames)
+	{
+		FMemory::Free(reinterpret_cast<void*>(TaggedNames & MaskPointer));
+	}
+	TaggedNames = 0;
+}
+
+void UEnum::FNameData::DeleteValues()
+{
+	const bool bDeleteValues = (TaggedValues & TagDynamic) == TagDynamic;
+	if (bDeleteValues)
+	{
+		FMemory::Free(reinterpret_cast<void*>(TaggedValues & MaskPointer));
+	}
+	TaggedValues = 0;
+}
+
+FName* UEnum::FNameData::AllocateNames(int32 InNum)
+{
+	checkfSlow(TaggedNames == 0 || ((TaggedNames & MaskPointer) == MaskPointer), TEXT("AllocateNames should only be called when names are unallocated or statically allocated"));
+	FName* TmpNames = (FName*)FMemory::Malloc(sizeof(FName) * InNum);
+	TaggedNames = (UPTRINT)TmpNames | TagDynamic;
+	return TmpNames;
+}
+int64* UEnum::FNameData::AllocateValues(int32 InNum)
+{
+	checkfSlow(TaggedValues == 0 || ((TaggedValues & MaskPointer) == MaskPointer), TEXT("AllocateValues should only be called when values are unallocated or statically allocated"));
+	int64* Values = (int64*)FMemory::Malloc(sizeof(int64) * InNum);
+	TaggedValues = (UPTRINT)Values | TagDynamic;
+	return Values;
+}
+
+void UEnum::FNameData::Empty()
+{
+	DeleteNames();
+	DeleteValues();
+	NumValues = 0;
+}
+
+#if UE_WITH_CONSTINIT_UOBJECT
+void UEnum::FNameData::InitializeFromCompiledInData()
+{
+	checkfSlow((TaggedNames & MaskPointer) == TaggedNames, TEXT("InitializeFromCompiledInData should only be called when names are statically allocated"));
+	const UTF8CHAR* const* StaticNames = StaticNamesUTF8;
+	FName* TmpNames = AllocateNames(NumValues);
+	// Values are already initialized with static data
+	for (int32 i=0; i < NumValues; ++i)
+	{
+		TmpNames[i] = FName(StaticNames[i]);
+	}
+}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
+// Initialize from legacy serialization of names without values
+void UEnum::FNameData::Initialize(const TArray<FName>& InNames)
+{
+	check(NumValues == 0);
+	NumValues = InNames.Num();
+	FName* TmpNames = AllocateNames(InNames.Num());
+	int64* TmpValues = AllocateValues(InNames.Num());
+	for (int32 i=0; i < NumValues; ++i)
+	{
+		TmpNames[i] = InNames[i];
+		TmpValues[i] = i;
+	}
+}
+
+// Initialize from legacy serialization of names with byte values
+void UEnum::FNameData::Initialize(const TArray<TPair<FName, uint8>>& InNames)
+{
+	check(NumValues == 0);
+	NumValues = InNames.Num();
+	FName* TmpNames = AllocateNames(InNames.Num());
+	int64* TmpValues = AllocateValues(InNames.Num());
+	for (int32 i=0; i < NumValues; ++i)
+	{
+		TmpNames[i] = InNames[i].Key;
+		TmpValues[i] = InNames[i].Value;
+	}
+}
+
+// Initialize from names and int64 values
+void UEnum::FNameData::Initialize(const TArray<TPair<FName, int64>>& InNames)
+{
+	check(NumValues == 0);
+	NumValues = InNames.Num();
+	FName* TmpNames = AllocateNames(InNames.Num());
+	int64* TmpValues = AllocateValues(InNames.Num());
+	for (int32 i=0; i < NumValues; ++i)
+	{
+		TmpNames[i] = InNames[i].Key;
+		TmpValues[i] = InNames[i].Value;
+	}
+}
+
+// Initialize from names and int64 values with a placeholder to generate a max element
+void UEnum::FNameData::InitializeWithPlaceholder(const TArray<TPair<FName, int64>>& InNames, int64 MaxValue)
+{
+	check(NumValues == 0);
+	NumValues = InNames.Num();
+	FName* TmpNames = AllocateNames(InNames.Num() + 1);
+	int64* TmpValues = AllocateValues(InNames.Num() + 1);
+	for (int32 i=0; i < NumValues; ++i)
+	{
+		TmpNames[i] = InNames[i].Key;
+		TmpValues[i] = InNames[i].Value;
+	}
+	TmpNames[NumValues] = FName();
+	TmpValues[NumValues] = MaxValue;
+}
+
+// If necessary, replace values with sequential values counting up from zero
+void UEnum::FNameData::MakeValuesSequentialFromZero()
+{
+	bool bChange = false;
+	TConstArrayView<int64> Values = GetValues();
+	for (int32 i=0; i < NumValues; ++i)
+	{
+		if (Values[i] != i)
+		{
+			bChange = true;
+			break;
+		}
+	}
+
+	if (bChange)
+	{
+		int64* TmpValues = nullptr;
+		if ((TaggedValues & TagDynamic) == 0)
+		{
+			// If values are statically allocated, allocate a new array to overwrite
+			TmpValues = AllocateValues(NumValues);
+		}
+		else
+		{
+			// If values are dynamically allocated, we aren't changing the count so reuse the allocation
+			TmpValues = reinterpret_cast<int64*>(TaggedValues & MaskPointer);
+		}
+		for (int32 i=0; i < NumValues; ++i)
+		{
+			TmpValues[i] = i;
+		}
+	}
+}
+
+void UEnum::FNameData::UsePlaceholder(FName InName, int64 InValue)
+{
+	FName* FNames = reinterpret_cast<FName*>(TaggedNames & MaskPointer);
+	FNames[NumValues] = InName;
+	check(reinterpret_cast<int64*>(TaggedValues & MaskPointer)[NumValues] == InValue);
+	++NumValues;
+}
+
+void UEnum::FNameData::DiscardPlaceholder()
+{
+	NumValues -= 1;
+}
+
 UEnum::UEnum(const FObjectInitializer& ObjectInitializer)
 	: UField(ObjectInitializer)
 	, CppType()
@@ -32,7 +198,10 @@ UEnum::UEnum(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-UEnum::~UEnum() = default;
+UEnum::~UEnum()
+{	
+	DestructItem(&CppType);
+}
 
 void UEnum::Serialize( FArchive& Ar )
 {
@@ -41,34 +210,43 @@ void UEnum::Serialize( FArchive& Ar )
 	Super::Serialize(Ar);
 	if (Ar.IsLoading())
 	{
+#if UE_WITH_CONSTINIT_UOBJECT
+		checkf(!HasAnyInternalFlags(EInternalObjectFlags::Native), TEXT("Shouldn't be loading data into a compiled-in enum %s"), *GetPathName());
+#endif
 		if (Ar.UEVer() < VER_UE4_TIGHTLY_PACKED_ENUMS)
 		{
 			TArray<FName> TempNames;
 			Ar << TempNames;
-			int64 Value = 0;
-			for (const FName& TempName : TempNames)
-			{
-				Names.Emplace(TempName, Value++);
-			}
+			Names.Initialize(TempNames);
 		}
 		else if (Ar.CustomVer(FCoreObjectVersion::GUID) < FCoreObjectVersion::EnumProperties)
 		{
 			TArray<TPair<FName, uint8>> OldNames;
 			Ar << OldNames;
-			Names.Reset(OldNames.Num());
-			for (const TPair<FName, uint8>& OldName : OldNames)
-			{
-				Names.Emplace(OldName.Key, OldName.Value);
-			}
+			Names.Initialize(OldNames);
 		}
 		else
 		{
-			Ar << Names;
+			// Not using TArray serializer because serialization from FNameData doesn't use it
+			TArray<TPair<FName, int64>> TempNames;
+			int32 Num = 0;
+			Ar << Num;
+			TempNames.AddZeroed(Num);
+			for (TPair<FName, int64>& Pair : TempNames)
+			{
+				Ar << Pair;
+			}
+			Names.Initialize(TempNames);
 		}
 	}
 	else
 	{
-		Ar << Names;
+		int32 Num = Names.Num();
+		Ar << Num;
+		for (TPair<FName, int64> Pair : Names)
+		{
+			Ar << Pair;
+		}
 	}
 
 	if (Ar.UEVer() < VER_UE4_ENUM_CLASS_SUPPORT)
@@ -131,11 +309,11 @@ void UEnum::RenameNamesAfterDuplication()
 		FString ThisName = GetName();
 
 		// Replace all usages of base class name to the duplicated one.
-		for (TPair<FName, int64>& Kvp : Names)
+		for (FName& Name : Names.GetMutableNames())
 		{
-			FString NameString = Kvp.Key.ToString();
+			FString NameString = Name.ToString();
 			NameString.ReplaceInline(*BaseEnumName, *ThisName);
-			Kvp.Key = FName(*NameString);
+			Name = FName(*NameString);
 		}
 	}
 }
@@ -244,19 +422,22 @@ int64 UEnum::GetValueOrBitfieldFromString(FStringView InString, EGetByNameFlags 
 	return bSuccess ? Result : INDEX_NONE;
 }
 
-int64 UEnum::GetMaxEnumValue() const
+namespace UE
 {
-	int32 NamesNum = Names.Num();
+template <typename NamesCollection>
+int64 GetMaxEnumValue(const NamesCollection& InNamesAndValues, EEnumFlags InFlags)
+{
+	int32 NamesNum = InNamesAndValues.Num();
 	if (NamesNum == 0)
 	{
 		return 0;
 	}
 
-	if (EnumHasAnyFlags(EnumFlags, EEnumFlags::Flags))
+	if (EnumHasAnyFlags(InFlags, EEnumFlags::Flags))
 	{
 		// The max value of a set of flags is the combination of all the power-of-two flags
 		int64 MaxFlag = 0;
-		for (const TPair<FName, int64>& NameAndValue : Names)
+		for (const TPair<FName, int64>& NameAndValue : InNamesAndValues)
 		{
 			int64 EnumeratorValue = NameAndValue.Value;
 			if (FMath::IsPowerOfTwo(EnumeratorValue))
@@ -269,10 +450,10 @@ int64 UEnum::GetMaxEnumValue() const
 	}
 	else
 	{
-		int64 MaxValue = Names[0].Value;
+		int64 MaxValue = InNamesAndValues[0].Value;
 		for (int32 i = 1; i < NamesNum; ++i)
 		{
-			int64 CurrentValue = Names[i].Value;
+			int64 CurrentValue = InNamesAndValues[i].Value;
 			if (CurrentValue > MaxValue)
 			{
 				MaxValue = CurrentValue;
@@ -281,6 +462,18 @@ int64 UEnum::GetMaxEnumValue() const
 
 		return MaxValue;
 	}
+
+}
+}
+
+int64 UEnum::GetMaxEnumValue(const TArray<TPair<FName, int64>>& InNamesAndValues, EEnumFlags InFlags)
+{
+	return UE::GetMaxEnumValue(InNamesAndValues, InFlags);
+}
+
+int64 UEnum::GetMaxEnumValue() const
+{
+	return UE::GetMaxEnumValue(Names, EnumFlags);
 }
 
 bool UEnum::IsValidEnumValue(int64 InValue) const
@@ -354,16 +547,16 @@ void UEnum::AddNamesToPrimaryList()
 	FWriteScopeLock ScopeLock(AllEnumNamesLock);
 	EnumPackage = GetPackage()->GetFName();
 	TMap<FName, UEnum*>& PackageEnumValues = AllEnumNames.FindOrAdd(EnumPackage);
-	for (TPair<FName, int64> Kvp : Names)
+	for (FName Name : Names.GetNames())
 	{
-		UEnum* Enum = PackageEnumValues.FindRef(Kvp.Key);
+		UEnum* Enum = PackageEnumValues.FindRef(Name);
 		if (Enum == nullptr || Enum->HasAnyFlags(RF_NewerVersionExists))
 		{
-			PackageEnumValues.Add(Kvp.Key, this);
+			PackageEnumValues.Add(Name, this);
 		}
 		else if (Enum != this && Enum->GetOutermost() != GetTransientPackage())
 		{
-			UE_LOG(LogEnum, Warning, TEXT("Enum name collision: '%s' is in both '%s' and '%s'"), *Kvp.Key.ToString(), *GetPathName(), *Enum->GetPathName());
+			UE_LOG(LogEnum, Warning, TEXT("Enum name collision: '%s' is in both '%s' and '%s'"), *Name.ToString(), *GetPathName(), *Enum->GetPathName());
 		}
 	}
 }
@@ -374,12 +567,12 @@ void UEnum::RemoveNamesFromPrimaryList()
 	TMap<FName, UEnum*>* PackageEnumValues = AllEnumNames.Find(EnumPackage);
 	if (PackageEnumValues != nullptr)
 	{
-		for (TPair<FName, int64> Kvp : Names)
+		for (FName Name : Names.GetNames())
 		{
-			UEnum* Enum = PackageEnumValues->FindRef(Kvp.Key);
+			UEnum* Enum = PackageEnumValues->FindRef(Name);
 			if (Enum == this)
 			{
-				PackageEnumValues->Remove(Kvp.Key);
+				PackageEnumValues->Remove(Name);
 			}
 		}
 		if (PackageEnumValues->Num() == 0)
@@ -878,18 +1071,47 @@ bool UEnum::ContainsExistingMax() const
 	return false;
 }
 
+#if UE_WITH_CONSTINIT_UOBJECT
+void UEnum::InitializeNames()
+{
+	const UTF8CHAR* CppTypeCopy = CppTypeStaticUTF8;
+	// Construct CppType in place to avoid attempting to free static string
+	new (&CppType) FString(CppTypeCopy);
+
+	if (Names.Num() == 0)
+	{
+		return;
+	}
+
+	Names.InitializeFromCompiledInData();
+
+	checkfSlow(ContainsExistingMax(), TEXT("Enums from UHT should contain a max value in the code or have one generated by UHT"));
+    // Check if otherwise the MAX identifier is already being used by another enum, if so we can't add it to the lookup of short enum names
+	if (LookupEnumName(GetOutermost()->GetFName(), Names.GetNames().Last()) == INDEX_NONE)
+	{
+		AddNamesToPrimaryList();
+	}
+}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, EEnumFlags InFlags, bool bAddMaxKeyIfMissing)
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	checkf(!HasAnyInternalFlags(EInternalObjectFlags::Native), TEXT("SetEnums should not be called for compiled-in constinit enum %s"), *GetPathName());
+#endif
 	if (Names.Num() > 0)
 	{
 		RemoveNamesFromPrimaryList();
 	}
-	Names     = InNames;
+	Names.Empty();
 	CppForm   = InCppForm;
 	EnumFlags = InFlags;
-
+	int64 MaxEnumValue = 0;
 	if (bAddMaxKeyIfMissing)
 	{
+		MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
+		Names.InitializeWithPlaceholder(InNames, MaxEnumValue);
+
 		// TODO: A MAX value for enum flags doesn't make sense, but keep generating it until we're comfortable that
 		// it's no longer needed.
 		if (!ContainsExistingMax() /*&& !EnumHasAnyFlags(EnumFlags, EEnumFlags::Flags)*/)
@@ -901,9 +1123,14 @@ bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCpp
 				return false;
 			}
 
-			Names.Emplace(MaxEnumItem, GetMaxEnumValue() + 1);
+			Names.UsePlaceholder(MaxEnumItem, MaxEnumValue);
 		}
 	}
+	else
+	{
+		Names.Initialize(InNames);
+	}
+
 	AddNamesToPrimaryList();
 
 	return true;

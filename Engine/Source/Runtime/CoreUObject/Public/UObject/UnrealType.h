@@ -185,23 +185,57 @@ public:
 private:
 	TEnumAsByte<ELifetimeCondition> BlueprintReplicationCondition;
 
+#if WITH_EDITORONLY_DATA || WITH_METADATA
+	union
+	{
 #if WITH_EDITORONLY_DATA
-	/** Index of the property within its owner, inclusive of base properties. Generated during Link(). */
-	int32		IndexInOwner = -1;
+		/** Index of the property within its owner, inclusive of base properties. Generated during Link(). */
+		int32 IndexInOwner = -1;
 #endif
+#if WITH_METADATA && UE_WITH_CONSTINIT_UOBJECT
+		/** 
+		 * Number of metadata parameters stored in this object at compile time from UHT
+		 * This union member is active until initial UObject construction in UObjectProcessRegistrants populates runtime metadata
+		 */
+		int32 NumMetaDataParams;
+#endif
+	};
+#endif // WITH_EDITORONLY_DATA || WITH_METADATA
 
 	// In memory variables (generated during Link()).
+	// When UE_WITH_CONSTINIT_UOBJECT is set, this is set at compile time for compiled-in objects.
 	int32		Offset_Internal;
 
 public:
 	/** In memory only: Linked list of properties from most-derived to base **/
-	FProperty*	PropertyLinkNext;
-	/** In memory only: Linked list of object reference properties from most-derived to base **/
-	FProperty*  NextRef;
-	/** In memory only: Linked list of properties requiring destruction. Note this does not include things that will be destroyed by the native destructor **/
-	FProperty*	DestructorLinkNext;
+	FProperty*	PropertyLinkNext = nullptr;
+
+	union
+	{
+		/** In memory only: Linked list of object reference properties from most-derived to base **/
+		FProperty*  NextRef = nullptr;
+#if WITH_METADATA && UE_WITH_CONSTINIT_UOBJECT
+		/** 
+		 * Metadata parameters stored in this object at compile time from UHT
+		 * This union member is active until initial UObject construction in UObjectProcessRegistrants populates runtime metadata
+		 */
+		const UE::CodeGen::ConstInit::FMetaData* MetaDataParams;
+#endif
+	};
+	union
+	{
+		/** In memory only: Linked list of properties requiring destruction. Note this does not include things that will be destroyed by the native destructor **/
+		FProperty*	DestructorLinkNext = nullptr;
+#if UE_WITH_CONSTINIT_UOBJECT
+		/** 
+		 * RepNotify function name stored in this object at compile time from UHT
+		 * This union member is active until initial UObject construction in UObjectProcessRegistrants 
+		 */
+		const UTF8CHAR* RepNotifyFuncNameUTF8;
+#endif
+	};
 	/** In memory only: Linked list of properties requiring post constructor initialization.**/
-	FProperty*	PostConstructLinkNext;
+	FProperty*	PostConstructLinkNext = nullptr;
 
 	FName		RepNotifyFunc;
 
@@ -222,6 +256,31 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithoutOffset& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	explicit consteval FProperty(UE::CodeGen::ConstInit::FPropertyParams InParams)
+		: Super(ConstEval, InParams.FieldClass, InParams.Owner, InParams.NextProperty, InParams.ObjectFlags, InParams.NameUTF8)
+		, ArrayDim(InParams.ArrayDim)
+		, ElementSize(InParams.ElementSize)
+		, PropertyFlags(InParams.PropertyFlags)
+		, RepIndex(0)
+		, BlueprintReplicationCondition()
+#if WITH_METADATA
+		, NumMetaDataParams(InParams.MetaData.Num())
+#endif
+		, Offset_Internal(InParams.Offset)
+		, PropertyLinkNext(nullptr)
+#if WITH_METADATA
+		, MetaDataParams(InParams.MetaData.GetData())
+#endif
+		, RepNotifyFuncNameUTF8(InParams.RepNotifyFuncUTF8)
+	{
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	void InitializeConstInitProperty(UStruct* InStructOwner);
+	void InitializeConstInitProperty(FProperty* InPropertyOwner);
+#endif
 
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit FProperty(UField* InField);
@@ -417,6 +476,11 @@ public:
 		LinkInternal(Ar);
 		return SetupOffset();
 	}
+
+#if WITH_METADATA
+	/** Move metadata from static memory into metadata object on package */
+	void InitializeMetaData();
+#endif
 
 protected:
 	COREUOBJECT_API virtual void LinkInternal(FArchive& Ar);
@@ -1501,6 +1565,18 @@ public:
 		this->SetElementSize(TTypeFundamentals::CPPSize);
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	template<typename... Ts>
+	explicit consteval TProperty(
+		// Args must be the common parameters to FProperty's constructor followed by properties unique to TInPropertyBaseClass
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		Ts&&... AdditionalArgs
+	)
+		: Super(InBaseParams.SetElementSize(TTypeFundamentals::CPPSize), Forward<Ts>(AdditionalArgs)...)
+	{
+	}
+#endif
+
 public:
 
 #if WITH_EDITORONLY_DATA
@@ -1642,6 +1718,17 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	template<typename... Ts>
+	explicit consteval TProperty_WithEqualityAndSerializer(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		Ts&&... Args
+	)
+		: Super(InBaseParams, Forward<Ts>(Args)...)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	explicit TProperty_WithEqualityAndSerializer(UField* InField)
 		: Super(InField)
@@ -1687,6 +1774,13 @@ class FNumericProperty : public FProperty
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FNumericProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FNumericProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FNumericProperty(UField* InField);
@@ -1830,6 +1924,13 @@ public:
 		: Super(InOwner, Prop)
 	{
 	}
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval TProperty_Numeric(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	explicit TProperty_Numeric(UField* InField)
@@ -2078,6 +2179,14 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	 **/
 	UE_API FByteProperty(FFieldVariant InOwner, const UECodeGen_Private::FBytePropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FByteProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UEnum* InEnum)
+		: Super(InBaseParams)
+		, Enum(ConstEval, InEnum)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FByteProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -2139,6 +2248,13 @@ class FInt8Property : public TProperty_Numeric<int8>
 	 **/
 	UE_API FInt8Property(FFieldVariant InOwner, const UECodeGen_Private::FInt8PropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FInt8Property(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FInt8Property(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -2163,6 +2279,13 @@ class FInt16Property : public TProperty_Numeric<int16>
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FInt16Property(FFieldVariant InOwner, const UECodeGen_Private::FInt16PropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FInt16Property(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FInt16Property(UField* InField);
@@ -2190,6 +2313,13 @@ class FIntProperty : public TProperty_Numeric<int32>
 	 **/
 	UE_API FIntProperty(FFieldVariant InOwner, const UECodeGen_Private::FIntPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FIntProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FIntProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -2214,6 +2344,13 @@ class FInt64Property : public TProperty_Numeric<int64>
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FInt64Property(FFieldVariant InOwner, const UECodeGen_Private::FInt64PropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FInt64Property(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FInt64Property(UField* InField);
@@ -2240,6 +2377,13 @@ class FUInt16Property : public TProperty_Numeric<uint16>
 	 **/
 	UE_API FUInt16Property(FFieldVariant InOwner, const UECodeGen_Private::FUInt16PropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FUInt16Property(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FUInt16Property(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -2264,6 +2408,13 @@ class FUInt32Property : public TProperty_Numeric<uint32>
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FUInt32Property(FFieldVariant InOwner, const UECodeGen_Private::FUInt32PropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FUInt32Property(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FUInt32Property(UField* InField);
@@ -2290,6 +2441,13 @@ class FUInt64Property : public TProperty_Numeric<uint64>
 	 **/
 	UE_API FUInt64Property(FFieldVariant InOwner, const UECodeGen_Private::FUInt64PropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FUInt64Property(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FUInt64Property(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -2315,6 +2473,13 @@ class FFloatProperty : public TProperty_Numeric<float>
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FFloatProperty(FFieldVariant InOwner, const UECodeGen_Private::FFloatPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FFloatProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FFloatProperty(UField* InField);
@@ -2347,6 +2512,13 @@ class FDoubleProperty : public TProperty_Numeric<double>
 	 **/
 	UE_API FDoubleProperty(FFieldVariant InOwner, const UECodeGen_Private::FDoublePropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FDoubleProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FDoubleProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -2358,16 +2530,7 @@ protected:
 	UE_API virtual uint32 GetValueTypeHashInternal(const void* Src) const override;
 };
 
-// Note: Stub only. Used to provide FNativeClassHeaderGenerator::PropertyNew with a way to track an as yet unaliased FFloatProperty/FDoubleProperty within the header tool, which will be resolved to the correct type at run time.
-class FLargeWorldCoordinatesRealProperty : public TProperty_Numeric<double>
-{
-	DECLARE_FIELD_API(FLargeWorldCoordinatesRealProperty, TProperty_Numeric<double>, CASTCLASS_FLargeWorldCoordinatesRealProperty, UE_API)
-
-	FLargeWorldCoordinatesRealProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: TProperty_Numeric(InOwner, InName, InObjectFlags)
-	{
-	}
-};
+using FLargeWorldCoordinatesRealProperty = FDoubleProperty;
 
 /*-----------------------------------------------------------------------------
 	FBoolProperty.
@@ -2392,6 +2555,11 @@ private:
 	/** Mask of the field with the property value. Either equal to ByteMask or 255 in case of 'bool' type. */
 	uint8 FieldMask;
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	// CONSTINIT_UOBJECT_TODO: Size increase
+	void (*SetBitFunc)(void*) = nullptr;
+#endif
+
 public:
 
 	UE_API FBoolProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
@@ -2402,6 +2570,24 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FBoolProperty(FFieldVariant InOwner, const UECodeGen_Private::FBoolPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FBoolProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		int32 InElementSize,
+		bool bIsNativeBool,
+		void (*InSetBitFunc)(void*)
+	)
+		: Super(InBaseParams.SetElementSize(InElementSize))
+		, FieldSize(0) 
+		, ByteOffset(0)
+		, ByteMask(1)
+		, FieldMask(bIsNativeBool ? 0xFF : 1)
+		, SetBitFunc(InSetBitFunc)
+	{
+		PropertyFlags |= CPF_HasGetValueTypeHash;
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FBoolProperty(UField* InField);
@@ -2438,6 +2624,9 @@ public:
 #endif
 	// End of FProperty interface
 
+protected:
+	void DetermineBitfieldOffsetAndMask(uint32& Offset, uint32& BitMask, void (*SetBit)(void* Obj), SIZE_T SizeOf);
+public:
 	// Emulate the CPP type API, see TPropertyTypeFundamentals
 	// this is incomplete as some operations make no sense for bitfields, for example they don't have a usable address
 	typedef bool TCppType;
@@ -2550,6 +2739,19 @@ public:
 	 **/
 	UE_API FObjectPropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
 	UE_API FObjectPropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParamsWithoutClass& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+protected:
+	explicit consteval FObjectPropertyBase(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams, 
+		UClass* InPropertyClass
+	)
+		: Super(InBaseParams)
+		, PropertyClass(ConstEval, InPropertyClass)
+	{
+	}
+public:
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FObjectPropertyBase(UField* InField);
@@ -2841,7 +3043,18 @@ public:
 	{
 		this->PropertyClass = InClass;
 	}
-	
+
+#if UE_WITH_CONSTINIT_UOBJECT
+protected:
+	explicit consteval TFObjectPropertyBase(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UClass* InPropertyClass
+	)
+		: Super(InBaseParams, InPropertyClass)
+	{
+	}
+public:
+#endif
 
 #if WITH_EDITORONLY_DATA
 	explicit TFObjectPropertyBase(UField* InField)
@@ -2882,6 +3095,13 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+		: Super(InBaseParams, PropertyClass)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FObjectProperty(UField* InField);
@@ -2993,6 +3213,13 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 	 **/
 	UE_API FWeakObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FWeakObjectPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FWeakObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+		: Super(InBaseParams, PropertyClass)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FWeakObjectProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -3055,6 +3282,13 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 	UE_API explicit FLazyObjectProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FLazyObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+		: Super(InBaseParams, PropertyClass)
+	{
+	}
+#endif
+
 	// UHT interface
 	UE_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
@@ -3113,6 +3347,13 @@ class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 	 * @param Class Class of the object this property represents
 	 **/
 	UE_API FSoftObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParamsWithoutClass& Prop, UClass* InClass);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FSoftObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+		: Super(InBaseParams, PropertyClass)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FSoftObjectProperty(UField* InField);
@@ -3183,6 +3424,14 @@ public:
 	 **/
 	UE_API FClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FClassProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* InPropertyClass, UClass* InMetaClass)
+		: Super(InBaseParams, InPropertyClass)
+		, MetaClass(ConstEval, InMetaClass)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FClassProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -3252,6 +3501,14 @@ public:
 	 **/
 	UE_API FSoftClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FSoftClassPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FSoftClassProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* ClassClass, UClass* InMetaClass)
+		: Super(InBaseParams, ClassClass)
+		, MetaClass(ConstEval, InMetaClass)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FSoftClassProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -3319,6 +3576,14 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FInterfaceProperty(FFieldVariant InOwner, const UECodeGen_Private::FInterfacePropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FInterfaceProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* InInterfaceClass)
+		: Super(InBaseParams)
+		, InterfaceClass(ConstEval, InInterfaceClass)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FInterfaceProperty(UField* InField);
@@ -3396,6 +3661,13 @@ public:
 	 **/
 	UE_API FNameProperty(FFieldVariant InOwner, const UECodeGen_Private::FNamePropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FNameProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FNameProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -3454,6 +3726,17 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FArrayProperty(FFieldVariant InOwner, const UECodeGen_Private::FArrayPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FArrayProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams, EArrayPropertyFlags InArrayFlags, FProperty* InInnerProperty
+	)
+		: Super(InBaseParams)
+		, ArrayFlags(InArrayFlags)
+		, Inner(InInnerProperty)
+	{
+	}
+#endif
 
 	UE_API virtual ~FArrayProperty();
 
@@ -3591,6 +3874,27 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FMapProperty(FFieldVariant InOwner, const UECodeGen_Private::FMapPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FMapProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		FProperty* InKeyProperty,
+		FProperty* InValueProperty,
+		EMapPropertyFlags InMapFlags,
+		int32 InKeySize,
+		int16 InKeyAlignment,
+		int32 InValueSize,
+		int16 InValueAlignment
+	)
+		: Super(InBaseParams)
+		, KeyProp(InKeyProperty)
+		, ValueProp(InValueProperty)
+		, MapLayout()
+		, MapFlags(InMapFlags)
+	{
+		MapLayout = FScriptMap::GetScriptLayout(InKeySize, InKeyAlignment, InValueSize, InValueAlignment);
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FMapProperty(UField* InField);
@@ -3740,6 +4044,21 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FSetProperty(FFieldVariant InOwner, const UECodeGen_Private::FSetPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FSetProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		FProperty* InElementProperty,
+		int32 InElementPropertySize,
+		int32 InElementPropertyAlignment
+	)
+		: Super(InBaseParams)
+		, ElementProp(InElementProperty)
+		, SetLayout(FScriptSet::GetScriptLayout(InElementPropertySize, InElementPropertyAlignment))
+	{
+	}
+#endif
+
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FSetProperty(UField* InField);
@@ -5946,6 +6265,14 @@ public:
 	 **/
 	UE_API FStructProperty(FFieldVariant InOwner, const UECodeGen_Private::FStructPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FStructProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, int32 StructSize, UScriptStruct* InScriptStruct)
+		: Super(InBaseParams.SetElementSize(StructSize))
+		, Struct(ConstEval, InScriptStruct)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FStructProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -6033,6 +6360,14 @@ public:
 	 **/
 	UE_API FDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FDelegatePropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+		: Super(InBaseParams)
+		, SignatureFunction(ConstEval, InSignatureFunction)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FDelegateProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -6089,6 +6424,14 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FMulticastDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FMulticastDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+		: Super(InBaseParams)
+		, SignatureFunction(ConstEval, InSignatureFunction)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UE_API explicit FMulticastDelegateProperty(UField* InField);
@@ -6171,6 +6514,13 @@ public:
 		this->SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc() : nullptr;
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval TProperty_MulticastDelegate(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+		: Super(InBaseParams, InSignatureFunction)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	explicit TProperty_MulticastDelegate(UField* InField)
 		: Super(InField)
@@ -6203,6 +6553,13 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FMulticastInlineDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FMulticastInlineDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+		: Super(InBaseParams, InSignatureFunction)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	explicit FMulticastInlineDelegateProperty(UField* InField)
@@ -6246,6 +6603,13 @@ public:
 	 * @param PropBase Pointer to the compiled in structure describing the property
 	 **/
 	UE_API FMulticastSparseDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FMulticastSparseDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+		: Super(InBaseParams, InSignatureFunction)
+	{
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	explicit FMulticastSparseDelegateProperty(UField* InField)

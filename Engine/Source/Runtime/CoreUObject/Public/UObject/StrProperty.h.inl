@@ -40,6 +40,13 @@ public:
 	 **/
 	COREUOBJECT_API UE_STRPROPERTY_CLASS(FFieldVariant InOwner, const UECodeGen_Private::UE_STRPROPERTY_PROPERTYPARAMSSTRUCT& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval UE_STRPROPERTY_CLASS(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit UE_STRPROPERTY_CLASS(UField* InField);
 #endif // WITH_EDITORONLY_DATA

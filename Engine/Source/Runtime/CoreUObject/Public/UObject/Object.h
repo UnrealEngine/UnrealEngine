@@ -116,6 +116,13 @@ public:
 	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */
 	COREUOBJECT_API UObject(FVTableHelper& Helper);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval UObject(UE::CodeGen::ConstInit::FObjectParams InParams)
+		: UObjectBaseUtility(InParams)
+	{
+	}
+#endif
+
 	/** Utility function for templates below */
 	COREUOBJECT_API UObject* CreateDefaultSubobject(FName SubobjectFName, UClass* ReturnType, UClass* ClassToCreateByDefault, bool bIsRequired, bool bIsTransient);
 

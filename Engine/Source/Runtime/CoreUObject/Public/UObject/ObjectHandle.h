@@ -60,7 +60,12 @@ namespace UE::CoreUObject::Private
 	struct FObjectHandlePrivate
 	{
 		//Stores either FPackedObjectRef or a UObject*
-		TSAN_ATOMIC(UPTRINT) PointerOrRef;
+		// Pointer union member is for constinit initialization where we want the linker to be able to do relocations for us within a binary.
+		union 
+		{
+			TSAN_ATOMIC(UPTRINT) PointerOrRef;
+			const void* Pointer;
+		};
 
 		UE_FORCEINLINE_HINT UPTRINT GetPointerOrRef() const
 		{
@@ -111,7 +116,7 @@ namespace UE::CoreUObject::Private
 	///these functions are always defined regardless of UE_WITH_OBJECT_HANDLE_LATE_RESOLVE value
 
 	/* Makes a resolved FObjectHandle from an UObject. */
-	inline FObjectHandle MakeObjectHandle(UObject* Object);
+	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object);
 
 	/* Returns the UObject from Handle and the handle is updated cache the resolved UObject */
 	inline UObject* ResolveObjectHandle(FObjectHandle& Handle);
@@ -357,10 +362,17 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate H
 
 namespace UE::CoreUObject::Private
 {
-	inline FObjectHandle MakeObjectHandle(UObject* Object)
+	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-		return { UPTRINT(Object) };
+		UE_IF_CONSTEVAL
+		{
+			return { .Pointer = Object };
+		}
+		else
+		{ 
+			return { .PointerOrRef = UPTRINT(Object) };
+		}
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		return FObjectHandle(Object);
 #else

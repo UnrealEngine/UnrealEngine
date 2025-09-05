@@ -10,6 +10,8 @@
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+
 namespace Verse::CodeGen::Private
 {
 void ConstructUVerseClassNoInit(
@@ -115,3 +117,5 @@ COREUOBJECT_API void RegisterVerseCallableThunks(UClass* Class, const FVerseCall
 #endif
 
 } // namespace Verse::CodeGen::Private
+
+#endif // !UE_WITH_CONSTINIT_UOBJECT

@@ -48,6 +48,17 @@ typedef	uint64 ScriptPointerType;
 // USTRUCT_FAST_ISCHILDOF_COMPARE_WITH_OUTERWALK, if set, does a checked comparison of the current implementation against the outer walk - used for testing.
 #define USTRUCT_FAST_ISCHILDOF_COMPARE_WITH_OUTERWALK 0
 
+// Allow UObject reflection info to be initialized in the binary at compile time instead of allocated on the heap at runtime.
+#ifndef UE_WITH_CONSTINIT_UOBJECT
+	#define UE_WITH_CONSTINIT_UOBJECT 0
+#endif
+
+// Allows relaxing uobject constinit declarations to be ordinary globals with dynamic initialization allowed
+#ifndef UE_CONSTINIT_UOBJECT_DECL
+	#define UE_CONSTINIT_UOBJECT_DECL constinit
+#endif
+
+
 /*-----------------------------------------------------------------------------
 	Core enumerations.
 -----------------------------------------------------------------------------*/
@@ -1786,6 +1797,7 @@ namespace UM
 }
 
 #define RELAY_CONSTRUCTOR(TClass, TSuperClass) TClass(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get()) : TSuperClass(ObjectInitializer) {}
+#define UE_DELETE_COPY_MOVE_CONSTRUCTORS(TClass) TClass(const TClass&) = delete; TClass(TClass&&) = delete;
 
 #if !USE_COMPILED_IN_NATIVES
 #define COMPILED_IN_FLAGS(TStaticFlags) (TStaticFlags& ~(CLASS_Intrinsic))
@@ -1824,8 +1836,7 @@ namespace UM
 
 #define DECLARE_CLASS2( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TPrivateAccessor ) \
 private: \
-    TClass& operator=(TClass&&);   \
-    TClass& operator=(const TClass&);   \
+	friend struct FUObjectCppClassStaticFunctions; \
 public: \
 	/** Bitwise union of #EClassFlags pertaining to this class.*/ \
 	static constexpr EClassFlags StaticClassFlags=EClassFlags(TStaticFlags); \
@@ -1843,10 +1854,16 @@ public: \
 	{ \
 		return TPackage; \
 	} \
-	/** Returns the static cast flags for this class */ \
-	inline static EClassCastFlags StaticClassCastFlags() \
+	/** Returns the unique cast flag for this class if any */ \
+	inline constexpr static EClassCastFlags StaticClassCastFlags() \
 	{ \
 		return TStaticCastFlags; \
+	} \
+	/** Returns all cast flags for this class, including those inherited from parent classes */ \
+	inline consteval static EClassCastFlags StaticAllClassCastFlags() \
+	{ \
+		if constexpr (std::is_same_v<ThisClass, Super>) { return StaticClassCastFlags(); } \
+		return StaticClassCastFlags() | Super::StaticAllClassCastFlags(); \
 	} \
 	/** For internal use only; use StaticConstructObject() to create new objects. */ \
 	inline void* operator new(const size_t InSize, EInternal InInternalOnly, UObject* InOuter = GetTransientPackageAsObject(), FName InName = NAME_None, EObjectFlags InSetFlags = RF_NoFlags) \
@@ -1918,6 +1935,7 @@ public: \
 	DECLARE_CLASS(TClass, TSuperClass, TStaticFlags | CLASS_Intrinsic, CASTCLASS_None, TPackage, NO_API) \
 	static void StaticRegisterNatives##TClass() {} \
 	DECLARE_SERIALIZER(TClass) \
+	UE_DELETE_COPY_MOVE_CONSTRUCTORS(TClass) \
 	DEFINE_DEFAULT_OBJECT_INITIALIZER_CONSTRUCTOR_CALL(TClass) \
 	static void IntrinsicClassInit(UClass* Class); \
 	static UObject* __VTableCtorCaller(FVTableHelper& Helper) \
@@ -1931,6 +1949,7 @@ public: \
 #define DECLARE_CLASS_INTRINSIC_API(TClass,TSuperClass,TStaticFlags,TPackage, TRequiredAPI) \
 	DECLARE_CLASS(TClass,TSuperClass,TStaticFlags|CLASS_Intrinsic,CASTCLASS_None,TPackage,TRequiredAPI) \
 	RELAY_CONSTRUCTOR(TClass, TSuperClass) \
+	UE_DELETE_COPY_MOVE_CONSTRUCTORS(TClass) \
 	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */ \
 	TClass(FVTableHelper& Helper) : Super(Helper) {}; \
 	static void StaticRegisterNatives##TClass() {} \
@@ -1944,6 +1963,7 @@ public: \
 
 #define DECLARE_CASTED_CLASS_INTRINSIC_WITH_API_NO_CTOR( TClass, TSuperClass, TStaticFlags, TPackage, TStaticCastFlags, TRequiredAPI ) \
 	DECLARE_CLASS(TClass, TSuperClass, TStaticFlags | CLASS_Intrinsic, TStaticCastFlags, TPackage, TRequiredAPI) \
+	UE_DELETE_COPY_MOVE_CONSTRUCTORS(TClass) \
 	static void StaticRegisterNatives##TClass() {} \
 	DECLARE_SERIALIZER(TClass) \
 	DEFINE_DEFAULT_OBJECT_INITIALIZER_CONSTRUCTOR_CALL(TClass) \
@@ -1956,6 +1976,7 @@ public: \
 #define DECLARE_CASTED_CLASS_INTRINSIC_WITH_API( TClass, TSuperClass, TStaticFlags, TPackage, TStaticCastFlags, TRequiredAPI ) \
 	DECLARE_CLASS(TClass,TSuperClass,TStaticFlags|CLASS_Intrinsic,TStaticCastFlags,TPackage,TRequiredAPI ) \
 	RELAY_CONSTRUCTOR(TClass, TSuperClass) \
+	UE_DELETE_COPY_MOVE_CONSTRUCTORS(TClass) \
 	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */ \
 	TClass(FVTableHelper& Helper) : Super(Helper) {}; \
 	static void StaticRegisterNatives##TClass() {} \
@@ -1969,6 +1990,7 @@ public: \
 
 #define DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR_NO_VTABLE_CTOR( TClass, TSuperClass, TStaticFlags, TPackage, TStaticCastFlags, TRequiredAPI ) \
 	DECLARE_CLASS(TClass,TSuperClass,TStaticFlags|CLASS_Intrinsic,TStaticCastFlags,TPackage, TRequiredAPI ) \
+	UE_DELETE_COPY_MOVE_CONSTRUCTORS(TClass) \
 	static void StaticRegisterNatives##TClass() {} \
 	DECLARE_SERIALIZER(TClass) \
 	DEFINE_DEFAULT_OBJECT_INITIALIZER_CONSTRUCTOR_CALL(TClass) \
@@ -2044,7 +2066,14 @@ public:
 #endif
 	// UObjectCppClassStaticFunctions: Extend this list of types with the type of your new static function.
 
-	FUObjectCppClassStaticFunctions(AddReferencedObjectsType InAddReferencedObjects
+	// Take a null ptr of the class for template type deduction, then this class can be declared a friend of generated classes to access their member function pointers
+	template<typename TClass>
+	explicit consteval FUObjectCppClassStaticFunctions(TClass* Null)
+	: UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass)
+	{
+	}
+
+	explicit constexpr FUObjectCppClassStaticFunctions(AddReferencedObjectsType InAddReferencedObjects
 #if WITH_EDITORONLY_DATA
 		, DeclareCustomVersionsType InDeclareCustomVersions
 		, AppendToClassSchemaType InAppendToClassSchema
@@ -2135,6 +2164,7 @@ private:
 
 // Implement the GetPrivateStaticClass and the registration info but do not auto register the class.  
 // This is no longer used by UnrealHeaderTool
+#if !UE_WITH_CONSTINIT_UOBJECT
 #define IMPLEMENT_CLASS_NO_AUTO_REGISTRATION(TClass) \
 	FClassRegistrationInfo Z_Registration_Info_UClass_##TClass; \
 	UClass* TClass::GetPrivateStaticClass() \
@@ -2161,14 +2191,21 @@ private:
 		} \
 		return Z_Registration_Info_UClass_##TClass.InnerSingleton; \
 	}
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 // Register a class at startup time.
+#if !UE_WITH_CONSTINIT_UOBJECT
 #define IMPLEMENT_CLASS(TClass, TClassCrc) \
 	IMPLEMENT_CLASS_NO_AUTO_REGISTRATION(TClass) \
 	/* Do not change the AutoInitialize_ without changing LC_SymbolPatterns */ \
 	static FRegisterCompiledInInfo AutoInitialize_##TClass(&Z_Construct_UClass_##TClass, TClass::StaticClass, TClass::StaticPackage(), TEXT(#TClass), Z_Registration_Info_UClass_##TClass, CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof(TClass), TClassCrc));
+#endif // !UE_WITH_CONSTINIT_UCLASS
 
+#if UE_WITH_CONSTINIT_UOBJECT
+#define IMPLEMENT_INTRINSIC_CLASS(TClass, TRequiredAPI, TSuperClass, TSuperRequiredAPI, TPackage, InitCode) \
+	IMPLEMENT_INTRINSIC_CLASS_CONSTINIT(TClass, TRequiredAPI, TSuperClass, TSuperRequiredAPI, TPackage, InitCode)
 // Used for intrinsics, this sets up the boiler plate, plus an initialization singleton, which can create properties and GC tokens
+#else
 #define IMPLEMENT_INTRINSIC_CLASS(TClass, TRequiredAPI, TSuperClass, TSuperRequiredAPI, TPackage, InitCode) \
 	TRequiredAPI UClass* Z_Construct_UClass_##TClass(); \
 	extern FClassRegistrationInfo Z_Registration_Info_UClass_##TClass; \
@@ -2201,8 +2238,65 @@ private:
 	} \
 	IMPLEMENT_CLASS(TClass, 0)
 
+#endif
+
+#if UE_WITH_CONSTINIT_UOBJECT
+// CONSTINIT_UOBJECT_TODO: Should intrinsic classes inherit class flags here rather than waiting until Link?
+#define IMPLEMENT_INTRINSIC_CLASS_CONSTINIT(TClass, TRequiredAPI, TSuperClass, TSuperRequiredAPI, TPackage, InitCode) \
+	static constinit FCppClassTypeInfoStatic Z_StaticCppClassTypeInfo_##TClass = { \
+		TCppClassTypeTraits<TClass>::IsAbstract, \
+	}; \
+	constinit extern UPackage Z_ConstInit_UPackage__Script_##TPackage; \
+	constinit extern TNoDestroy<UClass> Z_ConstInit_UClass_UClass; \
+	constinit extern TNoDestroy<UClass> Z_ConstInit_UClass_##TSuperClass; \
+	constinit TNoDestroy<UClass> Z_ConstInit_UClass_##TClass{NoDestroyConstEval, \
+		UE::CodeGen::ConstInit::FObjectParams{ \
+			.Flags = RF_Public|RF_Transient|RF_MarkAsNative|RF_MarkAsRootSet, \
+			.Class = std::is_same_v<UClass, TClass> ? nullptr : &Z_ConstInit_UClass_UClass, \
+			/* Trim the U/A prefix which is still a single byte in UTF8 */ \
+			.NameUTF8 = &UTF8TEXT(UE_STRINGIZE(TClass))[1], \
+			.Outer = &Z_ConstInit_UPackage__Script_##TPackage, \
+		}, \
+		UE::CodeGen::ConstInit::FUFieldParams{}, \
+		UE::CodeGen::ConstInit::FStructParams{ \
+			.Super = &Z_ConstInit_UClass_##TSuperClass, \
+			.BaseChain = TIntrinsicClassBaseChain<TClass>::ToArrayView(), \
+			.PropertiesSize = sizeof(TClass), \
+			.MinAlignment = alignof(TClass), \
+		}, \
+		UE::CodeGen::ConstInit::FClassParams{ \
+			.ConfigName = TClass::StaticConfigName(), \
+			.ClassConstructor = InternalConstructor<TClass>, \
+			.ClassVTableHelperCtorCaller = InternalVTableHelperCtorCaller<TClass>, \
+			.CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass), \
+			.ClassFlags = TClass::StaticClassFlags, \
+			.ClassCastFlags = TClass::StaticAllClassCastFlags(), \
+			.CppClassTypeInfo = &Z_StaticCppClassTypeInfo_##TClass, \
+			.ClassWithin = UE::Private::GetConstInitClass<TClass::WithinClass>(), \
+		}, \
+	}; \
+	struct Z_Construct_UClass_##TClass##_Statics { \
+		static void Construct() \
+		{ \
+			UClass* SuperClass = TSuperClass::StaticClass(); \
+			UClass* Class = TClass::StaticClass(); \
+			InitCode; \
+		} \
+	}; \
+	static FRegisterCompiledInObjects Z_Register_UClass_##TClass{ &Z_ConstInit_UClass_##TClass, &Z_Construct_UClass_##TClass##_Statics::Construct }; \
+	TRequiredAPI UClass* TClass::GetPrivateStaticClass() \
+	{ \
+		return &Z_ConstInit_UClass_##TClass; \
+	}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
+#if UE_WITH_CONSTINIT_UOBJECT
 #define IMPLEMENT_CORE_INTRINSIC_CLASS(TClass, TSuperClass, InitCode) \
-	IMPLEMENT_INTRINSIC_CLASS(TClass, COREUOBJECT_API, TSuperClass, COREUOBJECT_API, "/Script/CoreUObject" ,InitCode)
+	IMPLEMENT_INTRINSIC_CLASS_CONSTINIT(TClass, COREUOBJECT_API, TSuperClass, COREUOBJECT_API, CoreUObject, InitCode)
+#else
+#define IMPLEMENT_CORE_INTRINSIC_CLASS(TClass, TSuperClass, InitCode) \
+	IMPLEMENT_INTRINSIC_CLASS(TClass, COREUOBJECT_API, TSuperClass, COREUOBJECT_API, CoreUObject, InitCode)
+#endif
 
 /** Options to the UObject::Rename() function, bit flag */
 typedef uint32 ERenameFlags;

@@ -31,6 +31,14 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVerseStringProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, FProperty* InInner)
+		: Super(InBaseParams)
+		, Inner(InInner)
+	{
+	}
+#endif
+
 	UE_API virtual ~FVerseStringProperty();
 	
 	// FField interface

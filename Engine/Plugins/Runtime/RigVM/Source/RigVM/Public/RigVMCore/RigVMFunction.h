@@ -59,35 +59,46 @@ enum class ERigVMFunctionArgumentDirection : uint8
 	Invalid // The max value for this enum - used for guarding.
 };
 
+// Version of FRigVMFunctionArgument for UHT code generation
+struct FRigVMCompiledInFunctionArgument
+{
+	const TCHAR* Name = nullptr;
+	const TCHAR* Type = nullptr;
+	ERigVMFunctionArgumentDirection Direction = ERigVMFunctionArgumentDirection::Input;
+};
+
+struct FRigVMCompiledInFunction
+{
+	const TCHAR* MethodName = nullptr;
+	FRigVMFunctionPtr Function = nullptr;
+	TConstArrayView<FRigVMCompiledInFunctionArgument> Parameters;
+};
+
 /**
  * The FRigVMFunctionArgument describes an argument necessary for the C++ invocation of the RIGVM_METHOD backed function
  */
-struct FRigVMFunctionArgument
+struct FRigVMFunctionArgument : public FRigVMCompiledInFunctionArgument
 {
-	const TCHAR* Name;
-	const TCHAR* Type;
 	TSharedPtr<FString> NameString;
 	TSharedPtr<FString> TypeString;
-	ERigVMFunctionArgumentDirection Direction;
 
 	FRigVMFunctionArgument()
-		: Name(nullptr)
-		, Type(nullptr)
-		, Direction(ERigVMFunctionArgumentDirection::Invalid)
+		: FRigVMCompiledInFunctionArgument{ .Direction = ERigVMFunctionArgumentDirection::Invalid }
+	{
+	}
+
+	FRigVMFunctionArgument(FRigVMCompiledInFunctionArgument InBase)
+		: FRigVMCompiledInFunctionArgument(InBase)
 	{
 	}
 
 	FRigVMFunctionArgument(const TCHAR* InName, const TCHAR* InType, const ERigVMFunctionArgumentDirection InDirection = ERigVMFunctionArgumentDirection::Input)
-		: Name(InName)
-		, Type(InType)
-		, Direction(InDirection)
+		: FRigVMCompiledInFunctionArgument{ .Name = InName, .Type = InType, .Direction = InDirection }
 	{
 	}
 
 	FRigVMFunctionArgument(const FString& InName, const FString& InType, const ERigVMFunctionArgumentDirection InDirection = ERigVMFunctionArgumentDirection::Input)
-		: Name(nullptr)
-		, Type(nullptr)
-		, Direction(InDirection)
+		: FRigVMCompiledInFunctionArgument{ .Direction = InDirection }
 	{
 		NameString = MakeShareable(new FString(InName));
 		TypeString = MakeShareable(new FString(InType));

@@ -79,8 +79,10 @@ public:
 	// The name will be the name of the struct and virtual method,
 	// for example "FMyStruct::MyVirtualMethod"
 	UE_API virtual void Register_NoLock(const TCHAR* InName, FRigVMFunctionPtr InFunctionPtr, UScriptStruct* InStruct = nullptr, const TArray<FRigVMFunctionArgument>& InArguments = TArray<FRigVMFunctionArgument>());
-
-	// Unregisters a function given its function index.
+	
+	// Register many functions, as if calling Register_NoLock in a loop
+	UE_API virtual void RegisterCompiledInStruct_NoLock(UScriptStruct* InStruct, TConstArrayView<FRigVMCompiledInFunction> InFunctions);
+	
 	// This keeps the function index stable - but assigns an invalid function
 	UE_API virtual bool RemoveFunction_NoLock(int32 InFunctionIndex);
 
@@ -692,6 +694,12 @@ public:
 		Super::Register_NoLock(InName, InFunctionPtr, InStruct, InArguments);
 	}
 
+	void RegisterCompiledInStruct(UScriptStruct* InStruct, TConstArrayView<FRigVMCompiledInFunction> InFunctions)
+	{
+		FConditionalWriteScopeLock _(*this);
+		Super::RegisterCompiledInStruct_NoLock(InStruct, InFunctions);
+	}
+
 	// Unregisters a function given its function index.
 	// This keeps the function index stable - but assigns an invalid function
 	bool RemoveFunction(int32 InFunctionIndex)
@@ -1107,7 +1115,12 @@ protected:
 		Super::Register_NoLock(InName, InFunctionPtr, InStruct, InArguments);
 	}
 
-	// Unregisters a function given its function index.
+	// As above but registers a collection of functions for a struct
+	virtual void RegisterCompiledInStruct_NoLock(UScriptStruct* InStruct, TConstArrayView<FRigVMCompiledInFunction> InFunctions)
+	{
+		Super::RegisterCompiledInStruct_NoLock(InStruct, InFunctions);
+	}
+
 	// This keeps the function index stable - but assigns an invalid function
 	virtual bool RemoveFunction_NoLock(int32 InFunctionIndex) override
 	{
@@ -1511,5 +1524,22 @@ private:
 
 using FRigVMRegistryReadLock = FRigVMRegistry_RWLock::FConditionalReadScopeLock;
 using FRigVMRegistryWriteLock = FRigVMRegistry_RWLock::FConditionalWriteScopeLock;
+
+#if UE_WITH_CONSTINIT_UOBJECT
+/** Structs used by UHT to register UScriptStructs that have RigVM functions */
+struct FRigVMCompiledInStruct
+{
+	UScriptStruct* Struct = nullptr;
+	TConstArrayView<FRigVMCompiledInFunction> Functions;
+};
+
+struct FRegisterRigVMStructs
+{
+	TConstArrayView<FRigVMCompiledInStruct> Structs;
+	FRegisterRigVMStructs* Next = nullptr;
+
+	UE_API FRegisterRigVMStructs(TConstArrayView<FRigVMCompiledInStruct> InStructs);
+};
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 #undef UE_API

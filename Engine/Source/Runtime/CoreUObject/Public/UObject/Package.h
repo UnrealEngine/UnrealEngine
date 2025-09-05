@@ -231,6 +231,35 @@ public:
 	{
 	}
 
+	COREUOBJECT_API ~UPackage() = default;
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval COREUOBJECT_API UPackage(UE::CodeGen::ConstInit::FPackageParams InParams)
+		: UObject(InParams.Object)
+		, bDirty(false)
+#if WITH_EDITORONLY_DATA
+		, bIsDynamicPIEPackagePending(false)
+#endif
+		, bHasBeenFullyLoaded(false)
+		, bCanBeImported(false)
+#if WITH_EDITORONLY_DATA
+		, PersistentGuid(FGuid(InParams.BodiesHash, InParams.DeclarationsHash, 0, 0))
+		, ChunkIDs(ConstEval)
+#endif
+		, PackageFlagsPrivate(InParams.Flags)
+		, PackageId()
+		, LoadedPath()
+#if WITH_METADATA
+		, MetaData(ConstEval)
+#endif
+#if WITH_EDITORONLY_DATA
+		, PIEInstanceID(INDEX_NONE)
+#endif
+	{
+
+	}
+#endif
+
 	/** delegate type for package dirty state events.  ( Params: UPackage* ModifiedPackage ) */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPackageDirtyStateChanged, class UPackage*);
 	/** delegate type for package saved events ( Params: const FString& PackageFileName, UObject* Outer ) */
@@ -347,7 +376,7 @@ private:
 	 * Time in seconds it took to fully load this package.
 	 * 0 if package is either in process of being loaded or has never been fully loaded.
 	 */
-	float LoadTime;
+	float LoadTime = 0.0f;
 #endif
 
 	struct FAdditionalInfo

@@ -4475,7 +4475,7 @@ private:
 
 		if (!Private::GReachableObjects.IsEmpty())
 		{
-			// Add objects marked with the GC barrier to the inital set of objects for the next iteration of incremental reachability
+			// Add objects marked with the GC barrier to the initial set of objects for the next iteration of incremental reachability
 			Private::GReachableObjects.PopAllAndEmpty(InitialObjects);
 			GGCStats.NumBarrierObjects += InitialObjects.Num();
 			UE_LOG(LogGarbage, Verbose, TEXT("Adding %d object(s) marker by GC barrier to the list of objects to process"), InitialObjects.Num());
@@ -6307,7 +6307,12 @@ void PurgeAllUObjectsOnExit()
 		FUObjectItem* ObjItem = *It;
 		checkSlow(ObjItem);
 		UObject* Obj = static_cast<UObject*>(ObjItem->GetObject());
+#if UE_WITH_CONSTINIT_UOBJECT
+		// Skip compiled-in objects which are stored in the data segment.
+		if (Obj && !ObjItem->HasAnyFlags(EInternalObjectFlags::Native))
+#else
 		if (Obj)
+#endif
 		{
 			// Skip Structures, properties, etc.. They could be still necessary while GC.
 			if (!Obj->IsA<UField>())
@@ -6338,6 +6343,14 @@ void PurgeAllUObjectsOnExit()
 		//Repeat GC for every object, including structures and properties.
 		for (FRawObjectIterator It; It; ++It)
 		{
+#if UE_WITH_CONSTINIT_UOBJECT
+			// Skip compiled-in objects which are stored in the data segment.
+			if (It->HasAnyFlags(EInternalObjectFlags::Native))
+			{
+				continue;
+			}
+#endif
+
 			GObjectCountDuringLastMarkPhase.Increment();
 
 			// Mark as unreachable so purge phase will kill it.
@@ -6578,6 +6591,17 @@ bool FStructProperty::ContainsObjectReference(TArray<const FStructProperty*>& En
 
 	EncounteredStructProps.Add(this);
 	bool bValue = false;
+#if UE_WITH_CONSTINIT_UOBJECT
+	// Version that can iterate properties before full linking
+	for (TFieldIterator<FProperty> It(Struct); It; ++It)
+	{
+		if (It->ContainsObjectReference(EncounteredStructProps))
+		{
+			bValue = true;
+			break;
+		}
+	}
+#else
 	FProperty* Property = Struct->PropertyLink;
 	while (Property)
 	{
@@ -6588,6 +6612,7 @@ bool FStructProperty::ContainsObjectReference(TArray<const FStructProperty*>& En
 		}
 		Property = Property->PropertyLinkNext;
 	}
+#endif
 	EncounteredStructProps.RemoveSingleSwap(this, EAllowShrinking::No);
 	return bValue;
 }

@@ -455,7 +455,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsFastSafe(TArray<UObject*
 }
 
 /**
- * Tries to find all objects matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
+ * Tries to find all objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
  *
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	Class			The to be found object's class
@@ -473,7 +473,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjects(TArray<UObject*>& OutFo
 }
 
 /**
- * Tries to find all objects matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
+ * Tries to find all objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
  * This version of StaticFindAllObjects will not assert on GIsSavingPackage or IsGarbageCollecting()
  * 
  * @param	OutFoundObjects	Array of objects matching the search parameters
@@ -502,7 +502,7 @@ enum class EFindFirstObjectOptions
 ENUM_CLASS_FLAGS(EFindFirstObjectOptions);
 
 /**
- * Tries to find the first object matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
+ * Tries to find the first object matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
  * If multiple objects share the same name the returned object is random and not based on its time of creation unless otherwise specified in Options (see EFindFirstObjectOptions::NativeFirst)
  * This function is slow and should not be used in performance critical situations.
  * 
@@ -517,7 +517,7 @@ ENUM_CLASS_FLAGS(EFindFirstObjectOptions);
 COREUOBJECT_API UObject* StaticFindFirstObject(UClass* Class, FStringView Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* InCurrentOperation = nullptr);
 
 /**
- * Tries to find the first objects matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
+ * Tries to find the first objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
  * This version of StaticFindFirstObject will not assert on GIsSavingPackage or IsGarbageCollecting()
  * If multiple objects share the same name the returned object is random and not based on its time of creation unless otherwise specified in Options (see EFindFirstObjectOptions::NativeFirst)
  * This function is slow and should not be used in performance critical situations.
@@ -4192,6 +4192,13 @@ namespace UECodeGen_Private
 	#define METADATA_PARAMS(x, y)
 #endif
 
+// UE_METADATA expands to its contents if WITH_METADATA is set, otherwise expands to nothing
+#if WITH_METADATA
+	#define IF_WITH_METADATA(...) __VA_ARGS__
+#else
+	#define IF_WITH_METADATA(...)
+#endif
+
 // IF_WITH_EDITOR(x, y) expands to x if WITH_EDITOR is set, otherwise expands to y
 #if WITH_EDITOR
 	#define IF_WITH_EDITOR(x, y) x
@@ -4204,6 +4211,13 @@ namespace UECodeGen_Private
 	#define IF_WITH_EDITORONLY_DATA(x, y) x
 #else
 	#define IF_WITH_EDITORONLY_DATA(x, y) y
+#endif
+
+// IF_WITH_VERSE_VM(x, y) expands to x if WITH_VERSE_VM is set, otherwise expands to y
+#if WITH_VERSE_VM
+	#define IF_WITH_VERSE_VM(x, y) x
+#else
+	#define IF_WITH_VERSE_VM(x, y) y
 #endif
 
 /** Enum used by DataValidation plugin to see if an asset has been validated for correctness */
@@ -4226,3 +4240,211 @@ enum class EDataValidationResult : uint8
  * @return	Returns the combined data validation result
  */
 COREUOBJECT_API EDataValidationResult CombineDataValidationResults(EDataValidationResult Result1, EDataValidationResult Result2);
+
+// Types used by both constinit and non-constinit UHT codegen
+namespace UE::CodeGen
+{
+	struct FClassNativeFunction
+	{
+		const UTF8CHAR* NameUTF8;
+		void (*Pointer)(UObject* Context, FFrame& TheStack, RESULT_DECL);
+	};
+}
+
+#if UE_WITH_CONSTINIT_UOBJECT
+class FStructBaseChain;
+struct ICppStructOps;
+struct FVerseCallableThunk;
+
+namespace UE::CodeGen::ConstInit
+{
+#if WITH_METADATA
+	struct FMetaData
+	{
+		const UTF8CHAR* NameUTF8;
+		const UTF8CHAR* ValueUTF8;
+	};
+#endif
+
+	// Parameter wrapper for FField* or UObject* which can be used as a parameter in a constexpr context
+	struct FFieldOwnerParam
+	{
+		union FValue
+		{
+			UObject* Object;
+			FField* Field;
+		} Value;
+		bool bIsObject;
+
+		constexpr FFieldOwnerParam()
+		{
+			Value.Object = nullptr;
+			bIsObject = true;
+		}
+		// Implicit construction from UObject*
+		constexpr FFieldOwnerParam(UObject* InObject)
+		{
+			Value.Object = InObject;
+			bIsObject = true;
+		}
+		// Implicit construction from FField*
+		constexpr FFieldOwnerParam(FField* InField)
+		{
+			Value.Field = InField;
+			bIsObject = false;
+		}
+	};
+
+	// Shared parameters for all properties for constant-initialization
+	struct FPropertyParams
+	{
+		FFieldClass*		FieldClass;
+		FFieldOwnerParam 	Owner;
+		FProperty* 	    	NextProperty; // Next property in this exact struct, no link to inherited properties
+		const UTF8CHAR* NameUTF8;
+		const UTF8CHAR* RepNotifyFuncUTF8;
+		EPropertyFlags 		PropertyFlags;
+		EObjectFlags   		ObjectFlags;
+		uint16         		ArrayDim;
+		uint16         		Offset;
+		int32				ElementSize;
+#if WITH_METADATA
+		TConstArrayView<FMetaData> MetaData;
+#endif
+
+		// Helper to initialize element size during delegating constructor call 
+		consteval FPropertyParams& SetElementSize(int32 InSize)
+		{
+			ElementSize = InSize;
+			return *this;
+		}
+	};
+
+
+	// Param structures for initialization of constinit UObjects in generated code
+	// Intended to be passed directly to consteval constructors as as aggregate initialization 
+	// expressions using designated initializers and not stored in the binary as variables themselves
+	struct FObjectParams	
+	{
+		EObjectFlags Flags 		= RF_NoFlags;
+		// UObject* rather than UClass* because consteval constructors must be inlined and TObjectPtr
+		// cannot see inheritance hierarchy in definition of UObjectBase
+		UObject* Class 			= nullptr; 
+		const UTF8CHAR* NameUTF8 = nullptr;
+		UObject* Outer 			= nullptr;
+
+		consteval FObjectParams& SetClassIfUnset(UObject* InClass)
+		{ 
+			Class = InClass;
+			return *this;
+		}
+	};
+
+	struct FPackageParams
+	{
+		FObjectParams Object;
+		EPackageFlags Flags = PKG_None;
+#if WITH_METADATA
+		TConstArrayView<FMetaData> MetaData;
+#endif
+		uint32 BodiesHash = 0;
+		uint32 DeclarationsHash = 0;
+	};
+
+	struct FUFieldParams
+	{
+		UField* Next;
+	};
+
+	struct FStructParams
+	{
+		UStruct* Super;
+		UField* FirstChild;
+		TArrayView<const FStructBaseChain*> BaseChain;
+		FField* ChildProperties;
+		int32 PropertiesSize;
+		int16 MinAlignment;
+#if WITH_METADATA
+		TConstArrayView<FMetaData> MetaData;
+#endif
+	};
+
+	struct FClassImplementedInterface
+	{
+		UClass* Class;
+		int32 PointerOffset;
+		bool bImplementedByK2;
+		bool bVerseDirectInterface;
+	};
+
+	struct FClassParams
+	{
+		const TCHAR* ConfigName;
+		void (*ClassConstructor)(const FObjectInitializer&);
+		UObject* (*ClassVTableHelperCtorCaller)(FVTableHelper& Helper);
+		FUObjectCppClassStaticFunctions CppClassStaticFunctions;
+		EClassFlags ClassFlags;
+		EClassCastFlags ClassCastFlags;
+		const FCppClassTypeInfoStatic* CppClassTypeInfo;
+		TConstArrayView<FClassNativeFunction> NativeFunctions;
+		UClass* ClassWithin;
+		TConstArrayView<FClassImplementedInterface> Interfaces;
+		UScriptStruct* SparseClassDataStruct;
+	};
+
+	struct FVerseClassParams
+	{
+		const UTF8CHAR*	PackageRelativeVersePath;
+		const UTF8CHAR*	MangledPackageVersePath;
+#if WITH_VERSE_VM
+		TConstArrayView<FVerseCallableThunk> VerseCallableThunks;
+#endif
+	};
+
+	struct FVerseStructParams
+	{
+		uint32 GuidA;
+		uint32 GuidB;
+		uint32 GuidC;
+		uint32 GuidD;
+		const UTF8CHAR* QualifiedName;
+	};
+
+	struct FEnumParams
+	{
+		const UTF8CHAR* CppTypeStaticUTF8;
+		TConstArrayView<const UTF8CHAR*> StaticNamesUTF8;
+		TArrayView<int64> EnumValues;
+		uint8 CppForm;
+		EEnumFlags EnumFlags;
+		FText (*DisplayNameFn)(int32);
+#if WITH_METADATA
+		TConstArrayView<FMetaData> MetaData;
+#endif
+	};
+
+	struct FVerseEnumParams
+	{
+		const UTF8CHAR* QualifiedName;
+	};
+
+	struct FFunctionParams
+	{
+		void (*NativeFunction)(UObject* Context, FFrame& TheStack, RESULT_DECL);
+		EFunctionFlags FunctionFlags;
+		int16 RPCId;
+		int16 RPCResponseId;
+	};
+
+	struct FVerseFunctionParams
+	{
+		const UTF8CHAR* AlternateNameUTF8;
+	};
+
+	struct FSparseDelegateParams
+	{
+		const UTF8CHAR* SparseOwningClassNameUTF8;
+		const UTF8CHAR* SparseDelegateNameUTF8;
+	};
+}
+#endif // UE_WITH_CONSTINIT_UOBJECT

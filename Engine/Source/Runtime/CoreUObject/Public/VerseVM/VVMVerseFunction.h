@@ -29,8 +29,30 @@ public:
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer);
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0);
 
-	// The alternate name is used between the native function declaration and the expected verse name
-	FName AlternateName;
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval UVerseFunction(
+		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
+		UE::CodeGen::ConstInit::FUFieldParams UFieldParams,
+		UE::CodeGen::ConstInit::FStructParams StructParams,
+		UE::CodeGen::ConstInit::FFunctionParams FunctionParams,
+		UE::CodeGen::ConstInit::FVerseFunctionParams InParams)
+		: Super(ObjectParams, UFieldParams, StructParams, FunctionParams)
+		, CompiledInAlternateNameUTF8(InParams.AlternateNameUTF8)
+		, VerseFunctionFlags(EVerseFunctionFlags::UHTNative)
+	{
+	}
+
+#endif
+
+	union
+	{
+#if UE_WITH_CONSTINIT_UOBJECT
+		// CONSTINIT_UOBJECT_TODO: Size increase
+		const UTF8CHAR* CompiledInAlternateNameUTF8;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+	   // The alternate name is used between the native function declaration and the expected verse name
+		FName AlternateName = {};
+	};
 
 	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
 

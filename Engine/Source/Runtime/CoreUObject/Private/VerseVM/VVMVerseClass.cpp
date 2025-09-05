@@ -1524,8 +1524,7 @@ void UVerseClass::BindVerseCoroClass(const char* DecoratedFunctionName, FNativeF
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseClass::SetVerseCallableThunks(const FVerseCallableThunk* InThunks, uint32 NumThunks)
 {
-	VerseCallableThunks.Empty();
-	VerseCallableThunks.Append(InThunks, NumThunks);
+	VerseCallableThunks = TConstArrayView<FVerseCallableThunk>(InThunks, NumThunks);
 }
 #endif
 

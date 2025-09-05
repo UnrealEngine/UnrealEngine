@@ -25,6 +25,7 @@
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
 #include "Templates/Casts.h"
+#include "Templates/MemoryOps.h"
 #include "UObject/DebugSerializationFlags.h"
 #include "UObject/PropertyTag.h"
 #include "UObject/UnrealType.h"
@@ -77,6 +78,7 @@
 #include "UObject/OverriddenPropertySet.h"
 #include "Misc/UObjectTestUtils.h"
 #include "UObject/UObjectConstructInternal.h"
+#include "UObject/RegisterCompiledInObjects.h"
 
 // This flag enables some expensive class tree validation that is meant to catch mutations of 
 // the class tree outside of SetSuperStruct. It has been disabled because loading blueprints 
@@ -118,6 +120,7 @@ FThreadSafeBool& InternalSafeGetTokenStreamDirtyFlag()
 	return TokenStreamDirty;
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Shared function called from the various InitializePrivateStaticClass functions generated my the IMPLEMENT_CLASS macro.
  */
@@ -167,6 +170,7 @@ COREUOBJECT_API void InitializePrivateStaticClass(
 		PackageName,
 		Name);
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 void FNativeFunctionRegistrar::RegisterFunction(class UClass* Class, const ANSICHAR* InName, FNativeFuncPtr InPointer)
 {
@@ -178,6 +182,15 @@ void FNativeFunctionRegistrar::RegisterFunction(class UClass* Class, const WIDEC
 	Class->AddNativeFunction(InName, InPointer);
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+void FNativeFunctionRegistrar::RegisterFunctions(class UClass* Class, TConstArrayView<UE::CodeGen::FClassNativeFunction> InFunctions)
+{
+	for (const UE::CodeGen::FClassNativeFunction& Function : InFunctions)
+	{
+		Class->AddNativeFunction(UTF8_TO_TCHAR(Function.NameUTF8), Function.Pointer);
+	}
+
+}
 void FNativeFunctionRegistrar::RegisterFunctions(class UClass* Class, const FNameNativePtrPair* InArray, int32 NumFunctions)
 {
 	for (; NumFunctions; ++InArray, --NumFunctions)
@@ -185,6 +198,7 @@ void FNativeFunctionRegistrar::RegisterFunctions(class UClass* Class, const FNam
 		Class->AddNativeFunction(UTF8_TO_TCHAR(InArray->NameUTF8), InArray->Pointer);
 	}
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 /*-----------------------------------------------------------------------------
 	UField implementation.
@@ -707,6 +721,7 @@ UStruct::UStruct(const FObjectInitializer& ObjectInitializer, UStruct* InSuperSt
 #endif // WITH_EDITORONLY_DATA
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Force any base classes to be registered first, then call BaseRegister
  */
@@ -718,6 +733,7 @@ void UStruct::RegisterDependencies()
 		SuperStruct->RegisterDependencies();
 	}
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 void UStruct::AddCppProperty(FProperty* Property)
 {
@@ -2149,6 +2165,8 @@ UStruct::~UStruct()
 	// so properties can only be deleted in the destructor
 	DestroyPropertyLinkedList(ChildProperties);
 	DeleteUnresolvedScriptProperties();
+
+	DestructItem(&Script);
 }
 
 IMPLEMENT_FSTRUCTUREDARCHIVE_SERIALIZER(UStruct);
@@ -5022,13 +5040,18 @@ UObject* UClass::CreateDefaultObject()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if ( ClassDefaultObject == NULL )
 	{
+#if UE_WITH_CONSTINIT_UOBJECT
+		checkfSlow(!HasAnyFlags(RF_NeedInitialization), TEXT("Class %s trying to create its default object when it still needs initialization"), *GetPathName());
+#endif // UE_WITH_CONSTINIT_UOBJECT
 		ensureMsgf(!bLayoutChanging, TEXT("Class named %s creating its CDO while changing its layout"), *GetName());
 
 		UClass* ParentClass = GetSuperClass();
 		UObject* ParentDefaultObject = NULL;
 		if ( ParentClass != NULL )
 		{
+#if !UE_WITH_CONSTINIT_UOBJECT
 			UObjectForceRegistration(ParentClass);
+#endif // UE_WITH_CONSTINIT_UOBJECT
 			ParentDefaultObject = ParentClass->GetDefaultObject(); // Force the default object to be constructed if it isn't already
 			check(GConfig);
 			if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
@@ -5096,11 +5119,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				(*ClassConstructor)(FObjectInitializer(ClassDefaultObject, ParentDefaultObject, InitOptions));
 				if (GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !GetOutermost()->HasAnyPackageFlags(PKG_RuntimeGenerated))
 				{
-					TCHAR PackageName[FName::StringBufferSize];
-					TCHAR CDOName[FName::StringBufferSize];
-					GetOutermost()->GetFName().ToString(PackageName);
-					GetDefaultObjectName().ToString(CDOName);
-					NotifyRegistrationEvent(PackageName, CDOName, ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, ClassDefaultObject);
+					NotifyRegistrationEvent(GetOutermost()->GetFName(), GetDefaultObjectName(), ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, ClassDefaultObject);
 				}
 				ClassDefaultObject->PostCDOContruct();
 			}
@@ -5758,12 +5777,6 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 
-	FStructBaseChain::FStructBaseChain()
-		: StructBaseChainArray(nullptr)
-		, NumStructBasesInChainMinusOne(-1)
-	{
-	}
-
 	FStructBaseChain::~FStructBaseChain()
 	{
 		delete [] StructBaseChainArray;
@@ -5779,9 +5792,9 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 			++Depth;
 		}
 
-		FStructBaseChain** Bases = new FStructBaseChain*[Depth];
+		const FStructBaseChain** Bases = new const FStructBaseChain*[Depth];
 		{
-			FStructBaseChain** Base = Bases + Depth;
+			const FStructBaseChain** Base = Bases + Depth;
 			for (UStruct* Ptr : static_cast<UStruct*>(this)->GetSuperStructIterator())
 			{
 				*--Base = Ptr;
@@ -6635,7 +6648,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SetCppTypeInfoStatic(&DefaultCppClassTypeInfoStatic);
 }
 
-UClass::~UClass() = default;
+UClass::~UClass()
+{
+	DestructItem(&Interfaces);
+	DestructItem(&NativeFunctionLookupTable);
+}
 
 void* UClass::CreateSparseClassData()
 {
@@ -6962,6 +6979,7 @@ void UClass::AddNativeFunction(const WIDECHAR* InName, FNativeFuncPtr InPointer)
 	NativeFunctionLookupTable.Emplace(InFName, InPointer);
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 void UClass::CreateLinkAndAddChildFunctionsToMap(const FClassFunctionLinkInfo* Functions, uint32 NumFunctions)
 {
 	for (; NumFunctions; --NumFunctions, ++Functions)
@@ -6972,9 +6990,10 @@ void UClass::CreateLinkAndAddChildFunctionsToMap(const FClassFunctionLinkInfo* F
 		Func->Next = Children;
 		Children = Func;
 
-		AddFunctionToFunctionMap(Func, FName(UTF8_TO_TCHAR(FuncNameUTF8)));
+		AddFunctionToFunctionMap(Func, FName((const UTF8CHAR*)FuncNameUTF8));
 	}
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 void UClass::ClearFunctionMapsCaches()
 {
@@ -7413,6 +7432,7 @@ bool UClass::CanCreateInstanceDataObject() const
 }
 #endif
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 void GetPrivateStaticClassBody(
 	const TCHAR* PackageName,
 	const TCHAR* Name,
@@ -7447,6 +7467,7 @@ void GetPrivateStaticClassBody(
 		InWithinClassFn,
 		[](UClass*) {});
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 /*-----------------------------------------------------------------------------
 	UFunction.
@@ -7611,6 +7632,10 @@ void UFunction::Bind()
 {
 	UClass* OwnerClass = GetOwnerClass();
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	decltype(Func) OldFunc = Func;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 	// if this isn't a native function, or this function belongs to a native interface class (which has no C++ version), 
 	// use ProcessInternal (call into script VM only) as the function pointer for this function
 	if (!HasAnyFunctionFlags(FUNC_Native))
@@ -7634,6 +7659,12 @@ void UFunction::Bind()
 		}
 #endif
 	}
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		check(Func == OldFunc);
+	}
+#endif // UE_WITH_CONSTINIT_UOBJECT
 }
 
 void UFunction::Link(FArchive& Ar, bool bRelinkExistingProperties)
@@ -8105,11 +8136,6 @@ UDelegateFunction::UDelegateFunction(UFunction* InSuperFunction, EFunctionFlags 
 
 }
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UDelegateFunction, UFunction,
-	{
-	}
-);
-
 USparseDelegateFunction::USparseDelegateFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags, SIZE_T ParamsSize)
 	: UDelegateFunction(ObjectInitializer, InSuperFunction, InFunctionFlags, ParamsSize)
 {
@@ -8129,11 +8155,6 @@ void USparseDelegateFunction::Serialize(FArchive& Ar)
 	Ar << OwningClassName;
 	Ar << DelegateName;
 }
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(USparseDelegateFunction, UDelegateFunction,
-	{
-	}
-);
 
 #if defined(_MSC_VER) && _MSC_VER == 1900
 	#ifdef PRAGMA_ENABLE_SHADOW_VARIABLE_WARNINGS
