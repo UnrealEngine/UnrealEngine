@@ -38,7 +38,7 @@ struct FRetargetPoseScaleWithPivot
 
 	bool operator==(const FRetargetPoseScaleWithPivot& Other) const
 	{
-		return FMath::IsNearlyEqual(Factor, Other.Factor) && Pivot.Equals(Other.Pivot);
+		return FMath::IsNearlyEqual(Factor, Other.Factor);
 	}
 
 	bool ScalePose(TArray<FTransform>& InOutGlobalPose) const;
