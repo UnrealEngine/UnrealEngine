@@ -4,6 +4,7 @@
 
 #include "SceneStateExecutionContext.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
 
 class USceneStateMachineNode;
