@@ -29,11 +29,14 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 
 	if (UMetaHumanCharacterEditorPipeline* ActiveEditorPipeline = PipelineToolProperties->GetSelectedEditorPipeline())
 	{
-		// Displayed pipeline properties are split into Target and Advanced categories
+		// Displayed pipeline properties are split into Target, Textures and Advanced Options categories
 		const FString TargetsName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Targets));
+		const FString TexturesName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Textures));
 		const FString AdvancedName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Advanced));
 
 		IDetailCategoryBuilder& TargetsCategory = InDetailBuilder.EditCategory("Targets", FText::GetEmpty(), ECategoryPriority::Uncommon);
+		IDetailCategoryBuilder& TexturesCategory = InDetailBuilder.EditCategory("Textures", FText::GetEmpty(), ECategoryPriority::Uncommon);
+
 		IDetailCategoryBuilder& PipelineCategory = InDetailBuilder.EditCategory("Advanced Options", LOCTEXT("PipelineToolCustomization_SectionOptions", "Advanced Options"), ECategoryPriority::Uncommon);
 		PipelineCategory.SetToolTip(LOCTEXT("MetaHumanCharacterPipelineCustomization_AdvancedOptionsToolTip", "Experimental Features"));
 
@@ -47,6 +50,10 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == TargetsName)
 				{
 					TargetsCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+				}
+				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == TexturesName)
+				{
+					TexturesCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
 				}
 				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == AdvancedName)
 				{

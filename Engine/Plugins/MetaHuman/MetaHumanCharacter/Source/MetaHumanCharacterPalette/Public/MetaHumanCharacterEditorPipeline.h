@@ -33,6 +33,7 @@ enum class EMetaHumanPipelineDisplayCategory : uint8
 {
 	Advanced,
 	Targets,
+	Textures,
 };
 
 /**
