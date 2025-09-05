@@ -577,10 +577,7 @@ struct FMassArchetypeSharedFragmentValues
 
 		{
 			UE::TWriteScopeLock WriteLock{ HashLock };
-			if (HashCache == UINT32_MAX)
-			{
-				HashCache = CalculateHash();
-			}
+			HashCache = CalculateHash();
 		}
 	}
 
