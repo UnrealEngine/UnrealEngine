@@ -38,7 +38,8 @@ namespace UnrealBuildTool.Rules
 				"RewindDebuggerRuntime",
 				"ToolWidgets",
 				"MainFrame",
-				"DeveloperSettings",
+				"DeveloperSettings", 
+				"LevelSequence", "LevelSequence",
 			});
 		}
 	}
