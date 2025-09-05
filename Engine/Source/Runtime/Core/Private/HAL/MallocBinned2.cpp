@@ -98,13 +98,13 @@ static uint32 GMB2PageSize = 0;
 uint16 FMallocBinned2::SmallBinSizes[UE_MB2_SMALL_POOL_COUNT] = { 0 };
 FMallocBinned2* FMallocBinned2::MallocBinned2 = nullptr;
 // Mapping of sizes to small table indices
-uint8 FMallocBinned2::MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)] = { 0 };
+uint8 FMallocBinned2::MemSizeToPoolIndex[SIZE_TO_POOL_INDEX_NUM] = { 0 };
 
 
 static FORCEINLINE bool IsSupportedSize(SIZE_T Size)
 {
 	bool bResult = IsAligned(Size, UE_MBC_MIN_SMALL_POOL_ALIGNMENT);
-	bResult = bResult && (Size >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT) <= SIZE_T(MAX_uint32);
+	bResult = bResult && (Size >> UE_MBC_BIN_SIZE_SHIFT) <= SIZE_T(MAX_uint32);
 	return bResult;
 }
 
@@ -180,7 +180,7 @@ void* FMallocBinned2::FPoolInfo::AllocateBin()
 
 SIZE_T FMallocBinned2::FPoolInfo::GetOSRequestedBytes() const
 {
-	return SIZE_T(AllocSize) << UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT;
+	return SIZE_T(AllocSize) << UE_MBC_BIN_SIZE_SHIFT;
 }
 
 SIZE_T FMallocBinned2::FPoolInfo::GetOsAllocatedBytes() const
@@ -196,7 +196,7 @@ void FMallocBinned2::FPoolInfo::SetOSAllocationSizes(SIZE_T InRequestedBytes, UP
 	checkSlow(InAllocatedBytes >= InRequestedBytes); // We must be allocating at least as much as we requested
 	checkSlow(IsSupportedSize(InRequestedBytes));    // We must be allocating a size we can store
 
-	AllocSize      = uint32(InRequestedBytes >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
+	AllocSize      = uint32(InRequestedBytes >> UE_MBC_BIN_SIZE_SHIFT);
 	FirstFreeBlock = (FFreeBlock*)InAllocatedBytes;
 }
 
@@ -398,7 +398,7 @@ FMallocBinned2::FMallocBinned2()
 	FMemory::Memcpy(SmallBinSizes, SmallBinSizesInternal);
 	
 	static_assert(sizeof(FFreeBlock) <= SmallBinSizesInternal[0], "sizeof(FFreeBlock)  must be fit in smallest allocation size handled by FMallocBinned2.");
-	static_assert(sizeof(FMallocBinned2::FBundleNode) <= SmallBinSizesInternal[0], "sizeof(FBundleNode) must fit in smallest allocation size handled by FMallocBinned2.");
+	static_assert(sizeof(FBundleNode) <= SmallBinSizesInternal[0], "sizeof(FBundleNode) must fit in smallest allocation size handled by FMallocBinned2.");
 
 	const FGenericPlatformMemoryConstants Constants = FPlatformMemory::GetConstants();
 	GMB2PageSize = Constants.BinnedPageSize;
@@ -411,10 +411,8 @@ FMallocBinned2::FMallocBinned2()
 	checkf(GMB2PageSize % UE_MB2_LARGE_ALLOC == 0, TEXT("OS page size must be a multiple of UE_MB2_LARGE_ALLOC"));
 
 	static_assert(SmallBinSizesInternal[UE_MB2_SMALL_POOL_COUNT - 1] == UE_MB2_MAX_SMALL_POOL_SIZE, "UE_MB2_MAX_SMALL_POOL_SIZE must equal the largest bin size");
-	static_assert(sizeof(FMallocBinned2::FFreeBlock) <= SmallBinSizesInternal[0], "Pool header must be able to fit into the smallest bin");
 	static_assert(UE_ARRAY_COUNT(SmallBinSizesInternal) == UE_MB2_SMALL_POOL_COUNT, "Number of bins in SmallBinSizesInternal must match UE_MB2_SMALL_POOL_COUNT");
 	static_assert(UE_ARRAY_COUNT(SmallBinSizesInternal) <= 256, "Number of bins in SmallBinSizesInternal fit in one byte");
-	static_assert(sizeof(FFreeBlock) <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "Free block struct must be small enough to fit into the smallest bin.");
 
 	// Init pool tables.
 	for (uint32 Index = 0; Index != UE_MB2_SMALL_POOL_COUNT; ++Index)
@@ -429,9 +427,9 @@ FMallocBinned2::FMallocBinned2()
 	// Set up pool mappings
 	uint8* IndexEntry = MemSizeToPoolIndex;
 	uint32 PoolIndex  = 0;
-	for (uint32 Index = 0; Index != 1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT); ++Index)
+	for (uint32 Index = 0; Index != SIZE_TO_POOL_INDEX_NUM; ++Index)
 	{
-		const uint32 BinSize = Index << UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT; // inverse of int32 Index = int32((Size >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT));
+		const uint32 BinSize = Index << UE_MBC_BIN_SIZE_SHIFT; // inverse of int32 Index = int32((Size >> UE_MBC_BIN_SIZE_SHIFT));
 		while (SmallBinSizes[PoolIndex] < BinSize)
 		{
 			++PoolIndex;
@@ -623,8 +621,6 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 {
-	static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero"); // used below
-
 	Alignment = FMath::Max<uint32>(Alignment, UE_MBC_MIN_SMALL_POOL_ALIGNMENT);
 	Size = Align(FMath::Max((SIZE_T)1, Size), Alignment);
 
@@ -677,8 +673,6 @@ void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 		FMallocBinned2::Free(Ptr);
 		return nullptr;
 	}
-
-	static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero"); // used below
 
 	if (!IsOSAllocation(Ptr))
 	{
