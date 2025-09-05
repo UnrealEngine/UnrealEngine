@@ -157,16 +157,6 @@ public:
 	void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true );
 
 	/**
-	 * Changes sources to show the specified items and selects them in the asset view
-	 *
-	 *	@param VirtualPathsToSync	- A list of virtual paths to sync the view to
-	 *
-	 *	@param bAllowImplicitSync	- true to allow the view to sync to parent folders if they are already selected,
-	 *								  false to force the view to select the explicit Parent folders of each asset
-	 */
-	void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true );
-
-	/**
 	 * Changes sources to show the specified assets and folders and selects them in the asset view
 	 *
 	 *	@param AssetDataList		- A list of assets to sync the view to
@@ -286,9 +276,6 @@ private:
 
 	/** Called prior to syncing the selection in this Content Browser */
 	void PrepareToSyncItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bDisableFiltersThatHideAssets);
-
-	/** Called prior to syncing the selection in this Content Browser */
-	void PrepareToSyncVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bDisableFiltersThatHideAssets);
 
 	/** Called to retrieve the text that should be highlighted on assets */
 	FText GetHighlightedText() const;

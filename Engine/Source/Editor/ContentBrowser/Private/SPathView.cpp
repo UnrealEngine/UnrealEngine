@@ -1729,28 +1729,20 @@ bool SPathView::InternalPathPassesBlockLists(const FStringView InInternalPath, c
 
 void SPathView::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync)
 {
-	TArray<FName> VirtualPathsToSync;
-	for (const FContentBrowserItem& Item : ItemsToSync)
+	TSet<TSharedRef<FTreeItem>> SyncTreeItems;
+	for (const FContentBrowserItem& ItemToSync : ItemsToSync)
 	{
-		if (Item.IsFile())
+		FName VirtualPathToSync;
+		if (ItemToSync.IsFile())
 		{
 			// Files need to sync their parent folder in the tree, so chop off the end of their path
-			VirtualPathsToSync.Add(*FPaths::GetPath(Item.GetVirtualPath().ToString()));
+			VirtualPathToSync = FName(*FPaths::GetPath(ItemToSync.GetVirtualPath().ToString()));
 		}
 		else
 		{
-			VirtualPathsToSync.Add(Item.GetVirtualPath());
+			VirtualPathToSync = ItemToSync.GetVirtualPath();
 		}
-	}
 
-	SyncToVirtualPaths(VirtualPathsToSync, bAllowImplicitSync);
-}
-
-void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync)
-{
-	TSet<TSharedRef<FTreeItem>> SyncTreeItems;
-	for (const FName& VirtualPathToSync : VirtualPathsToSync)
-	{
 		TSharedPtr<FTreeItem> Item = TreeData->FindTreeItem(VirtualPathToSync);
 		if (Item.IsValid())
 		{

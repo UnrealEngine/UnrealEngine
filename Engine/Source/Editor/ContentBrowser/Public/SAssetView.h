@@ -381,6 +381,7 @@ public:
 	UE_API void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bFocusOnSync = true );
 
 	/** Selects the specified virtual paths. */
+	UE_DEPRECATED(5.8, "Use SyncToItems() instead.")
 	UE_API void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bFocusOnSync = true );
 
 	/** Selects the specified assets and paths. */

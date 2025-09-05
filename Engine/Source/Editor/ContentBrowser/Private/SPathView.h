@@ -218,16 +218,6 @@ public:
 	 */
 	void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false );
 
-	/**
-	 * Selects the given virtual paths.
-	 *
-	 *	@param VirtualPathsToSync	- A list of virtual paths to sync the view to
-	 *
-	 *	@param bAllowImplicitSync	- true to allow the view to sync to parent folders if they are already selected,
-	 *								  false to force the view to select the explicit Parent folders of each asset
-	 */
-	void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync = false );
-
 	/** Returns whether the tree contains an item with the given virtual path. */
 	bool DoesItemExist(FName InVirtualPath) const;
 

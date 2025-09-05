@@ -1552,30 +1552,6 @@ void SContentBrowser::PrepareToSyncItems(TArrayView<const FContentBrowserItem> I
 	LegacyContentSourceWidgets->SearchBoxPtr->SetError(FText::GetEmpty());
 }
 
-void SContentBrowser::PrepareToSyncVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bDisableFiltersThatHideAssets)
-{
-	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds
-	ContentSourcesContainer->ActivateLegacyContentSource();
-	
-	// We need to try and resolve these paths back to items in order to query their attributes
-	// This will only work for items that have already been discovered
-	TArray<FContentBrowserItem> ItemsToSync;
-	{
-		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
-
-		for (const FName& VirtualPathToSync : VirtualPathsToSync)
-		{
-			FContentBrowserItem ItemToSync = ContentBrowserData->GetItemAtPath(VirtualPathToSync, EContentBrowserItemTypeFilter::IncludeAll);
-			if (ItemToSync.IsValid())
-			{
-				ItemsToSync.Add(MoveTemp(ItemToSync));
-			}
-		}
-	}
-
-	PrepareToSyncItems(ItemsToSync, bDisableFiltersThatHideAssets);
-}
-
 void SContentBrowser::SyncToAssets(TArrayView<const FAssetData> AssetDataList, const bool bAllowImplicitSync, const bool bDisableFiltersThatHideAssets)
 {
 	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds
@@ -1605,45 +1581,6 @@ void SContentBrowser::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToS
 	LegacyContentSourceWidgets->PathViewPtr->SyncToItems(ItemsToSync, bAllowImplicitSync);
 	LegacyContentSourceWidgets->FavoritePathViewPtr->SyncToItems(ItemsToSync, bAllowImplicitSync);
 	LegacyContentSourceWidgets->AssetViewPtr->SyncToItems(ItemsToSync);
-}
-
-void SContentBrowser::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync, const bool bDisableFiltersThatHideAssets)
-{
-	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds
-	ContentSourcesContainer->ActivateLegacyContentSource();
-	
-	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
-	const TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
-
-	// If any of the items to sync don't pass the permission filter, try to map the item to a different one that might be visible
-	TArray<FName> NewItemsToSync;
-	for (const FName VirtualPath : VirtualPathsToSync)
-	{
-		FName InternalPath;
-		ContentBrowserData->TryConvertVirtualPath(VirtualPath, InternalPath);
-		if (FolderPermissions->PassesStartsWithFilter(InternalPath))
-		{
-			NewItemsToSync.Add(VirtualPath);
-		}
-		else
-		{
-			TArray<FContentBrowserItemPath> Aliases = ContentBrowserData->GetAliasesForPath(InternalPath);
-			for (const FContentBrowserItemPath& Alias : Aliases)
-			{
-				if (FolderPermissions->PassesStartsWithFilter(Alias.GetInternalPathName()))
-				{
-					NewItemsToSync.Add(Alias.GetVirtualPathName());
-				}
-			}
-		}
-	}
-	VirtualPathsToSync = NewItemsToSync;
-	PrepareToSyncVirtualPaths(VirtualPathsToSync, bDisableFiltersThatHideAssets);
-
-	// Tell the sources view first so the asset view will be up to date by the time we request the sync
-	LegacyContentSourceWidgets->PathViewPtr->SyncToVirtualPaths(VirtualPathsToSync, bAllowImplicitSync);
-	LegacyContentSourceWidgets->FavoritePathViewPtr->SyncToVirtualPaths(VirtualPathsToSync, bAllowImplicitSync);
-	LegacyContentSourceWidgets->AssetViewPtr->SyncToVirtualPaths(VirtualPathsToSync);
 }
 
 void SContentBrowser::SyncToLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bAllowImplicitSync, const bool bDisableFiltersThatHideAssets)
