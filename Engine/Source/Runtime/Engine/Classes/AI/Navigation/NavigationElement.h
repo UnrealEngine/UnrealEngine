@@ -3,6 +3,8 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Math/Box.h"
+#include "Math/Transform.h"
 #include "UObject/WeakObjectPtr.h"
 
 class INavRelevantInterface;

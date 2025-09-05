@@ -5,6 +5,7 @@
 #include "ActorModifierTypes.h"
 #include "Containers/ContainersFwd.h"
 #include "HAL/Platform.h"
+#include "Math/OrientedBox.h"
 #include "UObject/WeakObjectPtrFwd.h"
 
 class AActor;
