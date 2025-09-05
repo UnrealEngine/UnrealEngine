@@ -1097,10 +1097,9 @@ namespace Jupiter.Implementation
 			{
 				awsOptions.DefaultClientConfig.ServiceURL = s3Settings.ConnectionString;
 			}
-
-			if (region != null)
+			else if (region != null)
 			{
-				awsOptions.Region = RegionEndpoint.GetBySystemName(region);
+				awsOptions.DefaultClientConfig.ServiceURL = $"https://s3.{region}.amazonaws.com";
 			}
 
 			awsOptions.Credentials = awsCredentials;
