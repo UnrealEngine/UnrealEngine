@@ -31,7 +31,7 @@
 #endif
 
 #if !defined(UE_MBC_NUM_LISTED_SMALL_POOLS)
-#	define UE_MBC_NUM_LISTED_SMALL_POOLS				51
+#	define UE_MBC_NUM_LISTED_SMALL_POOLS				52
 #endif
 
 #if !defined(BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL)
@@ -42,9 +42,11 @@
 #	endif
 #endif
 
-#define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					16	// Minimum alignment of bins
-#define UE_MBC_BIN_SIZE_SHIFT							4	// Alignment of bins, expressed as a shift
+#define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					8	// Minimum alignment of bins. Added to support 8 bytes bin. If you need to mask lower bits - use this!
 #define UE_MBC_MAX_SMALL_POOL_ALIGNMENT					256
+#define UE_MBC_STANDARD_ALIGNMENT						16	// Standard alignment for all allocations, except 8 bytes that is aligned by 8 bytes
+#define UE_MBC_MIN_BIN_SIZE								8	// Minimum supported bin size
+#define UE_MBC_BIN_SIZE_SHIFT							3	// Shift for a bin size to save memory
 
 #if !defined(AGGRESSIVE_MEMORY_SAVING)
 #	error "AGGRESSIVE_MEMORY_SAVING must be defined"
@@ -184,18 +186,20 @@ public:
 	// This needs to be small enough to fit inside the smallest allocation handled by MallocBinned2\3, hence the union.
 	struct FBundleNode
 	{
-		FBundleNode* NextNodeInCurrentBundle;
+		uint64 NextNodeInCurrentBundle : 48;
+		uint64 Count : 8;		// 8 bits is enough to store count as UE_DEFAULT_GMallocBinnedBundleCount is 64
+		uint64 Reserved : 8;	// Reserved for ARM HW for TBI, MTE, etc
 
-		// NextBundle ptr is valid when node is stored in FFreeBlockList in a thread-local list of reusable allocations.
-		// Count is valid when node is stored in global recycler and caches the number of nodes in the list formed by NextNodeInCurrentBundle.
-		union
+		void SetNextNodeInCurrentBundle(FBundleNode* Next)
 		{
-			FBundleNode* NextBundle;
-			int32 Count;
-		};
-	};
+			NextNodeInCurrentBundle = reinterpret_cast<uint64>(Next);
+		}
 
-	static_assert(sizeof(FBundleNode) <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "Bundle nodes must fit into the smallest block size");
+		FBundleNode* GetNextNodeInCurrentBundle()
+		{
+			return (FBundleNode*)NextNodeInCurrentBundle;
+		}
+	};
 
 	CORE_API virtual void OnMallocInitialized() override; 
 
@@ -274,8 +278,7 @@ private:
 
 		inline void PushHead(FBundleNode* Node)
 		{
-			Node->NextNodeInCurrentBundle = Head;
-			Node->NextBundle = nullptr;
+			Node->SetNextNodeInCurrentBundle(Head);
 			Head = Node;
 			Count++;
 		}
@@ -285,7 +288,7 @@ private:
 			FBundleNode* Result = Head;
 
 			Count--;
-			Head = Head->NextNodeInCurrentBundle;
+			Head = Head->GetNextNodeInCurrentBundle();
 			return Result;
 		}
 
@@ -340,7 +343,6 @@ protected:
 				if (!InGlobalRecycler.PushBundle(InPoolIndex, FullBundle.Head))
 				{
 					Result = FullBundle.Head;
-					Result->NextBundle = nullptr;
 				}
 				FullBundle.Reset();
 			}
@@ -357,7 +359,6 @@ protected:
 				if (PartialBundle.Head)
 				{
 					PartialBundle.Count = PartialBundle.Head->Count;
-					PartialBundle.Head->NextBundle = nullptr;
 					return true;
 				}
 				return false;
@@ -371,20 +372,25 @@ protected:
 			if (Partial)
 			{
 				PartialBundle.Reset();
-				Partial->NextBundle = nullptr;
 			}
 
 			FBundleNode* Full = FullBundle.Head;
 			if (Full)
 			{
 				FullBundle.Reset();
-				Full->NextBundle = nullptr;
 			}
 
 			FBundleNode* Result = Partial;
 			if (Result)
 			{
-				Result->NextBundle = Full;
+				FBundleNode* Prev = Result;
+				FBundleNode* Next = Result->GetNextNodeInCurrentBundle();
+				while (Next)
+				{
+					Prev = Next;
+					Next = Next->GetNextNodeInCurrentBundle();
+				}
+				Prev->SetNextNodeInCurrentBundle(Full);
 			}
 			else
 			{
@@ -831,13 +837,13 @@ protected:
 	{
 		checkSlow(FMath::IsPowerOfTwo(Alignment));
 		SIZE_T SizeOut;
-		if ((Count <= MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT)) // one branch, not two
+		if ((Count <= MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_STANDARD_ALIGNMENT)) // one branch, not two
 		{
 			SizeOut = Alloc.PoolIndexToBinSize(BoundSizeToPoolIndex(Count, Alloc.MemSizeToPoolIndex));
 			check(SizeOut >= Count);
 			return SizeOut;
 		}
-		Alignment = FMath::Max<uint32>(Alignment, UE_MBC_MIN_SMALL_POOL_ALIGNMENT);
+		Alignment = FMath::Max<uint32>(Alignment, UE_MBC_STANDARD_ALIGNMENT);
 		Count = Align(Count, Alignment);
 		if ((Count <= MAX_SMALL_POOL_SIZE) & (Alignment <= UE_MBC_MAX_SMALL_POOL_ALIGNMENT))
 		{
@@ -875,9 +881,9 @@ protected:
 	FORCENOINLINE bool PromoteToLargerBin(SIZE_T& Size, uint32& Alignment, const AllocType& Alloc) const
 	{
 		// try to promote our allocation request to a larger bin with a matching natural alignment
-		// if requested alignment is larger than UE_MBC_MIN_SMALL_POOL_ALIGNMENT but smaller than UE_MBC_MAX_SMALL_POOL_ALIGNMENT
+		// if requested alignment is larger than UE_MBC_STANDARD_ALIGNMENT but smaller than UE_MBC_MAX_SMALL_POOL_ALIGNMENT
 		// so we don't do a page allocation with a lot of memory waste
-		Alignment = FMath::Max<uint32>(Alignment, UE_MBC_MIN_SMALL_POOL_ALIGNMENT);
+		Alignment = FMath::Max<uint32>(Alignment, UE_MBC_STANDARD_ALIGNMENT);
 		const SIZE_T AlignedSize = Align(Size, Alignment);
 		if (UNLIKELY((AlignedSize <= MAX_SMALL_POOL_SIZE) && (Alignment <= UE_MBC_MAX_SMALL_POOL_ALIGNMENT)))
 		{
@@ -889,7 +895,7 @@ protected:
 				{
 					// we found a matching pool for our alignment and size requirements, so modify the size request to match
 					Size = SIZE_T(BlockSize);
-					Alignment = UE_MBC_MIN_SMALL_POOL_ALIGNMENT;
+					Alignment = UE_MBC_STANDARD_ALIGNMENT;
 					return true;
 				}
 
