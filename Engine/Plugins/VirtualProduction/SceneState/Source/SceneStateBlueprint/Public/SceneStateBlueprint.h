@@ -40,17 +40,21 @@ public:
 	{
 		/** Struct id to look bindable structs for */
 		FGuid TargetStructId;
-		/** Whether to include the binding functions bound to the struct. Useful for compiling, but not */
+		/** Whether to include the global bindings to the struct */
+		bool bIncludeGlobalDescs = true;
+		/** Whether to include the binding functions bound to the struct */
 		bool bIncludeFunctions = false;
 	};
 	/** Gathers the binding structs for a given struct id. */
-	UE_API void GetBindingStructs(const FGetBindableStructsParams& InParams, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const;
+	UE_API void GetBindingStructs(const FGetBindableStructsParams& InParams, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs) const;
+
+	/** Iterates all functions found within the bindings */
+	bool ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&, const FPropertyBindingBinding&)> InFunc) const;
 
 	//~ Begin ISceneStateBindingCollectionOwner
 	UE_API virtual FSceneStateBindingCollection& GetBindingCollection() override;
 	UE_API virtual const FSceneStateBindingCollection& GetBindingCollection() const override;
 	UE_API virtual bool ForEachBindableFunction(TFunctionRef<bool(const FSceneStateBindingDesc&, const UE::SceneState::FBindingFunctionInfo&)> InFunc) const override;
-	UE_API virtual bool ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&)> InFunc) const;
 	//~ End ISceneStateBindingCollectionOwner
 
 	//~ Begin IPropertyBindingBindingCollectionOwner

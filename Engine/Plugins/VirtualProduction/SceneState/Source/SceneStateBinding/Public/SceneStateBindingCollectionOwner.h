@@ -35,8 +35,5 @@ public:
 #if WITH_EDITOR
 	/** Iterates all functions that can be created and bound */
 	virtual bool ForEachBindableFunction(TFunctionRef<bool(const FSceneStateBindingDesc&, const UE::SceneState::FBindingFunctionInfo&)> InFunc) const = 0;
-
-	/** Iterates all functions found within the bindings */
-	virtual bool ForEachBindingFunction(TFunctionRef<bool(const FSceneStateBindingFunction&)> InFunc) const = 0;
 #endif
 };

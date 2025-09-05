@@ -197,16 +197,20 @@ void GetTaskBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneSt
 	}
 }
 
-const FSceneStateBindingFunction* FindBindingFunctionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId)
+const FSceneStateBindingFunction* FindBindingFunctionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId, FGuid* OutOwnerStructId)
 {
 	const FSceneStateBindingFunction* Result = nullptr;
 
 	InBlueprint.ForEachBindingFunction(
-		[&InStructId, &Result](const FSceneStateBindingFunction& InBindingFunction)
+		[&InStructId, &Result, OutOwnerStructId](const FSceneStateBindingFunction& InBindingFunction, const FPropertyBindingBinding& InBinding)
 		{
 			if (InBindingFunction.FunctionId == InStructId)
 			{
 				Result = &InBindingFunction;
+				if (OutOwnerStructId)
+				{
+					*OutOwnerStructId = InBinding.GetTargetPath().GetStructID();
+				}
 				return false; // break
 			}
 			return true; // continue
