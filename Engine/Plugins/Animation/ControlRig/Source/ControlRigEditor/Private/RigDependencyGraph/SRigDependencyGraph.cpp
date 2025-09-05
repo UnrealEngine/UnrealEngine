@@ -373,7 +373,35 @@ void SRigDependencyGraph::HandleNodeDoubleClicked(UEdGraphNode* InNode)
 		return;
 	}
 
-	const TArray<FNodeId> NodesToExpand = GraphObj->GetNodesToExpand({RigDependencyGraphNode->GetNodeId()});
+	bool bExpandInputs = true;
+	bool bExpandOutputs = true;
+
+	const FGeometry PaintGeometry = GraphEditor->GetPaintSpaceGeometry();
+	FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	if (TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(GraphEditor->AsShared()))
+	{
+		MousePosition -= FVector2D(Window->GetPositionInScreen());
+	}
+
+	if(PaintGeometry.IsUnderLocation(MousePosition))
+	{
+		FVector2f GraphEditorLocation = FVector2f::ZeroVector;
+		float GraphEditorZoomAmount = 0;
+		GraphEditor->GetViewLocation(GraphEditorLocation, GraphEditorZoomAmount);
+
+		const FVector2D WidgetPosition = FVector2D(PaintGeometry.AbsoluteToLocal(MousePosition) / GraphEditorZoomAmount + GraphEditorLocation);
+		const FVector2D Position = FVector2D(RigDependencyGraphNode->GetPosition());
+		const FVector2D Dimensions = RigDependencyGraphNode->GetDimensions();
+		const double Left = Position.X;
+		const double Right = Left + Dimensions.X;
+		const double BorderLeft = Left + (Dimensions.X) * 0.3;
+		const double BorderRight = Right - (Dimensions.X) * 0.3;
+		const double Cursor = WidgetPosition.X;
+		bExpandInputs = Cursor < BorderRight;
+		bExpandOutputs = Cursor > BorderLeft;
+	}
+
+	const TArray<FNodeId> NodesToExpand = GraphObj->GetNodesToExpand({RigDependencyGraphNode->GetNodeId()}, bExpandInputs, bExpandOutputs);
 	if (!NodesToExpand.IsEmpty())
 	{
 		TArray<FNodeId> AllNodeIds;
@@ -454,6 +482,7 @@ TSharedRef<SWidget> SRigDependencyGraph::CreateFilterMenu()
 		MenuBuilder.AddMenuEntry(Actions.IsolateSelected);
 		MenuBuilder.AddMenuEntry(Actions.RemoveUnrelated);
 		MenuBuilder.AddMenuEntry(Actions.SyncWithHierarchy);
+		MenuBuilder.AddMenuEntry(Actions.RunLayoutSimulation);
 		MenuBuilder.AddMenuEntry(Actions.CancelLayoutSimulation);
 	}
 	MenuBuilder.EndSection();
@@ -503,7 +532,6 @@ void SRigDependencyGraph::BindCommands()
 
 	CommandList->MapAction(Commands.RemoveSelected, FExecuteAction::CreateLambda([this] ()
 	{
-		TArray<FNodeId> AllNodeIds;
 		GraphObj->RemoveSelectedNodes();
 	}));
 
@@ -514,7 +542,6 @@ void SRigDependencyGraph::BindCommands()
 
 	CommandList->MapAction(Commands.RemoveUnrelated, FExecuteAction::CreateLambda([this] ()
 	{
-		TArray<FNodeId> AllNodeIds;
 		GraphObj->RemoveUnrelatedNodes();
 	}));
 
@@ -538,6 +565,25 @@ void SRigDependencyGraph::BindCommands()
 
 		GraphObj->ConstructNodes(NodesToSelect, false);
 	}));
+
+	CommandList->MapAction(Commands.RunLayoutSimulation,
+		FExecuteAction::CreateLambda([this] ()
+		{
+			TArray<FNodeId> SelectedNodes = GraphObj->GetSelectedNodeIds();
+			if (SelectedNodes.IsEmpty())
+			{
+				SelectedNodes = GraphObj->GetAllNodeIds();
+			}
+			if (!SelectedNodes.IsEmpty())
+			{
+				GraphObj->RequestRefreshLayout(SelectedNodes);
+			}
+		}),
+		FCanExecuteAction::CreateLambda([this] () -> bool
+		{
+			return GraphObj->GetNodes().Num() > 0 && GraphObj->LayoutIterationsLeft <= 0;
+		})
+	);
 
 	CommandList->MapAction(Commands.CancelLayoutSimulation,
 		FExecuteAction::CreateLambda([this] ()
@@ -735,7 +781,7 @@ void SRigDependencyGraph::Tick(const FGeometry& AllottedGeometry, const double I
 	{
 		const FBox2D OldBounds = GraphObj->GetAllNodesBounds();
 		GraphObj->GetRigDependencyGraphSchema()->LayoutNodes(GraphObj, 32);
-		if (!GraphObj->GetNodes().IsEmpty() && GraphObj->ZoomAndFitDuringLayout.Get(false))
+		if (!GraphObj->GetNodes().IsEmpty() && GraphObj->ZoomAndFitDuringLayout.Get(false) && GraphObj->bIsPerformingGridLayout)
 		{
 			const FBox2D NewBounds = GraphObj->GetAllNodesBounds();
 			if (!NewBounds.GetCenter().Equals(OldBounds.GetCenter(), 10.f) ||
@@ -751,7 +797,12 @@ void SRigDependencyGraph::OnGraphEditorTick(const FGeometry& AllottedGeometry, c
 {
 	// flashlight to lighten up nodes in proximity of the mouse
 	const FGeometry PaintGeometry = GraphEditor->GetPaintSpaceGeometry();
-	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	if (TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(GraphEditor->AsShared()))
+	{
+		MousePosition -= FVector2D(Window->GetPositionInScreen());
+	}
+
 	const float FlashLightRadius = FlashLightRadiusAttribute.Get();
 
 	if(PaintGeometry.IsUnderLocation(MousePosition) && FlashLightRadius > SMALL_NUMBER)
