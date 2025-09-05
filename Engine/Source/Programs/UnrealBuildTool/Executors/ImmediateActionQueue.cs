@@ -329,7 +329,7 @@ namespace UnrealBuildTool
 						ActionArtifactResult result = await _actionArtifactCache!.CompleteActionFromCacheAsync(action, CancellationToken);
 						if (result.Success)
 						{
-							ExecuteResults results = new(result.LogLines, result.ExitCode, TimeSpan.Zero, TimeSpan.Zero, action, "[Cache]");
+							ExecuteResults results = new(result.LogLines, result.ExitCode, TimeSpan.Zero, TimeSpan.Zero, 0, action, "[Cache]");
 							Interlocked.Increment(ref _cacheHitActions);
 							OnActionCompleted(action, results.ExitCode == 0, results);
 							OnArtifactsRead?.Invoke(action);
@@ -628,13 +628,13 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, action);
+					ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, 0, action);
 					OnActionCompleted(action, false, results);
 				}
 			}
 			else if (ex is OperationCanceledException)
 			{
-				ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, action);
+				ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, 0, action);
 				OnActionCompleted(action, false, results);
 			}
 			else
@@ -644,7 +644,7 @@ namespace UnrealBuildTool
 					ExceptionUtils.FormatException(ex),
 					ExceptionUtils.FormatExceptionDetails(ex),
 				};
-				ExecuteResults results = new(text, Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, action);
+				ExecuteResults results = new(text, Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, 0, action);
 				OnActionCompleted(action, false, results);
 			}
 		}

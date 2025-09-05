@@ -203,7 +203,7 @@ namespace UnrealBuildTool
 				result = await queue.RunTillDone();
 
 				queue.GetActionResultCounts(out int totalActions, out int succeededActions, out int failedActions, out int cacheHitActions, out int cacheMissActions);
-				telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, DateTime.UtcNow);
+				telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, DateTime.UtcNow, queue.ProcessGroup.PeakProcessMemoryUsed, queue.ProcessGroup.PeakJobMemoryUsed);
 			}
 			else
 			{
@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 				result = await queue.RunTillDone();
 
 				queue.GetActionResultCounts(out int totalActions, out int succeededActions, out int failedActions, out int cacheHitActions, out int cacheMissActions);
-				telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, DateTime.UtcNow);
+				telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, DateTime.UtcNow, queue.ProcessGroup.PeakProcessMemoryUsed, queue.ProcessGroup.PeakJobMemoryUsed);
 			}
 
 			return result;
@@ -248,6 +248,7 @@ namespace UnrealBuildTool
 			int ExitCode = Process.ExitCode;
 			TimeSpan ProcessorTime = Process.TotalProcessorTime;
 			TimeSpan ExecutionTime = Process.ExitTime - Process.StartTime;
+			long PeakMemoryUsed = Process.PeakMemoryUsed;
 
 			if (ExitCode == 0 && Action.bForceWarningsAsError && LogLines.Any(x => x.Contains(": warning: ", StringComparison.OrdinalIgnoreCase)))
 			{
@@ -255,7 +256,7 @@ namespace UnrealBuildTool
 				LogLines = [.. LogLines.Select(x => x.Replace(": warning: ", ": error: ", StringComparison.OrdinalIgnoreCase))];
 			}
 
-			return new ExecuteResults(LogLines, ExitCode, ExecutionTime, ProcessorTime, Action, AdditionalDescription);
+			return new ExecuteResults(LogLines, ExitCode, ExecutionTime, ProcessorTime, PeakMemoryUsed, Action, AdditionalDescription);
 		}
 	}
 

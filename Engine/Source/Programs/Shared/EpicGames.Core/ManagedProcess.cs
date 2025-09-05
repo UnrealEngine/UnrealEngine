@@ -105,6 +105,9 @@ namespace EpicGames.Core
 		static extern bool QueryInformationJobObject(SafeFileHandle hJob, int JobObjectInformationClass, out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION lpJobObjectInformation, int cbJobObjectInformationLength, out int lpReturnLength);
 
 		[DllImport("kernel32.dll", SetLastError = true)]
+		static extern bool QueryInformationJobObject(SafeFileHandle hJob, int JobObjectInformationClass, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInformation, int cbJobObjectInformationLength, out int lpReturnLength);
+
+		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern int AssignProcessToJobObject(SafeFileHandle? hJob, IntPtr hProcess);
 
 		[DllImport("kernel32.dll")]
@@ -193,20 +196,20 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Returns the total CPU time usage for this job.
 		/// </summary>
-		public TimeSpan TotalProcessorTime
-		{
-			get
-			{
-				if (SupportsJobObjects)
-				{
-					if (QueryInformationJobObject(JobHandle!, JobObjectBasicAccountingInformation, out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_BASIC_ACCOUNTING_INFORMATION)), out _))
-					{
-						return new TimeSpan((long)accountingInformation.TotalUserTime + (long)accountingInformation.TotalKernelTime);
-					}
-				}
-				return new TimeSpan();
-			}
-		}
+		public TimeSpan TotalProcessorTime =>
+			SupportsJobObjects && QueryInformationJobObject(JobHandle!, JobObjectBasicAccountingInformation, out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_BASIC_ACCOUNTING_INFORMATION)), out _)
+				? new TimeSpan((long)accountingInformation.TotalUserTime + (long)accountingInformation.TotalKernelTime)
+				: new TimeSpan();
+
+		public long PeakProcessMemoryUsed =>
+			SupportsJobObjects && QueryInformationJobObject(JobHandle!, JobObjectExtendedLimitInformation, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)), out _)
+				? (long)accountingInformation.PeakProcessMemoryUsed
+				: 0;
+
+		public long PeakJobMemoryUsed =>
+			SupportsJobObjects && QueryInformationJobObject(JobHandle!, JobObjectExtendedLimitInformation, out JOBOBJECT_EXTENDED_LIMIT_INFORMATION accountingInformation, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)), out _)
+				? (long)accountingInformation.PeakJobMemoryUsed
+				: 0;
 
 		/// <summary>
 		/// Dispose of the process group
@@ -1237,20 +1240,9 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Total amount of time spent by the CPU
 		/// </summary>
-		public TimeSpan TotalProcessorTime
-		{
-			get
-			{
-				if (_accountingProcessGroup != null)
-				{
-					return _accountingProcessGroup.TotalProcessorTime;
-				}
-				else
-				{
-					return new TimeSpan();
-				}
-			}
-		}
+		public TimeSpan TotalProcessorTime => _accountingProcessGroup != null ? _accountingProcessGroup.TotalProcessorTime : new TimeSpan();
+
+		public long PeakMemoryUsed => _accountingProcessGroup != null ? _accountingProcessGroup.PeakJobMemoryUsed : 0;
 
 		/// <summary>
 		/// Block until the process outputs a line of text, or terminates.

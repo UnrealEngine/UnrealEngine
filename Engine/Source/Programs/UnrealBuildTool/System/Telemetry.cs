@@ -117,6 +117,9 @@ namespace UnrealBuildTool
 		public DateTime StartUTC { get; }
 		[JsonConverter(typeof(DurationDataRouterEventConverter))]
 		public TimeSpan Duration { get; }
+		public long PeakProcessMemory { get; }
+		public long PeakTotalMemory { get; }
+
 		public bool Result { get; }
 		public int TotalActions { get; }
 		public int SucceededActions { get; }
@@ -130,7 +133,8 @@ namespace UnrealBuildTool
 		public double SkipRate => SkippedActions / (double)TotalActions;
 		public double CacheRate => CacheHitActions + CacheMissActions > 0 ? CacheHitActions / (double)CacheCheckActions : 0.0;
 
-		public TelemetryExecutorEvent(string executor, DateTime startUTC, bool result, int totalActions, int succeededActions, int failedActions, int cacheHitActions, int cacheMissActions, DateTime timestamp)
+		public TelemetryExecutorEvent(string executor, DateTime startUTC, bool result, int totalActions, int succeededActions, int failedActions, int cacheHitActions, int cacheMissActions, DateTime timestamp,
+			long peakProcessMemory, long peakTotalMemory)
 			: base(timestamp)
 		{
 			Executor = executor;
@@ -142,6 +146,8 @@ namespace UnrealBuildTool
 			FailedActions = failedActions;
 			CacheHitActions = cacheHitActions;
 			CacheMissActions = cacheMissActions;
+			PeakProcessMemory = peakProcessMemory;
+			PeakTotalMemory = peakTotalMemory;
 		}
 	}
 
@@ -173,8 +179,8 @@ namespace UnrealBuildTool
 			int retriedLocalActions, int retriedDisabledActions,
 			int totalCoordinators, int succeededCoordinators, int failedCoordinators,
 			TimeSpan durationWaitingForRemote, string connectionMode,
-			DateTime timestamp)
-			: base(executor, startUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, timestamp)
+			DateTime timestamp, long peakProcessMemory, long peakTotalMemory)
+			: base(executor, startUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, timestamp, peakProcessMemory, peakTotalMemory)
 		{
 			LocalActions = localActions;
 			RemoteActions = remoteActions;

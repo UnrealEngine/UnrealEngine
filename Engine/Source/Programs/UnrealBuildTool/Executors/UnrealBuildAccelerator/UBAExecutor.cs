@@ -779,6 +779,7 @@ namespace UnrealBuildTool
 
 				TimeSpan processorTime = TimeSpan.Zero;
 				TimeSpan executionTime = TimeSpan.Zero;
+				long peakMemory = 0;
 				if (executionType != ProcessExecutionType.Cache)
 				{
 					processorTime = info.TotalProcessorTime;
@@ -826,7 +827,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				actionLogger.AddActionToLog(new(logLines, exitCode, executionTime, processorTime, action, additionalDescription));
+				actionLogger.AddActionToLog(new(logLines, exitCode, executionTime, processorTime, peakMemory, action, additionalDescription));
 
 				return ProcessFinishedResponse.None;
 			});
@@ -908,7 +909,8 @@ namespace UnrealBuildTool
 						!UBAConfig.bDisableRemote ? _agentCoordinators.Count : 0, !UBAConfig.bDisableRemote ? _successfulCoordinatorConnections : 0, !UBAConfig.bDisableRemote ? _failedCoordinatorConnections : 0,
 						!UBAConfig.bDisableRemote ? _ubaDurationWaitingForRemote : TimeSpan.Zero,
 						!UBAConfig.bDisableRemote || _agentCoordinators.Count == 0 ? "Local" : _remoteConnectionMode,
-						DateTime.UtcNow);
+						DateTime.UtcNow,
+						0, 0);
 				}
 				return res;
 			}
