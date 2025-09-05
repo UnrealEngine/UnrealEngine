@@ -2230,7 +2230,7 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandCon
 		return Sb;
 	}
 
-	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZeros(
 		static_cast<std::underlying_type_t<EOnDemandContainerFlags>>(EOnDemandContainerFlags::Last));
 	static_assert(UE_ARRAY_COUNT(Names) == BitCount + 1, "Please update names list");
 

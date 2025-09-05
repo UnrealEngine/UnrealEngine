@@ -75,11 +75,6 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	
 		return (uint32)__builtin_ctz(Value);
 	}
-
-	static UE_FORCEINLINE_HINT constexpr uint32 CountTrailingZerosConstExpr(uint32 Value)
-	{
-		return CountTrailingZeros(Value);
-	}
 	
 	/**
 	 * Counts the number of trailing zeros in the bit representation of the value
@@ -97,12 +92,6 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	
 		return (uint64)__builtin_ctzll(Value);
 	}
-
-	static UE_FORCEINLINE_HINT constexpr uint64 CountTrailingZeros64ConstExpr(uint64 Value)
-	{
-		return CountTrailingZeros64(Value);
-	}
-	
 
 	static UE_FORCEINLINE_HINT constexpr uint32 FloorLog2(uint32 Value)
 	{

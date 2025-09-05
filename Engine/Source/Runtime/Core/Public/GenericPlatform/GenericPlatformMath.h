@@ -744,7 +744,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	[[nodiscard]] static constexpr inline uint32 CountTrailingZerosConstExpr(uint32 Value)
+	[[nodiscard]] static constexpr inline uint32 CountTrailingZeros(uint32 Value)
 	{
 		if (Value == 0)
 		{
@@ -759,9 +759,10 @@ struct FGenericPlatformMath
 		return Result;
 	}
 
-	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint32 CountTrailingZeros(uint32 Value)
+	UE_DEPRECATED(5.7, "Please use CountTrailingZeros instead")
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint32 CountTrailingZerosConstExpr(uint32 Value)
 	{
-		return CountTrailingZerosConstExpr(Value);
+		return CountTrailingZeros(Value);
 	}
 
 	/**
@@ -771,7 +772,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	[[nodiscard]] static constexpr inline uint64 CountTrailingZeros64ConstExpr(uint64 Value)
+	[[nodiscard]] static constexpr inline uint64 CountTrailingZeros64(uint64 Value)
 	{
 		if (Value == 0)
 		{
@@ -786,9 +787,10 @@ struct FGenericPlatformMath
 		return Result;
 	}
 
-	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 CountTrailingZeros64(uint64 Value)
+	UE_DEPRECATED(5.7, "Please use CountTrailingZeros64 instead")
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 CountTrailingZeros64ConstExpr(uint64 Value)
 	{
-		return CountTrailingZeros64ConstExpr(Value);
+		return CountTrailingZeros64(Value);
 	}
 
 	/**

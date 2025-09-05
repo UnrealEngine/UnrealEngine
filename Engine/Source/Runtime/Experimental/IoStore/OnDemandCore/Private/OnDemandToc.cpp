@@ -708,7 +708,7 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandToc
 		return Sb;
 	}
 
-	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZeros(
 		static_cast<std::underlying_type_t<EOnDemandTocFlags>>(EOnDemandTocFlags::Last));
 	static_assert(UE_ARRAY_COUNT(FlagText) == BitCount + 1, "Please update flag text list");
 
