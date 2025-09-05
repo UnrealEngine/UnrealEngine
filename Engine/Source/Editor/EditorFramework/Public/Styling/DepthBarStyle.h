@@ -9,6 +9,7 @@
 
 #include "DepthBarStyle.generated.h"
 
+struct UE_EXPERIMENTAL(5.7, "Represents the style of an SDepthBar") FDepthBarStyle;
 USTRUCT()
 struct FDepthBarStyle : public FSlateWidgetStyle
 {

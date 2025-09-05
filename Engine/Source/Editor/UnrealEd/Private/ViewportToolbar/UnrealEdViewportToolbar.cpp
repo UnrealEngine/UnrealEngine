@@ -3619,9 +3619,6 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			CameraFarViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FarViewPlane");
 			CameraFarViewPlane.Visibility = IsPerspectiveAttribute;
 			ViewSection.AddEntry(CameraFarViewPlane);
-			
-			FToolMenuEntry& UseOrthoClippingPlanes = ViewSection.AddMenuEntry(FEditorViewportCommands::Get().UseOrthographicClippingPlanes);
-			UseOrthoClippingPlanes.Visibility = UE::UnrealEd::GetIsOrthographicAttribute(EditorViewport->GetViewportClient());
 					
 			FToolMenuEntry& OrthoSubmenu = ViewSection.AddEntry(CreateOrthographicClippingPlanesSubmenu());
 			OrthoSubmenu.Visibility = UE::UnrealEd::GetIsOrthographicAttribute(EditorViewport->GetViewportClient());
@@ -4204,8 +4201,30 @@ FText GetCameraSpeedTooltip()
 	return LOCTEXT("CameraSpeedSubMenu_ToolTip", "Set the camera speed.\nShortcut: Hold either mouse button and use the scroll wheel.");
 }
 
-FToolMenuEntry CreateOrthographicClippingPlanesSubmenu()
+FToolMenuEntry CreateOrthographicClippingPlanesSubmenu(const FOrthographicClippingPlanesSubmenuOptions& InOptions)
 {
+	FToolUIAction Action;
+
+	if (InOptions.bDisplayAsToggle)
+	{
+		Action.ExecuteAction.BindLambda([](const FToolMenuContext& Context)
+		{
+			if (const FUIAction* Action = Context.GetActionForCommand(FEditorViewportCommands::Get().UseOrthographicClippingPlanes))
+			{
+				Action->Execute();
+			}
+		});
+		
+		Action.GetActionCheckState.BindLambda([](const FToolMenuContext& Context)
+		{
+			if (const FUIAction* Action = Context.GetActionForCommand(FEditorViewportCommands::Get().UseOrthographicClippingPlanes))
+			{
+				return Action->GetCheckState();
+			}
+			return ECheckBoxState::Unchecked;
+		});
+	}
+
 	return FToolMenuEntry::InitSubMenu(
 		"OrthographicClippingPlanes",
 		LOCTEXT("OrthographicClippingPlanesSubMenuLabel", "Ortho Clipping Planes"),
@@ -4238,6 +4257,8 @@ FToolMenuEntry CreateOrthographicClippingPlanesSubmenu()
 			FToolMenuEntry& NearPlaneEntry = ClippingSection.AddEntry(FToolMenuEntry::InitWidget("NearPlane", NearSlider, LOCTEXT("OrthoNearPlaneLabel", "Near Clip Location")));
 			NearPlaneEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
 		}),
+		Action,
+		InOptions.bDisplayAsToggle ? EUserInterfaceActionType::ToggleButton : EUserInterfaceActionType::None,
 		false,
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.OrthographicClippingSettings")	
 	);
