@@ -474,7 +474,7 @@ import com.epicgames.unreal.RemoteFileManager;
 			</true>
 			<false>
 				<insert>
-	public AndroidFileServer_Init(String filename)
+	public boolean AndroidFileServer_Init(String filename)
 	{
 		return true;
 	}
