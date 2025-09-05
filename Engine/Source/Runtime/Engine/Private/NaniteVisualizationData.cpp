@@ -43,16 +43,7 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("Tessellation"), LOCTEXT("Tessellation", "Tessellation"), FModeType::Standard, NANITE_VISUALIZE_TESSELLATION, true);
 		AddVisualizationMode(TEXT("RasterBins"), LOCTEXT("RasterBins", "Raster Bins"), FModeType::Standard, NANITE_VISUALIZE_RASTER_BINS, true);
 		AddVisualizationMode(TEXT("ShadingBins"), LOCTEXT("ShadingBins", "Shading Bins"), FModeType::Standard, NANITE_VISUALIZE_SHADING_BINS, true);
-		AddVisualizationMode(TEXT("ShadowCasters"), LOCTEXT("ShadowCasters", "Shadow Casters"), FModeType::Standard, NANITE_VISUALIZE_SHADOW_CASTERS, true, 
-		{
-			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersStatic","Static, Not Invalidating"), FLinearColor(0, 1, 0)}, 
-			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersStaticInvalidating","Static, Invalidating"), FLinearColor(1, 0, 0)},
-			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamic","Dynamic, Not Invalidating"), FLinearColor(0, 1, 1)}, 
-			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamicInvalidating","Dynamic, Invalidating"), FLinearColor(0.5f, 0, 0.5f)}, 
-			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamicUnknown","Dynamic, Maybe Invalidating"), FLinearColor(0, 0, 1)}, 
-			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersContact","Contact Shadow"), FLinearColor(1, 1, 0)}, 
-		});
-
+		AddVisualizationMode(TEXT("ShadowCasters"), LOCTEXT("ShadowCasters", "Shadow Casters"), FModeType::Standard, NANITE_VISUALIZE_SHADOW_CASTERS, true, false);
 		AddVisualizationMode(TEXT("Picking"), LOCTEXT("Picking", "Picking"), FModeType::Advanced, NANITE_VISUALIZE_PICKING, true);
 		AddVisualizationMode(TEXT("Groups"), LOCTEXT("Groups", "Groups"), FModeType::Advanced, NANITE_VISUALIZE_GROUPS, true);
 		AddVisualizationMode(TEXT("Pages"), LOCTEXT("Pages", "Pages"), FModeType::Advanced, NANITE_VISUALIZE_PAGES, true);
@@ -122,6 +113,7 @@ void FNaniteVisualizationData::AddVisualizationMode(
 	const FModeType ModeType,
 	int32 ModeID,
 	bool DefaultComposited,
+	bool bDrawLegend,
 	TArray<FVisualizationDataLegendEntry>&& LegendEntries
 )
 {
@@ -135,6 +127,7 @@ void FNaniteVisualizationData::AddVisualizationMode(
 	Record.ModeType				= ModeType;
 	Record.ModeID				= ModeID;
 	Record.DefaultComposited	= DefaultComposited;
+	Record.bDrawLegend          = bDrawLegend;
 	Record.LegendEntries		= MoveTemp(LegendEntries);
 }
 
@@ -288,6 +281,18 @@ FText FNaniteVisualizationData::GetModeDisplayName(const FName& InModeName) cons
 	else
 	{
 		return FText::GetEmpty();
+	}
+}
+
+bool FNaniteVisualizationData::ShouldDrawLegend(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->bDrawLegend;
+	}
+	else
+	{
+		return false;
 	}
 }
 

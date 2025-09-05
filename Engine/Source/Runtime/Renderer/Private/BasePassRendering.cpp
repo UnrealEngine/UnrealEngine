@@ -1155,10 +1155,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 
 	if (bRequiresRHIClear)
 	{
-		if (ViewFamily.EngineShowFlags.ShaderComplexity && SceneTextures.QuadOverdraw)
-		{
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SceneTextures.QuadOverdraw), FUintVector4(0, 0, 0, 0));
-		}
+		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux);
 
 		if (ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap)
 		{
@@ -1534,8 +1531,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				RasterResults,
 				NaniteColorTarget,
 				NaniteDepthTargetCopy,
-				NaniteDepthTarget,
-				SceneTextures.QuadOverdraw
+				NaniteDepthTarget
 			);
 		}
 		else
@@ -1585,7 +1581,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 		else if (ViewFamily.UseDebugViewPS())
 		{
 			// Override the base pass with one of the debug view shader mode (see EDebugViewShaderMode) if required.
-			RenderDebugViewMode(GraphBuilder, InViews, SceneTextures.QuadOverdraw, BasePassRenderTargets);
+			RenderDebugViewMode(GraphBuilder, InViews, SceneTextures.DebugAux, BasePassRenderTargets);
 		}
 	}
 	else

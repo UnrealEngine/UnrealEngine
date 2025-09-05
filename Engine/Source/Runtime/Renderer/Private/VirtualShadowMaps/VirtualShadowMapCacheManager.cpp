@@ -17,7 +17,7 @@
 #include "Shadows/ShadowScene.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
-#if !UE_BUILD_SHIPPING
+#if VSM_ENABLE_VISUALIZATION
 #include "Engine/Font.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"

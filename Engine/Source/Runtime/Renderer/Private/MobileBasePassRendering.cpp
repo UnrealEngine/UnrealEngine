@@ -377,7 +377,14 @@ void SetupMobileBasePassUniformParameters(
 #endif
 
 	// QuadOverdraw is a UAV so it needs to be initialized even if not used
-	FRDGTextureRef QuadOverdrawTexture = SceneTextures ? SceneTextures->QuadOverdraw : nullptr;
+	FRDGTextureRef QuadOverdrawTexture = nullptr;
+
+	EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+	if ((DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures)
+	{
+		QuadOverdrawTexture = SceneTextures->DebugAux;
+	}
+
 	if (!QuadOverdrawTexture)
 	{
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
