@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "K2Node_CameraRigBase.h"
+#include "K2Node_MultiCameraRigParametersBase.h"
 
 #include "K2Node_SetCameraRigParameters.generated.h"
 
@@ -14,15 +14,9 @@ class UCameraRigAsset;
  * values.
  */
 UCLASS(MinimalAPI)
-class UK2Node_SetCameraRigParameters : public UK2Node_CameraRigBase
+class UK2Node_SetCameraRigParameters : public UK2Node_MultiCameraRigParametersBase
 {
 	GENERATED_BODY()
-
-public:
-
-	UK2Node_SetCameraRigParameters(const FObjectInitializer& ObjectInit);
-
-	void Initialize(const FAssetData& UnloadedCameraRig);
 
 public:
 
@@ -39,19 +33,5 @@ protected:
 
 	// UK2Node_CameraRigBase interface.
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar, const FAssetData& CameraRigAssetData) const override;
-
-private:
-
-	void CreateParameterPins();
-	void FindBlendableParameterPins(TArray<UEdGraphPin*>& OutPins) const;
-	void FindDataParameterPins(TArray<UEdGraphPin*>& OutPins) const;
-
-private:
-
-	UPROPERTY()
-	TArray<FName> BlendableParameterPinNames;
-
-	UPROPERTY()
-	TArray<FName> DataParameterPinNames;
 };
 
