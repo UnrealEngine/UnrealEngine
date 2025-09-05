@@ -110,11 +110,8 @@ private:
 	{
 		check(RestorePointer <= NextAllocationStart);
 
-#if PLATFORM_HAS_ASAN_INCLUDE
-		UE_AUTORTFM_OPEN
-		{
-			ASAN_POISON_MEMORY_REGION(RestorePointer, static_cast<uint8*>(NextAllocationStart) - static_cast<uint8*>(RestorePointer));
-		};
+#if PLATFORM_HAS_ASAN_INCLUDE && !UE_AUTORTFM // Disable poisoning when running with AutoRTFM, as poisoning cannot be safely rolled back.
+		ASAN_POISON_MEMORY_REGION(RestorePointer, static_cast<uint8*>(NextAllocationStart) - static_cast<uint8*>(RestorePointer));
 #endif
 
 		NextAllocationStart = RestorePointer;
