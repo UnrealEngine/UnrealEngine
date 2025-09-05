@@ -2448,7 +2448,7 @@ void FNiagaraSystemInstance::SimCacheTickFinalize_GameThread()
 	ConcurrentTickBatchGraphEvent = nullptr;
 	FinalizeRef.ConditionalClear();
 
-	if (GetActualExecutionState() == ENiagaraExecutionState::Complete)
+	if (RequestedExecutionState == ENiagaraExecutionState::Complete)
 	{
 		Complete(false);
 	}
