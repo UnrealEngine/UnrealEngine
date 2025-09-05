@@ -12,6 +12,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Stats/StatsMisc.h"
+#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -108,7 +109,7 @@ namespace
 
 			Other.Str = nullptr;
 			Other.bMovedFrom = true;
-			
+
 			return *this;
 		}
 
@@ -116,7 +117,7 @@ namespace
 		{
 			Str = Other.Str;
 			bMovedFrom = Other.bMovedFrom;
-			
+
 			return *this;
 		}
 
@@ -228,23 +229,43 @@ namespace
 	}
 
 	template <typename KeyType>
-	KeyType GenerateTestKey(int32 Input)
+	struct TestKeyGenerator
 	{
-		return (KeyType)Input;
-	}
+		static KeyType GetKey(int32 Input)
+		{
+			return (KeyType)Input;
+		}
+	};
 
 	template <>
-	FName GenerateTestKey<FName>(int32 Input)
+	struct TestKeyGenerator<FName>
 	{
-		// Don't use _foo as we want to test the slower compare path
-		return FName(*FString::Printf(TEXT("TestName%d"), Input));
-	}
+		static FName GetKey(int32 Input)
+		{
+			// Don't use _foo as we want to test the slower compare path
+			return FName(*FString::Printf(TEXT("TestName%d"), Input));
+		}
+	};
 
 	template <>
-	FString GenerateTestKey<FString>(int32 Input)
+	struct TestKeyGenerator<FString>
 	{
-		return FString::Printf(TEXT("TestString%d"), Input);
-	}
+		static FString GetKey(int32 Input)
+		{
+			return FString::Printf(TEXT("TestString%d"), Input);
+		}
+	};
+
+	template <typename Ti, typename Tj>
+	struct TestKeyGenerator<TPair<Ti, Tj>>
+	{
+		static TPair<Ti, Tj> GetKey(int32 Input)
+		{
+			return TPair<Ti, Tj>(
+				TestKeyGenerator<Ti>::GetKey(Input),
+			    TestKeyGenerator<Tj>::GetKey(Input + 100));
+		}
+	};
 
 	template <typename MapType, typename KeyType>
 	void RunMapTests()
@@ -271,7 +292,7 @@ namespace
 		{
 			for (int32 N = 0; N != Count; ++N)
 			{
-				Map.Add(GenerateTestKey<KeyType>(N), FContainerTestValueType(TEXT("New Value")));
+				Map.Add(TestKeyGenerator<KeyType>::GetKey(N), FContainerTestValueType(TEXT("New Value")));
 				CheckMap();
 			}
 			MaxNum = Map.Num();
@@ -279,7 +300,7 @@ namespace
 
 			for (int32 N = 0; N != Count; ++N)
 			{
-				check(Map.Remove(GenerateTestKey<KeyType>(N)) == 1);
+				check(Map.Remove(TestKeyGenerator<KeyType>::GetKey(N)) == 1);
 				CheckMap();
 			}
 
@@ -287,20 +308,20 @@ namespace
 
 			for (int32 N = 0; N != Count; ++N)
 			{
-				Map.Add(GenerateTestKey<KeyType>((Count - 1) - N), FContainerTestValueType(TEXT("New Value")));
+				Map.Add(TestKeyGenerator<KeyType>::GetKey((Count - 1) - N), FContainerTestValueType(TEXT("New Value")));
 				CheckMap();
 			}
 
 			for (int32 N = 0; N != Count; ++N)
 			{
-				check(Map.Remove(GenerateTestKey<KeyType>(N)) == 1);
+				check(Map.Remove(TestKeyGenerator<KeyType>::GetKey(N)) == 1);
 				CheckMap();
 			}
 
 			check(Map.IsEmpty());
 		}
 
-		// Test Empty and Shrink 
+		// Test Empty and Shrink
 		{
 			// Test releasing memory allocations
 			Map.Empty();
@@ -310,7 +331,7 @@ namespace
 			// Test integrity after re-growing container to MaxNum elements again
 			for (int32 N = 0; N < MaxNum; ++N)
 			{
-				Map.Add(GenerateTestKey<KeyType>(N), FContainerTestValueType(TEXT("New Value")));
+				Map.Add(TestKeyGenerator<KeyType>::GetKey(N), FContainerTestValueType(TEXT("New Value")));
 			}
 			CheckMap();
 			check(Map.GetAllocatedSize() == MaxAllocatedSize);
@@ -320,7 +341,7 @@ namespace
 				SIZE_T PrevAllocatedSize = Map.GetAllocatedSize();
 				for (int32 N = MaxNum - 1; N >= MaxNum / 4; --N)
 				{
-					check(Map.Remove(GenerateTestKey<KeyType>(N)) == 1);
+					check(Map.Remove(TestKeyGenerator<KeyType>::GetKey(N)) == 1);
 					Map.Shrink();
 					CheckMap();
 					check(Map.GetAllocatedSize() <= PrevAllocatedSize);
@@ -351,14 +372,14 @@ namespace
 
 				for (int32 N = 0; N != Count; ++N)
 				{
-					Map.Add(GenerateTestKey<KeyType>(N), FContainerTestValueType(RegularValue));
+					Map.Add(TestKeyGenerator<KeyType>::GetKey(N), FContainerTestValueType(RegularValue));
 					CheckMap();
 				}
 
 				// Iterate over all possible keys, and some before/after the range [0, Count) that won't exist
 				for (int32 KeyValue = -2; KeyValue < Count + 2; ++KeyValue)
 				{
-					KeyType Key = GenerateTestKey<KeyType>(KeyValue);
+					KeyType Key = TestKeyGenerator<KeyType>::GetKey(KeyValue);
 
 					// Check that at most one key is found by the const key iterator
 					const KeyType* FoundConstKey = nullptr;
@@ -426,7 +447,7 @@ namespace
 		{
 			for (int32 N = 0; N != Count; ++N)
 			{
-				Set.Add(GenerateTestKey<KeyType>(N));
+				Set.Add(TestKeyGenerator<KeyType>::GetKey(N));
 				CheckSet(Set);
 			}
 			MaxNum = Set.Num();
@@ -444,7 +465,7 @@ namespace
 
 			for (int32 N = 0; N != Count; ++N)
 			{
-				Set.Add(GenerateTestKey<KeyType>((Count - 1) - N));
+				Set.Add(TestKeyGenerator<KeyType>::GetKey((Count - 1) - N));
 				CheckSet(Set);
 			}
 
@@ -459,7 +480,7 @@ namespace
 			check(Set.IsEmpty());
 		}
 
-		// Test Empty and Shrink 
+		// Test Empty and Shrink
 		{
 			// Test releasing memory allocations
 			Set.Empty();
@@ -469,7 +490,7 @@ namespace
 			// Test integrity after re-growing container to MaxNum elements again
 			for (int32 N = 0; N < MaxNum; ++N)
 			{
-				Set.Add(GenerateTestKey<KeyType>(N));
+				Set.Add(TestKeyGenerator<KeyType>::GetKey(N));
 			}
 			CheckSet(Set);
 			check(Set.GetAllocatedSize() == MaxAllocatedSize);
@@ -507,26 +528,27 @@ namespace
 
 				for (int32 N = 0; N != Count; ++N)
 				{
-					Set.Add(GenerateTestKey<KeyType>(N));
+					Set.Add(TestKeyGenerator<KeyType>::GetKey(N));
 					CheckSet(Set);
 				}
 
 				// Check that the const iterator finds all the values
-				TBitArray<> Found;
-				Found.Init(false, Count);
+				SetType Clone = Set;
 				for (auto It = Set.CreateConstIterator(); It; ++It)
 				{
-					Found[*It] = true;
+					check(Clone.Contains(*It));
+					check(Clone.Remove(*It) == 1);
 				}
-				check(Found.Find(false) == INDEX_NONE);
+				check(Clone.IsEmpty());
 
 				// Check that the non-const iterator finds all the values
-				Found.Init(false, Count);
+				Clone = Set;
 				for (auto It = Set.CreateConstIterator(); It; ++It)
 				{
-					Found[*It] = true;
+					check(Clone.Contains(*It));
+					check(Clone.Remove(*It) == 1);
 				}
-				check(Found.Find(false) == INDEX_NONE);
+				check(Clone.IsEmpty());
 			}
 		}
 
@@ -539,7 +561,7 @@ namespace
 					// Check set integrity
 					CheckSet(Set);
 
-					// Check 
+					// Check
 					if constexpr (bSorted)
 					{
 						TArray<KeyType> ExpectedResultArray = ExpectedResult;
@@ -568,7 +590,7 @@ namespace
 					DestSet.Append(SrcArray);
 
 					// Check that the source is unchanged
-					check(SrcArray == TArray<int>(Append));
+					check(SrcArray == TArray<KeyType>(Append));
 
 					// Check that the set contains the expected values (this may mutate the set)
 					CheckSetEquals(DestSet, ExpectedResult);
@@ -582,7 +604,7 @@ namespace
 					DestSet.Append(SrcArray);
 
 					// Check that the source is unchanged
-					check(SrcArray == TArray<int>(Append));
+					check(SrcArray == TArray<KeyType>(Append));
 
 					// Check that the set contains the expected values (this may mutate the set)
 					CheckSetEquals(DestSet, ExpectedResult);
@@ -590,64 +612,70 @@ namespace
 			};
 
 			// Copy unique ordered elements to empty set
+			const KeyType Key1 = TestKeyGenerator<KeyType>::GetKey(1);
+			const KeyType Key2 = TestKeyGenerator<KeyType>::GetKey(2);
+			const KeyType Key3 = TestKeyGenerator<KeyType>::GetKey(3);
+			const KeyType Key4 = TestKeyGenerator<KeyType>::GetKey(4);
+			const KeyType Key5 = TestKeyGenerator<KeyType>::GetKey(5);
+			const KeyType Key7 = TestKeyGenerator<KeyType>::GetKey(7);
 			TestAppend(
 				{},
-				{ 1, 2, 3, 4, 5 },
-				{ 1, 2, 3, 4, 5 }
+				{ Key1, Key2, Key3, Key4, Key5 },
+				{ Key1, Key2, Key3, Key4, Key5 }
 			);
 
 			// Copy unique unordered elements to empty set
 			TestAppend(
 				{},
-				{ 3, 5, 1, 2, 4 },
-				{ 1, 2, 3, 4, 5 }
+				{ Key3, Key5, Key1, Key2, Key4 },
+				{ Key1, Key2, Key3, Key4, Key5 }
 			);
 
 			// Copy duplicate ordered elements to empty set
 			TestAppend(
 				{},
-				{ 1, 1, 2, 3, 3, 3, 4, 5, 5 },
-				{ 1, 2, 3, 4, 5 }
+				{ Key1, Key1, Key2, Key3, Key3, Key3, Key4, Key5, Key5 },
+				{ Key1, Key2, Key3, Key4, Key5 }
 			);
 
 			// Copy duplicate unordered elements to empty set
 			TestAppend(
 				{},
-				{ 3, 5, 1, 1, 4, 2, 5, 4, 3, 1 },
-				{ 1, 2, 3, 4, 5 }
+				{ Key3, Key5, Key1, Key1, Key4, Key2, Key5, Key4, Key3, Key1 },
+				{ Key1, Key2, Key3, Key4, Key5 }
 			);
 
 			// Copy unique ordered elements to populated set
 			TestAppend(
-				{ 1, 5, 7 },
-				{ 1, 2, 3, 4, 5 },
-				{ 1, 2, 3, 4, 5, 7 }
+				{ Key1, Key5, Key7 },
+				{ Key1, Key2, Key3, Key4, Key5 },
+				{ Key1, Key2, Key3, Key4, Key5, Key7 }
 			);
 
 			// Copy unique unordered elements to populated set
 			TestAppend(
-				{ 1, 5, 7 },
-				{ 3, 5, 1, 2, 4 },
-				{ 1, 2, 3, 4, 5, 7 }
+				{ Key1, Key5, Key7 },
+				{ Key3, Key5, Key1, Key2, Key4 },
+				{ Key1, Key2, Key3, Key4, Key5, Key7 }
 			);
 
 			// Copy duplicate ordered elements to populated set
 			TestAppend(
-				{ 1, 5, 7 },
-				{ 1, 1, 2, 3, 3, 3, 4, 5, 5 },
-				{ 1, 2, 3, 4, 5, 7 }
+				{ Key1, Key5, Key7 },
+				{ Key1, Key1, Key2, Key3, Key3, Key3, Key4, Key5, Key5 },
+				{ Key1, Key2, Key3, Key4, Key5, Key7 }
 			);
 
 			// Copy duplicate unordered elements to populated set
 			TestAppend(
-				{ 1, 5, 7 },
-				{ 3, 5, 1, 1, 4, 2, 5, 4, 3, 1 },
-				{ 1, 2, 3, 4, 5, 7 }
+				{ Key1, Key5, Key7 },
+				{ Key3, Key5, Key1, Key1, Key4, Key2, Key5, Key4, Key3, Key1 },
+				{ Key1, Key2, Key3, Key4, Key5, Key7 }
 			);
 		}
 	}
 
-	// Test container element address consistency when using SortFreeList 
+	// Test container element address consistency when using SortFreeList
 	// (see TSparseArray::SortFreeList for comments)
 	template <typename MapType, typename KeyType>
 	void RunMapConsistencyTests()
@@ -656,9 +684,9 @@ namespace
 
 		{
 			// Add 3 elements, then remove 2 in the same order they were added
-			const KeyType Key0 = GenerateTestKey<KeyType>(0);
-			const KeyType Key1 = GenerateTestKey<KeyType>(1);
-			const KeyType Key2 = GenerateTestKey<KeyType>(2);
+			const KeyType Key0 = TestKeyGenerator<KeyType>::GetKey(0);
+			const KeyType Key1 = TestKeyGenerator<KeyType>::GetKey(1);
+			const KeyType Key2 = TestKeyGenerator<KeyType>::GetKey(2);
 			const FContainerTestValueType Value = FContainerTestValueType(TEXT("New Value"));
 			Map.Add(Key0, Value);
 			Map.Add(Key1, Value);
@@ -672,10 +700,10 @@ namespace
 			check(Map.Remove(Key1) == 1);
 			check(Map.Remove(Key2) == 1);
 
-			// Re-add the 2 elements in the same order. Without the call to SortFreeList() 
-			// the elements would end up in a different locations/order compared to the 
-			// original insertions. SortFreeList() should ensure that re-adding the elements 
-			// gives use the same container layout as long as we perform the same operations 
+			// Re-add the 2 elements in the same order. Without the call to SortFreeList()
+			// the elements would end up in a different locations/order compared to the
+			// original insertions. SortFreeList() should ensure that re-adding the elements
+			// gives use the same container layout as long as we perform the same operations
 			// in the same order as before.
 			Map.SortFreeList();
 			Map.Add(Key1, Value);
@@ -701,7 +729,7 @@ namespace
 	void RunMapPerformanceTest(const FString& Description, int32 NumObjects, int32 NumOperations)
 	{
 		ContainerTestStats.Reset();
-		
+
 		MapType Map;
 		FRandomStream RandomStream(RANDOM_SEED);
 
@@ -711,7 +739,7 @@ namespace
 
 		for (int32 i = 0; i < NumObjects; i++)
 		{
-			KeyArray.Add(GenerateTestKey<KeyType>(i));
+			KeyArray.Add(TestKeyGenerator<KeyType>::GetKey(i));
 		}
 
 		for (int32 i = 0; i < NumObjects; i++)
@@ -730,7 +758,7 @@ namespace
 		{
 			Map.Add(KeyArray[i], FString(TEXT("New Value")));
 		}
-		
+
 		// Now do searches
 		for (int32 i = 0; i < NumOperations; i++)
 		{
@@ -755,7 +783,7 @@ namespace
 
 		for (int32 i = 0; i < NumObjects; i++)
 		{
-			KeyArray.Add(GenerateTestKey<KeyType>(i));
+			KeyArray.Add(TestKeyGenerator<KeyType>::GetKey(i));
 		}
 
 		for (int32 i = 0; i < NumObjects; i++)
@@ -837,6 +865,167 @@ namespace
 	}
 }
 
+template <typename T>
+static void RunSetTestsWithType()
+{
+	RunSetTests<TSet<T>, T>();
+	RunSetTests<TSet<T, DefaultKeyFuncs<T>, TInlineSetAllocator<32>>, T>();
+	RunSetTests<TSet<T, DefaultKeyFuncs<T>, TFixedSetAllocator<64>>, T>();
+
+	RunSetTests<TSortedSet<T>, T, true>();
+	RunSetTests<TSortedSet<T, TInlineAllocator<32>>, T, true>();
+	RunSetTests<TSortedSet<T, TFixedAllocator<64>>, T, true>();
+}
+
+template <typename SetType, typename KeyType>
+static void RunSetEmplaceSingleTestsWithType()
+{
+	// Test Emplace(Object), Contains, IsValidId, Remove.
+	for (int32 Count = 1; Count < MAX_TEST_OBJECTS; Count += MAX_TEST_OBJECTS_STEP)
+	{
+		SetType Set;
+
+		for (int32 N = 0; N != Count; ++N)
+		{
+			check(Set.Num() == N);
+
+			KeyType Key = TestKeyGenerator<KeyType>::GetKey(N);
+
+			bool bAlreadyInSet = false;
+			FSetElementId ElementId = Set.Emplace(Key, &bAlreadyInSet);
+			check(!bAlreadyInSet);
+			check(Set.IsValidId(ElementId));
+			check(Set.Get(ElementId) == Key);
+			check(Set.Contains(Key));
+
+			FSetElementId RepeatedElementId = Set.Emplace(Key, &bAlreadyInSet);
+			check(bAlreadyInSet);
+			check(ElementId == RepeatedElementId);
+			check(Set.IsValidId(ElementId));
+			check(Set.Get(ElementId) == Key);
+			check(Set.Contains(Key));
+		}
+
+		check(Set.Num() == Count);
+
+		for (int32 N = 0; N != Count; ++N)
+		{
+			check(Set.Num() == Count - N);
+
+			KeyType Key = TestKeyGenerator<KeyType>::GetKey(N);
+
+			check(Set.Contains(Key));
+			check(Set.Remove(Key) == 1);
+
+			check(!Set.Contains(Key));
+			check(Set.Remove(Key) == 0);
+		}
+
+		check(Set.IsEmpty());
+		check(Set.Num() == 0);
+	}
+
+	// Test Emplace(InPlace, Value), Contains, IsValidId, Remove.
+	for (int32 Count = 1; Count < MAX_TEST_OBJECTS; Count += MAX_TEST_OBJECTS_STEP)
+	{
+		SetType Set;
+
+		for (int32 N = 0; N != Count; ++N)
+		{
+			check(Set.Num() == N);
+
+			KeyType Key = TestKeyGenerator<KeyType>::GetKey(N);
+
+			TPair<FSetElementId, bool> EmplaceResult = Set.Emplace(InPlace, Key);
+			const auto& [ElementId, bAlreadyInSet] = EmplaceResult;
+			check(!bAlreadyInSet);
+			check(Set.IsValidId(ElementId));
+			check(Set.Get(ElementId) == Key);
+			check(Set.Contains(Key));
+
+			TPair<FSetElementId, bool> RepeatedEmplaceResult = Set.Emplace(InPlace, Key);
+			const auto& [RepeatedElementId, bRepeatedAlreadyInSet] = RepeatedEmplaceResult;
+			check(bRepeatedAlreadyInSet);
+			check(ElementId == RepeatedElementId);
+			check(Set.IsValidId(ElementId));
+			check(Set.Get(ElementId) == Key);
+			check(Set.Contains(Key));
+		}
+
+		check(Set.Num() == Count);
+
+		for (int32 N = 0; N != Count; ++N)
+		{
+			check(Set.Num() == Count - N);
+
+			KeyType Key = TestKeyGenerator<KeyType>::GetKey(N);
+
+			check(Set.Contains(Key));
+			check(Set.Remove(Key) == 1);
+
+			check(!Set.Contains(Key));
+			check(Set.Remove(Key) == 0);
+		}
+
+		check(Set.IsEmpty());
+		check(Set.Num() == 0);
+	}
+}
+
+template <typename SetType, typename Key0Type, typename Key1Type>
+static void RunSetEmplaceDoubleTestsWithType()
+{
+	// Test Emplace(InPlace, A, B), Contains, IsValidId, Remove.
+	for (int32 Count = 1; Count < MAX_TEST_OBJECTS; Count += MAX_TEST_OBJECTS_STEP)
+	{
+		SetType Set;
+
+		for (int32 N = 0; N != Count; ++N)
+		{
+			check(Set.Num() == N);
+
+			Key0Type Key0 = TestKeyGenerator<Key0Type>::GetKey(N);
+			Key1Type Key1 = TestKeyGenerator<Key1Type>::GetKey(N + 100);
+			TPair<Key0Type, Key1Type> Key{Key0, Key1};
+
+			TPair<FSetElementId, bool> EmplaceResult = Set.Emplace(InPlace, Key0, Key1);
+			const auto& [ElementId, bAlreadyInSet] = EmplaceResult;
+			check(!bAlreadyInSet);
+			check(Set.IsValidId(ElementId));
+			check(Set.Get(ElementId) == Key);
+			check(Set.Contains(Key));
+
+			TPair<FSetElementId, bool> RepeatedEmplaceResult = Set.Emplace(InPlace, Key0, Key1);
+			const auto& [RepeatedElementId, bRepeatedAlreadyInSet] = RepeatedEmplaceResult;
+			check(bRepeatedAlreadyInSet);
+			check(ElementId == RepeatedElementId);
+			check(Set.IsValidId(ElementId));
+			check(Set.Get(ElementId) == Key);
+			check(Set.Contains(Key));
+		}
+
+		check(Set.Num() == Count);
+
+		for (int32 N = 0; N != Count; ++N)
+		{
+			check(Set.Num() == Count - N);
+
+			Key0Type Key0 = TestKeyGenerator<Key0Type>::GetKey(N);
+			Key1Type Key1 = TestKeyGenerator<Key1Type>::GetKey(N + 100);
+			TPair<Key0Type, Key1Type> Key{Key0, Key1};
+
+			check(Set.Contains(Key));
+			check(Set.Remove(Key) == 1);
+
+			check(!Set.Contains(Key));
+			check(Set.Remove(Key) == 0);
+		}
+
+		check(Set.IsEmpty());
+		check(Set.Num() == 0);
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContainersSmokeTest, "System.Core.Containers.Smoke", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool FContainersSmokeTest::RunTest( const FString& Parameters )
 {
@@ -848,13 +1037,13 @@ bool FContainersSmokeTest::RunTest( const FString& Parameters )
 	RunMapTests<TSortedMap<int32, FContainerTestValueType, TInlineAllocator<32>>, int32>();
 	RunMapTests<TSortedMap<int32, FContainerTestValueType, TFixedAllocator<64>>, int32>();
 
-	RunSetTests<TSet<int32>, int32>();
-	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<32>>, int32>();
-	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TFixedSetAllocator<64>>, int32>();
+	RunSetTestsWithType<int32>();
 
-	RunSetTests<TSortedSet<int32>, int32, true>();
-	RunSetTests<TSortedSet<int32, TInlineAllocator<32>>, int32, true>();
-	RunSetTests<TSortedSet<int32, TFixedAllocator<64>>, int32, true>();
+	RunSetEmplaceSingleTestsWithType<TSet<int32>, int32>();
+	RunSetEmplaceSingleTestsWithType<TSet<FString>, FString>();
+
+	RunSetEmplaceDoubleTestsWithType<TSet<TPair<int32, FString>>, int32, FString>();
+	RunSetEmplaceDoubleTestsWithType<TSet<TPair<FName, FName>>, FName, FName>();
 
 	return true;
 }
@@ -881,13 +1070,18 @@ bool FContainersFullTest::RunTest(const FString& Parameters)
 
 	RunEmptyContainerSelfEqualityTest<TArray<int32>>();
 
-	RunSetTests<TSet<int32>, int32>();
-	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<32>>, int32>();
-	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TFixedSetAllocator<64>>, int32>();
+	RunSetTestsWithType<int32>();
+	RunSetTestsWithType<FString>();
+	RunSetTestsWithType<TPair<int32, int16>>();
+	RunSetTestsWithType<TPair<FString, FString>>();
 
-	RunSetTests<TSortedSet<int32>, int32, true>();
-	RunSetTests<TSortedSet<int32, TInlineAllocator<32>>, int32, true>();
-	RunSetTests<TSortedSet<int32, TFixedAllocator<64>>, int32, true>();
+	RunSetEmplaceSingleTestsWithType<TSet<int32>, int32>();
+	RunSetEmplaceSingleTestsWithType<TSet<FString>, FString>();
+	RunSetEmplaceSingleTestsWithType<TSet<FName>, FName>();
+
+	RunSetEmplaceDoubleTestsWithType<TSet<TPair<FString, int32>>, FString, int32>();
+	RunSetEmplaceDoubleTestsWithType<TSet<TPair<int32, FString>>, int32, FString>();
+	RunSetEmplaceDoubleTestsWithType<TSet<TPair<FName, FName>>, FName, FName>();
 
 	// Verify use of FName index sorter with SortedMap
 
