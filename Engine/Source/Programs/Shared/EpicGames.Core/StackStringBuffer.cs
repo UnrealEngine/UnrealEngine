@@ -2,7 +2,6 @@
 
 using System;
 using System.Buffers;
-using System.Runtime.CompilerServices;
 
 namespace EpicGames.Core
 {
@@ -10,9 +9,8 @@ namespace EpicGames.Core
 	/// StringBuffer that can only live on the stack and does not make any allocations as long as initial buffer is big enough
 	/// Usage:
 	/// Span<char> initial = stackalloc char[512];
-	/// StackStringBuilder sb = new(initial);
+	/// using StackStringBuilder sb = new(initial);
 	/// sb.Append("Foo");
-	/// sb.Dispose(); // Needed in case StackStringBuffer reallocated
 	/// </summary>
 	ref struct StackStringBuilder
 	{
