@@ -33,9 +33,7 @@ void FMetaHumanCharacterEditorCommands::RegisterCommands()
 	UI_COMMAND(AutoRigFaceBlendShapes, "Create Full Rig", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(AutoRigFaceJointsOnly, "Create Joints Only Rig", "Calls Auto-Rigging service and retrieves joints-only DNA.", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(RemoveFaceRig, "Remove Rig", "Remove rig from the character allowing it to be edited", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(DownloadHighResTextures2k, "Download 2k Resolution Textures", "Request to download 2k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(DownloadHighResTextures4k, "Download 4k Resolution Textures", "Request to download 4k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(DownloadHighResTextures8k, "Download 8k Resolution Textures", "Request to download 8k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DownloadTextureSources, "Download Texture Sources", "Request to download texture sources", EUserInterfaceActionType::Button, FInputChord{});
 
 	UI_COMMAND(RefreshPreview, "Refresh Preview", "Rebuild the preview actor", EUserInterfaceActionType::Button, FInputChord{});
 }

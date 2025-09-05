@@ -314,6 +314,11 @@ public:
 	FInt32Point GetSynthesizedFaceTexturesResolution(EFaceTextureType InFaceTextureType) const;
 
 	/**
+	 * @brief Returns true if textures needs to be download to match the desired texture sources resolutions.
+	 */
+	bool NeedsToDownloadTextureSources() const;
+
+	/**
 	 * Gets the map of valid face textures. A texture is considered valid if its type is being referenced
 	 * in SynthesizedFaceTexturesInfo
 	 */

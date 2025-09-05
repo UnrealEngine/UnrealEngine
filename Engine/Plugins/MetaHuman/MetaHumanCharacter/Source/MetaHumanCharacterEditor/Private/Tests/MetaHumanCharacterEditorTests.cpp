@@ -401,11 +401,12 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 		bSuppressLogErrors = false;
 	}
 
-	Subsystem->RequestHighResolutionTextures(Char1, FMetaHumanCharacterTextureRequestParams
-											{
-												.bReportProgress = false,
-												.bBlocking = true
-											});
+	Subsystem->RequestTextureSources(Char1, 
+									 FMetaHumanCharacterTextureRequestParams
+									 {
+										 .bReportProgress = false,
+										 .bBlocking = true
+									 });
 
 	// Register the removal of Char1 into TaskGraph, simulating the removal of an object while
 	// another one is being added to the subsystem. It is important for this to be registered
@@ -421,11 +422,12 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char2));
 	UTEST_TRUE_EXPR(bChar1Removed);
 
-	Subsystem->RequestHighResolutionTextures(Char1, FMetaHumanCharacterTextureRequestParams
-											{
-												.bReportProgress = false,
-												.bBlocking = true
-											});
+	Subsystem->RequestTextureSources(Char1,
+									 FMetaHumanCharacterTextureRequestParams
+									 {
+										 .bReportProgress = false,
+										 .bBlocking = true
+									 });
 
 	Subsystem->RemoveObjectToEdit(Char2);
 
