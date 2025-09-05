@@ -34,6 +34,14 @@ namespace UE::VCamCore
 		virtual TWeakPtr<SWindow> GetInputWindow(EVCamTargetViewportID ViewportID) const override;
 		virtual FLevelEditorViewportClient* GetEditorViewportClient(EVCamTargetViewportID ViewportID) const override;
 		//~ Begin IViewportGetter Interface
+
+	private:
+
+		struct FViewportRestoreData
+		{
+			float OldViewFov = 90.f;
+		};
+		FViewportRestoreData RestoreData[static_cast<int32>(EVCamTargetViewportID::Count)];
 	};
 #endif
 }

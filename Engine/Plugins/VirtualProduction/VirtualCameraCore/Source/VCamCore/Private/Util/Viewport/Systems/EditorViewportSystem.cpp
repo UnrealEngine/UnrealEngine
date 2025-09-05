@@ -55,6 +55,9 @@ namespace UE::VCamCore
 
 		if (AActor* LockActor = LockInfo.GetLockActor())
 		{
+			FViewportRestoreData& Data = RestoreData[static_cast<int32>(ViewportID)];
+			Data.OldViewFov = ViewportClient->ViewFOV;
+			
 			ViewportClient->SetActorLock(LockActor);
 			ViewportClient->bLockedCameraView = true;
 		}
@@ -62,6 +65,9 @@ namespace UE::VCamCore
 		{
 			ViewportClient->SetActorLock(nullptr);
 			ViewportClient->bLockedCameraView = false;
+			
+			const FViewportRestoreData& Data = RestoreData[static_cast<int32>(ViewportID)];
+			ViewportClient->ViewFOV = Data.OldViewFov;
 		}
 	}
 
