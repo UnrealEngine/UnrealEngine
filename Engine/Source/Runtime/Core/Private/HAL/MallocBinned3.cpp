@@ -111,7 +111,7 @@ struct FFreeBlock
 		: BinSizeShifted(InBinSize >> UE_MBC_BIN_SIZE_SHIFT)
 		, PoolIndex(InPoolIndex)
 		, Canary(CANARY_VALUE)
-		, NextFreeBlockIndex(MAX_uint32)
+		, NextFreeBlockIndex(InvalidNextFreeBlock)
 	{
 		check(InPoolIndex < MAX_uint8 && (InBinSize >> UE_MBC_BIN_SIZE_SHIFT) <= MAX_uint16);
 		NumFreeBins = InBlockSize / InBinSize;
@@ -147,12 +147,19 @@ struct FFreeBlock
 		return (uint8*)this + NumFreeBins * (uint32(BinSizeShifted) << UE_MBC_BIN_SIZE_SHIFT);
 	}
 
-	uint16 BinSizeShifted;		// Size of the bins that this list points to >> UE_MBC_BIN_SIZE_SHIFT
-	uint8  PoolIndex;			// Index of this pool
-	uint8  Canary;				// Constant value of 0xe7
-	uint32 NumFreeBins;			// Number of consecutive free bins here, at least 1.
-	uint32 NextFreeBlockIndex;	// Next free block or MAX_uint32
+	constexpr static uint32 MaxBitsForBinSizeShifted = 32 - FMath::CountLeadingZeros(UE_MB3_MAX_SMALL_POOL_SIZE >> UE_MBC_BIN_SIZE_SHIFT);
+	constexpr static uint32 MaxBitsForPoolIndex = 32 - FMath::CountLeadingZeros(UE_MB3_SMALL_POOL_COUNT);
+	constexpr static uint32 MaxBitsForFreeBins = 32 - FMath::CountLeadingZeros(UE_MBC_MAX_SUPPORTED_PLATFORM_PAGE_SIZE / UE_MBC_MIN_BIN_SIZE);	// max supported page size is 16 kb (on iOS) and the highest amount of free bins in one block will be for the 8 bytes bin in the 16kb block
+	constexpr static uint32 InvalidNextFreeBlock = 1 << MaxBitsForFreeBins;
+
+	uint32 BinSizeShifted : MaxBitsForBinSizeShifted;	// Size of the bins that this list points to >> UE_MBC_BIN_SIZE_SHIFT
+	uint32 PoolIndex : MaxBitsForPoolIndex;				// Index of this pool
+	uint32 Canary : 8;									// Constant value of 0xe7
+	uint32 NumFreeBins : MaxBitsForFreeBins;			// Number of consecutive free bins here, at least 1 for a newly initialized FFreeBlock
+	uint32 NextFreeBlockIndex : MaxBitsForFreeBins + 1;	// Next free FFreeBlock or InvalidNextFreeBlock
 };
+
+static_assert(sizeof(FFreeBlock) <= UE_MBC_MIN_BIN_SIZE, "FFreeBlock should fit into 8 bytes to support 8 bytes bins");
 
 
 struct FMallocBinned3::FPoolInfoSmall		//This is more like BlockInfoSmall as it stores info per block
@@ -205,7 +212,7 @@ struct FMallocBinned3::FPoolInfoSmall		//This is more like BlockInfoSmall as it 
 		void* Result = Free->AllocateBin();
 		if (Free->GetNumFreeBins() == 0)
 		{
-			if (Free->NextFreeBlockIndex == MAX_uint32)
+			if (Free->NextFreeBlockIndex == FFreeBlock::InvalidNextFreeBlock)
 			{
 				FirstFreeIndex = 0;
 				NoFirstFreeIndex = 1;
@@ -313,76 +320,68 @@ struct FMallocBinned3::Private
 		FPoolTable& Table = Allocator.SmallPoolTables[InPoolIndex];
 		UE::TUniqueLock Lock(Table.Mutex);
 
-		FBundleNode* Bundle = BundlesToRecycle;
-		while (Bundle)
+		FBundleNode* Node = BundlesToRecycle;
+		do
 		{
-			FBundleNode* NextBundle = Bundle->NextBundle;
+			FBundleNode* NextNode = Node->GetNextNodeInCurrentBundle();
 
-			FBundleNode* Node = Bundle;
-			do
+			uint32 OutBlockIndex;
+			const uint32 BinSize = Allocator.SmallPoolTables[InPoolIndex].BinSize;
+			void* BaseBlockPtr = Allocator.BlockPointerFromContainedPtr(Node, Allocator.SmallPoolTables[InPoolIndex].NumMemoryPagesPerBlock, OutBlockIndex);
+			const uint32 BinIndexWithinBlock = (((uint8*)Node) - ((uint8*)BaseBlockPtr)) / BinSize;
+
+			FPoolInfoSmall* NodePoolBlock = Allocator.SmallPoolTables[InPoolIndex].PoolInfos[OutBlockIndex / Allocator.SmallPoolInfosPerPlatformPage];
+			if (!NodePoolBlock)
 			{
-				FBundleNode* NextNode = Node->NextNodeInCurrentBundle;
+				UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned3 Attempt to free an unrecognized small block %p"), Node);
+			}
+			FPoolInfoSmall* NodePool = &NodePoolBlock[OutBlockIndex % Allocator.SmallPoolInfosPerPlatformPage];
 
-				uint32 OutBlockIndex;
-				const uint32 BinSize = Allocator.SmallPoolTables[InPoolIndex].BinSize;
-				void* BaseBlockPtr = Allocator.BlockPointerFromContainedPtr(Node, Allocator.SmallPoolTables[InPoolIndex].NumMemoryPagesPerBlock, OutBlockIndex);
-				const uint32 BinIndexWithinBlock = (((uint8*)Node) - ((uint8*)BaseBlockPtr)) / BinSize;
+			NodePool->CheckCanary(FPoolInfoSmall::ECanary::Assigned);
 
-				FPoolInfoSmall* NodePoolBlock = Allocator.SmallPoolTables[InPoolIndex].PoolInfos[OutBlockIndex / Allocator.SmallPoolInfosPerPlatformPage];
-				if (!NodePoolBlock)
+			const bool bWasExhaused = NodePool->NoFirstFreeIndex;
+
+			// Free a pooled allocation.
+			FFreeBlock* Free = (FFreeBlock*)Node;
+			Free->NumFreeBins = 1;
+			Free->NextFreeBlockIndex = NodePool->NoFirstFreeIndex ? FFreeBlock::InvalidNextFreeBlock : NodePool->FirstFreeIndex;
+			Free->BinSizeShifted = (BinSize >> UE_MBC_BIN_SIZE_SHIFT);
+			Free->Canary = FFreeBlock::CANARY_VALUE;
+			Free->PoolIndex = InPoolIndex;
+			NodePool->FirstFreeIndex = BinIndexWithinBlock;
+			NodePool->NoFirstFreeIndex = 0;
+			check(uint32(NodePool->FirstFreeIndex) == BinIndexWithinBlock);
+
+			UE_MBC_UPDATE_STATS(--Table.TotalUsedBins);
+
+			// Free this pool.
+			check(NodePool->Taken >= 1);
+			if (--NodePool->Taken == 0)
+			{
+				NodePool->SetCanary(FPoolInfoSmall::ECanary::Unassigned, true, false);
+				Table.BlocksAllocatedBits.FreeBit(OutBlockIndex);
+
+				if (!bWasExhaused)
 				{
-					UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned3 Attempt to free an unrecognized small block %p"), Node);
+					Table.BlocksExhaustedBits.AllocBit(OutBlockIndex);
 				}
-				FPoolInfoSmall* NodePool = &NodePoolBlock[OutBlockIndex % Allocator.SmallPoolInfosPerPlatformPage];
 
-				NodePool->CheckCanary(FPoolInfoSmall::ECanary::Assigned);
-
-				const bool bWasExhaused = NodePool->NoFirstFreeIndex;
-
-				// Free a pooled allocation.
-				FFreeBlock* Free = (FFreeBlock*)Node;
-				Free->NumFreeBins = 1;
-				Free->NextFreeBlockIndex = NodePool->NoFirstFreeIndex ? MAX_uint32 : NodePool->FirstFreeIndex;
-				Free->BinSizeShifted = (BinSize >> UE_MBC_BIN_SIZE_SHIFT);
-				Free->Canary = FFreeBlock::CANARY_VALUE;
-				Free->PoolIndex = InPoolIndex;
-				NodePool->FirstFreeIndex = BinIndexWithinBlock;
-				NodePool->NoFirstFreeIndex = 0;
-				check(uint32(NodePool->FirstFreeIndex) == BinIndexWithinBlock);
-
-				UE_MBC_UPDATE_STATS(--Table.TotalUsedBins);
-
-				// Free this pool.
-				check(NodePool->Taken >= 1);
-				if (--NodePool->Taken == 0)
-				{
-					NodePool->SetCanary(FPoolInfoSmall::ECanary::Unassigned, true, false);
-					Table.BlocksAllocatedBits.FreeBit(OutBlockIndex);
-
-					if (!bWasExhaused)
-					{
-						Table.BlocksExhaustedBits.AllocBit(OutBlockIndex);
-					}
-
-					const uint64 BlockSize = Allocator.SmallPoolTables[InPoolIndex].BlockSize;
-					Allocator.Decommit(InPoolIndex, BaseBlockPtr, BlockSize);
+				const uint64 BlockSize = Allocator.SmallPoolTables[InPoolIndex].BlockSize;
+				Allocator.Decommit(InPoolIndex, BaseBlockPtr, BlockSize);
 
 #if UE_MB3_ALLOCATOR_STATS
-					Table.TotalAllocatedBins -= BlockSize / BinSize;
-					Table.TotalAllocatedMem -= BlockSize;
-					AllocatedOSSmallPoolMemory.fetch_sub(BlockSize, std::memory_order_relaxed);
+				Table.TotalAllocatedBins -= BlockSize / BinSize;
+				Table.TotalAllocatedMem -= BlockSize;
+				AllocatedOSSmallPoolMemory.fetch_sub(BlockSize, std::memory_order_relaxed);
 #endif
-				}
-				else if (bWasExhaused)
-				{
-					Table.BlocksExhaustedBits.FreeBit(OutBlockIndex);
-				}
+			}
+			else if (bWasExhaused)
+			{
+				Table.BlocksExhaustedBits.FreeBit(OutBlockIndex);
+			}
 
-				Node = NextNode;
-			} while (Node);
-
-			Bundle = NextBundle;
-		}
+			Node = NextNode;
+		} while (Node);
 	}
 };
 
@@ -533,14 +532,14 @@ FMallocBinned3::FMallocBinned3(const FPlatformMemory::FPlatformVirtualMemoryBloc
 
 	checkf(Constants.AddressLimit > OsAllocationGranularity, TEXT("OS address limit must be greater than the page size")); // Check to catch 32 bit overflow in AddressLimit
 	static_assert(UE_MB3_SMALL_POOL_COUNT <= 256, "Small bins size array size must fit in a byte");
-	static_assert(sizeof(FFreeBlock) <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "Free block struct must be small enough to fit into the smallest bin");
+	static_assert(sizeof(FFreeBlock) <= UE_MBC_MIN_BIN_SIZE, "Free block struct must be small enough to fit into the smallest bin");
 
 	// Init pool tables.
 	FSizeTableEntry SizeTable[UE_MB3_SMALL_POOL_COUNT];
 
 	verify(FSizeTableEntry::FillSizeTable(OsAllocationGranularity, SizeTable, UE_MB3_BASE_PAGE_SIZE, UE_MB3_MAX_SMALL_POOL_SIZE, UE_MB3_BASE_PAGE_SIZE) == UE_MB3_SMALL_POOL_COUNT);
 	checkf(SizeTable[UE_MB3_SMALL_POOL_COUNT - 1].BinSize == UE_MB3_MAX_SMALL_POOL_SIZE, TEXT("UE_MB3_MAX_SMALL_POOL_SIZE must be equal to the largest bin size"));
-	checkf(sizeof(FFreeBlock) <= SizeTable[0].BinSize, TEXT("Pool header must be able to fit into the smallest bin"));
+	checkf(sizeof(FFreeBlock)  <= SizeTable[0].BinSize, TEXT("Pool header must be able to fit into the smallest bin"));
 
 	SmallPoolInfosPerPlatformPage = OsAllocationGranularity / sizeof(FPoolInfoSmall);
 
@@ -678,11 +677,11 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 
 	check(FMath::IsPowerOfTwo(Alignment));
 	
-	if (UNLIKELY(UsePools && (Alignment > UE_MBC_MIN_SMALL_POOL_ALIGNMENT)))
+	if (UNLIKELY(UsePools && (Alignment > UE_MBC_STANDARD_ALIGNMENT)))
 	{
-		// check if allocations that require alignment larger than UE_MBC_MIN_SMALL_POOL_ALIGNMENT can be promoted to a bin with a natural alignment that matches
+		// check if allocations that require alignment larger than UE_MBC_STANDARD_ALIGNMENT can be promoted to a bin with a natural alignment that matches
 		// i.e. 16 bytes allocation with 128 bytes alignment can be promoted to 128 bytes bin
-		// this will save us a lot of memory as otherwise allocations will be promoted to OS allocs that are at least 64 KB large, depending on a UE_MB3_MAX_SMALL_POOL_SIZE
+		// this will save us a lot of memory as otherwise allocations will be promoted to OS allocs that are at least 4 KB large, depending on a platform
 		UsePools = PromoteToLargerBin(Size, Alignment, *this);
 	}
 
@@ -769,7 +768,7 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 
 		return Result;
 	}
-	Alignment = FMath::Max<uint32>(Alignment, UE_MBC_MIN_SMALL_POOL_ALIGNMENT);
+	Alignment = FMath::Max<uint32>(Alignment, UE_MBC_STANDARD_ALIGNMENT);
 
 	// Use OS for non-pooled allocations.
 	const uint64 AlignedSize = Align(Size, FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment());
@@ -887,7 +886,7 @@ void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	const uint32 PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
 	checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned3::ReallocExternal %u %u"), PoolOSRequestedBytes, PoolOsBytes);
 	if (NewSize > PoolOsBytes || // can't fit in the old block
-		(NewSize <= UE_MB3_MAX_SMALL_POOL_SIZE && Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT) || // can switch to the small bin allocator
+		(NewSize <= UE_MB3_MAX_SMALL_POOL_SIZE && Alignment <= UE_MBC_STANDARD_ALIGNMENT) || // can switch to the small bin allocator
 		Align(NewSize, OsAllocationGranularity) < PoolOsBytes) // we can get some pages back
 	{
 		ExternalAllocMutex.Unlock();
@@ -931,11 +930,10 @@ void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 		else
 		{
 			BundlesToRecycle = (FBundleNode*)Ptr;
-			BundlesToRecycle->NextNodeInCurrentBundle = nullptr;
+			BundlesToRecycle->SetNextNodeInCurrentBundle(nullptr);
 		}
 		if (BundlesToRecycle)
 		{
-			BundlesToRecycle->NextBundle = nullptr;
 			Private::FreeBundles(*this, BundlesToRecycle, PoolIndex);
 #if UE_MB3_ALLOCATOR_STATS
 			if (!Lists)
