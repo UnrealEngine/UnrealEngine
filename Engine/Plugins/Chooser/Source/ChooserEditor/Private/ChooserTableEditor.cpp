@@ -1924,14 +1924,12 @@ void FChooserTableEditor::AutoPopulateColumn(FChooserColumnBase& Column)
 		{
 			for (int i = 0; i < RowCount; ++i)
 			{
-				if (Chooser->ResultsStructs[i].IsValid())
-				{
-					if (UObject* ReferencedObject = Chooser->ResultsStructs[i].Get<FObjectChooserBase>().GetReferencedObject()) 
-					{
-						Column.AutoPopulate(i, ReferencedObject);
-					}
-				}
+				UObject* ReferencedObject = Chooser->ResultsStructs[i].IsValid() ? Chooser->ResultsStructs[i].Get<FObjectChooserBase>().GetReferencedObject() : nullptr;
+				Column.AutoPopulate(i, ReferencedObject);
 			}
+
+			UObject* ReferencedObject = Chooser->FallbackResult.IsValid() ? Chooser->FallbackResult.Get<FObjectChooserBase>().GetReferencedObject() : nullptr;
+			Column.AutoPopulate(ColumnWidget_SpecialIndex_Fallback, ReferencedObject);
 		}
 	}
 }
