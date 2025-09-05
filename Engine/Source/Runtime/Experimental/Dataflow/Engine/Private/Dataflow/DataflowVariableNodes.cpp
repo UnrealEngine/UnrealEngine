@@ -279,6 +279,10 @@ void FGetDataflowVariableNode::Evaluate(UE::Dataflow::FContext& Context, const F
 				}
 			}
 		}
+		
+		const FString Message = FString::Printf(TEXT("Dataflow Variable : Failed to evaluate variable [%s], returning defaut value"), *VariableName.ToString());
+		Context.Warning(Message, this, Out);
+
 		// nothing worked, just write a null value that will read as default value
 		Out->SetNullValue(Context);
 	}
