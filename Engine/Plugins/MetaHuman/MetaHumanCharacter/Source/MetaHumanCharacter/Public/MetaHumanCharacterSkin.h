@@ -171,16 +171,68 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures")
 	TMap<EFaceTextureType, TSoftObjectPtr<class UTexture2D>> Face;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures")
 	TMap<EBodyTextureType, TSoftObjectPtr<class UTexture2D>> Body;
 
 	/**
 	 * Load the textures and returns a texture set
 	 */
 	FMetaHumanCharacterSkinTextureSet LoadTextureSet() const;
+};
+
+/**
+ * Enum with the valid texture resolutions to request from the service
+ */
+UENUM()
+enum class ERequestTextureResolution : int32
+{
+	Res2k = 2048 UMETA(DisplayName = "2k"),
+	Res4k = 4096 UMETA(DisplayName = "4k"),
+	Res8k = 8192 UMETA(DisplayName = "8k"),
+};
+ENUM_RANGE_BY_VALUES(ERequestTextureResolution, ERequestTextureResolution::Res2k, ERequestTextureResolution::Res4k, ERequestTextureResolution::Res8k);
+
+USTRUCT(BlueprintType)
+struct METAHUMANCHARACTER_API FMetaHumanCharacterTextureSourceResolutions
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face")
+	ERequestTextureResolution FaceAlbedo = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face")
+	ERequestTextureResolution FaceNormal = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face")
+	ERequestTextureResolution FaceCavity = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face")
+	ERequestTextureResolution FaceAnimatedMaps = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	ERequestTextureResolution BodyAlbedo = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	ERequestTextureResolution BodyNormal = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	ERequestTextureResolution BodyCavity = ERequestTextureResolution::Res2k;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	ERequestTextureResolution BodyMasks = ERequestTextureResolution::Res2k;
+
+	/**
+	 * @brief Sets all resolutions to be the same
+	 */
+	void SetAllResolutionsTo(ERequestTextureResolution InResolution);
+
+	/**
+	 * @brief Returns true if all resolutions are the same as InResolution
+	 */
+	bool AreAllResolutionsEqualTo(ERequestTextureResolution InResolution) const;
 };
 
 USTRUCT(BlueprintType)
@@ -199,12 +251,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Accents", Category = "Accents", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterAccentRegions Accents;
 
+	// Desired resolutions to request when Downloading Source Textures
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Sources")
+	FMetaHumanCharacterTextureSourceResolutions DesiredTextureSourcesResolutions;
+
 	// Enables the use texture overrides in the skin material
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Enable Texture Overrides", Category = "Texture Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Overrides")
 	bool bEnableTextureOverrides = false;
 
 	// If bEnableTextureOverrides is enabled, use textures in this texture set as textures of the skin material
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Texture Overrides", Category = "Texture Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Overrides", meta = (EditCondition = "bEnableTextureOverrides"))
 	FMetaHumanCharacterSkinTextureSoftSet TextureOverrides;
 
 	/**

@@ -104,17 +104,6 @@ public:
 	}
 };
 
-/**
- * Enum with the valid texture resolutions to request from the service
- */
-UENUM()
-enum class ERequestTextureResolution : int32
-{
-	Res2k = 2048,
-	Res4k = 4096,
-	Res8k = 8192,
-};
-
 // TODO: Merge this with the enum defined in MetaHumanARServiceRequest.h
 UENUM()
 enum class EMetaHumanRigType : uint8
@@ -127,10 +116,6 @@ USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTextureRequestParams
 {
 	GENERATED_BODY()
-
-	// The target resolution to request
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Synthesis")
-	ERequestTextureResolution Resolution = ERequestTextureResolution::Res2k;
 
 	// Weather or not to report the progress of the request in the form of notification items
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Synthesis")
@@ -766,7 +751,7 @@ public:
 	void CommitSkinSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	
-	UE_DEPRECATED(5.7, "Please use RequestHighResolutionTextures that takes a FMetaHumanCharacterTextureRequestParams") 
+	UE_DEPRECATED(5.7, "Please use RequestTextureSources") 
 	void RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution);
 
 	/**
@@ -778,7 +763,7 @@ public:
 	 * @param InParams Parameters to control the request
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Texture Synthesis")
-	void RequestHighResolutionTextures(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams = FMetaHumanCharacterTextureRequestParams());
+	void RequestTextureSources(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams = FMetaHumanCharacterTextureRequestParams());
 
 	/**
 	 * Returns true if there is pending request for high resolution textures

@@ -54,3 +54,33 @@ FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinSettings::GetFinalSkinT
 
 	return FinalSkinTextureSet;
 }
+
+void FMetaHumanCharacterTextureSourceResolutions::SetAllResolutionsTo(ERequestTextureResolution InResolution)
+{
+	for (TFieldIterator<FEnumProperty> It(StaticStruct()); It; ++It)
+	{
+		if (FEnumProperty* ResolutionProperty = *It)
+		{
+			ResolutionProperty->SetValue_InContainer(this, &InResolution);
+		}
+	}
+}
+
+bool FMetaHumanCharacterTextureSourceResolutions::AreAllResolutionsEqualTo(ERequestTextureResolution InResolution) const
+{
+	for (TFieldIterator<FEnumProperty> It(StaticStruct()); It; ++It)
+	{
+		if (const FEnumProperty* ResolutionProperty = *It)
+		{
+			ERequestTextureResolution Resolution = ERequestTextureResolution::Res2k;
+			ResolutionProperty->GetValue_InContainer(this, &Resolution);
+
+			if (InResolution != Resolution)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}

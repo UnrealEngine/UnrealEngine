@@ -88,7 +88,6 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginClickAndDragTool"), new IMAGE_BRUSH_SVG("UI/Icons/ClickToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginMeshClickTool"), new IMAGE_BRUSH_SVG("UI/Icons/ClickToolsCategory_16", Icon16));
 
-	// TODO: Replace these with SVGs
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Library", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
@@ -131,7 +130,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Assembly", Icon16));
 
 	//Toolbar
-	Set(TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_DownloadTextureSources", Icon16));
+	Set(TEXT("MetaHumanCharacterEditor.DownloadTextureSources"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_DownloadTextureSources", Icon16));
 	Set(TEXT("MetaHumanCharacterEditor.Toolbar.AddRigFull"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_AddRigFull", Icon16));
 	Set(TEXT("MetaHumanCharacterEditor.Toolbar.AddRigSkeletal"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_AddRigSkeletal", Icon16));
 	Set(TEXT("MetaHumanCharacterEditor.Toolbar.RemoveRig"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_RemoveRig", Icon16));

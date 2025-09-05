@@ -49,12 +49,18 @@ private:
 	/** Returns false if there is a current active tool */
 	bool HasActiveTool() const;
 
-	/** Returns true if the Character can request higher resolution face textures from the service */
-	bool CanRequestHighResolutionTextures() const;
+	/** Returns the label for the Download Texture Sources  */
+	FText GetDownloadTextureSourcesLabel() const;
 
-	/** Start a service request for face textures */
-	void RequestHighResolutionTextures(ERequestTextureResolution InRes);
+	/** Returns the tooltip to display for the Download Texture Sources command */
+	FText GetDownloadTextureSourcesTooltip() const;
 
+	/** Returns true if the Character can request texture sources from the service */
+	bool CanRequestTextureSources() const;
+
+	/** Start a service request to downloaded texture sources */
+	void RequestTextureSources();
+	
 	/** Returns true if it's safe to call AutoRigFace */
 	bool CanAutoRigFace() const;
 

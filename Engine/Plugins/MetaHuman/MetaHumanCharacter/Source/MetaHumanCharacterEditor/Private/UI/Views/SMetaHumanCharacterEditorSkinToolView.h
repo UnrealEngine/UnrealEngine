@@ -44,6 +44,9 @@ private:
 	/** Creates the section widget for showing the Accents properties. */
 	TSharedRef<SWidget> CreateSkinToolViewAccentsSection();
 
+	/** Creates the section widget for showing the Desired Texture Sources Resolution */
+	TSharedRef<SWidget> CreateTextureSourceSection();
+
 	/** Creates the section widget for showing the Texture Overrides properties. */
 	TSharedRef<SWidget> CreateSkinToolViewTextureOverridesSection();
 
