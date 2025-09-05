@@ -332,6 +332,8 @@ namespace UE::Net
 	/** RESTART_RESPONSE_SIZE_BITS for EHandshakeVersion::Randomized */
 	static constexpr int32 VerRandomizedRestartResponseSizeBits = 419;
 
+	/** Initial value of LastClientSendTimestamp, indicating the client hasn't sent anything */
+	static constexpr double UninitializedLastClientSendTimestamp = -1.0;
 
 	const TCHAR* LexToString(EHandshakePacketType PacketType)
 	{
@@ -391,7 +393,7 @@ StatelessConnectHandlerComponent::StatelessConnectHandlerComponent()
 	, LastServerSequence(0)
 	, LastClientSequence(0)
 	, MinClientHandshakeVersion(static_cast<EHandshakeVersion>(UE::Net::CurrentHandshakeVersion))
-	, LastClientSendTimestamp(0.0)
+	, LastClientSendTimestamp(UE::Net::UninitializedLastClientSendTimestamp)
 	, LastChallengeTimestamp(0.0)
 	, LastRestartPacketTimestamp(0.0)
 	, LastSecretId(0)
@@ -728,7 +730,7 @@ void StatelessConnectHandlerComponent::SendToServer(EHandshakeVersion HandshakeV
 
 		Handler->SetRawSend(false);
 
-		LastClientSendTimestamp = FPlatformTime::Seconds();
+		LastClientSendTimestamp = Driver->GetElapsedTime();
 	}
 }
 
@@ -1084,9 +1086,10 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 						{
 							UNetConnection* ServerConn = (Driver != nullptr ? ToRawPtr(Driver->ServerConnection) : nullptr);
 							double LastNetConnPacketTime = (ServerConn != nullptr ? ServerConn->LastReceiveRealtime : 0.0);
+							const double DriverElapsedTime = (Driver != nullptr ? Driver->GetElapsedTime() : 0.0);
 
 							// The server may send multiple restart handshake packets, so have a 10 second delay between accepting them
-							bPassedDelayCheck = (CurrentTime - LastClientSendTimestamp) > 10.0;
+							bPassedDelayCheck = (DriverElapsedTime - LastClientSendTimestamp) > 10.0;
 
 							// Some clients end up sending packets duplicated over multiple IP's, triggering the restart handshake.
 							// Detect this by checking if any restart handshake requests have been received in roughly the last second
@@ -1821,9 +1824,12 @@ void StatelessConnectHandlerComponent::Tick(float DeltaTime)
 
 	if (Handler->Mode == UE::Handler::Mode::Client)
 	{
-		if (State != UE::Handler::Component::State::Initialized && LastClientSendTimestamp != 0.0)
+		if (State != UE::Handler::Component::State::Initialized && LastClientSendTimestamp != UninitializedLastClientSendTimestamp)
 		{
-			double LastSendTimeDiff = FPlatformTime::Seconds() - LastClientSendTimestamp;
+			ensureMsgf(Driver, TEXT("StatelessConnectHandlerComponent::Tick: Driver is null."));
+			const double CurrentTime = Driver ? Driver->GetElapsedTime() : 0.0;
+
+			const double LastSendTimeDiff = CurrentTime - LastClientSendTimestamp;
 
 			if (LastSendTimeDiff > UE::Net::HandshakeResendInterval)
 			{
