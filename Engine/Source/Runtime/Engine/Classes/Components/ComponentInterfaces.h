@@ -10,7 +10,6 @@ class UWorld;
 class FSceneInterface;
 class FRegisterComponentContext;
 class UStaticMesh;
-class USkinnedAsset;
 class FPrimitiveSceneProxy;
 class UMaterialInterface;
 class HHitProxy;
@@ -141,31 +140,6 @@ protected:
 	
 };
 
-class ISkinnedMeshComponent
-{
-public:
-#if WITH_EDITOR
-	virtual void PostAssetCompilation() = 0;
-	virtual void PostSkeletalHierarchyChange() = 0;
-#endif
-	virtual USkinnedAsset* GetSkinnedAsset() const = 0;
-
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() = 0;
-	inline const IPrimitiveComponent* GetPrimitiveComponentInterface() const
-	{
-		// use the non-const version and return it as a const object to avoid duplicating the code in implementers
-		return (const_cast<ISkinnedMeshComponent*>(this))->GetPrimitiveComponentInterface();
-	}
-	
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
-	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
-
-protected:
-	template<class T> 
-	friend class TComponentInterfaceIterator;
-
-	ENGINE_API static TArray<FComponentInterfaceImplementation> Implementers;
-};
 
 #pragma region HelperMacros
 

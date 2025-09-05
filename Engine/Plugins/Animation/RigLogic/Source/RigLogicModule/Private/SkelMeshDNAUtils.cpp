@@ -399,7 +399,16 @@ void USkelMeshDNAUtils::RebuildRenderData(USkeletalMesh* InSkelMesh)
 	double TimeToInitResources = FPlatformTime::Seconds();
 	{
 		// Re-register scope
-		FScopedSkeletalMeshReregisterContexts ReregisterContext(InSkelMesh);
+		TArray<UActorComponent*> ComponentsToReregister;
+		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		{
+			USkeletalMeshComponent* MeshComponent = *It;
+			if (MeshComponent && !MeshComponent->IsTemplate() && MeshComponent->GetSkeletalMeshAsset() == InSkelMesh)
+			{
+				ComponentsToReregister.Add(*It);
+			}
+		}
+		FMultiComponentReregisterContext ReregisterContext(ComponentsToReregister);
 	}
 }
 

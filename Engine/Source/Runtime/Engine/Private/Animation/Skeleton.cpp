@@ -29,7 +29,6 @@
 #include "Animation/AnimBlueprint.h"
 #include "UObject/AnimObjectVersion.h"
 #include "EngineUtils.h"
-#include "ObjectCacheContext.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
@@ -2032,9 +2031,9 @@ void USkeleton::HandleVirtualBoneChanges()
 	// refresh curve meta data that contains joint info
 	RefreshSkeletonMetaData();
 
-	auto NeedsReRegistration = [this, &SkeletalMeshTransacting](const ISkinnedMeshComponent* InMeshComponent)
+	auto NeedsReRegistration = [this, &SkeletalMeshTransacting](const USkinnedMeshComponent* InMeshComponent)
 	{
-		if (!InMeshComponent)
+		if (!InMeshComponent || InMeshComponent->IsTemplate())
 		{
 			return false;
 		}
@@ -2051,17 +2050,17 @@ void USkeleton::HandleVirtualBoneChanges()
 		return true;
 #endif
 	};
-
-#if WITH_EDITOR
-	FObjectCacheContextScope ObjectCacheScope;
-	for (ISkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetSkinnedMeshComponents())
+	
+	for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
 	{
-		if (NeedsReRegistration(Component))
+		USkinnedMeshComponent* MeshComponent = *It;
+		if (NeedsReRegistration(MeshComponent))
 		{
-			Component->PostSkeletalHierarchyChange();
+			FComponentReregisterContext Context(MeshComponent);
 		}
 	}
 
+#if WITH_EDITOR
 	OnSkeletonHierarchyChanged.Broadcast();
 #endif
 }

@@ -55,9 +55,7 @@ static TAutoConsoleVariable<int32> CVarObjectReverseLookupMask(
 	TEXT("2  - Perform validation on Texture to Materials lookups \n")
 	TEXT("4  - Perform validation on Material to Primitives lookups \n")
 	TEXT("8  - Perform validation on StaticMesh To Components lookups \n")
-	TEXT("16 - Perform validation on Material to Materials lookups \n")
-	TEXT("32 - Perform validation on Texture Collection to Materials lookups \n")
-	TEXT("64 - Perform validation on SkinnedAsset to Components lookups \n"),
+	TEXT("16 - Perform validation on Material to Materials lookups \n"),
 	ECVF_Default /* Can only be enabled from the command-line */
 );
 
@@ -85,7 +83,6 @@ enum class EObjectReverseLookupMask : int32
 	StaticMeshToComponentLookupCache = 8,
 	MaterialToMaterialsLookupCache = 16,
 	TextureCollectionToMaterialLookupCache = 32,
-	SkinnedAssetToComponentLookupCache = 64,
 	All = -1
 };
 
@@ -170,11 +167,6 @@ struct FDefaultObjectSearchPredicate
 		return Object->GetPrimitiveComponentInterface()->GetUObject() == nullptr || !Object->GetPrimitiveComponentInterface()->GetUObject()->HasAnyInternalFlags(ExcludedInternalFlags);
 	}
 
-	bool operator() (ISkinnedMeshComponent* Object) const
-	{
-		return Object->GetPrimitiveComponentInterface()->GetUObject() == nullptr || !Object->GetPrimitiveComponentInterface()->GetUObject()->HasAnyInternalFlags(ExcludedInternalFlags);
-	}
-	
 	bool operator() (UObject* Object) const
 	{
 		return Object==nullptr || !Object->HasAnyInternalFlags(ExcludedInternalFlags);
@@ -305,12 +297,6 @@ public:
 		return Interface->GetPrimitiveComponentInterface()->GetFullName();
 	}
 
-	template<>
-	FString GetFullName(ISkinnedMeshComponent* Interface)
-	{
-		return Interface->GetPrimitiveComponentInterface()->GetFullName();
-	}
-
 	int32 Compare(const FObjectReverseLookupCache<FromType, ToType>& Other)
 	{
 		FWriteScopeLock ScopeLockA(Other.Lock);
@@ -388,7 +374,6 @@ FObjectReverseLookupCache<UTexture, UMaterialInterface>            GTextureToMat
 FObjectReverseLookupCache<UTextureCollection, UMaterialInterface>  GTextureCollectionToMaterialLookupCache;
 FObjectReverseLookupCache<UTexture, UTexture>                      GTextureToTextureLookupCache; // CompositeTexture -> Texture
 FObjectReverseLookupCache<UStaticMesh, IStaticMeshComponent>       GStaticMeshToComponentLookupCache;
-FObjectReverseLookupCache<USkinnedAsset, ISkinnedMeshComponent>    GSkinnedAssetToComponentLookupCache;
 FObjectReverseLookupCache<UMaterialInterface, IPrimitiveComponent> GMaterialToPrimitiveLookupCache;
 
 void GetReferencedTextures(UMaterialInterface* MaterialInterface, TSet<UTexture*>& OutReferencedTextures);
@@ -396,7 +381,7 @@ void GetReferencedTextureCollections(UMaterialInterface* MaterialInterface, TSet
 
 void Validate()
 {
-	// Scan and compare UStaticMesh -> IStaticMeshComponent
+	// Scan and compare UStaticMesh -> UStaticMeshComponent
 	int32 ErrorCount = 0;
 	{
 		FObjectReverseLookupCache<UStaticMesh, IStaticMeshComponent> TempLookup;
@@ -408,19 +393,6 @@ void Validate()
 			}
 		}
 		ErrorCount += TempLookup.Compare(GStaticMeshToComponentLookupCache);
-	}
-
-	// Scan and compare USkinnedAsset -> ISkinnedMeshComponent
-	{
-		FObjectReverseLookupCache<USkinnedAsset, ISkinnedMeshComponent> TempLookup;
-		for (TComponentInterfaceIterator<ISkinnedMeshComponent> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
-		{
-			if (It->GetSkinnedAsset())
-			{
-				TempLookup.Update(*It, { It->GetSkinnedAsset() } );
-			}
-		}
-		ErrorCount += TempLookup.Compare(GSkinnedAssetToComponentLookupCache);
 	}
 
 	// Scan and compare UTexture -> UMaterialInterface
@@ -848,43 +820,16 @@ const TSet<UComponentType* >& FObjectCacheContext::TComponentTypeCache<UComponen
 }
 
 
-TObjectCacheIterator<ISkinnedMeshComponent> FObjectCacheContext::GetSkinnedMeshComponents()
+TObjectCacheIterator<USkinnedMeshComponent> FObjectCacheContext::GetSkinnedMeshComponents()
 {
-	return SkinnedMeshCache.Get<TComponentInterfaceIterator<ISkinnedMeshComponent>>();
+	return SkinnedMeshCache.Get<TObjectIterator<USkinnedMeshComponent>>();
 }
 
-TObjectCacheIterator<ISkinnedMeshComponent> FObjectCacheContext::GetSkinnedMeshComponents(USkinnedAsset* InSkinnedAsset)
+TObjectCacheIterator<USkinnedMeshComponent> FObjectCacheContext::GetSkinnedMeshComponents(USkinnedAsset* InSkinnedAsset)
 {
-	using namespace ObjectCacheContextImpl;
-#if WITH_EDITOR
-	if (ShouldUseLookupTable(EObjectReverseLookupMask::SkinnedAssetToComponentLookupCache))
-	{
-		return GSkinnedAssetToComponentLookupCache.GetFrom(InSkinnedAsset);
-	}
-#endif
-
-	const TSet<ISkinnedMeshComponent*>& ComputeResult = SkinnedMeshCache.GetSet<TComponentInterfaceIterator<ISkinnedMeshComponent>>(InSkinnedAsset, 
-		[](ISkinnedMeshComponent*) { return 1; },
-		[](ISkinnedMeshComponent* SkinnedMeshComponent, int32 Index) { return SkinnedMeshComponent->GetSkinnedAsset(); });
-
-#if WITH_EDITOR
-	if (IsReverseLookupComparisonActive(EObjectReverseLookupMask::SkinnedAssetToComponentLookupCache))
-	{
-		TSet<ISkinnedMeshComponent*> LookupResult;
-		for (ISkinnedMeshComponent* Component : GSkinnedAssetToComponentLookupCache.GetFrom(InSkinnedAsset))
-		{
-			LookupResult.FindOrAdd(Component);
-			checkf(ComputeResult.Contains(Component), TEXT("Permanent Object Cache has an additional component %s for skinned asset %s"), *Component->GetPrimitiveComponentInterface()->GetFullName(), *InSkinnedAsset->GetFullName());
-		}
-
-		for (ISkinnedMeshComponent* Component : ComputeResult)
-		{
-			checkf(LookupResult.Contains(Component), TEXT("Permanent Object Cache is missing a component %p %s for skinned asset %p %s"), Component , *Component->GetPrimitiveComponentInterface()->GetFullName(), InSkinnedAsset ,*InSkinnedAsset->GetFullName());
-		}
-	}
-#endif
-
-	return TObjectCacheIterator<ISkinnedMeshComponent>(ComputeResult.Array());
+	return SkinnedMeshCache.Get<TObjectIterator<USkinnedMeshComponent>>(InSkinnedAsset, 
+		[](USkinnedMeshComponent* Component){ return 1; },
+		[](USkinnedMeshComponent* Component, int32 ) { return Component->GetSkinnedAsset(); });
 }
 
 TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetInstancedSkinnedMeshComponents()
@@ -1262,7 +1207,6 @@ struct FObjectCacheEventSinkPrivate
 	static void NotifyRenderStateChanged_Concurrent(const IPrimitiveComponent*);
 	static void NotifyMaterialChanged_Concurrent(UMaterialInterface*);
 	static void NotifyStaticMeshChanged_Concurrent(IStaticMeshComponent*);
-	static void NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent*);
 	static void NotifyMaterialDestroyed_Concurrent(UMaterialInterface*);
 	static void NotifyCompositeTextureChanged_Concurrent(UTexture*);
 
@@ -1274,7 +1218,6 @@ struct FObjectCacheEventSinkPrivate
 		EMaterialChanged,
 		EStaticMeshChanged,
 		ECompositeTextureChanged,
-		ESkinnedAssetChanged,
 	};
 
 	struct FNotifyEvent
@@ -1283,7 +1226,6 @@ struct FObjectCacheEventSinkPrivate
 		UMaterialInterface* MaterialInterface;
 		const IPrimitiveComponent* PrimitiveComponent;
 		IStaticMeshComponent* StaticMeshComponent;
-		ISkinnedMeshComponent* SkinnedMeshComponent;
 		TArray<UMaterialInterface*> UsedMaterials;
 		UTexture* Texture;
 		UTextureCollection* TextureCollection;
@@ -1295,7 +1237,7 @@ struct FObjectCacheEventSinkPrivate
 	using TEventList = TLockFreePointerListFIFO<FNotifyEvent, PLATFORM_CACHE_LINE_SIZE>;
 	static TEventAllocator& GetAllocator();
 	static TEventList& GetNotifyEvents();
-	static void AddNotifyEvent(FObjectCacheEventSinkPrivate::ECacheEventType EventType, UMaterialInterface* MaterialInterface, const IPrimitiveComponent* PrimitiveComponent, IStaticMeshComponent* StaticMeshComponent, ISkinnedMeshComponent* SkinnedMeshComponent, const TArray<UMaterialInterface*>* UsedMaterials, UTexture* Texture);
+	static void AddNotifyEvent(FObjectCacheEventSinkPrivate::ECacheEventType EventType, UMaterialInterface* MaterialInterface, const IPrimitiveComponent* PrimitiveComponent, IStaticMeshComponent* StaticMeshComponent, const TArray<UMaterialInterface*>* UsedMaterials, UTexture* Texture);
 };
 
 } // namespace ObjectCacheContextImpl
@@ -1329,7 +1271,7 @@ void FObjectCacheEventSink::NotifyCompositeTextureChanged_Concurrent(UTexture* I
 	{
 		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ECompositeTextureChanged, nullptr, nullptr, nullptr, nullptr, nullptr, InTexture);
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ECompositeTextureChanged, nullptr, nullptr, nullptr, nullptr, InTexture);
 		}
 		else
 		{
@@ -1345,7 +1287,7 @@ void FObjectCacheEventSink::NotifyMaterialDestroyed_Concurrent(UMaterialInterfac
 	{
 		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EMaterialDestroyed, MaterialInterface, nullptr, nullptr, nullptr, nullptr, nullptr);
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EMaterialDestroyed, MaterialInterface, nullptr, nullptr, nullptr, nullptr);
 		}
 		else
 		{
@@ -1362,7 +1304,7 @@ void FObjectCacheEventSink::NotifyUsedMaterialsChanged_Concurrent(const IPrimiti
 	{
 		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EMaterialsChanged, nullptr, PrimitiveComponent, nullptr, nullptr, &UsedMaterials, nullptr);
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EMaterialsChanged, nullptr, PrimitiveComponent, nullptr, &UsedMaterials, nullptr);
 		}
 		else
 		{
@@ -1381,7 +1323,7 @@ void FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(UActorComponent*
 		{
 			if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 			{
-				FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ERenderStateChanged, nullptr, Primitive->GetPrimitiveComponentInterface(), nullptr, nullptr, nullptr, nullptr);
+				FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ERenderStateChanged, nullptr, Primitive->GetPrimitiveComponentInterface(), nullptr, nullptr, nullptr);
 			}
 			else
 			{
@@ -1399,7 +1341,7 @@ void FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(IPrimitiveCompon
 	{
 		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ERenderStateChanged, nullptr, PrimitiveComponent, nullptr, nullptr, nullptr, nullptr);
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ERenderStateChanged, nullptr, PrimitiveComponent, nullptr, nullptr, nullptr);
 		}
 		else
 		{
@@ -1417,7 +1359,7 @@ void FObjectCacheEventSink::NotifyMaterialChanged_Concurrent(UMaterialInterface*
 	{
 		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EMaterialChanged, MaterialInterface, nullptr, nullptr, nullptr, nullptr, nullptr);
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EMaterialChanged, MaterialInterface, nullptr, nullptr, nullptr, nullptr);
 		}
 		else
 		{
@@ -1434,28 +1376,11 @@ void FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(IStaticMeshCompon
 	{
 		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
 		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EStaticMeshChanged, nullptr, nullptr, StaticMeshComponent, nullptr, nullptr, nullptr);
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EStaticMeshChanged, nullptr, nullptr, StaticMeshComponent, nullptr, nullptr);
 		}
 		else
 		{
 			FObjectCacheEventSinkPrivate::NotifyStaticMeshChanged_Concurrent(StaticMeshComponent);
-		}
-	}
-}
-
-void FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent* SkinnedMeshComponent)
-{
-	using namespace ObjectCacheContextImpl;
-
-	if (GetObjectReverseLookupMode() != EObjectReverseLookupMode::Temporary)
-	{
-		if (FObjectCacheEventSinkPrivate::bShouldQueueSinkEvents)
-		{
-			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ESkinnedAssetChanged, nullptr, nullptr, nullptr, SkinnedMeshComponent, nullptr, nullptr);
-		}
-		else
-		{
-			FObjectCacheEventSinkPrivate::NotifySkinnedMeshChanged_Concurrent(SkinnedMeshComponent);
 		}
 	}
 }
@@ -1476,7 +1401,7 @@ FObjectCacheEventSinkPrivate::TEventList& FObjectCacheEventSinkPrivate::GetNotif
 	return NotifyEvents;
 }
 
-void FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ECacheEventType EventType, UMaterialInterface* MaterialInterface, const IPrimitiveComponent* PrimitiveComponent, IStaticMeshComponent* StaticMeshComponent, ISkinnedMeshComponent* SkinnedMeshComponent, const TArray<UMaterialInterface*>* UsedMaterials, UTexture* Texture)
+void FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ECacheEventType EventType, UMaterialInterface* MaterialInterface, const IPrimitiveComponent* PrimitiveComponent, IStaticMeshComponent* StaticMeshComponent, const TArray<UMaterialInterface*>* UsedMaterials, UTexture* Texture)
 {
 
 	FNotifyEvent* Event = GetAllocator().New();
@@ -1484,7 +1409,6 @@ void FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::
 	Event->MaterialInterface = MaterialInterface;
 	Event->PrimitiveComponent = PrimitiveComponent;
 	Event->StaticMeshComponent = StaticMeshComponent;
-	Event->SkinnedMeshComponent = SkinnedMeshComponent;
 	Event->Texture = Texture;
 
 	if (EventType == EMaterialsChanged)
@@ -1530,9 +1454,6 @@ void FObjectCacheEventSinkPrivate::ProcessQueuedNotifyEvents()
 			break;
 		case ECompositeTextureChanged:
 			NotifyCompositeTextureChanged_Concurrent(Event->Texture);
-			break;
-		case ESkinnedAssetChanged:
-			NotifySkinnedMeshChanged_Concurrent(Event->SkinnedMeshComponent);
 			break;
 		}
 
@@ -1655,22 +1576,6 @@ void FObjectCacheEventSinkPrivate::NotifyStaticMeshChanged_Concurrent(IStaticMes
 	else
 	{
 		GStaticMeshToComponentLookupCache.Update(StaticMeshComponent, { StaticMeshComponent->GetStaticMesh() });
-	}
-}
-
-void FObjectCacheEventSinkPrivate::NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent* SkinnedMeshComponent)
-{
-	check(SkinnedMeshComponent);
-	using namespace ObjectCacheContextImpl;
-
-	// Stop tracking components that are being destroyed
-	if (SkinnedMeshComponent->GetPrimitiveComponentInterface()->GetUObject() && (SkinnedMeshComponent->GetPrimitiveComponentInterface()->GetUObject()->HasAnyFlags(RF_BeginDestroyed) || SkinnedMeshComponent->GetSkinnedAsset() == nullptr))
-	{
-		GSkinnedAssetToComponentLookupCache.Update(SkinnedMeshComponent, {});
-	}
-	else
-	{
-		GSkinnedAssetToComponentLookupCache.Update(SkinnedMeshComponent, { SkinnedMeshComponent->GetSkinnedAsset() });
 	}
 }
 

@@ -40,21 +40,3 @@ void IStaticMeshComponent::RemoveImplementer(const UClass* ImplementerClass)
 		}
 	}
 }
-
-TArray<FComponentInterfaceImplementation> ISkinnedMeshComponent::Implementers;
-
-void ISkinnedMeshComponent::AddImplementer(const FComponentInterfaceImplementation& Implementer)
-{
-	Implementers.Add(Implementer);
-}
-
-void ISkinnedMeshComponent::RemoveImplementer(const UClass* ImplementerClass)
-{
-	for (TArray<FComponentInterfaceImplementation>::TIterator ImplementerIt(Implementers); ImplementerIt; ++ImplementerIt)
-	{
-		if (ImplementerIt->Class == ImplementerClass)
-		{
-			ImplementerIt.RemoveCurrent();
-		}
-	}
-}
