@@ -56,6 +56,8 @@ bool FMediaPlayerUENode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 	AudioBufferSampleRate = -1;
 	AudioBufferNumChannels = -1;
 	AudioBufferDataSizePerFrame = -1;
+	AudioFrameNumber = -1;
+	AudioFrameStartTime = -1;
 
 	bool bVideoReady = !VideoPlayer;
 	bool bAudioReady = !AudioPlayer;
@@ -158,7 +160,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 	TSharedPtr<IMediaTextureSample> VideoSample;
 	TSharedPtr<IMediaAudioSample> AudioSample;
-	bool bDroppedFrame = false;
+	int32 NumDroppedFrames = 0;
 
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("Get Frame");
@@ -207,6 +209,8 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 					}
 
 					FrameRate = FFrameRate(Numerator, Denominator);
+
+					bIsFirstFrame = false;
 				}
 
 				if (bAllowFrameDropping)
@@ -215,7 +219,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 					while (VideoFrames->Dequeue(LatestVideoSample) && LatestVideoSample.IsValid())
 					{
 						VideoSample = LatestVideoSample;
-						bDroppedFrame = true;
+						NumDroppedFrames++;
 					}
 				}
 			}
@@ -237,6 +241,22 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 				if (bIsFirstFrame)
 				{
 					FrameRate = FFrameRate(50, 1);
+
+					AudioFrameNumber = 0;
+					AudioFrameStartTime = FPlatformTime::Seconds();
+
+					bIsFirstFrame = false;
+				}
+
+				if (bAllowFrameDropping)
+				{
+					TSharedPtr<IMediaAudioSample> LatestAudioSample;
+					while (AudioFrames->Dequeue(LatestAudioSample) && LatestAudioSample.IsValid())
+					{
+						AudioSample = LatestAudioSample;
+						NumDroppedFrames++;
+						AudioBuffer.Reset();
+					}
 				}
 
 				if (AudioBufferDataSizePerFrame < 0)
@@ -260,16 +280,30 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 				}
 			}
 
-			if ((!VideoPlayer || VideoSample) && (!AudioPlayer || (AudioBufferDataSizePerFrame > 0 && AudioBuffer.Num() >= AudioBufferDataSizePerFrame)))
+			if (VideoSample)
 			{
 				break;
+			}
+			
+			if (AudioBufferDataSizePerFrame > 0 && AudioBuffer.Num() >= AudioBufferDataSizePerFrame)
+			{
+				// Need to feed audio samples out at a steady rate. Data arrive from the mic as 40 or 50ms samples.
+				// We feed data out as 20ms samples (50Hz). Without rate limiting how those smaller
+				// samples are fed out you would get two 20ms samples in very quick succession for 
+				// every 40/50ms sample received from the mic. There is variability in when the 40/50ms samples
+				// are received. We apply as small buffer of 1.5 frames to help even this out. That number
+				// was found experimentally as the best balance of smoothness and added latency.
+				if (FPlatformTime::Seconds() > AudioFrameStartTime + ((AudioFrameNumber + 1.5) / 50.0))
+				{
+					AudioFrameNumber++;
+
+					break;
+				}
 			}
 
 			FPlatformProcess::Sleep(SampleWaitTime);
 		}
 	}
-
-	bIsFirstFrame = false;
 
 	FUEImageDataType Image;
 	FAudioDataType Audio;
@@ -324,7 +358,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[3], AudioSampleTime);
-	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[4], NumDroppedFrames);
 	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
 	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
 

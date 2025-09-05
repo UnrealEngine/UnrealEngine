@@ -103,6 +103,7 @@ public:
 	int32 SampleRate = -1;
 	int32 NumSamples = -1;
 	TArray<float> Data;
+	bool bContiguous = true; // whether consecutive audio sample are contiguous
 };
 
 using FDataTreeType = TVariant<FInvalidDataType, EPipelineExitStatus, int32, float, double, bool, FString, FUEImageDataType, FUEGrayImageDataType, FHSImageDataType, FScalingDataType, FFrameTrackingContourData, FFrameAnimationData, FDepthDataType, FFrameTrackingConfidenceData, TArray<int32>, TArray<FFrameAnimationData>, FFlowOutputDataType, TMap<FString, FDepthMapDiagnosticsResult>, FAudioDataType, FQualifiedFrameTime>;

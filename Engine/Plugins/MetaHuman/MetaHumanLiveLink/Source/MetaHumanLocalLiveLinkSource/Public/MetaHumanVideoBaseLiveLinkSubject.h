@@ -40,6 +40,7 @@ protected:
 		TArray<uint8> Data;
 		FQualifiedFrameTime Time;
 		ETimeSource TimeSource = ETimeSource::NotSet;
+		int32 NumDropped = 0;
 	};
 
 	void AddVideoSample(FVideoSample&& InVideoSample);

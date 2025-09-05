@@ -68,7 +68,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 
-	bool bDroppedFrame = false; // Not supported for WMFReader player
+	int32 NumDropped = 0; // Not supported for WMFReader player
 
 	while (true)
 	{
@@ -155,7 +155,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[3], AudioSampleTime);
-	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[4], NumDropped);
 	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
 	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
 
