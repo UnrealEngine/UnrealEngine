@@ -526,7 +526,7 @@ namespace UnrealBuildTool
 				var Settings = new VCProjectFileSettings();
 				Settings.MaxSharedIncludePaths = 0;
 
-				var VCProject = new VCProjectFile(Output, RootPath, Format, false, true, null, Settings);
+				var VCProject = new VCProjectFile(Output, RootPath, Format, false, true, null, Settings, true);
 				VCProject.ProjectTargets.Add(Target);
 				if (VCProject.WriteProjectFile(FilteredPlatforms, FilteredConfigurations, PlatformProjectGenerators, Logger))
 				{
