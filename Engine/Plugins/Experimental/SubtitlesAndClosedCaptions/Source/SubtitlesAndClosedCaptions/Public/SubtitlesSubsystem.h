@@ -9,7 +9,6 @@
 
 #include "SubtitleTextBlock.h"
 
-#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "SubtitlesSubsystem.generated.h"
 
 #define UE_API SUBTITLESANDCLOSEDCAPTIONS_API
@@ -50,10 +49,10 @@ public:
 	UE_API virtual void QueueSubtitle(const FQueueSubtitleParameters& Params, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
 	// Returns true if the given subtitle asset is being displayed.
-	UE_API virtual bool IsSubtitleActive(const UAssetUserData& Data) const;
+	UE_API virtual bool IsSubtitleActive(const FSubtitleAssetData& Data) const;
 
 	// Stops the given subtitle asset being displayed.  This includes subtitles not yet being displayed due to their StartOffset
-	UE_API virtual void StopSubtitle(const UAssetUserData& Data);
+	UE_API virtual void StopSubtitle(const FSubtitleAssetData& Data);
 
 	// Stops all queued subtitles from being displayed.  This includes subtitles not yet being displayed due to their StartOffset.
 	UE_API virtual void StopAllSubtitles();
@@ -75,9 +74,14 @@ protected:
 	TArray<FActiveSubtitle> DelayedSubtitles;
 
 protected:
-	UE_API virtual void AddActiveSubtitle(const USubtitleAssetUserData& Subtitle, float Duration, const ESubtitleTiming Timing);
-	UE_API virtual void MakeDelayedSubtitleActive(TObjectPtr<const USubtitleAssetUserData> Subtitle, const ESubtitleTiming Timing);
-	UE_API virtual void RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUserData> Subtitle);
+	UE_API virtual void AddActiveSubtitle(const FSubtitleAssetData& Subtitle, float Duration, const float StartOffset, const ESubtitleTiming Timing);
+
+	// These need to be UFUNCTIONs for the Timer Delegate bindings.
+	UFUNCTION()
+	UE_API virtual void MakeDelayedSubtitleActive(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing);
+
+	UFUNCTION()
+	UE_API virtual void RemoveActiveSubtitle(const FSubtitleAssetData& Subtitle);
 
 private:
 	UE_API void AddAndDisplaySubtitle(FActiveSubtitle& NewActiveSubtitle);
@@ -93,18 +97,17 @@ public:
 	}
 
 	// As this is for testing, assume that the number of subtitles has already been checked.
-	const USubtitleAssetUserData* GetTopRankedSubtitle() const
+	const FSubtitleAssetData& GetTopRankedSubtitle() const
 	{
 		check(ActiveSubtitles.Num() > 0);
 		const FActiveSubtitle& ActiveSubtitle = ActiveSubtitles[0];
 
-		return ActiveSubtitle.Subtitle.Get();
+		return ActiveSubtitle.Subtitle;
 	}
 
-	void TestActivatingDelayedSubtitle(const UAssetUserData& Data)
+	void TestActivatingDelayedSubtitle(const FSubtitleAssetData& Data)
 	{
-		const USubtitleAssetUserData* Subtitle = CastChecked<const USubtitleAssetUserData>(&Data);
-		MakeDelayedSubtitleActive(Subtitle, ESubtitleTiming::InternallyTimed);
+		MakeDelayedSubtitleActive(Data, ESubtitleTiming::InternallyTimed);
 	}
 #endif
 	//	WITH_DEV_AUTOMATION_TESTS

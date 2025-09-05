@@ -26,8 +26,9 @@ TOptional<TRange<FFrameNumber>> UMovieSceneSubtitleSection::GetAutoSizeRange() c
 		return TRange<FFrameNumber>();
 	}
 
+	// Find the maximum duration of all the subtitles in the UserData, including their delayed start offsets.
 	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
-	const FFrameTime DurationToUse = Subtitle->Duration * FrameRate;
+	const FFrameTime DurationToUse = Subtitle->GetMaximumDuration() * FrameRate;
 	return TRange<FFrameNumber>(GetInclusiveStartFrame(), GetInclusiveStartFrame() + DurationToUse.FrameNumber);
 }
 

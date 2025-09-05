@@ -27,6 +27,6 @@ private:
 	TObjectPtr<UTextBlock> DescriptionSubtitleBlock;
 
 public:
-	void StartDisplayingSubtitle(const USubtitleAssetUserData& Subtitle);
+	void StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
 	void StopDisplayingSubtitle(const ESubtitleType SubtitleType);
 };

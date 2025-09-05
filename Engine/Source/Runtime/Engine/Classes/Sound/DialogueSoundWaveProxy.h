@@ -52,4 +52,9 @@ public:
 	virtual USoundClass* GetSoundClass() const override;
 
 	virtual class UCurveTable* GetCurveData() const override;
+
+	inline const FText& GetSubtitleText() const
+	{
+		return SubtitleText;
+	}
 };

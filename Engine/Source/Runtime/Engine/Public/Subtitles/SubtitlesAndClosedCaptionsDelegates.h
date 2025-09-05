@@ -43,15 +43,10 @@ static constexpr float SubtitleMinDuration		= 0.05f;
 // Default value to initialize subtitle duration to. Used by SoundWaves to check if they should manually set the duration.
 static constexpr float SubtitleDefaultDuration	= 3.f;
 
-/**
- *  Base class for subtitle data being attached to assets
- */
-UCLASS(MinimalAPI, BlueprintType)
-class USubtitleAssetUserData : public UAssetUserData
+USTRUCT(MinimalAPI, BlueprintType)
+struct FSubtitleAssetData
 {
 	GENERATED_BODY()
-
-public:
 
 	// #SUBTITLES_PRD: carried over from FSubtitleCue, still required
 
@@ -90,16 +85,51 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	// Author comments, editor-only.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Subtitles")
+	UPROPERTY(EditAnywhere, Category = "Subtitles")
 	FString Comment;
 #endif // WITH_EDITORONLY_DATA
+
+	// The struct needs a custom equality test operator because FText doesn't have one overloaded: need to use EqualTo().
+	// Don't compare the Comment property because it isn't compiled outside the editor.
+	const bool operator==(const FSubtitleAssetData& Other) const
+	{
+		return ((Text.EqualTo(Other.Text) && (SubtitleDurationType == Other.SubtitleDurationType) && (Duration == Other.Duration) 
+			&& (StartOffset == Other.StartOffset) && (Priority == Other.Priority) && (SubtitleType == Other.SubtitleType)));
+	}
+};
+
+/**
+ *  Base class for subtitle data being attached to assets
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class USubtitleAssetUserData : public UAssetUserData
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Subtitles")
+	TArray<FSubtitleAssetData> Subtitles;
+
+	// In seconds, the longest any subtitle in the Subtitles array will last, including any initial offset starts.
+	float GetMaximumDuration() const
+	{
+		float Duration = 0.f;
+		for (const FSubtitleAssetData& Entry : Subtitles)
+		{
+			const float EntryDuration = Entry.Duration + Entry.StartOffset;
+			Duration = FMath::Max(Duration, EntryDuration);
+		}
+
+		return Duration;
+	};
 };
 
 
 struct FQueueSubtitleParameters
 {
-	const UAssetUserData& Subtitle;
+	const FSubtitleAssetData& Subtitle;
 	TOptional<float> Duration;
+	TOptional<float> StartOffset;	// Scrubbing subtitles in the sequencer needs an override for StartOffset.
 };
 
 class FSubtitlesAndClosedCaptionsDelegates
@@ -109,9 +139,9 @@ public:
 	// Have the subtitle subsystem to queue a subtitle to be displayed
 	static UE_API TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> QueueSubtitle;
 
-	static UE_API TDelegate<bool(const UAssetUserData&)> IsSubtitleActive;
+	static UE_API TDelegate<bool(const FSubtitleAssetData&)> IsSubtitleActive;
 
-	static UE_API TDelegate<void(const UAssetUserData&)> StopSubtitle;
+	static UE_API TDelegate<void(const FSubtitleAssetData&)> StopSubtitle;
 
 	static UE_API TDelegate<void()> StopAllSubtitles;
 };

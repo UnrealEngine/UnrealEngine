@@ -27,7 +27,7 @@ void USubtitleTextBlock::NativeConstruct()
 	}
 }
 
-void USubtitleTextBlock::StartDisplayingSubtitle(const USubtitleAssetUserData& Subtitle)
+void USubtitleTextBlock::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle)
 {
 	// Pick which UextBlock is relevant by category....
 	UTextBlock* TextToModify = nullptr;
