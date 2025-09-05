@@ -17,8 +17,8 @@ class UPVPCGMegaSeedLoadSettings : public UPVPCGBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationMegaSeedLoad")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPCGMegaSeedLoad", "NodeTitle", "ProceduralVegetation MegaSeed Load"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPCGPlantMegaSeedLoad", "NodeTooltip", "Load a MegaSeed asset as ProceduralVegetation"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPCGMegaSeedLoad", "NodeTitle", "Procedural Vegetation MegaSeed Load"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPCGPlantMegaSeedLoad", "NodeTooltip", "Load a MegaSeed asset as Procedural Vegetation"); }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
 #endif

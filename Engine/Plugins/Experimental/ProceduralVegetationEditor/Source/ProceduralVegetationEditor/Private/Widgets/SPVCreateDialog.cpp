@@ -63,7 +63,7 @@ void SPVCreateDialog::Construct(const FArguments& InArgs)
 			.HeaderContent()
 			[
 				SNew(STextBlock)
-				.Text(NSLOCTEXT("SPVCreateDialog", "SampleProceduralVegetationAreaTitle", "Sample ProceduralVegetation"))
+				.Text(NSLOCTEXT("SPVCreateDialog", "SampleProceduralVegetationAreaTitle", "Sample Procedural Vegetation"))
 				.TextStyle(FAppStyle::Get(), "ButtonText")
 				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
 			]
@@ -85,7 +85,7 @@ void SPVCreateDialog::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			[
 				SNew(SButton)
-				.Text(NSLOCTEXT("SPVCreateDialog", "ProceduralVegetationCreateNewButton", "Create New ProceduralVegetation"))
+				.Text(NSLOCTEXT("SPVCreateDialog", "ProceduralVegetationCreateNewButton", "Create New Procedural Vegetation"))
 				.HAlign(HAlign_Center)
 				.OnClicked(this, &SPVCreateDialog::OnProceduralVegetationCreateNew)
 			]
