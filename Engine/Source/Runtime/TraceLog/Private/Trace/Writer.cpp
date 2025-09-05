@@ -886,8 +886,13 @@ static void Writer_WorkerThread()
 {
 	ThreadRegister(TEXT("Trace"), 0, INT_MAX);
 
+	// Don't set GBlockPoolMaxSize until the spawning thread is fully done
+	while (!AtomicCompareExchangeAcquire(&GUpdateInProgress, 1u, 0u)) {}
+
 	// Enable the pool limit when the worker thread is running
 	Writer_SetBlockPoolLimit(GBlockPoolMaxSize);
+
+	AtomicExchangeRelease(&GUpdateInProgress, 0u);
 
 	const double TicksToMS = 1000.0 / (double)TimeGetFrequency();
 
