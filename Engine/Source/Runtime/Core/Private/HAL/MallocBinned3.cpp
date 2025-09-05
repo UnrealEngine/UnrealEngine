@@ -675,6 +675,8 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 	//			  handled in the fallback path if less than a predefined max small pool alignment. 
 
 	bool UsePools = (Size <= UE_MB3_MAX_SMALL_POOL_SIZE);
+
+	check(FMath::IsPowerOfTwo(Alignment));
 	
 	if (UNLIKELY(UsePools && (Alignment > UE_MBC_MIN_SMALL_POOL_ALIGNMENT)))
 	{
