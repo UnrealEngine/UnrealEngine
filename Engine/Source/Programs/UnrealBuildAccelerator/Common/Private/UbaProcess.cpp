@@ -446,14 +446,19 @@ namespace uba
 		return m_messageThread.Wait(millisecondsTimeout);
 	}
 
+	u64 ProcessImpl::GetTotalProcessorTime() const
+	{
+		return m_processStats.cpuTime;
+	}
+
 	u64 ProcessImpl::GetTotalWallTime() const
 	{
 		return m_processStats.wallTime;
 	}
 
-	u64 ProcessImpl::GetTotalProcessorTime() const
+	u64 ProcessImpl::GetPeakMemory() const
 	{
-		return m_processStats.cpuTime;
+		return m_processStats.peakJobMemory > 0 ? m_processStats.peakJobMemory : m_processStats.peakMemory;
 	}
 
 	bool ProcessImpl::Cancel()
@@ -639,6 +644,12 @@ namespace uba
 			JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation = {};
 			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectBasicAccountingInformation, &accountingInformation, sizeof(accountingInformation), NULL))
 				m_processStats.cpuTime = accountingInformation.TotalUserTime.QuadPart + accountingInformation.TotalKernelTime.QuadPart;
+			JOBOBJECT_EXTENDED_LIMIT_INFORMATION limitInformation = {};
+			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectExtendedLimitInformation, &limitInformation, sizeof(limitInformation), NULL))
+			{
+				m_processStats.peakProcessMemory = limitInformation.PeakProcessMemoryUsed;
+				m_processStats.peakJobMemory = limitInformation.PeakJobMemoryUsed;
+			}
 			CloseHandle(m_accountingJobObject);
 		}
 		#endif

@@ -95,6 +95,7 @@ extern "C"
 	UBA_API uba::u64 ProcessHandle_GetHash(const uba::ProcessHandle* handle);
 	UBA_API uba::u64 ProcessHandle_GetTotalProcessorTime(const uba::ProcessHandle* handle);
 	UBA_API uba::u64 ProcessHandle_GetTotalWallTime(const uba::ProcessHandle* handle);
+	UBA_API uba::u64 ProcessHandle_GetPeakMemory(const uba::ProcessHandle* handle);
 	UBA_API void ProcessHandle_TraverseOutputFiles(const uba::ProcessHandle* handle, ProcessHandle_OutputFileCallback* callback, void* userData);
 	UBA_API bool ProcessHandle_WaitForExit(const uba::ProcessHandle* handle, uba::u32 millisecondsTimeout);
 	UBA_API void ProcessHandle_Cancel(const uba::ProcessHandle* handle, bool terminate);

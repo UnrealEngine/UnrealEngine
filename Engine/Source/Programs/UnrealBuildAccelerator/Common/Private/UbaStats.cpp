@@ -54,6 +54,10 @@ namespace uba
 		if (iopsOther)
 			logger.Info(TC("  IopsOther                   %9llu"), iopsOther.load());
 
+		if (peakProcessMemory)
+			logger.Info(TC("  PeakProcessMem (Win)        %9s"), BytesToText(peakProcessMemory).str);
+		if (peakJobMemory)
+			logger.Info(TC("  PeakJobMem (Win)            %9s"), BytesToText(peakJobMemory).str);
 		if (peakMemory)
 			logger.Info(TC("  PeakMem                     %9s"), BytesToText(peakMemory).str);
 		if (cpuTime)
@@ -103,6 +107,11 @@ namespace uba
 			exitTime = reader.Read7BitEncoded();
 			wallTime = reader.Read7BitEncoded();
 			cpuTime = reader.Read7BitEncoded();
+			if (version >= 49)
+			{
+				peakProcessMemory = reader.Read7BitEncoded();
+				peakJobMemory = reader.Read7BitEncoded();
+			}
 			detoursMemory = reader.Read7BitEncoded();
 			peakMemory = reader.Read7BitEncoded();
 			if (version >= 39)

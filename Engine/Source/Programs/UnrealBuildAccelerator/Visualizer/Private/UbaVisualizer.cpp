@@ -1473,15 +1473,15 @@ namespace uba
 									if (accumulatingValue)
 									{
 										double invScaleY = duration * scale;
-										if (invScaleY != 0 && prevValue)
+										if (invScaleY != 0 && prevValue != 0)
 											y -= int(double(value - prevValue) / invScaleY) + offsetY;
 									}
 									else
 									{
 										double div = 1.0f;
-										if (maxValue)
+										if (maxValue != 0)
 											div = double(maxValue);
-										y -= int(double(maxValue - value*scale)*graphHeight/div) + offsetY;
+										y -= int(double((double)maxValue - (double)value*scale)*graphHeight/div) + offsetY;
 									}
 
 									if (prevValue <= 0)
@@ -2870,7 +2870,7 @@ namespace uba
 				drawText(L"Active Helpers: %u", Max(1u, m_traceView.activeSessionCount) - 1);
 			}
 
-			if (session.highestSendPerS || session.highestRecvPerS)
+			if (session.highestSendPerS > 0.0f || session.highestRecvPerS > 0.0f)
 			{
 				auto updateTime = session.updates.back();
 				auto updateSend = session.networkSend.back();

@@ -400,6 +400,11 @@ extern "C"
 		return TimeToTick(handle->GetTotalWallTime());
 	}
 
+	uba::u64 ProcessHandle_GetPeakMemory(const uba::ProcessHandle* handle)
+	{
+		return handle->GetPeakMemory();
+	}
+
 	void ProcessHandle_TraverseOutputFiles(const uba::ProcessHandle* handle, ProcessHandle_OutputFileCallback* callback, void* userData)
 	{
 		handle->TraverseOutputFiles([&](uba::StringView file) { callback(userData, file.data); });
