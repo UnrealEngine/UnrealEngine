@@ -4344,6 +4344,18 @@ IPCGGraphExecutionSource* FPCGComponentExecutionState::GetLocalSource(const FPCG
 	return nullptr;
 }
 
+bool FPCGComponentExecutionState::IsPartitioned() const
+{
+	check(Component);
+	return Component->IsPartitioned();
+}
+
+bool FPCGComponentExecutionState::IsLocalSource() const
+{
+	check(Component);
+	return Component->IsLocalComponent();
+}
+
 FPCGGridDescriptor FPCGComponentExecutionState::GetGridDescriptor(uint32 InGridSize) const
 {
 	check(Component);
