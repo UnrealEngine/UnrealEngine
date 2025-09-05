@@ -82,7 +82,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 	FWaveModInfo WaveInfo;
 	FString ErrorMessage;
 
-	const bool bFileNeedsConversion = !FPaths::GetExtension(*(PayloadSourceFileKey.ToLower())).Equals(TEXT(".wav"));
+	const bool bFileNeedsConversion = !FPaths::GetExtension(*(PayloadSourceFileKey.ToLower())).Equals(TEXT("wav"));
 	if (!WaveInfo.ReadWaveInfo(ReadBuffer.GetData(), ReadBuffer.Num(), &ErrorMessage))
 	{
 		if (!bFileNeedsConversion)
