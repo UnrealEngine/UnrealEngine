@@ -35,7 +35,8 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 	for (int32 I = 0; I <= FakeExecuteWhenReady.FakeStateTransitionCount + 10; I++)
 	{
 		FakeExecuteWhenReady.SetFakeStateCount(I);
-		FakeExecuteWhenReady.Update();
+		
+		FakeExecuteWhenReady.UpdateExecuteWhenReady();
 
 		if (TestMode == FFakeExecuteWhenReady::ExecuteWhenStateHitsValue)
 		{
