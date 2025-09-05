@@ -6,7 +6,7 @@
 
 TArray<FString> UInterchangeAudioTranslator_WAV::GetSupportedFormats() const
 {
-	using namespace Interchange::Audio;
+	using namespace UE::Interchange::Audio;
 
 	TArray<FString> Formats;
 	const IConsoleVariable* CVarFormatEnabled_WAV = IConsoleManager::Get().FindConsoleVariable(*FAudioFormatCVarNames::GetAudioFormatCVarName_WAV());
