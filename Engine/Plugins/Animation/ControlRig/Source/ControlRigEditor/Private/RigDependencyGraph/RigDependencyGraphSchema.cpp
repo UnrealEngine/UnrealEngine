@@ -83,7 +83,7 @@ void URigDependencyGraphSchema::LayoutNodes(URigDependencyGraph* InGraph, int32 
 	const int32 NumNodes = Nodes.Num();
 	if (NumNodes == 0)
 	{
-		InGraph->LayoutIterationsLeft = 0;
+		InGraph->CancelLayout();
 		return;
 	}
 	
@@ -127,43 +127,50 @@ void URigDependencyGraphSchema::LayoutNodes(URigDependencyGraph* InGraph, int32 
 		// a grid.
 		if (NumNodesRequiringLayout == NumNodes)
 		{
-			TArray<bool> VisitedFlag;
-			int32 MaxDepth = 0;
-			for (const URigDependencyGraphNode* Node : Nodes)
+			if (InGraph->bIsPerformingGridLayout)
 			{
-				MaxDepth = FMath::Max<int32>(MaxDepth, Node->GetDependencyDepth_Impl(VisitedFlag));
-			}
-
-			TArray<TArray<URigDependencyGraphNode*>> NodesSortedByDepth;
-			NodesSortedByDepth.SetNum(MaxDepth + 1);
-
-			for (URigDependencyGraphNode* Node : Nodes)
-			{
-				NodesSortedByDepth[Node->GetDependencyDepth()].Add(Node);
-			}
-
-			int32 CurrentColumnX = 0;
-			for (const TArray<URigDependencyGraphNode*>& Column : NodesSortedByDepth)
-			{
-				// Lay out root nodes
-				float MaxWidth = 0.0f;
-				int32 CurrentYOffset = 0;
-				int32 TotalRootY = 0;
-				for (const URigDependencyGraphNode* Node : Column)
+				TArray<bool> VisitedFlag;
+				int32 MaxDepth = 0;
+				for (const URigDependencyGraphNode* Node : Nodes)
 				{
-					TotalRootY += (int32)Node->GetDimensions().Y + NodeMarginY;
+					MaxDepth = FMath::Max<int32>(MaxDepth, Node->GetDependencyDepth_Impl(VisitedFlag));
 				}
 
-				for (URigDependencyGraphNode* Node : Column)
-				{
-					Node->NodePosX = CurrentColumnX;
-					Node->NodePosY = CurrentYOffset - (TotalRootY / 2);
+				TArray<TArray<URigDependencyGraphNode*>> NodesSortedByDepth;
+				NodesSortedByDepth.SetNum(MaxDepth + 1);
 
-					CurrentYOffset += (int32)Node->GetDimensions().Y + NodeMarginY;
-					MaxWidth = FMath::Max(MaxWidth, Node->GetDimensions().X);
+				for (URigDependencyGraphNode* Node : Nodes)
+				{
+					NodesSortedByDepth[Node->GetDependencyDepth()].Add(Node);
 				}
 
-				CurrentColumnX += (MaxWidth + NodeMarginX);
+				int32 CurrentColumnX = 0;
+				for (const TArray<URigDependencyGraphNode*>& Column : NodesSortedByDepth)
+				{
+					// Lay out root nodes
+					float MaxWidth = 0.0f;
+					int32 CurrentYOffset = 0;
+					int32 TotalRootY = 0;
+					for (const URigDependencyGraphNode* Node : Column)
+					{
+						TotalRootY += (int32)Node->GetDimensions().Y + NodeMarginY;
+					}
+
+					for (URigDependencyGraphNode* Node : Column)
+					{
+						Node->NodePosX = CurrentColumnX;
+						Node->NodePosY = CurrentYOffset - (TotalRootY / 2);
+
+						CurrentYOffset += (int32)Node->GetDimensions().Y + NodeMarginY;
+						MaxWidth = FMath::Max(MaxWidth, Node->GetDimensions().X);
+					}
+
+					CurrentColumnX += (MaxWidth + NodeMarginX);
+				}
+			}
+			else
+			{
+				bRandomize = false;
 			}
 		}
 		else
@@ -447,7 +454,7 @@ void URigDependencyGraphSchema::LayoutNodes(URigDependencyGraph* InGraph, int32 
 		// the simulation has converged.
 		if (NumSimulatedNodes == 0)
 		{
-			InGraph->LayoutIterationsLeft = 0;
+			InGraph->CancelLayout();
 			break;
 		}
 	}

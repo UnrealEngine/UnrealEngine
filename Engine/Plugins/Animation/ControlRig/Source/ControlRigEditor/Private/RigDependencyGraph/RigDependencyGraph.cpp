@@ -18,8 +18,9 @@ URigDependencyGraph::URigDependencyGraph(const FObjectInitializer& ObjectInitial
 	, LayoutIterationsTotal(0)
 	, LayoutIterationsMax(DefaultLayoutIterationsPerNode * 1000)
 	, bFollowParentRelationShips(true)
-	, bFollowVMRelationShips(true)
+	, bFollowVMRelationShips(false)
 	, bLockContent(false)
+	, bIsPerformingGridLayout(true)
 	, BlockSelectionCounter(2)
 {
 }
@@ -128,6 +129,22 @@ void URigDependencyGraph::RequestRefreshLayout()
 	LayoutEdges.Reset();
 
 	UpdateFadeOutStates();
+}
+
+void URigDependencyGraph::RequestRefreshLayout(const TArray<FNodeId>& InNodes)
+{
+	for (const FNodeId& NodeId : InNodes)
+	{
+		if (URigDependencyGraphNode* const* NodePtr = NodeIdLookup.Find(NodeId))
+		{
+			URigDependencyGraphNode* Node = *NodePtr;
+			if (Node)
+			{
+				Node->FollowLayout.Reset();
+			}
+		}
+	}
+	RequestRefreshLayout();
 }
 
 bool URigDependencyGraph::NeedsRefreshLayout() const
@@ -523,10 +540,15 @@ void URigDependencyGraph::SetContentLocked(bool InLockContent)
 	bLockContent = InLockContent
 ;}
 
-TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const TArray<FNodeId>& InNodeIds) const
+TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const TArray<FNodeId>& InNodeIds, bool bExpandInputs, bool bExpandOutputs) const
 {
-	TArray<FNodeId> NodesToFollow = InNodeIds;
 	TArray<FNodeId> NodesToExpand;
+	if (!bExpandInputs && !bExpandOutputs)
+	{
+		return NodesToExpand;
+	}
+	
+	TArray<FNodeId> NodesToFollow = InNodeIds;
 	
 	// expand the nodes to construct one level using the dependency provider
 	if (bFollowVMRelationShips && RigDependencyProvider.IsValid())
@@ -537,23 +559,29 @@ TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const
 		for (int32 NodeIndex = 0; NodeIndex < NodesToFollow.Num(); ++NodeIndex)
 		{
 			const FRigHierarchyRecord Record = NodesToFollow[NodeIndex];
-			if (const TSet<FRigHierarchyRecord>* Records = Dependencies.Find(Record))
+			if (bExpandInputs)
 			{
-				for (const FRigHierarchyRecord& DependencyRecord : *Records)
+				if (const TSet<FRigHierarchyRecord>* Records = Dependencies.Find(Record))
 				{
-					NodesToExpand.AddUnique(DependencyRecord);
-					
-					if(DependencyRecord.IsInstruction() || DependencyRecord.IsVariable() || DependencyRecord.IsMetadata())
+					for (const FRigHierarchyRecord& DependencyRecord : *Records)
 					{
-						NodesToFollow.AddUnique(DependencyRecord);
+						NodesToExpand.AddUnique(DependencyRecord);
+					
+						if(DependencyRecord.IsInstruction() || DependencyRecord.IsVariable() || DependencyRecord.IsMetadata())
+						{
+							NodesToFollow.AddUnique(DependencyRecord);
+						}
 					}
 				}
 			}
-			if (const TSet<FRigHierarchyRecord>* ReverseRecords = ReverseDependencies.Find(Record))
+			if (bExpandOutputs)
 			{
-				for (const FRigHierarchyRecord& DependentRecord : *ReverseRecords)
+				if (const TSet<FRigHierarchyRecord>* ReverseRecords = ReverseDependencies.Find(Record))
 				{
-					NodesToExpand.AddUnique(DependentRecord);
+					for (const FRigHierarchyRecord& DependentRecord : *ReverseRecords)
+					{
+						NodesToExpand.AddUnique(DependentRecord);
+					}
 				}
 			}
 		}
@@ -573,8 +601,15 @@ TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const
 
 				if (Hierarchy->IsValidIndex(InNodeIds[NodeIndex].Index))
 				{
-					TArray<int32> ParentsAndChildren = Hierarchy->GetParents(InNodeIds[NodeIndex].Index);
-					ParentsAndChildren.Append(Hierarchy->GetChildren(InNodeIds[NodeIndex].Index));
+					TArray<int32> ParentsAndChildren;
+					if (bExpandInputs)
+					{
+						ParentsAndChildren.Append(Hierarchy->GetParents(InNodeIds[NodeIndex].Index));
+					}
+					if (bExpandOutputs)
+					{
+						ParentsAndChildren.Append(Hierarchy->GetChildren(InNodeIds[NodeIndex].Index));
+					}
 
 					for (const int32& ParentOrChildIndex : ParentsAndChildren)
 					{
@@ -796,13 +831,7 @@ void URigDependencyGraph::Tick(float DeltaTime)
 
 void URigDependencyGraph::SelectAllNodes()
 {
-	TArray<FNodeId> NodeIds;
-	NodeIds.Reserve(DependencyGraphNodes.Num());
-	for (const TObjectPtr<URigDependencyGraphNode>& Node : DependencyGraphNodes)
-	{
-		NodeIds.Add(Node->GetNodeId());
-	}
-	SelectNodes(NodeIds);
+	SelectNodes(GetAllNodeIds());
 }
 
 void URigDependencyGraph::ConstructNodes(const TArray<FNodeId>& InNodesToConstruct, bool bExpand)
@@ -886,9 +915,21 @@ void URigDependencyGraph::RemoveAllNodes()
 	
 	DependencyGraphNodes.Reset();
 	LastRecordsHash.Reset();
+	bIsPerformingGridLayout = true;
 
 	RequestRefreshLayout();
 	NotifyGraphChanged();
+}
+
+TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetAllNodeIds() const
+{
+	TArray<FNodeId> NodeIds;
+	NodeIds.Reserve(DependencyGraphNodes.Num());
+	for (const TObjectPtr<URigDependencyGraphNode>& Node : DependencyGraphNodes)
+	{
+		NodeIds.Add(Node->GetNodeId());
+	}
+	return NodeIds;
 }
 
 void URigDependencyGraph::RemoveSelectedNodes()
@@ -1074,6 +1115,7 @@ FBox2D URigDependencyGraph::GetSelectedNodesBounds() const
 void URigDependencyGraph::CancelLayout()
 {
 	LayoutIterationsLeft = 0;
+	bIsPerformingGridLayout = false;
 }
 
 void URigDependencyGraph::OnHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
