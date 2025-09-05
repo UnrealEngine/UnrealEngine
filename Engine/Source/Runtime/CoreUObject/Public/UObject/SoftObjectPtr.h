@@ -848,9 +848,9 @@ public:
 	 *
 	 * @param Other soft pointer to compare to 
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TSoftClassPtr& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TSoftClassPtr& Other) const
 	{
-		return SoftObjectPtr == Rhs.SoftObjectPtr;
+		return SoftObjectPtr == Other.SoftObjectPtr;
 	}
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
 	/**  
@@ -859,9 +859,9 @@ public:
 	 *
 	 * @param Other soft pointer to compare to
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftClassPtr& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftClassPtr& Other) const
 	{
-		return SoftObjectPtr != Rhs.SoftObjectPtr;
+		return SoftObjectPtr != Other.SoftObjectPtr;
 	}
 #endif
 
