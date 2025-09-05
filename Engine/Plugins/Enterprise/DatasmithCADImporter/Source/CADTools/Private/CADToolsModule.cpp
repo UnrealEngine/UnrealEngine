@@ -18,7 +18,7 @@ bool FCADToolsModule::IsAvailable()
 
 uint32 FCADToolsModule::GetCacheVersion()
 {
-	return 550;
+	return 570;
 }
 
 IMPLEMENT_MODULE(FCADToolsModule, CADTools);
