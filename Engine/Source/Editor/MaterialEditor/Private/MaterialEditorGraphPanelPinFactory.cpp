@@ -84,7 +84,33 @@ TSharedPtr<class SGraphPin> FMaterialEditorGraphPanelPinFactory::CreatePin(class
 				// Check for valid enum object reference
 				if ((InPin->PinType.PinSubCategoryObject != NULL) && (InPin->PinType.PinSubCategoryObject->IsA(UEnum::StaticClass())))
 				{
-					return SNew(SGraphPinEnum, InPin);
+					// The property may have a ValidEnumValues metadata to filter out invalid values. This array contains the
+					// extracted valid values if any, or remains empty if the ValidEnumValues metadata was not specified,
+					// which will cause no values to be filtered out.
+					TArray<FString> ValidEnumValues;
+
+					// We know the property type is an enum so it is safe to cast here.
+					static const FName ValidEnumValuesName("ValidEnumValues");
+
+					// If the property has the ValidEnumValues metadata, it will be in the form of a string of elements separated by
+					// comma (with potentially space in between that needs trimming).
+					if (InProperty && InProperty->HasMetaData(ValidEnumValuesName))
+					{
+						// The property has the metadata. Parse the values into an array of strings.
+						TArray<FString> ValidEnumValuesAsString;
+						InProperty->GetMetaData(ValidEnumValuesName).ParseIntoArray(ValidEnumValuesAsString, TEXT(","));
+
+						// For each value, trim it and then push to ValidEnumValues the equivalent FName.
+						for(FString& Value : ValidEnumValuesAsString)
+						{
+							Value.TrimStartAndEndInline();
+							ValidEnumValues.Add(Value);
+						}
+					}
+
+					// Create the SGraphPinEnum with the allowed list of values (empty if no metadata was found).
+					return SNew(SGraphPinEnum, InPin)
+						.ValidEnumValues(ValidEnumValues);
 				}
 				else
 				{

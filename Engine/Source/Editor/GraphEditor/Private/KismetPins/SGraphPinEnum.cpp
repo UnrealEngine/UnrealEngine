@@ -142,6 +142,7 @@ TSharedRef<ITableRow> SPinComboBox::OnGenerateComboWidget( TSharedPtr<int32> InC
 
 void SGraphPinEnum::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
+	ValidEnumValues = InArgs._ValidEnumValues;
 	SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj);
 }
 
@@ -258,12 +259,11 @@ void SGraphPinEnum::GenerateComboBoxIndexes( TArray< TSharedPtr<int32> >& OutCom
 	UEnum* EnumPtr = Cast<UEnum>( GraphPinObj->PinType.PinSubCategoryObject.Get() );
 	if (EnumPtr)
 	{
-
 		//NumEnums() - 1, because the last item in an enum is the _MAX item
 		for (int32 EnumIndex = 0; EnumIndex < EnumPtr->NumEnums() - 1; ++EnumIndex)
 		{
 			// Ignore hidden enum values
-			if( !EnumPtr->HasMetaData(TEXT("Hidden"), EnumIndex ) )
+			if( !EnumPtr->HasMetaData(TEXT("Hidden"), EnumIndex ) && (ValidEnumValues.IsEmpty() || ValidEnumValues.Contains(EnumPtr->GetNameByIndex(EnumIndex))))
 			{
 				TSharedPtr<int32> EnumIdxPtr(new int32(EnumIndex));
 				OutComboBoxIndexes.Add(EnumIdxPtr);
