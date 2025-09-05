@@ -33,14 +33,12 @@ struct SBuildParams;
 
 namespace Verse
 {
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 struct FAllocationContext;
 struct VClass;
 struct VPackage;
 struct VPropertyType;
 struct VTupleType;
 class CSymbolToResult;
-#endif
 
 // This interface must be implemented if Verse needs to create UObject instances.
 class IEngineEnvironment
