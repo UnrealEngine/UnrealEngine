@@ -36,6 +36,12 @@ static TAutoConsoleVariable<int32> CVarShadingFurnaceTest(
 	TEXT("Enable/disable furnace for shading validation."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarShadingFurnaceTest_EnableForProject(
+	TEXT("r.Shading.FurnaceTest.EnableForProject"),
+	0,
+	TEXT("Enable FurnaceTest rendering and shader code."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarShadingFurnaceTest_SampleCount(
 	TEXT("r.Shading.FurnaceTest.SampleCount"),
 	64,
@@ -290,14 +296,19 @@ class FShadingFurnaceTestPassPS : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
-		static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
 		return PermutationVector;
 	}
 
+	static bool IsSupported(const EShaderPlatform& InPlaform)
+	{
+		return CVarShadingFurnaceTest_EnableForProject.GetValueOnAnyThread() && GetMaxSupportedFeatureLevel(InPlaform) >= ERHIFeatureLevel::SM5;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5;
+		return IsSupported(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -315,6 +326,11 @@ static void AddShadingFurnacePass(
 	TRDGUniformBufferRef<FSceneTextureUniformParameters>& SceneTexturesUniformBuffer,
 	FRDGTextureRef OutTexture)
 {
+	if (!FShadingFurnaceTestPassPS::IsSupported(View.GetShaderPlatform()))
+	{
+		return;
+	}
+
 	TShaderMapRef<FShadingFurnaceTestPassPS> PixelShader(View.ShaderMap);
 	FShadingFurnaceTestPassPS::FParameters* Parameters = GraphBuilder.AllocParameters<FShadingFurnaceTestPassPS::FParameters>();
 	Parameters->ViewUniformBuffer				= View.ViewUniformBuffer;
