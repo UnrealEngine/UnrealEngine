@@ -21,7 +21,7 @@ protected:
 	const FSceneStateTask* GetTask(const FSceneStateExecutionContext& InExecutionContext) const;
 
 	/** Retrieves the state corresponding to the stored state node */
-	const FSceneState* GetState(const USceneStateGeneratedClass* InGeneratedClass) const;
+	const FSceneState* GetState(const FSceneStateTemplateData& InTemplateData) const;
 
 	/** Called to allocate the task instance */
 	void Setup(const FSceneStateExecutionContext& InExecutionContext, const FSceneStateTask& InTask);

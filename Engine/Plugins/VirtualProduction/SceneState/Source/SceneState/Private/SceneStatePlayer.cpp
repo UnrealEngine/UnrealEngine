@@ -2,7 +2,6 @@
 
 #include "SceneStatePlayer.h"
 #include "SceneState.h"
-#include "SceneStateGeneratedClass.h"
 #include "SceneStateMachine.h"
 #include "SceneStateObject.h"
 #include "SceneStateUtils.h"

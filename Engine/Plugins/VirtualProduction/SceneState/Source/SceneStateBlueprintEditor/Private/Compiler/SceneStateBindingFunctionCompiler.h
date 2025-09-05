@@ -5,7 +5,7 @@
 #include "SceneStateRange.h"
 #include "UObject/ObjectPtr.h"
 
-class USceneStateGeneratedClass;
+struct FSceneStateTemplateData;
 
 namespace UE::SceneState::Editor
 {
@@ -14,8 +14,8 @@ namespace UE::SceneState::Editor
 class FBindingFunctionCompiler
 {
 public:
-	explicit FBindingFunctionCompiler(USceneStateGeneratedClass* InGeneratedClass)
-		: Class(InGeneratedClass)
+	explicit FBindingFunctionCompiler(TNotNull<FSceneStateTemplateData*> InTemplateData)
+		: TemplateData(InTemplateData)
 	{
 	}
 
@@ -38,8 +38,8 @@ private:
 	/** Compiles the functions for all the compiled transitions */
 	void CompileTransitionFunctions();
 
-	/** The generated class to compile functions for */
-	TObjectPtr<USceneStateGeneratedClass> Class;
+	/** The target to store the compiled functions */
+	FSceneStateTemplateData* TemplateData;
 
 	/** Map of the target struct id to its range of the functions in the generated class */
 	TMap<FGuid, FSceneStateRange> FunctionRangeMap;

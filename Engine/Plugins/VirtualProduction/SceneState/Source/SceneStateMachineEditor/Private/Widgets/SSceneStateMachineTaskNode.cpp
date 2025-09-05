@@ -7,10 +7,10 @@
 #include "SGraphPin.h"
 #include "SGraphPreviewer.h"
 #include "SSceneStateMachineOutputPin.h"
-#include "SceneStateGeneratedClass.h"
 #include "SceneStateMachineEditorStyle.h"
 #include "SceneStateMachineGraphSchema.h"
 #include "SceneStateObject.h"
+#include "SceneStateTemplateData.h"
 #include "Styling/SlateIconFinder.h"
 #include "Tasks/SceneStateBlueprintableTask.h"
 #include "Tasks/SceneStateTaskInstance.h"
@@ -190,15 +190,15 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 		return;
 	}
 
-	USceneStateGeneratedClass* Class = Cast<USceneStateGeneratedClass>(Blueprint->GeneratedClass);
-	if (!Class)
+	const FSceneStateTemplateData* TemplateData = RootState->GetSharedTemplateData().GetPtr<const FSceneStateTemplateData>();
+	if (!TemplateData)
 	{
 		return;
 	}
 
 	TOptional<EExecutionStatus> ResultStatus;
 
-	Class->ForEachTaskInstance(*RootState, GraphNode,
+	TemplateData->ForEachTaskInstance(RootState->GetContextRegistry(), GraphNode,
 		[&OutPopups, &ResultStatus, &StatusColors = StatusColors](const FSceneStateTaskInstance& InTaskInstance)
 		{
 			// Get the lowest status to show
