@@ -291,7 +291,7 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 			SpawnParams.Name = FName(ActorLabel);
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 
-			UWorldPartitionRuntimeHashSet* WorldHash = Cast<UWorldPartitionRuntimeHashSet>(GetWorld()->GetWorldPartition()->RuntimeHash);
+			UWorldPartitionRuntimeHashSet* WorldHash = GetWorld()->GetWorldPartition() ? Cast<UWorldPartitionRuntimeHashSet>(GetWorld()->GetWorldPartition()->RuntimeHash) : nullptr;
 			if (!WorldHash)
 			{
 				UE_LOG(LogStandaloneHLODSubsystem, Log, TEXT("RuntimeHashSet not found in World %s"), *GetWorld()->GetName());
