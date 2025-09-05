@@ -183,11 +183,7 @@ namespace UnrealBuildBase
 			return Directories.TryGetValue(Name, out OutDirectory);
 		}
 
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Location">Path to this directory</param>
-		private DirectoryItem(DirectoryReference location, string name, Info? info)
+		DirectoryItem(DirectoryReference location, string name, Info? info)
 		{
 			Location = location;
 			Name = name;
