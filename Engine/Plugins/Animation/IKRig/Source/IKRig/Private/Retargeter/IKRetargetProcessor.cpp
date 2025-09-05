@@ -240,10 +240,12 @@ void FRetargetSkeleton::SetGlobalTransformAndUpdateChildren(
 
 	TArray<int32> ChildBoneIndices;
 	GetChildrenIndicesRecursive(InBoneToSetIndex, ChildBoneIndices);
+
 	for (const int32 ChildBoneIndex : ChildBoneIndices)
 	{
 		const FTransform RelativeToPrev = InOutGlobalPose[ChildBoneIndex].GetRelativeTransform(PrevTransform);
 		InOutGlobalPose[ChildBoneIndex] = RelativeToPrev * InNewTransform;
+		InOutGlobalPose[ChildBoneIndex].NormalizeRotation();
 	}
 }
 
