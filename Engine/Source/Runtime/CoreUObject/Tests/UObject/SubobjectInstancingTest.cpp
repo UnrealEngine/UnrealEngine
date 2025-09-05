@@ -1193,6 +1193,47 @@ namespace SubobjectInstancingTest::Private
 				CHECK_FALSE(InnerObject->IsTemplateForSubobjects());
 			}
 		}
+
+		SECTION("Unset optional default subobject initialized from CDO")
+		{
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+
+			CHECK_FALSE(OuterObject->OptionalNullableInnerObjectUnset.IsSet());
+			CHECK(OuterObject->OptionalNullableInnerObjectUnset.GetPtrOrNull() == nullptr);
+
+			CHECK_FALSE(OuterObject->OptionalNonNullableInnerObjectUnset.IsSet());
+			CHECK(OuterObject->OptionalNonNullableInnerObjectUnset.GetPtrOrNull() == nullptr);
+		}
+
+		SECTION("Unset optional default subobject initialized from template")
+		{
+			USubobjectInstancingTestOuterObject* Template = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_ArchetypeObject);
+
+			CHECK_FALSE(Template->OptionalNullableInnerObjectUnset.IsSet());
+			CHECK_FALSE(Template->OptionalNonNullableInnerObjectUnset.IsSet());
+
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
+
+			CHECK_FALSE(OuterObject->OptionalNullableInnerObjectUnset.IsSet());
+			CHECK_FALSE(OuterObject->OptionalNonNullableInnerObjectUnset.IsSet());
+
+			Template->OptionalNullableInnerObjectUnset = nullptr;
+			Template->OptionalNonNullableInnerObjectUnset = NewObject<USubobjectInstancingTestObject>(Template, GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, OptionalNonNullableInnerObjectUnset), Template->GetMaskedFlags(RF_PropagateToSubObjects));
+
+			CHECK(Template->OptionalNullableInnerObjectUnset.IsSet());
+			CHECK(Template->OptionalNonNullableInnerObjectUnset.IsSet());
+
+			CHECK(Template->OptionalNullableInnerObjectUnset.GetValue().Get() == nullptr);
+			REQUIRE(Template->OptionalNonNullableInnerObjectUnset.GetValue().Get() != nullptr);
+
+			OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
+
+			CHECK(OuterObject->OptionalNullableInnerObjectUnset.IsSet());
+			CHECK(OuterObject->OptionalNonNullableInnerObjectUnset.IsSet());
+
+			CHECK(OuterObject->OptionalNullableInnerObjectUnset.GetValue().Get() == nullptr);
+			REQUIRE(OuterObject->OptionalNonNullableInnerObjectUnset.GetValue().Get() != nullptr);
+		}
 	}
 
 	void RunSubobjectInstancingTests_Nested(UClass* InstancingTestClass)
