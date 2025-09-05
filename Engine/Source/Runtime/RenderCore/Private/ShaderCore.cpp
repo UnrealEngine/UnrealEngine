@@ -957,7 +957,7 @@ bool GetShaderSymbolPathOverride(FString& OutPathOverride, FName ShaderFormat)
 	return false;
 }
 
-bool GetShaderFileNameOverride(FString& OutFileNameOverride, const TCHAR* Cvar, FName ShaderFormat)
+bool GetShaderFileNameOverride(FString& OutFileNameOverride, const TCHAR* Cvar, FName ShaderFormat, FName PlatformName)
 {
 	FString OutFileName;
 	const FShaderSymbolSettingHelper SymbolFileNameOverride(Cvar);
@@ -966,7 +966,7 @@ bool GetShaderFileNameOverride(FString& OutFileNameOverride, const TCHAR* Cvar, 
 		if (!OutFileName.IsEmpty())
 		{
 			// Allow the user to specify the location of the per-platform string.
-			OutFileName = OutFileName.Replace(TEXT("{Platform}"), *ShaderFormat.ToString(), ESearchCase::IgnoreCase);
+			OutFileName = OutFileName.Replace(TEXT("{Platform}"), *PlatformName.ToString(), ESearchCase::IgnoreCase);
 
 			// Allow adding name of the DLC if any to differentiate cooks, and one or more optional formatting dashes
 			FString DLCName;

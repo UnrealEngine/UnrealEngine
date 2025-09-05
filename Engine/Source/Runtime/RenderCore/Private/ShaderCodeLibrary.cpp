@@ -3878,8 +3878,9 @@ public:
 				}
 
 				// Add a copy of the type stats to the build metadata as well, potentially overriding name by cvar
+				const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat((EShaderPlatform)PlatformId);
 				FString StatsFileName = FString::Printf(TEXT("ShaderTypeStats-%s"), *PlatformName);
-				GetShaderFileNameOverride(StatsFileName, TEXT("r.Shaders.ShaderTypeStatsFileNameOverride"), PlatformFName);
+				GetShaderFileNameOverride(StatsFileName, TEXT("r.Shaders.ShaderTypeStatsFileNameOverride"), ShaderFormat, PlatformFName);
 				FString MetaPath = FString::Printf(TEXT("%s/%s.csv"), *MetaDataDir, *StatsFileName);
 
 				if (IFileManager::Get().Copy(*MetaPath, *Filename) != COPY_OK)

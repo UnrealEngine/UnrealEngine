@@ -75,8 +75,9 @@ extern RENDERCORE_API bool ShouldWriteShaderSymbols(FName ShaderFormat);
 extern RENDERCORE_API bool GetShaderSymbolPathOverride(FString& OutPathOverride, FName ShaderFormat);
 
 /** Returns true if the shader file name is overridden by the Cvar and OutFileNameOverride contains the override filename.
+    ShaderFormat used for format specific cvar, PlatformName used for {Platform} string substitution, if requested.
     Returns false otherwise and leaves OutFileNameOverride unchanged */
-extern RENDERCORE_API bool GetShaderFileNameOverride(FString& OutFileNameOverride, const TCHAR* Cvar, FName ShaderFormat);
+extern RENDERCORE_API bool GetShaderFileNameOverride(FString& OutFileNameOverride, const TCHAR* Cvar, FName ShaderFormat, FName PlatformName);
 
 /** Returns true if (external) shader symbols should be specific to each shader rather than be de-duplicated. */
 extern RENDERCORE_API bool ShouldAllowUniqueShaderSymbols(FName ShaderFormat);

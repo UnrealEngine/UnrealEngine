@@ -87,7 +87,7 @@ void FShaderSymbolExport::Initialize()
 
 		// Setup ExportFileName to the default or the cvar override
 		ExportFileName = TEXT("ShaderSymbols");
-		GetShaderFileNameOverride(ExportFileName, TEXT("r.Shaders.SymbolFileNameOverride"), ShaderFormat);
+		GetShaderFileNameOverride(ExportFileName, TEXT("r.Shaders.SymbolFileNameOverride"), ShaderFormat, ShaderFormat);
 
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		bExportShaderSymbols = PlatformFile.CreateDirectoryTree(*ExportPath);
