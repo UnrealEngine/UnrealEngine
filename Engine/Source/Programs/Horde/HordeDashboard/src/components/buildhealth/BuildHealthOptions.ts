@@ -212,6 +212,7 @@ export class BuildHealthOptionsState {
     @observable enabledSteps: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
+    @observable includeDateAnchors: boolean = true;
 
     // #endregion -- User Selected Options --
 
@@ -333,7 +334,7 @@ export class BuildHealthOptionsController {
         } else {
             delete this.state.enabledTemplates[id];
             let { streamId, templateId } = decodeTemplateKey(id);
-            this.clearSteps({streamId, templateId});
+            this.clearSteps({ streamId, templateId });
         }
         this.setOptionsChanged();
     }
@@ -371,6 +372,16 @@ export class BuildHealthOptionsController {
     @action
     setIncludePreflight(includePreflight: boolean) {
         this.state.includePreflight = includePreflight;
+        this.setOptionsChanged();
+    }
+
+    /**
+     * Sets whether the date anchors should be used when visualizing the table.
+     * @param includeDateAnchors 
+     */
+    @action
+    setHideDateAnchors(includeDateAnchors: boolean) {
+        this.state.includeDateAnchors = includeDateAnchors;
         this.setOptionsChanged();
     }
 
