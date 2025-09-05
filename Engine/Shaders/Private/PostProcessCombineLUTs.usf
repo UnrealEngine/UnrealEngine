@@ -335,7 +335,7 @@ float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
 
 	// sRGB, user specified gamut
 	if( GetOutputDevice() == TONEMAPPER_OUTPUT_sRGB)
-	{		
+	{
 		// Convert from sRGB to specified output gamut	
 		//float3 OutputGamutColor = mul( AP1_2_Output, mul( sRGB_2_AP1, FilmColor ) );
 
@@ -361,38 +361,59 @@ float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
 	{
 #if USE_ACES_2
-		float3 ODTColor = ACESOutputTransform(GradedColor * ACESSceneColorMultiplier, (float3x3) WorkingColorSpace.ToAP0, OutputMaxLuminance, ACESReachTable, ACESGamutTable, ACESGammaTable);
+		// TODO: The display limiting color space should be user-exposed as part of display characterization.
+		float3 ODTColor = ACESOutputTransform(
+			GradedColor * ACESSceneColorMultiplier,
+			(float3x3)WorkingColorSpace.ToAP0,
+			OutputMaxLuminance,
+			ACESReachTable,
+			ACESGamutTable,
+			ACESGammaTable,
+			false, // bScaleWhite
+			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65),
+			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65));
 #else
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
 		float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
-#endif
 		ODTColor = mul(AP1_2_Output, ODTColor);
+#endif
 
 		// Apply conversion to ST-2084 (Dolby PQ)
 		OutDeviceColor = LinearToST2084( ODTColor );
 	}
 
-	// ACES transform with PQ/2084 encoding, AP1 gamut
+	// ACES transform to linear ScRGB
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
 	{
 #if USE_ACES_2
-		float3 ODTColor = ACESOutputTransform(GradedColor * ACESSceneColorMultiplier, (float3x3) WorkingColorSpace.ToAP0, OutputMaxLuminance, ACESReachTable, ACESGamutTable, ACESGammaTable);
+		// TODO: The display limiting color space should be user-exposed as part of display characterization.
+		float3 ODTColor = ACESOutputTransform(
+			GradedColor * ACESSceneColorMultiplier,
+			(float3x3)WorkingColorSpace.ToAP0,
+			OutputMaxLuminance,
+			ACESReachTable,
+			ACESGamutTable,
+			ACESGammaTable,
+			false, // bScaleWhite
+			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65),
+			GetColorSpace(TONEMAPPER_GAMUT_sRGB_D65));
+		OutDeviceColor = ODTColor / UE_SCRGB_WHITE_NITS;
 #else
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
 		float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
-#endif
 		OutDeviceColor = mul(AP1_2_sRGB, ODTColor / UE_SCRGB_WHITE_NITS);
-	}	
+#endif
+	}
 	
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)
 	{
-			float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, GradedColor ) );
-			OutDeviceColor = LinearToST2084( OutputGamutColor );
+		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, GradedColor ) );
+		OutDeviceColor = LinearToST2084( OutputGamutColor );
 	}
 	// Linear HDR, including all color correction, but no tone curve
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_NoToneCurve)
 	{
-			OutDeviceColor = GradedColor;
+		OutDeviceColor = GradedColor;
 	}
 	// "Linear" including all color correction and the tone curve, but no device gamma
 	else if (GetOutputDevice() == TONEMAPPER_OUTPUT_WithToneCurve)

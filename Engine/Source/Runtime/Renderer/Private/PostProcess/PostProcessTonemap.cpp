@@ -266,7 +266,26 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	Parameters.InverseGamma = InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
+	switch (OutputDeviceValue)
+	{
+	case EDisplayOutputFormat::SDR_sRGB:
+	case EDisplayOutputFormat::SDR_Rec709:
+	case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
+		Parameters.OutputMaxLuminance = 100.f;
+		break;
+	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
+	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
+	case EDisplayOutputFormat::HDR_LinearEXR:
+	case EDisplayOutputFormat::HDR_LinearNoToneCurve:
+	case EDisplayOutputFormat::HDR_LinearWithToneCurve:
+		// TODO: Plumb luminance through FSceneViewFamily or related.
+		Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
+		break;
+	default:
+		check(false);
+	}
 	return Parameters;
 }
 

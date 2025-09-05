@@ -986,10 +986,9 @@ float3 gamutMap_inv(float3 JMh,
 }
 
 float3 outputTransform_fwd( float3 aces,
-                            float peakLuminance,
                             ODTParams PARAMS)
 {
-    float3 JMh = aces_to_JMh(aces, peakLuminance);
+    float3 JMh = aces_to_JMh(aces, PARAMS.peakLuminance);
 
     float3 tonemappedJMh = tonemapAndCompress_fwd(JMh, PARAMS);
 
@@ -1002,7 +1001,6 @@ float3 outputTransform_fwd( float3 aces,
 }
 
 float3 outputTransform_inv( float3 XYZ,
-                            float peakLuminance,
                             ODTParams PARAMS)
 {
     float3 compressedJMh = XYZ_output_to_JMh(XYZ,
@@ -1015,7 +1013,7 @@ float3 outputTransform_inv( float3 XYZ,
                                           PARAMS);
 
     float3 aces = JMh_to_aces(JMh,
-                                peakLuminance);
+                                PARAMS.peakLuminance);
 
     return aces;
 }

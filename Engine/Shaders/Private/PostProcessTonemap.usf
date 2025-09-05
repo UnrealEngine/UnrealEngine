@@ -132,16 +132,6 @@ float2 ConvertLensViewportSpaceToScreenViewportSpace(float2 UV)
 	return LensPrincipalPointOffsetScaleInverse.xy + UV * LensPrincipalPointOffsetScaleInverse.zw;
 }
 
-half3 LinearToPostTonemapSpace(half3 lin) 
-{
-#if IOS
-	// Note, iOS native output is raw gamma 2.2 not sRGB!
-	return pow(lin, 1.0 / 2.2);
-#else
-	return LinearToSrgbBranchless(lin);
-#endif
-}
-
 
 // Nuke-style Color Correct
 float ComputeFilmGrainIntensity(float3 LinearColorRGBGamut)

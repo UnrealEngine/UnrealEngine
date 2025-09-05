@@ -79,9 +79,9 @@ float4 DeviceEncodingOnlyCommonPS(
 
 	// sRGB, user specified gamut
 	if( GetOutputDevice() == TONEMAPPER_OUTPUT_sRGB)
-	{		
+	{
 		// Convert from sRGB to specified output gamut	
-		// float3 OutputGamutColor = mul( AP1_2_Output, mul( sRGB_2_AP1, FilmColor ) );
+		//float3 OutputGamutColor = mul( AP1_2_Output, mul( sRGB_2_AP1, FilmColor ) );
 
 		// FIXME: Workaround for UE-29935, pushing all colors with a 0 component to black output
 		// Default parameters seem to cancel out (sRGB->XYZ->AP1->XYZ->sRGB), so should be okay for a temp fix
@@ -94,7 +94,7 @@ float4 DeviceEncodingOnlyCommonPS(
 	// Rec 709, user specified gamut
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_Rec709)
 	{
-		// Convert from sRGB to specified output gamut
+		// Convert from the working color space to specified output gamut
 		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
 
 		// Didn't profile yet if the branching version would be faster (different linear segment).
@@ -102,35 +102,51 @@ float4 DeviceEncodingOnlyCommonPS(
 	}
 
 	// ACES transform with PQ/2084 encoding, user specified gamut 
-	else if (GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
+	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
 	{
 #if USE_ACES_2
-		float3 ODTColor = ACESOutputTransform( FilmColor * ACESSceneColorMultiplier, (float3x3) WorkingColorSpace.ToAP0, OutputMaxLuminance, ACESReachTable, ACESGamutTable, ACESGammaTable);
+		// TODO: The display limiting color space should be user-exposed as part of display characterization.
+		float3 ODTColor = ACESOutputTransform(
+			FilmColor * ACESSceneColorMultiplier,
+			(float3x3)WorkingColorSpace.ToAP0,
+			OutputMaxLuminance,
+			ACESReachTable,
+			ACESGamutTable,
+			ACESGammaTable,
+			false, // bScaleWhite
+			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65),
+			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65));
 #else
-		// ACES ODT
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
 		float3 ODTColor = ACESOutputTransform( FilmColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
+		ODTColor = mul(AP1_2_Output, ODTColor);
 #endif
-		// Convert from AP1 to specified output gamut
-		ODTColor = mul( AP1_2_Output, ODTColor );
 
 		// Apply conversion to ST-2084 (Dolby PQ)
 		OutDeviceColor = LinearToST2084( ODTColor );
 	}
-	 
+
 	// ACES transform to linear ScRGB
-	else if (GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
+	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
 	{
 #if USE_ACES_2
-		float3 ODTColor = ACESOutputTransform(FilmColor * ACESSceneColorMultiplier, (float3x3) WorkingColorSpace.ToAP0, OutputMaxLuminance, ACESReachTable, ACESGamutTable, ACESGammaTable);
+		// TODO: The display limiting color space should be user-exposed as part of display characterization.
+		float3 ODTColor = ACESOutputTransform(
+			FilmColor * ACESSceneColorMultiplier,
+			(float3x3)WorkingColorSpace.ToAP0,
+			OutputMaxLuminance,
+			ACESReachTable,
+			ACESGamutTable,
+			ACESGammaTable,
+			false, // bScaleWhite
+			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65),
+			GetColorSpace(TONEMAPPER_GAMUT_sRGB_D65));
+		OutDeviceColor = ODTColor / UE_SCRGB_WHITE_NITS;
 #else
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
-
-		// ACES ODT
 		float3 ODTColor = ACESOutputTransform(FilmColor, (float3x3) WorkingColorSpace.ToAP0, AcesParams);
+		OutDeviceColor = mul(AP1_2_sRGB, ODTColor / UE_SCRGB_WHITE_NITS);
 #endif
-		// Apply conversion to ScRGB
-		OutDeviceColor = mul( AP1_2_sRGB, ODTColor / UE_SCRGB_WHITE_NITS );
 	}
 	
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)
@@ -155,7 +171,7 @@ float4 DeviceEncodingOnlyCommonPS(
 	// Gamma 2.2, user specified gamut
 	else
 	{
-		// Convert from sRGB to specified output gamut
+		// Convert from the working color space to specified output gamut
 		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
 
 		// This is different than the prior "gamma" curve adjustment (but reusing the variable).

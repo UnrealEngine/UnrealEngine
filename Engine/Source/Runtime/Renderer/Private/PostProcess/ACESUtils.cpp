@@ -2,7 +2,6 @@
 
 #include "ACESUtils.h"
 
-#include "ColorManagement/ColorSpace.h"
 #include "GlobalRenderResources.h"
 #include "RenderGraphBuilder.h"
 #include "RenderResource.h"
@@ -850,7 +849,7 @@ public:
 	}
 };
 
-void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, const UE::Color::FColorSpace& LimitingColorSpace, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
 {
 	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 	
@@ -863,20 +862,20 @@ void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, FRH
 		static FTextureLookupBase* UpperHullGammaTable = new TGlobalResource<FUpperHullGammaTable>;
 
 		static float CachedPeakLuminance = 0.0f;
+		static UE::Color::FColorSpace CachedLimitingColorSpace;
 
-		if (!FMath::IsNearlyEqual(CachedPeakLuminance, InPeakLuminance))
+		if (!FMath::IsNearlyEqual(CachedPeakLuminance, InPeakLuminance) ||
+			(CachedLimitingColorSpace != LimitingColorSpace))
 		{
-			// TODO: The display limiting color space should be user-exposed as part of display characterization.
-			static UE::Color::FColorSpace LimitingColorSpace = UE::Color::FColorSpace(UE::Color::EColorSpace::ACESAP1);
-
 			FRHICommandListImmediate& RHICmdListImmediate = GraphBuilder.RHICmdList.GetAsImmediate();
 
 			ReachMTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 			GamutCuspTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 			UpperHullGammaTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 
-			// Update static cached peak luminance.
+			// Update static cached info.
 			CachedPeakLuminance = InPeakLuminance;
+			CachedLimitingColorSpace = LimitingColorSpace;
 		}
 
 		OutReachMTable = ReachMTable->ShaderResourceViewRHI;

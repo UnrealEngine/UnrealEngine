@@ -13,7 +13,6 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessMobile.h"
-#include "PostProcess/PostProcessing.h"
 #include "ClearQuad.h"
 #include "PipelineStateCache.h"
 #include "HDRHelper.h"
@@ -78,7 +77,26 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	Parameters.InverseGamma = (FVector3f)InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
+	switch (OutputDeviceValue)
+	{
+	case EDisplayOutputFormat::SDR_sRGB:
+	case EDisplayOutputFormat::SDR_Rec709:
+	case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
+		Parameters.OutputMaxLuminance = 100.f;
+		break;
+	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
+	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
+	case EDisplayOutputFormat::HDR_LinearEXR:
+	case EDisplayOutputFormat::HDR_LinearNoToneCurve:
+	case EDisplayOutputFormat::HDR_LinearWithToneCurve:
+		// TODO: Plumb luminance through FSceneViewFamily or related.
+		Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
+		break;
+	default:
+		check(false);
+	}
 	return Parameters;
 }
 
@@ -223,10 +241,17 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	CommonParameters.OutputDevice = GetDeviceEncodingOnlyOutputDeviceParameters(ViewFamily);
 	CommonParameters.Color = GetScreenPassTextureViewportParameters(SceneColorViewport);
 	CommonParameters.Output = GetScreenPassTextureViewportParameters(OutputViewport);
+
+	// TODO: Plumb color space of the display.
+	static const UE::Color::FColorSpace LimitingColorSpaceHDR(UE::Color::EColorSpace::Rec2020);
+	static const UE::Color::FColorSpace LimitingColorSpaceSDR(UE::Color::EColorSpace::sRGB);
+	const UE::Color::FColorSpace& LimitingColorSpace = (CommonParameters.OutputDevice.OutputDevice == static_cast<uint32>(EDisplayOutputFormat::SDR_sRGB)) ? LimitingColorSpaceSDR : LimitingColorSpaceHDR;
+
 	GetACESTonemapParameters(CommonParameters.ACESTonemapParameters);
 	UE::Color::ACES::GetTransformResources(
 		GraphBuilder,
-		HDRGetDisplayMaximumLuminance(),
+		CommonParameters.OutputDevice.OutputMaxLuminance,
+		LimitingColorSpace,
 		CommonParameters.ACESTonemapParameters.ACESReachTable,
 		CommonParameters.ACESTonemapParameters.ACESGamutTable,
 		CommonParameters.ACESTonemapParameters.ACESGammaTable
