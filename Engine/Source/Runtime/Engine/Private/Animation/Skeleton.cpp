@@ -296,7 +296,9 @@ void USkeleton::RemoveCompatibleSkeleton(const TSoftObjectPtr<USkeleton>& Source
 USkeleton::USkeleton(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CachedSoftObjectPtr = TSoftObjectPtr<USkeleton>(this);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
 	PreviewForwardAxis = EAxis::Y;

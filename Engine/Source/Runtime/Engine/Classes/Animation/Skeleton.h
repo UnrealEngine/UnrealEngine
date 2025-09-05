@@ -643,6 +643,7 @@ private:
 
 public:
 	/** A cached soft object pointer of this skeleton. This is done for performance reasons when searching for compatible skeletons when using IsCompatible(Skeleton). */
+	UE_DEPRECATED(5.7, "CachedSoftObjectPtr is no longer used and has been deprecated.")
 	TSoftObjectPtr<USkeleton> CachedSoftObjectPtr;
 
 	/** IInterface_PreviewMeshProvider interface */
