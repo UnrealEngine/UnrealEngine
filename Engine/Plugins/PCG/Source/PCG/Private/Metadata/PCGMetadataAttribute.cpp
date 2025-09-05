@@ -3,6 +3,14 @@
 #include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadata.h"
 
+namespace PCGMetadataAttributeConstants
+{
+	const FName LastAttributeName = TEXT("@Last");
+	const FName LastCreatedAttributeName = TEXT("@LastCreated");
+	const FName SourceAttributeName = TEXT("@Source");
+	const FName SourceNameAttributeName = TEXT("@SourceName");
+}
+
 namespace PCGMetadataAttributeBase
 {
 	static constexpr TCHAR AllowedSpecialCharacters[4] = {' ', '_', '-', '/'};

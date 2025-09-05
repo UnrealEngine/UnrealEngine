@@ -278,10 +278,78 @@ namespace PCGPointCustomPropertyNames
 			Name == PCGPointCustomPropertyNames::LocalSizeName ||
 			Name == PCGPointCustomPropertyNames::ScaledLocalSizeName;
 	}
+
+	const FName ExtentsName = TEXT("Extents");
+	const FName LocalCenterName = TEXT("LocalCenter");
+	const FName PositionName = TEXT("Position");
+	const FName RotationName = TEXT("Rotation");
+	const FName ScaleName = TEXT("Scale");
+	const FName LocalSizeName = TEXT("LocalSize");
+	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
+}
+
+namespace PCGPinConstants
+{
+	const FName DefaultInputLabel = TEXT("In");
+	const FName DefaultOutputLabel = TEXT("Out");
+	const FName DefaultParamsLabel = TEXT("Overrides");
+	UE_DEPRECATED(5.6, "Please use 'DefaultExecutionDependencyLabel' instead.")
+	const FName DefaultDependencyOnlyLabel = TEXT("Dependency Only");
+	const FName DefaultExecutionDependencyLabel = TEXT("Execution Dependency");
+
+	const FName DefaultInFilterLabel = TEXT("InsideFilter");
+	const FName DefaultOutFilterLabel = TEXT("OutsideFilter");
+
+	namespace Private
+	{
+		const FName OldDefaultParamsLabel = TEXT("Params");
+	}
+
+	namespace Icons
+	{
+		const FName LoopPinIcon = TEXT("GraphEditor.Macro.Loop_16x");
+		const FName FeedbackPinIcon = TEXT("GraphEditor.GetSequenceBinding");
+	}
+
+#if WITH_EDITOR
+	namespace Tooltips
+	{
+		const FText ExecutionDependencyTooltip = NSLOCTEXT("PCGCommon", "ExecutionDependencyPinTooltip", "Data passed to this pin will be used to order execution but will otherwise not contribute to the results of this node.");
+	}
+#endif // WITH_EDITOR
+} // namespace PCGPinConstants
+
+namespace PCGNodeConstants::Icons
+{
+	const FName CompactNodeConvert = TEXT("PCG.Node.Compact.Convert");
+	const FName CompactNodeFilter = TEXT("PCG.Node.Compact.Filter");
+}
+
+// Metadata used by PCG
+namespace PCGObjectMetadata
+{
+	const FLazyName Overridable = TEXT("PCG_Overridable");
+	const FLazyName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
+	const FLazyName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
+	const FLazyName NotOverridable = TEXT("PCG_NotOverridable");
+	const FLazyName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
+	const FLazyName OverrideAliases = TEXT("PCG_OverrideAliases");
+	const FLazyName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
+	const FLazyName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
+	const FLazyName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
+	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
+	const FLazyName DataTypeIdentifierSupportsComposition = TEXT("PCG_SupportsComposition");
 }
 
 namespace PCGQualityHelpers
 {
+	const FName PinLabelDefault = TEXT("Default");
+	const FName PinLabelLow = TEXT("Low");
+	const FName PinLabelMedium = TEXT("Medium");
+	const FName PinLabelHigh = TEXT("High");
+	const FName PinLabelEpic = TEXT("Epic");
+	const FName PinLabelCinematic = TEXT("Cinematic");
+
 	FName GetQualityPinLabel()
 	{
 		const int32 QualityLevel = UPCGSubsystem::GetPCGQualityLevel();
@@ -327,3 +395,4 @@ const FPCGStack* FPCGStackHandle::GetStack() const
 {
 	return IsValid() ? StackContext->GetStack(StackIndex) : nullptr;
 }
+

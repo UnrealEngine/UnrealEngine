@@ -115,10 +115,10 @@ struct FPCGMetadataDomainID
 
 namespace PCGMetadataDomainID
 {
-	static const FPCGMetadataDomainID Default{EPCGMetadataDomainFlag::Default, -1, TEXT("Default")};
-	static const FPCGMetadataDomainID Elements{EPCGMetadataDomainFlag::Elements, -1, TEXT("Elements")};
-	static const FPCGMetadataDomainID Data{EPCGMetadataDomainFlag::Data, -1, TEXT("Data")};
-	static const FPCGMetadataDomainID Invalid{EPCGMetadataDomainFlag::Invalid, -1, TEXT("Invalid")};
+	extern PCG_API const FPCGMetadataDomainID Default;
+	extern PCG_API const FPCGMetadataDomainID Elements;
+	extern PCG_API const FPCGMetadataDomainID Data;
+	extern PCG_API const FPCGMetadataDomainID Invalid;
 }
 
 USTRUCT(BlueprintType)

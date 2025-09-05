@@ -27,6 +27,12 @@ static TAutoConsoleVariable<bool> CVarCacheFullPointDataCrc(
 	true,
 	TEXT("Enable fine-grained CRC of point data for change tracking on elements that request it, rather than using data UID."));
 
+namespace PCGPointDataConstants
+{
+	const FName ActorReferenceAttribute = TEXT("ActorReference");
+	const FName ElementsDomainName = "Points";
+}
+
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPoint, UPCGBasePointData)
 
 namespace PCGPointHelpers

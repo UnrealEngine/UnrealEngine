@@ -38,8 +38,8 @@ ENUM_CLASS_FLAGS(EPCGDataUsage);
 
 namespace PCGDataConstants
 {
-	const FName DataDomainName = "Data";
-	const FName DefaultDomainName = "Default";
+	extern PCG_API const FName DataDomainName;
+	extern PCG_API const FName DefaultDomainName;
 }
 
 /**

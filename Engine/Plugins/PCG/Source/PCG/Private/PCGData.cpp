@@ -18,6 +18,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGData)
 
+namespace PCGDataConstants
+{
+	const FName DataDomainName = "Data";
+	const FName DefaultDomainName = "Default";
+}
+
 //#define PCG_DATA_USAGE_LOGGING
 
 static TAutoConsoleVariable<bool> CVarPCGFullDataCrcInCommandlets(

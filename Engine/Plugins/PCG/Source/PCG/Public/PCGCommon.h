@@ -57,13 +57,13 @@ namespace PCGPointCustomPropertyNames
 {
 	bool IsCustomPropertyName(FName Name);
 
-	const FName ExtentsName = TEXT("Extents");
-	const FName LocalCenterName = TEXT("LocalCenter");
-	const FName PositionName = TEXT("Position");
-	const FName RotationName = TEXT("Rotation");
-	const FName ScaleName = TEXT("Scale");
-	const FName LocalSizeName = TEXT("LocalSize");
-	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
+	extern PCG_API const FName ExtentsName;
+	extern PCG_API const FName LocalCenterName;
+	extern PCG_API const FName PositionName;
+	extern PCG_API const FName RotationName;
+	extern PCG_API const FName ScaleName;
+	extern PCG_API const FName LocalSizeName;
+	extern PCG_API const FName ScaledLocalSizeName;
 }
 
 UENUM(meta = (Bitflags))
@@ -197,31 +197,31 @@ namespace PCGValueConstants
 
 namespace PCGPinConstants
 {
-	const FName DefaultInputLabel = TEXT("In");
-	const FName DefaultOutputLabel = TEXT("Out");
-	const FName DefaultParamsLabel = TEXT("Overrides");
+	extern PCG_API const FName DefaultInputLabel;
+	extern PCG_API const FName DefaultOutputLabel;
+	extern PCG_API const FName DefaultParamsLabel;
 	UE_DEPRECATED(5.6, "Please use 'DefaultExecutionDependencyLabel' instead.")
-	const FName DefaultDependencyOnlyLabel = TEXT("Dependency Only");
-	const FName DefaultExecutionDependencyLabel = TEXT("Execution Dependency");
+	extern PCG_API const FName DefaultDependencyOnlyLabel;
+	extern PCG_API const FName DefaultExecutionDependencyLabel;
 
-	const FName DefaultInFilterLabel = TEXT("InsideFilter");
-	const FName DefaultOutFilterLabel = TEXT("OutsideFilter");
+	extern PCG_API const FName DefaultInFilterLabel;
+	extern PCG_API const FName DefaultOutFilterLabel;
 
 namespace Private
 {
-	const FName OldDefaultParamsLabel = TEXT("Params");
+	extern PCG_API const FName OldDefaultParamsLabel;
 }
 
 namespace Icons
 {
-	const FName LoopPinIcon = TEXT("GraphEditor.Macro.Loop_16x");
-	const FName FeedbackPinIcon = TEXT("GraphEditor.GetSequenceBinding");
+	extern PCG_API const FName LoopPinIcon;
+	extern PCG_API const FName FeedbackPinIcon;
 }
 
 #if WITH_EDITOR
 namespace Tooltips
 {
-	const FText ExecutionDependencyTooltip = NSLOCTEXT("PCGCommon", "ExecutionDependencyPinTooltip", "Data passed to this pin will be used to order execution but will otherwise not contribute to the results of this node.");
+	extern PCG_API const FText ExecutionDependencyTooltip;
 }
 #endif // WITH_EDITOR
 } // namespace PCGPinConstants
@@ -230,25 +230,25 @@ namespace PCGNodeConstants
 {
 namespace Icons
 {
-	const FName CompactNodeConvert = TEXT("PCG.Node.Compact.Convert");
-	const FName CompactNodeFilter = TEXT("PCG.Node.Compact.Filter");
+	extern PCG_API const FName CompactNodeConvert;
+	extern PCG_API const FName CompactNodeFilter;
 }
 }
 
 // Metadata used by PCG
 namespace PCGObjectMetadata
 {
-	const FLazyName Overridable = TEXT("PCG_Overridable");
-	const FLazyName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
-	const FLazyName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
-	const FLazyName NotOverridable = TEXT("PCG_NotOverridable");
-	const FLazyName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
-	const FLazyName OverrideAliases = TEXT("PCG_OverrideAliases");
-	const FLazyName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
-	const FLazyName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
-	const FLazyName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
-	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
-	const FLazyName DataTypeIdentifierSupportsComposition = TEXT("PCG_SupportsComposition");
+	extern PCG_API const FLazyName Overridable;
+	extern PCG_API const FLazyName OverridableCPUAndGPU;
+	extern PCG_API const FLazyName OverridableCPUAndGPUWithReadback;
+	extern PCG_API const FLazyName NotOverridable;
+	extern PCG_API const FLazyName OverridableChildProperties;
+	extern PCG_API const FLazyName OverrideAliases;
+	extern PCG_API const FLazyName DiscardPropertySelection;
+	extern PCG_API const FLazyName DiscardExtraSelection;
+	extern PCG_API const FLazyName EnumMetadataDomain;
+	extern PCG_API const FLazyName PropertyReadOnly;
+	extern PCG_API const FLazyName DataTypeIdentifierSupportsComposition;
 
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
@@ -499,12 +499,12 @@ enum class EPCGNodeTitleType : uint8
 namespace PCGQualityHelpers
 {
 	constexpr int32 NumPins = 6;
-	const FName PinLabelDefault = TEXT("Default");
-	const FName PinLabelLow = TEXT("Low");
-	const FName PinLabelMedium = TEXT("Medium");
-	const FName PinLabelHigh = TEXT("High");
-	const FName PinLabelEpic = TEXT("Epic");
-	const FName PinLabelCinematic = TEXT("Cinematic");
+	extern PCG_API const FName PinLabelDefault;
+	extern PCG_API const FName PinLabelLow;
+	extern PCG_API const FName PinLabelMedium;
+	extern PCG_API const FName PinLabelHigh;
+	extern PCG_API const FName PinLabelEpic;
+	extern PCG_API const FName PinLabelCinematic;
 
 	/** Get the pin label associated with the current 'pcg.Quality' value. If the quality level is invalid, it will return the default pin label. */
 	PCG_API FName GetQualityPinLabel();

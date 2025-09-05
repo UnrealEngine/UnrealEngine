@@ -14,8 +14,8 @@
 
 namespace PCGPointDataConstants
 {
-	const FName ActorReferenceAttribute = TEXT("ActorReference");
-	const FName ElementsDomainName = "Points";
+	extern PCG_API const FName ActorReferenceAttribute;
+	extern PCG_API const FName ElementsDomainName;
 }
 
 USTRUCT(BlueprintType)

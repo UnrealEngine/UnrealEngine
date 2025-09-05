@@ -13,10 +13,10 @@ class UPCGMetadata;
 
 namespace PCGMetadataAttributeConstants
 {
-	const FName LastAttributeName = TEXT("@Last");
-	const FName LastCreatedAttributeName = TEXT("@LastCreated");
-	const FName SourceAttributeName = TEXT("@Source");
-	const FName SourceNameAttributeName = TEXT("@SourceName");
+	extern PCG_API const FName LastAttributeName;
+	extern PCG_API const FName LastCreatedAttributeName;
+	extern PCG_API const FName SourceAttributeName;
+	extern PCG_API const FName SourceNameAttributeName;
 }
 
 class FPCGMetadataAttributeBase
