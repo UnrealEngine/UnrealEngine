@@ -83,7 +83,7 @@ Only available with CADKernel.\n\
 Default value of ForceFactor is 5.\n"),
 ECVF_Default);
 
-bool FImportParameters::bGStitchingRemoveThinFaces = true;
+bool FImportParameters::bGStitchingRemoveThinFaces = false;
 FAutoConsoleVariableRef GCADTranslatorStitchingRemoveThinFaces(
 	TEXT("ds.CADTranslator.Stitching.RemoveThinFaces"),
 	FImportParameters::bGStitchingRemoveThinFaces,
@@ -92,7 +92,7 @@ Only available with CADKernel.\n\
 Default value of RemoveThinFaces is true\n"),
 ECVF_Default);
 
-bool FImportParameters::bGStitchingRemoveDuplicatedFaces = true;
+bool FImportParameters::bGStitchingRemoveDuplicatedFaces = false;
 FAutoConsoleVariableRef GCADTranslatorStitchingRemoveDuplicatedFaces(
 	TEXT("ds.CADTranslator.Stitching.RemoveDuplicatedFaces"),
 	FImportParameters::bGStitchingRemoveDuplicatedFaces,
@@ -101,7 +101,7 @@ Only available with CADKernel.\n\
 Default value of RemoveDuplicatedFaces is true\n"),
 ECVF_Default);
 
-bool FImportParameters::bGActivateThinZoneMeshing = true;
+bool FImportParameters::bGActivateThinZoneMeshing = false;
 FAutoConsoleVariableRef GActivateThinZoneMeshing(
 	TEXT("ds.CADTranslator.Meshing.ActivateThinZoneMeshing"),
 	FImportParameters::bGActivateThinZoneMeshing,
