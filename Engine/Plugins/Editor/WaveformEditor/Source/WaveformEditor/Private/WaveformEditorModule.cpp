@@ -33,7 +33,7 @@ void FWaveformEditorModule::StartupModule()
 				{
 					OnAssetPostImportHandle = ImportSubsystem->OnAssetPostImport.AddLambda([](UFactory* Factory, UObject* Object)
 						{
-							if (Object->IsA<USoundWave>())
+							if (Object && Object->IsA<USoundWave>())
 							{
 								TObjectPtr<USoundWave> SoundWave = CastChecked<USoundWave>(Object);
 
