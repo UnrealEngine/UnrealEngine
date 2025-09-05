@@ -2,31 +2,7 @@
 
 #include "MetaHumanAudioBaseLiveLinkSubjectSettings.h"
 
-#include "MetaHumanAudioBaseLiveLinkSubject.h"
 
-
-
-#if WITH_EDITOR
-void UMetaHumanAudioBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(InPropertyChangedEvent);
-
-	if (FProperty* Property = InPropertyChangedEvent.Property)
-	{
-		const FName PropertyName = *Property->GetName();
-
-		const bool bMoodChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Mood);
-		const bool bMoodIntensityChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MoodIntensity);
-
-		FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
-
-		if (bMoodChanged || bMoodIntensityChanged)
-		{
-			AudioSubject->SetMood(Mood, MoodIntensity);
-		}
-	}
-}
-#endif
 
 void UMetaHumanAudioBaseLiveLinkSubjectSettings::Setup()
 {
