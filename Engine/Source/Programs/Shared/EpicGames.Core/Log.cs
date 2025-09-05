@@ -205,6 +205,20 @@ namespace EpicGames.Core
 			await s_defaultLogger.FlushAsync();
 		}
 
+		public static void EnableThreaded()
+		{
+			s_legacyLogger.EnableThreaded();
+		}
+
+		/// <summary>
+		/// Finish async and fallback to sync logging
+		/// </summary>
+		/// <returns></returns>
+		public static void DisableThreaded()
+		{
+			s_legacyLogger.DisableThreaded();
+		}
+
 		/// <summary>
 		/// Backup an existing log file if it already exists at the outputpath
 		/// </summary>

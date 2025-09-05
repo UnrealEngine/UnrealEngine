@@ -453,6 +453,9 @@ namespace UnrealBuildTool
 				StartupTraceListener StartupTrace = new StartupTraceListener();
 				Log.AddTraceListener(StartupTrace);
 
+				// Enable threading on logger since it can stall quite a lot when logging happens from multiple threads
+				Log.EnableThreaded();
+
 				if (Options.TraceWrites != null)
 				{
 					Logger.LogInformation("All attempts to write to \"{TraceWrites}\" via WriteFileIfChanged() will be logged", Options.TraceWrites);
@@ -545,8 +548,11 @@ namespace UnrealBuildTool
 					SessionIdentifier = Options.TelemetrySession;
 				}
 
-				TelemetryService.Get().AddTelemetryConfigProviders(Options.TelemetryProviders.Concat(Options.CmdTelemetryProviders));
-				TelemetryService.Get().AddEndpointsFromConfig(Logger);
+				using (Timeline.ScopeEvent("AddTelemetry"))
+				{
+					TelemetryService.Get().AddTelemetryConfigProviders(Options.TelemetryProviders.Concat(Options.CmdTelemetryProviders));
+					TelemetryService.Get().AddEndpointsFromConfig(Logger);
+				}
 
 				// Create a UbtRun file
 				try
@@ -711,6 +717,8 @@ namespace UnrealBuildTool
 					Logger.Log(ExecutionLogLevel, "Result: Failed ({ApplicationResult})", ApplicationResult);
 				}
 				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
+
+				Log.DisableThreaded();
 
 				// Make sure we flush the logs however we exit
 				Trace.Close();
