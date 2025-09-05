@@ -14,13 +14,9 @@ namespace Private
 /** Resolves a property reference without recursing/iterating further if the source of that reference is another property reference */
 bool ResolvePropertyInternal(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult)
 {
-	const FSceneStateBindingCollection* BindingCollection = InContext.GetBindingCollection();
-	if (!BindingCollection)
-	{
-		return false;
-	}
+	const FSceneStateBindingCollection& BindingCollection = InContext.GetBindingCollection();
 
-	const FSceneStateBindingResolvedReference* ResolvedReference = BindingCollection->FindResolvedReference(InPropertyReference);
+	const FSceneStateBindingResolvedReference* ResolvedReference = BindingCollection.FindResolvedReference(InPropertyReference);
 	if (!ResolvedReference || !ResolvedReference->SourceLeafProperty)
 	{
 		return false;
@@ -32,7 +28,7 @@ bool ResolvePropertyInternal(const FSceneStateExecutionContext& InContext, const
 		return false;
 	}
 
-	uint8* const ValuePtr = BindingCollection->ResolveProperty(*ResolvedReference, SourceDataView);
+	uint8* const ValuePtr = BindingCollection.ResolveProperty(*ResolvedReference, SourceDataView);
 	if (!ValuePtr)
 	{
 		return false;

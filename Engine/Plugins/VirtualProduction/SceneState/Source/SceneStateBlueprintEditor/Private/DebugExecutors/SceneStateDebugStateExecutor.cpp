@@ -1,18 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateDebugStateExecutor.h"
-#include "SceneStateGeneratedClass.h"
+#include "SceneStateTemplateData.h"
 
 namespace UE::SceneState::Editor
 {
 
 const FSceneState* FDebugStateExecutor::GetState(const FSceneStateExecutionContext& InExecutionContext) const
 {
-	if (const USceneStateGeneratedClass* GeneratedClass = InExecutionContext.GetGeneratedClass())
-	{
-		return GeneratedClass->FindStateFromNode(GetNodeKey());
-	}
-	return nullptr;
+	return InExecutionContext.GetSharedTemplateData().FindStateFromNode(GetNodeKey());
 }
 
 void FDebugStateExecutor::OnStart(const FSceneStateExecutionContext& InExecutionContext)

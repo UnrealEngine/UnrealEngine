@@ -14,9 +14,10 @@
 #include "UObject/ObjectPtr.h"
 #include "SceneStateExecutionContext.generated.h"
 
+#define UE_API SCENESTATE_API
+
 class UClass;
 class USceneStateEventStream;
-class USceneStateGeneratedClass;
 class USceneStateObject;
 class USceneStatePlayer;
 struct FPropertyBindingDataView;
@@ -31,6 +32,7 @@ struct FSceneStateMachine;
 struct FSceneStateMetadata;
 struct FSceneStatePropertyReference;
 struct FSceneStateTask;
+struct FSceneStateTemplateData;
 struct FSceneStateTransition;
 
 namespace UE::SceneState
@@ -56,53 +58,70 @@ struct FSceneStateExecutionContext
 {
 	GENERATED_BODY()
 
-	SCENESTATE_API static const FSceneStateExecutionContext InvalidContext;
+	UE_API static const FSceneStateExecutionContext InvalidContext;
 
-	SCENESTATE_API ~FSceneStateExecutionContext();
+	UE_API ~FSceneStateExecutionContext();
 
-	const USceneStateGeneratedClass* GetGeneratedClass() const
-	{
-		return GeneratedClass;
-	}
-
-	USceneStateObject* GetRootState() const
-	{
-		return RootState;
-	}
+	UE_API const FSceneStateTemplateData& GetSharedTemplateData() const;
 
 	/** Gets the registry that this context is registered to */
-	TWeakPtr<const UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
+	TSharedPtr<const UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
 
 	/** Gets the binding collection owned by the generated class */
-	const FSceneStateBindingCollection* GetBindingCollection() const;
+	const FSceneStateBindingCollection& GetBindingCollection() const;
 
 	/** Returns the Player Debug Name for logging purposes */
-	SCENESTATE_API FString GetExecutionContextName() const;
+	UE_API const FString& GetExecutionContextName() const;
+
+	/** Retrieves the Root Object of this Execution */
+	UE_API UObject* GetRootObject() const;
 
 	/** Retrieves the Context Object for this Execution */
-	SCENESTATE_API UObject* GetContextObject() const;
+	UE_API UObject* GetContextObject() const;
 
 	/** Gets the Event Stream from the Root State if available */
-	SCENESTATE_API USceneStateEventStream* GetEventStream() const;
+	UE_API USceneStateEventStream* GetEventStream() const;
 
 	/**
 	 * Initialization for a context with a parent context.
 	 * @param InParentContext the parent of this execution context
 	 */
-	SCENESTATE_API void Setup(const FSceneStateExecutionContext& InParentContext);
+	UE_API void Setup(const FSceneStateExecutionContext& InParentContext);
 
 	/**
 	 * Initialization for the Context.
 	 * Through the given root state it pre-allocates the instance data that will be used
-	 * @param InRootState the root state of this execution
+	 * @param InRootState the parameters containing the template data and context for this execution
 	 */
-	SCENESTATE_API void Setup(USceneStateObject* InRootState);
+	UE_API void Setup(TNotNull<USceneStateObject*> InRootState);
+
+	struct FSetupParams
+	{
+		/** Shared memory of the template data holding all the state machines, states, etc. */
+		FConstSharedStruct SharedTemplateData;
+		/** Root object instance */
+		UObject* RootObject = nullptr;
+		/** Context object for utility purposes (e.g. to get world from context, etc) */
+		UObject* ContextObject = nullptr;
+		/** Event stream to use for execution */
+		USceneStateEventStream* EventStream = nullptr;
+		/** Context registry to use */
+		TSharedPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistry;
+		/** Debug name describing the context */
+		FString ContextName;
+	};
+	/**
+	 * Initialization for the Context.
+	 * Through the given root state it pre-allocates the instance data that will be used
+	 * @param InParams the parameters containing the template data and context for this execution
+	 */
+	UE_API void Setup(const FSetupParams& InParams);
 
 	/** Called when cleaning up the instances of this execution */
-	SCENESTATE_API void Reset();
+	UE_API void Reset();
 
 	/** Finds the data view that matches the given data handle */
-	SCENESTATE_API FPropertyBindingDataView FindDataView(const FSceneStateBindingDataHandle& InDataHandle) const;
+	UE_API FPropertyBindingDataView FindDataView(const FSceneStateBindingDataHandle& InDataHandle) const;
 
 	/** Returns the pointer to the property value address the given reference is mapped to */
 	template<typename T = void>
@@ -244,24 +263,36 @@ private:
 	const FSceneStateExecutionContext* FindParentContext() const;
 
 	/** Retrieves the Absolute Index of a State in the State array */
-	bool GetStateIndex(const FSceneState& InState, uint16& OutIndex) const;
+	uint16 GetStateIndex(const FSceneStateTemplateData& InTemplateData, const FSceneState& InState) const;
 
 	/** Retrieves the Absolute Index of a State Machine in the State Machine array */
-	bool GetStateMachineIndex(const FSceneStateMachine& InStateMachine, uint16& OutIndex) const;
+	uint16 GetStateMachineIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateMachine& InStateMachine) const;
 
 	/** Retrieves the Absolute Index of a Transition in the Transitions array */
-	bool GetTransitionIndex(const FSceneStateTransition& InTransition, uint16& OutIndex) const;
+	uint16 GetTransitionIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateTransition& InTransition) const;
 
 	/** Retrieves the Absolute Index of a Conduit in the Conduits array */
-	bool GetConduitIndex(const FSceneStateConduit& InConduit, uint16& OutIndex) const;
+	uint16 GetConduitIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateConduit& InConduit) const;
 
-	/** Root state object owning the Scene State Execution */
+	/** Weak ptr to the context holding this execution */
 	UPROPERTY()
-	TObjectPtr<USceneStateObject> RootState = nullptr;
+	TWeakObjectPtr<UObject> ContextObjectWeak;
 
-	/** Class of the root state */
+	/** Weak ptr to the event stream for this execution */
 	UPROPERTY()
-	TObjectPtr<USceneStateGeneratedClass> GeneratedClass = nullptr;
+	TWeakObjectPtr<USceneStateEventStream> EventStreamWeak;
+
+	/** Weak ptr to the root object owning this execution */
+	UPROPERTY()
+	TObjectPtr<UObject> RootObject;
+
+	/** Description of the context */
+	UPROPERTY()
+	FString ContextName;
+
+	/** Scene State Template */
+	UPROPERTY()
+	FConstSharedStruct SharedTemplateData;
 
 	/**
 	 * Map of State Index to its Instance Data
@@ -322,3 +353,5 @@ private:
 
 	friend class UE::SceneState::FExecutionScope;
 };
+
+#undef UE_API

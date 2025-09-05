@@ -1,20 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Transition/SceneStateTransition.h"
+#include "Conduit/SceneStateConduit.h"
+#include "SceneState.h"
+#include "SceneStateEventHandler.h"
+#include "SceneStateEventStream.h"
 #include "SceneStateExecutionContext.h"
-#include "SceneStateGeneratedClass.h"
-#include "SceneStateObject.h"
+#include "SceneStateMachine.h"
 #include "SceneStateUtils.h"
 #include "Transition/SceneStateTransitionEvaluation.h"
 #include "Transition/SceneStateTransitionInstance.h"
 #include "Transition/SceneStateTransitionLink.h"
 #include "Transition/SceneStateTransitionResult.h"
 
-void FSceneStateTransition::Link(const FSceneStateTransitionLink& InTransitionLink, USceneStateGeneratedClass* InGeneratedClass)
+void FSceneStateTransition::Link(const FSceneStateTransitionLink& InTransitionLink, TNotNull<const UClass*> InOwnerClass)
 {
 	if (!InTransitionLink.ResultPropertyName.IsNone())
 	{
-		ResultProperty = CastField<FStructProperty>(InGeneratedClass->FindPropertyByName(InTransitionLink.ResultPropertyName));
+		ResultProperty = CastField<FStructProperty>(InOwnerClass->FindPropertyByName(InTransitionLink.ResultPropertyName));
 		check(ResultProperty);
 	}
 	else
@@ -24,7 +27,7 @@ void FSceneStateTransition::Link(const FSceneStateTransitionLink& InTransitionLi
 
 	if (!InTransitionLink.EventName.IsNone())
 	{
-		EvaluationEvent = InGeneratedClass->FindFunctionByName(InTransitionLink.EventName);
+		EvaluationEvent = InOwnerClass->FindFunctionByName(InTransitionLink.EventName);
 		check(EvaluationEvent);
 	}
 	else
@@ -164,11 +167,15 @@ bool FSceneStateTransition::ProcessEvaluationEvent(const UE::SceneState::FTransi
 		FunctionParams = Instance->Parameters.GetMutableValue().GetMemory();
 	}
 
-	USceneStateObject* RootState = InParams.ExecutionContext.GetRootState();
-	check(RootState);
-	RootState->ProcessEvent(EvaluationEvent, FunctionParams);
+	UObject* RootObject = InParams.ExecutionContext.GetRootObject();
+	if (!ensure(RootObject))
+	{
+		return false;
+	}
 
-	const FSceneStateTransitionResult* Result = ResultProperty->ContainerPtrToValuePtr<FSceneStateTransitionResult>(RootState);
+	RootObject->ProcessEvent(EvaluationEvent, FunctionParams);
+
+	const FSceneStateTransitionResult* Result = ResultProperty->ContainerPtrToValuePtr<FSceneStateTransitionResult>(RootObject);
 	check(Result);
 	return Result->bCanTransition;
 }

@@ -9,7 +9,6 @@
 #include "UObject/ObjectPtr.h"
 
 class USceneStateBlueprint;
-class USceneStateGeneratedClass;
 struct FPropertyBindingIndex16;
 struct FSceneStateBinding;
 struct FSceneStateBindingDesc;
@@ -33,7 +32,7 @@ enum class EDataAccessType : uint8
 class FBindingCompiler
 {
 public:
-	explicit FBindingCompiler(FBlueprintCompilerContext& InContext, USceneStateBlueprint* InBlueprint, USceneStateGeneratedClass* InGeneratedClass);
+	explicit FBindingCompiler(FBlueprintCompilerContext& InContext, TNotNull<USceneStateBlueprint*> InBlueprint, TNotNull<FSceneStateTemplateData*> InTemplateData);
 
 	void Compile();
 
@@ -67,8 +66,8 @@ private:
 	/** The blueprint that generated the class */
 	TObjectPtr<USceneStateBlueprint> Blueprint;
 
-	/** The generated class to compile bindings for */
-	TObjectPtr<USceneStateGeneratedClass> Class;
+	/** The target to store the compiled bindings */
+	FSceneStateTemplateData* TemplateData;
 
 	/** Compiler for the functions found within the bindings */
 	FBindingFunctionCompiler BindingFunctionCompiler;

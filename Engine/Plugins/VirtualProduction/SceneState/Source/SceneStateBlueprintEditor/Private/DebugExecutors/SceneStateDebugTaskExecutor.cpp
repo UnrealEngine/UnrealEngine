@@ -3,8 +3,8 @@
 #include "SceneStateDebugTaskExecutor.h"
 #include "Nodes/SceneStateMachineStateNode.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
-#include "SceneStateGeneratedClass.h"
 #include "SceneStateMachineGraphSchema.h"
+#include "SceneStateTemplateData.h"
 #include "Tasks/SceneStateTaskInstance.h"
 
 namespace UE::SceneState::Editor
@@ -12,20 +12,16 @@ namespace UE::SceneState::Editor
 
 const FSceneStateTask* FDebugTaskExecutor::GetTask(const FSceneStateExecutionContext& InExecutionContext) const
 {
-	if (const USceneStateGeneratedClass* GeneratedClass = InExecutionContext.GetGeneratedClass())
-	{
-		return GeneratedClass->FindTaskFromNode(GetNodeKey());
-	}
-	return nullptr;
+	return InExecutionContext.GetSharedTemplateData().FindTaskFromNode(GetNodeKey());
 }
 
-const FSceneState* FDebugTaskExecutor::GetState(const USceneStateGeneratedClass* InGeneratedClass) const
+const FSceneState* FDebugTaskExecutor::GetState(const FSceneStateTemplateData& InTemplateData) const
 {
 	if (const USceneStateMachineTaskNode* const TaskNode = Cast<USceneStateMachineTaskNode>(GetNodeKey().ResolveObjectPtr()))
 	{
 		if (const USceneStateMachineStateNode* const StateNode = USceneStateMachineGraphSchema::FindConnectedStateNode(TaskNode))
 		{
-			return InGeneratedClass->FindStateFromNode(StateNode);
+			return InTemplateData.FindStateFromNode(StateNode);
 		}
 	}
 	return nullptr;
@@ -33,13 +29,9 @@ const FSceneState* FDebugTaskExecutor::GetState(const USceneStateGeneratedClass*
 
 void FDebugTaskExecutor::Setup(const FSceneStateExecutionContext& InExecutionContext, const FSceneStateTask& InTask)
 {
-	const USceneStateGeneratedClass* GeneratedClass = InExecutionContext.GetGeneratedClass();
-	if (!GeneratedClass)
-	{
-		return;
-	}
+	const FSceneStateTemplateData& TemplateData = InExecutionContext.GetSharedTemplateData();
 
-	const FSceneState* ParentState = GetState(GeneratedClass);
+	const FSceneState* ParentState = GetState(TemplateData);
 	if (!ParentState)
 	{
 		return;
@@ -54,7 +46,7 @@ void FDebugTaskExecutor::Setup(const FSceneStateExecutionContext& InExecutionCon
 	// and only set the task instance template for the task this executor cares about
 	TArray<FConstStructView> TemplateTaskInstances;
 	TemplateTaskInstances.SetNum(TaskRange.Count);
-	TemplateTaskInstances[TaskRelativeIndex] = GeneratedClass->GetTaskInstances()[TaskAbsoluteIndex];
+	TemplateTaskInstances[TaskRelativeIndex] = TemplateData.TaskInstances[TaskAbsoluteIndex];
 
 	ParentState->AllocateTaskInstances(InExecutionContext, TemplateTaskInstances);
 }

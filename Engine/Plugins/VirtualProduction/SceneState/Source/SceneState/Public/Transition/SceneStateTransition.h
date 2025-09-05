@@ -13,7 +13,6 @@
 class FBoolProperty;
 class UFunction;
 class UObject;
-class USceneStateGeneratedClass;
 struct FSceneState;
 struct FSceneStateConduit;
 struct FSceneStateExecutionContext;
@@ -42,8 +41,8 @@ struct FSceneStateTransition
 {
 	GENERATED_BODY()
 
-	/** Called when the Generated Class is linking to cache the Event function and Result property */
-	void Link(const FSceneStateTransitionLink& InTransitionLink, USceneStateGeneratedClass* InGeneratedClass);
+	/** Called when the Owner Class is linking to cache the Event function and Result property */
+	void Link(const FSceneStateTransitionLink& InTransitionLink, TNotNull<const UClass*> InOwnerClass);
 
 	/** Called when the State has entered. Allocates and initializes the transition instance */
 	void Setup(const FSceneStateExecutionContext& InContext) const;

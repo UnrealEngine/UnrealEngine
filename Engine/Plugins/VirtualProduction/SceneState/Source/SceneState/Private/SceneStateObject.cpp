@@ -7,6 +7,7 @@
 #include "SceneStateExecutionContextRegistry.h"
 #include "SceneStateGeneratedClass.h"
 #include "SceneStatePlayer.h"
+#include "SceneStateTemplateData.h"
 
 USceneStateObject::USceneStateObject()
 {
@@ -24,6 +25,11 @@ FString USceneStateObject::GetContextName() const
 	return FString();
 }
 
+FConstSharedStruct USceneStateObject::GetSharedTemplateData() const
+{
+	return SharedTemplateData;
+}
+
 UObject* USceneStateObject::GetContextObject() const
 {
 	if (USceneStatePlayer* Player = Cast<USceneStatePlayer>(GetOuter()))
@@ -35,20 +41,20 @@ UObject* USceneStateObject::GetContextObject() const
 
 bool USceneStateObject::IsActive() const
 {
-	if (GeneratedClass)
+	if (const FSceneState* RootState = GetRootState())
 	{
-		if (const FSceneState* RootState = GeneratedClass->GetRootState())
-		{
-			const FSceneStateInstance* RootStateInstance = RootExecutionContext.FindStateInstance(*RootState);
-			return RootStateInstance && RootStateInstance->Status == UE::SceneState::EExecutionStatus::Running;
-		}
+		const FSceneStateInstance* RootStateInstance = RootExecutionContext.FindStateInstance(*RootState);
+		return RootStateInstance && RootStateInstance->Status == UE::SceneState::EExecutionStatus::Running;
 	}
 	return false;
 }
 
 void USceneStateObject::Setup()
 {
-	GeneratedClass = Cast<USceneStateGeneratedClass>(GetClass());
+	if (const USceneStateGeneratedClass* GeneratedClass = Cast<USceneStateGeneratedClass>(GetClass()))
+	{
+		SharedTemplateData = GeneratedClass->GetSharedTemplateData();
+	}
 	RootExecutionContext.Setup(this);
 }
 
@@ -59,24 +65,16 @@ void USceneStateObject::Enter()
 		EventStream->Register();
 	}
 
-	if (GeneratedClass)
+	if (const FSceneState* RootState = GetRootState())
 	{
-		if (const FSceneState* RootState = GeneratedClass->GetRootState())
-		{
-			ReceiveEnter();
-			RootState->Enter(RootExecutionContext);
-		}
+		ReceiveEnter();
+		RootState->Enter(RootExecutionContext);
 	}
 }
 
 void USceneStateObject::Tick(float InDeltaSeconds)
 {
-	if (!GeneratedClass)
-	{
-		return;
-	}
-
-	if (const FSceneState* RootState = GeneratedClass->GetRootState())
+	if (const FSceneState* RootState = GetRootState())
 	{
 		ReceiveTick(InDeltaSeconds);
 		RootState->Tick(RootExecutionContext, InDeltaSeconds);
@@ -85,13 +83,10 @@ void USceneStateObject::Tick(float InDeltaSeconds)
 
 void USceneStateObject::Exit()
 {
-	if (GeneratedClass)
+	if (const FSceneState* RootState = GetRootState())
 	{
-		if (const FSceneState* RootState = GeneratedClass->GetRootState())
-		{
-			ReceiveExit();
-			RootState->Exit(RootExecutionContext);
-		}
+		ReceiveExit();
+		RootState->Exit(RootExecutionContext);
 	}
 
 	if (EventStream)
@@ -99,6 +94,7 @@ void USceneStateObject::Exit()
 		EventStream->Unregister();
 	}
 
+	SharedTemplateData.Reset();
 	RootExecutionContext.Reset();
 }
 
@@ -119,5 +115,15 @@ UWorld* USceneStateObject::GetWorld() const
 void USceneStateObject::BeginDestroy()
 {
 	Super::BeginDestroy();
+	SharedTemplateData.Reset();
     RootExecutionContext.Reset();
+}
+
+const FSceneState* USceneStateObject::GetRootState() const
+{
+	if (const FSceneStateTemplateData* TemplateData = GetSharedTemplateData().GetPtr<const FSceneStateTemplateData>())
+	{
+		return TemplateData->GetRootState();
+	}
+	return nullptr;
 }

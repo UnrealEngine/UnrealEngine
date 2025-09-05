@@ -82,16 +82,11 @@ bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchP
 		return false;
 	}
 
-	const FSceneStateBindingCollection* const BindingCollection = InContext.GetBindingCollection();
-	if (!BindingCollection)
-	{
-		UE_LOG(LogSceneState, Error, TEXT("[%s] ApplyBatch failed. Binding Collection is invalid."), *InContext.GetExecutionContextName())
-		return false;
-	}
+	const FSceneStateBindingCollection& BindingCollection = InContext.GetBindingCollection();
 
 	bool bResult = true;
 
-	const FPropertyBindingCopyInfoBatch& Batch = BindingCollection->GetBatch(BindingsBatch);
+	const FPropertyBindingCopyInfoBatch& Batch = BindingCollection.GetBatch(BindingsBatch);
 	check(InParams.TargetDataView.GetStruct() == Batch.TargetStruct.Get().Struct);
 
 	// If there were valid functions found on setup, execute them now
@@ -109,10 +104,10 @@ bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchP
 		}
 	}
 
-	for (const FPropertyBindingCopyInfo& Copy : BindingCollection->GetBatchCopies(Batch))
+	for (const FPropertyBindingCopyInfo& Copy : BindingCollection.GetBatchCopies(Batch))
 	{
 		const FPropertyBindingDataView SourceView = InContext.FindDataView(Copy.SourceDataHandle.Get<FSceneStateBindingDataHandle>());
-		bResult &= BindingCollection->CopyProperty(Copy, SourceView, InParams.TargetDataView);
+		bResult &= BindingCollection.CopyProperty(Copy, SourceView, InParams.TargetDataView);
 	}
 
 	return bResult;
