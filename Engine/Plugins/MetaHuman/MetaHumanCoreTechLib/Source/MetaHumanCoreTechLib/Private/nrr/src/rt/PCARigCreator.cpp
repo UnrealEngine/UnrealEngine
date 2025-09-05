@@ -4,6 +4,7 @@
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
 #include <carbon/utils/Timer.h>
+#include <carbon/utils/TaskThreadPoolUtils.h>
 #include <nls/geometry/IncrementalPCA.h>
 #include <nls/geometry/PCA.h>
 #include <carbon/io/NpyFileFormat.h>
@@ -335,8 +336,16 @@ int PCARigCreator::RawControlIndex(const std::string& rawControlName) const
 Eigen::VectorXf PCARigCreator::DefaultRawControls() const
 {
     const int numRawControls = m_rig->GetRigLogic()->NumRawControls();
+    auto rawControlNames = m_rig->GetRigLogic()->RawControlNames();
 
     Eigen::VectorXf defaultRawControls = Eigen::VectorXf::Zero(numRawControls);
+
+    for (size_t i = 0; i < rawControlNames.size(); i++) {
+        if (rawControlNames[i].ends_with(".qw")) {
+            defaultRawControls[i] = 1.0;
+        }
+    }
+
     for (const auto& [defaultRawControlName, value] : m_defaultRawControls)
     {
         defaultRawControls[RawControlIndex(defaultRawControlName)] = value;
@@ -420,20 +429,27 @@ Eigen::Matrix<float, -1, -1> PCARigCreator::GetFaceDataMatrix(std::vector<rt::He
 Eigen::Matrix<float, -1, -1> PCARigCreator::GetNeckDataMatrix(std::vector<rt::HeadVertexState<float>>& headVertexStates, const int numFaceVertices, Eigen::Index maxModes)
 {
     Eigen::Matrix<float, -1, -1> neckDataMatrix(numFaceVertices * 3, headVertexStates.size());
-    for (size_t i = 0; i < headVertexStates.size(); ++i)
+    auto neckDataMatrixCreation = [&](int start, int end)
     {
-        Eigen::VectorXf pcaCoeffs = Eigen::VectorXf::Zero(maxModes);
-        pcaCoeffs = m_pcaRig.Project(headVertexStates[i], pcaCoeffs);
-        rt::HeadVertexState<float> pcaHeadVertexState = m_pcaRig.EvaluatePCARig(pcaCoeffs);
-        const Eigen::Matrix<float, 3, -1> residual = headVertexStates[i].faceVertices - pcaHeadVertexState.faceVertices;
-        Eigen::Matrix<float, 3, -1> maskedResidual = residual;
-        Eigen::VectorXf weights = m_rig->GetRigGeometry()->GetJointRig().GetSkinningWeights("head", m_rig->GetRigGeometry()->HeadMeshName(0), true);
-        for (auto vId = 0; vId < maskedResidual.cols(); vId++) {
-            maskedResidual.col(vId) = weights[vId] * residual.col(vId);
+        for (int i = start; i < end; ++i)
+        {
+            Eigen::VectorXf pcaCoeffs = Eigen::VectorXf::Zero(maxModes);
+            pcaCoeffs = m_pcaRig.Project(headVertexStates[i], pcaCoeffs);
+            rt::HeadVertexState<float> pcaHeadVertexState = m_pcaRig.EvaluatePCARig(pcaCoeffs);
+            const Eigen::Matrix<float, 3, -1> residual = headVertexStates[i].faceVertices - pcaHeadVertexState.faceVertices;
+            Eigen::Matrix<float, 3, -1> maskedResidual = residual;
+            Eigen::VectorXf weights = m_rig->GetRigGeometry()->GetJointRig().GetSkinningWeights("head", m_rig->GetRigGeometry()->HeadMeshName(0), true);
+            for (auto vId = 0; vId < maskedResidual.cols(); vId++)
+            {
+                maskedResidual.col(vId) = weights[vId] * residual.col(vId);
+            }
+            const Eigen::Matrix<float, 3, -1> deltaVertices = headVertexStates[i].faceVertices - (pcaHeadVertexState.faceVertices + maskedResidual);
+            neckDataMatrix.col(i) = Eigen::Map<const Eigen::VectorXf>(deltaVertices.data(), deltaVertices.size());
         }
-        const Eigen::Matrix<float, 3, -1> deltaVertices = headVertexStates[i].faceVertices - (pcaHeadVertexState.faceVertices + maskedResidual);
-        neckDataMatrix.col(i) = Eigen::Map<const Eigen::VectorXf>(deltaVertices.data(), deltaVertices.size());
-    }
+    };
+
+    TITAN_NAMESPACE::TaskThreadPoolUtils::RunTaskRangeAndWait((int)headVertexStates.size(), neckDataMatrixCreation);
+
     return neckDataMatrix;
 }
 

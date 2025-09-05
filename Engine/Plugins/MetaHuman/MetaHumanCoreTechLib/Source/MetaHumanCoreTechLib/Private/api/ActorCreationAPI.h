@@ -79,6 +79,10 @@ public:
      */
     bool Init(const char* InTemplateDescriptionJson, const char* InIdentityModelJson);
 
+    /**
+    * Set the number of processing threads for the API. Recreates the global thread pool with the specified number of threads
+     */
+    bool SetNumThreads(int numThreads);
 
     /**
      * Set the depth input data for one frame.

@@ -28,6 +28,8 @@ public:
 
     static std::vector<BodyMeasurement> FromJSON(const JsonElement& json, const Eigen::Matrix3Xf& baseVertices);
 
+	
+	
     static Eigen::VectorXf GetBodyMeasurements(const std::vector<BodyMeasurement>& measurements,
                                                const Eigen::Matrix<float, 3, -1>& mesh,
                                                const Eigen::VectorXf& RawControls);

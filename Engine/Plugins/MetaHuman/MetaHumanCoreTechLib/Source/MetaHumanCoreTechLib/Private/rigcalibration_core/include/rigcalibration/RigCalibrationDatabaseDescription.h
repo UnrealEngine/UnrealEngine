@@ -42,12 +42,6 @@ public:
 
     const std::string& GetBlendshapeModelSuffix() const { return m_blendshapeModelSuffix; }
 
-    const std::vector<std::string>& GetNeckDeformationDefaultJointNames() const { return m_neckDeformationDefaultJointNames; }
-
-    const std::string& GetReferenceRdfConfigurationFile() const { return m_neckDeformationRefRdf; }
-
-    const std::string& GetReferenceNeckDeformationDnaFile() const { return m_neckDeformationRefDna; }
-
     const std::vector<int>& GetModelMeshIds() const { return m_modelMeshIds; }
 
     const std::vector<int>& GetSkinningMeshIds() const { return m_skinningMeshIds; }
@@ -72,9 +66,6 @@ private:
     std::string m_calibrationConfigurationFile;
     std::string m_neutralFittingConfigurationFile;
     std::string m_blendshapeModelSuffix = "_bs";
-    std::vector<std::string> m_neckDeformationDefaultJointNames = { "neck_01", "neck_02", "head" };
-    std::string m_neckDeformationRefRdf;
-    std::string m_neckDeformationRefDna;
     std::string m_modelVersionIdentifier;
     std::vector<int> m_modelMeshIds;
     std::vector<int> m_skinningMeshIds;
