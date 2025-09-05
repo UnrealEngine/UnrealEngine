@@ -5539,7 +5539,7 @@ void FKismetCompilerContext::SetCanEverTick() const
 			bool bIsEmptyBlueprintTick = false;
 			for (const FKismetFunctionContext& FunctionContext : FunctionList)
 			{
-				if (FunctionContext.Function->GetName() == ReceiveTickName)
+				if (FunctionContext.IsValid() && FunctionContext.Function->GetName() == ReceiveTickName)
 				{
 					if (FunctionContext.SourceEventFromStubGraph)
 					{
