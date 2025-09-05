@@ -38,7 +38,7 @@ static FAutoConsoleVariableRef CCvarInterchangeEnableFBXImport(
 	TEXT("Whether FBX support is enabled."),
 	ECVF_Default);
 
-static bool GInterchangeEnableFBXLevelImport = false;
+static bool GInterchangeEnableFBXLevelImport = true;
 static FAutoConsoleVariableRef CCvarInterchangeEnableFBXLevelImport(
 	TEXT("Interchange.FeatureFlags.Import.FBX.ToLevel"),
 	GInterchangeEnableFBXLevelImport,
