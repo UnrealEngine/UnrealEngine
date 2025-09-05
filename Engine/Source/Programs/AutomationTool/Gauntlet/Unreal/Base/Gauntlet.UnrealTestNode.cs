@@ -9,11 +9,13 @@ using System.Text.RegularExpressions;
 using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using Logging = Microsoft.Extensions.Logging;
 using AutomationUtils.Matchers;
 using static Gauntlet.HordeReport;
 using static Gauntlet.UnrealSessionInstance;
 using Gauntlet.Utils;
 using static Gauntlet.HordeReport.AutomatedTestSessionData;
+using Gauntlet.TestTracking;
 
 namespace Gauntlet
 {
@@ -79,6 +81,11 @@ namespace Gauntlet
 		protected PopulateTestPhasesReport OnPopulateTestPhases;
 
 		/// <summary>
+		/// Phase tracker
+		/// </summary>
+		protected PhaseQueue Phases;
+
+		/// <summary>
 		/// Returns a list of all log channels the heartbeat tick should look for.
 		/// </summary>
 		public virtual IEnumerable<string> GetHeartbeatLogCategories()
@@ -140,9 +147,9 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public virtual void ReportError(string Message, params object[] Args)
 		{
-			Message = string.Format(Message, Args);
-			AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Enumerable.Empty<string>()));
-			if (!LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message); }
+			Phases.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
+			AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
+			if (Phases.Current == null && !LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
 			if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
 			{
 				SetUnrealTestResult(TestResult.Failed);
@@ -156,9 +163,21 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public virtual void ReportWarning(string Message, params object[] Args)
 		{
-			Message = string.Format(Message, Args);
-			AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Enumerable.Empty<string>()));
-			if (!LogWarningsAndErrorsAfterSummary) { Log.Warning(KnownLogEvents.Gauntlet_TestEvent, Message); }
+			Phases.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
+			AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
+			if (Phases.Current == null && !LogWarningsAndErrorsAfterSummary) { Log.Warning(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
+		}
+
+		/// <summary>
+		/// Report information
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public virtual void ReportInfo(string Message, params object[] Args)
+		{
+			Phases.Current?.AddEvent(Logging.LogLevel.Information, Message, Args);
+			AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
+			if (Phases.Current == null) { Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
 		}
 
 		// Begin UnrealTestNode properties and members
@@ -376,6 +395,7 @@ namespace Gauntlet
 			NumPasses = 0;
 			TestVersion = new Version("1.0.0");
 			ArtifactPath = string.Empty;
+			Phases = new();
 			PopulateCommandlineInfo();
 			// We format warnings ourselves so don't show these
 			LogWarningsAndErrorsAfterSummary = false;
@@ -796,6 +816,7 @@ namespace Gauntlet
 			NumPasses = InNumPasses;
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
+			Phases.Clear();
 
 			TConfigClass Config = GetCachedConfiguration();
 
@@ -1027,6 +1048,9 @@ namespace Gauntlet
 
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
+
+			//Reset phases
+			Phases.Clear();
 
 			ReserveArtifactPath();
 
@@ -1383,8 +1407,13 @@ namespace Gauntlet
 		/// <param name="Result"></param>
 		protected virtual ITestReport CreateSimpleReportForHorde(TestResult Result)
 		{
-			string ArtifactPathForReport = ArtifactPath;
-			Horde.OnStepSummary += () => Horde.GenerateArtifactLink(ArtifactPathForReport);
+
+			if (Phases.Any())
+			{
+				OnPopulateTestPhases += PopulatePhaseReport;
+				OnPopulateTestPhases += (Report) => PopulateClosurePhase(Report);
+			}
+
 			BaseHordeReport HordeTestReport = null;
 			if (Globals.Params.ParseParam("UseTestDataV2"))
 			{
@@ -1472,6 +1501,28 @@ namespace Gauntlet
 			}
 
 			return HordeTestReport;
+		}
+
+		/// <summary>
+		/// Populate report phases from test execution
+		/// </summary>
+		/// <param name="SessionData"></param>
+		protected virtual void PopulatePhaseReport(AutomatedTestSessionData SessionData)
+		{
+			// Assume all devices were used to run all test cases
+			HashSet<string> DeviceKeys = SessionData.GetDevices().Select(D => D.key).ToHashSet();
+			// Go through all phases
+			foreach (Phase CurPhase in Phases)
+			{
+				if (string.IsNullOrEmpty(CurPhase.Name)) continue;
+				TestPhase ReportedPhase = CurPhase.AddToReport(SessionData);
+
+				if (ReportedPhase.outcome != TestPhaseOutcome.NotRun
+					&& ReportedPhase.outcome != TestPhaseOutcome.Skipped)
+				{
+					ReportedPhase.deviceKeys = DeviceKeys;
+				}
+			}
 		}
 
 		/// <summary>

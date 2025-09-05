@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -65,5 +66,14 @@ namespace Gauntlet
 		// Constructor that requires all properties but DateTime
 		public UnrealTestEvent(EventSeverity InSeverity, string InSummary, IEnumerable<string> InDetails, UnrealLog.CallstackMessage InCallstack = null)
 			: this(DateTime.UtcNow, InSeverity, InSummary, InDetails, InCallstack) { }
+
+		// Constructor that use structure logging standard inputs
+		public UnrealTestEvent(EventSeverity InSeverity, string InFormat, params object[] Args)
+			: this(InSeverity, string.Empty, Enumerable.Empty<string>())
+		{
+			Dictionary<string, object> Properties = new();
+			MessageTemplate.ParsePropertyValues(InFormat, Args, Properties);
+			Summary = MessageTemplate.Render(InFormat, Properties);
+		}
 	}
 }
