@@ -19,6 +19,7 @@ namespace uba
 		virtual bool WaitForExit(u32 millisecondsTimeout) { UBA_ASSERT(false); return false; }
 		virtual u64 GetTotalProcessorTime() const { UBA_ASSERT(false); return 0; }
 		virtual u64 GetTotalWallTime() const { UBA_ASSERT(false); return 0; }
+		virtual u64 GetPeakMemory() const { UBA_ASSERT(false); return 0; }
 		virtual const Vector<ProcessLogLine>& GetLogLines() const = 0;
 		virtual const Vector<u8>& GetTrackedInputs() const = 0;
 		virtual const Vector<u8>& GetTrackedOutputs() const = 0;
@@ -50,6 +51,7 @@ namespace uba
 		virtual bool WaitForExit(u32 millisecondsTimeout) override;
 		virtual u64 GetTotalProcessorTime() const override;
 		virtual u64 GetTotalWallTime() const override;
+		virtual u64 GetPeakMemory() const override;
 		virtual const Vector<ProcessLogLine>& GetLogLines() const override { return m_logLines; }
 		virtual const Vector<u8>& GetTrackedInputs() const override { return m_trackedInputs; }
 		virtual const Vector<u8>& GetTrackedOutputs() const override { return m_trackedOutputs; }

@@ -155,6 +155,11 @@ namespace uba
 		UBA_ASSERT(m_process);
 		return m_process->GetTotalWallTime();
 	}
+	u64 ProcessHandle::GetPeakMemory() const
+	{
+		UBA_ASSERT(m_process);
+		return m_process->GetPeakMemory();
+	}
 	bool ProcessHandle::Cancel() const
 	{
 		UBA_ASSERT(m_process);

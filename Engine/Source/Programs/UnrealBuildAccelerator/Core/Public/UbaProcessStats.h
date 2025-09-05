@@ -62,7 +62,11 @@ namespace uba
 
 		// Don't add in GetTotalTime()
 		AtomicU64 wallTime;
+
+		// From job object (windows only)
 		AtomicU64 cpuTime;
+		AtomicU64 peakProcessMemory;
+		AtomicU64 peakJobMemory;
 
 		AtomicU64 detoursMemory;
 		AtomicU64 peakMemory;
@@ -99,6 +103,8 @@ namespace uba
 			writer.Write7BitEncoded(exitTime);
 			writer.Write7BitEncoded(wallTime);
 			writer.Write7BitEncoded(cpuTime);
+			writer.Write7BitEncoded(peakProcessMemory);
+			writer.Write7BitEncoded(peakJobMemory);
 			writer.Write7BitEncoded(detoursMemory);
 			writer.Write7BitEncoded(peakMemory);
 			writer.Write7BitEncoded(iopsRead);

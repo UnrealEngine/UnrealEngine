@@ -38,6 +38,7 @@ namespace uba
 		virtual bool WaitForExit(u32 millisecondsTimeout) override { return m_done.IsSet(millisecondsTimeout); }
 		virtual u64 GetTotalProcessorTime() const override { return m_processorTime; }
 		virtual u64 GetTotalWallTime() const override { return m_wallTime; }
+		virtual u64 GetPeakMemory() const override { return m_peakMemory;  }
 		virtual const Vector<ProcessLogLine>& GetLogLines() const override { return m_logLines; }
 		virtual const Vector<u8>& GetTrackedInputs() const override { return m_trackedInputs; }
 		virtual const Vector<u8>& GetTrackedOutputs() const override { return m_trackedOutputs; };
@@ -91,6 +92,7 @@ namespace uba
 		u32 m_exitCode = ~0u;
 		u64 m_processorTime = 0;
 		u64 m_wallTime = 0;
+		u64 m_peakMemory = 0;
 		Event m_done;
 		Vector<ProcessLogLine> m_logLines;
 		Vector<u8> m_trackedInputs;
@@ -1609,6 +1611,7 @@ namespace uba
 
 		process.m_processorTime = processStats.cpuTime;
 		process.m_wallTime = processStats.wallTime;
+		process.m_peakMemory = processStats.peakJobMemory > 0 ? processStats.peakJobMemory : processStats.peakMemory;
 		process.m_server = nullptr;
 		process.m_done.Set();
 		process.CallProcessExit(h);
