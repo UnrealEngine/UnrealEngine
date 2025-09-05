@@ -33,7 +33,8 @@ void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeChildren(TShar
 {
 	void* StructData = nullptr;
 	check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
-	
+
+	TSharedRef<IPropertyHandle> BakingSettingsProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetaHumanMaterialBakingOptions, BakingSettings)).ToSharedRef();
 	TSharedRef<IPropertyHandle> TextureResolutionsOverridesProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetaHumanMaterialBakingOptions, TextureResolutionsOverrides)).ToSharedRef();
 
 	// Add all children to the builder but customize TextureResolutionsOverridesProperty
@@ -94,6 +95,19 @@ void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeChildren(TShar
 				}
 				else
 				{
+					if (ChildProperty->IsSamePropertyNode(BakingSettingsProperty))
+					{
+						TArray<UObject*> OwnerObjects;
+						InPropertyHandle->GetOuterObjects(OwnerObjects);
+
+						const bool bIsCDOOrArchetype = !OwnerObjects.IsEmpty() && OwnerObjects[0]->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject);
+						if (!bIsCDOOrArchetype)
+						{
+							// Skip the Bake Settings property is being customized inside a tool
+							continue;
+						}
+					}
+
 					InChildBuilder.AddProperty(ChildProperty.ToSharedRef());
 				}
 			}
