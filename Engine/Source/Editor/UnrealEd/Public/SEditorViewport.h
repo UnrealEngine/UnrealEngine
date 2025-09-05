@@ -367,6 +367,9 @@ private:
 	 */
 	void RegisterViewportInteractions();
 	
+	/** Called when the user wants to focus the viewport to the current selection and clip the near plane to the bounds of that selection */
+	void OnFocusAndClipViewportToSelection();
+
 	/**
 	 * Creates the viewport depth bar and any containing widgets
 	 */
