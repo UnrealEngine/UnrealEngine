@@ -139,7 +139,7 @@ static TAutoConsoleVariable<int32> CVarGPUSceneLightsAsyncSetup(
 
 static TAutoConsoleVariable<int32> CVarGPUSceneInstanceDataTileSizeLog2(
 	TEXT("r.GPUScene.InstanceDataTileSizeLog2"),
-	12,
+	-1,
 	TEXT("Log2 of tile size used for the instance data in number of instances. \n")
 	TEXT("  <0 (default) indicates no tiling and disables reserved resources. \n")
 	TEXT("  >0 will use the given tile-size and attempt to use reserved resources, but falls back to a regular buffer if not available."),
@@ -148,7 +148,7 @@ static TAutoConsoleVariable<int32> CVarGPUSceneInstanceDataTileSizeLog2(
 
 static TAutoConsoleVariable<bool> CVarGPUSceneUseReservedResources(
 	TEXT("r.GPUScene.UseReservedResources"),
-	true,
+	false,
 	TEXT("Turning this on makes all GPU-Scene buffers default to using reserved resource allocations."),
 	ECVF_ReadOnly);
 
