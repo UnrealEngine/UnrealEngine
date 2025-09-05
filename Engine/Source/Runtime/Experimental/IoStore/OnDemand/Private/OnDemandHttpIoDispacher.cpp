@@ -868,7 +868,6 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			NextHttpRequest				= HttpQueue.Dequeue();
 
 			ensure(!HttpRequest->Flags.HasAny(EHttpRequestFlags::HttpQueued | EHttpRequestFlags::CacheInflight));
-			FOnDemandIoBackendStats::Get()->OnHttpRequestStarted();
 
 			FIASHostGroup HostGroup = FHostGroupManager::Get().Find(HttpRequest->HostGroupName);
 			if (HostGroup.IsConnected() == false)
@@ -905,11 +904,16 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			}
 
 			NumConcurrentRequests++;
+			FOnDemandIoBackendStats::Get()->OnHttpRequestStarted();
+
+			// Note that the requests issued here must be completed before this method can return so the capturing of locals is safe.
 			HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, TotalRange.ToOffsetAndLength(), MoveTemp(Headers),
 				[this, HttpRequest, TotalRange, &NumConcurrentRequests, HostGroup = MoveTemp(HostGroup)]
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
+					FOnDemandIoBackendStats::Get()->OnHttpRequestCompleted();
 					NumConcurrentRequests--;
+
 					UE::Tasks::Launch(
 						UE_SOURCE_LOCATION,
 						[this, HttpRequest, HttpResponse = MoveTemp(HttpResponse), TotalRange, HostGroup = MoveTemp(HostGroup)]() mutable
@@ -951,13 +955,14 @@ bool FHttpDispatcher::ProcessHttpRequests()
 		}
 	} // Outer
 
+	// All requests from HttpClient should be completed at this point and all callbacks processed!.
+	check(NumConcurrentRequests == 0);
+
 	return true;
 }
 
 void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange)
 {
-	FOnDemandIoBackendStats::Get()->OnHttpRequestCompleted();
-
 	if (HttpResponse.RetryCount > 0)
 	{
 		FOnDemandIoBackendStats::Get()->OnHttpRetry(Request.GetHttpRequestType());
