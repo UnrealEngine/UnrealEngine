@@ -37,6 +37,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	// Load config.
 	LoadConfig();
 
+
 	// We need to call this mainly to initialize CEF (Chromium Embedded Framework.)
 	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would not be necessary, and this would have been taken
 	// care of for us.
@@ -145,21 +146,18 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		});
 	
 	
-	// Bind the AI Assistant subsystem to the Web Browser, so it provides its Blueprint functions as JavaScript functions to it.
-	// See all NOTE_JAVASCRIPT_CPP_FUNCTIONS.
-
-	WebBrowserWidget->BindUObject("aiassistantsubsystem", GEditor->GetEditorSubsystem<UAIAssistantSubsystem>(), true);
-
 	check(!WebApi.IsSet());
 	WebApi.Emplace(*this, *this);
 
+	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 
 	// Load main URL.
 	
-	LoadUrl(Config.MainUrl, false);
+	(void) LoadUrl(Config.MainUrl, false);
 	
 #endif
+	
 	
 	// Widget tree.
 	
@@ -173,8 +171,8 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 void SAIAssistantWebBrowser::OnClosed()
 {
 	WebBrowserLoadState = EWebBrowserLoadState::Default;
-
-	FExecuteWhenReady::Reset();
+	
+	ResetExecuteWhenReady();
 }
 
 
@@ -182,7 +180,7 @@ void SAIAssistantWebBrowser::UpdateWebBrowserLoadState(const EWebBrowserLoadStat
 {
 	WebBrowserLoadState = InWebBrowserLoadState; // ..set this first
 
-	FExecuteWhenReady::Update();
+	UpdateExecuteWhenReady();
 };
 
 
@@ -208,11 +206,15 @@ void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
 				{
 					UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
 					bAgentEnvironmentIsUefn.Reset();
+
+					bHasAgentEnvironment = false;
 					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
 				}
 				else
 				{
 					WebApi->SetAgentEnvironment(Result.GetValue().Id);
+
+					bHasAgentEnvironment = true;
 					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
 				}
 			});
@@ -293,16 +295,35 @@ FWebApi& SAIAssistantWebBrowser::GetWebApi()
 }
 
 
-/*virtual*/ FExecuteWhenReady::EReadyState SAIAssistantWebBrowser::GetReadyState()
+bool SAIAssistantWebBrowser::HasValidAIAssistantWebState() const
+{
+	return (LastOpenedUrl.StartsWith(Config.MainUrl) && bHasAgentEnvironment);
+}
+
+
+/*virtual*/ FExecuteWhenReady::EExecuteWhenReadyState SAIAssistantWebBrowser::GetExecuteWhenReadyState() /*override*/
 {
 	if (WebBrowserLoadState == EWebBrowserLoadState::LoadComplete)
 	{
-		return EReadyState::Execute;
+		// We assume that the deferred functions only apply while having a valid AI Assistant web state. Executing them otherwise might result in
+		// undefined behavior.
+		
+		if (HasValidAIAssistantWebState())
+		{
+			return EExecuteWhenReadyState::Execute;
+		}
+		else
+		{
+			// Keep the deferred functions, if any, for whenever we do arrive at a valid AI Assistant web state.
+			// (If this becomes a problem, reject instead.)
+			
+			return EExecuteWhenReadyState::Wait;
+		}
 	}
 	else if (WebBrowserLoadState == EWebBrowserLoadState::LoadError)
 	{
-		return EReadyState::Reject;
+		return EExecuteWhenReadyState::Reject;
 	}
 
-	return EReadyState::Wait;
+	return EExecuteWhenReadyState::Wait;
 }

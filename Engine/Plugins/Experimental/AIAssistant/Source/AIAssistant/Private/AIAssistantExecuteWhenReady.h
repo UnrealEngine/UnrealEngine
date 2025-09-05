@@ -64,7 +64,7 @@ namespace UE::AIAssistant
 		}
 
 
-		enum class EReadyState : uint8
+		enum class EExecuteWhenReadyState : uint8
 		{
 			Wait = 0,
 			Execute,
@@ -75,7 +75,7 @@ namespace UE::AIAssistant
 		 * Determine ready state. Overridden by derived class.
 		 * @return Ready state.
 		 */
-		virtual EReadyState GetReadyState() = 0;
+		virtual EExecuteWhenReadyState GetExecuteWhenReadyState() = 0;
 
 
 		/**
@@ -83,20 +83,25 @@ namespace UE::AIAssistant
 		 * Clears deferred execution functions if ready state is set to reject.
 		 * Otherwise ignores deferred execution functions for now.
 		 */
-		void Update();
+		void UpdateExecuteWhenReady();
 
 		/**
 		 * Clear deferred execution functions.
 		 */
-		void Reset();
+		void ResetExecuteWhenReady();
 
 
 		/**
 		 * How many deferred execution functions are stored? Will be 0 after execution or rejection.
 		 * @return Current number of deferred execution functions stored. 
 		 */
-
 		int32 GetNumDeferredExecutionFunctions() const;
+
+		/**
+		 * Tells us if there are any deferred execution functions waiting to execute.
+		 * @return If there are any deferred execution functions waiting to execute.
+		 */
+		bool IsExecuteWhenReadyPending() const;
 		
 
 	private:
