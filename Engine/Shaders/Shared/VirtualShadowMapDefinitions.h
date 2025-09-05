@@ -7,6 +7,8 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 
 #pragma once
 
+#define VSM_ENABLE_VISUALIZATION (WITH_EDITOR || !UE_BUILD_SHIPPING)
+
 // Page size is 128x128
 #define VSM_LOG2_PAGE_SIZE 7u
 #define VSM_PAGE_SIZE (1u << VSM_LOG2_PAGE_SIZE)

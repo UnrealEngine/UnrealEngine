@@ -67,12 +67,14 @@ void AddVisualizeNanitePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FS
 					Parameters,
 					EScreenPassDrawFlags::None);
 
+				if (VisualizationData.ShouldDrawLegend(Visualization.ModeName))
+				{
+					FScreenPassRenderTarget OutputTarget(Output.Texture, UnscaledViewRect, ERenderTargetLoadAction::ELoad);
 
-				FScreenPassRenderTarget OutputTarget(Output.Texture, UnscaledViewRect, ERenderTargetLoadAction::ELoad);
-
-				FVector2f LegendSize = FVector2f(30, 30);
-				FVector2f LegendAnchorPosition = FVector2f(OutputViewport.Rect.Min.X + 8, OutputViewport.Rect.Max.Y - 100);
-				AddLegendCanvasPass(GraphBuilder, View, OutputTarget, VisualizationData.GetModeDisplayName(Visualization.ModeName).ToString(), LegendAnchorPosition, LegendSize, VisualizationData.GetLegendEntries(Visualization.ModeName));
+					FVector2f LegendSize = FVector2f(30, 30);
+					FVector2f LegendAnchorPosition = FVector2f(OutputViewport.Rect.Min.X + 8, OutputViewport.Rect.Max.Y - 100);
+					AddLegendCanvasPass(GraphBuilder, View, OutputTarget, VisualizationData.GetModeDisplayName(Visualization.ModeName).ToString(), LegendAnchorPosition, LegendSize, VisualizationData.GetLegendEntries(Visualization.ModeName));
+				}
 			}
 		}
 		// Overview mode

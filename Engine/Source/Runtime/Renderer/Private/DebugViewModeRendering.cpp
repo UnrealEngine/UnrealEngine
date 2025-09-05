@@ -137,8 +137,17 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 	}
 }
 
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture)
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture)
 {
+	FRDGTextureRef QuadOverdrawTexture = nullptr;
+
+	EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+	if (DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+	{
+		QuadOverdrawTexture = DebugAuxTexture;
+		DebugAuxTexture = nullptr;
+	}
+
 	if (!QuadOverdrawTexture)
 	{
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
@@ -214,9 +223,47 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef QuadOverdrawTexture, const FRenderTargetBindingSlots& RenderTargets)
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+{
+	if (DebugAuxTexture)
+	{
+		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
+		FRDGTextureUAVRef DebugAuxTextureUAV = GraphBuilder.CreateUAV(DebugAuxTexture);
+
+		if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+		{
+			AddClearUAVPass(GraphBuilder, DebugAuxTextureUAV, FUintVector4(0, 0, 0, 0));
+		}
+		else if (DebugViewMode == DVSM_ShadowCasters)
+		{
+			const uint32 InvalidInstanceId = 0xFFFFFFFF;
+			AddClearUAVPass(GraphBuilder, DebugAuxTextureUAV, FUintVector4(InvalidInstanceId, 0, 0, 0));
+		}
+	}
+}
+
+void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef DebugAuxTexture, const FRenderTargetBindingSlots& RenderTargets)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "DebugViewMode");
+
+	if (Views.Num() == 0)
+	{
+		return;
+	}
+
+	FRenderTargetBindingSlots DebugRenderTargets = RenderTargets;
+	FRDGTextureRef QuadOverdrawTexture = nullptr;
+
+	EDebugViewShaderMode DebugViewMode = Views[0].Family->GetDebugViewShaderMode();
+	if (DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+	{
+		QuadOverdrawTexture = DebugAuxTexture;
+		DebugAuxTexture = nullptr;
+	}
+	else if (DebugViewMode == EDebugViewShaderMode::DVSM_ShadowCasters)
+	{
+		DebugRenderTargets[1] = FRenderTargetBinding(DebugAuxTexture, ERenderTargetLoadAction::ELoad);
+	}
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
@@ -230,7 +277,7 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture);
-			PassParameters->RenderTargets = RenderTargets;
+			PassParameters->RenderTargets = DebugRenderTargets;
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();
 			check(Scene != nullptr);
@@ -260,6 +307,7 @@ FDebugViewModePS::FDebugViewModePS(const FMeshMaterialShaderType::CompiledShader
 	NormalizedComplexity.Bind(Initializer.ParameterMap, TEXT("NormalizedComplexity"));
 	AnalysisParamsParameter.Bind(Initializer.ParameterMap, TEXT("AnalysisParams"));
 	PrimitiveAlphaParameter.Bind(Initializer.ParameterMap, TEXT("PrimitiveAlpha"));
+	PrimitiveBlendModeParameter.Bind(Initializer.ParameterMap, TEXT("PrimitiveBlendMode"));
 	TexCoordAnalysisIndexParameter.Bind(Initializer.ParameterMap, TEXT("TexCoordAnalysisIndex"));
 	CPULogDistanceParameter.Bind(Initializer.ParameterMap, TEXT("CPULogDistance"));
 	ShowQuadOverdraw.Bind(Initializer.ParameterMap, TEXT("bShowQuadOverdraw"));
@@ -287,6 +335,9 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	BufferRegister[1] += GetQuadOverdrawUAVIndex(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("QUAD_BUFFER_REGISTER"), BufferRegister);
 	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform));
+
+	OutEnvironment.SetDefine(TEXT("BLEND_Opaque"), (int)BLEND_Opaque);
+	OutEnvironment.SetDefine(TEXT("BLEND_Masked"), (int)BLEND_Masked);
 
 	for (int i = 0; i < DVSM_MAX; ++i)
 	{
@@ -656,7 +707,6 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 		// late value is for overdraw which can be problematic with a low precision float format, at some point the precision isn't there any more and it doesn't accumulate
 		const float NormalizeMul = 1.0f / GetMaxShaderComplexityCount(Material.GetFeatureLevel());
 		NormalizedComplexityValue = FVector4f(NumPSInstructions * NormalizeMul, NumVSInstructions * NormalizeMul, 1 / 32.0f);
-		ShaderBindings.Add(Shader.ShowQuadOverdraw, DebugViewMode != DVSM_ShaderComplexity ? 1 : 0);
 
 		bShowQuadOverdraw = DebugViewMode != DVSM_ShaderComplexity ? 1 : 0;
 	}
@@ -668,6 +718,7 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 	ShaderBindings.Add(Shader.NormalizedComplexity, NormalizedComplexityValue);
 	ShaderBindings.Add(Shader.AnalysisParamsParameter, AnalysisParameter);
 	ShaderBindings.Add(Shader.PrimitiveAlphaParameter, PrimitiveAlpha);
+	ShaderBindings.Add(Shader.PrimitiveBlendModeParameter, (int)Material.GetBlendMode());
 	ShaderBindings.Add(Shader.TexCoordAnalysisIndexParameter, TexCoordAnalysisIndex);
 	ShaderBindings.Add(Shader.CPULogDistanceParameter, CPULogDistance);
 	ShaderBindings.Add(Shader.ShowQuadOverdraw, bShowQuadOverdraw);
@@ -693,10 +744,13 @@ void InitDebugViewModeInterface()
 
 #else // !WITH_DEBUG_VIEW_MODES
 
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+{}
+
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
-	FRDGTextureRef QuadOverdrawTexture,
+	FRDGTextureRef DebugAuxTexture,
 	const FRenderTargetBindingSlots& RenderTargets)
 {}
 

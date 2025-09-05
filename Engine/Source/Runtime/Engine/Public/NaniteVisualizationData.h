@@ -28,6 +28,7 @@ public:
 
 		// Whether or not this mode (by default) composites with regular scene depth.
 		bool      DefaultComposited;
+		bool      bDrawLegend;
 		TArray<FVisualizationDataLegendEntry> LegendEntries;
 	};
 
@@ -59,6 +60,7 @@ public:
 
 	ENGINE_API bool GetModeDefaultComposited(const FName& InModeName) const;
 
+	ENGINE_API bool ShouldDrawLegend(const FName& InModeName) const;
 	ENGINE_API TArray<FVisualizationDataLegendEntry> GetLegendEntries(const FName& InModeName) const;
 
 	/** We cache the overview mode name list from the console command here, so all dynamically created views can re-use the existing cached list of modes. */
@@ -130,6 +132,7 @@ private:
 		const FModeType ModeType,
 		int32 ModeID,
 		bool DefaultComposited,
+		bool bDrawLegend = true,
 		TArray<FVisualizationDataLegendEntry>&& LegendEntries = TArray<FVisualizationDataLegendEntry>()
 	);
 

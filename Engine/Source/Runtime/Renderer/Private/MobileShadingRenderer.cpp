@@ -1213,12 +1213,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bRendererOutputFinalSceneColor)
 	{
-#if WITH_DEBUG_VIEW_MODES
-		if (ViewFamily.UseDebugViewPS() && ViewFamily.EngineShowFlags.ShaderComplexity && SceneTextures.QuadOverdraw)
-		{
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SceneTextures.QuadOverdraw), FUintVector4(0, 0, 0, 0));
-		}
-#endif
+		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux);
 
 		if (bUseVirtualTexturing)
 		{
