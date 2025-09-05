@@ -91,9 +91,10 @@ namespace UE::SceneState::Graph
 	 * Finds the binding function that matches the given struct id.
 	 * @param InBlueprint the blueprint to look into
 	 * @param InStructId the struct id to look for
-	 * @return the found binding function containing the given struct id
+	 * @param OutOwnerStructId (optional) the found binding function's owner struct id
+	 * @return the found binding function matching the given struct id
 	 */
-	const FSceneStateBindingFunction* FindBindingFunctionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId);
+	const FSceneStateBindingFunction* FindBindingFunctionMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId, FGuid* OutOwnerStructId = nullptr);
 
 	/**
 	 * Finds the transition node with id that matches the given struct id.
