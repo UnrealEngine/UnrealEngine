@@ -16,8 +16,8 @@ public:
 
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationOutput")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPCGOutput", "NodeTitle", "ProceduralVegetation Output"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPCGOutput", "NodeTooltip", "Output node for ProceduralVegetation"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPCGOutput", "NodeTitle", "Procedural Vegetation Output"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPCGOutput", "NodeTooltip", "Output node for Procedural Vegetation"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 #endif
 
