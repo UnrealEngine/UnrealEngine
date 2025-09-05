@@ -8,7 +8,9 @@
 #include "Editor/EditorEngine.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Algo/Transform.h"
+#include "Algo/AllOf.h"
 #include "Misc/MessageDialog.h"
+#include "Interfaces/IProjectManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorSettings"
 
@@ -170,7 +172,12 @@ FText UMetaHumanCharacterEditorSettings::GetSectionDescription() const
 
 const bool UMetaHumanCharacterEditorSettings::ShouldUseVirtualTextures() const
 {
-	return UTexture::IsVirtualTexturingEnabled() && bUseVirtualTextures;
+	ITargetPlatformManagerModule& TargetPlatformManagerModule = GetTargetPlatformManagerRef();
+
+	const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManagerModule.GetActiveTargetPlatforms();
+	const bool bAllEnabledPlatformsSupportVTs = Algo::AllOf(TargetPlatforms, UTexture::IsVirtualTexturingEnabled);
+
+	return bAllEnabledPlatformsSupportVTs && bUseVirtualTextures;
 }
 
 #undef LOCTEXT_NAMESPACE
