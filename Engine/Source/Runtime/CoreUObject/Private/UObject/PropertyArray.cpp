@@ -488,7 +488,8 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 				}
 				else
 				{
-					bReplaceArray = !InnerObjectProperty || !InnerObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance);
+					// In the case we do not have overridable serialization enable, let write the entire content of the array
+					bReplaceArray = true;
 				}
 
 				if (!bReplaceArray)

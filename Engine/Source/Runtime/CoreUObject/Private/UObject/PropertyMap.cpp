@@ -531,8 +531,8 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 					}
 					else
 					{
-						// Only instanced subobjects keys are not supported
-						bReplaceMap = CastField<FObjectProperty>(KeyProp) && KeyProp->HasAnyPropertyFlags(CPF_PersistentInstance) && !CastField<FClassProperty>(KeyProp); // Class property should never be instanced
+						// In the case we do not have overridable serialization enable, let write the entire content of the array
+						bReplaceMap = true;
 					}
 
 					if(!bReplaceMap)
