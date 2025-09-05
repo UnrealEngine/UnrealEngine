@@ -80,6 +80,7 @@ void FMetaHumanAudioLiveLinkSubject::MediaSamplerMain()
 		AudioSample.Data = MoveTemp(Audio.Data);
 		AudioSample.Time = PipelineData->GetData<FQualifiedFrameTime>(MediaPlayer->Name + TEXT(".Audio Sample Time Out"));
 		AudioSample.TimeSource = static_cast<ETimeSource>(PipelineData->GetData<int32>(MediaPlayer->Name + TEXT(".Audio Sample Time Source Out")));
+		AudioSample.NumDropped = PipelineData->GetData<int32>(MediaPlayer->Name + ".Dropped Frame Count Out");
 
 		AddAudioSample(MoveTemp(AudioSample));
 	}

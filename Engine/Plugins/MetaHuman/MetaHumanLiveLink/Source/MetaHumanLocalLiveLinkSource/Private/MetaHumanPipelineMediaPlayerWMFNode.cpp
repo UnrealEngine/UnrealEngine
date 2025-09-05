@@ -165,7 +165,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 
-	bool bDroppedFrame = false;
+	int32 NumDropped = 0;
 
 	int32 Frame = InPipelineData->GetFrameNumber();
 
@@ -195,7 +195,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 				ImageSampleTime = VideoSample.SampleTime;
 				ImageSampleTimeSource = VideoSample.SampleTimeSource;
 
-				bDroppedFrame = NumVideoSamples > 1;
+				NumDropped = NumVideoSamples - 1;
 
 				if (FixedFPS == 0)
 				{
@@ -229,7 +229,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[3], AudioSampleTime);
-	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[4], NumDropped);
 	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
 	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
 

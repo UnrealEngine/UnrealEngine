@@ -148,6 +148,12 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 		return false;
 	}
 
+	if (!Audio.bContiguous)
+	{
+		InputBuffer.Reset();
+		AudioBuffer.SetNumZeroed(16000);
+	}
+
 	InputBuffer.Append(Audio.Data);
 
 	while (InputBuffer.Num() >= 320) // Do we have enough data to pass to the speech solve

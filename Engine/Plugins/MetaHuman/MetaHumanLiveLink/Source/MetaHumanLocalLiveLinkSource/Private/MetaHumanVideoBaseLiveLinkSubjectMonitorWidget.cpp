@@ -157,7 +157,7 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		const FString ImagePin = TEXT("RealtimeMonoSolver.Debug UE Image Out"); // Not great these being hardwired
 		const FString ConfidencePin = TEXT("RealtimeMonoSolver.Confidence Out");
 		const FString StatePin = TEXT("RealtimeMonoSolver.State Out");
-		const FString DroppedFramePin = TEXT("MediaPlayer.Dropped Frame Out");
+		const FString DroppedFramePin = TEXT("MediaPlayer.Dropped Frame Count Out");
 		const FString ResPin = TEXT("Rotate.UE Image Out");
 		const FString ImageSampleTimePin = TEXT("MediaPlayer.UE Image Sample Time Out");
 

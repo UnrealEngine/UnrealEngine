@@ -32,6 +32,7 @@ protected:
 		TArray<float> Data;
 		FQualifiedFrameTime Time;
 		ETimeSource TimeSource = ETimeSource::NotSet;
+		int32 NumDropped = 0;
 	};
 
 	void AddAudioSample(FAudioSample&& InAudioSample);

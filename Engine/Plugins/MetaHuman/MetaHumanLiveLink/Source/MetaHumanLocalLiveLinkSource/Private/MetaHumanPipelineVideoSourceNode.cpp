@@ -11,7 +11,7 @@ FVideoSourceNode::FVideoSourceNode(const FString& InName) : FNode("VideoSource",
 {
 	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
 	Pins.Add(FPin("UE Image Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime));
-	Pins.Add(FPin("Dropped Frame Out", EPinDirection::Output, EPinType::Int));
+	Pins.Add(FPin("Dropped Frame Count Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("UE Image Sample Time Source Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("Capture FPS", EPinDirection::Output, EPinType::Float));
 }
@@ -21,7 +21,7 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	FUEImageDataType Image;
 	FQualifiedFrameTime ImageSampleTime;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
-	int32 NumDroppedFrames = -1;
+	int32 NumDroppedFrames = 0;
 	float FPSCopy = -1;
 
 	int32 NumSamples = 0;
@@ -60,9 +60,13 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	}
 	else
 	{
-		NumDroppedFrames = NumSamples - 1;
-
 		FScopeLock Lock(&Mutex);
+
+		for (int32 Index = 0; Index < NumSamples; ++Index)
+		{
+			NumDroppedFrames += VideoSamples[Index].NumDropped;
+		}
+		NumDroppedFrames += NumSamples - 1;
 
 		Image = MoveTemp(VideoSamples[NumSamples - 1].Image);
 		ImageSampleTime = VideoSamples[NumSamples - 1].Time;
@@ -99,7 +103,7 @@ void FVideoSourceNode::AddVideoSample(FVideoSample&& InVideoSample)
 		FPSStart = Now;
 	}
 
-	FPSCount++;
+	FPSCount += InVideoSample.NumDropped + 1;
 
 	FScopeLock Lock(&Mutex);
 

@@ -31,6 +31,7 @@ public:
 		FUEImageDataType Image;
 		FQualifiedFrameTime Time;
 		FMetaHumanLocalLiveLinkSubject::ETimeSource TimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+		int32 NumDropped = 0;
 	};
 
 	void AddVideoSample(FVideoSample&& InVideoSample);
