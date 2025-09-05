@@ -31,9 +31,9 @@ struct FGLTFCoreUtilities
 	static UE_API FGLTFInt8Vector4 ConvertNormal(const FPackedNormal& Normal);
 	static UE_API FGLTFInt16Vector4 ConvertNormal(const FPackedRGBA16N& Normal);
 
-	static UE_API FGLTFVector3 ConvertNormal(const FVector3f& Normal, const FVector3f& Offset);
-	static UE_API FGLTFInt8Vector4 ConvertNormal(const FPackedNormal& Normal, const FVector3f& Offset);
-	static UE_API FGLTFInt16Vector4 ConvertNormal(const FPackedRGBA16N& Normal, const FVector3f& Offset);
+	static UE_API FGLTFVector3 ConvertNormalDelta(const FVector3f& NormalDelta);
+	static UE_API FGLTFInt8Vector4 ConvertNormalDelta(const FPackedNormal& NormalDelta);
+	static UE_API FGLTFInt16Vector4 ConvertNormalDelta(const FPackedRGBA16N& NormalDelta);
 
 	static UE_API FGLTFVector4 ConvertTangent(const FVector3f& Tangent, const FVector4f& Normal = FVector4f(ForceInitToZero));
 	static UE_API FGLTFVector4 ConvertTangent(const FVector4f& Tangent);

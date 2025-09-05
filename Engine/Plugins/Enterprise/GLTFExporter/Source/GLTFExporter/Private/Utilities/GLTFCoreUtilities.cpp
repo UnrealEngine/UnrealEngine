@@ -43,22 +43,19 @@ FGLTFInt16Vector4 FGLTFCoreUtilities::ConvertNormal(const FPackedRGBA16N& Normal
 	return { SafeNormal.X, SafeNormal.Z, SafeNormal.Y, 0 };
 }
 
-FGLTFVector3 FGLTFCoreUtilities::ConvertNormal(const FVector3f& Normal, const FVector3f& Offset)
+FGLTFVector3 FGLTFCoreUtilities::ConvertNormalDelta(const FVector3f& NormalDelta)
 {
-	const FVector3f SafeNormal = (Normal + Offset).GetSafeNormal();
-	return ConvertVector(SafeNormal);
+	return ConvertVector(NormalDelta);
 }
 
-FGLTFInt8Vector4 FGLTFCoreUtilities::ConvertNormal(const FPackedNormal& Normal, const FVector3f& Offset)
+FGLTFInt8Vector4 FGLTFCoreUtilities::ConvertNormalDelta(const FPackedNormal& NormalDelta)
 {
-	const FPackedNormal SafeNormal = (Normal.ToFVector3f() + Offset).GetSafeNormal();
-	return { SafeNormal.Vector.X, SafeNormal.Vector.Z, SafeNormal.Vector.Y, 0 };
+	return { NormalDelta.Vector.X, NormalDelta.Vector.Z, NormalDelta.Vector.Y, 0 };
 }
 
-FGLTFInt16Vector4 FGLTFCoreUtilities::ConvertNormal(const FPackedRGBA16N& Normal, const FVector3f& Offset)
+FGLTFInt16Vector4 FGLTFCoreUtilities::ConvertNormalDelta(const FPackedRGBA16N& NormalDelta)
 {
-	const FPackedRGBA16N SafeNormal = (Normal.ToFVector3f() + Offset).GetSafeNormal();
-	return { SafeNormal.X, SafeNormal.Z, SafeNormal.Y, 0 };
+	return { NormalDelta.X, NormalDelta.Z, NormalDelta.Y, 0 };
 }
 
 

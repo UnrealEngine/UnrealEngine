@@ -27,14 +27,24 @@ bool FGLTFConvertBuilder::IsRootActor(const AActor* Actor) const
 	return ParentActor == nullptr || !IsSelectedActor(ParentActor);
 }
 
-FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionAccessor(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetPositionDeltas)
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionAccessor(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer)
 {
 	if (VertexBuffer == nullptr)
 	{
 		return nullptr;
 	}
 
-	return PositionBufferConverter->GetOrAdd(MeshSection, VertexBuffer, TargetPositionDeltas);
+	return PositionBufferConverter->GetOrAdd(MeshSection, VertexBuffer);
+}
+
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionDeltaAccessor(const FGLTFMeshSection* MeshSection, const TMap<uint32, FVector3f>* TargetPositionDeltas)
+{
+	if (TargetPositionDeltas == nullptr)
+	{
+		return nullptr;
+	}
+
+	return PositionDeltaBufferConverter->GetOrAdd(MeshSection, TargetPositionDeltas);
 }
 
 FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionAccessor(const FGLTFPositionArray& VertexBuffer)
@@ -57,19 +67,29 @@ FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueColorAccessor(const FGLTFColorA
 	return ColorBufferConverterRaw->GetOrAdd(VertexColorBuffer);
 }
 
-FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetNormalDeltas)
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer)
 {
 	if (VertexBuffer == nullptr)
 	{
 		return nullptr;
 	}
 
-	return NormalBufferConverter->GetOrAdd(MeshSection, VertexBuffer, TargetNormalDeltas);
+	return NormalBufferConverter->GetOrAdd(MeshSection, VertexBuffer);
 }
 
-FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFNormalArray& Normals)
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalDeltaAccessor(const FGLTFMeshSection* MeshSection, const TMap<uint32, FVector3f>* TargetNormalDeltas, const bool& bHighPrecision)
 {
-	return NormalBufferConverterRaw->GetOrAdd(Normals);
+	if (TargetNormalDeltas == nullptr)
+	{
+		return nullptr;
+	}
+
+	return NormalDeltaBufferConverter->GetOrAdd(MeshSection, TargetNormalDeltas, bHighPrecision);
+}
+
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFNormalArray& Normals, const bool& bNormalize)
+{
+	return NormalBufferConverterRaw->GetOrAdd(Normals, bNormalize);
 }
 
 FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueTangentAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer)
