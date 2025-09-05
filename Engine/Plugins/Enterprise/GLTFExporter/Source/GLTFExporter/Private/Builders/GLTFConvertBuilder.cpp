@@ -27,14 +27,14 @@ bool FGLTFConvertBuilder::IsRootActor(const AActor* Actor) const
 	return ParentActor == nullptr || !IsSelectedActor(ParentActor);
 }
 
-FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionAccessor(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer)
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionAccessor(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetPositionDeltas)
 {
 	if (VertexBuffer == nullptr)
 	{
 		return nullptr;
 	}
 
-	return PositionBufferConverter->GetOrAdd(MeshSection, VertexBuffer);
+	return PositionBufferConverter->GetOrAdd(MeshSection, VertexBuffer, TargetPositionDeltas);
 }
 
 FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniquePositionAccessor(const FGLTFPositionArray& VertexBuffer)
@@ -57,14 +57,14 @@ FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueColorAccessor(const FGLTFColorA
 	return ColorBufferConverterRaw->GetOrAdd(VertexColorBuffer);
 }
 
-FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer)
+FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetNormalDeltas)
 {
 	if (VertexBuffer == nullptr)
 	{
 		return nullptr;
 	}
 
-	return NormalBufferConverter->GetOrAdd(MeshSection, VertexBuffer);
+	return NormalBufferConverter->GetOrAdd(MeshSection, VertexBuffer, TargetNormalDeltas);
 }
 
 FGLTFJsonAccessor* FGLTFConvertBuilder::AddUniqueNormalAccessor(const FGLTFNormalArray& Normals)

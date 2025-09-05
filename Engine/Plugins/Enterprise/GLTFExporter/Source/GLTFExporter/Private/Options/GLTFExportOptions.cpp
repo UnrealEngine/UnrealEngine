@@ -34,6 +34,7 @@ void UGLTFExportOptions::ResetToDefault()
 	bExportVertexSkinWeights = true;
 	bMakeSkinnedMeshesRoot = true;
 	bUseMeshQuantization = false;
+	bExportMorphTargets = true;
 	bExportLevelSequences = true;
 	bExportAnimationSequences = true;
 	TextureImageFormat = EGLTFTextureImageFormat::PNG;

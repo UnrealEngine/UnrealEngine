@@ -53,6 +53,20 @@ namespace UE::MeshParser
 			}
 			return false;
 		}
+
+		struct FVertexIdTracker
+		{
+			int32 ExportedVertexId;
+			FVertexID VertexId; //original
+			FVertexInstanceID VertexInstanceId; //original
+
+			FVertexIdTracker(const int32& InExportedVertexId, const FVertexID& InVertexId, const FVertexInstanceID& InVertexInstanceId)
+				: ExportedVertexId(InExportedVertexId)
+				, VertexId(InVertexId)
+				, VertexInstanceId(InVertexInstanceId)
+			{
+			}
+		};
 	}
 
 	//
@@ -77,7 +91,7 @@ namespace UE::MeshParser
 	}
 
 	//Except for Joint related containers
-	void FMeshPrimitiveDescription::PrepareContainers(const int32& IndexCount, const int32& AttributesCount, const int32& UVCount, bool bPrepareVertexColors)
+	void FMeshPrimitiveDescription::PrepareContainers(const int32& IndexCount, const int32& AttributesCount, const int32& UVCount, bool bPrepareVertexColors, const int32& TargetCount)
 	{
 		Indices.Reserve(IndexCount);
 		Positions.SetNumZeroed(AttributesCount);
@@ -88,6 +102,12 @@ namespace UE::MeshParser
 		for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
 		{
 			UVs[UVIndex].SetNumZeroed(AttributesCount);
+		}
+		for (size_t TargetCounter = 0; TargetCounter < TargetCount; TargetCounter++)
+		{
+			FPrimitiveTargetDescription& TargetDescription = Targets.AddDefaulted_GetRef();
+			TargetDescription.Positions.SetNumZeroed(AttributesCount);
+			TargetDescription.Normals.SetNumZeroed(AttributesCount);
 		}
 	}
 
@@ -105,11 +125,13 @@ namespace UE::MeshParser
 	FExportConfigs::FExportConfigs(bool bInExportVertexSkinWeights,
 		bool bInExportVertexColors,
 		const USplineMeshComponent* InSplineMeshComponent,
-		int32 InSkeletonInfluenceCountPerGroup)
+		int32 InSkeletonInfluenceCountPerGroup,
+		bool bInExportMorphTargets)
 		: bExportVertexSkinWeights(bInExportVertexSkinWeights)
 		, bExportVertexColors(bInExportVertexColors)
 		, SplineMeshComponent(InSplineMeshComponent)
 		, SkeletonInfluenceCountPerGroup(InSkeletonInfluenceCountPerGroup)
+		, bExportMorphTargets(bInExportMorphTargets)
 	{
 	}
 
@@ -135,6 +157,58 @@ namespace UE::MeshParser
 		VertexInstanceIdToVertexId = MeshAttributes.GetVertexInstanceVertexIndices().GetRawArray();
 		PolygonGroupMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
 
+		//MorphTargets:
+		if constexpr (std::is_same_v<T, FSkeletalMaterial>)
+		{
+			FSkeletalMeshConstAttributes SkeletalMeshAttributes(*MeshDescription);
+			TArray<FName> MorphTargetNames = SkeletalMeshAttributes.GetMorphTargetNames();
+
+			MorphTargetNames.Sort([](const FName& Left, const FName Right)
+				{
+					return Left.ToString() < Right.ToString();
+				});
+
+			TargetVertexPositionDeltas.Reserve(MorphTargetNames.Num());
+			TargetVertexInstanceNormalDeltas.Reserve(MorphTargetNames.Num());
+			TargetNames.Reserve(MorphTargetNames.Num());
+
+			for (const FName& MorphTargetName : MorphTargetNames)
+			{
+				if (SkeletalMeshAttributes.HasMorphTargetPositionsAttribute(MorphTargetName) || SkeletalMeshAttributes.HasMorphTargetNormalsAttribute(MorphTargetName))
+				{
+					TargetNames.Add(MorphTargetName.ToString());
+				}
+				else
+				{
+					continue;
+				}
+
+				if (SkeletalMeshAttributes.HasMorphTargetPositionsAttribute(MorphTargetName))
+				{
+					TargetVertexPositionDeltas.Add(SkeletalMeshAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+				}
+				else
+				{
+					TargetVertexPositionDeltas.AddDefaulted();
+				}
+
+				if (SkeletalMeshAttributes.HasMorphTargetNormalsAttribute(MorphTargetName))
+				{
+					TargetVertexInstanceNormalDeltas.Add(SkeletalMeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName));
+				}
+				else
+				{
+					TargetVertexInstanceNormalDeltas.AddDefaulted();
+				}
+			}
+
+			NumOfTargets = TargetNames.Num();
+		}
+		else
+		{
+			NumOfTargets = 0;
+		}
+		
 		//Mesh level details that are used for the parsing
 		MeshDetails.UVCount = VertexInstanceUVs.GetNumChannels();
 		MeshDetails.NumberOfPrimitives = MeshDescription->PolygonGroups().Num();
@@ -142,9 +216,11 @@ namespace UE::MeshParser
 	}
 
 	template <class T>
-	void FMeshDescriptionParser<T>::Parse(TArray<FMeshPrimitiveDescription>& OutMeshPrimitiveDescriptions, const FExportConfigs& ExportConfigs)
+	void FMeshDescriptionParser<T>::Parse(TArray<FMeshPrimitiveDescription>& OutMeshPrimitiveDescriptions, TArray<FString>& OutTargetNames, const FExportConfigs& ExportConfigs)
 	{
 		using namespace Private;
+
+		OutTargetNames = TargetNames;
 
 		//Iterate through all PolygonsGroups:
 		for (const FPolygonGroupID& PolygonGroupID : MeshDescription->PolygonGroups().GetElementIDs())
@@ -239,26 +315,33 @@ namespace UE::MeshParser
 			TArray<bool> Normals;
 			TArray<bool> Tangents;
 			TArray<TArray<bool>> UVs;
+			TArray<TArray<bool>> TargetNormals;
 
-			FVertexAttributesSetTracker(int32 VertexCount, int32 UVCount)
+			FVertexAttributesSetTracker(int32 VertexCount, int32 UVCount, int32 TargetCount)
 			{
 				VertexColors.SetNumZeroed(VertexCount);
 				Normals.SetNumZeroed(VertexCount);
 				Tangents.SetNumZeroed(VertexCount);
 				for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
 				{
-					UVs.Add(TArray<bool>());
-					UVs[UVIndex].SetNumZeroed(VertexCount);
+					UVs.AddDefaulted_GetRef().SetNumZeroed(VertexCount);
+				}
+				for (size_t TargetCounter = 0; TargetCounter < TargetCount; TargetCounter++)
+				{
+					TargetNormals.AddDefaulted_GetRef().SetNumZeroed(VertexCount);
 				}
 			}
 		};
-		FVertexAttributesSetTracker AttributesSetTracker(VertexCount, MeshDetails.UVCount);
+		FVertexAttributesSetTracker AttributesSetTracker(VertexCount, MeshDetails.UVCount, NumOfTargets);
 
 		const bool bCanExportVertexColors = MeshDetails.bHasVertexColors && ExportConfigs.bExportVertexColors;
 
 		//Set and Reserve the appropriate counts for the Attributes (and Indices)
 		//SetNum/Reserve the containers:
-		MeshPrimitiveDescription.PrepareContainers(VertexInstanceCount, VertexCount, MeshDetails.UVCount, bCanExportVertexColors);
+		MeshPrimitiveDescription.PrepareContainers(VertexInstanceCount, VertexCount, MeshDetails.UVCount, bCanExportVertexColors, NumOfTargets);
+
+		TArray<FVertexIdTracker> VertexIdTrackers; //Exported to Original(VertexId, VertexInstanceId)
+		VertexIdTrackers.Reserve(TriangleIDs.Num() * 3);
 
 		for (const FTriangleID& TriangleID : TriangleIDs)
 		{
@@ -268,6 +351,8 @@ namespace UE::MeshParser
 				FVertexID OriginalVertexID = VertexInstanceIdToVertexId[VertexInstanceID];
 				int32* ExportedVertexIDPtr = OriginalToExportedVertexIdMap.Find(OriginalVertexID);
 				int32 ExportedVertexID = ExportedVertexIDPtr ? *ExportedVertexIDPtr : OriginalToExportedVertexIdMap.Num();
+
+				VertexIdTrackers.Add(FVertexIdTracker(ExportedVertexID, OriginalVertexID, VertexInstanceID));
 
 				MeshPrimitiveDescription.Indices.Add(ExportedVertexID);
 
@@ -295,6 +380,69 @@ namespace UE::MeshParser
 					if (!CheckCompareSetValue(AttributesSetTracker.UVs[UVIndex][ExportedVertexID], MeshPrimitiveDescription.UVs[UVIndex][ExportedVertexID], VertexInstanceUVs.Get(VertexInstanceID, UVIndex)))
 					{
 						return false;
+					}
+				}
+			}
+		}
+
+		if (ExportConfigs.bExportMorphTargets)
+		{
+			//TargetNames and VertexPositionDeltas will have the exact same amount of Targets
+			for (size_t TargetCounter = 0; TargetCounter < NumOfTargets; TargetCounter++)
+			{
+				MeshPrimitiveDescription.Targets[TargetCounter].bHasPositions = TargetVertexPositionDeltas[TargetCounter].IsValid();
+				MeshPrimitiveDescription.Targets[TargetCounter].bHasNormals = TargetVertexInstanceNormalDeltas[TargetCounter].IsValid();
+
+				if (MeshPrimitiveDescription.Targets[TargetCounter].bHasPositions)
+				{
+					if (MeshPrimitiveDescription.Targets[TargetCounter].bHasNormals)
+					{
+						//Has both
+						for (const FVertexIdTracker& VertexIdTracker : VertexIdTrackers)
+						{
+							int32 ExportedVertexID = VertexIdTracker.ExportedVertexId;
+							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
+							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
+
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = MeshPrimitiveDescription.Positions[ExportedVertexID] + TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
+
+							if (!CheckCompareSetValue(AttributesSetTracker.TargetNormals[TargetCounter][ExportedVertexID],
+								MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID],
+								VertexInstanceNormals[VertexInstanceID] + TargetVertexInstanceNormalDeltas[TargetCounter][OriginalVertexID]))
+							{
+								return false;
+							}
+						}
+					}
+					else
+					{
+						//Has only positions
+						for (const FVertexIdTracker& VertexIdTracker : VertexIdTrackers)
+						{
+							int32 ExportedVertexID = VertexIdTracker.ExportedVertexId;
+							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
+							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
+
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = MeshPrimitiveDescription.Positions[ExportedVertexID] + TargetVertexPositionDeltas[TargetCounter][OriginalVertexID];
+						}
+					}
+				}
+				else if (MeshPrimitiveDescription.Targets[TargetCounter].bHasNormals)
+				{
+					//Has only normals
+					//Has both
+					for (const FVertexIdTracker& VertexIdTracker : VertexIdTrackers)
+					{
+						int32 ExportedVertexID = VertexIdTracker.ExportedVertexId;
+						FVertexID OriginalVertexID = VertexIdTracker.VertexId;
+						FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
+
+						if (!CheckCompareSetValue(AttributesSetTracker.TargetNormals[TargetCounter][ExportedVertexID],
+							MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID],
+							VertexInstanceNormals[VertexInstanceID] + TargetVertexInstanceNormalDeltas[TargetCounter][OriginalVertexID]))
+						{
+							return false;
+						}
 					}
 				}
 			}
@@ -412,7 +560,10 @@ namespace UE::MeshParser
 		const bool bCanExportVertexColors = MeshDetails.bHasVertexColors && ExportConfigs.bExportVertexColors;
 
 		//SetNum/Reserve the containers:
-		MeshPrimitiveDescription.PrepareContainers(VertexInstanceCount, VertexInstanceCount, MeshDetails.UVCount, bCanExportVertexColors);
+		MeshPrimitiveDescription.PrepareContainers(VertexInstanceCount, VertexInstanceCount, MeshDetails.UVCount, bCanExportVertexColors, TargetNames.Num());
+
+		TArray<FVertexIdTracker> VertexIdTrackers; //Exported to Original(VertexId, VertexInstanceId), primarily used for Targets.
+		VertexIdTrackers.Reserve(TriangleIDs.Num() * 3);
 
 		//Based on Triangles acquire the VertexInstanceID, based on which acquire the VertexInstance Attributes:
 		for (const FTriangleID& TriangleID : TriangleIDs)
@@ -423,6 +574,8 @@ namespace UE::MeshParser
 				FVertexID OriginalVertexID = VertexInstanceIdToVertexId[VertexInstanceID];
 				int32* ExportedVertexIDPtr = OriginalToExportedVertexIdMap.Find(VertexInstanceID);
 				int32 ExportedVertexID = ExportedVertexIDPtr ? *ExportedVertexIDPtr : OriginalToExportedVertexIdMap.Num();
+
+				VertexIdTrackers.Add(FVertexIdTracker(ExportedVertexID, OriginalVertexID, VertexInstanceID));
 
 				MeshPrimitiveDescription.Indices.Add(ExportedVertexID);
 
@@ -439,6 +592,58 @@ namespace UE::MeshParser
 					for (size_t UVIndex = 0; UVIndex < MeshDetails.UVCount; UVIndex++)
 					{
 						MeshPrimitiveDescription.UVs[UVIndex][ExportedVertexID] = VertexInstanceUVs.Get(VertexInstanceID, UVIndex);
+					}
+				}
+
+			}
+		}
+
+		if (ExportConfigs.bExportMorphTargets)
+		{
+			//TargetNames and VertexPositionDeltas will have the exact same amount of Targets
+			for (size_t TargetCounter = 0; TargetCounter < NumOfTargets; TargetCounter++)
+			{
+				MeshPrimitiveDescription.Targets[TargetCounter].bHasPositions = TargetVertexPositionDeltas[TargetCounter].IsValid();
+				MeshPrimitiveDescription.Targets[TargetCounter].bHasNormals = TargetVertexInstanceNormalDeltas[TargetCounter].IsValid();
+
+				if (MeshPrimitiveDescription.Targets[TargetCounter].bHasPositions)
+				{
+					if (MeshPrimitiveDescription.Targets[TargetCounter].bHasNormals)
+					{
+						//Has both
+						for (const FVertexIdTracker& VertexIdTracker : VertexIdTrackers)
+						{
+							int32 ExportedVertexID = VertexIdTracker.ExportedVertexId;
+							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
+							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
+
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = VertexPositions[OriginalVertexID] + (TargetVertexPositionDeltas[TargetCounter].IsValid() ? TargetVertexPositionDeltas[TargetCounter][OriginalVertexID] : FVector3f());
+							MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID] = VertexInstanceNormals[VertexInstanceID] + (TargetVertexInstanceNormalDeltas[TargetCounter].IsValid() ? TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID] : FVector3f());
+						}
+					}
+					else
+					{
+						//Has only positions
+						for (const FVertexIdTracker& VertexIdTracker : VertexIdTrackers)
+						{
+							int32 ExportedVertexID = VertexIdTracker.ExportedVertexId;
+							FVertexID OriginalVertexID = VertexIdTracker.VertexId;
+							FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
+
+							MeshPrimitiveDescription.Targets[TargetCounter].Positions[ExportedVertexID] = VertexPositions[OriginalVertexID] + (TargetVertexPositionDeltas[TargetCounter].IsValid() ? TargetVertexPositionDeltas[TargetCounter][OriginalVertexID] : FVector3f());
+						}
+					}
+				}
+				else if (MeshPrimitiveDescription.Targets[TargetCounter].bHasNormals)
+				{
+					//Has only normals
+					for (const FVertexIdTracker& VertexIdTracker : VertexIdTrackers)
+					{
+						int32 ExportedVertexID = VertexIdTracker.ExportedVertexId;
+						FVertexID OriginalVertexID = VertexIdTracker.VertexId;
+						FVertexInstanceID VertexInstanceID = VertexIdTracker.VertexInstanceId;
+
+						MeshPrimitiveDescription.Targets[TargetCounter].Normals[ExportedVertexID] = VertexInstanceNormals[VertexInstanceID] + (TargetVertexInstanceNormalDeltas[TargetCounter].IsValid() ? TargetVertexInstanceNormalDeltas[TargetCounter][VertexInstanceID] : FVector3f());
 					}
 				}
 			}

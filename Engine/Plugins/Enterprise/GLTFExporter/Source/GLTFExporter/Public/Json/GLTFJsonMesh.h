@@ -7,6 +7,23 @@
 
 #define UE_API GLTFEXPORTER_API
 
+//For MorphTargets
+struct FGLTFJsonTarget : IGLTFJsonObject
+{
+	FGLTFJsonAccessor* Position;
+	FGLTFJsonAccessor* Normal;
+
+	FGLTFJsonTarget()
+		: Position(nullptr)
+		, Normal(nullptr)
+	{
+	}
+
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+
+	UE_API bool HasValue() const;
+};
+
 struct FGLTFJsonAttributes : IGLTFJsonObject
 {
 	FGLTFJsonAccessor* Position;
@@ -40,6 +57,8 @@ struct FGLTFJsonPrimitive : IGLTFJsonObject
 
 	TArray<FGLTFJsonMaterialVariantMapping> MaterialVariantMappings;
 
+	TArray<FGLTFJsonTarget> Targets; //MorphTargets
+
 	FGLTFJsonPrimitive()
 		: Indices(nullptr)
 		, Material(nullptr)
@@ -57,6 +76,8 @@ struct FGLTFJsonMesh : IGLTFJsonIndexedObject
 	FString Name;
 
 	TArray<FGLTFJsonPrimitive> Primitives;
+
+	TArray<FString> TargetNames;
 
 	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 

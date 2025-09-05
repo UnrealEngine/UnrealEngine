@@ -18,6 +18,11 @@ namespace
 		{
 			return FGLTFCoreUtilities::ConvertNormal(Normal);
 		}
+
+		static DestinationType Convert(const SourceType& Normal, const FVector3f& Offset)
+		{
+			return FGLTFCoreUtilities::ConvertNormal(Normal, Offset);
+		}
 	};
 
 	template <typename SourceType>
@@ -26,6 +31,11 @@ namespace
 		static FGLTFVector3 Convert(const SourceType& Normal)
 		{
 			return FGLTFCoreUtilities::ConvertNormal(Normal.ToFVector3f());
+		}
+
+		static FGLTFVector3 Convert(const SourceType& Normal, const FVector3f& Offset)
+		{
+			return FGLTFCoreUtilities::ConvertNormal(Normal.ToFVector3f(), Offset);
 		}
 	};
 
@@ -92,7 +102,7 @@ namespace
 	}
 }
 
-FGLTFJsonAccessor* FGLTFPositionBufferConverter::Convert(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer)
+FGLTFJsonAccessor* FGLTFPositionBufferConverter::Convert(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetPositionDeltas)
 {
 	if (VertexBuffer == nullptr || VertexBuffer->GetNumVertices() == 0)
 	{
@@ -115,25 +125,59 @@ FGLTFJsonAccessor* FGLTFPositionBufferConverter::Convert(const FGLTFMeshSection*
 	TArray<FGLTFVector3> Positions;
 	Positions.AddUninitialized(VertexCount);
 
-	if (IndexMap.Num() > 0)
+	if (TargetPositionDeltas && TargetPositionDeltas->Num() > 0)
 	{
-		for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		if (IndexMap.Num() > 0)
 		{
-			const uint32 MappedVertexIndex = IndexMap[VertexIndex];
-			const FVector3f& Position = *reinterpret_cast<const FVector3f*>(SourceData + Stride * MappedVertexIndex);
-			Positions[VertexIndex] = FGLTFCoreUtilities::ConvertPosition(Position, Builder.ExportOptions->ExportUniformScale);
+			for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+			{
+				const uint32 MappedVertexIndex = IndexMap[VertexIndex];
+				FVector3f Position = *reinterpret_cast<const FVector3f*>(SourceData + Stride * MappedVertexIndex);
+
+				if (TargetPositionDeltas->Contains(MappedVertexIndex))
+				{
+					Position += TargetPositionDeltas->FindChecked(MappedVertexIndex);
+				}
+				
+				Positions[VertexIndex] = FGLTFCoreUtilities::ConvertPosition(Position, Builder.ExportOptions->ExportUniformScale);
+			}
+		}
+		else
+		{
+			for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+			{
+				FVector3f Position = *reinterpret_cast<const FVector3f*>(SourceData + Stride * VertexIndex);
+
+				if (TargetPositionDeltas->Contains(VertexIndex))
+				{
+					Position += TargetPositionDeltas->FindChecked(VertexIndex);
+				}
+
+				Positions[VertexIndex] = FGLTFCoreUtilities::ConvertPosition(Position, Builder.ExportOptions->ExportUniformScale);
+			}
 		}
 	}
 	else
 	{
-		for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		if (IndexMap.Num() > 0)
 		{
-			const FVector3f& Position = *reinterpret_cast<const FVector3f*>(SourceData + Stride * VertexIndex);
-			Positions[VertexIndex] = FGLTFCoreUtilities::ConvertPosition(Position, Builder.ExportOptions->ExportUniformScale);
+			for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+			{
+				const uint32 MappedVertexIndex = IndexMap[VertexIndex];
+				const FVector3f& Position = *reinterpret_cast<const FVector3f*>(SourceData + Stride * MappedVertexIndex);
+				Positions[VertexIndex] = FGLTFCoreUtilities::ConvertPosition(Position, Builder.ExportOptions->ExportUniformScale);
+			}
+		}
+		else
+		{
+			for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+			{
+				const FVector3f& Position = *reinterpret_cast<const FVector3f*>(SourceData + Stride * VertexIndex);
+				Positions[VertexIndex] = FGLTFCoreUtilities::ConvertPosition(Position, Builder.ExportOptions->ExportUniformScale);
+			}
 		}
 	}
-
-
+	
 	FGLTFJsonAccessor* JsonAccessor = Builder.AddAccessor();
 	JsonAccessor->BufferView = Builder.AddBufferView(Positions, EGLTFJsonBufferTarget::ArrayBuffer);
 	JsonAccessor->ComponentType = EGLTFJsonComponentType::Float;
@@ -218,7 +262,7 @@ FGLTFJsonAccessor* FGLTFColorBufferConverter::Convert(const FGLTFMeshSection* Me
 	return JsonAccessor;
 }
 
-FGLTFJsonAccessor* FGLTFNormalBufferConverter::Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer)
+FGLTFJsonAccessor* FGLTFNormalBufferConverter::Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, const TMap<uint32, FVector3f>* TargetNormalDeltas)
 {
 	if (VertexBuffer == nullptr || VertexBuffer->GetNumVertices() == 0)
 	{
@@ -247,13 +291,13 @@ FGLTFJsonAccessor* FGLTFNormalBufferConverter::Convert(const FGLTFMeshSection* M
 		if (bHighPrecision)
 		{
 			ComponentType = EGLTFJsonComponentType::Int16;
-			BufferView = ConvertBufferView<FGLTFInt16Vector4, FPackedRGBA16N>(MeshSection, SourceData);
+			BufferView = ConvertBufferView<FGLTFInt16Vector4, FPackedRGBA16N>(MeshSection, SourceData, TargetNormalDeltas);
 			BufferView->ByteStride = sizeof(FGLTFInt16Vector4);
 		}
 		else
 		{
 			ComponentType = EGLTFJsonComponentType::Int8;
-			BufferView = ConvertBufferView<FGLTFInt8Vector4, FPackedNormal>(MeshSection, SourceData);
+			BufferView = ConvertBufferView<FGLTFInt8Vector4, FPackedNormal>(MeshSection, SourceData, TargetNormalDeltas);
 			BufferView->ByteStride = sizeof(FGLTFInt8Vector4);
 		}
 	}
@@ -261,8 +305,8 @@ FGLTFJsonAccessor* FGLTFNormalBufferConverter::Convert(const FGLTFMeshSection* M
 	{
 		ComponentType = EGLTFJsonComponentType::Float;
 		BufferView = bHighPrecision
-			? ConvertBufferView<FGLTFVector3, FPackedRGBA16N>(MeshSection, SourceData)
-			: ConvertBufferView<FGLTFVector3, FPackedNormal>(MeshSection, SourceData);
+			? ConvertBufferView<FGLTFVector3, FPackedRGBA16N>(MeshSection, SourceData, TargetNormalDeltas)
+			: ConvertBufferView<FGLTFVector3, FPackedNormal>(MeshSection, SourceData, TargetNormalDeltas);
 	}
 
 	FGLTFJsonAccessor* JsonAccessor = Builder.AddAccessor();
@@ -276,7 +320,7 @@ FGLTFJsonAccessor* FGLTFNormalBufferConverter::Convert(const FGLTFMeshSection* M
 }
 
 template <typename DestinationType, typename SourceType>
-FGLTFJsonBufferView* FGLTFNormalBufferConverter::ConvertBufferView(const FGLTFMeshSection* MeshSection, const void* SourceData)
+FGLTFJsonBufferView* FGLTFNormalBufferConverter::ConvertBufferView(const FGLTFMeshSection* MeshSection, const void* SourceData, const TMap<uint32, FVector3f>* TargetNormalDeltas)
 {
 	const TArray<uint32>& IndexMap = MeshSection->IndexMap;
 	const uint32 VertexCount = IndexMap.Num();
@@ -287,11 +331,33 @@ FGLTFJsonBufferView* FGLTFNormalBufferConverter::ConvertBufferView(const FGLTFMe
 	TArray<DestinationType> Normals;
 	Normals.AddUninitialized(VertexCount);
 
-	for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+	if (TargetNormalDeltas && TargetNormalDeltas->Num())
 	{
-		const uint32 MappedVertexIndex = IndexMap[VertexIndex];
-		const TangentDatumType& TangentDatum = TangentData[MappedVertexIndex];
-		Normals[VertexIndex] = TGLTFVertexNormalUtilities<DestinationType, SourceType>::Convert(TangentDatum.TangentZ);
+		for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		{
+			const uint32 MappedVertexIndex = IndexMap[VertexIndex];
+			const TangentDatumType& TangentDatum = TangentData[MappedVertexIndex];
+			
+
+			const FVector3f* TargetNormalDelta = TargetNormalDeltas->Find(MappedVertexIndex);
+			if (TargetNormalDelta)
+			{
+				Normals[VertexIndex] = TGLTFVertexNormalUtilities<DestinationType, SourceType>::Convert(TangentDatum.TangentZ, *TargetNormalDelta);
+			}
+			else
+			{
+				Normals[VertexIndex] = TGLTFVertexNormalUtilities<DestinationType, SourceType>::Convert(TangentDatum.TangentZ);
+			}
+		}
+	}
+	else
+	{
+		for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		{
+			const uint32 MappedVertexIndex = IndexMap[VertexIndex];
+			const TangentDatumType& TangentDatum = TangentData[MappedVertexIndex];
+			Normals[VertexIndex] = TGLTFVertexNormalUtilities<DestinationType, SourceType>::Convert(TangentDatum.TangentZ);
+		}
 	}
 
 	return Builder.AddBufferView(Normals, EGLTFJsonBufferTarget::ArrayBuffer);
