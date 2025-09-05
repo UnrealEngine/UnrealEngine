@@ -117,19 +117,29 @@ void FSourceControlCheckInPrompter::OnSourceControlOperationComplete(const FSour
 
 	if (InOperation->GetName() == TEXT("GetSubmittedChangelists"))
 	{
-		TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetSubmittedChangelists>(InOperation);
-
-		const TArray<FSourceControlChangelistRef> SubmittedChangelists = Operation->GetSubmittedChangelists();
-		if (SubmittedChangelists.Num() == 0)
+		if (InResult == ECommandResult::Succeeded)
 		{
-			// Continue flow.
-			// Prompt user as he's got no recent check-ins.
-			FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateSP(this, &FSourceControlCheckInPrompter::OnAttemptPrompt), 1.0f
-			);
+			TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetSubmittedChangelists>(InOperation);
+
+			const TArray<FSourceControlChangelistRef> SubmittedChangelists = Operation->GetSubmittedChangelists();
+			if (SubmittedChangelists.Num() == 0)
+			{
+				// Continue flow.
+				// Prompt user as he's got no recent check-ins.
+				FTSTicker::GetCoreTicker().AddTicker(
+					FTickerDelegate::CreateSP(this, &FSourceControlCheckInPrompter::OnAttemptPrompt), 1.0f
+				);
+			}
+			else
+			{
+				PromptFlowMapName.Empty();
+			}
 		}
 		else
 		{
+			// If operation failed, end flow and mark as delayed so we try again in the next cycle
+			bPromptDelayed = true;
+			TimeGetSubmittedChangelistsExecuted.Remove(PromptFlowMapName);
 			PromptFlowMapName.Empty();
 		}
 	}
@@ -164,39 +174,25 @@ void FSourceControlCheckInPrompter::CheckPrompt()
 	if (PromptFlowMapName.IsEmpty() && !EditorMapName.IsEmpty())
 	{
 		bool bPromptEnabled = CVarSourceControlEnablePeriodicCheckInPrompt.GetValueOnGameThread();
-		bool bPromptShow = false;
-
-		if (bPromptEnabled)
+		if (!bPromptEnabled)
 		{
-			if (bPromptDelayed)
-			{
-				bPromptShow = true;
-			}
-			else
-			{
-				bool bIsPromptAllowed = IsPromptAllowed();
-				bool bIsGetSubmittedChangelistsAllowed = IsGetSubmittedChangelistsAllowed();
-				bPromptShow = bIsPromptAllowed && bIsGetSubmittedChangelistsAllowed;
-			}
+			return;
 		}
 
+		// If the user has not been active in this world for a sufficient amount of time,
+		// the prompt is delayed until the required interval has passed.
+		bPromptDelayed = (FDateTime::UtcNow() - IntervalSessionLength < ProjectActivationTime);
+
+		if (bPromptDelayed)
+		{
+			return;
+		}
+
+		// Otherwise, validate we can get latest changes and we actually have local changes to check in
+		bool bIsPromptAllowed = IsPromptAllowed();
+		bool bIsGetSubmittedChangelistsAllowed = IsGetSubmittedChangelistsAllowed();
+		bool bPromptShow = bIsPromptAllowed && bIsGetSubmittedChangelistsAllowed;
 		if (bPromptShow)
-		{
-			if (FDateTime::UtcNow() - IntervalSessionLength < ProjectActivationTime)
-			{
-				// As the user has not been active in this world for a sufficient amount of time,
-				// the prompt is delayed until the required interval has passed.
-
-				bPromptShow = false;
-				bPromptDelayed = true;
-			}
-			else
-			{
-				bPromptDelayed = false;
-			}
-		}
-
-		if (bPromptEnabled && bPromptShow)
 		{
 			OnStartPrompt();
 		}
