@@ -250,6 +250,7 @@ public:
 
 /**
  * create a geometry collection from a set of geometry sources
+ * if the source array is not connected, the source array from the current asset is going to be used
   */
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FCreateGeometryCollectionFromSourcesDataflowNode_v2 : public FDataflowNode

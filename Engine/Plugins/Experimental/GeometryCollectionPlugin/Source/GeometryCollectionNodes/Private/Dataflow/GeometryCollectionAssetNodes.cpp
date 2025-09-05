@@ -401,7 +401,30 @@ void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow:
 {
 	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes) || Out->IsA(&RootProxyMeshes));
 
-	const TArray<FGeometryCollectionSource>& InSources = GetValue(Context, &Sources);
+	TArray<FGeometryCollectionSource> InSources;
+	if (IsConnected(&Sources))
+	{
+		InSources = GetValue(Context, &Sources);
+	}
+	else
+	{
+		// not connected let's try to get them from the current asset
+		if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+		{
+			if (UGeometryCollection* CollectionAsset = Cast<UGeometryCollection>(EngineContext->Owner))
+			{
+#if WITH_EDITORONLY_DATA
+				InSources = CollectionAsset->GeometrySource;
+#else
+				ensureMsgf(false, TEXT("FCreateGeometryCollectionFromSourcesDataflowNode - GeometrySource is only available in editor, returning an empty array"));
+#endif
+			}
+		}
+	}
+	if (InSources.IsEmpty())
+	{
+		Context.Warning(TEXT("Geometry source array is empty, this will result in an empty collection"), this, Out);
+	}
 
 	FGeometryCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
@@ -456,13 +479,6 @@ void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow:
 	if (bReindexMaterialsInLoop == false)
 	{
 		OutCollection.ReindexMaterials();
-	}
-
-	// add the instanced mesh indices
-
-	const int32 NumTransforms = InstancedMeshFacade.GetNumIndices();
-	for (int32 TransformIndex = 0; TransformIndex < NumTransforms; TransformIndex++)
-	{
 	}
 
 	// make sure we have only one root
