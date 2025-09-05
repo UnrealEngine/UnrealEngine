@@ -434,8 +434,8 @@ public:
 	/** Estimate the focal length of the footage */
 	METAHUMANPERFORMANCE_API bool EstimateFocalLength(FString &OutErrorMessage);
 
-	METAHUMANPERFORMANCE_API UE_INTERNAL FTransform AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const;
-	METAHUMANPERFORMANCE_API UE_INTERNAL FTransform AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const;
+	UE_INTERNAL METAHUMANPERFORMANCE_API FTransform AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const;
+	UE_INTERNAL METAHUMANPERFORMANCE_API FTransform AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const;
 
 private:
 #if WITH_EDITOR
