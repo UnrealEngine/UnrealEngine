@@ -15,6 +15,7 @@
 #include "Templates/Function.h"
 #include "Templates/RetainedRef.h"
 #include "Templates/Sorting.h"
+#include "Templates/Tuple.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 #include "Traits/IsTriviallyRelocatable.h"
@@ -34,11 +35,11 @@ public:
 
 	/** Initialization constructor. */
 	template <
-		typename InitType
-		UE_REQUIRES(!std::is_same_v<TSetElementBase, std::decay_t<InitType>>)
+		typename... InitType
+		UE_REQUIRES((sizeof...(InitType) != 1) || (!std::is_same_v<TSetElementBase, std::decay_t<InitType>> && ...))
 	>
-	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElementBase(InitType&& InValue)
-		: Value(Forward<InitType>(InValue))
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElementBase(InitType&&... InValue)
+		: Value(Forward<InitType>(InValue)...)
 	{
 	}
 
@@ -68,11 +69,11 @@ public:
 
 	/** Initialization constructor. */
 	template <
-		typename InitType
-		UE_REQUIRES(!std::is_same_v<TSetElementBase, std::decay_t<InitType>>)
+		typename... InitType
+		UE_REQUIRES((sizeof...(InitType) != 1) || (!std::is_same_v<TSetElementBase, std::decay_t<InitType>> && ...))
 	>
-	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElementBase(InitType&& InValue)
-		: Value(Forward<InitType>(InValue))
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElementBase(InitType&&... InValue)
+		: Value(Forward<InitType>(InValue)...)
 	{
 	}
 
@@ -102,11 +103,11 @@ public:
 
 	/** Initialization constructor. */
 	template <
-		typename InitType
-		UE_REQUIRES(!std::is_same_v<TSetElement, std::decay_t<InitType>>)
+		typename... InitType
+		UE_REQUIRES((sizeof...(InitType) != 1) || (!std::is_same_v<TSetElement, std::decay_t<InitType>> && ...))
 	>
-	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElement(InitType&& InValue)
-		: Super(Forward<InitType>(InValue))
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElement(InitType&&... InValue)
+		: Super(Forward<InitType>(InValue)...)
 	{
 	}
 
@@ -165,9 +166,9 @@ namespace UE::Core::Private
 }
 
 /**
- * A set with an optional KeyFuncs parameters for customizing how the elements are compared and searched.  
- * E.g. You can specify a mapping from elements to keys if you want to find elements by specifying a subset of 
- * the element type.  It uses a TSparseArray of the elements, and also links the elements into a hash with a 
+ * A set with an optional KeyFuncs parameters for customizing how the elements are compared and searched.
+ * E.g. You can specify a mapping from elements to keys if you want to find elements by specifying a subset of
+ * the element type.  It uses a TSparseArray of the elements, and also links the elements into a hash with a
  * number of buckets proportional to the number of elements.  Addition, removal, and finding are O(1).
  *
  * The ByHash() functions are somewhat dangerous but particularly useful in two scenarios:
@@ -419,7 +420,7 @@ public:
 	/** Preallocates enough memory to contain Number elements */
 	inline void Reserve(int32 Number)
 	{
-		// makes sense only when Number > Elements.Num() since TSparseArray::Reserve 
+		// makes sense only when Number > Elements.Num() since TSparseArray::Reserve
 		// does any work only if that's the case
 		if ((USizeType)Number > (USizeType)Elements.Num())
 		{
@@ -451,8 +452,8 @@ public:
 		ConditionalRehash(Elements.Num(), EAllowShrinking::Yes);
 	}
 
-	/** 
-	 * Helper function to return the amount of memory allocated by this container 
+	/**
+	 * Helper function to return the amount of memory allocated by this container
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.
 	 * @return number of bytes allocated by this container
 	 */
@@ -469,7 +470,7 @@ public:
 	}
 
 	/**
-	 * Returns true if the sets is empty and contains no elements. 
+	 * Returns true if the sets is empty and contains no elements.
 	 *
 	 * @returns True if the set is empty.
 	 * @see Num
@@ -571,6 +572,7 @@ public:
 	 * Adds an element to the set.
 	 *
 	 * @see		Class documentation section on ByHash() functions
+	 * @param	KeyHash						A precomputed hash value, calculated in the same way as ElementType is hashed.
 	 * @param	InElement					Element to add to set
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
      * @return  A handle to the element stored in the set
@@ -588,6 +590,7 @@ public:
 	 * Adds an element to the set if not already present and returns a reference to the added or existing element.
 	 *
 	 * @see		Class documentation section on ByHash() functions
+	 * @param	KeyHash						A precomputed hash value, calculated in the same way as ElementType is hashed.
 	 * @param	InElement					Element to add to set
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return  A reference to the element stored in the set
@@ -660,16 +663,16 @@ public:
 	/**
 	 * Adds an element to the set.
 	 *
-	 * @param	Args						The argument(s) to be forwarded to the set element's constructor.
+	 * @param	Arg							The argument to be forwarded to the set element's constructor.
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return	A handle to the element stored in the set.
 	 */
-	template <typename ArgsType = ElementType>
-	FSetElementId Emplace(ArgsType&& Args, bool* bIsAlreadyInSetPtr = nullptr)
+	template <typename ArgType = ElementType>
+	FSetElementId Emplace(ArgType&& Arg, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		// Create a new element.
 		FSparseArrayAllocationInfo ElementAllocation = Elements.AddUninitialized();
-		SetElementType& Element = *new (ElementAllocation) SetElementType(Forward<ArgsType>(Args));
+		SetElementType& Element = *new (ElementAllocation) SetElementType(Forward<ArgType>(Arg));
 
 		SizeType NewHashIndex = ElementAllocation.Index;
 
@@ -680,21 +683,48 @@ public:
 		}
 		return FSetElementId::FromInteger(NewHashIndex);
 	}
-	
+
+    /**
+     * Adds an element to the set by constructing the ElementType in-place with multiple args.
+     *
+     * @param   EInPlace   Tag to disambiguate in-place construction.
+     * @param   InArgs     Arguments forwarded to ElementType's constructor.
+     * @return  Pair of (element id, whether an equivalent element already existed).
+     */
+    template <typename... ArgTypes>
+    TPair<FSetElementId, bool> Emplace(EInPlace, ArgTypes&&... InArgs)
+    {
+		// Create a new element.
+        FSparseArrayAllocationInfo ElementAllocation = Elements.AddUninitialized();
+		SetElementType& Element = *new (ElementAllocation) SetElementType(Forward<ArgTypes>(InArgs)...);
+
+        SizeType NewHashIndex = ElementAllocation.Index;
+        const uint32 KeyHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(Element.Value));
+
+        bool bAlreadyInSet = false;
+        if (!TryReplaceExisting(KeyHash, Element, NewHashIndex, &bAlreadyInSet))
+        {
+            RehashOrLink(KeyHash, Element, NewHashIndex);
+        }
+
+        return TPair<FSetElementId, bool>(FSetElementId::FromInteger(NewHashIndex), bAlreadyInSet);
+    }
+
 	/**
 	 * Adds an element to the set.
 	 *
 	 * @see		Class documentation section on ByHash() functions
-	 * @param	Args						The argument(s) to be forwarded to the set element's constructor.
+	 * @param	KeyHash                     A precomputed hash value, calculated in the same way as ElementType is hashed.
+	 * @param	Arg							The argument to be forwarded to the set element's constructor.
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return	A handle to the element stored in the set.
 	 */
-	template <typename ArgsType = ElementType>
-	FSetElementId EmplaceByHash(uint32 KeyHash, ArgsType&& Args, bool* bIsAlreadyInSetPtr = nullptr)
+	template <typename ArgType = ElementType>
+	FSetElementId EmplaceByHash(uint32 KeyHash, ArgType&& Arg, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		// Create a new element.
 		FSparseArrayAllocationInfo ElementAllocation = Elements.AddUninitialized();
-		SetElementType& Element = *new (ElementAllocation) SetElementType(Forward<ArgsType>(Args));
+		SetElementType& Element = *new (ElementAllocation) SetElementType(Forward<ArgType>(Arg));
 
 		SizeType NewHashIndex = ElementAllocation.Index;
 
@@ -705,7 +735,32 @@ public:
 		return FSetElementId::FromInteger(NewHashIndex);
 	}
 
-	void Append(TArrayView<const ElementType> InElements)
+    /**
+     * Adds an element to the set by constructing in-place with multiple args, using a precomputed hash.
+	 *
+     * @see     Class documentation section on ByHash() functions.
+	 * @param	KeyHash    A precomputed hash value, calculated in the same way as ElementType is hashed.
+     * @param   EInPlace   Tag to disambiguate in-place construction.
+     * @param   InArgs     Arguments forwarded to ElementType's constructor.
+     * @return  Pair of (element id, whether an equivalent element already existed).
+     */
+    template <typename... ArgTypes>
+    TPair<FSetElementId, bool> EmplaceByHash(EInPlace, uint32 KeyHash, ArgTypes&&... InArgs)
+    {
+		// Create a new element.
+        FSparseArrayAllocationInfo ElementAllocation = Elements.AddUninitialized();
+		SetElementType& Element = *new (ElementAllocation) SetElementType(Forward<ArgTypes>(InArgs)...);
+
+        SizeType NewHashIndex = ElementAllocation.Index;
+        bool bAlreadyInSet = false;
+        if (!TryReplaceExisting(KeyHash, Element, NewHashIndex, &bAlreadyInSet))
+        {
+            RehashOrLink(KeyHash, Element, NewHashIndex);
+        }
+        return TPair<FSetElementId, bool>(FSetElementId::FromInteger(NewHashIndex), bAlreadyInSet);
+    }
+
+ 	void Append(TArrayView<const ElementType> InElements)
 	{
 		Reserve(Elements.Num() + InElements.Num());
 		for (const ElementType& Element : InElements)
@@ -891,7 +946,7 @@ public:
 			return nullptr;
 		}
 	}
-	
+
 	/**
 	 * Finds an element with the given key in the set.
 	 * @param Key - The key to search for.
@@ -1089,7 +1144,7 @@ public:
 		bool bResult=true;
 		if (Elements.Num())
 		{
-			// iterate over all elements for the hash entry of the given key 
+			// iterate over all elements for the hash entry of the given key
 			// and verify that the ids are valid
 			FSetElementId ElementId = GetTypedHash(KeyFuncs::GetKeyHash(Key));
 			while( ElementId.IsValidId() )
@@ -1111,7 +1166,7 @@ public:
 		{
 			Ar.Logf(TEXT("   Hash[%i]"),HashIndex);
 
-			// iterate over all elements for the all hash entries 
+			// iterate over all elements for the all hash entries
 			// and dump info for all elements
 			FSetElementId ElementId = GetTypedHash(HashIndex);
 			while( ElementId.IsValidId() )
@@ -1184,9 +1239,9 @@ public:
 
 	/**
 	 * Determine whether the specified set is entirely included within this set
-	 * 
+	 *
 	 * @param OtherSet	Set to check
-	 * 
+	 *
 	 * @return True if the other set is entirely included in this set, false if it is not
 	 */
 	[[nodiscard]] bool Includes(const TSet<ElementType,KeyFuncs,Allocator>& OtherSet) const
@@ -1511,11 +1566,11 @@ private:
 
 		/** conversion to "bool" returning true if the iterator is valid. */
 		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
-		{ 
-			return !!ElementIt; 
+		{
+			return !!ElementIt;
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!() const
 		{
 			return !(bool)*this;
 		}
@@ -1596,7 +1651,7 @@ private:
 
 		/** conversion to "bool" returning true if the iterator is valid. */
 		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
-		{ 
+		{
 			return Index != INDEX_NONE;
 		}
 		/** inverse of the "bool" operator */
@@ -1997,7 +2052,7 @@ private:
 				return ElementIndex;
 			}
 		}
-	
+
 		return INDEX_NONE;
 	}
 
