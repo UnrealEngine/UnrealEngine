@@ -363,14 +363,31 @@ void FDataflowEditorVertexAttributePaintToolData::Setup(FDynamicMesh3& InMesh, F
 
 	if (InDataflowEditorContextObject)
 	{
+		TArray<int32> ExtraMappingToWeight;
+		TArray<TArray<int32>> ExtraMappingFromWeight;
+		if (NodeToUpdate && InDataflowEditorContextObject)
+		{
+			if (const UE::Dataflow::IDataflowConstructionViewMode* ViewMode = InDataflowEditorContextObject->GetConstructionViewMode())
+			{
+				if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = InDataflowEditorContextObject->GetDataflowContext())
+				{
+					NodeToUpdate->GetExtraVertexMapping(*DataflowContext, ViewMode->GetName(), ExtraMappingToWeight, ExtraMappingFromWeight);
+				}
+			}
+		}
+		
+
 		// Generate mapping array from and to non-manifiold and manifold mesh 
 		if (const TSharedPtr<const FManagedArrayCollection> Collection = InDataflowEditorContextObject->GetRenderCollection())
 		{
 			using namespace UE::Dataflow;
 			const UE::Geometry::FNonManifoldMappingSupport NonManifoldMapping(InMesh);
+			const bool bHasNonManifoldMapping = NonManifoldMapping.IsNonManifoldVertexInSource();
+			const bool bHasExtraMapping = (ExtraMappingToWeight.Num() != 0 && ExtraMappingFromWeight.Num() != 0);
 
-			bHaveDynamicMeshToWeightConversion = NonManifoldMapping.IsNonManifoldVertexInSource();
-			if (bHaveDynamicMeshToWeightConversion)
+			bHaveDynamicMeshToWeightConversion = bHasNonManifoldMapping || bHasExtraMapping;
+
+			if (bHasNonManifoldMapping)
 			{
 				DynamicMeshToWeight.SetNumUninitialized(InMesh.VertexCount());
 				WeightToDynamicMesh.Reset();
@@ -378,17 +395,26 @@ void FDataflowEditorVertexAttributePaintToolData::Setup(FDynamicMesh3& InMesh, F
 				for (int32 DynamicMeshVert = 0; DynamicMeshVert < InMesh.VertexCount(); ++DynamicMeshVert)
 				{
 					DynamicMeshToWeight[DynamicMeshVert] = NonManifoldMapping.GetOriginalNonManifoldVertexID(DynamicMeshVert);
-					if (0 <= DynamicMeshToWeight[DynamicMeshVert] && DynamicMeshToWeight[DynamicMeshVert] < WeightToDynamicMesh.Num())
+					if (bHasExtraMapping)
+					{
+						DynamicMeshToWeight[DynamicMeshVert] = ExtraMappingToWeight[DynamicMeshToWeight[DynamicMeshVert]];
+					}
+					if (WeightToDynamicMesh.IsValidIndex(DynamicMeshToWeight[DynamicMeshVert]))
 					{
 						WeightToDynamicMesh[DynamicMeshToWeight[DynamicMeshVert]].Add(DynamicMeshVert);
 					}
 					else
 					{
 						bHaveDynamicMeshToWeightConversion = false;
-						UE_LOG(LogTemp, Warning, TEXT("Weight map misalignment."));
+						UE_LOG(LogTemp, Warning, TEXT("Weight map misalignment, disabling remapping"));
 						break;
 					}
 				}
+			}
+			else if (bHasExtraMapping)
+			{
+				DynamicMeshToWeight = ExtraMappingToWeight;
+				WeightToDynamicMesh = ExtraMappingFromWeight;
 			}
 		}
 

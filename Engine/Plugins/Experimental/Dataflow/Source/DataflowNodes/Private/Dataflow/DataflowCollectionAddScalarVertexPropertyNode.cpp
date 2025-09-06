@@ -137,6 +137,7 @@ TArray<UE::Dataflow::FRenderingParameter> DataflowAddScalarVertexPropertyCallbac
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowVertexAttributeEditableNode::FDataflowVertexAttributeEditableNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -147,6 +148,12 @@ const TArray<float>& FDataflowVertexAttributeEditableNode::GetStoredAttributeVal
 	static const TArray<float> ConstEmptyArray;
 	ensure(false);
 	return ConstEmptyArray;
+}
+
+void FDataflowVertexAttributeEditableNode::GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const
+{
+	OutMappingToWeight.Reset();
+	OutMappingFromWeight.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
