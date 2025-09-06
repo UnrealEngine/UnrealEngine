@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LiveLinkDevice.h"
+#include "Misc/DateTime.h"
 
 #include "IngestCapability_TakeInformation.generated.h"
 

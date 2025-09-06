@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "IAssetFamily.h"
 #include "AnimationEditorsAssetFamilyExtension.h"
+#include "UObject/GCObject.h"
 
 #include "PersonaAssetFamily.generated.h"
 

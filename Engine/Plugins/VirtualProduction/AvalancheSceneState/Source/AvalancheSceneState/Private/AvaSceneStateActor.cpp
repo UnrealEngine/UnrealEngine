@@ -4,6 +4,8 @@
 #include "AvaSceneStateComponent.h"
 #include "Engine/World.h"
 #include "SceneStateGeneratedClass.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
 #include "SceneStateBlueprint.h"

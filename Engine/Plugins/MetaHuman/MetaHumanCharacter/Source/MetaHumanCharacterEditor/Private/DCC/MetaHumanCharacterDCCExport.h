@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/DateTime.h"
 #include "Misc/NotNull.h"
 
 #include "MetaHumanCharacterDCCExport.generated.h"

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Logging/LogMacros.h"
 #include "Modules/ModuleInterface.h"
 #include "UObject/StrongObjectPtr.h"
 
